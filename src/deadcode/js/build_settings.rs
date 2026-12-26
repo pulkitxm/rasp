@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -8,6 +9,7 @@ use regex::{Captures, Regex};
 use super::parse::source_type;
 
 const LONGEST: usize = 256 * 1024;
+const LONGEST_TOGETHER: usize = 1024 * 1024;
 
 const OF_A_TOOL: &[&str] = &[".", "jsconfig", "package", "tsconfig"];
 
@@ -22,24 +24,33 @@ static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
 
 pub(super) fn inlined(script: &Path, source: String) -> String {
     let dir = script.parent().unwrap_or_else(|| Path::new("."));
-    let mut count = 0;
+    let mut known: HashMap<&str, Option<String>> = HashMap::new();
+    let mut line = Line::default();
+    let mut read = 0;
+    let mut added = 0;
     let full = IMPORT.replace_all(&source, |found: &Captures<'_>| {
         let whole = found.get(0).map_or("", |all| all.as_str());
         let start = found.get(0).map_or(0, |all| all.start());
+        line.read(source.get(read..start).unwrap_or_default());
+        read = start;
         let name = found.get(1).or_else(|| found.get(3));
         let settings = name
-            .filter(|_| !is_in_a_comment(source.get(..start).unwrap_or_default()))
-            .and_then(|name| settings(dir, name.as_str()));
+            .and_then(|name| source.get(name.range()))
+            .filter(|_| !line.is_comment && added <= LONGEST_TOGETHER)
+            .and_then(|name| {
+                let settings = known.entry(name).or_insert_with(|| settings(dir, name));
+                settings.as_deref()
+            });
         let Some(settings) = settings else {
             return whole.to_owned();
         };
-        count += 1;
+        added += settings.len();
         found.get(2).map_or_else(
             || format!("({settings})"),
             |name| format!("const {} = {settings}", name.as_str()),
         )
     });
-    if count == 0 {
+    if added == 0 || added > LONGEST_TOGETHER {
         return source;
     }
     let allocator = Allocator::default();
@@ -50,9 +61,35 @@ pub(super) fn inlined(script: &Path, source: String) -> String {
     if is_valid { full.into_owned() } else { source }
 }
 
-fn is_in_a_comment(before: &str) -> bool {
-    let line = before.rsplit('\n').next().unwrap_or_default();
-    line.contains("//") || line.trim_start().starts_with(['*', '/'])
+#[derive(Default)]
+struct Line {
+    is_comment: bool,
+    has_code: bool,
+    is_escaped: bool,
+    quote: Option<char>,
+    before: char,
+}
+
+impl Line {
+    fn read(&mut self, text: &str) {
+        for next in text.chars() {
+            if next == '\n' {
+                *self = Self::default();
+                continue;
+            }
+            if let Some(quote) = self.quote {
+                let is_end = !self.is_escaped && next == quote;
+                self.is_escaped = !self.is_escaped && next == '\\';
+                self.quote = (!is_end).then_some(quote);
+            } else {
+                let opens = !self.has_code && matches!(next, '*' | '/');
+                self.is_comment |= opens || (next == '/' && self.before == '/');
+                self.quote = matches!(next, '"' | '\'' | '`').then_some(next);
+                self.has_code |= !next.is_whitespace();
+            }
+            self.before = next;
+        }
+    }
 }
 
 fn settings(dir: &Path, name: &str) -> Option<String> {
@@ -120,8 +157,14 @@ mod tests {
         ] {
             assert_eq!(inlined(&script, source.to_owned()), full);
         }
+        let after_a_link = "const home = 'http://x.org/\\'', a = require('./a.json');";
+        assert_eq!(
+            inlined(&script, after_a_link.to_owned()),
+            after_a_link.replace("require('./a.json')", &format!("({json})"))
+        );
         for source in [
             "const a = 1; // require('./a.json')",
+            "const a = 'b'; // require('./a.json')",
             "/*\n * require('./a.json')\n */",
             "/*\n require('./a.json')\n",
             "const a = require('./broken.json');",
@@ -132,6 +175,22 @@ mod tests {
             "const a = require('./both');",
         ] {
             assert_eq!(inlined(&script, source.to_owned()), source);
+        }
+    }
+
+    #[test]
+    fn settings_that_are_imported_many_times_are_not_inlined_without_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("gulpfile.js");
+        let long = format!("{{\"js\":[\"{}\"]}}", "x".repeat(200_000));
+        std::fs::write(dir.path().join("a.json"), long).unwrap();
+        let source = |count: usize| {
+            let lines = (0..count).map(|at| format!("const a{at} = require('./a.json');\n"));
+            lines.collect::<String>()
+        };
+        assert!(inlined(&script, source(5)).len() > 1_000_000);
+        for count in [6, 10_000] {
+            assert_eq!(inlined(&script, source(count)), source(count));
         }
     }
 }

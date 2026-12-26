@@ -56,6 +56,7 @@ pub(super) enum Imports {
     Style,
     Google,
     Own,
+    Kept,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -95,7 +96,7 @@ impl JavaFormat {
             style: self.style.unwrap_or(build.style),
             imports: match (self.sort_imports, build.imports) {
                 (Some(false), _) => Imports::Own,
-                (Some(true), Imports::Own) => Imports::Style,
+                (Some(true), Imports::Own | Imports::Kept) => Imports::Style,
                 (_, imports) => imports,
             },
             remove_unused_imports: self
@@ -329,7 +330,7 @@ impl Steps {
     fn options(&self) -> rasp_java::Options {
         rasp_java::Options {
             style: self.style.into(),
-            sort_imports: self.imports != Imports::Own,
+            sort_imports: !matches!(self.imports, Imports::Own | Imports::Kept),
             import_order: (self.imports == Imports::Google).then_some(rasp_java::Style::Google),
             remove_unused_imports: self.remove_unused_imports,
             reflow_long_strings: self.reflow_long_strings,

@@ -674,3 +674,12 @@ fn a_comment_behind_the_line_above_does_not_hold_an_import() {
         "package p // about p\n\nimport a.D\nimport b.C\n\nval x = C + D\n"
     );
 }
+
+#[test]
+fn the_import_of_a_property_that_a_destructuring_reads_is_kept() {
+    let source = "package p\n\nimport x.name\n\nfun f(p: P) {\n    (val name) = p\n}\n";
+    assert_eq!(
+        rasp_kotlin::format(source, "A.kt", &Config::default()).as_deref(),
+        Ok(source)
+    );
+}

@@ -228,6 +228,14 @@ A file goes to the official tool, with a note, when it has something that is not
 
 None of these is in a real file of the comparison. They come from generated and changed code.
 
+- A `message` with a `{0}` in a Checkstyle file or a PMD ruleset: rasp prints its own text. Line, column
+  and rule are the same.
+- Checkstyle LeftCurlyEol before the `{` of a method with brackets after its parameters, as in
+  `int[] a()[] {`, and Indentation of explicit type arguments such as `a.<A>b()` on a line of their own.
+- Checkstyle FallThrough with a `reliefPattern` that matches the name of a syntax node such as `EXPR`
+  goes to the official tool, which compares it with these names.
+- Checkstyle ArrayTypeStyle with `javaStyle` off and `new int[] {a}.length`, NPathComplexity with `max` 0,
+  and Indentation of a field on the line where a nested class ends.
 - Checkstyle CustomImportOrder with `SAME_PACKAGE(n)`, in a file without a package: the official tool
   uses the package of the file it read before. The same file gives "should be separated from previous
   import group" when it is first and "is in the wrong order" after a file of the package `a.b`. rasp

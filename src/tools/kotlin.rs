@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -70,20 +71,25 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     });
     let mut fixed = Fixed::default();
     fixed.save_together(corrections, files);
+    let mut belongs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (rel, error) in left {
-        if error.is::<Stopped>() {
+        if let Some(reason) = error.downcast_ref::<crate::fmt::LeftAlone>() {
+            _ = belongs.entry(reason.to_string()).or_default().insert(rel);
+        } else if error.is::<Stopped>() {
             fixed.fail(error.context(rel));
         } else {
             fixed.note(format!("Kotlin fixes left {rel} as it was: {error}"));
         }
     }
+    for (reason, files) in belongs {
+        let files = super::project_formatter::and_more(&files);
+        fixed.note(format!("Kotlin fixes left {files} as it was: {reason}"));
+    }
     fixed
 }
 
 fn corrected(path: &Path) -> Result<Option<Corrected>> {
-    if super::project_formatter::kotlin_by_ktlint(path).is_err() {
-        return Ok(None);
-    }
+    super::project_formatter::kotlin_by_ktlint(path)?;
     let text = rasp_write::read_to_string(path);
     let (Ok(text), Ok(config)) = (text, load(path)) else {
         return Ok(None);

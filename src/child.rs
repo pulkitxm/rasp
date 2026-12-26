@@ -829,6 +829,10 @@ enum Reason {
 }
 
 impl Stopped {
+    pub(crate) const fn is_too_deep(&self) -> bool {
+        matches!(self.reason, Reason::Depth)
+    }
+
     pub(crate) fn nested_too_deeply(tool: &str) -> anyhow::Error {
         Self {
             tool: tool.to_owned(),

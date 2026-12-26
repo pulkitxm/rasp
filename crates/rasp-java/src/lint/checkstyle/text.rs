@@ -270,12 +270,15 @@ pub(super) fn unicode_literals(
 fn is_explained(file: &File<'_>, token: Token) -> bool {
     let line = file.line(token.end);
     let comments = &file.lexed.comments;
-    let first = comments.partition_point(|comment| comment.start < token.end);
-    let Some(last) = comments[first..]
-        .iter()
-        .take_while(|comment| file.line(comment.start) == line)
-        .last()
-    else {
+    let index = file.line_index(token.end) + 1;
+    let end = if index < file.line_count() {
+        file.line_start(index)
+    } else {
+        file.source.len()
+    };
+    let last = comments.partition_point(|comment| (comment.start as usize) < end);
+    let last = last.checked_sub(1).and_then(|last| comments.get(last));
+    let Some(last) = last.filter(|comment| comment.start >= token.end) else {
         return false;
     };
     let Some(next) = file.next(last.end) else {

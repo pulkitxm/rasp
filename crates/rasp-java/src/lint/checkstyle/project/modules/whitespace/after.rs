@@ -2,6 +2,7 @@ use crate::lint::checkstyle::project::Check;
 use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::project::source::{Found, Source, is_space};
 use crate::lint::checkstyle::tree::{Kind, Ref};
+use crate::lint::checkstyle::whitespace::unspaced_comments;
 
 pub fn whitespace_after(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(
@@ -75,12 +76,7 @@ fn may_touch(source: &Source<'_, '_>, at: Ref, after: char) -> bool {
 }
 
 fn line_comments(source: &Source<'_, '_>, found: &mut Found<'_>) {
-    for comment in &source.file.lexed.comments {
-        let text = source.file.text(comment.start, comment.end);
-        if let Some(text) = text.strip_prefix("//")
-            && text.chars().next().is_some_and(|first| !is_space(first))
-        {
-            found.token(comment.start, "Put a space after `//`");
-        }
+    for start in unspaced_comments(source.file) {
+        found.token(start, "Put a space after `//`");
     }
 }

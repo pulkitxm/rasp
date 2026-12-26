@@ -41,6 +41,8 @@ impl Conversion {
 }
 
 const DEEPEST: u32 = 100;
+const MOST_CONVERSIONS: u32 = 100_000;
+const MOST_MERGED: u32 = 1000;
 
 impl<'s> Engine<'_, 's> {
     pub fn class_shape(&self, ty: Ty) -> Option<&ClassTy> {
@@ -680,10 +682,16 @@ impl<'s> Engine<'_, 's> {
         if !ty.is_primitive() && target == ClassId::OBJECT {
             return Some(Ty::OBJECT);
         }
-        self.find_super(ty, target, 0)
+        self.find_super(ty, target, 0, &mut Vec::new())
     }
 
-    fn find_super(&mut self, ty: Ty, target: ClassId, depth: u32) -> Option<Ty> {
+    fn find_super(
+        &mut self,
+        ty: Ty,
+        target: ClassId,
+        depth: u32,
+        without: &mut Vec<Ty>,
+    ) -> Option<Ty> {
         if depth > DEEPEST {
             return None;
         }
@@ -692,22 +700,30 @@ impl<'s> Engine<'_, 's> {
                 if class.sym == target {
                     return Some(ty);
                 }
+                if without.contains(&ty) {
+                    return None;
+                }
                 let superclass = self.superclass(ty);
-                let found = superclass.and_then(|next| self.find_super(next, target, depth + 1));
+                let found =
+                    superclass.and_then(|next| self.find_super(next, target, depth + 1, without));
                 if found.is_some() || !self.is_interface(target) && !self.is_unresolved(target) {
                     return found;
                 }
                 let interfaces = self.interfaces(ty);
-                interfaces
+                let found = interfaces
                     .iter()
-                    .find_map(|next| self.find_super(*next, target, depth + 1))
+                    .find_map(|next| self.find_super(*next, target, depth + 1, without));
+                if found.is_none() {
+                    without.push(ty);
+                }
+                found
             }
             Shape::Inter { parts, .. } => parts
                 .iter()
-                .find_map(|part| self.find_super(*part, target, depth + 1)),
+                .find_map(|part| self.find_super(*part, target, depth + 1, without)),
             Shape::Var(var) => {
                 let upper = self.upper_bound(var);
-                self.find_super(upper, target, depth + 1)
+                self.find_super(upper, target, depth + 1, without)
             }
             Shape::Array(_) => {
                 let declared = self.declaration(target);
@@ -751,6 +767,20 @@ impl<'s> Engine<'_, 's> {
         if s == Ty::VOID || t == Ty::VOID {
             return Conversion::Never;
         }
+        if self.conversions.depth == 0 {
+            self.conversions.steps = 0;
+        }
+        if self.conversions.depth >= DEEPEST || self.conversions.steps >= MOST_CONVERSIONS {
+            return Conversion::Never;
+        }
+        self.conversions.depth += 1;
+        self.conversions.steps += 1;
+        let found = self.converts_within(t, s, pure, capture);
+        self.conversions.depth -= 1;
+        found
+    }
+
+    fn converts_within(&mut self, t: Ty, s: Ty, pure: bool, capture: bool) -> Conversion {
         if self.is_infer(s) {
             if !pure {
                 self.add_bound(s, BoundKind::Lower, t);
@@ -1124,6 +1154,7 @@ impl<'s> Engine<'_, 's> {
     }
 
     pub fn lub(&mut self, types: &[Ty]) -> Ty {
+        self.merged = 0;
         self.lub_with(types, &mut Vec::new())
     }
 
@@ -1208,7 +1239,8 @@ impl<'s> Engine<'_, 's> {
             .clone()
             .iter()
             .any(|(left, right)| self.same(*left, t) && self.same(*right, s));
-        if repeated {
+        self.merged += 1;
+        if repeated || self.merged > MOST_MERGED {
             return Ty::ANY;
         }
         if self.same(t, s) {

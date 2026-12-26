@@ -10,7 +10,7 @@ pub(super) fn todo(options: &mut Options<'_>) -> Check {
     }
     let format = options.pattern("format", "TODO:");
     Box::new(move |source, found| {
-        for comment in &source.file.lexed.comments {
+        for comment in source.file.single_comments(0, u32::MAX) {
             let text = source.file.text(comment.start, comment.end);
             let content = text.strip_prefix("//").unwrap_or_else(|| {
                 let text = text.strip_prefix("/*").unwrap_or(text);

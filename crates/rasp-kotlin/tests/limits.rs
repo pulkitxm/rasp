@@ -275,3 +275,20 @@ fn a_changed_config_is_read_again() {
     write("root = true\n[*.kt]\nindent_size = 10\n");
     assert_eq!(indent().as_deref(), Some("10"));
 }
+
+#[test]
+fn nested_function_types_are_read_once() {
+    let nested = format!("val a: {}Int{} = b\n", "(".repeat(60), ") -> A".repeat(60));
+    let many = format!("val a: {}Int{} = b\n", "(".repeat(12), ") -> A".repeat(12)).repeat(100);
+    let most = config(Limits {
+        time: Some(Duration::from_secs(20)),
+        memory: None,
+    });
+    for source in [nested, many] {
+        let formatted = rasp_kotlin::format(&source, "a.kts", &most).unwrap();
+        assert_eq!(
+            formatted.matches("-> A").count(),
+            source.matches("-> A").count()
+        );
+    }
+}

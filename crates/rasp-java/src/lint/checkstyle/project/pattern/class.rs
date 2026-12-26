@@ -138,6 +138,10 @@ fn property(name: &str) -> Option<String> {
 
 impl Translator {
     pub(super) fn class(&mut self) -> Option<String> {
+        self.nested(Self::members)
+    }
+
+    fn members(&mut self) -> Option<String> {
         let open = if self.eat('^') { "[^" } else { "[" };
         let mut parts = String::new();
         loop {

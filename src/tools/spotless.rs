@@ -92,6 +92,11 @@ static ENDINGS: LazyLock<Regex> = LazyLock::new(|| {
 });
 static ENDINGS_TAG: LazyLock<Regex> =
     LazyLock::new(|| compile(r"<lineEndings>\s*(\w+)\s*</lineEndings>"));
+static SKIPPED: LazyLock<Regex> = LazyLock::new(|| compile(r"<skip>\s*(?:true\b|\$)"));
+static STYLE_FROM_ELSEWHERE: LazyLock<Regex> = LazyLock::new(|| compile(r"<style>[^<]*\$"));
+static STYLE_CALL: LazyLock<Regex> = LazyLock::new(|| {
+    compile(r"\bgoogleJavaFormat\b[^\n]*(?:\n[ \t]*)?\.\s*style\s*\(\s*([\w.$]+)")
+});
 static JAVA_TAG: LazyLock<Regex> = LazyLock::new(|| compile("(?s)<java>.*?</java>"));
 static FENCE_TAG: LazyLock<Regex> =
     LazyLock::new(|| compile(r"(?s)<toggleOffOn\s*(?:/>|>(.*?)</toggleOffOn>)"));
@@ -226,6 +231,10 @@ pub(super) fn in_extension(text: &str) -> Settings {
         ..Settings::default()
     };
     settings.unread.extend(line_endings(&ENDINGS, &plain));
+    let style = group(&STYLE_CALL, &plain);
+    if style.is_some_and(|style| !style.ends_with("AOSP") && !style.ends_with("GOOGLE")) {
+        _ = settings.unread.insert("style".to_owned());
+    }
     let fences = FENCE_CALL.captures_iter(text).filter(|call| {
         let at = call.get(0).map_or(0, |call| call.start());
         plain
@@ -269,11 +278,17 @@ pub(super) fn in_pom(text: &str) -> Settings {
         if plugin.as_str().contains("<ratchetFrom>") {
             _ = settings.unread.insert("ratchetFrom".to_owned());
         }
+        if SKIPPED.is_match(plugin.as_str()) {
+            _ = settings.unread.insert("skip".to_owned());
+        }
         let endings = line_endings(&ENDINGS_TAG, plugin.as_str());
         settings.unread.extend(endings);
         for java in JAVA_TAG.find_iter(plugin.as_str()) {
             let java = java.as_str();
             settings.unread.extend(named_in_tags(java));
+            if STYLE_FROM_ELSEWHERE.is_match(java) {
+                _ = settings.unread.insert("style".to_owned());
+            }
             for fence in FENCE_TAG.captures_iter(java) {
                 let marks = fence.get(1).map_or("", |marks| marks.as_str());
                 settings.fences.get_or_insert_default().push(Fence::new(

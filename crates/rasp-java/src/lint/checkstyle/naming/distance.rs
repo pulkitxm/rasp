@@ -128,11 +128,15 @@ impl<'f, 's> Statements<'f, 's> {
             return false;
         }
         let (first, last) = (self.counted[own], self.counted[user]);
+        let is_counted = is_counted(self.file, self.ids[user]);
         let is_variable = matches!(self.file.data(self.ids[user]), Data::Variable(_));
-        let used_by = receiver(self.file, self.ids[user]);
-        match self.receivers().get(last.saturating_sub(1)) {
+        let receivers = self.receivers();
+        let used_by = receivers.get(last).filter(|_| is_counted);
+        match receivers.get(last.saturating_sub(1)) {
             Some((Some(receiver), start)) => {
-                *start <= first && (is_variable || used_by.as_ref() == Some(receiver))
+                *start <= first
+                    && (is_variable
+                        || used_by.is_some_and(|(used_by, _)| used_by.as_ref() == Some(receiver)))
             }
             _ => false,
         }

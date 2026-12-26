@@ -1,4 +1,5 @@
 use super::Rule;
+use super::indentation::mark;
 use super::siblings::token_after_switch;
 use super::whitespace::Sheet;
 use crate::ast::{Class, ClassKind, Data, Id};
@@ -171,6 +172,17 @@ fn braces(file: &File<'_>) -> Vec<Braces> {
 }
 
 fn left_curly(file: &File<'_>, found: &mut Vec<Finding>) {
+    let expressions: HashMap<u32, Id> = file
+        .nodes()
+        .filter_map(|(_, node)| match &node.data {
+            Data::ExpressionStatement { expr } => Some((node.start, *expr)),
+            _ => None,
+        })
+        .collect();
+    let first_mark = |start: u32| {
+        let expression = expressions.get(&start);
+        expression.map_or(start, |expression| mark(file, *expression))
+    };
     for Braces {
         id,
         open,
@@ -204,7 +216,8 @@ fn left_curly(file: &File<'_>, found: &mut Vec<Finding>) {
             }
             _ => {
                 let inside = file.next(open + 1).filter(|token| token.start != close);
-                if inside.is_none_or(|token| file.line(token.start) != line) {
+                let inside = inside.map(|token| first_mark(token.start));
+                if inside.is_none_or(|at| file.line(at) != line) {
                     continue;
                 }
                 ("LeftCurlyEol", "Break the line after `{`")
@@ -252,11 +265,18 @@ pub(super) fn right_curly(file: &File<'_>, found: &mut Vec<Finding>) {
             Shape::Catch { continued } => (false, continued),
             Shape::Chain { continued } => (continued && commented && close == open + 1, continued),
             Shape::Do => (before.is_some_and(|token| token.start == open), true),
-            Shape::Switch | Shape::SwitchExpression => (false, false),
-            Shape::Enum { members, annotated } => {
-                let ended = before.is_some_and(|token| token.kind == TokenKind::Semicolon);
-                let spaced = before.is_some_and(|token| token.start == open) && close > open + 1;
-                (!members && !ended && !(annotated && spaced), false)
+            Shape::Switch | Shape::SwitchExpression => {
+                let is_empty = before.is_some_and(|token| token.start == open);
+                let is_split = file.line(file.ast[id].start) != file.line(close);
+                (is_empty && is_split, false)
+            }
+            Shape::Enum { members, .. } => {
+                let ended = before.is_none_or(|token| {
+                    token.kind == TokenKind::Semicolon
+                        || token.start == open && close > open + 1
+                        || !file.single_comments(token.end, close).is_empty()
+                });
+                (!members && !ended, false)
             }
             Shape::Block | Shape::Instance | Shape::Case { .. } => (close == open + 1, false),
         };
@@ -294,9 +314,14 @@ fn empty_catch(file: &File<'_>, found: &mut Vec<Finding>) {
         if !matches!(&body.data, Data::Block { statements, .. } if statements.is_empty()) {
             continue;
         }
-        let explained = file
-            .text(body.start, body.end)
-            .contains(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        let comments = file.single_comments(body.start, body.end);
+        let explained = comments.first().is_some_and(|comment| {
+            let text = file.text(comment.start, comment.end);
+            let content = text.trim_start_matches("//");
+            let content = content.strip_prefix("/*").unwrap_or(content);
+            let first = content.split(['\r', '\n']).find(|line| !line.is_empty());
+            first.is_some_and(|line| line.contains(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+        });
         if !explained {
             let message = "Handle the exception, or say in a comment why it is ignored";
             found.push(file.token_finding("EmptyCatchBlock", body.start, message.to_owned()));
@@ -523,7 +548,9 @@ pub(super) fn statements_per_line(
                     if matches!(node.data, Data::Variable(_)) && previous == Some(line) {
                         report(node.start);
                     }
-                    previous = matches!(node.data, Data::Variable(_)).then(|| file.line(node.end));
+                    if matches!(node.data, Data::Variable(_)) {
+                        previous = Some(file.line(node.end));
+                    }
                 }
             }
             Data::Class(class) => {
@@ -534,8 +561,24 @@ pub(super) fn statements_per_line(
                     }
                 }
             }
-            Data::CompilationUnit { types: list, .. }
-            | Data::Block {
+            Data::CompilationUnit {
+                package,
+                imports,
+                types: list,
+                ..
+            } => {
+                let first = list.first();
+                let head = imports.last().or(package.as_ref()).zip(first);
+                let pairs = list
+                    .windows(2)
+                    .filter_map(|pair| pair.first().zip(pair.last()));
+                for (before, after) in head.into_iter().chain(pairs) {
+                    if matches!(file.data(*after), Data::Class(_)) {
+                        declared_after(file, *before, *after, &mut report);
+                    }
+                }
+            }
+            Data::Block {
                 statements: list, ..
             } => {
                 for pair in list.windows(2) {
@@ -735,10 +778,7 @@ fn leaves(file: &File<'_>, id: Id, by_break: bool, by_continue: bool) -> bool {
 
 fn is_relieved(file: &File<'_>, next: u32, relieves: &dyn Fn(&str) -> bool) -> bool {
     let start = file.previous(next).map_or(0, |token| token.end);
-    let comments = &file.lexed.comments;
-    let first = comments.partition_point(|comment| comment.start < start);
-    let last = comments.partition_point(|comment| comment.start < next);
-    let comments = &comments[first..last];
+    let comments = file.single_comments(start, next);
     let Some(line) = comments.last().map(|comment| file.line(comment.start)) else {
         return false;
     };

@@ -1,6 +1,7 @@
 use crate::ast::{Data, Id, LiteralKind};
 use crate::lint::{File, Finding};
 use crate::token::TokenKind;
+use std::collections::HashMap;
 
 const PACKAGES: &[(&str, &[&str])] = &[
     (
@@ -93,10 +94,50 @@ fn class_name(rule: &'static str) -> String {
     format!("com.puppycrawl.tools.checkstyle.checks.{package}{module}Check")
 }
 
-struct Range {
-    names: Vec<String>,
-    start: u32,
-    end: Option<u32>,
+type Place = (u32, u32);
+
+#[derive(Default)]
+struct Spans {
+    all: Vec<(Place, Place)>,
+    lines: Vec<(Place, Place)>,
+}
+
+impl Spans {
+    fn new(all: Vec<(Place, Place)>) -> Self {
+        let lines = all.iter().map(|(start, end)| {
+            let end = end.0.saturating_add(1);
+            ((start.0, 0), (end, 0))
+        });
+        let lines = Self::merged(lines.collect());
+        Self {
+            all: Self::merged(all),
+            lines,
+        }
+    }
+
+    fn merged(mut spans: Vec<(Place, Place)>) -> Vec<(Place, Place)> {
+        spans.sort_unstable();
+        spans.dedup_by(|next, before| {
+            let meets = next.0 <= before.1;
+            if meets {
+                before.1 = before.1.max(next.1);
+            }
+            meets
+        });
+        spans
+    }
+
+    fn has(&self, finding: &Finding) -> bool {
+        let (spans, place) = match finding.column {
+            Some(column) => (&self.all, (finding.line, column)),
+            None => (&self.lines, (finding.line, 0)),
+        };
+        let after = spans.partition_point(|(start, _)| *start <= place);
+        after
+            .checked_sub(1)
+            .and_then(|last| spans.get(last))
+            .is_some_and(|(_, end)| place < *end)
+    }
 }
 
 fn annotations(file: &File<'_>, found: &mut Vec<Finding>) {
@@ -117,38 +158,30 @@ fn annotations(file: &File<'_>, found: &mut Vec<Finding>) {
             .flatten()
             .collect();
         if !names.is_empty() {
-            ranges.push(Range {
-                names,
-                start: node.start,
-                end: target_end(file, id),
-            });
+            let start = place(file, node.start);
+            let end = target_end(file, id).map_or((u32::MAX, u32::MAX), |end| place(file, end));
+            ranges.push((names, (start, end)));
         }
     }
     if ranges.is_empty() {
         return;
     }
+    let mut by_rule: HashMap<&'static str, Spans> = HashMap::new();
     found.retain(|finding| {
-        !ranges
-            .iter()
-            .any(|range| covers(file, range, finding) && names_rule(&range.names, finding.rule))
+        let spans = by_rule.entry(finding.rule).or_insert_with(|| {
+            let ranges = ranges.iter();
+            let named = ranges.filter(|(names, _)| names_rule(names, finding.rule));
+            Spans::new(named.map(|(_, span)| *span).collect())
+        });
+        !spans.has(finding)
     });
 }
 
-fn covers(file: &File<'_>, range: &Range, finding: &Finding) -> bool {
-    let at = |offset: u32| {
-        let index = file.line_index(offset);
-        let before = &file.source[file.line_start(index)..offset as usize];
-        let column = u32::try_from(before.chars().count() + 1).unwrap_or(u32::MAX);
-        (file.line(offset), column)
-    };
-    let (start, end) = (at(range.start), range.end.map(at));
-    match finding.column {
-        Some(column) => {
-            let place = (finding.line, column);
-            place >= start && end.is_none_or(|end| place < end)
-        }
-        None => finding.line >= start.0 && end.is_none_or(|end| finding.line <= end.0),
-    }
+fn place(file: &File<'_>, at: u32) -> Place {
+    let index = file.line_index(at);
+    let before = &file.source[file.line_start(index)..at as usize];
+    let column = u32::try_from(before.chars().count() + 1).unwrap_or(u32::MAX);
+    (file.line(at), column)
 }
 
 fn names_rule(names: &[String], rule: &'static str) -> bool {
@@ -310,25 +343,46 @@ fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
     for index in 0..file.line_count() {
         near.extend(nearby(file.line_text(index), index + 1));
     }
+    let mut by_rule: HashMap<&'static str, RuleTags> = HashMap::new();
     found.retain(|finding| {
-        let class = class_name(finding.rule);
-        let line = finding.line;
-        let in_reach = near
-            .iter()
-            .any(|(first, last, name)| (*first..=*last).contains(&line) && class.contains(name));
-        if FILE_RULES.contains(&finding.rule) {
-            return !in_reach;
+        let rule = by_rule.entry(finding.rule).or_insert_with(|| {
+            let class = class_name(finding.rule);
+            let tags = tags.iter().filter(|tag| matches_class(&tag.names, &class));
+            let near = near.iter().filter(|(_, _, name)| class.contains(name));
+            let next = next_line
+                .iter()
+                .filter(|(_, names)| matches_class(names, &class));
+            RuleTags {
+                switches: tags
+                    .map(|tag| ((tag.line, tag.column), tag.is_off))
+                    .collect(),
+                near: Spans::new(near.map(|(first, last, _)| lines(*first, *last)).collect()),
+                next: Spans::new(next.map(|(at, _)| lines(*at, at + 1)).collect()),
+            }
+        });
+        if rule.near.has(finding) {
+            return false;
         }
-        let place = (line, finding.column.unwrap_or(0));
-        let is_off = tags
-            .iter()
-            .rfind(|tag| (tag.line, tag.column) <= place && matches_class(&tag.names, &class))
-            .is_some_and(|tag| tag.is_off);
-        let is_next = next_line
-            .iter()
-            .any(|(at, names)| (*at..=at + 1).contains(&line) && matches_class(names, &class));
-        !in_reach && !is_off && !is_next
+        if FILE_RULES.contains(&finding.rule) {
+            return true;
+        }
+        let place = (finding.line, finding.column.unwrap_or(0));
+        let before = rule.switches.partition_point(|(at, _)| *at <= place);
+        let last = before
+            .checked_sub(1)
+            .and_then(|last| rule.switches.get(last));
+        !last.is_some_and(|(_, is_off)| *is_off) && !rule.next.has(finding)
     });
+}
+
+struct RuleTags {
+    switches: Vec<(Place, bool)>,
+    near: Spans,
+    next: Spans,
+}
+
+const fn lines(first: u32, last: u32) -> (Place, Place) {
+    ((first, 0), (last, u32::MAX))
 }
 
 fn nearby(text: &str, line: usize) -> Option<(u32, u32, &str)> {
@@ -349,7 +403,7 @@ fn nearby(text: &str, line: usize) -> Option<(u32, u32, &str)> {
             count.starts_with(['+', '-']) && count[1..].bytes().all(|b| b.is_ascii_digit());
         if signed && after.starts_with("lines") && !names.contains('|') {
             let line = i64::try_from(line).ok()?;
-            let other = line + count.parse::<i64>().ok()?;
+            let other = line.saturating_add(count.parse::<i64>().ok()?);
             let clamp = |line: i64| u32::try_from(line.max(0)).unwrap_or(u32::MAX);
             return Some((clamp(line.min(other)), clamp(line.max(other)), names));
         }

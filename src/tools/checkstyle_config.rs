@@ -8,6 +8,8 @@ use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 use regex::{Captures, Regex};
 
+use super::build_scripts::text_of;
+
 const BUILT_IN: [&str; 2] = ["google_checks.xml", "sun_checks.xml"];
 
 const USUAL: &str = "config/checkstyle/checkstyle.xml";
@@ -275,7 +277,7 @@ struct Pom {
 }
 
 fn maven(root: &Path) -> Option<Declared> {
-    let text = std::fs::read_to_string(root.join("pom.xml")).ok()?;
+    let text = text_of(&root.join("pom.xml")).ok()?;
     let pom = read_pom(&text)?;
     let named = |name: &str| pom.properties.get(name).cloned();
     let defaults = Locations {

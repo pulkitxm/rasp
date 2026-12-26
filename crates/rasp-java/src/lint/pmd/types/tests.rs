@@ -345,3 +345,63 @@ fn survives_long_names() {
         }
     });
 }
+
+fn findings(source: &str) -> Vec<String> {
+    let started = std::time::Instant::now();
+    let found = crate::lint::pmd::check("T.java", source).unwrap();
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+    found.iter().map(|found| found.rule.to_owned()).collect()
+}
+
+#[test]
+fn a_type_variable_that_is_its_own_bound_is_an_object() {
+    for source in [
+        "class A<T extends T> { T a; void m() { a.toString(); T b = a; m(b); } void m(T t) {} }",
+        "class A { <T extends U, U extends T> void m(T t, U u) { t.toString(); m(u, t); u.x(); } }",
+        "class A { <T extends U, U extends V, V extends U> void m(T t) { t.toString(); m(t); } }",
+        "class A { <T extends Comparable<T> & U, U extends T> void m(T t) { t.x(); m(t); } }",
+        "interface N<Z> {} class C implements N<N<? super C>> { void m(N<? super C> n) {} void r() { m(new C()); } }",
+    ] {
+        findings(source);
+    }
+}
+
+#[test]
+fn types_that_grow_with_every_step_are_given_up() {
+    use std::fmt::Write as _;
+
+    let mut diamond = String::from("interface A0 {} interface B0 {} ");
+    for at in 1..60 {
+        let before = at - 1;
+        for name in ["A", "B"] {
+            _ = write!(
+                diamond,
+                "interface {name}{at} extends A{before}, B{before} {{}} "
+            );
+        }
+    }
+    diamond
+        .push_str("class T { void m(A59 a) { n(a); } void n(String s) {} void n(Integer i) {} }");
+    findings(&diamond);
+    let overloads: String = (0..400)
+        .map(|at| format!("private void m(int a{at}, T{at} b) {{ m(1, null); }}\n"))
+        .collect();
+    findings(&format!("class A {{ {overloads} }}"));
+    let list: Vec<String> = (0..2000).map(|at| format!("T{at}")).collect();
+    let list = list.join(", ");
+    findings(&format!(
+        "class A {{ <{list}> void m({}) {{ m(null); }} }}",
+        "T0 a"
+    ));
+    let mut nested = String::new();
+    for at in 0..40 {
+        _ = write!(
+            nested,
+            "class C{at} implements Comparable<C{at}>, java.util.List<C{}> {{}} ",
+            (at + 1) % 40
+        );
+    }
+    findings(&format!(
+        "{nested} class T {{ Object m(boolean b) {{ return java.util.Arrays.asList(new C0(), new C1(), new C2(), new C3()); }} }}"
+    ));
+}

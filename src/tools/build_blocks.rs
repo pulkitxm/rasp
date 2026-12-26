@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -53,18 +54,23 @@ pub(super) fn java_part_of_pom(text: &str) -> String {
     }
     let mut kept = String::with_capacity(text.len());
     let mut rest = text;
+    let mut never_closed = HashSet::new();
     while let Some(open) = OTHER_TAG.captures(rest)
         && let Some((tag, name)) = open.get(0).zip(open.get(1))
     {
         let (before, block) = rest.split_at(tag.start());
         let (opened, inner) = block.split_at(tag.len());
         kept.push_str(before);
-        let close = format!("</{}>", name.as_str());
+        let name = name.as_str();
+        let after = (!opened.ends_with("/>") && !never_closed.contains(name))
+            .then(|| inner.split_once(&format!("</{name}>")))
+            .flatten();
         rest = if opened.ends_with("/>") {
             inner
-        } else if let Some((_, after)) = inner.split_once(&close) {
+        } else if let Some((_, after)) = after {
             after
         } else {
+            _ = never_closed.insert(name);
             kept.push_str(opened);
             inner
         };
@@ -81,10 +87,10 @@ fn comment(rest: &str) -> Option<usize> {
 }
 
 fn pattern(kept: &str, rest: &str) -> Option<usize> {
-    let line = rest.lines().next()?;
-    let body = line
+    let body = rest
         .strip_prefix('/')
         .filter(|body| !body.starts_with(['/', '*']))?;
+    let body = body.lines().next()?;
     let before = kept.trim_end_matches([' ', '\t']);
     if !before.ends_with(['=', '(', ',', '~', '[', ':', '{', '\n']) {
         return None;
@@ -178,8 +184,11 @@ pub(super) fn without_comments(text: &str) -> String {
 }
 
 fn header(before: &str) -> &str {
-    let line = before.trim_end().lines().last().unwrap_or_default();
-    line.rsplit(['{', '}', ';']).next().unwrap_or_default()
+    before
+        .trim_end()
+        .rsplit(['{', '}', ';', '\n'])
+        .next()
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Default, Clone)]
@@ -190,6 +199,7 @@ pub(super) struct Block {
 }
 
 const LONGEST_CHAIN: usize = 20;
+const DEEPEST_BLOCK: usize = 100;
 
 fn whole_header(before: &str) -> String {
     let mut lines = before.trim_end().lines().rev().take(LONGEST_CHAIN);
@@ -222,8 +232,11 @@ pub(super) fn parts(text: &str) -> Vec<(Vec<String>, String)> {
     let mut done = Vec::new();
     let mut open: Vec<(String, String)> = Vec::new();
     let mut top = String::new();
+    let mut deeper = 0_usize;
     for token in tokens(text) {
         match token {
+            "{" if open.len() == DEEPEST_BLOCK => deeper += 1,
+            "}" if deeper > 0 => deeper -= 1,
             "{" => open.push((whole_header(&read), String::new())),
             "}" => {
                 if let Some((header, text)) = open.pop() {
@@ -315,7 +328,7 @@ pub(super) fn java_part_of_script(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{java_part_of_pom, java_part_of_script};
+    use super::{java_part_of_pom, java_part_of_script, parts};
 
     #[test]
     fn blocks_of_other_languages_leave_the_script() {
@@ -363,6 +376,23 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(java_part_of_script(&deep), deep);
         assert!(started.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn a_build_that_opens_blocks_without_end_is_read_in_time() {
+        let started = std::time::Instant::now();
+        let deep = format!("a{}b{}", "{".repeat(30_000), "}".repeat(30_000));
+        let found = parts(&deep);
+        assert_eq!(found.len(), 101);
+        assert!(
+            found
+                .iter()
+                .any(|(around, text)| around.len() == 100 && text == "b")
+        );
+        assert_eq!(parts(&"{}".repeat(30_000)).len(), 30_001);
+        let pom = format!("spotless{}", "<sql>".repeat(30_000));
+        assert_eq!(java_part_of_pom(&pom), pom);
+        assert!(started.elapsed().as_secs() < 20);
     }
 
     #[test]

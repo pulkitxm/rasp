@@ -50,6 +50,7 @@ pub struct Import {
 }
 
 const MOST_SPELLINGS: usize = 32;
+const MOST_BINDINGS: usize = 200;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Arity<'s> {
@@ -539,7 +540,9 @@ impl<'s> Collector<'_, 's> {
             } => {
                 for inner in [left, right] {
                     let inner = self.bindings.get(inner);
-                    bound.yes.extend(inner.iter().flat_map(|inner| &inner.yes));
+                    let more = MOST_BINDINGS.saturating_sub(bound.yes.len());
+                    let inner = inner.iter().flat_map(|inner| &inner.yes);
+                    bound.yes.extend(inner.take(more));
                 }
             }
             Data::Binary {
@@ -549,7 +552,9 @@ impl<'s> Collector<'_, 's> {
             } => {
                 for inner in [left, right] {
                     let inner = self.bindings.get(inner);
-                    bound.no.extend(inner.iter().flat_map(|inner| &inner.no));
+                    let more = MOST_BINDINGS.saturating_sub(bound.no.len());
+                    let inner = inner.iter().flat_map(|inner| &inner.no);
+                    bound.no.extend(inner.take(more));
                 }
             }
             _ => return,

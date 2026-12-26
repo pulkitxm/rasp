@@ -1,5 +1,7 @@
 use super::class::{self, BREAKS, LINE_ENDS, WORD};
 
+const DEEPEST: usize = 100;
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Flags {
     pub(super) ignores_case: bool,
@@ -28,6 +30,7 @@ pub(super) struct Translator {
     pub(super) flags: Flags,
     shape: Shape,
     groups: usize,
+    depth: usize,
     out: Translated,
 }
 
@@ -58,6 +61,7 @@ pub(super) fn translate(java: &str, flags: Flags, shape: Shape) -> Option<Transl
         flags,
         shape,
         groups: 0,
+        depth: 0,
         out: Translated::default(),
     };
     translator.sequence()?;
@@ -127,6 +131,13 @@ impl Translator {
         self.out.text.push_str(text);
     }
 
+    pub(super) fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        self.depth += 1;
+        let parsed = (self.depth <= DEEPEST).then(|| parse(self)).flatten();
+        self.depth -= 1;
+        parsed
+    }
+
     fn sequence(&mut self) -> Option<()> {
         while self.at < self.chars.len() && self.peek() != Some(')') {
             if self.eat('|') {
@@ -147,7 +158,7 @@ impl Translator {
             return Some(true);
         }
         match c {
-            '(' => return self.group(),
+            '(' => return self.nested(Self::group),
             '[' => {
                 let set = self.class()?;
                 self.push(&set);

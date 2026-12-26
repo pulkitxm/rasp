@@ -116,6 +116,8 @@ fn first_comment<'s>(source: &Source<'_, 's>, open: Ref, close: Ref) -> Option<&
         .get(first)
         .filter(|comment| comment.start < source.start(close))?;
     let text = source.file.text(comment.start + 2, comment.end);
-    let text = text.strip_suffix("*/").unwrap_or(text);
-    Some(text.split(['\n', '\r']).next().unwrap_or(text))
+    let Some(text) = text.strip_suffix("*/") else {
+        return Some(text.split(['\n', '\r']).next().unwrap_or(text));
+    };
+    text.split(['\n', '\r']).find(|line| !line.is_empty())
 }

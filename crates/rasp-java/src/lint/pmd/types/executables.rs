@@ -110,11 +110,7 @@ impl Engine<'_, '_> {
     fn bounded(&mut self, ty: Ty) -> Ty {
         let mut ty = ty;
         while let Shape::Var(var) = *self.shape(ty) {
-            let upper = self.upper_bound(var);
-            if upper == ty {
-                break;
-            }
-            ty = upper;
+            ty = self.upper_bound(var);
         }
         ty
     }

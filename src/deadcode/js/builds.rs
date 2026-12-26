@@ -158,6 +158,7 @@ fn configs_after(config: &Path, first: Named) -> Configs {
     let mut first = Some(first);
     while let Some(file) = configs.files.get(configs.contents.len()).cloned() {
         let mut named = first.take().unwrap_or_else(|| read(&file));
+        configs.is_complete &= named.is_whole();
         let dir = file.parent().unwrap_or_else(|| Path::new("."));
         let text = std::mem::take(&mut named.source);
         for call in TASK_FOLDER.captures_iter(&text) {

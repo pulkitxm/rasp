@@ -18,7 +18,10 @@ fn tab_character(file: &File<'_>, found: &mut Vec<Finding>) {
     for index in 0..file.line_count() {
         if let Some(at) = file.line_text(index).find('\t') {
             let at = u32::try_from(file.line_start(index) + at).unwrap_or(u32::MAX);
-            found.push(file.finding("FileTabCharacter", at, "Use spaces, not tabs".to_owned()));
+            found.push(Finding {
+                column: Some(file.column(at)),
+                ..file.finding("FileTabCharacter", at, "Use spaces, not tabs".to_owned())
+            });
         }
     }
 }

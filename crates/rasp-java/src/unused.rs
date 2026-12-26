@@ -5,6 +5,7 @@ use crate::docrefs;
 use crate::edit::Replacement;
 use crate::format::Parsed;
 use crate::imports;
+use crate::parser::TOO_DEEP;
 use crate::text::line_separator;
 use crate::token::SyntaxError;
 use std::collections::HashSet;
@@ -15,7 +16,8 @@ struct Used<'s> {
     docs: HashSet<String>,
 }
 
-fn collect<'s>(parsed: &Parsed<'s>) -> Used<'s> {
+fn collect<'s>(parsed: &Parsed<'s>) -> Result<Used<'s>, SyntaxError> {
+    let mut too_deep = None;
     let mut used = Used::default();
     parsed.ast.walk(parsed.root, &mut |id, _| {
         let data = &parsed.ast[id].data;
@@ -25,11 +27,19 @@ fn collect<'s>(parsed: &Parsed<'s>) -> Used<'s> {
         if let Some(doc) = data.doc() {
             let comment = parsed.lexed.comments[doc as usize];
             let text = &parsed.source[comment.start as usize..comment.end as usize];
-            docrefs::collect(text, &mut used.docs);
+            if !docrefs::collect(text, &mut used.docs) {
+                too_deep = Some(comment.start);
+            }
         }
         !matches!(data, Data::Import { .. })
     });
-    used
+    match too_deep {
+        Some(offset) => Err(SyntaxError {
+            offset,
+            message: TOO_DEEP.to_owned(),
+        }),
+        None => Ok(used),
+    }
 }
 
 fn qualified_name(ast: &Ast, id: Id, out: &mut String) {
@@ -61,7 +71,7 @@ pub fn find(parsed: &Parsed) -> Result<Vec<Replacement>, SyntaxError> {
         qualified_name(ast, *name, &mut text);
         own_package = Some(text);
     }
-    let used = collect(parsed);
+    let used = collect(parsed)?;
     let separator = line_separator(parsed.source);
     imports
         .iter()

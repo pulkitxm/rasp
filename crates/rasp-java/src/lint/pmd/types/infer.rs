@@ -104,6 +104,7 @@ pub struct Inference {
     sets: Vec<BoundSet>,
     listeners: u32,
     pub steps: usize,
+    pub comparisons: usize,
     pub depth: u32,
     pub nested: u32,
     pub calls: Map<Id, Call>,
@@ -114,6 +115,7 @@ pub struct Inference {
 }
 
 const MOST_STEPS: usize = 200_000;
+const MOST_COMPARISONS: usize = 200_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -568,6 +570,11 @@ impl<'s> Engine<'_, 's> {
             return Err(Mismatch);
         }
         Ok(())
+    }
+
+    pub fn may_compare(&mut self) -> bool {
+        self.inference.comparisons += 1;
+        self.inference.comparisons <= MOST_COMPARISONS + self.file.ast.len()
     }
 
     pub fn incorporate(&mut self, context: u32) -> Attempt<()> {

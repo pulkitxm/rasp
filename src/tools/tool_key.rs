@@ -13,6 +13,7 @@ use crate::cache::{Mark, mark};
 use crate::child::Limits;
 
 const MOST_INHERITED: usize = 4096;
+const MOST_SPELLINGS: usize = 256;
 
 pub(crate) struct Key {
     parts: Vec<String>,
@@ -196,7 +197,7 @@ impl Key {
                         Some(below) => format!("{}{}", std::env::home_dir()?.display(), below),
                         None => reference,
                     };
-                    let mut targets = referenced(dir, &reference);
+                    let mut targets = referenced(dir, &reference)?;
                     targets.retain(|target| self.candidates.insert(target.clone()));
                     queue.extend(targets);
                 }
@@ -342,18 +343,14 @@ fn is_pattern(part: &str) -> bool {
     part.contains(['*', '?', '[', '{'])
 }
 
-fn referenced(dir: &Path, reference: &str) -> Vec<PathBuf> {
+fn referenced(dir: &Path, reference: &str) -> Option<Vec<PathBuf>> {
     if !is_pattern(reference) {
-        return [reference.to_owned(), format!("{reference}.rb")]
-            .iter()
-            .map(|name| spelled_short(&dir.join(name)))
-            .collect();
+        let named = [reference.to_owned(), format!("{reference}.rb")];
+        return Some(named.map(|name| spelled_short(&dir.join(name))).into());
     }
-    spelled_out(reference)
-        .iter()
-        .flat_map(|reference| matching(dir, reference))
-        .map(|path| spelled_short(&path))
-        .collect()
+    let paths = spelled_out(reference)?;
+    let paths = paths.iter().flat_map(|reference| matching(dir, reference));
+    Some(paths.map(|path| spelled_short(&path)).collect())
 }
 
 fn spelled_short(path: &Path) -> PathBuf {
@@ -369,19 +366,26 @@ fn spelled_short(path: &Path) -> PathBuf {
     })
 }
 
-fn spelled_out(reference: &str) -> Vec<String> {
-    let parts = reference.rfind('{').and_then(|open| {
-        let (before, rest) = reference.split_at(open);
-        let (choices, after) = rest.strip_prefix('{')?.split_once('}')?;
-        Some((before, choices, after))
-    });
-    let Some((before, choices, after)) = parts else {
-        return vec![reference.to_owned()];
-    };
-    choices
-        .split(',')
-        .flat_map(|choice| spelled_out(&format!("{before}{choice}{after}")))
-        .collect()
+fn spelled_out(reference: &str) -> Option<Vec<String>> {
+    let mut done = Vec::new();
+    let mut open = vec![reference.to_owned()];
+    while let Some(reference) = open.pop() {
+        let parts = reference.rfind('{').and_then(|open| {
+            let (before, rest) = reference.split_at(open);
+            let (choices, after) = rest.strip_prefix('{')?.split_once('}')?;
+            Some((before, choices, after))
+        });
+        let Some((before, choices, after)) = parts else {
+            done.push(reference);
+            continue;
+        };
+        let choices = choices.split(',').rev();
+        open.extend(choices.map(|choice| format!("{before}{choice}{after}")));
+        if done.len() + open.len() > MOST_SPELLINGS {
+            return None;
+        }
+    }
+    Some(done)
 }
 
 fn matching(dir: &Path, reference: &str) -> Vec<PathBuf> {
@@ -592,11 +596,25 @@ mod tests {
             ),
             ("c/database.yml", vec!["c/database.yml"]),
         ] {
-            let mut found = referenced(root, pattern);
+            let mut found = referenced(root, pattern).unwrap();
             found.retain(|path| path.is_file());
             found.sort();
             let expected: Vec<_> = expected.iter().map(|name| root.join(name)).collect();
             assert_eq!(found, expected, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_pattern_with_too_many_spellings_turns_the_cache_off() {
+        let root = Path::new("/nowhere");
+        let some = referenced(root, &"{a,b}".repeat(8));
+        assert_eq!(some.map(|files| files.len()), Some(256));
+        for many in [
+            "{a,b}".repeat(9),
+            "{a,b}".repeat(40),
+            format!("{{{}}}", ",".repeat(300)),
+        ] {
+            assert_eq!(referenced(root, &many), None);
         }
     }
 

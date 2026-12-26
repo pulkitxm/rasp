@@ -177,6 +177,8 @@ impl FieldId {
     pub const LENGTH: Self = Self(0);
 }
 
+const LONGEST_BOUND: u32 = 1000;
+
 const SHARED: [&str; 13] = [
     "java.lang.Object",
     "java.io.Serializable",
@@ -378,6 +380,12 @@ pub struct Sig {
     pub adapted: Option<Rc<Self>>,
 }
 
+#[derive(Debug, Default)]
+pub struct Work {
+    pub depth: u32,
+    pub steps: u32,
+}
+
 #[derive(Debug)]
 pub struct State<'s> {
     pub types: Vec<TypeData>,
@@ -405,6 +413,8 @@ pub struct State<'s> {
     pub inference: Inference,
     pub constants: Map<Id, Option<Folded>>,
     pub joined_text: usize,
+    pub conversions: Work,
+    pub merged: u32,
     pub usages: Map<Id, Rc<[Id]>>,
     pub overridden: Map<Id, Rc<Sig>>,
     pub resolved_classes: HashSet<ClassId>,
@@ -477,6 +487,8 @@ impl<'s> State<'s> {
             inference: Inference::default(),
             constants: Map::default(),
             joined_text: 0,
+            conversions: Work::default(),
+            merged: 0,
             usages: Map::default(),
             overridden: Map::default(),
             resolved_classes: HashSet::new(),
@@ -1034,8 +1046,32 @@ impl<'s> Engine<'_, 's> {
             Bound::Table(sig) => self.table_bound(sig, owner),
             Bound::Object | Bound::Capture { .. } => Ty::OBJECT,
         };
+        let upper = if self.leads_back(upper, var, 0) {
+            Ty::OBJECT
+        } else {
+            upper
+        };
         self.vars[var.at()].upper = Some(upper);
         upper
+    }
+
+    fn leads_back(&self, ty: Ty, var: VarId, links: u32) -> bool {
+        match self.shape(ty) {
+            Shape::Var(next) => {
+                *next == var
+                    || links == LONGEST_BOUND
+                    || self.vars[next.at()]
+                        .upper
+                        .is_some_and(|upper| self.leads_back(upper, var, links + 1))
+            }
+            Shape::Inter { parts, .. } => {
+                links == LONGEST_BOUND
+                    || parts
+                        .iter()
+                        .any(|part| self.leads_back(*part, var, links + 1))
+            }
+            _ => false,
+        }
     }
 
     pub fn lower_bound(&self, var: VarId) -> Ty {

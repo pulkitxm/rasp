@@ -189,7 +189,7 @@ pub fn check(path: &str, source: &str) -> Result<Vec<Violation>, SyntaxError> {
     for rule in GROUPS.iter().copied().flatten() {
         rule(&file, &mut found);
     }
-    suppress::filter(&file, &mut found, false);
+    suppress::filter(&file, &mut found, Vec::new(), false);
     found.sort();
     found.dedup();
     Ok(found)

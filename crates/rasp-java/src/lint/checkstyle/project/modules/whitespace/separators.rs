@@ -39,10 +39,22 @@ pub fn single_space_separator(options: &mut Options<'_>) -> Check {
 
 fn comment_gaps(source: &Source<'_, '_>, found: &mut Found<'_>) {
     let text = source.file.source.as_bytes();
-    let mut comments = source.file.lexed.comments.iter().peekable();
+    let comments = source.file.single_comments(0, u32::MAX);
+    let mut comments = comments.iter().peekable();
     while let Some(comment) = comments.next() {
         if is_wide_gap(source, comment.start) {
             found.token(comment.start, "Use one space here");
+        }
+        if source
+            .file
+            .text(comment.start, comment.end)
+            .starts_with("/*")
+        {
+            let is_line = source.file.line(comment.start) == source.file.line(comment.end);
+            let close = comment.end - 2 - u32::from(is_line);
+            if close > comment.start && is_wide_gap(source, close) {
+                found.token(close, "Use one space here");
+            }
         }
         let rest = text.get(comment.end as usize..).unwrap_or_default();
         let gap = rest.iter().take_while(|byte| is_blank(**byte));

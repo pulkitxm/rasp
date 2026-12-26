@@ -105,9 +105,11 @@ impl<'s> Parser<'s, '_> {
 
     pub fn type_rest(&mut self, base: Id) -> Parse<Id> {
         let mut ty = base;
+        let mut links = 0;
         loop {
             match self.tag() {
                 Tag::LESS => {
+                    self.link(&mut links)?;
                     let args = self.type_arguments()?;
                     let start = self.start_of(ty);
                     ty = self.node(start, Data::ParameterizedType { ty, args });

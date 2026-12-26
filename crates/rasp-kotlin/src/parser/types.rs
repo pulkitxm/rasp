@@ -115,16 +115,18 @@ impl Parser<'_> {
     }
 
     fn parse_parenthesized_type(&mut self, start: Marker) -> bool {
-        let marker = self.mark();
-        self.advance();
-        let inner = self.parse_type_contents(ANY_TYPE);
-        self.discard(inner);
-        if self.at(RPAR) && self.look_ahead(1) != ARROW {
+        if !self.builder.is_list_before_arrow() {
+            let marker = self.mark();
             self.advance();
-            self.discard(marker);
-            return false;
+            let inner = self.parse_type_contents(ANY_TYPE);
+            self.discard(inner);
+            if self.at(RPAR) && self.look_ahead(1) != ARROW {
+                self.advance();
+                self.discard(marker);
+                return false;
+            }
+            self.rollback(marker);
         }
-        self.rollback(marker);
         let function = self.builder.precede(start);
         self.parse_function_type(function);
         true

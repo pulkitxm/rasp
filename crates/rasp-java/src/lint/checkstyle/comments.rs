@@ -12,10 +12,10 @@ fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
 }
 
 pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<Finding>) {
-    let comments = &file.lexed.comments;
-    if comments.is_empty() {
+    if file.lexed.comments.is_empty() {
         return;
     }
+    let comments = file.single_comments(0, u32::MAX);
     let ends = Ends::new(file);
     let mut wrong = Vec::new();
     let mut group = None;
@@ -375,22 +375,15 @@ impl<'a, 's> Ends<'a, 's> {
         let file = self.file;
         let has_statements = |id: Id| matches!(file.data(id), Data::Case { statements, .. } if !statements.is_empty());
         let start = |id: Id| file.ast[id].start;
-        let cases = file.parent(case).map(|parent| file.data(parent));
-        let Some(Data::Switch { cases, .. } | Data::SwitchExpression { cases, .. }) = cases else {
-            return raw_column(file, start(case));
-        };
-        let at = cases.iter().position(|id| *id == case).unwrap_or_default();
-        let first = cases
-            .get(..at)
-            .unwrap_or_default()
-            .iter()
-            .rev()
-            .take_while(|id| !has_statements(**id))
-            .filter(|id| {
-                has_statements(case) || file.line_index(start(**id)) == file.line_index(start(case))
-            })
-            .last();
-        raw_column(file, start(*first.unwrap_or(&case)))
+        let ends_group = has_statements(case);
+        let mut first = case;
+        while let Some(before) = self.before.get(&start(first))
+            && !has_statements(*before)
+            && (ends_group || file.line_index(start(*before)) == file.line_index(start(case)))
+        {
+            first = *before;
+        }
+        raw_column(file, start(first))
     }
 
     fn argument_column(&self, token: Token) -> Option<usize> {

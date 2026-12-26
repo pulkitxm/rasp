@@ -2,6 +2,7 @@ mod actions;
 pub(crate) mod batches;
 mod build_blocks;
 mod build_options;
+mod build_scripts;
 pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;

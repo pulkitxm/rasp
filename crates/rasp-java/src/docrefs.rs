@@ -1,11 +1,12 @@
 use crate::javadoc::{Indents, closes_fence, fence_marker, markdown_references};
+use crate::parser::MAX_DEPTH;
 use crate::text::{is_identifier_part, is_identifier_start, is_java_whitespace, lines};
 use crate::token::Keyword;
 use std::collections::HashSet;
 
 const INLINE_TAG: char = '\u{fffc}';
 
-pub fn collect(text: &str, used: &mut HashSet<String>) {
+pub fn collect(text: &str, used: &mut HashSet<String>) -> bool {
     let markdown = text.starts_with("///");
     let content = if markdown {
         markdown_content(text)
@@ -18,12 +19,17 @@ pub fn collect(text: &str, used: &mut HashSet<String>) {
         markdown,
         indents: Indents::default(),
         names: Vec::new(),
+        no_tag_at: HashSet::new(),
+        comment_is_open: false,
+        depth: 0,
+        is_too_deep: false,
     };
     scanner.content(End::Block { line_start: true });
     while scanner.peek().is_some() {
         scanner.block_tag();
     }
     used.extend(scanner.names);
+    !scanner.is_too_deep
 }
 
 fn block_content(text: &str) -> String {
@@ -86,6 +92,10 @@ struct Scanner<'t> {
     markdown: bool,
     indents: Indents,
     names: Vec<String>,
+    no_tag_at: HashSet<usize>,
+    comment_is_open: bool,
+    depth: u32,
+    is_too_deep: bool,
 }
 
 impl<'t> Scanner<'t> {
@@ -250,6 +260,10 @@ impl<'t> Scanner<'t> {
 
     fn html(&mut self) {
         let (at, known) = (self.at, self.names.len());
+        if self.no_tag_at.contains(&at) {
+            self.at += 1;
+            return;
+        }
         if self.eat("<![CDATA[") {
             if !self.skip_past("]]>") {
                 self.skip_rest();
@@ -257,16 +271,18 @@ impl<'t> Scanner<'t> {
             return;
         }
         let skipped = if self.eat("<!--") {
-            self.skip_past("-->")
+            self.comment_is_open = self.comment_is_open || !self.skip_past("-->");
+            !self.comment_is_open
         } else if self.eat("<!DOCTYPE") {
             self.skip_past(">")
         } else {
             self.at += 1;
             self.start_tag()
         };
-        if !skipped {
+        if !skipped && !self.is_too_deep {
             self.names.truncate(known);
             self.at = at + 1;
+            self.no_tag_at.insert(at);
         }
     }
 
@@ -313,6 +329,17 @@ impl<'t> Scanner<'t> {
     }
 
     fn inline_tag(&mut self) {
+        if self.depth >= MAX_DEPTH {
+            self.is_too_deep = true;
+            self.skip_rest();
+            return;
+        }
+        self.depth += 1;
+        self.tag_in_braces();
+        self.depth -= 1;
+    }
+
+    fn tag_in_braces(&mut self) {
         self.at += 2;
         let known = self.names.len();
         match self.tag_name() {

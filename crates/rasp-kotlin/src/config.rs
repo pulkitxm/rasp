@@ -407,7 +407,7 @@ fn numeric_range(choice: &[char]) -> Option<(i32, i32)> {
 }
 
 fn escape_to_regex(character: char, out: &mut String) {
-    if character.is_ascii_punctuation() && character != '_' && character != '-' {
+    if character.is_ascii_punctuation() && !matches!(character, '_' | '-' | '<' | '>') {
         out.push('\\');
     }
     out.push(character);
@@ -420,15 +420,30 @@ struct GlobWriter<'a> {
     matching: bool,
     escaped: bool,
     in_brackets: bool,
+    slash: Option<(usize, Result<usize, usize>)>,
+    comma: Option<(usize, Result<usize, usize>)>,
 }
 
 impl GlobWriter<'_> {
+    fn find(
+        &self,
+        known: Option<(usize, Result<usize, usize>)>,
+        needle: char,
+        stop: char,
+    ) -> (usize, Result<usize, usize>) {
+        known
+            .filter(|(from, Ok(end) | Err(end))| (*from..=*end).contains(&self.at))
+            .unwrap_or_else(|| (self.at, find_char(needle, stop, self.pattern, self.at)))
+    }
+
     fn peek(&self, offset: usize) -> Option<char> {
         self.pattern.get(self.at + offset).copied()
     }
 
     fn open_bracket(&mut self, out: &mut String) {
-        let seen_slash = find_char('/', ']', self.pattern, self.at).is_ok();
+        let slash = self.find(self.slash, '/', ']');
+        self.slash = Some(slash);
+        let seen_slash = slash.1.is_ok();
         if seen_slash || self.escaped {
             out.push_str("\\[");
         } else if matches!(self.peek(0), Some('!' | '^')) {
@@ -441,7 +456,9 @@ impl GlobWriter<'_> {
     }
 
     fn open_brace(&mut self, ranges: &mut Vec<(i32, i32)>, out: &mut String) {
-        let closing = find_char(',', '}', self.pattern, self.at).err();
+        let comma = self.find(self.comma, ',', '}');
+        self.comma = Some(comma);
+        let closing = comma.1.err();
         let only_choice = closing
             .filter(|end| *end < self.pattern.len())
             .and_then(|end| self.pattern.get(self.at..end));
@@ -519,6 +536,8 @@ fn glob_to_regex(pattern: &[char], ranges: &mut Vec<(i32, i32)>, out: &mut Strin
         matching: matching_braces(pattern),
         escaped: false,
         in_brackets: false,
+        slash: None,
+        comma: None,
     };
     while let Some(current) = writer.peek(0) {
         writer.at += 1;
@@ -797,5 +816,35 @@ impl Loader {
             }
         }
         Ok(Config::from_properties(properties))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Glob;
+
+    #[test]
+    fn angle_brackets_in_a_section_are_plain_characters() {
+        assert!(Glob::new("<A>.kt").matches("<A>.kt"));
+        assert!(!Glob::new("<A>.kt").matches("A.kt"));
+    }
+
+    #[test]
+    fn a_section_of_opening_brackets_is_read_once() {
+        let started = std::time::Instant::now();
+        for pattern in ["{", "[", "{a", "[{"] {
+            assert!(!Glob::new(&pattern.repeat(100_000)).matches("A.kt"));
+        }
+        for (pattern, path, is_match) in [
+            ("{a,b}.kt", "b.kt", true),
+            ("{a}.kt", "{a}.kt", true),
+            ("{{a,b},c}.kt", "b.kt", true),
+            ("[ab]{1..3}.kt", "a2.kt", true),
+            ("[ab]{1..3}.kt", "a4.kt", false),
+            ("x[a/b].kt", "x[a/b].kt", true),
+        ] {
+            assert_eq!(Glob::new(pattern).matches(path), is_match, "{pattern}");
+        }
+        assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
     }
 }

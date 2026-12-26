@@ -193,14 +193,18 @@ fn one_statement_per_line(options: &mut Options<'_>) -> Check {
 fn resources_per_line(source: &Source<'_, '_>, found: &mut Found<'_>) {
     for resources in source.all(Kind::Resources) {
         let mut previous = None;
+        let mut is_declared = false;
         for resource in source.children(resources) {
             if source.kind(resource) != Kind::Resource {
-                previous = Some(source.line(resource));
+                if is_declared {
+                    previous = Some(source.line(resource));
+                }
                 continue;
             }
+            is_declared = source.has(resource, Kind::Assign);
             let start = source.leftmost(resource);
             let line = source.file.line(start);
-            if source.has(resource, Kind::Assign) && previous == Some(line) {
+            if is_declared && previous == Some(line) {
                 found.token(start, "Put each resource on its own line");
             }
         }

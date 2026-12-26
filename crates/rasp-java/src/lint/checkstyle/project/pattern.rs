@@ -1,12 +1,28 @@
 mod class;
 mod translate;
 
+use std::cell::Cell;
 use std::sync::OnceLock;
 
 use fancy_regex::{Regex, RegexBuilder};
 use translate::{Flags, Shape, Translated, translate};
 
-const STEPS: usize = 50_000_000;
+const STEPS: usize = 5_000_000;
+
+thread_local! {
+    static HAS_GIVEN_UP: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn gave_up() -> bool {
+    HAS_GIVEN_UP.replace(false)
+}
+
+fn or_give_up<T: Default>(found: Result<T, fancy_regex::Error>) -> T {
+    found.unwrap_or_else(|_| {
+        HAS_GIVEN_UP.set(true);
+        T::default()
+    })
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Pattern(Option<Box<Compiled>>);
@@ -87,10 +103,13 @@ impl Compiled {
     }
 
     fn find(&self, text: &str, from: usize) -> Option<(usize, usize)> {
+        if HAS_GIVEN_UP.get() {
+            return None;
+        }
         let (regex, checks_end) = self.regex(text);
-        let found = regex.find_from_pos(text, from).ok()??;
+        let found = or_give_up(regex.find_from_pos(text, from))?;
         if checks_end && found.end() == text.len() {
-            let found = self.any.find_from_pos(text, from).ok()??;
+            let found = or_give_up(self.any.find_from_pos(text, from))?;
             return Some((found.start(), found.end()));
         }
         Some((found.start(), found.end()))
@@ -142,7 +161,7 @@ impl Pattern {
         });
         whole
             .as_ref()
-            .is_some_and(|whole| whole.is_match(text).unwrap_or(false))
+            .is_some_and(|whole| or_give_up(whole.is_match(text)))
     }
 
     pub fn group_count(&self) -> usize {
@@ -151,7 +170,7 @@ impl Pattern {
     }
 
     pub fn groups<'t>(&self, text: &'t str) -> Option<Vec<Option<&'t str>>> {
-        let captures = self.0.as_ref()?.any.captures(text).ok()??;
+        let captures = or_give_up(self.0.as_ref()?.any.captures(text))?;
         let groups = captures.iter().map(|group| Some(group?.as_str()));
         Some(groups.collect())
     }
@@ -162,7 +181,7 @@ impl Pattern {
 
     pub fn group_from(&self, text: &str, from: usize, group: usize) -> Option<(usize, usize)> {
         let any = &self.0.as_ref()?.any;
-        let captures = any.captures_from_pos(text, from).ok()??;
+        let captures = or_give_up(any.captures_from_pos(text, from))?;
         captures
             .get(group)
             .map(|found| (found.start(), found.end()))

@@ -532,3 +532,25 @@ fn a_name_that_a_config_uses_for_a_file_is_not_only_text() {
         assert!(!text.contains("page.js"), "{config}: {text}");
     }
 }
+
+#[test]
+fn a_build_whose_values_grow_without_end_is_read_in_time() {
+    use std::fmt::Write as _;
+    let mut objects = "const a0 = { x: 'f0.js' };\n".to_owned();
+    let mut lists = "const a0 = ['src/js/app.js'];\n".to_owned();
+    for at in 1..1500 {
+        let before = at - 1;
+        writeln!(objects, "const a{at} = {{ p: a{before}, x: 'f{at}.js' }};").unwrap();
+        writeln!(lists, "const a{at} = [...a{before}, 'f{at}.js'];").unwrap();
+    }
+    let sum = format!("const c = {}z();\n", "z() + ".repeat(6000));
+    let template = format!("const c = {}1{};\n", "`${".repeat(3000), "}`".repeat(3000));
+    let used = "gulp.src('src/js/app.js').pipe(gulp.dest('out'));\n";
+    for text in [objects, lists, sum, template] {
+        let build = format!("{GULP}{text}{used}");
+        let started = std::time::Instant::now();
+        let found = unused(&package("gulp"), &[("gulpfile.js", &build)]);
+        assert_eq!(found, [OLD]);
+        assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+    }
+}

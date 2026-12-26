@@ -133,7 +133,16 @@ impl Reflower<'_, '_> {
                 .all(|c| is_guava_whitespace(c) || c == '+')
     }
 
+    fn is_reflowed(&self, literal: Id) -> bool {
+        let start = self.start(literal);
+        let before = self.replacements.range(..=start).next_back();
+        before.is_some_and(|(_, known)| start < known.range.end)
+    }
+
     fn reflow(&mut self, literal: Id, parents: &[Option<Id>]) {
+        if self.is_reflowed(literal) {
+            return;
+        }
         let mut root = literal;
         while let Some(parent) = parents[root.0 as usize].filter(|id| self.is_concatenation(*id)) {
             root = parent;
@@ -240,15 +249,16 @@ impl Reflow {
         let mut available = signed(self.limit) - signed(self.column) - 2;
         let mut first = self.starts_chain;
         let mut out = String::from("\"");
+        let mut rest: usize = components.iter().map(|component| width(component)).sum();
         while let Some(component) = components.pop_front() {
-            let rest: usize = components.iter().map(|component| width(component)).sum();
-            if signed(rest + width(&component)) <= available {
+            if signed(rest) <= available {
                 available -= signed(self.trailing);
             }
             let mut length = 0;
             let mut next = Some(component);
             while let Some(component) = next {
                 out.push_str(&component);
+                rest -= width(&component);
                 length += signed(width(&component));
                 if component.ends_with("\\n") || component.ends_with("\\r") {
                     break;

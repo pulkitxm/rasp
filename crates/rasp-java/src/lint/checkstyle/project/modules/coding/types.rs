@@ -6,6 +6,18 @@ use super::super::super::options::{Kinds, Options};
 use super::super::super::pattern::Pattern;
 use super::super::super::source::{Found, Source};
 
+const PRIMITIVES: [Kind; 9] = [
+    Kind::LiteralVoid,
+    Kind::LiteralBoolean,
+    Kind::LiteralByte,
+    Kind::LiteralChar,
+    Kind::LiteralShort,
+    Kind::LiteralInt,
+    Kind::LiteralLong,
+    Kind::LiteralFloat,
+    Kind::LiteralDouble,
+];
+
 struct Rule {
     kinds: Kinds,
     names: BTreeSet<String>,
@@ -193,10 +205,16 @@ impl Types<'_, '_, '_> {
     }
 
     fn name(&self, at: Ref, found: &mut Found<'_>) {
-        if !matches!(self.source.kind(at), Kind::Ident | Kind::Dot) {
+        let kind = self.source.kind(at);
+        let is_named = matches!(kind, Kind::Ident | Kind::Dot);
+        if !is_named && !PRIMITIVES.contains(&kind) {
             return;
         }
-        let name = self.source.dotted(at);
+        let name = if is_named {
+            self.source.dotted(at)
+        } else {
+            self.source.text(at).to_owned()
+        };
         if !name.contains('@') && self.is_illegal(&name) {
             let first = self.source.leftmost(at);
             found.token(first, format!("Use another type than `{name}`"));

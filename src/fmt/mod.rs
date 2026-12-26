@@ -669,7 +669,12 @@ impl Failed {
 pub(crate) fn problem(error: &anyhow::Error) -> String {
     error.downcast_ref::<crate::child::Stopped>().map_or_else(
         || format!("{error:#}"),
-        |stopped| format!("{stopped}; raise `[limits]` in rasp.toml if it needs more"),
+        |stopped| {
+            if stopped.is_too_deep() {
+                return stopped.to_string();
+            }
+            format!("{stopped}; raise `[limits]` in rasp.toml if it needs more")
+        },
     )
 }
 

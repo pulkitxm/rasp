@@ -9,7 +9,7 @@ use super::super::xpath::{Match, Query};
 use super::{Place, Subject};
 use crate::token::SyntaxError;
 
-const ON_TOKEN: [&str; 59] = [
+const ON_TOKEN: [&str; 56] = [
     "AbbreviationAsWordInName",
     "ArrayBracketNoWhitespace",
     "ArrayTypeStyle",
@@ -32,7 +32,6 @@ const ON_TOKEN: [&str; 59] = [
     "HiddenField",
     "IllegalImport",
     "IllegalInstantiation",
-    "IllegalToken",
     "ImportOrder",
     "InnerAssignment",
     "InterfaceTypeParameterName",
@@ -43,13 +42,11 @@ const ON_TOKEN: [&str; 59] = [
     "MethodName",
     "MethodTypeParameterName",
     "MissingSwitchDefault",
-    "ModifierOrder",
     "MultilineCommentLeadingAsteriskPresence",
     "NeedBraces",
     "NoWhitespaceAfter",
     "NoWhitespaceBefore",
     "NoWhitespaceBeforeCaseDefaultColon",
-    "OneStatementPerLine",
     "OperatorWrap",
     "PackageName",
     "ParameterAssignment",
@@ -71,7 +68,7 @@ const ON_TOKEN: [&str; 59] = [
     "WhitespaceBeforeEmptyBody",
 ];
 
-const ON_NODE: [&str; 20] = [
+const ON_NODE: [&str; 19] = [
     "ConstructorsDeclarationGrouping",
     "DesignForExtension",
     "EmptyLineSeparator",
@@ -85,7 +82,6 @@ const ON_NODE: [&str; 20] = [
     "LeftCurly",
     "MethodLength",
     "MissingJavadocMethod",
-    "MissingJavadocType",
     "MissingOverride",
     "MultipleVariableDeclarations",
     "NoClone",
@@ -94,11 +90,15 @@ const ON_NODE: [&str; 20] = [
     "VariableDeclarationUsageDistance",
 ];
 
-const ON_ANY: [&str; 6] = [
+const ON_ANY: [&str; 10] = [
     "AnnotationLocation",
     "DeclarationOrder",
     "FinalParameters",
+    "IllegalToken",
     "Indentation",
+    "MissingJavadocType",
+    "ModifierOrder",
+    "OneStatementPerLine",
     "UnnecessaryParentheses",
     "UnusedLocalVariable",
 ];

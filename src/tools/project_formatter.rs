@@ -7,6 +7,7 @@ use regex::{Captures, Regex};
 use super::build_blocks::{
     Block, blocks_where, java_part_of_pom, java_part_of_script, without_strings,
 };
+use super::build_scripts::{applied_by, text_of, with_plugin_ids, with_properties};
 use super::java::{Imports, Steps, Style};
 use super::spotless::{Fence, Settings, in_extension, in_pom, listed, matches_below, matters};
 use crate::fmt::LeftAlone;
@@ -25,7 +26,7 @@ struct JavaSetup {
     fences: Vec<Fence>,
     targets: Option<Globs>,
     excludes: Option<Globs>,
-    unread: BTreeMap<PathBuf, BTreeSet<String>>,
+    unread: BTreeMap<(PathBuf, &'static str), BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -49,6 +50,7 @@ struct Change {
     settings: Settings,
     scope: Scope,
     build: PathBuf,
+    tool: &'static str,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -86,14 +88,14 @@ const OTHER_JAVA: &[(&str, &str)] = &[
         "spring-javaformat",
     ),
     (
-        r"<eclipse>|<artifactId>\s*formatter-maven-plugin\s*<",
+        r"<eclipse\b[^>]*>|<artifactId>\s*formatter-maven-plugin\s*<",
         "the Eclipse formatter",
     ),
 ];
 
 const PRETTIER_JAVA: &str = "prettier-plugin-java";
 const SIGNS: &[&str] = &[
-    "<eclipse>",
+    "<eclipse",
     "JavaFormat",
     "POTLESS",
     "fmt-maven-plugin",
@@ -135,6 +137,22 @@ static AOSP: LazyLock<Regex> = LazyLock::new(|| {
         r#"\baosp\(\)|\bStyle\.AOSP\b|\bstyle\s*[(:=]?\s*["']AOSP["']|(?i)<style>\s*aosp\s*</style>"#,
     )
 });
+static OWN_STEPS: LazyLock<Regex> = LazyLock::new(|| {
+    compile(r"<(skipSortingImports|skipRemovingUnusedImports|skipReflowingLongStrings)>\s*true\s*<")
+});
+static OWN_SCOPE: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r"<(additionalSourceDirectories|filesNamePattern|filesPathPattern|skip|skipSourceDirectory|skipTestSourceDirectory|sourceDirectory|style|testSourceDirectory)>\s*([^<\s]*)",
+    )
+});
+static FMT_PLUGIN: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"<artifactId>\s*fmt-maven-plugin\s*</artifactId>"));
+static GOOGLE_EXTENSION: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"(?:^|[\s.(])googleJavaFormat\s*$"));
+static OWN_FILES: LazyLock<Regex> = LazyLock::new(|| {
+    compile(r"\b(exclude|excludes|include|includes|source)\b\s*(?:[(='\x22\[]|[+]=)")
+});
+static KOTLIN_SCRIPTS: LazyLock<Regex> = LazyLock::new(|| compile(r"\bkotlinGradle\b"));
 static IMPORT_ORDER: LazyLock<Regex> = LazyLock::new(|| compile(r"\bimportOrder(?:File)?\b"));
 static REFLOW_LONG_STRINGS: LazyLock<Regex> = LazyLock::new(|| switched_on("reflowLongStrings"));
 static REORDER_IMPORTS: LazyLock<Regex> = LazyLock::new(|| switched_on("reorderImports"));
@@ -213,8 +231,19 @@ fn google_java_format(text: &str) -> Steps {
     } else {
         Style::Google
     };
+    let skipped: Vec<&str> = OWN_STEPS
+        .captures_iter(text)
+        .filter_map(|found| Some(found.get(1)?.as_str()))
+        .collect();
     let plain = Steps {
         style,
+        imports: if skipped.contains(&"skipSortingImports") {
+            Imports::Kept
+        } else {
+            Imports::Style
+        },
+        remove_unused_imports: !skipped.contains(&"skipRemovingUnusedImports"),
+        reflow_long_strings: !skipped.contains(&"skipReflowingLongStrings"),
         ..Steps::default()
     };
     if !SPOTLESS.is_match(text) {
@@ -260,6 +289,13 @@ fn java_part(path: &Path, text: &str) -> String {
     }
 }
 
+fn is_plugin_source(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ["groovy", "java", "kt"].iter().any(|own| ext == *own))
+        && path.components().any(|part| part.as_os_str() == "main")
+        && text_of(path).is_ok_and(|text| text.contains("SpotlessExtension"))
+}
+
 fn is_script(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
@@ -275,7 +311,7 @@ fn scripts_below(dir: &Path) -> Vec<PathBuf> {
         .build()
         .filter_map(Result::ok)
         .map(ignore::DirEntry::into_path)
-        .filter(|path| is_script(path) && path.is_file())
+        .filter(|path| path.is_file() && (is_script(path) || is_plugin_source(path)))
         .collect()
 }
 
@@ -294,7 +330,7 @@ fn convention_scripts(dir: &Path) -> Vec<PathBuf> {
     let mut names: BTreeSet<String> = ["gradle", "buildSrc"].map(str::to_owned).into();
     for settings in ["settings.gradle", "settings.gradle.kts"] {
         let path = dir.join(settings);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = text_of(&path).unwrap_or_default();
         names.extend(
             INCLUDED_BUILD
                 .captures_iter(&without_comments(&path, &text))
@@ -312,6 +348,20 @@ fn convention_scripts(dir: &Path) -> Vec<PathBuf> {
         .filter(|path| path.is_dir())
         .flat_map(|path| scripts_below(&path))
         .collect()
+}
+
+fn shared_scripts(dir: &Path) -> Vec<PathBuf> {
+    let own = scripts_in(dir);
+    let mut scripts = convention_scripts(dir);
+    for script in &own {
+        let text = text_of(script).unwrap_or_default();
+        for applied in applied_by(dir, &text) {
+            if !scripts.contains(&applied) && !own.contains(&applied) {
+                scripts.push(applied);
+            }
+        }
+    }
+    scripts
 }
 
 impl Scope {
@@ -399,12 +449,45 @@ fn in_spotless_block(block: &Block) -> (Option<Java>, Settings) {
     (formatter, settings)
 }
 
+fn unread_by_the_plugin(pom: &str) -> BTreeSet<String> {
+    let plugins = PLUGIN.find_iter(pom).map(|plugin| plugin.as_str());
+    plugins
+        .filter(|plugin| FMT_PLUGIN.is_match(plugin))
+        .flat_map(|plugin| OWN_SCOPE.captures_iter(plugin))
+        .filter_map(|found| Some((found.get(1)?.as_str(), found.get(2)?.as_str())))
+        .filter(|(name, value)| match *name {
+            "style" => value.contains('$'),
+            "sourceDirectory" => !value.ends_with("src/main/java"),
+            "testSourceDirectory" => !value.ends_with("src/test/java"),
+            _ => *value != "false",
+        })
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
+fn in_own_extension(script: &str) -> Settings {
+    let (blocks, _) = blocks_where(script, |header| GOOGLE_EXTENSION.is_match(header));
+    let names = blocks.iter().flat_map(|block| {
+        let set = OWN_FILES.captures_iter(&block.text);
+        set.filter_map(|found| Some(found.get(1)?.as_str().to_owned()))
+    });
+    Settings {
+        unread: names.collect(),
+        ..Settings::default()
+    }
+}
+
 fn changes_in(path: &Path, text: &str) -> Vec<Change> {
     let change = |formatter: Option<Java>, settings: Settings, scope: Scope| Change {
         formatter,
         settings,
         scope,
         build: path.to_path_buf(),
+        tool: if text.contains("potless") {
+            "Spotless"
+        } else {
+            "google-java-format"
+        },
     };
     if text.contains(PRETTIER_JAVA) {
         let tool = Some(Java::Other(PRETTIER_JAVA));
@@ -422,7 +505,9 @@ fn changes_in(path: &Path, text: &str) -> Vec<Change> {
         } else {
             part.into()
         };
-        return vec![change(java_formatter(&part), in_pom(text), Scope::All)];
+        let mut settings = in_pom(text);
+        settings.unread.extend(unread_by_the_plugin(text));
+        return vec![change(java_formatter(&part), settings, Scope::All)];
     }
     let (blocks, outside) = blocks_where(&part, |header| SPOTLESS_BLOCK.is_match(header));
     let elsewhere = java_formatter(&outside);
@@ -430,7 +515,7 @@ fn changes_in(path: &Path, text: &str) -> Vec<Change> {
         let settings = if elsewhere.is_some() && part.contains("spotless") {
             in_extension(&part)
         } else {
-            Settings::default()
+            in_own_extension(&outside)
         };
         return vec![change(elsewhere, settings, Scope::of_script(text))];
     }
@@ -482,6 +567,15 @@ impl Change {
     }
 }
 
+fn sets_up_ktfmt(text: &str, is_pom: bool) -> bool {
+    if is_pom {
+        return KTFMT.is_match(text);
+    }
+    let text = super::build_blocks::without_comments(text);
+    let (_, text) = blocks_where(&text, |header| KOTLIN_SCRIPTS.is_match(header));
+    KTFMT.is_match(&text)
+}
+
 fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
     let strongest = |changes: &[Change]| {
         changes
@@ -494,14 +588,26 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
     let mut found: Vec<Vec<Change>> = Vec::new();
     let mut chosen = 0;
     for path in scripts {
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
+        let text = match text_of(&path) {
+            Ok(text) => without_comments(&path, &text),
+            Err(error) => {
+                note(&path, |build| {
+                    format!(
+                        "could not read {build}, so what it sets up for a formatter does not count: {error}"
+                    )
+                });
+                continue;
+            }
         };
-        let text = without_comments(&path, &text);
-        if ktfmt.is_none() && text.contains("ktfmt") && KTFMT.is_match(&text) {
+        let is_pom = path.extension().is_some_and(|ext| ext == "xml");
+        let text = if is_pom {
+            with_properties(&text)
+        } else {
+            with_plugin_ids(&path, text)
+        };
+        if ktfmt.is_none() && text.contains("ktfmt") && sets_up_ktfmt(&text, is_pom) {
             ktfmt = Some(path.clone());
         }
-        let is_pom = path.extension().is_some_and(|ext| ext == "xml");
         let unread = super::ktlint_options::unread(&text, is_pom);
         if !unread.is_empty() {
             drop(ktlint.insert(path.clone(), unread));
@@ -545,7 +651,7 @@ fn is_applied_by(dir: &Path, script: &Path) -> bool {
         return false;
     };
     scripts_in(dir).iter().any(|path| {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let text = text_of(path).unwrap_or_default();
         let text = super::build_blocks::without_comments(&text);
         let (_, outside) = blocks_where(&text, |header| SHARED.is_match(header));
         outside
@@ -557,8 +663,12 @@ fn is_applied_by(dir: &Path, script: &Path) -> bool {
 fn parent_poms(dir: &Path) -> Vec<PathBuf> {
     let mut poms = Vec::new();
     let mut pom = dir.join("pom.xml");
-    while let Some(parent) = std::fs::read_to_string(&pom).ok().and_then(|text| {
-        let found = RELATIVE_PATH.captures(&text)?.get(1)?.as_str().to_owned();
+    while let Some(parent) = text_of(&pom).ok().and_then(|text| {
+        let found = RELATIVE_PATH
+            .captures(&without_comments(&pom, &text))?
+            .get(1)?
+            .as_str()
+            .to_owned();
         let parent = pom.parent()?.join(found);
         let parent = if parent.is_dir() {
             parent.join("pom.xml")
@@ -637,7 +747,7 @@ fn build_below(known: &mut Build, dir: &Path) {
     if !projects.folders.is_empty() {
         known.projects = Arc::new(projects);
     }
-    let mut conventions = read_scripts(convention_scripts(dir));
+    let mut conventions = read_scripts(shared_scripts(dir));
     for change in &mut conventions.changes {
         if change.scope != Scope::ThisProject || !is_applied_by(dir, &change.build) {
             change.scope = Scope::All;
@@ -764,7 +874,7 @@ pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<S
             let has_crlf = std::cell::LazyCell::new(|| {
                 std::fs::read(path).is_ok_and(|text| memchr::memmem::find(&text, b"\r\n").is_some())
             });
-            for (build, names) in &setup.unread {
+            for ((build, tool), names) in &setup.unread {
                 let mut names = names.clone();
                 names.retain(|name| matters(name, || *has_crlf));
                 if names.is_empty() {
@@ -772,7 +882,7 @@ pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<S
                 }
                 note(build, |build| {
                     format!(
-                        "did not follow {} that {build} sets for Spotless",
+                        "did not follow {} that {build} sets for {tool}",
                         listed(&names)
                     )
                 });
@@ -826,7 +936,7 @@ impl JavaSetup {
         setup.targets = settings.targets.as_ref().map(located).or(setup.targets);
         setup.excludes = settings.excludes.as_ref().map(located).or(setup.excludes);
         if !settings.unread.is_empty() {
-            let build = change.build.clone();
+            let build = (change.build.clone(), change.tool);
             setup
                 .unread
                 .entry(build)
@@ -880,7 +990,7 @@ pub(super) fn modules(root: &Path) -> Modules {
         )
     });
     let is_unclear = |name: &&str| {
-        std::fs::read_to_string(root.join(name)).is_ok_and(|text| {
+        text_of(&root.join(name)).is_ok_and(|text| {
             let text = super::build_blocks::without_comments(&text);
             let rest = INCLUDED_PROJECTS.replace_all(&text, |found: &Captures<'_>| {
                 let names = found.get(0).map_or("", |names| names.as_str());
@@ -904,7 +1014,7 @@ pub(super) fn modules(root: &Path) -> Modules {
 fn included_projects(root: &Path) -> Projects {
     let mut projects = Projects::default();
     for name in ["settings.gradle", "settings.gradle.kts"] {
-        let Ok(text) = std::fs::read_to_string(root.join(name)) else {
+        let Ok(text) = text_of(&root.join(name)) else {
             continue;
         };
         let text = super::build_blocks::without_comments(&text);

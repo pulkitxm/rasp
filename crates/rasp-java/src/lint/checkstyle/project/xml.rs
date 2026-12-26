@@ -82,7 +82,7 @@ impl Module {
                         parent.children.push(module);
                     }
                 }
-                Event::Eof => return None,
+                Event::Eof | Event::GeneralRef(_) => return None,
                 _ => {}
             }
         }

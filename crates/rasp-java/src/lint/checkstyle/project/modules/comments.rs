@@ -25,10 +25,10 @@ fn trailing(options: &mut Options<'_>) -> Check {
     let legal = options.optional_pattern("legalComment");
     Box::new(move |source, found| {
         let file = source.file;
-        for comment in &file.lexed.comments {
+        for comment in file.single_comments(0, u32::MAX) {
             let text = file.text(comment.start, comment.end);
             let has_lines = text.contains(['\n', '\r']);
-            let ends_line = text.starts_with("//") || has_lines || is_last(file, *comment);
+            let ends_line = text.starts_with("//") || has_lines || is_last(file, comment);
             let start = file.line_start(file.line_index(comment.start));
             let before = &file.source[start..comment.start as usize];
             if !ends_line || format.finds(before) {

@@ -198,17 +198,14 @@ fn items(source: &Source<'_, '_>, node: Ref) -> Vec<Item> {
     items
 }
 
-fn comments_before(source: &Source<'_, '_>, at: u32) -> impl Iterator<Item = Item> {
-    let comments = &source.file.lexed.comments;
-    let from = match comments.is_empty() {
+fn comments_before(source: &Source<'_, '_>, at: u32) -> impl Iterator<Item = Item> + use<> {
+    let from = match source.file.lexed.comments.is_empty() {
         true => 0,
         false => source.file.previous(at).map_or(0, |token| token.end),
     };
-    let first = comments.partition_point(|comment| comment.start < from);
-    let last = comments.partition_point(|comment| comment.start < at);
-    let comments = comments.get(first..last).unwrap_or_default();
+    let comments = source.file.single_comments(from, at);
     comments
-        .iter()
+        .into_iter()
         .map(|comment| Item::Comment(comment.start, comment.end))
 }
 

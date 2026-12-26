@@ -29,11 +29,10 @@ impl Document {
             starts: Vec::new(),
         };
         document.push(None, None, (0, 0));
-        let comments = &file.lexed.comments;
         let comments = if has_comments {
-            comments.as_slice()
+            file.single_comments(0, u32::MAX)
         } else {
-            &[]
+            Vec::new()
         };
         let mut open: Vec<(Option<Ref>, u32)> = vec![(None, DOCUMENT)];
         let mut is_written = vec![false; comments.len()];

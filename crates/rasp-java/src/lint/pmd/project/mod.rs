@@ -6,7 +6,7 @@ mod xml;
 use std::collections::BTreeMap;
 
 use super::{File, GROUPS, Violation, suppress};
-use crate::lint::checkstyle::project::{Options, Pattern};
+use crate::lint::checkstyle::project::{Options, Pattern, unquoted};
 use crate::token::SyntaxError;
 use hiding::Hiding;
 use rules::builder;
@@ -247,7 +247,9 @@ impl Config {
         let rule = Rule {
             name: entry.name,
             priority: reference.priority.unwrap_or(original.priority),
-            message: message.filter(|message| !message.contains('{')),
+            message: message
+                .filter(|message| !message.contains('{'))
+                .map(|message| unquoted(&message)),
             hiding: hiding.into_iter().last(),
             places,
             check,
@@ -280,6 +282,7 @@ impl Config {
             }
         }
         let mut all = Vec::new();
+        let mut hidden = Vec::new();
         for (original, rule) in self.rules.values() {
             let mut found = Vec::new();
             if let Some(check) = &rule.check {
@@ -300,15 +303,15 @@ impl Config {
                 let hiding = rule.hiding.as_ref();
                 hiding.is_some_and(|hiding| hiding.is_match(&violation.message))
             };
-            let mut found: Vec<Violation> =
-                found.filter(|violation| !is_hidden(violation)).collect();
+            let (own, mut found): (Vec<Violation>, Vec<Violation>) = found.partition(is_hidden);
+            hidden.extend(own);
             if let Some(places) = rule.places.as_ref().filter(|_| !found.is_empty()) {
                 let hides = places.hides(&file);
-                found.retain(|violation| !hides(violation.start));
+                hidden.extend(found.extract_if(.., |violation| hides(violation.start)));
             }
             all.append(&mut found);
         }
-        suppress::filter(&file, &mut all, self.is_direct);
+        suppress::filter(&file, &mut all, hidden, self.is_direct);
         all.sort();
         all.dedup();
         Ok(all)

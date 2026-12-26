@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use anyhow::Result;
+use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 use rasp_java::lint::checkstyle::project::{self, Known};
@@ -186,6 +187,7 @@ fn elements(text: &str) -> Option<Vec<Element>> {
         let end = usize::try_from(reader.buffer_position()).ok()?;
         match event {
             Event::Eof => return Some(found),
+            Event::GeneralRef(_) => return None,
             Event::Start(tag) => {
                 open.push(Some(found.len()));
                 found.push(element(&tag, &open, start, end));
@@ -207,10 +209,10 @@ fn elements(text: &str) -> Option<Vec<Element>> {
 
 fn element(tag: &BytesStart<'_>, open: &[Option<usize>], start: usize, end: usize) -> Element {
     let attribute = |name: &str| {
-        tag.try_get_attribute(name)
-            .ok()
-            .flatten()
-            .map(|found| found.value.trim().to_owned())
+        let found = tag.try_get_attribute(name).ok().flatten()?;
+        let value = found.normalized_value(XmlVersion::Implicit1_0);
+        let value = value.map_or_else(|_| found.value.to_string(), Cow::into_owned);
+        Some(value.trim().to_owned())
     };
     let parents = open.len().saturating_sub(1);
     Element {
@@ -455,18 +457,24 @@ pub(crate) fn without_java(text: &str, places: &Places<'_>) -> Option<(String, V
 }
 
 fn found(all: &[Element], places: &Places<'_>) -> Option<(usize, Fault)> {
-    let is_ignored = |item: &Element| {
-        std::iter::successors(Some(item), |item| parent(all, item)).any(|module| {
-            let mut properties = all.iter().filter(|item| {
-                item.name == "severity"
-                    && parent(all, item).is_some_and(|owner| owner.start == module.start)
-            });
-            properties.any(|item| item.value.eq_ignore_ascii_case("ignore"))
-        })
-    };
+    let mut is_ignored = vec![false; all.len()];
+    for item in all.iter().filter(|item| item.name == "severity") {
+        if item.value.eq_ignore_ascii_case("ignore")
+            && let Some(owner) = item.parent.and_then(|owner| is_ignored.get_mut(owner))
+        {
+            *owner = true;
+        }
+    }
+    for (at, item) in all.iter().enumerate() {
+        let is_within = item.parent.and_then(|owner| is_ignored.get(owner)) == Some(&true);
+        if let Some(own) = is_ignored.get_mut(at) {
+            *own |= is_within;
+        }
+    }
     let faults = || {
-        let checked = all.iter().enumerate().filter(|(_, item)| !is_ignored(item));
-        checked.filter_map(|(at, item)| Some((at, fault_of(all, item, places)?)))
+        let checked = all.iter().zip(&is_ignored).enumerate();
+        let checked = checked.filter(|(_, (_, is_ignored))| !**is_ignored);
+        checked.filter_map(|(at, (item, _))| Some((at, fault_of(all, item, places)?)))
     };
     let is_move = |(_, fault): &(usize, Fault)| matches!(fault, Fault::WrongParent { .. });
     let mut unset = all
@@ -600,7 +608,7 @@ fn without_token(
     let tag = format!(
         "<property name=\"{}\" value=\"{}\"/>",
         tokens.name,
-        kept.join(",")
+        quick_xml::escape::escape(kept.join(","))
     );
     let (head, tail) = blank.split_at_checked(tokens.start)?;
     let note = LeftOut {
@@ -713,6 +721,37 @@ mod tests {
         let (text, notes) = repaired(&GONE.repeat(300));
         assert_eq!(text, "<module name=\"Checker\"></module>");
         assert_eq!(notes.len(), 300);
+    }
+
+    #[test]
+    fn many_outdated_rules_among_many_good_ones_are_left_out() {
+        let nested = format!(
+            "{}{}",
+            "<module name=\"Gone\">".repeat(300),
+            "</module>".repeat(300)
+        );
+        let good = "<module name=\"NewlineAtEndOfFile\"/>".repeat(1000);
+        for rules in [nested, format!("{good}{}", GONE.repeat(300))] {
+            let started = std::time::Instant::now();
+            let (text, _) = repaired(&rules);
+            assert!(!text.contains("Gone") && !text.contains(GONE), "{text}");
+            assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+        }
+    }
+
+    #[test]
+    fn an_entity_in_a_value_is_read_and_one_between_rules_is_not_repaired() {
+        let rule = r#"<module name="WhitespaceAfter"><property name="tokens" value="COMMA,&#10;SEMI,NOPE"/></module>"#;
+        let (text, notes) = repaired(&format!("<module name=\"TreeWalker\">{rule}</module>"));
+        assert!(text.contains("value=\"COMMA,SEMI\""), "{text}");
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        let places = Places {
+            folder: Path::new("rules"),
+            value: &|_| None,
+            has_file: &|_| true,
+        };
+        let text = format!("<module name=\"Checker\">&more;{GONE}</module>");
+        assert!(without_java(&text, &places).is_none());
     }
 
     #[test]

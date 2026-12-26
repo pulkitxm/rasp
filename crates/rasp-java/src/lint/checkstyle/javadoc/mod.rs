@@ -38,12 +38,12 @@ impl Docs {
         let mut valid = vec![false; comments.len()];
         let mut lines = HashSet::new();
         for (id, node) in file.nodes() {
-            if let Some(index) = by_start.get(&node.start)
+            if let Some(index) = by_start.get(&start_of(file, id, node.start))
                 && is_documented(file, id)
                 && !is_detached(file, id, *index)
             {
                 valid[*index] = true;
-                lines.insert(file.line(node.start));
+                lines.insert(file.line(start_of(file, id, node.start)));
                 lines.extend(comments.get(*index).map(|comment| file.line(comment.start)));
             }
         }
@@ -77,13 +77,21 @@ impl Docs {
     fn targets(&self, file: &File<'_>) -> Vec<(usize, Id)> {
         let mut targets: Vec<(usize, Id)> = file
             .nodes()
-            .filter_map(|(id, node)| Some((self.before(node.start)?, id)))
+            .filter_map(|(id, node)| Some((self.before(start_of(file, id, node.start))?, id)))
             .filter(|(index, id)| self.is_valid(*index) && is_documented(file, *id))
             .collect();
         targets.sort_unstable();
         targets.dedup_by_key(|(index, _)| *index);
         targets
     }
+}
+
+fn start_of(file: &File<'_>, id: Id, start: u32) -> u32 {
+    file.previous(start)
+        .filter(|open| {
+            matches!(file.data(id), Data::Module { .. }) && file.token_text(*open) == "open"
+        })
+        .map_or(start, |open| open.start)
 }
 
 fn is_documented(file: &File<'_>, id: Id) -> bool {

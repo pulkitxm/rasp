@@ -9,6 +9,9 @@ pub(super) fn build(options: &mut Options<'_>) -> Check {
     let is_illegal = options.flag("illegalPattern", false);
     let ignores_comments = options.flag("ignoreComments", false);
     let errors = options.number("errorLimit", 100);
+    if errors == 0 {
+        options.refuse("errorLimit");
+    }
     let duplicates = match options.given("duplicateLimit").map(str::trim) {
         None => None,
         Some(text) if text.starts_with('-') && text[1..].parse::<usize>().is_ok() => None,

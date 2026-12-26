@@ -225,7 +225,11 @@ fn close_of(source: &Source<'_, '_>, at: Ref, kinds: &Kinds) -> Option<Close> {
         }
         _ => None,
     };
-    if switch.is_some_and(|switch| !is_statement(source, switch)) {
+    if switch.is_some_and(|switch| {
+        !is_statement(source, switch)
+            || std::iter::successors(Some(switch), |at| source.parent(*at))
+                .any(|at| source.kind(at) == Kind::Expr)
+    }) {
         return None;
     }
     let close = match kind {

@@ -6,6 +6,7 @@ use regex::Regex;
 
 use super::Found;
 use super::build_blocks::{parts, without_comments, without_strings};
+use super::build_scripts::text_of;
 use super::checkstyle_config::gradle_files;
 use super::java::Engine;
 use super::plugin_pom::{self, Pom};
@@ -431,7 +432,7 @@ fn gradle(root: &Path, plugin: &Plugin) -> Options {
     let scripts: Vec<(PathBuf, String)> = gradle_files(root)
         .into_iter()
         .filter_map(|build| {
-            let text = std::fs::read_to_string(&build).ok()?;
+            let text = text_of(&build).ok()?;
             Some((build, text))
         })
         .collect();
@@ -494,7 +495,7 @@ impl Scope {
 fn has_modules(root: &Path) -> bool {
     ["settings.gradle", "settings.gradle.kts"]
         .iter()
-        .filter_map(|name| std::fs::read_to_string(root.join(name)).ok())
+        .filter_map(|name| text_of(&root.join(name)).ok())
         .any(|text| INCLUDES.is_match(&without_comments(&text)))
 }
 
@@ -838,7 +839,7 @@ fn read_module(root: &Path, build: &Path, plugin: &Plugin) -> Module {
             unread: names(&unread),
         };
     }
-    let Ok(text) = std::fs::read_to_string(build) else {
+    let Ok(text) = text_of(build) else {
         return Module::default();
     };
     if !plugin.is_in(&text) {

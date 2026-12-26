@@ -3,7 +3,7 @@ use super::pmd::types::{Cell, Types};
 use crate::ast::{Ast, Data, Id, Node};
 use crate::lexer::lex;
 use crate::parser::parse_with;
-use crate::token::{Lexed, SyntaxError, Token, TokenKind};
+use crate::token::{Comment, Lexed, SyntaxError, Token, TokenKind};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -26,6 +26,8 @@ pub struct File<'s> {
     parents: Vec<Option<Id>>,
     lines: Vec<usize>,
     plain: Vec<bool>,
+    counted: std::cell::Cell<(usize, usize)>,
+    measured: std::cell::Cell<(usize, usize)>,
     types: Cell<'s>,
     pub(super) hiding: Rc<RefCell<BTreeSet<Id>>>,
     pub tab_width: usize,
@@ -66,6 +68,8 @@ impl<'s> File<'s> {
             parents,
             lines,
             plain,
+            counted: std::cell::Cell::default(),
+            measured: std::cell::Cell::default(),
             types: Cell::default(),
             hiding: Rc::default(),
             tab_width: TAB_WIDTH,
@@ -131,15 +135,38 @@ impl<'s> File<'s> {
         if self.plain[index] {
             return u32::try_from(at as usize - start + 1).unwrap_or(u32::MAX);
         }
-        let mut column = 0;
-        for c in self.source[start..at as usize].chars() {
+        let at = at as usize;
+        let (from, mut column) = match self.counted.get() {
+            (from, column) if (start + 1..=at).contains(&from) => (from, column),
+            _ => (start, 0),
+        };
+        for c in self.source[from..at].chars() {
             column = if c == '\t' {
                 (column / self.tab_width + 1) * self.tab_width
             } else {
                 column + c.len_utf16()
             };
         }
+        self.counted.set((at, column));
         u32::try_from(column + 1).unwrap_or(u32::MAX)
+    }
+
+    pub fn units(&self, index: usize, at: u32) -> usize {
+        let (start, at) = (self.lines[index], at as usize);
+        if self.plain[index] {
+            return at - start;
+        }
+        let (from, before) = match self.measured.get() {
+            (from, units) if (start + 1..=at).contains(&from) => (from, units),
+            _ => (start, 0),
+        };
+        let units = before
+            + self.source[from..at]
+                .chars()
+                .map(char::len_utf16)
+                .sum::<usize>();
+        self.measured.set((at, units));
+        units
     }
 
     pub fn token_column(&self, at: u32) -> u32 {
@@ -149,6 +176,9 @@ impl<'s> File<'s> {
             return self.column(at);
         }
         let mut left = before.chars().count();
+        if !before.contains('\t') {
+            return u32::try_from(left + 1).unwrap_or(u32::MAX);
+        }
         let mut column = 0;
         for c in before.chars() {
             if left == 0 {
@@ -230,16 +260,42 @@ impl<'s> File<'s> {
     pub fn finding(&self, rule: &'static str, at: u32, message: String) -> Finding {
         Finding {
             line: self.line(at),
-            column: Some(self.column(at)),
+            column: Some(self.token_column(at)),
             rule,
             message,
         }
     }
 
     pub fn token_finding(&self, rule: &'static str, at: u32, message: String) -> Finding {
-        Finding {
-            column: Some(self.token_column(at)),
-            ..self.finding(rule, at, message)
+        self.finding(rule, at, message)
+    }
+
+    pub fn single_comments(&self, start: u32, end: u32) -> Vec<Comment> {
+        let comments = &self.lexed.comments;
+        let first = comments.partition_point(|comment| comment.start < start);
+        let last = comments.partition_point(|comment| comment.start < end);
+        let mut single = Vec::with_capacity(last.saturating_sub(first));
+        for comment in comments.get(first..last).unwrap_or_default() {
+            if !self.text(comment.start, comment.end).starts_with("///") {
+                single.push(*comment);
+                continue;
+            }
+            let (from, to) = (self.line_index(comment.start), self.line_index(comment.end));
+            for index in from..=to {
+                let line = self.line_start(index);
+                let text = self.line_text(index);
+                let blank = if index == from {
+                    comment.start as usize - line
+                } else {
+                    text.len() - text.trim_start().len()
+                };
+                let end = (line + text.len()).min(comment.end as usize);
+                single.push(Comment {
+                    start: u32::try_from(line + blank).unwrap_or(u32::MAX),
+                    end: u32::try_from(end).unwrap_or(u32::MAX),
+                });
+            }
         }
+        single
     }
 }

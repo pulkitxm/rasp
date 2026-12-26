@@ -79,7 +79,7 @@ pub(super) fn return_count(options: &mut Options<'_>) -> Check {
             if let Some(owner) = owner.filter(|_| kind == Kind::LiteralReturn) {
                 let returns = &mut owners[owner];
                 returns.count += 1;
-                returns.is_empty = !source.has(at, Kind::Expr);
+                returns.is_empty = source.is(source.first(at), Kind::Semi);
             }
             let first = open.len();
             open.extend(source.children(at).map(|child| (child, owner)));

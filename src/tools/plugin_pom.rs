@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 
+use super::build_scripts::text_of;
 use super::checkstyle_config::maven_value;
 
 #[derive(Debug, Default)]
@@ -38,7 +39,7 @@ impl Pom {
         artifact: &str,
         known: &[(&str, &str)],
     ) -> Option<Self> {
-        let text = std::fs::read_to_string(path).ok()?;
+        let text = text_of(path).ok()?;
         let is_set = |(name, _): &(&str, &str)| text.contains(&format!("<{name}>"));
         if !text.contains(artifact) && !known.iter().any(is_set) {
             return None;
@@ -149,7 +150,7 @@ pub(super) fn parents(pom: &Path) -> Vec<PathBuf> {
 }
 
 fn parent(pom: &Path) -> Option<PathBuf> {
-    let known = lineage(&std::fs::read_to_string(pom).ok()?)?;
+    let known = lineage(&text_of(pom).ok()?)?;
     let name = known.get("project/parent/artifactId")?;
     let path = known
         .get("project/parent/relativePath")
@@ -162,7 +163,7 @@ fn parent(pom: &Path) -> Option<PathBuf> {
     } else {
         path
     };
-    let found = lineage(&std::fs::read_to_string(&path).ok()?)?;
+    let found = lineage(&text_of(&path).ok()?)?;
     let group = found
         .get("project/groupId")
         .or_else(|| found.get("project/parent/groupId"));

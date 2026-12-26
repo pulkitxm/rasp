@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use crate::lexer::lex;
 use crate::literal::{string_value, text_block_value};
+use crate::text::{is_guava_whitespace, is_java_whitespace};
 use crate::token::{Keyword, Lexed, SyntaxError, TokenKind};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -278,7 +279,7 @@ fn words(comment: &str) -> String {
             rest = &rest[end..];
             continue;
         }
-        if c <= ' ' || matches!(c, '/' | '*') {
+        if c <= ' ' || is_guava_whitespace(c) || is_java_whitespace(c) || matches!(c, '/' | '*') {
             out.push(' ');
         } else if !(is_markdown && c == '>') {
             out.push(c);
@@ -286,6 +287,27 @@ fn words(comment: &str) -> String {
         rest = &rest[c.len_utf8()..];
     }
     out
+}
+
+fn same_comments(old: &[(usize, String)], new: &[(usize, String)]) -> bool {
+    old.len() == new.len()
+        && old.iter().zip(new).all(|((old_place, old), (place, new))| {
+            old_place == place && (old == new || closes_a_fence(old, new))
+        })
+}
+
+fn closes_a_fence(old: &str, new: &str) -> bool {
+    let same = old.bytes().zip(new.bytes());
+    let same = same.take_while(|(old, new)| old == new).count();
+    let Some((end, rest)) = old.get(same..).zip(new.get(same..)) else {
+        return false;
+    };
+    let Some(added) = rest.strip_suffix(end) else {
+        return false;
+    };
+    added.len() >= 3
+        && (added.bytes().all(|byte| byte == b'`') || added.bytes().all(|byte| byte == b'~'))
+        && old.contains(added)
 }
 
 fn tag_end(text: &str, names: &[&str]) -> Option<usize> {
@@ -305,7 +327,8 @@ pub fn same_meaning(before: &str, after: &str) -> Result<(), SyntaxError> {
     let is_known = |name: &String| old.imports.contains(name);
     let problem = if old.items != new.items || !new.imports.iter().all(is_known) {
         "formatting would change the code, so the file is left as it is"
-    } else if old.comments != new.comments || !same_header(&old.header, &new.header) {
+    } else if !same_comments(&old.comments, &new.comments) || !same_header(&old.header, &new.header)
+    {
         "formatting would change a comment, so the file is left as it is"
     } else {
         return Ok(());
@@ -356,6 +379,11 @@ mod tests {
                 "class C { int a; static int b; }",
             ),
             ("@A(1) class C {}", "@A class C {}"),
+            ("/// a\nclass C {}", "/// a\n/// ```\nclass C {}"),
+            (
+                "/// ```\n/// a\nclass C {}",
+                "/// ```\n/// a\n/// ~~~\nclass C {}",
+            ),
         ] {
             assert!(same_meaning(before, after).is_err(), "{before}");
         }

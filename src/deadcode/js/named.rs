@@ -1,4 +1,4 @@
-use std::cell::{LazyCell, RefCell};
+use std::cell::{Cell, LazyCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
@@ -93,6 +93,7 @@ pub(super) struct Named {
     package: serde_json::Value,
     place: Place,
     uses: Uses,
+    steps: Cell<usize>,
 }
 
 const LEFT_OUT: &[&str] = &[
@@ -168,6 +169,10 @@ const ENTRIES: &[&str] = &["entries", "entry", "entryPoints", "input"];
 const ADDS_ENTRY: &[&str] = &["addEntry", "addStyleEntry"];
 
 const LONGEST_PATH: usize = 4096;
+
+const MOST_STEPS: usize = 2_000_000;
+
+const STEPS_FOR_A_COPY: usize = 4;
 
 const TASKS: &str = "<%";
 
@@ -340,6 +345,9 @@ impl Constants {
     fn helper(&mut self, name: &str, params: &FormalParameters<'_>, body: &Expression<'_>) {
         let rest = params.rest.as_ref().map(|rest| &rest.rest.argument);
         let names = params.items.iter().map(|param| &param.pattern).chain(rest);
+        if !self.0.may_copy(self.0.values.len()) {
+            return;
+        }
         let before = self.0.values.clone();
         for (at, name) in names.enumerate() {
             if let Some(name) = name.get_identifier_name() {
@@ -665,6 +673,19 @@ fn step_name<'a>(step: &'a Expression<'_>) -> Option<&'a str> {
 }
 
 impl Named {
+    pub(super) const fn is_whole(&self) -> bool {
+        self.steps.get() <= MOST_STEPS
+    }
+
+    fn may_take(&self, steps: usize) -> bool {
+        self.steps.set(self.steps.get().saturating_add(steps));
+        self.is_whole()
+    }
+
+    fn may_copy(&self, names: usize) -> bool {
+        self.may_take((names + 1).saturating_mul(STEPS_FOR_A_COPY))
+    }
+
     fn static_path(&self, expression: &Expression<'_>) -> Option<String> {
         self.spelled(expression, false)
             .filter(|path| path.len() <= LONGEST_PATH)
@@ -678,7 +699,7 @@ impl Named {
 
     fn part(&self, expression: &Expression<'_>, is_loose: bool) -> Option<String> {
         self.spelled(expression, is_loose)
-            .filter(|path| path.len() <= LONGEST_PATH)
+            .filter(|path| path.len() <= LONGEST_PATH && self.may_take(path.len() >> 6))
             .or_else(|| is_loose.then(|| "*".to_owned()))
     }
 
@@ -740,6 +761,9 @@ impl Named {
     }
 
     fn spelled(&self, expression: &Expression<'_>, is_loose: bool) -> Option<String> {
+        if !self.may_take(1) && !matches!(expression, Expression::StringLiteral(_)) {
+            return None;
+        }
         match expression.get_inner_expression() {
             Expression::StringLiteral(name) => self.filled_in(&text(name.value)),
             Expression::Identifier(name) if name.name == "__dirname" => Some(String::new()),
@@ -1031,13 +1055,17 @@ impl Named {
             && let Some((shorter, _)) = outer.rsplit_once('.')
         {
             outer = shorter;
-            let value = self.next.entry(outer.to_owned()).or_default();
+            let value = Rc::clone(self.next.entry(outer.to_owned()).or_default());
             let mut value = value.borrow_mut();
             for group in &groups.list {
-                value.groups.add(group.clone());
+                if self.may_copy(group.names.len()) {
+                    value.groups.add(group.clone());
+                }
             }
             for group in &entries.list {
-                value.entries.add(group.clone());
+                if self.may_copy(group.names.len()) {
+                    value.entries.add(group.clone());
+                }
             }
         }
         if let Some(known) = self.next.get(name) {
@@ -1097,6 +1125,9 @@ impl Named {
             &value.groups
         };
         for group in &groups.list {
+            if !self.may_copy(group.names.len()) {
+                break;
+            }
             self.add(group);
         }
     }
@@ -1244,7 +1275,9 @@ impl Named {
         }
         let value = self.value(&self.known(element)?)?;
         match value.borrow().groups.list.as_slice() {
-            [group] if group.folder.is_none() => Some(group.names.clone()),
+            [group] if group.folder.is_none() && self.may_copy(group.names.len()) => {
+                Some(group.names.clone())
+            }
             _ => None,
         }
     }

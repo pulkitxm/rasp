@@ -79,9 +79,19 @@ fn must_touch_next(sheet: &Sheet<'_, '_>, index: usize, nested: bool) -> bool {
         TokenKind::Identifier | TokenKind::Keyword(Keyword::New) => {
             sheet.has(index, Marks::EXPLICIT_ARGUMENTS)
         }
-        TokenKind::Operator => nested && sheet.file.token_text(next).starts_with('>'),
+        TokenKind::Operator if nested => {
+            let text = sheet.file.token_text(next);
+            text.starts_with('>') || text == "&" && is_far(sheet, index, next)
+        }
         _ => false,
     }
+}
+
+fn is_far(sheet: &Sheet<'_, '_>, index: usize, next: Token) -> bool {
+    let file = sheet.file;
+    sheet.token(index).is_some_and(|token| {
+        next.start - token.end > 1 && file.line(token.start) == file.line(next.start)
+    })
 }
 
 fn may_touch_next(sheet: &Sheet<'_, '_>, index: usize, token: Token) -> bool {

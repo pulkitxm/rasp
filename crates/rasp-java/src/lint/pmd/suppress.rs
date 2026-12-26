@@ -1,4 +1,5 @@
 use super::report::{Span, end_place, place};
+use super::types::Constant;
 use super::typing::is_exactly;
 use super::{File, Violation, comments, literal, tree};
 use crate::ast::{BinaryOp, Data, Id, LiteralKind};
@@ -47,12 +48,20 @@ struct Used {
     parts: BTreeSet<Id>,
 }
 
-pub(super) fn filter(file: &File<'_>, found: &mut Vec<Violation>, is_direct: bool) {
+pub(super) fn filter(
+    file: &File<'_>,
+    found: &mut Vec<Violation>,
+    mut hidden: Vec<Violation>,
+    is_direct: bool,
+) {
     let wanted = found
         .iter()
         .position(|violation| violation.rule == unnecessary::RULE)
         .map(|at| found.remove(at));
-    let used = hide(file, found, is_direct);
+    let mut used = hide(file, found, is_direct);
+    let mut more = hide(file, &mut hidden, is_direct);
+    used.lines.append(&mut more.lines);
+    used.parts.append(&mut more.parts);
     if let Some(wanted) = wanted {
         unnecessary::report_unused(file, &used, wanted.priority, found);
     }
@@ -230,6 +239,7 @@ fn declarations<'f>(file: &'f File<'_>) -> impl Iterator<Item = (Id, bool, &'f [
         Data::Package { annotations, .. } | Data::Module { annotations, .. } => {
             Some((id, true, annotations.as_slice()))
         }
+        Data::TypeParameter { annotations, .. } => Some((id, false, annotations.as_slice())),
         Data::Class(_) => Some((id, tree::is_top_level(file, id), declared(file, id))),
         Data::Method(_) | Data::Variable(_) => Some((id, false, declared(file, id))),
         _ => None,
@@ -337,6 +347,13 @@ fn constant(file: &File<'_>, id: Id) -> Option<String> {
                 text.push_str(&constant(file, part)?);
             }
             Some(text)
+        }
+        Data::Identifier { .. } | Data::MemberSelect { .. } => {
+            let folded = file.types().constant(id);
+            match folded.filter(|folded| folded.is_constant)?.value {
+                Constant::Text(text) => Some(text.to_string()),
+                _ => None,
+            }
         }
         _ => None,
     }

@@ -63,9 +63,14 @@ pub(super) fn default_comes_last(options: &mut Options<'_>) -> Check {
     })
 }
 
+const NAMES_OF_TOKENS: [&str; 6] = ["", "CASE_GROUP", "ELIST", "EXPR", "SLIST", "case"];
+
 pub(super) fn fall_through(options: &mut Options<'_>) -> Check {
     let checks_last = options.flag("checkLastCaseGroup", false);
     let relief = options.pattern("reliefPattern", "falls?[ -]?thr(u|ough)");
+    if NAMES_OF_TOKENS.iter().any(|name| relief.finds(name)) {
+        options.refuse("reliefPattern");
+    }
     Box::new(move |source, found| {
         found.append(|findings| {
             let relieves = |text: &str| relief.finds(text);

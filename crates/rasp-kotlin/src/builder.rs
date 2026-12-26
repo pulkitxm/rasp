@@ -1,12 +1,13 @@
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::budget::{Budget, Limit};
 use crate::kind::{
-    BLOCK, BLOCK_COMMENT, COLON, COMMENTS, CONSTRUCTOR_DELEGATION_CALL,
+    ARROW, BLOCK, BLOCK_COMMENT, COLON, COMMENTS, CONSTRUCTOR_DELEGATION_CALL,
     CONSTRUCTOR_DELEGATION_REFERENCE, DANGLING_NEWLINE, DOT, ELVIS, EOF, EOL_COMMENT,
     ERROR_ELEMENT, ERROR_SAFE_ACCESS, EXCL, EXCLEXCL, IDENTIFIER, KDOC, Kind, KindSet,
-    LAMBDA_EXPRESSION, LBRACE, OR, QUEST, RBRACE, SAFE_ACCESS, SHEBANG_COMMENT, WHITE_SPACE,
+    LAMBDA_EXPRESSION, LBRACE, LPAR, OR, QUEST, RBRACE, RPAR, SAFE_ACCESS, SHEBANG_COMMENT,
+    WHITE_SPACE,
 };
 use crate::lexer::{Tokens, lex, offset};
 use crate::tree::{Node, Tree};
@@ -18,6 +19,25 @@ const FREE_STEPS: u64 = 8_000_000;
 const STEPS_PER_TOKEN: u64 = 100;
 
 const JOINED: KindSet = KindSet::new(&[SAFE_ACCESS, ERROR_SAFE_ACCESS, ELVIS, EXCLEXCL]);
+
+fn lists_before_arrows(kinds: &[Kind]) -> HashSet<usize> {
+    let mut found = HashSet::new();
+    let mut open = Vec::new();
+    let mut closed = None;
+    for (index, kind) in kinds.iter().enumerate() {
+        if *kind == WHITE_SPACE || COMMENTS.contains(*kind) {
+            continue;
+        }
+        if *kind == ARROW {
+            found.extend(closed);
+        }
+        closed = if *kind == RPAR { open.pop() } else { None };
+        if *kind == LPAR {
+            open.push(index);
+        }
+    }
+    found
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Binder {
@@ -77,6 +97,7 @@ pub struct Builder<'a> {
     pub tokens: Tokens,
     original: Vec<Kind>,
     remapped: BTreeSet<usize>,
+    before_arrow: Option<HashSet<usize>>,
     events: Vec<Event>,
     messages: Vec<&'static str>,
     head: u32,
@@ -128,6 +149,7 @@ impl<'a> Builder<'a> {
             tokens: Tokens::default(),
             original: Vec::new(),
             remapped: BTreeSet::new(),
+            before_arrow: None,
             events: Vec::new(),
             messages: Vec::new(),
             head: NONE,
@@ -149,6 +171,7 @@ impl<'a> Builder<'a> {
         self.original.clear();
         self.original.extend_from_slice(&self.tokens.kinds);
         self.remapped.clear();
+        self.before_arrow = None;
         self.budget = FREE_STEPS + STEPS_PER_TOKEN * self.tokens.len() as u64;
         self.failed.set(false);
         self.events.clear();
@@ -307,6 +330,14 @@ impl<'a> Builder<'a> {
 
     fn joins(&self) -> bool {
         self.joining.last().copied().unwrap_or(false)
+    }
+
+    pub fn is_list_before_arrow(&mut self) -> bool {
+        let kinds = &self.tokens.kinds;
+        let lists = self
+            .before_arrow
+            .get_or_insert_with(|| lists_before_arrows(kinds));
+        self.limit.is_none() && lists.contains(&self.current)
     }
 
     pub fn raw_forward(&self, steps: usize) -> Kind {

@@ -72,6 +72,7 @@ impl<'s> Parser<'s, '_> {
 
     fn binary(&mut self, minimum: u8) -> Parse<Id> {
         let mut left = self.unary()?;
+        let mut links = 0;
         loop {
             match self.tag() {
                 Tag::Binary(op) if precedence(op) >= minimum => {
@@ -81,6 +82,7 @@ impl<'s> Parser<'s, '_> {
                     left = self.node(start, Data::Binary { op, left, right });
                 }
                 Tag::Key(Keyword::InstanceOf) if minimum <= RELATIONAL => {
+                    self.link(&mut links)?;
                     self.advance();
                     let target = self.instance_target()?;
                     let start = self.start_of(left);
@@ -130,12 +132,14 @@ impl<'s> Parser<'s, '_> {
 
     fn postfix(&mut self, primary: Id) -> Parse<Id> {
         let mut expr = self.selectors(primary)?;
+        let mut links = 0;
         loop {
             let op = match self.tag() {
                 Tag::Increment => UnaryOp::PostIncrement,
                 Tag::Decrement => UnaryOp::PostDecrement,
                 _ => return Ok(expr),
             };
+            self.link(&mut links)?;
             self.advance();
             let start = self.start_of(expr);
             expr = self.node(start, Data::Unary { op, expr });
@@ -433,6 +437,7 @@ impl<'s> Parser<'s, '_> {
 
     fn selectors(&mut self, primary: Id) -> Parse<Id> {
         let mut expr = primary;
+        let mut links = 0;
         loop {
             expr = match self.tag() {
                 Tag::Dot => self.selector(expr)?,
@@ -452,6 +457,7 @@ impl<'s> Parser<'s, '_> {
                     self.expression_type(expr)?
                 }
                 Tag::DoubleColon => {
+                    self.link(&mut links)?;
                     let start = self.start_of(expr);
                     self.member_reference(expr, start)?
                 }

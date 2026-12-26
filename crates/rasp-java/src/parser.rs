@@ -12,7 +12,8 @@ use crate::ast::{Ast, Data, Id};
 use crate::token::{Comment, Lexed, SyntaxError};
 use tag::Tag;
 
-const MAX_DEPTH: u32 = 400;
+pub const MAX_DEPTH: u32 = 400;
+pub const TOO_DEEP: &str = "the code is nested too deeply";
 
 struct Stop;
 
@@ -216,12 +217,20 @@ impl<'s> Parser<'s, '_> {
 
     fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Parse<T>) -> Parse<T> {
         if self.depth >= MAX_DEPTH {
-            return self.fail("the code is nested too deeply");
+            return self.fail(TOO_DEEP);
         }
         self.depth += 1;
         let result = parse(self);
         self.depth -= 1;
         result
+    }
+
+    fn link(&mut self, links: &mut u32) -> Parse<()> {
+        if *links >= MAX_DEPTH {
+            return self.fail(TOO_DEEP);
+        }
+        *links += 1;
+        Ok(())
     }
 
     fn with_lambdas_refused<T>(

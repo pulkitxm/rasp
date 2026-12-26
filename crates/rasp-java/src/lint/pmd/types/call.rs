@@ -5,6 +5,8 @@ use super::mirror::{Shape, Species, species};
 use super::model::{ClassId, Engine, MethodId, Param, Sig, Ty, next};
 use super::ops::Conversion;
 
+const MOST_VARIABLES: usize = 100;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Phase {
     level: u8,
@@ -448,6 +450,7 @@ impl<'s> Engine<'_, 's> {
     }
 
     fn instantiate_generic(&mut self, sig: &Rc<Sig>, site: u32, phase: Phase) -> Attempt<Rc<Sig>> {
+        Self::require(sig.vars.len() <= MOST_VARIABLES)?;
         let context = self.new_context(&sig.vars, true);
         let found = self.resolve_generic(sig, site, phase, context);
         if phase.invocation || self.site(site).can_skip {
@@ -1306,6 +1309,9 @@ impl<'s> Engine<'_, 's> {
         let mut had_choice = false;
         let mut at = 0;
         while let Some(existing) = kept.get(at) {
+            if !self.may_compare() {
+                break;
+            }
             let existing = Self::adapted(&existing.sig);
             match self.is_more_specific(site, phase, &existing, &Self::adapted(&call.sig)) {
                 Some(true) => return true,

@@ -100,21 +100,24 @@ impl Hiding {
             nodes.filter(move |id| path.kind.is(file, *id) && path.accepts(file, *id))
         };
         let is_anywhere = |path: &Path| path.reach == Reach::Anywhere;
-        let mut everywhere = self.0.iter().filter(|path| is_anywhere(path));
-        let hides_all = everywhere.any(|path| nodes(path).next().is_some());
+        let everywhere = self.0.iter().filter(|path| is_anywhere(path));
+        let hides_all = everywhere.clone().any(|path| nodes(path).next().is_some());
+        let mut own: HashMap<Place, bool> = HashMap::new();
+        for path in everywhere {
+            for (id, _) in file.nodes().filter(|(id, _)| path.kind.is(file, *id)) {
+                let place = place(file, name_span(file, id).0);
+                *own.entry(place).or_default() |= path.accepts(file, id);
+            }
+        }
         let mut near = Near::default();
-        for path in self
-            .0
-            .iter()
-            .filter(|path| !hides_all && !is_anywhere(path))
-        {
+        for path in self.0.iter().filter(|path| !is_anywhere(path)) {
             for id in nodes(path) {
                 near.add(file, path.reach, id);
             }
         }
         near.starts.sort_unstable();
         near.ends.sort_unstable();
-        move |at| hides_all || near.has(at)
+        move |at| own.get(&at).copied().unwrap_or(hides_all) || near.has(at)
     }
 }
 

@@ -156,3 +156,44 @@ fn a_long_comment_after_an_import_stays_on_its_line() {
         assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
     }
 }
+
+#[test]
+fn comments_with_other_blanks_and_open_fences_are_formatted() {
+    for blank in [
+        "\u{a0}", "\u{2007}", "\u{202f}", "\u{3000}", "\u{2003}", "\u{85}",
+    ] {
+        let source = format!("class A {{\n  // \u{30b3}{blank}\n  int  a;\n}}\n");
+        assert_eq!(
+            format(&source, &Options::default()).as_deref(),
+            Ok("class A {\n  // \u{30b3}\n  int a;\n}\n"),
+            "{blank:?}"
+        );
+    }
+    let open = "class A {\n  /// text\n  ///\n  /// ```\n  /// code\n  int  a;\n}\n";
+    assert_eq!(
+        format(open, &Options::default()).as_deref(),
+        Ok("class A {\n  /// text\n  ///\n  /// ```\n  /// code\n  /// ```\n  int a;\n}\n")
+    );
+}
+
+#[test]
+fn doc_comments_and_strings_that_repeat_take_little_time() {
+    let started = std::time::Instant::now();
+    for tag in ["<a b=\"{@return ", "<a b=\"{@link B ", "<!-- "] {
+        let doc = tag.repeat(300);
+        let source = format!("import a.B;\n\n/** {doc} */\nclass A {{}}\n");
+        assert!(format_once(&source, &Options::default()).is_ok(), "{tag}");
+    }
+    let deep = "{@link B ".repeat(100_000);
+    let source = format!("import a.B;\n\n/** {deep} */\nclass A {{}}\n");
+    assert_eq!(
+        message(&source),
+        (13, "the code is nested too deeply".to_owned())
+    );
+    let piece = format!("\"{}\"", "word ".repeat(18));
+    let strings = vec![piece; 320].join(" + ");
+    let source = format!("class A {{\n  Object x = {strings};\n}}\n");
+    let wrapped = format_once(&source, &Options::default()).unwrap();
+    assert!(wrapped.lines().all(|line| line.len() <= 100));
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}

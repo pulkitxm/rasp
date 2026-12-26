@@ -13,6 +13,7 @@ mod wrap;
 
 use super::Rule;
 use crate::lint::{File, Finding};
+pub use after::unspaced_comments;
 pub(super) use empty_lines::Settings;
 pub use sheet::Sheet;
 

@@ -351,6 +351,7 @@ fn read_entries(options: &mut Options<'_>, xml: &str, only_tree: bool) -> Option
                 continue;
             }
             Event::Eof => return is_open.then_some(entries),
+            Event::GeneralRef(_) => return None,
             _ => continue,
         };
         let is_xpath = match tag.local_name().as_ref() {
@@ -444,7 +445,10 @@ impl Filter {
             Self::Entries {
                 only_tree: true,
                 ..
-            }
+            } | Self::Marks(Marks {
+                within: Within::Comments { .. },
+                ..
+            })
         )
     }
 
@@ -878,7 +882,7 @@ impl Within {
             return lines(file);
         };
         let mut texts = Vec::new();
-        for comment in &file.lexed.comments {
+        for comment in file.single_comments(0, u32::MAX) {
             let is_block = file.text(comment.start, comment.end).starts_with("/*");
             if !(if is_block { *block } else { *line }) {
                 continue;

@@ -133,6 +133,23 @@ fn refuses_extreme_nesting_without_overflowing() {
 }
 
 #[test]
+fn refuses_long_chains_of_operators_that_no_code_repeats() {
+    for (start, middle, end) in [
+        ("class A { boolean x = a", " instanceof B", "; }"),
+        ("class A { B x = a", "::b", "; }"),
+        ("class A { int x = a", "++ --", "; }"),
+        ("class A { A<B>", ".C<B>", " x; }"),
+    ] {
+        let source = |length: usize| format!("{start}{}{end}", middle.repeat(length));
+        let refused = |length: usize| {
+            outcome(&source(length)).is_err_and(|error| error == "the code is nested too deeply")
+        };
+        assert!(!refused(150), "{middle}");
+        assert!(refused(50_000), "{middle}");
+    }
+}
+
+#[test]
 fn accepts_long_chains() {
     for source in chains(50_000) {
         let start = &source[..source.len().min(80)];

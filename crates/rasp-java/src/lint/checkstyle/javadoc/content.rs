@@ -425,15 +425,15 @@ pub fn alignment(
     let first = doc.nodes.get(1).filter(|first| {
         first.is_asterisk() && first.start > doc.start && file.line(first.start) == file.line(begin)
     });
-    let expected = first.map_or(file.column(begin) + indentation, |first| {
+    let expected = first.map_or(file.token_column(begin) + indentation, |first| {
         if first.kind == Kind::Stars {
             0
         } else {
-            file.column(first.start)
+            file.token_column(first.start)
         }
     });
     let mut align = |at: u32| {
-        if file.column(at) != expected {
+        if file.token_column(at) != expected {
             let message = "Align this asterisk with the first one of the comment".to_owned();
             found.push(file.finding("JavadocLeadingAsteriskAlign", at, message));
         }

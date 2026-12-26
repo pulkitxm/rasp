@@ -41,11 +41,7 @@ pub fn end_place(file: &File<'_>, at: u32) -> (u32, u32) {
 fn column(file: &File<'_>, line: usize, at: u32) -> (u32, u32) {
     let start = file.line_start(line);
     let text = file.source.get(start..at as usize).unwrap_or_default();
-    let units = if text.is_ascii() {
-        text.len()
-    } else {
-        text.chars().map(char::len_utf16).sum()
-    };
+    let units = file.units(line, at);
     let units = units - usize::from(text.ends_with("\r\n"));
     let number = |value: usize| u32::try_from(value + 1).unwrap_or(u32::MAX);
     (number(line), number(units))
