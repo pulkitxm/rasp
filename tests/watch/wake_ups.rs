@@ -12,6 +12,32 @@ fn lock(project: &Project) -> PathBuf {
     lock
 }
 
+fn crate_with(source: &str) -> Project {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", source),
+    ]);
+    std::fs::remove_dir_all(project.path(".git")).unwrap();
+    project.git(&["init", "-q"]);
+    project
+}
+
+#[test]
+fn a_rust_file_is_fixed_by_every_check_once_git_is_done() {
+    let source = |body: &str| format!("pub fn one() -> i32 {{\n    {body}\n}}\n");
+    let project = crate_with(&source("return 1;"));
+    let mut watch = project.watch(&["--fix", "--only", "check,lint"]);
+    drop(watch.whole_project());
+    let lock = lock(&project);
+    project.write("src/lib.rs", &format!("{}\n\n\n", source("return 2;")));
+    drop(watch.until(|summary| summary.has("checked 1 file")));
+    std::fs::remove_file(lock).unwrap();
+    until_it_reads(&project, &mut watch, "src/lib.rs", &source("2"));
+}
+
 #[test]
 fn a_file_that_stays_open_is_fixed_when_it_is_closed() {
     let project = Project::new(&[("a.js", "let a;\n")]);

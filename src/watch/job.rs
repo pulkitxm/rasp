@@ -491,6 +491,16 @@ impl Work {
         Some((answers, Some(names)))
     }
 
+    fn not_own(&self, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let texts = texts(files);
+        let own = self.own.lock().unwrap_or_else(PoisonError::into_inner);
+        texts
+            .into_iter()
+            .filter(|(path, text)| !own.holds(path, Some(text.content)))
+            .map(|(path, _)| path)
+            .collect()
+    }
+
     fn fix_later(&self) -> Option<Vec<Failure>> {
         let mut failed = Vec::new();
         if self.fixing.is_empty() {
@@ -502,6 +512,9 @@ impl Work {
             |(), files| texts(files),
             |(), files| {
                 let mut writer = Writer::new(self.writer(), &self.gate);
+                if self.runs(Engine::Check) {
+                    writer.fix(Engine::Check, &self.not_own(files), |_| true)?;
+                }
                 writer.fix(Engine::Lint, files, |_| true)?;
                 if self.fmt {
                     writer.format(files)?;
