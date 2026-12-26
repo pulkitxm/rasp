@@ -1,3 +1,5 @@
+use compact_str::CompactString;
+
 use crate::error::Res;
 use crate::parser::{Lang, Parser, quote};
 use crate::pos::Pos;
@@ -253,7 +255,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(crate) fn end_lit(&mut self) -> String {
+    fn trim_lit(&mut self) {
         self.lit_active = false;
         if self.r != EOF && self.r != ESC_NEWL {
             let len = self.lit.len().saturating_sub(self.w as usize);
@@ -261,7 +263,21 @@ impl Parser<'_> {
                 self.lit.truncate(len);
             }
         }
-        self.lit.clone()
+    }
+
+    pub(crate) fn end_lit(&mut self) -> CompactString {
+        self.trim_lit();
+        CompactString::new(&self.lit)
+    }
+
+    pub(crate) fn end_val(&mut self) {
+        self.trim_lit();
+        self.val.clone_from(&self.lit);
+    }
+
+    fn take_val(&mut self) -> String {
+        self.end_val();
+        std::mem::take(&mut self.val)
     }
 
     fn next_keep_spaces(&mut self) -> Res<()> {
@@ -358,7 +374,7 @@ impl Parser<'_> {
                 ESC_NEWL => r = self.rune(),
                 ' ' | '\t' | '\r' => {
                     self.spaced = true;
-                    r = self.rune();
+                    r = self.rune_after(|byte| matches!(byte, b' ' | b'\t'));
                 }
                 '\n' => {
                     if self.tok == Token::Newl {
@@ -811,7 +827,7 @@ impl Parser<'_> {
             }
             r = self.rune();
         }
-        let mut val = self.end_lit();
+        let mut val = self.take_val();
         if rbrace_end == Some(val.len()) && self.lang == Lang::Zsh && self.zsh_word_end(self.r) {
             self.zsh_split_rbrace(&mut val, rbrace, None);
         }
@@ -948,7 +964,7 @@ impl Parser<'_> {
             }
             r = self.rune_after(plain_word);
         }
-        let mut val = self.end_lit();
+        let mut val = self.take_val();
         if tok == Token::LitWord && rbrace_end == Some(val.len()) && self.r != '(' {
             self.zsh_split_rbrace(&mut val, rbrace, prev_end);
         }
@@ -1027,7 +1043,7 @@ impl Parser<'_> {
             r = self.rune_after(plain_text);
         }
         self.tok = tok;
-        self.val = self.end_lit();
+        self.end_val();
     }
 
     fn advance_lit_zsh_subscript(&mut self, first: char) {
@@ -1049,7 +1065,7 @@ impl Parser<'_> {
             r = self.rune();
         }
         self.tok = tok;
-        self.val = self.end_lit();
+        self.end_val();
     }
 
     fn advance_lit_hdoc(&mut self, first: char) -> Res<()> {
@@ -1070,11 +1086,11 @@ impl Parser<'_> {
         loop {
             match r {
                 ESC_NEWL | '$' => {
-                    self.val = self.end_lit();
+                    self.end_val();
                     return Ok(());
                 }
                 '`' if !self.backquote_end() => {
-                    self.val = self.end_lit();
+                    self.end_val();
                     return Ok(());
                 }
                 '\\' => _ = self.rune(),
@@ -1087,7 +1103,7 @@ impl Parser<'_> {
                         return Ok(());
                     }
                     if r != '\n' {
-                        self.val = self.end_lit();
+                        self.end_val();
                         if self.val.is_empty() {
                             self.next()?;
                         }
@@ -1119,7 +1135,7 @@ impl Parser<'_> {
     }
 
     fn close_hdoc(&mut self, start: usize, line_pos: Pos) {
-        self.val = self.end_lit();
+        self.end_val();
         self.val.truncate(start);
         self.tok = if self.val.is_empty() {
             Token::Newl
@@ -1196,7 +1212,7 @@ impl Parser<'_> {
                 }
                 '"' | '\'' | '$' | '`' => {
                     self.tok = Token::Lit;
-                    self.val = self.end_lit();
+                    self.end_val();
                     return;
                 }
                 EOF => return self.end_regexp(quote::NO_STATE),
@@ -1208,7 +1224,7 @@ impl Parser<'_> {
 
     fn end_regexp(&mut self, quote: u32) {
         self.tok = Token::LitWord;
-        self.val = self.end_lit();
+        self.end_val();
         self.quote = quote;
     }
 }

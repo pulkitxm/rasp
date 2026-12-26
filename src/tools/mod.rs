@@ -163,6 +163,10 @@ pub(crate) enum Linter {
 }
 
 impl Formatter {
+    pub(crate) fn settles(self) -> bool {
+        self == Self::Shfmt
+    }
+
     #[cfg(feature = "sql")]
     pub(crate) fn is_sqruff(self) -> bool {
         self == Self::Sqruff

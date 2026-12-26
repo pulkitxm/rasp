@@ -354,7 +354,7 @@ impl Parser<'_> {
                 pe.param = Some(Lit {
                     pos: pos.add_col(-1),
                     end: pos,
-                    value: "#".to_owned(),
+                    value: "#".into(),
                 });
             }
             '?' | '-' | '@' | '*' | '#' | '!' | '$' => {
@@ -365,14 +365,14 @@ impl Parser<'_> {
             r if pe.short && is_single_param(r) => {
                 self.val = r.to_string();
                 _ = self.rune();
-                pe.param = Some(self.new_literal(pos, self.val.clone()));
+                pe.param = Some(self.new_literal(pos, self.val.as_str()));
             }
             _ => {
                 self.new_lit(self.r);
                 while is_name_char(self.r) || self.r == ESC_NEWL {
                     _ = self.rune();
                 }
-                self.val = self.end_lit();
+                self.end_val();
                 if !is_number(&self.val) && !valid_name(&self.val) {
                     if pe.short {
                         return Ok(false);
@@ -382,7 +382,7 @@ impl Parser<'_> {
                     }
                     return Err(fail(pos, "invalid parameter name"));
                 }
-                pe.param = Some(self.new_literal(pos, self.val.clone()));
+                pe.param = Some(self.new_literal(pos, self.val.as_str()));
             }
         }
         Ok(true)
@@ -441,7 +441,7 @@ impl Parser<'_> {
             if super::zsh::subscript_flags_valid(&lit.value) {
                 flags = Some(lit);
             } else {
-                lit.value = format!("({})", lit.value);
+                lit.value = compact_str::format_compact!("({})", lit.value);
                 lit.pos = lit.pos.add_col(-1);
                 lit.end = lit.end.add_col(1);
                 paren = Some(lit);

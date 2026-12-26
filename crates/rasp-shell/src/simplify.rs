@@ -241,7 +241,7 @@ fn single_quotes(parts: &mut [WordPart]) {
             left: quoted.left,
             right: quoted.right.add_col(1),
             dollar: false,
-            value,
+            value: value.into(),
         });
     }
 }

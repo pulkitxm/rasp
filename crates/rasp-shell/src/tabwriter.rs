@@ -62,11 +62,21 @@ fn char_count(bytes: &[u8]) -> usize {
 }
 
 fn next_special(text: &[u8]) -> Option<(&[u8], &[u8])> {
-    let plain = text
+    const WIDTH: usize = 16;
+    let special = |byte: &u8| (*byte == ESCAPE) | (byte.wrapping_sub(b'\t') < 4);
+    let blocks = text
+        .as_chunks::<WIDTH>()
+        .0
         .iter()
-        .take_while(|byte| !matches!(**byte, ESCAPE | b'\t'..=0x0c))
+        .take_while(|block| {
+            !block
+                .iter()
+                .fold(false, |found, byte| found | special(byte))
+        })
         .count();
-    text.split_at_checked(plain)
+    let (_, rest) = text.split_at_checked(blocks * WIDTH)?;
+    let plain = rest.iter().position(special).unwrap_or(rest.len());
+    text.split_at_checked(blocks * WIDTH + plain)
 }
 
 impl Aligner {

@@ -1033,6 +1033,9 @@ fn settle_external(
         return crate::tools::settle(path, text);
     }
     let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
+    if tool.settles() {
+        return stable::settle_once(text, format);
+    }
     let first = match stable::first(text, format)? {
         Ok(first) => first,
         Err(settled) => return Ok(settled),
@@ -1946,6 +1949,8 @@ fn external(
     };
     let settled = if tool.is_sqruff() {
         crate::tools::settle(path, &text)
+    } else if tool.settles() {
+        stable::settle_once(&text, &printer.format).or_else(LeftAlone::settled)
     } else {
         stable::settle(&text, &printer.format).or_else(LeftAlone::settled)
     };

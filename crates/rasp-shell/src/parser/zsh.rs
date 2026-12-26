@@ -52,12 +52,12 @@ impl Parser<'_> {
         while self.r != EOF && self.r != ')' {
             _ = self.rune();
         }
-        self.val = self.end_lit();
+        self.end_val();
         if self.r != ')' {
             self.tok = Token::Eof;
             return Err(self.matching_err(lparen, Token::LeftParen, Token::RightParen));
         }
-        let flags = self.new_literal(self.pos, self.val.clone());
+        let flags = self.new_literal(self.pos, self.val.as_str());
         _ = self.rune();
         Ok(flags)
     }
@@ -86,7 +86,7 @@ impl Parser<'_> {
             return Err(self.matching_err(pos, Token::LeftParen, Token::RightParen));
         }
         _ = self.rune();
-        self.val = self.end_lit();
+        self.end_val();
         let lit = self.new_literal(pos, format!("({}", self.val));
         self.next()?;
         Ok(WordPart::Lit(lit))
@@ -160,13 +160,13 @@ impl Parser<'_> {
         let group = Lit {
             pos: item.lparen,
             end: end.add_col(1),
-            value: format!("({})", literals.join("|")),
+            value: compact_str::format_compact!("({})", literals.join("|")),
         };
         item.lparen = Pos::NONE;
         let word_cont = std::mem::replace(&mut self.word_cont, true);
         self.next()?;
         self.word_cont = word_cont;
-        let mut parts = vec![WordPart::Lit(group)];
+        let mut parts: Vec<WordPart> = vec![WordPart::Lit(group)];
         parts.append(&mut self.word_parts()?);
         item.patterns = vec![crate::ast::Word { parts }];
         Ok(())

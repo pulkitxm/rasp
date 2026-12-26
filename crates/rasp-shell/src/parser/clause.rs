@@ -34,7 +34,7 @@ pub(super) fn is_compound(tok: Token, val: &str) -> bool {
 
 impl Parser<'_> {
     pub(super) fn decl_clause(&mut self, stmt: &mut Stmt, assigns: Vec<Assign>) -> Res<()> {
-        let variant = self.new_literal(self.pos, self.val.clone());
+        let variant = self.new_literal(self.pos, self.val.as_str());
         let mut args = Vec::new();
         self.naked_index = true;
         self.next()?;

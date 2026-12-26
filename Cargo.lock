@@ -5335,6 +5335,7 @@ dependencies = [
 name = "rasp-shell"
 version = "0.1.6"
 dependencies = [
+ "compact_str",
  "regex",
  "tempfile",
 ]

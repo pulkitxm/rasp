@@ -30,7 +30,7 @@ impl Parser<'_> {
         if assign.naked || assign.array.is_some() || !self.zsh_split {
             return Ok(assign);
         }
-        let part = self.new_literal(self.pos, self.val.clone());
+        let part = self.new_literal(self.pos, self.val.as_str());
         match &mut assign.value {
             None => {
                 assign.value = Some(Word {
@@ -79,11 +79,11 @@ impl Parser<'_> {
             }
             _ => name,
         };
-        let value = self.val.get(eql + 1..).unwrap_or_default().to_owned();
+        let value = self.val.get(eql + 1..).unwrap_or_default();
         assign.name = Some(Lit {
             pos: self.pos,
             end: self.pos.add_len(name.len()),
-            value: name.to_owned(),
+            value: name.into(),
         });
         if !value.is_empty() {
             let mut lit = self.new_literal(self.pos.add_col(1), value);
@@ -96,7 +96,7 @@ impl Parser<'_> {
     }
 
     fn indexed_assign(&mut self, assign: &mut Assign, need_equal: bool) -> Res<bool> {
-        let name = self.new_literal(self.pos, self.val.clone());
+        let name = self.new_literal(self.pos, self.val.as_str());
         let start = name.pos;
         assign.name = Some(name);
         _ = self.rune();

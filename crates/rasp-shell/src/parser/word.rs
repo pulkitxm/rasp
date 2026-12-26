@@ -21,7 +21,7 @@ impl Parser<'_> {
     }
 
     pub(crate) fn cur_lit(&mut self) -> Res<Lit> {
-        let lit = self.new_literal(self.pos, self.val.clone());
+        let lit = self.new_literal(self.pos, self.val.as_str());
         self.next()?;
         Ok(lit)
     }
@@ -40,7 +40,7 @@ impl Parser<'_> {
                 && lit.value == "$"
                 && subst.form == SubstForm::Backquotes
             {
-                "\\$".clone_into(&mut lit.value);
+                lit.value = "\\$".into();
             }
             parts.push(part);
             if self.spaced {

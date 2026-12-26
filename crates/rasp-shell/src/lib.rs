@@ -17,6 +17,7 @@ mod tabwriter;
 mod token;
 mod walk;
 
+use std::cell::OnceCell;
 use std::path::Path;
 
 pub use editorconfig::user_file;
@@ -25,6 +26,7 @@ pub use parser::Lang;
 
 use editorconfig::EditorConfigs;
 use error::ParseError;
+use self_read::OwnLines;
 use signature::{Signature, signature};
 
 const INLINE_NESTING: u32 = 48;
@@ -107,30 +109,17 @@ impl Formatter {
 }
 
 fn format_text(text: &str, lang: Lang, options: Options) -> Result<String, Failure> {
-    match checked(text, lang, options, INLINE_NESTING) {
+    match stable(text, lang, options, INLINE_NESTING) {
         Err(Failure::Parse(error)) if error.is_too_deep() => std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .stack_size(DEEP_STACK)
-                .spawn_scoped(scope, || checked(text, lang, options, parser::MAX_NESTING))
+                .spawn_scoped(scope, || stable(text, lang, options, parser::MAX_NESTING))
                 .map_err(|_| Failure::Parse(error))?
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
         }),
         outcome => outcome,
     }
-}
-
-fn checked(text: &str, lang: Lang, options: Options, max_nodes: u32) -> Result<String, Failure> {
-    let output = stable(text, lang, options, max_nodes)?;
-    if output != text && self_read::may_read_itself(text) {
-        let file = parser::parse(text, lang, max_nodes)?;
-        if !self_read::reads_the_same(&file, text, &output) {
-            return Err(Failure::Unsafe(
-                "reads its own lines, which formatting would change".to_owned(),
-            ));
-        }
-    }
-    Ok(output)
 }
 
 enum Step {
@@ -143,21 +132,17 @@ fn stable(text: &str, lang: Lang, options: Options, max_nodes: u32) -> Result<St
         lang,
         options,
         max_nodes,
+        own_lines: OnceCell::new(),
     };
-    if !options.style.keep_padding {
-        return rounds.settle(text, false, MAX_ROUNDS);
+    let output = rounds.stable(text)?;
+    let own_lines = rounds.own_lines.get().and_then(Option::as_ref);
+    if own_lines.is_some_and(|own| output != text && !own.stay_the_same(text, &output)) {
+        return Err(Failure::Unsafe(
+            "reads its own lines, which formatting would change".to_owned(),
+        ));
     }
-    let mut last = rounds.padded(text)?;
-    for _ in 0..MAX_ROUNDS {
-        let next = rounds.padded(&last)?;
-        if next == last {
-            return Ok(last);
-        }
-        last = next;
-    }
-    Err(unsettled())
+    Ok(output)
 }
-
 fn unsettled() -> Failure {
     Failure::Unsafe("still changes when it is formatted again".to_owned())
 }
@@ -166,9 +151,25 @@ struct Rounds {
     lang: Lang,
     options: Options,
     max_nodes: u32,
+    own_lines: OnceCell<Option<OwnLines>>,
 }
 
 impl Rounds {
+    fn stable(&self, text: &str) -> Result<String, Failure> {
+        if !self.options.style.keep_padding {
+            return self.settle(text, false, MAX_ROUNDS);
+        }
+        let mut last = self.padded(text)?;
+        for _ in 0..MAX_ROUNDS {
+            let next = self.padded(&last)?;
+            if next == last {
+                return Ok(last);
+            }
+            last = next;
+        }
+        Err(unsettled())
+    }
+
     fn padded(&self, text: &str) -> Result<String, Failure> {
         self.settle(text, false, 1)
             .or_else(|_| self.settle(text, true, MAX_PADDING_ROUNDS))
@@ -206,11 +207,15 @@ impl Rounds {
         } = self.options;
         let rewrites = simplify || style.minify;
         let mut file = parser::parse(text, self.lang, self.max_nodes)?;
-        let parsed = (rewrites || expected.is_some()).then(|| signature(&file, !style.minify));
+        let parsed =
+            (rewrites || expected.is_some()).then(|| signature(&file, !style.minify, text.len()));
         if expected.is_some() && expected != parsed.as_ref() {
             return Err(Failure::Unsafe(
                 "would mean something else after formatting".to_owned(),
             ));
+        }
+        if expected.is_none() {
+            _ = self.own_lines.get_or_init(|| OwnLines::of(&file, text));
         }
         if rewrites {
             simplify::simplify(&mut file);
@@ -223,11 +228,11 @@ impl Rounds {
             .map_err(|_| Failure::Unsafe("would not be UTF-8 after formatting".to_owned()))?;
         let meaning = match parsed {
             Some(parsed) if rewrites => Signature {
-                code: signature(&file, false).code,
+                code: signature(&file, false, text.len()).code,
                 comments: parsed.comments,
             },
             Some(parsed) => parsed,
-            None => signature(&file, !style.minify),
+            None => signature(&file, !style.minify, text.len()),
         };
         Ok(Step::Changed(output, meaning))
     }

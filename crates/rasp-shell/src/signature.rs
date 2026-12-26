@@ -11,13 +11,13 @@ const MARK: u8 = 0xff;
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Signature {
     pub(crate) code: Vec<u8>,
-    pub(crate) comments: Vec<String>,
+    pub(crate) comments: String,
 }
 
 #[derive(Default)]
 struct Recorder {
     code: Vec<u8>,
-    comments: Vec<String>,
+    comments: String,
     keep_comments: bool,
     in_lit: bool,
     line_start: bool,
@@ -45,16 +45,18 @@ fn frame(node: Node<'_>) -> Frame {
     }
 }
 
-pub(crate) fn signature(file: &File, keep_comments: bool) -> Signature {
+pub(crate) fn signature(file: &File, keep_comments: bool, size: usize) -> Signature {
     let mut recorder = Recorder {
+        code: Vec::with_capacity(size.saturating_mul(3)),
         keep_comments,
         ..Recorder::default()
     };
     walk_stmts(&file.stmts, &file.last, &mut recorder);
-    recorder.comments.sort_unstable();
+    let mut comments: Vec<&str> = recorder.comments.split_terminator('\n').collect();
+    comments.sort_unstable();
     Signature {
+        comments: comments.join("\n"),
         code: recorder.code,
-        comments: recorder.comments,
     }
 }
 
@@ -264,7 +266,8 @@ impl Visitor for Recorder {
         match node {
             Node::Comment(comment) => {
                 if self.keep_comments {
-                    self.comments.push(comment.text.trim_end().to_owned());
+                    self.comments.push_str(comment.text.trim_end());
+                    self.comments.push('\n');
                 }
                 return false;
             }

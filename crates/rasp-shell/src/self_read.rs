@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use crate::ast::{Command, File, Redirect, Stmt, Word, WordPart};
@@ -23,24 +24,39 @@ const BYTE_READERS: [&str; 9] = [
     "sum",
 ];
 
-pub(crate) fn may_read_itself(text: &str) -> bool {
+fn may_read_itself(text: &str) -> bool {
     ["$0", "${0", "BASH_SOURCE"]
         .iter()
         .any(|name| text.contains(name))
 }
 
-pub(crate) fn reads_the_same(file: &File, before: &str, after: &str) -> bool {
-    if let Some(data) = data(file, before)
-        && !after.trim_end().ends_with(data)
-    {
-        return false;
+pub(crate) struct OwnLines {
+    reads: Vec<Read>,
+    data: Option<String>,
+}
+
+impl OwnLines {
+    pub(crate) fn of(file: &File, text: &str) -> Option<Self> {
+        if !may_read_itself(text) {
+            return None;
+        }
+        let mut finder = Finder::default();
+        walk_stmts(&file.stmts, &file.last, &mut finder);
+        Some(Self {
+            reads: finder.reads,
+            data: data(file, text).map(str::to_owned),
+        })
     }
-    let mut finder = Finder::default();
-    walk_stmts(&file.stmts, &file.last, &mut finder);
-    finder
-        .reads
-        .iter()
-        .all(|read| read.sees_the_same(before, after, data(file, before).is_some()))
+
+    pub(crate) fn stay_the_same(&self, before: &str, after: &str) -> bool {
+        self.data
+            .as_ref()
+            .is_none_or(|data| after.trim_end().ends_with(data.as_str()))
+            && self
+                .reads
+                .iter()
+                .all(|read| read.sees_the_same(before, after, self.data.is_some()))
+    }
 }
 
 fn data<'a>(file: &File, text: &'a str) -> Option<&'a str> {
@@ -82,14 +98,19 @@ impl Visitor for Finder {
                 if let (Some(name), Some(value)) = (&assign.name, &assign.value)
                     && self.is_itself(value)
                 {
-                    _ = self.names.insert(name.value.clone());
+                    _ = self.names.insert(name.value.to_string());
                 }
             }
             Node::Stmt(stmt) => {
                 let mut commands = Vec::new();
-                pipeline(stmt, &mut commands);
+                let commands = if matches!(stmt.cmd, Some(Command::Binary(_))) {
+                    pipeline(stmt, &mut commands);
+                    commands.as_slice()
+                } else {
+                    &[stmt]
+                };
                 if commands.iter().any(|stmt| self.reads_itself(stmt)) {
-                    self.reads.push(Read::of(&commands));
+                    self.reads.push(Read::of(commands));
                 }
             }
             _ => {}
@@ -121,13 +142,17 @@ fn args(stmt: &Stmt) -> &[Word] {
     }
 }
 
-fn name(stmt: &Stmt) -> Option<String> {
+fn name(stmt: &Stmt) -> Option<Cow<'_, str>> {
     let word = args(stmt).first()?;
     if let [WordPart::Param(param)] = word.parts.as_slice() {
-        return Some(param.param.as_ref()?.value.to_lowercase());
+        return Some(param.param.as_ref()?.value.as_str().to_lowercase().into());
     }
     let name = word.lit()?;
-    Some(name.rsplit('/').next().unwrap_or_default().to_owned())
+    if !name.contains('/') {
+        return Some(name);
+    }
+    let last = name.rsplit('/').next().unwrap_or_default();
+    Some(last.to_owned().into())
 }
 
 impl Finder {
@@ -136,9 +161,7 @@ impl Finder {
             matches!(redir.op, Token::RdrIn | Token::RdrInOut) && self.is_itself(&redir.word)
         };
         let reader = name(stmt).is_some_and(|name| {
-            name == "cat"
-                || LINE_READERS.contains(&name.as_str())
-                || BYTE_READERS.contains(&name.as_str())
+            name == "cat" || LINE_READERS.contains(&&*name) || BYTE_READERS.contains(&&*name)
         });
         stmt.redirs.iter().any(from)
             || (reader && args(stmt).iter().skip(1).any(|word| self.is_itself(word)))
@@ -158,7 +181,7 @@ impl Finder {
                 .is_some_and(|part| self.part_is_itself(part)),
             WordPart::Param(param) => param.param.as_ref().is_some_and(|name| {
                 matches!(name.value.as_str(), "0" | "BASH_SOURCE")
-                    || self.names.contains(&name.value)
+                    || self.names.contains(name.value.as_str())
             }),
             WordPart::Cmd(subst) => subst.stmts.last().is_some_and(|stmt| {
                 matches!(
@@ -201,7 +224,11 @@ impl Read {
             literals.0.push(' ');
         }
         Self {
-            commands: commands.iter().filter_map(|stmt| name(stmt)).collect(),
+            commands: commands
+                .iter()
+                .filter_map(|stmt| name(stmt))
+                .map(Cow::into_owned)
+                .collect(),
             words: literals.0,
         }
     }

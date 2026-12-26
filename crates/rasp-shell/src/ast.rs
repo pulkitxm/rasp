@@ -1,8 +1,10 @@
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::rc::Rc;
 
 use crate::pos::Pos;
 use crate::token::Token;
+use compact_str::CompactString;
 
 #[derive(Debug, Default)]
 pub(crate) struct File {
@@ -13,7 +15,7 @@ pub(crate) struct File {
 #[derive(Debug, Clone)]
 pub(crate) struct Comment {
     pub(crate) hash: Pos,
-    pub(crate) text: String,
+    pub(crate) text: CompactString,
 }
 
 impl Comment {
@@ -415,7 +417,10 @@ impl Word {
         self.parts.last().map_or(Pos::NONE, WordPart::end)
     }
 
-    pub(crate) fn lit(&self) -> Option<String> {
+    pub(crate) fn lit(&self) -> Option<Cow<'_, str>> {
+        if let [WordPart::Lit(lit)] = self.parts.as_slice() {
+            return Some(Cow::Borrowed(&lit.value));
+        }
         let mut out = String::new();
         for part in &self.parts {
             let WordPart::Lit(lit) = part else {
@@ -423,7 +428,7 @@ impl Word {
             };
             out.push_str(&lit.value);
         }
-        Some(out)
+        Some(Cow::Owned(out))
     }
 }
 
@@ -471,7 +476,7 @@ impl WordPart {
 pub(crate) struct Lit {
     pub(crate) pos: Pos,
     pub(crate) end: Pos,
-    pub(crate) value: String,
+    pub(crate) value: CompactString,
 }
 
 #[derive(Debug)]
@@ -479,7 +484,7 @@ pub(crate) struct SglQuoted {
     pub(crate) left: Pos,
     pub(crate) right: Pos,
     pub(crate) dollar: bool,
-    pub(crate) value: String,
+    pub(crate) value: CompactString,
 }
 
 #[derive(Debug)]

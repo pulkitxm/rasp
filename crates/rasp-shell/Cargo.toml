@@ -10,6 +10,7 @@ keywords = ["shell", "bash", "shfmt", "formatter", "parser"]
 categories = ["development-tools", "parser-implementations"]
 
 [dependencies]
+compact_str = "0.10"
 regex = "1.13"
 
 [dev-dependencies]

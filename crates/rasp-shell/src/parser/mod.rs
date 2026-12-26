@@ -16,8 +16,10 @@ use crate::error::{ParseError, Res, quoted};
 use crate::lexer::{EOF, ESC_NEWL};
 use crate::pos::Pos;
 use crate::token::Token;
+use compact_str::CompactString;
 
 pub(crate) const MAX_NESTING: u32 = 10_000;
+const LARGEST_LEAD: u8 = 0xf4;
 
 pub(crate) mod quote {
     pub(crate) const NO_STATE: u32 = 1;
@@ -161,7 +163,9 @@ pub(crate) struct Saved {
 }
 
 pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
-    if u32::try_from(src.len()).is_err() || src.contains([EOF, ESC_NEWL]) {
+    if u32::try_from(src.len()).is_err()
+        || (src.as_bytes().contains(&LARGEST_LEAD) && src.contains([EOF, ESC_NEWL]))
+    {
         return Err(ParseError::new(
             Pos::NONE,
             "the file is too large or holds reserved code points".to_owned(),
@@ -263,15 +267,15 @@ impl<'s> Parser<'s> {
         self.acc_coms = coms;
     }
 
-    pub(crate) fn new_literal(&self, pos: Pos, value: String) -> Lit {
+    pub(crate) fn new_literal(&self, pos: Pos, value: impl Into<CompactString>) -> Lit {
         Lit {
             pos,
             end: self.lit_end(pos),
-            value,
+            value: value.into(),
         }
     }
 
-    pub(crate) fn lit_word(&self, pos: Pos, value: String) -> Word {
+    pub(crate) fn lit_word(&self, pos: Pos, value: impl Into<CompactString>) -> Word {
         Word {
             parts: vec![WordPart::Lit(self.new_literal(pos, value))],
         }

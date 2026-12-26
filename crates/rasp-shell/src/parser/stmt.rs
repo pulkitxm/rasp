@@ -361,7 +361,7 @@ impl Parser<'_> {
         if self.has_valid_ident() {
             return self.call_expr(stmt, None, true);
         }
-        let name = self.new_literal(self.pos, self.val.clone());
+        let name = self.new_literal(self.pos, self.val.as_str());
         self.next()?;
         if self.tok == Token::LeftParen && (!self.is_zsh() || self.r == ')') {
             self.next()?;
