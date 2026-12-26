@@ -3,6 +3,9 @@ mod findings;
 mod gate;
 mod handover;
 mod job;
+#[cfg(test)]
+#[cfg(all(unix, feature = "js", feature = "python"))]
+mod late;
 mod open_files;
 mod own;
 mod python_files;
@@ -274,45 +277,46 @@ impl<'a> Session<'a> {
         ))?;
         self.first_run()?;
         loop {
-            if stop::requested() {
-                return Ok(End::Stopped);
-            }
-            self.look_again_later()?;
-            if self.follow_what_waited()? {
-                return Ok(End::Moved);
-            }
-            self.start_job();
-            let Some(message) = self.next(receive)? else {
-                continue;
-            };
-            match message {
-                Message::Stop => return Ok(End::Stopped),
-                Message::Fixed(failed) => {
-                    self.untold.extend(failed);
-                    if let Some(running) = &mut self.running {
-                        running.end_of_fixes();
-                    }
-                    self.look_again_later()?;
-                    if self.release(|session| &mut session.held)? {
-                        return Ok(End::Moved);
-                    }
-                }
-                Message::Done(outcome) => {
-                    self.finish_job(outcome)?;
-                    if self.release(|session| &mut session.held)? {
-                        return Ok(End::Moved);
-                    }
-                }
-                Message::Disk(event) => {
-                    let mut batch = Batch::default();
-                    batch.take(event);
-                    self.settle(&mut batch, receive);
-                    if self.follow_batch(batch)? {
-                        return Ok(End::Moved);
-                    }
-                }
+            if let Some(end) = self.turn(receive)? {
+                return Ok(end);
             }
         }
+    }
+
+    fn turn(&mut self, receive: &Receiver<Message>) -> Result<Option<End>> {
+        if stop::requested() {
+            return Ok(Some(End::Stopped));
+        }
+        self.look_again_later()?;
+        if self.follow_what_waited()? {
+            return Ok(Some(End::Moved));
+        }
+        self.start_job();
+        let Some(message) = self.next(receive)? else {
+            return Ok(None);
+        };
+        let has_moved = match message {
+            Message::Stop => return Ok(Some(End::Stopped)),
+            Message::Fixed(failed) => {
+                self.untold.extend(failed);
+                if let Some(running) = &mut self.running {
+                    running.end_of_fixes();
+                }
+                self.look_again_later()?;
+                self.release(|session| &mut session.held)?
+            }
+            Message::Done(outcome) => {
+                self.finish_job(outcome)?;
+                self.release(|session| &mut session.held)?
+            }
+            Message::Disk(event) => {
+                let mut batch = Batch::default();
+                batch.take(event);
+                self.settle(&mut batch, receive);
+                self.follow_batch(batch)?
+            }
+        };
+        Ok(has_moved.then_some(End::Moved))
     }
 
     fn next(&mut self, receive: &Receiver<Message>) -> Result<Option<Message>> {

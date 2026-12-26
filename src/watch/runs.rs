@@ -147,6 +147,10 @@ fn covers(target: Target<'_>, root: &Path) -> Covered {
 
 impl Runner<'_> {
     fn start(&self, args: &[&str], more: &[OsString]) -> Result<Option<Finished>> {
+        #[cfg(all(test, unix, feature = "js", feature = "python"))]
+        if let Some(world) = super::late::world(self.root) {
+            return Ok(world.run(args, more, self.cancelled));
+        }
         let mut command = child::rasp()?;
         _ = command
             .args(args)

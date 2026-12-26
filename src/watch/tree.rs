@@ -21,7 +21,10 @@ use crate::engine;
 const DEBOUNCE: Duration = Duration::from_millis(15);
 const RECENT_FOR: Duration = Duration::from_secs(60);
 const UNSURE_FOR: Duration = Duration::from_secs(2);
-const EACH_FOLDER: bool = cfg!(any(target_os = "linux", target_os = "android"));
+const EACH_FOLDER: bool = cfg!(all(
+    any(target_os = "linux", target_os = "android"),
+    not(test)
+));
 const MOST_HOPS: usize = 40;
 const MOST_PRINTED: usize = 4;
 const END_OF_AN_OUTPUT: u64 = 64 * 1024;
