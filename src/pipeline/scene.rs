@@ -356,17 +356,17 @@ pub(crate) struct Vigil {
 
 impl Vigil {
     pub(crate) fn over(top: &Path, loaded: &super::Loaded) -> anyhow::Result<Self> {
-        let content = Arc::new(Content::unread(top));
+        let content = Arc::new(Content::unread(top)?);
         let reads = Reads::new(&["**".to_owned()], &[], false)?;
         let mut witness = Witness::default();
         let scene = witness.begin(top, content, reads, loaded.configs.clone());
         Ok(Self { witness, scene })
     }
 
-    pub(crate) fn doubt(&mut self) -> Option<String> {
-        let now = Content::unread(&self.scene.dir);
+    pub(crate) fn doubt(&mut self) -> anyhow::Result<Option<String>> {
+        let now = Content::unread(&self.scene.dir)?;
         let passing = crate::cache::passing::every();
-        self.witness.doubt(&self.scene, &now, &passing)
+        Ok(self.witness.doubt(&self.scene, &now, &passing))
     }
 }
 

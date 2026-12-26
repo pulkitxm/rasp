@@ -589,6 +589,16 @@ pub(crate) fn walked(walk: &rasp_grep::ignore::WalkBuilder) -> Vec<rasp_grep::ig
     found
 }
 
+pub(crate) fn every(
+    walk: &rasp_grep::ignore::WalkBuilder,
+) -> anyhow::Result<Vec<rasp_grep::ignore::DirEntry>> {
+    let (found, errors) = walk.found();
+    let refused = errors.into_iter().find(|error| error.refusal().is_some());
+    refused.map_or(Ok(found), |error| {
+        Err(anyhow::Error::from(of_our_walk(error)).context("cannot list every file"))
+    })
+}
+
 pub(crate) fn of_our_walk(error: rasp_grep::ignore::Error) -> ignore::Error {
     use rasp_grep::ignore::Error;
 

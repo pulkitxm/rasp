@@ -13,9 +13,10 @@ In the order of the merges, each as one merge commit:
 5. `watch-late-events` 103d40e1c
 6. `main` 2a970346e (#982) and later 0f7815811 (#1007), two squash commits. The first has exactly the content of `train-ci-parts` 4773365a8, the second exactly that of `land-64` f707c7a46 (same tree). Both were in here already, so these merges change no file, and `git diff origin/main...land-65` shows only what this batch adds.
 7. `cache-honest` 259c9552c. Its base f9594ca8e reached main with #982, so the merge took f9594ca8e as the common base: only the 16 commits of the branch count, and 6 files conflicted.
-8. The fixes of this session, named under "Faults".
+8. `rare-failures` 1a38d585a (only tests)
+9. The fixes of this session, named under "Faults".
 
-Not in it, because they were not finished (only a `wip-` branch): `steady-tests`, `rare-failures`.
+Not in it, because it was not finished (only a `wip-` branch): `steady-tests`.
 
 ## One rule and one place for each kind of waiting
 
@@ -60,6 +61,10 @@ Both `unread-configs` and `refused-resources` had their own answer for the same 
 8. **`rasp.toml` that cannot be read counted as empty in the key of a pipeline task** (merge with cache-honest). It is named now.
 9. **Clippy failed for Windows** with eight errors in the stand-ins that cache-honest has for the listener of Linux (`src/cache/quiet.rs`, `src/pipeline/scene.rs`). `scripts/clippy-elsewhere.py` is clean for Windows and macOS now.
 10. **A build without default features did not compile** (`cache-honest` calls `may_choose_sql_dialect`, which existed only with `sql`), and then three tests of `watch-wake-ups` failed in it, because rasp neither lints nor formats their `a.js` without `js`. CI runs this build (`cargo nextest run --no-default-features --bin rasp`); #988 had not got that far. The function has an answer without `sql` now. The explorer of the wake-ups uses `a.sh` where `js` is missing, so its scripts test something there too; two tests need a language that rasp fixes inside the loop, which only `js` has, and are bound to that feature. In the normal build nothing changed. 1,142 of 1,142 pass.
+11. **`rasp schema validate`, `rasp workspaces`, `rasp audit web` and the inputs and outputs of pipeline tasks lost files without a word** when few files could be open or a folder was closed (also on main; the report of `rare-failures` had named two of these walks). With 9 open files and folders 7 deep `rasp schema validate` said "no file was checked" and ended with 0, where 60 errors were. They used the plain `ignore` crate and dropped its errors. All of them use the one walk now: it waits; a folder that stays unread is named, and `schema validate` and `audit web` end with 2 for it, as `check` and `lint` do. The search for workspaces and the inputs of a task end with the reason when the wait did not help; closed folders stay without a word there, as before. A cached output can no longer be stored in part.
+12. **The walk on one thread kept up to ten folders open itself**, so it could wait for itself until the time was up. After a refusal it goes on with one open folder.
+
+Tests for 11 and 12: `deep_folders_are_searched_in_full_when_few_files_may_be_open` and `a_closed_folder_is_named_by_the_schema_check_and_the_audit_of_a_folder` (both fail without the fixes).
 
 ## Guarantees of the reports, and how each was checked again
 

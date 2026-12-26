@@ -739,6 +739,33 @@ mod closed {
     }
 
     #[test]
+    fn a_closed_folder_is_named_by_the_schema_check_and_the_audit_of_a_folder() {
+        let project = Project::new(&[
+            ("package.json", b"{ \"workspaces\": [\"*\"] }\n"),
+            ("schema.json", b"{}\n"),
+            ("a.json", b"{ \"$schema\": \"./schema.json\" }\n"),
+            (
+                "index.html",
+                b"<!doctype html><html lang=\"en\"><title>a</title>\n",
+            ),
+            ("shut/b.json", b"{ \"$schema\": \"../gone.json\" }\n"),
+        ]);
+        let folder = project.root().join("shut");
+        if !close(&folder) {
+            return;
+        }
+        let validate = project.rasp(&["schema", "validate"]);
+        let audit = project.rasp(&["audit", "web", "--static-only", "."]);
+        let workspaces = project.rasp(&["workspaces"]);
+        open(&folder);
+        for ran in [validate, audit] {
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            assert!(ran.stderr.contains("shut"), "{}", ran.both());
+        }
+        assert_eq!(workspaces.code, Some(0), "{}", workspaces.both());
+    }
+
+    #[test]
     fn only_a_command_that_judges_the_files_fails_for_a_closed_folder() {
         let project = Project::new(&[
             ("messages/en.json", b"{ \"a\": \"A\" }\n"),

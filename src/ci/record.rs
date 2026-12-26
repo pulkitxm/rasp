@@ -327,7 +327,7 @@ pub(super) fn keep(
         if Snapshot::take(loaded, config)? != taken {
             bail!("the commit changed during the run");
         }
-        if let Some(path) = vigil?.doubt() {
+        if let Some(path) = vigil?.doubt()? {
             bail!("{path} was not the same all through the run");
         }
         let repo = repo(root, &taken.sha)?;

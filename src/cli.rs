@@ -330,6 +330,10 @@ impl Command {
             Self::Check(_) | Self::Lint { .. } | Self::Spell(_) | Self::Fmt { .. } => true,
             Self::Deadcode(args) => !args.no_exit_code,
             Self::I18n { command } => matches!(command, i18n::I18nCommand::Check(_)),
+            Self::Schema { command } => {
+                matches!(command, Some(crate::schema::SchemaCommand::Validate(_)))
+            }
+            Self::Audit { command } => matches!(command, crate::audit::AuditCommand::Web(_)),
             _ => false,
         }
     }

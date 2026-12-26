@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use rasp_write::{name, once_a_file_is_free};
 
 use super::dir::Ignore;
+use super::walk::MOST_OPEN;
 use super::{DirEntry, Error, WalkBuilder};
 
 impl Error {
@@ -29,14 +30,16 @@ impl Error {
 impl WalkBuilder {
     pub fn found(&self) -> (Vec<DirEntry>, Vec<Error>) {
         let mut found = (Vec::new(), Vec::new());
+        let mut most_open = MOST_OPEN;
         drop(once_a_file_is_free(|| {
             found = (Vec::new(), Vec::new());
-            for entry in self.build() {
+            for entry in self.build_with(most_open) {
                 match entry {
                     Ok(entry) => found.0.push(entry),
                     Err(error) => found.1.push(error),
                 }
             }
+            most_open = 1;
             let refused = found.1.iter().find_map(Error::refusal);
             refused.map_or(Ok(()), Err)
         }));

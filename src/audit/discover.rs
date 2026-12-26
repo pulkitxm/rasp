@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+use rasp_grep::ignore::{DirEntry, WalkBuilder};
 use url::Url;
 
 use super::config::{SitemapSource, WebConfig};
@@ -117,19 +118,20 @@ pub(crate) fn relative(path: &Path, root: &Path) -> String {
     crate::engine::relative(root, path)
 }
 
-pub(crate) fn is_served(entry: &ignore::DirEntry) -> bool {
+pub(crate) fn is_served(entry: &DirEntry) -> bool {
     entry.depth() == 0 || (entry.file_name() != ".git" && entry.file_name() != ".rasp")
 }
 
 pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(dir)
+    let mut walk = WalkBuilder::new(dir);
+    _ = walk
         .standard_filters(false)
         .hidden(false)
-        .filter_entry(is_served)
-        .build()
-        .filter_map(std::result::Result::ok)
+        .filter_entry(is_served);
+    let mut files: Vec<PathBuf> = crate::skipped::walked(&walk)
+        .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
-        .map(ignore::DirEntry::into_path)
+        .map(DirEntry::into_path)
         .filter(|path| {
             path.extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
@@ -141,13 +143,12 @@ pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn linked_folders(dir: &Path) -> Vec<PathBuf> {
-    let mut links: Vec<PathBuf> = ignore::WalkBuilder::new(dir)
-        .standard_filters(false)
-        .hidden(false)
-        .build()
-        .filter_map(std::result::Result::ok)
+    let mut walk = WalkBuilder::new(dir);
+    _ = walk.standard_filters(false).hidden(false);
+    let mut links: Vec<PathBuf> = crate::skipped::walked(&walk)
+        .into_iter()
         .filter(|entry| entry.depth() > 0 && entry.path_is_symlink())
-        .map(ignore::DirEntry::into_path)
+        .map(DirEntry::into_path)
         .filter(|path| path.is_dir() && !html_files(&path.join("")).is_empty())
         .collect();
     links.sort();

@@ -71,6 +71,53 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
 }
 
 #[test]
+fn deep_folders_are_searched_in_full_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    let write = |name: &str, text: &str| {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("schema.json", "{ \"required\": [\"b\"] }\n");
+    write("package.json", "{ \"workspaces\": [\"**\"] }\n");
+    for number in 0..8 {
+        let mut folder = format!("d{number}");
+        for level in 0..14 {
+            folder = format!("{folder}/e{level}");
+        }
+        write(
+            &format!("{folder}/package.json"),
+            &format!("{{ \"name\": \"p{number}\" }}\n"),
+        );
+        let up = "../".repeat(15);
+        write(
+            &format!("{folder}/a.json"),
+            &format!("{{ \"$schema\": \"{up}schema.json\" }}\n"),
+        );
+        write(&format!("site/{folder}/a.html"), "<img src=\"gone.png\">\n");
+    }
+    let found = |output: &Output| {
+        let mut found = lines(output);
+        found.retain(|line| !line.contains(" in "));
+        found
+    };
+    for (args, code, shown) in [
+        ("schema validate", 1, "d7/"),
+        ("workspaces", 0, "p7"),
+        ("audit web --static-only site", 1, "8 static error"),
+    ] {
+        let expected = limited(root, 256, args).output().unwrap();
+        assert_eq!(expected.status.code(), Some(code), "{}", said(&expected));
+        assert!(said(&expected).contains(shown), "{}", said(&expected));
+        let output = limited(root, 9, args).output().unwrap();
+        assert_eq!(output.status, expected.status, "{args}: {}", said(&output));
+        assert_eq!(found(&output), found(&expected), "{args}");
+    }
+}
+
+#[test]
 fn no_config_is_lost_when_few_files_may_be_open() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();

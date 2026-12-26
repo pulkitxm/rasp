@@ -407,6 +407,8 @@ pub struct WalkBuilder {
     global_gitignores_relative_to: OnceLock<Result<PathBuf, Arc<std::io::Error>>>,
 }
 
+pub(super) const MOST_OPEN: usize = 10;
+
 #[derive(Clone)]
 struct Filter(Arc<ChooseEntry>);
 
@@ -476,6 +478,10 @@ impl WalkBuilder {
     }
 
     pub fn build(&self) -> Walk {
+        self.build_with(MOST_OPEN)
+    }
+
+    pub(super) fn build_with(&self, most_open: usize) -> Walk {
         let follow_links = self.follow_links;
         let max_depth = self.max_depth;
         let min_depth = self.min_depth;
@@ -487,7 +493,7 @@ impl WalkBuilder {
                 if p == Path::new("-") {
                     (p.to_path_buf(), None)
                 } else {
-                    let mut wd = WalkDir::new(p);
+                    let mut wd = WalkDir::new(p).max_open(most_open);
                     wd = wd.follow_links(follow_links || p.is_file());
                     wd = wd.same_file_system(self.same_file_system);
                     if let Some(max_depth) = max_depth {

@@ -453,14 +453,15 @@ pub(crate) fn audit_dir(
     config: &StaticConfig,
 ) -> Result<(usize, Vec<Diagnostic>)> {
     let skip = excludes(config)?;
-    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(site)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(site);
+    _ = walk
         .standard_filters(false)
         .hidden(false)
-        .filter_entry(super::discover::is_served)
-        .build()
-        .filter_map(std::result::Result::ok)
+        .filter_entry(super::discover::is_served);
+    let mut files: Vec<PathBuf> = crate::skipped::walked(&walk)
+        .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
-        .map(ignore::DirEntry::into_path)
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|path| {
             path.strip_prefix(site)
                 .is_ok_and(|relative| !skip.is_match(relative))

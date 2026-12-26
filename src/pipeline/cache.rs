@@ -136,9 +136,10 @@ struct Walked {
     folders: Vec<(String, Mark)>,
 }
 
-fn walk(dir: &Path, honor_ignore: bool) -> Walked {
+fn walk(dir: &Path, honor_ignore: bool) -> Result<Walked> {
     let mut walked = Walked::default();
-    let found = ignore::WalkBuilder::new(dir)
+    let mut every = rasp_grep::ignore::WalkBuilder::new(dir);
+    _ = every
         .hidden(false)
         .standard_filters(honor_ignore)
         .ignore(false)
@@ -148,10 +149,8 @@ fn walk(dir: &Path, honor_ignore: bool) -> Walked {
             !(entry.depth() > 0
                 && entry.file_type().is_some_and(|t| t.is_dir())
                 && (name == ".git" || name == ".rasp"))
-        })
-        .build()
-        .filter_map(Result::ok);
-    for entry in found {
+        });
+    for entry in crate::skipped::every(&every)? {
         let Some((relative, kind)) = entry.path().strip_prefix(dir).ok().zip(entry.file_type())
         else {
             continue;
@@ -164,7 +163,7 @@ fn walk(dir: &Path, honor_ignore: bool) -> Walked {
         }
     }
     walked.files.sort();
-    walked
+    Ok(walked)
 }
 
 fn tracked_but_ignored(dir: &Path) -> Vec<String> {
@@ -207,8 +206,8 @@ fn tracked_but_ignored(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-fn all_inputs(dir: &Path) -> Walked {
-    let Walked { mut files, folders } = walk(dir, true);
+fn all_inputs(dir: &Path) -> Result<Walked> {
+    let Walked { mut files, folders } = walk(dir, true)?;
     let hidden = tracked_but_ignored(dir);
     let found = files.len();
     files.extend(
@@ -221,7 +220,7 @@ fn all_inputs(dir: &Path) -> Walked {
         files.sort();
         files.dedup();
     }
-    Walked { files, folders }
+    Ok(Walked { files, folders })
 }
 
 #[cfg(unix)]
@@ -302,23 +301,23 @@ pub(crate) struct Content {
 }
 
 impl Content {
-    pub(crate) fn unread(dir: &Path) -> Self {
-        let Walked { files, folders } = all_inputs(dir);
+    pub(crate) fn unread(dir: &Path) -> Result<Self> {
+        let Walked { files, folders } = all_inputs(dir)?;
         let seen = |(_, path): &(String, PathBuf)| look(path);
         let looks = crate::fmt::on_large_stacks(|| files.par_iter().map(seen).collect());
-        Self {
+        Ok(Self {
             looks: looks.unwrap_or_else(|_| files.iter().map(seen).collect()),
             files: files.into_iter().map(|(relative, _)| relative).collect(),
             folders,
             ..Self::default()
-        }
+        })
     }
 }
 
 pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> Result<Content> {
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
-    let Walked { files, folders } = all_inputs(dir);
+    let Walked { files, folders } = all_inputs(dir)?;
     let choosers = files
         .iter()
         .filter(|(relative, path)| {
@@ -508,7 +507,7 @@ impl Cache {
         std::fs::create_dir_all(&all)?;
         let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;
         let cache = dunce::canonicalize(&self.dir)?;
-        for (relative, path) in walk(&dunce::canonicalize(&node.dir)?, false).files {
+        for (relative, path) in walk(&dunce::canonicalize(&node.dir)?, false)?.files {
             if !produced.matches(&relative) || path.starts_with(&cache) {
                 continue;
             }

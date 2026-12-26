@@ -274,19 +274,21 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
         if package.path == "." {
             continue;
         }
-        let walk = ignore::WalkBuilder::new(workspace.abs(package))
+        let mut walk = rasp_grep::ignore::WalkBuilder::new(workspace.abs(package));
+        _ = walk
             .hidden(false)
             .git_global(false)
-            .filter_entry(|entry| entry.file_name() != ".git")
-            .build();
-        for entry in walk {
-            match entry {
-                Ok(entry) if entry.file_type().is_some_and(|kind| !kind.is_dir()) => {
-                    files.push(entry.into_path());
-                }
-                Ok(_) => {}
-                Err(error) => files.extend(failed_at(&error).map(Path::to_path_buf)),
-            }
+            .filter_entry(|entry| entry.file_name() != ".git");
+        let (found, errors) = walk.found();
+        files.extend(
+            found
+                .into_iter()
+                .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
+                .map(rasp_grep::ignore::DirEntry::into_path),
+        );
+        for error in errors {
+            let error = crate::skipped::of_our_walk(error);
+            files.extend(failed_at(&error).map(Path::to_path_buf));
         }
     }
     Ok(Some(within_reach(files)))

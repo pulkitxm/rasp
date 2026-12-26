@@ -559,17 +559,14 @@ fn candidates(root: &Path, paths: &[PathBuf], include_unknown: &GlobSet) -> Vec<
             found.push(start);
             continue;
         }
-        for entry in ignore::WalkBuilder::new(&start)
-            .hidden(false)
-            .filter_entry(|entry| {
-                let name = entry.file_name();
-                !(entry.depth() > 0
-                    && entry.file_type().is_some_and(|t| t.is_dir())
-                    && (name == ".git" || name == ".rasp" || name == "node_modules"))
-            })
-            .build()
-            .filter_map(Result::ok)
-        {
+        let mut walk = rasp_grep::ignore::WalkBuilder::new(&start);
+        _ = walk.hidden(false).filter_entry(|entry| {
+            let name = entry.file_name();
+            !(entry.depth() > 0
+                && entry.file_type().is_some_and(|t| t.is_dir())
+                && (name == ".git" || name == ".rasp" || name == "node_modules"))
+        });
+        for entry in crate::skipped::walked(&walk) {
             if entry.file_type().is_none_or(|t| t.is_dir()) {
                 continue;
             }
