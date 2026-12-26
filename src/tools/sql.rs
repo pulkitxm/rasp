@@ -102,9 +102,10 @@ fn answer(request: &Request) -> Reply {
     let reply = match work {
         Work::Warm => format_file(path, "SELECT 1;\n").map(|_| Reply::Warm),
         Work::Settle => settle_file(path, text).map(Reply::Settled),
-        Work::Fix => fix_file(path, text).map(|(fixed, later)| match fixed {
+        Work::Fix => fix_file(path, text).map(|(fixed, later, problems)| match fixed {
             Rewritten::Text(text) => Reply::Fixed {
                 text,
+                problems,
                 later: later.map(|difference| difference.to_string()),
             },
             other => other.into(),
@@ -380,8 +381,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut all = Fixed::default();
     let results = largest_first(files, PathBuf::as_path, |file| fix_and_save(root, file));
     for fixed in results {
-        all.files += fixed.files;
-        all.failures.extend(fixed.failures);
+        all.absorb(fixed);
     }
     all
 }
@@ -396,11 +396,16 @@ fn fix_and_save(root: &Path, file: &Path) -> Fixed {
         reason,
     };
     match apart::run(Work::Fix, file, &text) {
-        Reply::Fixed { text: after, later } => {
+        Reply::Fixed {
+            text: after,
+            later,
+            problems,
+        } => {
             fixed.save([Corrected {
                 path: file.to_path_buf(),
                 before: text.into_bytes(),
                 after: after.into_bytes(),
+                problems,
             }]);
             if let Some(difference) = later {
                 fixed.fail(refused(format!(
@@ -430,10 +435,25 @@ fn fix_and_save(root: &Path, file: &Path) -> Fixed {
     fixed
 }
 
-fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
+type Improved = (Rewritten, Option<guard::Difference>, usize);
+
+fn solved_problems(setup: &Setup, file: &Path, before: &str, after: &str) -> Result<usize> {
+    let lint = |text: &str| setup.lint(file, text);
+    let (before, after) = (lint(before)?, lint(after)?);
+    drop(rules::take_seen());
+    let fixable = before.violations().filter(|violation| violation.fixable);
+    Ok(super::solved(
+        fixable.map(sqruff_lib_core::errors::SQLBaseError::rule_code),
+        after
+            .violations()
+            .map(sqruff_lib_core::errors::SQLBaseError::rule_code),
+    ))
+}
+
+fn fix_file(file: &Path, text: &str) -> Result<Improved> {
     let settings = settings(file)?;
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
-        return Ok((Rewritten::Text(text.to_owned()), None));
+        return Ok((Rewritten::Text(text.to_owned()), None, 0));
     }
     let reader = Reader {
         path: file,
@@ -441,10 +461,17 @@ fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Differe
         settings,
         used_for: Use::Fix,
     };
-    let read = |setup: &Setup, _: &Settings| fix_until_it_stays(setup, file, text);
-    let failure = |_: &Setup, (rewritten, _): &(Rewritten, _)| rewritten.unparsed().cloned();
+    let read = |setup: &Setup, _: &Settings| {
+        let (rewritten, later) = fix_until_it_stays(setup, file, text)?;
+        let problems = match &rewritten {
+            Rewritten::Text(after) if after != text => solved_problems(setup, file, text, after)?,
+            _ => 0,
+        };
+        Ok((rewritten, later, problems))
+    };
+    let failure = |_: &Setup, (rewritten, ..): &Improved| rewritten.unparsed().cloned();
     let (fixed, failed) = reader.read(read, failure)?;
-    Ok(failed.map_or(fixed, |unparsed| (Rewritten::Unparsed(unparsed), None)))
+    Ok(failed.map_or(fixed, |unparsed| (Rewritten::Unparsed(unparsed), None, 0)))
 }
 
 fn fix_until_it_stays(

@@ -54,6 +54,8 @@ rasp hooks install
 rasp hooks list
 ```
 
+When `rasp hooks install` stops because `.git/hooks` already holds a script that is not from rasp, look at the script first and move what is still needed into `rasp.toml`. Then run `rasp hooks install --force`, which replaces it and keeps it as `.old`.
+
 ## 6. Move CI
 
 `rasp run ci` runs the `check`, `fmt` and `lint` tasks. Make it pass before you add a workflow for GitHub Actions:

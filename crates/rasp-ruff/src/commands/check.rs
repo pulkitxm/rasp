@@ -251,6 +251,12 @@ pub(crate) fn check(
         });
     }
 
+    if matches!(fix_mode, flags::FixMode::Apply) && !crate::linked::is_rehearsing() {
+        for (path, fixed) in all_diagnostics.fixed.iter() {
+            rasp_write::note_fixed(Path::new(path), fixed.counts().sum());
+        }
+    }
+
     // Store the caches.
     caches.persist();
 

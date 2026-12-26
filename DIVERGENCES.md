@@ -345,7 +345,7 @@ SwiftLint drops a whole list, such as `excluded`, without a word when one of its
 
 ## Swift: projects with `.swiftformat`
 
-`.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project as they are unless it also has a `.swift-format`, names each of them and exits with code 2, so that `rasp fmt --check` never passes a file that nobody checked. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
+`.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project as they are unless it also has a `.swift-format`, and names each of them. That does not change the exit code, also not of `rasp fmt --check`; only a strict run (`--strict`) exits with code 2, because nobody checked these files. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
 
 ## Swift: where swift-format changes code or loses comments
 
