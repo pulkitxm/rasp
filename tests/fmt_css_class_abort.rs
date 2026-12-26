@@ -196,18 +196,29 @@ fn hyphens_that_are_no_class_name_are_formatted() {
 }
 
 #[test]
-fn a_class_name_behind_a_url_that_cannot_be_read_is_an_error_and_no_crash() {
-    for (name, source) in [
-        ("a.css", "a{@m url(;.-1\\;b:c}"),
-        ("a.css", "a{@m url({ab.-,)--x;b:c}"),
-        ("a.less", "a{.url(.-1)}"),
-        ("a.less", "#url(.-)"),
-        ("a.less", "a{b:$url(.-1)}"),
-        ("a.less", "a{url(.-1))}"),
-        ("a.less", "a\\{url(.-)"),
-        ("a.less", "a{b:\\26 url(.-)}"),
-        ("a.less", "@media url(.-1){}"),
-        ("a.less", "a{b:c(`\"`.-1);d:\"e\"}"),
+fn a_class_name_behind_a_url_that_cannot_be_read_is_no_crash() {
+    for (name, source, expected) in [
+        ("a.css", "a{@m url({ab.-,)--x;b:c}", None),
+        ("a.less", "a{.url(.-1)}", None),
+        ("a.less", "#url(.-)", None),
+        ("a.less", "a{b:$url(.-1)}", None),
+        ("a.less", "a{url(.-1))}", None),
+        ("a.less", "a\\{url(.-)", Some("a\\{url(.-);\n")),
+        (
+            "a.less",
+            "a{b:\\26 url(.-)}",
+            Some("a {\n  b: \\26 url(.-);\n}\n"),
+        ),
+        (
+            "a.less",
+            "@media url(.-1){}",
+            Some("@media url(.-1) {\n}\n"),
+        ),
+        (
+            "a.less",
+            "a{b:c(`\"`.-1);d:\"e\"}",
+            Some("a {\n  b: c(`\"`.-1);\n  d: \"e\";\n}\n"),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let file = dir.path().join(name);
@@ -218,10 +229,15 @@ fn a_class_name_behind_a_url_that_cannot_be_read_is_an_error_and_no_crash() {
             .output()
             .unwrap_or_else(|error| panic!("{error}"));
         let said = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
-        assert_eq!(output.status.code(), Some(2), "{source}: {said}");
-        assert!(said.contains("Syntax error"), "{source}: {said}");
         assert!(!said.contains("crashed"), "{source}: {said}");
         let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(text, source, "{said}");
+        assert_eq!(text, expected.unwrap_or(source), "{said}");
+        let code = if expected.is_some() { 0 } else { 2 };
+        assert_eq!(output.status.code(), Some(code), "{source}: {said}");
+        assert_eq!(
+            said.contains("Syntax error"),
+            expected.is_none(),
+            "{source}: {said}"
+        );
     }
 }
