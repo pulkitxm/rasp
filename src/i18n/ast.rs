@@ -272,6 +272,19 @@ impl Scanner<'_> {
         self.found.push(usage);
     }
 
+    fn literal(&mut self, value: &str, at: u32) {
+        let is_a_key = keyish(value) || self.segments.is_some() && value.contains(' ');
+        if value.is_empty() || value.len() > 200 || !is_a_key || !self.known(value) {
+            return;
+        }
+        let usage = Usage {
+            soft: true,
+            unbound: true,
+            ..self.usage(value.to_owned(), at)
+        };
+        self.push(usage, true);
+    }
+
     fn lookup(&self, name: &str) -> Option<&Binding> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
@@ -643,15 +656,27 @@ impl<'a> Visit<'a> for Scanner<'_> {
         let Some(value) = it.value.as_str() else {
             return;
         };
-        if value.is_empty() || value.len() > 200 || !keyish(value) || !self.known(value) {
-            return;
+        self.literal(value, it.span.start + 1);
+    }
+
+    fn visit_template_literal(&mut self, it: &TemplateLiteral<'a>) {
+        let key = template_key(it);
+        if !self.consumed.contains(&it.span.start) {
+            if !key.dynamic {
+                self.literal(&key.value, key.at);
+            } else if key.value.contains(self.separator)
+                && keyish(key.value.trim_end_matches(['.', '_', '-']))
+            {
+                let usage = Usage {
+                    dynamic: true,
+                    soft: true,
+                    unbound: true,
+                    ..self.usage(key.value, key.at)
+                };
+                self.push(usage, true);
+            }
         }
-        let usage = Usage {
-            soft: true,
-            unbound: true,
-            ..self.usage(value.to_owned(), it.span.start + 1)
-        };
-        self.push(usage, true);
+        walk::walk_template_literal(self, it);
     }
 }
 

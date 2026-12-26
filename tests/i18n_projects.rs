@@ -350,6 +350,25 @@ fn vue_attributes_with_an_expression_are_read() {
 }
 
 #[test]
+fn a_sentence_in_a_constant_uses_its_key() {
+    let folder = project(&[
+        ("package.json", I18NEXT),
+        (
+            "locales/en.json",
+            "{\"Save all\": \"\", \"Loading the page...\": \"\", \"Never shown here\": \"\", \"tab.one\": \"One\"}",
+        ),
+        (
+            "src/a.ts",
+            "const names = ['Save all', `Loading the page...`]; const id = `tab.${name}`;\nt(names[0]); t('Save all');\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    let unused = of(&found, "unused-key");
+    assert_eq!(unused.len(), 1, "{found:?}");
+    assert!(unused[0].contains("`Never shown here`"), "{found:?}");
+}
+
+#[test]
 fn a_regional_overlay_is_not_the_source() {
     let folder = project(&[
         ("package.json", VUE),

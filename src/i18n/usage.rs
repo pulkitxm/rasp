@@ -98,7 +98,6 @@ pub(crate) struct Matcher {
     #[cfg(feature = "js")]
     names: std::collections::HashSet<String>,
     ruby: Regex,
-    #[cfg(feature = "js")]
     segments: Option<std::collections::HashSet<String>>,
 }
 
@@ -113,9 +112,18 @@ impl Matcher {
             ruby: ruby_regex(extra),
             #[cfg(feature = "js")]
             names: functions.into_iter().collect(),
-            #[cfg(feature = "js")]
             segments: None,
         }
+    }
+}
+
+impl Matcher {
+    pub(crate) fn knows(&self, text: &str, separator: &str) -> bool {
+        let last = text.rsplit(['.', ':']).next().unwrap_or(text);
+        let last = last.rsplit(separator).next().unwrap_or(last);
+        self.segments
+            .as_ref()
+            .is_some_and(|segments| segments.contains(last))
     }
 }
 
@@ -616,11 +624,9 @@ fn scan_regex(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<
                     continue;
                 };
                 let at = base + offset;
-                if dynamic
-                    || seen_offsets.contains(&at)
-                    || key.len() > 200
-                    || !KEYISH.is_match(&key)
-                {
+                let is_a_key =
+                    || KEYISH.is_match(&key) || key.contains(' ') && matcher.knows(&key, separator);
+                if dynamic || seen_offsets.contains(&at) || key.len() > 200 || !is_a_key() {
                     continue;
                 }
                 let alternatives = qualify(&key);
@@ -666,17 +672,8 @@ pub(crate) fn scan(
             ),
         )
     });
-    #[cfg_attr(
-        not(feature = "js"),
-        expect(unused_mut, reason = "segments only filter the AST scan")
-    )]
     let mut matcher = Matcher::new(extra_functions);
-    #[cfg(feature = "js")]
-    {
-        matcher.segments = segments;
-    }
-    #[cfg(not(feature = "js"))]
-    drop(segments);
+    matcher.segments = segments;
     let mut usages: Vec<Usage> = files
         .par_iter()
         .filter(|(path, rel)| scanned(path, rel, include))
