@@ -331,9 +331,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let go = go_binary();
     let platform: Platform<'_> = LazyLock::new(Box::new(|| platform(go.as_deref(), root)));
     vet_without_types(&platform, root, &outside, &mut linted);
-    linted
-        .skipped
-        .extend(outside.iter().map(|file| skip(root, file, OUTSIDE)));
+    linted.skipped.extend(
+        outside
+            .iter()
+            .filter(|file| !is_lost(file))
+            .map(|file| skip(root, file, OUTSIDE)),
+    );
     let mut without_go = Vec::new();
     for (dir, sources) in modules {
         let manifest = dir.join("go.mod");
@@ -388,6 +391,11 @@ fn left_out(root: &Path, path: &Path) -> Option<FileFailure> {
     })
 }
 
+fn is_lost(file: &Path) -> bool {
+    file.parent()
+        .is_some_and(|dir| rasp_crash::left_out(VET, dir).is_some())
+}
+
 fn vet_without_types(
     platform: &Platform<'_>,
     root: &Path,
@@ -410,15 +418,10 @@ fn vet_without_types(
         .filter(|item| item.rule == COMPILE)
         .map(|item| (item.path.clone(), item.line))
         .collect();
-    let files = sources.iter().map(|file| file.as_path());
-    let places = files.chain(dirs.keys().copied());
     linted
         .failed
-        .extend(places.filter_map(|path| left_out(root, path)));
-    let is_lost = |dir: &Path| rasp_crash::left_out(VET, dir).is_some();
-    let lost = sources
-        .iter()
-        .filter(|file| file.parent().is_some_and(is_lost));
+        .extend(dirs.keys().filter_map(|dir| left_out(root, dir)));
+    let lost = sources.iter().filter(|file| is_lost(file));
     linted
         .unlinted
         .extend(lost.map(|file| crate::engine::relative(root, file)));

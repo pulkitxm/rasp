@@ -1436,8 +1436,9 @@ pub(crate) fn run(
     report.excuse(request.root, resolver)?;
     mark_told(&mut report.skipped, request.root, &named);
     let batched = batched.iter().flat_map(|(_, batch)| batch);
-    let checked = files.iter().chain(batched);
-    report.close(request.root, mode.saves, looked_at(resolver, checked));
+    let checked = looked_at(resolver, files.iter().chain(&php).chain(batched));
+    let checked = checked.chain(sql.iter().map(|(path, ..)| path.as_path()));
+    report.close(request.root, mode.saves, checked);
     report.duration = started.elapsed();
     Ok(report)
 }

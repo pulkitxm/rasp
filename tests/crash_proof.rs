@@ -1289,7 +1289,8 @@ fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
         let found = findings(&report);
         let is_found = |file| found.iter().any(|(path, _)| path == file);
         assert!(is_found(good), "{engine}: {found:?}");
-        assert!(engine == "go vet" || !is_found(bad), "{engine}: {found:?}");
+        assert!(!is_found(bad), "{engine}: {found:?}");
+        assert!(!report["skipped"].to_string().contains(bad), "{report}");
         assert_eq!(report["summary"]["complete"], false, "{report}");
         let checked = usize::from(engine != "go vet");
         assert_eq!(report["filesChecked"], checked, "{engine}: {report}");
@@ -1730,4 +1731,35 @@ fn a_silent_run_names_the_file_that_crashed() {
     let output = project.rasp(&["fmt", "-s", "."], "rustfmt=a.rs");
     assert_left_out(&output, "rustfmt", "a.rs");
     assert_eq!(project.read("b.rs"), "fn b() {}\n");
+}
+
+#[test]
+fn a_file_is_not_written_through_another_name_when_one_name_crashed() {
+    for (one, other, text, engine) in [
+        ("a.sql", "b.sql", "SELECT a  from b\n", "sqruff fix"),
+        ("a.php", "b.php", "<?php\nif($a){echo 1;}\n", "mago format"),
+        ("a.css", "b.css", "a{b:c;}", "the CSS formatter"),
+    ] {
+        let project = Project::new(&[(one, text)]);
+        std::fs::hard_link(project.path(one), project.path(other)).unwrap();
+        let output = project.rasp(&["fmt", "."], &format!("{engine}={one}"));
+        assert_left_out(&output, engine, one);
+        assert_eq!(project.read(one), text, "{}", self::text(&output));
+        assert!(
+            self::text(&output).contains("it is the same file as"),
+            "{}",
+            self::text(&output)
+        );
+    }
+}
+
+#[test]
+fn a_fix_refused_for_another_name_counts_its_file_once() {
+    let project = Project::new(&[("a.py", "import os\n"), ("c.py", "import os\n")]);
+    std::fs::hard_link(project.path("a.py"), project.path("b.py")).unwrap();
+    let arguments = ["lint", "--fix", "--output-format", "json", "."];
+    let output = project.rasp(&arguments, "ruff=a.py");
+    assert_left_out(&output, "ruff", "a.py");
+    assert_eq!(json(&output)["filesChecked"], 2, "{}", text(&output));
+    assert_eq!(project.read("b.py"), "import os\n");
 }

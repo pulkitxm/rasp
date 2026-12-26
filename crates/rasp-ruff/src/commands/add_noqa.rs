@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use log::{debug, error};
-#[cfg(not(target_family = "wasm"))]
 use rasp_write::Fix;
+#[cfg(not(target_family = "wasm"))]
 use rayon::prelude::*;
 
 use ruff_db::diagnostic::Diagnostic;
