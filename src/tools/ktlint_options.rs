@@ -7,7 +7,7 @@ use regex::Regex;
 use super::build_blocks::{blocks_where, parts, without_comments, without_strings};
 use super::build_options::{is_elsewhere, set_in, settings, statements};
 use super::spotless::named_in_tags;
-use super::spotless_ktlint::{is_followed, settings as settings_of_step};
+use super::spotless_ktlint::{in_kotlin_tag, is_followed, settings as settings_of_step};
 
 const FOR_ALL_FILES: &[&str] = &[
     "additionalEditorconfig",
@@ -22,6 +22,7 @@ const FOR_ALL_FILES: &[&str] = &[
     "exclude",
     "include",
     "setEditorConfigPath",
+    "userData",
 ];
 
 fn compile(pattern: &str) -> Regex {
@@ -65,7 +66,14 @@ pub(super) fn unread(script: &Path, text: &str, is_pom: bool) -> BTreeSet<String
             .find_iter(text)
             .map(|block| block.as_str())
             .filter(|block| KTLINT_STEP.is_match(block))
-            .flat_map(in_tags)
+            .flat_map(|block| {
+                let settings = in_kotlin_tag(block);
+                let mut names = in_tags(block);
+                names.retain(|name| {
+                    settings.unread.contains(name) || !is_followed(name, block, &settings)
+                });
+                names
+            })
             .collect();
     }
     let text = without_comments(text);
@@ -153,6 +161,11 @@ mod tests {
                 "editorConfigOverride",
             ),
             (
+                "spotless { kotlin { ktlint('0.44.0').userData(['android': 'true']) } }",
+                false,
+                "userData",
+            ),
+            (
                 "spotless { kotlin { ktlint('1.0') } java { target 'x' } }",
                 false,
                 "",
@@ -180,7 +193,12 @@ mod tests {
             (
                 "<kotlin><excludes><exclude>a</exclude></excludes><ktlint><editorConfigOverride><android>true</android></editorConfigOverride></ktlint></kotlin>",
                 true,
-                "editorConfigOverride excludes",
+                "",
+            ),
+            (
+                "<kotlin><includes><include>${sources}/**</include></includes><ktlint><editorConfigPath>a</editorConfigPath><editorConfigOverride><android>${mode}</android></editorConfigOverride></ktlint></kotlin>",
+                true,
+                "editorConfigOverride editorConfigPath includes",
             ),
         ] {
             let found: Vec<String> = unread(Path::new("build.gradle"), text, is_pom)

@@ -276,21 +276,25 @@ pub(super) fn in_extension(text: &str) -> Settings {
     settings
 }
 
+pub(super) fn plugins_in(pom: &str) -> impl Iterator<Item = &str> {
+    PLUGIN
+        .find_iter(pom)
+        .map(|plugin| plugin.as_str())
+        .filter(|plugin| plugin.contains("spotless-maven-plugin"))
+}
+
 pub(super) fn in_pom(text: &str) -> Settings {
     let mut settings = Settings::default();
-    let blocks = PLUGIN
-        .find_iter(text)
-        .filter(|plugin| plugin.as_str().contains("spotless-maven-plugin"));
-    for plugin in blocks {
-        if plugin.as_str().contains("<ratchetFrom>") {
+    for plugin in plugins_in(text) {
+        if plugin.contains("<ratchetFrom>") {
             _ = settings.unread.insert("ratchetFrom".to_owned());
         }
-        if SKIPPED.is_match(plugin.as_str()) {
+        if SKIPPED.is_match(plugin) {
             _ = settings.unread.insert("skip".to_owned());
         }
-        let endings = line_endings(&ENDINGS_TAG, plugin.as_str());
+        let endings = line_endings(&ENDINGS_TAG, plugin);
         settings.unread.extend(endings);
-        for java in JAVA_TAG.find_iter(plugin.as_str()) {
+        for java in JAVA_TAG.find_iter(plugin) {
             let java = java.as_str();
             settings.unread.extend(named_in_tags(java));
             if STYLE_FROM_ELSEWHERE.is_match(java) {
@@ -303,19 +307,7 @@ pub(super) fn in_pom(text: &str) -> Settings {
                     &group(&ON_TAG, marks).unwrap_or_default(),
                 ));
             }
-            for glob in groups(&EXCLUDE_TAG, java) {
-                if glob.contains("${") {
-                    _ = settings.unread.insert("excludes".to_owned());
-                } else {
-                    settings.excludes.get_or_insert_default().push(glob);
-                }
-            }
-            let includes = groups(&INCLUDE_TAG, java);
-            if includes.iter().any(|glob| glob.contains("${")) {
-                _ = settings.unread.insert("includes".to_owned());
-            } else if !includes.is_empty() {
-                settings.targets.get_or_insert_default().extend(includes);
-            }
+            settings.take_globs(java);
         }
     }
     settings
@@ -327,6 +319,22 @@ pub(super) fn listed(names: &BTreeSet<String>) -> String {
 }
 
 impl Settings {
+    pub(super) fn take_globs(&mut self, xml: &str) {
+        for glob in groups(&EXCLUDE_TAG, xml) {
+            if glob.contains("${") {
+                _ = self.unread.insert("excludes".to_owned());
+            } else {
+                self.excludes.get_or_insert_default().push(glob);
+            }
+        }
+        let includes = groups(&INCLUDE_TAG, xml);
+        if includes.iter().any(|glob| glob.contains("${")) {
+            _ = self.unread.insert("includes".to_owned());
+        } else if !includes.is_empty() {
+            self.targets.get_or_insert_default().extend(includes);
+        }
+    }
+
     pub(super) fn names(&self) -> BTreeSet<String> {
         let set = [
             ("target", self.targets.is_some()),

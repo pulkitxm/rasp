@@ -130,6 +130,32 @@ fn an_override_makes_the_style_of_intellij_the_default() {
 }
 
 #[test]
+fn a_spotless_step_of_maven_is_followed() {
+    let pom = |kotlin: &str| {
+        format!(
+            "<project><build><plugins><plugin>\n<groupId>com.diffplug.spotless</groupId><artifactId>spotless-maven-plugin</artifactId>\n<configuration><kotlin>{kotlin}</kotlin></configuration>\n</plugin></plugins></build></project>\n"
+        )
+    };
+    let gen_file = "src/gen/Made.kt";
+    let pom_of = |size: &str| {
+        pom(&format!(
+            "<excludes><exclude>src/gen/**</exclude></excludes><ktlint><editorConfigOverride>\n<indent_size>{size}</indent_size>\n</editorConfigOverride></ktlint>"
+        ))
+    };
+    let (_dir, root) = project(&[("pom.xml", &pom_of("3")), (APP, KOTLIN), (gen_file, KOTLIN)]);
+    let shown = rasp(&root, &["fmt", "src"]);
+    assert_eq!(read(&root, APP), THREE, "{shown}");
+    assert!(!shown.contains("did not follow"), "{shown}");
+    let excluded = "is under the Spotless `targetExclude` of pom.xml";
+    assert_kept(&root, gen_file, KOTLIN, excluded);
+
+    write(&root, "pom.xml", &pom_of("${size}"));
+    write(&root, APP, KOTLIN);
+    let reason = "belongs to Spotless, which gives ktlint an `editorConfigOverride` in pom.xml";
+    assert_kept(&root, APP, KOTLIN, reason);
+}
+
+#[test]
 fn a_changed_override_is_not_hidden_by_the_cache() {
     let build = |size: usize| {
         format!(

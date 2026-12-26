@@ -5,7 +5,7 @@ use regex::{Captures, Regex};
 
 use super::build_blocks::{blocks_where, without_comments, without_strings};
 use super::build_scripts::text_of;
-use super::spotless::{Settings, every_target, in_extension};
+use super::spotless::{Settings, every_target, in_extension, plugins_in};
 
 pub(super) const OVERRIDE: &str = "editorConfigOverride";
 pub(super) const KTFMT: &str = "ktfmt";
@@ -50,6 +50,11 @@ static PAIR: LazyLock<Regex> = LazyLock::new(|| {
         r"{key}\s*(?:\bto\b|:)\s*{value}|\b([A-Za-z_]\w*)\s*:\s*{value}|\bput\s*\(\s*{key}\s*,\s*{value}\s*,?\s*\)|\[\s*{key}\s*\]\s*=\s*{value}"
     ))
 });
+static KOTLIN_TAG: LazyLock<Regex> = LazyLock::new(|| compile("(?s)<kotlin>.*?</kotlin>"));
+static OVERRIDES_TAG: LazyLock<Regex> =
+    LazyLock::new(|| compile("(?s)<editorConfigOverride>(.*?)</editorConfigOverride>"));
+static OVERRIDE_TAG: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"<([\w.-]+)>\s*([^<>$]*?)\s*</[\w.-]+>"));
 static ONLY_A_MAP: LazyLock<Regex> = LazyLock::new(|| {
     compile(
         r"^(?:(?:mapOf|mutableMapOf|hashMapOf|linkedMapOf|buildMap|this|String|Any)\b|[\[\](){}<>,;\s])*$",
@@ -157,6 +162,41 @@ pub(super) fn settings(block: &str, script: (&Path, &str)) -> Settings {
     settings
 }
 
+pub(super) fn in_kotlin_tag(block: &str) -> Settings {
+    let mut settings = Settings::default();
+    settings.take_globs(block);
+    for given in OVERRIDES_TAG.captures_iter(block) {
+        let pairs = settings.overrides.get_or_insert_default();
+        let rest = OVERRIDE_TAG.replace_all(&given[1], |pair: &Captures<'_>| {
+            pairs.push((pair[1].to_owned(), pair[2].to_owned()));
+            ""
+        });
+        if !rest.trim().is_empty() {
+            settings.overrides = None;
+            _ = settings.unread.insert(OVERRIDE.to_owned());
+            break;
+        }
+    }
+    settings
+}
+
+fn steps_in_pom(text: &str) -> Vec<Step> {
+    plugins_in(text)
+        .flat_map(|plugin| KOTLIN_TAG.find_iter(plugin))
+        .filter_map(|block| {
+            let block = block.as_str();
+            let has = |tool: &str| block.contains(&format!("<{tool}"));
+            let tool = [KTLINT, KTFMT].into_iter().find(|tool| has(tool))?;
+            Some(Step {
+                tool,
+                is_for_scripts: false,
+                around: Vec::new(),
+                settings: in_kotlin_tag(block),
+            })
+        })
+        .collect()
+}
+
 fn is_known_style((name, value): &(String, String)) -> bool {
     name != CODE_STYLE || STYLES.contains(&value.as_str())
 }
@@ -170,11 +210,11 @@ pub(super) fn is_followed(name: &str, block: &str, settings: &Settings) -> bool 
         EDITOR_CONFIG_PATH => {
             ROOT_EDITOR_CONFIG.find_iter(block).count() == block.matches(EDITOR_CONFIG_PATH).count()
         }
-        "target" => settings
+        "target" | "includes" => settings
             .targets
             .as_ref()
             .is_some_and(|globs| !globs.is_empty()),
-        "targetExclude" => settings
+        "targetExclude" | "excludes" => settings
             .excludes
             .as_ref()
             .is_some_and(|globs| !globs.is_empty()),
@@ -185,6 +225,9 @@ pub(super) fn is_followed(name: &str, block: &str, settings: &Settings) -> bool 
 pub(super) fn steps(path: &Path, text: &str) -> Vec<Step> {
     if !text.contains("potless") {
         return Vec::new();
+    }
+    if path.extension().is_some_and(|ext| ext == "xml") {
+        return steps_in_pom(text);
     }
     let (blocks, _) = blocks_where(text, |header| BLOCK.is_match(header));
     let steps = blocks.into_iter().filter_map(|block| {
