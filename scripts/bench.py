@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -171,7 +172,7 @@ APP = {
     "vitest.config.ts": 'import { defineConfig } from "vitest/config";\n\nexport default defineConfig({ test: { include: ["packages/*/test/**/*.test.ts"] } });\n',
     "scripts/release.mjs": 'import { readFile } from "node:fs/promises";\n\nawait readFile("package.json", "utf8");\n',
     "src/index.ts": 'export { start } from "./start";\n',
-    "src/start.ts": "export const start = (): number => 1;\nexport const unused = 2;\n",
+    "src/start.ts": "export const start = (): number => oldFetch(1);\nexport const unused = 2;\n",
     "src/globals.d.ts": "declare const VERSION: string;\n",
     ".github/actions/setup/action.yml": "name: Setup\nruns:\n  using: composite\n  steps:\n    - run: npm ci\n      shell: bash\n",
     "schemas/service.json": """{
@@ -190,6 +191,7 @@ APP = {
   "schemaVersion": 1,
   "name": "acme/team",
   "version": "1.0.0",
+  "minRasp": "0.1.5",
   "description": "The rules of one team",
   "oxlint": {
     "plugins": ["eslint", "typescript", "unicorn"],
@@ -238,6 +240,17 @@ export function helper{n}(shape: Shape{n}): string {{
 }}
 
 export const spare{n} = (value: string): number => value.length + {n};
+"""
+
+LOCK = """version = 1
+
+[[pack]]
+spec = "./packs/team.json"
+name = "acme/team"
+version = "1.0.0"
+url = "./packs/team.json"
+sha256 = "{digest}"
+signer = "local"
 """
 
 PAGE = """<!doctype html>
@@ -333,6 +346,8 @@ def app(root: Path) -> None:
             for number in range(PACKAGES)
         }
         files[f"messages/{locale}.json"] = json.dumps(texts, indent=2) + "\n"
+    digest = hashlib.sha256(files["packs/team.json"].encode()).hexdigest()
+    files[".rasp/doctor.lock"] = LOCK.format(digest=digest)
     for name, text in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
