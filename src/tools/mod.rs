@@ -37,6 +37,7 @@ mod python_steps;
 pub(crate) mod rubocop;
 pub(crate) mod ruby;
 mod ruby_follow;
+mod ruby_loads;
 pub(crate) mod rust;
 mod rust_modules;
 mod rust_scope;
@@ -387,7 +388,7 @@ impl Fixed {
         self.notes.push(note);
     }
 
-    fn join(&mut self, other: Self) {
+    fn absorb(&mut self, other: Self) {
         self.files += other.files;
         self.failures.extend(other.failures);
         self.notes.extend(other.notes);
@@ -1536,7 +1537,7 @@ fn run_fixers(
                     let settings = RubySettings {
                         allow_unfollowed_settings,
                     };
-                    fixed.join(ruby::fix(root, &files, settings));
+                    fixed.absorb(ruby::fix(root, &files, settings));
                 }
             }
             fixed
@@ -1560,13 +1561,19 @@ fn run_fixers(
 }
 
 fn add_unfixed(unfixed: Vec<EngineFailure>, failures: &mut Vec<EngineFailure>) {
-    let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
+    let broken: Vec<(Linter, String)> = failures
+        .iter()
+        .map(|(linter, error)| (*linter, error.to_string()))
+        .collect();
     for (linter, error) in unfixed {
         if error.is::<engine::Unsaved>() || error.is::<FileFailure>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) && !error.is::<crate::child::Stopped>() {
+        let is_told = broken.iter().any(|(broken, reason)| {
+            *broken == linter && (linter != Linter::Rubocop || rubocop::tells(reason, &error))
+        });
+        if is_told && !error.is::<crate::child::Stopped>() {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {

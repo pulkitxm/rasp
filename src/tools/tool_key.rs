@@ -7,6 +7,7 @@ use std::time::UNIX_EPOCH;
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
+use super::ruby_loads::{self, Loads};
 
 const MOST_INHERITED: usize = 4096;
 
@@ -37,22 +38,6 @@ impl Key {
 
     pub(crate) fn binary(&mut self, path: &Path) -> Option<()> {
         self.part(stamp(path))
-    }
-
-    pub(crate) fn probe(&mut self, binary: &Path, args: &[&str], dir: &Path) -> Option<()> {
-        let output = Command::new(binary)
-            .args(args)
-            .current_dir(dir)
-            .stdin(Stdio::null())
-            .output()
-            .ok()
-            .filter(|output| output.status.success())?;
-        self.parts.push(format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ));
-        Some(())
     }
 
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {
@@ -144,20 +129,18 @@ impl Key {
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
-            if text.contains("<%") {
-                return None;
-            }
-            let Ok(serde_yaml_ng::Value::Mapping(map)) = serde_yaml_ng::from_str(&text) else {
+            let read = serde_yaml_ng::from_str(&text).ok();
+            let read = read.filter(|_| !text.contains("<%"))?;
+            let serde_yaml_ng::Value::Mapping(map) = read else {
                 continue;
             };
             let dir = path.parent().unwrap_or_else(|| Path::new("."));
             for key in keys {
                 let references = match map.get(*key) {
                     Some(serde_yaml_ng::Value::String(one)) => vec![one.clone()],
-                    Some(serde_yaml_ng::Value::Sequence(many)) => many
-                        .iter()
-                        .filter_map(|item| item.as_str().map(str::to_owned))
-                        .collect(),
+                    Some(serde_yaml_ng::Value::Sequence(many)) => {
+                        many.iter().filter_map(reference).collect()
+                    }
                     _ => Vec::new(),
                 };
                 for reference in references {
@@ -167,6 +150,9 @@ impl Key {
                     if reference.starts_with("package:") {
                         continue;
                     }
+                    if RUBY_CODE.contains(key) {
+                        self.ruby_code(dir, &reference)?;
+                    }
                     let target = dir.join(&reference);
                     if self.candidates.insert(target.clone()) {
                         queue.push(target);
@@ -174,6 +160,64 @@ impl Key {
                 }
             }
         }
+        Some(())
+    }
+
+    fn ruby_code(&mut self, dir: &Path, reference: &str) -> Option<()> {
+        let Some(code) = ruby_file(dir, reference).and_then(|code| code.canonicalize().ok()) else {
+            return Some(());
+        };
+        let own = dir.canonicalize().ok();
+        let folder = code
+            .parent()
+            .map(Path::to_path_buf)
+            .filter(|folder| own.as_ref().is_none_or(|own| !own.starts_with(folder)));
+        let beside: Vec<PathBuf> = folder.as_ref().map_or_default(|folder| {
+            ignore::WalkBuilder::new(folder)
+                .standard_filters(false)
+                .follow_links(true)
+                .build()
+                .flatten()
+                .map(ignore::DirEntry::into_path)
+                .collect()
+        });
+        let is = |path: &PathBuf, wanted: &str| path.extension().is_some_and(|ext| ext == wanted);
+        let mut finds_others = false;
+        let mut queue = vec![code];
+        let mut read = BTreeSet::new();
+        while let Some(path) = queue.pop() {
+            if !read.insert(path.clone()) {
+                continue;
+            }
+            let text = std::fs::read(&path).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text);
+            match ruby_loads::of(&text) {
+                Loads::Named => {}
+                Loads::Beside if folder.as_ref().is_some_and(|dir| path.starts_with(dir)) => {
+                    if !finds_others {
+                        finds_others = true;
+                        let code = beside.iter().filter(|path| is(path, "rb"));
+                        queue.extend(code.filter_map(|path| path.canonicalize().ok()));
+                    }
+                }
+                Loads::Beside | Loads::Elsewhere => return None,
+            }
+            let own = path.parent().unwrap_or_else(|| Path::new(""));
+            let named = ruby_loads::required_beside(&text);
+            let named = named.filter_map(|name| ruby_file(own, name)?.canonicalize().ok());
+            queue.extend(named);
+            for name in ruby_loads::required(&text) {
+                let above = path.ancestors().skip(1).take(MOST_FOLDERS);
+                queue.extend(above.filter_map(|dir| ruby_file(dir, name)?.canonicalize().ok()));
+            }
+        }
+        self.files(read);
+        let is_read = |path: &PathBuf| ["rb", "yml", "yaml"].iter().any(|ext| is(path, ext));
+        self.files(
+            beside
+                .into_iter()
+                .filter(|path| finds_others || is_read(path)),
+        );
         Some(())
     }
 
@@ -212,6 +256,33 @@ impl Key {
     }
 }
 
+pub(crate) fn answer(command: &mut Command) -> Option<String> {
+    let output = command
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let told = [&output.stdout, &output.stderr].map(|part| String::from_utf8_lossy(part));
+    Some(told.concat())
+}
+
+const MOST_FOLDERS: usize = 8;
+
+const RUBY_CODE: [&str; 2] = ["require", "plugins"];
+
+fn ruby_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    let named = [dir.join(format!("{name}.rb")), dir.join(name)];
+    named.into_iter().find(|path| path.is_file())
+}
+
+fn reference(item: &serde_yaml_ng::Value) -> Option<String> {
+    let path = item.as_str().or_else(|| {
+        let (_, settings) = item.as_mapping()?.iter().next()?;
+        settings.get("require_path")?.as_str()
+    });
+    path.map(str::to_owned)
+}
+
 pub(crate) fn stamp(path: &Path) -> Option<String> {
     let path = std::fs::canonicalize(path).ok()?;
     let meta = std::fs::metadata(&path).ok()?;
@@ -227,6 +298,52 @@ pub(crate) fn stamp(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::Key;
+
+    #[test]
+    fn code_beside_a_config_that_loads_files_it_does_not_name_turns_the_cache_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write(".rubocop.yml", "require: ./ext.rb\n");
+        write("beside.rb", "");
+        let caches = |text: &str| {
+            write("ext.rb", text);
+            let mut key = Key::new(String::new());
+            key.file(dir.path().join(".rubocop.yml"));
+            key.follow_yaml(&["require"]).is_some()
+        };
+        for named in [
+            "require_relative 'beside'\n",
+            "require 'rubocop'\nmodule Cops; end\n",
+            "require 'beside'\n",
+            "# These cops load quickly\n  # and read Dir\nMSG = 'Do not load it with `open`.'\n",
+        ] {
+            assert!(caches(named), "{named}");
+        }
+        for unnamed in [
+            "Dir[File.join(__dir__, 'cops', '*.rb')].each { |file| require file }\n",
+            "require File.expand_path('beside', __dir__)\n",
+            "load \"#{__dir__}/beside.rb\"\n",
+            "require \"#{__dir__}/beside\"\n",
+            "WORDS = File.read('words.txt')\n",
+            "require __dir__ + '/beside'\n",
+            "require_relative './' + 'beside'\n",
+            "RuboCop::ConfigLoader.inject_defaults!('config/default.yml')\n",
+            "RULES = Pathname.new(__FILE__).join('../default.yml')\n",
+            "load path\n",
+            "WORDS = YAML.load_file('words.yml')\n",
+        ] {
+            assert!(!caches(unnamed), "{unnamed}");
+        }
+        std::fs::create_dir_all(dir.path().join("lib")).unwrap();
+        write(".rubocop.yml", "require: ./lib/deep.rb\n");
+        write(
+            "lib/deep.rb",
+            "Dir[File.join(__dir__, '../cops/*.rb')].each { |file| require file }\n",
+        );
+        assert!(!caches(""));
+        write("lib/deep.rb", "module Cops; end\n");
+        assert!(caches(""));
+    }
 
     #[test]
     fn inherited_files_that_cannot_be_named_turn_the_cache_off() {

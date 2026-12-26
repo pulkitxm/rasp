@@ -703,10 +703,7 @@ fn a_go_package_whose_tests_cannot_load_is_counted_and_waited_for() {
             "github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=\ngithub.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=\n",
         ),
         ("ok/a.go", "package ok\n"),
-        (
-            "web/w.go",
-            "package web\n\nimport \"fmt\"\n\nfunc W() { fmt.Printf(\"%d\", \"a\") }\n",
-        ),
+        ("web/w.go", "package web\n"),
         (
             "web/w_test.go",
             "package web\n\nimport _ \"github.com/pkg/errors\"\n",
@@ -716,7 +713,7 @@ fn a_go_package_whose_tests_cannot_load_is_counted_and_waited_for() {
     let wait = "waiting for `go mod download`";
     assert_eq!(
         ran.skipped,
-        pairs(&[("web/w.go", wait), ("web/w_test.go", wait)]),
+        pairs(&[("web/w_test.go", wait)]),
         "{}",
         ran.text
     );
@@ -1008,6 +1005,27 @@ fn one_go_syntax_error_is_one_finding() {
         ran.rules,
         pairs(&[("y/y.go", "govet/compile")]),
         "{}",
+        ran.text
+    );
+}
+
+#[test]
+fn a_go_syntax_error_below_an_import_that_is_not_there_is_shown() {
+    if !has_go() {
+        return;
+    }
+    let project = Project::new(&[
+        ("go.mod", MODULE),
+        (
+            "a.go",
+            "package a\n\nimport _ \"example.com/m/nosub\"\n\nfunc F() int {\n\treturn 1 +\n}\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    assert!(
+        ran.text.contains("expected operand"),
+        "{:?}\n{}",
+        ran.rules,
         ran.text
     );
 }

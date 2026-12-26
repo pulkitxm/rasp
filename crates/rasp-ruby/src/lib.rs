@@ -5,6 +5,7 @@ pub mod config;
 pub mod cop;
 pub mod cops;
 mod cover;
+pub mod dedent;
 pub mod directive;
 pub mod encoding;
 pub mod file;

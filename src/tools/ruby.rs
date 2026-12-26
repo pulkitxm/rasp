@@ -11,7 +11,7 @@ use rasp_ruby::config::{
 };
 use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
 use rasp_ruby::encoding;
-use rasp_ruby::meaning::fingerprint;
+use rasp_ruby::meaning::fingerprint_without_spaces;
 use rasp_ruby::parse::parse;
 use rasp_ruby::ruby_regex::take_given_up;
 use rasp_ruby::runner::{self, Error, Linted as Inspected, Outcome, Request, run};
@@ -20,6 +20,7 @@ use rayon::prelude::*;
 
 use super::batches::{Formatted, Results, Source as SourceFile};
 use super::lint_cache::Linted;
+use super::rubocop::{Corrections, Group, InTheFile, Shortfall};
 use super::ruby_follow::{CommandLine, Links, OPTIONS_FILE, RubySettings};
 use super::{FileFailure, Fixed, Found, Unusable, rubocop};
 use crate::diagnostic::Severity;
@@ -503,6 +504,15 @@ impl Configs {
     }
 }
 
+impl Configs {
+    fn follows_without_rubocop(&self, file: &Path, fallback: &Chosen<Arc<Config>>) -> bool {
+        !rubocop::is_chosen()
+            && fallback
+                .as_ref()
+                .is_ok_and(|config| self.shortfall(file, config).is_none())
+    }
+}
+
 fn gaps(config: &Config) -> Vec<String> {
     let mut cops = Vec::new();
     let mut settings = Vec::new();
@@ -804,7 +814,9 @@ fn is_same_program(before: &str, after: &str) -> bool {
     let meaning = |text: &str| {
         let source = Source::new("", text.to_owned());
         let parsed = parse(&source, NEWEST_RUBY);
-        parsed.is_valid().then(|| fingerprint(parsed.tree.root()))
+        parsed
+            .is_valid()
+            .then(|| fingerprint_without_spaces(parsed.tree.root()))
     };
     before == after || meaning(before).is_none_or(|before| meaning(after) == Some(before))
 }
@@ -848,17 +860,18 @@ fn without_rubocop(
     record(path, false);
     match fallback {
         Ok(_) if rubocop::is_chosen() => Err(Err(error)),
-        Ok(config) => configs
-            .shortfall(path, &config)
-            .filter(|_| !configs.leaves_alone(&config, path, text))
-            .map_or_else(
-                || {
+        Ok(config) => {
+            let shortfall = configs.shortfall(path, &config);
+            match shortfall.filter(|_| !configs.leaves_alone(&config, path, text)) {
+                None => {
                     note_fallback(&error);
                     Ok(config)
-                },
-                |shortfall| Err(Err(with_failure(&shortfall, &error).into())),
-            ),
-        Err(_) if error.is::<ConfigError>() => Err(Err(error)),
+                }
+                Some(_) if error.is::<InTheFile>() => Err(Err(error)),
+                Some(shortfall) => Err(Err(with_failure(&shortfall, &error).into())),
+            }
+        }
+        Err(_) if error.is::<ConfigError>() || error.is::<InTheFile>() => Err(Err(error)),
         Err(refused) => Err(Err(refused.into())),
     }
 }
@@ -1102,13 +1115,14 @@ struct Split {
     refused: Vec<ConfigError>,
     unchecked: Vec<PathBuf>,
     left: BTreeMap<PathBuf, (String, Vec<PathBuf>)>,
+    excluded: Vec<PathBuf>,
 }
 
 fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
     let configs = Configs::new(root, false, settings);
-    let engines: Vec<(&PathBuf, Chosen)> = files
+    let engines: Vec<(&PathBuf, Option<Chosen>)> = files
         .par_iter()
-        .filter_map(|file| {
+        .map(|file| {
             _ = take_given_up();
             let is_left_out = configs.leaves_out(file);
             let engine = if !is_left_out {
@@ -1124,9 +1138,9 @@ fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
             };
             if take_given_up() {
                 let gave_up = ConfigError::new(file.clone(), GAVE_UP.to_owned());
-                return Some((file, Err(gave_up)));
+                return (file, Some(Err(gave_up)));
             }
-            engine.map(|engine| (file, engine))
+            (file, engine)
         })
         .collect();
     let mut split = Split {
@@ -1136,17 +1150,23 @@ fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
         refused: Vec::new(),
         unchecked: Vec::new(),
         left: BTreeMap::new(),
+        excluded: Vec::new(),
     };
     for (file, engine) in engines {
+        let Some(engine) = engine else {
+            split.excluded.push(file.clone());
+            continue;
+        };
         match engine {
-            Ok(Engine::Partial(config, _))
-                if config.is_standard() && is_file_skipped(&config, file) => {}
+            Ok(Engine::Partial(config, _) | Engine::BuiltIn(config))
+                if config.is_standard() && is_file_skipped(&config, file) =>
+            {
+                split.excluded.push(file.clone());
+            }
             Ok(Engine::Partial(config, error)) => {
                 split.partial.push((file.clone(), config));
                 split.refuse(file, error);
             }
-            Ok(Engine::BuiltIn(config))
-                if config.is_standard() && is_file_skipped(&config, file) => {}
             Ok(Engine::BuiltIn(config)) => split.built_in.push((file.clone(), config)),
             Ok(Engine::Installed(fallback)) => split.installed.push((file.clone(), fallback)),
             Ok(Engine::Left(error)) => {
@@ -1207,18 +1227,108 @@ impl Split {
             let Ok(config) = fallback else {
                 continue;
             };
-            let checked = if let Some(shortfall) = configs.shortfall(&file, &config) {
-                self.refuse(&file, with_failure(&shortfall, &error));
-                &mut self.partial
-            } else {
-                note_fallback(&error);
-                &mut self.built_in
-            };
-            if !configs.leaves_out(&file) {
-                checked.push((file, config));
-            }
+            self.fall_back(&file, &config, configs, &error);
         }
         Ok(None)
+    }
+
+    fn lint_installed(&mut self, root: &Path, configs: &Configs) -> Result<Linted> {
+        if self.installed.is_empty() {
+            return Ok(Linted::default());
+        }
+        let mut groups = rubocop::inspect(root, &self.installed_files());
+        let fallbacks = std::mem::take(&mut self.installed).into_iter().collect();
+        groups.retain(|group| !self.takes_over(group, &fallbacks, configs));
+        let names = |group: &Group| -> Vec<String> {
+            let files = group.sources().iter();
+            files
+                .map(|file| crate::engine::relative(root, file))
+                .collect()
+        };
+        let unlinted: Vec<String> = groups.iter().flat_map(names).collect();
+        rubocop::report(groups).or_else(|error| {
+            if self.refused.is_empty() {
+                return Err(error);
+            }
+            Ok(Linted {
+                unlinted,
+                failed: vec![FileFailure {
+                    tool: "rubocop",
+                    path: ".".to_owned(),
+                    reason: format!("{error:#}"),
+                }],
+                ..Linted::default()
+            })
+        })
+    }
+
+    fn takes_over(
+        &mut self,
+        group: &Group,
+        fallbacks: &HashMap<PathBuf, Chosen<Arc<Config>>>,
+        configs: &Configs,
+    ) -> bool {
+        let files: Vec<_> = group
+            .sources()
+            .iter()
+            .filter_map(|file| Some((file, fallbacks.get(file)?)))
+            .collect();
+        let error = match group.shortfall() {
+            Shortfall::None => return false,
+            Shortfall::Stopped => {
+                if !rubocop::is_chosen() {
+                    let unread = group.unread().filter(|file| !configs.leaves_out(file));
+                    let unread = unread.filter_map(|file| {
+                        let config = fallbacks.get(file)?.as_ref().ok()?;
+                        Some((file.clone(), Arc::clone(config)))
+                    });
+                    self.partial.extend(unread);
+                }
+                return false;
+            }
+            Shortfall::Plugins => {
+                if !files
+                    .iter()
+                    .all(|(file, fallback)| configs.follows_without_rubocop(file, fallback))
+                {
+                    return false;
+                }
+                None
+            }
+            Shortfall::Nothing(_)
+                if rubocop::is_chosen() && files.iter().any(|(_, fallback)| fallback.is_ok()) =>
+            {
+                return false;
+            }
+            Shortfall::Nothing(reason) => Some(anyhow!("rubocop {reason}")),
+        };
+        for (file, fallback) in files {
+            match (fallback, &error) {
+                (Err(refused), _) => self.refuse(file, refused.clone()),
+                (Ok(config), Some(error)) => self.fall_back(file, config, configs, error),
+                (Ok(config), None) => self.built_in.push((file.clone(), Arc::clone(config))),
+            }
+        }
+        true
+    }
+
+    fn fall_back(
+        &mut self,
+        file: &Path,
+        config: &Arc<Config>,
+        configs: &Configs,
+        error: &anyhow::Error,
+    ) {
+        let checked = if let Some(shortfall) = configs.shortfall(file, config) {
+            self.refuse(file, with_failure(&shortfall, error));
+            &mut self.partial
+        } else {
+            note_fallback(error);
+            &mut self.built_in
+        };
+        if !configs.leaves_out(file) {
+            checked.push((file.to_path_buf(), Arc::clone(config)));
+        }
     }
 
     fn installed_files(&self) -> Vec<PathBuf> {
@@ -1233,8 +1343,24 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], settings: RubySettings) -> Fix
     let mut split = split(root, files, settings);
     let configs = Configs::new(root, false, settings);
     let mut fixed = Fixed::default();
-    match split.run_installed(&configs, |files| rubocop::fix(root, files)) {
-        Ok(installed) => fixed = installed.unwrap_or_default(),
+    let fallbacks: HashMap<PathBuf, Chosen<Arc<Config>>> =
+        split.installed.iter().cloned().collect();
+    let leaves = |file: &Path| {
+        fallbacks
+            .get(file)
+            .is_some_and(|fallback| configs.follows_without_rubocop(file, fallback))
+    };
+    match split.run_installed(&configs, |files| rubocop::fix(root, files, leaves)) {
+        Ok(installed) => {
+            let Corrections { fixed: done, left } = installed.unwrap_or_default();
+            fixed = done;
+            let left = left.into_iter().filter_map(|file| {
+                let config = fallbacks.get(&file)?.as_ref().ok()?;
+                let config = Arc::clone(config);
+                Some((file, config))
+            });
+            split.built_in.extend(left);
+        }
         Err(error) => fixed.fail(error),
     }
     let results: Result<Vec<_>> = crate::fmt::on_large_stacks(|| {
@@ -1297,22 +1423,12 @@ fn lint_file(rel: &str, file: &Path, config: &Config) -> Result<Inspected> {
 pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Result<Linted> {
     let mut split = split(root, files, settings);
     let configs = Configs::new(root, false, settings);
-    let mut linted = Linted::default();
-    match split.run_installed(&configs, |files| rubocop::lint(root, files)) {
-        Ok(found) => linted.found = found.unwrap_or_default(),
-        Err(error) if split.refused.is_empty() => return Err(error),
-        Err(error) => {
-            let files = split.installed_files().into_iter();
-            linted
-                .unlinted
-                .extend(files.map(|file| crate::engine::relative(root, &file)));
-            linted.failed.push(FileFailure {
-                tool: "rubocop",
-                path: ".".to_owned(),
-                reason: format!("{error:#}"),
-            });
-        }
-    }
+    let mut linted = split.lint_installed(root, &configs)?;
+    linted.skipped.extend(
+        split.excluded.iter().map(|file| {
+            Skipped::by_design(&crate::engine::relative(root, file), rubocop::EXCLUDED)
+        }),
+    );
     let results: Vec<_> = crate::fmt::on_large_stacks(|| {
         split
             .built_in

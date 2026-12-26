@@ -12,14 +12,16 @@ fn rubocop() -> Option<PathBuf> {
     None
 }
 
-fn fixed(source: &str) -> Option<String> {
+fn fixed(source: &str, new_cops: &str) -> Option<String> {
     let rubocop = rubocop()?;
     let dir = tempfile::tempdir().unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
     write("a.rb", source);
     write(
         ".rubocop.yml",
-        "require: ./cops.rb\nAllCops:\n  NewCops: disable\n",
+        &format!(
+            "require: ./cops.rb\nAllCops:\n  NewCops: {new_cops}\nStyle/EmptyHeredoc:\n  AutoCorrect: always\n"
+        ),
     );
     write(
         "cops.rb",
@@ -50,7 +52,7 @@ end
 }
 
 fn assert_fixed(source: &str, expected: &str) {
-    if let Some(fixed) = fixed(source) {
+    if let Some(fixed) = fixed(source, "disable") {
         assert_eq!(fixed, expected);
     }
 }
@@ -74,12 +76,80 @@ fn a_fix_that_breaks_the_syntax_is_left_out() {
 #[test]
 fn a_fix_that_breaks_the_syntax_is_left_out_with_windows_line_ends() {
     let source = "# frozen_string_literal: true\r\n\r\nputs \"a\"\r\nold 1\r\n";
-    if let Some(fixed) = fixed(source) {
+    if let Some(fixed) = fixed(source, "disable") {
         assert_eq!(
             fixed.replace("\r\n", "\n"),
             "# frozen_string_literal: true\n\nputs 'a'\nold 1\n"
         );
     }
+}
+
+#[test]
+fn a_fix_keeps_the_text_of_a_heredoc() {
+    let head = "# frozen_string_literal: true\n\n";
+    let kept = format!("{head}text = <<~TEXT\n  a\n\t\n  b\nTEXT\nputs text\n");
+    assert_fixed(&kept, &kept);
+    assert_fixed(
+        &format!("{head}text = <<~TEXT\n  a\n \t \t\n  b\nTEXT\nputs text\n"),
+        &format!("{head}text = <<~TEXT\n  a\n \t#{{' \t'}}\n  b\nTEXT\nputs text\n"),
+    );
+    assert_fixed(
+        &format!("{head}text = <<TEXT\n  TEXT\nx  = 5;  y\nTEXT\nputs  text\n"),
+        &format!("{head}text = <<TEXT\n  TEXT\nx  = 5;  y\nTEXT\nputs text\n"),
+    );
+}
+
+#[test]
+fn a_new_cop_keeps_the_text_of_a_heredoc() {
+    let head = "# frozen_string_literal: true\n\n";
+    for (before, after) in [
+        ("<<\" A\"\ntext\n A\n", ""),
+        ("<<\" A\"\n A\n", ""),
+        ("<<~A\n  in #{<<'N'}\nN \nN\n  b\nA\n", ""),
+        ("<<\"A\"\ntext\nA\n", "<<~A\n  text\nA\n"),
+        ("<<~A\nA\n", "''\n"),
+    ] {
+        let after = if after.is_empty() { before } else { after };
+        if let Some(fixed) = fixed(&format!("{head}text = {before}puts text\n"), "enable") {
+            assert_eq!(fixed, format!("{head}text = {after}puts text\n"));
+        }
+    }
+}
+
+#[test]
+fn a_fix_keeps_the_escaped_indentation_of_a_heredoc() {
+    let Some(rubocop) = rubocop() else {
+        return;
+    };
+    let source = "# frozen_string_literal: true\n\nputs <<~TEXT\n  \\  x\n  \\  x\nTEXT\nputs <<~TEXT\n  a \\\n    b\n\\  c\nTEXT\n";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".rubocop.yml"),
+        "AllCops:\n  NewCops: enable\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("a.rb"), source).unwrap();
+    drop(
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "a.rb"])
+            .current_dir(dir.path())
+            .env("RASP_RUBOCOP", rubocop)
+            .env("RASP_NO_CACHE", "1")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.rb")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn code_in_a_heredoc_is_still_fixed() {
+    assert_fixed(
+        "# frozen_string_literal: true\n\nputs <<~TEXT\n  a #{\"b\" + 1.to_s}\nTEXT\n",
+        "# frozen_string_literal: true\n\nputs <<~TEXT\n  a #{'b' + 1.to_s}\nTEXT\n",
+    );
 }
 
 #[test]
@@ -137,6 +207,38 @@ puts list, text, first, last
 }
 
 #[test]
+fn a_literal_in_a_string_prints_the_same() {
+    let source = "# frozen_string_literal: true
+
+puts \"a #{[__FILE__, __LINE__]}\", \"b #{[1, 'x']}\"
+puts <<~OUT
+  one #{[12, <<~IN]}
+    two
+  IN
+OUT
+";
+    assert_fixed(source, source);
+}
+
+#[test]
+fn a_heredoc_with_an_escaped_tab_is_not_moved_to_where_ruby_removes_it() {
+    let source =
+        "# frozen_string_literal: true\n\nx = [1,\n     <<~T,\n b\n  \n\\ty\nT\n     3]\nputs x\n";
+    if let Some(fixed) = fixed(source, "disable") {
+        assert!(fixed.contains(" b\n  \n\\ty\n"), "{fixed:?}");
+    }
+}
+
+#[test]
+fn a_heredoc_that_starts_with_a_continued_line_is_not_moved() {
+    let source =
+        "# frozen_string_literal: true\n\nif ARGV.empty?\n p(<<~T)\n\\\n   a\n  y\n T\nend\n";
+    if let Some(fixed) = fixed(source, "enable\n  TargetRubyVersion: 3.3") {
+        assert!(fixed.contains("\n  p(<<~T)\n\\\n   a\n  y\n"), "{fixed:?}");
+    }
+}
+
+#[test]
 fn a_call_after_a_top_level_return_stays() {
     assert_fixed(
         "# frozen_string_literal: true\n\nreturn abort('no input') if ARGV.empty?\n\nreturn 1 if ARGV.one?\n",
@@ -147,7 +249,7 @@ fn a_call_after_a_top_level_return_stays() {
 #[test]
 fn the_line_ends_after_the_end_mark_stay() {
     let source = "# frozen_string_literal: true\r\n\r\nputs( DATA.read )\r\n__END__\r\nfoo  \r\n";
-    if let Some(fixed) = fixed(source) {
+    if let Some(fixed) = fixed(source, "disable") {
         assert!(fixed.contains("puts(DATA.read)"), "{fixed:?}");
         assert!(fixed.ends_with("foo  \r\n"), "{fixed:?}");
     }

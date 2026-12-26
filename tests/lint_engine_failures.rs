@@ -398,7 +398,7 @@ fn a_fixer_that_cannot_run_leaves_the_other_languages_fixed_and_reported() {
             .lines()
             .filter(|line| line.contains("rubocop"))
             .collect::<Vec<_>>(),
-        ["rasp: rubocop failed: Unable to find gem rubocop-example"],
+        ["rasp: rubocop failed: Unable to find gem rubocop-example; 2 files not checked"],
         "{stderr}"
     );
     let (code, _, stderr) = lint(&root, &["--fix", "app.rb"], env);
