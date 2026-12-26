@@ -187,12 +187,19 @@ fn a_file_that_a_run_saw_in_between_two_equal_saves_is_checked_again() {
     let tool = fake(
         &project,
         "shellcheck",
-        "if grep -q 2 a.sh && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\necho '{\"comments\":[{\"file\":\"a.sh\",\"line\":1,\"endLine\":1,\"column\":1,\"endColumn\":2,\"level\":\"warning\",\"code\":2034,\"message\":\"in between\",\"fix\":null}]}'\ncp a.sh \"$0.copy\"\nmv \"$0.copy\" a.sh\nexit 1\nfi\necho '{\"comments\":[]}'",
+        "if grep -q 2 a.sh && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\necho '{\"comments\":[{\"file\":\"a.sh\",\"line\":1,\"endLine\":1,\"column\":1,\"endColumn\":2,\"level\":\"warning\",\"code\":2034,\"message\":\"in between\",\"fix\":null}]}'\nexit 1\nfi\necho '{\"comments\":[]}'",
     );
-    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
+    let mut watch = project.watch_with(
+        &["--only", "lint"],
+        &[
+            ("RASP_SHELLCHECK", &tool),
+            ("RASP_NO_CACHE", Path::new("1")),
+        ],
+    );
     drop(watch.whole_project());
     project.write("a.sh", "echo 2\n");
     drop(watch.until(|summary| summary.names("in between")));
+    project.write("a.sh", "echo 2\n");
     let again = watch.until(|summary| summary.has(" 0 remaining"));
     assert!(again.has(" 1 fixed"), "{again:?}");
     let nothing = watch.quiet(Duration::from_secs(1));
