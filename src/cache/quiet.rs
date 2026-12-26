@@ -410,10 +410,12 @@ mod listen {
 
 #[cfg(not(target_os = "linux"))]
 mod listen {
+    use std::convert::Infallible;
+
     use super::{OsString, Path};
 
     #[derive(Debug)]
-    pub(super) enum Listener {}
+    pub(super) struct Listener(Infallible);
 
     impl Listener {
         pub(super) fn to<'a>(_: impl Iterator<Item = &'a Path>) -> Option<Self> {
@@ -421,15 +423,15 @@ mod listen {
         }
 
         pub(super) const fn is_partly_deaf(&self) -> bool {
-            match *self {}
+            match self.0 {}
         }
 
         pub(super) const fn is_deaf_to(&self, _: &Path) -> bool {
-            match *self {}
+            match self.0 {}
         }
 
         pub(super) const fn touched(&self) -> Option<Vec<(&Path, OsString)>> {
-            match *self {}
+            match self.0 {}
         }
     }
 }

@@ -192,6 +192,13 @@ impl Witness {
         }
     }
 
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "only Linux has events to gather"
+        )
+    )]
     fn gather(&mut self) {
         if let Some(listener) = &mut self.listener
             && !self.is_lost
@@ -444,12 +451,13 @@ mod listen {
 
 #[cfg(not(target_os = "linux"))]
 mod listen {
+    use std::convert::Infallible;
     use std::path::Path;
 
     use super::Event;
 
     #[derive(Debug)]
-    pub(super) enum Listener {}
+    pub(super) struct Listener(Infallible);
 
     impl Listener {
         pub(super) const fn new() -> Option<Self> {
@@ -457,11 +465,11 @@ mod listen {
         }
 
         pub(super) const fn add(&self, _: &Path) -> Option<usize> {
-            match *self {}
+            match self.0 {}
         }
 
         pub(super) const fn take(&self, _: &mut Vec<Event>) -> bool {
-            match *self {}
+            match self.0 {}
         }
     }
 }
