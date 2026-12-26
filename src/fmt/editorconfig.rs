@@ -27,7 +27,7 @@ impl EditorConfig {
         Self::parse(&crate::engine::read_text(file).ok()?, file.parent()?)
     }
 
-    fn parse(text: &str, dir: &Path) -> Option<Self> {
+    pub(super) fn parse(text: &str, dir: &Path) -> Option<Self> {
         let mut config = Self {
             dir: dir.to_path_buf(),
             root: false,

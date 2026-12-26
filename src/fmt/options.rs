@@ -310,12 +310,6 @@ impl Options {
     }
 
     fn note_unsupported(&self, notes: &mut Vec<String>) {
-        if self.experimental_ternaries == Some(true) {
-            notes.push(
-                "option `experimentalTernaries` is not supported by the oxc formatter and was ignored"
-                    .to_owned(),
-            );
-        }
         if self.insert_pragma == Some(true) {
             notes.push("option `insertPragma` is not supported and was ignored".to_owned());
         }
@@ -541,6 +535,7 @@ mod oxc_mapping {
                 OperatorPosition::Start => oxc_formatter::OperatorPosition::Start,
                 OperatorPosition::End => oxc_formatter::OperatorPosition::End,
             };
+            options.experimental_ternaries = self.experimental_ternaries.unwrap_or(false);
             options.html_whitespace_sensitivity_ignore =
                 self.html_whitespace_sensitivity == Some(WhitespaceSensitivity::Ignore);
             options.expand_broken_unions = self.oxfmt == Some(true);
