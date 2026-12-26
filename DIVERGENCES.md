@@ -1264,7 +1264,8 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   which some dialects join with the string before it, nor after a word such as
   `BINARY`, which sqruff reads as a column.
 - A word such as `FINAL` or `SEMI` after a table is no alias, so `AL01`, `AL05`
-  and `AM05` leave it alone. This matters most without a `dialect`.
+  and `AM05` leave it alone. This matters most without a `dialect`. Nor is the
+  function in `FROM t, LATERAL f(a)`, which several dialects of sqruff read so.
 - `AM02` adds `DISTINCT` to `UNION` only where the dialect is set and knows it,
   because SQLite and SQL Server cannot read `UNION DISTINCT`, and `AM05`
   changes no join in ClickHouse, where `SEMI INNER JOIN` is an error.

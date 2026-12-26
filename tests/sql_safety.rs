@@ -1905,3 +1905,18 @@ fn a_config_with_the_templater_of_dbt_says_what_to_do() {
         assert_eq!(output.status.code(), Some(0), "{output:?}");
     }
 }
+
+#[test]
+fn a_function_behind_lateral_is_no_alias() {
+    let text = "SELECT a FROM b, LATERAL c (a, d);\n\nSELECT a FROM b LEFT JOIN LATERAL e;\n";
+    for dialect in ["ansi", "sparksql", "trino", "flink"] {
+        for rules in ["all", "AL01, AL05"] {
+            let config = config(dialect, rules);
+            let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
+            let output = rasp(dir.path(), &["lint", "--fix", "."]);
+            assert!(!shown(&output).contains("sqruff/AL0"), "{output:?}");
+            let fixed = squeezed(&read(dir.path(), "a.sql"));
+            assert_eq!(fixed, squeezed(text), "{dialect} {rules}");
+        }
+    }
+}
