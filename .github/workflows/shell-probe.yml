@@ -1,0 +1,44 @@
+name: Shell probe
+on:
+  push:
+    branches: [shell-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: python
+        run: |
+          import os, subprocess, shutil, tempfile
+          git = r"C:\Program Files\Git"
+          print("first sh on PATH:", shutil.which("sh"), "bash:", shutil.which("bash"), flush=True)
+          shells = [shutil.which("sh"), git + r"\bin\sh.exe", git + r"\usr\bin\sh.exe", git + r"\bin\bash.exe", git + r"\usr\bin\bash.exe"]
+          def run(args, env=None):
+              r = subprocess.run(args, capture_output=True, env={**os.environ, **(env or {})})
+              return r.returncode, r.stdout.decode(errors="replace").strip()[-60:], r.stderr.decode(errors="replace").strip()[-160:]
+          def script(n):
+              return "x='" + "a" * n + "'; echo ${#x} $0 $1 end"
+          def words(n):
+              return "for f in " + " ".join("file-%05d" % i for i in range(n // 11)) + "; do c=$((c+1)); done; echo $c end"
+          for sh in dict.fromkeys(shells):
+              if not sh or not os.path.isfile(sh):
+                  print("absent", sh); continue
+              print("=====", sh, flush=True)
+              for make in (script, words):
+                  for n in (4000, 8000, 8100, 8150, 8180, 8200, 9000, 16000, 28000, 32000):
+                      print(make.__name__, n, run([sh, "-c", make(n), "hook", "one"]), flush=True)
+              for n in (9000, 28000, 100000):
+                  with tempfile.TemporaryDirectory() as d:
+                      p = os.path.join(d, "script")
+                      open(p, "w", newline="\n").write(words(n) + "\n" + script(n) + "\n")
+                      print("file", n, run([sh, p, "one"]), flush=True)
+                      print("dot", n, run([sh, "-c", '. "$RASP_SCRIPT"', "hook", "one"], {"RASP_SCRIPT": p}), flush=True)
+                  if n < 32000:
+                      print("env", n, run([sh, "-c", 'eval "$RASP_SCRIPT"', "hook", "one"], {"RASP_SCRIPT": script(n)}), flush=True)
+              print("env paths", run([sh, "-c", 'eval "$RASP_SCRIPT"', "hook"], {"RASP_SCRIPT": "echo /usr/bin:/c/x ; echo /c/a"}), flush=True)
+              print("arguments to a program", run([sh, "-c", 'python -c "import sys; print(len(sys.argv))" $(seq 6000)', "hook"]), flush=True)
+          p = shutil.which("pwsh")
+          for n in (8000, 9000, 28000):
+              print("pwsh", n, run([p, "-NoProfile", "-NonInteractive", "-Command", "$x='" + "a" * n + "'; $x.Length"]), flush=True)
