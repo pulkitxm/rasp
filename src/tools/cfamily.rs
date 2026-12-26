@@ -125,6 +125,9 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
 
 const SEARCHED: usize = 500;
 
+const BREAKS_THE_LINE: &str =
+    "its path holds a line break, and the report of clang-tidy cannot be read then";
+
 pub(crate) fn missing_headers(
     root: &Path,
     home: impl Fn(&str) -> Option<Arc<crate::config::Home>>,
@@ -924,6 +927,9 @@ struct Tidy<'a> {
 
 impl Tidy<'_> {
     fn check(&self, rel: &str) -> Result<Run> {
+        if rel.contains(['\n', '\r']) {
+            return Ok(Run::failed(BREAKS_THE_LINE.to_owned()));
+        }
         if self.database.dir().is_none() {
             return self.read_as(rel, Flags::Alone);
         }
