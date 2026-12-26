@@ -109,3 +109,19 @@ exit 1
     assert!(said.contains("mago/slip"), "{said}");
     assert!(said.lines().any(|line| line == "a.php"), "{said}");
 }
+
+#[cfg(unix)]
+#[test]
+fn clang_tidy_is_understood_below_a_folder_with_a_line_break() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().canonicalize().unwrap().join("two\nlines");
+    project(&folder, "a.c", "int main(void) { return 0; }\n");
+    let tidy = tool(
+        dir.path(),
+        "echo \"$(pwd -P)/a.c:1:5: warning: a slip [bugprone-slip]\"\n",
+    );
+    let (code, said) = rasp(&folder, &["lint"], &[("RASP_CLANG_TIDY", tidy)]);
+    assert!(said.contains("clang-tidy/bugprone-slip"), "{said}");
+    assert!(said.lines().any(|line| line == "a.c"), "{said}");
+    assert_ne!(code, Some(2), "{said}");
+}
