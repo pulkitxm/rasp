@@ -6,6 +6,7 @@ use std::io::{IsTerminal as _, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -19,7 +20,7 @@ use crate::config;
 use crate::process_tree::ProcessTree;
 use crate::style::{self, Style};
 
-static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+static INTERRUPTED: LazyLock<Arc<AtomicBool>> = LazyLock::new(Arc::default);
 
 const STDIN_HOOKS: &[&str] = &["pre-push", "post-rewrite", "reference-transaction"];
 const STAGED_HOOKS: &[&str] = &[
@@ -756,7 +757,7 @@ fn run_sequential(
     let mut stop = false;
     for (label, plan) in plans {
         let status = match plan {
-            _ if stop => Status::NotRun,
+            _ if stop || is_interrupted() => Status::NotRun,
             Plan::Skip(reason) => Status::Skipped(reason),
             Plan::Run(prepared) => {
                 announce(style, &label)?;
@@ -839,7 +840,7 @@ fn run_parallel(
     while !running.is_empty() {
         let mut still = Vec::new();
         for mut job in running {
-            let interrupted = INTERRUPTED.load(Ordering::SeqCst);
+            let interrupted = is_interrupted();
             match job.child.try_wait()? {
                 None if (failed && fail_fast) || interrupted => {
                     job.child.kill();
@@ -1044,6 +1045,31 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     run_commands(&ctx, hook, skipping.as_ref(), problems, style)
 }
 
+fn is_interrupted() -> bool {
+    INTERRUPTED.load(Ordering::SeqCst)
+}
+
+#[cfg(unix)]
+fn notice_interrupts() {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+    let ignored = crate::child::ignored_signals();
+    for signal in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
+        if ignored >> (signal - 1) & 1 == 0 {
+            drop(signal_hook::flag::register(
+                signal,
+                Arc::clone(&INTERRUPTED),
+            ));
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn notice_interrupts() {
+    drop(ctrlc::set_handler(|| {
+        INTERRUPTED.store(true, Ordering::SeqCst);
+    }));
+}
+
 fn run_commands(
     ctx: &Context<'_>,
     hook: &HookConfig,
@@ -1070,9 +1096,7 @@ fn run_commands(
         plans.push((label, plan));
     }
     let any_runs = plans.iter().any(|(_, plan)| matches!(plan, Plan::Run(_)));
-    drop(ctrlc::set_handler(|| {
-        INTERRUPTED.store(true, Ordering::SeqCst);
-    }));
+    notice_interrupts();
     writeln!(
         std::io::stderr(),
         "{} {}",
@@ -1097,11 +1121,13 @@ fn run_commands(
     } else {
         run_sequential(ctx, plans, fail_fast, style, &mut restage)
     };
-    let failed = outcomes.as_ref().map_or(true, |outcomes| {
-        outcomes
-            .iter()
-            .any(|o| matches!(o.status, Status::Failed(..)))
-    });
+    let interrupted = is_interrupted();
+    let failed = interrupted
+        || outcomes.as_ref().map_or(true, |outcomes| {
+            outcomes
+                .iter()
+                .any(|o| matches!(o.status, Status::Failed(..)))
+        });
     let restaged = if failed {
         Ok(0)
     } else {
@@ -1133,6 +1159,14 @@ fn run_commands(
     let is_back = back.apart.is_empty() && back.others.is_empty() && back.failed.is_empty();
     let (outcomes, restaged) = (outcomes?, restaged?);
     report(&outcomes, restaged, started.elapsed(), style)?;
+    if interrupted {
+        writeln!(
+            std::io::stderr(),
+            "{} the {} hook was interrupted, so it did not pass",
+            style.red("error:"),
+            ctx.hook
+        )?;
+    }
     Ok(if failed || !is_back || problems > 0 {
         ExitCode::from(1)
     } else {
