@@ -1208,6 +1208,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
     }
     let files = collect(&targets, &exclude);
     let left_out = LeftOut::new(&targets, &files);
+    let is_elsewhere = |path: &Path| options.elsewhere.iter().any(|dir| path.starts_with(dir));
     let results: Vec<FileResult> = files
         .par_iter()
         .enumerate()
@@ -1218,13 +1219,15 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
             });
             match found {
                 Ok(mut result) => {
-                    if left_out.is_unreported(path) {
+                    if left_out.is_unreported(path) || is_elsewhere(path) {
                         result.items.clear();
                     }
                     Some(result)
                 }
                 Err(error) => {
-                    left_out.unchecked(path, &error);
+                    if !is_elsewhere(path) {
+                        left_out.unchecked(path, &error);
+                    }
                     None
                 }
             }

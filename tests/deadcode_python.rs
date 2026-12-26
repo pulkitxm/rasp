@@ -119,6 +119,36 @@ fn installed_packages_are_not_part_of_a_project() {
 }
 
 #[test]
+fn files_beside_a_nested_project_are_analyzed_too() {
+    let files = [
+        ("api/pyproject.toml", "[tool.other]\n"),
+        (
+            "api/a.py",
+            "from scripts import helper\n\n\ndef idle():\n    return helper()\n",
+        ),
+        (
+            "scripts/__init__.py",
+            "def helper():\n    return 1\n\n\ndef spare():\n    return 2\n",
+        ),
+    ];
+    let expected = [
+        "api/a.py:4 unused function 'idle'",
+        "scripts/__init__.py:5 unused function 'spare'",
+    ];
+    assert_eq!(findings(&files, &[]), expected);
+    assert_eq!(findings(&files, &["--lang", "python"]), expected);
+}
+
+#[test]
+fn python_files_beside_a_nested_project_of_another_language_are_analyzed() {
+    let files = [
+        ("web/package.json", "{\"name\":\"web\"}\n"),
+        ("scripts/a.py", "import os\n"),
+    ];
+    assert_eq!(findings(&files, &[]), ["scripts/a.py:1 unused import 'os'"]);
+}
+
+#[test]
 fn a_named_python_file_is_analyzed_beside_a_package_json() {
     let files = [
         ("package.json", "{\"name\":\"web\"}\n"),

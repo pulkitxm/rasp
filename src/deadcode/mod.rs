@@ -158,6 +158,19 @@ struct Target {
     root: PathBuf,
     discovered: bool,
     python_paths: Option<Vec<PathBuf>>,
+    elsewhere: Vec<PathBuf>,
+}
+
+impl Target {
+    const fn at(lang: Lang, root: PathBuf, discovered: bool) -> Self {
+        Self {
+            lang,
+            root,
+            discovered,
+            python_paths: None,
+            elsewhere: Vec::new(),
+        }
+    }
 }
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
@@ -176,6 +189,18 @@ fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
     Ok(all)
 }
 
+fn python_targets(base: &Path, roots: Vec<PathBuf>, files: Vec<PathBuf>) -> Vec<Target> {
+    let loose = discover::has_loose(&files, &roots).then(|| Target {
+        python_paths: Some(files),
+        elsewhere: roots.clone(),
+        ..Target::at(Lang::Python, base.to_path_buf(), true)
+    });
+    let projects = roots
+        .into_iter()
+        .map(|root| Target::at(Lang::Python, root, true));
+    projects.chain(loose).collect()
+}
+
 fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
     let explicit_python = paths
         .iter()
@@ -192,37 +217,35 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
         .copied()
         .filter(|&lang| discover::has_manifest(base, lang))
         .collect();
-    let at = |lang: Lang, root: PathBuf, discovered: bool| Target {
-        lang,
-        root,
-        discovered,
-        python_paths: None,
-    };
     let names_python = explicit_python && requested.contains(&Lang::Python);
     if !at_base.is_empty() || names_python {
         let named = (names_python && !at_base.contains(&Lang::Python)).then_some(Lang::Python);
         return at_base
             .into_iter()
             .chain(named)
-            .map(|lang| at(lang, base.to_path_buf(), false))
+            .map(|lang| Target::at(lang, base.to_path_buf(), false))
             .collect();
     }
-    let nested = discover::nested(base, &requested);
+    let mut nested = discover::nested(base, &requested);
     let mut found = Vec::new();
     for &lang in &requested {
-        match nested.roots.get(&lang) {
+        match nested.roots.remove(&lang) {
             Some(roots) if !roots.is_empty() => {
-                found.extend(roots.iter().map(|root| at(lang, root.clone(), true)));
+                if lang == Lang::Python {
+                    let files = std::mem::take(&mut nested.python_files);
+                    found.extend(python_targets(base, roots, files));
+                } else {
+                    found.extend(roots.into_iter().map(|root| Target::at(lang, root, true)));
+                }
             }
-            _ if !args.lang.is_empty() => found.push(at(lang, base.to_path_buf(), false)),
+            _ if !args.lang.is_empty() => {
+                found.push(Target::at(lang, base.to_path_buf(), false));
+            }
             _ => {}
         }
     }
-    if found.is_empty() && requested.contains(&Lang::Python) && !nested.python_files.is_empty() {
-        found.push(Target {
-            python_paths: Some(nested.python_files),
-            ..at(Lang::Python, base.to_path_buf(), true)
-        });
+    if requested.contains(&Lang::Python) && args.lang.is_empty() {
+        found.extend(python_targets(base, Vec::new(), nested.python_files));
     }
     found
 }
@@ -230,6 +253,7 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PythonOptions {
     pub(crate) paths: Vec<PathBuf>,
+    pub(crate) elsewhere: Vec<PathBuf>,
     pub(crate) min_confidence: u8,
     pub(crate) ignore_names: Vec<String>,
     pub(crate) ignore_decorators: Vec<String>,
@@ -307,6 +331,7 @@ fn analyze_python(
     });
     let options = PythonOptions {
         paths: python_paths,
+        elsewhere: target.elsewhere.clone(),
         min_confidence: args.min_confidence,
         ignore_names: args.ignore_names.clone(),
         ignore_decorators: args.ignore_decorators.clone(),

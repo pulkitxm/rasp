@@ -84,6 +84,12 @@ pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
     }
 }
 
+pub(crate) fn has_loose(files: &[PathBuf], roots: &[PathBuf]) -> bool {
+    files
+        .iter()
+        .any(|file| !roots.iter().any(|root| file.starts_with(root)))
+}
+
 fn shallowest(mut dirs: Vec<PathBuf>) -> Vec<PathBuf> {
     dirs.sort_by(|a, b| {
         a.components()
