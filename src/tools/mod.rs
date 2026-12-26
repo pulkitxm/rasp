@@ -1463,6 +1463,7 @@ pub(crate) fn note_replaced(formatters: &HashSet<Formatter>) {
             "C and C++ files",
         ),
         (Formatter::Rustfmt, "RASP_RUSTFMT", "Rust files"),
+        (Formatter::Shfmt, "RASP_SHFMT", "shell scripts"),
         (Formatter::SwiftFormat, "RASP_SWIFT_FORMAT", "Swift files"),
     ] {
         if formatters.contains(&formatter) && std::env::var_os(variable).is_some() {

@@ -96,7 +96,14 @@ impl Formatter {
             ));
         }
         let lang = options.lang.unwrap_or(detected);
-        format_text(text, lang, options).map_err(|failure| match failure {
+        let outcome = match format_text(text, lang, options) {
+            Err(Failure::Parse(error)) if chosen_by == Some("-ln=auto") => Lang::stated(path, text)
+                .filter(|stated| *stated != lang)
+                .and_then(|stated| format_text(text, stated, options).ok())
+                .ok_or(Failure::Parse(error)),
+            outcome => outcome,
+        };
+        outcome.map_err(|failure| match failure {
             Failure::Unsafe(reason) => Refusal::Unsafe(reason),
             Failure::Parse(error) => Refusal::Syntax(match chosen_by {
                 Some(chosen_by) if error.is_other_dialect() => {

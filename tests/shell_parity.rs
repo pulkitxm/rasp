@@ -282,6 +282,50 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
         .collect()
 }
 
+#[test]
+fn a_script_that_shellcheck_can_read_can_be_formatted() {
+    let Some(shellcheck) = official("RASP_PARITY_SHELLCHECK", "shellcheck") else {
+        return;
+    };
+    let names = ["a.sh", "a.bash", "a.ksh", "a.mksh", "a.bats"];
+    let firsts = [
+        "",
+        "#!/bin/sh\n",
+        "#!/bin/bash\n",
+        "#!/bin/dash\n",
+        "#!/bin/ksh\n",
+        "#!/usr/bin/env ksh93\n",
+        "#!/bin/busybox sh\n",
+        "#!/bin/sh\n# shellcheck shell=ksh\n",
+        "#!/bin/sh\n# shellcheck shell=bash\n",
+    ];
+    let bodies = [
+        "a=(1   2)\necho \"${a[@]}\"\n",
+        "echo   \"${ date; }\"\n",
+        "f() { local   x; x=1; echo \"$x\"; }\nf\n",
+    ];
+    let dir = project();
+    let root = dir.path();
+    let mut read = 0;
+    for (name, first) in names
+        .iter()
+        .flat_map(|name| firsts.iter().map(move |first| (name, first)))
+    {
+        for (at, body) in bodies.iter().enumerate() {
+            std::fs::write(root.join(name), format!("{first}{body}")).unwrap();
+            let findings = shellcheck_findings_in(&shellcheck, root, &[name]);
+            if !findings.is_empty() {
+                continue;
+            }
+            read += 1;
+            let output = rasp(root, &["fmt", "--no-cache", name]);
+            assert!(output.status.success(), "{name} {first} {at}: {output:?}");
+        }
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+    assert!(read > 60, "{read}");
+}
+
 fn lint_project() -> tempfile::TempDir {
     let dir = project();
     for (rel, text) in SCRIPTS {

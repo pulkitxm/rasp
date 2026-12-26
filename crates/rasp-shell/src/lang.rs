@@ -24,6 +24,29 @@ pub(crate) fn shebang(text: &str) -> Option<&str> {
     found.get(1).map(|shell| shell.as_str())
 }
 
+fn directive(text: &str) -> Option<&str> {
+    let comments = text
+        .lines()
+        .map(str::trim)
+        .take_while(|line| line.is_empty() || line.starts_with('#'));
+    let mut settings = comments
+        .filter_map(|line| {
+            line.trim_start_matches(['#', ' ', '\t'])
+                .strip_prefix("shellcheck ")
+        })
+        .flat_map(str::split_ascii_whitespace);
+    settings.find_map(|setting| setting.strip_prefix("shell="))
+}
+
+fn interpreter(text: &str) -> Option<&str> {
+    let words = text.strip_prefix("#!")?.lines().next()?;
+    let mut names = words
+        .split_ascii_whitespace()
+        .filter(|word| !word.starts_with('-') && !word.contains('='))
+        .map(|word| word.rsplit('/').next().unwrap_or(word));
+    names.find(|name| *name != "env")
+}
+
 impl Lang {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
@@ -51,6 +74,17 @@ impl Lang {
             .and_then(Self::from_name)
             .or_else(|| shebang(text).and_then(Self::from_name))
             .unwrap_or_default()
+    }
+
+    pub(crate) fn stated(path: &Path, text: &str) -> Option<Self> {
+        let name = directive(text)
+            .or_else(|| interpreter(text))
+            .or_else(|| path.extension()?.to_str())?;
+        match name {
+            "ksh" | "ksh88" | "ksh93" | "oksh" | "pdksh" => Some(Self::Mksh),
+            "ash" | "busybox" => Some(Self::Posix),
+            name => Self::from_name(name),
+        }
     }
 
     pub(crate) const fn section_names(self) -> &'static [&'static str] {

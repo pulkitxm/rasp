@@ -84,6 +84,10 @@ Pieces of these files with random damage, 62,000 in all, go through both tools a
 
 Each file is formatted, the output is parsed again, and its syntax tree is compared with the one before. A difference, a syntax error or an output that does not settle leaves the file as it was, with a message. Code nested deeper than 10,000 levels is refused, as shfmt does, without an overflow of the stack.
 
+## One script, one kind of shell
+
+shfmt does not know `ksh`, and it does not read the comment `# shellcheck shell=bash`. ShellCheck does both. When a script does not parse as the shell that shfmt picks, rasp-shell reads it once more as the shell that ShellCheck picks: the one of that comment, else of the first line, else of the ending of the file. So a script that rasp can lint is not refused by the layout for its kind of shell. A script that shfmt accepts is formatted as shfmt formats it, and a dialect set in the options or in `.editorconfig` always counts.
+
 ## Speed
 
 One thread, time of the formatter alone:

@@ -200,6 +200,7 @@ fn a_variable_for_a_formatter_that_is_built_in_is_named() {
     let project = project(&[
         ("a.c", "int  main(void) { return 0; }\n"),
         ("a.rs", "fn  main() {}\n"),
+        ("a.sh", "a  b\n"),
         ("a.swift", "let  a = 1\n"),
     ]);
     let run = |command: &[&str], name: &str| {
@@ -215,6 +216,7 @@ fn a_variable_for_a_formatter_that_is_built_in_is_named() {
     for (command, name) in [
         (check, "RASP_CLANG_FORMAT"),
         (check, "RASP_RUSTFMT"),
+        (check, "RASP_SHFMT"),
         (check, "RASP_SWIFT_FORMAT"),
         (&["lint", "a.swift"], "RASP_SWIFTLINT"),
     ] {

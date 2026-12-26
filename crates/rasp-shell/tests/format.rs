@@ -244,3 +244,49 @@ fn refuses_options_that_exclude_each_other() {
     let error = format("a.sh", "a\n", options("-fn -bl")).unwrap_err();
     assert!(error.contains("at the same time"), "{error}");
 }
+
+#[test]
+fn a_script_is_read_as_the_shell_that_it_names_when_the_usual_one_refuses_it() {
+    let ksh = "x=${ a  b; }\n";
+    let neat = "x=${ a b;}\n";
+    for (path, first) in [
+        ("a.ksh", ""),
+        ("a.ksh", "#!/bin/ksh93\n"),
+        ("a.sh", "#!/bin/ksh\n"),
+        ("a.sh", "#!/usr/bin/env -S ksh -e\n"),
+        (
+            "a.sh",
+            "#!/bin/sh\n\n# Reads.\n# shellcheck disable=SC2034 shell=ksh\n",
+        ),
+        ("a.bash", "# shellcheck shell=ksh\n"),
+    ] {
+        let output = Formatter::default().format(
+            Path::new(path),
+            &format!("{first}{ksh}"),
+            Some(&Options::default()),
+        );
+        assert_eq!(output, Ok(format!("{first}{neat}")), "{path} {first}");
+    }
+    let run = |path: &str, text: &str| {
+        let options = Options::default();
+        Formatter::default().format(Path::new(path), text, Some(&options))
+    };
+    assert_eq!(
+        run("a.sh", "#!/bin/sh\n# shellcheck shell=bash\na=( 1  2 )\n").unwrap(),
+        "#!/bin/sh\n# shellcheck shell=bash\na=(1 2)\n"
+    );
+    for (path, text) in [
+        ("a.sh", format!("#!/bin/sh\na\n# shellcheck shell=ksh\n{ksh}")),
+        ("a.ksh", format!("#!/bin/sh\n{ksh}")),
+        ("a.sh", "#!/bin/sh\na=(1  2)\n".to_owned()),
+    ] {
+        let error = run(path, &text).unwrap_err().to_string();
+        assert!(error.contains("via -ln=auto"), "{text} {error}");
+    }
+    let asked = Options {
+        lang: Some(Lang::Posix),
+        ..Options::default()
+    };
+    let refused = Formatter::default().format(Path::new("a.ksh"), ksh, Some(&asked));
+    assert!(refused.is_err(), "{refused:?}");
+}
