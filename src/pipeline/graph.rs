@@ -51,6 +51,7 @@ pub(crate) struct Graph {
     pub(crate) nodes: Vec<Node>,
     pub(crate) levels: Vec<Vec<usize>>,
     pub(crate) affected: Option<AffectedScope>,
+    pub(crate) workspace: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -516,5 +517,6 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
         nodes,
         levels,
         affected,
+        workspace: builder.workspace.map(|workspace| workspace.root),
     })
 }

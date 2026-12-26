@@ -267,6 +267,14 @@ struct Keyring<'a> {
     base: Option<&'a String>,
 }
 
+fn shared_by_packages(graph: &Graph, node: &Node) -> Result<Option<String>> {
+    node.package
+        .as_ref()
+        .and(graph.workspace.as_deref())
+        .map(|root| cache::hash_files(&crate::workspaces::global_files(root)))
+        .transpose()
+}
+
 fn node_key(
     ring: Keyring<'_>,
     index: usize,
@@ -317,11 +325,9 @@ fn node_key(
         dep_keys,
         inputs: inputs_hash.clone(),
         config: ring.loaded.config_text.clone(),
-        extra: ring
-            .base
-            .filter(|_| node.follows_affected())
+        extra: shared_by_packages(ring.graph, node)?
             .into_iter()
-            .cloned()
+            .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
             .collect(),

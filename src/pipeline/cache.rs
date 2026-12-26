@@ -416,6 +416,12 @@ pub(crate) fn hash_inputs(
         .filter(|(relative, _)| include.matches(relative))
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
         .collect();
+    let hash = hash_files(&files)?;
+    let names = files.into_iter().map(|(relative, _)| relative).collect();
+    Ok((hash, names))
+}
+
+pub(crate) fn hash_files(files: &[(String, PathBuf)]) -> Result<String> {
     let digests: Vec<(String, String)> = files
         .par_iter()
         .filter_map(|(relative, path)| match digest(path) {
@@ -434,8 +440,7 @@ pub(crate) fn hash_inputs(
         hasher.update(content.as_bytes());
         hasher.update([0]);
     }
-    let names = files.into_iter().map(|(relative, _)| relative).collect();
-    Ok((hex(&hasher.finalize()), names))
+    Ok(hex(&hasher.finalize()))
 }
 
 #[derive(Debug)]

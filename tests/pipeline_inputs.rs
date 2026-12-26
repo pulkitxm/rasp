@@ -254,3 +254,38 @@ fn a_config_above_the_project_is_part_of_the_key() {
         write(root, "rasp.toml", "[rules]\ndebug-leftovers = \"warn\"\n");
     });
 }
+
+fn workspace(config: &str) -> tempfile::TempDir {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "package.json",
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*", "apps/*"]}"#,
+    );
+    write(root, "package-lock.json", "{}");
+    for (path, manifest) in [
+        ("packages/utils", r#"{"name": "utils"}"#),
+        (
+            "packages/ui",
+            r#"{"name": "ui", "dependencies": {"utils": "*"}}"#,
+        ),
+        ("apps/web", r#"{"name": "web", "dependencies": {"ui": "*"}}"#),
+    ] {
+        write(root, &format!("{path}/package.json"), manifest);
+        write(root, &format!("{path}/src/a.js"), "export const a = 1;\n");
+    }
+    write(root, "rasp.toml", config);
+    dir
+}
+
+#[test]
+fn a_task_of_a_package_runs_again_when_the_lockfile_changes() {
+    let dir = workspace(
+        "[tasks.build]\nrun = \"cat src/a.js\"\nworkspaces = true\ninputs = [\"src/**\"]\n",
+    );
+    let root = dir.path();
+    runs_again(root, "build#ui", || {
+        write(root, "package-lock.json", "{\"lockfileVersion\": 3}");
+    });
+}

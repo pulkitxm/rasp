@@ -205,6 +205,14 @@ const GLOBAL_FILES: &[&str] = &[
     "tsconfig.base.json",
 ];
 
+pub(crate) fn global_files(root: &Path) -> Vec<(String, PathBuf)> {
+    GLOBAL_FILES
+        .iter()
+        .map(|name| ((*name).to_owned(), root.join(name)))
+        .filter(|(_, path)| path.is_file())
+        .collect()
+}
+
 #[derive(Debug)]
 pub(crate) struct Affected {
     pub(crate) all: bool,
