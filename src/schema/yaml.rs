@@ -125,6 +125,9 @@ impl<'de> Deserialize<'de> for Document {
 }
 
 pub(crate) fn documents(text: &str) -> Result<Vec<Value>> {
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
     serde_yaml_ng::Deserializer::from_str(text)
         .map(|document| Ok(Document::deserialize(document)?.0))
         .collect()
