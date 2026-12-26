@@ -15,6 +15,7 @@ use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::CstRootNode;
 
 const UNREAD: usize = 5;
+const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
@@ -314,6 +315,18 @@ fn unread(files: &Files) -> Option<String> {
     })
 }
 
+fn biome_rules(files: &Files) -> Option<String> {
+    let name = BIOME.iter().find(|name| files.has(name))?;
+    let text = files.read(&files.path(name)).ok()??;
+    let config: serde_json::Value = json5::from_str(&text).ok()?;
+    let is_off = config.pointer("/linter/enabled") == Some(&serde_json::Value::Bool(false));
+    (!is_off).then(|| {
+        format!(
+            "not imported the lint rules of {name}: rasp reads only its formatter settings, so keep `biome lint` as a pipeline task for them"
+        )
+    })
+}
+
 fn report(out: &mut impl std::io::Write, sources: &[Source]) -> Result<()> {
     for source in sources {
         writeln!(out, "{} -> {}", source.name, source.target)?;
@@ -359,7 +372,10 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let mut sources = Vec::new();
     eslint::import(&mut files, &mut sources)?;
     python::import(&mut files, &mut sources)?;
-    let notes: Vec<String> = unread(&files).into_iter().collect();
+    let notes: Vec<String> = unread(&files)
+        .into_iter()
+        .chain(biome_rules(&files))
+        .collect();
     if sources.is_empty() {
         for note in notes {
             writeln!(std::io::stdout().lock(), "{note}")?;

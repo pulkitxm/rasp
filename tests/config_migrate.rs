@@ -364,3 +364,21 @@ fn package_json_keeps_its_layout_and_its_numbers() {
         "{\n\t\"name\": \"shop\",\n\t\"build\": 12345678901234567890123,\n\t\"files\": [\"a\", \"b\"]\n}\n"
     );
 }
+
+#[test]
+fn the_lint_rules_of_biome_are_named_as_not_imported() {
+    for (config, is_named) in [
+        ("{ \"linter\": { \"rules\": {} } }\n", true),
+        ("{ // off\n  \"linter\": { \"enabled\": false } }\n", false),
+    ] {
+        let repo = Repo::new(&[("biome.jsonc", config)]);
+        let out = repo.rasp(&["config", "migrate"]);
+        assert_eq!(
+            out.contains(
+                "not imported the lint rules of biome.jsonc: rasp reads only its formatter settings"
+            ),
+            is_named,
+            "{out}"
+        );
+    }
+}
