@@ -1386,6 +1386,38 @@ fn a_pointer_that_is_left_out_is_named_once_when_rasp_starts_again() {
 }
 
 #[test]
+fn a_repository_of_another_folder_is_named_once_when_rasp_starts_again() {
+    let names = [
+        "a.css",
+        "b.css",
+        "c.css",
+        "d.css",
+        "e.css",
+        "app/a.css",
+        "app/b.css",
+    ];
+    let project = Project::new(&names.map(|name| (name, "a{b:c;}\n")));
+    for args in [&["init", "-q"][..], &["add", "."]] {
+        git(&project, args);
+    }
+    let home = tempfile::tempdir().unwrap();
+    let elsewhere = home.path().join("dot");
+    std::fs::rename(project.path(".git"), &elsewhere).unwrap();
+    let output = project
+        .command(&["fmt", "--staged"])
+        .current_dir(project.path("app"))
+        .env("GIT_DIR", &elsewhere)
+        .env("GIT_WORK_TREE", ".")
+        .env("RASP_CRASH_ON", "the CSS formatter=b.css")
+        .output()
+        .unwrap();
+    assert_left_out(&output, "the CSS formatter", "b.css");
+    let said = stderr(&output);
+    assert_eq!(said.matches("another folder").count(), 1, "{said}");
+    assert_ne!(project.read("app/a.css"), "a{b:c;}\n");
+}
+
+#[test]
 fn a_crash_while_imports_are_read_names_the_file() {
     let project = Project::new(&[
         (
