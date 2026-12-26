@@ -103,10 +103,10 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    strategy: &parts
+    strategy: &halves
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2]
     steps: &tests
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,10 +139,11 @@ jobs:
           binary: target/debug/rasp
       - name: Run the tests of this part
         timeout-minutes: 65
+        shell: bash
         run: >-
           cargo nextest run --cargo-metadata target/nextest/cargo-metadata.json --binaries-metadata target/nextest/binaries-metadata.json
           --workspace-remap . --target-dir-remap target
-          --profile parts --test-threads "$(($(getconf _NPROCESSORS_ONLN) + 1))" --partition slice:${{ matrix.part }}/${{ strategy.job-total }}
+          --profile parts --test-threads "$((${NUMBER_OF_PROCESSORS:-$(getconf _NPROCESSORS_ONLN)} + 1))" --partition slice:${{ matrix.part }}/${{ strategy.job-total }}
       - name: Test the GitHub App token step
         if: matrix.part == 1
         shell: bash
@@ -224,7 +225,7 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: macos-latest
     timeout-minutes: 90
-    strategy: *parts
+    strategy: *halves
     steps: *tests
 
   tests-windows:
@@ -233,7 +234,10 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: windows-latest
     timeout-minutes: 90
-    strategy: *parts
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps: *tests
 
   test-ubuntu:
@@ -285,7 +289,7 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    strategy: *parts
+    strategy: *halves
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -310,7 +314,7 @@ jobs:
         timeout-minutes: 65
         env:
           LLVM_PROFILE_FILE_NAME: rasp-%4m.profraw
-        run: cargo llvm-cov nextest --config .github/tests.toml --no-report --locked --package rasp-cli --test '*' --profile parts --test-threads "$(($(getconf _NPROCESSORS_ONLN) + 1))" --partition slice:${{ matrix.part }}/${{ strategy.job-total }}
+        run: cargo llvm-cov nextest --config .github/tests.toml --no-report --locked --package rasp-cli --test '*' --profile parts --test-threads "$((${NUMBER_OF_PROCESSORS:-$(getconf _NPROCESSORS_ONLN)} + 1))" --partition slice:${{ matrix.part }}/${{ strategy.job-total }}
       - name: Collect the counts of this part
         env:
           PART: ${{ matrix.part }}
@@ -350,7 +354,7 @@ jobs:
           path: parts
       - name: Put the counts and the coverage maps where the build leaves them
         run: |
-          test "$(find parts -name 'part-*.profraw' | wc -l)" = 3
+          test "$(find parts -name 'part-*.profraw' | wc -l)" = 2
           mkdir -p target/llvm-cov-target
           tar -C target/llvm-cov-target -xzf parts/coverage-part-1/objects.tar.gz
           mv parts/*/part-*.profraw target/llvm-cov-target
