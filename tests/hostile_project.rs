@@ -372,3 +372,71 @@ fn an_ignore_file_that_never_ends_is_not_read() {
         fs::remove_file(link).unwrap();
     }
 }
+
+#[test]
+fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
+    let title = "\u{1b}]0;PWNED\u{7}\u{1b}[2J";
+    let project = Project::new(&[
+        ("rasp.toml", "[rules]\ntrailing-whitespace = \"error\"\n"),
+        (
+            "package.json",
+            "{ \"name\": \"x\\u001b[2J\", \"dependencies\": { \"dep\\u001b[2J\": \"1\" } }\n",
+        ),
+        (
+            &format!("a{title}.ts"),
+            &format!("const   a = \"{title}\"; \n"),
+        ),
+        (
+            &format!("b{title}.md"),
+            &format!("adress teh {title} teh  \n"),
+        ),
+        (
+            &format!("c{title}.json"),
+            &format!("{{ \"{title}\": 1,, }}\n"),
+        ),
+        (&format!("d{title}.sh"), &format!("echo   $a {title}\nfi\n")),
+        (
+            "tasks/rasp.toml",
+            "[tasks.\"t\\u001b[2J\"]\nrun = \"echo \\u001b[2J\"\n",
+        ),
+    ]);
+    let tasks = project
+        .command(&["tasks"])
+        .current_dir(project.root.join("tasks"))
+        .output()
+        .unwrap();
+    let mut outputs = vec![("tasks".to_owned(), tasks)];
+    for args in [
+        &["check"][..],
+        &["check", "--format", "compact"],
+        &["fmt", "--check"],
+        &["spell"],
+        &["lint"],
+        &["doctor"],
+        &["deadcode"],
+        &["loc", "--files"],
+        &["check", &format!("no{title}")],
+    ] {
+        outputs.push((args.join(" "), project.rasp(args)));
+    }
+    for (about, output) in outputs {
+        let text = said(&output);
+        assert!(!text.contains(['\u{1b}', '\u{7}']), "{about}: {text:?}");
+        assert!(text.contains("\\x1B"), "{about}: {text}");
+    }
+}
+
+#[test]
+fn a_name_gives_no_command_to_a_workflow() {
+    let project = Project::new(&[
+        ("a\n::error::planted.ts", "const a = 1; \n"),
+        ("::warning::planted.ts", "const a = 1; \n"),
+    ]);
+    let output = project.rasp(&["check", "--format", "github"]);
+    let text = said(&output);
+    assert!(text.contains("planted"), "{text}");
+    for line in text.lines().map(str::trim_start) {
+        assert!(!line.starts_with("::error::"), "{text}");
+        assert!(!line.starts_with("::warning::"), "{text}");
+    }
+}

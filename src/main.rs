@@ -157,7 +157,8 @@ fn main() -> ExitCode {
         }
         Err(error) => {
             let mut err = rasp_write::stderr().lock();
-            drop(writeln!(err, "rasp: {error:#}"));
+            let error = format!("{error:#}");
+            drop(writeln!(err, "rasp: {}", style::visible_lines(&error)));
             drop(err);
             with_unread(ExitCode::from(2), true)
         }

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::fmt::Write as _;
 use std::io::IsTerminal;
 
 #[derive(Debug, Clone, Copy)]
@@ -55,6 +57,55 @@ impl Style {
     pub(crate) fn underline(self, text: &str) -> String {
         self.paint("4", text)
     }
+}
+
+pub(crate) fn visible(text: &str) -> Cow<'_, str> {
+    escaped(text, |c| c.is_control() && c != '\t')
+}
+
+pub(crate) fn visible_lines(text: &str) -> Cow<'_, str> {
+    escaped(text, |c| c.is_control() && !matches!(c, '\t' | '\n'))
+}
+
+const PAINTS: [&str; 8] = [
+    "\u{1b}[0m",
+    "\u{1b}[1m",
+    "\u{1b}[2m",
+    "\u{1b}[4m",
+    "\u{1b}[31m",
+    "\u{1b}[32m",
+    "\u{1b}[33m",
+    "\u{1b}[36m",
+];
+
+pub(crate) fn visible_but_painted(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('\u{1b}') {
+        let (before, after) = rest.split_at(at);
+        shown.push_str(&visible_lines(before));
+        let paint = PAINTS.iter().find(|paint| after.starts_with(**paint));
+        let (kept, left) = after.split_at(paint.map_or(1, |paint| paint.len()));
+        shown.push_str(&paint.map_or_else(|| visible_lines(kept), |paint| Cow::Borrowed(*paint)));
+        rest = left;
+    }
+    shown.push_str(&visible_lines(rest));
+    shown
+}
+
+fn escaped(text: &str, is_hidden: fn(char) -> bool) -> Cow<'_, str> {
+    if !text.contains(is_hidden) {
+        return Cow::Borrowed(text);
+    }
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
+        if is_hidden(c) {
+            _ = write!(shown, "\\x{:02X}", u32::from(c));
+        } else {
+            shown.push(c);
+        }
+    }
+    Cow::Owned(shown)
 }
 
 #[expect(

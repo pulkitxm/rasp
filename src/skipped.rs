@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::engine::Problem;
+use crate::style::{visible, visible_lines};
 
 const MIB: u64 = 1024 * 1024;
 pub(crate) const MAX_MIB: u64 = 10;
@@ -516,7 +517,11 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     if enter(&REPORTED, path, reason) {
         let note = format!("skipped {}: {reason}", shown(path));
-        drop(writeln!(rasp_write::stderr().lock(), "warning: {note}"));
+        drop(writeln!(
+            rasp_write::stderr().lock(),
+            "warning: {}",
+            visible_lines(&note)
+        ));
         crate::lsp::details::unchecked(note, true);
     }
 }
@@ -546,7 +551,7 @@ fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
         drop(writeln!(
             rasp_write::stderr().lock(),
             "warning: {}: {reason}",
-            shown(path)
+            visible(&shown(path))
         ));
     }
 }
