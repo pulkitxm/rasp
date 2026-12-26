@@ -46,7 +46,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--staged",
-              text: "Only check files staged in git. One that is missing from the disk is named in a warning.",
+              text: "Only check files staged in git. One that is missing from the disk is named in a warning. Git LFS pointers are left out and named in a warning.",
             },
             {
               flag: "--changed [<REF>]",

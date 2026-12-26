@@ -585,18 +585,16 @@ fn candidates(root: &Path, paths: &[PathBuf], include_unknown: &GlobSet) -> Vec<
 }
 
 fn staged(root: &Path, cwd: &Path, include_unknown: &GlobSet) -> Result<Vec<PathBuf>> {
-    let mut files: Vec<PathBuf> = crate::selection::staged_files(&crate::hooks::toplevel(cwd)?)?
-        .into_iter()
-        .filter(|path| path.is_file())
-        .filter_map(|path| path.canonicalize().ok())
-        .filter(|path| path.starts_with(cwd))
-        .filter(|path| {
-            Syntax::of(path).is_some()
-                || include_unknown.is_match(crate::engine::relative(root, path))
-        })
-        .collect();
+    let mut selected = crate::selection::staged(&crate::hooks::toplevel(cwd)?)?;
+    selected.retain(|path| {
+        path.is_file()
+            && path.starts_with(cwd)
+            && (Syntax::of(path).is_some()
+                || include_unknown.is_match(crate::engine::relative(root, path)))
+    });
+    crate::selection::leave_pointers_out(root, &mut selected);
+    let mut files: Vec<PathBuf> = selected.into_iter().collect();
     files.sort();
-    files.dedup();
     Ok(files)
 }
 

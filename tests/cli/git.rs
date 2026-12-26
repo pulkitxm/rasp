@@ -771,3 +771,82 @@ fn a_reference_that_looks_like_an_option_never_reaches_git() {
         assert!(!repo.path("made").exists(), "{scope}");
     }
 }
+
+const POINTER: &str = "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 12345\n";
+
+#[test]
+fn a_scoped_run_leaves_git_lfs_pointers_out_and_names_them() {
+    let repo = Sandbox::repo(&[("start.md", "Fine.\n")]);
+    for name in ["a.json", "a.py", "a.js", "data/a.schema.json"] {
+        repo.write(name, POINTER);
+    }
+    repo.write("ok.py", "print(1)\n");
+    repo.git(&["add", "-A"]);
+    let commands: [&[&str]; 5] = [
+        &["check"],
+        &["lint"],
+        &["spell"],
+        &["fmt", "--check"],
+        &["schema", "validate"],
+    ];
+    for command in commands {
+        for scope in ["--staged", "--changed"] {
+            let is_schema = command[0] == "schema";
+            if is_schema && scope == "--changed" {
+                continue;
+            }
+            let run = repo.rasp(&[command, &[scope]].concat()).exits(0);
+            let line = if is_schema {
+                "warning: skipped, because they are Git LFS pointers: a.json, data/a.schema.json\n"
+            } else {
+                "warning: skipped, because they are Git LFS pointers: a.js, a.json, a.py, data/a.schema.json\n"
+            };
+            assert_eq!(run.stderr.matches(line).count(), 1, "{run}");
+        }
+    }
+    drop(repo.rasp(&["lint", "--staged", "--strict"]).exits(0));
+    repo.write("ok.py", format!("{POINTER}import os\n"));
+    repo.write("long.py", format!("{POINTER}{}", "# x\n".repeat(300)));
+    repo.git(&["add", "-A"]);
+    let found = paths(repo.rasp(&["lint", "--staged", "--format", "json"]));
+    assert!(found.iter().all(|path| path == "long.py"), "{found:?}");
+    assert!(!found.is_empty());
+}
+
+#[test]
+fn a_file_that_a_link_took_the_place_of_leads_no_staged_run_to_the_target() {
+    let repo = Sandbox::new(&[
+        ("target.json", "{\"a\":   1}\n"),
+        ("a.json", "{ \"b\": 1 }\n"),
+    ]);
+    repo.git(&["init", "-q"]);
+    repo.git(&["add", "a.json"]);
+    std::fs::remove_file(repo.path("a.json")).unwrap();
+    if !link(&repo.path("target.json"), &repo.path("a.json")) {
+        return;
+    }
+    let run = repo.rasp(&["fmt", "--staged"]);
+    assert!(run.stderr.contains("skipped a.json: it is staged"), "{run}");
+    assert_eq!(repo.read("target.json"), "{\"a\":   1}\n", "{run}");
+}
+
+#[test]
+fn schema_validate_follows_no_staged_link() {
+    let schema = "{ \"type\": \"object\", \"properties\": { \"a\": { \"type\": \"string\" } } }\n";
+    let wrong = "{ \"$schema\": \"./s.json\", \"a\": 1 }\n";
+    let repo = Sandbox::new(&[
+        ("s.json", schema),
+        ("target.json", wrong),
+        ("b.json", "{}\n"),
+    ]);
+    if !link(&repo.path("target.json"), &repo.path("a.json")) {
+        return;
+    }
+    repo.git(&["init", "-q"]);
+    repo.git(&["add", "a.json", "b.json"]);
+    let run = repo.rasp(&["schema", "validate", "--staged"]).exits(0);
+    assert!(!run.stdout.contains("target.json"), "{run}");
+    repo.git(&["add", "target.json"]);
+    let run = repo.rasp(&["schema", "validate", "--staged"]).exits(1);
+    assert!(run.stdout.contains("target.json"), "{run}");
+}

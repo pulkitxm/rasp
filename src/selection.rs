@@ -1,10 +1,11 @@
 use std::collections::HashSet;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
 use crate::hooks::git;
+use crate::keep::Keep;
 
 const UNREADABLE: &str = "warning: could not open directory '";
 
@@ -16,7 +17,38 @@ pub(crate) struct Untracked {
 pub(crate) fn staged(top: &Path) -> Result<HashSet<PathBuf>> {
     let entries = git::staged_entries(top)?.into_iter();
     let files = entries.filter(|entry| entry.kind == git::Kind::File);
-    Ok(within_reach(files.map(|entry| top.join(entry.path))))
+    let files = files.map(|entry| top.join(entry.path));
+    Ok(within_reach(files.filter(|file| {
+        is_file_of(top, file) || is_out_of_reach(file)
+    })))
+}
+
+pub(crate) fn leave_pointers_out(root: &Path, selected: &mut HashSet<PathBuf>) {
+    let mut pointers = Vec::new();
+    selected.retain(|file| {
+        let is_pointer = crate::keep::is_pointer(file);
+        if is_pointer
+            && file.starts_with(root)
+            && !crate::skipped::is_excluded(file)
+            && crate::skipped::leave_out(file, crate::skipped::POINTER)
+        {
+            pointers.push((Keep::Pointer, crate::engine::relative(root, file)));
+        }
+        !is_pointer
+    });
+    pointers.sort();
+    for note in crate::keep::summary("skipped", &pointers) {
+        drop(writeln!(rasp_write::stderr().lock(), "warning: {note}"));
+    }
+}
+
+pub(crate) fn is_file_of(top: &Path, file: &Path) -> bool {
+    file.symlink_metadata().is_ok_and(|found| found.is_file())
+        && !file
+            .ancestors()
+            .skip(1)
+            .take_while(|folder| *folder != top)
+            .any(Path::is_symlink)
 }
 
 pub(crate) fn staged_files(top: &Path) -> Result<Vec<PathBuf>> {

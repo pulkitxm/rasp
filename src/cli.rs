@@ -740,15 +740,6 @@ pub(crate) fn is_formattable(path: &Path) -> bool {
     Gone::Format.covers(path)
 }
 
-fn is_file_of(top: &Path, file: &Path) -> bool {
-    file.symlink_metadata().is_ok_and(|found| found.is_file())
-        && !file
-            .ancestors()
-            .skip(1)
-            .take_while(|folder| *folder != top)
-            .any(Path::is_symlink)
-}
-
 fn staged_on_disk(
     root: &Path,
     tree: &config::Tree,
@@ -765,7 +756,7 @@ fn staged_on_disk(
     let gone: Vec<PathBuf> = crate::selection::staged_files(&top)?
         .into_iter()
         .filter(|file| {
-            !is_file_of(&top, file)
+            !crate::selection::is_file_of(&top, file)
                 && !crate::selection::is_out_of_reach(file)
                 && if paths.is_empty() {
                     file.starts_with(root)
@@ -826,9 +817,10 @@ fn selection(
     changed: Option<&str>,
     affected: Option<&str>,
 ) -> Result<Option<HashSet<PathBuf>>> {
-    let selected = select(root, staged, changed, affected)?;
-    if let Some(selected) = &selected {
+    let mut selected = select(root, staged, changed, affected)?;
+    if let Some(selected) = &mut selected {
         crate::skipped::limit_to(selected);
+        crate::selection::leave_pointers_out(root, selected);
     }
     Ok(selected)
 }
