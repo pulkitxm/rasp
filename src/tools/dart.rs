@@ -523,7 +523,12 @@ fn included(dir: &Path, folder: &Path, uri: &str) -> Option<PathBuf> {
 }
 
 fn option_files(dir: &Path) -> Vec<PathBuf> {
+    included_files(dir, dir).0
+}
+
+fn included_files(dir: &Path, package: &Path) -> (Vec<PathBuf>, bool) {
     let mut files = vec![dir.join(OPTIONS)];
+    let mut is_complete = true;
     let mut at = 0;
     while let Some(file) = files.get(at).cloned() {
         at += 1;
@@ -534,15 +539,35 @@ fn option_files(dir: &Path) -> Vec<PathBuf> {
         let several = include.as_sequence().map_or(&[][..], Vec::as_slice);
         let named = std::iter::once(&include)
             .chain(several)
-            .filter_map(serde_yaml_ng::Value::as_str)
-            .filter_map(|uri| included(dir, folder, uri));
-        for file in named {
-            if !files.contains(&file) {
-                files.push(file);
-            }
+            .filter_map(serde_yaml_ng::Value::as_str);
+        for uri in named {
+            let file = included(package, folder, uri);
+            is_complete &=
+                !uri.starts_with("package:") || file.as_deref().is_some_and(Path::is_file);
+            files.extend(file.filter(|file| !files.contains(file)));
         }
     }
-    files
+    (files, is_complete)
+}
+
+fn has_its_rules(file: &Path) -> bool {
+    let folder = file.parent().unwrap_or(file);
+    let package = package(file).unwrap_or_else(|| folder.to_path_buf());
+    let mut above = folder.ancestors();
+    above
+        .find(|dir| dir.join(OPTIONS).is_file())
+        .is_none_or(|dir| included_files(dir, &package).1)
+}
+
+fn is_met(root: &Path, item: &Found, wanted: &BTreeSet<String>) -> bool {
+    let Some(folder) = item.path.strip_suffix(OPTIONS) else {
+        return false;
+    };
+    let mut below = wanted
+        .iter()
+        .filter(|rel| is_dart(rel) && rel.starts_with(folder))
+        .peekable();
+    below.peek().is_some() && below.all(|rel| has_its_rules(&root.join(rel)))
 }
 
 fn included_excludes(dir: &Path) -> Vec<Excludes> {
@@ -1037,6 +1062,9 @@ fn kept(
         };
         let is_ours = options.contains(&item.path);
         let is_error = line.starts_with("ERROR|");
+        if is_uninstalled(root, &item) && is_met(root, &item, wanted) {
+            continue;
+        }
         if wanted.contains(&item.path) || is_ours && (is_error || is_uninstalled(root, &item)) {
             found.push(item);
         } else if is_ours {

@@ -1708,6 +1708,39 @@ fn rules_of_a_package_that_is_not_installed_give_a_warning_and_no_error() {
 }
 
 #[test]
+fn rules_that_every_package_finds_give_no_warning_above_the_packages() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = demo(&[
+        (
+            "analysis_options.yaml",
+            "include: package:house/rules.yaml\n",
+        ),
+        (
+            "house/lib/rules.yaml",
+            "linter:\n  rules:\n    - avoid_print\n",
+        ),
+        ("one/pubspec.yaml", PUBSPEC),
+        ("one/lib/a.dart", "void main() => print(1);\n"),
+        ("two/pubspec.yaml", PUBSPEC),
+        ("two/lib/b.dart", "void main() => print(1);\n"),
+    ]);
+    let config = r#"{"configVersion":2,"packages":[{"name":"house","rootUri":"../../house","packageUri":"lib/","languageVersion":"3.0"}]}"#;
+    for (package, is_whole) in [("one", false), ("two", true)] {
+        let tool = root.join(package).join(".dart_tool");
+        std::fs::create_dir_all(&tool).unwrap();
+        std::fs::write(tool.join("package_config.json"), config).unwrap();
+        let output = rasp(&root, Some(&dart), &["lint", "--no-cache", "."]);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stdout.contains("two/lib/b.dart"), is_whole, "{stdout}");
+        assert!(stdout.contains("one/lib/a.dart"), "{stdout}");
+        assert_eq!(!stderr.contains("not installed"), is_whole, "{stderr}");
+    }
+}
+
+#[test]
 fn lint_and_fix_skip_hidden_folders_as_dart_does() {
     let Some(dart) = official() else {
         return;
