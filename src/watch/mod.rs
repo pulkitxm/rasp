@@ -926,7 +926,7 @@ impl<'a> Session<'a> {
         &mut self,
         delta: &mut Delta,
         something_changed: bool,
-        lost: bool,
+        has_lost_some: bool,
     ) -> bool {
         if something_changed {
             self.looks.start_again();
@@ -937,7 +937,7 @@ impl<'a> Session<'a> {
             delta.unseen.extend(self.tree.within(path).cloned());
         }
         let passed_folders = self.tree.take_passed_folders();
-        let may_have_missed_some = self.tree.was_elsewhere() || lost;
+        let may_have_missed_some = self.tree.was_elsewhere() || has_lost_some;
         !passed_folders.is_disjoint(&delta.unseen)
             || last.contains(&self.tree.root)
             || (may_have_missed_some

@@ -132,7 +132,7 @@ enum State {
 
 impl Trial {
     fn state(&self, path: &Path) -> io::Result<State> {
-        match once_a_file_is_free(|| std::fs::read(path)) {
+        match rasp_write::read(path) {
             Ok(now) if now == self.before.as_bytes() => Ok(State::Before),
             Ok(now) if now == self.after.as_bytes() => Ok(State::Tried),
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -150,9 +150,7 @@ struct Abandoned {
 fn abandoned(folders: &[PathBuf]) -> impl Iterator<Item = Abandoned> {
     let entries = folders
         .iter()
-        .filter_map(|folder| once_a_file_is_free(|| std::fs::read_dir(folder)).ok())
-        .flatten()
-        .flatten();
+        .flat_map(|folder| rasp_write::folder_if_allowed(folder));
     entries
         .filter(|entry| {
             let name = entry.file_name();
