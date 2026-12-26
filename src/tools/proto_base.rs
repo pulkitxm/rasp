@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -349,6 +349,7 @@ impl Base {
             .filter(|path| !is_here(&place.join(path)) && self.can_read(path))
             .cloned()
             .collect();
+        self.note_linked(place);
         let (sparse, gone): (BTreeSet<String>, BTreeSet<String>) = self
             .absent
             .iter()
@@ -357,13 +358,29 @@ impl Base {
         if let Some(first) = sparse.first() {
             note(format!(
                 "{} left out of this checkout and not compared, the first is {first}",
-                match sparse.len() {
-                    1 => "1 file is".to_owned(),
-                    count => format!("{count} files are"),
-                }
+                files_are(sparse.len())
             ));
         }
         self.gone = gone;
+    }
+
+    fn note_linked(&self, place: &Path) {
+        let mut links: HashMap<PathBuf, bool> = HashMap::new();
+        let mut is_link = |dir: &Path| {
+            let known = links.entry(dir.to_path_buf());
+            *known.or_insert_with(|| place.join(dir).is_symlink())
+        };
+        let mut linked = self.protos.difference(&self.absent).filter(|path| {
+            let folders = Path::new(path).ancestors().skip(1);
+            let mut folders = folders.filter(|dir| !dir.as_os_str().is_empty());
+            folders.any(&mut is_link)
+        });
+        if let Some(first) = linked.next() {
+            note(format!(
+                "{} behind a link now and not compared at the old path, the first is {first}",
+                files_are(linked.count() + 1)
+            ));
+        }
     }
 
     fn can_read(&self, path: &str) -> bool {
@@ -406,6 +423,11 @@ impl Base {
         let bytes = self.files.read(path).ok().flatten().unwrap_or_default();
         String::from_utf8_lossy(&bytes).into_owned()
     }
+}
+
+fn files_are(count: usize) -> String {
+    let are = if count == 1 { "is" } else { "are" };
+    format!("{} {are}", crate::style::plural(count, "file"))
 }
 
 fn left_out(top: &Path, prefix: &str, repository: Repository) -> Result<HashSet<String>> {

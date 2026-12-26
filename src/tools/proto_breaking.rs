@@ -255,7 +255,6 @@ impl Group<'_> {
             folders.any(crate::engine::is_not_linted)
         };
         home.config.lint.protobuf.against() == Some(self.against)
-            && !home.excludes(file)
             && (home.config.files.vendored || !is_vendored())
             && !crate::engine::is_left_out(self.place, file, |builder| {
                 _ = builder.hidden(false);

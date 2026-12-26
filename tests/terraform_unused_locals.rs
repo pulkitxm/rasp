@@ -4,7 +4,8 @@ use std::process::Command;
 const VERSIONS: &str = "terraform {\n  required_version = \">= 1.2\"\n}\n";
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let project = tempfile::tempdir().unwrap();
+    let named = tempfile::Builder::new().prefix("modules").tempdir();
+    let project = named.unwrap();
     for (name, text) in files {
         let path = project.path().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

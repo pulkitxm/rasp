@@ -1832,6 +1832,9 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             || folders.hold_a_config_above(&path)
             || walks && is_link;
         let parent = path.parent().unwrap_or_else(|| Path::new(""));
+        if config::is_file_name(&path) {
+            drop(setup.tree.home(parent));
+        }
         if parent.as_os_str() != last_parent.as_os_str() {
             parent.clone_into(&mut last_parent);
             install = installed_above(parent, |dir| starts.contains(dir));
@@ -2575,7 +2578,8 @@ struct External {
 }
 
 fn compared(setup: &Setup, files: &[PathBuf]) -> Result<Option<Compared>> {
-    let targets = lint_targets(setup);
+    let real = |target: PathBuf| hooks::git::real(&target);
+    let targets: Vec<PathBuf> = lint_targets(setup).into_iter().map(real).collect();
     if setup.stdin || !tools::proto_breaking::is_on(&setup.tree, &targets, files)? {
         return Ok(None);
     }
