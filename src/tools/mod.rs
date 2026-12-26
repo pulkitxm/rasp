@@ -2288,15 +2288,12 @@ fn run_fixers(
     let (mut fixed, mut problems) = (0, 0);
     let mut notes = Vec::new();
     for &(fixer, run) in fixers {
-        if missing::for_linter(fixer).is_some() {
-            continue;
-        }
         let mut sources: Vec<PathBuf> = shares
             .iter()
             .filter(|((linter, _), _)| *linter == fixer)
             .flat_map(|(_, (_, files))| files.iter().cloned())
             .collect();
-        if sources.is_empty() {
+        if sources.is_empty() || missing::for_linter(fixer).is_some() {
             continue;
         }
         sources.sort();

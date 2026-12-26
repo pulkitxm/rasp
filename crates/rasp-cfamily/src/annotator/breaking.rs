@@ -88,9 +88,9 @@ impl TokenAnnotator<'_> {
             return true;
         }
 
-        if line.starts_with((Kind::KwAsm,))
-            && right.is(TT::InlineASMColon)
+        if right.is(TT::InlineASMColon)
             && style.break_before_inline_asm_colon == BreakBeforeInlineASMColonStyle::Always
+            && line.starts_with((Kind::KwAsm,))
         {
             return true;
         }

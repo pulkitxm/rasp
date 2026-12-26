@@ -19,7 +19,7 @@ use anyhow::{Context as _, Result, bail};
 use clap::{Args, ValueEnum};
 
 #[cfg(feature = "js")]
-pub(crate) use self::js::is_too_deep;
+pub(crate) use self::js::{is_too_deep, with_room};
 use self::report::{Report, Reporter};
 pub(crate) use self::units::{Unit, units};
 use crate::style::plural;

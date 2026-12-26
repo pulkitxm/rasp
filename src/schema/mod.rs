@@ -330,7 +330,7 @@ fn parse_documents(text: &str, syntax: Syntax) -> Result<Vec<Value>> {
         Syntax::Json => serde_json::from_str(text)
             .map(|v| vec![v])
             .or_else(|_| {
-                crate::fmt::depth::json5(text)
+                crate::deep_json::from_str(text)
                     .map(|v| vec![v])
                     .map_err(|e| anyhow!("{e}"))
             })
@@ -339,7 +339,7 @@ fn parse_documents(text: &str, syntax: Syntax) -> Result<Vec<Value>> {
                     .map(|v| vec![v])
                     .map_err(|e| anyhow!("{e}").context(error))
             }),
-        Syntax::Json5 => crate::fmt::depth::json5(text)
+        Syntax::Json5 => crate::deep_json::from_str(text)
             .map(|v| vec![v])
             .map_err(|e| anyhow!("{e}")),
         Syntax::Yaml => yaml::documents(text),

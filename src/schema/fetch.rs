@@ -242,7 +242,7 @@ pub(crate) fn parse_text(text: &str, hint: &str) -> Result<Value> {
         return Ok(super::zod::toml_to_json(&table));
     }
     serde_json::from_str(text)
-        .or_else(|_| crate::fmt::depth::json5(text).map_err(|e| anyhow!("{e}")))
+        .or_else(|_| crate::deep_json::from_str(text).map_err(|e| anyhow!("{e}")))
 }
 
 impl Fetcher {

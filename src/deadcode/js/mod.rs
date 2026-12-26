@@ -33,7 +33,7 @@ use rasp_grep::ignore::gitignore::Gitignore;
 use rayon::prelude::*;
 use serde_json::Value as Json;
 
-pub(crate) use self::blocks::is_too_deep;
+pub(crate) use self::blocks::{is_too_deep, with_room};
 use self::config::{KnipConfig, Scope, matches_name};
 use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind, Role};
 use self::plugins::Plugin;
@@ -1805,7 +1805,7 @@ fn config_words(path: &Path, text: &str) -> Vec<String> {
         );
         return runs.iter().flat_map(|(_, run)| tokens(run)).collect();
     }
-    let value = crate::fmt::depth::json5::<Json>(text)
+    let value = crate::deep_json::from_str::<Json>(text)
         .ok()
         .or_else(|| serde_yaml_ng::from_str(text).ok())
         .filter(|value| value.is_object() || value.is_array());

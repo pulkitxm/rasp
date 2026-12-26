@@ -318,7 +318,7 @@ fn unread(files: &Files) -> Option<String> {
 fn biome_rules(files: &Files) -> Option<String> {
     let name = BIOME.iter().find(|name| files.has(name))?;
     let text = files.read(&files.path(name)).ok()??;
-    let config: serde_json::Value = crate::fmt::depth::json5(&text).ok()?;
+    let config: serde_json::Value = crate::deep_json::from_str(&text).ok()?;
     let is_off = config.pointer("/linter/enabled") == Some(&serde_json::Value::Bool(false));
     (!is_off).then(|| {
         format!(

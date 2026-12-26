@@ -340,8 +340,12 @@ fn guard() {
         let jsx = path
             .extension()
             .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
-        depth::is_script_deeper_than(MOST_NESTED, text, jsx)
-            .then(|| format!("nested more than {MOST_NESTED} levels deep, too deep to lint"))
+        let is_too_deep = depth::is_script_too_deep(path, text)
+            || depth::is_script_deeper_than(MOST_NESTED, text, jsx);
+        is_too_deep.then(|| {
+            let most = depth::MAX_NESTING;
+            format!("it is nested too deeply, more than {most} levels deep, too deep to lint")
+        })
     });
     oxc_linter::refuse_scripts_with(too_deep);
 }
