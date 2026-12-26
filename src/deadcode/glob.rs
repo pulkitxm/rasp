@@ -28,13 +28,8 @@ impl Glob {
         if let Some(glob) = known.get(pattern) {
             return glob.clone();
         }
-        let base = if pattern.contains('\\') {
-            ""
-        } else {
-            base_dir(pattern)
-        };
         let glob = Self(Arc::new(Translated {
-            base: base.to_owned(),
+            base: beginning(pattern).to_owned(),
             pattern: pattern.to_owned(),
             regex: OnceLock::new(),
         }));
@@ -52,6 +47,9 @@ impl Glob {
     }
 
     pub(crate) fn is_match(&self, path: &str) -> bool {
+        if self.0.base == self.0.pattern {
+            return path == self.0.base;
+        }
         path.starts_with(&self.0.base)
             && self
                 .regex()
@@ -280,6 +278,17 @@ fn extglob_end(chars: &[char], index: usize, alternatives: &[String]) -> String 
     }
 }
 
+fn beginning(pattern: &str) -> &str {
+    let (plain, rest) = pattern
+        .find(['*', '?', '{', '[', '(', '!', '+', '@', '\\'])
+        .map_or((pattern, ""), |end| pattern.split_at(end));
+    if rest.starts_with("**") {
+        plain.trim_end_matches('/')
+    } else {
+        plain
+    }
+}
+
 pub(crate) fn base_dir(pattern: &str) -> &str {
     let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
     let mut end = 0;
@@ -341,6 +350,31 @@ mod tests {
         assert!(one.0.regex.get().is_none(), "not compiled yet");
         assert!(second.matches("one-of-its-own/a.ts"), "inside");
         assert!(one.0.regex.get().is_some(), "compiled for both");
+    }
+
+    #[test]
+    fn a_path_is_compared_with_the_beginning_of_a_glob_first() {
+        for (pattern, plain) in [
+            ("src/**", "src"),
+            ("src/**/*.ts", "src"),
+            ("src/*.ts", "src/"),
+            ("babel.config.{js,cjs}", "babel.config."),
+            ("@scope/a.js", ""),
+            ("a\\*b", "a"),
+            ("package.json", "package.json"),
+        ] {
+            assert_eq!(beginning(pattern), plain, "{pattern}");
+        }
+        let glob = Glob::known("settings/first.config.{js,ts}");
+        assert!(!glob.is_match("settings/second.config.js"), "other file");
+        assert!(glob.0.regex.get().is_none(), "not compiled yet");
+        assert!(glob.is_match("settings/first.config.ts"), "its file");
+        let exact = Glob::known("settings/exact.config.js");
+        assert!(exact.is_match("settings/exact.config.js"), "the name");
+        assert!(!exact.is_match("settings/exact.config.jsx"), "longer");
+        assert!(exact.0.regex.get().is_none(), "never compiled");
+        assert!(is("src/**", "src"), "the folder itself");
+        assert!(is("@scope/a.js", "@scope/a.js"), "a plain mark");
     }
 
     #[test]
