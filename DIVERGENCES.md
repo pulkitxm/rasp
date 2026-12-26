@@ -2508,6 +2508,10 @@ restart() if (  # after a change
 ) else wait()
 ```
 
+## Python: code in a docstring with tabs settles in one run
+
+With `docstring-code-format`, ruff 0.17.7 measures the code in a docstring that is indented with tabs before it turns the tabs into spaces. A line that is then too long is only wrapped by the next `ruff format`. rasp repeats the run for such a file and writes the text that further runs of ruff do not change.
+
 ## Python: no dependency findings when the dependencies are dynamic
 
 `dynamic = ["dependencies"]` leaves the list to the build backend, for example
