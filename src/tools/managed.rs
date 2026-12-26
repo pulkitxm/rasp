@@ -610,8 +610,18 @@ pub(crate) fn spawn_now(command: &mut Command) -> std::io::Result<ProcessTree> {
         if error.kind() == ErrorKind::NotFound && there {
             return std::io::Error::other(CANNOT_START);
         }
-        error
+        match command.get_current_dir().filter(|dir| is_too_deep(dir)) {
+            Some(_) => std::io::Error::other(format!("{TOO_DEEP} ({error})")),
+            None => error,
+        }
     })
+}
+
+const TOO_DEEP: &str = "Windows starts no program in a folder whose path is longer than 258 characters, so move the project to a shorter path";
+
+fn is_too_deep(folder: &Path) -> bool {
+    const LONGEST: usize = 258;
+    cfg!(windows) && folder.to_string_lossy().encode_utf16().count() > LONGEST
 }
 
 fn retry<T>(
@@ -971,5 +981,24 @@ mod tests {
         );
         assert!(started.elapsed() >= Duration::from_millis(630));
         drop(writer);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_is_too_deep_for_windows_is_named_as_the_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut deep = dir.path().canonicalize().unwrap();
+        for _ in 0..4 {
+            deep.push("a".repeat(80));
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        let mut command = std::process::Command::new("cmd");
+        let error = super::spawn_now(command.args(["/c", "ver"]).current_dir(&deep)).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("move the project to a shorter path"),
+            "{error}"
+        );
     }
 }
