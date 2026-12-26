@@ -173,6 +173,26 @@ fn a_hook_leaves_the_files_of_a_staged_submodule_alone() {
     assert_eq!(seen, ".gitmodules\n.gitmodules rasp.toml\n", "{said}");
 }
 
+#[test]
+fn a_folder_in_the_place_of_a_staged_file_is_left_alone() {
+    let project = project("pre-commit", "touch ../ran");
+    project.put("a.txt", "staged\n");
+    project.put("conf", "staged\n");
+    drop(project.git(&["add", "-A"]));
+    project.put("a.txt", "unstaged\n");
+    std::fs::remove_file(project.dir.join("conf")).unwrap();
+    project.put("conf/x", "not staged\n");
+    let out = project.commit();
+    let said = told(&out);
+    assert!(!out.status.success(), "{said}");
+    let reason = "conf is staged as a file, but a folder is in its place; move the folder away or unstage conf";
+    assert!(said.contains(reason), "{said}");
+    assert!(!project.room.path().join("ran").exists(), "{said}");
+    assert_eq!(project.get("a.txt"), "unstaged\n");
+    assert_eq!(project.get("conf/x"), "not staged\n");
+    project.nothing_left();
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn names_that_are_not_unicode_reach_the_commands_and_come_back() {
