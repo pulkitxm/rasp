@@ -1,5 +1,6 @@
 #![allow(clippy::print_stdout)]
 
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, BufWriter, Write, stdout};
 use std::path::{Path, PathBuf};
@@ -125,6 +126,7 @@ pub fn run(args: Args) -> Result<ExitStatus> {
 pub struct Hooks<'a> {
     pub findings: Option<&'a mut Option<Vec<Finding>>>,
     pub reach: Option<&'a mut Option<Reach>>,
+    pub shown: fn(&str) -> Cow<'_, str>,
 }
 
 pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
@@ -244,6 +246,7 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
     let hooks = Hooks {
         findings: None,
         reach: None,
+        shown: |text| Cow::Borrowed(text),
     };
     check_with(args, global_options, hooks)
 }
@@ -502,6 +505,12 @@ fn check_with(
         }
     } else if cli.statistics {
         printer.write_statistics(&diagnostics, &mut summary_writer)?;
+    } else if is_stdin {
+        let mut text = Vec::new();
+        printer.write_once(&diagnostics, &mut text, preview, prefer_rule_codes)?;
+        let text = String::from_utf8_lossy(&text);
+        summary_writer.write_all((hooks.shown)(&text).as_bytes())?;
+        summary_writer.flush()?;
     } else {
         printer.write_once(
             &diagnostics,

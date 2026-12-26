@@ -47,6 +47,7 @@ impl Project {
         _ = command
             .args(args)
             .current_dir(&self.root)
+            .env("RASP_RUNNING", "a task\n")
             .env("PATH", "")
             .env("HOME", self.home())
             .env("USERPROFILE", self.home())

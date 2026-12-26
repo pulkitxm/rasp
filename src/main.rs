@@ -50,6 +50,7 @@ mod keep;
 mod kept_spaces;
 mod lang;
 mod left_out;
+mod lint_formats;
 mod loc;
 mod lsp;
 mod markup;
@@ -63,8 +64,10 @@ mod oxlint;
 mod oxlint;
 mod pipeline;
 mod plain;
+mod preview;
 mod process_tree;
 mod progress;
+mod project_code;
 mod prose;
 #[cfg(feature = "python")]
 mod python;
@@ -87,6 +90,7 @@ mod style;
 mod survey;
 mod timings;
 mod tools;
+mod variables;
 mod watch;
 mod workspaces;
 mod write;
@@ -156,7 +160,8 @@ fn main() -> ExitCode {
         }
         Err(error) => {
             let mut err = rasp_write::stderr().lock();
-            drop(writeln!(err, "rasp: {error:#}"));
+            let error = format!("{error:#}");
+            drop(writeln!(err, "rasp: {}", style::visible_lines(&error)));
             drop(err);
             with_unread(ExitCode::from(2), true)
         }

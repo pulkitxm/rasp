@@ -548,7 +548,21 @@ const WRAPPERS: &[&[&str]] = &[
     &["python", "-m"],
     &["python3", "-m"],
     &["py", "-m"],
+    &["c8"],
+    &["nyc"],
+    &["valgrind"],
+    &["bear"],
+    &["conda", "run"],
+    &["mamba", "run"],
+    &["micromamba", "run"],
+    &["coverage", "run"],
 ];
+
+fn reports_only(wrapper: &[&str], after: &[String]) -> bool {
+    const REPORTS: &[&str] = &["check-coverage", "help", "instrument", "merge", "report"];
+    let first = after.iter().find(|word| !word.starts_with('-'));
+    matches!(wrapper, ["c8" | "nyc"]) && first.is_none_or(|word| REPORTS.contains(&word.as_str()))
+}
 
 pub(super) fn assignment(word: &str) -> Option<(&str, &str)> {
     let (name, value) = word.split_once('=')?;
@@ -607,6 +621,39 @@ fn values_of(wrapper: &str) -> &'static [&'static str] {
         "poetry" => &["-C", "--directory", "-P", "--project"],
         "pdm" => &["-p", "--project"],
         "hatch" => &["-e", "--env"],
+        "conda" | "mamba" | "micromamba" => &["-n", "--name", "-p", "--prefix", "--cwd"],
+        "bear" => &["-o", "--output"],
+        "coverage" => &[
+            "--concurrency",
+            "--context",
+            "--data-file",
+            "--include",
+            "--omit",
+            "--rcfile",
+            "--source",
+        ],
+        "c8" | "nyc" => &[
+            "-c",
+            "--config",
+            "--cwd",
+            "-e",
+            "--extension",
+            "-i",
+            "--require",
+            "-n",
+            "--include",
+            "-o",
+            "-r",
+            "--report-dir",
+            "--reports-dir",
+            "--reporter",
+            "--nycrc-path",
+            "-t",
+            "--temp-dir",
+            "--temp-directory",
+            "-x",
+            "--exclude",
+        ],
         _ => &[],
     }
 }
@@ -615,6 +662,7 @@ fn unwrapped(words: &[String]) -> Command {
     let mut command = Command::default();
     let mut values: &[&str] = &[];
     let mut rest = words;
+    let mut runs_python = false;
     while let Some((first, after)) = rest.split_first() {
         if first == "function" {
             command.defines = after.first().cloned();
@@ -640,6 +688,9 @@ fn unwrapped(words: &[String]) -> Command {
         let is_flag = command.is_wrapped && first.starts_with('-');
         let is_time = command.is_wrapped && is_duration(first);
         if assignment(first).is_some() || is_keyword(first) || is_flag || is_time {
+            if runs_python && first == "-m" {
+                command.is_module = true;
+            }
             rest = after;
             continue;
         }
@@ -649,9 +700,11 @@ fn unwrapped(words: &[String]) -> Command {
                     .is_some_and(|word| word == wanted || at == 0 && program(word) == *wanted)
             })
         });
+        let wrapper = wrapper.filter(|wrapper| !reports_only(wrapper, after));
         let Some(wrapper) = wrapper else {
             break;
         };
+        runs_python = *wrapper == ["coverage", "run"];
         command.is_wrapped = true;
         command.is_module = wrapper.last() == Some(&"-m");
         command.through_xargs |= *wrapper == ["xargs"];
@@ -666,6 +719,9 @@ fn unwrapped(words: &[String]) -> Command {
         }
     }
     command.words = rest.to_vec();
+    if runs_python && !command.is_module && !rest.is_empty() {
+        command.words.insert(0, "python".to_owned());
+    }
     command
 }
 

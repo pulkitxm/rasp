@@ -14,6 +14,7 @@ pub(crate) struct Commit {
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let output = Command::new("git")
+        .args(crate::hooks::git::runs_nothing(dir)?)
         .args(args)
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -110,6 +111,7 @@ fn renames(top: &Path, sha: &str) -> Result<Vec<(String, String)>> {
 
 fn extract(top: &Path, sha: &str, into: &Path) -> Result<()> {
     let mut child = Command::new("git")
+        .args(crate::hooks::git::runs_nothing(top)?)
         .args(["archive", "--format=tar", sha])
         .current_dir(top)
         .stdin(Stdio::null())

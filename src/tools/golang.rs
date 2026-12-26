@@ -49,8 +49,8 @@ pub(crate) fn available() -> bool {
 }
 
 fn go_binary() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RASP_GO") {
-        return Some(PathBuf::from(path));
+    if let Some(path) = crate::variables::path("RASP_GO") {
+        return Some(path);
     }
     let name = if cfg!(windows) { "go.exe" } else { "go" };
     std::env::split_paths(&std::env::var_os("PATH")?)

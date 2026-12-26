@@ -26,6 +26,7 @@ use crate::shape::Shape;
 use crate::sort::version_sort;
 use crate::source_map::SnippetProvider;
 use crate::spanned::Spanned;
+use crate::syntax::session::current_edition;
 use crate::used::Used;
 use crate::utils::{is_same_visibility, mk_sp, rewrite_ident};
 use crate::visitor::FmtVisitor;
@@ -212,12 +213,24 @@ pub(crate) fn normalize_use_trees_with_granularity(
 
     let mut result = Vec::with_capacity(use_trees.len());
     for use_tree in use_trees {
+        let is_visible = use_tree.is_visible();
         let merge_by = MergeBy {
             shared_prefix,
-            used: if use_tree.is_visible() {
+            used: if is_visible {
                 Used::Everywhere
             } else {
                 Used::Here(snippets.used_functions_and_macros())
+            },
+        };
+        let merges_like = |a: &[UseSegment], b: &[UseSegment]| MergeBy {
+            shared_prefix,
+            used: if is_visible
+                && shared_prefix != SharedPrefix::One
+                && names_a_crate(a, b, snippets)
+            {
+                Used::Here(snippets.used_functions_and_macros())
+            } else {
+                merge_by.used
             },
         };
         if use_tree.contains_comment() || use_tree.attrs.is_some() {
@@ -228,9 +241,12 @@ pub(crate) fn normalize_use_trees_with_granularity(
         for mut flattened in use_tree.flatten(import_granularity) {
             if let Some(tree) = result.iter_mut().find(|tree| {
                 tree.share_prefix(&flattened, merge_by)
-                    && (shared_prefix == SharedPrefix::One
-                        || !would_lose_a_function(&tree.path, &flattened.path, merge_by.used))
+                    && (shared_prefix == SharedPrefix::One || {
+                        let used = merges_like(&tree.path, &flattened.path).used;
+                        !would_lose_a_function(&tree.path, &flattened.path, used)
+                    })
             }) {
+                let merge_by = merges_like(&tree.path, &flattened.path);
                 tree.merge(&flattened, merge_by);
             } else {
                 if shared_prefix == SharedPrefix::Module {
@@ -707,6 +723,20 @@ impl UseTree {
         }
         self
     }
+}
+
+fn names_a_crate(a: &[UseSegment], b: &[UseSegment], snippets: &SnippetProvider) -> bool {
+    let (([only], [_, _, ..]) | ([_, _, ..], [only])) = (a, b) else {
+        return false;
+    };
+    let UseSegmentKind::Ident(name, _) = &only.kind else {
+        return false;
+    };
+    let name = name.strip_prefix("r#").unwrap_or(name);
+    current_edition() >= Edition::Edition2018
+        && snippets
+            .defined_functions_and_macros()
+            .is_some_and(|names| !names.contains(name))
 }
 
 fn would_lose_a_function(a: &[UseSegment], b: &[UseSegment], used: Used<'_>) -> bool {

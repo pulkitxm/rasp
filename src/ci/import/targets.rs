@@ -88,6 +88,7 @@ fn is_aggregate(name: &str) -> bool {
 struct Chosen<'a> {
     target: &'a Target,
     after: Vec<&'a str>,
+    refused: Option<String>,
 }
 
 fn only_reads(target: &Target) -> bool {
@@ -118,7 +119,7 @@ fn builds(target: &Target) -> bool {
     matches!(first, Some("build" | "compile"))
 }
 
-fn chosen(targets: &[Target]) -> Vec<Chosen<'_>> {
+fn chosen<'a>(targets: &'a [Target], why: &dyn Fn(&Target) -> Option<String>) -> Vec<Chosen<'a>> {
     let targets: Vec<&Target> = targets
         .iter()
         .filter(|target| !target.name.contains('%'))
@@ -139,6 +140,7 @@ fn chosen(targets: &[Target]) -> Vec<Chosen<'_>> {
     );
     let mut found: Vec<(&Target, Option<&str>)> = Vec::new();
     let mut covered = BTreeSet::new();
+    let mut refused = BTreeMap::new();
     let mut queue: Vec<(&Target, Option<&str>)> = start
         .into_iter()
         .rev()
@@ -157,6 +159,14 @@ fn chosen(targets: &[Target]) -> Vec<Chosen<'_>> {
         {
             let within = within.or(Some(&target.name));
             queue.extend(parts.into_iter().rev().map(|part| (part, within)));
+        } else if let Some(why) = why(target) {
+            drop(refused.insert(target.name.as_str(), why));
+            let is_one =
+                |part: &&Target| (is_check(&part.name) || builds(part)) && !part.needs_arguments;
+            let parts = target.deps.iter().filter_map(|dep| find(dep));
+            let within = within.or(Some(&target.name));
+            queue.extend(parts.filter(is_one).rev().map(|part| (part, within)));
+            found.push((target, within));
         } else {
             covered.extend(target.deps.iter().cloned());
             found.push((target, within));
@@ -184,6 +194,7 @@ fn chosen(targets: &[Target]) -> Vec<Chosen<'_>> {
         .map(|(at, (target, within))| Chosen {
             target,
             after: after(at, target, *within),
+            refused: refused.remove(target.name.as_str()),
         })
         .collect()
 }
@@ -203,13 +214,59 @@ fn is_uncached(target: &Target) -> bool {
     })
 }
 
+fn missed<'a>(targets: &'a [Target], chosen: &[Chosen<'_>]) -> Vec<&'a str> {
+    let mut reached: BTreeSet<&str> = BTreeSet::new();
+    let mut open: Vec<&str> = chosen.iter().map(|one| one.target.name.as_str()).collect();
+    while let Some(name) = open.pop() {
+        if !reached.insert(name) {
+            continue;
+        }
+        for target in targets.iter().filter(|target| target.name == name) {
+            let body = target.body.iter().flat_map(|line| line.split_whitespace());
+            open.extend(target.deps.iter().map(String::as_str).chain(body));
+        }
+    }
+    let mut missed: Vec<&str> = targets
+        .iter()
+        .filter(|target| !reached.contains(target.name.as_str()) && !target.name.contains('%'))
+        .filter(|target| {
+            let mut deps = target.deps.iter().map(String::as_str);
+            let is_split = target.body.is_empty() && !target.deps.is_empty();
+            let is_covered = is_split && deps.all(|dep| reached.contains(dep));
+            !(target.needs_arguments || is_covered)
+        })
+        .filter(|target| {
+            let words = words(&target.name);
+            let has = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
+            has(CHECKS) && !has(CHANGES)
+        })
+        .map(|target| target.name.as_str())
+        .collect();
+    missed.dedup();
+    missed
+}
+
 fn jobs(targets: &[Target], runner: &Runner<'_>) -> Found {
     let mut found = Found {
         files: vec![runner.file.clone()],
         ..Found::default()
     };
-    for Chosen { target, after } in chosen(targets) {
-        if let Some(why) = (runner.why)(target) {
+    let chosen = chosen(targets, runner.why);
+    let missed = missed(targets, &chosen);
+    if !missed.is_empty() && !chosen.is_empty() {
+        found.note(format!(
+            "{} has more that may be checks: {}; write a task for each one that you want",
+            runner.file,
+            missed.join(", ")
+        ));
+    }
+    for Chosen {
+        target,
+        after,
+        refused,
+    } in chosen
+    {
+        if let Some(why) = refused {
             found.leave_out(&target.name, "", why);
             continue;
         }
@@ -241,6 +298,7 @@ struct Listed {
     targets: Vec<Target>,
     at_start: Vec<String>,
     is_partial: bool,
+    goal: Option<String>,
 }
 
 fn risk_of_target(project: &Project, name: &str, listed: &Listed, tool: &str) -> Option<String> {
@@ -412,8 +470,10 @@ pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> O
             .iter()
             .find(|target| target.name == "default")
             .filter(|_| tool != "make")
-            .or_else(|| targets.first());
-        wanted.extend(first.map(|target| target.name.as_str()));
+            .or_else(|| targets.iter().find(|target| !target.name.contains('%')))
+            .map(|target| target.name.as_str());
+        let goal = listed.goal.as_deref();
+        wanted.extend(goal.map_or_else(|| Vec::from_iter(first), |goal| vec![goal]));
     }
     let why = wanted.iter().find_map(|name| {
         let is_known = targets.iter().any(|target| target.name == *name);
@@ -490,10 +550,18 @@ fn made(project: &Project, text: &str) -> Listed {
             at_start.push(expand(&command, &variables));
         }
     }
+    let mut named = joined.lines().filter_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        let name = name.trim().trim_end_matches([':', '?']).trim_end();
+        let value = expand(value.split(" #").next()?, &variables);
+        (name == ".DEFAULT_GOAL").then(|| value.trim().to_owned())
+    });
+    let goal = named.next_back().filter(|goal| !goal.is_empty());
     Listed {
         targets: make_targets(&text),
         at_start,
         is_partial,
+        goal,
     }
 }
 
@@ -511,6 +579,7 @@ fn in_justfile(text: &str) -> Listed {
         targets: just_targets(text),
         at_start,
         is_partial: false,
+        goal: None,
     }
 }
 
@@ -519,6 +588,7 @@ fn tasks(file: &serde_yaml_ng::Value) -> Listed {
         targets: task_targets(file),
         at_start: computed(file),
         is_partial: false,
+        goal: None,
     }
 }
 
@@ -1073,6 +1143,7 @@ pub(super) fn npm(root: &Root) -> Result<Found> {
         targets,
         at_start: Vec::new(),
         is_partial: false,
+        goal: None,
     };
     let mut found = jobs(
         &listed.targets,
@@ -1105,7 +1176,9 @@ pub(super) fn npm(root: &Root) -> Result<Found> {
         } else {
             &format!("{manager} install --frozen-lockfile")
         };
-        if let Some(install) = commands::install(install) {
+        if let Some(why) = risk::risk_in(install, &Project::at(root, None)) {
+            found.leave_out("package.json", install, why);
+        } else if let Some(install) = commands::install(install) {
             for job in &mut found.jobs {
                 job.installs.push(install.clone());
             }
@@ -1152,7 +1225,7 @@ mod tests {
         let targets = make_targets(
             "VERSION := 1\n.PHONY: ci lint\nci: lint test\nlint: deps\n\t@ruff check .\ntest:\n\tpytest\ndeps:\n\tpip install x\nfix:\n\truff check --fix\n",
         );
-        let names: Vec<&str> = chosen(&targets)
+        let names: Vec<&str> = chosen(&targets, &|_| None)
             .iter()
             .map(|t| t.target.name.as_str())
             .collect();
@@ -1164,7 +1237,7 @@ mod tests {
         let targets = just_targets(
             "set shell := [\"bash\", \"-c\"]\nname := \"shop\"\n\n# run the tests\ntest filter=\"\":\n    cargo test {{filter}}\n\ntest-one name:\n    cargo test {{name}}\n\nfmt-check:\n    cargo fmt --check\nfmt:\n    cargo fmt\n",
         );
-        let names: Vec<&str> = chosen(&targets)
+        let names: Vec<&str> = chosen(&targets, &|_| None)
             .iter()
             .map(|t| t.target.name.as_str())
             .collect();
@@ -1178,7 +1251,7 @@ mod tests {
             "build:\n\tcc a.c\ntest:\n\tpytest\nlint:\n\truff check .\n",
         ] {
             let targets = make_targets(text);
-            for found in chosen(&targets) {
+            for found in chosen(&targets, &|_| None) {
                 let expected: &[&str] = if found.target.name == "test" {
                     &["build"]
                 } else {

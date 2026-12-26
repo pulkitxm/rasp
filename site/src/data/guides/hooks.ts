@@ -65,7 +65,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "<HOOK>",
-              text: "The hook name, such as `pre-commit` or `commit-msg`.",
+              text: "The hook name, such as `pre-commit` or `commit-msg`. A name that git does not know is an error with exit code `2`. A hook that git knows and `rasp.toml` does not set up does nothing and exits `0`.",
             },
             {
               flag: "[ARGS]...",

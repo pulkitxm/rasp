@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use super::script::{Lang, Step};
 use super::shell::{Command, commands, program};
@@ -96,6 +97,38 @@ const READ_BY_INSTALLS: &[&str] = &[
 pub(super) fn settings(env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     env.iter()
         .filter(|(name, _)| READ_BY_INSTALLS.iter().any(|known| name.starts_with(known)))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
+pub(super) fn read_by_a_gemfile(
+    root: &Path,
+    install: &Install,
+    env: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    if install.family != "ruby" {
+        return BTreeMap::new();
+    }
+    let gemfile = env.get("BUNDLE_GEMFILE").map_or("Gemfile", String::as_str);
+    let folder = root.join(install.dir.as_deref().unwrap_or_default());
+    let text = std::fs::read_to_string(folder.join(gemfile)).unwrap_or_default();
+    env.iter()
+        .filter(|(name, _)| {
+            [
+                "[\"",
+                "['",
+                ".fetch(\"",
+                ".fetch('",
+                ".fetch \"",
+                ".fetch '",
+            ]
+            .iter()
+            .any(|before| {
+                let read = format!("ENV{before}{name}");
+                let mut rest = text.split(&read).skip(1);
+                rest.any(|rest| rest.starts_with(['"', '\'']))
+            })
+        })
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect()
 }
@@ -213,7 +246,8 @@ pub(super) fn only_prepares(script: &str) -> bool {
         let installs = MANAGERS.iter().any(|(manager, verbs, _)| {
             *manager == name && verbs.contains(&verb) && (name != "go" || is_a_download(command))
         });
-        command.writes.is_empty() && asks_version(command)
+        let asks_for_help = command.words.iter().any(|word| word == "--help");
+        command.writes.is_empty() && (asks_version(command) || asks_for_help)
             || installs
             || LOOK.contains(&name)
             || matches!(

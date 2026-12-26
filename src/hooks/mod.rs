@@ -1,7 +1,7 @@
 mod commit_msg;
 pub(crate) mod config;
 pub(crate) mod git;
-mod install;
+pub(crate) mod install;
 mod migrate;
 pub(crate) mod run;
 mod unstaged;
