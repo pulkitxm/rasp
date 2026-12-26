@@ -28,7 +28,6 @@ const IN_ANOTHER_JOB: [u32; 3] = [2034, 2317, 2329];
 const CHANGE_OF_FOLDER: u32 = 2164;
 const WITH_UNKNOWN_TEXT: [u32; 10] = [2034, 2043, 2050, 2078, 2157, 2162, 2170, 2193, 2194, 2195];
 const NOT_READ: Range<u32> = 1000..2000;
-const NOT_PORTABLE: Range<u32> = 3000..4000;
 const IN_SINGLE_QUOTES: u32 = 2016;
 const SHELLS: [&str; 5] = ["sh", "bash", "dash", "ash", "ksh"];
 const SHELL_FLAGS: &str = "abcefhiklmnoprstuvxBCDEHPT";
@@ -62,7 +61,6 @@ struct Step {
     start: usize,
     filled: Vec<Range<usize>>,
     never: Vec<u32>,
-    is_guessed_shell: bool,
     is_quoted: bool,
 }
 
@@ -151,8 +149,34 @@ fn steps(kind: Kind, path: &Path, source: &str) -> Result<Vec<Step>, String> {
         )),
         Kind::Markdown => Ok(markdown::steps(source)),
         #[cfg(feature = "js")]
-        _ => pipelines::steps(kind, source),
+        Kind::Package => match shell_of_packages(path) {
+            Some(shell) => pipelines::steps(kind, source, shell),
+            None => Ok(Vec::new()),
+        },
+        #[cfg(feature = "js")]
+        _ => pipelines::steps(kind, source, Shell::new("sh")),
     }
+}
+
+#[cfg(feature = "js")]
+fn shell_of_packages(package: &Path) -> Option<Shell> {
+    let settings = [
+        (".npmrc", "script-shell"),
+        ("pnpm-workspace.yaml", "scriptShell"),
+    ];
+    for folder in package.ancestors().skip(1) {
+        for (name, key) in settings {
+            let text = std::fs::read_to_string(folder.join(name)).unwrap_or_default();
+            let shell = text.lines().find_map(|line| {
+                let value = line.trim_start().strip_prefix(key)?.trim_start();
+                value.strip_prefix(['=', ':'])
+            });
+            if let Some(shell) = shell {
+                return Shell::known(shell.trim().trim_matches(['"', '\'']));
+            }
+        }
+    }
+    Some(Shell::new("sh"))
 }
 
 struct File {
@@ -268,12 +292,12 @@ fn found(file: &File, issues: &[Vec<Placed>]) -> Vec<Found> {
             };
             let (line, column) = index.position(&file.text, start);
             let (end_line, end_column) = index.position(&file.text, end);
-            let is_guess = step.is_guessed_shell && NOT_PORTABLE.contains(&finding.code);
             all.push(Found {
                 rule: format!("shellcheck/SC{}", finding.code),
-                severity: match issue.issue.severity {
-                    Level::Error | Level::Warning if !is_guess => Severity::Error,
-                    _ => Severity::Warn,
+                severity: if issue.issue.severity == Level::Error {
+                    Severity::Error
+                } else {
+                    Severity::Warn
                 },
                 path: file.rel.clone(),
                 line,
@@ -334,7 +358,6 @@ impl Step {
             start: setup.len(),
             filled,
             never,
-            is_guessed_shell: shell.is_some_and(|shell| !shell.is_stated),
             is_quoted: shell.is_none(),
         }
     }

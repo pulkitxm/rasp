@@ -38,7 +38,13 @@ fn policy(linter: Linter) -> Option<Policy> {
         Linter::Scripts => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
             java: false,
-            configs: &[".shellcheckrc", "shellcheckrc", ".editorconfig"],
+            configs: &[
+                ".shellcheckrc",
+                "shellcheckrc",
+                ".editorconfig",
+                ".npmrc",
+                "pnpm-workspace.yaml",
+            ],
             home_configs: &[
                 ".shellcheckrc",
                 ".config/shellcheckrc",
