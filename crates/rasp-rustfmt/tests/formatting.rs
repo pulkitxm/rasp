@@ -1220,3 +1220,51 @@ fn a_comment_behind_the_last_import_stays_as_rustfmt_puts_it() {
         &nightly("imports_granularity = \"Crate\"\n"),
     );
 }
+
+#[test]
+fn a_backslash_does_not_end_a_line_of_a_raw_string() {
+    let text = "fn f() {\n        m!(\n            g(a),\n            @r\"\n        b \\\n          c, \\\n        d\",\n        );\n}\n";
+    assert_eq!(
+        formatted(text),
+        "fn f() {\n    m!(\n        g(a),\n        @r\"\n        b \\\n          c, \\\n        d\",\n    );\n}\n"
+    );
+}
+
+#[test]
+fn a_block_comment_behind_a_match_arm_becomes_line_comments() {
+    let config = nightly("normalize_comments = true\n");
+    let arms = |comment: &str| {
+        format!(
+            "fn f() {{\n    match a {{\n        A => 1, {comment}\n        B => 2,\n    }}\n}}\n"
+        )
+    };
+    for (comment, expected) in [
+        (
+            "/* one\n                 * two */",
+            "// one\n        // two",
+        ),
+        (
+            "/* one\n                 two\n                 */",
+            "// one\n        // two",
+        ),
+        (
+            "/* one /* a */\n                 * two */",
+            "/* one /* a */\n                 * two */",
+        ),
+    ] {
+        assert_eq!(format(&arms(comment), &config).unwrap(), arms(expected));
+    }
+}
+
+#[test]
+fn a_doc_line_without_a_space_does_not_keep_a_list_open() {
+    let config = nightly(COMMENTS);
+    assert_eq!(
+        format(
+            "/// - a\n///\n/// b\n///\n/// ```rust\n///let x = 1;\n/// ```\nfn f() {}\n",
+            &config
+        )
+        .unwrap(),
+        "/// - a\n///\n/// b\n///\n/// ```rust\n/// let x = 1;\n/// ```\nfn f() {}\n"
+    );
+}

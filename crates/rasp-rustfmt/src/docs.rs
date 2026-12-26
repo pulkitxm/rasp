@@ -453,6 +453,10 @@ impl Markdown {
         _ = self.lines.pop_if(|line| line == "\\");
     }
 
+    fn ends_list(&self, indent: usize) -> bool {
+        !self.in_paragraph && self.list.is_some_and(|base| indent <= base)
+    }
+
     fn drop_blank_before_fence(&mut self) {
         if self.list.is_none()
             && let [.., above, blank] = self.lines.as_slice()
@@ -465,7 +469,7 @@ impl Markdown {
 
     fn html(&mut self, line: &str) -> bool {
         let text = line.trim();
-        if columns(line) == 0 && !self.in_paragraph && text.starts_with('<') {
+        if self.ends_list(columns(line)) && text.starts_with('<') {
             self.list = None;
         }
         let starts = self.list.is_none()
@@ -526,7 +530,7 @@ impl Markdown {
             self.in_table = false;
             return;
         }
-        if indent == 0 && !self.in_paragraph && !starts_item(text, false) {
+        if self.ends_list(indent) && !starts_item(text, false) {
             self.list = None;
         }
         if !self.in_paragraph {
