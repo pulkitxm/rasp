@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -6,6 +7,7 @@ use rayon::prelude::*;
 use scraper::{ElementRef, Html};
 
 use super::config::{Bytes, StaticConfig};
+use super::fix::page::{in_svg, is_always_on, runs_as_script};
 use super::markup;
 use super::serve::below;
 use crate::diagnostic::{Diagnostic, Severity};
@@ -182,7 +184,7 @@ impl Emitter<'_> {
 }
 
 fn tag_lines(source: &str, tag: &str) -> Vec<usize> {
-    markup::tags(source, &|name| name == tag)
+    markup::parsed_tags(source, &|name| name == tag)
         .into_iter()
         .map(|tag| tag.line)
         .collect()
@@ -207,10 +209,19 @@ fn in_head(element: &ElementRef<'_>) -> bool {
         .any(|parent| parent.value().name() == "head")
 }
 
+pub(crate) fn viewport_parts(content: &str) -> Vec<String> {
+    let pieces: Vec<&str> = content.split('=').map(str::trim).collect();
+    pieces
+        .join("=")
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | ';'))
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 pub(crate) fn blocks_zoom(content: &str) -> bool {
-    let compact: String = content.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.split([',', ';']).any(|part| {
-        matches!(part, "user-scalable=no" | "user-scalable=0")
+    viewport_parts(content).iter().any(|part| {
+        matches!(part.as_str(), "user-scalable=no" | "user-scalable=0")
             || part
                 .strip_prefix("maximum-scale=")
                 .and_then(|scale| scale.parse::<f64>().ok())
@@ -267,12 +278,11 @@ fn document_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
         );
     }
     let title = elements(document, "title")
-        .next()
+        .find(|title| !in_svg(title))
         .map(|t| t.text().collect::<String>());
     if title.as_deref().map(str::trim).is_none_or(str::is_empty) {
-        let line = tag_lines(source, "title")
-            .first()
-            .copied()
+        let line = title
+            .and_then(|_| tag_lines(source, "title").first().copied())
             .or_else(|| tag_lines(source, "head").first().copied())
             .unwrap_or(html_line);
         emitter.emit(
@@ -366,7 +376,7 @@ fn blocking_rules(
             || attr(&script, "defer").is_some()
             || attr(&script, "nomodule").is_some()
             || attr(&script, "type").is_some_and(|t| t.eq_ignore_ascii_case("module"));
-        if !deferred && in_head(&script) {
+        if !deferred && runs_as_script(&script) && in_head(&script) {
             emitter.emit(
                 "render-blocking-script",
                 script_lines.get(index).copied().unwrap_or(1),
@@ -375,6 +385,7 @@ fn blocking_rules(
         }
     }
     let link_lines = tag_lines(source, "link");
+    let base = elements(document, "base").find_map(|base| attr(&base, "href"));
     let mut blocking_bytes = 0;
     let mut first_line = None;
     let mut sheets = 0;
@@ -387,13 +398,13 @@ fn blocking_rules(
             let media = media.trim().to_ascii_lowercase();
             !(media.is_empty() || media == "all" || media == "screen")
         });
-        if !is_sheet || non_matching_media || attr(&link, "disabled").is_some() || !in_head(&link) {
+        if !is_sheet || non_matching_media || !is_always_on(&link) || !in_head(&link) {
             continue;
         }
         let Some(href) = attr(&link, "href") else {
             continue;
         };
-        if let Some(size) = resolve(href) {
+        if let Some(size) = resolve(&based(base, href)) {
             blocking_bytes += size;
             sheets += 1;
             _ = first_line.get_or_insert_with(|| link_lines.get(index).copied().unwrap_or(1));
@@ -413,13 +424,25 @@ fn blocking_rules(
     }
 }
 
-fn local_target(site: &Path, mount: &str, page: &Path, reference: &str) -> Option<PathBuf> {
+fn elsewhere(reference: &str) -> bool {
     let lower = reference.to_ascii_lowercase();
-    if lower.starts_with("http:")
-        || lower.starts_with("https:")
-        || lower.starts_with("//")
-        || lower.starts_with("data:")
-    {
+    ["http:", "https:", "//", "data:"]
+        .iter()
+        .any(|start| lower.starts_with(start))
+}
+
+fn based<'a>(base: Option<&str>, reference: &'a str) -> Cow<'a, str> {
+    let folder = base
+        .map(str::trim)
+        .filter(|base| !elsewhere(base) && !elsewhere(reference) && !reference.starts_with('/'))
+        .and_then(|base| base.get(..=base.rfind('/')?));
+    folder.map_or(Cow::Borrowed(reference), |folder| {
+        Cow::Owned(format!("{folder}{reference}"))
+    })
+}
+
+fn local_target(site: &Path, mount: &str, page: &Path, reference: &str) -> Option<PathBuf> {
+    if elsewhere(reference) {
         return None;
     }
     let clean = reference.split(['?', '#']).next().unwrap_or_default();
@@ -598,6 +621,108 @@ mod tests {
         let found = audit_html("p.html", "<img src=a.png>", &config, &|_| None);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].severity, Severity::Error, "override");
+    }
+
+    #[test]
+    fn a_tag_that_the_page_does_not_show_moves_no_line() {
+        for kept in ["noscript", "textarea", "iframe", "xmp"] {
+            let html = format!(
+                "<p>x\n<{kept}><img src=\"ghost.png\"></{kept}>\n<img src=\"one.png\" width=\"1\" height=\"1\">\n"
+            );
+            assert_eq!(rules(&html), [("image-alt".to_owned(), 3)], "{kept}");
+        }
+    }
+
+    #[test]
+    fn a_space_ends_a_part_of_the_viewport() {
+        for (content, blocks) in [
+            ("width=device-width, user-scalable=no initial-scale=1", true),
+            ("width=device-width maximum-scale = 1 minimum-scale=1", true),
+            ("width = device-width, initial-scale = 1", false),
+            ("width=device-width maximum-scale=5", false),
+        ] {
+            assert_eq!(super::blocks_zoom(content), blocks, "{content}");
+        }
+    }
+
+    #[test]
+    fn a_stylesheet_is_looked_for_below_the_base_of_the_page() {
+        let looked = |base: &str, href: &str| {
+            let html = format!(
+                "<head><base href=\"{base}\"><link rel=\"stylesheet\" href=\"{href}\"></head>"
+            );
+            let seen = std::cell::RefCell::new(Vec::new());
+            let found = audit_html("a/b.html", &html, &StaticConfig::default(), &|reference| {
+                seen.borrow_mut().push(reference.to_owned());
+                None
+            });
+            assert!(!found.iter().any(|d| d.rule == "render-blocking-css"));
+            seen.into_inner().join(" ")
+        };
+        assert_eq!(looked("/", "a.css"), "/a.css");
+        assert_eq!(looked("/app/index.html", "a.css"), "/app/a.css");
+        assert_eq!(looked("../", "a.css"), "../a.css");
+        assert_eq!(looked("/app/", "/a.css"), "/a.css");
+        assert_eq!(
+            looked("/app/", "https://x.test/a.css"),
+            "https://x.test/a.css"
+        );
+        assert_eq!(looked("https://x.test/", "a.css"), "a.css");
+    }
+
+    #[test]
+    fn the_title_of_a_drawing_is_no_title_of_the_page() {
+        let page = |head: &str| {
+            rules(&format!(
+                "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta name=\"viewport\" content=\"width=device-width\">\n{head}</head>\n<body><svg><title>Logo</title></svg></body></html>"
+            ))
+        };
+        assert_eq!(page(""), [("document-title".to_owned(), 3)]);
+        assert_eq!(
+            page("<title> </title>\n"),
+            [("document-title".to_owned(), 5)]
+        );
+        assert!(page("<title>Home</title>\n").is_empty(), "titled");
+    }
+
+    #[test]
+    fn a_script_that_waits_for_consent_blocks_nothing() {
+        let page = |kind: &str| {
+            let mut found = rules(&format!(
+                "<head><script type=\"{kind}\" src=\"/a.js\"></script></head>"
+            ));
+            found.retain(|(rule, _)| rule == "render-blocking-script");
+            found
+        };
+        for kind in ["text/plain", "text/partytown", "application/json"] {
+            assert!(page(kind).is_empty(), "{kind}");
+        }
+        for kind in ["", "text/javascript", "application/javascript"] {
+            assert_eq!(
+                page(kind),
+                [("render-blocking-script".to_owned(), 1)],
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stylesheet_that_waits_to_be_chosen_blocks_nothing() {
+        let page = |link: &str| {
+            let mut found = rules(&format!("<head><link {link} href=\"/a.css\"></head>"));
+            found.retain(|(rule, _)| rule == "render-blocking-css");
+            found
+        };
+        assert_eq!(
+            page("rel=\"stylesheet\""),
+            [("render-blocking-css".to_owned(), 1)]
+        );
+        for link in [
+            "rel=\"alternate stylesheet\" title=\"Dark\"",
+            "rel=\"stylesheet\" disabled",
+        ] {
+            assert!(page(link).is_empty(), "{link}");
+        }
     }
 
     #[test]

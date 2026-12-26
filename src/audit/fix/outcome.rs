@@ -198,7 +198,9 @@ pub(crate) fn without_fix(
         .collect()
 }
 
-const SEEN_BY_LIGHTHOUSE: [(&str, &str); 13] = [
+const SEEN_BY_LIGHTHOUSE: [(&str, &str); 15] = [
+    ("aria-roles", "aria-role"),
+    ("aria-valid-attr", "aria-attribute"),
     ("charset", "charset"),
     ("doctype", "doctype"),
     ("document-title", "document-title"),
@@ -305,7 +307,7 @@ pub(crate) fn scores(before: &[TargetResult], after: &[TargetResult]) -> Vec<Cha
 
 #[cfg(test)]
 mod tests {
-    use super::{Told, still_there};
+    use super::{Told, UNCERTAIN, UNFIXABLE, still_there};
     use crate::audit::summary::{Report, Shared};
 
     #[test]
@@ -320,22 +322,33 @@ mod tests {
                 problem("font-display-insight", &["/", "/b.html"]),
                 problem("unminified-css", &["/"]),
                 problem("color-contrast", &["/"]),
+                problem("aria-roles", &["/", "/b.html"]),
+                problem("aria-valid-attr", &["/"]),
             ],
             ..Report::default()
         };
         let mut told = Told::default();
         told.page("font-display", "/");
         told.everywhere("minify");
+        told.page("aria-role", "/");
+        told.page("aria-attribute", "/");
         let left = still_there(&report, &told);
         let shown: Vec<_> = left
             .iter()
-            .map(|left| (left.rule.as_str(), left.pages.join(" ")))
+            .map(|left| {
+                (
+                    left.rule.as_str(),
+                    left.reason.as_str(),
+                    left.pages.join(" "),
+                )
+            })
             .collect();
         assert_eq!(
             shown,
             [
-                ("font-display-insight", "/b.html".to_owned()),
-                ("color-contrast", "/".to_owned())
+                ("font-display-insight", UNCERTAIN, "/b.html".to_owned()),
+                ("color-contrast", UNFIXABLE, "/".to_owned()),
+                ("aria-roles", UNCERTAIN, "/b.html".to_owned()),
             ]
         );
     }
