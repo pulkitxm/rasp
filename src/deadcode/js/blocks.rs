@@ -661,8 +661,10 @@ impl Lists {
 fn holds_text(line: &str) -> bool {
     static TAG: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"</?[A-Za-z][\w.:-]*\s*/?>").ok());
-    let outside = TAG
-        .as_ref()
+    let outside = line
+        .contains('<')
+        .then(|| TAG.as_ref())
+        .flatten()
         .map_or(Cow::Borrowed(line), |tag| tag.replace_all(line, ""));
     !outside.trim().is_empty() && !outside.contains(['<', '>', '{', '}'])
 }
