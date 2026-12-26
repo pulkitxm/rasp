@@ -7,3 +7,5 @@ A.java 14 8 UnusedImports
 A.java 17 8 UnusedImports
 A.java 19 8 UnusedImports
 A.java 23 8 UnusedImports
+B.java 5 8 UnusedImports
+B.java 7 8 UnusedImports
