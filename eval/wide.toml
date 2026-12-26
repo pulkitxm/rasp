@@ -909,7 +909,7 @@ repo = "bilibili/ijkplayer"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 37
+count = 38
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -14952,19 +14952,6 @@ message = "invalid utf-8 sequence"
 reason = "Test files that are not UTF-8 on purpose, which oxlint cannot read either"
 
 [[known]]
-repo = "MetrolistGroup/Metrolist"
-class = "tool failure"
-command = "lint"
-tools = ["lint"]
-files = [
-  "shared/src/desktopTest/resources/ffmpeg/hls-0.ts",
-  "shared/src/desktopTest/resources/ffmpeg/hls-1.ts",
-  "shared/src/desktopTest/resources/ffmpeg/hls-2.ts",
-]
-message = "invalid utf-8 sequence"
-reason = "Videos in the MPEG transport stream format, which have the extension of TypeScript"
-
-[[known]]
 repo = "NationalSecurityAgency/ghidra"
 class = "lost finding"
 command = "check"
@@ -17760,71 +17747,6 @@ count = 1
 reason = "0.1.6 reported a finding once for every target of the crate that clippy checked; the finding is still there once"
 
 [[known]]
-repo = "open-ani/animeko"
-class = "tool failure"
-command = "lint"
-tools = ["lint"]
-files = [
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/ads/ad000.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/ads/ad001.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg000.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg001.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg002.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg003.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg004.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg005.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg006.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg007.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg008.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg009.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg000.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg001.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg002.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg003.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg004.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg005.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg006.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg007.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg008.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/high/seg009.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/single/all.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg000.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg001.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg002.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg003.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg004.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg005.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg006.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg007.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg008.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg009.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg010.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg011.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg012.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg013.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg014.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg015.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg016.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg017.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg018.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg019.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg020.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg021.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg022.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg023.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg024.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg025.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg026.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg027.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg028.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg029.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg030.ts",
-  "app/shared/app-data/src/androidDeviceTest/assets/hls/vod/seg031.ts",
-]
-message = "invalid utf-8 sequence"
-reason = "Videos in the MPEG transport stream format, which have the extension of TypeScript"
-
-[[known]]
 repo = "openmaptiles/openmaptiles"
 class = "lost finding"
 command = "check"
@@ -19142,19 +19064,6 @@ issue = 964
 reason = "The finding is at the end of the last line with text now, because the blank line below it goes too"
 
 [[known]]
-repo = "yuliskov/SmartTube"
-class = "tool failure"
-command = "lint"
-tools = ["lint"]
-files = [
-  "exoplayer-amzn-2.10.6/library/core/src/test/assets/ts/bbb_2500ms.ts",
-  "exoplayer-amzn-2.10.6/library/core/src/test/assets/ts/sample.ts",
-  "exoplayer-amzn-2.10.6/library/core/src/test/assets/ts/sample_with_sdt.ts",
-]
-message = "invalid utf-8 sequence"
-reason = "Videos in the MPEG transport stream format, which have the extension of TypeScript"
-
-[[known]]
 repo = "zabbix/zabbix-docker"
 class = "tool failure"
 command = "lint"
@@ -19221,3 +19130,916 @@ class = "high memory"
 command = "lint"
 message = "/shellcheck "
 reason = "the data flow analysis of ShellCheck 0.12.0 needs 2192 MB on build-package.sh"
+
+[[known]]
+repo = "plainhub/plain-app"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and rustc on the dependency plain_libs needs 2.6 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "firecrawl/firecrawl"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and rustc on the dependency chromiumoxide_cdp 0.9.1 needs 2.4 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "nrwl/nx"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on packages/nx/src/lib.rs needs 2.2 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "denoland/deno"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on cli/lib.rs needs 2.2 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "zed-industries/zed"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on crates/editor/src/editor.rs needs 2.3 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "dani-garcia/vaultwarden"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and rustc on the dependency diesel 2.4.1 needs 2.0 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on Libraries/LibWeb/Rust/src/lib.rs needs 3.7 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "meilisearch/meilisearch"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on crates/meilisearch/tests/integration.rs needs 2.3 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "aaif-goose/goose"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on crates/goose/src/lib.rs needs 2.9 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "juspay/hyperswitch"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and rustc on the dependency diesel 2.3.12 needs 11 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "helix-editor/helix"
+class = "high memory"
+command = "lint"
+message = "/cc1 "
+reason = "the build script of the project compiles runtime/grammars/sources/gitcommit/src/parser.c with the C compiler, whose cc1 needs 4.8 GB; rasp names cargo when it passes 3 GB"
+
+[[known]]
+repo = "lizongying/my-tv"
+class = "high memory"
+command = "lint"
+message = "/bin/java "
+reason = "Checkstyle 14.5.0 needs up to a quarter of the memory of the machine for the generated app/src/main/java/com/lizongying/mytv/proto/Ysp.java of 1.4 MB; rasp says so when it passes 3 GB"
+
+[[known]]
+repo = "akka/akka-core"
+class = "high memory"
+command = "lint"
+message = "/bin/java "
+reason = "the JVM of Checkstyle 14.5.0 fills up to a quarter of the memory of the machine, here 2.4 GB"
+
+[[known]]
+repo = "googleapis/googleapis"
+class = "high memory"
+command = "lint"
+message = "/rasp lint"
+reason = "rasp links the 7558 proto files of one module, 77 MB of text, and needs 2.1 GB for them, in proportion to their size"
+
+[[known]]
+repo = "YunaiV/ruoyi-vue-pro"
+class = "high memory"
+command = "fmt"
+message = "--sql-helper"
+reason = "each SQL file is parsed as a whole, and the schemas in sql/ of about 3 MB each are parsed at once"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "high memory"
+command = "fmt"
+message = "--sql-helper"
+reason = "each SQL file is parsed as a whole, and the largest, samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/PostDeploymentScripts/pds110-ins-app-countries.sql, has 3 MB"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "high memory"
+command = "fmt --check"
+message = "--sql-helper"
+reason = "each SQL file is parsed as a whole, and the largest, samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/PostDeploymentScripts/pds110-ins-app-countries.sql, has 3 MB"
+
+[[known]]
+repo = "radareorg/radare2"
+class = "tool failure"
+command = "lint"
+tools = ["clang-tidy"]
+files = [
+    "libr/arch/p/arc/gnu/arc-ext-tbl.h",
+    "libr/arch/p/arc/gnu/arc-fxi.h",
+    "libr/arch/p/arc/gnu/arc-nps400-tbl.h",
+    "libr/arch/p/arc/gnu/arc-opc.c",
+    "libr/arch/p/arc/gnu/arc-regs.h",
+    "libr/arch/p/arc/gnu/arc-tbl.h",
+]
+message = "clang-tidy used more than 120s of processor time"
+reason = "the bugprone checks of clang-tidy 23.1.7 need about the limit of 120 s for arc-opc.c, which includes the 1.2 MB table arc-tbl.h and the other headers; rasp names the six files"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "download failed"
+command = "gate"
+message = "cloud.acme.test/go@v0.110.0: unrecognized import path"
+reason = "crates/turborepo-trace-testkit/fixtures/go/nocache names a module on a host that does not exist"
+
+[[known]]
+repo = "tuist/tuist"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "TelegramMessenger/Telegram-Android"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "rust-lang/rust"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "openai/codex"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, needs more than the 12 GB of the gate for rasp lint here, so there is nothing to compare with."
+
+[[known]]
+repo = "tuist/tuist"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds nine Cargo projects of the repository, which can take more than the 600 seconds of the gate; rasp needs 142 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds the project with its crates, which can take more than the 600 seconds of the gate; rasp needs 23 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "hoppscotch/hoppscotch"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds seven Cargo projects, with OpenSSL and GTK, which can take more than the 600 seconds of the gate; rasp needs 4 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds ten Cargo projects of the repository, which can take more than the 600 seconds of the gate; rasp needs 17 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "FuelLabs/fuel-core"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds the project with its crates, which can take more than the 600 seconds of the gate; rasp needs 2 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "timeout"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs 1135 s of processor time for the 1857 C and C++ files; rasp names it after 5 minutes"
+
+[[known]]
+repo = "YunaiV/ruoyi-vue-pro"
+class = "high memory"
+command = "fmt --check (after fmt)"
+message = "--sql-helper"
+reason = "each SQL file is parsed as a whole, and the schemas in sql/ of about 3 MB each are parsed at once"
+
+[[known]]
+repo = "Hacker0x01/hacker101"
+class = "error exit"
+command = "fmt --check"
+files = ["_layouts/page.html"]
+message = "holds template code that a new layout could break"
+reason = "A new layout could change what the template code of the page means, so rasp leaves the page as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "Hacker0x01/hacker101"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = ["_layouts/page.html"]
+message = "holds template code that a new layout could break"
+reason = "A new layout could change what the template code of the page means, so rasp leaves the page as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "HandsOnLLM/Hands-On-Large-Language-Models"
+class = "error exit"
+command = "fmt --check"
+message = "and 1 more"
+reason = "rasp lists 20 of the files that it could not read, the entry above names them, and counts the others"
+
+[[known]]
+repo = "HandsOnLLM/Hands-On-Large-Language-Models"
+class = "error exit"
+command = "fmt --check"
+files = [
+    ".setup/conda/README.md",
+    ".setup/conda/common_issues.md",
+    "bonus/3_quantization.md",
+    "bonus/4_mamba.md",
+    "bonus/5_mixture_of_experts.md",
+    "bonus/6_stable_diffusion.md",
+    "bonus/7_reasoning_llms.md",
+    "bonus/8_deepseek_r1.md",
+    "bonus/9_agents.md",
+    "chapter01/README.md",
+    "chapter02/README.md",
+    "chapter03/README.md",
+    "chapter04/README.md",
+    "chapter05/README.md",
+    "chapter06/README.md",
+    "chapter07/README.md",
+    "chapter08/README.md",
+    "chapter09/README.md",
+    "chapter10/README.md",
+    "chapter11/README.md",
+]
+message = "could not be read as UTF-8 text"
+reason = "The files are not UTF-8 text, so rasp leaves them as written and names them, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "HandsOnLLM/Hands-On-Large-Language-Models"
+class = "error exit"
+command = "fmt --check (after fmt)"
+message = "and 1 more"
+reason = "rasp lists 20 of the files that it could not read, the entry above names them, and counts the others"
+
+[[known]]
+repo = "HandsOnLLM/Hands-On-Large-Language-Models"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = [
+    ".setup/conda/README.md",
+    ".setup/conda/common_issues.md",
+    "bonus/3_quantization.md",
+    "bonus/4_mamba.md",
+    "bonus/5_mixture_of_experts.md",
+    "bonus/6_stable_diffusion.md",
+    "bonus/7_reasoning_llms.md",
+    "bonus/8_deepseek_r1.md",
+    "bonus/9_agents.md",
+    "chapter01/README.md",
+    "chapter02/README.md",
+    "chapter03/README.md",
+    "chapter04/README.md",
+    "chapter05/README.md",
+    "chapter06/README.md",
+    "chapter07/README.md",
+    "chapter08/README.md",
+    "chapter09/README.md",
+    "chapter10/README.md",
+    "chapter11/README.md",
+]
+message = "could not be read as UTF-8 text"
+reason = "The files are not UTF-8 text, so rasp leaves them as written and names them, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "Mic92/sops-nix"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are encrypted: pkgs/sops-install-secrets/test-assets/secrets-native-ssh.yaml"
+reason = "rasp leaves encrypted files alone, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "Mic92/sops-nix"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are encrypted: pkgs/sops-install-secrets/test-assets/secrets-native-ssh.yaml"
+reason = "rasp leaves encrypted files alone, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "PHPMailer/PHPMailer"
+class = "error exit"
+command = "fmt --check"
+files = ["examples/contents.html"]
+message = "could not be read as UTF-8 text"
+reason = "The file is not UTF-8 text, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "PHPMailer/PHPMailer"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = ["examples/contents.html"]
+message = "could not be read as UTF-8 text"
+reason = "The file is not UTF-8 text, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "alacritty/alacritty"
+class = "error exit"
+command = "fmt --check"
+files = ["alacritty_terminal/tests/ref/row_reset/grid.json"]
+message = "is over the 10 MiB limit"
+reason = "The file is larger than the limit of 10 MiB, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "alacritty/alacritty"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = [
+    "alacritty_terminal/tests/ref/history/grid.json",
+    "alacritty_terminal/tests/ref/row_reset/grid.json",
+]
+message = "is over the 10 MiB limit"
+reason = "The files are larger than the limit of 10 MiB, so rasp leaves them as written and names them, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "bcit-ci/CodeIgniter"
+class = "error exit"
+command = "fmt --check"
+files = ["tests/codeigniter/core/Utf8_test.php"]
+message = "could not be read as UTF-8 text"
+reason = "The file is not UTF-8 text, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "bcit-ci/CodeIgniter"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = ["tests/codeigniter/core/Utf8_test.php"]
+message = "could not be read as UTF-8 text"
+reason = "The file is not UTF-8 text, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "bilibili/ijkplayer"
+class = "error exit"
+command = "deadcode"
+files = ["tools/copyrighter/CRContext.py"]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "caddyserver/caddy"
+class = "error exit"
+command = "fmt --check"
+files = ["modules/caddyhttp/fileserver/browse.html"]
+message = "holds template code that a new layout could break"
+reason = "A new layout could change what the template code of the page means, so rasp leaves the page as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "caddyserver/caddy"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = ["modules/caddyhttp/fileserver/browse.html"]
+message = "holds template code that a new layout could break"
+reason = "A new layout could change what the template code of the page means, so rasp leaves the page as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "chipsalliance/rocket-chip"
+class = "error exit"
+command = "deadcode"
+files = ["scripts/tracegen.py", "scripts/tracestats.py"]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: prisma/migrations/20230312070424_init/migration.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are database migrations, which are compared by checksum: prisma/migrations/20230312070424_init/migration.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "drizzle-team/drizzle-orm"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: drizzle-kit/tests/migrate/migrations/0000_little_blizzard.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "drizzle-team/drizzle-orm"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are database migrations, which are compared by checksum: drizzle-kit/tests/migrate/migrations/0000_little_blizzard.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "emilwallner/Screenshot-to-code"
+class = "error exit"
+command = "fmt --check"
+files = ["HTML/Resources_for_the_index_file/styles/layout.css"]
+message = "could not be read as UTF-8 text"
+reason = "The file is not UTF-8 text, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "emilwallner/Screenshot-to-code"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = ["HTML/Resources_for_the_index_file/styles/layout.css"]
+message = "could not be read as UTF-8 text"
+reason = "The file is not UTF-8 text, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "firebase/flutterfire"
+class = "error exit"
+command = "fmt --check"
+files = [
+    "packages/firebase_data_connect/firebase_data_connect/example/dataconnect/connector/movie_insert.gql",
+]
+message = "holds only comments"
+reason = "The file holds only comments, which Prettier refuses too, so rasp names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "firebase/flutterfire"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = [
+    "packages/firebase_data_connect/firebase_data_connect/example/dataconnect/connector/movie_insert.gql",
+]
+message = "holds only comments"
+reason = "The file holds only comments, which Prettier refuses too, so rasp names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "guidance-ai/guidance"
+class = "error exit"
+command = "fmt --check"
+files = ["guidance/resources/graphpaper-inline.html"]
+message = "holds template code that a new layout could break"
+reason = "A new layout could change what the template code of the page means, so rasp leaves the page as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "guidance-ai/guidance"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = ["guidance/resources/graphpaper-inline.html"]
+message = "holds template code that a new layout could break"
+reason = "A new layout could change what the template code of the page means, so rasp leaves the page as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "hedronvision/bazel-compile-commands-extractor"
+class = "error exit"
+command = "deadcode"
+files = ["check_python_version.template.py"]
+message = "Expected one or more symbol names after import"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "hrshadhin/school-management-system"
+class = "error exit"
+command = "fmt --check"
+files = [
+    "resources/assets/frontend/rs-plugin/css/closedhand.html",
+    "resources/assets/frontend/rs-plugin/css/openhand.html",
+]
+message = "could not be read as UTF-8 text"
+reason = "The files are not UTF-8 text, so rasp leaves them as written and names them, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "hrshadhin/school-management-system"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = [
+    "resources/assets/frontend/rs-plugin/css/closedhand.html",
+    "resources/assets/frontend/rs-plugin/css/openhand.html",
+]
+message = "could not be read as UTF-8 text"
+reason = "The files are not UTF-8 text, so rasp leaves them as written and names them, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "huginn/huginn"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are recorded output: spec/cassettes/Agents_GoogleTranslationAgent/_receive/checks_if_it_can_handle_multiple_events.yml"
+reason = "rasp leaves recorded output that a test compares alone, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "huiyadanli/RevokeMsgPatcher"
+class = "error exit"
+command = "fmt --check"
+files = [".github/ISSUE_TEMPLATE/config.yml"]
+message = "could not be read as UTF-8 text"
+reason = "The file is not UTF-8 text, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "huiyadanli/RevokeMsgPatcher"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = [".github/ISSUE_TEMPLATE/config.yml"]
+message = "could not be read as UTF-8 text"
+reason = "The file is not UTF-8 text, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "jessfraz/dockerfiles"
+class = "error exit"
+command = "deadcode"
+files = ["buttslock/buttslock.py", "cf-reset-cache/reset-cache.py"]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "jordansissel/fpm"
+class = "error exit"
+command = "fmt --check"
+files = ["lib/fpm/package/cpan.rb"]
+message = "is written for Ruby 2.2"
+reason = "The file is written for Ruby 2.2, which .rubocop.yml does not say, so RuboCop cannot read it and rasp names it with the setting to add"
+
+[[known]]
+repo = "jordansissel/fpm"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = ["lib/fpm/package/cpan.rb"]
+message = "is written for Ruby 2.2"
+reason = "The file is written for Ruby 2.2, which .rubocop.yml does not say, so RuboCop cannot read it and rasp names it with the setting to add"
+
+[[known]]
+repo = "mame/quine-relay"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are listed in a checksum file: QR.rb"
+reason = "rasp leaves files alone whose checksum the project keeps in a file, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "mame/quine-relay"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are listed in a checksum file: QR.rb"
+reason = "rasp leaves files alone whose checksum the project keeps in a file, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "microvm-nix/microvm.nix"
+class = "error exit"
+command = "deadcode"
+files = ["nixos-modules/microvm/virtiofsd/supervisord-event-handler.py"]
+message = "Expected an expression"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "mysticaltech/terraform-hcloud-kube-hetzner"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are listed in a checksum file: packer-template/scripts/install-packer-security-bundle.sh"
+reason = "rasp leaves files alone whose checksum the project keeps in a file, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "mysticaltech/terraform-hcloud-kube-hetzner"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are listed in a checksum file: packer-template/scripts/install-packer-security-bundle.sh"
+reason = "rasp leaves files alone whose checksum the project keeps in a file, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "olahallengren/sql-server-maintenance-solution"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are listed in a checksum file: CommandExecute.sql"
+reason = "rasp leaves files alone whose checksum the project keeps in a file, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "pgmq/pgmq"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: pgmq-rs/migrations/20230809222001_dev.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "pi-hole/pi-hole"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: advanced/Scripts/database_migration/gravity/10_to_11.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "pi-hole/pi-hole"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are database migrations, which are compared by checksum: advanced/Scripts/database_migration/gravity/10_to_11.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "pjreddie/darknet"
+class = "error exit"
+command = "deadcode"
+files = ["examples/detector-scipy-opencv.py", "examples/detector.py", "python/proverbot.py"]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "psf/black"
+class = "error exit"
+command = "deadcode"
+files = ["tests/data/cases/pep_572_do_not_remove_parens.py"]
+message = "Invalid delete target"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "psf/black"
+class = "error exit"
+command = "deadcode"
+files = ["tests/data/miscellaneous/async_as_identifier.py"]
+message = "Expected an identifier, but found a keyword `async` that cannot be used here"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "psf/black"
+class = "error exit"
+command = "deadcode"
+files = [
+    "tests/data/miscellaneous/invalid_header.py",
+    "tests/data/miscellaneous/python2_detection.py",
+]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "psf/black"
+class = "error exit"
+command = "deadcode"
+files = ["tests/data/miscellaneous/pattern_matching_invalid.py"]
+message = "Expected `:`, found `:=`"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "react/create-react-app"
+class = "error exit"
+command = "deadcode"
+files = [
+    "packages/react-error-overlay/src/index.js",
+    "packages/react-error-overlay/src/utils/getLinesAround.js",
+    "packages/react-error-overlay/src/utils/getSourceMap.js",
+    "packages/react-error-overlay/src/utils/mapper.js",
+    "packages/react-error-overlay/src/utils/parser.js",
+    "packages/react-error-overlay/src/utils/stack-frame.js",
+    "packages/react-error-overlay/src/utils/unmapper.js",
+    "packages/react-scripts/fixtures/kitchensink/template/src/features/syntax/AsyncAwait.js",
+    "test/fixtures/issue-5176-flow-class-properties/src/App.js",
+]
+message = "it does not parse: "
+reason = "deadcode cannot read the files, which do not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "realm/realm-swift"
+class = "error exit"
+command = "deadcode"
+files = ["Realm/Tests/mixed_tests.py"]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "semgrep/semgrep-rules"
+class = "error exit"
+command = "deadcode"
+files = ["python/lang/compatibility/python37.py"]
+message = "Positional argument cannot follow keyword argument"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "semgrep/semgrep-rules"
+class = "error exit"
+command = "deadcode"
+files = ["python/lang/correctness/concurrent.py"]
+message = "Expected `:`, found `for`"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "semgrep/semgrep-rules"
+class = "error exit"
+command = "deadcode"
+files = [
+    "python/lang/maintainability/useless-assign-keyed.py",
+    "python/lang/maintainability/useless-assign.py",
+]
+message = "Invalid assignment target"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "shadowsocks/shadowsocks-android"
+class = "error exit"
+command = "deadcode"
+files = ["core/gfwlist/gen.py"]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "sharkdp/bat"
+class = "error exit"
+command = "deadcode"
+files = ["tests/snapshots/sample.modified.rs"]
+message = "it is not UTF-8 text"
+reason = "The file is not UTF-8 text, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "spark-jobserver/spark-jobserver"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: job-server/src/main/resources/db/h2/migration/V1__init_tables.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "spark-jobserver/spark-jobserver"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are database migrations, which are compared by checksum: job-server/src/main/resources/db/h2/migration/V1__init_tables.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "thedaviddias/Front-End-Checklist"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: packages/auth/prisma/migrations/20260310000000_init/migration.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "thedaviddias/Front-End-Checklist"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are database migrations, which are compared by checksum: packages/auth/prisma/migrations/20260310000000_init/migration.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "usebasejump/basejump"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: supabase/migrations/20240414161707_basejump-setup.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "usebasejump/basejump"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are database migrations, which are compared by checksum: supabase/migrations/20240414161707_basejump-setup.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "usememos/memos"
+class = "error exit"
+command = "fmt --check"
+message = "not changed, because they are database migrations, which are compared by checksum: store/migration/mysql/26.10/00__add_creator_indexes.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "usememos/memos"
+class = "error exit"
+command = "fmt --check"
+files = ["web/src/components/MemoEditor/view/useSearchMatchHighlight.ts"]
+message = "contains a NUL byte"
+reason = "The file is no text for rasp because of a NUL byte, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "usememos/memos"
+class = "error exit"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are database migrations, which are compared by checksum: store/migration/mysql/26.10/00__add_creator_indexes.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "usememos/memos"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = ["web/src/components/MemoEditor/view/useSearchMatchHighlight.ts"]
+message = "contains a NUL byte"
+reason = "The file is no text for rasp because of a NUL byte, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "usememos/memos"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: store/migration/mysql/26.10/00__add_creator_indexes.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: backend/migrations/sql/20241026_115120_initial_state.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+message = "not changed, because they are database migrations, which are compared by checksum: backend/migrations/sql/20241026_115120_initial_state.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "wesm/pydata-book"
+class = "error exit"
+command = "fmt --check"
+files = ["datasets/usda_food/database.json"]
+message = "is over the 10 MiB limit"
+reason = "The file is larger than the limit of 10 MiB, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "wesm/pydata-book"
+class = "error exit"
+command = "fmt --check (after fmt)"
+files = ["datasets/usda_food/database.json"]
+message = "is over the 10 MiB limit"
+reason = "The file is larger than the limit of 10 MiB, so rasp leaves it as written and names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "xkcoding/spring-boot-demo"
+class = "exit 1"
+command = "fmt"
+message = "not changed, because they are database migrations, which are compared by checksum: demo-flyway/src/main/resources/db/migration/V1_0__INIT.sql"
+reason = "rasp leaves database migrations alone, because a tool compares them by checksum, and says so with exit 1, where 0.1.6 wrote them"
+
+[[known]]
+repo = "lewagon/setup"
+class = "tool failure"
+command = "lint"
+tools = ["rubocop"]
+files = ["*/.rubocop.yml"]
+message = "rasp did not follow the locked RuboCop 0.90.0"
+reason = "The project locks RuboCop 0.90.0, and the sweep installs one RuboCop for all projects, which is newer; rasp names the version"
+
+[[known]]
+repo = "postalserver/postal"
+class = "tool failure"
+command = "lint"
+tools = ["rubocop"]
+files = ["*/.rubocop.yml"]
+message = "rasp did not follow the locked RuboCop 1.48.1"
+reason = "The project locks RuboCop 1.48.1, and the sweep installs one RuboCop for all projects, which is newer; rasp names the version"
+
+[[known]]
+repo = "CocoaPods/CocoaPods"
+class = "tool failure"
+command = "lint"
+tools = ["rubocop"]
+files = ["*/.rubocop.yml"]
+message = "rasp did not follow the locked RuboCop 1.88.1"
+reason = "The project locks RuboCop 1.88.1, and the sweep installs one RuboCop for all projects, which is newer; rasp names the version"
+
+[[known]]
+repo = "ubicloud/ubicloud"
+class = "tool failure"
+command = "lint"
+tools = ["rubocop"]
+files = [".rubocop.yml", "rhizome/.rubocop.yml"]
+message = "Unable to activate standard-1.57.0, because rubocop-1.93.0 conflicts with rubocop"
+reason = "The project uses standard, which locks an older RuboCop than the one that the sweep installs for all projects; rasp names the gems"
+
+[[known]]
+repo = "chinabugotech/hutool"
+class = "tool failure"
+command = "lint"
+tools = ["checkstyle or pmd"]
+files = ["hutool-core/src/test/resources/test-compile/error/ErrorClazz.java"]
+message = "no viable alternative at input 'void123'"
+reason = "A file with an error on purpose, for a test of the compiler"
+
+[[known]]
+repo = "SVProgressHUD/SVProgressHUD"
+class = "error exit"
+command = "grep"
+message = "No files were searched, which means ripgrep probably applied a filter"
+reason = "The .gitignore of the project holds *, so nothing is left to search, and ripgrep ends with the same message and exit 2"
+
+[[known]]
+repo = "bufbuild/buf"
+class = "tool failure"
+command = "lint"
+tools = ["buf lint"]
+files = [
+    "cmd/buf/testdata/lsmodules/extraconfigv1",
+    "cmd/buf/testdata/lsmodules/extraconfigv2",
+    "cmd/buf/testdata/workspace/fail/duplicate",
+    "cmd/buf/testdata/workspace/fail/v2/duplicate",
+    "cmd/buf/testdata/workspace/fail/v2/symlink/a/a.proto",
+    "private/buf/buffetch/internal/testdata/bufyaml/one/two/three/four/five",
+    "private/buf/buffetch/internal/testdata/nobufyaml/one/two/three",
+    "private/buf/buflsp/testdata/semantic_tokens_legacy/legacy.proto",
+]
+message = "buf could not lint"
+reason = "Test data of buf that buf 1.76.0 refuses with the same words"

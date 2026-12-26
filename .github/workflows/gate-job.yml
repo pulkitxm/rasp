@@ -77,6 +77,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=4 install -y -qq --no-install-recommends libasound2-dev libayatana-appindicator3-dev libcap-dev libdbus-1-dev libgtk-3-dev libjq-dev librsvg2-dev libudev-dev libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-dev libxtst-dev nasm protobuf-compiler > /dev/null
       - name: Check the pinned repos
         env:
+          JQ_LIB_DIR: /usr/lib/x86_64-linux-gnu
           RASP_BIN: ${{ runner.temp }}/candidate/rasp
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
