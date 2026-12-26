@@ -27,6 +27,7 @@ rasp walks your repository in parallel and checks, formats, lints and spell chec
 | macOS, Linux     | `curl -fsSL https://rasp.pulkit.page/install.sh \| sh`                                                                                         |
 | Windows          | `scoop bucket add pulkitxm https://github.com/pulkitxm/scoop-bucket; scoop install rasp`                                                       |
 | Windows          | `powershell -c "irm https://rasp.pulkit.page/install.ps1 \| iex"`                                                                              |
+| Windows          | `choco install rasp`                                                                                                                           |
 | Node             | `npm i -g @pulkitxm/rasp` (or `bun`, `pnpm`, `yarn`, `deno`; `--prefix ~/.local` without sudo)                                                 |
 | Node, one-shot   | `npx @pulkitxm/rasp`, `bunx @pulkitxm/rasp`, `pnpm dlx @pulkitxm/rasp`, `yarn dlx @pulkitxm/rasp` or `deno run -A npm:@pulkitxm/rasp`          |
 | Python           | `uv tool install rasp-cli` or `pipx install rasp-cli`                                                                                          |
@@ -41,7 +42,7 @@ rasp walks your repository in parallel and checks, formats, lints and spell chec
 
 pnpm 12 installs a new release only once it is a day old (its `minimumReleaseAge` setting); add `--minimum-release-age=0` to `pnpm add -g` or `pnpm dlx` to get it on its first day.
 
-Coming soon: `winget install Pulkitxm.Rasp`, `choco install rasp`, `sudo snap install rasp`, `yay -S rasp-bin`, `conda install -c conda-forge rasp` and `pixi global install rasp`.
+Coming soon: `winget install Pulkitxm.Rasp`, `sudo snap install rasp`, `yay -S rasp-bin`, `conda install -c conda-forge rasp` and `pixi global install rasp`.
 
 <details>
 <summary>Debian, Ubuntu, Fedora, RHEL, openSUSE and Alpine repositories</summary>

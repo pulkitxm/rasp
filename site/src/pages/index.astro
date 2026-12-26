@@ -72,7 +72,7 @@ const features = [
   },
   {
     title: "One config",
-    body: "Everything lives in rasp.toml, with a JSON Schema so editors complete and validate every key.",
+    body: "Checks, hooks, tasks and pipelines live in rasp.toml, with a JSON Schema so editors complete and validate every key.",
   },
   {
     title: "Parallel by default",
@@ -84,7 +84,7 @@ const features = [
   },
   {
     title: "Changed files only",
-    body: "--changed and --staged scope any run to your diff, so pre-commit hooks and CI stay fast.",
+    body: "--changed and --staged scope check, fmt, lint and spell to your diff, so pre-commit hooks and CI stay fast.",
   },
   {
     title: "CI native output",
@@ -295,8 +295,8 @@ const commandGroups = [
       <h2 id="agents-title">Made for coding agents</h2>
       <p>
         One command wires rasp into Claude Code, Codex, Cursor, Gemini and six
-        more agents. Every edit is checked and safely fixed, and the agent
-        cannot stop while errors remain.
+        more agents. Every edit is checked and safely fixed, and the agent is
+        asked to fix the errors that remain before it stops.
       </p>
       <a class="button" href="/docs/agents/">
         Agent docs
