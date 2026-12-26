@@ -22,7 +22,7 @@ use oxc_markdown_parser::{
 use crate::{
     attribute_lines::{ends_in_attribute_line, is_attribute_list},
     context::{Container, DirectiveAround, MarkdownFormatContext},
-    math_labels::math_label,
+    math_labels::{has_last_line, math_label},
     options::ProseWrap,
 };
 
@@ -635,7 +635,7 @@ fn is_open_math(math: &MathBlock<'_>, source: &str) -> bool {
     let last = text.rsplit_once('\n').map_or("", |(_, line)| line);
     let end = last.trim_start_matches([' ', '\t', '>']);
     let end = math_label(end).map_or(end, |label| &end[..end.len() - label.len()]);
-    end.len() < fence || end.bytes().any(|byte| byte != b'$')
+    !has_last_line(math, source) || end.len() < fence || end.bytes().any(|byte| byte != b'$')
 }
 
 fn write_gap(
