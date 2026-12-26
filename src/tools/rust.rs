@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -1848,6 +1849,35 @@ fn apply(
     applied
 }
 
+struct Asked<'a> {
+    file: &'a Path,
+    path: String,
+    real: PathBuf,
+    is_in_a_package: bool,
+}
+
+struct AllAsked<'a> {
+    files: Vec<Asked<'a>>,
+    paths: BTreeSet<String>,
+}
+
+impl<'a> AllAsked<'a> {
+    fn of(root: &Path, files: &'a [PathBuf], manifests: &HashMap<&Path, Option<PathBuf>>) -> Self {
+        let files: Vec<&'a PathBuf> = files.iter().collect();
+        let files = crate::engine::spread(&files, |&file| Asked {
+            file,
+            path: crate::engine::relative(root, file),
+            real: canonical(file),
+            is_in_a_package: file
+                .parent()
+                .and_then(|folder| manifests.get(folder))
+                .is_some_and(Option::is_some),
+        });
+        let paths = files.iter().map(|file| file.path.clone()).collect();
+        Self { files, paths }
+    }
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
     let mut linted = Linted::default();
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
@@ -1893,6 +1923,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         }
     }
     let mut read = BTreeSet::new();
+    let asked = LazyCell::new(|| AllAsked::of(root, files, &known));
     for workspace in workspaces {
         let sources: Vec<&PathBuf> = workspace
             .packages
@@ -1912,7 +1943,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
                 &cargo,
                 root,
                 &workspace,
-                (&sources, files, &mut read),
+                (&sources, &asked, &mut read),
                 online,
                 &mut linted,
             );
@@ -2014,27 +2045,28 @@ fn settle(
         .push(clippy_failure(manifest.to_owned(), trouble.reason()));
 }
 
-fn settle_paths(root: &Path, files: &[&PathBuf], wanted: &BTreeSet<String>, run: &mut Run) {
+fn settle_paths(root: &Path, asked: &AllAsked<'_>, run: &mut Run) {
     let found = run.found.iter_mut().map(|item| &mut item.path);
     let errors = run.errors.iter_mut().map(|error| &mut error.path);
     let mut unknown: Vec<&mut String> = found
         .chain(errors)
-        .filter(|path| !wanted.contains(*path))
+        .filter(|path| !asked.paths.contains(*path))
         .collect();
     if unknown.is_empty() {
         return;
     }
     let real_root = canonical(root);
-    let links: HashMap<String, String> = files
+    let links: HashMap<String, &String> = asked
+        .files
         .iter()
         .map(|file| {
-            let real = crate::engine::relative(&real_root, &canonical(file));
-            (real, crate::engine::relative(root, file))
+            let real = crate::engine::relative(&real_root, &file.real);
+            (real, &file.path)
         })
         .collect();
     for path in &mut unknown {
         if let Some(link) = links.get(*path) {
-            link.clone_into(path);
+            (*link).clone_into(path);
         }
     }
 }
@@ -2053,7 +2085,7 @@ fn lint_workspace(
     cargo: &Path,
     root: &Path,
     workspace: &Workspace,
-    (sources, files, read): (&[&PathBuf], &[PathBuf], &mut BTreeSet<String>),
+    (sources, asked, read): (&[&PathBuf], &AllAsked<'_>, &mut BTreeSet<String>),
     online: bool,
     linted: &mut Linted,
 ) {
@@ -2068,9 +2100,8 @@ fn lint_workspace(
             return;
         }
     };
-    let asked: Vec<&PathBuf> = files.iter().collect();
-    let wanted: BTreeSet<String> = paths(root, &asked).into_iter().collect();
-    settle_paths(root, &asked, &wanted, &mut run);
+    let wanted = &asked.paths;
+    settle_paths(root, asked, &mut run);
     let trouble = run.trouble.take().map(|trouble| {
         let manifests = sources.iter().filter_map(|file| manifest_of(file));
         trouble.of_every(manifests)
@@ -2094,7 +2125,7 @@ fn lint_workspace(
                 root,
                 holders.as_ref(),
                 &run,
-                (sources, &wanted, &left),
+                (sources, wanted, &left),
                 &mut failures,
                 linted,
             );
@@ -2104,12 +2135,12 @@ fn lint_workspace(
             root,
             holders.as_ref(),
             &run,
-            (sources, &wanted, &left),
+            (sources, wanted, &left),
             &mut failures,
             linted,
         ),
     }
-    tell_the_rest(root, &run, sources, &wanted, &failures);
+    tell_the_rest(root, &run, sources, wanted, &failures);
     linted.failed.extend(
         failures
             .into_iter()
@@ -2118,21 +2149,21 @@ fn lint_workspace(
     linted
         .skipped
         .extend(left.into_iter().map(|left| left.file));
-    read.extend(files.iter().filter_map(|file| {
-        let path = crate::engine::relative(root, file);
+    let found: HashSet<&str> = run.found.iter().map(|item| &*item.path).collect();
+    read.extend(asked.files.iter().filter_map(|file| {
+        let is_compiled = run.compiled.has(&file.real);
         let is_whole = || {
-            let why = run.compiled.why_not(file);
+            let why = run.compiled.why_not(file.file);
             holders
                 .as_ref()
-                .map_or(why, |holders| holders.why_not(file, why))
+                .map_or(why, |holders| holders.why_not(file.file, why))
                 .is_none()
         };
-        let is_found = || run.found.iter().any(|item| item.path == path);
-        let is_read = (run.compiled.has(file) && is_whole())
-            || (manifest_of(file).is_none() && (run.compiled.has(file) || is_found()));
-        is_read.then_some(path)
+        let is_read = (is_compiled && is_whole())
+            || (!file.is_in_a_package && (is_compiled || found.contains(&*file.path)));
+        is_read.then(|| file.path.clone())
     }));
-    let included = included_by(root, workspace, &asked, run.included);
+    let included = included_by(root, workspace, asked, run.included);
     linted.found.extend(run.found.into_iter().filter(|item| {
         item.rule == "cargo/lockfile"
             || wanted.contains(&item.path)
@@ -2143,7 +2174,7 @@ fn lint_workspace(
 fn included_by(
     root: &Path,
     workspace: &Workspace,
-    asked: &[&PathBuf],
+    asked: &AllAsked<'_>,
     mut included: BTreeMap<String, BTreeSet<PathBuf>>,
 ) -> BTreeSet<String> {
     if included.is_empty() {
@@ -2160,7 +2191,7 @@ fn included_by(
         let file = canonical(&root.join(path));
         file.starts_with(&real_root) && !built.iter().any(|built| file.starts_with(built))
     });
-    let asked: BTreeSet<PathBuf> = asked.iter().map(|file| canonical(file)).collect();
+    let asked: BTreeSet<PathBuf> = asked.files.iter().map(|file| file.real.clone()).collect();
     included
         .into_iter()
         .filter(|(path, by)| !by.is_disjoint(&asked) && !ignored(root, Path::new(path)))
