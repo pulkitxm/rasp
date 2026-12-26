@@ -2507,7 +2507,7 @@ that does not parse and exits 2. Tests: `tests/deadcode_python.rs` and
 
 ## Dead code: a fix keeps files that other files name
 
-`knip --fix --allow-remove-files` deletes every file that no import reaches, also when a `Dockerfile`, a `Makefile`, a shell script or a workflow starts it. rasp still reports such a file, but keeps it, says which files it kept, and keeps the exports and dependencies that they use. It never changes a file that `[files] exclude` or `.raspignore` leaves out. Test: `tests/deadcode_held_back.rs`.
+`knip --fix --allow-remove-files` deletes every file that no import reaches, also when a `Dockerfile`, a `Makefile`, a shell script or a workflow starts it. rasp still reports such a file, but keeps it, says which files it kept, and keeps the exports and dependencies that they use. It never changes a file that `[files] exclude` or `.raspignore` leaves out. While it cannot read a file that could name one, it removes nothing; it does not look into files over 10 MiB. Test: `tests/deadcode_held_back.rs`.
 
 ## Python: installed packages are not searched for dead code
 
