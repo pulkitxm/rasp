@@ -6,6 +6,7 @@ use crate::tflint::Finding;
 use crate::tflint::module::{Module, quoted};
 
 const BUILTIN: &str = "terraform.io/builtin/terraform";
+const REGISTRY: &str = "registry.terraform.io";
 
 type Requirements<'m, 'a> = BTreeMap<&'a str, (usize, &'m Attribute<'a>)>;
 
@@ -95,9 +96,10 @@ fn is_source(text: &str) -> bool {
     match parts[..] {
         [kind] => is_label(kind, false),
         [space, kind] | [_, space, kind] => {
-            is_label(space, true)
+            let is_legacy = space == "-" && matches!(parts[..], [_, _] | [REGISTRY, ..]);
+            (is_legacy || is_label(space, true))
                 && is_label(kind, false)
-                && !kind.starts_with("terraform-provider-")
+                && !kind.to_lowercase().starts_with("terraform-")
         }
         _ => false,
     }
