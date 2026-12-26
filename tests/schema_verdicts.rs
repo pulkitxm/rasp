@@ -253,3 +253,28 @@ fn a_regex_is_read_as_a_script_reads_it() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_yaml_file_without_any_text_has_nothing_to_check() {
+    let schema = r#"{"type": "object", "required": ["a"]}"#;
+    let found = validate(
+        &[
+            ("s.json", schema),
+            ("empty.yaml", ""),
+            ("blank.yaml", "\n \n"),
+            ("null.yaml", "---\n"),
+            ("other.yaml", "b: 1\n"),
+        ],
+        &[
+            "--schema",
+            "s.json",
+            "empty.yaml",
+            "blank.yaml",
+            "null.yaml",
+            "other.yaml",
+        ],
+    );
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("null.yaml:"), "{found:?}");
+    assert!(found[1].starts_with("other.yaml:"), "{found:?}");
+}
