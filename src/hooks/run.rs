@@ -1231,15 +1231,11 @@ fn is_interrupted() -> bool {
 
 #[cfg(unix)]
 fn notice_interrupts() {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-    let ignored = crate::child::ignored_signals();
-    for signal in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
-        if ignored >> (signal - 1) & 1 == 0 {
-            drop(signal_hook::flag::register(
-                signal,
-                Arc::clone(&INTERRUPTED),
-            ));
-        }
+    for signal in crate::child::ending() {
+        drop(signal_hook::flag::register(
+            *signal,
+            Arc::clone(&INTERRUPTED),
+        ));
     }
 }
 

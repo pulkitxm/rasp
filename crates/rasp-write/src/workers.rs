@@ -38,15 +38,23 @@ fn threads_of_the_environment() -> usize {
         .unwrap_or_default()
 }
 
+fn asked_stack() -> usize {
+    std::env::var("RUST_MIN_STACK")
+        .ok()
+        .and_then(|bytes| bytes.parse().ok())
+        .unwrap_or_default()
+}
+
 fn start(threads: usize) -> Result<(), String> {
     let threads = stack::threads_or_cores(threads).min(MAX_THREADS);
+    let asked = asked_stack();
     let (threads, stack) = stack::start_that_fit(threads, 0, |threads, stack| {
         stack::probe(threads, stack).map(|()| (threads, stack))
     })
     .map_err(|error| error.to_string())?;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
-        .stack_size(stack);
+        .stack_size(stack.max(asked));
     pool.build_global()
         .or_else(|error| error.source().map_or(Ok(()), |_| Err(error.to_string())))
 }
