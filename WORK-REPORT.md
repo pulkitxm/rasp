@@ -1,10 +1,18 @@
 # NIX: a faster "Build the flake (macos-latest)"
 
+## Result
+
+- The reason for the time is named with numbers (below), and two causes are fixed: the throttled Nix daemon on macOS and the last crate, which was built by one thread in 10 GiB of memory.
+- The finish line "at most 40 minutes in two macOS runs one after the other" is NOT proven. Three of the four permitted runs were started and each was canceled before it ended, by the account pulkitxm according to the annotations of the jobs ("The run was canceled by @pulkitxm"). Each time other runs of lane branches were canceled in the same minute, right after new pull requests were opened, and on the macOS jobs of the first two GitHub noted "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times". The fourth start was left unused, because one more run could not have given two finished ones and the runs were being stopped on purpose.
+- Start it when macOS runners are free, and let two runs end one after the other:
+
+      gh workflow run nix.yml -R pulkitxm/rasp --ref nix-fast
+
 ## Where the time went
 
-Read from the logs of 26 jobs of nix.yml (6 on macOS once main's own run of 2a970346e ends, 20 on Linux) and of 6 jobs of build.yml and release.yml for aarch64-apple-darwin.
+Read from the logs of 25 finished jobs of nix.yml (5 on macOS, 20 on Linux) and of 6 jobs of build.yml and release.yml for aarch64-apple-darwin.
 
-The flake does not build one derivation per crate. The crates.io downloads are derivations of their own (about 730 to 775 "building" lines, nearly all of them downloads and unpacking), and everything is then compiled in one derivation, rasp-cli.
+The flake does not build one derivation per crate. The crates.io downloads are derivations of their own (720 to 775 "building" lines, nearly all downloads and unpacking), and everything is then compiled in one derivation, rasp-cli.
 
 | macOS run | job | set up Nix | downloads and vendoring | derivation rasp-cli |
 |---|---|---|---|---|
@@ -15,21 +23,48 @@ The flake does not build one derivation per crate. The crates.io downloads are d
 | 51960866630 pull request 982 | 111.5 min | 0.6 | 2.0 | 108.9 |
 
 - Linux: 20.1 to 34.4 min, of which rasp-cli takes 19.3 to 33.3 min.
-- Downloaded on macOS: about 500 paths, 252 MiB, 1.7 GiB unpacked. On Linux 220 MiB, 1.1 GiB unpacked.
-- Jobs at a time: max-jobs is auto, 3 on the macOS runner, but only one derivation is left to build after vendoring, with 3 cores.
-- The same source with plain cargo on the same runner type (6 jobs of the release builds): 36.1 to 43.6 min of cargo, of which all 640 crates before the last are started within 7.6 to 11.7 min. The last crate alone takes 26 to 33 min. So a cache of the dependencies could save at most about 10 min.
+- Downloaded from the Nix cache on macOS: about 500 paths, 252 MiB, 1.7 GiB unpacked. On Linux 220 MiB, 1.1 GiB unpacked. This is 2 to 3 min and not the problem.
+- At a time: max-jobs is auto and cargo gets -j 3 on the macOS runner, so all cores are allowed. After vendoring there is only one derivation to build.
+- The same project with plain cargo on the same runner type (6 release builds): 36.1 to 43.6 min of cargo. The last dependency starts after 7.6 to 11.7 min, so the last crate alone takes about 26 to 33 min. A cache of the dependencies could therefore save about 10 min at most.
 
-## The last crate, measured here (Linux, no other load)
+### The last crate
 
-The last rustc call was repeated with other settings, with its exact command and environment:
+The last rustc call was repeated on Linux with its exact command and environment and other settings:
 
-| settings | wall | cores used | peak memory |
-|---|---|---|---|
-| fat LTO, 1 unit (before) | 1214 s | 1 | 10.1 GiB |
-| thin LTO, 16 units for rasp-cli | 424 s | 3 | 5.1 GiB |
+| settings | wall | CPU | peak memory | most extra instructions of a command |
+|---|---|---|---|---|
+| fat LTO, 1 unit (before) | 1214 s, always one thread | 1203 s | 10.1 GiB | |
+| thin LTO, 16 units for rasp-cli | 424 s on 3 cores | 1090 s | 5.1 GiB | +3.1% (fmt warm), over the limit |
+| thin LTO, 4 units for rasp-cli (chosen) | 805 s on 2 shared cores | 1259 s | 6.4 GiB | +2.7% (fmt warm) |
+| thin LTO, 1 unit | 1096 s on 2 shared cores | 1442 s | 6.1 GiB | +2.0% (files) |
 
-Of the 1214 s, about 60 to 80 s are the compiler front end, about 345 s are one thread that optimizes rasp-cli as a single unit before any link time optimization, and the rest is the fat merge, again one thread. The macOS runner has 7 GB of memory (GitHub's documented size), so a peak of 10 GiB has to swap there. That and the throttled daemon explain why the same job took 50 min once and 111 min another time.
+- Of the 1214 s, 60 to 80 s are the compiler front end, about 345 s are one thread that optimizes rasp-cli as a single unit before any link time optimization, and the rest is the fat merge, again one thread.
+- GitHub documents 7 GB of memory for the macOS runner. A peak of 10 GiB must swap there. That is a likely reason, not a measured one, why the same job took 50 min once and 111 min another time.
+- The two rows with 2 cores ran at the same time as other work, so compare their CPU seconds and not their wall time.
 
-## The daemon was throttled
+### The daemon
 
-The Nix installer writes a launchd job without ProcessType. launchd then uses Standard, which limits CPU and disk speed of the daemon and of every build that it starts. The new step sets Interactive and restarts the daemon. The log of the runner shows "spawn type = interactive (4)".
+The Nix installer writes a launchd job without ProcessType. launchd then uses Standard, which limits the CPU and disk speed of the daemon and of every build that it starts.
+
+## What changed
+
+- flake.nix: the package is built with thin LTO, and rasp-cli in 4 units, through cargoBuildFlags. Cargo.toml and every other build are untouched. This also shortens the build for each user of the flake, who has to compile it as well.
+- nix.yml: a step for macOS sets ProcessType to Interactive and restarts the daemon. It changes no derivation.
+- nix.yml: the build prints its log, so the next slow run shows which crate it waits for.
+
+What the job proves is unchanged: the same nix profile install of this commit on both systems, rasp --version, and the check of the licenses.
+
+## Decisions
+
+- No cache. The finish line has to hold for a changed Cargo.lock too, where a cache of the dependencies is empty, and it could save about 10 min at most. Without one nothing stale can prove anything, a fork has nothing to write to, and every run is the cold case, so a changed Cargo.lock costs the same.
+- Instructions: the binary of the flake stays within 3% of the fat one for all 20 commands of scripts/bench.py count. The binary is 4.8% larger (121.6 MB, 116.1 MB before).
+
+## What the canceled runs still showed
+
+- Run 51981669286, macOS: "spawn type = interactive (4)", cargo ran with -j 3 and the new flags, and 581 of about 645 crates were started within 6.1 min of cargo. The plain cargo builds needed 7.6 to 11.7 min for all of them.
+- Runs 51981118947 and 51986347895 ended before compiling on macOS.
+- An estimate, not a measurement: 3 min of setup and downloads, about 8 min for the dependencies and 10 to 16 min for the last crate, together 20 to 30 min.
+
+## Found, not changed
+
+- The flake lists x86_64-darwin, but the locked nixpkgs has dropped that system, so nix eval fails there on main as well. No job builds it.
