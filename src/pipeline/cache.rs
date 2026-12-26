@@ -40,6 +40,10 @@ pub(crate) struct Record {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) outputs: Vec<String>,
     #[serde(default)]
+    pub(crate) links: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(crate) empty_folders: Vec<String>,
+    #[serde(default)]
     pub(crate) skipped: bool,
     pub(crate) folder: Option<String>,
 }
@@ -99,11 +103,22 @@ impl Patterns {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    File,
+    Link,
+    Folder,
+}
+
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Entry {
     name: String,
     path: PathBuf,
-    is_link: bool,
+    kind: Kind,
+}
+
+fn is_empty(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none())
 }
 
 fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
@@ -121,12 +136,17 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
         .build()
         .filter_map(Result::ok)
         .filter_map(|entry| {
-            let kind = entry.file_type().filter(|kind| !kind.is_dir())?;
+            let kind = match entry.file_type()? {
+                kind if kind.is_symlink() => Kind::Link,
+                kind if !kind.is_dir() => Kind::File,
+                _ if !honor_ignore => Kind::Folder,
+                _ => return None,
+            };
             let name = entry.path().strip_prefix(dir).ok()?;
             Some(Entry {
                 name: name.to_string_lossy().replace('\\', "/"),
                 path: entry.path().to_path_buf(),
-                is_link: kind.is_symlink(),
+                kind,
             })
         })
         .collect();
@@ -134,9 +154,37 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
     files
 }
 
+#[cfg(unix)]
+fn leads_to(path: &Path) -> Option<String> {
+    let target = std::fs::read_link(path).ok()?;
+    target.to_str().map(str::to_owned)
+}
+
+#[cfg(not(unix))]
+const fn leads_to(_path: &Path) -> Option<String> {
+    None
+}
+
+#[cfg(unix)]
+fn link(target: &str, path: &Path) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => std::os::unix::fs::symlink(target, path),
+    }
+}
+
+#[cfg(not(unix))]
+fn link(_target: &str, _path: &Path) -> std::io::Result<()> {
+    Err(ErrorKind::Unsupported.into())
+}
+
 fn named(entries: Vec<Entry>, folder: String) -> impl Iterator<Item = (String, PathBuf)> {
     entries
         .into_iter()
+        .filter(|entry| entry.kind != Kind::Folder)
         .map(move |entry| (format!("{folder}{}", entry.name), entry.path))
 }
 
@@ -237,7 +285,7 @@ fn named_inputs(
 fn below_links(entries: &[Entry]) -> Vec<(String, PathBuf)> {
     entries
         .iter()
-        .filter(|entry| entry.is_link && entry.path.is_dir())
+        .filter(|entry| entry.kind == Kind::Link && entry.path.is_dir())
         .filter_map(|entry| Some((entry, dunce::canonicalize(&entry.path).ok()?)))
         .filter(|(entry, target)| !entry.path.starts_with(target))
         .flat_map(|(entry, target)| named(walk(&target, true), format!("{}/", entry.name)))
@@ -517,6 +565,18 @@ impl Cache {
             if !produced.matches(&relative) || path.starts_with(&cache) {
                 continue;
             }
+            if entry.kind == Kind::Folder {
+                if is_empty(&path) {
+                    record.empty_folders.push(relative);
+                }
+                continue;
+            }
+            if entry.kind == Kind::Link
+                && let Some(leads_to) = leads_to(&path)
+            {
+                drop(record.links.insert(relative, leads_to));
+                continue;
+            }
             let destination = target.path().join(&relative);
             if let Some(parent) = destination.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -575,14 +635,27 @@ impl Cache {
                     cached.display()
                 )
             })?;
-            if std::fs::read(&destination).ok().as_deref() == Some(bytes.as_slice()) {
+            let permissions = std::fs::metadata(&cached)?.permissions();
+            if std::fs::read(&destination).ok().as_deref() != Some(bytes.as_slice()) {
+                if let Some(parent) = destination.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                crate::write::replace_this_name(&destination, &bytes)?;
+            } else if std::fs::metadata(&destination)?.permissions() == permissions {
                 continue;
             }
-            if let Some(parent) = destination.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            crate::write::replace_this_name(&destination, &bytes)?;
+            std::fs::set_permissions(&destination, permissions)?;
             restored += 1;
+        }
+        for (relative, target) in &record.links {
+            let destination = node.dir.join(relative);
+            if leads_to(&destination).as_ref() != Some(target) {
+                link(target, &destination)?;
+                restored += 1;
+            }
+        }
+        for relative in &record.empty_folders {
+            std::fs::create_dir_all(node.dir.join(relative))?;
         }
         Ok(restored)
     }

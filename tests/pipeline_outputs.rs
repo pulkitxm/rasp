@@ -1,0 +1,87 @@
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::process::Command;
+
+fn run(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .env_remove("RASP_CACHE_DIR")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+}
+
+fn project(script: &str, outputs: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a"), "one").unwrap();
+    std::fs::write(
+        dir.path().join("rasp.toml"),
+        format!("[tasks.make]\nrun = '{script}'\ninputs = [\"a\"]\noutputs = [\"{outputs}\"]\n"),
+    )
+    .unwrap();
+    dir
+}
+
+fn cached_after(dir: &Path, change: impl FnOnce()) {
+    let first = run(dir, &["run", "make"]);
+    assert!(!first.contains("make cached"), "{first}");
+    change();
+    let second = run(dir, &["run", "make"]);
+    assert!(second.contains("make cached"), "{second}");
+}
+
+fn mode(path: &Path) -> u32 {
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn a_program_from_the_cache_can_still_be_run() {
+    let dir = project(
+        "mkdir -p dist && echo hi > dist/cli && chmod 755 dist/cli",
+        "dist/**",
+    );
+    let cli = dir.path().join("dist/cli");
+    cached_after(dir.path(), || std::fs::remove_dir_all(dir.path().join("dist")).unwrap());
+    assert_eq!(mode(&cli), 0o755, "written anew");
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let again = run(dir.path(), &["run", "make"]);
+    assert!(again.contains("make cached"), "{again}");
+    assert_eq!(mode(&cli), 0o755, "with the same content");
+}
+
+#[test]
+fn links_and_empty_folders_come_back_as_they_were() {
+    let dir = project(
+        "mkdir -p dist/real dist/empty && echo hi > dist/real/a && ln -s real dist/folder && ln -s real/a dist/file && ln -s gone dist/dangling",
+        "dist/**",
+    );
+    let dist = dir.path().join("dist");
+    cached_after(dir.path(), || std::fs::remove_dir_all(&dist).unwrap());
+    let leads_to = |name: &str| std::fs::read_link(dist.join(name)).unwrap();
+    assert_eq!(leads_to("folder"), Path::new("real"), "folder");
+    assert_eq!(leads_to("file"), Path::new("real/a"), "file");
+    assert_eq!(leads_to("dangling"), Path::new("gone"), "dangling");
+    assert_eq!(
+        std::fs::read_to_string(dist.join("folder/a")).unwrap(),
+        "hi\n",
+        "through the link"
+    );
+    assert!(dist.join("empty").is_dir(), "an empty folder");
+}
+
+#[test]
+fn an_output_named_with_a_slash_or_a_star_comes_back() {
+    for outputs in ["dist", "dist/", "./dist/", "d*t", "**/deep"] {
+        let dir = project("mkdir -p dist/deep && echo hi > dist/deep/a", outputs);
+        cached_after(dir.path(), || {
+            std::fs::remove_dir_all(dir.path().join("dist")).unwrap();
+        });
+        assert!(dir.path().join("dist/deep/a").is_file(), "{outputs}");
+    }
+}
