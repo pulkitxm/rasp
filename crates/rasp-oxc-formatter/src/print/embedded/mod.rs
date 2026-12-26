@@ -16,7 +16,7 @@ pub use expression::{FormatName, object_prints_double_brace};
 
 use std::ops::Range;
 
-use oxc_ast::{Comment, ast::*};
+use oxc_ast::ast::*;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::Format;
 use oxc_syntax::{identifier::is_white_space, line_terminator::is_line_terminator};
@@ -69,30 +69,39 @@ pub fn split_host_suffix(text: &str, root: JsRoot) -> Result<(&str, &str), OxcDi
 /// Checks that `program`, the code at `source` of its wrapped text ([`root_wrapper`]),
 /// is the one `root` names and prints without changing what the host reads of it
 /// (`embedded_in`: what the host does with the code, [`crate::JsEmbeddedIn`]).
-/// Returns [`FormatRoot::ends_in_line_comment`].
+/// Returns [`FormatRoot::needs_own_lines`].
 pub fn check_root(
     program: &Program<'_>,
     source: Range<usize>,
     root: JsRoot,
     embedded_in: JsEmbeddedIn,
 ) -> Result<bool, OxcDiagnostic> {
-    // A line comment among the comments after the code's last token (`a // c⏎/* d */` too) makes it print on its own lines,
-    // so a line break closes it again before what the host puts after it
+    // A line comment, or one on its own line, among the comments after the code's last token (`a // c⏎/* d */` too)
+    // makes it print on its own lines, so a line break closes it again before what the host puts after it
+    let is_parameter = matches!(root, JsRoot::FunctionParams { .. } | JsRoot::TypeParameters);
     let mut end = source.end;
-    let ends_in_line_comment = program
+    let needs_own_lines = program
         .comments
         .iter()
         .rev()
         .take_while(|comment| {
             let after = &program.source_text[comment.span.end as usize..end];
             end = comment.span.start as usize;
-            after.chars().all(|c| is_white_space(c) || is_line_terminator(c))
+            after.chars().all(|c| {
+                is_white_space(c)
+                    || is_line_terminator(c)
+                    || is_parameter && matches!(c, ',' | '?' | ')')
+            })
         })
-        .any(Comment::is_line);
-    // It would take in the host's text after the code
-    if ends_in_line_comment && matches!(root, JsRoot::Expression(root) if root.host_suffix > 0) {
+        .any(|comment| {
+            let before = &program.source_text[..comment.span.start as usize];
+            let line = before.trim_end_matches(is_white_space);
+            comment.is_line() || line.ends_with(is_line_terminator)
+        });
+    // The host's text after the code would be in it, or before it
+    if needs_own_lines && matches!(root, JsRoot::Expression(root) if root.host_suffix > 0) {
         return Err(OxcDiagnostic::error(
-            "A line comment ends the code before the host's text; the code is preserved as-is",
+            "A comment that needs its own line ends the code before the host's text; the code is preserved as-is",
         ));
     }
 
@@ -129,7 +138,7 @@ pub fn check_root(
         }
         _ => return Err(shape_error()),
     }
-    Ok(ends_in_line_comment)
+    Ok(needs_own_lines)
 }
 
 fn shape_error() -> OxcDiagnostic {
@@ -140,9 +149,9 @@ fn shape_error() -> OxcDiagnostic {
 pub struct FormatRoot<'a, 'b> {
     pub program: &'b AstNode<'b, 'a, Program<'a>>,
     pub root: JsRoot,
-    /// The comments the code ends in hold a line comment, which a line break closes:
+    /// The comments the code ends in hold a line comment, or one on its own line, which a line break closes:
     /// it goes on its own lines, so one closes it again.
-    pub ends_in_line_comment: bool,
+    pub needs_own_lines: bool,
     /// The host's text after the root ([`crate::ExpressionRoot::host_suffix`]).
     pub suffix: &'a str,
 }
@@ -165,7 +174,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatRoot<'a, '_> {
                     program,
                     &statement.inner().expression,
                     root,
-                    self.ends_in_line_comment,
+                    self.needs_own_lines,
                     self.suffix,
                     f,
                 );
@@ -174,7 +183,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatRoot<'a, '_> {
                 params::write_function_params(
                     &function.params(),
                     parens_when_many,
-                    self.ends_in_line_comment,
+                    self.needs_own_lines,
                     f,
                 );
             }

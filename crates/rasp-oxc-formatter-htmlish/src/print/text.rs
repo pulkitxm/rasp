@@ -10,7 +10,9 @@ use oxc_formatter_core::{
 use oxc_htmlish_parser::ast::NodeId;
 
 use super::{
-    HtmlishFormatter, format_with,
+    HtmlishFormatter,
+    element::write_dedented_lines,
+    format_with,
     tag::{closing_tag_suffix, opening_tag_prefix},
 };
 use crate::tree::Tree;
@@ -31,7 +33,18 @@ pub fn write_text<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'_, 
         write!(f, suffix);
         return;
     }
-    debug_assert!(!parent.script_like, "a script-like body is written by its element");
+    if parent.script_like {
+        write!(f, prefix);
+        match value.trim_ascii_end().split_once('\n') {
+            Some((first, rest)) if !first.trim_ascii().is_empty() => {
+                write!(f, [text(first.trim_ascii()), hard_line_break()]);
+                write_dedented_lines(rest, f);
+            }
+            _ => write_dedented_lines(trim_preserving_indentation(value), f),
+        }
+        write!(f, suffix);
+        return;
+    }
 
     // One word: no separator for a fill to decide
     let word = value.trim_ascii();

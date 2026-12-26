@@ -82,6 +82,9 @@ impl FormatJsxChildList {
             children.pop();
         }
         force_multiline |= host_raw_text::trim_edges(parent, &mut children, f);
+        force_multiline |= children
+            .iter()
+            .any(|child| matches!(child, JsxChild::Word(word) if word.keeps_line_break(f)));
 
         if children.len() == 1 {
             return FormatChildrenResult::SingleChild(FormatSingleChild {
@@ -90,6 +93,7 @@ impl FormatJsxChildList {
             });
         }
 
+        let keeps_line_breaks = whitespace_sensitive || f.context().markup_children().is_some();
         let mut flat = FlatBuilder::new(force_multiline);
         let mut multiline = MultilineBuilder::new(multiline_layout);
 
@@ -195,7 +199,7 @@ impl FormatJsxChildList {
 
                 // A new line between some JSX text and an element
                 JsxChild::Newline => {
-                    let is_soft_break = !whitespace_sensitive && {
+                    let is_soft_break = !keeps_line_breaks && {
                         // Prettier's single-character heuristic: a single character
                         // adjacent to a JSX element uses a soft break.
                         //
@@ -270,7 +274,7 @@ impl FormatJsxChildList {
                 JsxChild::NonText(non_text) => {
                     let mut is_non_text_node_next = false;
                     let separator = match children_iter.peek() {
-                        Some(JsxChild::Word(_)) if whitespace_sensitive => {
+                        Some(JsxChild::Word(word)) if whitespace_sensitive || word.is_glued(f) => {
                             Some(ChildSeparator::Glued)
                         }
                         Some(JsxChild::Word(word)) => {

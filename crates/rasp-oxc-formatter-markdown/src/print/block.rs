@@ -14,7 +14,7 @@ use oxc_markdown_parser::{
     Span,
     ast::{
         Block, CodeBlockKind, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Inline, Liquid,
-        ListMarker, MathBlock, Paragraph,
+        List, ListMarker, MathBlock, Paragraph,
     },
     lexical,
 };
@@ -55,23 +55,101 @@ impl Parent {
     }
 }
 
-fn tagged_list_end(
+#[derive(Default)]
+struct TaggedLists {
+    chain: Option<(usize, Option<usize>)>,
+    indented: Vec<IndentedRun>,
+}
+
+struct IndentedRun {
+    column: usize,
+    end: usize,
+    last_inside: Option<usize>,
+}
+
+impl TaggedLists {
+    fn list_end(
+        &mut self,
+        siblings: &[Block<'_>],
+        index: usize,
+        ctx: &MarkdownFormatContext<'_>,
+    ) -> Option<usize> {
+        let Block::List(list) = siblings.get(index)? else { return None };
+        if let Some(next) = siblings.get(index + 1)
+            && is_indented_code(next)
+            && list.children.last().is_some_and(|item| !item.children.is_empty())
+            && list.children.iter().any(|item| item.children.first().is_some_and(is_indented_code))
+        {
+            return Some(index + 1);
+        }
+        let (end, last_leaving) = match self.chain {
+            Some(chain) if chain.0 >= index => chain,
+            _ => *self.chain.insert(chain_from(siblings, index, ctx)),
+        };
+        if last_leaving.is_some_and(|at| at >= index) {
+            return Some(end);
+        }
+        let column = indent_of(&siblings[index], ctx);
+        let run = match self.indented.iter().position(|run| run.column == column) {
+            Some(at) if self.indented[at].end >= index => &self.indented[at],
+            known => {
+                let run = indented_run_from(siblings, index, column, ctx);
+                if let Some(at) = known {
+                    self.indented[at] = run;
+                    &self.indented[at]
+                } else {
+                    self.indented.push(run);
+                    &self.indented[self.indented.len() - 1]
+                }
+            }
+        };
+        run.last_inside.is_some_and(|at| at >= index).then_some(run.end)
+    }
+}
+
+fn indent_of(block: &Block<'_>, ctx: &MarkdownFormatContext<'_>) -> usize {
+    let source = ctx.source_text().as_str();
+    let start = block.span().start;
+    let text = &source[start as usize..];
+    column_of(source, start) + text.len() - text.trim_start_matches(' ').len()
+}
+
+fn chain_from(
     siblings: &[Block<'_>],
     index: usize,
-    untagged: &mut Option<(usize, usize)>,
     ctx: &MarkdownFormatContext<'_>,
-) -> Option<usize> {
+) -> (usize, Option<usize>) {
     let source = ctx.source_text().as_str();
-    let indent = |block: &Block<'_>| {
-        let start = block.span().start;
-        let text = &source[start as usize..];
-        column_of(source, start) + text.len() - text.trim_start_matches(' ').len()
-    };
-    let list = indent(siblings.get(index).filter(|block| matches!(block, Block::List(_)))?);
-    if untagged.is_some_and(|(end, indent)| index <= end && list >= indent) {
-        return None;
-    }
-    let inside = |block: &Block<'_>| indent(block) > list + 1;
+    let adjacent = siblings[index..]
+        .windows(2)
+        .take_while(|pair| !ctx.has_blank_between(pair[0].span().end, pair[1].span().start))
+        .count();
+    let chain = &siblings[index..=index + adjacent];
+    let last_leaving = chain.windows(2).enumerate().rev().find(|(at, pair)| {
+        let open_tag = matches!(pair, [Block::List(_), Block::HtmlBlock(html)] if html.kind == 7);
+        if (open_tag && at + 2 < chain.len()) || ends_in_open_tag(&pair[0]) {
+            return true;
+        }
+        matches!(pair[0], Block::Liquid(_))
+            && match &pair[1] {
+                Block::Paragraph(paragraph) => {
+                    matches!(chain.get(at + 2), Some(Block::List(_)))
+                        || paragraph.span.slice(source).lines().skip(1).any(starts_an_item)
+                }
+                html @ Block::HtmlBlock(_) => indent_of(html, ctx) >= 2,
+                _ => false,
+            }
+    });
+    (index + adjacent, last_leaving.map(|(at, _)| index + at))
+}
+
+fn indented_run_from(
+    siblings: &[Block<'_>],
+    index: usize,
+    column: usize,
+    ctx: &MarkdownFormatContext<'_>,
+) -> IndentedRun {
+    let inside = |block: &Block<'_>| indent_of(block, ctx) > column + 1;
     let pairs = siblings[index..]
         .windows(2)
         .take_while(|pair| {
@@ -80,13 +158,154 @@ fn tagged_list_end(
                 || !ctx.has_blank_between(pair[0].span().end, pair[1].span().start)
         })
         .count();
-    let tagged = siblings[index..=index + pairs]
+    let last_inside = siblings[index..=index + pairs]
         .windows(2)
-        .any(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]));
-    if !tagged {
-        *untagged = Some((index + pairs, list));
+        .rposition(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]))
+        .map(|at| index + at);
+    IndentedRun { column, end: index + pairs, last_inside }
+}
+
+fn is_indented_code(block: &Block<'_>) -> bool {
+    matches!(block, Block::CodeBlock(code) if matches!(code.kind, CodeBlockKind::Indented))
+}
+
+fn ends_in_open_tag(block: &Block<'_>) -> bool {
+    let Block::List(list) = block else { return false };
+    match list.children.last().and_then(|item| item.children.last()) {
+        Some(Block::HtmlBlock(html)) => html.kind == 7,
+        Some(list) => ends_in_open_tag(list),
+        None => false,
     }
-    tagged.then_some(index + pairs)
+}
+
+fn below_an_open_line(
+    siblings: &[Block<'_>],
+    index: usize,
+    tags: bool,
+    f: &MarkdownFormatter<'_, '_>,
+) -> bool {
+    let known = f.context().open_line(tags);
+    let mut is_below = false;
+    for at in (1..=index).rev() {
+        let (above, block) = (&siblings[at - 1], &siblings[at]);
+        let start = block.span().start;
+        if let Some((_, answer)) = known.get().filter(|(known, _)| *known == start) {
+            is_below = answer;
+            break;
+        }
+        if f.context().has_blank_between(above.span().end, start) {
+            break;
+        }
+        if tags && ends_in_liquid(above) || ends_in_open_row(above, f) {
+            is_below = !ends_quote_with_a_blank(siblings, at, f);
+            break;
+        }
+        let is_bare_marker = matches!(above, Block::List(_))
+            && matches!(f.context().slice(above.span()).trim_end(), "*" | "+" | "-");
+        if !matches!(above, Block::Definition(_)) && !is_indented_code(above) && !is_bare_marker {
+            break;
+        }
+    }
+    known.set(siblings.get(index).map(|block| (block.span().start, is_below)));
+    is_below
+}
+
+fn opens_below_its_marker(list: &List<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    matches!(list.marker, ListMarker::Bullet { .. })
+        && list.children.first().is_some_and(|item| {
+            item.children.first().is_some_and(|child| {
+                child.span().start > item.marker.end
+                    && f.context().source_text().bytes_contain(
+                        item.marker.end,
+                        child.span().start,
+                        b'\n',
+                    )
+            })
+        })
+}
+
+fn lazily_continues(block: &Block<'_>) -> bool {
+    match block {
+        Block::Heading(heading) => matches!(heading.kind, HeadingKind::Setext { .. }),
+        _ => matches!(block, Block::Paragraph(_) | Block::Definition(_)),
+    }
+}
+
+fn ends_in_open_row(block: &Block<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    match block {
+        Block::Blockquote(quote) => quote.children.last().filter(|last| {
+            let end = last.span().end;
+            !f.context().source_text().slice_range(end, quote.span.end.max(end)).contains('>')
+        }),
+        Block::List(list) => list.children.last().and_then(|item| item.children.last()),
+        Block::Table(table) => {
+            return table
+                .children
+                .last()
+                .is_some_and(|row| f.context().slice(row.span).trim() == "|");
+        }
+        _ => None,
+    }
+    .is_some_and(|last| ends_in_open_row(last, f))
+}
+
+fn without_quoted_blanks(span: Span, is_quoted: bool, f: &MarkdownFormatter<'_, '_>) -> Span {
+    let mut raw = f.context().slice(span);
+    while is_quoted
+        && let Some((above, line)) = raw.rsplit_once('\n')
+        && line.bytes().all(|byte| matches!(byte, b' ' | b'\t' | b'>'))
+        && line.matches('>').count() <= f.context().quotes()
+    {
+        raw = above;
+    }
+    u32::try_from(raw.len()).map_or(span, |len| Span::new(span.start, span.start + len))
+}
+
+fn starts_an_item(line: &str) -> bool {
+    let line = line.trim_start_matches(' ');
+    let digits = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let rest = if digits.len() < line.len() {
+        digits.strip_prefix(['.', ')'])
+    } else {
+        line.strip_prefix(['-', '*', '+'])
+    };
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+}
+
+pub fn ends_quote_with_a_blank(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> bool {
+    let above = &siblings[index - 1];
+    if !ends_in_quote(above) {
+        return false;
+    }
+    let before = f.context().source_text().slice_range(0, siblings[index].span().start);
+    let mut lines = before.rsplit('\n').skip(1);
+    lines.next().is_some_and(|line| {
+        line.contains('>') && line.trim_matches([' ', '\t', '>', '\r']).is_empty()
+    }) && (ends_in_paragraph(above) || ends_in_liquid(above))
+}
+
+fn ends_in_quote(block: &Block<'_>) -> bool {
+    match block {
+        Block::Blockquote(_) => true,
+        Block::List(list) => {
+            list.children.last().and_then(|item| item.children.last()).is_some_and(ends_in_quote)
+        }
+        _ => false,
+    }
+}
+
+fn ends_in_paragraph(block: &Block<'_>) -> bool {
+    match block {
+        Block::Blockquote(quote) if quote.children.is_empty() => return false,
+        Block::Blockquote(quote) => quote.children.last(),
+        Block::List(list) => list.children.last().and_then(|item| item.children.last()),
+        _ => return matches!(block, Block::Paragraph(_)),
+    }
+    .is_some_and(ends_in_paragraph)
 }
 
 fn ends_in_liquid(block: &Block<'_>) -> bool {
@@ -110,8 +329,9 @@ pub fn write_blocks<'a>(
 ) {
     let mut index = 0;
     let mut below_liquid = false;
+    let mut list_above: Option<&List<'_>> = None;
     let mut passed = 0;
-    let mut untagged = None;
+    let mut tagged_lists = TaggedLists::default();
     while index < blocks.len() {
         let block = &blocks[index];
         if index > 0 {
@@ -125,8 +345,11 @@ pub fn write_blocks<'a>(
         }
 
         if parent == Parent::Root
-            && let Some(end) = tagged_list_end(blocks, index, &mut untagged, f.context())
+            && let Some(end) = tagged_lists.list_end(blocks, index, f.context())
         {
+            if let Some(indent) = line_indent(block, f) {
+                write!(f, text(indent));
+            }
             write_verbatim(Span::new(block.span().start, blocks[end].span().end), f);
             index = end + 1;
             continue;
@@ -180,8 +403,14 @@ pub fn write_blocks<'a>(
             && below_liquid
             && let Some(indent) =
                 line_indent(block, f).filter(|indent| (2..=3).contains(&indent.len()))
+            && !list_above.is_some_and(|list| would_join(list, indent.len(), f))
         {
             write!(f, text(indent));
+            if matches!(block, Block::Liquid(_)) {
+                write_verbatim(block.span(), f);
+                index += 1;
+                continue;
+            }
             write!(
                 f,
                 space_align(
@@ -190,10 +419,36 @@ pub fn write_blocks<'a>(
                 )
             );
         } else {
+            if index == 0
+                && parent == Parent::Root
+                && block.span().start > 0
+                && !is_indented_code(block)
+                && f.context().slice(block.span()).trim_start().starts_with('\u{feff}')
+            {
+                write!(f, text(" "));
+            }
             write_block(block, blocks, index, parent, f);
+            let below_tag = index > 0
+                && matches!(block, Block::Liquid(_))
+                && !f.context().has_blank_between(blocks[index - 1].span().end, block.span().start);
+            list_above = match block {
+                Block::List(list) => Some(list),
+                _ => list_above.filter(|_| below_tag),
+            };
+            index += 1;
+            continue;
         }
+        list_above = None;
         index += 1;
     }
+}
+
+fn would_join(list: &List<'_>, indent: usize, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let Some(item) = list.children.last() else { return false };
+    let source = f.context().source_text().as_str();
+    let marker = item.marker.end - item.marker.start;
+    let written = column_of(source, item.marker.end) + usize::from(item.padding);
+    indent < written && indent > marker as usize
 }
 
 fn line_indent<'a>(block: &Block<'_>, f: &MarkdownFormatter<'_, 'a>) -> Option<&'a str> {
@@ -382,6 +637,9 @@ fn definition_list(siblings: &[Block<'_>], index: usize, source: &str) -> Option
     let inside = siblings[index + 1..]
         .iter()
         .take_while(|block| {
+            if matches!(block, Block::FootnoteDefinition(note) if note.children.is_empty()) {
+                return false;
+            }
             let start = block.span().start as usize;
             let text = &source[start..];
             let indent = text.len() - text.trim_start_matches([' ', '\t']).len();
@@ -692,14 +950,17 @@ pub fn double_gap(
     // the run has two definitions, or its one definition spans lines.
     if adjacent
         && matches!(previous, Block::Definition(_))
-        && matches!(node, Block::Heading(h) if matches!(h.kind, HeadingKind::Setext { .. }))
+        && let Block::Heading(heading) = node
+        && matches!(heading.kind, HeadingKind::Setext { .. })
     {
         let after_definition = index >= 2
             && matches!(siblings[index - 2], Block::Definition(_))
             && !ctx.has_blank_between(siblings[index - 2].span().end, previous.span().start);
         let multi_line =
             ctx.source_text().bytes_contain(previous.span().start, previous.span().end, b'\n');
-        return !after_definition && !multi_line;
+        return !after_definition
+            && !multi_line
+            && !line_shape::first_line_opens_block(&heading.children, f);
     }
 
     // A nested list keeps its blank line after a block whose last line it would otherwise continue
@@ -714,18 +975,29 @@ pub fn double_gap(
                 | Block::MathBlock(_)
                 | Block::Definition(_)
                 | Block::ContainerDirective(_)
+                | Block::List(_)
         )
         && !adjacent
     {
         return true;
     }
 
-    let is_sibling_node = matches!((previous, node), (Block::Definition(_), Block::Definition(_)));
+    let is_sibling_node = matches!((previous, node), (Block::Definition(_), Block::Definition(_)))
+        && (adjacent || !below_an_open_line(siblings, index - 1, true, f));
     let in_tight_list_item = match parent {
         Parent::ListItem { loose, .. } => matches!(node, Block::List(_)) || !loose,
         _ => false,
     };
-    let prev_is_ignore = ignore_kind(previous, f) == Some(IgnoreKind::Next);
+    let is_only_gap = || {
+        let parts = |at: usize| {
+            ctx.has_blank_between(siblings[at - 1].span().end, siblings[at].span().start)
+        };
+        matches!(parent, Parent::ListItem { loose: true, .. })
+            && !(1..index).any(parts)
+            && !(index + 1..siblings.len()).any(|at| !is_ignored(siblings, at, f) && parts(at))
+    };
+    let prev_is_ignore = ignore_kind(previous, f) == Some(IgnoreKind::Next)
+        && (adjacent || !is_only_gap() || is_ignored(siblings, index - 1, f));
     let html_after_html = matches!((previous, node), (Block::HtmlBlock(_), Block::HtmlBlock(_)));
     // A type 7 HTML block can only follow a paragraph without a blank line as a lazy line of a container
     // (a micromark quirk, oxc-markdown-parser DIVERGENCES.md);
@@ -737,13 +1009,23 @@ pub fn double_gap(
         && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
     let rule_below_attributes = matches!(node, Block::ThematicBreak(_))
         && ends_in_attribute_line(ctx.source_text().slice_range(0, previous.span().end));
-    let liquid =
-        !rule_below_attributes && (ends_in_liquid(previous) || matches!(node, Block::Liquid(_)));
+    let liquid = !rule_below_attributes
+        && (ends_in_liquid(previous) || matches!(node, Block::Liquid(_)))
+        && !ends_quote_with_a_blank(siblings, index, f);
     let directive_in_text = matches!(
         (previous, node),
         (Block::ContainerDirective(_) | Block::Paragraph(_), Block::ContainerDirective(_))
             | (Block::ContainerDirective(_), Block::Paragraph(_) | Block::HtmlBlock(_))
     );
+    let code_below_tag = matches!(previous, Block::CodeBlock(code) if matches!(code.kind, CodeBlockKind::Indented))
+        && matches!(node, Block::Paragraph(_))
+        && ctx
+            .source_text()
+            .slice_range(0, previous.span().start)
+            .rsplit('\n')
+            .nth(1)
+            .map(|above| above.trim_start_matches([' ', '>']))
+            .is_some_and(|above| above.starts_with(":::") || above.trim_end().ends_with(['}']));
     // The rest of a paragraph a definition was split from,
     // whose first line would open a block at a block start (`<Badge />`):
     // kept on the definition's next line, a continuation as in the source
@@ -761,6 +1043,16 @@ pub fn double_gap(
                 || list_in_python_paragraph
                 || liquid
                 || directive_in_text
+                || code_below_tag
+                || (matches!(node, Block::Paragraph(_) | Block::Definition(_))
+                    && below_an_open_line(siblings, index, true, f))
+                || (matches!((previous, node), (Block::Paragraph(_), Block::Blockquote(_)))
+                    && below_an_open_line(siblings, index - 1, true, f))
+                || (matches!(node, Block::List(_))
+                    && ctx.slice(node.span()).trim_end() == "-"
+                    && ends_in_open_row(previous, f))
+                || ((lazily_continues(node) || is_indented_code(node))
+                    && below_an_open_line(siblings, index, false, f))
                 || remainder_after_definition())))
 }
 
@@ -824,8 +1116,22 @@ pub fn write_block<'a>(
     parent: Parent,
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
-    if is_ignored(siblings, index, f) {
-        write_verbatim(block.span(), f);
+    let is_empty_note =
+        matches!(block, Block::FootnoteDefinition(note) if note.children.is_empty());
+    if !is_empty_note && is_ignored(siblings, index, f) {
+        if matches!(block, Block::CodeBlock(code) if matches!(code.kind, CodeBlockKind::Indented)) {
+            write!(f, text("    "));
+        }
+        if parent == Parent::Root
+            && (matches!(block, Block::List(_))
+                || matches!(block, Block::CodeBlock(_)) && !is_indented_code(block))
+            && f.context().slice(block.span()).trim_end().contains('\n')
+            && let Some(indent) = line_indent(block, f)
+        {
+            write!(f, text(indent));
+        }
+        let is_quoted = matches!(parent, Parent::Container { .. });
+        write_verbatim(without_quoted_blanks(block.span(), is_quoted, f), f);
         return;
     }
     match block {
@@ -833,6 +1139,18 @@ pub fn write_block<'a>(
             python_block::write_python_block(p, f);
         }
         Block::Paragraph(p) => {
+            let below_definition = index > 0
+                && matches!(siblings[index - 1], Block::Definition(_))
+                && !f.context().has_blank_between(siblings[index - 1].span().end, p.span.start);
+            if below_definition
+                && !matches!(p.children.first(), Some(Inline::Text(_)))
+                && line_shape::line_opens_block(
+                    f.context().slice(p.span).lines().next().unwrap_or_default(),
+                    true,
+                )
+            {
+                write!(f, text("    "));
+            }
             let after_checkbox = matches!(parent, Parent::ListItem { after_checkbox: true, .. });
             let parent = inline::InlineParent {
                 paragraph: true,
@@ -856,16 +1174,62 @@ pub fn write_block<'a>(
             inline::write_inlines(&p.children, parent, f);
             f.context().behind_checkbox().set(false);
         }
+        Block::Heading(h)
+            if index > 0
+                && matches!(h.kind, HeadingKind::Setext { .. })
+                && matches!(siblings[index - 1], Block::Definition(_))
+                && !f.context().has_blank_between(siblings[index - 1].span().end, h.span.start)
+                && line_shape::first_line_opens_block(&h.children, f) =>
+        {
+            write!(f, text("    "));
+            write_heading(h, false, f);
+        }
         Block::Heading(h) => write_heading(h, front_matter_risk(parent, siblings, index, f), f),
-        Block::ThematicBreak(_) => write_thematic_break(index, parent, f),
+        Block::ThematicBreak(rule)
+            if index > 0
+                && matches!(siblings[index - 1], Block::Liquid(_))
+                && !f.context().slice(rule.span).trim().trim_matches('-').is_empty()
+                && !f
+                    .context()
+                    .has_blank_between(siblings[index - 1].span().end, rule.span.start) =>
+        {
+            let lines = f.context().slice(rule.span).trim_start().starts_with('_');
+            write!(f, token(if lines { "___" } else { "***" }));
+        }
+        Block::ThematicBreak(_) => write_thematic_break(siblings, index, parent, f),
+        Block::CodeBlock(code)
+            if index > 0
+                && is_indented_code(block)
+                && below_an_open_line(siblings, index, false, f) =>
+        {
+            write!(f, text("    "));
+            write_verbatim(code.span, f);
+        }
         Block::CodeBlock(c) => code::write_code_block(c, f),
         Block::HtmlBlock(h) => {
             let is_last_in_root = parent == Parent::Root && index + 1 == siblings.len();
-            let after_list = index > 0 && matches!(siblings[index - 1], Block::List(_));
-            write_html_block(h, is_last_in_root, after_list, f);
+            let after_list = matches!(
+                siblings[..index].iter().rfind(|above| !matches!(above, Block::Liquid(_))),
+                Some(Block::List(_))
+            );
+            let opens_item = index == 0 && matches!(parent, Parent::ListItem { .. });
+            write_html_block(h, is_last_in_root, (after_list, opens_item), f);
         }
         Block::Blockquote(q) => blockquote::write_blockquote(q, f),
+        Block::List(list)
+            if index > 0
+                && matches!(siblings[index - 1], Block::Liquid(_))
+                && opens_below_its_marker(list, f)
+                && !f
+                    .context()
+                    .has_blank_between(siblings[index - 1].span().end, list.span.start) =>
+        {
+            write_kept_directive(&siblings[index..=index], f);
+        }
         Block::List(l) => list::write_list(l, siblings, index, f),
+        Block::Definition(d) if below_an_open_line(siblings, index, true, f) => {
+            write_verbatim(d.span, f);
+        }
         Block::Definition(d) => link::write_definition(d, f),
         Block::MathBlock(m) => write_math_block(m, f),
         Block::Liquid(l) => write_liquid_block(l, f),
@@ -1032,7 +1396,11 @@ fn front_matter_risk(
     }
     let source = f.context().source_text().as_str();
     let head = &source[siblings[0].span().start as usize..];
+    let opens = head.starts_with("---") || head.starts_with("+++");
+    let flat =
+        || head.lines().map(|line| line.trim_start_matches(' ')).collect::<Vec<_>>().join("\n");
     parse_page_front_matter(head).is_some()
+        || (opens && parse_page_front_matter(&flat()).is_some())
         || (head.starts_with("---")
             && siblings.iter().skip(1).any(|b| matches!(b, Block::ThematicBreak(_))))
 }
@@ -1087,7 +1455,7 @@ fn write_footnote_definition<'a>(
     // `[^1]:` alone is a definition without content
     let [first_child, ..] = children.as_slice() else { return };
     let parent = Parent::Container { top_level: false };
-    f.context().enter_container(Container::Indent(4));
+    f.context().enter_container(Container::Footnote);
     let first_end = kept(children, 0, f).map_or(0, |kept| kept.end());
     let first = format_with(|f| {
         if write_kept(children, 0, f).is_none() {
@@ -1101,6 +1469,8 @@ fn write_footnote_definition<'a>(
     let body = format_with(|f| {
         if on_label_line {
             write!(f, [space(), first]);
+        } else if is_indented_code(first_child) {
+            write!(f, [hard_line_break(), first]);
         } else {
             write!(f, group(&format_args!(soft_line_break_or_space(), first)));
         }
@@ -1121,11 +1491,19 @@ fn write_footnote_definition<'a>(
 /// `---`, except inside a list
 /// (alternating with `***` by the list's sibling parity so the marker never collides with a bullet)
 /// and as the first block of a document without front matter (`***`, so it never reads as front matter).
-fn write_thematic_break(index: usize, parent: Parent, f: &mut MarkdownFormatter<'_, '_>) {
+fn write_thematic_break(
+    siblings: &[Block<'_>],
+    index: usize,
+    parent: Parent,
+    f: &mut MarkdownFormatter<'_, '_>,
+) {
     let frame = f.context().lists().borrow().last().copied();
     let star = match frame {
         None => index == 0 && parent == Parent::Root && !f.context().has_front_matter(),
-        Some(frame) => !frame.alternate_marker,
+        Some(frame) => {
+            !frame.alternate_marker
+                || index > 0 && matches!(siblings[index - 1], Block::Paragraph(_))
+        }
     };
     write!(f, token(if star { "***" } else { "---" }));
 }
@@ -1137,16 +1515,22 @@ fn write_thematic_break(index: usize, parent: Parent, f: &mut MarkdownFormatter<
 fn write_html_block<'a>(
     html: &'a HtmlBlock<'a>,
     is_last_in_root: bool,
-    after_list: bool,
+    (after_list, opens_item): (bool, bool),
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
     let mut value = join_pieces(&html.lines, f);
     if is_last_in_root {
         value = value.trim_end_matches(['\n', ' ', '\t']);
     }
+    if f.context().quotes() > 0 && value.ends_with('\n') {
+        value = value.trim_end_matches(['\n', ' ', '\t']);
+    }
     if after_list {
         let indent = value.len() - value.trim_start_matches(' ').len();
         value = &value[indent.saturating_sub(1)..];
+    }
+    if opens_item {
+        value = value.trim_start_matches(' ');
     }
     if is_html_comment(value) {
         write_indented_lines(value, f);
@@ -1164,7 +1548,8 @@ fn write_html_block<'a>(
                 if i > 0 {
                     write!(f, literal_line_break());
                 }
-                if !line.is_empty() {
+                let is_blank = line.trim_matches([' ', '\t']).is_empty();
+                if !(line.is_empty() || is_blank && f.context().in_footnote()) {
                     write!(f, text(line));
                 } else if i < last {
                     write!(f, token(""));
@@ -1208,7 +1593,15 @@ fn write_open_math<'a>(math: &'a MathBlock<'a>, f: &mut MarkdownFormatter<'_, 'a
 
 /// A `{% %}` / `{{ }}` tag standing alone is verbatim, line by line.
 fn write_liquid_block<'a>(liquid: &'a Liquid<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
-    write_indented_lines(join_pieces(&liquid.pieces, f), f);
+    let tag = join_pieces(&liquid.pieces, f);
+    if tag.lines().any(|line| line.ends_with("  ")) {
+        write!(
+            f,
+            mark_as_root(&format_with(|f| write_lines(tag.split('\n'), literal_line_break(), f)))
+        );
+        return;
+    }
+    write_indented_lines(tag, f);
 }
 
 /// Prettier's comment test for HTML values: `<!--` ... `-->` as the whole value.

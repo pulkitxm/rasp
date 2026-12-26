@@ -167,7 +167,7 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
     });
 
     let line_after = format_with(|f| {
-        if keeps_glued_edge && t[last].glued_after() {
+        if (keeps_glued_edge || t.keeps_condition_content(last)) && t[last].glued_after() {
             return;
         }
         if closing_end_borrowed(t, id) {
@@ -264,9 +264,9 @@ fn ends_at_indentation(
 /// Children Prettier prints as written between the tags.
 /// Only for Prettier's own cases, glued to the tags: no line break at the content's edges.
 /// Content kept as written in an element otherwise formatted (Angular's `i18n`) prints in `write_element`'s own branch.
-fn write_dedented_lines<'a>(value: &'a str, f: &mut HtmlishFormatter<'_, 'a>) {
+pub fn write_dedented_lines<'a>(value: &'a str, f: &mut HtmlishFormatter<'_, 'a>) {
     let mut breaks = 0;
-    for line in dedent_string(value, f).split('\n').map(str::trim_ascii_end) {
+    for line in dedent_string(value, f).split('\n').map(trim_line_end) {
         if line.is_empty() {
             breaks += 1;
             continue;
@@ -279,14 +279,18 @@ fn write_dedented_lines<'a>(value: &'a str, f: &mut HtmlishFormatter<'_, 'a>) {
     }
 }
 
+fn trim_line_end(line: &str) -> &str {
+    let trimmed = line.trim_ascii_end();
+    let slashes = trimmed.len() - trimmed.trim_end_matches('\\').len();
+    let kept = usize::from(slashes % 2 == 1 && line[trimmed.len()..].starts_with([' ', '\t']));
+    &line[..trimmed.len() + kept]
+}
+
 fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
     let item = &t[id];
     match t.kind(id) {
-        NodeKind::ConditionalComment(comment) => {
-            !comment.parsed
-                // `<!--[if lt IE 9]><html><![endif]-->`: an unclosed element inside
-                || item.last_child.is_some_and(|last| t.is_unclosed(last))
-        }
+        // `<!--[if lt IE 9]><html><![endif]-->`: an unclosed element inside
+        NodeKind::ConditionalComment(_) => t.keeps_condition_content(id),
         // `<pre>` with markup inside, a Vue block that is no markup, Astro's `is:raw`
         _ => {
             (item.pre_like && t.children(id).any(|child| !t.is_text_content(child)))
@@ -300,6 +304,9 @@ fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
 /// The source between the tags, adjusted for markers the edges borrow.
 fn node_content<'a>(t: &'a Tree<'a>, id: NodeId) -> &'a str {
     let item = &t[id];
+    if item.self_closing {
+        return "";
+    }
     let mut start = t.content_start(id) as usize;
     // An unclosed element's content runs to where the parser closed it
     let mut end = t.end_tag_start(id).unwrap_or(item.span.end) as usize;

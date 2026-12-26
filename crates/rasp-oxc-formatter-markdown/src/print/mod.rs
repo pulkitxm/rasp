@@ -187,3 +187,7 @@ pub fn fence_run(ch: u8, n: usize) -> Cow<'static, str> {
     let run = if ch == b'`' { BACKTICKS } else { TILDES };
     if n <= run.len() { Cow::Borrowed(&run[..n]) } else { Cow::Owned(run[..1].repeat(n)) }
 }
+
+pub fn opens_or_underlines(line: &str) -> bool {
+    line_shape::line_opens_block(line, true) || escape::is_fake_setext_underline(line)
+}

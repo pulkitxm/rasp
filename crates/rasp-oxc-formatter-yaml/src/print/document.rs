@@ -24,7 +24,7 @@ use crate::{
 /// Returns whether the stream ends with a keep-chomped block scalar (computed here anyway),
 /// so `format()` doesn't re-walk the tree for its final newline.
 pub fn write_root<'a>(root: &'a Root<'a>, f: &mut YamlFormatter<'_, 'a>) -> bool {
-    let keep_chomped_tail = ends_with_keep_chomped_block(root);
+    let mut keep_chomped_tail = ends_with_keep_chomped_block(root);
     let documents = root.children.as_slice();
 
     for (i, document) in documents.iter().enumerate() {
@@ -39,6 +39,9 @@ pub fn write_root<'a>(root: &'a Root<'a>, f: &mut YamlFormatter<'_, 'a>) -> bool
                 // The body's end comments, printed between it and the `...`
                 let anchor = document_end_comment_anchor(document, f);
                 let comments = f.context().comments().take_before(marker.start);
+                if i + 1 == documents.len() {
+                    keep_chomped_tail &= comments.is_empty();
+                }
                 write_end_comments(Some(anchor), comments, f);
             }
             // After a keep-chomped block scalar the verbatim content already ends with a newline;
@@ -147,7 +150,18 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
             && document.directives_end_marker.is_some_and(|marker| {
                 source.all_bytes_match(marker.end, node.span.start, |b| matches!(b, b' ' | b'\t'))
             });
-        if on_marker_line {
+        let keeps_mark = matches!(node.content, Content::Plain(_))
+            && source.as_str()[node.span.start as usize..].starts_with('\u{FEFF}')
+            && node.span.start > 0
+            && !source.as_str()[..node.span.start as usize].ends_with('\n');
+        if keeps_mark {
+            // At the start of a line, libyaml would skip the U+FEFF
+            if document.directives_end_marker.is_none() {
+                write!(f, "---");
+            }
+            needs_line = false;
+            write!(f, space());
+        } else if on_marker_line {
             // On the `---` line, it stays there
             needs_line = false;
             write!(f, space());
@@ -167,10 +181,14 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
             // On a line of its own, it stays verbatim from its line start, indentation included:
             // indented, a lenient parser (js-yaml) may still read it as a marker
             let line_start = node.span.start - column_of(source.as_str(), node.span.start);
-            write_suppressed_node(Span::new(line_start, node.span.end), f);
+            write_suppressed_node(
+                Span::new(line_start, node.span.end),
+                last_descendant_block_scalar(node),
+                f,
+            );
             false
         } else if head_ignores_body {
-            write_suppressed_node(to_span(node.span), f);
+            write_suppressed_node(to_span(node.span), last_descendant_block_scalar(node), f);
             true
         } else {
             write_node_or_suppressed(node, f)
@@ -185,7 +203,7 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
 
 /// Where a block mapping's first key starts: a one-line explicit key loses its `?` (`print/mapping_item.rs`),
 /// so the key text may lead the output.
-fn first_key_start(node: &Node<'_>) -> u32 {
+pub fn first_key_start(node: &Node<'_>) -> u32 {
     let key = match &node.content {
         Content::Mapping(mapping) => mapping.children.first().and_then(|item| item.key_content()),
         _ => None,

@@ -283,6 +283,12 @@ impl<'a> Tree<'a> {
     /// an ICU expression's `}` ([`Self::is_icu`]), and an Astro expression's, which hugs its code as JSX's container does (`)}.`).
     pub fn lends_no_closing_end(&self, id: NodeId) -> bool {
         matches!(self.kind(id), NodeKind::AngularIcu(_) | NodeKind::AstroExpression(_))
+            || self.keeps_condition_content(id)
+    }
+
+    pub fn keeps_condition_content(&self, id: NodeId) -> bool {
+        matches!(self.kind(id), NodeKind::ConditionalComment(comment) if !comment.parsed
+            || self[id].last_child.is_some_and(|last| self.is_unclosed(last)))
     }
 
     /// `next` is a block that continues `prev` (`@if` … `@else`), printed after its `}`.
@@ -491,6 +497,11 @@ impl<'a> Tree<'a> {
     /// that does not read as self-closing.
     pub fn is_unclosed(&self, id: NodeId) -> bool {
         self.element(id).is_some_and(|el| el.end_tag.is_none()) && !self[id].self_closing
+    }
+
+    pub fn absorbed_end(&self, id: NodeId) -> u32 {
+        let absorbed = self[id].condition.and(self.root[id].first_child);
+        absorbed.map_or(0, |comment| self.root[comment].span.end)
     }
 
     /// Where the node's own source ends:

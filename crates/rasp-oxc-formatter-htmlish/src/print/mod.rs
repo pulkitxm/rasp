@@ -25,6 +25,8 @@ mod tag;
 mod text;
 mod vue;
 
+pub use astro::jsx::is_space_expression;
+
 pub use angular::JsInAngularTemplate;
 pub use astro::{AstroExpressionPosition, JsInAstroExpression};
 pub use embed::{CssInHtmlStyleAttribute, JsInHtmlEventHandler};
@@ -111,7 +113,7 @@ fn write_child<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'_, 'a>
 
 /// Where a node's source ends, its content included: an unclosed element extends to its last child.
 fn end_with_content(t: &Tree<'_>, id: NodeId) -> u32 {
-    let end = t.source_end(id);
+    let end = t.source_end(id).max(t.absorbed_end(id));
     match t.kind(id) {
         NodeKind::Element(el) if el.end_tag.is_none() => {
             t[id].last_child.map_or(end, |last| end.max(end_with_content(t, last)))

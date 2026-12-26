@@ -1,0 +1,10 @@
+root = true
+
+[*.{js,ts}]
+indent_style = space
+indent_size=2
+; a
+[{a,b{1..3}}/**.[ch]]
+tab_width = 4
+[!x]
+end_of_line = lf

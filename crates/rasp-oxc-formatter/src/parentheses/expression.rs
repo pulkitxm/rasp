@@ -1504,6 +1504,30 @@ fn jsx_element_or_fragment_needs_paren(span: Span, parent: &AstNodes<'_, '_>) ->
     }
 }
 
+fn opens_host_container(span: Span, parent: &AstNodes<'_, '_>, f: &JsFormatter<'_, '_>) -> bool {
+    if f.context().markup_children().is_none() {
+        return false;
+    }
+    let mut at = span;
+    for parent in parent.ancestors() {
+        let left = match parent {
+            AstNodes::BinaryExpression(it) => it.left.span(),
+            AstNodes::LogicalExpression(it) => it.left.span(),
+            AstNodes::ConditionalExpression(it) => it.test.span(),
+            _ => {
+                return f.context().reads_as_jsx_container(parent) == Some(true)
+                    && (at != span
+                        || f.comments().has_comment_in_range(at.end, parent.span().end));
+            }
+        };
+        if left != at {
+            return false;
+        }
+        at = parent.span();
+    }
+    false
+}
+
 impl NeedsParentheses<'_> for AstNode<'_, '_, JSXElement<'_>> {
     fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
         if f.comments().is_marked_as_type_cast_node(self) {
@@ -1511,6 +1535,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, JSXElement<'_>> {
         }
 
         jsx_element_or_fragment_needs_paren(self.span, self.parent())
+            || opens_host_container(self.span, self.parent(), f)
     }
 }
 
@@ -1521,5 +1546,6 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, JSXFragment<'_>> {
         }
 
         jsx_element_or_fragment_needs_paren(self.span, self.parent())
+            || opens_host_container(self.span, self.parent(), f)
     }
 }

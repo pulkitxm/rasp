@@ -198,9 +198,11 @@ pub(super) fn write_complex_selector<'a>(
     complex: &ComplexSelector<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    let span = to_span(complex.span());
+    let span = Span::new(complex.span.start, complex_end(complex));
     let holds_comment = has_comments_between(span.start, span.end, f);
-    if holds_comment && !holds_placeholder(span, f) {
+    if holds_comment && !holds_placeholder(span, f)
+        || breaks_after_escape(f.context().source_text().text_for(&span))
+    {
         value::write_verbatim_value(span, f);
         return;
     }
@@ -210,6 +212,19 @@ pub(super) fn write_complex_selector<'a>(
 fn holds_placeholder(span: Span, f: &CssFormatter<'_, '_>) -> bool {
     let raw = f.context().source_text().text_for(&span);
     f.context().template_placeholder().is_some_and(|placeholder| placeholder.is_in(raw))
+}
+
+fn complex_end(complex: &ComplexSelector<'_>) -> u32 {
+    complex.children.last().map_or(complex.span.end, |child| child.span().end.max(complex.span.end))
+}
+
+pub(super) fn list_end(list: &SelectorList<'_>) -> u32 {
+    list.selectors.last().map_or(list.span.end, |last| complex_end(last).max(list.span.end))
+}
+
+fn breaks_after_escape(selector: &str) -> bool {
+    memchr::memchr(b'\\', selector.as_bytes()).is_some()
+        && selector.split("\\\\").any(|part| part.contains("\\\n"))
 }
 
 fn write_relative_selector<'a>(
@@ -722,7 +737,7 @@ fn write_pseudo_class_arg<'a>(
         _ => {
             let span = to_span(kind.span());
             let raw = source.text_for(&span);
-            if !raw.trim().is_empty() {
+            if !raw.trim_ascii().is_empty() {
                 let spaced = if is_nth { space_plus_signs(raw) } else { Cow::Borrowed(raw) };
                 write!(f, text(arena_cow_str(&spaced, f)));
             }

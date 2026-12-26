@@ -57,6 +57,14 @@ fn has_line_comment(code: &str) -> bool {
     code.contains("//") && scan_all(code).is_none_or(|scan| scan.line_comments)
 }
 
+fn starts_with_pattern(code: &str) -> bool {
+    let inner = code.trim_start_matches(|c: char| c == '(' || c.is_whitespace());
+    inner.len() < code.len()
+        && inner
+            .strip_prefix('/')
+            .is_some_and(|rest| !rest.starts_with(['/', '*']))
+}
+
 fn as_written(code: &str) -> Doc<'_> {
     let open_comment = scan_all(code).map_or_else(
         || code.lines().last().is_some_and(|line| line.contains("//")),
@@ -736,6 +744,14 @@ impl<'a> Printer<'a, '_> {
             Kind::Part(part) => self.part(&part, false),
             Kind::Expression(code) if place.pre && has_line_comment(code) => {
                 self.raw(node.start, node.end)
+            }
+            Kind::Expression(code) if starts_with_pattern(code) => {
+                match self.js(code, Js::default()) {
+                    Doc::Code(code) if !code::opens_parenthesis(&code) => {
+                        Doc::List(vec![Doc::Text("{("), Doc::Code(code), Doc::Text(")}")])
+                    }
+                    code => Doc::List(vec![Doc::Text("{"), code, Doc::Text("}")]),
+                }
             }
             Kind::Expression(code) => self.braced("{", code),
             Kind::Tag(TagName::Html, code) => self.braced("{@html ", code),
@@ -1632,7 +1648,20 @@ fn attach_comments(root: &mut Root<'_>) {
             }
         }
         if let Some((first, last)) = attached {
-            root.children.drain(first..=last);
+            let nodes = &root.children;
+            let glued = |node: Option<&Node<'_>>| node.is_some_and(|node| !node.is_blank_text());
+            let joins = glued(first.checked_sub(1).and_then(|at| nodes.get(at)))
+                && glued(nodes.get(last + 1));
+            let blank = nodes
+                .get(first..=last)
+                .and_then(|nodes| nodes.iter().find(|node| node.is_blank_text()))
+                .filter(|_| joins)
+                .map(|node| Node {
+                    start: node.start,
+                    end: node.end,
+                    kind: Kind::Text(" "),
+                });
+            root.children.splice(first..=last, blank);
         }
         comments.reverse();
         part.comments = comments;

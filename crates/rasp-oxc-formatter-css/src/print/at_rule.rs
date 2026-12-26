@@ -9,7 +9,7 @@ use oxc_css_parser::{
         InterpolableStr, LessImportOptions, LessImportPrelude, MediaCondition,
         MediaConditionAfterMediaType, MediaConditionKind, MediaFeature, MediaFeatureComparisonKind,
         MediaFeatureName, MediaInParens, MediaInParensKind, MediaQuery, MediaQueryList,
-        NamespacePreludeUri, SassAtRootKind, SelectorList, SimpleBlock, SupportsAnd,
+        NamespacePreludeUri, SassAtRoot, SassAtRootKind, SelectorList, SimpleBlock, SupportsAnd,
         SupportsCondition, SupportsConditionKind, SupportsInParens, SupportsInParensKind,
         SupportsNot, SupportsOr, TokenSeq, UnknownAtRulePrelude,
     },
@@ -17,7 +17,7 @@ use oxc_css_parser::{
 };
 
 use oxc_formatter_core::{
-    Format, FormatElement, arena_cow_str,
+    Format, FormatElement, SourceText, arena_cow_str,
     builders::{
         empty_line, group, hard_line_break, indent, soft_block_indent, soft_line_break,
         soft_line_break_or_space, space, text,
@@ -29,7 +29,7 @@ use crate::{
     CssVariant,
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
     context::CssFormatContext,
-    format::to_span,
+    format::{to_span, unclosed},
     print::{
         CssFormatter, format_with, has_comments_between, is_glued, scss, selector, statement,
         value::{self, ValueContext},
@@ -46,6 +46,7 @@ pub(super) fn write_at_rule_name(span: oxc_span::Span, f: &mut CssFormatter<'_, 
     if (sets_variable(rest) && !name.eq_ignore_ascii_case("page"))
         || rest.strip_prefix('(').is_some_and(|args| args.trim_ascii_start().starts_with(')'))
         || matches!(f.options().variant, crate::options::CssVariant::Scss)
+        || name.contains('\\')
     {
         write!(f, text(name));
     } else {
@@ -80,7 +81,8 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
 
     // Comments inside the params: the structured printers place them,
     // a commented String-params prelude prints them as written (below).
-    let region_end = statement::params_region_end(at_rule.block.as_ref(), at_rule.span().end, f);
+    let region_end =
+        statement::params_region_end(at_rule.block.as_ref(), statement::at_rule_end(at_rule), f);
     let has_params_comments = f
         .context()
         .comments()
@@ -134,16 +136,32 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
 
     // String params with a comment: as written (Prettier's raw `node.params`).
     // A `//` right before the `;` would swallow it, the structured printers below place it.
-    if has_params_comments
-        && (name_raw == "extend"
-            || !is_value_parsed_at_rule(
-                name_raw,
-                matches!(f.options().variant, crate::options::CssVariant::Scss),
-            ))
-        && (at_rule.block.is_some()
-            || !comments::last_line_has_inline_comment(
-                source.slice_range(name_span.end, region_end).trim_end(),
-            ))
+    let is_open = || {
+        let mut start = name_span.end;
+        let in_address = |comment: &comments::CssComment| {
+            let before = source.slice_range(start, comment.span.start.max(start));
+            start = comment.span.end;
+            let last = before.rsplit(')').next().unwrap_or(before);
+            let last = last.cow_to_ascii_lowercase();
+            last.split_once("url(")
+                .is_some_and(|(_, address)| !address.trim_ascii_start().starts_with(['"', '\'']))
+        };
+        at_rule.block.is_none()
+            && (unclosed(source.slice_range(name_span.end, region_end), f.options().variant)
+                .is_some()
+                || f.context().comments().iter_before(region_end).any(in_address))
+    };
+    if has_params_comments && is_open()
+        || has_params_comments
+            && (name_raw == "extend"
+                || !is_value_parsed_at_rule(
+                    name_raw,
+                    matches!(f.options().variant, crate::options::CssVariant::Scss),
+                ))
+            && (at_rule.block.is_some()
+                || !comments::last_line_has_inline_comment(
+                    source.slice_range(name_span.end, region_end).trim_ascii_end(),
+                ))
     {
         let prelude_start =
             at_rule.prelude.as_ref().map_or(region_end, |prelude| prelude.span().start);
@@ -171,7 +189,14 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         // postcss folds a no-gap prelude other than a paren or a string into the at-rule NAME
         // (`@page:first` stays tight); reproduce by checking the source gap.
         let name_end = at_rule.name.span().end;
-        let prelude_span = to_span(prelude.span());
+        let mut prelude_span = to_span(prelude.span());
+        if let AtRulePrelude::Nest(list)
+        | AtRulePrelude::SassAtRoot(SassAtRoot {
+            kind: SassAtRootKind::Selector(list), ..
+        }) = prelude
+        {
+            prelude_span.end = selector::list_end(list);
+        }
         let fused =
             name_end == prelude_span.start && !ends_at_rule_name(source.text_for(&prelude_span));
         if fused {
@@ -228,8 +253,26 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
                 );
             }
         }
+        write_at_rule_end(name_span.end, region_end, f);
+    }
+}
+
+fn write_at_rule_end(name_end: u32, region_end: u32, f: &mut CssFormatter<'_, '_>) {
+    let source = f.context().source_text();
+    let has_semicolon = source.as_bytes().get(region_end as usize) == Some(&b';')
+        || statement::end_after_comments(region_end, source) > region_end;
+    let prelude = source.slice_range(name_end, region_end);
+    if has_semicolon || unclosed(prelude, f.options().variant).is_none() {
         write!(f, ";");
     }
+}
+
+pub(super) fn trim_prelude(prelude: &str) -> &str {
+    let prelude = prelude.trim_ascii_start();
+    let trimmed = prelude.trim_ascii_end();
+    let escapes = trimmed.bytes().rev().take_while(|&byte| byte == b'\\').count();
+    let end = trimmed.len() + escapes % 2;
+    prelude.get(..end).unwrap_or(trimmed)
 }
 
 /// The separator between a prelude head and its list:
@@ -254,7 +297,7 @@ fn head_separator(list_end: u32, f: &mut CssFormatter<'_, '_>) {
 /// - a Less `~"..."` / `~'...'` escaped-string wrapper is kept and only the
 ///   inside is sorted (and a `!important` inside it is NOT special)
 fn write_apply_prelude<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) -> bool {
-    let raw = raw.trim();
+    let raw = raw.trim_ascii();
 
     let (wrapper, class_list, important_tail) = if let Some(inner) = raw.strip_circumfix("~\"", '"')
     {
@@ -268,7 +311,7 @@ fn write_apply_prelude<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) -> bool {
         }
     };
 
-    let class_list = class_list.trim();
+    let class_list = class_list.trim_ascii();
     if class_list.is_empty() {
         return false;
     }
@@ -294,7 +337,7 @@ fn write_apply_prelude<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) -> bool {
 /// (whitespace before the tail is required; matching is case-sensitive like the plugin's).
 /// Returns `(class part, tail text)` when present.
 fn split_important_tail(raw: &str) -> Option<(&str, &str)> {
-    let trimmed = raw.trim_end();
+    let trimmed = raw.trim_ascii_end();
     ["!important", "#{!important}", "#{'!important'}", "#{\"!important\"}"].iter().find_map(
         |tail| {
             let classes = trimmed.strip_suffix(tail)?;
@@ -349,13 +392,16 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
-    let raw = source.slice_range(name_end, region_end).trim();
-    let _ = f.context().comments().take_before(region_end);
+    let raw = trim_prelude(source.slice_range(name_end, region_end));
+    let comments = f.context().comments().take_before(region_end);
+    let ends_in_comment = comments.last().is_some_and(|comment| {
+        comment.inline && source.slice_range(comment.span.end, region_end).trim_ascii().is_empty()
+    });
     if let Some(value) = raw.strip_prefix(':')
         && name_end == prelude_start
         && value.starts_with(|c: char| c.is_ascii_whitespace() || "\"#'()/[\\]".contains(c))
     {
-        write!(f, [":", space(), text(value.trim_start())]);
+        write!(f, [":", space(), text(value.trim_ascii_start())]);
     } else if !raw.is_empty() {
         // postcss keeps a no-gap prelude fused to the NAME (`@a:b` stays tight),
         // but a leading `(` or quote still gets the printer's space.
@@ -374,7 +420,12 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
         }
         statement::write_block(block, f);
     } else {
-        write!(f, ";");
+        if ends_in_comment {
+            write!(f, hard_line_break());
+        }
+        if !raw.ends_with(';') {
+            write_at_rule_end(name_end, region_end, f);
+        }
     }
 }
 
@@ -619,7 +670,7 @@ fn write_selector_tokens<'a>(tokens: &[TokenWithSpan<'a>], f: &mut CssFormatter<
                 }
             }
             in_brackets |= matches!(tok.token, Token::LBracket(_));
-            if !matches!(tok.token, Token::Comma(_)) || i + 1 < tokens.len() {
+            if !matches!(tok.token, Token::Comma(_)) || i == 0 || i + 1 < tokens.len() {
                 write!(f, text(source.text_for(&to_span(tok.span))));
             }
         }
@@ -749,6 +800,16 @@ fn write_token_value<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
+    if let [first, .., last] = tokens
+        && (tokens.iter().map(|token| value::token_depth_delta(&token.token)).sum::<i32>() != 0
+            || tokens.iter().any(|token| {
+                matches!(token.token, Token::LParen(_))
+                    && value::opens_loose_address(token.span.start as usize, source)
+            }))
+    {
+        value::write_verbatim(oxc_span::Span::new(first.span.start, last.span.end), f);
+        return;
+    }
     // Split at top-level commas
     let mut groups: Vec<&[TokenWithSpan<'a>]> = vec![];
     let mut commas = vec![];
@@ -763,11 +824,20 @@ fn write_token_value<'a>(
         }
     }
     groups.push(&tokens[start..]);
-    let dropped_comma = if groups.len() > 1 && groups.last().is_some_and(|g| g.is_empty()) {
+    let dropped_comma =
+        commas.last().copied().filter(|_| groups.last().is_some_and(|group| group.is_empty()));
+    if dropped_comma.is_some() {
         groups.pop();
-        commas.last().copied()
-    } else {
-        None
+    }
+    let write_dropped = move |f: &mut CssFormatter<'_, 'a>| {
+        if let Some(comma) = dropped_comma {
+            if top_level {
+                value::flush_trailing_value_comments(comma, f);
+            } else {
+                value::flush_comments_before(comma, f);
+                write!(f, ",");
+            }
+        }
     };
 
     if groups.len() == 1 {
@@ -784,9 +854,12 @@ fn write_token_value<'a>(
         } else {
             write_token_comma_group_grouped(only, false, f);
         }
-    } else if top_level {
-        let groups_ref = &groups;
-        let commas_ref = &commas;
+        write_dropped(f);
+        return;
+    }
+    let groups_ref = &groups;
+    let commas_ref = &commas;
+    if top_level {
         // Top level: fill (as many groups per line as fit)
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             let mut filler = f.fill();
@@ -803,6 +876,7 @@ fn write_token_value<'a>(
             filler.finish();
         });
         write!(f, group(&indent(&body)));
+        write_dropped(f);
     } else {
         // Inside parens: `join(line, ...)` when the paren group breaks,
         // every group goes on its own line;
@@ -825,9 +899,7 @@ fn write_token_value<'a>(
             }
             write_token_comma_group_grouped(group_tokens, false, f);
         }
-    }
-    if let Some(comma) = dropped_comma.filter(|_| top_level) {
-        value::flush_trailing_value_comments(comma, f);
+        write_dropped(f);
     }
 }
 
@@ -909,14 +981,16 @@ fn write_token_comma_group_after<'a>(
                 run_end = j;
                 continue;
             }
+            let starts_dots = matches!(&curr.token, Token::Dot(_))
+                && matches!(tokens.get(run_end + 1).map(|next| &next.token), Some(Token::Dot(_)));
             let tight = is_glued(prev.span, curr.span)
+                || starts_dots
                 || matches!(
                     &curr.token,
                     Token::Comma(_)
                         | Token::Colon(_)
                         | Token::Semicolon(_)
                         | Token::DotDotDot(_)
-                        | Token::Dot(_)
                 )
                 // Math operators glue to their LEFT operand (break after);
                 // comparisons glue to their RIGHT operand (break before).
@@ -1036,11 +1110,19 @@ fn write_token_run<'a>(
                 continue;
             }
             let inner = &run[j + 1..k - 1];
-            let (open, close): (&str, &str) = match &tok.token {
-                Token::LParen(_) => ("(", ")"),
-                Token::LBracket(_) => ("[", "]"),
-                _ => ("{", "}"),
-            };
+            let is_plain_url = j > 0
+                && is_glued(run[j - 1].span, tok.span)
+                && source.text_for(&to_span(run[j - 1].span)).eq_ignore_ascii_case("url")
+                && !matches!(inner.first().map(|t| &t.token), Some(Token::Str(_)))
+                && !source.slice_range(tok.span.start, run[k - 1].span.end).contains('\n');
+            if is_plain_url {
+                let url = oxc_span::Span::new(tok.span.start, run[k - 1].span.end);
+                value::write_verbatim(url, f);
+                j = k;
+                continue;
+            }
+            let open = source.text_for(&to_span(tok.span));
+            let close = source.text_for(&to_span(run[k - 1].span));
             if j > 0 {
                 write_token_pair_space(run, j, hug_lparen, followed, f);
             }
@@ -1077,13 +1159,23 @@ fn write_token_run<'a>(
             Token::Str(_) => {
                 write_raw_str(source.text_for(&span), f);
             }
+            Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
+                if continues_word(run, j, source)
+                    || continues_word(run, j + 1, source)
+                    || value::follows_name_start(span.start, source) =>
+            {
+                write!(f, text(source.text_for(&span)));
+            }
             Token::Number(_) => {
                 let raw = tok.number_raw(source.as_str()).unwrap();
                 write!(f, text(arena_cow_str(&value::print_css_number(raw), f)));
             }
             Token::Dimension(_) => {
                 let d = tok.dimension(source.as_str()).unwrap();
-                write!(f, text(arena_cow_str(&value::print_css_number(d.value.raw), f)));
+                write!(
+                    f,
+                    text(arena_cow_str(&value::print_unit_number(d.value.raw, d.unit.raw), f))
+                );
                 write!(f, text(d.unit.raw));
             }
             Token::Percentage(_) => {
@@ -1098,6 +1190,21 @@ fn write_token_run<'a>(
         }
         j += 1;
     }
+}
+
+fn continues_word(run: &[TokenWithSpan<'_>], at: usize, source: SourceText<'_>) -> bool {
+    let (Some(before), Some(token)) = (at.checked_sub(1).and_then(|at| run.get(at)), run.get(at))
+    else {
+        return false;
+    };
+    let is_word = matches!(
+        &before.token,
+        Token::Ident(_) | Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
+    );
+    is_word
+        && is_glued(before.span, token.span)
+        && matches!(&token.token, Token::Number(_) | Token::Dimension(_) | Token::Percentage(_))
+        && source.text_for(&to_span(token.span)).starts_with('.')
 }
 
 /// Normalized spacing between `run[j-1]` and `run[j]`.
@@ -1162,7 +1269,7 @@ fn write_token_pair_space<'a>(
         }
         _ => gap,
     };
-    if space {
+    if space || value::opens_comment(prev.span.end, tok.span.start, source) {
         write!(f, " ");
     }
 }
@@ -1587,6 +1694,14 @@ fn write_import_modifiers<'a>(
     values: &[ComponentValue<'a>],
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    if let [first, .., last] = values
+        && value::breaks_in_loose_address(values, f.context().source_text())
+    {
+        write_import_href(&import.href, f);
+        write!(f, space());
+        value::write_verbatim(oxc_span::Span::new(first.span().start, last.span().end), f);
+        return;
+    }
     // A leading comma (`@import "a", "b"`) leaves an empty first group,
     // whose comma glues straight onto the href.
     let groups = value::split_comma_groups(values);
@@ -1723,9 +1838,10 @@ fn write_import_href<'a>(href: &ImportPreludeHref<'a>, f: &mut CssFormatter<'_, 
 /// whose block comments are words of the same fill as without them (`push_comment_words`);
 /// route a Less one through `write_import_words` the same way.
 fn write_less_import_prelude<'a>(import: &LessImportPrelude<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let has_options = import.options.span.start < import.options.span.end;
     if !has_unclaimed_comments_before(import.span.end, f) {
         let mut groups: Vec<Vec<ImportWord<'_, 'a>>> = vec![vec![]];
-        if !import.options.names.is_empty() {
+        if has_options {
             groups[0].push(ImportWord::LessOptions(&import.options));
         }
         groups[0].push(ImportWord::Href(&import.href));
@@ -1735,7 +1851,7 @@ fn write_less_import_prelude<'a>(import: &LessImportPrelude<'a>, f: &mut CssForm
         write_import_words(&groups, f);
         return;
     }
-    if !import.options.names.is_empty() {
+    if has_options {
         write_less_import_options(&import.options, f);
         write!(f, space());
     }
@@ -1948,7 +2064,14 @@ fn write_media_in_parens<'a>(in_parens: &MediaInParens<'a>, f: &mut CssFormatter
             // Lenient bare operand (`print and speech`):
             // `oxc-css-parser` accepts an unparenthesized ident as <general-enclosed>;
             // the source shape must survive, so only reprint parens that exist.
-            if f.context().source_text().text_for(&to_span(in_parens.span)).starts_with('(') {
+            let has_loose_address = written.split("url(").skip(1).any(|rest| {
+                let address = rest.split(')').next().unwrap_or_default();
+                !address.trim_ascii_start().starts_with(['"', '\''])
+                    && (address.contains('\n') || address.contains("/*"))
+            });
+            if has_loose_address {
+                value::write_verbatim(to_span(in_parens.span), f);
+            } else if written.starts_with('(') {
                 write_general_enclosed(seq, in_parens.span.end - 1, f);
             } else {
                 write_tokens_normalized(seq.tokens, f);
@@ -2225,7 +2348,12 @@ fn write_supports_in_parens<'a>(in_parens: &SupportsInParens<'a>, f: &mut CssFor
             write!(f, group(&format_args!("(", soft_block_indent(&content), ")")));
         }
         SupportsInParensKind::Selector(list) => {
-            write!(f, "selector(");
+            let source = f.context().source_text();
+            let name = source
+                .slice_range(in_parens.span.start, close)
+                .split(|c: char| "(/".contains(c) || c.is_ascii_whitespace())
+                .next();
+            write!(f, [text(name.unwrap_or_default()), "("]);
             // An inline comment inside `selector(...)` forces the parens
             // open and trails the selector.
             let has_inline_inside = f.context().comments().iter_before(close).any(|c| c.inline);

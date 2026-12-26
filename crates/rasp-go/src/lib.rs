@@ -66,6 +66,9 @@ fn settle(source: &str, options: Options, limit: usize) -> Result<String, ParseF
             return Err(FormatError::Unsafe.into());
         }
         if next.text == current {
+            if constraint::limits_builds(source) != constraint::limits_builds(&current) {
+                return Err(FormatError::BuildLine.into());
+            }
             return Ok(next.text);
         }
         fingerprint = next.fingerprint.unwrap_or(fingerprint);

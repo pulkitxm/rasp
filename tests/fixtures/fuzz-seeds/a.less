@@ -1,0 +1,8 @@
+@import (reference) "b";
+@w:10px;@r:{color:red};@plugin "p";
+.m(@a;@b:2px) when (iscolor(@a)) and (lightness(@a)>=50%){width:@a;.n()!important;} // one
+.a{.m(#fff;3px);&:extend(.b all);@r();width:~"calc(100% - @{w})";.@{name}-x{color:fade(@c,50%)}
+  @media (min-width:768px){float:left} /* two */
+  color:if((@mode=dark),white,black);@v:@@name;filter:~`js`}
+#ns{.k(){c:d}}
+.b{#ns>.k();height:(@w+5)*2}

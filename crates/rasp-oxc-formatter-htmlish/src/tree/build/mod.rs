@@ -46,6 +46,7 @@ impl<'a> Tree<'a> {
                     .map(|listed| TailwindAttributes::new(allocator, listed, variant)),
             },
             sensitivity,
+            behind_svgs: sensitivity::behind_svgs(root),
         };
         if builder.tree.rules.vue_sfc {
             builder.tree.vue_script_language = builder.vue_script_language();
@@ -62,6 +63,7 @@ impl<'a> Tree<'a> {
 struct Builder<'a> {
     tree: Tree<'a>,
     sensitivity: WhitespaceSensitivity,
+    behind_svgs: Vec<Span>,
 }
 
 impl Builder<'_> {
@@ -321,6 +323,7 @@ impl Builder<'_> {
                 t[last].glued_after()
                     && !jsx(Some(id))
                     && !t[last].ends_in_text_like
+                    && !t.keeps_condition_content(last)
                     && !t.lends_no_marker(last)
                     && lends_closing_end(last)
             }) && !item.pre_like
@@ -381,7 +384,7 @@ impl Builder<'_> {
         let text_like = matches!(
             node.kind,
             NodeKind::Text(_) | NodeKind::Comment(_) | NodeKind::Cdata | NodeKind::EndTag(_)
-        );
+        ) || matches!(&node.kind, NodeKind::ConditionalComment(comment) if !comment.parsed);
         let display = self.display(id);
         let facts = self.facts(id);
         facts.self_closing = self_closing;
@@ -466,8 +469,8 @@ fn is_whitespace_text(node: &Node<'_>) -> bool {
 
 /// An HTML element whose default style is `white-space: pre*`.
 fn is_pre_like(el: &Element<'_>) -> bool {
-    el.namespace != Namespace::Svg
-        && matches!(el.key, "pre" | "textarea" | "listing" | "plaintext" | "xmp")
+    matches!(el.key, "pre" | "listing")
+        || el.namespace != Namespace::Svg && matches!(el.key, "textarea" | "plaintext" | "xmp")
 }
 
 /// A void element, or one written `/>` without an end tag.

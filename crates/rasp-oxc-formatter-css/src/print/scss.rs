@@ -105,6 +105,18 @@ pub(super) fn top_level_value_breaks_hard<'a>(
         .is_some_and(|groups| groups_break_hard(&groups, to_span(value.span()), ctx, f))
 }
 
+pub(super) fn repeats_comma(value: &ComponentValue<'_>) -> bool {
+    let (elements, commas) = match value {
+        ComponentValue::SassList(list) => (list.elements, list.comma_spans),
+        ComponentValue::LessList(list) => (list.elements, list.comma_spans),
+        _ => return false,
+    };
+    commas.is_some_and(|commas| {
+        commas.len() > elements.len()
+            || elements.iter().zip(commas).any(|(el, comma)| comma.start < el.span().start)
+    })
+}
+
 type CommaGroup<'b, 'a> = (&'b [ComponentValue<'a>], Option<u32>);
 
 fn comma_groups<'b, 'a>(value: &'b ComponentValue<'a>) -> Option<Vec<CommaGroup<'b, 'a>>> {
@@ -197,6 +209,10 @@ pub(super) fn write_top_level_value<'a>(
     // `paren_break` only applies to a paren group that IS the whole value,
     // not to parens nested inside lists.
     let list_ctx = ValueContext { paren_break: false, ..ctx };
+    if repeats_comma(value) {
+        value::write_verbatim(to_span(value.span()), f);
+        return;
+    }
     if let Some(groups) = comma_groups(value) {
         let ends_with_comma = groups.last().is_some_and(|(_, comma)| comma.is_some());
         let keep_trailing_comma = ends_with_comma
@@ -681,7 +697,9 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
     // Comma-list expr: the first element joins the `... in` entry,
     // the rest are separate fill entries (mirrors postcss's flat comma groups).
     let (expr_elements, expr_comma_spans): (&[ComponentValue<'a>], _) = match &each.expr {
-        ComponentValue::SassList(list) if list.comma_spans.is_some() => {
+        ComponentValue::SassList(list)
+            if list.comma_spans.is_some() && !repeats_comma(&each.expr) =>
+        {
             (list.elements, list.comma_spans)
         }
         expr => (std::slice::from_ref(expr), None),
@@ -704,15 +722,19 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
                             value::flush_trailing_value_comments(in_span.start, f);
                         });
                         let in_expr = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                            write!(f, "in");
+                            write_keyword(to_span(in_span), "in", f);
                             if !in_tight {
                                 write!(f, " ");
                             }
-                            value::write_list_element(
-                                &expr_elements[0],
-                                ValueContext::default(),
-                                f,
-                            );
+                            if repeats_comma(&expr_elements[0]) {
+                                value::write_verbatim(to_span(expr_elements[0].span()), f);
+                            } else {
+                                value::write_list_element(
+                                    &expr_elements[0],
+                                    ValueContext::default(),
+                                    f,
+                                );
+                            }
                             write_comma_after(expr_elements, expr_comma_spans, 0, f);
                         });
                         inner.entry(&soft_line_break_or_space(), &binding);
@@ -744,6 +766,11 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
     write!(f, group(&indent(&body)));
 }
 
+fn write_keyword(span: Span, keyword: &'static str, f: &mut CssFormatter<'_, '_>) {
+    let written = f.context().source_text().text_for(&span);
+    write!(f, text(if written.contains('\\') { written } else { keyword }));
+}
+
 /// `@for $i from <start> to|through <end>`
 pub(super) fn write_sass_for<'a>(sass_for: &SassFor<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
@@ -751,13 +778,18 @@ pub(super) fn write_sass_for<'a>(sass_for: &SassFor<'a>, f: &mut CssFormatter<'_
     write!(f, text(source.text_for(&binding_span)));
     let range = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         value::flush_trailing_value_comments(sass_for.from_span.start, f);
-        write!(f, [space(), "from", space()]);
+        write!(f, space());
+        write_keyword(to_span(sass_for.from_span), "from", f);
+        write!(f, space());
         value::write_list_element(&sass_for.start, ValueContext::default(), f);
         value::flush_trailing_value_comments(sass_for.boundary.span.start, f);
-        match sass_for.boundary.kind {
-            SassForBoundaryKind::Inclusive => write!(f, [space(), "through", space()]),
-            SassForBoundaryKind::Exclusive => write!(f, [space(), "to", space()]),
-        }
+        let keyword = match sass_for.boundary.kind {
+            SassForBoundaryKind::Inclusive => "through",
+            SassForBoundaryKind::Exclusive => "to",
+        };
+        write!(f, space());
+        write_keyword(to_span(sass_for.boundary.span), keyword, f);
+        write!(f, space());
         value::write_list_element(&sass_for.end, ValueContext::default(), f);
     });
     write!(f, indent(&range));
@@ -868,9 +900,7 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
 }
 
 fn write_include_call<'a>(include: &SassInclude<'a>, f: &mut CssFormatter<'_, 'a>) {
-    let source = f.context().source_text();
-    let name_span = to_span(include.name.span());
-    write!(f, text(source.text_for(&name_span)));
+    value::write_verbatim(to_span(include.name.span()), f);
     if let Some(arguments) = &include.arguments {
         let args = arguments.args;
         let comma_spans = arguments.comma_spans;

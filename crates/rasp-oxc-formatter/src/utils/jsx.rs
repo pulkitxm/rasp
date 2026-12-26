@@ -216,6 +216,15 @@ impl<'a> JsxWord<'a> {
         Self { text, span }
     }
 
+    pub(crate) fn keeps_line_break(&self, f: &JsFormatter<'_, 'a>) -> bool {
+        crate::print::host_markup::printed_pieces(self.span, f)
+            .is_some_and(|pieces| pieces.into_iter().any(crate::print::host_markup::is_line_break))
+    }
+
+    pub(crate) fn is_glued(&self, f: &JsFormatter<'_, 'a>) -> bool {
+        f.context().host_text().is_some_and(|host| host.is_glued(self.span.start))
+    }
+
     pub(crate) fn is_single_character(&self) -> bool {
         self.text.encode_utf16().count() == 1
     }
@@ -225,9 +234,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for JsxWord<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         // As the host wrote it where it masks its syntax: its comment one word, its spaces in it
         if let Some(pieces) = crate::print::host_markup::printed_pieces(self.span, f) {
-            for piece in pieces {
-                write!(f, [text(piece)]);
-            }
+            crate::print::host_markup::write_pieces(pieces, f);
         } else {
             write!(f, [text_without_whitespace(self.text)]);
         }

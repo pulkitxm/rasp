@@ -36,6 +36,8 @@ pub enum ErrorKind {
     ExpectedDocumentEnd,
     /// `&` or `*` with an empty name.
     EmptyAnchorName,
+    /// An alias alone on its line whose name ends with a colon: other parsers read `*a:` as the key `*a`.
+    AliasEndsWithColon,
     /// Malformed `!` tag property.
     InvalidTag,
     /// Malformed block scalar header (`|`/`>` + indicators).
@@ -75,6 +77,9 @@ impl Display for ErrorKind {
             ErrorKind::ExpectedDocumentStart => "expected document start marker `---`",
             ErrorKind::ExpectedDocumentEnd => "expected the document to end",
             ErrorKind::EmptyAnchorName => "anchor or alias name cannot be empty",
+            ErrorKind::AliasEndsWithColon => {
+                "an alias name that ends with a colon, put a space before the colon if this is a key"
+            }
             ErrorKind::InvalidTag => "invalid tag property",
             ErrorKind::InvalidBlockScalarHeader => "invalid block scalar header",
             ErrorKind::InvalidBlockScalarIndent => "invalid block scalar indentation",

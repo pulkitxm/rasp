@@ -1,6 +1,6 @@
 use cow_utils::CowUtils;
 use oxc_css_parser::ast::{
-    ComponentValue, Declaration, InterpolableIdent, QualifiedRule, SimpleBlock, Statement,
+    AtRule, ComponentValue, Declaration, InterpolableIdent, QualifiedRule, SimpleBlock, Statement,
     UnknownQualifiedRule,
 };
 
@@ -22,7 +22,7 @@ use crate::{
     options::CssVariant,
     print::{
         CssFormatter, at_rule, block_comment_end, format_with, has_comments_between, is_glued,
-        less, postcss_simple_vars, scss, selector,
+        less, postcss_simple_vars, scss, selector, split_verbatim,
         value::{self, ValueContext},
         write_maybe_lowercase,
     },
@@ -32,7 +32,19 @@ use crate::{
 /// (oxc-css-parser's spans exclude it; postcss's `locEnd` includes it,
 /// and blank-line detection counts from after the `;`).
 pub(super) fn stmt_end(stmt: &Statement<'_>, f: &CssFormatter<'_, '_>) -> u32 {
-    end_with_semicolon(stmt.span().end, f)
+    let end = match stmt {
+        Statement::AtRule(at_rule) => at_rule_end(at_rule),
+        _ => stmt.span().end,
+    };
+    end_with_semicolon(end, f)
+}
+
+pub(super) fn at_rule_end(at_rule: &AtRule<'_>) -> u32 {
+    if at_rule.prelude.is_none() && at_rule.block.is_none() {
+        at_rule.name.span().end
+    } else {
+        at_rule.span.end
+    }
 }
 
 /// Extends `end` over any whitespace, comments and a final `;` in the source.
@@ -71,6 +83,22 @@ pub(super) fn end_with_semicolon(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
         break;
     }
     if i < bytes.len() && bytes[i] == b';' { u32::try_from(i + 1).unwrap_or(end) } else { end }
+}
+
+pub(super) fn end_after_comments(end: u32, source: SourceText<'_>) -> u32 {
+    let mut rest = &source.as_str()[end as usize..];
+    loop {
+        rest = rest.trim_ascii_start();
+        if rest.starts_with("/*") {
+            rest = &rest[block_comment_end(rest, 0)..];
+        } else if rest.starts_with("//") {
+            rest = &rest[rest.find('\n').unwrap_or(rest.len())..];
+        } else {
+            break;
+        }
+    }
+    let at = source.as_str().len() - rest.len() + 1;
+    if rest.starts_with(';') { u32::try_from(at).unwrap_or(end) } else { end }
 }
 
 fn is_else(statement: &Statement<'_>, source: SourceText<'_>) -> bool {
@@ -132,7 +160,7 @@ pub(super) fn write_statement_sequence_bounded<'a>(
                 write!(f, text(gap_text));
             } else if joins_else {
                 write!(f, space());
-            } else {
+            } else if !is_glued || !source.text_for(&to_span(stmt.span())).starts_with('(') {
                 write_statement_separator(gap, style_attribute, f);
             }
         }
@@ -148,8 +176,10 @@ pub(super) fn write_statement_sequence_bounded<'a>(
         // `stmt_end` already consumes a trailing `;`,
         // so a source `;` is present exactly when it advanced past the raw statement span.
         let has_source_semicolon = end > stmt.span().end;
+        let mut verbatim_end = end;
         if is_suppressed {
-            write!(f, text(source.slice_range(start, end)));
+            verbatim_end = if has_source_semicolon { end } else { end_after_comments(end, source) };
+            write!(f, text(source.slice_range(start, verbatim_end)));
         } else if swallowed && let Statement::Declaration(decl) = stmt {
             // Inside a swallowed run: keep the source `;` instead of forcing one
             write_declaration(decl, f);
@@ -175,7 +205,7 @@ pub(super) fn write_statement_sequence_bounded<'a>(
         // A suppressed statement printed its comments verbatim; any other comment left here has a position
         // the statement printer does not claim (`&:extend(a) /* c */;`), so it trails the statement
         if is_suppressed {
-            f.context().comments().take_before(end);
+            f.context().comments().take_before(verbatim_end);
         } else {
             value::flush_trailing_value_comments(end, f);
         }
@@ -271,7 +301,7 @@ pub(super) fn write_statement<'a>(stmt: &Statement<'a>, f: &mut CssFormatter<'_,
         Statement::KeyframeBlock(keyframe_block) => {
             let start = keyframe_block.selectors[0].span().start;
             if has_comments_between(start, keyframe_block.block.span.start, f) {
-                write_verbatim_prelude_rule(start, &keyframe_block.block, false, f);
+                write_verbatim_prelude_rule(start, &keyframe_block.block, None, f);
                 return;
             }
             for (i, sel) in keyframe_block.selectors.iter().enumerate() {
@@ -308,7 +338,7 @@ fn write_qualified_rule<'a>(rule: &QualifiedRule<'a>, f: &mut CssFormatter<'_, '
     // Reordering them would change which compound they annotate.
     // A trailing `//` comment pushes `{` to the next line.
     if has_comments_between(sel_start, block_start, f) {
-        write_verbatim_prelude_rule(sel_start, &rule.block, false, f);
+        write_verbatim_prelude_rule(sel_start, &rule.block, None, f);
         return;
     }
     selector::write_selector_list(&rule.selector, selector::SelectorListStyle::Hard, f);
@@ -324,31 +354,39 @@ fn write_qualified_rule<'a>(rule: &QualifiedRule<'a>, f: &mut CssFormatter<'_, '
 /// Prettier prints the prelude verbatim, interior whitespace and newlines included,
 /// unlike selector garbage mode's collapsing.
 fn write_unknown_qualified_rule<'a>(rule: &UnknownQualifiedRule<'a>, f: &mut CssFormatter<'_, 'a>) {
-    write_verbatim_prelude_rule(rule.span.start, &rule.block, false, f);
+    write_verbatim_prelude_rule(rule.span.start, &rule.block, None, f);
+}
+
+fn escapes_line_break(raw: &str, prelude: &str) -> bool {
+    let raw = raw.trim_ascii_end();
+    let escapes = raw.bytes().rev().take_while(|&byte| byte == b'\\').count();
+    escapes % 2 == 1 && matches!(prelude.as_bytes().get(raw.len()), Some(b'\n' | b'\r' | b'\x0c'))
 }
 
 /// Prelude printed verbatim from `start` to the block,
 /// then the block (Prettier's `selector-unknown` path).
 /// Comments inside the prelude ride the verbatim slice;
 /// a trailing `//` comment pushes `{` to the next line (`lastLineHasInlineComment`).
-/// `adjust` = Less preludes run number/string adjustment;
+/// Less preludes run number/string adjustment from `adjusted_from` on, after their name;
 /// CSS raw preludes and commented selectors stay byte-verbatim.
 pub(super) fn write_verbatim_prelude_rule<'a>(
     start: u32,
     block: &SimpleBlock<'a>,
-    adjust: bool,
+    adjusted_from: Option<u32>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
     let block_start = block.span.start;
-    let raw = source.slice_range(start, block_start).trim_end();
+    let prelude = source.slice_range(start, block_start);
+    let raw = at_rule::trim_prelude(prelude);
     let _ = f.context().comments().take_before(block_start);
-    if adjust {
-        value::write_adjusted_verbatim(raw, f);
-    } else {
-        write!(f, text(raw));
+    let name = adjusted_from.map_or(raw.len(), |from| ((from - start) as usize).min(raw.len()));
+    let (name, rest) = raw.split_at(name);
+    write!(f, text(name));
+    if !rest.is_empty() {
+        value::write_adjusted_verbatim(rest, f);
     }
-    if last_line_has_inline_comment(raw) {
+    if last_line_has_inline_comment(raw) || escapes_line_break(raw, prelude) {
         write!(f, hard_line_break());
     } else {
         write!(f, space());
@@ -378,7 +416,7 @@ pub(super) fn write_declaration_until<'a>(
     if let Some(ComponentValue::SassNestingDeclaration(nesting)) = decl.value.last()
         && is_selector_with_call(source.slice_range(decl.colon_span.end, nesting.block.span.start))
     {
-        write_verbatim_prelude_rule(decl.span.start, &nesting.block, false, f);
+        write_verbatim_prelude_rule(decl.span.start, &nesting.block, None, f);
         return;
     }
     let name_span = to_span(decl.name.span());
@@ -496,8 +534,14 @@ pub(super) fn write_declaration_until<'a>(
             // except bare quoted numbers, which postcss saw unquoted.
             value::write_requoted_verbatim(Span::new(value_start, value_end), f);
         } else if is_custom_property && value_text.starts_with('{') {
-            if value_text.trim_end().ends_with('}')
+            if value_text.trim_ascii_end().ends_with('}')
+                && !["\\ ", "\\\n", "\\\t"].iter().any(|blank| value_text.contains(blank))
                 && value_text.bytes().filter(|&b| b == b'{').count() == 1
+                && !f
+                    .context()
+                    .comments()
+                    .iter_before(value_end)
+                    .any(|comment| comment.inline && comment.span.start >= value_start)
             {
                 // `--prop: { decls };` custom-property rule blocks
                 // (postcss re-parses these as a rule): print the token stream as a block.
@@ -560,15 +604,31 @@ pub(super) fn write_declaration_until<'a>(
             // A single interpolated component is exempt,
             // its fill-chunk fit ignores the line tail (see `is_single_sass_interpolation`).
             let has_tail = decl.important.is_none()
+                && glued_to_minus(decl, bound, f).is_none()
                 && !value::is_single_sass_interpolation(values)
                 && f.context().comments().iter_before(bound).any(|c| c.span.start >= value_end);
             let ctx = ValueContext { tail_bound: has_tail.then_some(bound), ..ctx };
             // `prop: <values> { decls }`:
             // A trailing nested block hugs the declaration; leading values are space-joined flat.
             if let Some(ComponentValue::SassNestingDeclaration(nesting)) = values.last() {
-                for v in &values[..values.len() - 1] {
-                    value::write_list_element(v, ctx, f);
-                    write!(f, space());
+                let ctx = ValueContext { adds_percentages: true, ..ctx };
+                let mut is_apart = true;
+                for (i, next) in values.iter().enumerate().skip(1) {
+                    let v = &values[i - 1];
+                    if i > 1 && value::subtracts_percentage(values, i - 1, ctx, source) {
+                        value::write_subtracted(v, f);
+                    } else if is_apart {
+                        value::write_list_element(v, ctx, f);
+                    } else {
+                        value::write_verbatim(to_span(v.span()), f);
+                    }
+                    let is_block = matches!(next, ComponentValue::SassNestingDeclaration(_));
+                    is_apart = is_block
+                        || !is_glued(v.span(), next.span())
+                        || value::subtracts_percentage(values, i, ctx, source);
+                    if is_apart {
+                        write!(f, space());
+                    }
                 }
                 value::flush_value_comments(nesting.block.span.start, f);
                 write_block(&nesting.block, f);
@@ -578,13 +638,47 @@ pub(super) fn write_declaration_until<'a>(
         }
     }
     if let Some(important) = &decl.important {
-        if verbatim_empty_value {
+        if verbatim_empty_value || write_glued_to_minus(decl, important.span.start, f) {
             value::write_important_annotation(important, f);
         } else {
             value::write_trailing_important(important, f);
         }
     }
-    write_terminator_tail_comments(decl.span().end, f);
+    let end = end_with_semicolon(decl.span().end, f);
+    if decl.important.is_some() || end == decl.span().end || !write_glued_to_minus(decl, end - 1, f)
+    {
+        write_terminator_tail_comments(decl.span().end, f);
+    }
+}
+
+#[inline]
+fn glued_to_minus<'a>(
+    decl: &Declaration<'a>,
+    end: u32,
+    f: &CssFormatter<'_, 'a>,
+) -> Option<&'a str> {
+    if f.options().variant != CssVariant::Less {
+        return None;
+    }
+    let source = f.context().source_text();
+    let last = to_span(decl.value.last()?.span());
+    let glued = (source.text_for(&last) == "-").then(|| source.slice_range(last.end, end))?;
+    (!glued.starts_with(|c: char| c.is_ascii_whitespace())).then_some(glued)
+}
+
+#[inline]
+fn write_glued_to_minus<'a>(
+    decl: &Declaration<'a>,
+    end: u32,
+    f: &mut CssFormatter<'_, 'a>,
+) -> bool {
+    let Some(glued) = glued_to_minus(decl, end, f) else { return false };
+    let _ = f.context().comments().take_before(end);
+    write!(f, text(glued.trim_ascii_end()));
+    if last_line_has_inline_comment(glued.trim_ascii_end()) {
+        write!(f, hard_line_break());
+    }
+    true
 }
 
 /// Prettier prints the WHOLE `raws.between`
@@ -598,6 +692,9 @@ pub(super) fn write_between(
     f: &mut CssFormatter<'_, '_>,
 ) -> bool {
     let source = f.context().source_text();
+    if name_end < colon_end - 1 && source.bytes_to(name_end).next() == Some(b':') {
+        write!(f, space());
+    }
     let Some(value_start) = value_start else {
         let _ = f.context().comments().take_before(colon_end);
         write!(f, text(source.slice_range(name_end, colon_end).trim_ascii()));
@@ -614,7 +711,7 @@ pub(super) fn write_between(
     {
         let head = source.slice_range(name_end, comment.span.start).trim_ascii();
         let _ = f.context().comments().take_before(comment.span.end);
-        write!(f, [text(head), space(), text(source.text_for(&comment.span).trim_end())]);
+        write!(f, [text(head), space(), text(source.text_for(&comment.span).trim_ascii_end())]);
         write_value_line(value_start, f);
         return head.contains('\n');
     }
@@ -661,29 +758,28 @@ fn has_line_comment_in_interpolation(value: &str) -> bool {
 /// Prints a `--prop: { a: b; c: d }` rule-block value by re-flowing the raw text:
 /// one declaration per line, normalized `prop: value;` spacing.
 fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_, 'a>) {
-    let inner = value_text.trim_end();
+    let inner = value_text.trim_ascii_end();
     let inner = &inner[1..inner.len() - 1];
     // Split on `;`, keeping a comment that follows a `;` on the SAME line
     // attached to the previous declaration (`...; /* c */`).
     let mut decls: Vec<(&str, Option<&str>)> = vec![];
-    for seg in inner.split(';') {
+    for seg in split_declarations(inner) {
         let (first_line, rest) = match seg.find('\n') {
             Some(idx) => (&seg[..idx], &seg[idx..]),
             None => (seg, ""),
         };
-        let prefix = first_line.trim();
-        if !decls.is_empty()
-            && !prefix.is_empty()
+        let prefix = first_line.trim_ascii();
+        if decls.last().is_some_and(|(_, trailing)| trailing.is_none())
             && prefix.starts_with("/*")
-            && prefix.ends_with("*/")
+            && has_only_comments(prefix)
         {
             decls.last_mut().unwrap().1 = Some(prefix);
-            let remainder = rest.trim();
+            let remainder = rest.trim_ascii();
             if !remainder.is_empty() {
                 decls.push((remainder, None));
             }
         } else {
-            let t = seg.trim();
+            let t = seg.trim_ascii();
             if !t.is_empty() {
                 decls.push((t, None));
             }
@@ -702,27 +798,41 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
             let mut decl = *decl;
             while decl.starts_with("/*") {
                 let (comment, rest) = decl.split_at(block_comment_end(decl, 0));
-                if rest.trim().is_empty() {
+                if rest.trim_ascii().is_empty() {
                     break;
                 }
                 write!(f, [text(comment), hard_line_break()]);
-                decl = rest.trim_start();
+                decl = rest.trim_ascii_start();
+            }
+            let breaks_address = decl.match_indices('(').any(|(at, _)| {
+                value::ends_with_url(&decl.as_bytes()[..at])
+                    && decl[at..].split(')').next().is_some_and(|address| address.contains('\n'))
+            });
+            let mut lines = decl;
+            if breaks_address {
+                write!(f, text(decl));
+                lines = "";
             }
             // Re-flow line by line (keeps interior comments in place)
-            for (j, line) in decl.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate() {
+            let mut open = 0_usize;
+            for (j, line) in
+                lines.lines().map(str::trim_ascii).filter(|l| !l.is_empty()).enumerate()
+            {
+                let is_inside = open > 0;
+                open = (open + line.matches('(').count()).saturating_sub(line.matches(')').count());
                 if j > 0 {
                     write!(f, hard_line_break());
                 }
                 // Normalize `prop : value` spacing on declaration lines:
                 // split at the first colon OUTSIDE comments, keep the prop side verbatim,
                 // re-space the value side tokens.
-                if let Some(colon) = find_colon_outside_comments(line) {
+                if let Some(colon) = find_colon(line).filter(|_| !is_inside) {
                     let (p, v) = line.split_at(colon);
                     let v = &v[1..];
-                    write!(f, [text(p.trim_end()), ":", space()]);
-                    let normalized = respace_value_tokens(v.trim());
-                    if normalized == v.trim() {
-                        write!(f, text(v.trim()));
+                    write!(f, [text(p.trim_ascii_end()), ":", space()]);
+                    let normalized = respace_value_tokens(v.trim_ascii());
+                    if normalized == v.trim_ascii() {
+                        write!(f, text(v.trim_ascii()));
                     } else {
                         write!(f, text(f.allocator().alloc_str(&normalized)));
                     }
@@ -731,7 +841,7 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
                 }
             }
             // A trailing comment-only segment gets no semicolon
-            if !(i + 1 == decls.len() && decl.starts_with("/*") && decl.ends_with("*/")) {
+            if !(i + 1 == decls.len() && has_only_comments(decl)) {
                 write!(f, ";");
             }
             if let Some(comment) = trailing {
@@ -740,6 +850,43 @@ fn write_custom_property_block<'a>(value_text: &'a str, f: &mut CssFormatter<'_,
         }
     });
     write!(f, ["{", indent(&body), hard_line_break(), "}"]);
+}
+
+fn has_only_comments(mut text: &str) -> bool {
+    while text.starts_with("/*") {
+        text = text[block_comment_end(text, 0)..].trim_ascii_start();
+    }
+    text.is_empty()
+}
+
+fn split_declarations(block: &str) -> Vec<&str> {
+    let mut declarations = Vec::new();
+    let mut start = 0;
+    let mut depth = 0_usize;
+    for (at, verbatim, run) in split_verbatim(block).scan(0, |end, (run, verbatim)| {
+        let at = *end;
+        *end += run.len();
+        Some((at, verbatim, run))
+    }) {
+        if verbatim {
+            continue;
+        }
+        let mut bytes = run.bytes().enumerate();
+        while let Some((offset, byte)) = bytes.next() {
+            match byte {
+                b'\\' => drop(bytes.next()),
+                b'(' => depth += 1,
+                b')' => depth = depth.saturating_sub(1),
+                b';' if depth == 0 => {
+                    declarations.push(&block[start..at + offset]);
+                    start = at + offset + 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    declarations.push(&block[start..]);
+    declarations
 }
 
 fn normalize_custom_property_braces(value: &str) -> String {
@@ -790,6 +937,14 @@ fn normalize_custom_property_braces(value: &str) -> String {
                 }
                 pending_space = false;
                 out.push(c);
+                if c == '(' && value::ends_with_url(&out.as_bytes()[..out.len() - 1]) {
+                    while let Some(inner) = chars.next_if(|&next| next != ')') {
+                        out.push(inner);
+                    }
+                }
+                if c == '\\' {
+                    out.extend(chars.next());
+                }
                 if c == '"' || c == '\'' {
                     copy_string(c, &mut chars, &mut out);
                 }
@@ -816,21 +971,41 @@ fn copy_string(
     }
 }
 
-/// First `:` outside `/* ... */` comments, or None.
-fn find_colon_outside_comments(line: &str) -> Option<usize> {
+/// First `:` outside comments, strings and parentheses, or None.
+fn find_colon(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
+    let mut depth = 0_usize;
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
             i = block_comment_end(line, i);
             continue;
         }
-        if bytes[i] == b':' {
-            return Some(i);
+        match bytes[i] {
+            b'"' | b'\'' => {
+                i = string_end(bytes, i);
+                continue;
+            }
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 => return Some(i),
+            _ => {}
         }
         i += 1;
     }
     None
+}
+
+fn string_end(bytes: &[u8], start: usize) -> usize {
+    let quote = bytes[start];
+    let mut at = start + 1;
+    if !matches!(quote, b'"' | b'\'') {
+        return at;
+    }
+    while at < bytes.len() && bytes[at] != quote {
+        at += if bytes[at] == b'\\' { 2 } else { 1 };
+    }
+    (at + 1).min(bytes.len())
 }
 
 /// Single spaces between value tokens and comments (`/* c */ #fff /* c */`).
@@ -852,7 +1027,9 @@ fn respace_value_tokens(v: &str) -> String {
                 && !bytes[i].is_ascii_whitespace()
                 && !(bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*'))
             {
-                i += 1;
+                let is_address = bytes[i] == b'(' && value::ends_with_url(&bytes[..i]);
+                let end = is_address.then(|| memchr::memchr(b')', &bytes[i..])).flatten();
+                i = end.map_or_else(|| string_end(bytes, i), |end| i + end);
             }
         }
         if last_was_token {

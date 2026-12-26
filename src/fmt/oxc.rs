@@ -11,6 +11,7 @@ use oxc_formatter::{
     JsFormatOptions, JsRoot, JsxMarkup, MarkdownInJsTemplate, ProgramLayout, ProgramSemicolons,
     Source, SourceType, StatementCheck,
 };
+use oxc_formatter_core::spec::{parse_front_matter, parse_page_front_matter};
 use oxc_formatter_core::{
     DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatContext, FormatDispatcher,
     FormatSession, Formatted, InputKind, Printed, SessionServices,
@@ -136,6 +137,13 @@ pub(crate) struct Settings {
     graphql: GraphqlFormatOptions,
     htmlish: HtmlishFormatOptions,
     embedded: bool,
+    lost_sign: Mutex<Option<LostSign>>,
+}
+
+#[derive(Debug)]
+struct LostSign {
+    error: String,
+    address: usize,
 }
 
 impl Settings {
@@ -165,7 +173,40 @@ impl Settings {
             graphql: options.graphql(core),
             htmlish: options.htmlish(core),
             embedded: options.embedded_formatting(),
+            lost_sign: Mutex::default(),
         }
+    }
+
+    fn swap_lost_sign(&self, lost: Option<LostSign>) -> Option<LostSign> {
+        let mut noted = self
+            .lost_sign
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut noted, lost)
+    }
+
+    pub(super) fn note_lost_sign(&self, error: &OxcDiagnostic, styles: &str) {
+        if oxc_formatter_css::is_lost_sign(error) {
+            let lost = LostSign {
+                error: error.to_string(),
+                address: styles.trim_start().as_ptr().addr(),
+            };
+            let first = self.swap_lost_sign(None).unwrap_or(lost);
+            drop(self.swap_lost_sign(Some(first)));
+        }
+    }
+
+    pub(super) fn refuse_lost_sign(&self, text: &str) -> Result<()> {
+        let Some(LostSign { error, address }) = self.swap_lost_sign(None) else {
+            return Ok(());
+        };
+        let before = address
+            .checked_sub(text.as_ptr().addr())
+            .and_then(|start| text.get(..start));
+        let line = before.map_or_else(String::new, |before| {
+            format!(" on line {}", before.matches('\n').count() + 1)
+        });
+        Err(anyhow!("in the styles{line}: {error}"))
     }
 
     pub(super) const fn css_options(&self, variant: CssVariant) -> CssFormatOptions {
@@ -211,7 +252,10 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
     settings.js.arrow_type_parameter_comma =
         matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
     settings.js_fragment.arrow_type_parameter_comma = settings.js.arrow_type_parameter_comma;
-    format_with(&Arc::new(settings), language, text)
+    let settings = Arc::new(settings);
+    let formatted = format_with(&settings, language, text)?;
+    settings.refuse_lost_sign(text)?;
+    Ok(formatted)
 }
 
 fn changes_meaning(settings: &Arc<Settings>, code: mdx::MdxCode, text: &str) -> bool {
@@ -276,8 +320,14 @@ fn format_mdx(settings: &Arc<Settings>, text: &str, markup: mdx::Markup) -> Resu
 }
 
 fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {
-    if text.trim().is_empty() {
-        return Ok(String::new());
+    let blank = |c: char| match language {
+        Language::Js(_) | Language::Mdx => c.is_whitespace(),
+        Language::Html(_) => c.is_ascii_whitespace() || c == '\u{feff}',
+        _ => c.is_ascii_whitespace(),
+    };
+    if text.trim_matches(blank).is_empty() {
+        let has_a_mark = matches!(language, Language::Html(_)) && text.starts_with('\u{feff}');
+        return Ok(if has_a_mark { "\u{feff}" } else { "" }.to_owned());
     }
     if matches!(language, Language::Html(HtmlishVariant::Astro))
         && let Some((above, rest)) = super::block::above_front(text)
@@ -325,8 +375,17 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
                 .and_then(print)
         }
         Language::Css(variant) => {
-            oxc_formatter_css::format_with_session(&session(), text, settings.css_options(variant))
+            let options = settings.css_options(variant);
+            let keeps_all = !options.sort_tailwindcss
+                && parse_front_matter(text.trim_start_matches('\u{feff}')).is_none();
+            oxc_formatter_css::format_with_session(&session(), text, options)
                 .and_then(print)
+                .and_then(|styles| {
+                    if keeps_all {
+                        oxc_formatter_css::keeps_signs(text, &styles)?;
+                    }
+                    Ok(styles)
+                })
         }
         Language::Yaml => format_yaml(&allocator, text, settings.yaml).and_then(print),
         Language::Markdown => {
@@ -345,7 +404,19 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
             text,
             settings.htmlish_options(variant),
         )
-        .and_then(print),
+        .and_then(print)
+        .and_then(|page| {
+            let has_front_matter =
+                |text: &str| parse_page_front_matter(text.trim_start_matches('\u{feff}')).is_some();
+            let is_page = variant != HtmlishVariant::Astro;
+            let printed = page.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+            if is_page && has_front_matter(printed) && !has_front_matter(text) {
+                return Err(OxcDiagnostic::error(
+                    "the text at the start would read as front matter",
+                ));
+            }
+            Ok(page)
+        }),
     };
     refused.into_result(text)?;
     let formatted = result.map_err(|error| anyhow!(describe(&error, text)))?;
@@ -562,22 +633,33 @@ fn js_ir<'a>(
     request: &DispatchRequest<'a, '_>,
     source_type: SourceType,
 ) -> Result<EmbeddedIr<'a>, EmbeddedError> {
+    let text = request.text;
     let (root, embedded_in) = js_root_of(request);
-    let options = if matches!(
+    let is_script = matches!(
         root,
         JsRoot::Program {
             layout: ProgramLayout::Bare,
             ..
         }
-    ) {
-        settings.js.clone()
+    );
+    let is_handler = request
+        .parent_context_as::<JsInHtmlEventHandler>()
+        .is_some();
+    if is_handler && holds_comment_mark(text) {
+        return Err(OxcDiagnostic::error("an HTML comment in an event handler").into());
+    }
+    let (source_type, options) = if is_script {
+        (source_type, &settings.js)
     } else {
-        settings.js_fragment.clone()
+        (
+            without_html_comments(source_type, text),
+            &settings.js_fragment,
+        )
     };
     let format = |source_type| {
         oxc_formatter::format_to_ir(
             session,
-            request.text,
+            text,
             source_type,
             options.clone(),
             root,
@@ -615,6 +697,30 @@ fn dispatch<'a>(
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
+    let in_script = request.parent_context_as::<HtmlInJsTemplate>().is_some()
+        || request
+            .parent_context_as::<MarkdownInJsTemplate>()
+            .is_some();
+    if !in_script {
+        return dispatch_part(settings, refused, broken, session, request);
+    }
+    let noted = settings.swap_lost_sign(None);
+    let response = dispatch_part(settings, refused, broken, session, request);
+    let lost = settings.swap_lost_sign(noted);
+    if lost.is_some() {
+        DispatchResponse::PreserveOriginal
+    } else {
+        response
+    }
+}
+
+fn dispatch_part<'a>(
+    settings: &Arc<Settings>,
+    refused: &Refused,
+    broken: Option<&BrokenBlocks>,
+    session: &FormatSession<'a>,
+    request: &DispatchRequest<'a, '_>,
+) -> DispatchResponse<'a> {
     let Some(language) = Language::embedded(request.language).filter(|language| match language {
         Language::Html(variant) => {
             let has_text_above = matches!(variant, HtmlishVariant::Astro)
@@ -626,7 +732,13 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
-    if is_too_deep(text, language.syntax())
+    let reads_as_page = matches!(language, Language::Html(_))
+        && ["---", "+++"]
+            .iter()
+            .any(|fence| text.trim_start().starts_with(fence))
+        && format_with(settings, language, text).is_err();
+    if reads_as_page
+        || is_too_deep(text, language.syntax())
         || breaks_template_tags(settings, request, language)
         || request
             .parent_context_as::<mdx::MdxCode>()
@@ -657,6 +769,7 @@ fn dispatch<'a>(
                 settings.css_options(variant),
                 embedded_in,
             )
+            .inspect_err(|error| settings.note_lost_sign(error, text))
             .map_err(Into::into)
         }
         Language::Yaml => {
@@ -723,6 +836,26 @@ fn dispatch<'a>(
             refused.note(&error, request.text);
             DispatchResponse::PreserveOriginal
         }
+    }
+}
+
+fn holds_comment_mark(code: &str) -> bool {
+    let starts_a_line = |at| {
+        let before = code.get(..at).unwrap_or_default();
+        let breaks = ['\n', '\r', '\u{2028}', '\u{2029}'];
+        let before = before.rsplit(breaks).next().unwrap_or_default().trim();
+        before.is_empty() || before.ends_with("*/")
+    };
+    code.contains('-')
+        && (code.contains("<!--")
+            || memchr::memmem::find_iter(code.as_bytes(), "-->").any(starts_a_line))
+}
+
+pub(super) fn without_html_comments(source_type: SourceType, code: &str) -> SourceType {
+    if holds_comment_mark(code) {
+        source_type.with_module(true)
+    } else {
+        source_type
     }
 }
 

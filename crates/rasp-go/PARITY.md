@@ -41,6 +41,8 @@ type I interface {
 
 gofmt moves the build line to the top of the file and joins the next line to the method: `m() error`.
 
+The same goes for a build constraint that has no effect where it stands, below the package clause or as a `// +build` line without an empty line below it: gofmt moves it to a place where it takes effect.
+
 1.4 million runs on random token sequences: no crash and no output that a second run changes.
 
 ### Behavior that is chosen, not copied

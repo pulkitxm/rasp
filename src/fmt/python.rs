@@ -31,6 +31,7 @@ pub(super) fn format(path: &Path, text: &str, options: &Options) -> Result<Strin
             QuoteStyle::Double
         })
         .with_line_ending(line_ending);
+    ruff::kept::accepted(text).map_err(|reason| anyhow!(reason))?;
     let printed = format_module_source(text, py).map_err(|e| anyhow!("{e}"))?;
-    Ok(printed.into_code())
+    ruff::kept::checked(text, printed.into_code()).map_err(|reason| anyhow!(reason))
 }

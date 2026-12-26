@@ -42,9 +42,10 @@ use crate::{
     CssFormatOptions, CssVariant,
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent},
     context::CssFormatContext,
-    format::to_span,
+    format::{to_span, unclosed},
     print::{
-        CssFormatter, block_comment_end, format_with, has_comments_between, is_glued, less,
+        CssFormatter, at_rule, block_comment_end, format_with, has_comments_between, is_glued,
+        less,
         operator::operator_gaps,
         pair::{Frame, write_pair},
         scss,
@@ -59,6 +60,9 @@ use crate::{
 /// Thin wrapper over [`format_trimmed_number`] with `keep_one_trailing_decimal_zero = false`,
 /// the CSS policy (`x.00000` → `x`, vs JS's `x.0`).
 pub(super) fn print_css_number(raw: &str) -> Cow<'_, str> {
+    if raw.ends_with(['e', 'E', '+', '-']) {
+        return Cow::Borrowed(raw);
+    }
     format_trimmed_number(raw, false)
 }
 
@@ -84,21 +88,52 @@ fn canonical_unit(lowercased: &str) -> Option<&'static str> {
     }
 }
 
+/// `s-.1` ends in a name and `5e+.1` in a unit, which a zero before the dot would change.
+fn continues_name(number: Span, source: SourceText<'_>) -> bool {
+    let raw = source.text_for(&number);
+    let before = &source.as_bytes()[..number.start as usize];
+    let is_name = |byte: &u8| *byte == b'_' || byte.is_ascii_alphanumeric() || !byte.is_ascii();
+    let name = if raw.starts_with('.') { before.strip_suffix(b"-") } else { Some(before) };
+    if raw.starts_with('.') && matches!(before, [.., b'e' | b'E', b'+'] | [.., b'.']) {
+        return true;
+    }
+    raw.trim_start_matches('-').starts_with('.')
+        && name.is_some_and(|name| name.last().is_some_and(is_name))
+}
+
 pub(super) fn write_number(number: &Number, f: &mut CssFormatter<'_, '_>) {
     let source = f.context().source_text();
     let raw = source.text_for(&to_span(number.span));
-    let printed = print_css_number(raw);
-    write!(f, text(arena_cow_str(&printed, f)));
-    let is_dot_division = matches!(f.options().variant, CssVariant::Less)
-        && raw.ends_with('.')
-        && source.as_str().as_bytes().get(number.span.end as usize) == Some(&b'/');
-    if is_dot_division {
+    let after = &source.as_bytes()[number.span.end as usize..];
+    let next = after.first();
+    if continues_name(to_span(number.span), source)
+        || matches!(after, [b'.', digit, ..] if digit.is_ascii_digit())
+    {
+        write!(f, text(raw));
+        return;
+    }
+    write!(f, text(arena_cow_str(&print_css_number(raw), f)));
+    let is_dot_division = matches!(f.options().variant, CssVariant::Less) && next == Some(&b'/');
+    if raw.ends_with('.') && (is_dot_division || next.is_some_and(|next| !next.is_ascii())) {
         write!(f, ".");
     }
 }
 
+/// A dot at the end stays before a unit: `1.x` is no `1x`, and `5e0e6` is no `5e6`.
+pub(super) fn print_unit_number<'a>(raw: &'a str, unit: &str) -> Cow<'a, str> {
+    let has_two_exponents = matches!(unit.as_bytes(), [b'e' | b'E', b'0'..=b'9' | b'-', ..])
+        && raw.contains(['e', 'E']);
+    if raw.ends_with('.') || has_two_exponents { Cow::Borrowed(raw) } else { print_css_number(raw) }
+}
+
 fn write_dimension<'a>(dimension: &Dimension<'a>, f: &mut CssFormatter<'_, 'a>) {
-    write_number(&dimension.value, f);
+    let source = f.context().source_text();
+    let number = source.text_for(&to_span(dimension.value.span));
+    if number.ends_with('.') || number.contains(['e', 'E']) {
+        write!(f, text(arena_cow_str(&print_unit_number(number, dimension.unit.name), f)));
+    } else {
+        write_number(&dimension.value, f);
+    }
     print_unit(without_escape_end(to_span(dimension.unit.span), f.context().source_text()), f);
 }
 
@@ -117,32 +152,67 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
     let span = to_span(tok.span);
     let bytes = source.as_str().as_bytes();
     let is_word_byte = |at: u32| {
-        bytes.get(at as usize).is_some_and(|b| b.is_ascii_alphanumeric() || b"._%".contains(b))
+        bytes
+            .get(at as usize)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || !b.is_ascii() || b"._%".contains(b))
     };
     match &tok.token {
         Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
-            if is_word_byte(tok.span.start.wrapping_sub(1)) || is_word_byte(tok.span.end) =>
+            if is_word_byte(tok.span.start.wrapping_sub(1))
+                || follows_name_start(tok.span.start, source)
+                || is_word_byte(tok.span.end)
+                || f.context().in_address().get() =>
         {
             write_verbatim_value(span, f);
         }
         Token::Number(_) => {
-            write!(f, text(arena_cow_str(&print_css_number(source.text_for(&span)), f)));
+            let raw = source.text_for(&span);
+            let printed =
+                if continues_name(span, source) { raw.into() } else { print_css_number(raw) };
+            write!(f, text(arena_cow_str(&printed, f)));
         }
         Token::Dimension(_) => {
             let dimension = tok.dimension(source.as_str()).unwrap();
-            write!(f, text(arena_cow_str(&print_css_number(dimension.value.raw), f)));
+            let raw = dimension.value.raw;
+            let printed = if continues_name(span, source) {
+                raw.into()
+            } else {
+                print_unit_number(raw, dimension.unit.raw)
+            };
+            write!(f, text(arena_cow_str(&printed, f)));
             let unit_start = span.end - u32::try_from(dimension.unit.raw.len()).unwrap();
             print_unit(without_escape_end(Span::new(unit_start, span.end), source), f);
         }
         Token::Percentage(_) => {
             let percentage = tok.percentage(source.as_str()).unwrap();
-            write!(f, text(arena_cow_str(&print_css_number(percentage.value.raw), f)));
-            write!(f, "%");
+            let raw = percentage.value.raw;
+            let printed =
+                if continues_name(span, source) { raw.into() } else { print_css_number(raw) };
+            write!(f, [text(arena_cow_str(&printed, f)), "%"]);
         }
         Token::Hash(_) => write_hash(&source.text_for(&span)[1..], f),
         Token::Str(_) => write_str_raw(source.text_for(&span), f),
-        _ => write_verbatim_value(span, f),
+        token => {
+            if matches!(token, Token::LParen(_)) {
+                let is_address = ends_with_url(&bytes[..span.start as usize]);
+                f.context().in_address().update(|is_in| is_in || is_address);
+            } else if matches!(token, Token::RParen(_)) {
+                f.context().in_address().set(false);
+            }
+            write_verbatim_value(span, f);
+        }
     }
+}
+
+pub(super) fn follows_name_start(start: u32, source: SourceText<'_>) -> bool {
+    let before = source.as_str().as_bytes().get(..start as usize).unwrap_or_default();
+    let Some(last) = before.last() else { return false };
+    matches!(last, b'@' | b'#' | b'$' | b'&' | b'.')
+        || source.as_str().as_bytes().get(start as usize) == Some(&b'.')
+            && (*last == b'_'
+                || last.is_ascii_alphanumeric()
+                || !last.is_ascii()
+                || before.ends_with(b"--"))
 }
 
 fn without_escape_end(word: Span, source: SourceText<'_>) -> &str {
@@ -217,7 +287,7 @@ pub(super) fn write_less_escaped_str<'a>(
         let source = f.context().source_text();
         let comments = f.context().comments().take_before(str_start);
         if comments.iter().any(|c| c.inline) {
-            write!(f, text(source.slice_range(tilde_end, str_start).trim_start()));
+            write!(f, text(source.slice_range(tilde_end, str_start).trim_ascii_start()));
         } else {
             for comment in comments {
                 write!(f, [text(source.text_for(&comment.span)), space()]);
@@ -379,11 +449,13 @@ pub(super) fn adjust_numbers_and_strings<'a>(
         // Word part `[$@]?[_a-z-￿][\w-￿-]*`; a number
         // glued to it (plus its unit) is left untouched; a hash `#[\w-]+` (`#1e0`) too.
         let word_start =
-            if (b == b'$' || b == b'@') && i + 1 < bytes.len() && is_word_start(bytes[i + 1]) {
+            if (b == b'$' || b == b'@') && i + 1 < bytes.len() && is_word_char(bytes[i + 1]) {
                 Some(i + 1)
             } else if b == b'#' && i + 1 < bytes.len() && is_word_char(bytes[i + 1]) {
                 // A hash token (`#1e0`, a hex color) is a word, never a number: `#1e0` != `#1`
                 Some(i + 1)
+            } else if b == b'\\' {
+                raw[i + 1..].chars().next().map(|escaped| i + 1 + escaped.len_utf8())
             } else if is_word_start(b) {
                 Some(i)
             } else {
@@ -433,7 +505,12 @@ pub(super) fn adjust_numbers_and_strings<'a>(
                 let lowered_unit = unit.cow_to_ascii_lowercase();
                 let canonical = canonical_unit(&lowered_unit);
                 if unit.is_empty() || lowered_unit == "n" || canonical.is_some() {
-                    let printed = print_css_number(number);
+                    let ends_word = bytes.get(unit_end).is_none_or(u8::is_ascii);
+                    let printed = if unit.is_empty() && ends_word {
+                        print_css_number(number)
+                    } else {
+                        print_unit_number(number, unit)
+                    };
                     changed |= matches!(printed, Cow::Owned(_));
                     out.push_str(&printed);
                     if !unit.is_empty() {
@@ -571,7 +648,7 @@ fn is_wide_keyword(value: &str) -> bool {
 
 pub(super) fn token_depth_delta(token: &Token<'_>) -> i32 {
     match token {
-        Token::LParen(_) | Token::LBracket(_) | Token::LBrace(_) => 1,
+        Token::LParen(_) | Token::LBracket(_) | Token::LBrace(_) | Token::HashLBrace(_) => 1,
         Token::RParen(_) | Token::RBracket(_) | Token::RBrace(_) => -1,
         _ => 0,
     }
@@ -593,6 +670,12 @@ pub(super) fn is_slash_spaced(
     right: oxc_css_parser::pos::Span,
 ) -> bool {
     !is_glued(left, slash) || !is_glued(slash, right)
+}
+
+pub(super) fn opens_comment(left_end: u32, right_start: u32, source: SourceText<'_>) -> bool {
+    left_end < right_start
+        && source.bytes_to(left_end).next() == Some(b'/')
+        && matches!(source.as_bytes().get(right_start as usize), Some(b'/' | b'*'))
 }
 
 pub(super) fn splits_glued_slash(
@@ -846,7 +929,7 @@ fn is_word_glued_number(values: &[ComponentValue<'_>], i: usize) -> bool {
         && is_number_or_token(&values[i])
         && (ends_in_word(&values[i - 1])
             || is_number_or_token(&values[i - 1])
-            || matches!(raw_token(&values[i - 1]), Some(Token::Ident(_))))
+            || matches!(raw_token(&values[i - 1]), Some(Token::Ident(_) | Token::Dot(_))))
         && is_glued(values[i - 1].span(), values[i].span())
 }
 
@@ -867,14 +950,38 @@ fn is_glued_call(
             ComponentValue::Dimension(dimension) => {
                 source.text_for(&to_span(dimension.unit.span)).contains('-')
             }
-            ComponentValue::SassVariable(_) | ComponentValue::HexColor(_) => true,
+            ComponentValue::SassVariable(_)
+            | ComponentValue::HexColor(_)
+            | ComponentValue::SassQualifiedName(_)
+            | ComponentValue::SassParentSelector(_) => true,
             _ => false,
         }
 }
 
+pub(super) fn subtracts_percentage(
+    values: &[ComponentValue<'_>],
+    i: usize,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    percentage_sign_gaps(values, i, ctx, source).is_some_and(|(_, after)| after)
+}
+
+pub(super) fn write_subtracted(value: &ComponentValue<'_>, f: &mut CssFormatter<'_, '_>) {
+    let span = to_span(value.span());
+    write_verbatim(Span::new(span.start, span.start + 1), f);
+    write!(f, space());
+    write_verbatim(Span::new(span.start + 1, span.end), f);
+}
+
 /// A number followed by a glued number: the head of a word run (`1.20` of `1.20.3`).
 fn is_glued_number_head(values: &[ComponentValue<'_>], i: usize) -> bool {
-    is_number_or_token(&values[i]) && i + 1 < values.len() && is_word_glued_number(values, i + 1)
+    is_number_or_token(&values[i])
+        && values.get(i + 1).is_some_and(|next| {
+            is_glued(values[i].span(), next.span())
+                && (is_number_or_token(leftmost_operand(next))
+                    || matches!(raw_token(next), Some(Token::Dot(_))))
+        })
 }
 
 fn is_number_or_token(value: &ComponentValue<'_>) -> bool {
@@ -922,16 +1029,58 @@ fn is_glued_minus(
                 if source.text_for(&to_span(dimension.unit.span)).starts_with('-'))
 }
 
-/// The gaps around the `+` that starts a percentage (`$a+50%`), which the parser reads as a sign
-fn plus_percentage_gaps(
+fn keeps_sign_after_comment(
     prev: &ComponentValue<'_>,
     curr: &ComponentValue<'_>,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    let start = curr.span().start;
+    let sign = source.as_str().as_bytes().get(start as usize);
+    matches!(sign, Some(b'+' | b'-'))
+        && (ctx.is_less && !is_less_keyword_minus(curr, source)
+            || ctx.adds_percentages
+                && matches!(leftmost_operand(curr), ComponentValue::Percentage(_)))
+        && raw_token(curr).is_none()
+        && raw_token(prev).is_none()
+        && !is_comma(prev)
+        && !is_solidus(prev)
+        && !is_less_keyword_minus(prev, source)
+        && is_sign_glued_after_comment(prev.span().end, Span::new(start, start + 1), source)
+}
+
+fn starts_comment(at: u32, source: SourceText<'_>) -> bool {
+    let rest = &source.as_bytes()[at as usize..];
+    rest.starts_with(b"/*") || rest.starts_with(b"//")
+}
+
+/// The gaps around the `+` that starts a percentage (`$a+50%`), which the parser reads as a sign
+fn percentage_sign_gaps(
+    values: &[ComponentValue<'_>],
+    i: usize,
+    ctx: ValueContext<'_>,
     source: SourceText<'_>,
 ) -> Option<(bool, bool)> {
-    let is_plus = matches!(curr, ComponentValue::Percentage(_))
+    let (prev, curr) = (&values[i - 1], &values[i]);
+    let sign = source.as_str().as_bytes().get(curr.span().start as usize);
+    if !matches!(sign, Some(b'+' | b'-')) || !(ctx.adds_percentages || ctx.is_less) {
+        return None;
+    }
+    let is_plus = ctx.adds_percentages
+        && matches!(curr, ComponentValue::Percentage(_))
         && source.text_for(&to_span(curr.span())).starts_with('+');
+    if !is_plus && keeps_sign_after_comment(prev, curr, ctx, source) {
+        return Some((true, !ctx.is_less));
+    }
     let before = !is_glued(prev.span(), curr.span());
-    is_plus.then(|| operator_gaps(prev, "+", curr, before, false, source))
+    let divides_nothing = values.get(i + 1).is_some_and(is_solidus)
+        && values.get(i + 2).is_none_or(|next| {
+            is_solidus(next) || matches!(next, ComponentValue::SassNestingDeclaration(_))
+        });
+    (is_plus && !divides_nothing).then(|| {
+        let after = starts_comment(prev.span().end, source);
+        operator_gaps(prev, "+", curr, before, after, source)
+    })
 }
 
 pub(super) fn function_name_text<'a>(func: &Function<'a>, source: SourceText<'a>) -> &'a str {
@@ -1049,6 +1198,18 @@ pub(super) fn write_declaration_value<'a>(
         return;
     }
 
+    let divides_nothing = f.options().variant == CssVariant::Scss
+        && values.len() > 1
+        && f.context().source_text().text_for(&to_span(values[values.len() - 1].span())) == "/";
+    if divides_nothing || holds_loose_address(values, f.context().source_text()) {
+        let start = to_span(values[0].span()).start;
+        write_verbatim(Span::new(start, values[values.len() - 1].span().end), f);
+        if let Some(bound) = ctx.tail_bound {
+            flush_trailing_value_comments(bound, f);
+        }
+        return;
+    }
+
     let groups = split_comma_groups(values);
 
     let keep_trailing_comma = groups.last().is_some_and(|(_, comma)| comma.is_some())
@@ -1076,6 +1237,51 @@ pub(super) fn write_declaration_value<'a>(
             || has_comments);
 
     write_value_groups(&groups, ctx, force_hard_line, keep_trailing_comma, f);
+}
+
+pub(super) fn breaks_in_loose_address(
+    values: &[ComponentValue<'_>],
+    source: SourceText<'_>,
+) -> bool {
+    values.iter().any(|value| {
+        let start = value.span().start as usize;
+        matches!(raw_token(value), Some(Token::LParen(_)))
+            && opens_loose_address(start, source)
+            && source.as_bytes()[start..values[values.len() - 1].span().end as usize]
+                .contains(&b'\n')
+    })
+}
+
+fn holds_loose_address(values: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
+    values.iter().any(|value| {
+        matches!(raw_token(value), Some(Token::LParen(_)))
+            && opens_loose_address(value.span().start as usize, source)
+    })
+}
+
+fn holds_spaced_address(values: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
+    values.iter().any(|value| {
+        let (before, after) = source.as_bytes().split_at(value.span().start as usize);
+        matches!(raw_token(value), Some(Token::LParen(_)))
+            && ends_with_url(before)
+            && !after[1..].trim_ascii_start().starts_with(b"\"")
+            && !after[1..].trim_ascii_start().starts_with(b"'")
+            && after.iter().take_while(|&&byte| byte != b')').any(|byte| b":;,{".contains(byte))
+    })
+}
+
+/// Whether `url(` opens no address the parser knows (`url(*a)()`), which makes its parts loose tokens.
+pub(super) fn opens_loose_address(paren: usize, source: SourceText<'_>) -> bool {
+    let (before, after) = source.as_bytes().split_at(paren);
+    ends_with_url(before)
+        && after[1..]
+            .iter()
+            .take_while(|&&byte| byte != b')')
+            .any(|byte| byte.is_ascii() && !byte.is_ascii_alphanumeric() && !b"-_./".contains(byte))
+}
+
+pub(super) fn ends_with_url(before: &[u8]) -> bool {
+    before.len() >= 3 && before[before.len() - 3..].eq_ignore_ascii_case(b"url")
 }
 
 fn write_last_comma_group<'a>(
@@ -1263,6 +1469,10 @@ pub(super) fn flush_glued_comments(prev_end: u32, upper_bound: u32, f: &mut CssF
     flush_trailing_comments_while(prev_end, upper_bound, f, |prev_end, comment, source| {
         source.all_bytes_match(prev_end, comment.span.start, |b| matches!(b, b' ' | b'\t'))
     });
+}
+
+pub(super) fn flush_comments_before(upper_bound: u32, f: &mut CssFormatter<'_, '_>) {
+    flush_trailing_comments_while(0, upper_bound, f, |_, _, _| true);
 }
 
 /// A word with the comments around it: own-line ones before it lead it (`flush_value_comments`),
@@ -1533,12 +1743,12 @@ pub(super) fn write_text_with_leading_comments(span: Span, f: &mut CssFormatter<
 /// its leading comments are flushed as usual,
 /// and the ones inside the slice are claimed so the terminator-tail pass does not print them again.
 pub(super) fn write_verbatim_value(span: Span, f: &mut CssFormatter<'_, '_>) {
-    flush_value_comments(span.start, f);
     write_verbatim(span, f);
 }
 
 /// `span` printed as its source text, the comments inside it with it ([`claim_comments_in`]).
 pub(super) fn write_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) {
+    flush_value_comments(span.start, f);
     let source = f.context().source_text();
     write!(f, text(source.text_for(&span)));
     claim_comments_in(span, f);
@@ -1605,7 +1815,8 @@ pub(super) fn write_important_annotation(
     important: &ImportantAnnotation<'_>,
     f: &mut CssFormatter<'_, '_>,
 ) {
-    write!(f, "!important");
+    let name = f.context().source_text().text_for(&to_span(important.ident.span));
+    write!(f, ["!", text(if name.contains('\\') { name } else { "important" })]);
     if f.context().comments().peek().is_some_and(|c| c.span.start >= important.span.start) {
         flush_trailing_value_comments(important.ident.span.start, f);
     }
@@ -1950,30 +2161,56 @@ pub(super) fn write_led_comma_group<'a>(
                     {
                         // A prefix token hugs it, as it hugs an element (AGENTS.md "Comment placement")
                         let prev = &run[j - 1];
-                        if !is_raw_opener(prev) && !is_glued_less_keyword_minus(prev, source) {
-                            write!(f, space());
+                        if ctx.is_less && keeps_sign_after_comment(prev, v, ctx, source) {
+                            for (k, &comment) in f
+                                .context()
+                                .comments()
+                                .take_before(v.span().start)
+                                .iter()
+                                .enumerate()
+                            {
+                                if k > 0 || sep != Some(Separator::Space) {
+                                    write!(f, " ");
+                                }
+                                write!(
+                                    f,
+                                    FormatCommentBeforeContent::new(
+                                        comment,
+                                        BlockCommentAfter::None
+                                    )
+                                );
+                            }
+                        } else {
+                            if !is_raw_opener(prev) && !is_glued_less_keyword_minus(prev, source) {
+                                write!(f, space());
+                            }
+                            flush_value_comments(v.span().start, f);
                         }
-                        flush_value_comments(v.span().start, f);
+                    }
+                    if run_start + j > 0 && subtracts_percentage(values, run_start + j, ctx, source)
+                    {
+                        let ComponentValue::Percentage(percentage) = v else {
+                            write_subtracted(v, f);
+                            continue;
+                        };
+                        let raw = source.text_for(&to_span(percentage.value.span));
+                        write!(f, [text(&raw[..1]), space()]);
+                        if is_glued_number_head(values, run_start + j) {
+                            write!(f, text(&raw[1..]));
+                        } else {
+                            write!(f, text(arena_cow_str(&print_css_number(&raw[1..]), f)));
+                        }
+                        write!(f, "%");
+                        continue;
                     }
                     // A word continuation or a glued number head prints raw, not normalized
                     // (`sandstone.10`, `[0.50]`, `1.20.3` must survive as-is).
                     if is_word_continuation
+                        || (is_number_ish(v) && follows_name_start(v.span().start, source))
                         || is_glued_number_head(values, run_start + j)
                         || is_glued_hash_head(values, run_start + j, ctx, source)
                     {
                         write_verbatim(to_span(v.span()), f);
-                        continue;
-                    }
-                    if ctx.adds_percentages
-                        && run_start + j > 0
-                        && let ComponentValue::Percentage(percentage) = v
-                        && let Some((_, true)) =
-                            plus_percentage_gaps(&values[run_start + j - 1], v, source)
-                    {
-                        let raw = source.text_for(&to_span(percentage.value.span));
-                        write!(f, ["+", space()]);
-                        write!(f, text(arena_cow_str(&print_css_number(&raw[1..]), f)));
-                        write!(f, "%");
                         continue;
                     }
                     write_component_value(v, ctx, f);
@@ -2152,8 +2389,15 @@ fn is_less_keyword_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> 
 /// less.js reads a `-` with a space before it and none after it as no operator, a comment counting as no space,
 /// so the glue is the value's: `1 -/* c */ 2` stays as written, never `1 - /* c */ 2` (`-1`).
 fn is_glued_less_keyword_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
-    is_less_keyword_minus(value, source)
-        && source.as_bytes()[value.span().end as usize..].starts_with(b"/*")
+    is_less_keyword_minus(value, source) && is_no_less_operator(to_span(value.span()), source)
+}
+
+/// less.js reads a sign with whitespace before it and a comment right after it as no operator.
+fn is_no_less_operator(sign: Span, source: SourceText<'_>) -> bool {
+    let bytes = source.as_bytes();
+    let after = &bytes[sign.end as usize..];
+    bytes[..sign.start as usize].last().is_some_and(u8::is_ascii_whitespace)
+        && (after.starts_with(b"/*") || after.starts_with(b"//"))
 }
 
 /// Whether the `+` / `-` at `op`, after an operand ending at `operand_end`, is glued to a comment before it
@@ -2198,7 +2442,14 @@ fn separator_between(
     ctx: ValueContext<'_>,
     source: SourceText<'_>,
 ) -> Separator {
-    let sep = base_separator(values, i, ctx, source);
+    let sep = match base_separator(values, i, ctx, source) {
+        Separator::Tight | Separator::Word | Separator::SoftBreak
+            if opens_comment(to_span(values[i - 1].span()).end, values[i].span().start, source) =>
+        {
+            Separator::Space
+        }
+        sep => sep,
+    };
     // Grid: preserve source line structure:
     // Prettier emits a hardline where the source breaks and a PLAIN SPACE otherwise
     // (never re-wraps a single-line grid value, however long).
@@ -2226,9 +2477,10 @@ fn base_separator(
     let curr = &values[i];
     // `hasEmptyRawBefore(iNextNode)`
     let gap_empty = is_glued(prev.span(), curr.span());
-    if ctx.adds_percentages
-        && let Some((before, _)) = plus_percentage_gaps(prev, curr, source)
-    {
+    if gap_empty && matches!(raw_token(rightmost_operand(prev)), Some(Token::Dot(_))) {
+        return Separator::Tight;
+    }
+    if let Some((before, _)) = percentage_sign_gaps(values, i, ctx, source) {
         return if before { Separator::Space } else { Separator::Tight };
     }
     if let Some(sep) = slash_separator(values, i, ctx, source, is_solidus) {
@@ -2239,22 +2491,9 @@ fn base_separator(
     }
 
     // Less lookups: `@var [@result]` loses the gap (`var [@lookup]` rule).
-    // A `[...]` continues a lookup chain only when the chain HEAD is a Less value (`@config[@key][@key2]`);
+    // A `[@...]` continues a lookup chain only when the chain HEAD is a Less value (`@config[@key][@key2]`);
     // bracket runs without one are NOT lookups (CSS grid line names: `[row1-end]` newline `[row2-start]` stays two values).
-    if matches!(curr, ComponentValue::BracketBlock(_))
-        && values[..i]
-            .iter()
-            .rev()
-            .find(|v| !matches!(v, ComponentValue::BracketBlock(_)))
-            .is_some_and(|head| {
-                matches!(
-                    head,
-                    ComponentValue::LessVariable(_)
-                        | ComponentValue::LessNamespaceValue(_)
-                        | ComponentValue::LessMixinCall(_)
-                )
-            })
-    {
+    if continues_lookup(values, i, source) {
         return Separator::Tight;
     }
 
@@ -2355,6 +2594,15 @@ fn base_separator(
         return if is_plain_word(curr) { Separator::Word } else { Separator::Tight };
     }
 
+    if gap_empty
+        && source.text_for(&to_span(curr.span())).starts_with('.')
+        && is_number_or_token(first_operand(curr))
+        && (matches!(raw_token(prev), Some(Token::Dot(_)))
+            || is_number_ish(rightmost_operand(prev)))
+    {
+        return Separator::Word;
+    }
+
     // A word-glued number is part of ONE postcss word (`sandstone.10`); see `is_word_glued_number`.
     if gap_empty && is_word_glued_number(values, i) {
         return Separator::Word;
@@ -2389,7 +2637,9 @@ fn base_separator(
                 )
             )
         };
-        if gap_empty && (interpolated(prev) || interpolated(curr)) {
+        if gap_empty
+            && (interpolated(rightmost_operand(prev)) || interpolated(leftmost_operand(curr)))
+        {
             return Separator::Tight;
         }
     }
@@ -2410,6 +2660,60 @@ fn base_separator(
     Separator::Line
 }
 
+fn is_lookup(value: &ComponentValue<'_>) -> bool {
+    matches!(
+        value,
+        ComponentValue::BracketBlock(bracket)
+            if matches!(
+                bracket.value,
+                [ComponentValue::LessVariable(_) | ComponentValue::LessVariableVariable(_)]
+            )
+    )
+}
+
+fn is_lookup_key(value: &ComponentValue<'_>) -> bool {
+    is_lookup(value)
+        || matches!(
+            value,
+            ComponentValue::BracketBlock(bracket)
+                if matches!(bracket.value, [ComponentValue::InterpolableIdent(_)])
+        )
+}
+
+fn continues_lookup(values: &[ComponentValue<'_>], at: usize, source: SourceText<'_>) -> bool {
+    let joins = |index: usize| {
+        let (before, value) = (&values[index - 1], &values[index]);
+        let is_padded = || {
+            is_lookup_key(before)
+                && source
+                    .text_for(&to_span(value.span()))
+                    .chars()
+                    .nth(1)
+                    .is_some_and(char::is_whitespace)
+        };
+        is_lookup(value)
+            || (is_lookup_key(value) && (is_glued(before.span(), value.span()) || is_padded()))
+    };
+    if at == 0 || !matches!(values[at], ComponentValue::BracketBlock(_)) || !joins(at) {
+        return false;
+    }
+    let mut first = at;
+    while first > 1 && joins(first - 1) {
+        first -= 1;
+    }
+    let follows_value = matches!(
+        values[first - 1],
+        ComponentValue::LessVariable(_)
+            | ComponentValue::LessNamespaceValue(_)
+            | ComponentValue::LessMixinCall(_)
+    );
+    follows_value
+        && values[at..]
+            .iter()
+            .take_while(|value| matches!(value, ComponentValue::BracketBlock(_)))
+            .all(is_lookup_key)
+}
+
 fn is_plain_word(value: &ComponentValue<'_>) -> bool {
     is_number_ish(value)
         || matches!(
@@ -2426,6 +2730,7 @@ fn is_plain_word(value: &ComponentValue<'_>) -> bool {
 }
 
 fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool {
+    let prev = rightmost_operand(prev);
     let is_dollar_variable = |value: &ComponentValue<'_>| {
         matches!(
             value,
@@ -2579,6 +2884,9 @@ pub(super) fn write_component_value<'a>(
         }
         ComponentValue::SassMap(map) => scss::write_sass_map(map, ctx, f),
         ComponentValue::SassList(list) => scss::write_sass_list(list, ctx, f),
+        ComponentValue::SassParenthesizedExpression(paren) if scss::repeats_comma(&paren.expr) => {
+            write_verbatim(to_span(paren.span()), f);
+        }
         ComponentValue::SassParenthesizedExpression(paren) => {
             // `$var: ((a, b), (c, d))` / map item values: one item per line.
             // ONLY a comma-separated list takes this break:
@@ -2936,7 +3244,8 @@ fn binary_gaps<'a>(
     let glued_before = left.span().end == operator.start && !ends_with_space(left, source);
     if source.text_for(&operator) == "/" && glued_before {
         if is_font_slash(left, ctx, source) {
-            return (false, false);
+            let gap = source.slice_range(operator.end, right.span().start);
+            return (false, !gap.trim_ascii().is_empty());
         }
         if operator.end == right.span().start {
             if keeps_word(left, right, source) && is_in_glued_word(parts, k) {
@@ -2960,9 +3269,14 @@ pub(super) fn sass_operator_gaps<'a>(
     source: SourceText<'a>,
 ) -> (bool, bool) {
     let before = left.span().end != operator.start || ends_with_space(left, source);
+    let sign = source.text_for(&operator);
     let after = operator.end != right.span().start
-        || is_sign_glued_after_comment(left.span().end, operator, source);
-    operator_gaps(left, source.text_for(&operator), right, before, after, source)
+        || matches!(sign, "+" | "-")
+            && !source.slice_range(left.span().end, operator.start).trim_ascii().is_empty();
+    let (before, after) = operator_gaps(left, sign, right, before, after, source);
+    let divides_before_comment = sign == "/"
+        && !source.slice_range(operator.end, right.span().start).trim_ascii().is_empty();
+    (before, after || divides_before_comment)
 }
 
 fn is_logical(op: &SassBinaryOperator) -> bool {
@@ -2992,6 +3306,7 @@ fn rightmost_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValu
 fn leftmost_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValue<'a> {
     match value {
         ComponentValue::Calc(calc) => leftmost_operand(&calc.left),
+        ComponentValue::LessBinaryOperation(operation) => leftmost_operand(&operation.left),
         ComponentValue::SassBinaryExpression(binary) => leftmost_operand(&binary.left),
         _ => value,
     }
@@ -3238,11 +3553,35 @@ fn write_less_binary_operation<'a>(
             LessOperationOperatorKind::Plus => left_operand.is_some_and(is_func_like),
         };
         // A `+` / `-` glued after a comment, an operator, takes a space after it (`1 /* c */ - 2`)
-        let after = forced
-            || source_after
-            || is_sign_glued_after_comment(op.left.span().end, to_span(op.op.span), source);
-        out.push_op(op.op.span, forced || source_before, false, after);
+        if matches!(op.op.kind, LessOperationOperatorKind::Plus | LessOperationOperatorKind::Minus)
+            && is_no_less_operator(to_span(op.op.span), source)
+        {
+            out.push_op(op.op.span, true, false, false);
+            push_operand(&op.right, ctx, source, out);
+            return;
+        }
+        let is_glued_to_comment =
+            is_sign_glued_after_comment(op.left.span().end, to_span(op.op.span), source);
+        let keeps_glue = is_glued_to_comment && !source_after && !subtracts(&op.left);
+        let after = forced || source_after || is_glued_to_comment && !keeps_glue;
+        out.push_op(op.op.span, forced || source_before, keeps_glue, after);
         push_operand(&op.right, ctx, source, out);
+    }
+
+    fn subtracts(left: &ComponentValue<'_>) -> bool {
+        matches!(
+            rightmost_operand(left),
+            ComponentValue::Number(_)
+                | ComponentValue::Dimension(_)
+                | ComponentValue::Percentage(_)
+                | ComponentValue::HexColor(_)
+                | ComponentValue::Function(_)
+                | ComponentValue::LessVariable(_)
+                | ComponentValue::LessVariableVariable(_)
+                | ComponentValue::LessPropertyVariable(_)
+                | ComponentValue::LessNamespaceValue(_)
+                | ComponentValue::LessParenthesizedOperation(_)
+        )
     }
 
     /// postcss-values-parser's `atword`: `@var`, `@@var`, `$prop` and lookups (`@config[key]`)
@@ -3299,6 +3638,29 @@ fn write_parenthesized<'a>(
 
 /// Function call: `name(` + args + `)`.
 /// Mirrors `value-func` + `value-paren_group` with parens.
+fn closes_unopened(text: &str) -> bool {
+    text.find('}').is_some_and(|close| !text[..close].contains('{'))
+}
+
+fn has_loose_address(call: &str, variant: CssVariant) -> bool {
+    let address = call.split_once('(').map_or(call, |(_, address)| address).trim_ascii_start();
+    let is_computed = match variant {
+        CssVariant::Css => false,
+        CssVariant::Scss => address.starts_with('$'),
+        CssVariant::Less => address.contains('@'),
+    };
+    let is_quoted = address.starts_with(['"', '\'']);
+    if variant == CssVariant::Scss && address.starts_with("//")
+        || variant == CssVariant::Css && !is_quoted && address.contains("/*")
+        || address.starts_with("/*")
+        || address.starts_with([':', ';', '+', '*', '%', '{', '}'])
+        || closes_unopened(address)
+    {
+        return true;
+    }
+    !is_computed && !address.contains(['"', '\'', '('])
+}
+
 pub(super) fn write_function<'a>(
     func: &Function<'a>,
     ctx: ValueContext<'a>,
@@ -3306,10 +3668,32 @@ pub(super) fn write_function<'a>(
 ) {
     let name_text = function_name_text(func, f.context().source_text());
     let name_span = to_span(func.name.span());
+    let is_apart = f.context().source_text().as_bytes().get(name_span.end as usize) != Some(&b'(');
+    let is_url = name_text.eq_ignore_ascii_case("url");
+    let is_open = |arg| matches!(raw_token(arg), Some(Token::StrTemplate(_)));
+    let has_open_string = func.args.iter().any(is_open);
+    let spaces_address = holds_spaced_address(func.args, f.context().source_text());
+    let open = (is_url || has_open_string)
+        .then(|| {
+            let call = f.context().source_text().text_for(&to_span(func.span()));
+            unclosed(call, f.options().variant)
+        })
+        .flatten();
+    if let Some((at, "interpolation")) = open {
+        f.context().open_interpolation().set(Some(func.span().start as usize + at));
+    }
+    if open.is_some() || has_open_string || spaces_address || (is_url && is_apart) {
+        write_verbatim(to_span(func.span()), f);
+        return;
+    }
     // An interpolated name (`foo#{/* c */ $x}(...)`) prints its comments as written
     write_verbatim(name_span, f);
 
-    if func.args.is_empty() {
+    let is_loose = |f: &CssFormatter<'_, 'a>| {
+        let call = f.context().source_text().text_for(&to_span(func.span()));
+        has_loose_address(call, f.options().variant)
+    };
+    if func.args.is_empty() && !(is_url && is_loose(f)) {
         write!(f, "(");
         // The comments are the body, glued (`f(/* c */)`, as Prettier)
         let r_paren = func.span().end.saturating_sub(1);
@@ -3323,6 +3707,44 @@ pub(super) fn write_function<'a>(
     // no break opportunities of their own (Prettier's `isURLFunctionNode`).
     if name_text.eq_ignore_ascii_case("url") {
         write!(f, "(");
+        let source = f.context().source_text();
+        let holds_sign = func.args.iter().any(|arg| {
+            is_solidus(arg)
+                || matches!(
+                    raw_token(arg),
+                    Some(
+                        Token::Asterisk(_)
+                            | Token::Solidus(_)
+                            | Token::Plus(_)
+                            | Token::Percent(_)
+                            | Token::Colon(_)
+                            | Token::Semicolon(_)
+                            | Token::LBrace(_)
+                            | Token::RBrace(_)
+                    )
+                )
+        });
+        if holds_sign || is_loose(f) {
+            let start = name_span.end + 1;
+            let inner = source.slice_range(start, func.span().end.saturating_sub(1));
+            let start =
+                start + u32::try_from(inner.len() - inner.trim_ascii_start().len()).unwrap();
+            let span =
+                Span::sized(start, u32::try_from(at_rule::trim_prelude(inner).len()).unwrap());
+            let ends_in_comment = f
+                .context()
+                .comments()
+                .iter_before(span.end)
+                .last()
+                .is_some_and(|comment| comment.inline && comment.span.end == span.end);
+            write!(f, text(source.text_for(&span)));
+            claim_comments_in(span, f);
+            if ends_in_comment {
+                write!(f, hard_line_break());
+            }
+            write!(f, ")");
+            return;
+        }
         // Single plain argument: verbatim (matches the `Url` node path)
         if let [([arg], _)] = groups.as_slice()
             && matches!(
@@ -3340,6 +3762,9 @@ pub(super) fn write_function<'a>(
                     write_group_comma(comma, f);
                     write!(f, " ");
                 }
+            }
+            if func.args.last().is_some_and(is_comma) {
+                write!(f, ",");
             }
             // The comments before the `)` stay inside it
             flush_trailing_value_comments(func.span().end.saturating_sub(1), f);
@@ -3548,6 +3973,10 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
         // Quoted url with interpolation: requote the outer quotes only
         Some(UrlValue::Str(istr)) => {
             write_requoted_verbatim(to_span(istr.span()), f);
+            for modifier in url.modifiers {
+                write!(f, " ");
+                write_verbatim_value(to_span(modifier.span()), f);
+            }
             flush_trailing_value_comments(url.span.end - 1, f);
         }
         Some(UrlValue::LessEscapedStr(escaped)) => write_less_escaped_str(escaped, f),
@@ -3568,6 +3997,9 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
                     // Prettier keeps the raw url contents verbatim.
                     if matches!(f.options().variant, crate::options::CssVariant::Scss)
                         && ![" ", "/+", "+/"].iter().any(|kept| trimmed.contains(kept))
+                        && (trimmed.starts_with('$') || trimmed.contains(['"', '\'']))
+                        && !closes_unopened(trimmed)
+                        && !trimmed.ends_with('+')
                         && let Some(spaced) = spaced_concatenation(trimmed)
                     {
                         write!(f, text(f.allocator().alloc_str(&spaced)));
@@ -3589,7 +4021,8 @@ fn spaced_concatenation(url: &str) -> Option<String> {
     let mut quote = None;
     let mut is_expression = false;
     let mut previous = ' ';
-    for c in url.chars() {
+    let mut names_all = true;
+    for (at, c) in url.char_indices() {
         let is_code = depth == 0 && quote.is_none();
         match c {
             '{' if previous == '#' || depth > 0 => depth += 1,
@@ -3599,17 +4032,22 @@ fn spaced_concatenation(url: &str) -> Option<String> {
                 Some(open) if open == c => quote = None,
                 Some(_) => {}
             },
-            '$' if is_code => is_expression = true,
+            '$' if is_code => {
+                is_expression = true;
+                names_all &=
+                    url[at + 1..].starts_with(|c: char| c.is_alphanumeric() || "-_".contains(c));
+            }
             _ => {}
         }
         if c == '+' && is_code {
+            names_all &= previous.is_alphanumeric() || "-_.)}\"'%".contains(previous);
             spaced.push_str(" + ");
         } else {
             spaced.push(c);
         }
         previous = c;
     }
-    (is_expression && spaced.len() > url.len()).then_some(spaced)
+    (is_expression && names_all && spaced.len() > url.len()).then_some(spaced)
 }
 
 pub(super) fn is_compound_argument(values: &[ComponentValue<'_>]) -> bool {

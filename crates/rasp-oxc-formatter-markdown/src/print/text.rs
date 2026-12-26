@@ -146,6 +146,10 @@ fn escapes_trailing_backslash(word: &str, cx: &TextContext<'_>) -> bool {
     (cx.before_soft_break || cx.last_of_delimiter.is_some()) && ends_with_unescaped_backslash(word)
 }
 
+fn split_whitespace_len(text: &str) -> usize {
+    text.bytes().take_while(|byte| is_split_whitespace(char::from(*byte))).count()
+}
+
 /// Splits `raw` into words and whitespace and pushes them, in one pass.
 fn push_words<'a>(
     raw: &'a str,
@@ -164,12 +168,12 @@ fn push_words<'a>(
     let mut prev_word: Option<&'a str> = None;
     loop {
         // Whitespace before the next word (leading, or the run after the previous word).
-        let after_ws = rest.trim_start_matches(is_split_whitespace);
-        let ws = &rest[..rest.len() - after_ws.len()];
+        let (ws, after_ws) = rest.split_at(split_whitespace_len(rest));
         rest = after_ws;
-        let word_end = rest.find(is_split_whitespace).unwrap_or(rest.len());
+        let is_split = |byte: u8| is_split_whitespace(char::from(byte));
+        let word_end = rest.bytes().position(is_split).unwrap_or(rest.len());
         let (word, tail) = rest.split_at(word_end);
-        let is_last = tail.trim_start_matches(is_split_whitespace).is_empty();
+        let is_last = split_whitespace_len(tail) == tail.len();
         if !ws.is_empty() {
             let next = if word.is_empty() {
                 cx.next_word
@@ -203,7 +207,13 @@ fn push_words<'a>(
             break;
         }
         prev_word = Some(word);
-        let printed: Cow<'a, str> = if in_delimiter {
+        let printed: Cow<'a, str> = if is_first
+            && is_last
+            && !leading_ws
+            && escapes_fake_setext(word, &cx, f.options().prose_wrap)
+        {
+            Cow::Owned(format!("\\{word}"))
+        } else if in_delimiter {
             let prev = if is_first { edge_prev } else { Some(' ') };
             let next = if is_last { edge_next } else { Some(' ') };
             // A leading marker character would merge with the opening marker (`**foo*`)
@@ -215,12 +225,6 @@ fn push_words<'a>(
             } else {
                 print_delimited_word(word, escape_leading, autolink_stretch, prev, next)
             }
-        } else if is_first
-            && is_last
-            && !leading_ws
-            && escapes_fake_setext(word, &cx, f.options().prose_wrap)
-        {
-            Cow::Owned(format!("\\{word}"))
         } else {
             Cow::Borrowed(word)
         };

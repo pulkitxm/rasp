@@ -403,6 +403,29 @@ rasp prints the source.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
+## Markdown: a template tag over several lines stays as written
+
+A shortcode or tag that opens on one line and closes on a later one (`{{< … >}}`, `{{% … %}}`, `{% … %}` or `{{ … }}`) stays as written. Inside a list item it moves with its item; there, a `{% … %}` or `{{ … }}` with a line that starts with a list marker is formatted as in Prettier. Prettier 3.10.3 reads its lines as Markdown: it removes their indent, and takes a line that starts with `>}}` for a quote, which breaks the tag.
+
+With the source:
+
+```text
+{{< figure
+    src="a.png"
+>}}
+```
+
+rasp changes nothing. Prettier prints:
+
+```text
+{{< figure
+src="a.png"
+
+> }}
+```
+
+A tag that never closes, or a `{{` or `{%` with an empty line before its end, is text like any other. A backquote or `~` inside a tag also makes it text.
+
 ## Markdown: indented text below a template tag stays indented
 
 In documentation built with Liquid, Jekyll or a similar template language, a line such as `{% data steps.open_settings %}` stands for list items that are inserted when the page is built. A paragraph, picture, code block or list below it that is indented by two or three spaces then belongs to the last of these items. Prettier 3.10.3 does not know that, removes the indent, and the page shows the text outside the list, which also restarts the numbers.
@@ -1448,9 +1471,42 @@ result.should
 - A comment such as `# encoding: iso-8859-1` that becomes active because an empty line above it would go away leaves the file as it is. The line ends after `__END__` stay as they are, since the program can read them.
 - When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
 
+## HTML: elements that end an svg keep their spaces
+
+```text
+<svg><b> a </b></svg>
+<svg><pre>  a  b </pre></svg>
+```
+
+A browser ends an `<svg>` at a `<b>`, a `<pre>`, a `<p>` or another of the HTML elements the standard lists, so they and what follows them are normal page content and their spaces show. Prettier 3.10.3 treats them as drawings and prints `<b>a</b>` and `<pre>a b</pre>`. rasp keeps the spaces, also in Astro files, where prettier-plugin-astro 1.1.2 drops those of the `<b>`.
+
+## HTML: dashes that would become front matter are refused
+
+```text
+---<div></div>---<html>
+```
+
+Here the dashes are text. Prettier 3.10.3 puts each `---` on a line of its own, and its next run reads the lines between them as front matter. rasp names the file and leaves it as it is.
+
+## HTML: a script whose end tag is cut short is refused
+
+```html
+<script></script</script>
+```
+
+To a browser the first `</script` is a part of the script, since no space, `/` or `>` follows it. Prettier 3.10.3 starts a new line behind it, and then it ends the script. rasp names the file and leaves it as it is.
+
+## HTML: an end tag of an iframe inside a tag that would change is refused
+
+```text
+<iframe><p id=a title="</iframe>"></p></iframe>
+```
+
+A browser ends the iframe at the first `</iframe`, also in the value of an attribute, so `<p id=a title="` is its text. Prettier 3.10.3 reads the content of an iframe as markup, and adds quotes to that text. rasp names the tag and leaves the file as it is when the text would change. When only spaces and line breaks differ, it formats the page.
+
 ## HTML: the ends of a conditional comment stay in one piece
 
-Outlook and old versions of Internet Explorer read the text between `<!--[if gte mso 9]>` and `<![endif]-->`. When no space stands next to these marks, Prettier 3.10.3 breaks the lines inside them, so `<!` and `[endif]-->` land on two lines and Outlook does not find the end. rasp breaks the line on the inner side of the mark. Browsers read the whole text as a comment, so nothing changes for them.
+Outlook and old versions of Internet Explorer read the text between `<!--[if gte mso 9]>` and `<![endif]-->`. When no space stands next to these marks, Prettier 3.10.3 breaks the lines inside them, so `<!` and `[endif]-->` land on two lines and Outlook does not find the end. rasp breaks the line on the inner side of the mark, or not at all when the comment holds an unfinished tag. Browsers read the whole text as a comment, so nothing changes for them.
 
 With the source:
 
@@ -1482,6 +1538,115 @@ rasp prints:
 <![endif]-->
 ```
 
+## Astro: a line break next to a comment in text stays, and a space there stays a space
+
+Whether Astro renders a line break next to a comment in text depends on the version and on `compressHTML`: Astro 7 drops it, while Astro 3 to 6, and `compressHTML: true` or `false` in any version, show it as a space. A line break that is added, removed or turned into a space there changes the page for some projects. rasp keeps a line break where the source has one, and keeps a space on its line, so the page stays the same in every version. The same goes for the whitespace before the first `<` of a text that opens no tag, as in `a <= b`.
+
+With the source:
+
+```text
+<p>
+  Sold out<!-- TODO -->
+  since yesterday
+</p>
+<p>aaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb Row<!-- comment --> more text</p>
+```
+
+prettier-plugin-astro 1.1.2 prints:
+
+```text
+<p>
+  Sold out<!-- TODO -->
+  since yesterday
+</p>
+<p>
+  aaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb Row<!-- comment -->{" "}
+  more text
+</p>
+```
+
+rasp prints:
+
+```text
+<p>
+  Sold out<!-- TODO -->
+  since yesterday
+</p>
+<p>
+  aaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  Row<!-- comment --> more text
+</p>
+```
+
+With a space on both sides of the comment, rasp may break the line after the comment, as the other space still shows.
+
+## Astro: the last text of a page keeps the gap before it
+
+```astro
+<b>x</b>
+.
+```
+
+Astro 7 drops a line break between a tag and a text, but not before the last text at the top level of a page: there it shows as a space. prettier-plugin-astro 1.1.2 prints `<b>x</b>.` and the space is gone. It also starts a new line between a long `<b>…</b>` and a long word that touches it, which adds a space. rasp keeps the line break of the first and prints the second on one line, even if that line is too long.
+
+## Astro: a line break beside a single character stays
+
+```astro
+<a href="/">Home</a>
+|
+<a href="/about">About</a>
+```
+
+prettier-plugin-astro 1.1.2 prints `<a href="/">Home</a>|<a href="/about">About</a>`, as Prettier does in JSX for a text of one character. Astro 7 shows the two alike, but Astro 3 to 6, and `compressHTML: true` or `false` in any version, show a space for each line break, and the words then touch. rasp keeps the line breaks, as it does beside a longer text.
+
+## Astro: markup in parentheses keeps them before other code
+
+```text
+{(<b>x</b>) || fallback}
+{(<b>y</b>) /* note */}
+```
+
+When markup comes first in the braces, Astro 7 reads everything behind it as text. prettier-plugin-astro 1.1.2 removes the parentheses, and the page then shows `x || fallback` and `y /* note */`. rasp keeps the parentheses. It removes them where nothing follows, as in `{(<b>x</b>)}`.
+
+## Astro: a comment or a loose `<` that a new layout would change is refused
+
+```text
+{
+  <!-- note -->
+  <{" "}y
+}
+```
+
+Astro 7 drops the `y` behind the written space, and reads the text `< y` once the space is a plain one. A comment before the name of a tag, as in `</* a   b */meta>`, is read as text by the formatter, which would join its spaces. prettier-plugin-astro 1.1.2 makes a start tag of that one, `< /* a b */ meta />`. When a page holds such a `<`, rasp reads its own output again, and compares the tags, texts and comments with the source. Only when one of them differs does it name the place and leave the file as it is. A `<` in a text, as in `<p>1 < 2</p>`, stays a text and is formatted.
+
+## Astro: a written space in the last text of a page stays written
+
+```text
+<b>x</b>
+y{" "}z
+```
+
+Astro 7 keeps the line break before the last text at the top level of a page. prettier-plugin-astro 1.1.2 prints `<b>x</b>y z`, which joins the two words. rasp keeps the line break and the `{" "}`.
+
+## Astro: markup in the front matter leaves it as written
+
+```text
+---
+const note = <p   >hi</p>;
+---
+```
+
+prettier-plugin-astro 1.1.2 formats this front matter as JSX. In Astro it is TypeScript, where `<p>` before a value is a type, and Astro 7 reports an error. rasp leaves the front matter as it is and formats the page below it.
+
+## Astro: front matter that does not end is refused
+
+```text
+note{" "}---
+<p>---</p>
+```
+
+Astro 7 reads no front matter here, because the `{` comes before the first `---`. prettier-plugin-astro 1.1.2 prints `note ---`, and Astro then takes everything from there to the next `---` as front matter. rasp reads its own output again, and when it holds front matter that the source does not, it names the place and leaves the file as it is.
+
 ## Astro: the project decides which line breaks are spaces
 
 Astro 7 drops a line break between two tags. Astro 3 to 6, and `compressHTML: true` or `false` in any version, show it as a space. prettier-plugin-astro 1.1.2 assumes Astro 7 unless `astroCompressHTML` is set, so in an Astro 6 project it puts a space between two tags that touch. When the option is not set, rasp reads `compressHTML` from the nearest `astro.config`, else takes the default of the `astro` version in `package.json` or in the pnpm or Bun catalog it names.
@@ -1509,6 +1674,26 @@ rasp prints what the plugin prints with `astroCompressHTML: "html"`:
   ><b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)
 </p>
 ```
+
+## HTML and Markdown: front matter with a line that starts with dashes stays as written
+
+```text
+---
+a:   1
+--- note
+b: 2
+---
+```
+
+Only a line that holds nothing but `---` ends the front matter of a page. Prettier 3.10.3 ends it at `--- note` and prints the rest as text of the page. rasp keeps the whole block as it is, because formatting the YAML could make a closing line of one inside it. The same holds for Markdown.
+
+## JavaScript: a template whose HTML ends inside `<pre>` stays as written
+
+```text
+/* HTML */ `<pre> `;
+```
+
+Prettier 3.10.3 adds `</pre>` and a space behind it. In a `pre` or a `textarea` that the template leaves open, every space counts. rasp leaves the template as it is.
 
 ## HTML: Django and Jinja tags stay as written
 
@@ -2690,6 +2875,72 @@ prettier-plugin-svelte 4.2.0 wraps the value of a `style:` directive like text. 
 
 prettier-plugin-svelte 4.2.0 moves the script of `Hello <script>let x = 1;</script>world` out of the text and drops the space, so the page shows `Helloworld`. rasp keeps the space.
 
+## SCSS: a percentage taken away after a comment gets a space on both sides
+
+Sass reads `1/**/-5%` as a subtraction. Prettier 3.10.3 prints `1 /**/-5%`, which Sass refuses as ambiguous. rasp prints `1 /**/ - 5%`, as it does for `1/**/-5px` and for `$a/* c */ -$b`.
+
+## CSS, SCSS and Less: a dot between a number and a unit stays
+
+`1.x` is no number with a unit. Prettier 3.10.3 prints `1x`, which is another value. rasp keeps `1.x`.
+
+## Less: a number with two dots stays
+
+Prettier 3.10.3 prints `s: 1.0.0*2` as `s: 1.0 * 2` and loses a part of the text. rasp keeps `1.0.0*2`.
+
+## CSS, SCSS and Less: a rule that would become front matter is refused
+
+A file that starts with a blank line or a space and then `---` has no front matter, so `---` is a selector there. Prettier 3.10.3 removes the space, and when a second line with `---` follows, the next run reads both lines as front matter. rasp reports an error and leaves the file as it is.
+
+## Svelte: a pattern at the start of an expression keeps its parentheses
+
+```text
+{(/a/.test(name))}
+```
+
+prettier-plugin-svelte 4.2.0 prints `{/a/.test(name)}`. Svelte reads `{/` as the end of a block, so the page no longer compiles. rasp keeps the parentheses.
+
+## Svelte: an await block whose result has no name is refused
+
+```text
+{#await load() then 1}
+  <p>done</p>
+{/await}
+```
+
+Svelte 5 reports an error, because the result of the promise needs a name or a pattern. rasp names the place and leaves the file as it is.
+
+## Svelte: a wide space at an end of the file becomes an entity
+
+rasp and prettier-plugin-svelte 4.2.0 move a script or style that stands behind the text to the top, or a style before it to the end. Then a no-break space, another wide space or a byte order mark that was next to it can become the first or the last character of the file, and Svelte drops these characters there, so the text loses its space. The plugin keeps the character, and Svelte drops it. rasp writes `&nbsp;` for a no-break space and a number such as `&#8195;` for the others, which Svelte keeps. Everywhere else the character stays as it is.
+
+## CSS, SCSS and Less: a slash apart from the next sign stays apart
+
+A slash and a second slash or a star with a space between them are two signs. Prettier 3.10.3 removes the space in some places, and the rest of the line or of the file becomes a comment. rasp keeps one space.
+
+With the source:
+
+```text
+a {
+  b: c(/ /d);
+}
+```
+
+Prettier prints the following, where `// d);` is a comment in Less and the parenthesis never closes:
+
+```text
+a {
+  b: c(// d);
+}
+```
+
+rasp prints:
+
+```text
+a {
+  b: c(/ /d);
+}
+```
+
 ## Less: the dot of a division stays
 
 In Less 4, `./` divides everywhere and `/` divides only in parentheses. Prettier 3.10.3 takes the dot in `3./2` for the end of a number and drops it, so `.box(3./2)` passes `3/2` instead of `1.5`. rasp keeps the dot.
@@ -3225,6 +3476,10 @@ Prettier prints:
 
 and Vue 3.5 no longer calls `send`. rasp leaves the handler as it is. A function in parentheses is formatted and keeps them.
 
+## HTML: an event handler with an HTML comment stays as written
+
+A browser reads `<!--` anywhere in the code of an attribute such as `onclick` as the start of a comment, and `-->` at the start of a line too. The code printed on one line would hide what follows, so rasp leaves the value of such an attribute as it is and formats the rest of the page. `i --> 0` inside a line is a subtraction and is formatted.
+
 ## Vue: a cast in an event handler has parentheses
 
 Where Vue caches the handlers of a page, it turns `@click="save"` into `(...args) => (save && save(...args))`, and it copies the text of the handler to both places. Prettier 3.10.3 removes the parentheses of `(save as any)`, so the page becomes `save as any(...args)` and no longer compiles. rasp prints the parentheses around a name or a property with `as` or `satisfies`, also when the source has none.
@@ -3623,6 +3878,16 @@ page = (
   </p>
 );
 ```
+## TypeScript: a class member with `const` and an optional rest parameter are refused
+
+```text
+class A {
+  static const limit = 1;
+}
+function join(...parts?: string[]) {}
+```
+
+Prettier 3.10.3 drops the word `const` and the `?`, so a part of the file is gone. TypeScript accepts neither of the two (TS1248 and TS1047), so no working file holds them. rasp names the file and leaves it as it is.
 
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 
@@ -3788,3 +4053,282 @@ Prettier 3.10.3 moves the comment into the braces of the next type, in front of 
 ## Python: a file cannot be given beside stdin
 
 `ruff check --stdin-filename a.py b.py` checks only stdin, prints a warning about `b.py` and can still exit 0. rasp exits 2 and names `b.py`, because it was not checked.
+## YAML: an empty key keeps its question mark
+
+```yaml
+? a # comment
+?
+```
+
+This mapping has two entries without a value: `a` and an empty key. Prettier 3.10.3 prints the second one as `:`, which makes it the value of `a`, so one entry is gone. It also prints `? ` and `: b` on two lines as `: b`, and `{ ? : b }` as `{ : b }`. That is YAML 1.2, but the parsers of Python, Ruby and Go, among others, stop at a line that starts with `:`. rasp keeps the `?` in all of them.
+
+## YAML: a second byte order mark stays
+
+Prettier 3.10.3 drops every byte order mark at the start of a file but one. For the parser of Python the second one belongs to the first key, so the key gets another name. rasp prints as many as the file has. libyaml also skips a byte order mark at the start of any line. A text that starts with an indented mark therefore goes on the `---` line, and rasp reports a file whose first key starts with one and leaves it as it is.
+
+## YAML: a key over several lines that starts with a question mark gets no other
+
+In `{ ?a` and `b: 1 }` on two lines, Prettier 3.10.3 prints the key as `? ?a` over two lines, which the YAML parser of Python rejects. It prints a key whose second line is only a `:` in a form it cannot read any more itself. rasp prints both without the `?`, on as many lines as the source has.
+
+## YAML: a text that looks like a document marker never starts a line
+
+```yaml
+!name # comment
+ --- text
+```
+
+The text is `--- text`. Prettier 3.10.3 prints it at the start of the line, where `---` starts a new document. rasp keeps one space in front of it. The same holds for `...`.
+
+## YAML: a comment behind an empty pair in brackets keeps its space
+
+Prettier 3.10.3 prints `[: # comment` as `: ,# comment`, and a `#` directly behind other text is no comment. rasp prints `: , # comment`.
+
+## YAML: spaces at the end of a file below `|+` stay
+
+When a file ends with a line of only spaces directly below `|+` or `>+`, some YAML parsers read an empty text and others a line break. Prettier 3.10.3 replaces the spaces with a line break, which changes the text for the first group. rasp leaves the line as it is.
+
+## GraphQL: control characters in a string stay escaped
+
+Prettier 3.10.3 prints `"\b"` and `"\u0000"` as the raw control characters, which older GraphQL parsers do not allow in a file. rasp prints `\b`, `\f`, `\n` and `\r`, and every other control character except the tab as `\u` with four digits.
+
+## YAML: a key keeps its tag or anchor when a comment follows it
+
+```yaml
+? !name # comment
+  key
+```
+
+Prettier 3.10.3 prints `!name # comment` and `key:` below it, which tags the whole mapping instead of the key. rasp keeps the `?`. In a `!!set`, the keys `-` and `?` stay `-:` and `?:`, because `? -` is a list.
+
+## Markdown: text between two rules stays as written
+
+```md
+---
+
+Some text
+
+---
+```
+
+Prettier 3.10.3 takes this start of a page for front matter and removes the empty lines, which turns the text into a heading for every tool that reads two rules here. rasp leaves the block as written when it holds a text and no keys, and also when an empty line opens it and no key follows, as in a title between two rules.
+
+## PHP: a page without an opening tag of PHP is never turned into code
+
+PHP reads `<?php` only when a space or a line break follows, so it sends `<?php/** a */ echo 1;` to the browser as text. mago 1.66.3 reads the tag anyway and prints `<?php /** a */`, which starts to run the code. rasp leaves such a file as it is and reports it.
+
+## Terraform: a comment before a label is never dropped
+
+terraform 1.17.3 formats `resource /* why */ "a" "b" {}` as `resource "a" "b" {}`. rasp leaves the file as it is and reports the word it would lose.
+
+## Rust: a file with a string rustfmt would change stays as written
+
+rustfmt 1.11.0 moves the lines of a string inside a macro call with braces, such as `html! { <p>"one` with the string going on in the next line, and so changes its text. rasp compares every string that has a line break and leaves the file as it is, with a message.
+
+## Swift: comments between imports stay
+
+swift-format 6.4.4 sorts imports, and it drops the comments between them when nothing follows the last import. rasp then formats the file without sorting its imports. swift-format also puts a comment on the wrong line when a file has Windows line endings, so rasp gives it the file with `\n`. A formatted Swift file has `\n` line endings; a file that needs no other change keeps its own.
+
+## Protocol Buffers: a formatted file has one kind of line ending
+
+buf 1.76.0 keeps `\r\n` inside comments and writes `\n` everywhere else. rasp writes `\n` everywhere, and a file that needs no other change keeps its own line endings.
+
+## Shell, Swift, Dart, Rust and PHP: a file that would lose a comment stays as written
+
+rasp compares the comments before and after the official formatter. When every word of a comment is gone, from the comments and from the whole file, rasp leaves the file as it is and names the comment. A comment that loses only some of its words is not noticed. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.
+
+## Ruby: a file that would lose a comment stays as written
+
+RuboCop's layout rules delete a comment between the block arguments, as in `{ | # why` with `line|` below it. rasp reports the file and leaves it as it is.
+
+## Rust: a macro call with empty angle brackets stays as written
+
+rustfmt drops `<>` from the arguments of a macro, so `m!(F<>)` becomes `m!(F)` and the macro receives other tokens. rasp reports the file and leaves it as it is.
+
+## Swift: a file whose comment would be printed twice stays as written
+
+swift-format 6.4.4 prints a comment of several lines between a name and its arguments, `e /* a` and `b */ ()`, two times. rasp reports the file and leaves it as it is.
+
+## Shell: a here-document whose end mark starts with a hyphen stays as written
+
+shfmt 3.15.0 prints `cat << -E` as `cat <<-E`. The shell then looks for the end mark `E` instead of `-E` and reads the rest of the script as text. rasp reports the file and leaves it as it is. With quotes, `cat << '-E'`, the file is formatted.
+
+## Protocol Buffers: a file with an unfinished field stays as written
+
+buf 1.76.0 accepts a field without a number, such as `D =`, and prints it without the `=`. It also drops a `+` or `-` that stands alone. rasp reports the file and leaves it as it is.
+
+## Markdown: brackets with two spaces do not become a task box
+
+GitHub reads `- [ ] text` as a task and `- [  ] text`, with two spaces, as text. Prettier 3.10.3 prints the second as the first, which adds a box to the page. rasp keeps the two spaces.
+
+## Python: a `# fmt: off` block of only comments keeps its blank lines
+
+Ruff 0.17.7 adds blank lines above the `# fmt: on` of such a block at the end of the code, and more with every run. rasp keeps the number of blank lines of the source.
+
+## Go: a build constraint without effect never takes effect
+
+```go
+package p
+
+// +build linux
+```
+
+Go ignores a build constraint below the package clause, and a `// +build` line without an empty line below it. `gofmt` moves both to the top of the file, where they take effect, so the file is no longer part of the build on other systems. rasp reports such a file and leaves it as it is.
+
+## Python: eight inputs are refused because Ruff would break them
+
+Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, which joins two statements into one. It also drops the brackets in `for (  # comment` when the loop target is a tuple in brackets of its own, and the result is not Python any more. A comment between the star and the name of a type parameter (`def f[*  # comment`) disappears, and so does a comment behind `{x=!r`, also when another one stands in front of the `!`. Ruff's own checks fail on a comment beside a conversion that has a format, `{x!r  # comment` and `:>3}` below it. A comment between `await` and a value in brackets loses the outer brackets, and the result is not Python. The same happens behind `yield`: `x = (yield  # comment` with `(a, b))` below becomes two statements. `with ((a, b)): pass` enters one tuple, and Ruff prints `with (a, b):`, which enters `a` and `b`. `with ((a := b),): pass` enters `b`, and Ruff prints `with (a := b,):`, which enters a tuple. A long value that starts with a star and is no tuple, `b = *a * 1 …`, gets brackets that Python does not allow there. rasp reports these files and leaves them as they are.
+
+## Markdown: three empty lists in each other do not become a rule
+
+`- * *` is a list in a list in a list. Prettier 3.10.3 prints `- - -`, which is a horizontal rule. rasp prints `* - -`.
+
+## Markdown: a line of stars that would join into a rule gets a backslash
+
+`**` with `*` on the next line is a text. Prettier 3.10.3 prints `** *`, which is a horizontal rule. rasp prints `\** *`. A line of `---` in emphasis gets a backslash too, as it does outside emphasis, because without its indent it makes a heading of the line above.
+
+## Markdown: two lists in one item keep the empty line between them
+
+```md
+- a
+  1. b
+
+  - c
+```
+
+Prettier 3.10.3 removes the empty line, and `a` is no longer a paragraph of its own on the page. rasp keeps it.
+
+## Rust: code never moves into a comment
+
+rustfmt 1.11.0 prints `fn a(/* b */ // c` with `x: S) {}` on the next line as `fn a(/* b */ // c x: S`, so the parameter becomes a part of the comment. When rustfmt would turn code into a comment or a comment into code, rasp reports an error and leaves the file as it is.
+
+## Kotlin: code never moves into a comment
+
+ktlint 2.0.0 prints `fun a(): B // c` with `= d()` on the next line as `fun a(): B // c = d()`, so the function loses its body. When a formatter for Kotlin, Java, Swift, Dart, PHP, Ruby or shell would make code a part of a comment, rasp names the comment, reports an error and leaves the file as it is.
+
+## Markdown: text below a template tag never swallows the next list item
+
+```md
+1. a
+{% x %}
+b
+2. c
+```
+
+GitHub shows two items. Prettier 3.10.3 prints `b 2. c` on one line, and the second item is gone. rasp prints such a list as written, up to the next empty line. The same holds for a list with an HTML tag such as `<br>` on the line below it. Text below an indented line that follows a tag gets no empty line either.
+
+## Markdown: text below a quote in a list item stays outside of the quote
+
+```md
+- > a
+  >
+  b
+```
+
+Prettier 3.10.3 removes the line with only `>`, and `b` continues the quote. rasp keeps the line. An empty line above a nested list in the last item stays too, when it is the only one in the list: without it the items lose their paragraphs.
+
+## Markdown: emphasis that readers pair differently stays as written
+
+`**t*>*>` holds one emphasis for CommonMark and GitHub and two for the parser of Prettier 3.10.3, which prints `_*t*>_>`. After that every reader finds two. rasp prints the paragraph as written when the rule for runs of three applies to the length of a whole run.
+
+## Markdown: a link in the brackets of an open link keeps its backslashes
+
+`[a]([b](c\))` is a text with one link. Prettier 3.10.3 prints `[a]([b](<c)>)`, which is a link to `[b](<c)>`. rasp prints the target as written.
+
+## Markdown: a link definition with a caret below another definition keeps its indent
+
+`[^1]: y` with four spaces below `[r]: x` defines a link. Without the spaces it is a footnote. rasp keeps the spaces, Prettier 3.10.3 does not.
+
+## Markdown: a line with one pipe ends a table
+
+A line that holds only `|` below a table is a text for GitHub, and so are the lines below it. Prettier 3.10.3 prints them as rows. rasp prints them as written.
+
+## Markdown: a dash text in a list gets a backslash when no marker is safe
+
+`--` in two lists that follow each other makes a rule with `-` and a rule with `*`. rasp prints `- \--`.
+
+## YAML: an ignored text keeps its empty lines
+
+```yaml
+# prettier-ignore
+b: |+
+  t
+
+
+```
+
+The empty lines are a part of the value. Prettier 3.10.3 removes them and the last line break at the end of a file. rasp prints them.
+
+## YAML: an alias alone on its line that ends with a colon is refused
+
+YAML 1.2 reads `*a:` as an alias with the name `a:`, and PyYAML reads it as the key `*a`. Prettier 3.10.3 moves such a line behind the key above it, where PyYAML fails. rasp reports an error and leaves the file as it is. `*a :` is a key for every parser.
+
+## TOML: a carriage return without a line feed in a string is refused
+
+TOML allows no such character in a string, and Python's `tomllib` rejects it. As a line break it would change the value. rasp reports an error and leaves the file as it is.
+
+## Rust: four inputs are refused because rustfmt would break them
+
+rustfmt 1.11.0 prints `impl A { pub type B = impl C; }` without the `pub`. In a macro call it prints `const _` with a comment and `: u` below as `:: u`, which is a path, and `const D:/* e */ ::F = 1;` gets a second colon in front of the comment. From `(#[cfg(a)] (1))` it removes the inner parentheses together with the attribute. rasp reports these files and leaves them as they are.
+
+## Protocol Buffers: a broken file that buf would grow is refused
+
+buf 1.76.0 prints `option (a) = <` with an open comment behind it with a second bracket and the comment twice, and every further run adds another one. When the formatted text holds more brackets or repeats a word, rasp reports an error and leaves the file as it is.
+
+## Markdown: a written entity in an address or a title keeps its ampersand as an entity
+
+`[a](b?x&amp;quot;)` holds the text `&quot;` in its address. Prettier 3.10.3 prints `\&quot;`, which GitHub reads as a quotation mark, because it reads entities before backslashes. rasp prints `&amp;quot;`.
+
+## Markdown: a rule below a template tag stays a rule
+
+Prettier 3.10.3 prints `***` below `{% endif %}` as `---`, and the line with the tag becomes a heading on GitHub. rasp keeps `***` and `___` there and prints every other rule than `---` as `***`.
+
+## YAML: all lines of an ignored part move with their parent
+
+```text
+steps:
+- name: a
+  # prettier-ignore
+  with:
+  - x
+  - y
+```
+
+Prettier 3.10.3 indents the list below `steps` and moves only the first line of the ignored part with it, so `x` and `y` become steps and `with` is empty. A text such as `b: |2` gets more spaces in its value the same way. rasp moves every line of an ignored part by the same number of columns and changes nothing else in it.
+
+## YAML: a flow key with a value over several lines keeps its `?`
+
+```text
+? [o: a
+  A]
+: 0
+```
+
+A key without `?` has to fit on one line. rasp keeps the `?` where a text inside the key keeps its line breaks.
+
+## CSS, SCSS and Less: a file that would lose a sign or a letter is refused
+
+After formatting, rasp compares how often each sign and letter stands in both texts. Blanks, commas, semicolons, quotes, backslashes, digits and dots are free to change, and so are the exponent of a number and the marks `<!--` and `-->`. For any other difference, such as `b: (;>>>{})`, which would lose two `>`, rasp reports an error and leaves the file as it is. Prettier 3.10.3 has no such check. The check is off for files with front matter and with sorted Tailwind classes, and it does not cover CSS in JavaScript templates. The styles of a Vue, Svelte, Astro or HTML file count too, in a `<style>` block and in a `style` attribute, and so do the CSS and HTML code blocks of a Markdown file: when one of them would lose a sign, the whole file is refused, and the message names the line where those styles start. It leaves the line out when rasp reads the styles from a copy, as in a file with CRLF line ends or in an indented code block. In a script, an HTML or Markdown template with such styles stays as written, like one that does not parse, and rasp formats the rest.
+
+## Markdown: a task box on a line of its own does not move
+
+GitHub reads `[ ]` as a task box only when it follows the list marker on the same line and a blank and text follow it on that line. Prettier joins `-` with a `[ ] a` on the next line, and `- [x]` with the text below it, and both turn plain text into a task. rasp keeps those line breaks.
+
+## Markdown: a list below a line that only looks like a tag stays as written
+
+`<0>` is no tag on GitHub, but Prettier reads such a line as an HTML block. rasp prints a list below such a line with its own blank lines and indents, because a moved marker would join the text or leave the list.
+
+## Markdown: a title line that would open a block keeps an indent
+
+When a line in the title of a link or a definition starts with `>`, `#` or another block marker, rasp puts four spaces before it. Prettier drops the indent, and the line then opens a quote or a heading.
+
+## Markdown: a blank link address in the brackets of an open link keeps its blank
+
+`[]([]( ))` stays as written. Prettier prints `[]([]())`, which readers pair differently.
+
+## Markdown: an ignore comment in a list item keeps the empty line below it
+
+`<!-- prettier-ignore -->` and the block below it stay apart when the source has an empty line between them. Without it the item becomes a tight one.
+
+## YAML: a byte order mark that starts a later line of a text is refused
+
+Readers disagree whether a byte order mark at the start of a line belongs to the text. rasp refuses a plain text at the top of a document that has one at the start of a later line, and a file that starts with two of them and an indent.

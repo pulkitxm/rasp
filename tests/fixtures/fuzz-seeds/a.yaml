@@ -1,0 +1,24 @@
+# head
+a: &x {b: 1,c: [d,  "e",'f']}
+list:
+- one   # first
+-   k: v
+    l: |
+      text
+        more
+- >-
+  folded
+  text
+? complex
+: value
+<<: *x
+"q": 'it''s'
+n: ~
+t: !!str 12
+e:
+---
+- - a
+  - b
+-
+  c: d
+...

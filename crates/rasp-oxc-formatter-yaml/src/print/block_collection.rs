@@ -13,7 +13,8 @@ use crate::{
     print::{
         YamlFormatter,
         block::{item_gap_anchor, last_descendant_block_scalar},
-        column_of, format_with, mapping_item, to_span, write_node,
+        column_of, format_with, mapping_item, source_starts_with_document_marker, to_span,
+        write_node,
     },
 };
 
@@ -80,6 +81,7 @@ pub fn write_mapping<'a>(
     depth.set(depth.get() + 1);
     let item_column = column_of(&f.context().source_text(), mapping.span.start);
     let align_width = f.options().indent_width.value();
+    f.context().open_key().set(false);
     let mut prev_end: Option<u32> = None;
     let mut prev_tail = ItemTail::Plain;
     for item in &mapping.children {
@@ -87,7 +89,8 @@ pub fn write_mapping<'a>(
         if let Some(prev_end) = prev_end {
             finish_previous_item(item_column, align_width, prev_end, prev_tail, Some(start), f);
         }
-        let value_node = item.value_content();
+        let key_ends_item = if item.value.is_none() { item.key_content() } else { None };
+        let value_node = item.value_content().or(key_ends_item);
         let last_block = value_node.and_then(last_descendant_block_scalar);
         prev_end = Some(item_gap_anchor(last_block, item.span.end, f));
         prev_tail = match value_node.map(|node| &node.content) {
@@ -98,8 +101,11 @@ pub fn write_mapping<'a>(
             _ => ItemTail::Plain,
         };
 
-        if is_suppressed_last_before(f, start) {
-            write_suppressed_node(to_span(item.span), f);
+        let moves_a_marker = f.context().collection_depth().get() == 1
+            && source_starts_with_document_marker(start, f);
+        if is_suppressed_last_before(f, start) && !moves_a_marker {
+            write_suppressed_node(to_span(item.span), last_block, f);
+            f.context().open_key().set(item.value.is_none());
             continue;
         }
         flush_leading_comments(start, f);
@@ -116,6 +122,7 @@ pub fn write_mapping<'a>(
     if let Some(prev_end) = prev_end {
         finish_previous_item(item_column, align_width, prev_end, prev_tail, None, f);
     }
+    f.context().open_key().set(false);
     let depth = f.context().collection_depth();
     depth.set(depth.get() - 1);
 }
@@ -152,7 +159,7 @@ pub fn write_sequence<'a>(sequence: &'a Sequence<'a>, f: &mut YamlFormatter<'_, 
         };
 
         if is_suppressed_last_before(f, item.span.start) {
-            write_suppressed_node(to_span(item.span), f);
+            write_suppressed_node(to_span(item.span), last_block, f);
             continue;
         }
         flush_leading_comments(item.span.start, f);

@@ -153,7 +153,7 @@ fn is_one_line_string(t: &Tree<'_>, attribute: &Attribute<'_>) -> bool {
 }
 
 /// A start-tag comment `//` (Angular), which runs to the line's end.
-fn is_line_comment(attribute: &Attribute<'_>) -> bool {
+pub(super) fn is_line_comment(attribute: &Attribute<'_>) -> bool {
     matches!(attribute.kind, AttributeKind::StartTagComment(StartTagComment::Line))
 }
 

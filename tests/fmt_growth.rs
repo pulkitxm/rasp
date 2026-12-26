@@ -92,6 +92,39 @@ fn many_signed_numbers_on_one_line_format_in_linear_time() {
 }
 
 #[test]
+fn a_long_value_of_loose_numbers_formats_in_linear_time() {
+    let numbers = repeated(100_000, |at| format!(" {at}.5"));
+    assert_formats_in_time("numbers.css", &format!("a{{b:^{numbers}}}\n"));
+    assert_formats_in_time("call.css", &format!("a{{b:f(^{numbers})}}\n"));
+    assert_formats_in_time("address.css", &format!("a{{b:()url(^{numbers})}}\n"));
+}
+
+#[test]
+fn long_style_statements_with_odd_names_format_in_linear_time() {
+    let addresses = " url()".repeat(100_000);
+    assert_formats_in_time("addresses.less", &format!("a{{b:'+-';e:{addresses}}}\n"));
+    let selectors = repeated(100_000, |at| format!(">>> .a{at},\n"));
+    assert_formats_in_time("selectors.css", &format!("{selectors}b{{c:d}}\n"));
+    assert_formats_in_time("nested.scss", &format!("a{{{selectors}b{{c:d}}}}\n"));
+}
+
+#[test]
+fn many_percent_signs_and_comments_in_styles_format_in_linear_time() {
+    let lines = "// 50 %foo\n".repeat(120_000);
+    assert_formats_in_time("lines.scss", &format!("{lines}a{{b:c}}\n"));
+    let ends = "// x */ %a\n".repeat(120_000);
+    assert_formats_in_time("ends.scss", &format!("{ends}a{{b:c}}\n"));
+    let rules = repeated(40_000, |at| format!("b:{{c:d}}\n%e{at}{{f:g}}\n"));
+    assert_formats_in_time("rules.scss", &format!("a{{{rules}}}\n"));
+    let ended = "url(a.-1.png);".repeat(60_000);
+    assert_formats_in_time("ended.less", &format!(".m({ended}2);\n"));
+    let addresses = "url(a.-1.png),".repeat(60_000);
+    assert_formats_in_time("addresses.less", &format!(".m({addresses}2);\n"));
+    let comments = "/* a */ ".repeat(20_000);
+    assert_formats_in_time("import.css", &format!("@import {comments} \"b.css\";\n"));
+}
+
+#[test]
 fn many_open_braces_of_a_fluid_template_are_paired_once() {
     let open = "{a ".repeat(120_000);
     assert_formats_in_time(
@@ -104,6 +137,14 @@ fn many_open_braces_of_a_fluid_template_are_paired_once() {
 fn long_yaml_with_a_comment_on_every_line_formats_in_linear_time() {
     let lines = repeated(200_000, |at| format!("k{at}: 1 # x\n"));
     assert_formats_in_time("comments.yaml", &lines);
+}
+
+#[test]
+fn yaml_with_many_byte_order_marks_formats_in_linear_time() {
+    let marks = "a\u{feff}".repeat(1_000_000);
+    assert_formats_in_time("line.yaml", &format!("{marks}\n"));
+    let notes = "# a\u{feff}\n".repeat(400_000);
+    assert_formats_in_time("notes.yaml", &notes);
 }
 
 #[cfg(feature = "markup")]
@@ -171,4 +212,68 @@ fn many_markdown_tags_on_one_line_format_in_linear_time() {
     let closed = "{{< /a >}} ".repeat(count);
     assert_formats_in_time("tags.md", &format!("{opened}\n{closed}\n"));
     assert_formats_in_time("items.md", &format!("- {opened}\n- {closed}\n"));
+}
+
+#[test]
+fn long_markdown_lists_beside_template_tags_format_in_linear_time() {
+    assert_formats_in_time("tags.md", &"- a\n{% x %}\n".repeat(100_000));
+    assert_formats_in_time("apart.md", &"- a\n\n{% x %}\n\n".repeat(50_000));
+    assert_formats_in_time("empty.md", &"{% x %}\n- \n".repeat(50_000));
+    assert_formats_in_time("columns.md", &"- a\n\n - b\n\n{% x %}\n\n".repeat(30_000));
+}
+
+#[test]
+fn many_markdown_links_and_emphases_on_one_line_format_in_linear_time() {
+    assert_formats_in_time("links.md", &"[a](b\\)c) *d* ".repeat(60_000));
+    assert_formats_in_time("titles.md", &"[a](b 'c') ".repeat(60_000));
+    assert_formats_in_time("codes.md", &"``a`` ".repeat(100_000));
+    let marks = |mark: &str| mark.repeat(50_000) + "a" + &mark.repeat(50_000) + "\n";
+    assert_formats_in_time("stars.md", &marks("*"));
+    assert_formats_in_time("underlines.md", &marks("_"));
+    assert_formats_in_time("nested.md", &"![a [b](c) *d*](e) ".repeat(40_000));
+}
+
+#[cfg(feature = "markup")]
+#[test]
+fn long_astro_texts_with_written_spaces_format_in_linear_time() {
+    let words = "y{\" \"}".repeat(80_000);
+    assert_formats_in_time("last.astro", &format!("<b>x</b>\n{words}"));
+    let spaces = "{\" \"}".repeat(80_000);
+    assert_formats_in_time("spaces.astro", &format!("<div>a <b>x</b>{spaces}</div>\n"));
+    let brackets = "a <{\" \"}\n".repeat(80_000);
+    assert_formats_in_time("brackets.astro", &format!("<p>{brackets}</p>\n"));
+}
+
+#[cfg(feature = "markup")]
+#[test]
+fn many_brackets_in_astro_code_are_read_once() {
+    let braces = "<{a".repeat(80_000);
+    assert_formats_in_time("string.astro", &format!("<p>{{\"{braces}\"}}</p>\n"));
+    let comments = "< /*".repeat(80_000);
+    assert_formats_in_time("comments.astro", &format!("{{<b>x</b>}}{{`{comments}`}}\n"));
+    assert_formats_in_time("text.astro", &format!("{{<p>x</p><p>a {comments}</p>}}\n"));
+}
+
+#[cfg(feature = "markup")]
+#[test]
+fn many_iframes_format_in_linear_time() {
+    let closed = "<iframe src=\"a\"></iframe>\n".repeat(40_000);
+    assert_formats_in_time("closed.html", &closed);
+    let empty = "<iframe src=\"a\" />\n".repeat(40_000);
+    assert_formats_in_time("empty.vue", &format!("<template>\n{empty}</template>\n"));
+}
+
+#[test]
+fn markdown_with_many_open_template_tags_formats_in_linear_time() {
+    assert_formats_in_time("open.md", &"{{< a\n".repeat(100_000));
+    let far = "{% a\n{{% b\n".repeat(50_000);
+    assert_formats_in_time("far.md", &format!("{far}%}}\n"));
+}
+
+#[test]
+fn markdown_with_many_numbered_tags_or_definitions_formats_in_linear_time() {
+    assert_formats_in_time("tags.md", &"<1>\n\n```\nb\n```\n".repeat(50_000));
+    assert_formats_in_time("fences.md", &"<1>\n~~~\n~~~\n".repeat(50_000));
+    let definitions = repeated(100_000, |at| format!("[r{at}]: x\n"));
+    assert_formats_in_time("a.md", &format!("{{{{x}}}}\n{definitions}text\n"));
 }

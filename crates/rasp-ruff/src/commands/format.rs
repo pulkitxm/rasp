@@ -477,6 +477,9 @@ pub(crate) fn format_source(
         } => {
             let py_source_type = source_kind.py_source_type();
             let options = settings.to_format_options(py_source_type, unformatted, path);
+            crate::kept::accepted(unformatted).map_err(|reason| {
+                FormatCommandError::Refused(path.map(Path::to_path_buf), reason)
+            })?;
 
             let refuses =
                 || path.is_some_and(|path| limit.refuses(path, source_kind.source_code()));
@@ -519,6 +522,9 @@ pub(crate) fn format_source(
                     FormatCommandError::Format(path.map(Path::to_path_buf), err)
                 }
             })?;
+            let formatted = crate::kept::checked(unformatted, formatted).map_err(|reason| {
+                FormatCommandError::Refused(path.map(Path::to_path_buf), reason)
+            })?;
 
             if formatted.len() == unformatted.len() && formatted == *unformatted {
                 Ok(FormattedSource::Unchanged)
@@ -556,6 +562,9 @@ pub(crate) fn format_source(
                 let range = TextRange::new(*start, *end);
                 let unformatted = &notebook.source_code()[range];
 
+                crate::kept::accepted(unformatted).map_err(|reason| {
+                    FormatCommandError::Refused(path.map(Path::to_path_buf), reason)
+                })?;
                 // Offset the error by the start of the cell
                 let in_cell = |err: ParseError| {
                     FormatCommandError::parse(
@@ -579,7 +588,11 @@ pub(crate) fn format_source(
                     })?;
 
                 // If the cell is unchanged, skip it.
-                let formatted = formatted.as_code();
+                let formatted =
+                    crate::kept::checked(unformatted, formatted.into_code()).map_err(|reason| {
+                        FormatCommandError::Refused(path.map(Path::to_path_buf), reason)
+                    })?;
+                let formatted = formatted.as_str();
                 if formatted.len() == unformatted.len() && formatted == unformatted {
                     continue;
                 }
@@ -1015,6 +1028,7 @@ pub(crate) enum FormatCommandError {
     Panic(Option<PathBuf>, Box<PanicError>),
     Read(Option<PathBuf>, SourceError),
     Format(Option<PathBuf>, FormatModuleError),
+    Refused(Option<PathBuf>, &'static str),
     Write(Option<PathBuf>, SourceError),
     RangeFormatNotSupported(Option<PathBuf>),
 }
@@ -1052,6 +1066,7 @@ impl FormatCommandError {
             Self::Panic(path, _)
             | Self::Read(path, _)
             | Self::Format(path, _)
+            | Self::Refused(path, _)
             | Self::Write(path, _)
             | Self::RangeFormatNotSupported(path) => path.as_deref(),
         }
@@ -1090,6 +1105,9 @@ impl From<&FormatCommandError> for Diagnostic {
                 Diagnostic::new(DiagnosticId::Io, Severity::Error, source_error)
             }
             FormatCommandError::Format(_, format_module_error) => format_module_error.into(),
+            FormatCommandError::Refused(_, reason) => {
+                Diagnostic::new(DiagnosticId::InvalidSyntax, Severity::Error, *reason)
+            }
             FormatCommandError::RangeFormatNotSupported(_) => Diagnostic::new(
                 DiagnosticId::InvalidCliOption,
                 Severity::Error,
@@ -1178,6 +1196,19 @@ impl Display for FormatCommandError {
                 }
             }
             Self::Format(path, err) => {
+                if let Some(path) = path {
+                    write!(
+                        f,
+                        "{}{}{} {err}",
+                        "Failed to format ".bold(),
+                        fs::relativize_path(path).bold(),
+                        ":".bold()
+                    )
+                } else {
+                    write!(f, "{header} {err}", header = "Failed to format:".bold())
+                }
+            }
+            Self::Refused(path, err) => {
                 if let Some(path) = path {
                     write!(
                         f,

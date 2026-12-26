@@ -574,8 +574,7 @@ impl<'a> Comments<'a> {
                     let mut deferrable = true;
                     for next in &comments[idx + 1..] {
                         if !next.preceded_by_newline()
-                            || !source_text
-                                .all_bytes_match(pos, next.span.start, |b| b.is_ascii_whitespace())
+                            || !holds_only_space(source_text, pos, next.span.start, b"")
                         {
                             deferrable = false;
                             break;
@@ -583,9 +582,7 @@ impl<'a> Comments<'a> {
                         pos = next.span.end;
                     }
                     if deferrable
-                        && source_text.all_bytes_match(pos, preceding_span.end, |b| {
-                            b.is_ascii_whitespace() || b == b';'
-                        })
+                        && holds_only_space(source_text, pos, preceding_span.end, b";")
                         && source_text.bytes_contain(pos, preceding_span.end, b';')
                     {
                         return &comments[..idx];
@@ -601,9 +598,7 @@ impl<'a> Comments<'a> {
                     continue;
                 }
 
-                if !source_text.all_bytes_match(start, comment.span.start, |b| {
-                    b.is_ascii_whitespace() || matches!(b, b')' | b',' | b';')
-                }) {
+                if !holds_only_space(source_text, start, comment.span.start, b"),;") {
                     return &comments[..idx];
                 }
 
@@ -675,9 +670,7 @@ impl<'a> Comments<'a> {
         for (idx, comment) in
             comments[..comment_index].iter().enumerate().skip(trailing_count).rev()
         {
-            if source_text.all_bytes_match(comment.span.end, gap_end, |b| {
-                b.is_ascii_whitespace() || b == b'('
-            }) {
+            if holds_only_space(source_text, comment.span.end, gap_end, b"(") {
                 gap_end = comment.span.start;
             } else {
                 // If there is a non-whitespace character, we stop here
@@ -1063,7 +1056,7 @@ impl Comments<'_> {
             bytes[pos..].starts_with(pattern)
                 && bytes
                     .get(pos + pattern.len())
-                    .is_some_and(|&byte| byte.is_ascii_whitespace() || byte == b'{')
+                    .is_some_and(|&byte| is_space(byte) || byte == b'{')
         }
 
         if !is_jsdoc_comment(comment) {
@@ -1168,9 +1161,7 @@ impl<'a> Comments<'a> {
         let mut count = 0;
         for comment in comments {
             if comment.span.start < cursor
-                || !self
-                    .source_text
-                    .all_bytes_match(cursor, comment.span.start, |b| b.is_ascii_whitespace())
+                || !holds_only_space(self.source_text, cursor, comment.span.start, b"")
             {
                 break;
             }
@@ -1179,6 +1170,23 @@ impl<'a> Comments<'a> {
         }
         &comments[..count]
     }
+}
+
+fn holds_only_space(source: SourceText<'_>, start: u32, end: u32, others: &[u8]) -> bool {
+    let is_expected = |byte: u8| is_space(byte) || others.contains(&byte);
+    match source.bytes_range(start, end).iter().find(|&&byte| !is_expected(byte)) {
+        None => true,
+        Some(byte) if byte.is_ascii() => false,
+        Some(_) => source.slice_range(start, end).chars().all(|c| {
+            u8::try_from(c).is_ok_and(|byte| byte.is_ascii() && is_expected(byte))
+                || c.is_whitespace() && c != '\u{85}'
+                || c == '\u{feff}'
+        }),
+    }
+}
+
+fn is_space(byte: u8) -> bool {
+    byte.is_ascii_whitespace() || byte == b'\x0b'
 }
 
 /// The bytes that may sit between a node's end and a comment still on its line

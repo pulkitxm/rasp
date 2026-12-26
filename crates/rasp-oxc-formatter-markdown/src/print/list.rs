@@ -37,7 +37,16 @@ pub fn write_list<'a>(
     let git_diff_friendly = has_git_diff_friendly_ordered_list(list, f);
     let next = siblings.get(index + 1);
     let aligned = is_aligned(list, next, f);
-    let min_indent = required_indent(next, f).max(fence_indent(list, f));
+    let opens_with_code = |item: &ListItem<'_>| item.children.first().is_some_and(is_indented_code);
+    let ends_empty = list.children.last().is_some_and(|item| item.children.is_empty());
+    let is_beside = !f.context().lists().borrow().is_empty()
+        || index > 0 && matches!(siblings[index - 1], Block::List(_));
+    let min_indent = if ends_empty && (is_beside || list.children.iter().any(opens_with_code)) {
+        0
+    } else {
+        required_indent(next, f)
+    }
+    .max(fence_indent(list, f));
     let indent_width = f.options().list_indent_width();
     let ordered = is_ordered(list);
     let start = list.children.first().map_or(1, |item| marker_number(item, f));
@@ -45,12 +54,15 @@ pub fn write_list<'a>(
     f.context().lists().borrow_mut().push(ListFrame { alternate_marker, aligned });
 
     let mut previous_loose = false;
+    let mut any_loose = false;
     for (i, item) in list.children.iter().enumerate() {
         if i > 0 {
             write_gap(previous_loose, f);
         }
         let loose = is_loose_item(item, list.children.get(i + 1), f);
         previous_loose = loose;
+        let keeps_blank = i > 0 && i + 1 == list.children.len() && !any_loose;
+        any_loose |= loose;
         let checkbox = match item.checkbox {
             Some(TaskCheckbox { checked: true, .. }) => "[x] ",
             Some(TaskCheckbox { checked: false, .. }) => "[ ] ",
@@ -74,7 +86,9 @@ pub fn write_list<'a>(
         } else {
             prefix.push_str(if alternate_marker { "* " } else { "- " });
         }
-        pad_to_min_indent(&mut prefix, min_indent);
+        if !item.children.first().is_some_and(is_indented_code) {
+            pad_to_min_indent(&mut prefix, min_indent);
+        }
 
         // An empty item is just its marker (the printer never trims trailing whitespace).
         if item.children.is_empty() {
@@ -84,11 +98,27 @@ pub fn write_list<'a>(
         }
 
         let prefix: &'a str = f.allocator().alloc_str(&prefix);
-        write!(f, text(prefix));
+        let below_marker = item.checkbox.as_ref().is_some_and(|checkbox| {
+            let source = f.context().source_text();
+            source.bytes_contain(item.marker.end, checkbox.span.start, b'\n')
+        });
+        write!(f, text(if below_marker { prefix.trim_end() } else { prefix }));
 
         f.context().enter_container(Container::Indent(prefix.len()));
         let directive = f.context().in_directive().take();
-        let body = format_with(|f| write_list_item(item, checkbox, prefix.len(), loose, f));
+        let marker = if alternate_marker { b'*' } else { b'-' };
+        let escaped = !ordered
+            && matches!(item.children.first(), Some(Block::Paragraph(_) | Block::Heading(_)))
+            && item_makes_rule(item, marker, f);
+        let body = format_with(|f| {
+            if below_marker {
+                write!(f, hard_line_break());
+            }
+            if escaped {
+                write!(f, token("\\"));
+            }
+            write_list_item(item, checkbox, prefix.len(), (loose, keeps_blank), f);
+        });
         // The item's content column is the root that verbatim continuation lines return to.
         // Its columns are syntax, spaces under `useTabs` too (see `space_align`).
         write!(f, space_align(prefix.len(), &mark_as_root(&body)));
@@ -104,10 +134,18 @@ fn write_list_item<'a>(
     item: &'a ListItem<'a>,
     checkbox: &'static str,
     list_prefix_len: usize,
-    loose: bool,
+    (loose, keeps_blank): (bool, bool),
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
-    write!(f, token(checkbox));
+    let below_checkbox = item.checkbox.as_ref().is_some_and(|checkbox| {
+        let source = f.context().source_text().as_str();
+        source[checkbox.span.end as usize..].starts_with('\n')
+    });
+    write!(f, token(if below_checkbox { checkbox.trim_end() } else { checkbox }));
+    let checkbox = if below_checkbox { "" } else { checkbox };
+    if below_checkbox {
+        write!(f, hard_line_break());
+    }
 
     // Non-first children (and a first child that is a list) sit `tabWidth - prefix` further in,
     // capped at 3 (4+ would read as indented code).
@@ -121,7 +159,11 @@ fn write_list_item<'a>(
             continue;
         }
         if i > 0 {
-            let blank = block::double_gap(&item.children, i, parent, f);
+            let written_blank = || {
+                f.context().has_blank_between(item.children[i - 1].span().end, child.span().start)
+            };
+            let blank = block::double_gap(&item.children, i, parent, f)
+                || (keeps_blank && matches!(child, Block::List(_)) && written_blank());
             // A type 7 HTML block right after a paragraph starts on a lazy line
             // (micromark's quirk, oxc-markdown-parser DIVERGENCES.md): that line stays in the parent's column,
             // the block's other lines are in the item (DIVERGENCES.md#lazy-html-block)
@@ -131,13 +173,25 @@ fn write_list_item<'a>(
             );
             if lazy_html && !blank {
                 write!(f, dedent(&hard_line_break()));
+            } else if !blank
+                && matches!(item.children[i - 1], Block::Blockquote(_))
+                && block::ends_quote_with_a_blank(&item.children, i, f)
+            {
+                let column = if i == 1 { 0 } else { alignment };
+                write!(
+                    f,
+                    [hard_line_break(), token(&"   "[..column]), token(">"), hard_line_break()]
+                );
             } else if !python_block::write_inner_gap(&item.children, i, f)
                 && !block::write_hard_break_beside_tag(&item.children, i, f)
             {
                 write_gap(blank, f);
             }
         }
-        let kept = block::kept(&item.children, i, f);
+        let kept = block::kept(&item.children, i, f).or_else(|| {
+            list_ends_in_a_blank_quote(&item.children, i, f)
+                .then_some(block::Kept::Directive { end: i + 1 })
+        });
         next = kept.as_ref().map_or(i, block::Kept::end) + 1;
         // The first block follows the checkbox on its line: its first line is not a line start
         let child_parent = if i == 0 && !checkbox.is_empty() {
@@ -200,8 +254,25 @@ fn is_loose_item(
     next: Option<&ListItem<'_>>,
     f: &MarkdownFormatter<'_, '_>,
 ) -> bool {
-    item.spread
+    (item.spread && !is_parted_by_quote_marks(item, f))
         || next.is_some_and(|next| f.context().has_blank_between(item.span.end, next.span.start))
+}
+
+fn is_parted_by_quote_marks(item: &ListItem<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let source = f.context().source_text();
+    let mut parted = item
+        .children
+        .windows(2)
+        .filter(|pair| f.context().has_blank_between(pair[0].span().end, pair[1].span().start));
+    parted.all(|pair| {
+        let gap = source.slice_range(pair[0].span().end, pair[1].span().start);
+        let lines = gap.split('\n').skip(1);
+        matches!(pair[0], Block::Blockquote(_))
+            && lines
+                .clone()
+                .take(lines.count().saturating_sub(1))
+                .all(|line| line.matches('>').count() > f.context().quotes())
+    })
 }
 
 /// Whether this list prints the alternate marker (`*` / `)`).
@@ -232,6 +303,14 @@ fn uses_alternate_marker(
     while start > 0 && same_kind(&siblings[start - 1]) {
         start -= 1;
     }
+    if let Some(Block::Liquid(tag)) = start.checked_sub(1).map(|before| &siblings[before])
+        && !ordered
+        && start == index
+        && !f.context().has_blank_between(tag.span.end, list.span.start)
+        && list.children.first().is_some_and(|item| item.children.is_empty())
+    {
+        return !matches!(list.marker, ListMarker::Bullet { marker: b'-' });
+    }
     // Only the run's first list can be verbatim:
     // an ignore comment before any later one would sit between two lists and end the run.
     let first_alternate = match &siblings[start] {
@@ -247,7 +326,8 @@ fn uses_alternate_marker(
         _ => {
             !ordered
                 && run_makes_rule(&siblings[start..], *b"-*", f)
-                && !run_makes_rule(&siblings[start..], *b"*-", f)
+                && (!run_makes_rule(&siblings[start..], *b"*-", f)
+                    || run_joins_empty_lists(&siblings[start..]))
         }
     };
     first_alternate ^ ((index - start) % 2 == 1)
@@ -317,14 +397,47 @@ fn run_makes_rule(run: &[Block<'_>], markers: [u8; 2], f: &MarkdownFormatter<'_,
         .any(|(list, marker)| list.children.iter().any(|item| item_makes_rule(item, *marker, f)))
 }
 
+fn run_joins_empty_lists(run: &[Block<'_>]) -> bool {
+    run.iter()
+        .step_by(2)
+        .map_while(|block| match block {
+            Block::List(list) if !is_ordered(list) => Some(list),
+            _ => None,
+        })
+        .flat_map(|list| &list.children)
+        .any(|item| empty_lists_below(item).is_some_and(|lists| lists >= 2))
+}
+
+fn empty_lists_below(item: &ListItem<'_>) -> Option<usize> {
+    match item.children.first() {
+        None => item.checkbox.is_none().then_some(0),
+        Some(Block::List(list)) if !is_ordered(list) => {
+            list.children.first().and_then(empty_lists_below).map(|lists| lists + 1)
+        }
+        Some(_) => None,
+    }
+}
+
 fn item_makes_rule(item: &ListItem<'_>, marker: u8, f: &MarkdownFormatter<'_, '_>) -> bool {
-    let Some(Block::Paragraph(paragraph)) = item.children.first() else {
+    if marker == b'-' && empty_lists_below(item).is_some_and(|lists| lists >= 2) {
+        return true;
+    }
+    let Some(first @ (Block::Paragraph(_) | Block::Heading(_))) = item.children.first() else {
         return false;
     };
-    let line = f.context().slice(paragraph.span).lines().next().unwrap_or_default();
-    item.checkbox.is_none()
-        && line.bytes().filter(|byte| *byte == marker).count() >= 2
-        && line.bytes().all(|byte| byte == marker || matches!(byte, b' ' | b'\t'))
+    if item.checkbox.is_some() {
+        return false;
+    }
+    let mut marks = 0;
+    for byte in f.context().slice(first.span()).bytes() {
+        match byte {
+            b'\n' | b'\r' => break,
+            b' ' | b'\t' => {}
+            _ if byte == marker => marks += 1,
+            _ => return false,
+        }
+    }
+    marks >= 2
 }
 
 /// The item's number, leading zeros dropped.
@@ -479,4 +592,14 @@ fn pad_to_min_indent(prefix: &mut String, min_indent: usize) {
     if leading > 0 {
         prefix.insert_str(0, &" ".repeat(leading));
     }
+}
+
+fn list_ends_in_a_blank_quote(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> bool {
+    matches!(siblings[index], Block::List(_))
+        && matches!(siblings.get(index + 1), Some(Block::Paragraph(_) | Block::Liquid(_)))
+        && block::ends_quote_with_a_blank(siblings, index + 1, f)
 }

@@ -10,7 +10,8 @@ use oxc_span::{GetSpan, Span};
 
 use crate::{
     context::YamlFormatContext,
-    print::{YamlFormatter, column_of, format_with},
+    print::{YamlFormatter, column_of, format_with, write_block_source, write_moved_lines},
+    yaml_parser::ast::BlockScalar,
 };
 
 /// A comment bridged from the parser: its span in the normalized source,
@@ -52,9 +53,11 @@ pub use oxc_formatter_core::spec::{Gap, classify_gap};
 /// `true` when the source between `from` and `to` holds nothing but whitespace and comments
 /// (every line blank or `#`-only after indentation).
 fn gap_is_trivia_only(source: &str, from: u32, to: u32) -> bool {
-    source[from as usize..to as usize].lines().all(|line| {
-        let trimmed = line.trim_start();
-        trimmed.is_empty() || trimmed.starts_with('#')
+    source.get(from as usize..to as usize).is_some_and(|gap| {
+        gap.lines().all(|line| {
+            let trimmed = line.trim_start();
+            trimmed.is_empty() || trimmed.starts_with('#')
+        })
     })
 }
 
@@ -289,15 +292,34 @@ pub fn suppression_flush_bound(
 ///
 /// The suppressed range covers exactly one node (Prettier bug #13008 — ignore
 /// bleeding into ALL following nodes — is intentionally not reproduced).
-pub fn write_suppressed_node(span: Span, f: &mut YamlFormatter<'_, '_>) {
+pub fn write_suppressed_node(
+    span: Span,
+    last_block: Option<&BlockScalar>,
+    f: &mut YamlFormatter<'_, '_>,
+) {
     flush_leading_comments(span.start, f);
     // The source is already normalized to `\n`-only line breaks before parsing,
     // so the raw slice is safe for the IR (which forbids `\r`).
     let raw = f.context().source_text().text_for(&span);
-    write!(f, text(raw.trim_end()));
+    let column = own_line_column(&f.context().source_text(), span.start);
+    if let Some(block) = last_block.filter(|block| block.content_start < block.span.end) {
+        let column = if f.context().collection_depth().get() == 0 {
+            column.map(|column| column.min((block.content_indent as usize).saturating_sub(1)))
+        } else {
+            column
+        };
+        write_block_source(raw, column, block, f);
+    } else {
+        write_moved_lines(raw.trim_end_matches([' ', '\t', '\n']), column, f);
+    }
     // The verbatim text already includes inside-span comments;
     // advance the cursor so they aren't re-emitted later.
     let _ = f.context().comments().take_before(span.end);
+}
+
+pub fn own_line_column(source: &str, start: u32) -> Option<usize> {
+    let line = source[..start as usize].rsplit('\n').next()?.trim_start_matches('\u{feff}');
+    line.trim_start_matches(' ').is_empty().then_some(line.len())
 }
 
 pub fn has_container_end_comment(

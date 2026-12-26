@@ -7,6 +7,7 @@ use oxc_css_parser::ast::{
     LessNamespaceValueCallee, LessVariableDeclaration,
 };
 use oxc_formatter_core::{
+    SourceText,
     builders::{
         group, hard_line_break, indent, soft_line_break_or_space, soft_line_indent_or_space, space,
         text,
@@ -18,7 +19,7 @@ use crate::{
     comments::{BlockCommentAfter, FormatCommentBeforeContent, last_line_has_inline_comment},
     format::to_span,
     print::{
-        CssFormatter, format_with, has_comments_between, is_glued,
+        CssFormatter, block_comment_end, format_with, has_comments_between, is_glued,
         scss::{top_level_value_breaks_hard, write_top_level_list_element},
         selector,
         statement::{
@@ -54,10 +55,10 @@ pub(super) fn write_less_variable_declaration<'a>(
     let indented = if inline_before_colon {
         let _ = f.context().comments().take_before(value_start);
         let raw = source.slice_range(name_span.end, value_start);
-        write!(f, text(raw.trim_end()));
+        write!(f, text(raw.trim_ascii_end()));
         if let ComponentValue::LessDetachedRuleset(ruleset) = &decl.value {
             // Plain at-rule semantics: props are lowercased, no `;`
-            if last_line_has_inline_comment(raw.trim_end()) {
+            if last_line_has_inline_comment(raw.trim_ascii_end()) {
                 write!(f, hard_line_break());
             } else {
                 write!(f, space());
@@ -65,7 +66,7 @@ pub(super) fn write_less_variable_declaration<'a>(
             write_block(&ruleset.block, f);
             return false;
         }
-        if last_line_has_inline_comment(raw.trim_end()) {
+        if last_line_has_inline_comment(raw.trim_ascii_end()) {
             write!(f, hard_line_break());
         } else {
             write!(f, space());
@@ -127,7 +128,7 @@ pub(super) fn write_less_mixin_definition<'a>(
 ) {
     let start = def.name.span().start;
     if has_comments_between(start, def.block.span.start, f) {
-        write_verbatim_prelude_rule(start, &def.block, true, f);
+        write_verbatim_prelude_rule(start, &def.block, Some(def.name.span().end), f);
         return;
     }
 
@@ -156,7 +157,7 @@ pub(super) fn write_less_conditional_qualified_rule<'a>(
 ) {
     let start = rule.span.start;
     if has_comments_between(start, rule.block.span.start, f) {
-        write_verbatim_prelude_rule(start, &rule.block, true, f);
+        write_verbatim_prelude_rule(start, &rule.block, Some(rule.selector.span().end), f);
         return;
     }
 
@@ -204,25 +205,49 @@ pub(super) fn write_less_mixin_call_statement<'a>(
         None if tail_end > span.end => tail_end - 1,
         None => span.end,
     };
-    let raw = source.slice_range(span.start, end).trim_end();
     let ends_with_line_comment =
         f.context().comments().take_before(end).last().is_some_and(|comment| comment.inline);
-    value::write_adjusted_verbatim(raw, f);
+    let name_end = call.callee.span.end;
+    write!(f, text(source.slice_range(span.start, name_end)));
+    let args = source.slice_range(name_end, end.max(name_end)).trim_ascii_end();
+    if !args.is_empty() {
+        value::write_adjusted_verbatim(args, f);
+    }
     if let Some(important) = &call.important {
         if ends_with_line_comment {
             write!(f, hard_line_break());
         }
         value::write_trailing_important(important, f);
+    } else if let Some(end) = open_combinator_end(span.end, source) {
+        let _ = f.context().comments().take_before(end);
+        write!(f, text(source.slice_range(span.end, end)));
     }
     // A comment before the `;` is outside the call's span: unclaimed, the statement would drop it
     write_terminator_tail_comments(span.end, f);
+}
+
+fn open_combinator_end(call_end: u32, source: SourceText<'_>) -> Option<u32> {
+    let rest = &source.as_str()[call_end as usize..];
+    let mut after = rest.trim_ascii_start();
+    while after.starts_with("/*") || after.starts_with("//") {
+        let length = if after.starts_with("/*") {
+            block_comment_end(after, 0)
+        } else {
+            after.find('\n').unwrap_or(after.len())
+        };
+        after = after[length..].trim_ascii_start();
+    }
+    let after = after.strip_prefix('>')?;
+    Some(call_end + u32::try_from(rest.len() - after.len()).ok()?)
 }
 
 /// `.mixin(args) !important` in VALUE / namespace-callee position only
 /// (statement position goes through `write_less_mixin_call_statement`).
 fn write_less_mixin_call<'a>(call: &LessMixinCall<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
-    if has_comments_between(call.span.start, call.span.end, f) {
+    if has_comments_between(call.span.start, call.span.end, f)
+        || open_combinator_end(call.callee.span.end, source).is_some_and(|end| end < call.span.end)
+    {
         value::write_verbatim(to_span(call.span), f);
         return;
     }
@@ -256,6 +281,15 @@ fn write_less_mixin_call<'a>(call: &LessMixinCall<'a>, f: &mut CssFormatter<'_, 
                     write!(f, [text(source.text_for(&span)), "..."]);
                 }
             }
+        }
+        // `.a(1, 2;)` passes one list, `.a(1, 2)` two values
+        if args.separator_spans.len() == args.args.len()
+            && args
+                .separator_spans
+                .last()
+                .is_some_and(|&last| source.text_for(&to_span(last)) == ";")
+        {
+            write!(f, ";");
         }
         write!(f, ")");
     }
@@ -366,6 +400,7 @@ pub(super) fn write_less_extend_list<'a>(
             write!(f, ",");
             write!(f, soft_line_break_or_space());
         }
+        value::flush_value_comments(extend.selector.span().start, f);
         write_less_extend(extend, f);
     }
     // The comments before the `)` trail the last selector

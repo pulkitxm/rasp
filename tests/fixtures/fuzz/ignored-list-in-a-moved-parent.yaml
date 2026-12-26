@@ -1,0 +1,6 @@
+steps:
+- name: a
+  # prettier-ignore
+  with:
+  - x
+  - y

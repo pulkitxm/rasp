@@ -38,7 +38,7 @@ pub(crate) struct ShellFormat {
     #[serde(default)]
     simplify: bool,
     #[serde(default)]
-    minify: bool,
+    pub(super) minify: bool,
     language_dialect: Option<Dialect>,
 }
 
@@ -153,6 +153,14 @@ pub(crate) static SHELLCHECK: Tool = Tool {
         },
     ],
 };
+
+pub(super) fn changes_an_end_mark(before: &str, after: &str) -> bool {
+    let strips = |text: &str| {
+        let text = text.replace("\\\r\n", "").replace("\\\n", "");
+        text.matches("<<-").count()
+    };
+    after.contains("<<") && strips(before) != strips(after)
+}
 
 pub(crate) fn is_shell(name: &str) -> bool {
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);

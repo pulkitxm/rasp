@@ -21,6 +21,7 @@ pub enum FormatError {
     TooDeep,
     Unsafe,
     Unstable,
+    BuildLine,
 }
 
 impl fmt::Display for FormatError {
@@ -29,6 +30,9 @@ impl fmt::Display for FormatError {
             Self::Syntax(error) => error.fmt(f),
             Self::TooDeep => f.write_str("the code is nested too deep to format"),
             Self::Unsafe => f.write_str("formatting would change the meaning of the code"),
+            Self::BuildLine => f.write_str(
+                "a build constraint that has no effect where it stands would take effect, move it above the package clause with an empty line below it, or remove it",
+            ),
             Self::Unstable => f.write_str("formatting does not settle on one output"),
         }
     }

@@ -142,6 +142,25 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+#[cfg(feature = "php")]
+pub(super) fn glued_open_tag(text: &str) -> Option<&str> {
+    let is_glued = |tag: &str| {
+        let name = tag.get(.."<?php".len());
+        let after = tag.as_bytes().get("<?php".len());
+        name.is_some_and(|name| name.eq_ignore_ascii_case("<?php"))
+            && after.is_some_and(|byte| !matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+    };
+    let mut glued = text
+        .match_indices("<?")
+        .filter_map(|(at, _)| Some((at, text.get(at..)?)))
+        .filter(|(_, tag)| is_glued(tag))
+        .peekable();
+    _ = glued.peek()?;
+    let lexed = crate::comments::lex(text, crate::lang::Lang::Php);
+    let is_code = |at| !lexed.in_string(at) && lexed.comment_at(at).is_none();
+    glued.find(|(at, _)| is_code(*at)).map(|(_, tag)| tag)
+}
+
 #[derive(Deserialize)]
 struct Report {
     issues: Vec<Issue>,

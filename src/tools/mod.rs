@@ -9,14 +9,14 @@ pub(crate) mod dart;
 mod dart_fix;
 mod dart_packages;
 mod dart_runs;
-mod docker;
+pub(crate) mod docker;
 pub(crate) mod golang;
 mod infra;
 mod install;
 pub(crate) mod java;
 mod java_inputs;
 pub(crate) mod kotlin;
-mod kotlin_tokens;
+pub(crate) mod kotlin_tokens;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
@@ -99,6 +99,7 @@ use self::batches::{Formatted, Results};
 use crate::config::{Config, FmtConfig, Home, Tree};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::lang::Lang;
 use crate::fmt::stable::Settled;
 use crate::lsp::details::Detail;
 use crate::skipped::Skipped;
@@ -541,6 +542,287 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
     Ok(formatted)
 }
 
+fn differs_only_in_blanks(before: &str, after: &str) -> bool {
+    let solid = |text| str::bytes(text).filter(|byte| !byte.is_ascii_whitespace());
+    before == after || solid(before).eq(solid(after))
+}
+
+fn missing_words<'text>(before: &'text str, after: &str) -> Vec<&'text str> {
+    let is_joint = |c: char| !c.is_alphanumeric() && c != '_';
+    let mut kept: HashMap<&str, usize> = HashMap::new();
+    for word in after.split(is_joint) {
+        *kept.entry(word).or_default() += 1;
+    }
+    before
+        .split(is_joint)
+        .filter(|word| !word.is_empty())
+        .filter(|word| {
+            kept.get_mut(word)
+                .and_then(|count| count.checked_sub(1).map(|left| *count = left))
+                .is_none()
+        })
+        .collect()
+}
+
+const fn language_with_line_comments(formatter: Formatter, config: &FmtConfig) -> Option<Lang> {
+    match formatter {
+        Formatter::Ktlint => Some(Lang::Kotlin),
+        Formatter::GoogleJavaFormat => Some(Lang::Java),
+        _ => language_with_kept_comments(formatter, config),
+    }
+}
+
+fn keeps_code_out_of_comments(lang: Lang, before: &str, after: &str) -> Result<()> {
+    let (written, left) = (comment_bodies(lang, before), comment_bodies(lang, after));
+    if read_alike(&written, &left) {
+        return Ok(());
+    }
+    if let Some(body) = swallowed_code(lang, before, after, &written, &left) {
+        bail!(
+            "its formatter would make code a part of the comment `{body}`, so the file was left as it was"
+        );
+    }
+    Ok(())
+}
+
+const fn language_with_kept_comments(formatter: Formatter, config: &FmtConfig) -> Option<Lang> {
+    match formatter {
+        Formatter::Shfmt if !config.shell.minify => Some(Lang::Shell),
+        Formatter::SwiftFormat => Some(Lang::Swift),
+        Formatter::Dart => Some(Lang::Java),
+        Formatter::Rustfmt => Some(Lang::Rust),
+        Formatter::Mago => Some(Lang::Php),
+        Formatter::Rubocop => Some(Lang::Ruby),
+        _ => None,
+    }
+}
+
+fn comment_bodies(lang: Lang, text: &str) -> Vec<String> {
+    let found = crate::comments::lex(text, lang);
+    if found.is_doubtful || found.has_doubtful_comments {
+        return Vec::new();
+    }
+    let bodies = found.every_comment().map(|comment| comment.body.trim());
+    bodies.map(str::to_owned).collect()
+}
+
+fn crossed_word(before: &str, after: &str, written: &[String], left: &[String]) -> Option<String> {
+    let (written, left) = (written.join("\n"), left.join("\n"));
+    let crossed = |from: &str, to: &str, file: &str, other: &str| {
+        let moved = missing_words(from, to);
+        if moved.is_empty() {
+            return None;
+        }
+        let gone: HashSet<&str> = missing_words(file, other).into_iter().collect();
+        let word = moved.into_iter().find(|word| !gone.contains(word));
+        word.map(str::to_owned)
+    };
+    crossed(&left, &written, after, before).or_else(|| crossed(&written, &left, before, after))
+}
+
+fn lost_comment(before: &str, after: &str, written: &[String], left: &[String]) -> Option<String> {
+    let (all_written, all_left) = (written.join("\n"), left.join("\n"));
+    let gone: HashSet<&str> = missing_words(before, after).into_iter().collect();
+    let gone_from_comments: HashSet<&str> =
+        missing_words(&all_written, &all_left).into_iter().collect();
+    let is_joint = |c: char| !c.is_alphanumeric() && c != '_';
+    let is_sign = |body: &&String| !body.is_empty() && body.chars().all(is_joint);
+    let words = written.iter().find_map(|body| {
+        let mut words = body.split(is_joint).filter(|word| !word.is_empty());
+        let first = words.clone().next()?.to_owned();
+        words
+            .all(|word| gone.contains(word) && gone_from_comments.contains(word))
+            .then_some(first)
+    });
+    words.or_else(|| {
+        let signs_of = |text: &str, is_long: bool| -> String {
+            text.chars()
+                .filter(|&c| !(c.is_whitespace() || (is_long && c == '*')))
+                .collect()
+        };
+        let mut kept: Vec<&String> = left.iter().filter(is_sign).collect();
+        let mut signs = written.iter().filter(is_sign);
+        let lost = signs.find(|body| {
+            let is_long = body.contains('\n');
+            let read = |text: &str| signs_of(text, is_long);
+            let inside = |body: &str| {
+                let block = body
+                    .strip_prefix("/*")
+                    .and_then(|rest| rest.strip_suffix("*/"));
+                let line = body.trim_start_matches('/').trim_start_matches('#');
+                read(block.unwrap_or_else(|| line.strip_prefix('!').unwrap_or(line)))
+            };
+            let signs = inside(body);
+            if let Some(at) = kept.iter().position(|other| inside(other) == signs) {
+                _ = kept.swap_remove(at);
+                return false;
+            }
+            let block = body
+                .strip_prefix("/*")
+                .and_then(|rest| rest.strip_suffix("*/"));
+            let lines = block
+                .filter(|_| is_long)
+                .map(|block| block.lines().map(read).collect());
+            let mut lines: Vec<String> = lines.unwrap_or_else(|| vec![signs]);
+            lines.retain(|line| !line.is_empty());
+            let (before, after) = (read(before), read(after));
+            lines
+                .iter()
+                .any(|line| before.matches(line).count() > after.matches(line).count())
+        });
+        lost.cloned()
+    })
+}
+
+fn line_text(body: &str) -> Option<String> {
+    let line = body.strip_prefix("//").or_else(|| body.strip_prefix('#'))?;
+    let text = line.trim_start_matches(['/', '#']);
+    Some(text.split_whitespace().collect())
+}
+
+fn longest_start<'a>(sorted: &[&'a str], text: &str) -> Option<&'a str> {
+    let mut wanted = text;
+    loop {
+        let at = sorted.partition_point(|other| *other <= wanted);
+        let found = sorted.get(at.checked_sub(1)?)?;
+        if wanted.starts_with(found) {
+            return Some(found);
+        }
+        let shared = wanted.char_indices().zip(found.chars());
+        let end = shared
+            .take_while(|((_, a), b)| a == b)
+            .map(|((at, sign), _)| at + sign.len_utf8())
+            .last();
+        wanted = wanted.get(..end.unwrap_or(0))?;
+    }
+}
+
+fn swallowed_code(
+    lang: Lang,
+    before: &str,
+    after: &str,
+    written: &[String],
+    left: &[String],
+) -> Option<String> {
+    let notes: Vec<String> = written.iter().filter_map(|body| line_text(body)).collect();
+    let length: usize = notes.iter().map(String::len).sum();
+    let left_length: usize = left
+        .iter()
+        .filter_map(|body| line_text(body))
+        .map(|text| text.len())
+        .sum();
+    let growth = left_length
+        .checked_sub(length)
+        .filter(|&growth| growth > 0)?;
+    let mut sorted: Vec<&str> = notes.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    let grown: Vec<(&String, String)> = left
+        .iter()
+        .filter_map(|body| {
+            let text = line_text(body)?;
+            let start = longest_start(&sorted, &text)?;
+            let rest = text.get(start.len()..)?.trim_end_matches([',', ';']);
+            (1..=growth)
+                .contains(&rest.len())
+                .then(|| (body, rest.to_owned()))
+        })
+        .collect();
+    if grown.is_empty() {
+        return None;
+    }
+    let code = |text: &str| {
+        let mut code = String::new();
+        let mut from = 0;
+        for comment in &crate::comments::lex(text, lang).comments {
+            code.extend(text.get(from..comment.start)?.split_whitespace());
+            from = comment.end;
+        }
+        code.extend(text.get(from..)?.split_whitespace());
+        Some(code)
+    };
+    let (before, after) = (code(before)?, code(after)?);
+    let count = |text: &str, rest: &str| memchr::memmem::find_iter(text.as_bytes(), rest).count();
+    let mut grown = grown.into_iter();
+    let body = grown.find(|(_, rest)| count(&before, rest) > count(&after, rest));
+    body.map(|(body, _)| body.clone())
+}
+
+fn read_alike(written: &[String], left: &[String]) -> bool {
+    let mut pairs = written.iter().zip(left);
+    written.len() == left.len()
+        && pairs.all(|(a, b)| a == b || a.split_whitespace().eq(b.split_whitespace()))
+}
+
+fn is_rustdoc(body: &str, start: &str) -> bool {
+    let text = body
+        .strip_prefix("///")
+        .or_else(|| body.strip_prefix("//!"));
+    text.is_some_and(|text| text.trim_start().starts_with(start))
+}
+
+fn keeps_comments(lang: Lang, before: &str, after: &str) -> Result<()> {
+    let (written, left) = (comment_bodies(lang, before), comment_bodies(lang, after));
+    let has_same_comments = read_alike(&written, &left)
+        || differs_only_in_blanks(before, after)
+            && differs_only_in_blanks(&written.concat(), &left.concat());
+    if has_same_comments {
+        return Ok(());
+    }
+    let has_code = lang == Lang::Rust && written.iter().any(|body| is_rustdoc(body, "```"));
+    let is_code = |body: &String| {
+        has_code && is_rustdoc(body, "") && !body.contains(|c: char| c.is_alphanumeric())
+    };
+    let notes: Vec<String> = written
+        .iter()
+        .filter(|body| !is_code(body))
+        .cloned()
+        .collect();
+    if let Some(word) = lost_comment(before, after, &notes, &left) {
+        bail!("its formatter would drop the comment with `{word}`, so the file was left as it was");
+    }
+    if lang == Lang::Rust
+        && !before.contains("[doc")
+        && let Some(word) = crossed_word(before, after, &written, &left)
+    {
+        bail!(
+            "its formatter would turn `{word}` into a comment or the other way round, so the file was left as it was"
+        );
+    }
+    Ok(())
+}
+
+fn complete(
+    formatter: Formatter,
+    text: &str,
+    output: String,
+    config: &FmtConfig,
+) -> Result<String> {
+    if let Some(lang) = language_with_kept_comments(formatter, config)
+        && text != output
+    {
+        keeps_comments(lang, text, &output)?;
+    }
+    if let Some(lang) = language_with_line_comments(formatter, config)
+        && text != output
+    {
+        keeps_code_out_of_comments(lang, text, &output)?;
+    }
+    #[cfg(feature = "php")]
+    if formatter == Formatter::Mago
+        && let Some(tag) = php::glued_open_tag(text)
+    {
+        let tag = tag.chars().take_while(|c| !c.is_whitespace());
+        let tag: String = tag.take(16).collect();
+        bail!("`{tag}` is not an opening tag of PHP, so the file was left as it was");
+    }
+    if formatter == Formatter::Shfmt && shell::changes_an_end_mark(text, &output) {
+        bail!(
+            "shfmt would read the end mark of a here-document as another one, quote the mark behind `<<`"
+        );
+    }
+    not_emptied(text, output)
+}
+
 #[cfg(feature = "sql")]
 pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
     error.is::<sql::RefusedFix>()
@@ -613,7 +895,7 @@ pub(crate) fn format(
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
     }?;
-    not_emptied(text, output)
+    complete(formatter, text, output, config)
 }
 
 fn format_groups<K: Ord + Copy + Sync>(
@@ -727,7 +1009,7 @@ pub(crate) fn format_all(
                 passes,
             } = result?;
             Ok(Formatted {
-                text: not_emptied(text, output)?,
+                text: complete(formatter, text, output, config)?,
                 settled,
                 passes,
             })
@@ -2429,6 +2711,46 @@ mod tests {
         );
         assert_eq!((plain, unfixable), ("a", "a"));
         assert!(found.iter().all(|item| item.fixes.is_empty()));
+    }
+
+    #[test]
+    fn code_that_becomes_a_part_of_a_comment_is_found() {
+        use crate::lang::Lang;
+        let found = |lang, before, after| super::keeps_code_out_of_comments(lang, before, after);
+        for (before, after) in [
+            ("fun a(): B // c\n= d(e)\n", "fun a(): B // c = d(e)\n"),
+            ("a(): B //\n= 1\n", "a(): B // = 1\n"),
+            ("a: B<C// d\n<E>>\n", "a: B<\n  C, // d<E>,\n>\n"),
+            (
+                "a // \u{e9}\n(b)\n// \u{e9}\u{e9}\n",
+                "a // \u{e9} (b)\n// \u{e9}\u{e9}\n",
+            ),
+        ] {
+            assert!(found(Lang::Kotlin, before, after).is_err(), "{before}");
+        }
+        for (lang, before, after) in [
+            (Lang::Kotlin, "a //b c\nd\n", "a // b c\nd\n"),
+            (Lang::Kotlin, "//\na() // b\n", "a() // b\n//\n"),
+            (
+                Lang::Java,
+                "//\n// a b c\nb c();\n",
+                "//\n// a\n// b c\nb c();\n",
+            ),
+            (
+                Lang::Java,
+                "// a\n// b\nb();\nb();\n",
+                "// a b\nb();\nb();\n",
+            ),
+            (Lang::Php, "# a\n#\nb();\n", "// a\n//\nb();\n"),
+        ] {
+            assert!(found(lang, before, after).is_ok(), "{before}");
+        }
+        let long = format!("//\n{}", "// a b\nc();\n".repeat(100_000));
+        let wrapped = long.replace("a b", "a\n// b");
+        found(Lang::Java, &long, &wrapped).unwrap();
+        let many = (0..100_000).fold(String::new(), |text, n| text + "//" + &n.to_string() + "\n");
+        let apart = many.replace("//", "// x");
+        found(Lang::Java, &many, &apart).unwrap();
     }
 
     #[test]

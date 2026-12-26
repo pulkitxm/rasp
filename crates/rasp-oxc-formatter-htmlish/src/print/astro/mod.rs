@@ -195,12 +195,30 @@ pub fn write_frontmatter<'a>(
             return;
         }
         // As written where JS cannot parse it: its fences bound it
-        if let Ok(Some(ir)) = dispatch_js(code, None, None, &[source_run(0, frontmatter.code)], f) {
+        if !holds_markup(code, f)
+            && let Ok(Some(ir)) =
+                dispatch_js(code, None, None, &[source_run(0, frontmatter.code)], f)
+        {
             write!(f, ["---", hard_line_break(), format_ir(ir), hard_line_break(), "---"]);
             return;
         }
     }
     write!(f, text(t[id].span.slice(t.source())));
+}
+
+fn holds_markup<'a>(code: &'a str, f: &HtmlishFormatter<'_, 'a>) -> bool {
+    code.contains("</")
+        && matches!(
+            f.session().dispatch(DispatchRequest {
+                language: "ts",
+                text: code,
+                input_kind: InputKind::Fragment,
+                parent_context: None,
+                preformatted: None,
+                host_language: true,
+            }),
+            Ok(DispatchResponse::SyntaxError(_))
+        )
 }
 
 /// `span` of the source at `at` in a text dispatched to JS: a run copied from it, or a point where a node starts or ends in both (empty).
@@ -229,6 +247,7 @@ pub struct JsText<'a> {
     parts: ArenaVec<'a, (u32, &'a [FormatElement<'a>])>,
     comments: ArenaVec<'a, u32>,
     unparenthesized: ArenaVec<'a, u32>,
+    glued: ArenaVec<'a, u32>,
 }
 
 impl<'a> JsText<'a> {
@@ -241,6 +260,7 @@ impl<'a> JsText<'a> {
             parts: ArenaVec::new_in(&allocator),
             comments: ArenaVec::new_in(&allocator),
             unparenthesized: ArenaVec::new_in(&allocator),
+            glued: ArenaVec::new_in(&allocator),
         }
     }
 
@@ -296,6 +316,11 @@ impl<'a> JsText<'a> {
         self.anchor(span.end);
     }
 
+    pub fn glue(&mut self) {
+        let at = self.offset();
+        self.glued.push(at);
+    }
+
     pub fn unparenthesized_hole(
         &mut self,
         ir: ArenaVec<'a, FormatElement<'a>>,
@@ -336,7 +361,7 @@ impl<'a> JsText<'a> {
         part: JsInAstroExpression,
         f: &HtmlishFormatter<'_, 'a>,
     ) -> Result<Option<ArenaVec<'a, FormatElement<'a>>>, OxcDiagnostic> {
-        let Self { source, code, runs, masked, parts, comments, unparenthesized } = self;
+        let Self { source, code, runs, masked, parts, comments, unparenthesized, glued } = self;
         let runs = runs.into_arena_slice();
         let preformatted = Preformatted {
             source,
@@ -345,6 +370,7 @@ impl<'a> JsText<'a> {
             parts: parts.into_arena_slice(),
             comments: comments.into_arena_slice(),
             unparenthesized: unparenthesized.into_arena_slice(),
+            glued: glued.into_arena_slice(),
         };
         dispatch_js(code.into_str(), Some(&part), Some(preformatted), runs, f)
     }

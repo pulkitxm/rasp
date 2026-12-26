@@ -40,9 +40,28 @@ pub fn line_shape<'a>(
     // (A first line that opens a block as a whole is escaped instead, or printed after its definition;
     // a continuation line's start is guarded where it stays, after a kept break.)
     is_line_shape_start(raw)
+        || is_split_delimiter_row(&line, f)
         || (alert && raw.starts_with("[!"))
         || is_unfinished_block_shape(raw, matches!(inline, Inline::Text(_)), first_line)
         || (first_line && !line_opens_block(raw, false) && line_prefix_opens_block(&line, false, f))
+}
+
+fn is_split_delimiter_row(line: &PrintedLine<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let is_row = |line: &str| {
+        line.bytes().all(|b| matches!(b, b'|' | b'-' | b':' | b' ' | b'\t'))
+            && line.contains('|')
+            && line.contains('-')
+    };
+    if !is_row(&line.text) {
+        return false;
+    }
+    let source = f.context().source_text().as_str();
+    let inside = |line: &str| {
+        let line = line.trim_start_matches([' ', '\t', '>']);
+        is_row(line) || line.starts_with('|') && line.trim_matches(['|', ' ', '\t']).is_empty()
+    };
+    source[..line.base as usize].rsplit('\n').nth(1).is_some_and(inside)
+        || source[line.base as usize..].lines().nth(1).is_some_and(inside)
 }
 
 /// A source line as it prints: a code span at its start in its printed form
@@ -127,7 +146,12 @@ pub fn source_line_at<'a>(
 ) -> (u32, &'a str) {
     let end = children.last().map_or(start, |last| last.span().end);
     let raw = f.context().source_text().slice_range(start, end.max(start));
-    let line = raw.trim_start_matches(HTML_WHITESPACE);
+    let mut line = raw.trim_start_matches(HTML_WHITESPACE);
+    if children.first().is_some_and(|first| first.span().start < start)
+        && let Some(feed) = raw[..raw.len() - line.len()].rfind('\u{c}')
+    {
+        line = &raw[feed..];
+    }
     let base = start + u32::try_from(raw.len() - line.len()).unwrap_or(0);
     (base, memchr::memchr(b'\n', line.as_bytes()).map_or(line, |end| &line[..end]))
 }
@@ -291,13 +315,10 @@ pub fn line_above<'a>(
 /// and on a paragraph's first line a definition (`[label]: dest text`; one cannot interrupt).
 /// `is_text`: the line starts with text (a code span or math span is one atom and never wraps inside).
 fn is_unfinished_block_shape(raw: &str, is_text: bool, first_line: bool) -> bool {
-    (is_text
-        && ((first_line
-            && raw.starts_with('[')
-            && raw.find(']').is_some_and(|i| raw[i + 1..].starts_with(':')))
-            || raw.starts_with("```")
-            || raw.starts_with("~~~")
-            || raw.starts_with("$$")))
+    (first_line
+        && raw.starts_with('[')
+        && raw.find(']').is_some_and(|i| raw[i + 1..].starts_with(':')))
+        || (is_text && (raw.starts_with("```") || raw.starts_with("~~~") || raw.starts_with("$$")))
         || ((raw.starts_with("{%") || raw.starts_with("{{"))
             && lexical::line_start(&Constructs::markdown(), raw, false)
                 == Some(lexical::LineStart::Liquid))

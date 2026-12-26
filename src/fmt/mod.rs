@@ -2312,5 +2312,8 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
     })
 }
 
+#[cfg(all(test, feature = "js"))]
+#[expect(clippy::string_slice, reason = "a wrong cut has to fail the test")]
+mod fuzz;
 #[cfg(test)]
 mod tests;

@@ -2,9 +2,8 @@ use cow_utils::CowUtils;
 use memchr::{memchr_iter, memchr3_iter, memmem};
 use oxc_css_parser::{
     ParserBuilder, ParserOptions, TemplatePlaceholder,
-    ast::{AtRulePrelude, Statement, Stylesheet, UnknownAtRulePrelude},
+    ast::{Statement, Stylesheet},
     error::ErrorKind,
-    token::Token,
 };
 
 use oxc_allocator::{Allocator, ArenaVec};
@@ -21,7 +20,8 @@ use oxc_span::Span;
 use crate::{
     comments::CssComment,
     context::CssFormatContext,
-    mask::mask_unread_words,
+    kept::part_keeps_signs,
+    mask::{end_nested_properties, mask_unread_words},
     options::{CssFormatOptions, CssVariant},
     print::{self, CssFormatter},
 };
@@ -85,6 +85,9 @@ pub fn format_with_session<'a>(
 
     let elements = buffer.into_vec();
     let context = state.into_context();
+    if let Some(at) = context.open_interpolation().get() {
+        return Err(unterminated(at, "interpolation"));
+    }
 
     let ir = Document::new(elements, session.take_sorted_tailwind_classes());
 
@@ -122,8 +125,10 @@ pub fn parse_for_format<'a>(
     // A document root owns front matter;
     // the session's dispatcher decides whether its body actually formats (`write_front_matter`).
     let PreparedSource { source, parse_source, front_matter } = prepare_source(allocator, stripped);
-    let unmasked = parse_source;
-    let masked = mask_interpolated_percentages(unmasked, options.variant == CssVariant::Scss);
+    let is_scss = options.variant == CssVariant::Scss;
+    let ended = is_scss.then(|| end_nested_properties(parse_source)).flatten();
+    let unmasked = ended.map_or(parse_source, |ended| allocator.alloc_str(&ended));
+    let masked = mask_interpolated_percentages(unmasked, is_scss);
     let parse_source = masked.map_or(unmasked, |masked| allocator.alloc_str(&masked));
     let (stylesheet, comments) = parse_stylesheet(allocator, parse_source, options, root)
         .or_else(|err| {
@@ -294,13 +299,24 @@ pub fn format_to_ir<'a>(
         ));
     }
 
+    let holds_front_matter = front_matter.is_some();
     let context = CssFormatContext::new(options, source, comments, embedded_in);
     let mut state = FormatState::new_with_session(context, session.clone());
     let mut buffer = Formatter::new(&mut state);
 
     write!(&mut buffer, FormatCssEmbedded { stylesheet: &stylesheet, front_matter });
 
-    Ok(EmbeddedIr { ir: buffer.into_vec() })
+    let ir = buffer.into_vec();
+    if let Some(at) = state.context().open_interpolation().get() {
+        return Err(unterminated(at, "interpolation"));
+    }
+    let keeps_all = !options.sort_tailwindcss
+        && !holds_front_matter
+        && !matches!(embedded_in, Some(CssEmbeddedIn::CssInJsTemplate(_)));
+    if keeps_all {
+        part_keeps_signs(source, &ir)?;
+    }
+    Ok(EmbeddedIr { ir })
 }
 
 /// What an embedded CSS part is embedded in (the host translates the parent's request into this).
@@ -365,13 +381,16 @@ fn block_comment_length(text: &str) -> Option<usize> {
 }
 
 fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
-    if memmem::find(source.as_bytes(), b"//").is_none() {
+    let mut addresses =
+        memchr::memchr_iter(b'(', source.as_bytes()).filter(|&at| ends_with_url(&source[..at]));
+    if memmem::find(source.as_bytes(), b"//").is_none() || addresses.next().is_none() {
         return source;
     }
     let mut masked = String::with_capacity(source.len());
     let mut copied = 0;
     let mut at = 0;
-    while let Some(offset) = source[at..].find(['"', '\'', '/', '(']) {
+    while let Some(offset) = source.as_bytes()[at..].iter().position(|byte| b"\"'/(".contains(byte))
+    {
         at += offset;
         let rest = &source[at..];
         at += match rest.as_bytes()[0] {
@@ -383,8 +402,20 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
             b'(' if ends_with_url(&source[..at]) => {
                 let address = rest[1..].trim_start();
                 let start = rest.len() - address.len();
+                let mut depth = 0_usize;
+                let mut previous = ' ';
                 let after = address.trim_start_matches(|c: char| {
-                    !c.is_whitespace() && !matches!(c, '"' | '\'' | '(' | ')')
+                    if previous == '\\' {
+                        previous = ' ';
+                        return true;
+                    }
+                    match c {
+                        '{' if depth > 0 || previous == '#' => depth += 1,
+                        '}' => depth = depth.saturating_sub(1),
+                        _ => {}
+                    }
+                    previous = c;
+                    depth > 0 || !c.is_whitespace() && !matches!(c, '"' | '\'' | '(' | ')')
                 });
                 let end = rest.len() - after.len();
                 if after.trim_start().starts_with(')') {
@@ -415,13 +446,26 @@ fn ends_with_url(before: &str) -> bool {
 }
 
 fn mask_selectors(source: &str) -> Option<String> {
-    if ![">>>", "/deep/", "()", "( "]
-        .iter()
-        .any(|text| memmem::find(source.as_bytes(), text.as_bytes()).is_some())
+    let bytes = source.as_bytes();
+    let holds_empty_list = || {
+        memchr::memchr_iter(b'(', bytes)
+            .any(|at| is_empty_selector_list(&source[..at], &source[at..]))
+    };
+    if memmem::find(bytes, b">>>").is_none()
+        && memmem::find(bytes, b"/deep/").is_none()
+        && !holds_empty_list()
     {
         return None;
     }
     let mut masked = source.to_owned();
+    let mut parens = OpenParens::default();
+    let mut boundary = 0;
+    let mut block_after = |at: usize| {
+        if boundary <= at {
+            boundary = source[at..].find(['{', '}', ';']).map_or(source.len(), |end| at + end);
+        }
+        (source.as_bytes().get(boundary) == Some(&b'{')).then_some(boundary)
+    };
     let mut at = 0;
     while let Some(offset) = source[at..].find(['"', '\'', '/', '>', '(']) {
         at += offset;
@@ -432,19 +476,22 @@ fn mask_selectors(source: &str) -> Option<String> {
             _ if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
             _ if rest.starts_with("/deep/")
                 && !source[..at].ends_with('(')
-                && is_before_block(rest) =>
+                && block_after(at).is_some() =>
             {
                 masked.replace_range(at..at + 6, ".xdeep");
                 6
             }
             b'>' => {
                 let length = rest.len() - rest.trim_start_matches('>').len();
-                if length == 3 && is_before_block(rest) {
+                if length == 3
+                    && let Some(block) = block_after(at)
+                    && !parens.holds_value(source, at, block)
+                {
                     masked.replace_range(at + 1..at + 3, "  ");
                 }
                 length
             }
-            b'(' if is_empty_selector_list(&source[..at], rest) => {
+            b'(' if is_empty_selector_list(&source[..at], rest) && block_after(at).is_some() => {
                 masked.replace_range(at - 1..at, "_");
                 1
             }
@@ -455,12 +502,41 @@ fn mask_selectors(source: &str) -> Option<String> {
     Some(masked)
 }
 
+#[derive(Default)]
+struct OpenParens {
+    read: usize,
+    closed: usize,
+    open: Vec<usize>,
+}
+
+impl OpenParens {
+    fn holds_value(&mut self, source: &str, at: usize, block: usize) -> bool {
+        for (offset, byte) in source.as_bytes()[self.read..at].iter().enumerate() {
+            match byte {
+                b'{' | b'}' | b';' => self.open.clear(),
+                b'(' | b'[' => self.open.push(self.read + offset),
+                b')' | b']' => drop(self.open.pop()),
+                _ => {}
+            }
+        }
+        self.read = at;
+        let Some(&paren) = self.open.last() else { return false };
+        if self.closed <= at {
+            self.closed = source[at..].find(')').map_or(source.len(), |end| at + end);
+        }
+        source.as_bytes()[paren] == b'['
+            || self.closed > block
+            || !source[..paren].ends_with(|c: char| c.is_alphanumeric() || "-_".contains(c))
+    }
+}
+
 fn is_empty_selector_list(before: &str, rest: &str) -> bool {
-    rest[1..].trim_start().starts_with(')')
+    let after = rest.as_bytes().get(1);
+    after.is_some_and(|&byte| byte == b')' || byte.is_ascii_whitespace())
+        && rest[1..].trim_start().starts_with(')')
         && ["deep", "global", "has", "host", "is", "local", "not", "slotted", "where"]
             .iter()
             .any(|name| before.strip_suffix(name).is_some_and(|before| before.ends_with(':')))
-        && is_before_block(rest)
 }
 
 fn string_length(text: &str, quote: u8) -> usize {
@@ -475,10 +551,6 @@ fn string_length(text: &str, quote: u8) -> usize {
         }
     }
     text.len()
-}
-
-fn is_before_block(text: &str) -> bool {
-    text.find(['{', '}', ';']).is_some_and(|end| text.as_bytes()[end] == b'{')
 }
 
 fn end_calls_with_mixins<'a>(
@@ -650,12 +722,31 @@ fn parse_stylesheet<'a>(
     let parse_source = mask_container_queries(allocator, parse_source);
     debug_assert!(!parse_source.starts_with('\u{feff}'), "callers must never pass a leading BOM");
 
-    let parse_source =
-        mask_dotted_hyphens(allocator, parse_source, options.variant).map_err(|at| {
-            let at = u32::try_from(at).unwrap_or_default();
-            OxcDiagnostic::error("Syntax error: a class name cannot start this way")
-                .with_label(Span::new(at, at + 2))
+    let hyphens =
+        unreadable_name(parse_source.as_bytes(), options.variant).map_err(|(start, end)| {
+            let found = &parse_source[start as usize..end as usize];
+            let message = match found.as_bytes() {
+                [b'.', b'-', ..] => "a class name cannot start this way".to_owned(),
+                [b'@', ..] => format!("a call of `{found}` is no media query"),
+                _ => format!("`{found}` starts no name"),
+            };
+            OxcDiagnostic::error(format!("Syntax error: {message}"))
+                .with_label(Span::new(start, end))
         })?;
+    let parse_source = if hyphens.is_empty() {
+        parse_source
+    } else {
+        let mut masked = String::with_capacity(parse_source.len());
+        let mut copied = 0;
+        for hyphen in hyphens {
+            masked.push_str(&parse_source[copied..hyphen]);
+            masked.push('_');
+            copied = hyphen + 1;
+        }
+        masked.push_str(&parse_source[copied..]);
+        allocator.alloc_str(&masked)
+    };
+
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
     let parse_source = mask_moz_pref(allocator, parse_source);
     let parse_source = mask_nameless_nth_signs(allocator, parse_source);
@@ -688,10 +779,20 @@ fn parse_stylesheet<'a>(
     {
         return Err(to_diagnostic(error));
     }
-    if let Some(span) = open_string(&stylesheet) {
-        return Err(OxcDiagnostic::error("Syntax error: unterminated string").with_label(span));
+    if let Some(at) = parse_source.find(|c: char| !c.is_ascii_whitespace())
+        && parse_source[at..].starts_with('\u{feff}')
+    {
+        let start = u32::try_from(at).unwrap_or_default();
+        return Err(OxcDiagnostic::error("Syntax error: a byte order mark after the start")
+            .with_label(Span::new(start, start + 3)));
     }
-
+    if let Some(at) = parse_source.find(|c: char| !c.is_ascii_whitespace())
+        && ends_front_matter(&parse_source[at..])
+    {
+        let start = u32::try_from(at).unwrap_or_default();
+        return Err(OxcDiagnostic::error("Syntax error: front matter starts on the first line")
+            .with_label(Span::new(start, start + 3)));
+    }
     let mut comments = ArenaVec::from_iter_in(
         parser.comments().iter().map(|c| CssComment {
             span: to_span(c.span),
@@ -706,107 +807,590 @@ fn parse_stylesheet<'a>(
     }
     let comments: &'a [CssComment] = comments.into_arena_slice();
 
+    let open_comment = comments.last().filter(|comment| {
+        let text = &parse_source[comment.span.start as usize..comment.span.end as usize];
+        !comment.inline && (text.len() < 4 || !text.ends_with("*/"))
+    });
+    let found = open_comment
+        .map(|comment| (comment.span.start as usize, "comment"))
+        .or_else(|| unclosed_in_last_statement(&stylesheet, parse_source, options.variant))
+        .or_else(|| {
+            let is_css = options.variant == CssVariant::Css;
+            let at = is_css.then(|| broken_string(parse_source, comments)).flatten()?;
+            Some((at, "string"))
+        });
+    if let Some((at, name)) = found {
+        return Err(unterminated(at, name));
+    }
+
     Ok((stylesheet, comments))
 }
 
-fn open_string(stylesheet: &Stylesheet<'_>) -> Option<Span> {
-    let Some(Statement::AtRule(at_rule)) = stylesheet.statements.last() else {
-        return None;
+fn unclosed_in_last_statement(
+    stylesheet: &Stylesheet<'_>,
+    source: &str,
+    variant: CssVariant,
+) -> Option<(usize, &'static str)> {
+    let start = match stylesheet.statements.last()? {
+        Statement::QualifiedRule(_)
+        | Statement::SassIfAtRule(_)
+        | Statement::SassVariableDeclaration(_) => return None,
+        Statement::AtRule(at_rule) if at_rule.block.is_some() => return None,
+        statement => statement.span().start as usize,
     };
-    let Some(AtRulePrelude::Unknown(unknown)) = &at_rule.prelude else {
-        return None;
-    };
-    let UnknownAtRulePrelude::TokenSeq(tokens) = &**unknown else {
-        return None;
-    };
-    let last = tokens.tokens.last()?;
-    matches!(last.token, Token::BadStr(_)).then(|| to_span(last.span))
+    unclosed(&source[start..], variant).map(|(at, name)| (start + at, name))
 }
 
-fn mask_dotted_hyphens<'a>(
-    allocator: &'a Allocator,
-    text: &'a str,
-    variant: CssVariant,
-) -> Result<&'a str, usize> {
-    if variant == CssVariant::Scss || !text.contains(".-") {
-        return Ok(text);
+fn unterminated(at: usize, name: &str) -> OxcDiagnostic {
+    let start = u32::try_from(at).unwrap_or_default();
+    OxcDiagnostic::error(format!("Syntax error: unterminated {name}"))
+        .with_label(Span::new(start, start + 1))
+}
+
+fn broken_string(source: &str, comments: &[CssComment]) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut comments = comments.iter().peekable();
+    let mut at = 0;
+    while let Some(found) = memchr::memchr2(b'"', b'\'', &bytes[at..]) {
+        let start = at + found;
+        while comments.next_if(|comment| comment.span.end as usize <= start).is_some() {}
+        if let Some(comment) = comments.peek().filter(|c| (c.span.start as usize) < start) {
+            at = comment.span.end as usize;
+            continue;
+        }
+        let address = memchr::memrchr2(b'(', b')', &bytes[at..start])
+            .map(|paren| at + paren)
+            .filter(|&paren| bytes[paren] == b'(' && ends_with_url(&source[..paren]))
+            .filter(|&paren| has_plain_address(&bytes[paren..], CssVariant::Css));
+        if let Some(paren) = address {
+            at = memchr::memchr(b')', &bytes[paren..]).map_or(bytes.len(), |end| paren + end);
+            continue;
+        }
+        let escapes = bytes[at..start].iter().rev().take_while(|&&byte| byte == b'\\').count();
+        if escapes % 2 == 1 {
+            at = start + 1;
+            continue;
+        }
+        at = start + 1;
+        loop {
+            let Some(end) = memchr::memchr3(bytes[start], b'\\', b'\n', &bytes[at..]) else {
+                return Some(start);
+            };
+            match bytes[at + end] {
+                b'\\' => at = (at + end + 2).min(bytes.len()),
+                b'\n' => return Some(start),
+                _ => {
+                    at += end + 1;
+                    break;
+                }
+            }
+        }
     }
-    let source = text.as_bytes();
+    None
+}
+
+pub fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> {
+    let bytes = source.as_bytes();
+    let line_comments = variant != CssVariant::Css;
+    let mut open: Vec<(usize, u8)> = Vec::new();
+    let mut custom_property = None;
+    let mut starts_statement = true;
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let rest = &bytes[at..];
+        let blanks = rest.iter().take_while(|&&byte| byte == b' ').count();
+        let word = rest[blanks..].iter().take_while(|byte| byte.is_ascii_alphanumeric()).count();
+        if blanks + word > 0 {
+            starts_statement &= word == 0;
+            at += blanks + word;
+            continue;
+        }
+        let inner = open.last().map(|&(_, opener)| opener);
+        let quote = inner.filter(|&opener| is_quote(opener));
+        let is_scss = variant == CssVariant::Scss;
+        let interpolates = is_scss && rest.starts_with(b"#{");
+        if is_scss && starts_statement && custom_property.is_none() && rest.starts_with(b"--") {
+            custom_property = Some(open.len());
+        }
+        let ends_block = byte == b'}' && inner == Some(b'{');
+        if quote.is_none()
+            && ((byte == b';' && custom_property == Some(open.len()))
+                || (ends_block && custom_property.is_some_and(|depth| depth >= open.len())))
+        {
+            custom_property = None;
+        }
+        starts_statement = quote.is_none()
+            && (ends_block
+                || matches!(byte, b';' | b'{')
+                || (starts_statement && (byte.is_ascii_whitespace() || byte == b'/')));
+        match byte {
+            b'\\' => at += 2,
+            b'#' if interpolates => {
+                open.push((at, b'#'));
+                at += 2;
+            }
+            b'\n' if quote.is_some() && variant == CssVariant::Css => break,
+            b'\n' if quote.is_some() && custom_property.is_some() => {
+                open.pop();
+                at += 1;
+            }
+            b'`' if quote.is_none() && variant == CssVariant::Less => {
+                open.push((at, byte));
+                at += 1;
+            }
+            _ if inner == Some(b'u') => {
+                match byte {
+                    b')' => drop(open.pop()),
+                    b'(' => open.push((at, b'u')),
+                    _ => {}
+                }
+                at += 1;
+            }
+            _ if quote.is_some() => {
+                if quote == Some(byte) {
+                    open.pop();
+                }
+                at += 1;
+            }
+            b'/' if rest.starts_with(b"/*") => {
+                let Some(length) = memmem::find(&rest[2..], b"*/") else {
+                    return Some((at, "comment"));
+                };
+                at += length + 4;
+            }
+            b'/' if line_comments && rest.starts_with(b"//") && custom_property.is_none() => {
+                at += rest.iter().position(|&byte| byte == b'\n').unwrap_or(rest.len());
+            }
+            b'(' if is_scss && opens_address(&bytes[..at]) && has_open_address(rest) => {
+                open.push((at, b'u'));
+                at += 1;
+            }
+            b'(' if opens_address(&bytes[..at])
+                && has_plain_address(rest, variant)
+                && memchr::memchr2(b'(', b')', &rest[1..])
+                    .is_none_or(|next| rest[next + 1] == b')') =>
+            {
+                let Some(end) = memmem::find(rest, b")") else {
+                    return Some((at, "parenthesis"));
+                };
+                at += end + 1;
+            }
+            b'{' if inner == Some(b'#') => break,
+            b'(' | b'[' | b'{' | b'"' | b'\'' => {
+                open.push((at, byte));
+                at += 1;
+            }
+            b'}' | b')' | b']' => {
+                let closes: &[u8] = if byte == b'}' { b"#{" } else { b"([" };
+                if inner.is_some_and(|opener| closes.contains(&opener)) {
+                    open.pop();
+                }
+                at += 1;
+            }
+            _ => at += 1,
+        }
+    }
+    open.last().map(|&(at, opener)| match opener {
+        b'#' => (at, "interpolation"),
+        b'(' | b'u' => (at, "parenthesis"),
+        b'[' => (at, "bracket"),
+        b'{' => (at, "block"),
+        _ => (at, "string"),
+    })
+}
+
+fn opens_address(before: &[u8]) -> bool {
+    const NAMES: [&[u8]; 3] = [b"url", b"url-prefix", b"domain"];
+    let name = name_before(before);
+    NAMES.iter().any(|known| name.eq_ignore_ascii_case(known))
+}
+
+fn has_open_address(call: &[u8]) -> bool {
+    let address = call[1..].trim_ascii_start();
+    let end = address.iter().position(|&byte| byte == b')').unwrap_or(address.len());
+    memmem::find(&address[..end], b"#{").is_some_and(|interpolation| {
+        !address[..interpolation].iter().any(|&byte| is_quote(byte) || byte == b'(')
+    })
+}
+
+fn has_plain_address(call: &[u8], variant: CssVariant) -> bool {
+    let address = call.split(|&byte| byte == b')').next().unwrap_or_default();
+    let interpolates = variant == CssVariant::Scss && memmem::find(address, b"#{").is_some();
+    let hides_end = memmem::find(address, b"/*").is_some() && address[1..].contains(&b'(');
+    !interpolates && !hides_end && !address.iter().any(|&byte| is_quote(byte))
+}
+
+fn is_quote(byte: u8) -> bool {
+    matches!(byte, b'"' | b'\'' | b'`')
+}
+
+fn starts_selector(value: &[u8]) -> bool {
+    match value {
+        [b'-', next, ..] => next.is_ascii_alphabetic() || matches!(next, b'-' | b'_' | b'\\'),
+        [b'/', b'*', ..] | [b':' | b'_' | b'\\', ..] => true,
+        [first, ..] => first.is_ascii_alphabetic() || !first.is_ascii(),
+        [] => false,
+    }
+}
+
+fn takes_selectors(name: &[u8]) -> bool {
+    const NAMES: [&[u8]; 12] = [
+        b"not",
+        b"is",
+        b"where",
+        b"matches",
+        b"has",
+        b"global",
+        b"local",
+        b"deep",
+        b"slotted",
+        b"cue",
+        b"cue-region",
+        b"host",
+    ];
+    NAMES.iter().any(|known| name.eq_ignore_ascii_case(known))
+}
+
+const QUERY_RULES: [&[u8]; 3] = [b"@media", b"@import", b"@custom-media"];
+
+fn unreadable_name(source: &[u8], variant: CssVariant) -> Result<Vec<usize>, (u32, u32)> {
     let less = variant == CssVariant::Less;
+    let scss = variant == CssVariant::Scss;
+    let slashes = |at: usize| less && source[at..].starts_with(b".//");
+    let lone_hyphen = |at: usize| {
+        source.get(at) == Some(&b'-')
+            && source.get(at + 1).is_none_or(|&next| {
+                !(next.is_ascii_alphabetic()
+                    || matches!(next, b'-' | b'_' | b'\\')
+                    || !next.is_ascii())
+            })
+    };
+    let has = |mark: &[u8]| memmem::find_iter(source, mark).any(|at| lone_hyphen(at + 1));
+    let has_escape = less && memmem::find(source, b"\\").is_some();
+    let is_escaped_rule = |rest: &[u8]| {
+        let name = &rest[..=name_length(&rest[1..])];
+        name.contains(&b'\\') && is_query_rule(name)
+    };
+    let calls = less
+        && memmem::find_iter(source, b"@").any(|at| {
+            let rest = &source[at..];
+            (QUERY_RULES.iter().any(|rule| {
+                rest.get(..rule.len()).is_some_and(|name| name.eq_ignore_ascii_case(rule))
+            }) || has_escape && is_escaped_rule(rest))
+                && rest[1..].split(|byte| b"{;".contains(byte)).next().is_some_and(|prelude| {
+                    let has = |mark: &[u8]| memmem::find(prelude, mark).is_some();
+                    has(b"@") || has(b"/*") || has(b"//")
+                })
+        });
+    let page_comments = [&b"<!--"[..], b"-->"];
+    let holds_page_comment = memmem::find(source, b"-->").is_some();
+    let has_slashes = less && memmem::find(source, b".//").is_some();
+    if !(has_slashes
+        || has(b"+-")
+        || (scss && has(b"!-"))
+        || (!scss && has(b".-"))
+        || calls
+        || holds_page_comment)
+    {
+        return Ok(Vec::new());
+    }
     let starts_with = |at: usize, word: &[u8]| {
         source.get(at..at + word.len()).is_some_and(|found| found.eq_ignore_ascii_case(word))
     };
-    let mut in_values = Vec::new();
-    let mut statement = 0;
+    let mut candidate = None;
+    let mut hyphens = Vec::new();
+    let mut in_plain_value = Vec::new();
     let mut in_value = false;
+    let mut in_query = false;
+    let broken_extend = |within: std::ops::Range<usize>| {
+        let text = if scss { &source[within.clone()] } else { &[] };
+        memchr::memchr_iter(b'@', text)
+            .map(|at| within.start + at)
+            .filter(|&at| starts_with(at, b"@extend"))
+            .find_map(|at| lone_hyphen_in_extend(source, at + 7, lone_hyphen))
+    };
+    let mut statement = 0;
+    let mut has_call = false;
+    let mut has_address = false;
+    let mut reads_as_selector = false;
+    let mut arguments = 0_usize;
+    let mut parens = 0_usize;
+    let mut depth = 0_usize;
+    let mut escape_end = usize::MAX;
     let mut at = 0;
     while let Some(&byte) = source.get(at) {
         let end_of = |open: usize, close: &[u8]| {
-            (at + open..source.len())
-                .find(|&end| source[end..].starts_with(close))
-                .map_or(source.len(), |end| end + close.len())
+            memmem::find(&source[at + open..], close)
+                .map_or(at + open, |end| at + open + end + close.len())
         };
         match byte {
-            b'\\' => at += 2,
+            b'\\' if starts_with(at + 1, b"url(") => at += 1,
+            b'\\' => {
+                at += 2;
+                escape_end = at;
+            }
             b'/' if starts_with(at, b"/*") => at = end_of(2, b"*/"),
-            b'/' if less && starts_with(at, b"//") => at = end_of(2, b"\n"),
+            b'/' if variant != CssVariant::Css && starts_with(at, b"//") => at = end_of(2, b"\n"),
             b'"' | b'\'' => {
-                at += 1;
+                has_address = true;
+                let start = at + 1;
+                at = start;
                 while let Some(&inner) = source.get(at)
                     && inner != byte
                     && inner != b'\n'
                 {
                     at += if inner == b'\\' { 2 } else { 1 };
                 }
-                at += 1;
+                let end = at.min(source.len());
+                at = if source.get(at) == Some(&byte) { at + 1 } else { start };
+                if memmem::find(&source[start..end], b"#{").is_some()
+                    && let Some(mark) = broken_extend(start..end)
+                {
+                    return Err(offsets((mark, mark + 2)));
+                }
             }
             b'u' | b'U' if starts_with(at, b"url(") => {
-                let quoted = source[at + 4..]
+                let is_written = |&end: &usize| !source[..end].ends_with(b"\\");
+                let mut closes = memchr::memchr_iter(b')', &source[at..]).map(|end| at + end);
+                let end = closes.find(is_written).map_or(at + 4, |end| end + 1);
+                let address = source.get(at + 4..end - 1).unwrap_or_default().trim_ascii();
+                let opens_comment = [&b"/*"[..], b"//"]
                     .iter()
-                    .find(|byte| !byte.is_ascii_whitespace())
-                    .is_some_and(|byte| matches!(byte, b'"' | b'\''));
-                at = if quoted { at + 4 } else { end_of(4, b")") };
-            }
-            b'.' if starts_with(at, b".-")
-                && source.get(at + 2).is_none_or(|&next| {
-                    !(next.is_ascii_alphabetic()
-                        || matches!(next, b'-' | b'_' | b'\\')
-                        || !next.is_ascii())
-                }) =>
-            {
-                if less || !in_value {
-                    return Err(at);
+                    .any(|opener| memmem::find(address, opener).is_some());
+                let is_plain = source[end - 1] == b')'
+                    && !address.iter().any(|byte| b"\"'(".contains(byte))
+                    && (opens_comment || !address.iter().any(u8::is_ascii_whitespace))
+                    && !(less
+                        && !in_value
+                        && reads_address_as_call(&source[statement..at], has_call, has_address))
+                    && escape_end != at
+                    && !source[..at].last().is_some_and(|&byte| {
+                        byte == b'.'
+                            || byte.is_ascii_alphanumeric()
+                            || b"-_#$".contains(&byte)
+                            || !byte.is_ascii()
+                    });
+                if less && is_plain {
+                    let dots = memmem::find_iter(&source[at..end], b".-").map(|dot| at + dot + 1);
+                    hyphens.extend(dots.filter(|&hyphen| lone_hyphen(hyphen)));
                 }
-                in_values.push(at);
+                has_call |= is_plain;
+                has_address = true;
+                if is_plain && let Some(mark) = broken_extend(at..end) {
+                    return Err(offsets((mark, mark + 2)));
+                }
+                at = if is_plain { end } else { at + 3 };
+            }
+            b'<' | b'-'
+                if depth > 0
+                    && page_comments.iter().any(|mark| starts_with(at, mark))
+                    && after_blanks(source, statement, variant) == at =>
+            {
+                return Err(offsets((at, at + 3)));
+            }
+            b'.' if slashes(at) => return Err(offsets((at, at + 3))),
+            b'.' if !scss && lone_hyphen(at + 1) => {
+                if !(in_value || less && has_call) || (reads_as_selector && arguments == 0) {
+                    return Err(offsets((at, at + 2)));
+                }
+                if less {
+                    hyphens.push(at + 1);
+                } else {
+                    in_plain_value.extend([at, at + 1]);
+                }
+                if in_value && (!less || arguments == 0) {
+                    candidate = candidate.or(Some(at));
+                }
                 at += 2;
             }
+
+            b'@' if source.get(at + 1) == Some(&b'{') => {
+                has_call = true;
+                let end = at + 2 + name_length(&source[at + 2..]);
+                at = if source.get(end) == Some(&b'}') { end + 1 } else { at + 1 };
+            }
+            b'@' => {
+                has_call = true;
+                if let Some(mark) = broken_extend(at..at + 1) {
+                    return Err(offsets((mark, mark + 2)));
+                }
+                let name = name_length(&source[at + 1..]);
+                let end = at + 1 + name;
+                if in_query && name > 0 && source.get(end) == Some(&b'(') {
+                    return Err(offsets((at, end)));
+                }
+                in_query |= less && is_query_rule(&source[at..end]);
+                at = end;
+            }
             b'{' => {
-                if let Some(&at) = in_values.get(statement) {
-                    return Err(at);
+                if let Some(at) = candidate {
+                    return Err(offsets((at, at + 2)));
                 }
                 in_value = false;
+                in_query = false;
+                depth += 1;
+                parens = 0;
                 at += 1;
+                (statement, has_call, has_address) = (at, false, false);
             }
+            b';' if less && depth == 0 && candidate.is_some() => break,
+            b';' if less && parens > 0 => at += 1,
             b';' | b'}' => {
-                statement = in_values.len();
+                if byte == b'}' {
+                    parens = 0;
+                    depth = depth.saturating_sub(1);
+                }
+                candidate = None;
+                hyphens.append(&mut in_plain_value);
                 in_value = false;
+                in_query = false;
                 at += 1;
+                (statement, has_call, has_address) = (at, false, false);
             }
             b':' => {
-                in_value = true;
+                at += 1;
+                if !(in_value || less && parens > 0) {
+                    in_value = true;
+                    arguments = 0;
+                    reads_as_selector = starts_selector(&source[at..]);
+                }
+            }
+            b'(' => {
+                has_call = true;
+                let name = name_before(&source[..at]);
+                let start = after_blanks(source, at + 1, variant);
+                if source.get(start) == Some(&b'+')
+                    && lone_hyphen(start + 1)
+                    && !ends_with_nth_name(&source[..at])
+                {
+                    let written =
+                        source[statement..at].rsplit(|byte| b":/ \t\n".contains(byte)).next();
+                    let name = without_escapes(written.unwrap_or_default());
+                    if name.get(..4).is_some_and(|start| start.eq_ignore_ascii_case(b"nth-")) {
+                        return Err(offsets((start, start + 2)));
+                    }
+                }
+                if arguments > 0 || !takes_selectors(name) {
+                    arguments += 1;
+                }
+                parens += 1;
+                at += 1;
+            }
+            b')' => {
+                arguments = arguments.saturating_sub(1);
+                parens = parens.saturating_sub(1);
                 at += 1;
             }
             _ => at += 1,
         }
     }
-    if in_values.is_empty() {
-        return Ok(text);
+    match candidate {
+        Some(at) if less => Err(offsets((at, at + 2))),
+        _ => {
+            hyphens.append(&mut in_plain_value);
+            Ok(hyphens)
+        }
     }
-    let mut masked = text.to_owned();
-    for dot in in_values {
-        masked.replace_range(dot..dot + 2, "__");
+}
+
+fn reads_address_as_call(statement: &[u8], has_call: bool, has_address: bool) -> bool {
+    let statement = &statement[after_blanks(statement, 0, CssVariant::Less)..];
+    let written = statement.strip_prefix(b"@").map_or(&[][..], |rest| {
+        let length = name_length(rest);
+        &statement[..=length]
+    });
+    let unescaped = written.contains(&b'\\').then(|| without_escapes(written));
+    let name = unescaped.as_deref().unwrap_or(written);
+    let is_query = |rule: &[u8]| name.eq_ignore_ascii_case(rule);
+    is_query(b"@import") && has_address
+        || is_query(b"@media")
+        || is_query(b"@custom-media")
+        || !has_call
+}
+
+fn ends_front_matter(source: &str) -> bool {
+    source.starts_with("---")
+        && memmem::find_iter(&source.as_bytes()[3..], "---").any(|at| {
+            let before = &source.as_bytes()[..at + 3];
+            before.ends_with(b"\n")
+                || before.trim_ascii_end().ends_with(b";")
+                || before.trim_ascii_end().ends_with(b",")
+                || before.trim_ascii_end().ends_with(b"}")
+                || before.ends_with(b"*/")
+        })
+}
+
+fn is_query_rule(name: &[u8]) -> bool {
+    let is_known = |name: &[u8]| QUERY_RULES.iter().any(|rule| name.eq_ignore_ascii_case(rule));
+    name.contains(&b'\\') && is_known(&without_escapes(name)) || is_known(name)
+}
+
+fn without_escapes(name: &[u8]) -> Vec<u8> {
+    let mut found = Vec::with_capacity(name.len());
+    let mut rest = name;
+    while let Some((&byte, after)) = rest.split_first() {
+        let digits = after.iter().take(6).take_while(|byte| byte.is_ascii_hexdigit()).count();
+        if byte != b'\\' || digits == 0 {
+            found.extend((byte != b'\\').then_some(byte));
+            rest = after;
+            continue;
+        }
+        let code = after[..digits].iter().fold(0_u32, |code, &digit| {
+            code * 16 + char::from(digit).to_digit(16).unwrap_or_default()
+        });
+        found.push(u8::try_from(code).unwrap_or(b'?'));
+        rest = &after[digits..];
+        rest = rest.strip_prefix(b" ").or_else(|| rest.strip_prefix(b"\n")).unwrap_or(rest);
     }
-    Ok(allocator.alloc_str(&masked))
+    found
+}
+
+fn offsets((start, end): (usize, usize)) -> (u32, u32) {
+    (u32::try_from(start).unwrap_or_default(), u32::try_from(end).unwrap_or_default())
+}
+
+fn after_blanks(source: &[u8], mut at: usize, variant: CssVariant) -> usize {
+    loop {
+        let rest = &source[at..];
+        let blanks = rest.iter().take_while(|byte| byte.is_ascii_whitespace()).count();
+        let closes: &[u8] = match rest.get(blanks..blanks + 2) {
+            Some(b"/*") => b"*/",
+            Some(b"//") if variant != CssVariant::Css => b"\n",
+            _ => return at + blanks,
+        };
+        let Some(end) = memmem::find(&rest[blanks + 2..], closes) else {
+            return source.len();
+        };
+        at += blanks + 2 + end + closes.len();
+    }
+}
+
+fn name_length(source: &[u8]) -> usize {
+    let mut at = 0;
+    while let Some(&byte) = source.get(at) {
+        match byte {
+            b'\\' => {
+                let digits = source[at + 1..]
+                    .iter()
+                    .take(6)
+                    .take_while(|byte| byte.is_ascii_hexdigit())
+                    .count();
+                at += 1 + digits.max(1);
+                if digits > 0 && source.get(at).is_some_and(u8::is_ascii_whitespace) {
+                    at += 1;
+                }
+            }
+            _ if byte.is_ascii_alphanumeric() || b"-_".contains(&byte) || !byte.is_ascii() => {
+                at += 1;
+            }
+            _ => break,
+        }
+    }
+    at.min(source.len())
+}
+
+fn name_before(before: &[u8]) -> &[u8] {
+    before.rsplit(|&byte| !byte.is_ascii_alphanumeric() && byte != b'-').next().unwrap_or_default()
 }
 
 fn to_diagnostic(error: &oxc_css_parser::error::Error) -> OxcDiagnostic {
@@ -928,4 +1512,34 @@ impl<'a> Format<'a, CssFormatContext<'a>> for FormatCssEmbedded<'_, 'a> {
 
         print::write_stylesheet(self.stylesheet, f);
     }
+}
+
+fn lone_hyphen_in_extend(
+    source: &[u8],
+    start: usize,
+    lone_hyphen: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let mut at = start;
+    let mut open = 0_usize;
+    while let Some(&byte) = source.get(at) {
+        let rest = &source[at..];
+        at += match byte {
+            b'#' if rest.starts_with(b"#{") => {
+                open += 1;
+                2
+            }
+            b'}' if open > 0 => {
+                open -= 1;
+                1
+            }
+            b';' | b'{' | b'}' => return None,
+            b'/' if rest.starts_with(b"/*") => {
+                memmem::find(&rest[2..], b"*/").map_or(2, |end| end + 4)
+            }
+            b'/' if rest.starts_with(b"//") => memchr::memchr(b'\n', rest).unwrap_or(rest.len()),
+            b'!' if lone_hyphen(at + 1) => return Some(at),
+            _ => 1,
+        };
+    }
+    None
 }
