@@ -6,7 +6,9 @@ use anyhow::{Context, Result};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 use serde::Serialize;
-use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{
+    Deserialize, Deserializer, EnumAccess, MapAccess, SeqAccess, VariantAccess, Visitor,
+};
 
 use super::plural;
 
@@ -268,6 +270,10 @@ impl<'de> Visitor<'de> for NodeVisitor {
             items.push((key.0, map.next_value::<Node>()?));
         }
         Ok(Node::Map(items))
+    }
+    fn visit_enum<A: EnumAccess<'de>>(self, tagged: A) -> Result<Node, A::Error> {
+        let (_, value) = tagged.variant::<String>()?;
+        value.newtype_variant::<Node>()
     }
 }
 

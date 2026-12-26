@@ -78,3 +78,21 @@ fn a_component_with_other_letters_in_two_scripts_is_read() {
     );
     assert_eq!(found.len(), 1, "{found:?}");
 }
+
+#[test]
+fn a_yaml_catalog_with_tags_is_read() {
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        (
+            "config/locales/en.yml",
+            "en:\n  bye: Goodbye\n  hello: Hello there\n",
+        ),
+        (
+            "config/locales/fr.yml",
+            "fr:\n  bye: ! 'Au revoir'\n  hello: !!str Bonjour\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(of(&found, "parse-error"), Vec::<String>::new(), "{found:?}");
+    assert_eq!(of(&found, "missing-key"), Vec::<String>::new(), "{found:?}");
+}
