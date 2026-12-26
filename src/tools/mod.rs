@@ -642,7 +642,7 @@ fn format_groups<K: Ord + Copy + Sync>(
         let parts: Vec<Vec<usize>> = large
             .into_iter()
             .map(|at| vec![at])
-            .chain(small.chunks(per_run.max(1)).map(<[usize]>::to_vec))
+            .chain(dealt(&small, per_run))
             .collect();
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         let runs = run_bounded(parts, cores, |members| {
@@ -662,6 +662,18 @@ fn format_groups<K: Ord + Copy + Sync>(
         }
     }
     Ok(results)
+}
+
+fn dealt<T: Copy>(largest_first: &[T], most: usize) -> impl Iterator<Item = Vec<T>> {
+    let hands = largest_first.len().div_ceil(most.max(1));
+    (0..hands).map(move |first| {
+        largest_first
+            .iter()
+            .skip(first)
+            .step_by(hands)
+            .copied()
+            .collect()
+    })
 }
 
 const LARGE_FILE: usize = 128 * 1024;
@@ -2380,6 +2392,24 @@ pub(crate) fn init(root: &Path, home: &Home) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_run_gets_large_and_small_files() {
+        let sizes: Vec<usize> = (1..=600).rev().collect();
+        let runs: Vec<Vec<usize>> = super::dealt(&sizes, 256).collect();
+        assert_eq!(runs.len(), 3);
+        let mut seen: Vec<usize> = runs.concat();
+        seen.sort_unstable_by(|a, b| b.cmp(a));
+        assert_eq!(seen, sizes);
+        for run in &runs {
+            assert_eq!(run.len(), 200);
+            assert!(run.is_sorted_by(|a, b| a > b));
+            let share = run.iter().sum::<usize>();
+            assert!((59_800..=60_400).contains(&share), "{share}");
+        }
+        assert_eq!(super::dealt(&[1, 2], 0).count(), 2);
+        assert_eq!(super::dealt::<usize>(&[], 256).count(), 0);
+    }
+
     #[test]
     fn only_a_finding_with_a_fix_names_the_kind_of_file() {
         use super::{Fix, Found, Severity, keep_found};

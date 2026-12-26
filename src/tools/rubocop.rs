@@ -1529,7 +1529,15 @@ fn left_out(groups: &mut [Group]) -> LeftOut {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let projects = by_project(root, files);
+    let projects: Vec<(&Path, Vec<PathBuf>)> = by_project(root, files)
+        .into_iter()
+        .flat_map(|(dir, files)| {
+            let (huge, others): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(is_huge);
+            let alone = huge.into_iter().map(|file| vec![file]);
+            let together = (!others.is_empty()).then_some(others);
+            alone.chain(together).map(move |files| (dir, files))
+        })
+        .collect();
     let chunks: Vec<(&Path, &[PathBuf])> = projects
         .iter()
         .flat_map(|(dir, files)| {
@@ -1590,6 +1598,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             failure(first_of(&files), reason)
         }));
     Ok(linted)
+}
+
+const HUGE_FILE: u64 = 1024 * 1024;
+
+fn is_huge(path: &PathBuf) -> bool {
+    std::fs::metadata(path).is_ok_and(|file| file.len() > HUGE_FILE)
 }
 
 const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
