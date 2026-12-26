@@ -8,6 +8,7 @@ use serde_json::json;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Outcome, ToolFailure};
 use crate::output::{Format, xml_escape};
+use crate::style::visible;
 
 const SHARED: [&str; 5] = ["github", "gitlab", "json", "junit", "sarif"];
 const OF_RUFF: [&str; 7] = [
@@ -152,9 +153,8 @@ pub(crate) fn rdjson(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
 }
 
 fn azure_data(text: &str) -> String {
-    text.replace('%', "%AZP25")
-        .replace('\r', "%0D")
-        .replace('\n', "%0A")
+    let text = text.replace('%', "%AZP25").replace('\r', "%0D");
+    visible(&text.replace('\n', "%0A")).into_owned()
 }
 
 fn azure_property(text: &str) -> String {
@@ -186,7 +186,8 @@ pub(crate) fn azure(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
 }
 
 fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let words: Vec<&str> = text.split_whitespace().collect();
+    visible(&words.join(" ")).into_owned()
 }
 
 pub(crate) fn agent(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
@@ -194,11 +195,11 @@ pub(crate) fn agent(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         writeln!(
             out,
             "{}:{}:{}: {} {}: {}",
-            found.path,
+            visible(&found.path),
             found.line,
             found.column,
             level(found.severity),
-            found.rule,
+            visible(&found.rule),
             one_line(&found.message)
         )?;
     }

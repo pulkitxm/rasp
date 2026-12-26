@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::fmt::Write as _;
 use std::io::IsTerminal;
 
 #[derive(Debug, Clone, Copy)]
@@ -57,6 +59,78 @@ impl Style {
     }
 }
 
+pub(crate) fn visible(text: &str) -> Cow<'_, str> {
+    escaped(text, b'\t')
+}
+
+pub(crate) fn visible_lines(text: &str) -> Cow<'_, str> {
+    escaped(text, b'\n')
+}
+
+const PAINTS: [&str; 8] = [
+    "\u{1b}[0m",
+    "\u{1b}[1m",
+    "\u{1b}[2m",
+    "\u{1b}[4m",
+    "\u{1b}[31m",
+    "\u{1b}[32m",
+    "\u{1b}[33m",
+    "\u{1b}[36m",
+];
+
+pub(crate) fn visible_but_painted(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('\u{1b}') {
+        let (before, after) = rest.split_at(at);
+        shown.push_str(&visible_lines(before));
+        let paint = PAINTS.iter().find(|paint| after.starts_with(**paint));
+        let (kept, left) = after.split_at(paint.map_or(1, |paint| paint.len()));
+        shown.push_str(&paint.map_or_else(|| visible_lines(kept), |paint| Cow::Borrowed(*paint)));
+        rest = left;
+    }
+    shown.push_str(&visible_lines(rest));
+    shown
+}
+
+const fn marks(word: [u8; 8]) -> u64 {
+    const EACH: u64 = u64::from_ne_bytes([1; 8]);
+    let word = u64::from_ne_bytes(word);
+    let is_delete_or_more = word | word.wrapping_add(EACH);
+    let is_low = !word.wrapping_add(EACH * 0x60);
+    (is_delete_or_more | is_low) & (EACH * 0x80)
+}
+
+fn is_plain(bytes: &[u8]) -> bool {
+    let Some(last) = bytes.last_chunk() else {
+        return bytes.iter().all(|byte| (b' '..0x7F).contains(byte));
+    };
+    let (words, _) = bytes.as_chunks();
+    let all = words
+        .iter()
+        .fold(marks(*last), |all, word| all | marks(*word));
+    all == 0
+}
+
+fn escaped(text: &str, kept: u8) -> Cow<'_, str> {
+    if is_plain(text.as_bytes()) {
+        return Cow::Borrowed(text);
+    }
+    let is_hidden = |c: char| c.is_control() && c != '\t' && c != char::from(kept);
+    if !text.contains(is_hidden) {
+        return Cow::Borrowed(text);
+    }
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
+        if is_hidden(c) {
+            _ = write!(shown, "\\x{:02X}", u32::from(c));
+        } else {
+            shown.push(c);
+        }
+    }
+    Cow::Owned(shown)
+}
+
 #[expect(
     clippy::integer_division,
     reason = "truncating to whole display units is intended"
@@ -108,6 +182,28 @@ mod tests {
     use std::time::Duration;
 
     use super::{duration, thousands};
+
+    #[test]
+    fn every_control_character_is_shown_wherever_it_stands() {
+        for c in (0..0x200).filter_map(char::from_u32) {
+            for before in 0..9 {
+                let text = format!("{}{c}é", "a".repeat(before));
+                let is_shown = c.is_control() && c != '\t';
+                assert_eq!(super::visible(&text).contains(c), !is_shown, "{text:?}");
+                let is_shown = is_shown && c != '\n';
+                assert_eq!(
+                    super::visible_lines(&text).contains(c),
+                    !is_shown,
+                    "{text:?}"
+                );
+                let ascii = "a".repeat(before) + &c.to_string();
+                assert_eq!(
+                    super::visible(&ascii).contains(c),
+                    !(c.is_control() && c != '\t')
+                );
+            }
+        }
+    }
 
     #[test]
     fn formats_numbers_and_durations() {

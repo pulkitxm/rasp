@@ -44,6 +44,18 @@ fn a_preview_joins_the_changes_and_writes_nothing() {
     ] {
         assert_eq!(refused.unwrap_err().kind(), ErrorKind::PermissionDenied);
     }
+    #[cfg(unix)]
+    {
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        let link = project.join("link.txt");
+        std::os::unix::fs::symlink(&same, &link).unwrap();
+        let out = rasp_write::update(&link, "same\n", "other\n").unwrap_err();
+        assert!(
+            out.to_string().contains("leads out of the project"),
+            "{out}"
+        );
+    }
     let changes = rasp_write::previewed();
     let names: Vec<_> = changes
         .iter()

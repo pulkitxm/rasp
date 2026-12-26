@@ -279,7 +279,9 @@ impl std::fmt::Display for FileFailure {
         write!(
             f,
             "{} could not lint {}: {}",
-            self.tool, self.path, self.reason
+            self.tool,
+            crate::style::visible(&self.path),
+            self.reason
         )
     }
 }

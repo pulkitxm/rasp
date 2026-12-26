@@ -30,7 +30,7 @@ use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use crate::cli::git_toplevel;
-use crate::style::{Style, duration, plural};
+use crate::style::{Style, duration, plural, visible};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -1446,7 +1446,12 @@ pub(crate) fn list() -> Result<ExitCode> {
     for name in &pipelines {
         let spec = graph::pipeline_spec(&loaded.config, name);
         let detail = spec.map_or_default(|p| p.tasks.join(", "));
-        writeln!(out, "  {name:16} {}", style.dim(&detail))?;
+        writeln!(
+            out,
+            "  {:16} {}",
+            visible(name),
+            style.dim(&visible(&detail))
+        )?;
     }
     writeln!(out, "{}", style.bold("tasks"))?;
     let described: BTreeMap<String, String> = tasks
@@ -1461,7 +1466,12 @@ pub(crate) fn list() -> Result<ExitCode> {
         })
         .collect();
     for (name, detail) in described {
-        writeln!(out, "  {name:16} {}", style.dim(&detail))?;
+        writeln!(
+            out,
+            "  {:16} {}",
+            visible(&name),
+            style.dim(&visible(&detail))
+        )?;
     }
     if pipelines.is_empty() && tasks.is_empty() {
         bail!("nothing to list");

@@ -266,7 +266,10 @@ fn write(
     let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
     match format {
         DoctorFormat::Pretty => {
-            report::pretty(&mut out, report, verbose)?;
+            let mut shown = Vec::new();
+            report::pretty(&mut shown, report, verbose)?;
+            let shown = String::from_utf8_lossy(&shown);
+            out.write_all(crate::style::visible_but_painted(&shown).as_bytes())?;
             crate::footer::say(format!(
                 "Scored {}",
                 crate::style::plural(report.summary.files, "file")

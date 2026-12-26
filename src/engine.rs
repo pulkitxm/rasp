@@ -875,6 +875,7 @@ fn is_ignored_below(top: &Path, file: &Path) -> bool {
             .flatten()
             .map(|name| dir.join(name))
         })
+        .filter(|rules| rules.is_file())
         .any(|rules| {
             ignore::gitignore::Gitignore::new(rules)
                 .0

@@ -13,7 +13,7 @@ use crate::engine::{Outcome, ToolFailure};
 use crate::lint_formats;
 use crate::rules;
 use crate::skipped::Skipped;
-use crate::style::{Style, duration, plural, timing};
+use crate::style::{Style, duration, plural, timing, visible, visible_lines};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum Format {
@@ -52,7 +52,11 @@ pub(crate) fn render(
         Format::Sarif => sarif(out, outcome, left_out_properties(Path::new(root))),
         Format::Github => {
             github(out, outcome, root)?;
-            pretty(out, outcome, root, Style { color: false })
+            let mut shown = Vec::new();
+            pretty(&mut shown, outcome, root, Style { color: false })?;
+            let shown = String::from_utf8_lossy(&shown);
+            out.write_all(crate::audit::report::inert(&shown).as_bytes())?;
+            Ok(())
         }
         Format::Junit => {
             junit(out, outcome)?;
@@ -141,7 +145,7 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
             .push(diagnostic);
     }
     for (path, diagnostics) in &by_file {
-        writeln!(out, "{}", style.underline(&style.bold(path)))?;
+        writeln!(out, "{}", style.underline(&style.bold(&visible(path))))?;
         for d in diagnostics {
             let position = format!("{}:{}", d.line, d.column);
             let fix = if d.fixable {
@@ -154,16 +158,21 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
                 "  {:>8}  {}  {}{}  {}",
                 style.dim(&position),
                 severity_word(style, d.severity),
-                d.message,
+                visible_lines(&d.message),
                 fix,
-                style.dim(&d.rule)
+                style.dim(&visible(&d.rule))
             )?;
             if let Some(source) = d.source.as_deref().filter(|s| !s.trim().is_empty()) {
                 let trimmed = source.trim_start();
                 let before = source.get(..source.len() - trimmed.len()).unwrap_or("");
                 let indent = before.chars().count();
                 let shown = first_chars(trimmed, 100);
-                writeln!(out, "  {:>8}  {}", style.dim("│"), style.dim(shown))?;
+                writeln!(
+                    out,
+                    "  {:>8}  {}",
+                    style.dim("│"),
+                    style.dim(&visible(shown))
+                )?;
                 let caret_at = d.column.saturating_sub(1).saturating_sub(indent);
                 let width = if d.end_line == d.line {
                     d.end_column.saturating_sub(d.column).clamp(1, 60)
@@ -238,14 +247,21 @@ fn left_out_by_the_project(out: &mut dyn Write, skipped: &[Skipped], style: Styl
                 if more == 1 { "is" } else { "are" }
             ),
         };
-        writeln!(out, "{}", style.dim(&format!("{first} {reason}{more}")))?;
+        writeln!(
+            out,
+            "{}",
+            style.dim(&visible_lines(&format!(
+                "{} {reason}{more}",
+                visible(first)
+            )))
+        )?;
     }
     Ok(())
 }
 
 pub(crate) fn left_out(out: &mut dyn Write, root: &str, style: Style) -> Result<()> {
     if let Some(line) = crate::left_out::line(Path::new(root)) {
-        writeln!(out, "{}", style.dim(&line))?;
+        writeln!(out, "{}", style.dim(&visible(&line)))?;
     }
     Ok(())
 }
@@ -318,12 +334,12 @@ fn compact(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         writeln!(
             out,
             "{}:{}:{}: {} [{}] {}",
-            d.path,
+            visible(&d.path),
             d.line,
             d.column,
             d.severity.label(),
-            d.rule,
-            d.message
+            visible(&d.rule),
+            visible_lines(&d.message)
         )?;
     }
     let mut line = format!(
@@ -828,7 +844,7 @@ impl Serialize for Gitlab<'_> {
 
 pub(crate) fn tell_left_out(root: &str) -> Result<()> {
     if let Some(line) = crate::left_out::line(Path::new(root)) {
-        writeln!(std::io::stderr().lock(), "{line}")?;
+        writeln!(std::io::stderr().lock(), "{}", visible(&line))?;
     }
     Ok(())
 }
@@ -890,7 +906,7 @@ pub(crate) fn fmt_report(
                 out,
                 "{} {}  {}",
                 style.dim("needs formatting"),
-                style.bold(&changed.path),
+                style.bold(&visible(&changed.path)),
                 style.dim(reason)
             )?;
             continue;
@@ -900,7 +916,7 @@ pub(crate) fn fmt_report(
             out,
             "{} {}  {} {}",
             style.dim(verb),
-            style.bold(&changed.path),
+            style.bold(&visible(&changed.path)),
             style.green(&format!("+{}", changed.added)),
             style.red(&format!("-{}", changed.removed))
         )?;
@@ -910,8 +926,8 @@ pub(crate) fn fmt_report(
             out,
             "{} {}  {}",
             style.red("failed"),
-            style.bold(&failed.path),
-            style.dim(&failed.message)
+            style.bold(&visible(&failed.path)),
+            style.dim(&visible_lines(&failed.message))
         )?;
     }
     let changed = report.changed.len() + others.changed;

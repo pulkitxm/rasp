@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::turns::Turn;
-use crate::{Found, Manner, Names, Put, deleted, held, join, look, now_in, resolve};
+use crate::{
+    Found, Manner, Names, Put, deleted, held, join, look, now_in, resolve, stay_in_the_project,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Previewed {
@@ -65,6 +67,9 @@ pub(crate) fn put(
     let Some(changes) = CHANGES.get() else {
         return Ok(None);
     };
+    if read.is_some() {
+        stay_in_the_project(path)?;
+    }
     let Some(target) = resolve(path)? else {
         return Err(if read.is_some() {
             deleted()
