@@ -877,6 +877,7 @@ fn wake_after_a_pause(session: &mut Session<'_>) {
     let pauses = [
         (!session.unwritten.is_empty()).then_some(session.unwritten_at),
         (!session.again.is_empty()).then_some(session.again_at),
+        session.looks.last_at,
     ];
     if session.running.is_none()
         && session.waiting.is_empty()
@@ -894,6 +895,7 @@ fn is_stuck(session: &Session<'_>) -> bool {
         && session.pending.is_empty()
         && session.unwritten.is_empty()
         && session.again.is_empty()
+        && session.looks.last_at.is_none()
         && !session.is_finished()
 }
 
@@ -1266,9 +1268,31 @@ fn a_python_file_that_was_away_while_ruff_listed_its_files_is_linted_again() {
 }
 
 #[test]
+fn a_file_is_looked_at_as_often_as_a_run_saw_something_else() {
+    for in_between in [["two"; 2], ["two", "three"]] {
+        let mut script = Script::new(Engine::Check, &[("a.js", "one"), ("b.js", "two")]);
+        for at in 0..4 {
+            script = script
+                .at("check", vec![save("a.js", in_between[at % 2])])
+                .at("after check", vec![save("a.js", "one"), tell(&["a.js"])]);
+        }
+        script.then(vec![]);
+    }
+    let mut script = Script::new(Engine::Check, &[("a.js", "one"), ("b.js", "two")]);
+    for _ in 0..4 {
+        script = script
+            .at("check", vec![save("a.js", "two")])
+            .at("after check", vec![save("a.js", "one"), tell(&["a.js"])]);
+    }
+    script
+        .at("check", vec![])
+        .then(vec![save("b.js", "three"), tell(&["b.js"])]);
+}
+
+#[test]
 fn a_tool_that_writes_what_was_there_does_not_run_forever() {
     let mut script = Script::new(Engine::Check, &[("a.js", "one")]);
-    let most = 1 + super::MOST_LOOKS_AGAIN;
+    let most = 1 + super::MOST_LOOKS_AGAIN + 1;
     for _ in 0..most {
         script = script.at("after check", vec![save_again("a.js"), tell(&["a.js"])]);
     }

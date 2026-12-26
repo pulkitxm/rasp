@@ -53,6 +53,8 @@ const LAST_LOOK_AT_THE_GATE: Duration = Duration::from_secs(1);
 const MOST_ECHOES: usize = 20;
 const LONGEST_ECHO: Duration = Duration::from_secs(1);
 const MOST_LOOKS_AGAIN: usize = 3;
+const LAST_LOOK_AFTER: Duration = Duration::from_secs(1);
+const MOST_LOOKS_THAT_CHANGE_SOMETHING: usize = 20;
 const MOST_LOOKS_AT_EVERYTHING: usize = 1;
 const FORGOTTEN_EACH_SECOND: usize = 2;
 const A_FEW: usize = 3;
@@ -167,9 +169,26 @@ impl Echo {
 struct Looks {
     again: BTreeMap<PathBuf, usize>,
     at_everything: usize,
+    that_changed_something: usize,
+    last: BTreeSet<PathBuf>,
+    last_at: Option<Instant>,
 }
 
 impl Looks {
+    fn start_again(&mut self) {
+        self.again.clear();
+        self.at_everything = 0;
+        self.that_changed_something = 0;
+    }
+
+    fn found_something(&mut self) {
+        if self.that_changed_something < MOST_LOOKS_THAT_CHANGE_SOMETHING {
+            self.that_changed_something += 1;
+            self.again.clear();
+            self.at_everything = 0;
+        }
+    }
+
     const fn may_be_at_everything(&mut self) -> bool {
         self.at_everything += 1;
         self.at_everything <= MOST_LOOKS_AT_EVERYTHING
@@ -178,7 +197,21 @@ impl Looks {
     fn may_be_at(&mut self, path: &Path) -> bool {
         let looks = self.again.entry(path.to_path_buf()).or_default();
         *looks += 1;
+        if *looks == MOST_LOOKS_AGAIN + 1 {
+            _ = self.last.insert(path.to_path_buf());
+        }
+        if self.last.contains(path) {
+            self.last_at = Some(Instant::now() + LAST_LOOK_AFTER);
+        }
         *looks <= MOST_LOOKS_AGAIN
+    }
+
+    fn take_last(&mut self) -> BTreeSet<PathBuf> {
+        if self.last_at.is_none_or(|at| Instant::now() < at) {
+            return BTreeSet::new();
+        }
+        self.last_at = None;
+        std::mem::take(&mut self.last)
     }
 }
 
@@ -210,6 +243,7 @@ struct Session<'a> {
     held: Batch,
     dead_links: BTreeSet<PathBuf>,
     looks: Looks,
+    last_looks: BTreeSet<PathBuf>,
     unwritten: BTreeSet<PathBuf>,
     unwritten_at: Instant,
     unwritten_pause: Duration,
@@ -291,6 +325,7 @@ impl<'a> Session<'a> {
             held: Batch::default(),
             dead_links: BTreeSet::new(),
             looks: Looks::default(),
+            last_looks: BTreeSet::new(),
             unwritten: BTreeSet::new(),
             unwritten_at: Instant::now(),
             unwritten_pause: FIRST_LOOK_AT_THE_GATE,
@@ -361,6 +396,7 @@ impl<'a> Session<'a> {
         let wait = [
             (!self.unwritten.is_empty()).then_some(self.unwritten_at),
             (!self.again.is_empty()).then_some(self.again_at),
+            self.looks.last_at,
         ];
         let Some(next) = wait.into_iter().flatten().min() else {
             return Ok(Some(receive.recv()?));
@@ -402,6 +438,9 @@ impl<'a> Session<'a> {
         } else {
             Batch::default()
         };
+        let last = self.looks.take_last();
+        batch.paths.extend(last.iter().cloned());
+        self.last_looks.extend(last);
         if !self.unwritten.is_empty() && Instant::now() >= self.unwritten_at {
             let ready = Gate::ready(&self.unwritten);
             for path in &ready {
@@ -602,6 +641,9 @@ impl<'a> Session<'a> {
             self.dead_links.extend(dead_links);
             self.findings.replace(answer, skip, to);
         }
+        if !to.changes_nothing() {
+            self.looks.found_something();
+        }
     }
 
     fn is_gone(&self, engine: Engine, name: &str) -> bool {
@@ -695,7 +737,7 @@ impl<'a> Session<'a> {
         }
         let is_awaited = !delta.is_empty() || !gone.is_empty() || is_revived;
         if is_awaited {
-            self.looks = Looks::default();
+            self.looks.start_again();
         }
         let doubts = self.doubts(batch.lost, &delta);
         if !is_awaited && !doubts.are_any() {
@@ -818,6 +860,8 @@ impl<'a> Session<'a> {
     fn doubts(&mut self, lost: bool, delta: &Delta) -> Doubts {
         let mut again = self.tree.written_again(delta);
         again.retain(|path| self.looks.may_be_at(path));
+        let put_off = std::mem::take(&mut self.last_looks).into_iter();
+        again.extend(put_off.filter(|path| self.tree.is_watched(path)));
         let passed = self.tree.passed_by();
         let everything = self.tree.was_elsewhere() || lost;
         Doubts {
@@ -1006,6 +1050,7 @@ impl<'a> Session<'a> {
             && self.held.is_empty()
             && self.unwritten.is_empty()
             && self.again.is_empty()
+            && self.looks.last_at.is_none()
             && !self
                 .waiting
                 .iter()
