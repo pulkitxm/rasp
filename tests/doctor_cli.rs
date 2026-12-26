@@ -687,3 +687,20 @@ fn ignore_patterns_from_every_pack_keep_files_out_of_every_engine() {
         "the only Python file is ignored"
     );
 }
+
+#[test]
+fn a_python_file_named_like_an_option_is_only_a_file() {
+    let source = "import os\n";
+    let (_dir, root) = project(&[
+        ("a.py", source),
+        ("--output-file=a.py", source),
+        ("--add-noqa=x.py", source),
+        ("-x.py", source),
+    ]);
+    let report = report(&root, &[]);
+    let found = rules(&report);
+    for name in ["a.py", "--output-file=a.py", "--add-noqa=x.py", "-x.py"] {
+        assert!(found.contains(&format!("{name}:ruff/F401")), "{found:?}");
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), source);
+    }
+}
