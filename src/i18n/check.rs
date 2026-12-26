@@ -10,7 +10,7 @@ use serde::Serialize;
 use super::config::I18nConfig;
 use super::discover::{self, Bundle, Project, SOURCE_MARKER, TEMPLATE_MARKER};
 use super::formats::{self, Catalog, Entry, Kind, Message};
-use super::message::{self, Analysis};
+use super::message::{self, Analysis, Syntax};
 use super::plural;
 use super::usage;
 use crate::diagnostic::{Diagnostic, Severity};
@@ -601,12 +601,17 @@ impl Checker<'_> {
     }
 }
 
-fn union(message: &Message) -> (Analysis, Vec<String>) {
+fn union(message: &Message, syntax: Syntax) -> (Analysis, Vec<String>) {
     let mut merged = Analysis::default();
     let mut errors = Vec::new();
-    let texts = message.texts();
+    let mut texts = message.texts();
+    let has_forms = matches!(message, Message::Plural(_))
+        || syntax == Syntax::Vue && texts.iter().any(|text| text.contains('|'));
+    if has_forms && syntax == Syntax::Vue {
+        texts = texts.iter().flat_map(|text| text.split('|')).collect();
+    }
     for text in &texts {
-        let a = message::analyze(text);
+        let a = message::analyze(text, syntax);
         if let Some(e) = a.error {
             errors.push(e);
         }
@@ -620,7 +625,7 @@ fn union(message: &Message) -> (Analysis, Vec<String>) {
         }
         merged.branchings.extend(a.branchings);
     }
-    if matches!(message, Message::Plural(_)) {
+    if has_forms {
         for (k, v) in &mut merged.placeholders {
             if k.starts_with('%') || k.starts_with('{') {
                 *v = 1;
@@ -655,18 +660,21 @@ pub(crate) struct Finding {
     pub(crate) message: String,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Reading<'a> {
+    pub(crate) locale: &'a str,
+    pub(crate) nplurals: Option<usize>,
+    pub(crate) untranslated_ok: bool,
+    pub(crate) same_language: bool,
+    pub(crate) syntax: Syntax,
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one block per comparison rule keeps every finding in source order"
 )]
-pub(crate) fn compare(
-    source: &Message,
-    target: &Message,
-    locale: &str,
-    nplurals: Option<usize>,
-    untranslated_ok: bool,
-    same_language: bool,
-) -> Vec<Finding> {
+pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>) -> Vec<Finding> {
+    let locale = reading.locale;
     let mut out = Vec::new();
     if target.is_empty() {
         out.push(Finding {
@@ -679,7 +687,9 @@ pub(crate) fn compare(
         (Message::Plural(src), Message::Plural(tgt)) => {
             let numeric = tgt.keys().all(|k| k.chars().all(|c| c.is_ascii_digit()));
             if numeric {
-                let expected = nplurals.unwrap_or_else(|| plural::categories(locale).len());
+                let expected = reading
+                    .nplurals
+                    .unwrap_or_else(|| plural::categories(locale).len());
                 if tgt.len() != expected {
                     out.push(Finding {
                         rule: "plural-forms",
@@ -729,8 +739,8 @@ pub(crate) fn compare(
         }
         (Message::Text(_), Message::Text(_)) => {}
     }
-    let (src, _) = union(source);
-    let (tgt, errors) = union(target);
+    let (src, _) = union(source, reading.syntax);
+    let (tgt, errors) = union(target, reading.syntax);
     if let Some(error) = errors.first() {
         out.push(Finding {
             rule: "invalid-message",
@@ -835,7 +845,7 @@ pub(crate) fn compare(
             message: format!("tags differ from the source: {}", parts.join("; ")),
         });
     }
-    if !same_language && !untranslated_ok && source == target {
+    if !reading.same_language && !reading.untranslated_ok && source == target {
         out.push(Finding {
             rule: "untranslated",
             message: "translation is identical to the source text".to_owned(),
@@ -1004,13 +1014,19 @@ fn source_namespace(bundle: &LoadedBundle, namespace: &str) -> Option<Namespace>
     (!synthesized.entries.is_empty()).then_some(synthesized)
 }
 
-fn check_source_text(sink: &mut Sink<'_>, rel: &str, line: usize, key: &str, text: &str) {
-    let analysis = message::analyze(text);
+fn check_source_text(
+    sink: &mut Sink<'_>,
+    located: &Located,
+    key: &str,
+    text: &str,
+    syntax: Syntax,
+) {
+    let analysis = message::analyze(text, syntax);
     if let Some(error) = analysis.error {
         sink.emit(
             "invalid-message",
-            rel,
-            line,
+            &located.rel,
+            located.entry.line,
             key,
             format!("`{key}` is not valid ICU MessageFormat: {error}"),
         );
@@ -1112,7 +1128,7 @@ fn check_source_entry(
         );
     }
     for text in located.entry.message.texts() {
-        check_source_text(sink, rel, located.entry.line, key, text);
+        check_source_text(sink, located, key, text, bundle.bundle.syntax());
     }
     if bundle.bundle.kind.key_based()
         && let Some(problem) = checker.naming(key)
@@ -1221,16 +1237,14 @@ fn check_target(
                 if !t.entry.message.is_empty() {
                     tally.1 += 1;
                 }
-                compare_entry(
-                    bundle,
-                    checker,
-                    sink,
-                    key,
-                    located,
-                    t,
-                    &locale,
-                    translated.nplurals,
-                );
+                let reading = Reading {
+                    locale: &locale,
+                    nplurals: translated.nplurals,
+                    untranslated_ok: false,
+                    same_language: false,
+                    syntax: bundle.bundle.syntax(),
+                };
+                compare_entry(bundle, checker, sink, key, located, t, reading);
             }
         }
     }
@@ -1257,16 +1271,14 @@ fn check_target(
                     .get(key)
                     .or_else(|| source.entries.get(&format!("{base}_other")));
                 if let Some(reference) = reference {
-                    compare_entry(
-                        bundle,
-                        checker,
-                        sink,
-                        key,
-                        reference,
-                        t,
-                        &locale,
-                        translated.nplurals,
-                    );
+                    let reading = Reading {
+                        locale: &locale,
+                        nplurals: translated.nplurals,
+                        untranslated_ok: false,
+                        same_language: false,
+                        syntax: bundle.bundle.syntax(),
+                    };
+                    compare_entry(bundle, checker, sink, key, reference, t, reading);
                 }
             }
         }
@@ -1309,8 +1321,7 @@ fn compare_entry(
     key: &str,
     source: &Located,
     target: &Located,
-    locale: &str,
-    nplurals: Option<usize>,
+    reading: Reading<'_>,
 ) {
     let source_message = target
         .entry
@@ -1327,6 +1338,7 @@ fn compare_entry(
             format!("`{key}` is marked fuzzy or needs review"),
         );
     }
+    let locale = reading.locale;
     let same = plural::same_language(
         locale,
         LoadedBundle::plural_locale(&bundle.source, checker.config),
@@ -1342,10 +1354,11 @@ fn compare_entry(
     for finding in compare(
         source_message,
         &target.entry.message,
-        locale,
-        nplurals,
-        untranslated_ok,
-        same,
+        &Reading {
+            untranslated_ok,
+            same_language: same,
+            ..reading
+        },
     ) {
         sink.emit(
             finding.rule,

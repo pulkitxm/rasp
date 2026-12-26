@@ -126,6 +126,38 @@ fn a_locale_without_messages_has_no_key_with_its_name() {
 }
 
 #[test]
+fn each_framework_reads_its_own_syntax() {
+    let i18next = project(&[
+        ("package.json", "{}"),
+        ("web/package.json", I18NEXT),
+        (
+            "web/locales/en.json",
+            "{\"a\": \"Set { a: 1 } or {b\", \"b\": \"100% done by {{name}}\", \"c\": \"at %d %B\"}",
+        ),
+        (
+            "web/locales/fr.json",
+            "{\"a\": \"Mettre { a: 1 } ou {b\", \"b\": \"fini à 100% de {{ nom }}\", \"c\": \"le %-d/%m\"}",
+        ),
+    ]);
+    let found = check(i18next.path());
+    assert_eq!(
+        of(&found, "invalid-message"),
+        Vec::<String>::new(),
+        "{found:?}"
+    );
+    let mismatches = of(&found, "placeholder-mismatch");
+    assert_eq!(mismatches.len(), 1, "{found:?}");
+    assert!(mismatches[0].contains("`b`"), "{found:?}");
+    let next = project(&[
+        ("package.json", NEXT),
+        ("messages/en.json", "{\"a\": \"Hi {name\"}"),
+        ("messages/fr.json", "{\"a\": \"Bonjour {name}\"}"),
+    ]);
+    let found = check(next.path());
+    assert_eq!(of(&found, "invalid-message").len(), 1, "{found:?}");
+}
+
+#[test]
 fn a_regional_overlay_is_not_the_source() {
     let folder = project(&[
         ("package.json", VUE),
@@ -149,6 +181,30 @@ fn a_regional_overlay_is_not_the_source() {
         "{found:?}"
     );
     assert_eq!(of(&found, "extra-key"), Vec::<String>::new(), "{found:?}");
+}
+
+#[test]
+fn a_vue_message_with_several_forms_is_compared_by_form() {
+    let folder = project(&[
+        ("package.json", VUE),
+        (
+            "locales/en.json",
+            "{\"a\": \"no posts|{n} post|{n} posts\", \"b\": \"mail to me{'@'}home.org {name}\", \"c\": \"{name} is here\"}",
+        ),
+        (
+            "locales/ar.json",
+            "{\"a\": \"لا|{n} و|{n} ز|{n} ح|{n} ط|{n} ي\", \"b\": \"l'{name} me{'@'}home.org\", \"c\": \"{nom} هنا\"}",
+        ),
+        (
+            "locales/fr.json",
+            "{\"a\": \"rien|{n}\", \"b\": \"{name\", \"c\": \"{name} ici\"}",
+        ),
+    ]);
+    let found = check(folder.path());
+    let mismatches = of(&found, "placeholder-mismatch");
+    assert_eq!(mismatches.len(), 1, "{found:?}");
+    assert!(mismatches[0].contains("`c`"), "{found:?}");
+    assert_eq!(of(&found, "invalid-message").len(), 1, "{found:?}");
 }
 
 #[test]

@@ -18,6 +18,28 @@ pub(crate) struct Analysis {
     pub(crate) error: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Syntax {
+    Any,
+    Icu,
+    Names,
+    Printf,
+    Vue,
+}
+
+impl Syntax {
+    const fn has_printf(self) -> bool {
+        matches!(self, Self::Any | Self::Printf)
+    }
+
+    const fn is_plain(self) -> bool {
+        !matches!(self, Self::Any | Self::Icu)
+    }
+}
+
+static NAME: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\{+\s*-?\s*([\w.$-]+)\s*(?:,[^{}]*)?\}+"));
+static VUE_LITERAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"\{\s*'[^']*'\s*\}"));
 static DOUBLE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"\{\{\s*-?\s*([^{}\s,]+)\s*(?:,\s*[^{}]*)?\}\}"));
 static BRANCHING: LazyLock<Regex> =
@@ -41,7 +63,7 @@ pub(crate) fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("constant pattern")
 }
 
-pub(crate) fn analyze(text: &str) -> Analysis {
+pub(crate) fn analyze(text: &str, syntax: Syntax) -> Analysis {
     let mut analysis = Analysis::default();
     for capture in TAG.captures_iter(if text.contains('<') { text } else { "" }) {
         let close = capture.get(1).is_some_and(|m| !m.as_str().is_empty());
@@ -57,7 +79,11 @@ pub(crate) fn analyze(text: &str) -> Analysis {
         *analysis.tags.entry(token).or_default() += 1;
     }
     let mut positional = 0;
-    for capture in PRINTF.captures_iter(if text.contains('%') { text } else { "" }) {
+    for capture in PRINTF.captures_iter(if syntax.has_printf() && text.contains('%') {
+        text
+    } else {
+        ""
+    }) {
         let whole = capture.get(0).map_or("", |m| m.as_str());
         if whole == "%%" {
             continue;
@@ -95,14 +121,32 @@ pub(crate) fn analyze(text: &str) -> Analysis {
         }
         return analysis;
     }
-    let chars: Vec<char> = text.chars().collect();
-    let mut parser = Icu {
-        chars: &chars,
-        at: 0,
-        analysis: &mut analysis,
-    };
-    if let Err(error) = parser.message(0, false) {
-        parser.analysis.error = Some(error);
+    if !syntax.is_plain() || BRANCHING.is_match(text) {
+        let chars: Vec<char> = text.chars().collect();
+        let mut read = analysis.clone();
+        let mut parser = Icu {
+            chars: &chars,
+            at: 0,
+            analysis: &mut read,
+        };
+        let error = parser.message(0, false).err();
+        if error.is_none() || !syntax.is_plain() {
+            read.error = error;
+            return read;
+        }
+    }
+    let unquoted = VUE_LITERAL.replace_all(text, "");
+    let is_vue = syntax == Syntax::Vue;
+    if is_vue && NAME.replace_all(&unquoted, "").contains(['{', '}']) {
+        analysis.error = Some("a `{` or `}` has no partner".to_owned());
+    }
+    let text = if is_vue { &unquoted } else { text };
+    for capture in NAME.captures_iter(if text.contains('{') { text } else { "" }) {
+        let name = capture.get(1).map_or("", |m| m.as_str());
+        *analysis
+            .placeholders
+            .entry(format!("{{{name}}}"))
+            .or_default() += 1;
     }
     analysis
 }
@@ -321,7 +365,11 @@ pub(crate) fn has_letters(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{analyze, has_letters};
+    use super::{Analysis, Syntax, has_letters};
+
+    fn analyze(text: &str) -> Analysis {
+        super::analyze(text, Syntax::Any)
+    }
 
     #[test]
     fn icu_arguments_and_plural_branches() {

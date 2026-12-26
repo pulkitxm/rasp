@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::check::{self, LoadedBundle};
+use super::check::{self, LoadedBundle, Reading};
 use super::config::{AgentDef, I18nConfig};
 use super::discover::{SOURCE_MARKER, TEMPLATE_MARKER};
 use super::formats::{Kind, Message};
@@ -41,6 +41,8 @@ pub(crate) struct Item {
     pub(crate) file: String,
     #[serde(skip)]
     pub(crate) units_from: Option<PathBuf>,
+    #[serde(skip)]
+    pub(crate) syntax: message::Syntax,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +63,7 @@ struct Assessment<'a> {
     config: &'a I18nConfig,
     allow_keys: Option<&'a globset::GlobSet>,
     scope: Scope,
+    syntax: message::Syntax,
 }
 
 fn assess(
@@ -75,10 +78,13 @@ fn assess(
     let problem = check::compare(
         source,
         &existing.message,
-        context.plural_locale,
-        context.nplurals,
-        true,
-        true,
+        &Reading {
+            locale: context.plural_locale,
+            nplurals: context.nplurals,
+            untranslated_ok: true,
+            same_language: true,
+            syntax: context.syntax,
+        },
     )
     .into_iter()
     .find(|f| f.rule != "untranslated" && f.rule != "fuzzy")
@@ -184,6 +190,7 @@ pub(crate) fn collect(
                         plural_locale: plural_locale.clone(),
                         file: file.clone(),
                         units_from: units_from.clone(),
+                        syntax: bundle.bundle.syntax(),
                     });
                 };
                 for (key, located) in &source.entries {
@@ -202,6 +209,7 @@ pub(crate) fn collect(
                             config,
                             allow_keys: allow_keys.as_ref(),
                             scope,
+                            syntax: bundle.bundle.syntax(),
                         },
                     );
                     if let Some(reason) = reason {
@@ -470,10 +478,13 @@ pub(crate) fn apply(
         let findings = check::compare(
             &item.source,
             &candidate,
-            &item.plural_locale,
-            item.nplurals,
-            true,
-            true,
+            &Reading {
+                locale: &item.plural_locale,
+                nplurals: item.nplurals,
+                untranslated_ok: true,
+                same_language: true,
+                syntax: item.syntax,
+            },
         );
         if let Some(problem) = findings
             .iter()
