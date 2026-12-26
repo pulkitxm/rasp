@@ -7,6 +7,7 @@ pub(super) enum Trouble {
     NoToolchain,
     NoBuild(NoBuild),
     Failed(String),
+    Crashed(String),
 }
 
 pub(super) struct NoBuild {
@@ -21,12 +22,10 @@ fn manifest_in(said: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
+pub(super) const UNLISTED: &str = "in a package that its workspace does not list";
 pub(super) const TEMPLATE: &str = "in the template of a package";
 const NO_BUILD: [(&str, &str); 3] = [
-    (
-        "believes it's in a workspace when it's not",
-        "in a package that its workspace does not list",
-    ),
+    ("believes it's in a workspace when it's not", UNLISTED),
     (
         "no targets specified in the manifest",
         "in a package without a target",
@@ -92,7 +91,51 @@ fn has_any(text: &str, signs: &[&str]) -> bool {
     signs.iter().any(|sign| text.contains(sign))
 }
 
-pub(super) fn build_script(said: &str) -> Option<String> {
+fn is_progress(line: &str) -> bool {
+    line.starts_with(' ')
+        && line.trim_start().split_once(' ').is_some_and(|(verb, _)| {
+            matches!(verb, "Checking" | "Compiling" | "Finished" | "Blocking")
+        })
+}
+
+pub(super) fn sections(stderr: &str) -> Vec<String> {
+    let mut sections: Vec<String> = Vec::new();
+    for line in stderr
+        .lines()
+        .filter(|line| !line.starts_with("warning: ") && !is_progress(line))
+    {
+        if let Some(first) = line.strip_prefix("error: ") {
+            sections.push(first.to_owned());
+        } else if let Some(section) = sections.last_mut() {
+            section.push('\n');
+            section.push_str(line);
+        }
+    }
+    sections
+}
+
+pub(super) fn first_about<'a>(
+    sections: &'a [String],
+    mut names: impl Iterator<Item = &'a str>,
+) -> Option<&'a String> {
+    names.find_map(|name| {
+        let spelled = [format!("`{name}`"), format!("`{name} v")];
+        sections.iter().find(|section| {
+            let first = section.lines().next().unwrap_or_default();
+            spelled.iter().any(|name| first.contains(name))
+        })
+    })
+}
+
+pub(super) fn is_no_lint(section: &str) -> bool {
+    section.contains(BUILD_SCRIPT) || section.contains(STOPPED)
+}
+
+pub(super) fn told(section: &str) -> String {
+    build_script(section).unwrap_or_else(|| section.trim().to_owned())
+}
+
+fn build_script(said: &str) -> Option<String> {
     let first = said
         .lines()
         .find(|line| line.contains(BUILD_SCRIPT))?
@@ -107,51 +150,41 @@ pub(super) fn build_script(said: &str) -> Option<String> {
     Some(cause.map_or_else(|| first.to_owned(), |cause| format!("{first}: {cause}")))
 }
 
-pub(super) fn is_of_a_build_script(ending: &str) -> bool {
-    ending.starts_with(BUILD_SCRIPT)
-}
-
-pub(super) fn before(output: &Output, online: bool) -> Option<Trouble> {
+pub(super) fn of(output: &Output, has_error: bool, online: bool) -> Option<Trouble> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     if output.status.success() {
         return (!stdout.contains("\"build-finished\""))
             .then(|| Trouble::Failed("it printed no report".to_owned()));
     }
-    (!stdout.contains("{\"reason\"")).then(|| {
-        before_the_build(&String::from_utf8_lossy(&output.stderr), online)
-            .unwrap_or_else(|| Trouble::Failed(super::super::reason(output)))
-    })
-}
-
-pub(super) fn ending(output: &Output, has_error: bool) -> Option<String> {
-    if output.status.success() {
-        return None;
-    }
     let said = String::from_utf8_lossy(&output.stderr);
-    build_script(&said)
-        .or_else(|| (!has_error || crashed(&said)).then(|| super::super::reason(output)))
+    if !stdout.contains("{\"reason\"") {
+        return Some(
+            before_the_build(&said, online)
+                .unwrap_or_else(|| Trouble::Failed(super::super::reason(output))),
+        );
+    }
+    let has_script = said.contains(BUILD_SCRIPT);
+    let has_crashed = said
+        .split("\nerror: ")
+        .filter(|section| !section.contains(BUILD_SCRIPT))
+        .any(|section| crashed(&format!("error: {}", section.trim_start_matches("error: "))));
+    let is_unexplained = !has_error && !has_script;
+    (is_unexplained || has_crashed).then(|| Trouble::Crashed(super::super::reason(output)))
 }
 
-pub(super) fn of_manifest(reason: &str, online: bool) -> Trouble {
-    before_the_build(reason, online).unwrap_or_else(|| Trouble::Failed(reason.to_owned()))
+pub(super) fn of_manifest(said: &str, reason: &str, manifest: PathBuf, online: bool) -> Trouble {
+    let mut trouble =
+        before_the_build(said, online).unwrap_or_else(|| Trouble::Failed(reason.to_owned()));
+    let is_member = said.contains("failed to load manifest for workspace member");
+    if let Trouble::NoBuild(no_build) = &mut trouble
+        && !is_member
+    {
+        _ = no_build.package.get_or_insert_with(|| manifest.clone());
+    }
+    trouble.of_every(std::iter::once(manifest))
 }
 
 impl Trouble {
-    pub(super) fn of_one(self, manifest: PathBuf, is_template: impl Fn() -> bool) -> Self {
-        match self {
-            Self::NoBuild(NoBuild {
-                package: None,
-                why,
-                said,
-            }) if why != TEMPLATE || is_template() => Self::NoBuild(NoBuild {
-                package: Some(manifest),
-                why,
-                said,
-            }),
-            other => other.of_every(std::iter::once(manifest)),
-        }
-    }
-
     pub(super) fn of_every(self, mut manifests: impl Iterator<Item = PathBuf>) -> Self {
         match self {
             Self::NoBuild(NoBuild { package, said, .. })
@@ -181,7 +214,7 @@ impl Trouble {
             Self::NotDownloaded => "its crates are not downloaded".to_owned(),
             Self::NoClippy => "its toolchain has no clippy".to_owned(),
             Self::NoToolchain => "its Rust toolchain is not installed".to_owned(),
-            Self::NoBuild(NoBuild { said, .. }) | Self::Failed(said) => said,
+            Self::NoBuild(NoBuild { said, .. }) | Self::Failed(said) | Self::Crashed(said) => said,
         }
     }
 
@@ -189,7 +222,7 @@ impl Trouble {
         match self {
             Self::NotDownloaded => Some("waiting for `cargo fetch`"),
             Self::NoBuild(NoBuild { why, .. }) => Some(why),
-            Self::NoClippy | Self::NoToolchain | Self::Failed(_) => None,
+            Self::NoClippy | Self::NoToolchain | Self::Failed(_) | Self::Crashed(_) => None,
         }
     }
 
@@ -229,7 +262,7 @@ mod tests {
             Some(Trouble::NoClippy) => "clippy",
             Some(Trouble::NoToolchain) => "toolchain",
             Some(Trouble::NoBuild(super::NoBuild { why, .. })) => why,
-            Some(Trouble::Failed(_)) | None => "failed",
+            Some(Trouble::Failed(_) | Trouble::Crashed(_)) | None => "failed",
         }
     }
 

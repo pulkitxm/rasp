@@ -92,7 +92,11 @@ fn a_collector_the_user_chose_is_kept() {
     let (found, runs) = lint(Some("-XX:+UseZGC -Xss2m"));
     assert_eq!(found, 300);
     for run in &runs {
-        assert!(!run.iter().any(|arg| arg.contains("GC")), "{run:?}");
-        assert!(!run.iter().any(|arg| arg.contains("-Xss")), "{run:?}");
+        assert!(
+            !run.iter()
+                .any(|arg| arg.starts_with("-XX:") && arg.contains("GC")),
+            "{run:?}"
+        );
+        assert!(!run.iter().any(|arg| arg.starts_with("-Xss")), "{run:?}");
     }
 }

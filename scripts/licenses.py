@@ -37,6 +37,7 @@ PREFERRED = [
     "WTFPL",
     "CDLA-Permissive-2.0",
     "Unlicense",
+    "BSL-1.0",
 ]
 MARKS = {
     "MIT": ["permission is hereby granted, free of charge", "above copyright notice"],
@@ -71,6 +72,7 @@ MARKS = {
     "WTFPL": ["what the fuck"],
     "CDLA-Permissive-2.0": ["community data license agreement", "permissive"],
     "Unlicense": ["free and unencumbered software released into the public domain"],
+    "BSL-1.0": ["boost software license"],
     "CC-BY-SA-3.0": ["attribution-sharealike 3.0 unported"],
 }
 STARTS = [

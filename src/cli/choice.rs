@@ -1,11 +1,11 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Result;
 
-use super::{Prepared, WebFlags};
-use crate::engine::Request;
+use super::{Picked, Prepared, WebFlags};
+use crate::engine::{self, Request};
 use crate::memory::Record;
 use crate::{config, fmt};
 
@@ -35,7 +35,11 @@ pub(super) fn remembering<T>(
     Ok(shown)
 }
 
-pub(super) type Chosen = Result<(fmt::Resolver, Vec<PathBuf>)>;
+pub(super) struct Chosen {
+    pub(super) resolver: fmt::Resolver,
+    pub(super) groups: Vec<config::Group>,
+    pub(super) picked: Picked,
+}
 
 pub(super) struct Choice<'a> {
     root: &'a Path,
@@ -83,9 +87,35 @@ impl<'a> Choice<'a> {
         }
     }
 
-    pub(super) fn make(&self) -> Chosen {
+    pub(super) fn select(
+        &self,
+        resolver: &fmt::Resolver,
+    ) -> Result<(Vec<config::Group>, Vec<PathBuf>)> {
+        let passed_by = Mutex::new(Vec::new());
+        let groups = engine::select_groups_past(&self.request(), &|folder| {
+            let passes = resolver.is_listed(folder, true);
+            if passes {
+                let mut passed_by = passed_by.lock().unwrap_or_else(PoisonError::into_inner);
+                passed_by.push(folder.to_path_buf());
+            }
+            passes
+        })?;
+        let passed_by = passed_by.into_inner();
+        Ok((groups, passed_by.unwrap_or_else(PoisonError::into_inner)))
+    }
+
+    pub(super) fn make(&self) -> Result<Chosen> {
         let resolver = self.resolver()?;
-        let selected = fmt::select(&self.request(), &resolver)?;
-        Ok((resolver, selected))
+        let (groups, passed_by) = self.select(&resolver)?;
+        let files = groups.iter().flat_map(|group| &group.files);
+        let picked = Picked {
+            files: files.cloned().collect(),
+            passed_by,
+        };
+        Ok(Chosen {
+            resolver,
+            groups,
+            picked,
+        })
     }
 }

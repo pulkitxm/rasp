@@ -1,9 +1,11 @@
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{RwLockWriteGuard, TryLockError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use super::commands::items;
-use super::mcp::{CANCELLED, ToolError, ToolResult, bool_arg, limited, project, shorten};
+use super::mcp::{CANCELLED, FILES, ToolError, ToolResult, bool_arg, limited, project, shorten};
 use crate::child;
 
 const MOST_WORST: usize = 20;
@@ -12,6 +14,7 @@ const MOST_CAUSES: usize = 3;
 const MOST_PROBLEMS: usize = 25;
 const MOST_NOTES: usize = 10;
 const TEXT_BUDGET: usize = 300;
+const DIFF_BUDGET: usize = 40_000;
 
 pub(super) fn tool() -> Value {
     let globs = |description: &str| json!({ "type": "array", "items": { "type": "string" }, "description": description });
@@ -53,6 +56,78 @@ pub(super) fn tool() -> Value {
         },
         "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true }
     })
+}
+
+pub(super) fn fix_tool() -> Value {
+    let listed = |description: &str| json!({ "type": "array", "items": { "type": "object" }, "description": description });
+    json!({
+        "name": "audit_fix",
+        "title": "Fix what the audit finds",
+        "description": "Fix the findings of `audit` in the source files the pages are built from (Astro, Vue, Svelte, JSX, Markdown, HTML and templates): image sizes, alt texts from titles and captions, lang, title, description, rel=noopener, font-display, preconnect and misspelled ARIA. Fixes that can change how a page looks or behaves, such as a missing viewport, need `unsafe: true`. It builds the site, applies the fixes, builds and audits again, and undoes every fix that does not help or lowers a score. A cancelled call puts unchecked fixes back; after a crash, and on Windows, the next call does. Set `dry_run: true` first to get the diff without writing. A site that is built from other files needs `build` under [audit.web] in rasp.toml. `static_only: true` needs no browser and is much faster. Without `dry_run`, the other tools that read or write files wait until it is done.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": { "type": "string", "description": "The built folder in the project. Default: `dir` under [audit.web] in rasp.toml" },
+                "pages": { "type": "array", "items": { "type": "string" }, "description": "Only fixes for these pages, such as [\"/\", \"/docs/\"]. Default: every page of the folder" },
+                "static_only": { "type": "boolean", "description": "Check the fixes with the build and the static checks only, without Chrome", "default": false },
+                "dry_run": { "type": "boolean", "description": "Return the diff without writing files or running the build", "default": false },
+                "unsafe": { "type": "boolean", "description": "Also apply fixes that can change how a page behaves", "default": false }
+            },
+            "additionalProperties": false
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "dry_run": { "type": "boolean" },
+                "passed": { "type": "boolean", "description": "Whether the audit after the fixes passed" },
+                "repairs": listed("Each fix: rule, state (planned, fixed or undone), safe, file, line, message, pages and the reason when undone"),
+                "left": listed("Findings that were not fixed: rule, reason, findings, pages and the places they may come from"),
+                "scores": listed("Scores that changed, from 0 to 1: target, form_factor, key, before, now"),
+                "findings": listed("Budgets that were missed and numbers that got worse than the baseline"),
+                "failed": listed("Pages that could not be audited, with the reason"),
+                "notes": { "type": "array", "items": { "type": "string" }, "description": "What else to know, such as files that an earlier stopped call may have left with an unchecked fix" },
+                "diff": { "type": "string", "description": "Only with `dry_run`" },
+                "omitted": { "type": "integer", "description": "Entries left out of the lists above" }
+            },
+            "required": ["dry_run", "passed", "repairs", "left", "scores", "findings", "failed", "notes", "omitted"]
+        },
+        "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true }
+    })
+}
+
+fn only_known(args: &Value, schema: &Value) -> Result<(), ToolError> {
+    let known = schema
+        .pointer("/inputSchema/properties")
+        .and_then(Value::as_object);
+    let unknown = args
+        .as_object()
+        .into_iter()
+        .flat_map(serde_json::Map::keys)
+        .find(|key| !known.is_some_and(|known| known.contains_key(*key)));
+    unknown.map_or(Ok(()), |key| {
+        let names: Vec<&str> = known
+            .into_iter()
+            .flat_map(serde_json::Map::keys)
+            .map(String::as_str)
+            .collect();
+        Err(ToolError(format!(
+            "`{key}` is not an argument of this tool; it takes {}",
+            names.join(", ")
+        )))
+    })
+}
+
+fn files(cancelled: &AtomicBool) -> Result<RwLockWriteGuard<'static, ()>, ToolError> {
+    loop {
+        match FILES.try_write() {
+            Ok(writing) => return Ok(writing),
+            Err(TryLockError::Poisoned(left)) => return Ok(left.into_inner()),
+            Err(TryLockError::WouldBlock) if cancelled.load(Ordering::Acquire) => {
+                return Err(ToolError(CANCELLED.to_owned()));
+            }
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
 }
 
 fn strings(args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
@@ -258,12 +333,13 @@ fn compact(report: &Value) -> Value {
     })
 }
 
-pub(super) fn audit(args: &Value, cancelled: &AtomicBool) -> ToolResult {
+fn run(args: &Value, more: &[&str], cancelled: &AtomicBool) -> Result<Value, ToolError> {
     let (root, _) = project()?;
     let failed = |error: std::io::Error| ToolError(format!("cannot start rasp: {error}"));
     let mut command = child::rasp().map_err(failed)?;
     _ = command
         .args(["audit", "web", "--format", "json"])
+        .args(more)
         .args(flags(args, &root)?)
         .current_dir(&root)
         .env("NO_COLOR", "1")
@@ -271,7 +347,7 @@ pub(super) fn audit(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let finished = child::run_unless(&mut command, cancelled)
         .map_err(failed)?
         .ok_or_else(|| ToolError(CANCELLED.to_owned()))?;
-    let report: Value = serde_json::from_slice(&finished.stdout).map_err(|_| {
+    serde_json::from_slice(&finished.stdout).map_err(|_| {
         let stderr = String::from_utf8_lossy(&finished.stderr);
         let said: Vec<&str> = stderr
             .lines()
@@ -281,15 +357,71 @@ pub(super) fn audit(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             "rasp audit web failed: {}",
             shorten(said.join("\n").trim(), 2000)
         ))
-    })?;
-    Ok(compact(&report))
+    })
+}
+
+pub(super) fn audit(args: &Value, cancelled: &AtomicBool) -> ToolResult {
+    Ok(compact(&run(args, &[], cancelled)?))
+}
+
+fn treatment(report: &Value) -> Value {
+    let fixes = report.get("fixes").unwrap_or(&Value::Null);
+    let mut omitted = 0;
+    let mut cut = |from: &Value, key: &str| {
+        let (mut kept, left) = limited(items(from.get(key)));
+        omitted += left;
+        kept.iter_mut().for_each(short);
+        kept
+    };
+    let (repairs, left, scores) = (
+        cut(fixes, "repairs"),
+        cut(fixes, "left"),
+        cut(fixes, "scores"),
+    );
+    let (findings, failed, notes) = (
+        cut(report, "findings"),
+        cut(report, "failed"),
+        cut(report, "notes"),
+    );
+    let mut shown = json!({
+        "dry_run": fixes.get("dry_run"),
+        "passed": report.get("passed"),
+        "repairs": repairs,
+        "left": left,
+        "scores": scores,
+        "findings": findings,
+        "failed": failed,
+        "notes": notes,
+        "omitted": omitted
+    });
+    if let (Some(Value::String(diff)), Some(fields)) = (fixes.get("diff"), shown.as_object_mut()) {
+        drop(fields.insert("diff".to_owned(), json!(shorten(diff, DIFF_BUDGET))));
+    }
+    shown
+}
+
+pub(super) fn fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
+    only_known(args, &fix_tool())?;
+    let mut more = vec!["--fix"];
+    for (key, flag) in [("dry_run", "--dry-run"), ("unsafe", "--unsafe")] {
+        if bool_arg(args, key)? {
+            more.push(flag);
+        }
+    }
+    let _writing = if bool_arg(args, "dry_run")? {
+        None
+    } else {
+        Some(files(cancelled)?)
+    };
+    let report = run(args, &more, cancelled)?;
+    Ok(treatment(&report))
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{compact, flags};
+    use super::{compact, flags, treatment};
 
     #[test]
     fn arguments_become_flags_and_cannot_be_options() {
@@ -316,6 +448,25 @@ mod tests {
         ] {
             assert!(flags(&wrong, &root).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_dry_run_gives_the_diff_and_a_real_run_does_not() {
+        let repair = json!({ "rule": "noopener", "state": "planned" });
+        let dry = treatment(&json!({
+            "passed": true,
+            "fixes": { "dry_run": true, "repairs": vec![repair; 200], "left": [], "diff": "-a\n+b\n" }
+        }));
+        assert_eq!(dry["diff"], "-a\n+b\n");
+        assert_eq!(dry["dry_run"], true);
+        let shown = dry["repairs"].as_array().unwrap().len();
+        assert_eq!(dry["omitted"], 200 - shown);
+        let real = treatment(
+            &json!({ "passed": false, "notes": ["look at a.html"], "fixes": { "dry_run": false, "repairs": [], "left": [] } }),
+        );
+        assert!(real.get("diff").is_none(), "{real}");
+        assert_eq!(real["scores"], json!([]));
+        assert_eq!(real["notes"], json!(["look at a.html"]));
     }
 
     #[test]

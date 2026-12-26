@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 use hashbrown::HashMap;
-use rayon::prelude::*;
 use sqruff_lib::core::config::Value;
 
 use super::config::Settings;
@@ -11,8 +10,10 @@ use super::fixed::{Piece, Rewritten, Setup, Unparsed, Use, line_ending};
 use super::guard::Difference;
 use super::lexer::{Kind, Lexer, Syntax};
 use super::rules::Seen;
+use super::seats::each;
 
 pub(super) const LARGEST_WHOLE: usize = 1 << 20;
+const LARGEST_ON_ONE_THREAD: usize = 4096;
 
 pub(super) fn format(
     setup: &Setup,
@@ -32,19 +33,17 @@ pub(super) fn format(
         setup.fix_like_others(path, Piece { text, last, ending })
     };
     let stop = AtomicUsize::new(usize::MAX);
-    let formatted = (0..pieces.len())
-        .into_par_iter()
-        .map(|index| {
-            if index > stop.load(Ordering::Relaxed) {
-                return Ok(None);
-            }
-            let found = format(setup, index)?;
-            if matches!(found.0, Rewritten::Unparsed(_)) {
-                _ = stop.fetch_min(index, Ordering::Relaxed);
-            }
-            Ok(Some(found))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let side_by_side = text.len() > LARGEST_ON_ONE_THREAD;
+    let formatted = each(pieces.len(), side_by_side, |index| {
+        if index > stop.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let found = format(setup, index)?;
+        if matches!(found.0, Rewritten::Unparsed(_)) {
+            _ = stop.fetch_min(index, Ordering::Relaxed);
+        }
+        Ok(Some(found))
+    })?;
     let stop = stop.into_inner();
     let lines: usize = pieces.iter().take(stop).map(|piece| lines_of(piece)).sum();
     let mut results = Vec::with_capacity(formatted.len());
@@ -76,19 +75,19 @@ pub(super) fn format(
             again.push((index, policies));
         }
     }
-    let redone = again
-        .into_par_iter()
-        .map(|(index, policies)| {
-            let mut settings = settings.clone();
-            for (rule, policy) in policies {
-                set_policy(&mut settings, rule, policy);
-            }
-            let piece = pieces.get(index).copied().unwrap_or("");
-            let setup = Setup::of(settings, piece, Use::Format)?;
-            Ok((index, format(&setup, index)?))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    for (index, result) in redone {
+    let redone = each(again.len(), side_by_side, |place| {
+        let Some((index, policies)) = again.get(place) else {
+            return Ok(None);
+        };
+        let mut settings = settings.clone();
+        for (rule, policy) in policies {
+            set_policy(&mut settings, rule, policy);
+        }
+        let piece = pieces.get(*index).copied().unwrap_or("");
+        let setup = Setup::of(settings, piece, Use::Format)?;
+        Ok(Some((*index, format(&setup, *index)?)))
+    })?;
+    for (index, result) in redone.into_iter().flatten() {
         if let Some(place) = results.get_mut(index) {
             *place = result;
         }
@@ -138,7 +137,17 @@ pub(super) fn statement_at(text: &str, syntax: Syntax, line: usize) -> &str {
 fn cut(text: &str, syntax: Syntax) -> Vec<&str> {
     let mut pieces = Vec::new();
     let (mut start, mut depth, mut end, mut before) = (0, 0_usize, None, "");
-    for token in Lexer::new(text, syntax) {
+    let mut hidden = 0;
+    for mut token in Lexer::new(text, syntax) {
+        if token.start < hidden {
+            continue;
+        }
+        if matches!(token.kind, Kind::Word | Kind::Symbol) && syntax.hides_code_behind(token.text) {
+            let rest = text.get(token.start..).unwrap_or("");
+            token.kind = Kind::Comment;
+            token.text = rest.lines().next().unwrap_or("");
+            hidden = token.start + token.text.len();
+        }
         if token.kind == Kind::Comment
             && let Some(ended) = end
             && !text.get(ended..token.start).unwrap_or("").contains('\n')
@@ -248,6 +257,28 @@ mod tests {
     use sqruff_lib_core::dialects::init::DialectKind;
 
     use super::{Syntax, statement_at};
+
+    #[test]
+    fn no_piece_ends_behind_a_hash() {
+        let pieces = |dialect, text| super::cut(text, Syntax::new(dialect, false)).len();
+        let text = "SELECT a #b; c\nFROM t;\nSELECT 1;\n";
+        assert_eq!(pieces(DialectKind::Sqlite, text), 2);
+        assert_eq!(pieces(DialectKind::Ansi, text), 2);
+        assert_eq!(
+            pieces(DialectKind::Sqlite, "SELECT 1; #b; c\nSELECT 2;\n"),
+            2
+        );
+        assert_eq!(
+            pieces(DialectKind::Tsql, "SELECT a FROM #b;\nSELECT 1;\n"),
+            2
+        );
+        assert_eq!(pieces(DialectKind::Ansi, "SELECT '#';\nSELECT 1;\n"), 2);
+        let name = "CREATE TABLE t (serial# INT, sid INT);\nSELECT serial# FROM t;\n";
+        assert_eq!(pieces(DialectKind::Oracle, name), 2);
+        assert_eq!(pieces(DialectKind::Db2, name), 2);
+        let comment = "SELECT a #b; c\nFROM t;\nSELECT 1;\n";
+        assert_eq!(pieces(DialectKind::Oracle, comment), 2);
+    }
 
     #[test]
     fn the_statement_of_a_line_is_never_the_whole_file() {

@@ -1,24 +1,32 @@
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
 use anyhow::Result;
 
 use super::{
-    Files, Gone, Opened, Prepared, Reports, Ruff, Scan, Setup, WebFlags, combine, engine_args,
-    engine_reports, format_web, json_for, open, set_up, show_lint,
+    Files, Gone, Opened, Picked, Prepared, Reports, Ruff, Scan, Setup, WebFlags, combine,
+    engine_args, engine_reports, format_web, json_for, open, set_up, show_lint,
 };
 use crate::diagnostic::Diagnostic;
+use crate::left_out::State;
 use crate::memory::{self, Memory, Record};
 use crate::{fmt, output, oxlint, python, tools};
 
 pub(super) enum Python {
     Nothing,
     Fresh(Box<python::Invocation>),
-    Known(u8, Vec<Diagnostic>, Vec<String>),
+    Known(Box<Known>),
+}
+
+pub(super) struct Known {
+    pub(super) code: u8,
+    pub(super) found: Vec<Diagnostic>,
+    pub(super) said: Vec<String>,
+    pub(super) checked: usize,
+    pub(super) left_out: State,
 }
 
 impl From<Option<python::Invocation>> for Python {
@@ -35,14 +43,14 @@ fn memory_of(opened: &Opened, command: memory::Command, args: &[OsString]) -> Op
     if opened.root != opened.cwd {
         return None;
     }
-    Memory::of(command, args, &opened.root, &opened.config)
+    Memory::of(command, args, &opened.root, &opened.home.config)
 }
 
 pub(super) fn lint(raw: &[OsString], whole: bool) -> Result<ControlFlow<ExitCode, Setup>> {
     let opened = open(raw.to_vec())?;
     let memory = memory_of(&opened, memory::Command::Lint, raw).filter(|_| whole);
-    if let Some(answer) = memory.as_ref().and_then(Memory::recall) {
-        return repeat_lint(&opened.known()?, answer).map(ControlFlow::Break);
+    if let Some((answer, left_out)) = memory.as_ref().and_then(Memory::recall) {
+        return repeat_lint(&opened.known(), answer, left_out).map(ControlFlow::Break);
     }
     set_up(opened, Gone::Lint, memory).map(ControlFlow::Continue)
 }
@@ -55,8 +63,9 @@ pub(super) fn format(
     let started = Instant::now();
     let opened = open(rest)?;
     let memory = memory_of(&opened, memory::Command::Format, command);
-    if let Some(answer) = memory.as_ref().and_then(Memory::recall) {
-        return repeat_format(opened.known()?, flags, answer, started).map(ControlFlow::Break);
+    if let Some((answer, left_out)) = memory.as_ref().and_then(Memory::recall) {
+        left_out.restore();
+        return repeat_format(opened.known(), flags, answer, started).map(ControlFlow::Break);
     }
     set_up(opened, Gone::Format, memory).map(ControlFlow::Continue)
 }
@@ -79,7 +88,8 @@ pub(super) fn remember_lint(
     }
     let said = python::repeatable_warnings()?;
     let code = reports.python_code;
-    let answer = memory::Linted::new(code, found, scan, scripts, said)?;
+    let python_checked = reports.python_checked;
+    let answer = memory::Linted::new((code, found), scan, scripts, said, python_checked)?;
     Some(move || memory.record(trail, &reach, &answer))
 }
 
@@ -91,11 +101,9 @@ pub(super) fn say(said: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
+fn repeat_lint(setup: &Setup, mut answer: memory::Linted, left_out: State) -> Result<ExitCode> {
     let started = Instant::now();
-    if !setup.home.config.files.vendored {
-        oxlint::skip_vendored();
-    }
+    oxlint::leave_out(setup.home.config.files.vendored);
     let script = if answer.scripts {
         let args = json_for(&engine_args(&setup.extras.rest).1, "--format");
         match oxlint::parse(&args) {
@@ -106,11 +114,16 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
         None
     };
     let found = answer.take_findings();
-    let python = Python::Known(answer.code, found, answer.said);
+    let python = Python::Known(Box::new(Known {
+        code: answer.code,
+        found,
+        said: answer.said,
+        checked: answer.python_checked,
+        left_out,
+    }));
     let scan = Scan {
         external: answer.external,
-        checked: answer.checked,
-        python: answer.python_files,
+        beside_python: answer.beside_python,
         scripts: answer.script_files,
         nested: false,
     };
@@ -121,10 +134,13 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
 pub(super) fn remember_format(
     prepared: &mut Prepared,
     codes: &[u8],
-    selected: Option<Vec<PathBuf>>,
+    picked: Option<Picked>,
     known: Option<((python::Reach, python::BlockKeys), &Ruff)>,
 ) -> Option<impl FnOnce() -> Option<Record> + Send + use<>> {
-    let mut selected = selected?;
+    let Picked {
+        files: mut selected,
+        passed_by,
+    } = picked?;
     let ((reach, blocks), ruff) = known?;
     let repeatable = ruff.captured.as_ref().map_or(codes.is_empty(), |captured| {
         captured.repeatable && codes == [captured.code]
@@ -142,6 +158,7 @@ pub(super) fn remember_format(
         captured: ruff.captured.clone(),
         others: ruff.others,
         selected: Vec::new(),
+        passed_by,
         blocks,
     };
     Some(move || {
@@ -172,7 +189,10 @@ fn repeat_format(
     say(&answer.said)?;
     let ruff_args = setup.extras.rest;
     let files = Files {
-        selected: Some(answer.selected),
+        selected: Some(Picked {
+            files: answer.selected,
+            passed_by: answer.passed_by,
+        }),
         begun: None,
         blocks: python::Blocks::known(answer.blocks, &ruff_args, &answer.overrides),
     };

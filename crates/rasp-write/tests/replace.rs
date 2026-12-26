@@ -421,3 +421,28 @@ fn a_file_moves_only_to_a_free_name() {
     rasp_write::move_new(&path, &directory.path().join("c.txt")).unwrap();
     assert_eq!(names(directory.path()), ["b.txt", "c.txt"]);
 }
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[test]
+fn a_save_at_any_moment_of_a_replacement_survives() {
+    let (directory, path) = file("a.txt");
+    let saved = tempfile::tempdir_in(directory.path()).unwrap();
+    for round in 0..3000_u32 {
+        let read = fs::read(&path).unwrap();
+        let save = saved.path().join("save");
+        fs::write(&save, format!("save {round}")).unwrap();
+        std::thread::scope(|scope| {
+            drop(scope.spawn(|| {
+                for _ in 0..(round % 60) * 100 {
+                    std::hint::spin_loop();
+                }
+                fs::rename(&save, &path).unwrap();
+            }));
+            drop(rasp_write::update(&path, &read, format!("fixed {round}")));
+        });
+        let now = fs::read_to_string(&path).unwrap();
+        assert_eq!(now, format!("save {round}"));
+    }
+    drop(saved);
+    assert_eq!(names(directory.path()), ["a.txt"]);
+}

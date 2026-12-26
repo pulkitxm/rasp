@@ -53,18 +53,17 @@ fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
         let cached = support::lint_with(&root, &["."], Some(&cache), &env);
         let fresh = support::lint_with(&root, &["."], None, &env);
         assert_eq!(cached.found, fresh.found);
-        assert_eq!(cached.failed, fresh.failed);
-        assert_eq!(cached.skipped, fresh.skipped);
+        assert_eq!(cached.unread(), fresh.unread());
         assert!(cached.failed.is_empty(), "{:?}", cached.failed);
-        seen.push((cached.found, cached.skipped));
+        let unread: Vec<String> = cached.unread().into_iter().map(str::to_owned).collect();
+        seen.push((cached.found, unread));
     }
-    let (found, skipped) = &seen[0];
+    let (found, unread) = &seen[0];
     assert!(found.is_empty(), "{found:?}");
-    let [(path, reason)] = &skipped[..] else {
-        panic!("{skipped:?}")
-    };
-    assert_eq!(path, "wide.cu");
-    assert!(reason.contains("CUDA toolkit"), "{reason}");
+    assert_eq!(
+        unread[..],
+        ["wide.cu: waiting for the CUDA toolkit, which it is written for"]
+    );
     assert_ne!(seen[0], seen[1]);
     assert_eq!(seen[0], seen[2]);
 }
@@ -91,11 +90,9 @@ fn a_part_is_linted_through_its_includer_with_a_compile_database_too() {
         "{:?}",
         linted.found
     );
-    assert_eq!(linted.failed, [""; 0]);
-    let [(path, _)] = &linted.skipped[..] else {
-        panic!("{:?}", linted.skipped)
-    };
-    assert_eq!(path, "src/lost.h++");
+    let unread = linted.unread();
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert!(unread[0].contains("src/lost.h++"), "{unread:?}");
 }
 
 #[test]
@@ -326,11 +323,11 @@ fn a_part_keeps_the_error_it_has_with_the_flags_of_its_includer() {
     let linted = lint(&root, &["part.h++"], None);
     assert!(
         linted
-            .skipped
+            .failed
             .iter()
-            .any(|(path, reason)| path == "part.h++" && reason.contains("part.h++:2")),
+            .any(|failed| failed.contains("part.h++:2")),
         "{:?} {:?}",
-        linted.skipped,
+        linted.failed,
         linted.found
     );
 }
@@ -347,13 +344,18 @@ fn a_listed_cuda_source_is_read_the_same_alone_and_beside_others() {
         "arguments": ["clang++", "-c", "listed.cu"],
     }]);
     std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
-    for (target, skipped) in [("listed.cu", 0), (".", 1)] {
+    for target in ["listed.cu", "."] {
         let linted = lint(&root, &[target], None);
         assert_eq!(linted.lines(RULE, "listed.cu"), [2], "{:?}", linted.found);
-        assert_eq!(linted.code, Some(0));
-        assert_eq!(linted.failed, [""; 0]);
-        let paths: Vec<&str> = linted.skipped.iter().map(|(path, _)| &**path).collect();
-        assert_eq!(paths, vec!["other.cuh"; skipped]);
+        assert_eq!(linted.code, Some(0), "{:?}", linted.unread());
+        assert!(
+            !linted
+                .failed
+                .iter()
+                .any(|failed| failed.contains("listed.cu")),
+            "{:?}",
+            linted.failed
+        );
     }
 }
 

@@ -23,8 +23,8 @@ pub(crate) struct Linted {
     pub(crate) code: u8,
     found: Vec<Finding>,
     pub(crate) external: Vec<PathBuf>,
-    pub(crate) checked: usize,
-    pub(crate) python_files: usize,
+    pub(crate) beside_python: usize,
+    pub(crate) python_checked: usize,
     pub(crate) script_files: usize,
     pub(crate) scripts: bool,
     pub(crate) said: Vec<String>,
@@ -32,11 +32,11 @@ pub(crate) struct Linted {
 
 impl Linted {
     pub(crate) fn new(
-        code: u8,
-        found: &[Diagnostic],
+        (code, found): (u8, &[Diagnostic]),
         scan: &Scan,
         scripts: bool,
         said: Vec<String>,
+        python_checked: usize,
     ) -> Option<Self> {
         let plain = |found: &Diagnostic| {
             (found.severity == Severity::Error && found.source.is_none()).then(|| Finding {
@@ -52,8 +52,8 @@ impl Linted {
             code,
             found: found.iter().map(plain).collect::<Option<_>>()?,
             external: scan.external.clone(),
-            checked: scan.checked,
-            python_files: scan.python,
+            beside_python: scan.beside_python,
+            python_checked,
             script_files: scan.scripts,
             scripts,
             said,
@@ -87,5 +87,6 @@ pub(crate) struct Formatted {
     pub(crate) captured: Option<Captured>,
     pub(crate) others: Option<Others>,
     pub(crate) selected: Vec<PathBuf>,
+    pub(crate) passed_by: Vec<PathBuf>,
     pub(crate) blocks: python::BlockKeys,
 }

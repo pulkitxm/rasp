@@ -130,7 +130,9 @@ pub(crate) fn add_noqa(
                 Ok(count) => Ok(count),
                 Err(e) => {
                     error!("Failed to add suppression to {}: {e}", path.display());
-                    failed.fetch_add(1, Ordering::Relaxed);
+                    if !e.is::<std::io::Error>() {
+                        failed.fetch_add(1, Ordering::Relaxed);
+                    }
                     Ok(0)
                 }
             }

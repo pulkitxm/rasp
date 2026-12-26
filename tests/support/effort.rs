@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+const LONGEST_PAUSE: Duration = Duration::from_millis(20);
 const LOOKS_AT_REST: u32 = 300;
 const REST: u32 = 20;
 
@@ -26,6 +27,7 @@ pub(crate) fn end_with(
     looks_at_rest: u32,
 ) -> Result<ExitStatus, Endless> {
     let mut system = System::new();
+    let mut pause = Duration::from_millis(1);
     let mut looked = Instant::now();
     let mut before = Family::new();
     let mut work = Duration::ZERO;
@@ -52,7 +54,8 @@ pub(crate) fn end_with(
             end_all(&mut system, child);
             return Err(endless);
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(pause);
+        pause = (pause * 2).min(LONGEST_PAUSE);
     }
 }
 

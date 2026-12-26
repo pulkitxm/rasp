@@ -1,4 +1,4 @@
-use std::io::stdout;
+use std::io::{Write, stdout};
 use std::path::Path;
 
 use anyhow::Result;
@@ -122,9 +122,14 @@ fn format_source_code(
     source_code: String,
     mode: FormatMode,
 ) -> Result<FormatResult, FormatCommandError> {
-    let source_kind = match SourceKind::from_source_code(source_code, source_type) {
+    let source_kind = match SourceKind::from_source_code(source_code.clone(), source_type) {
         Ok(Some(source_kind)) => source_kind,
-        Ok(None) => return Ok(FormatResult::Unchanged),
+        Ok(None) => {
+            if mode.is_write() {
+                echo(&source_code, path)?;
+            }
+            return Ok(FormatResult::Unchanged);
+        }
         Err(err) => {
             return Err(FormatCommandError::Read(path.map(Path::to_path_buf), err));
         }
@@ -143,7 +148,6 @@ fn format_source_code(
             }
             FormatMode::Check => {}
             FormatMode::Diff => {
-                use std::io::Write;
                 write!(
                     &mut stdout().lock(),
                     "{}",
@@ -157,13 +161,17 @@ fn format_source_code(
         FormattedSource::Unchanged | FormattedSource::TooDeep => {
             // Write to stdout regardless of whether the source was formatted
             if mode.is_write() {
-                let mut writer = stdout().lock();
-                source_kind
-                    .write(&mut writer)
-                    .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), err))?;
+                echo(&source_code, path)?;
             }
         }
     }
 
     Ok(FormatResult::from(formatted))
+}
+
+fn echo(source_code: &str, path: Option<&Path>) -> Result<(), FormatCommandError> {
+    stdout()
+        .lock()
+        .write_all(source_code.as_bytes())
+        .map_err(|err| FormatCommandError::Write(path.map(Path::to_path_buf), SourceError::Io(err)))
 }

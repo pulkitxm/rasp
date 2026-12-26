@@ -13,8 +13,8 @@ use oxc_formatter_core::{
 use oxc_markdown_parser::{
     Span,
     ast::{
-        Block, CodeBlockKind, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Liquid,
-        ListMarker, MathBlock,
+        Block, CodeBlockKind, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Inline, Liquid,
+        ListMarker, MathBlock, Paragraph,
     },
     lexical,
 };
@@ -234,18 +234,8 @@ pub fn write_kept(
 pub fn write_kept_blocks(blocks: &[Block<'_>], kept: &Kept, f: &mut MarkdownFormatter<'_, '_>) {
     match kept {
         Kept::Definition(list) => write_kept_definition(blocks, list.column, f),
-        Kept::Directive { column, .. } => write_kept_directive(blocks, *column, f),
+        Kept::Directive { .. } => write_kept_directive(blocks, f),
     }
-}
-
-fn write_definition_list(
-    siblings: &[Block<'_>],
-    index: usize,
-    f: &mut MarkdownFormatter<'_, '_>,
-) -> Option<usize> {
-    let list = definition_list(siblings, index, f.context().source_text().as_str())?;
-    write_kept_definition(&siblings[index..=list.end], list.column, f);
-    Some(list.end)
 }
 
 fn write_kept_definition(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFormatter<'_, '_>) {
@@ -274,16 +264,23 @@ fn write_kept_definition(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFo
     }
 }
 
-fn write_kept_directive(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFormatter<'_, '_>) {
+fn write_kept_directive(blocks: &[Block<'_>], f: &mut MarkdownFormatter<'_, '_>) {
     let [first, ..] = blocks else { return };
     let span = Span::new(first.span().start, blocks[blocks.len() - 1].span().end);
     let source = f.context().source_text().as_str();
-    let line = first.span().start as usize - column_of(source, first.span().start);
-    let margin = Margin::of(source.get(line..line + column).unwrap_or_default(), true);
+    let line = span.start as usize - column_of(source, span.start);
+    let margin = Margin::of(&source[line..span.start as usize]);
+    let mut start = span.start as usize;
     let mut lines = f.context().slice(span).trim_end_matches('\n').split('\n');
     let head = lines.next().unwrap_or_default();
+    start += head.len() + 1;
     let body: Vec<&str> = lines
         .map(|line| {
+            let text = line.trim_start_matches([' ', '\t', '>']);
+            let before = f.context().moved_from(start + line.len() - text.len());
+            start += line.len() + 1;
+            let line =
+                before.map_or(line, |before| f.allocator().alloc_concat_strs_array([before, text]));
             let (rest, spare) = margin.strip(line).unwrap_or((line, 0));
             if spare == 0 || rest.is_empty() {
                 return rest;
@@ -295,24 +292,29 @@ fn write_kept_directive(blocks: &[Block<'_>], column: usize, f: &mut MarkdownFor
 }
 
 struct Margin {
-    quotes: Vec<(usize, usize)>,
+    quotes: Vec<usize>,
     last: usize,
 }
 
 impl Margin {
-    fn of(prefix: &str, is_code: bool) -> Self {
+    fn of(prefix: &str) -> Self {
         let mut margin = Self { quotes: Vec::new(), last: 0 };
         let mut column = 0;
-        let mut bytes = prefix.bytes().peekable();
+        let footnote = prefix
+            .split_once("[^")
+            .and_then(|(before, label)| Some((before, label.split_once("]:")?.1.trim_start())));
+        let (before, indent, prefix) =
+            footnote.map_or(("", "", prefix), |(before, inner)| (before, "    ", inner));
+        let mut bytes = before.bytes().chain(indent.bytes()).chain(prefix.bytes()).peekable();
         while let Some(byte) = bytes.next() {
-            let width = column_width(column, byte);
+            let width = next_column(column, byte) - column;
             column += width;
             if byte == b'>' {
                 let spaced = bytes.peek().is_some_and(|next| matches!(next, b' ' | b'\t'));
                 let before = std::mem::take(&mut margin.last);
-                margin.quotes.push((before, usize::from(spaced || is_code)));
+                margin.quotes.push(before);
                 if spaced && let Some(next) = bytes.next() {
-                    let width = column_width(column, next);
+                    let width = next_column(column, next) - column;
                     column += width;
                     margin.last = width - 1;
                 }
@@ -325,11 +327,11 @@ impl Margin {
 
     fn strip<'a>(&self, line: &'a str) -> Option<(&'a str, usize)> {
         let mut rest = Columns { text: line, column: 0, spare: 0 };
-        for (before, space) in &self.quotes {
+        for before in &self.quotes {
             rest.skip(before + 3);
             rest =
                 Columns { text: rest.text.strip_prefix('>')?, column: rest.column + 1, spare: 0 };
-            rest.skip(*space);
+            rest.skip(1);
         }
         rest.skip(self.last);
         Some((rest.text, rest.spare))
@@ -347,17 +349,14 @@ impl Columns<'_> {
         for _ in 0..count {
             if self.spare == 0 {
                 let Some(rest) = self.text.strip_prefix([' ', '\t']) else { return };
-                self.spare = column_width(self.column, self.text.as_bytes()[0]);
-                self.column += self.spare;
+                let next = next_column(self.column, self.text.as_bytes()[0]);
+                self.spare = next - self.column;
+                self.column = next;
                 self.text = rest;
             }
             self.spare -= 1;
         }
     }
-}
-
-fn column_width(column: usize, byte: u8) -> usize {
-    if byte == b'\t' { 4 - column % 4 } else { 1 }
 }
 
 pub struct DefinitionList {
@@ -429,14 +428,14 @@ fn without_prefix(line: &str, column: usize) -> (usize, &str) {
 
 pub enum Kept {
     Definition(DefinitionList),
-    Directive { end: usize, column: usize },
+    Directive { end: usize },
 }
 
 impl Kept {
     pub fn end(&self) -> usize {
         match self {
             Self::Definition(list) => list.end,
-            Self::Directive { end, .. } => *end,
+            Self::Directive { end } => *end,
         }
     }
 }
@@ -444,8 +443,81 @@ impl Kept {
 pub fn kept(blocks: &[Block<'_>], index: usize, f: &MarkdownFormatter<'_, '_>) -> Option<Kept> {
     let source = f.context().source_text().as_str();
     definition_list(blocks, index, source).map(Kept::Definition).or_else(|| {
-        let end = directive_end(blocks, index, f)?;
-        Some(Kept::Directive { end, column: column_of(source, blocks[index].span().start) })
+        let end = directive_end(blocks, index, f).or_else(|| yaml_options_end(blocks, index, f))?;
+        Some(Kept::Directive { end })
+    })
+}
+
+fn yaml_options_end(
+    blocks: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> Option<usize> {
+    let Block::ThematicBreak(rule) = &blocks[index] else { return None };
+    let source = f.context().source_text().as_str();
+    if f.context().slice(rule.span).trim() != "---" || !is_below_directive(source, rule.span.start)
+    {
+        return None;
+    }
+    let mut end = rule.span.end as usize;
+    let last = blocks.last()?.span().end as usize;
+    let rest = &source[end..last];
+    for line in rest.split_inclusive('\n') {
+        end += line.len();
+        if line.trim_matches([' ', '\t', '>', '\n']) == "---" {
+            return (index..blocks.len()).find(|&at| blocks[at].span().end as usize >= end - 1);
+        }
+    }
+    None
+}
+
+fn is_below_directive(source: &str, start: u32) -> bool {
+    let above = &source[..start as usize - column_of(source, start)];
+    let line = above.trim_end_matches('\n').rsplit('\n').next().unwrap_or_default();
+    above.ends_with('\n')
+        && !above.ends_with("\n\n")
+        && line.find(":::").is_some_and(|at| directive_name(&line[at..]).is_some())
+}
+
+fn write_option_lines<'a>(
+    paragraph: &'a Paragraph<'a>,
+    f: &mut MarkdownFormatter<'_, 'a>,
+) -> Option<&'a [Inline<'a>]> {
+    let source = f.context().source_text().as_str();
+    let start = paragraph.span.start;
+    let mut lines = paragraph.span.slice(source).split_inclusive('\n').peekable();
+    if !lines.peek().is_some_and(|line| is_option(line)) || !is_below_directive(source, start) {
+        return None;
+    }
+    let length: usize = lines
+        .take_while(|line| line.trim_start_matches([' ', '\t', '>']).starts_with(':'))
+        .map(str::len)
+        .sum();
+    let options = source[start as usize..start as usize + length].trim_end();
+    let end = start + u32::try_from(options.len()).unwrap_or(u32::MAX);
+    let next = paragraph.children.iter().position(|child| {
+        matches!(child, Inline::SoftBreak(_) | Inline::HardBreak(_)) && child.span().end >= end
+    });
+    let end =
+        next.map_or(paragraph.span.end, |next| paragraph.children[next].span().start.max(end));
+    let options = f.context().slice(Span::new(start, end)).trim_end_matches('\n').split('\n');
+    write_lines(
+        options.enumerate().map(|(index, line)| match index {
+            0 => line.trim_end(),
+            _ => line.trim_start_matches([' ', '\t', '>']).trim_end(),
+        }),
+        exact_line_breaks(1),
+        f,
+    );
+    Some(next.map_or(&[], |next| &paragraph.children[next + 1..]))
+}
+
+fn is_option(line: &str) -> bool {
+    let name = line.trim_start().strip_prefix(':').and_then(|line| line.split_once(':'));
+    name.is_some_and(|(name, value)| {
+        name.starts_with(|c: char| c.is_ascii_alphabetic())
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            && (value.is_empty() || value.starts_with([' ', '\t', '\n']))
     })
 }
 
@@ -461,7 +533,7 @@ fn directive_end(
     let ends = f.context().directive_ends();
     let first = ends.partition_point(|&end| end < directive.opening.end);
     let line = directive.opening.start as usize - column_of(source, directive.opening.start);
-    let margin = Margin::of(&source[line..directive.opening.start as usize], true);
+    let margin = Margin::of(&source[line..directive.opening.start as usize]);
     let close = ends[first..].iter().take_while(|&&end| end < last).find(|&&end| {
         let line = &source[end as usize - column_of(source, end)..];
         let fence = &source[end as usize..];
@@ -530,12 +602,17 @@ const MARKDOWN_DIRECTIVES: &[&str] = &[
 ];
 
 fn kept_directive(line: &str) -> Option<usize> {
+    let (colons, name) = directive_name(line)?;
+    (!MARKDOWN_DIRECTIVES.contains(&name)).then_some(colons)
+}
+
+fn directive_name(line: &str) -> Option<(usize, &str)> {
     let rest = line.trim_start_matches(':');
     let colons = line.len() - rest.len();
     let (name, _) = rest.trim_start().strip_prefix('{')?.split_once('}')?;
     let named = name.starts_with(|c: char| c.is_ascii_alphabetic())
         && !name.contains(|c: char| c == '=' || c.is_whitespace());
-    (colons >= 3 && named && !MARKDOWN_DIRECTIVES.contains(&name)).then_some(colons)
+    (colons >= 3 && named).then_some((colons, name))
 }
 
 fn ends_in_open_math(block: &Block<'_>, source: &str) -> bool {
@@ -764,6 +841,17 @@ pub fn write_block<'a>(
                 after_checkbox,
                 ..inline::InlineParent::default()
             };
+            if let Some(rest) = write_option_lines(p, f) {
+                if !rest.is_empty() {
+                    write!(f, hard_line_break());
+                    inline::write_inlines(
+                        rest,
+                        inline::InlineParent { first_in_container: false, ..parent },
+                        f,
+                    );
+                }
+                return;
+            }
             f.context().behind_checkbox().set(after_checkbox);
             inline::write_inlines(&p.children, parent, f);
             f.context().behind_checkbox().set(false);
@@ -1000,10 +1088,9 @@ fn write_footnote_definition<'a>(
     let [first_child, ..] = children.as_slice() else { return };
     let parent = Parent::Container { top_level: false };
     f.context().enter_container(Container::Indent(4));
-    let first_end =
-        definition_list(children, 0, f.context().source_text().as_str()).map_or(0, |list| list.end);
+    let first_end = kept(children, 0, f).map_or(0, |kept| kept.end());
     let first = format_with(|f| {
-        if write_definition_list(children, 0, f).is_none() {
+        if write_kept(children, 0, f).is_none() {
             write_block(first_child, children, 0, parent, f);
         }
     })
@@ -1020,7 +1107,7 @@ fn write_footnote_definition<'a>(
         let mut index = first_end + 1;
         while index < children.len() {
             write_gap(children, index, parent, f);
-            index = write_definition_list(children, index, f).unwrap_or_else(|| {
+            index = write_kept(children, index, f).unwrap_or_else(|| {
                 write_block(&children[index], children, index, parent, f);
                 index
             }) + 1;

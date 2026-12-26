@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::cache::{self, FileState, Seen, Stamp};
 use crate::config::Config;
 use crate::engine;
+use crate::left_out::State;
 use crate::python::Reach;
 use crate::survey::{Follow, Trail};
 
@@ -227,7 +228,7 @@ impl Memory {
         }
     }
 
-    pub(crate) fn recall<T: DeserializeOwned>(&self) -> Option<T> {
+    pub(crate) fn recall<T: DeserializeOwned>(&self) -> Option<(T, State)> {
         let file = cache::ruff_folder(&self.root)?
             .join(FOLDER)
             .join(&self.name);
@@ -274,6 +275,7 @@ impl Memory {
             || !holds_all(&trail, reach.links.iter())
             || !holds_entered(&trail)
             || may_enter_vendored(&trail)
+            || holds_a_config_beside(&self.root, &trail)
         {
             return None;
         }
@@ -296,7 +298,7 @@ impl Memory {
             .iter()
             .map(|config| (config.clone(), Seen::now(config)))
             .collect();
-        let unseen = unseen_folders(&trail, &named, watched.since, &mut late)?;
+        let unseen = unseen_folders(&self.root, &trail, &named, watched.since, &mut late)?;
         for (git, _) in trail.files.iter().filter(|(path, _)| path.ends_with(GIT)) {
             look_into_git(git, reach.enters_git.then_some(watched.since), &mut late)?;
         }
@@ -375,7 +377,11 @@ pub(crate) struct Record {
 }
 
 impl Record {
-    pub(crate) fn keep(self) {
+    pub(crate) fn keep(mut self) {
+        let Ok(left_out) = postcard::to_stdvec(&State::now()) else {
+            return;
+        };
+        self.bytes.extend(left_out);
         if crate::skipped::any() || std::fs::create_dir_all(&self.folder).is_err() {
             return;
         }
@@ -389,6 +395,11 @@ fn on_one_device(trail: &Trail) -> bool {
     let mut devices = trail.folders.iter().map(|(_, stamp)| stamp.device());
     let first = devices.next();
     devices.all(|device| Some(device) == first)
+}
+
+fn holds_a_config_beside(root: &Path, trail: &Trail) -> bool {
+    let mut folders = trail.folders.iter();
+    folders.any(|(folder, _)| !root.starts_with(folder) && crate::config::has_file(folder))
 }
 
 pub(crate) fn holds_all<'a>(trail: &Trail, files: impl IntoIterator<Item = &'a PathBuf>) -> bool {
@@ -456,6 +467,7 @@ fn is_split(index: &Path) -> bool {
 }
 
 fn unseen_folders(
+    root: &Path,
     trail: &Trail,
     named: &[PathBuf],
     since: SystemTime,
@@ -468,7 +480,7 @@ fn unseen_folders(
         .flat_map(|folder| {
             folder
                 .ancestors()
-                .take_while(|path| !walked.contains(path.as_os_str()))
+                .take_while(|path| !walked.contains(path.as_os_str()) && !root.starts_with(path))
         })
         .collect();
     let mut found = Vec::new();

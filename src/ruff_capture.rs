@@ -12,44 +12,42 @@ pub(crate) fn merge(runs: Vec<Captured>, format: Option<&str>) -> Option<Capture
     if runs.len() < 2 {
         return runs.into_iter().next();
     }
-    let texts: Vec<&str> = runs.iter().map(|run| run.stdout.as_str()).collect();
-    let summaries: Vec<String> = runs
+    let dry = runs
         .iter()
-        .map(|run| String::from_utf8_lossy(&run.summary).into_owned())
-        .collect();
-    let summaries: Vec<&str> = summaries.iter().map(String::as_str).collect();
-    let tally = runs.iter().filter_map(|run| run.tally).reduce(Tally::plus);
+        .flat_map(|run| run.stdout.lines())
+        .find(|line| summary(line.trim_end()).is_some())
+        .map(|line| line.contains("would be reformatted") || line.contains("already formatted"));
+    let mut stdout = String::new();
+    for line in runs.iter().flat_map(|run| run.stdout.split_inclusive('\n')) {
+        if summary(line.trim_end()).is_none() {
+            stdout.push_str(line);
+        }
+    }
+    let tally = runs
+        .iter()
+        .filter_map(|run| run.tally)
+        .reduce(|left, right| Tally {
+            changed: left.changed + right.changed,
+            unchanged: left.unchanged + right.unchanged,
+        });
+    let texts: Vec<&str> = runs.iter().map(|run| run.stdout.as_str()).collect();
+    if let Some(document) = format.and_then(|format| crate::ruff_reports::join(format, &texts)) {
+        stdout = document;
+    } else if let (Some(tally), Some(dry)) = (tally, dry) {
+        stdout.push_str(&summary_line(tally, dry));
+        stdout.push('\n');
+    }
     Some(Captured {
         code: runs.iter().map(|run| run.code).max().unwrap_or_default(),
-        stdout: format
-            .and_then(|format| crate::ruff_reports::join(format, &texts))
-            .unwrap_or_else(|| with_one_summary(&texts)),
-        summary: with_one_summary(&summaries).into_bytes(),
+        stdout,
+        summary: runs.iter().flat_map(|run| run.summary.clone()).collect(),
         tally,
         failed: runs.iter().map(|run| run.failed).sum(),
+        attempted: runs.iter().map(|run| run.attempted).sum(),
         duration: runs.iter().map(|run| run.duration).sum(),
         terse: runs.iter().any(|run| run.terse),
         repeatable: runs.iter().all(|run| run.repeatable),
     })
-}
-
-fn with_one_summary(texts: &[&str]) -> String {
-    let mut joined = String::new();
-    let mut total: Option<Tally> = None;
-    let mut dry = false;
-    for line in texts.iter().flat_map(|text| text.split_inclusive('\n')) {
-        if let Some(tally) = summary(line.trim_end()) {
-            dry |= line.contains("would be reformatted") || line.contains("already formatted");
-            total = Some(total.map_or(tally, |total| total.plus(tally)));
-        } else {
-            joined.push_str(line);
-        }
-    }
-    if let Some(total) = total {
-        joined.push_str(&summary_line(total, dry));
-        joined.push('\n');
-    }
-    joined
 }
 
 fn summary_line(tally: Tally, dry: bool) -> String {
@@ -75,15 +73,6 @@ pub(crate) struct Tally {
     pub(crate) unchanged: usize,
 }
 
-impl Tally {
-    const fn plus(self, other: Self) -> Self {
-        Self {
-            changed: self.changed + other.changed,
-            unchanged: self.unchanged + other.unchanged,
-        }
-    }
-}
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Captured {
     pub(crate) code: u8,
@@ -91,6 +80,7 @@ pub(crate) struct Captured {
     summary: Vec<u8>,
     pub(crate) tally: Option<Tally>,
     pub(crate) failed: usize,
+    pub(crate) attempted: usize,
     pub(crate) duration: std::time::Duration,
     pub(crate) terse: bool,
     pub(crate) repeatable: bool,
@@ -136,6 +126,39 @@ impl Captured {
     }
 }
 
+fn code_and_path(line: &str) -> Option<(&str, &str)> {
+    if let Some(fields) = line.strip_prefix("##vso[") {
+        let field = |name: &str| {
+            fields
+                .split(';')
+                .find_map(|field| field.strip_prefix(name)?.strip_prefix('='))
+        };
+        return Some((field("code")?, field("sourcepath")?));
+    }
+    let (place, rest) = line.split_once(": [")?;
+    let (path, _line) = place.rsplit_once(':')?;
+    Some((rest.split_once(']')?.0, path))
+}
+
+impl Captured {
+    pub(crate) fn counted(&self) -> Tally {
+        let found: Vec<(&str, &str)> = self.stdout.lines().filter_map(code_and_path).collect();
+        let changed = found
+            .iter()
+            .filter(|(code, _)| *code == "unformatted")
+            .count();
+        let failed: std::collections::BTreeSet<&str> = found
+            .iter()
+            .filter(|(code, _)| *code != "unformatted")
+            .map(|(_, path)| *path)
+            .collect();
+        Tally {
+            changed,
+            unchanged: self.attempted.saturating_sub(changed + failed.len().max(1)),
+        }
+    }
+}
+
 fn unformatted(line: &str) -> Option<&str> {
     let (location, _) = line.split_once(": unformatted: ")?;
     let (location, _column) = location.rsplit_once(':')?;
@@ -152,6 +175,7 @@ fn sets_output_format(args: &[OsString]) -> bool {
 
 pub(crate) struct Run {
     session: Session,
+    pub(crate) output_format: Option<String>,
     terse: bool,
     started: std::time::Instant,
 }
@@ -175,6 +199,7 @@ impl Run {
             invocation.with_args(&args)?
         };
         Ok(Self {
+            output_format: crate::cli::output_format(&args).map(str::to_owned),
             session: Session::start(invocation)?,
             terse,
             started,
@@ -198,6 +223,7 @@ impl Run {
             stdout,
             summary: formatted.summary,
             failed: formatted.failed,
+            attempted: formatted.attempted,
             duration: self.started.elapsed(),
             terse: self.terse,
             repeatable: formatted.repeatable,
@@ -226,6 +252,9 @@ fn color(args: &[OsString], terse: bool) -> Option<&'static str> {
 }
 
 fn summary(line: &str) -> Option<Tally> {
+    if !line.starts_with(|first: char| first.is_ascii_digit() || first == '+') {
+        return None;
+    }
     let mut tally = Tally::default();
     for part in line.split(", ") {
         let (count, rest) = part.split_once(' ')?;
@@ -244,18 +273,34 @@ fn summary(line: &str) -> Option<Tally> {
 
 #[cfg(test)]
 mod summary_tests {
-    use super::{Captured, Tally, merge, summary};
+    use super::{Captured, Tally, code_and_path, merge, summary};
+
+    #[test]
+    fn reads_the_formats_without_a_summary() {
+        assert_eq!(
+            code_and_path("lib/a.py:1: [unformatted] File would be reformatted"),
+            Some(("unformatted", "lib/a.py"))
+        );
+        assert_eq!(
+            code_and_path(
+                "##vso[task.logissue type=error;sourcepath=/p/b.py;linenumber=2;columnnumber=1;code=invalid-syntax;]unexpected EOF"
+            ),
+            Some(("invalid-syntax", "/p/b.py"))
+        );
+        assert_eq!(code_and_path("a line: of [text]"), None);
+    }
 
     fn run(code: u8, stdout: &str) -> Captured {
         Captured {
             code,
             stdout: stdout.to_owned(),
             summary: Vec::new(),
-            tally: stdout.lines().rev().find_map(summary),
             failed: 0,
+            attempted: 2,
+            repeatable: true,
+            tally: stdout.lines().rev().find_map(summary),
             duration: std::time::Duration::from_millis(5),
             terse: false,
-            repeatable: true,
         }
     }
 

@@ -3,6 +3,9 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
+#[path = "support/work.rs"]
+mod work;
+
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
@@ -15,14 +18,15 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
 }
 
 fn rasp(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(args)
-        .current_dir(root)
-        .env("NO_COLOR", "1")
-        .env("RASP_CACHE_DIR", root.join(".cache"))
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap()
+    work::output(
+        120,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(root)
+            .env("NO_COLOR", "1")
+            .env("RASP_CACHE_DIR", root.join(".cache"))
+            .env_remove("GITHUB_ACTIONS"),
+    )
 }
 
 fn shown(output: &Output) -> String {
@@ -609,7 +613,6 @@ fn findings_beside_a_covered_word_are_kept() {
 
 #[test]
 fn unclosed_brackets_do_not_take_quadratic_time() {
-    let started = std::time::Instant::now();
     for (dialect, head, piece) in [
         ("tsql", "CREATE INDEX a ON b (c) WHERE ", "("),
         ("tsql", "CREATE PROCEDURE p @a INT = ", "("),
@@ -621,7 +624,6 @@ fn unclosed_brackets_do_not_take_quadratic_time() {
         drop(rasp(dir.path(), &["fmt"]));
         assert_eq!(read(dir.path(), "a.sql"), text);
     }
-    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }
 
 #[test]
@@ -1016,11 +1018,9 @@ fn texts_that_only_look_like_a_template_stay_apart() {
 
 #[test]
 fn a_long_text_with_many_quotes_is_read_in_one_go() {
-    let start = std::time::Instant::now();
     let text = ["SELECT  '", &"it''s {{ a ".repeat(30_000), "' AS b;\n"].concat();
     let after = formatted("postgres", &text);
     assert!(after != text && after.contains("'it''s {{ a it''s"));
-    assert!(start.elapsed().as_secs() < 60);
 }
 
 #[test]

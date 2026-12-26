@@ -723,6 +723,56 @@ A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript
 
 The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written when it holds one expression and no semicolon at its end.
 
+## PHP: a file mago would break is left as it is
+
+mago 1.66.3 can print PHP that no longer parses. With the source below, where `<?php` is indented with a tab, it moves the heredoc and mixes tabs with spaces in front of the closing `EOF`:
+
+```php
+<?php
+function a() {
+?>
+<p>
+	<?php
+	$b = <<<EOF
+one
+EOF;
+}
+```
+
+`mago fmt` writes a file that PHP rejects with "Invalid indentation - tabs and spaces cannot be mixed". rasp parses mago's output again, reports the file as failed and does not change it.
+
+It also compares the code before and after: names, values, strings, operators, their order and how they nest, and the words of the comments. Only what a formatter may change can differ, such as white space, redundant parentheses, trailing commas, the order of `use` lines, or quotes around the same text. When anything else differs, rasp reports the file as failed and does not change it.
+
+## PHP: Windows line endings inside a string are not changed
+
+mago 1.66.3 writes Unix line endings, also inside a heredoc or a double-quoted string with a variable, where the line ending is part of the value. A file with Windows line endings and such a string of several lines would then print other bytes. rasp names the file, asks to convert it to Unix line endings first, and does not change it. Files with Windows line endings that have no such string are formatted as mago formats them.
+
+## PHP: no comma after the last argument of `exit` and `die` before PHP 8.4
+
+When the argument of `exit()` or `die()` does not fit on a line, mago 1.66.3 adds a comma after it. PHP accepts that comma since 8.4, where `exit` became a function; before that, the file no longer parses:
+
+```php
+// mago fmt
+die(
+    'a long message'
+        . $reason,
+);
+```
+
+rasp leaves the comma out when the project's PHP version is older than 8.4.
+
+## PHP: code that mago reads in another order than PHP is left as it is
+
+mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanceof $c` becomes `$a instanceof ($b instanceof $c)`, which PHP refuses at run time, and `(1.5)->a()` loses the parentheses that PHP needs. rasp reports such a file as failed and does not change it.
+
+## PHP: only the formatter's part of a mago config is checked
+
+mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.
+
+## PHP: a file mago cannot finish is left as it is
+
+mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is, formats the rest and exits with 2.
+
 ## PHP: the project's oldest PHP version decides the syntax
 
 mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
@@ -744,11 +794,11 @@ $a = (new Foo())->bar();
 
 The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
 
-When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
 
 ## HTML: pages with FreeMarker or Velocity code stay as written
 
-FreeMarker and Velocity are the template languages of many Java projects, often in files that end in `.html`. Prettier 3.10.3 reads their code as text, joins the lines and removes repeated spaces, also inside strings. In Velocity, `##` starts a comment that ends with the line, so a directive that moves behind it does not run any more. Prettier rejects most pages with FreeMarker blocks. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is, and names a page it leaves in a warning. A directive counts at the start of a line. Elsewhere it counts when its argument starts with a `$`, or with a quote and no letter stands before the `#`, or when the page also holds a `##` or an `#end`. It does not count inside a comment, unless that is a conditional comment, inside `{{ }}`, or in the text of `<pre>`, `<textarea>` and any `<script>` that is not `text/html`.
+FreeMarker and Velocity are the template languages of many Java projects, often in files that end in `.html`. Prettier 3.10.3 reads their code as text, joins the lines and removes repeated spaces, also inside strings. In Velocity, `##` starts a comment that ends with the line, so a directive that moves behind it does not run any more. Prettier rejects most pages with FreeMarker blocks. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is, and names a page it leaves in a warning. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it. A directive counts at the start of a line. Elsewhere it counts when its argument starts with a `$`, or with a quote and no letter stands before the `#`, or when the page also holds a `##` or an `#end`. It does not count inside a comment, unless that is a conditional comment, inside `{{ }}`, or in the text of `<pre>`, `<textarea>` and any `<script>` that is not `text/html`.
 
 With the source:
 
@@ -835,6 +885,28 @@ In Oracle, rasp reports a missing blank line after `WITH` and never adds it.
 SQL*Plus ends a statement at a blank line unless `SQLBLANKLINES` is on, so the
 query would run without its `WITH`.
 
+## A crash of sqruff costs one file
+
+sqruff 0.44.0 ends with a panic on some settings, for example on this one in
+`pyproject.toml`:
+
+```toml
+[tool.sqlfluff.core]
+large_file_skip_byte_limit = 3000000000
+```
+
+sqruff then stops, and no other file is checked. rasp runs sqruff in a process
+of its own, shared by all SQL files of a run. When that process ends early, rasp
+checks each file that was open in it again, in a process for that file alone. So
+only the file that is the cause is named with the reason and stays as it was, and
+all other files are formatted, linted and fixed. `rasp fmt`, `rasp fmt --check`,
+`rasp lint` and `rasp lint --fix` end with exit code 2, also with `--exit-zero`,
+which is only about findings. The same holds for a file
+that takes longer or needs more memory than `[limits]` allows. A config that
+makes sqruff panic costs the files of its folder and of the folders below it.
+When no such process can start, for example because of a limit on processes, the
+SQL files are named with that reason and the run ends with exit code 2.
+
 ## LT06 leaves Oracle functions alone
 
 In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,
@@ -909,9 +981,11 @@ project. It takes the first reading that succeeds, in this order:
    as `ansi` unless a setting or a name shows the dialect.
 3. The statement that failed in the close relatives of these dialects, such as
    `mariadb` for `mysql`, and in the common dialects, except `tsql`. The common
-   dialects are left out when a setting or a name shows the dialect. rasp takes the
-   first that can read the whole file. When there is no sign at all, this step comes
-   before the second. `sparksql` comes before `clickhouse`, which reads
+   dialects are left out when a setting, a name or a driver shows the database,
+   because a broken file of a Postgres project would pass as another dialect. With
+   drivers of several databases, rasp tries only those. It takes the first that can
+   read the whole file. When there is no sign at all, this step comes before the
+   second. `sparksql` comes before `clickhouse`, which reads
    most queries of Spark and for which rasp leaves out `CP03` and `CP05`. A query
    with a function of ClickHouse, such as `toDate`, has a sign and is read as
    `clickhouse`. `FINAL` and `GLOBAL` before a join are no sign, since queries and
@@ -935,7 +1009,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   group `references`.
 - `CP03` and `CP05` are left out for `clickhouse` in the same way. The names of
   its types, functions and engines have one valid case, such as `UInt64`,
-  `toDate` and `MergeTree`, and these rules ask for another.
+  `toDate` and `MergeTree`, and these rules ask for another. They still run where
+  only the parser points to `clickhouse`, because such a file can be of another
+  database.
 - `AM02` is left out for `sqlite` in the same way. It asks for `UNION DISTINCT`,
   which SQLite cannot read.
 - A string with `\'` in it, such as `'say \'hi\' now'`, ends at another place in
@@ -943,7 +1019,7 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   rasp does not choose a dialect, because a wrong one would change the string. The
   file fails and is named.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
-  one name with a quote in it, as two names. rasp does not choose them for such
+  one name with a quote in it, as two names, and `mysql` does so with `` `a``b` ``. rasp does not choose them for such
   a file.
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
@@ -962,13 +1038,29 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   - a comment with `//`, which divides in `duckdb`, or a command with `\`
   - an Oracle command such as `start x` whose file has no `.` and no `/`
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
-  known types and well-known functions. Every other rule reports, and does not fix: with a wrong guess, `tags [i]` would become
-  `tags AS [i]`, and `UNION` in SQLite would become `UNION DISTINCT`, which
-  SQLite cannot read. This also holds for a file that `ansi` can read when one of
-  the signs above points to another dialect, because `SELECT a NOTNULL FROM t` of
-  Postgres would become `SELECT a AS NOTNULL FROM t`, which is another query. A
-  type in mixed case, such as `String`, and `UUID` keep their case, because
-  ClickHouse knows them in that case alone.
+  known types and well-known functions. Every other rule reports, and does not
+  fix: with a wrong guess, `tags [i]` would become `tags AS [i]`, and `UNION` in
+  SQLite would become `UNION DISTINCT`, which SQLite cannot read. The same holds
+  for a file that `ansi` can read when a setting, a name, the SQL or a driver shows
+  a database, because `ansi` turns `SELECT TOP 5 a` into `SELECT TOP 5 AS a`, and
+  `SELECT a NOTNULL FROM t` of Postgres into `SELECT a AS NOTNULL FROM t`, which is
+  another query. A type in mixed case, such as `String`, and `UUID` keep their case,
+  because ClickHouse knows them in that case alone.
+- `ansi` and MySQL read `#` as the start of a comment. In Postgres `#>`, `#>>`, `#-` and
+  `#` are operators, in T-SQL `#t` is a table, and in Oracle `serial#` is a name. As
+  `ansi`, sqruff neither checks nor formats the rest of such a line. Without a set
+  dialect, rasp lets the project decide what a `#` is. No reading may take
+  `#>> '{a}'` or `#> ARRAY['a']` inside a statement for a comment. For any other
+  `#>` or `#-` where the project and the SQL do not agree or nothing decides, and
+  both Postgres and MySQL can read the file, the file is named as one that could not
+  be checked, and it is not changed. The same holds for each `#` inside a statement
+  where a setting or a name shows a database without such comments, which is any but
+  MySQL, MariaDB, Doris, StarRocks, BigQuery, Snowflake and ClickHouse, and where its
+  grammar cannot read the `#`. sqruff cannot read the operator `#` of Postgres, so
+  `SELECT a # b` is such a case. Clear signs of MySQL in the file, or drivers of MySQL
+  alone, let `#` start a comment whatever the name of the folder is.
+- Where the SQL or the project points to Postgres, no fix changes the order of the
+  text in a file with a `#` outside its strings and its other comments.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
@@ -1001,6 +1093,14 @@ them. rasp adds the common forms of these to its grammar:
 - MySQL and MariaDB: the delimiters `//` and `$$`. At the end of a line they end a
   statement, also without a `DELIMITER` line. A space before one of them is not reported.
 - SQLite: `INDEXED BY`, `NOT INDEXED` and `COLLATE` in an expression.
+- SQLite, MySQL, MariaDB, Oracle, Snowflake and BigQuery: a comment ends at its first
+  `*/`, as in these databases. sqruff reads `/* db/*.sql */` on to a second `*/`. In
+  SQLite it goes on to the end of the file without one and checks none of the SQL in
+  between, and in the others it cannot read the file. In MySQL and MariaDB the text of
+  `/*!50003 ... */` is code, so a comment inside it does not end it.
+- `ansi`: a comment ends at its first `*/` when a second one is missing. Without a set
+  dialect this does not hold where a setting, a name or a driver shows a database that nests
+  comments, such as Postgres, because there the comment is still open.
 
 ## SQL: a file that sqruff cannot parse gets a second reading
 
@@ -1120,10 +1220,10 @@ excuse for a changed column `day` on the same line. A `GO` line, the prefix of a
 string such as `N'a'` and `:new` or `:old` in a trigger mean the same in any
 case, so their case is not compared. With `rasp fmt --range` a
 word may change its case only where formatting the whole file changes it. `rasp
-fmt --check` also ends with exit code 2 for a file that could not be parsed or
-checked. sqruff also turns all line breaks of a file with Windows line endings
-into `\n`, those inside strings too; rasp changes only the parts that a rule
-fixed.
+fmt --check`, `rasp lint` and `rasp lint --fix` also end with exit code 2 for a
+file that could not be parsed or checked. sqruff also turns all line breaks of a
+file with Windows line endings into `\n`, those inside strings too; rasp changes
+only the parts that a rule fixed.
 
 ## SQL: comments and hints stay where they are
 
@@ -1490,7 +1590,7 @@ rasp prints the source. This holds for `markdown` without a value and with the v
 
 ## HTML: pages with server code stay as written
 
-Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. Comments and scripts with a template type, such as `text/template`, do not count.
+Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it. Comments and scripts with a template type, such as `text/template`, do not count.
 
 With the source:
 
@@ -1516,7 +1616,7 @@ Prettier prints the following, and rasp prints the source:
 
 ## HTML: pages of October CMS and Winter CMS stay as written
 
-A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`.
+A page, layout, partial or mail template of these systems is a `.htm` file with settings in the INI format, then PHP code and then the markup, with a line of `==` between the parts. Prettier 3.10.3 reads the settings as text and joins their lines, so the page loses its address and its layout. rasp leaves an HTML file as it is when it does not start with `<` and has a line with only `==`. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it.
 
 With the source:
 
@@ -1904,6 +2004,25 @@ Prettier prints the following, rasp keeps the source:
 a:
 b: _c_
 :::
+```
+
+## Markdown: the options of a MyST directive stay on their lines
+
+MyST reads the lines that start with `:` right below `:::{name}`, or a block between two `---` lines there, as the options of the directive. Prettier 3.10.3 takes them for text: with `proseWrap` set to `always` or `never` it joins them, and in every mode it turns `*` in a value into `_`. rasp prints them as written and formats the text below them.
+
+With `proseWrap: always` and the source:
+
+```text
+:::{figure} a.png
+:alt: a *b*
+:width: 3
+:::
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+:::{figure} a.png :alt: a _b_ :width: 3 :::
 ```
 
 ## Markdown: the blocks inside a definition stay there
@@ -2942,6 +3061,33 @@ Berlin
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
 
+## Dart: a fresh clone keeps the style of its packages
+
+`dart format` 3.14 reads the language version of a package from `.dart_tool/package_config.json`. Without that file, as in a fresh clone, it uses the newest style, and `dart pub get` then changes the style of the same files. rasp takes the version from the SDK constraint in `pubspec.yaml`, which is the version `dart pub get` writes into that file. rasp does the same when the file is damaged or does not list the package, and names a damaged file. If `pubspec.yaml` has no SDK constraint either, rasp reports the damaged file and leaves the Dart files as they are.
+
+When a `package:` include in `analysis_options.yaml` cannot be resolved, `dart format` drops the whole file, so `page_width: 120` has no effect until `dart pub get` has run. rasp keeps the settings in the file and names the missing include once. For the well-known lint packages in `crates/rasp-dart/PARITY.md` it knows the settings without `dart pub get`. The formatter settings of other missing packages apply only after it.
+
+When `analysis_options.yaml` is not valid YAML, `dart format` stops with an exception. rasp names the file and leaves the Dart files as they are.
+
+## Dart: the output does not change in a second run
+
+`dart format` 3.14 changes some of its own output when it runs again. rasp repeats the formatting until nothing changes and writes that result.
+
+## Dart: a comment in a record type does not swallow the next field
+
+In packages with a language version of 3.6 or earlier, `dart format` 3.14 moves code into a comment. With the source:
+
+```dart
+(int value, // comment
+String label) x;
+```
+
+it writes `String label) x;` behind `// comment`, and the code is gone. rasp leaves such a file as it is and reports it.
+
+## Dart: code that takes too long or too much memory stays as written
+
+`dart format` 3.14 can run for minutes on very deeply nested code. rasp stops at the time limit from `[limits]`, or when the search for the best line breaks holds more than 256 MB of memory, leaves the file as it is and reports it. A single call with more than about 5,000 arguments in a package with a language version of 3.6 or earlier can reach that limit too.
+
 ## Markdown links: a link from the root of a site is not an error
 
 `[Guide](/guide/)` in the page of a documentation site starts at the root of
@@ -3469,6 +3615,25 @@ if (
 ```
 
 Prettier 3.10.3 prints the comment behind the `)` in the first statement. In the second one it leaves out the parentheses, so `Shop` takes the `(1)` as its own arguments. rasp keeps the parentheses with the comment inside, so that the next run still finds the ignored code.
+
+## C and C++: a file that clang-format never stops changing is left as written
+
+A list of macro calls can make clang-format 23.1.8 indent its lines one step
+further on every run. `src/pcre2_match.c` of PCRE2 10.46 is such a file: it
+still changes after 20 runs.
+
+clang-format writes a different file every time. rasp repeats the formatting up
+to 128 times, and when the text still changes it leaves the file as written, so a
+second `rasp fmt` changes nothing. It names the file and the run exits with 2,
+with `--check` too.
+
+## Svelte: a script or a style that does not parse fails `rasp fmt --check`
+
+prettier-plugin-svelte 4.2.0 prints the syntax error of a `<script>` or a
+`<style>`, keeps its code, and `prettier --check` passes once the rest of the
+component is formatted. rasp also keeps the code, but `rasp fmt --check` fails
+and names the file, as it does for every file it could not check. List the file
+in `.prettierignore` to skip it.
 
 ## Python: stdin follows the config of a parent folder
 

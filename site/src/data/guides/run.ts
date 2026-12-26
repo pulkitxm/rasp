@@ -157,6 +157,7 @@ const guide: CommandGuide = {
           ],
         },
         "`RASP_CACHE_DIR` moves the cache. A relative value is resolved from the project root.",
+        "`rasp run` keeps `RASP_GITHUB_TOKEN` out of the environment of the tasks. A task that names it in `pass_env` still gets it.",
       ],
     },
     {

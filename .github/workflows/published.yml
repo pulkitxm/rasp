@@ -65,50 +65,50 @@ jobs:
             image: debian:stable-slim
             script: |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates xz-utils >/dev/null
-              curl -fsSL https://rasp.pulkit.page/install.sh | sh
+              curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://rasp.pulkit.page/install.sh | sh
               export PATH="$HOME/.rasp/bin:$PATH"
           - route: install.sh on Alpine
             image: alpine:latest
             script: |
               apk add -q curl
-              curl -fsSL https://rasp.pulkit.page/install.sh | sh
+              curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://rasp.pulkit.page/install.sh | sh
               export PATH="$HOME/.rasp/bin:$PATH"
           - route: apt on Debian
             image: debian:stable-slim
-            probe: curl -fsI https://rasp.pulkit.page/apt/rasp.asc
+            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/apt/rasp.asc
             script: &apt |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
               install -d -m 0755 /etc/apt/keyrings
-              curl -fsSL https://rasp.pulkit.page/apt/rasp.asc -o /etc/apt/keyrings/rasp.asc
+              curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://rasp.pulkit.page/apt/rasp.asc -o /etc/apt/keyrings/rasp.asc
               echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/rasp.asc] https://rasp.pulkit.page/apt stable main" >/etc/apt/sources.list.d/rasp.list
               apt-get update -qq && apt-get install -y -qq rasp >/dev/null
           - route: apt on Ubuntu 24.04
             image: ubuntu:24.04
-            probe: curl -fsI https://rasp.pulkit.page/apt/rasp.asc
+            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/apt/rasp.asc
             script: *apt
           - route: apt on Ubuntu 22.04
             image: ubuntu:22.04
-            probe: curl -fsI https://rasp.pulkit.page/apt/rasp.asc
+            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/apt/rasp.asc
             script: *apt
           - route: dnf on Fedora
             image: fedora:latest
-            probe: curl -fsI https://rasp.pulkit.page/rpm/rasp.repo
+            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/rpm/rasp.repo
             script: &dnf |
-              curl -fsSL https://rasp.pulkit.page/rpm/rasp.repo -o /etc/yum.repos.d/rasp.repo
+              curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://rasp.pulkit.page/rpm/rasp.repo -o /etc/yum.repos.d/rasp.repo
               dnf install -y -q rasp
           - route: dnf on Rocky Linux 9
             image: rockylinux:9
-            probe: curl -fsI https://rasp.pulkit.page/rpm/rasp.repo
+            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/rpm/rasp.repo
             script: *dnf
           - route: zypper on openSUSE Leap
             image: opensuse/leap:15.6
-            probe: curl -fsI https://rasp.pulkit.page/rpm/rasp.repo
+            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/rpm/rasp.repo
             script: |
               zypper -q --non-interactive --gpg-auto-import-keys addrepo https://rasp.pulkit.page/rpm/rasp.repo
               zypper -q --non-interactive --gpg-auto-import-keys install rasp
           - route: apk on Alpine
             image: alpine:latest
-            probe: curl -fsI https://rasp.pulkit.page/apk/rasp.rsa.pub
+            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/apk/rasp.rsa.pub
             script: |
               wget -qO /etc/apk/keys/rasp.rsa.pub https://rasp.pulkit.page/apk/rasp.rsa.pub
               echo https://rasp.pulkit.page/apk >>/etc/apk/repositories
@@ -116,7 +116,7 @@ jobs:
           - route: pacman package on Arch Linux
             image: archlinux:latest
             script: |
-              curl -fsSLo /tmp/rasp-x86_64.pkg.tar.zst "https://github.com/pulkitxm/rasp/releases/download/v$VERSION/rasp-x86_64.pkg.tar.zst"
+              curl --retry 4 --retry-all-errors --retry-delay 5 -fsSLo /tmp/rasp-x86_64.pkg.tar.zst "https://github.com/pulkitxm/rasp/releases/download/v$VERSION/rasp-x86_64.pkg.tar.zst"
               pacman -U --noconfirm /tmp/rasp-x86_64.pkg.tar.zst >/dev/null
           - route: bun
             image: oven/bun:latest
@@ -143,7 +143,7 @@ jobs:
             image: debian:stable-slim
             script: |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
-              curl -fsSL https://mise.run | sh >/dev/null
+              curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://mise.run | sh >/dev/null
               "$HOME/.local/bin/mise" use -q -g -y "github:pulkitxm/rasp@$VERSION"
               RASP_CMD="$HOME/.local/bin/mise exec github:pulkitxm/rasp@$VERSION -- rasp"
           - route: bunx
@@ -181,19 +181,19 @@ jobs:
             image: debian:stable-slim
             script: |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
-              cd /tmp && curl -fsSL https://zyedidia.github.io/eget.sh | sh >/dev/null
+              cd /tmp && curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://zyedidia.github.io/eget.sh | sh >/dev/null
               ./eget -q pulkitxm/rasp --to /usr/local/bin
           - route: ubi
             image: debian:stable-slim
             script: |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
-              curl -fsSL https://raw.githubusercontent.com/houseabsolute/ubi/master/bootstrap/bootstrap-ubi.sh | TARGET=/usr/local/bin sh >/dev/null
+              curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://raw.githubusercontent.com/houseabsolute/ubi/master/bootstrap/bootstrap-ubi.sh | TARGET=/usr/local/bin sh >/dev/null
               ubi --project pulkitxm/rasp --in /usr/local/bin
           - route: aqua with a local registry
             image: debian:stable-slim
             script: |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
-              curl -fsSL https://raw.githubusercontent.com/aquaproj/aqua-installer/v4.2.1/aqua-installer | bash >/dev/null
+              for attempt in 1 2 3; do curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://raw.githubusercontent.com/aquaproj/aqua-installer/v4.2.1/aqua-installer | bash >/dev/null; [ -x "$HOME/.local/share/aquaproj-aqua/bin/aqua" ] && break; sleep 15; done
               export PATH="$HOME/.local/share/aquaproj-aqua/bin:$PATH"
               mkdir -p /work && cd /work
               cat >registry.yaml <<'YAML'
@@ -240,10 +240,10 @@ jobs:
               aqua i -l
           - route: aqua from the standard registry
             image: debian:stable-slim
-            probe: curl -fsS https://raw.githubusercontent.com/aquaproj/aqua-registry/main/pkgs/pulkitxm/rasp/registry.yaml
+            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsS https://raw.githubusercontent.com/aquaproj/aqua-registry/main/pkgs/pulkitxm/rasp/registry.yaml
             script: |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
-              curl -fsSL https://raw.githubusercontent.com/aquaproj/aqua-installer/v4.2.1/aqua-installer | bash >/dev/null
+              curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://raw.githubusercontent.com/aquaproj/aqua-installer/v4.2.1/aqua-installer | bash >/dev/null
               export PATH="$HOME/.local/share/aquaproj-aqua/bin:$PATH"
               mkdir -p /work && cd /work
               aqua init >/dev/null
@@ -253,14 +253,14 @@ jobs:
             image: debian:stable-slim
             script: |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates git xz-utils unzip >/dev/null
-              curl -fsSL https://moonrepo.dev/install/proto.sh | bash -s -- --yes --no-profile >/dev/null
+              curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://moonrepo.dev/install/proto.sh | bash -s -- --yes --no-profile >/dev/null
               export PATH="$HOME/.proto/shims:$HOME/.proto/bin:$PATH"
               cd "$HOME"
               proto plugin add rasp "$PROTO_PLUGIN" --to user
               proto install rasp --pin global
           - route: pixi
             image: ghcr.io/prefix-dev/pixi:latest
-            probe: curl -fsS https://api.anaconda.org/package/conda-forge/rasp
+            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsS https://api.anaconda.org/package/conda-forge/rasp
             script: |
               pixi global install rasp >/dev/null
               export PATH="$HOME/.pixi/bin:$PATH"
