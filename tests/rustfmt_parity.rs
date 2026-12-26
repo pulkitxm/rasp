@@ -1493,6 +1493,32 @@ fn only_a_lost_import_is_a_reason_to_refuse() {
 }
 
 #[test]
+fn only_an_import_that_stays_under_another_condition_is_a_reason_to_refuse() {
+    let before = "#[cfg(a)]\nuse m::{x, y};\n#[cfg(b)]\nuse m::{x};\n";
+    let lost = "#[cfg(a)]\nuse m::x;\n#[cfg(a)]\nuse m::y;\n";
+    let split = format!("{lost}#[cfg(b)]\nuse m::x;\n");
+    let reason =
+        |name: &str| format!("formatting would change the meaning of the code at `{name}`");
+    for name in ["m", "use"] {
+        let reason = reason(name);
+        assert!(loses_an_import_with_another_condition(
+            before, lost, &reason
+        ));
+        assert!(!loses_an_import_with_another_condition(
+            before, &split, &reason
+        ));
+        assert!(!loses_an_import_with_another_condition(
+            before, "f();\n", &reason
+        ));
+    }
+    assert!(!loses_an_import_with_another_condition(
+        before,
+        lost,
+        &reason("y")
+    ));
+}
+
+#[test]
 fn only_a_lost_empty_comment_is_a_reason_to_refuse() {
     let before = "// one\na()\n    //\n    .b();\n";
     let reason =
