@@ -23,10 +23,11 @@ pub(crate) fn check(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) ->
     let Some((top, place)) = daemon_for(request) else {
         return engine::run(request, progress);
     };
+    let settings = Settings::read()?;
     let line = wire::connect(&place.socket);
     let running = !matches!(line, Line::Dead);
     let waiting = if let Line::Open(stream) = line {
-        if let Ok(reply) = ask(request, top, &stream)
+        if let Ok(reply) = ask(request, top, &stream, settings.patience)
             && let Some(mut outcome) = finish(request, reply)?
         {
             outcome.duration = started.elapsed();
@@ -38,21 +39,34 @@ pub(crate) fn check(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) ->
     };
     let outcome = engine::run(request, progress)?;
     drop(waiting);
-    if !running && worth_keeping(outcome.duration) {
+    if !running && settings.is_worth_keeping(outcome.duration) {
         drop(start(top, request));
     }
     Ok(outcome)
 }
 
-fn worth_keeping(duration: Duration) -> bool {
-    super::setting("RASP_DAEMON_AFTER_MS").map_or_else(
-        || duration >= WORTH_KEEPING && !crate::style::in_ci(),
-        |after| duration >= Duration::from_millis(after),
-    )
+struct Settings {
+    after: Option<Duration>,
+    patience: Duration,
 }
 
-fn off(variable: &str) -> bool {
-    std::env::var_os(variable).is_some_and(|value| !value.is_empty() && value != "0")
+impl Settings {
+    fn read() -> Result<Self> {
+        _ = super::setting("RASP_DAEMON_IDLE_SECS")?;
+        Ok(Self {
+            after: super::setting("RASP_DAEMON_AFTER_MS")?.map(Duration::from_millis),
+            patience: super::setting("RASP_DAEMON_WAIT_MS")?
+                .filter(|wait| *wait > 0)
+                .map_or(PATIENCE, Duration::from_millis),
+        })
+    }
+
+    fn is_worth_keeping(&self, duration: Duration) -> bool {
+        self.after.map_or_else(
+            || duration >= WORTH_KEEPING && !crate::style::in_ci(),
+            |after| duration >= after,
+        )
+    }
 }
 
 fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
@@ -60,7 +74,7 @@ fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
         || !request.tree.home(request.root).is_ok_and(|home| {
             home.config.daemon.enabled && !names_an_excluded_project(request, &home)
         })
-        || off("RASP_NO_DAEMON")
+        || crate::variables::is_on("RASP_NO_DAEMON")
         || crate::cache::disabled()
         || request.paths.iter().any(|path| path != request.root)
         || request.only.is_some()
@@ -75,10 +89,12 @@ fn names_an_excluded_project(request: &Request<'_>, home: &Home) -> bool {
     !request.paths.is_empty() && home.excludes_folder(request.root)
 }
 
-fn ask(request: &Request<'_>, top: &Path, stream: &UnixStream) -> Result<Reply<Outcome>> {
-    let patience = super::setting("RASP_DAEMON_WAIT_MS")
-        .filter(|wait| *wait > 0)
-        .map_or(PATIENCE, Duration::from_millis);
+fn ask(
+    request: &Request<'_>,
+    top: &Path,
+    stream: &UnixStream,
+    patience: Duration,
+) -> Result<Reply<Outcome>> {
     stream.set_write_timeout(Some(patience))?;
     let Some(identity) = world::identity(top) else {
         bail!("the project folder is gone");

@@ -29,8 +29,14 @@ pub(crate) const fn stop(_root: &std::path::Path) -> Stopped {
 }
 
 #[cfg(unix)]
-fn setting(variable: &str) -> Option<u64> {
-    std::env::var(variable).ok()?.parse().ok()
+fn setting(variable: &str) -> Result<Option<u64>> {
+    let Some(value) = crate::variables::given(variable) else {
+        return Ok(None);
+    };
+    let value = value.to_string_lossy();
+    value.trim().parse().map(Some).map_err(|_| {
+        anyhow::anyhow!("{variable} is `{value}`, but it must be a whole number of 0 or more")
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

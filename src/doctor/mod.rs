@@ -647,7 +647,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
             .with_context(|| format!("cannot write {}", path.display()))?;
     }
     let format = args.format.unwrap_or_else(|| {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             DoctorFormat::Github
         } else {
             DoctorFormat::Pretty

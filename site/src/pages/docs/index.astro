@@ -142,14 +142,17 @@ jobs:
     </dt>
     <dd>
       Pin a release instead of the latest, for example{" "}
-      <code>v{reference.version}</code>.
+      <code>{reference.version}</code> or <code>v{reference.version}</code>.
     </dd>
     <dt>
       <code>RASP_NO_MODIFY_PATH=1</code>
     </dt>
     <dd>
-      For the shell script: leave every startup file alone. Pipe the script to{" "}
-      <code>RASP_NO_MODIFY_PATH=1 sh</code>.
+      Leave every startup file and the user <code>PATH</code> of Windows alone.
+      Pipe the shell script to <code>RASP_NO_MODIFY_PATH=1 sh</code>, or set{" "}
+      <code>$env:RASP_NO_MODIFY_PATH = "1"</code> before the PowerShell script.
+      Empty, <code>0</code>, <code>false</code>, <code>no</code> and{" "}
+      <code>off</code> count as not set.
     </dd>
   </dl>
   <p>

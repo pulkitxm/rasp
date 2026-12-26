@@ -229,7 +229,7 @@ pub(crate) fn command(command: I18nCommand) -> Result<ExitCode> {
 
 fn default_format(format: Option<Format>) -> Format {
     format.unwrap_or_else(|| {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             Format::Github
         } else {
             Format::Pretty
@@ -772,7 +772,7 @@ fn interactive() -> bool {
     use std::io::IsTerminal;
     std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
-        && std::env::var_os("CI").is_none()
+        && !crate::variables::is_on("CI")
 }
 
 #[expect(

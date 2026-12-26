@@ -510,7 +510,7 @@ pub(crate) fn finish(
     deny_warnings: bool,
 ) -> Result<ExitCode> {
     let format = format.unwrap_or_else(|| {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             Format::Github
         } else {
             Format::Pretty

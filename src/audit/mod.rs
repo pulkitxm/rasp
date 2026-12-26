@@ -542,7 +542,7 @@ fn default_jobs() -> usize {
 }
 
 fn default_format() -> ReportFormat {
-    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+    if crate::variables::is_on("GITHUB_ACTIONS") {
         ReportFormat::Github
     } else {
         ReportFormat::Pretty

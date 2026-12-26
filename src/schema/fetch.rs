@@ -144,6 +144,9 @@ pub(crate) fn download_agent(timeouts: &Timeouts) -> ureq::Agent {
 }
 
 pub(crate) fn download(what: &str, url: &str, limit: u64) -> Result<Vec<u8>> {
+    if crate::variables::is_offline() {
+        bail!("{what} is not installed and RASP_OFFLINE is set");
+    }
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     static SILENT: Silent = Mutex::new(BTreeMap::new());
     let agent = AGENT.get_or_init(|| download_agent(&DOWNLOAD));
@@ -267,7 +270,12 @@ impl Fetcher {
             return Ok(text);
         }
         if self.offline {
-            bail!("{location} is not cached and --offline is set");
+            let by = if crate::variables::is_offline() {
+                crate::variables::OFFLINE
+            } else {
+                "--offline"
+            };
+            bail!("{location} is not cached and {by} is set");
         }
         let text = agent()
             .get(location)

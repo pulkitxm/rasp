@@ -928,7 +928,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         args.affected.as_deref(),
     )?;
     let format = args.format.unwrap_or_else(|| {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             Format::Github
         } else {
             Format::Pretty
@@ -2519,7 +2519,7 @@ fn lint_format(rest: &[OsString]) -> Format {
         Some("junit") => Format::Junit,
         Some("gitlab") => Format::Gitlab,
         Some("concise" | "unix" | "pylint") => Format::Compact,
-        None if std::env::var_os("GITHUB_ACTIONS").is_some() => Format::Github,
+        None if crate::variables::is_on("GITHUB_ACTIONS") => Format::Github,
         Some(_) | None => Format::Pretty,
     }
 }
@@ -3813,7 +3813,7 @@ fn native_report(
         range,
         trace: level >= LogLevel::Debug,
         unknown: if flags.ignore_unknown
-            || std::env::var_os(crate::skipped::IGNORE_UNKNOWN).is_some()
+            || crate::variables::is_on(crate::skipped::IGNORE_UNKNOWN)
         {
             fmt::Unknown::Ignored
         } else {

@@ -87,6 +87,7 @@ mod style;
 mod survey;
 mod timings;
 mod tools;
+mod variables;
 mod watch;
 mod workspaces;
 mod write;

@@ -629,7 +629,7 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let config = &settings;
     let fetcher = Fetcher {
         cache: crate::pipeline::cache_dir(&root).join("schemas"),
-        offline: args.offline,
+        offline: args.offline || crate::variables::is_offline(),
         refresh: args.refresh,
     };
     let rules = config
