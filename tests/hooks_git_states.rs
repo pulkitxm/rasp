@@ -317,3 +317,18 @@ fn an_amended_commit_names_the_files_that_it_changed() {
     let said = passes(&run(project.path(), "git", &amend));
     assert!(said.contains("files: c.txt\n"), "{said}");
 }
+
+#[test]
+fn a_hook_that_git_runs_for_a_command_of_a_hook_runs_too() {
+    let config = "[[hooks.pre-commit.commands]]\nrun = 'git checkout -q HEAD -- a.txt'\n[[hooks.post-checkout.commands]]\nrun = 'touch ../ran'\n";
+    let project = project_with(config, &[]);
+    project.put("a.txt", "1\n");
+    project.save();
+    project.put("b.txt", "staged\n");
+    drop(project.git(&["add", "b.txt"]));
+    project.put("b.txt", "unstaged\n");
+    let said = passes(&project.commit());
+    assert!(project.room.path().join("ran").exists(), "{said}");
+    assert_eq!(project.get("b.txt"), "unstaged\n");
+    project.nothing_left();
+}
