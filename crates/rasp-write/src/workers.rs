@@ -14,7 +14,7 @@ pub fn start_workers(threads: Option<usize>) -> io::Result<()> {
         let most = threads
             .filter(|threads| *threads > 0)
             .unwrap_or_else(usual_threads);
-        crate::has_space_for(most, USUAL_STACK)
+        crate::address_space::has_space_to_work(most, USUAL_STACK)
             .map_err(|error| format!("cannot start the threads that check files: {error}"))?;
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads.unwrap_or_default());
         match pool.build_global() {

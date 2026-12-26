@@ -817,7 +817,8 @@ pub(crate) fn plan(
         let Some(syntax) = syntax_of(path) else {
             continue;
         };
-        let source = std::fs::read_to_string(path).with_context(|| format!("cannot read {rel}"))?;
+        let source =
+            rasp_write::read_to_string(path).with_context(|| format!("cannot read {rel}"))?;
         _ = digests.insert(path.clone(), crate::cache::content(source.as_bytes()));
         let candidates = match collect(path, &source, &options.attributes, &options.ignore) {
             Ok(c) => c,
@@ -976,7 +977,7 @@ fn free_key(
 pub(crate) fn rewrite(plan: &Plan, files: &[(PathBuf, String)]) -> Result<usize> {
     let mut updates = Vec::new();
     for (path, indexes) in &plan.files {
-        let read = std::fs::read_to_string(path)?;
+        let read = rasp_write::read_to_string(path)?;
         if plan.digests.get(path) != Some(&crate::cache::content(read.as_bytes())) {
             bail!(
                 "{} changed while rasp was running, so it was left alone; run rasp again",

@@ -138,3 +138,183 @@ fn check_and_spell_name_the_threads_they_could_not_start() {
         }
     }
 }
+
+const REFUSED: &str = "Resource temporarily unavailable";
+const TASKS: &str = r#"
+[tasks.first]
+run = "echo first"
+
+[tasks.second]
+run = "echo second"
+deps = ["first"]
+
+[pipelines]
+ci = { tasks = ["first", "second"] }
+
+[hooks]
+pre-commit = { parallel = true, commands = [{ run = "echo one" }, { run = "echo two" }] }
+
+[i18n]
+source = "en"
+locales = ["en", "de"]
+paths = ["locales/{locale}.json"]
+"#;
+
+fn large_project() -> (tempfile::TempDir, PathBuf) {
+    let (dir, root) = project(false);
+    let started = Command::new("git").args(["init", "-q"]).arg(&root).status();
+    assert!(started.unwrap().success());
+    for folder in ["locales", "src", "py"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    for (rel, text) in [
+        ("rasp.toml", TASKS),
+        ("package.json", "{ \"name\": \"a\", \"main\": \"sub/app.js\" }\n"),
+        ("schema.json", "{ \"type\": \"object\" }\n"),
+        ("locales/en.json", "{ \"hi\": \"Hi\" }\n"),
+        ("locales/de.json", "{ \"hi\": \"Hallo\" }\n"),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("src/main.rs", "fn main() {println!(\"x\");}\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for at in 0..40 {
+        let text = format!("import os\n\n\ndef used_{at}():\n    return os\n");
+        std::fs::write(root.join(format!("py/a{at}.py")), text).unwrap();
+        let text = format!("export const used{at} = {at};\n");
+        std::fs::write(root.join(format!("sub/a{at}.js")), text).unwrap();
+    }
+    (dir, root)
+}
+
+fn sorted(output: &Output) -> Vec<String> {
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    lines.sort_unstable();
+    lines
+}
+
+fn with_threads(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn these_commands_answer_the_same_without_other_threads() {
+    let (_dir, root) = large_project();
+    for args in [
+        &["files"][..],
+        &["files", "-e", "py", "-x", "echo"],
+        &["files", "-e", "json", "-X", "echo"],
+        &["grep", "--files"],
+        &["grep", "used"],
+        &["loc"],
+        &["plan", "ci"],
+        &["tasks"],
+        &["workspaces"],
+    ] {
+        let usual = with_threads(&root, args);
+        let output = without_threads(&root, args);
+        assert_eq!(
+            output.status.code(),
+            usual.status.code(),
+            "{args:?}: {}",
+            printed(&output)
+        );
+        let words = |output: &Output| -> usize { printed(output).split_whitespace().count() };
+        assert_eq!(words(&output), words(&usual), "{args:?}");
+        if args != ["files", "-e", "json", "-X", "echo"] {
+            assert_eq!(sorted(&output), sorted(&usual), "{args:?}");
+        }
+    }
+}
+
+#[test]
+fn every_other_command_names_the_threads_it_could_not_start() {
+    let (_dir, root) = large_project();
+    for args in [
+        &["lsp"][..],
+        &["deadcode"],
+        &["doctor"],
+        &["ci"],
+        &["run", "second"],
+        &["hooks", "run", "pre-commit"],
+        &["i18n", "check"],
+        &["watch"],
+        &["schema", "validate", "--schema", "schema.json", "data.json"],
+    ] {
+        let output = without_threads(&root, args);
+        let text = printed(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+        assert_eq!(text.matches(REFUSED).count(), 1, "{args:?}: {text}");
+        assert!(!text.contains("panicked"), "{args:?}: {text}");
+    }
+}
+
+#[test]
+fn a_rust_project_is_formatted_without_other_threads() {
+    let (_dir, root) = large_project();
+    let output = without_threads(&root, &["fmt", "."]);
+    let text = printed(&output);
+    assert!(!text.contains("panicked"), "{text}");
+    let main = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+    assert_eq!(main, "fn main() {\n    println!(\"x\");\n}\n", "{text}");
+}
+
+fn with_limit(root: &Path, mebibytes: usize, args: &[&str]) -> Output {
+    Command::new("sh")
+        .args(["-c", "ulimit -v \"$1\"; shift; exec \"$@\"", "sh"])
+        .arg((mebibytes << 10).to_string())
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .env("RAYON_NUM_THREADS", "4")
+        .env("RASP_NO_DAEMON", "1")
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn a_limit_on_memory_gives_the_right_answer_or_names_the_limit() {
+    let (_dir, root) = large_project();
+    let starts = |limit: &usize| with_limit(&root, *limit, &["--version"]).status.success();
+    let least = (6..400).map(|at| at * 16).find(starts).unwrap();
+    for args in [
+        &["check"][..],
+        &["spell"],
+        &["fmt", "--check", "."],
+        &["deadcode"],
+        &["i18n", "check"],
+        &["loc"],
+        &["files", "-e", "py", "-x", "echo"],
+        &["plan", "ci"],
+        &["ci"],
+    ] {
+        let usual = with_threads(&root, args);
+        for limit in (0..12).map(|at| least + at * 12) {
+            let output = with_limit(&root, limit, args);
+            let text = printed(&output);
+            if output.status.code() == Some(2) {
+                assert!(
+                    text.contains("the limit on the address space")
+                        || text.contains(REFUSED)
+                        || text.contains("Cannot allocate memory"),
+                    "{args:?} with {limit} MiB: {text}"
+                );
+            } else {
+                let code = output.status.code();
+                assert_eq!(
+                    code,
+                    usual.status.code(),
+                    "{args:?} with {limit} MiB: {text}"
+                );
+            }
+        }
+    }
+}

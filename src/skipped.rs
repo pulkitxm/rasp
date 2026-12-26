@@ -22,7 +22,7 @@ pub(crate) fn text(path: &Path) -> Option<String> {
 }
 
 pub(crate) fn text_in_any_encoding(path: &Path) -> Option<String> {
-    let bytes = or_named(path, std::fs::read(path))?;
+    let bytes = or_named(path, rasp_write::read(path))?;
     let text = crate::engine::utf16(&bytes);
     Some(text.unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned()))
 }
@@ -382,6 +382,9 @@ fn is_in_raspignore(path: &Path) -> bool {
 }
 
 pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
+    if rasp_write::is_too_little_space(reason) {
+        return format!("cannot read {}: {reason}", shown(path));
+    }
     format!("cannot read {}: {reason}; {}", shown(path), advice(path))
 }
 

@@ -1322,18 +1322,17 @@ pub(crate) fn run(
             })
             .map(|outcome| (usize::MAX, outcome))
     };
-    if !batched.is_empty() {
-        rasp_write::start_workers(None)?;
-    }
+    let has_workers = batched.is_empty() || rasp_write::has_workers();
     settings_last::read_before_writing(resolver, view, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(batched.len());
         let mut without_threads = Outcomes::new();
         for (tool, batch) in &batched {
             let work = || format_batch(*tool, batch, view, &caches, resolver);
-            match std::thread::Builder::new().spawn_scoped(scope, work) {
-                Ok(handle) => handles.push(handle),
-                Err(_) => without_threads.extend(work()),
+            let thread = || std::thread::Builder::new().spawn_scoped(scope, work).ok();
+            match has_workers.then(thread).flatten() {
+                Some(handle) => handles.push(handle),
+                None => without_threads.extend(on_large_stacks(work)?),
             }
         }
         let format_the_sql = || {
@@ -1358,8 +1357,8 @@ pub(crate) fn run(
             .chain(without_threads)
             .chain(without_a_thread.into_iter().flatten())
             .collect();
-        (outcomes, batched)
-    });
+        anyhow::Ok((outcomes, batched))
+    })?;
     let mut outcomes = outcomes?;
     if files.iter().any(|file| settings_last::is_last(view, file)) {
         outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);

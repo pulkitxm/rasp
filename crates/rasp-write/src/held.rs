@@ -74,14 +74,23 @@ pub fn held(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    held(path).map_or_else(|| once_a_file_is_free(|| std::fs::read(path)), Ok)
+    held(path).map_or_else(
+        || {
+            crate::has_space_to_read(path)?;
+            once_a_file_is_free(|| std::fs::read(path))
+        },
+        Ok,
+    )
 }
 
 pub fn read_to_string(path: &Path) -> io::Result<String> {
     match held(path) {
         Some(contents) => String::from_utf8(contents)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
-        None => once_a_file_is_free(|| std::fs::read_to_string(path)),
+        None => {
+            crate::has_space_to_read(path)?;
+            once_a_file_is_free(|| std::fs::read_to_string(path))
+        }
     }
 }
 
