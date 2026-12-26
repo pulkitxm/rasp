@@ -2553,3 +2553,46 @@ fn a_container_that_publishes_is_left_out() {
         ],
     );
 }
+
+#[test]
+fn a_wrapper_hides_nothing_that_it_runs() {
+    let files = [
+        ("package.json", r#"{"scripts": {"ship": "npm publish"}}"#),
+        ("tests/run.py", "print(1)\n"),
+        ("release_tests.py", "print(1)\n"),
+        (
+            "ship.py",
+            "import subprocess\nsubprocess.run(['git', 'push'])\n",
+        ),
+    ];
+    takes_over(
+        &files,
+        &[
+            "c8 --reporter lcov -x test node --test",
+            "nyc --reporter=lcov mocha",
+            "nyc report --reporter=lcov",
+            "c8 check-coverage",
+            "coverage run -m pytest",
+            "coverage run --source src tests/run.py",
+            "python -m coverage run -m unittest",
+            "coverage report",
+            "coverage run release_tests.py",
+            "conda run -n env pytest",
+            "bear -- gcc main.c",
+            "valgrind --leak-check=full ls",
+            "go test -exec xvfb-run ./...",
+        ],
+        &[
+            "c8 npm run ship",
+            "nyc --reporter lcov npm publish",
+            "coverage run ship.py",
+            "conda run -n env npm publish",
+            "micromamba run -n env npm publish",
+            "bear --output a.json -- npm publish",
+            "valgrind git push",
+            "watchexec npm publish",
+            "go test -exec sudo ./...",
+            "go test -exec='sudo -E' ./...",
+        ],
+    );
+}

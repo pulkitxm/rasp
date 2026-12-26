@@ -2179,6 +2179,13 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             .or_else(|| edits.then_some(TRACKED))
             .map(str::to_owned);
     }
+    let through = rest.iter().find_map(|word| word.strip_prefix("-exec="));
+    if name == "go"
+        && let Some(runner) = through.or_else(|| after_flag(rest, &["-exec"]).map(String::as_str))
+        && let Some(why) = risk_in(runner, &project.deeper())
+    {
+        return Some(why);
+    }
     if let Some(why) = (name == "uv").then(|| risk_of_uv(rest, project)).flatten() {
         return Some(why);
     }
