@@ -76,17 +76,17 @@ fn entry_from_json(entry: &Value) -> Option<(String, PathBuf, String)> {
     Some((text(0)?, exact::from_json(entry.get(1)?)?, text(2)?))
 }
 
-mod exact {
+pub mod exact {
     use std::path::{Path, PathBuf};
 
     use serde_json::{Value, json};
 
-    pub(crate) fn to_json(path: &Path) -> Value {
+    pub fn to_json(path: &Path) -> Value {
         path.to_str()
             .map_or_else(|| json!(raw(path)), |text| json!(text))
     }
 
-    pub(crate) fn from_json(path: &Value) -> Option<PathBuf> {
+    pub fn from_json(path: &Value) -> Option<PathBuf> {
         if let Some(text) = path.as_str() {
             return Some(text.into());
         }

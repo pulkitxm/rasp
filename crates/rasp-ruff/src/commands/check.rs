@@ -163,12 +163,12 @@ pub(crate) fn check(
                     && (resolved_file.is_root()
                         || matches!(SourceType::from(path), SourceType::Python(_)))
                 {
+                    remember(path, resolved_file.is_root());
                     if !rasp_crash::crashed(path)
                         && rasp_crash::left_out(crate::diagnostics::ENGINE, path).is_none()
                     {
                         LINTED.fetch_add(1, Ordering::Relaxed);
                     }
-                    remember(path, resolved_file.is_root());
                 }
 
                 let cache_root = package
