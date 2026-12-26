@@ -294,8 +294,12 @@ fn is_last_moved(context: &RewriteContext<'_>, items: &[&ast::Item]) -> bool {
     let (Some(first), Some(last)) = (items.first(), items.last()) else {
         return false;
     };
-    let end = last.span().hi();
-    let span = mk_sp(first.span().lo(), end);
+    let Some(end) =
+        UseTree::from_ast_with_normalization(context, last).map(|tree| tree.span().hi())
+    else {
+        return true;
+    };
+    let span = mk_sp(first.span().lo(), last.span().hi());
     let trees: Vec<UseTree> = arrange_imports(context, items, span)
         .into_iter()
         .flatten()

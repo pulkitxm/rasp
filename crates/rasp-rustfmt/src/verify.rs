@@ -43,6 +43,24 @@ impl<'a> Source<'a> {
         self.comments.iter().map(|comment| comment.text).collect()
     }
 
+    fn drop_repeated_openers(&mut self) {
+        let mut opener = "";
+        for comment in &mut self.comments {
+            if comment.follows
+                && !opener.is_empty()
+                && let Some(rest) = comment.text.strip_prefix(opener)
+            {
+                comment.text = rest;
+            } else if is_custom_comment(comment.text) {
+                opener = custom_opener(comment.text)
+                    .strip_suffix(' ')
+                    .unwrap_or_default();
+            } else {
+                opener = "";
+            }
+        }
+    }
+
     fn drop_lone_empty_comments(&mut self) {
         let places: Vec<usize> = self.comments.iter().map(|comment| comment.at).collect();
         let mut index = 0_usize;
@@ -59,6 +77,7 @@ struct Comment<'a> {
     text: &'a str,
     at: usize,
     starts_line: bool,
+    follows: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -137,6 +156,9 @@ fn difference(
     };
     for source in [&mut before, &mut after] {
         source.drop_lone_empty_comments();
+        if allowed.comments {
+            source.drop_repeated_openers();
+        }
     }
     let changed_comment = changed_comment(&before, &after, allowed);
     for source in [&mut before, &mut after] {
@@ -309,25 +331,14 @@ fn all_lines(chunks: &[Vec<&str>]) -> Vec<String> {
 
 fn prose(chunks: &[Vec<&str>]) -> String {
     let mut out = String::new();
-    let mut opener = "";
-    for text in chunks.iter().flatten() {
-        let mut text = *text;
-        if let Some(rest) = text.strip_prefix(opener).filter(|_| !opener.is_empty()) {
-            text = rest;
-        } else if is_custom_comment(text) && custom_opener(text).ends_with(' ') {
-            opener = custom_opener(text).trim_end();
-        } else {
-            opener = "";
-        }
-        for line in text.lines() {
-            let line = line.trim().trim_end_matches("*/");
-            let line = line.trim_start_matches(['/', '*', '!']).trim();
-            let quoted = line
-                .strip_prefix('>')
-                .filter(|quoted| quoted.is_empty() || quoted.starts_with(' '));
-            out.push_str(quoted.unwrap_or(line));
-            out.push(' ');
-        }
+    for line in chunks.iter().flatten().flat_map(|text| text.lines()) {
+        let line = line.trim().trim_end_matches("*/");
+        let line = line.trim_start_matches(['/', '*', '!']).trim();
+        let quoted = line
+            .strip_prefix('>')
+            .filter(|quoted| quoted.is_empty() || quoted.starts_with(' '));
+        out.push_str(quoted.unwrap_or(line));
+        out.push(' ');
     }
     out
 }
@@ -815,6 +826,7 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
     }
     let mut after_colon = false;
     let mut starts_line = true;
+    let mut follows = false;
     let mut start = 0;
     for (kind, text) in tokens(rest) {
         let at = start;
@@ -822,6 +834,7 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
         let is_colon = kind == TokenKind::Colon;
         if let Some(style) = doc_style(kind) {
             reader.doc(text, style)?;
+            follows = false;
             after_colon = false;
             starts_line = true;
             continue;
@@ -829,6 +842,7 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
         match kind {
             TokenKind::Whitespace => {
                 starts_line |= text.contains('\n');
+                follows &= text.matches('\n').count() < 2;
                 after_colon = false;
                 continue;
             }
@@ -837,7 +851,9 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
                     text,
                     at: reader.count,
                     starts_line,
+                    follows,
                 });
+                follows = true;
                 after_colon = false;
                 continue;
             }
@@ -888,6 +904,7 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
         }
         after_colon = is_colon;
         starts_line = false;
+        follows = false;
     }
     let nodes = reader.stack.pop()?.nodes;
     reader.stack.is_empty().then_some(Source {
@@ -1015,7 +1032,15 @@ fn string_value(literal: &str) -> String {
     value
 }
 
+fn only_reads_values(call: &str) -> bool {
+    matches!(
+        call.split_once('!').map(|(name, _)| name.trim()),
+        Some("assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne")
+    )
+}
+
 pub(crate) fn same_macro_tokens(before: &str, after: &str, config: &Config) -> bool {
+    let is_value = only_reads_values(before);
     let allowed = Allowed::new(config);
     let (before, after) = allowed.docs().map_or(
         (Cow::Borrowed(before), Cow::Borrowed(after)),
@@ -1036,7 +1061,7 @@ pub(crate) fn same_macro_tokens(before: &str, after: &str, config: &Config) -> b
     let (before, after) = (&condensed(&before), &condensed(&after));
     let (before_closing, before) = telling_tokens(before, allowed);
     let (after_closing, after) = telling_tokens(after, allowed);
-    after_closing <= before_closing && before == after
+    (after_closing <= before_closing || is_value) && before == after
 }
 
 fn condensed_wildcards(text: &str) -> Cow<'_, str> {
