@@ -2110,6 +2110,8 @@ type Parsed = (
 
 const ALIAS_FILES: usize = 32;
 
+const VUE_COMPILERS: &[&str] = &["vue", "nuxt", "unplugin-vue", "@vitejs/plugin-vue"];
+
 const SHARED: &[&str] = &["jest", "rollup", "rspack", "vite", "vitest", "webpack"];
 
 fn shared_configs(ws: &Ws) -> Vec<(&str, PathBuf)> {
@@ -2784,7 +2786,13 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             ws.entry.push(patterns);
             project.extend(plugin.project.iter().cloned());
             match plugin.name.as_str() {
-                "vue" | "nuxt" => project.push("**/*.vue".to_owned()),
+                "vue" | "nuxt"
+                    if VUE_COMPILERS
+                        .iter()
+                        .any(|name| ws.deps.iter().chain(&ws.dev).any(|dep| dep == name)) =>
+                {
+                    project.push("**/*.vue".to_owned());
+                }
                 "svelte" | "sveltekit" => project.push("**/*.svelte".to_owned()),
                 "astro" => {
                     project.push("**/*.astro".to_owned());

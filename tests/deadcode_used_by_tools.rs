@@ -276,3 +276,17 @@ fn a_declaration_file_that_exports_nothing_declares_for_the_whole_project() {
     ]);
     assert_eq!(found, ["files types/idle.d.ts"]);
 }
+
+#[test]
+fn a_vue_file_is_left_out_where_no_vue_compiler_is_installed() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","peerDependencies":{"vue":"3"}}"#,
+        ),
+        ("index.js", "import 'vue';\n"),
+        ("samples/Page.vue", "<template><p /></template>\n"),
+        ("samples/idle.js", "console.log(1);\n"),
+    ]);
+    assert_eq!(found, ["files samples/idle.js"]);
+}
