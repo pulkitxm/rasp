@@ -156,6 +156,27 @@ fn java_is_left_alone_when_the_build_names_another_formatter() {
 }
 
 #[test]
+fn the_options_of_a_custom_step_hold_for_doc_comments_too() {
+    let options = |javadoc: &str| {
+        format!(
+            "spotless {{\n  java {{\n    custom(\"own\") {{\n      Formatter(JavaFormatterOptions.builder().style(JavaFormatterOptions.Style.GOOGLE){javadoc}.build()).formatSource(it)\n    }}\n  }}\n}}\n"
+        )
+    };
+    for (javadoc, after) in [
+        ("", JOINED_JAVADOC),
+        (".formatJavadoc(true)", JOINED_JAVADOC),
+        (".formatJavadoc(false)", JAVADOC),
+    ] {
+        let build = options(javadoc);
+        assert_eq!(
+            formatted(&[("build.gradle.kts", &build)], JAVADOC),
+            after,
+            "{build}"
+        );
+    }
+}
+
+#[test]
 fn kotlin_is_left_alone_when_the_build_names_ktfmt() {
     let builds: &[(&str, &str)] = &[
         (

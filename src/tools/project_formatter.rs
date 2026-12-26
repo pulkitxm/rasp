@@ -244,6 +244,7 @@ fn google_java_format(text: &str) -> Steps {
         },
         remove_unused_imports: !skipped.contains(&"skipRemovingUnusedImports"),
         reflow_long_strings: !skipped.contains(&"skipReflowingLongStrings"),
+        format_javadoc: !KEEP_JAVADOC.is_match(text),
         ..Steps::default()
     };
     if !SPOTLESS.is_match(text) {
@@ -270,7 +271,6 @@ fn google_java_format(text: &str) -> Steps {
     Steps {
         imports,
         reflow_long_strings: REFLOW_LONG_STRINGS.is_match(text),
-        format_javadoc: !KEEP_JAVADOC.is_match(text),
         cleanup: !KEEP_CODE.is_match(text),
         line_length: LINE_LENGTH
             .captures(text)
