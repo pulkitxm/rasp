@@ -298,7 +298,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[rules]`",
-              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. A tool that is `"off"` as a whole does not run, so its files cannot fail the run either. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
+              'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. A tool that is `"off"` as a whole does not run, so its files cannot fail the run either. An error that stops a compiler or a parser, such as `rustc/E0308` or `govet/compile`, stays an error at every level, because the code behind it was not checked. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which you configure in their own files.',
             ],
           ],
         },
