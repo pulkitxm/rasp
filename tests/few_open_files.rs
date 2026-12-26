@@ -96,6 +96,10 @@ fn deep_folders_are_searched_in_full_when_few_files_may_be_open() {
             &format!("{folder}/a.json"),
             &format!("{{ \"$schema\": \"{up}schema.json\" }}\n"),
         );
+        write(
+            &format!("words/{folder}/w{number}.json"),
+            &format!("{{ \"k{number}\": \"v\" }}\n"),
+        );
         write(&format!("site/{folder}/a.html"), "<img src=\"gone.png\">\n");
     }
     let found = |output: &Output| {
@@ -106,6 +110,7 @@ fn deep_folders_are_searched_in_full_when_few_files_may_be_open() {
     for (args, code, shown) in [
         ("schema validate", 1, "d7/"),
         ("workspaces", 0, "p7"),
+        ("i18n merge --keep-prefix --dry-run words", 0, "k7"),
         ("audit web --static-only site", 1, "8 static error"),
     ] {
         let expected = limited(root, 256, args).output().unwrap();

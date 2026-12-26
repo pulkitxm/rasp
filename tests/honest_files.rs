@@ -766,6 +766,23 @@ mod closed {
     }
 
     #[test]
+    fn translations_are_not_merged_while_one_of_their_folders_is_closed() {
+        let project = Project::new(&[
+            ("words/a.json", b"{ \"a\": \"A\" }\n"),
+            ("words/shut/b.json", b"{ \"b\": \"B\" }\n"),
+        ]);
+        let folder = project.root().join("words/shut");
+        if !close(&folder) {
+            return;
+        }
+        let merge = project.rasp(&["i18n", "merge", "words"]);
+        open(&folder);
+        assert_eq!(merge.code, Some(2), "{}", merge.both());
+        assert!(merge.stderr.contains("shut"), "{}", merge.both());
+        assert!(!project.root().join("words.json").exists());
+    }
+
+    #[test]
     fn only_a_command_that_judges_the_files_fails_for_a_closed_folder() {
         let project = Project::new(&[
             ("messages/en.json", b"{ \"a\": \"A\" }\n"),
