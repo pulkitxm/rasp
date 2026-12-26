@@ -544,3 +544,32 @@ fn a_template_of_a_toml_file_is_checked_without_its_tags() {
         assert!(run.stdout.contains(name), "{name}: {}", run.both());
     }
 }
+
+#[test]
+fn json_with_comments_that_holds_no_value_is_no_json() {
+    for text in ["", "// only a note\n", "\u{feff}\n"] {
+        for name in ["appsettings.json", "cspell.json"] {
+            let run = compact(project(&[(name, text)]).path(), &["--rule", "json-syntax"]);
+            assert_eq!(run.code, Some(1), "{name} {text:?}: {}", run.both());
+            assert!(
+                run.stdout.contains("it holds no value"),
+                "{name} {text:?}: {}",
+                run.both()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_table_with_doubled_braces_is_no_tag_of_a_template() {
+    let dir = project(&[
+        ("table.toml", "serde = {{ version = \"1\" }}\n"),
+        ("list.toml", "points = [{{ x = 1 }}, {{ x = 2 }}]\n"),
+        ("test.toml", "a = {{ x == 1 }}\nb = {{ $y = 2 }}\n"),
+    ]);
+    let run = compact(dir.path(), &["--rule", "toml-syntax"]);
+    for name in ["table.toml", "list.toml"] {
+        assert!(run.stdout.contains(name), "{name}: {}", run.both());
+    }
+    assert!(!run.stdout.contains("test.toml"), "{}", run.both());
+}

@@ -1298,11 +1298,13 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             allow_unary_plus_numbers: false,
             ..Default::default()
         };
-        if let Err(error) = jsonc_parser::parse_to_value(text, &options) {
-            let offset = ctx.text.len() - text.len() + error.range().start;
-            let message = format!("invalid JSON: {}", error.kind());
-            out.push(Finding::new(offset, offset, message));
-        }
+        let (at, why) = match jsonc_parser::parse_to_value(text, &options) {
+            Ok(Some(_)) => return,
+            Ok(None) => (text.len(), "it holds no value".to_owned()),
+            Err(error) => (error.range().start, error.kind().to_string()),
+        };
+        let offset = ctx.text.len() - text.len() + at;
+        out.push(Finding::new(offset, offset, format!("invalid JSON: {why}")));
         return;
     }
     if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(text) {
@@ -1319,12 +1321,15 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
 static TAG_LINES: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?m)^[ \t]*(?:(?:\{\{.*?\}\}|\{%.*?%\})[ \t\r]*)+$").ok());
 static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\{\{.*?\}\}|\{%.*?%\}").ok());
+static DOUBLED_TABLE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"\{\{\s*[\w."'-]+\s*=[^=]"#).ok());
 
 fn parses_without_tags(text: &str) -> bool {
     let (Some(lines), Some(tag)) = (TAG_LINES.as_ref(), TAG.as_ref()) else {
         return false;
     };
-    tag.is_match(text) && {
+    let is_doubled = DOUBLED_TABLE.as_ref().is_some_and(|re| re.is_match(text));
+    !is_doubled && tag.is_match(text) && {
         let rest = lines.replace_all(text, "");
         toml::from_str::<toml::Table>(&tag.replace_all(&rest, "0")).is_ok()
     }
