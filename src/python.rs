@@ -77,15 +77,28 @@ pub(crate) struct Invocation {
 
 static MAPPED_EXTENSIONS: OnceLock<Vec<String>> = OnceLock::new();
 
+fn extension(path: &Path) -> Option<&[u8]> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let end = bytes
+        .iter()
+        .rposition(|byte| matches!(byte, b'.' | b'/' | b'\\'))?;
+    let (before, ext) = bytes.split_at_checked(end)?;
+    let is_after_a_name = before
+        .last()
+        .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
+    if ext.len() > 1 && ext.starts_with(b".") && is_after_a_name {
+        return ext.get(1..);
+    }
+    path.extension().map(OsStr::as_encoded_bytes)
+}
+
 pub(crate) fn is_python(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            matches!(ext, "py" | "pyi" | "ipynb")
-                || MAPPED_EXTENSIONS
-                    .get()
-                    .is_some_and(|mapped| mapped.iter().any(|known| known == ext))
-        })
+    extension(path).is_some_and(|ext| {
+        matches!(ext, b"py" | b"pyi" | b"ipynb")
+            || MAPPED_EXTENSIONS
+                .get()
+                .is_some_and(|mapped| mapped.iter().any(|known| known.as_bytes() == ext))
+    })
 }
 
 pub(crate) fn warm_up(root: &Path) {
@@ -1636,14 +1649,46 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
     use std::path::Path;
     use std::sync::Mutex;
 
     use ignore::{WalkBuilder, WalkState};
     use ruff::removed::was_removed;
 
-    use super::{may_list_ignored, relayed};
+    use super::{extension, may_list_ignored, relayed};
     use crate::config::Config;
+
+    #[test]
+    fn the_extension_of_a_path_is_the_one_that_the_standard_library_reads() {
+        let names = [
+            "a.py",
+            "a",
+            ".py",
+            "..py",
+            "a..py",
+            "a.",
+            ".",
+            "..",
+            "a.b.pyi",
+            "\u{e9}.py",
+            "a-.py",
+            "a.py\\b",
+            "a.\u{e9}",
+            "a_.ipynb",
+            "",
+        ];
+        for folder in ["", "/", "b/", "b.py/", "./", "../", "b\\"] {
+            for end in ["", "/", "/.", "//", "/.."] {
+                for name in names {
+                    let text = format!("{folder}{name}{end}");
+                    let path = Path::new(&text);
+                    let want = path.extension().map(OsStr::as_encoded_bytes);
+                    assert_eq!(extension(path), want, "{text}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn only_a_ruff_config_that_extends_another_may_hide_a_setting() {

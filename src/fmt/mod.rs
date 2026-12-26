@@ -1192,13 +1192,16 @@ fn to_format(
     let selected = engine::flattened(groups);
     let size = |path: &PathBuf| {
         (!resolver.ignored(path)).then(|| {
-            if crate::python::is_python(path) || is_rust(path) {
-                return 0;
+            let is_python = crate::python::is_python(path);
+            if is_python || is_rust(path) {
+                return (is_python, 0);
             }
-            std::fs::metadata(path).map_or(0, |meta| meta.len())
+            let len = std::fs::metadata(path).map_or(0, |meta| meta.len());
+            (is_python, len)
         })
     };
-    let sizes: Vec<Option<u64>> = on_large_stacks(|| selected.par_iter().map(size).collect())?;
+    let sizes: Vec<Option<(bool, u64)>> =
+        on_large_stacks(|| selected.par_iter().map(size).collect())?;
     let selected: Vec<PathBuf> = selected
         .into_iter()
         .zip(sizes)
@@ -1209,9 +1212,9 @@ fn to_format(
                     crate::skipped::IGNORED,
                 ));
             }
-            let is_kept = size.is_some_and(|size| !crate::skipped::too_large(path, size));
+            let is_kept = size.is_some_and(|(_, size)| !crate::skipped::too_large(path, size));
             if is_kept
-                && crate::python::is_python(path)
+                && size.is_some_and(|(is_python, _)| is_python)
                 && last_folder.is_below_a_left_out_name(path)
             {
                 crate::left_out::python_file(&starts, path);

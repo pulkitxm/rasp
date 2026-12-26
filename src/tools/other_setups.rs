@@ -355,15 +355,17 @@ const MOST_LISTED: usize = 64;
 
 fn may_set_up_scripts(dir: &Path) -> bool {
     let is_a_config = |name: &str| {
-        [
-            OXLINT,
-            crate::hooks::ESLINT_CONFIGS,
-            crate::fmt::BIOME_FILES,
-            &["package.json"],
-        ]
-        .into_iter()
-        .flatten()
-        .any(|config| config.eq_ignore_ascii_case(name))
+        name.contains('.')
+            && name.starts_with(['.', 'b', 'B', 'e', 'E', 'o', 'O', 'p', 'P'])
+            && [
+                OXLINT,
+                crate::hooks::ESLINT_CONFIGS,
+                crate::fmt::BIOME_FILES,
+                &["package.json"],
+            ]
+            .into_iter()
+            .flatten()
+            .any(|config| config.eq_ignore_ascii_case(name))
     };
     let Ok(entries) = std::fs::read_dir(dir) else {
         return true;
@@ -566,7 +568,7 @@ pub(crate) fn script_setups_left_unread(root: &Path, targets: &[PathBuf]) -> Vec
 
 #[cfg(test)]
 mod tests {
-    use super::{MOST_LISTED, may_set_up_scripts};
+    use super::{MOST_LISTED, OXLINT, may_set_up_scripts};
 
     #[test]
     fn a_folder_is_searched_when_a_config_may_be_in_it() {
@@ -575,7 +577,13 @@ mod tests {
         write("a.ts");
         assert!(!may_set_up_scripts(dir.path()));
         assert!(may_set_up_scripts(&dir.path().join("missing")));
-        for name in ["package.json", "Biome.json", ".oxlintrc.json", ".eslintrc"] {
+        let every = [
+            OXLINT,
+            crate::hooks::ESLINT_CONFIGS,
+            crate::fmt::BIOME_FILES,
+        ];
+        let every = every.into_iter().flatten().copied();
+        for name in every.chain(["package.json", "Biome.json", "PACKAGE.json"]) {
             write(name);
             assert!(may_set_up_scripts(dir.path()), "{name}");
             std::fs::remove_file(dir.path().join(name)).unwrap();

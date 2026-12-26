@@ -2854,13 +2854,19 @@ impl UnreadSetups {
     }
 
     fn name_after(&self, lint: impl FnOnce() -> Result<ExitCode>) -> Result<ExitCode> {
-        let (code, unread) = std::thread::scope(|scope| {
-            let unread = std::thread::Builder::new().spawn_scoped(scope, || self.find());
-            let code = lint();
-            let unread =
-                unread.map_or_else(|_| self.find(), |unread| unread.join().unwrap_or_default());
-            (code, unread)
-        });
+        let is_one_file = matches!(self.targets.as_slice(), [target] if !target.is_dir());
+        let (code, unread) = if is_one_file {
+            let unread = self.find();
+            (lint(), unread)
+        } else {
+            std::thread::scope(|scope| {
+                let unread = std::thread::Builder::new().spawn_scoped(scope, || self.find());
+                let code = lint();
+                let unread =
+                    unread.map_or_else(|_| self.find(), |unread| unread.join().unwrap_or_default());
+                (code, unread)
+            })
+        };
         let code = code?;
         for unread in unread {
             writeln!(rasp_write::stderr().lock(), "warning: {unread}")?;
