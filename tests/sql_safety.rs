@@ -1859,3 +1859,20 @@ fn no_semicolon_is_put_beside_a_command_or_a_statement_in_a_comment() {
         }
     }
 }
+
+#[test]
+fn a_union_gets_no_distinct_when_no_dialect_is_set() {
+    let text = "SELECT a FROM b\nUNION\nSELECT c FROM d;\n";
+    for (config, expected) in [
+        ("", text.to_owned()),
+        (
+            "[sqruff]\ndialect = ansi\n",
+            text.replace("UNION", "UNION DISTINCT"),
+        ),
+    ] {
+        let dir = project(&[(".sqruff", config), ("x/a.sql", text)]);
+        let output = rasp(dir.path(), &["lint", "--fix", "."]);
+        assert_eq!(read(dir.path(), "x/a.sql"), expected, "{config}");
+        assert_eq!(shown(&output).contains("AM02"), config.is_empty());
+    }
+}

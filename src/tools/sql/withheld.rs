@@ -7,7 +7,7 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::lint_fix::LintFix;
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
-use super::config::{is_guess, may_be_clickhouse};
+use super::config::{has_no_dialect, is_guess, may_be_clickhouse};
 use super::guard::TYPES;
 use super::lexer::{NESTED_TYPES, joins_operators};
 use super::rules::explains_its_changes;
@@ -250,7 +250,7 @@ pub(super) fn withhold(
                     || !is_known_type(raw)
                     || (is_guess(context.config) && has_a_case_of_its_own(raw))
             }
-            "AM02" => !has_union_distinct(dialect),
+            "AM02" => !has_union_distinct(dialect) || has_no_dialect(context.config),
             "AM05" => dialect == DialectKind::Clickhouse || follows_a_kind_of_join(context),
             "CV02" => dialect == DialectKind::Oracle || !is_in_a_query(context),
             "CV10" => {

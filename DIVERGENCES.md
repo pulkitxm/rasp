@@ -1263,7 +1263,8 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   `BINARY`, which sqruff reads as a column.
 - A word such as `FINAL` or `SEMI` after a table is no alias, so `AL01`, `AL05`
   and `AM05` leave it alone. This matters most without a `dialect`.
-- `AM02` adds `DISTINCT` to `UNION` only where the dialect knows it, and `AM05`
+- `AM02` adds `DISTINCT` to `UNION` only where the dialect is set and knows it,
+  because SQLite and SQL Server cannot read `UNION DISTINCT`, and `AM05`
   changes no join in ClickHouse, where `SEMI INNER JOIN` is an error.
 - `AL05` keeps every alias in ClickHouse and in a file with hints. Elsewhere it
   keeps an alias that is used in another place of the statement, the alias of a
