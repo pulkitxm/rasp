@@ -2321,7 +2321,7 @@ into this, where the first comment has swallowed `#ifndef OP`:
 // Opcodes. #ifndef OP #define OP(name) #endif OP(ADD)
 ```
 
-rasp formats none of these files.
+rasp formats none of these files, and no code block in Markdown with one of these names.
 
 ## Spelling: `--fix` changes prose, not code
 

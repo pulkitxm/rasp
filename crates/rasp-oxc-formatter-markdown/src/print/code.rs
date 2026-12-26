@@ -94,6 +94,8 @@ pub struct XxxInMarkdownCodeBlock {
     pub in_js_template: bool,
 }
 
+const OTHER_LANGUAGES: &[&str] = &["syntax", "inc", "scd", "yy", "ice"];
+
 /// Formats the content through the session's dispatcher;
 /// returns the IR and the longest `fence_char` run it prints (the fence must outnumber it).
 /// `None` keeps the block verbatim: embedded languages not formatted, an unknown language, a failed parse,
@@ -112,6 +114,9 @@ pub fn format_embedded<'a>(
         return None;
     }
     let language = decode::decode(lang, true);
+    if OTHER_LANGUAGES.contains(&language.to_ascii_lowercase().as_str()) {
+        return None;
+    }
     let ir = dispatch_ir(
         f,
         DispatchRequest {
