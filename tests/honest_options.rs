@@ -677,6 +677,12 @@ fn a_variable_that_names_no_program_is_said() {
         .output()
         .unwrap();
     assert_ne!(output.status.code(), Some(0), "{}", text(&output));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_setting_of_the_daemon_that_is_no_number_is_said() {
+    let dir = project(&[("dist/index.html", PAGE)]);
     for name in [
         "RASP_DAEMON_AFTER_MS",
         "RASP_DAEMON_WAIT_MS",
