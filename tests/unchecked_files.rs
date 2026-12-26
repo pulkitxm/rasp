@@ -874,3 +874,22 @@ fn a_folder_named_like_a_file_is_no_unread_file() {
     assert!(said.contains("lost-package"), "{said}");
     assert!(!said.contains("cannot"), "{said}");
 }
+
+#[cfg(feature = "js")]
+#[test]
+fn a_biome_config_that_cannot_be_used_says_why() {
+    let deep = format!("{{\"a\":{}{}}}\n", "[".repeat(3000), "]".repeat(3000));
+    for (config, why) in [
+        (r#"{"extends":["./biome.json"]}"#, "extends itself"),
+        (&deep, "nested"),
+    ] {
+        let dir = project(&[("biome.json", config.as_bytes()), ("a.js", b"a();\n")]);
+        let told = heard(
+            dir.path(),
+            &["fmt", "--check", "a.js"],
+            2,
+            "failed biome.json",
+        );
+        assert!(told.contains(why), "{told}");
+    }
+}
