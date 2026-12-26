@@ -181,7 +181,11 @@ fn eslintrc_rules_plugins_and_overrides_become_an_oxlintrc() {
         out.contains("kept .eslintrc.json: 2 settings not imported"),
         "{out}"
     );
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let mut written: serde_json::Value =
+        serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let rules = written["rules"].as_object_mut().unwrap();
+    assert_eq!(rules.len(), 57, "{rules:?}");
+    rules.retain(|name, _| name.contains('/') || name == "no-debugger");
     assert_eq!(
         written,
         serde_json::json!({
@@ -410,6 +414,40 @@ fn options_that_oxlint_cannot_read_do_not_break_the_config() {
     let (code, out) = repo.rasp_with(&["lint", "src"], None);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("no-debugger"), "{out}");
+}
+
+#[test]
+fn the_rules_of_eslint_recommended_are_written_out() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "extends": "eslint:recommended", "env": { "node": true }, "rules": { "no-empty": "off" } }"#,
+        ),
+        (
+            "src/app.js",
+            "const escape = require(\"escape\");\ntry {\n  escape(\"a\\-b\");\n} catch (error) {}\n",
+        ),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("imported eslint:recommended as 55 rules"),
+        "{out}"
+    );
+    for left in [
+        "no-dupe-args, no-extra-semi, no-mixed-spaces-and-tabs, no-new-symbol, no-octal of eslint:recommended: oxlint does not have them",
+        "no-undef of eslint:recommended: oxlint's version is not finished",
+    ] {
+        assert!(out.contains(&format!("left out {left}")), "{out}");
+    }
+    let (code, out) = repo.rasp_with(&["lint", "src/app.js"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("no-useless-escape") && out.contains("1 error"),
+        "{out}"
+    );
+    for rule in ["no-empty", "no-redeclare"] {
+        assert!(!out.contains(rule), "{rule}:\n{out}");
+    }
 }
 
 #[test]

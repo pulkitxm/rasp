@@ -789,7 +789,7 @@ fn a_next_app_moves_from_eslint_and_prettier_and_gates_ci_on_doctor() {
     let migrated = app.rasp(&["config", "migrate"], 0);
     assert!(
         migrated.contains(
-            ".eslintrc.json -> .oxlintrc.json\n  imported rules no-debugger, react/jsx-key, plugins react\n"
+            ".eslintrc.json -> .oxlintrc.json\n  imported eslint:recommended as 55 rules, rules no-debugger, react/jsx-key, plugins react\n"
         ),
         "{migrated}"
     );
