@@ -186,6 +186,35 @@ fn arrays_stay_long_where_php_reads_no_short_ones() {
 }
 
 #[test]
+fn a_fix_writes_no_syntax_that_the_php_of_a_package_below_a_mago_config_refuses() {
+    if !mago() {
+        return;
+    }
+    let source = "<?php\n$list = array(1);\nfunction f(A $a = null) {}\n$mode = 0755;\n";
+    let nullable = source.replace("(A ", "(?A ");
+    let octal = nullable.replace("0755", "0o755");
+    for (constraint, wanted) in [
+        ("^5.3.2 || ^7.0", source),
+        ("^7.0", &source.replace("array(1)", "[1]")),
+        ("^7.4", &nullable.replace("array(1)", "[1]")),
+        ("^8.1", &octal.replace("array(1)", "[1]")),
+    ] {
+        let manifest = format!("{{\"require\": {{\"php\": \"{constraint}\"}}}}");
+        let config = "[linter.rules]\nexplicit-octal = { enabled = true }\n";
+        for folder in ["", "packages/one/"] {
+            let (_dir, root) = project(&[
+                ("mago.toml", config),
+                (&format!("{folder}composer.json"), &manifest),
+                (&format!("{folder}src/a.php"), source),
+            ]);
+            let output = run_fix(&root);
+            let text = std::fs::read_to_string(root.join(format!("{folder}src/a.php"))).unwrap();
+            assert_eq!(text, wanted, "{folder}{constraint}: {output:?}");
+        }
+    }
+}
+
+#[test]
 fn an_import_that_only_the_page_of_a_blade_template_uses_stays() {
     if !mago() {
         return;
