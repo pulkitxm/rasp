@@ -194,6 +194,11 @@ fn joined(first: &str, more: &[&str]) -> String {
     text
 }
 
+fn remedy<'a>(lines: &[&'a str]) -> Option<&'a str> {
+    let command = lines.iter().position(|line| line.ends_with(", run:"))? + 1;
+    lines.get(command).map(|line| line.trim())
+}
+
 #[derive(Debug, Default, Clone)]
 struct Section {
     package: Option<String>,
@@ -316,6 +321,9 @@ pub(super) fn read(stdout: &str, stderr: &str) -> Output {
             } else {
                 crate::tools::message::message(&lines.join("\n"))
             };
+            let text = remedy(more)
+                .filter(|remedy| !text.contains(remedy))
+                .map_or_else(|| text.clone(), |remedy| format!("{text}; run `{remedy}`"));
             output.problems.push(match &section.package {
                 Some(package) => format!("{package}: {text}"),
                 None => text,
@@ -499,6 +507,20 @@ mod tests {
             assert!(output.missing.is_empty(), "{text}");
             assert_eq!(output.problems.len(), 1, "{text}");
         }
+    }
+
+    #[test]
+    fn an_old_vendor_folder_says_how_to_renew_it() {
+        let output = read(
+            "",
+            "go: inconsistent vendoring in /m:\n\texample.com/dep@v1.0.1: is explicitly required in go.mod, but not marked as explicit in vendor/modules.txt\n\n\tTo ignore the vendor directory, use -mod=readonly or -mod=mod.\n\tTo sync the vendor directory, run:\n\t\tgo mod vendor\n",
+        );
+        assert_eq!(
+            output.problems,
+            [
+                "go: inconsistent vendoring in /m: example.com/dep@v1.0.1: is explicitly required in go.mod, but not marked as explicit in vendor/modules.txt; run `go mod vendor`"
+            ]
+        );
     }
 
     #[test]
