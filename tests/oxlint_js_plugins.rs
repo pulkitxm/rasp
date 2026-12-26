@@ -118,3 +118,16 @@ fn a_rule_of_an_unknown_plugin_is_an_error() {
         assert_eq!(code, Some(2), "{text}");
     }
 }
+
+#[test]
+fn the_name_of_a_rule_reaches_the_terminal_as_text() {
+    let config = r#"{
+        "jsPlugins": ["./plug.js"],
+        "rules": { "plug/a\u001b[31mb\n::error::c": "error" }
+    }"#;
+    let dir = project(config, "export const a = 1;\n");
+    let (code, text) = lint(dir.path(), &["a.js"]);
+    assert!(text.contains(r"plug/a\u{1b}[31mb\n::error::c."), "{text}");
+    assert!(!text.contains('\u{1b}'), "{text}");
+    assert_eq!(code, Some(0), "{text}");
+}
