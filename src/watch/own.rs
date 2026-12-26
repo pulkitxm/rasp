@@ -311,6 +311,7 @@ mod tests {
         };
         assert_eq!(tries(&mut own, &file, busy).len(), 12);
     }
+
     #[test]
     fn a_fight_ends_where_every_write_has_to_wait() {
         let file = File::new();

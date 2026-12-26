@@ -11,6 +11,9 @@ mod runs;
 mod scratch;
 mod stop;
 mod tree;
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod wake_ups;
 mod writers;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -227,6 +230,16 @@ impl<'a> Session<'a> {
                 dunce::simplified(&root).display()
             );
         }
+        Self::at(args, cwd, root, named, send)
+    }
+
+    fn at(
+        args: &'a WatchArgs,
+        cwd: PathBuf,
+        root: PathBuf,
+        named: Vec<PathBuf>,
+        send: Sender<Message>,
+    ) -> Result<Self> {
         let starts = if named.is_empty() {
             vec![root.clone()]
         } else {
@@ -277,53 +290,63 @@ impl<'a> Session<'a> {
             if stop::requested() {
                 return Ok(End::Stopped);
             }
-            self.look_again_later()?;
-            if self.follow_what_waited()? {
+            if self.before_waiting()? {
                 return Ok(End::Moved);
             }
-            self.start_job();
             let Some(message) = self.next(receive)? else {
                 continue;
             };
-            match message {
+            let has_moved = match message {
                 Message::Stop => return Ok(End::Stopped),
-                Message::Fixed(failed) => {
-                    self.untold.extend(failed);
-                    if let Some(running) = &mut self.running {
-                        running.end_of_fixes();
-                    }
-                    self.look_again_later()?;
-                    if self.release(|session| &mut session.held)? {
-                        return Ok(End::Moved);
-                    }
-                }
+                Message::Fixed(failed) => self.hear_of_fixes(failed)?,
                 Message::Done(outcome) => {
                     self.finish_job(outcome)?;
-                    if self.release(|session| &mut session.held)? {
-                        return Ok(End::Moved);
-                    }
+                    self.release_held()?
                 }
                 Message::Disk(event) => {
                     let mut batch = Batch::default();
                     batch.take(event);
                     self.settle(&mut batch, receive);
-                    if self.follow_batch(batch)? {
-                        return Ok(End::Moved);
-                    }
+                    self.follow_batch(batch)?
                 }
+            };
+            if has_moved {
+                return Ok(End::Moved);
             }
         }
+    }
+
+    fn before_waiting(&mut self) -> Result<bool> {
+        self.look_again_later()?;
+        if self.follow_what_waited()? {
+            return Ok(true);
+        }
+        self.start_job();
+        Ok(false)
+    }
+
+    fn hear_of_fixes(&mut self, failed: Vec<Failure>) -> Result<bool> {
+        self.untold.extend(failed);
+        if let Some(running) = &mut self.running {
+            running.end_of_fixes();
+        }
+        self.look_again_later()?;
+        self.release_held()
+    }
+
+    fn wakes_at(&self) -> Option<Instant> {
+        let wait = [
+            (!self.unwritten.is_empty()).then_some(self.unwritten_at),
+            (!self.again.is_empty()).then_some(self.again_at),
+        ];
+        wait.into_iter().flatten().min()
     }
 
     fn next(&mut self, receive: &Receiver<Message>) -> Result<Option<Message>> {
         if let Some(message) = self.waiting.pop_front() {
             return Ok(Some(message));
         }
-        let wait = [
-            (!self.unwritten.is_empty()).then_some(self.unwritten_at),
-            (!self.again.is_empty()).then_some(self.again_at),
-        ];
-        let Some(next) = wait.into_iter().flatten().min() else {
+        let Some(next) = self.wakes_at() else {
             return Ok(Some(receive.recv()?));
         };
         let wait = next.saturating_duration_since(Instant::now());
@@ -337,9 +360,9 @@ impl<'a> Session<'a> {
     fn look_again_later(&mut self) -> Result<()> {
         let unsettled = self.own().take_unsettled();
         if !unsettled.later.is_empty() {
-            self.unwritten.extend(unsettled.later);
             self.unwritten_pause = FIRST_LOOK_AT_THE_GATE;
             self.unwritten_at = Instant::now() + self.unwritten_pause;
+            self.unwritten.extend(unsettled.later);
         }
         for path in &unsettled.given_up {
             self.screen.say(&format!(
@@ -404,8 +427,8 @@ impl<'a> Session<'a> {
             .say(&format!("{files} will be fixed and formatted when {until}"))
     }
 
-    fn release(&mut self, held: impl Fn(&mut Self) -> &mut Batch) -> Result<bool> {
-        let batch = std::mem::take(held(self));
+    fn release_held(&mut self) -> Result<bool> {
+        let batch = std::mem::take(&mut self.held);
         if batch.is_empty() {
             return Ok(false);
         }
@@ -836,6 +859,9 @@ impl<'a> Session<'a> {
             },
         )?;
         self.own().settle(settled);
+        #[cfg(test)]
+        #[cfg(target_os = "linux")]
+        wake_ups::meanwhile(&self.tree.root);
         delta.changed.retain(|path| path.exists());
         Some(failed)
     }

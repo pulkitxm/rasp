@@ -147,6 +147,11 @@ fn covers(target: Target<'_>, root: &Path) -> Covered {
 
 impl Runner<'_> {
     fn start(&self, args: &[&str], more: &[OsString]) -> Result<Option<Finished>> {
+        #[cfg(test)]
+        #[cfg(target_os = "linux")]
+        if let Some(world) = super::wake_ups::world_at(self.root) {
+            return Ok(world.run(args, more, self.cancelled));
+        }
         let mut command = child::rasp()?;
         _ = command
             .args(args)

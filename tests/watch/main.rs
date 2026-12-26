@@ -1,6 +1,7 @@
 mod random;
 #[cfg(unix)]
 mod unix;
+mod wake_ups;
 mod watching;
 
 use std::time::Duration;

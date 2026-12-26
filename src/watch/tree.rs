@@ -374,6 +374,11 @@ impl Tree {
     }
 
     fn watch(&mut self, folder: &Path, mode: RecursiveMode) -> Result<()> {
+        #[cfg(test)]
+        #[cfg(target_os = "linux")]
+        if super::wake_ups::world_at(&self.root).is_some() {
+            return Ok(());
+        }
         match self.debouncer.watcher().watch(folder, mode) {
             Err(error) if !folder.exists() || is_denied(&error) => Ok(()),
             result => result.map_err(|error| explain(error, folder)),

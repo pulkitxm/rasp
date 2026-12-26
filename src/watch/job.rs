@@ -381,9 +381,15 @@ impl Work {
 
     fn run(self, send: &Sender<Message>) -> Option<Outcome> {
         let started = Instant::now();
+        #[cfg(test)]
+        #[cfg(target_os = "linux")]
+        super::wake_ups::wait_for_a_turn(&self.root);
         let fixed = self.fix_later()?;
         if !self.fixing.is_empty() {
             drop(send.send(Message::Fixed(fixed)));
+            #[cfg(test)]
+            #[cfg(target_os = "linux")]
+            super::wake_ups::wait_for_a_turn(&self.root);
         }
         let files = match self.files() {
             Ok(files) => files,
