@@ -244,8 +244,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             let only_type = union_type_at_top.types.len() == 1;
             let has_own_line_comment = comment_info.has_own_line_comment
                 || (should_indent && before_pipe_comments.iter().any(Comment::is_multiline_block))
-                || (matches!(union_type_at_top.parent(), AstNodes::TSTypeAnnotation(_))
-                    && comment_info.has_end_of_line_comment)
+                || (matches!(
+                    union_type_at_top.parent(),
+                    AstNodes::TSTypeAnnotation(_) | AstNodes::TSMappedType(_)
+                ) && comment_info.has_end_of_line_comment)
                 || (matches!(union_type_at_top.parent(), AstNodes::TSTypeAliasDeclaration(_))
                     && comment_info.has_line_ending_trailing_non_jsdoc_block_comment);
             // An own-line leading comment breaks BEFORE itself and stays above the first member

@@ -1,4 +1,8 @@
-use oxc_ast::ast::{TSMappedType, TSMappedTypeModifierOperator};
+use oxc_ast::{
+    Comment,
+    ast::{TSMappedType, TSMappedTypeModifierOperator, TSType},
+};
+use oxc_span::GetSpan;
 
 use crate::{
     ast_nodes::AstNode,
@@ -9,7 +13,10 @@ use crate::{
     },
     options::ObjectWrap,
     print::semicolon::OptionalSemicolon,
-    utils::suppressed::FormatSuppressedNode,
+    utils::{
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        suppressed::FormatSuppressedNode,
+    },
     write,
 };
 
@@ -85,7 +92,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSMappedType<'a>> {
             }
 
             let format_key_in_constraint = format_with(|f| {
-                write!(f, [key, space(), "in", space(), constraint]);
+                let comments =
+                    f.comments().comments_in_range(key.span.end, constraint.span().start);
+                if matches!(&self.constraint, TSType::TSUnionType(union) if union.types.len() > 1)
+                    && comments.last().is_some_and(Comment::followed_by_newline)
+                {
+                    write!(f, FormatNodeWithoutTrailingComments(&key));
+                } else {
+                    write!(f, key);
+                }
+                write!(f, [space(), "in", space(), constraint]);
                 if let Some(name_type) = &name_type {
                     write!(f, [space(), "as", space(), name_type]);
                 }

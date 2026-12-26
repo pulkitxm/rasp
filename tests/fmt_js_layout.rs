@@ -763,3 +763,8 @@ fn a_type_cast_around_a_conditional_with_jsx_keeps_its_parentheses() {
 fn a_comment_inside_the_parentheses_of_a_type_cast_stays_there() {
     matches_prettier("comment-inside-cast.js");
 }
+
+#[test]
+fn a_comment_after_in_of_a_mapped_type_prints_above_the_union() {
+    matches_prettier("mapped-type-union-comment.ts");
+}
