@@ -604,7 +604,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
                 PacksCommand::Verify(verify) => inspect::verify(verify),
             };
         }
-        None => {}
+        None => rasp_write::has_space_to_work("rasp doctor", 32)?,
     }
     let started = Instant::now();
     let cwd = crate::canonical::working_folder()?;
