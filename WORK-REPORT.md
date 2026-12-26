@@ -99,6 +99,10 @@ No loss found.
 - The sweep itself on this branch. I ran 0.1.6 and main on the pinned commits of 71 projects and this branch on the 14 template projects.
 - Proton and mirai: no comparison of the formatted files with 0.1.6, which needs more than 5 minutes there.
 
+## Left over
+
+The branch `wip-sweep-fmt` still exists: the remote refuses its deletion from this session with HTTP 403. It holds the same code and an older draft of this report, so it can be deleted.
+
 ## Entries for `eval/wide.toml`
 
 `eval/wide-new-sweep-fmt.toml`, 107 entries, each for one project, class and command, with file and message in the reason. The gate records no message and no tool for the classes "exit 1" and "error exit", so `message`, `tools` and `files` cannot narrow them. `command = "fmt"` also covers the second run. There is no entry for the six projects with lockfiles only, which `sweep-stable` repairs, and none for the 11 repaired template projects: when those rows come back, they are faults.
