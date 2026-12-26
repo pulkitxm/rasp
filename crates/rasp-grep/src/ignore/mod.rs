@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+pub use unread::Matcher;
 pub use walk::{
     DirEntry, ParallelVisitor, ParallelVisitorBuilder, Walk, WalkBuilder, WalkParallel, WalkState,
 };

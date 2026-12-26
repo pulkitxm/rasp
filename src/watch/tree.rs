@@ -1185,6 +1185,7 @@ mod tests {
             assert_eq!(tree.is_recent(&path), is_recent, "{name}");
         }
     }
+
     #[test]
     #[cfg(unix)]
     fn a_text_that_was_forgotten_is_new_and_its_file_is_still_known() {

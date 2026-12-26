@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use rasp_grep::ignore::WalkBuilder;
+use rasp_grep::ignore::{Matcher, WalkBuilder};
 use rustc_hash::FxHashMap;
 
 /// Apply `ignore::WalkBuilder` settings shared between Oxlint and Oxfmt.
@@ -54,6 +54,7 @@ pub fn configure_walk_builder(
 /// - and parent lookup stopping at the VCS boundary when one exists
 #[derive(Debug, Default)]
 pub struct GitignoreChecker {
+    matchers: FxHashMap<PathBuf, Option<Matcher>>,
     /// Whether a directory contains a `.git` or `.jj` marker.
     vcs_roots: FxHashMap<PathBuf, bool>,
 }
@@ -84,9 +85,11 @@ impl GitignoreChecker {
             .to_path_buf();
         let Ok(relative) = path.strip_prefix(&root) else { return false };
 
-        let mut builder = WalkBuilder::new(&root);
-        configure_walk_builder(&mut builder, has_vcs_boundary, true)
-            .leaves_out(&root, relative, is_dir)
+        let matcher = self.matchers.entry(root).or_insert_with_key(|root| {
+            let mut builder = WalkBuilder::new(root);
+            configure_walk_builder(&mut builder, has_vcs_boundary, true).matcher(root)
+        });
+        matcher.as_mut().is_some_and(|matcher| matcher.leaves_out(relative, is_dir))
     }
 
     /// Walk-root variant of [`Self::is_gitignored`]: `true` only for gitignored directory targets.
