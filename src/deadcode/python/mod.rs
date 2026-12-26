@@ -210,7 +210,7 @@ fn noqa_lines(source: &str) -> HashMap<String, BTreeSet<usize>> {
         Regex::new(r"(?i)# noqa(?::\s?(?P<codes>([A-Z]+[0-9]+(?:[,\s]+)?)+))?").ok()
     });
     let mut map: HashMap<String, BTreeSet<usize>> = HashMap::new();
-    let Some(regex) = &*NOQA else {
+    let Some(regex) = NOQA.as_ref().filter(|noqa| noqa.is_match(source)) else {
         return map;
     };
     for (index, line) in source.lines().enumerate() {
@@ -965,11 +965,13 @@ fn decode(bytes: &[u8]) -> Result<String> {
 }
 
 fn is_test_file(path: &Path) -> bool {
-    let text = path.to_string_lossy();
-    ["*/test/*", "*/tests/*", "*/test*.py", "*[-_]test.py"]
-        .iter()
-        .filter_map(|p| fnmatch(p, false))
-        .any(|r| r.is_match(&text))
+    static TESTS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+        ["*/test/*", "*/tests/*", "*/test*.py", "*[-_]test.py"]
+            .iter()
+            .filter_map(|p| fnmatch(p, false))
+            .collect()
+    });
+    matches_any(&path.to_string_lossy(), &TESTS)
 }
 
 #[derive(Debug)]
@@ -1249,16 +1251,13 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
             .cloned()
             .collect();
         if *typ != "unreachable_code" {
-            group.sort_by_key(|i| i.name.to_lowercase());
+            group.sort_by_cached_key(|i| i.name.to_lowercase());
         }
         unused.extend(group);
     }
     unused.retain(|i| i.confidence >= min_confidence);
-    unused.sort_by(|a, b| {
-        let fa = names.get(a.file).map(|s| s.to_lowercase());
-        let fb = names.get(b.file).map(|s| s.to_lowercase());
-        (fa, a.first).cmp(&(fb, b.first))
-    });
+    let lower: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
+    unused.sort_by_key(|item| (lower.get(item.file), item.first));
     let mut findings: Vec<Finding> = unused
         .into_iter()
         .map(|item| Finding {

@@ -391,7 +391,7 @@ struct Graph<'r> {
     mappings: Vec<alias::Mapping>,
     nodes: Vec<Node>,
     index: HashMap<PathBuf, usize>,
-    workspace_dirs: Vec<(PathBuf, usize)>,
+    workspace_dirs: Dirs,
     workspace_names: HashMap<String, usize>,
     workspace_paths: Vec<PathBuf>,
     string_files: HashSet<PathBuf>,
@@ -532,10 +532,7 @@ impl Graph<'_> {
     }
 
     fn owner(&self, path: &Path) -> Option<usize> {
-        self.workspace_dirs
-            .iter()
-            .find(|(dir, _)| path.starts_with(dir))
-            .map(|(_, ws)| *ws)
+        self.workspace_dirs.owner(path)
     }
 
     fn resolve(&self, from: &Path, specifier: &str) -> Result<PathBuf, bool> {
@@ -1091,19 +1088,32 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
             }
         })
         .collect();
-    let dirs: Vec<PathBuf> = list.iter().map(|w| w.dir.clone()).collect();
+    let dirs = Dirs::of(&list);
     for ws in &mut list {
-        let mut ancestors: Vec<usize> = dirs
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| **d != ws.dir && ws.dir.starts_with(d))
-            .map(|(i, _)| i)
-            .collect();
-        ancestors
-            .sort_by_key(|i| std::cmp::Reverse(dirs.get(*i).map_or(0, |d| d.as_os_str().len())));
-        ws.ancestors = ancestors;
+        ws.ancestors = dirs.above(&ws.dir).skip(1).collect();
     }
     list
+}
+
+#[derive(Debug, Default)]
+struct Dirs(HashMap<PathBuf, usize>);
+
+impl Dirs {
+    fn of(workspaces: &[Ws]) -> Self {
+        let mut dirs = HashMap::with_capacity(workspaces.len());
+        for (index, ws) in workspaces.iter().enumerate() {
+            _ = dirs.entry(ws.dir.clone()).or_insert(index);
+        }
+        Self(dirs)
+    }
+
+    fn above(&self, path: &Path) -> impl Iterator<Item = usize> {
+        path.ancestors().filter_map(|dir| self.0.get(dir).copied())
+    }
+
+    fn owner(&self, path: &Path) -> Option<usize> {
+        self.above(path).next()
+    }
 }
 
 fn install_metadata(ws: &mut Ws, root: &Path, production: bool, lock: &binaries::Lock) {
@@ -2659,21 +2669,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     } else {
         Patterns::new(&config.root.ignore)
     };
-    let mut workspace_dirs: Vec<(PathBuf, usize)> = workspaces
-        .iter()
-        .enumerate()
-        .map(|(i, w)| (w.dir.clone(), i))
-        .collect();
-    workspace_dirs.sort_by_key(|(d, _)| std::cmp::Reverse(d.as_os_str().len()));
-
+    let workspace_dirs = Dirs::of(&workspaces);
     let owned_dirs: HashSet<PathBuf> = workspaces.iter().map(|w| w.dir.clone()).collect();
     let (all_files, separate) = project_files(root, &owned_dirs);
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
     for file in all_files {
-        if let Some((dir, ws)) = workspace_dirs.iter().find(|(d, _)| file.starts_with(d))
-            && let Some(list) = owned.get_mut(*ws)
+        if let Some(index) = workspace_dirs.owner(&file)
+            && let (Some(ws), Some(list)) = (workspaces.get(index), owned.get_mut(index))
         {
-            let rel = rel_path(dir, &file);
+            let rel = rel_path(&ws.dir, &file);
             list.push((file, rel));
         }
     }
