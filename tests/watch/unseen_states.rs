@@ -103,6 +103,14 @@ mod steps {
             std::fs::remove_file(self.mark("held")).unwrap();
         }
 
+        pub(crate) fn keep_the_answer(&self) {
+            std::fs::write(self.mark("kept"), "").unwrap();
+        }
+
+        pub(crate) fn tell_the_answer(&self) {
+            std::fs::remove_file(self.mark("kept")).unwrap();
+        }
+
         pub(crate) fn ended(&self) {
             self.reached("ended");
         }
@@ -208,4 +216,25 @@ fn a_config_above_the_project_that_held_another_text_while_a_linter_read_it() {
         "echo > ../.shellcheckrc",
         "echo found > ../.shellcheckrc",
     );
+}
+
+#[test]
+fn a_file_that_came_and_went_while_the_whole_project_was_linted() {
+    let project = Project::new(&[("main.sh", ". ./late.sh\n")]);
+    let step = steps::Step::new(&project, steps::PROBE);
+    step.begin();
+    step.keep_the_answer();
+    let mut watch = step.watch(&["--only", "check,lint"]);
+    step.started();
+    drop(watch.next());
+    project.write("late.sh", "found\n");
+    drop(watch.until(|summary| summary.has("checked 1 file")));
+    step.go_on();
+    step.ended();
+    project.remove("late.sh");
+    drop(watch.until(|summary| summary.has("removed 1 file")));
+    step.tell_the_answer();
+    let last = watch.whole_project();
+    let last = watch.quiet(SILENCE).pop().unwrap_or(last);
+    assert!(last.has(" 0 remaining"), "{}", watch.seen.join("\n"));
 }

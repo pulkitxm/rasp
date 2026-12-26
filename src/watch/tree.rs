@@ -184,6 +184,7 @@ impl Delta {
         }
         for path in later.created {
             if self.removed.remove(&path) {
+                _ = self.unseen.insert(path.clone());
                 _ = self.changed.insert(path);
             } else {
                 _ = self.created.insert(path);
@@ -191,7 +192,9 @@ impl Delta {
         }
         for path in later.removed {
             _ = self.changed.remove(&path);
-            if !self.created.remove(&path) {
+            if self.created.remove(&path) {
+                _ = self.unseen.insert(path);
+            } else {
                 _ = self.removed.insert(path);
             }
         }
@@ -806,6 +809,10 @@ mod tests {
     fn queued_changes_add_up_to_what_happened_since_the_last_run() {
         let mut queued = delta(&["a"], &["b", "c"], &["d", "e"]);
         queued.merge(delta(&["b", "f"], &["d"], &["a", "c"]));
-        assert_eq!(queued, delta(&["d", "f"], &["b"], &["a", "e"]));
+        let mut sum = delta(&["d", "f"], &["b"], &["a", "e"]);
+        sum.unseen = paths(&["c", "d"]);
+        assert_eq!(queued, sum);
+        assert!(queued.may_have_come_or_gone(Path::new("d")));
+        assert!(!queued.may_have_come_or_gone(Path::new("f")));
     }
 }
