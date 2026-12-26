@@ -1746,6 +1746,7 @@ fn looks_like_key(key: &str, separator: &str) -> bool {
         && !key.contains(char::is_whitespace)
         && !key.starts_with(['/', '#', '@', '.'])
         && !key.contains("://")
+        && !key.contains('%')
         && (key.contains(separator)
             || key.contains(':')
             || key.chars().all(|c| c.is_alphanumeric() || c == '_'))

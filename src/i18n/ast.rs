@@ -106,6 +106,14 @@ fn keys_of(expression: &Expression<'_>, out: &mut Vec<Key>) {
             keys_of(&conditional.consequent, out);
             keys_of(&conditional.alternate, out);
         }
+        Expression::BinaryExpression(joined) if joined.operator.as_str() == "+" => {
+            let mut parts = Vec::new();
+            keys_of(&joined.left, &mut parts);
+            out.extend(parts.into_iter().map(|part| Key {
+                dynamic: true,
+                ..part
+            }));
+        }
         Expression::LogicalExpression(logical) => {
             keys_of(&logical.left, out);
             keys_of(&logical.right, out);

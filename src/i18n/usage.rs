@@ -50,6 +50,8 @@ static MEMBER: LazyLock<Regex> =
 
 static KEYISH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_$][\w.:-]*$"));
 
+static JOINED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s*(?:\+|%\s*[\[\w(])"));
+
 static ATTRS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r"\b(?:i18nKey|i18n-key|keypath|v-t|data-i18n|translate)\s*=\s*\{{?\s*{STRING}"
@@ -416,6 +418,8 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
                 }
                 _ => key,
             };
+            let rest = captures.get(0).and_then(|call| text.get(call.end()..));
+            let dynamic = dynamic || rest.is_some_and(|rest| JOINED.is_match(rest));
             push(key, dynamic, false, unbound, alternatives, at);
         }
     }

@@ -368,6 +368,36 @@ fn a_value_that_the_source_leaves_empty_may_be_empty() {
 }
 
 #[test]
+fn a_key_that_is_joined_from_parts_is_a_prefix() {
+    let folder = project(&[
+        ("package.json", I18NEXT),
+        ("Gemfile", RAILS),
+        (
+            "locales/en.json",
+            "{\"tab\": {\"one\": \"One\"}, \"kind\": {\"two\": \"Two\"}, \"menu\": {\"a\": \"A\"}, \"here\": \"Here\", \"off\": \"Off\"}",
+        ),
+        (
+            "src/a.ts",
+            "t('here'); t('tab.' + name); t('gone.' + name);\n",
+        ),
+        ("src/B.svelte", "<p>{$t('kind.' + name)}</p>\n"),
+        (
+            "app/views/a.html.erb",
+            "<%= t('menu.' + name) %><%= t('menu.%s' % name) %>\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(
+        of(&found, "undefined-key"),
+        Vec::<String>::new(),
+        "{found:?}"
+    );
+    let unused = of(&found, "unused-key");
+    assert_eq!(unused.len(), 1, "{found:?}");
+    assert!(unused[0].contains("`off`"), "{found:?}");
+}
+
+#[test]
 fn a_placeholder_in_a_plural_branch_is_counted_once() {
     let folder = project(&[
         ("package.json", NEXT),
