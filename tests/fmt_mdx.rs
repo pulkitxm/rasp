@@ -502,6 +502,13 @@ fn the_opening_line_of_code_is_kept_as_written() {
 }
 
 #[test]
+fn a_numbered_list_behind_tabs_below_a_tag_stays_a_list() {
+    let line = "word ".repeat(12);
+    let text = format!("<A>\n\t1. {line}b\n\t2. {line}c\n</A>\n");
+    assert_eq!(formatted(&text), text);
+}
+
+#[test]
 fn a_marker_beside_an_emoji_stays_as_written() {
     for text in [
         "\u{1f642}_e_ x\n",
