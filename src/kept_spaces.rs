@@ -11,6 +11,8 @@ use crate::lang::Lang;
 use crate::plain::{self, Plain};
 use crate::rules::FileCtx;
 
+type Script = (Arc<Lexed>, Vec<(usize, usize)>);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Place {
     Comment,
@@ -58,10 +60,8 @@ const fn is_strict(lang: Lang) -> bool {
         )
 }
 
-type Parsed = (Arc<Lexed>, Vec<(usize, usize)>);
-
 #[cfg(feature = "js")]
-fn parsed(ctx: &FileCtx<'_>) -> Option<Parsed> {
+fn parsed(ctx: &FileCtx<'_>) -> Option<Script> {
     matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
         .then(|| crate::js_tokens::lex(ctx.text, ctx.path))
         .flatten()
@@ -69,7 +69,7 @@ fn parsed(ctx: &FileCtx<'_>) -> Option<Parsed> {
 }
 
 #[cfg(not(feature = "js"))]
-const fn parsed(_ctx: &FileCtx<'_>) -> Option<Parsed> {
+const fn parsed(_ctx: &FileCtx<'_>) -> Option<Script> {
     None
 }
 
@@ -87,7 +87,7 @@ fn reads_alike(text: &str, lexed: &Lexed) -> bool {
 }
 
 #[cfg(feature = "js")]
-fn script(ctx: &FileCtx<'_>) -> Option<Parsed> {
+fn script(ctx: &FileCtx<'_>) -> Option<Script> {
     if !matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
         || !reads_alike(ctx.text, ctx.lexed())
     {

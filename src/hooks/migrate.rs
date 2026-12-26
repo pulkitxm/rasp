@@ -164,18 +164,20 @@ pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
     if is_chained {
         return Mapped::Unknown;
     }
-    if arguments::is_plain(&tokens) {
-        return map_words(&tokens, files);
+    if !arguments::is_plain(&tokens) {
+        return quoted_lint_staged(line).map_or(Mapped::Unknown, Mapped::LintStaged);
     }
-    let bare = line.replace(['"', '\''], "");
-    let bare: Vec<&str> = bare.split_whitespace().collect();
-    if arguments::is_plain(&bare)
-        && shell_words::split(line).is_ok()
-        && let called @ Mapped::LintStaged(_) = map_words(&tokens, files)
-    {
-        return called;
+    map_words(&tokens, files)
+}
+
+fn quoted_lint_staged(line: &str) -> Option<String> {
+    if line.contains(['|', '<', '>', '&', '`', '\\', '$', '\n']) {
+        return None;
     }
-    Mapped::Unknown
+    let words = shell_words::split(line).ok()?;
+    let tokens: Vec<&str> = words.iter().map(String::as_str).collect();
+    let (tool, args) = strip_runner(&tokens).split_first()?;
+    (tool.rsplit('/').next() == Some("lint-staged")).then(|| shell_words::join(args))
 }
 
 fn is_pattern(path: &str) -> bool {
