@@ -749,15 +749,6 @@ pub(crate) fn scan_blocks(
     functions: &HashSet<String>,
     segments: Option<&HashSet<String>>,
 ) -> Option<Vec<Usage>> {
-    let too_deep = blocks
-        .iter()
-        .find(|block| crate::deadcode::is_too_deep(block.source));
-    if let Some(block) = too_deep {
-        let jsx = block.source_type.is_jsx();
-        let reason = crate::nesting::script_too_deep(block.source.as_bytes(), jsx);
-        searched_as_text(rel, reason.as_deref().unwrap_or("nested too deeply"));
-        return None;
-    }
     crate::deadcode::with_room(text, || {
         usages(rel, text, blocks, separator, functions, segments)
     })
@@ -775,7 +766,7 @@ fn usages(
     let mut found = Vec::new();
     for block in blocks {
         let jsx = block.source_type.is_jsx();
-        if let Some(reason) = crate::nesting::script_too_deep(block.source.as_bytes(), jsx) {
+        if let Some(reason) = crate::nesting::unparsable(block.source, jsx) {
             searched_as_text(rel, &reason);
             return None;
         }

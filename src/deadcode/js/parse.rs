@@ -305,9 +305,6 @@ fn code_of(path: &Path, source: &str) -> Code {
 }
 
 pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)> {
-    if blocks::is_too_deep(source) {
-        return Vec::new();
-    }
     blocks::with_room(source, || aliases(path, source))
 }
 
@@ -569,7 +566,7 @@ fn starts_at_module_scope(expression: &Expression<'_>) -> bool {
 
 fn shallow<'s>(path: &Path, source: &'s str) -> &'s str {
     let jsx = source_type(path).is_jsx();
-    let Some(reason) = crate::nesting::script_too_deep(source.as_bytes(), jsx) else {
+    let Some(reason) = crate::nesting::unparsable(source, jsx) else {
         return source;
     };
     crate::deadcode::too_deep(path, &reason);
@@ -582,9 +579,6 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
         .is_none_or(|ext| ext != "js" && ext != "mjs")
     {
         return true;
-    }
-    if blocks::is_too_deep(raw) {
-        return false;
     }
     blocks::with_room(raw, || holds_module_code(path, raw))
 }
@@ -642,14 +636,6 @@ fn module_of(path: &Path, raw: &str, strings: bool) -> Module {
         named,
     } = code_of(path, raw);
     let is_script = source == raw;
-    if blocks::is_too_deep(&source) {
-        return Module {
-            digest: crate::cache::content(raw.as_bytes()),
-            broken: Some("it is nested too deeply".to_owned()),
-            named,
-            ..Module::default()
-        };
-    }
     let source = shallow(path, &source);
     let (allocator, spare) = (Allocator::default(), Allocator::default());
     let mut ret = Parser::new(&allocator, source, kind).parse();
@@ -2348,9 +2334,6 @@ fn named_value<'e, 'a>(
 }
 
 pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
-    if blocks::is_too_deep(source) {
-        return None;
-    }
     blocks::with_room(source, || exported_object(path, source))
 }
 

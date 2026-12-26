@@ -88,35 +88,6 @@ pub(crate) fn is_chain_longer_than(most: usize, text: &str) -> bool {
 }
 
 #[cfg(feature = "js")]
-pub(crate) fn is_script_too_deep(path: &std::path::Path, text: &str) -> bool {
-    let syntax = match super::extension(&path.to_string_lossy()).as_str() {
-        "vue" | "svelte" => Syntax::Markup { expressions: true },
-        "astro" => Syntax::Astro,
-        "ts" | "mts" | "cts" => Syntax::Script { jsx: false },
-        _ => Syntax::Script { jsx: true },
-    };
-    looks_deep(text) && is_too_deep(text, syntax, MAX_NESTING)
-        || is_chain_longer_than(LONGEST_CHAIN, text)
-}
-
-#[cfg(feature = "js")]
-fn looks_deep(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    nests_deeply(bytes)
-        || links_many(bytes)
-        || has_stretch(bytes, |stretch| {
-            let marks = |least: u8, most: u8| {
-                count(stretch, |byte| {
-                    (least..=most).contains(&byte) || byte == b'~'
-                })
-            };
-            marks(b':', b'?') > MAX_NESTING
-                || stretch.len() > 4 * SHORT_CHAIN && marks(b' ', b'-') > 2 * SHORT_CHAIN
-                || stretch.len() > LONG_STRETCH
-        })
-}
-
-#[cfg(feature = "js")]
 pub(crate) fn needs_room(text: &str) -> bool {
     let bytes = text.as_bytes();
     nests_deeply(bytes)

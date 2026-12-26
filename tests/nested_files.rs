@@ -86,7 +86,7 @@ fn a_deep_script_does_not_end_the_check_of_the_others() {
         assert_eq!(code, Some(2), "{name} {open}: {printed}");
         assert!(printed.contains("no-debugger"), "{name} {open}: {printed}");
         assert!(
-            printed.contains(name) && printed.contains("it is nested too deeply"),
+            printed.contains(name) && printed.contains("levels deep, too deep to lint"),
             "{name} {open}: {printed}"
         );
     }

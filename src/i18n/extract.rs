@@ -384,7 +384,8 @@ mod jsx {
         source: &str,
         function: &str,
     ) -> Vec<super::Translator> {
-        if crate::deadcode::is_too_deep(source) {
+        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        if crate::nesting::unparsable(source, source_type.is_jsx()).is_some() {
             return Vec::new();
         }
         crate::deadcode::with_room(source, || translators_of(path, source, function))
@@ -413,9 +414,6 @@ mod jsx {
         attributes: &[String],
         ignore: &[regex::Regex],
     ) -> anyhow::Result<Vec<Candidate>> {
-        if crate::deadcode::is_too_deep(source) {
-            anyhow::bail!("cannot parse {}: it is nested too deeply", path.display());
-        }
         crate::deadcode::with_room(source, || candidates(path, source, attributes, ignore))
     }
 
@@ -427,9 +425,7 @@ mod jsx {
     ) -> anyhow::Result<Vec<Candidate>> {
         let allocator = Allocator::default();
         let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
-        if let Some(reason) =
-            crate::nesting::script_too_deep(source.as_bytes(), source_type.is_jsx())
-        {
+        if let Some(reason) = crate::nesting::unparsable(source, source_type.is_jsx()) {
             anyhow::bail!("{} is {reason}", path.display());
         }
         let parsed = Parser::new(&allocator, source, source_type).parse();
