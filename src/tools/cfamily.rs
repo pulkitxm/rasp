@@ -222,7 +222,7 @@ const REMOVED_ARG: &str = "--removed-arg";
 
 const ALIASES_OF_A_HEADER: &str = "-misc-unused-alias-decls";
 
-const MACROS_OF_A_HEADER: &str = "--extra-arg=-Wno-unused-macros";
+const MACROS_OF_A_HEADER: [&str; 2] = ["--extra-arg=-Xclang", "--extra-arg=-Wno-unused-macros"];
 
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 
@@ -1340,11 +1340,12 @@ impl Tidy<'_> {
             .position(|arg| arg.starts_with("--checks="))
             .map(|at| args.remove(at));
         let configured = config.is_some() || folder.as_deref().and_then(config_folder).is_some();
+        let chosen = configured || set.is_some();
         let checks = set.or_else(|| (!configured).then(|| format!("--checks={DEFAULT_CHECKS}")));
         let checks: Vec<String> = checks
             .into_iter()
             .chain(learned.crashed.iter().map(|check| format!("-{check}")))
-            .chain((configured && is_header(rel)).then(|| ALIASES_OF_A_HEADER.to_owned()))
+            .chain((chosen && is_header(rel)).then(|| ALIASES_OF_A_HEADER.to_owned()))
             .collect();
         if !checks.is_empty() {
             let checks = checks.join(",");
@@ -1385,7 +1386,7 @@ impl Tidy<'_> {
             );
         }
         if is_header(rel) {
-            args.push(MACROS_OF_A_HEADER.to_owned());
+            args.extend(MACROS_OF_A_HEADER.map(str::to_owned));
         }
         args.push(DRIVER.to_owned());
         let listed = self
