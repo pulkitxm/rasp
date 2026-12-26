@@ -139,7 +139,7 @@ fn governs(path: &Path) -> Option<Governs> {
             return other(Linter::ClangTidy);
         }
         "pom.xml" | "build.gradle" | "build.gradle.kts" => return other(Linter::Java),
-        ".tflint.hcl" | ".terraform.lock.hcl" => return other(Linter::Tflint),
+        ".tflint.hcl" | ".tflint.json" | ".terraform.lock.hcl" => return other(Linter::Tflint),
         "lychee.toml" | ".lycheeignore" => return other(Linter::Lychee),
         #[cfg(feature = "sql")]
         ".sqruff" | ".sqlfluff" | ".sqlfluffignore" | ".sqruffignore" => {
@@ -809,6 +809,14 @@ mod tests {
 
         fn lint(&self, changed: &[&str], removed: &[&str]) -> Vec<String> {
             self.shown(&self.after(changed, removed).lint)
+        }
+    }
+
+    #[test]
+    fn both_forms_of_a_tflint_config_reach_the_terraform_files() {
+        for config in [".tflint.hcl", ".tflint.json"] {
+            let project = project(&[(config, ""), ("main.tf", ""), ("a.sh", "")]);
+            assert_eq!(project.lint(&[config], &[]), ["main.tf"], "{config}");
         }
     }
 
