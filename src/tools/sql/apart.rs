@@ -44,6 +44,10 @@ mod native {
         path.as_os_str().encode_wide().collect()
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the function for Unix takes the units over"
+    )]
     pub(super) fn path(units: Vec<Unit>) -> PathBuf {
         OsString::from_wide(&units).into()
     }
@@ -144,6 +148,7 @@ pub(super) enum Reply {
     Fixed {
         text: String,
         later: Option<String>,
+        problems: usize,
     },
     Settled(Settled),
     Unparsed(String),

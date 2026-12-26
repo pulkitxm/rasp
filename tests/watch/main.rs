@@ -1,6 +1,11 @@
 mod random;
 #[cfg(unix)]
+#[path = "../support/running.rs"]
+mod running;
+#[cfg(unix)]
 mod unix;
+#[cfg(unix)]
+mod unseen_states;
 mod watching;
 
 use std::time::Duration;

@@ -50,22 +50,36 @@ pub(crate) fn managed(path: &Path) -> bool {
     managed_text(path).is_some()
 }
 
+pub(crate) fn managed_in(root: &Path) -> Vec<String> {
+    let folder = git::toplevel(root).and_then(|top| git::hooks_dir(&top));
+    let entries = folder.and_then(|folder| Ok(std::fs::read_dir(folder)?));
+    let mut found: Vec<String> = entries.map_or_default(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .filter(|entry| managed(&entry.path()))
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect()
+    });
+    found.sort_unstable();
+    found
+}
+
 fn managed_text(path: &Path) -> Option<String> {
     std::fs::read_to_string(path)
         .ok()
         .filter(|text| text.lines().any(|line| line == MARKER))
 }
 
+#[cfg(unix)]
 fn make_executable(path: &Path) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
-    }
-    #[cfg(not(unix))]
-    {
-        _ = path;
-    }
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on Unix")]
+const fn make_executable(_: &Path) -> Result<()> {
     Ok(())
 }
 

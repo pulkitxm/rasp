@@ -73,13 +73,27 @@ impl std::error::Error for Refusal {}
 struct Answer {
     message: String,
     edits: Vec<FileEdit>,
+    details: Vec<Details>,
     errors: Vec<Problem>,
+}
+
+#[derive(Deserialize)]
+struct Details {
+    path: PathBuf,
+    fixes: Vec<Applied>,
+}
+
+#[derive(Deserialize)]
+struct Applied {
+    occurrences: usize,
 }
 
 #[derive(Deserialize)]
 struct FileEdit {
     file: PathBuf,
     edits: Vec<Edit>,
+    #[serde(skip)]
+    problems: usize,
 }
 
 #[derive(Deserialize)]
@@ -186,7 +200,15 @@ impl Server {
 
     fn fixes<'a>(&mut self, included: impl Iterator<Item = &'a PathBuf>) -> Result<Vec<FileEdit>> {
         let included = serde_json::json!({ "included": included.collect::<Vec<_>>() });
-        Ok(self.ask("edit.bulkFixes", &included)?.edits)
+        let Answer {
+            mut edits, details, ..
+        } = self.ask("edit.bulkFixes", &included)?;
+        for edit in &mut edits {
+            let own = details.iter().filter(|details| details.path == edit.file);
+            let fixes = own.flat_map(|details| &details.fixes);
+            edit.problems = fixes.map(|fix| fix.occurrences).sum();
+        }
+        Ok(edits)
     }
 
     fn analyze<'a>(&mut self, roots: impl Iterator<Item = &'a PathBuf>) -> Result<()> {
@@ -232,6 +254,7 @@ impl Server {
 struct Text {
     before: String,
     now: String,
+    problems: usize,
 }
 
 impl Text {
@@ -240,7 +263,11 @@ impl Text {
             .strip_prefix(BYTE_ORDER_MARK)
             .unwrap_or(&before)
             .to_owned();
-        Self { before, now }
+        Self {
+            before,
+            now,
+            problems: 0,
+        }
     }
 
     fn has_parts(&self) -> bool {
@@ -431,10 +458,16 @@ impl Job<'_> {
                 known = Some(server.errors.clone());
             }
             let mut shown = BTreeSet::new();
-            for FileEdit { file, edits } in edits {
+            for FileEdit {
+                file,
+                edits,
+                problems,
+            } in edits
+            {
                 if let Some(text) = texts.get_mut(&file) {
                     text.now = edited(&text.now, &edits)
                         .with_context(|| format!("cannot fix {}", file.display()))?;
+                    text.problems += problems;
                     _ = shown.insert(file);
                 }
             }
@@ -600,6 +633,7 @@ impl Job<'_> {
         }
         fixed.save(corrections.texts.into_iter().map(|(path, text)| Corrected {
             path,
+            problems: text.problems,
             after: text.after().into_bytes(),
             before: text.before.into_bytes(),
         }));

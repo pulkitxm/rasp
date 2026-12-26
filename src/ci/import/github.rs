@@ -32,6 +32,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     });
     files.sort_unstable();
     let repository = repository(root);
+    let mut only_called = Vec::new();
     for name in files {
         let file = format!("{DIR}/{name}");
         let Some(text) = yaml::read(root, &file)? else {
@@ -39,7 +40,9 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         };
         let workflow = yaml::parse(&text, &file)?;
         if let Some(why) = not_ci(&workflow) {
-            if !why.is_empty() {
+            if why.is_empty() {
+                only_called.push(file);
+            } else {
                 found.leave_out(&file, "", why);
             }
             continue;
@@ -53,9 +56,16 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             inputs: typed_by_hand(&workflow),
             prefix: String::new(),
             depth: 0,
+            skipped: Vec::new(),
             found: &mut found,
         };
         reader.jobs()?;
+    }
+    for file in only_called {
+        if !found.called.contains(&file) {
+            let why = "runs only when another workflow calls it, and none that is imported does";
+            found.leave_out(&file, "", why);
+        }
     }
     for (names, jobs) in std::mem::take(&mut found.computed) {
         let verb = if jobs.len() == 1 { "gets" } else { "get" };
@@ -190,6 +200,7 @@ struct Reader<'a> {
     inputs: Values,
     prefix: String,
     depth: usize,
+    skipped: Vec<(String, String)>,
     found: &'a mut Found,
 }
 
@@ -267,6 +278,10 @@ struct Place<'a> {
     dir: Option<&'a str>,
     system: System,
     depth: usize,
+    given: &'a Values,
+    refused: Option<&'a str>,
+    may_fail: bool,
+    only_on: Option<(System, bool)>,
 }
 
 fn in_folder(folder: &str, file: &str) -> String {
@@ -278,11 +293,15 @@ fn in_folder(folder: &str, file: &str) -> String {
     }
 }
 
+fn of_the_repository(uses: &str) -> Option<&str> {
+    uses.strip_prefix("./").or_else(|| uses.strip_prefix("$/"))
+}
+
 fn gives_artifacts(root: &Root, steps: Option<&Yaml>, depth: usize) -> bool {
     let steps = steps.and_then(Yaml::as_sequence);
     steps.into_iter().flatten().any(|step| {
         let uses = yaml::text(step, "uses").unwrap_or_default();
-        let Some(folder) = uses.strip_prefix("./").filter(|_| depth < DEEPEST) else {
+        let Some(folder) = of_the_repository(&uses).filter(|_| depth < DEEPEST) else {
             return uses.contains("upload-artifact");
         };
         ["action.yml", "action.yaml"].iter().any(|file| {
@@ -407,6 +426,7 @@ impl Reader<'_> {
         let mut built: Vec<(Values, System, Job)> = Vec::new();
         let mut undecided = None;
         let mut refused = None;
+        let mut never: Option<Vec<(String, String)>> = None;
         for leg in &legs {
             let mut scope = self.scope();
             scope.matrix.clone_from(leg);
@@ -425,6 +445,12 @@ impl Reader<'_> {
             }
             let system = system(job.get("runs-on"), &scope);
             let mut leg_job = self.leg(&shown, job, &mut scope, system)?;
+            let skipped = std::mem::take(&mut self.skipped);
+            if let Some(never) = &mut never {
+                never.retain(|step| skipped.contains(step));
+            } else {
+                never = Some(skipped);
+            }
             leg_job.outside = outside(&services, job, &scope).or(leg_job.outside);
             built.push((leg.clone(), system, leg_job));
         }
@@ -433,6 +459,9 @@ impl Reader<'_> {
                 self.found.leave_out(&shown, "", only_if(&text));
             }
             return Ok(());
+        }
+        for (label, why) in never.unwrap_or_default() {
+            self.found.leave_out(&shown, label, why);
         }
         self.keep(&shown, id, job, built);
         Ok(())
@@ -556,6 +585,10 @@ impl Reader<'_> {
             dir: dir.as_deref(),
             system,
             depth: 0,
+            given: &Values::new(),
+            refused: None,
+            may_fail: false,
+            only_on: None,
         };
         let mut built = Built::default();
         self.steps(job.get("steps"), &place, &mut built)?;
@@ -597,10 +630,12 @@ impl Reader<'_> {
         self.without_powershell(shown, &mut built.steps);
         let is_empty = |step: &Step| commands::only_prepares(&step.run);
         if self.found.has_left_out(shown) && built.steps.iter().all(is_empty) {
-            for step in std::mem::take(&mut built.steps) {
+            let installs = built.installs.iter().map(|install| install.command.clone());
+            let steps = std::mem::take(&mut built.steps);
+            for label in installs.chain(steps.iter().map(Step::label)) {
                 self.found.leave_out(
                     shown,
-                    step.label(),
+                    label,
                     "only prepares for the steps that are left out",
                 );
             }
@@ -608,6 +643,9 @@ impl Reader<'_> {
         let settings = commands::settings(&env.known);
         for install in &mut built.installs {
             install.env.clone_from(&settings);
+            install
+                .env
+                .extend(commands::read_by_a_gemfile(self.root, install, &env.known));
         }
         let name = yaml::text(job, "name").and_then(|name| expr::fill(&name, scope).ok());
         Ok(Job {
@@ -675,7 +713,11 @@ impl Reader<'_> {
                     text.contains("needs.") && text.contains(".outputs.") && always_fails(&run);
                 match expr::condition(&text, scope).filter(|_| !is_a_verdict) {
                     Some(true) => {}
-                    Some(false) if text.contains("matrix.") || is_quiet => continue,
+                    Some(false) if is_quiet => continue,
+                    Some(false) if text.contains("matrix.") => {
+                        self.skipped.push((label, only_if(&text)));
+                        continue;
+                    }
                     None if only_on.is_some() => {}
                     None if is_quiet => continue,
                     never => {
@@ -699,6 +741,10 @@ impl Reader<'_> {
                 if only_on.is_some_and(|(system, wanted)| (system == place.system) != wanted) {
                     continue;
                 }
+                let place = &Place {
+                    only_on: only_on.or(place.only_on),
+                    ..*place
+                };
                 self.action(&uses, step, &label, place, built)?;
                 if let (Some(id), Some(version)) = (yaml::text(step, "id"), &built.toolchain) {
                     drop(
@@ -719,7 +765,7 @@ impl Reader<'_> {
                         self.push(found, &label, place, built);
                     }
                     Err(why) => {
-                        built.lost.add(&label, &run, &why);
+                        built.lost.add(&label, &run, &why, self.root);
                         self.found.leave_out(place.job, label, why);
                     }
                 }
@@ -730,21 +776,23 @@ impl Reader<'_> {
     }
 
     fn push(&mut self, mut step: Step, label: &str, place: &Place<'_>, built: &mut Built) {
+        let folder = self.root.join(step.dir.as_deref().unwrap_or_default());
         let (kept, dropped) = risk::without_installs(&step.run);
         for (line, why) in dropped {
-            built.lost.add(label, &line, &why);
+            built.lost.add(label, &line, &why, &folder);
             self.found.leave_out(place.job, label, why);
         }
         if kept.trim().is_empty() {
             return;
         }
         step.run = kept;
+        step.only_on = step.only_on.or(place.only_on);
         if let Some(why) = blocked(&step, place.env, self.root) {
             let runs_here = step
                 .only_on
                 .is_none_or(|(system, wanted)| (system == place.system) == wanted);
             if runs_here {
-                built.lost.add(label, &step.run, &why);
+                built.lost.add(label, &step.run, &why, &folder);
             }
             let others = commands::others_in(&step.run, &why);
             let why = if others.is_empty() {
@@ -799,8 +847,8 @@ impl Reader<'_> {
                 .and_then(|text| expr::fill(&text, scope).ok())
                 .map(|text| script::in_script(&text))
         };
-        if uses.starts_with("./") {
-            return self.composite(uses, step, label, place, built);
+        if let Some(folder) = of_the_repository(uses) {
+            return self.composite((uses, folder), step, label, place, built);
         }
         if uses.starts_with("actions/upload-artifact@") {
             let paths = with("path").unwrap_or_default();
@@ -835,10 +883,30 @@ impl Reader<'_> {
                 label,
                 "checks out another folder or repository; steps that use it need it in place",
             );
+            built
+                .lost
+                .checkout(label, &with("path").unwrap_or_default(), self.root);
             return Ok(());
         }
-        match actions::of(uses, &with) {
-            Action::Skip => {}
+        if is_checkout
+            && let Some(commit) =
+                actions::with(step, "ref").filter(|commit| !commit.contains("${{"))
+        {
+            self.found.note(format!(
+                "{} checks out {commit} on hosted CI; here it runs on the files you have",
+                place.job
+            ));
+        }
+        let action = match actions::of(uses, &with) {
+            Action::Prepare(tool, version, steps) => {
+                self.found
+                    .tool(tool, version.map(|version| one_line(&version)));
+                Action::Run(steps)
+            }
+            other => other,
+        };
+        match action {
+            Action::Skip | Action::Prepare(..) => {}
             Action::Tool(tool, version) => {
                 let version = version.map(|version| one_line(&version));
                 if tool == "rust" {
@@ -847,7 +915,7 @@ impl Reader<'_> {
                 self.found.tool(tool, version);
             }
             Action::Run(steps) => {
-                let (env, _) = match environment(step, scope) {
+                let (env, _) = match environment(step, place) {
                     Ok(found) => found,
                     Err(why) => {
                         self.found.leave_out(place.job, label, why);
@@ -858,7 +926,7 @@ impl Reader<'_> {
                     let found = Step {
                         id: yaml::text(step, "id"),
                         name: name(step, scope),
-                        may_fail: may_fail(step, scope),
+                        may_fail: may_fail(step, place),
                         env: env.clone(),
                         ..found
                     };
@@ -887,14 +955,14 @@ impl Reader<'_> {
 
     fn composite(
         &mut self,
-        uses: &str,
+        (uses, folder): (&str, &str),
         step: &Yaml,
         label: &str,
         place: &Place<'_>,
         built: &mut Built,
     ) -> Result<()> {
         let scope = place.scope;
-        let dir = uses.trim_start_matches("./").trim_end_matches('/');
+        let dir = folder.trim_start_matches("./").trim_end_matches('/');
         let mut action = None;
         for file in ["action.yml", "action.yaml"] {
             let shown = in_folder(dir, file);
@@ -918,16 +986,23 @@ impl Reader<'_> {
             );
             return Ok(());
         };
+        let (env, with_env, refused) = match environment(step, place) {
+            Ok((env, scope)) => (env, scope, None),
+            Err(why) => (Values::new(), scope.clone(), Some(why)),
+        };
         let inputs = action.as_ref().and_then(|action| action.get("inputs"));
         let scope = Scope {
             inputs: given(inputs, step.get("with"), scope),
-            ..scope.clone()
+            ..with_env
         };
         let place = Place {
             scope: &scope,
             shell: None,
             dir: None,
             depth: place.depth + 1,
+            given: &env,
+            refused: refused.as_deref(),
+            may_fail: may_fail(step, place),
             ..*place
         };
         self.steps(Some(steps), &place, built)
@@ -945,7 +1020,7 @@ impl Reader<'_> {
                 .leave_out(shown, "", "runs a whole workflow for each matrix entry");
             return Ok(());
         }
-        let file = uses.strip_prefix("./").filter(|_| self.depth < DEEPEST);
+        let file = of_the_repository(uses).filter(|_| self.depth < DEEPEST);
         let text = file
             .map(|file| yaml::read(self.root, file))
             .transpose()?
@@ -955,6 +1030,7 @@ impl Reader<'_> {
                 .leave_out(shown, "", format!("calls the workflow {uses}"));
             return Ok(());
         };
+        _ = self.found.called.insert(file.to_owned());
         let workflow = yaml::parse(&text, file)?;
         let call = workflow
             .get("on")
@@ -969,6 +1045,7 @@ impl Reader<'_> {
             inputs,
             prefix: format!("{shown}-"),
             depth: self.depth + 1,
+            skipped: Vec::new(),
             found: &mut *self.found,
         };
         let first = reader.found.jobs.len();
@@ -1168,9 +1245,12 @@ fn is_name(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-fn environment(step: &Yaml, scope: &Scope) -> Result<(Values, Scope), String> {
-    let mut scope = scope.clone();
-    let mut env = Values::new();
+fn environment(step: &Yaml, place: &Place<'_>) -> Result<(Values, Scope), String> {
+    if let Some(why) = place.refused {
+        return Err(why.to_owned());
+    }
+    let mut scope = place.scope.clone();
+    let mut env = place.given.clone();
     for (name, value) in yaml::entries(step.get("env")) {
         let Some(text) = yaml::scalar(value).filter(|_| is_name(&name)) else {
             continue;
@@ -1182,10 +1262,12 @@ fn environment(step: &Yaml, scope: &Scope) -> Result<(Values, Scope), String> {
     Ok((env, scope))
 }
 
-fn may_fail(step: &Yaml, scope: &Scope) -> bool {
-    step.get("continue-on-error")
-        .and_then(yaml::scalar)
-        .is_some_and(|text| expr::condition(&text, scope) == Some(true))
+fn may_fail(step: &Yaml, place: &Place<'_>) -> bool {
+    place.may_fail
+        || step
+            .get("continue-on-error")
+            .and_then(yaml::scalar)
+            .is_some_and(|text| expr::condition(&text, place.scope) == Some(true))
 }
 
 fn is_expanded(run: &str) -> bool {
@@ -1204,16 +1286,20 @@ fn is_expanded(run: &str) -> bool {
 }
 
 fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
-    let (env, scope) = environment(step, place.scope)?;
+    let (env, scope) = environment(step, place)?;
     let mut found = Step {
         run: String::new(),
         id: yaml::text(step, "id"),
-        may_fail: may_fail(step, place.scope),
+        may_fail: may_fail(step, place),
         env,
         ..Step::default()
     };
     let run = expr::fill(run, &scope).map_err(|expression| unknown(&expression))?;
-    let shell = yaml::text(step, "shell").or_else(|| place.shell.map(str::to_owned));
+    let shell = yaml::text(step, "shell")
+        .or_else(|| place.shell.map(str::to_owned))
+        .map(|shell| expr::fill(&shell, &scope).map_err(|expression| unknown(&expression)))
+        .transpose()?
+        .filter(|shell| !shell.trim().is_empty());
     match shell
         .as_deref()
         .map(|shell| shell.split_whitespace().next().unwrap_or_default())

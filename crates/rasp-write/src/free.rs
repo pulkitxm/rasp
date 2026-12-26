@@ -1,20 +1,19 @@
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::has_too_many_open_files;
 
 struct Patience {
-    longest: Duration,
-    once_spent: Duration,
-    is_spent: AtomicBool,
+    once_spent: u64,
+    left: AtomicU64,
 }
 
-const LONGEST: Duration = Duration::from_secs(10);
+const LONGEST: u64 = 10_000;
 const LONGEST_PAUSE: Duration = Duration::from_millis(100);
 
-static UNTIL_A_FILE_IS_FREE: Patience = Patience::new(LONGEST, Duration::from_secs(1));
-static UNTIL_A_PROGRAM_STARTS: Patience = Patience::new(LONGEST, Duration::ZERO);
+static UNTIL_A_FILE_IS_FREE: Patience = Patience::new(LONGEST, 1000);
+static UNTIL_A_PROGRAM_STARTS: Patience = Patience::new(LONGEST, 0);
 
 static WAITING: AtomicUsize = AtomicUsize::new(0);
 
@@ -43,11 +42,10 @@ pub(crate) fn let_the_waiting_go_first() {
 }
 
 impl Patience {
-    const fn new(longest: Duration, once_spent: Duration) -> Self {
+    const fn new(longest: u64, once_spent: u64) -> Self {
         Self {
-            longest,
             once_spent,
-            is_spent: AtomicBool::new(false),
+            left: AtomicU64::new(longest),
         }
     }
 
@@ -57,23 +55,30 @@ impl Patience {
         loop {
             match open() {
                 Err(error) if has_too_many_open_files(&error) => {
-                    let longest = if self.is_spent.load(Ordering::Relaxed) {
-                        self.once_spent
-                    } else {
-                        self.longest
-                    };
-                    let (started, _) =
-                        waits.get_or_insert_with(|| (Instant::now(), Waits::start()));
-                    if started.elapsed() >= longest {
-                        self.is_spent.store(true, Ordering::Relaxed);
+                    let left = self.left.load(Ordering::Relaxed);
+                    let (started, first, _) =
+                        waits.get_or_insert_with(|| (Instant::now(), left, Waits::start()));
+                    if started.elapsed() >= Duration::from_millis(left) {
+                        self.waited_in_vain(*first);
                         return Err(error);
                     }
                     std::thread::sleep(pause);
                     pause = LONGEST_PAUSE.min(pause * 2);
                 }
-                done => return done,
+                done => {
+                    if waits.is_some() {
+                        _ = self.left.fetch_max(self.once_spent, Ordering::Relaxed);
+                    }
+                    return done;
+                }
             }
         }
+    }
+
+    fn waited_in_vain(&self, left: u64) {
+        let less = self.once_spent.min(left.div_euclid(2));
+        let (is_set, is_not) = (Ordering::Relaxed, Ordering::Relaxed);
+        _ = self.left.compare_exchange(left, less, is_set, is_not);
     }
 }
 
@@ -83,6 +88,18 @@ pub fn once_a_file_is_free<T>(open: impl FnMut() -> io::Result<T>) -> io::Result
 
 pub fn once_a_program_can_start<T>(start: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     UNTIL_A_PROGRAM_STARTS.open(start)
+}
+
+pub fn refusal(error: &io::Error) -> Option<io::Error> {
+    let code = error.raw_os_error()?;
+    has_too_many_open_files(error).then(|| io::Error::from_raw_os_error(code))
+}
+
+pub fn refusal_in_walk(error: &ignore::Error) -> Option<io::Error> {
+    match error {
+        ignore::Error::Partial(errors) => errors.iter().find_map(refusal_in_walk),
+        error => error.io_error().and_then(refusal),
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -122,7 +139,7 @@ mod tests {
 
     #[test]
     fn files_that_never_get_free_are_waited_for_once() {
-        let patience = super::Patience::new(Duration::from_millis(200), Duration::ZERO);
+        let patience = super::Patience::new(200, 0);
         let waits = || {
             let mut tries = 0;
             let read = patience.open(|| -> io::Result<()> {
@@ -133,5 +150,45 @@ mod tests {
             tries > 1
         };
         assert_eq!([waits(), waits(), waits()], [true, false, false]);
+    }
+
+    #[test]
+    fn waits_for_files_that_never_get_free_do_not_add_up() {
+        let patience = super::Patience::new(200, 100);
+        let in_vain = || patience.open(|| -> io::Result<()> { Err(Errno::EMFILE.into()) });
+        let mut waited = 0;
+        for _ in 0..500 {
+            let started = Instant::now();
+            assert!(in_vain().is_err());
+            waited += usize::from(started.elapsed() >= Duration::from_millis(25));
+        }
+        assert!(waited < 100, "{waited} of 500 files were waited for");
+    }
+
+    #[test]
+    fn a_file_that_got_free_is_waited_for_again() {
+        let patience = super::Patience::new(20, 10);
+        for left in [10, 5] {
+            assert!(
+                patience
+                    .open(|| -> io::Result<()> { Err(Errno::EMFILE.into()) })
+                    .is_err()
+            );
+            assert_eq!(patience.left.load(super::Ordering::Relaxed), left);
+        }
+        let patience = super::Patience {
+            once_spent: 60_000,
+            left: 30_000.into(),
+        };
+        let mut is_first = true;
+        let read = patience.open(|| {
+            if std::mem::take(&mut is_first) {
+                Err(Errno::EMFILE.into())
+            } else {
+                Ok("text")
+            }
+        });
+        assert_eq!(read.unwrap(), "text");
+        assert_eq!(patience.left.load(super::Ordering::Relaxed), 60_000);
     }
 }

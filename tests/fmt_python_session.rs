@@ -263,6 +263,27 @@ fn a_file_that_the_layout_would_break_stays_as_written() {
 }
 
 #[test]
+fn a_block_of_markdown_that_the_formatter_would_break_stays_as_written() {
+    let code = "try:\n    pass\nexcept (A := B, C):\n    pass\n";
+    let lines: Vec<_> = code.lines().collect();
+    let session = format!(">>> {}\n", lines.join("\n... "));
+    let text = |tidy: &str| {
+        format!(
+            "# Blocks\n\n```python\n{code}```\n\n```pycon\n{session}```\n\n- item\n\n  ```py\n  {}\n  ```\n\n```pycon\n>>> print 1\n>>> {tidy}\n```\n\n```python\n{tidy}\n```\n",
+            lines.join("\n  ")
+        )
+    };
+    let place = project(&[
+        ("a.md", &text("x=1")),
+        ("ruff.toml", "target-version = \"py314\"\n"),
+    ]);
+    let output = rasp(place.path(), &["fmt"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let now = std::fs::read_to_string(place.path().join("a.md")).unwrap();
+    assert_eq!(now, text("x = 1"));
+}
+
+#[test]
 fn a_file_that_the_formatter_would_break_stays_as_written() {
     let reason = "The formatted text would not parse, so the source stays as written: ";
     for text in [

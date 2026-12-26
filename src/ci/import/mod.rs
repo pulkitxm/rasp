@@ -11,6 +11,7 @@ mod merge;
 mod places;
 mod rewrites;
 mod risk;
+mod runners;
 mod script;
 mod shell;
 mod targets;
@@ -82,7 +83,7 @@ pub(crate) struct ImportArgs {
         value_enum,
         value_delimiter = ',',
         value_name = "ORIGIN",
-        help = "Read only these: github, gitlab, make, just, task or npm; without it, the hosted CI files, or the task runner files when there are none"
+        help = "Read only these: github, gitlab, make, just, task or npm; without it, the hosted CI files, or the first task runner file that checks something when there are none"
     )]
     from: Vec<Origin>,
 }
@@ -125,6 +126,7 @@ struct Found {
     waits: BTreeMap<String, Vec<String>>,
     downloads: BTreeSet<(String, String)>,
     gives: BTreeSet<String>,
+    called: BTreeSet<String>,
 }
 
 impl Found {
@@ -481,6 +483,22 @@ fn keep_apart(found: &mut Found) {
     }
 }
 
+fn whole(command: &str) -> String {
+    let mut words = command.split_whitespace();
+    let mut kept = Vec::new();
+    while let Some(word) = words.next() {
+        match word {
+            "--only" | "--omit" | "--without" => _ = words.next(),
+            "--prod" | "--production" | "--no-dev" | "-P" => {}
+            _ if ["--only=", "--omit=", "--without="]
+                .iter()
+                .any(|flag| word.starts_with(flag)) => {}
+            _ => kept.push(word),
+        }
+    }
+    kept.join(" ")
+}
+
 fn one_install_per_folder(found: &mut Found) {
     let all: Vec<Install> = found
         .jobs
@@ -490,22 +508,38 @@ fn one_install_per_folder(found: &mut Found) {
         .collect();
     let mut notes = BTreeSet::new();
     for install in found.jobs.iter_mut().flat_map(|job| &mut job.installs) {
-        let simplest = all
-            .iter()
-            .filter(|other| other.family == install.family && other.dir == install.dir)
-            .min_by_key(|other| (other.command.split_whitespace().count(), &other.command));
+        let others = || {
+            all.iter()
+                .filter(|other| other.family == install.family && other.dir == install.dir)
+        };
+        let is_alone = others().all(|other| other.command == install.command);
+        let simplest = others()
+            .map(|other| Install {
+                command: if is_alone {
+                    other.command.clone()
+                } else {
+                    whole(&other.command)
+                },
+                ..other.clone()
+            })
+            .min_by_key(|other| {
+                (
+                    other.command.split_whitespace().count(),
+                    other.command.clone(),
+                )
+            });
         if let Some(simplest) = simplest
-            && simplest != install
+            && simplest != *install
         {
             if simplest.command == install.command {
-                install.clone_from(simplest);
+                *install = simplest;
                 continue;
             }
             _ = notes.insert(format!(
                 "`{}` and `{}` install into the same folder; every task uses `{}`",
                 install.command, simplest.command, simplest.command
             ));
-            install.clone_from(simplest);
+            *install = simplest;
         }
     }
     for note in notes {

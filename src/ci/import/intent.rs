@@ -46,7 +46,7 @@ pub(super) fn runs_a_release(name: &str, rest: &[String]) -> bool {
     let verb = verb.map_or("", String::as_str);
     let is_a_runner = match name {
         "go" => matches!(verb, "run" | "tool"),
-        "dart" | "dotnet" | "swift" | "bun" => verb == "run",
+        "dart" | "dotnet" | "swift" | "bun" | "mix" => verb == "run",
         "yarn" => matches!(verb, "run" | "node"),
         "zig" => verb == "build",
         "nx" | "turbo" | "moon" | "lerna" | "deno" | "xcrun" => true,

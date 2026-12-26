@@ -1,7 +1,7 @@
 mod commit_msg;
 pub(crate) mod config;
 pub(crate) mod git;
-mod install;
+pub(crate) mod install;
 mod migrate;
 pub(crate) mod run;
 mod unstaged;
@@ -54,7 +54,7 @@ pub(crate) enum HooksCommand {
     },
     #[command(about = "List configured hooks and whether they are installed")]
     List {
-        #[arg(long)]
+        #[arg(long, help = "Print the hooks as JSON")]
         json: bool,
     },
     #[command(

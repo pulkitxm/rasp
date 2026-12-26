@@ -619,6 +619,43 @@ workspaces = ["ui", "core"]
 }
 
 #[test]
+fn an_unknown_base_is_refused_also_when_the_task_is_cached() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "src/app.py", "x = 1\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "one"]);
+    drop(ok(root, &["run", "check"]));
+    let again = ok(root, &["run", "check"]);
+    assert!(again.contains("cached"), "{again}");
+    for args in [
+        &["run", "check", "--affected=nope"][..],
+        &["run", "ci", "--affected=nope"],
+        &["ci", "--affected=nope"],
+        &["plan", "check", "--affected=nope"],
+        &["plan", "check", "--affected=nope", "--json"],
+    ] {
+        let out = rasp(root, args);
+        let told = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {told}");
+        assert!(told.contains("nope"), "{args:?}: {told}");
+    }
+    drop(ok(root, &["run", "check", "--affected=HEAD"]));
+}
+
+#[test]
+fn a_tool_that_could_not_run_is_in_the_gitlab_report() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "web/app.js", "const a = 1;\nexport { a };\n");
+    write(root, ".oxlintrc.json", "{ \"rules\": \n");
+    let out = rasp(root, &["run", "lint", "--report", "gitlab=gl.json"]);
+    assert_ne!(out.status.code(), Some(0), "{}", text(&out.stdout));
+    let gitlab: Value = serde_json::from_str(&read(root, "gl.json")).unwrap();
+    assert!(!gitlab.as_array().unwrap().is_empty(), "{gitlab}");
+}
+
+#[test]
 fn init_writes_a_github_workflow() {
     let dir = repo();
     let root = dir.path();
@@ -1015,4 +1052,39 @@ fn the_action_gives_rasp_run_the_token_the_docs_promise() {
         with["app-private-key"].as_str(),
         Some("${{ secrets.app-private-key }}")
     );
+}
+
+#[test]
+fn a_tool_that_reads_the_whole_project_finds_no_file_of_the_cache() {
+    let dir = repo();
+    let root = dir.path();
+    let config = "[tasks.install]\nrun = \"git --version\"\ninputs = [\"in.txt\"]\ncreates = [\"made\"]\nsetup = true\n\n[tasks.build]\nrun = \"git --version\"\ndeps = [\"install\"]\ninputs = [\"in.txt\"]\noutputs = [\"dist/**\"]\n";
+    write(root, "rasp.toml", config);
+    write(root, "in.txt", "same\n");
+    write(root, "made/a", "a\n");
+    write(root, "dist/package.json", "{ }\n");
+    write(root, "dist/x/a.js", "a( )\n");
+    drop(ok(root, &["run", "build"]));
+    let mut open = vec![root.join(".rasp")];
+    let mut found = Vec::new();
+    while let Some(folder) = open.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                open.push(path);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    assert!(found.len() > 4, "{found:?}");
+    let is_read = |path: &&std::path::PathBuf| {
+        path.extension()
+            .is_some_and(|end| end == "json" || end == "js")
+    };
+    assert_eq!(found.iter().find(is_read), None);
+    std::fs::remove_dir_all(root.join("dist")).unwrap();
+    assert!(ok(root, &["run", "build"]).contains("2 cached"));
+    assert_eq!(read(root, "dist/x/a.js"), "a( )\n");
+    assert_eq!(read(root, "dist/package.json"), "{ }\n");
 }
