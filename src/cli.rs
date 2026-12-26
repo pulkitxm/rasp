@@ -69,13 +69,16 @@ enum Command {
     Check(CheckArgs),
     #[command(about = "List every rule with its default levels")]
     Rules {
-        #[arg(long)]
+        #[arg(long, help = "Print the rules as JSON")]
         json: bool,
     },
     #[command(about = "Explain one rule")]
-    Explain { rule: String },
+    Explain {
+        #[arg(help = "Rule id, such as trailing-whitespace")]
+        rule: String,
+    },
     #[command(
-        about = "Format files: Python through ruff format with full parity, everything else with the bundled formatters",
+        about = "Format files: Python through ruff format with full parity, other languages with built-in formatters and official tools",
         disable_help_flag = true
     )]
     Fmt {
@@ -83,7 +86,7 @@ enum Command {
         args: Vec<OsString>,
     },
     #[command(
-        about = "Lint files: Python through ruff check with full parity, JS and TS through oxlint",
+        about = "Lint files: Python through ruff check with full parity, JS and TS through oxlint, other languages with built-in linters and official tools",
         disable_help_flag = true
     )]
     Lint {
@@ -127,7 +130,7 @@ enum Command {
             value_delimiter = ',',
             num_args = 0..,
             value_name = "AGENT",
-            help = "Wire hooks, MCP and the rasp skill into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config directory exists"
+            help = "Wire hooks, MCP, the rasp skills and a section about `rasp ci` into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config directory exists"
         )]
         agents: Option<Vec<agents::setup::Target>>,
         #[arg(
@@ -265,7 +268,7 @@ enum CacheCommand {
     Stats {
         #[arg(long, help = "Report every repository, not just this one")]
         all: bool,
-        #[arg(long)]
+        #[arg(long, help = "Print the numbers as JSON")]
         json: bool,
     },
     #[command(about = "Delete cached task results and per-file results")]
@@ -4074,8 +4077,9 @@ fn explain(rule: &str) -> Result<ExitCode> {
     )?;
     writeln!(
         out,
-        "\nConfigure in rasp.toml:\n\n[rules]\n{} = \"error\"\n\nSuppress one line with a `rasp-ignore {}` comment.",
-        meta.id, meta.id
+        "\nConfigure in rasp.toml:\n\n[rules]\n{} = \"error\"\n\n{}",
+        meta.id,
+        meta.suppression()
     )?;
     crate::footer::say(format!("Explained {}", meta.id));
     Ok(ExitCode::SUCCESS)

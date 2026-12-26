@@ -234,10 +234,10 @@ impl Settings {
     }
 }
 
-pub(crate) fn verbatim_lines(markdown: &str, is_fragment: fn(&str) -> bool) -> Vec<Range<usize>> {
+pub(crate) fn verbatim_lines(markdown: &str, stays: &dyn Fn(&str) -> bool) -> Vec<Range<usize>> {
     let allocator = Allocator::default();
     oxc_formatter_markdown::parse_for_format(&allocator, markdown)
-        .map_or_default(|parsed| parsed.verbatim_lines(is_fragment))
+        .map_or_default(|parsed| parsed.verbatim_lines(stays))
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {

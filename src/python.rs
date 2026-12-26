@@ -385,6 +385,10 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
     found
 }
 
+const RANGE: &str = "Only format these lines of one file, both included, such as 10-20. With \
+                     columns, as in 10:1-20:5, Python stops right before the end, and other \
+                     languages format whole lines";
+
 fn command(mode: Mode) -> clap::Command {
     let base = Args::command().bin_name("rasp");
     match mode {
@@ -402,7 +406,7 @@ fn command(mode: Mode) -> clap::Command {
                 )
             })
             .mut_subcommand("format", |format| {
-                with_selection(format, "format")
+                with_ranges(with_selection(format, "format"))
                     .about(
                         "Format files in place: Python with ruff, other languages with \
                          rasp's engines and official tools",
@@ -449,32 +453,74 @@ fn command(mode: Mode) -> clap::Command {
                             .help("One of silent, error, warn, log or debug"),
                     )
             }),
-        Mode::Check => base.mut_subcommand("check", |check| {
-            with_selection(check, "lint")
-                .mut_arg("output_file", |arg| {
-                    arg.env(None::<&'static str>).help(
-                        "Write one report with every linter's findings to this file, in the \
-                         --output-format or --format you chose, and print only the summary",
-                    )
-                })
-                .about(
-                    "Lint files: Python with ruff, JavaScript and TypeScript with oxlint, \
-                     other languages with their official tools",
-                )
-                .arg(
-                    clap::Arg::new("rasp_explain")
-                        .long("explain")
-                        .value_name("RULE")
-                        .help("Explain one rule, such as F401, and exit"),
-                )
-                .arg(
-                    clap::Arg::new("rasp_online")
-                        .long("online")
-                        .action(clap::ArgAction::SetTrue)
-                        .help("Also check that web links in Markdown resolve, and let go vet and clippy download modules, crates and Go toolchains"),
-                )
-        }),
+        Mode::Check => base
+            .mut_arg("quiet", |arg| arg.help("Print only the number of problems"))
+            .mut_subcommand("check", lint_options),
     }
+}
+
+fn lint_options(check: clap::Command) -> clap::Command {
+    with_selection(check, "lint")
+        .mut_arg("output_file", |arg| {
+            arg.env(None::<&'static str>).help(
+                "Write one report with every linter's findings to this file, in the \
+                 --output-format or --format you chose, and print only the summary",
+            )
+        })
+        .mut_arg("output_format", |arg| {
+            arg.hide_env(true)
+                .help("Format of the findings; without it, rasp prints its own report")
+        })
+        .after_help(
+            "The options of oxlint, such as --max-warnings, -D and --tsconfig, work \
+             too. In a folder with only JavaScript or TypeScript files, \
+             `rasp lint --help` lists them.",
+        )
+        .about(
+            "Lint files: Python with ruff, JavaScript and TypeScript with oxlint, \
+             other languages with rasp's engines and official tools",
+        )
+        .arg(
+            clap::Arg::new("rasp_deny_warnings")
+                .long("deny-warnings")
+                .action(clap::ArgAction::SetTrue)
+                .help("Exit non-zero when warnings are found"),
+        )
+        .arg(
+            clap::Arg::new("rasp_explain")
+                .long("explain")
+                .value_name("RULE")
+                .help("Explain one rule, such as F401, and exit"),
+        )
+        .arg(
+            clap::Arg::new("rasp_online")
+                .long("online")
+                .action(clap::ArgAction::SetTrue)
+                .help(
+                    "Also check that web links in Markdown resolve, and let \
+                     go vet and clippy download modules, crates and Go toolchains",
+                ),
+        )
+}
+
+fn with_ranges(command: clap::Command) -> clap::Command {
+    command
+        .mut_arg("range", |arg| arg.help(RANGE).long_help(RANGE))
+        .arg(
+            clap::Arg::new("rasp_range_start")
+                .long("range-start")
+                .value_name("BYTE")
+                .help(
+                    "Only format from this byte offset, together with --range-end; a Python file \
+                     is formatted whole",
+                ),
+        )
+        .arg(
+            clap::Arg::new("rasp_range_end")
+                .long("range-end")
+                .value_name("BYTE")
+                .help("The byte offset where --range-start stops"),
+        )
 }
 
 fn with_selection(command: clap::Command, verb: &str) -> clap::Command {
@@ -721,7 +767,7 @@ impl Blocks {
         &self,
         path: &Path,
         text: &str,
-        verbatim_lines: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
+        verbatim_lines: impl FnOnce(&str, &dyn Fn(&str) -> bool) -> Vec<Range<usize>>,
     ) -> Result<Option<String>> {
         Ok(self
             .settings(path)?
@@ -784,14 +830,14 @@ fn formatted_blocks(
     path: &Path,
     text: &str,
     settings: &FormatterSettings,
-    verbatim_lines: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
+    verbatim_lines: impl FnOnce(&str, &dyn Fn(&str) -> bool) -> Vec<Range<usize>>,
 ) -> Option<String> {
     let format = |text: &str| match format_code_blocks(text, Some(path), settings) {
         MarkdownResult::Formatted(formatted) => Some(formatted),
         MarkdownResult::Unchanged => None,
     };
     let formatted = format(text)?;
-    let verbatim = verbatim_lines(text, is_fragment);
+    let verbatim = verbatim_lines(text, &|code| is_fragment(code) || breaks(code, format));
     if verbatim.is_empty() {
         return Some(formatted);
     }
@@ -810,6 +856,52 @@ pub(crate) fn blocks(user_args: &[OsString], overrides: &[String]) -> Result<Blo
 
 fn blocks_of(found: &ruff::Found<'_>) -> Blocks {
     BlocksFrom::Ruff(block_settings(found)).into()
+}
+
+fn breaks(code: &str, format: impl Fn(&str) -> Option<String>) -> bool {
+    let is_session = code.trim_start().starts_with(PROMPT);
+    let language = if is_session { "pycon" } else { "python" };
+    let fence = "~".repeat(code.matches('~').count() + 3);
+    let opening = format!("{fence}{language}\n");
+    let Some(formatted) = format(&format!("{opening}{code}{fence}\n")) else {
+        return false;
+    };
+    let block = formatted.strip_prefix(&opening);
+    let Some(block) = block.and_then(|block| block.strip_suffix(&format!("{fence}\n"))) else {
+        return true;
+    };
+    let parts = |code: &str| {
+        if is_session {
+            statements(code)
+        } else {
+            vec![code.to_owned()]
+        }
+    };
+    let parses = |code: &String| ruff_python_parser::parse_module(code).is_ok();
+    let before = parts(&ruff_python_trivia::textwrap::dedent(code));
+    let mut parts = before.iter().zip(parts(block));
+    parts.any(|(before, after)| parses(before) && !parses(&after))
+}
+
+const PROMPT: &str = ">>> ";
+
+fn statements(session: &str) -> Vec<String> {
+    let mut statements: Vec<String> = Vec::new();
+    let mut is_open = false;
+    for line in session.lines() {
+        if let Some(first) = line.strip_prefix(PROMPT) {
+            statements.push(format!("{first}\n"));
+            is_open = true;
+        } else if let Some(next) = line.strip_prefix("...").filter(|_| is_open) {
+            if let Some(statement) = statements.last_mut() {
+                statement.push_str(next.strip_prefix(' ').unwrap_or(next));
+                statement.push('\n');
+            }
+        } else {
+            is_open = false;
+        }
+    }
+    statements
 }
 
 fn is_python_info(info: &str) -> bool {

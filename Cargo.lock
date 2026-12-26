@@ -4883,6 +4883,7 @@ dependencies = [
  "ruff_workspace",
  "rustc-hash",
  "rustfix",
+ "rustix",
  "rustls",
  "rustls-native-certs",
  "schemars",
@@ -4988,6 +4989,7 @@ dependencies = [
  "ignore",
  "oxc-schemars",
  "oxc_diagnostics",
+ "rasp-write",
  "rustc-hash",
  "serde",
 ]
@@ -5370,6 +5372,7 @@ dependencies = [
 name = "rasp-write"
 version = "0.1.6"
 dependencies = [
+ "ignore",
  "nix 0.32.0",
  "rayon",
  "rustix",
