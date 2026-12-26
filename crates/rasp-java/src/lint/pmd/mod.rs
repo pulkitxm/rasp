@@ -184,7 +184,7 @@ pub const RULES: [&str; 122] = [
 
 pub fn check(path: &str, source: &str) -> Result<Vec<Violation>, SyntaxError> {
     let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-    let file = File::new(path, source)?;
+    let file = File::for_pmd(path, source)?;
     let mut found = Vec::new();
     for rule in GROUPS.iter().copied().flatten() {
         rule(&file, &mut found);

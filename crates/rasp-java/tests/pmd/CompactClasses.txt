@@ -1,0 +1,7 @@
+4 7 4 13 NoPackage 3 All classes, interfaces, enums and annotations must belong to a named package
+4 7 4 13 MissingStaticMethodInNonInstantiatableClass 3 Class cannot be instantiated and does not provide any static methods or fields
+4 7 4 13 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+8 13 8 18 UnnecessaryModifier 3 Unnecessary modifier 'static' on enum 'Color': nested enums are implicitly static
+14 16 14 21 UnusedLocalVariable 3 Avoid unused local variables such as 'names'.
+17 13 17 18 UnnecessaryModifier 3 Unnecessary modifier 'static' on enum 'Shape': nested enums are implicitly static
+21 7 21 11 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final

@@ -1,6 +1,6 @@
 use super::Finding;
 use super::pmd::types::{Cell, Types};
-use crate::ast::{Ast, Data, Id, Node};
+use crate::ast::{Ast, ClassKind, Data, Id, Node};
 use crate::lexer::lex;
 use crate::parser::parse_with;
 use crate::token::{Comment, Lexed, SyntaxError, Token, TokenKind};
@@ -13,6 +13,40 @@ const TAB_WIDTH: usize = 8;
 fn is_blank(c: char) -> bool {
     matches!(c, '\u{1c}'..='\u{1f}')
         || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
+}
+
+fn free_leading_classes(ast: &mut Ast<'_>, root: Id, comments: &[Comment]) {
+    let Data::CompilationUnit { types, .. } = &ast[root].data else {
+        return;
+    };
+    let [implicit] = types[..] else {
+        return;
+    };
+    let members = match &ast[implicit].data {
+        Data::Class(class) if class.kind == ClassKind::Implicit => class.members.clone(),
+        _ => return,
+    };
+    let is_member = |id: &Id| !matches!(ast[*id].data, Data::Class(_));
+    let Some(first) = members.iter().position(is_member) else {
+        return;
+    };
+    let doc = match &ast[members[first]].data {
+        Data::Method(method) => method.doc,
+        Data::Variable(variable) => variable.doc,
+        _ => None,
+    };
+    let doc = doc.and_then(|index| comments.get(index as usize));
+    let start = doc.map_or(ast[members[first]].start, |comment| comment.start);
+    let mut tops = members;
+    let rest = tops.split_off(first);
+    tops.push(implicit);
+    ast[implicit].start = start;
+    if let Data::Class(class) = &mut ast[implicit].data {
+        class.members = rest;
+    }
+    if let Data::CompilationUnit { types, .. } = &mut ast[root].data {
+        *types = tops;
+    }
 }
 
 #[derive(Debug)]
@@ -37,6 +71,17 @@ impl<'s> File<'s> {
     pub fn new(path: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
         let lexed = lex(source)?;
         let (ast, root) = parse_with(source, &lexed, true)?;
+        Ok(Self::with(path, source, lexed, (ast, root)))
+    }
+
+    pub fn for_pmd(path: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
+        let lexed = lex(source)?;
+        let (mut ast, root) = parse_with(source, &lexed, true)?;
+        free_leading_classes(&mut ast, root, &lexed.comments);
+        Ok(Self::with(path, source, lexed, (ast, root)))
+    }
+
+    fn with(path: &'s str, source: &'s str, lexed: Lexed, (ast, root): (Ast<'s>, Id)) -> Self {
         let mut parents = vec![None; ast.len()];
         let mut order = Vec::with_capacity(ast.len());
         ast.walk(root, &mut |id, parent| {
@@ -58,7 +103,7 @@ impl<'s> File<'s> {
             }
         }
         plain.push(is_plain);
-        Ok(Self {
+        Self {
             path,
             source,
             lexed,
@@ -73,7 +118,7 @@ impl<'s> File<'s> {
             types: Cell::default(),
             hiding: Rc::default(),
             tab_width: TAB_WIDTH,
-        })
+        }
     }
 
     pub fn types(&self) -> Types<'_, 's> {
