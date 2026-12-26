@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -384,6 +385,7 @@ fn blocking_rules(
         }
     }
     let link_lines = tag_lines(source, "link");
+    let base = elements(document, "base").find_map(|base| attr(&base, "href"));
     let mut blocking_bytes = 0;
     let mut first_line = None;
     let mut sheets = 0;
@@ -402,7 +404,7 @@ fn blocking_rules(
         let Some(href) = attr(&link, "href") else {
             continue;
         };
-        if let Some(size) = resolve(href) {
+        if let Some(size) = resolve(&based(base, href)) {
             blocking_bytes += size;
             sheets += 1;
             _ = first_line.get_or_insert_with(|| link_lines.get(index).copied().unwrap_or(1));
@@ -422,13 +424,25 @@ fn blocking_rules(
     }
 }
 
-fn local_target(site: &Path, mount: &str, page: &Path, reference: &str) -> Option<PathBuf> {
+fn elsewhere(reference: &str) -> bool {
     let lower = reference.to_ascii_lowercase();
-    if lower.starts_with("http:")
-        || lower.starts_with("https:")
-        || lower.starts_with("//")
-        || lower.starts_with("data:")
-    {
+    ["http:", "https:", "//", "data:"]
+        .iter()
+        .any(|start| lower.starts_with(start))
+}
+
+fn based<'a>(base: Option<&str>, reference: &'a str) -> Cow<'a, str> {
+    let folder = base
+        .map(str::trim)
+        .filter(|base| !elsewhere(base) && !elsewhere(reference) && !reference.starts_with('/'))
+        .and_then(|base| base.get(..=base.rfind('/')?));
+    folder.map_or(Cow::Borrowed(reference), |folder| {
+        Cow::Owned(format!("{folder}{reference}"))
+    })
+}
+
+fn local_target(site: &Path, mount: &str, page: &Path, reference: &str) -> Option<PathBuf> {
+    if elsewhere(reference) {
         return None;
     }
     let clean = reference.split(['?', '#']).next().unwrap_or_default();
@@ -629,6 +643,31 @@ mod tests {
         ] {
             assert_eq!(super::blocks_zoom(content), blocks, "{content}");
         }
+    }
+
+    #[test]
+    fn a_stylesheet_is_looked_for_below_the_base_of_the_page() {
+        let looked = |base: &str, href: &str| {
+            let html = format!(
+                "<head><base href=\"{base}\"><link rel=\"stylesheet\" href=\"{href}\"></head>"
+            );
+            let seen = std::cell::RefCell::new(Vec::new());
+            let found = audit_html("a/b.html", &html, &StaticConfig::default(), &|reference| {
+                seen.borrow_mut().push(reference.to_owned());
+                None
+            });
+            assert!(!found.iter().any(|d| d.rule == "render-blocking-css"));
+            seen.into_inner().join(" ")
+        };
+        assert_eq!(looked("/", "a.css"), "/a.css");
+        assert_eq!(looked("/app/index.html", "a.css"), "/app/a.css");
+        assert_eq!(looked("../", "a.css"), "../a.css");
+        assert_eq!(looked("/app/", "/a.css"), "/a.css");
+        assert_eq!(
+            looked("/app/", "https://x.test/a.css"),
+            "https://x.test/a.css"
+        );
+        assert_eq!(looked("https://x.test/", "a.css"), "a.css");
     }
 
     #[test]
