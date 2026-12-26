@@ -13,6 +13,7 @@ use super::merge::Effective;
 use crate::config::{Config, Tree};
 use crate::diagnostic::{Diagnostic, Severity};
 
+const TARGETS: std::ops::RangeInclusive<u32> = 7..=15;
 pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
     let mut ignored = effective.ignore_patterns.clone();
     for pattern in &project.files.exclude {
@@ -368,7 +369,70 @@ fn oxlint(
         .collect())
 }
 
-fn ruff_config(effective: &Effective) -> Result<String> {
+fn oldest_python(requires: &str) -> Option<u32> {
+    let compact: String = requires.chars().filter(|c| !c.is_whitespace()).collect();
+    compact
+        .split(',')
+        .filter(|part| !part.starts_with(['<', '!']))
+        .filter_map(|part| {
+            let version = part.trim_start_matches(|c: char| !c.is_ascii_digit());
+            let minor = version.strip_prefix("3.")?;
+            let digits = minor.trim_start_matches(|c: char| c.is_ascii_digit());
+            minor.strip_suffix(digits)?.parse().ok()
+        })
+        .max()
+        .map(|minor: u32| minor.max(*TARGETS.start()))
+        .filter(|minor| TARGETS.contains(minor))
+}
+
+fn target_in(dir: &Path) -> Option<String> {
+    let table = |name: &str| {
+        let text = crate::engine::read_text(dir.join(name)).ok()?;
+        text.parse::<toml::Table>().ok()
+    };
+    let target = |table: &toml::Table| {
+        let named = table.get("target-version")?.as_str()?;
+        let minor = named.strip_prefix("py3")?.parse().ok()?;
+        TARGETS.contains(&minor).then(|| named.to_owned())
+    };
+    let named = [".ruff.toml", "ruff.toml"]
+        .into_iter()
+        .find_map(|name| target(&table(name)?));
+    if named.is_some() {
+        return named;
+    }
+    let pyproject = table("pyproject.toml")?;
+    let own = pyproject
+        .get("tool")
+        .and_then(|tool| tool.get("ruff"))
+        .and_then(toml::Value::as_table)
+        .and_then(target);
+    own.or_else(|| {
+        let requires = pyproject.get("project")?.get("requires-python")?.as_str()?;
+        Some(format!("py3{}", oldest_python(requires)?))
+    })
+}
+
+fn by_target(root: &Path, files: &[PathBuf]) -> BTreeMap<Option<String>, Vec<PathBuf>> {
+    let mut known: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
+    let mut groups: BTreeMap<Option<String>, Vec<PathBuf>> = BTreeMap::new();
+    for file in files {
+        let target = file
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .find_map(|dir| {
+                known
+                    .entry(dir.to_path_buf())
+                    .or_insert_with(|| target_in(dir))
+                    .clone()
+            });
+        groups.entry(target).or_default().push(file.clone());
+    }
+    groups
+}
+
+fn ruff_config(effective: &Effective, target: Option<&str>) -> Result<String> {
     let Some(ruff) = &effective.ruff else {
         return Ok(String::new());
     };
@@ -385,19 +449,32 @@ fn ruff_config(effective: &Effective) -> Result<String> {
     drop(lint.insert("select".to_owned(), codes(&ruff.select)));
     drop(lint.insert("ignore".to_owned(), codes(&ruff.ignore)));
     drop(table.insert("lint".to_owned(), toml::Value::Table(lint)));
+    if let Some(target) = target {
+        _ = table
+            .entry("target-version")
+            .or_insert_with(|| target.into());
+    }
     Ok(toml::to_string(&table)?)
 }
 
 fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Diagnostic>> {
     let dir = tempfile::tempdir()?;
-    let config = dir.path().join("ruff.toml");
-    std::fs::write(&config, ruff_config(effective)?)?;
+    let mut runs = Vec::new();
+    for (at, (target, files)) in by_target(root, files).into_iter().enumerate() {
+        let config = dir.path().join(format!("{at}.toml"));
+        std::fs::write(&config, ruff_config(effective, target.as_deref())?)?;
+        runs.extend(
+            files
+                .chunks(256)
+                .map(|chunk| (config.clone(), chunk.to_vec())),
+        );
+    }
     let mut found = Vec::new();
-    for chunk in files.chunks(256) {
+    for (config, chunk) in &runs {
         let output = crate::child::rasp()?
             .arg("lint")
             .arg("--config")
-            .arg(&config)
+            .arg(config)
             .args(["--output-format", "json", "--exit-zero", "--no-cache"])
             .args(chunk.iter().map(|path| crate::engine::relative(root, path)))
             .current_dir(root)
@@ -487,6 +564,26 @@ mod tests {
             "react-hooks/exhaustive-deps"
         );
         assert_eq!(rule_id("oxlint/eslint/no-debugger"), "eslint/no-debugger");
+    }
+
+    #[test]
+    fn the_oldest_python_is_read_from_every_kind_of_requirement() {
+        for (requires, minor) in [
+            (">=3.8", Some(8)),
+            (">=3.8,<4", Some(8)),
+            (">= 3.10, < 3.13", Some(10)),
+            ("<4,>=3.9.1", Some(9)),
+            ("~=3.11", Some(11)),
+            ("==3.12.*", Some(12)),
+            (">=3.6", Some(7)),
+            (">=3.9,!=3.9.7", Some(9)),
+            ("<3.12", None),
+            (">=3", None),
+            (">=3.99", None),
+            ("", None),
+        ] {
+            assert_eq!(oldest_python(requires), minor, "{requires}");
+        }
     }
 
     #[test]

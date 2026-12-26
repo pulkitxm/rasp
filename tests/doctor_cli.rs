@@ -284,6 +284,25 @@ fn python_runs_through_ruff_with_report_only_codes_at_warn() {
 }
 
 #[test]
+fn python_advice_fits_the_oldest_python_that_each_package_supports() {
+    let app = "import datetime\nfrom typing import Optional\n\n\ndef at(value: Optional[int]) -> datetime.datetime:\n    return datetime.datetime.fromtimestamp(value or 0, datetime.timezone.utc)\n";
+    let manifest = |oldest: &str| {
+        format!("[project]\nname = \"shop\"\nversion = \"1\"\nrequires-python = \">={oldest}\"\n")
+    };
+    let (_dir, root) = project(&[
+        ("pyproject.toml", &manifest("3.8")),
+        ("shop/app.py", app),
+        ("new/pyproject.toml", &manifest("3.12")),
+        ("new/app.py", app),
+    ]);
+    let rules = rules(&report(&root, &[]));
+    for rule in ["ruff/UP017", "ruff/UP045"] {
+        assert!(rules.contains(&format!("new/app.py:{rule}")), "{rules:?}");
+        assert!(!rules.contains(&format!("shop/app.py:{rule}")), "{rules:?}");
+    }
+}
+
+#[test]
 fn swift_files_are_linted_with_the_doctor_config() {
     let (_dir, root) = project(&[
         ("Package.swift", "// swift-tools-version:5.9\n"),
