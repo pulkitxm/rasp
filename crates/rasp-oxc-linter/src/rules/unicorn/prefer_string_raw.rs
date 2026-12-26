@@ -1,7 +1,7 @@
 use oxc_allocator::{GetAddress, UnstableAddress};
 use oxc_ast::{
     AstKind,
-    ast::{JSXAttributeValue, PropertyKey, TSEnumMemberName, TSLiteral},
+    ast::{JSXAttributeValue, PropertyKey, StringLiteral, TSEnumMemberName, TSLiteral},
 };
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_macros::declare_oxc_lint;
@@ -187,6 +187,11 @@ impl Rule for PreferStringRaw {
             return;
         }
 
+        if takes_only_a_string_literal(parent_node.kind(), string_literal) {
+            ctx.diagnostic(prefer_string_raw(string_literal.span));
+            return;
+        }
+
         ctx.diagnostic_with_fix(prefer_string_raw(string_literal.span), |fixer| {
             let end = string_literal.span.start;
             let before = ctx.source_range(oxc_span::Span::new(0, end));
@@ -203,6 +208,27 @@ impl Rule for PreferStringRaw {
 
     fn should_run(&self, ctx: &crate::context::ContextHost) -> bool {
         !ctx.source_type().is_typescript_definition()
+    }
+}
+
+fn takes_only_a_string_literal(parent: AstKind, literal: &StringLiteral) -> bool {
+    let is_key = |key: &PropertyKey| matches!(key, PropertyKey::StaticStringLiteral(key) if key.span == literal.span);
+    match parent {
+        AstKind::ImportAttribute(_)
+        | AstKind::ImportSpecifier(_)
+        | AstKind::ExportSpecifier(_)
+        | AstKind::ExportAllDeclaration(_)
+        | AstKind::TSExternalModuleDeclaration(_)
+        | AstKind::TSExternalModuleReference(_)
+        | AstKind::TSImportType(_)
+        | AstKind::TSAsExpression(_)
+        | AstKind::TSTypeAssertion(_) => true,
+        AstKind::PropertyDefinition(member) => is_key(&member.key),
+        AstKind::MethodDefinition(member) => is_key(&member.key),
+        AstKind::AccessorProperty(member) => is_key(&member.key),
+        AstKind::BindingProperty(property) => is_key(&property.key),
+        AstKind::AssignmentTargetPropertyProperty(property) => is_key(&property.name),
+        _ => false,
     }
 }
 
@@ -325,6 +351,19 @@ fn test() {
             r#"const o = { "a\\b": String.raw`c\d`, [String.raw`a\b`]: String.raw`c\d` };"#,
         ),
         (r"const o = { blank: ' \\t' };", r"const o = { blank: String.raw` \t` };"),
+        (
+            r"import x from './x.json' with { type: 'a\\b' };",
+            r"import x from './x.json' with { type: 'a\\b' };",
+        ),
+        (r"import { 'a\\b' as x } from './x.js';", r"import { 'a\\b' as x } from './x.js';"),
+        (r"export { x as 'a\\b' };", r"export { x as 'a\\b' };"),
+        (r"export * as 'a\\b' from './x.js';", r"export * as 'a\\b' from './x.js';"),
+        (
+            r"class A { 'a\\b' = 'c\\d'; 'e\\f'() {} }",
+            r"class A { 'a\\b' = String.raw`c\d`; 'e\\f'() {} }",
+        ),
+        (r"const { 'a\\b': y } = x;", r"const { 'a\\b': y } = x;"),
+        (r"({ 'a\\b': y } = x);", r"({ 'a\\b': y } = x);"),
     ];
 
     Tester::new(PreferStringRaw::NAME, PreferStringRaw::PLUGIN, pass, fail)

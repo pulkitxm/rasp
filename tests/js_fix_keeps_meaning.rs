@@ -146,3 +146,20 @@ export class B {
         source
     );
 }
+
+#[test]
+fn a_string_where_no_template_may_stand_stays() {
+    let source = r"import x from './x.json' with { type: 'a\\b' };
+export { x as 'c\\d' };
+export class A {
+  'e\\f' = 1;
+  'g\\h'() {}
+}
+const { 'i\\j': y } = x;
+export { y };
+";
+    assert_eq!(
+        fixed_by("unicorn/prefer-string-raw", "a.mjs", source),
+        source
+    );
+}
