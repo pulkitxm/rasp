@@ -3080,3 +3080,40 @@ fn a_left_out_step_builds_when_its_package_script_does() {
         "{config}\n{said}"
     );
 }
+
+#[test]
+fn what_a_left_out_target_is_made_of_is_imported_on_its_own() {
+    let package = r#"{"name": "p", "scripts": {
+        "lint": "eslint .", "unit": "mocha", "test": "npm run lint && npm run test:unit && npm run test:types",
+        "test:ci": "npm run test:unit && npm run test:types", "test:unit": "mocha", "test:types": "grove check"
+    }}"#;
+    for (from, file, content) in [
+        ("npm", "package.json", package),
+        (
+            "make",
+            "Makefile",
+            "test-all: lint test-unit test-types\n\tgrove report\nlint:\n\teslint .\ntest-unit:\n\tmocha\ntest-types:\n\tgrove check\n",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, file, content);
+        let said = ok(root, &["ci", "import", "--from", from]);
+        let config = read(root, "rasp.toml");
+        for name in ["lint", "test"] {
+            assert!(
+                config.contains(&format!("{file}#{name}")),
+                "{name}: {config}\n{said}"
+            );
+        }
+        assert!(config.contains("[tasks.test-unit]"), "{config}\n{said}");
+        assert!(!config.contains("[tasks.test-types]"), "{config}");
+        assert!(said.contains("runs grove"), "{said}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = "ci: lint\nlint:\n\teslint .\nweb-test:\n\tmocha\nrun:\n\tnode .\n";
+    write(root, "Makefile", file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("may be checks: web-test;"), "{said}");
+}
