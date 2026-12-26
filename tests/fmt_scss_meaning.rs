@@ -88,3 +88,29 @@ fn a_line_comment_in_an_interpolation_swallows_no_code() {
 fn an_operation_in_a_map_argument_keeps_the_map_open() {
     assert_formats_to("input.scss", OPERATION_IN_A_MAP, OPERATION_IN_A_MAP);
 }
+
+#[test]
+fn a_sign_behind_a_glued_comment_stays_an_operator() {
+    assert_formats_to(
+        "input.scss",
+        "a {\n  b: 10px/* c */ -$a;\n  c: (10px/* c */ +$a);\n  d: 1px 10px/* c */ -($a + 1) 2px;\n  e: 10px/* c */ +5px;\n  f: 10px/* c */ -$a*2;\n}\n",
+        "a {\n  b: 10px /* c */ - $a;\n  c: (10px /* c */ + $a);\n  d: 1px 10px /* c */ - ($a + 1) 2px;\n  e: 10px /* c */ + 5px;\n  f: 10px /* c */ - $a * 2;\n}\n",
+    );
+    assert_formats_to(
+        "input.scss",
+        "a {\n  b: 10px// c\n    -$a;\n}\n",
+        "a {\n  b: 10px // c\n    - $a;\n}\n",
+    );
+    assert_formats_to(
+        "input.scss",
+        "a {\n  --b: 0/* c */ +3px;\n  --c: 0/* c */ -(1px);\n  --d: 0/* c */-3px;\n}\n",
+        "a {\n  --b: 0 /* c */ +3px;\n  --c: 0 /* c */ -(1px);\n  --d: 0 /* c */ -3px;\n}\n",
+    );
+    assert_formats_to(
+        "input.scss",
+        "$a: 3px;\na {\n  --b: #{10px/* c */-$a};\n  --c: x #{f((10px/* c */ -$a))};\n}\n",
+        "$a: 3px;\na {\n  --b: #{10px /* c */ - $a};\n  --c: x #{f((10px /* c */ - $a))};\n}\n",
+    );
+    let list = "a {\n  b: 10px /* c */ -5px;\n  c: 10px /* c */ -f($a);\n}\n";
+    assert_formats_to("input.scss", list, list);
+}

@@ -16,6 +16,7 @@
 mod comments;
 mod context;
 mod format;
+mod kept;
 mod mask;
 mod options;
 mod print;
@@ -27,5 +28,6 @@ pub use crate::{
         CssEmbeddedIn, CssRoot, ParsedCss, format, format_to_ir, format_with_session,
         parse_for_format,
     },
+    kept::{is_lost_sign, keeps_signs},
     options::{CssFormatOptions, CssVariant, QuoteStyle, TrailingCommas},
 };

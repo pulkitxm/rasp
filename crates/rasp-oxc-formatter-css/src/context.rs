@@ -19,6 +19,8 @@ pub struct CssFormatContext<'a> {
     in_icss_rule: std::cell::Cell<bool>,
     in_at_rule: std::cell::Cell<bool>,
     in_control_directive: std::cell::Cell<bool>,
+    open_interpolation: std::cell::Cell<Option<usize>>,
+    in_address: std::cell::Cell<bool>,
     /// What the part is embedded in (embedded entry point only);
     /// css-in-js gates the printer's placeholder handling.
     embedded_in: Option<CssEmbeddedIn>,
@@ -39,6 +41,8 @@ impl<'a> CssFormatContext<'a> {
             in_icss_rule: std::cell::Cell::new(false),
             in_at_rule: std::cell::Cell::new(false),
             in_control_directive: std::cell::Cell::new(false),
+            open_interpolation: std::cell::Cell::new(None),
+            in_address: std::cell::Cell::new(false),
             embedded_in,
         }
     }
@@ -58,6 +62,14 @@ impl<'a> CssFormatContext<'a> {
 
     pub fn in_less_detached(&self) -> &std::cell::Cell<bool> {
         &self.in_less_detached
+    }
+
+    pub fn open_interpolation(&self) -> &std::cell::Cell<Option<usize>> {
+        &self.open_interpolation
+    }
+
+    pub fn in_address(&self) -> &std::cell::Cell<bool> {
+        &self.in_address
     }
 
     pub fn in_icss_rule(&self) -> &std::cell::Cell<bool> {
