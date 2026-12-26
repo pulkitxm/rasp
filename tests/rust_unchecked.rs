@@ -2119,3 +2119,24 @@ fn a_finding_in_included_documentation_is_shown_with_its_crate() {
     .unwrap();
     assert_eq!(found(&["."]), [""; 0]);
 }
+
+#[test]
+fn a_file_that_generated_code_only_embeds_is_not_called_checked() {
+    let build = "fn main() {\n    let root = std::env::var(\"CARGO_MANIFEST_DIR\").unwrap();\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n    let file = std::path::Path::new(&root).join(\"exercises/one.rs\");\n    let name = file.to_str().unwrap().escape_default().to_string();\n    let text = [\"include_bytes ! (\\\"\", &name, \"\\\")\"].concat();\n    std::fs::write(std::path::Path::new(&out).join(\"made.rs\"), text).unwrap();\n}\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "")),
+        ("build.rs", build.to_owned()),
+        (
+            "src/lib.rs",
+            "pub static ONE: &[u8] = include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n"
+                .to_owned(),
+        ),
+        ("exercises/one.rs", GONE.to_owned()),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.rules, Vec::<String>::new());
+    assert_eq!(
+        report.skipped,
+        ["exercises/one.rs: only read as text by an include_str! or include_bytes!"]
+    );
+}
