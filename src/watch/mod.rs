@@ -261,6 +261,7 @@ struct Session<'a> {
     gate: Arc<Gate>,
     last_run: Option<Instant>,
     screen: Screen,
+    shown: (usize, usize),
 }
 
 pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
@@ -344,6 +345,7 @@ impl<'a> Session<'a> {
             gate: Arc::default(),
             last_run: None,
             screen: Screen::new(),
+            shown: (0, 0),
         })
     }
 
@@ -685,6 +687,13 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    fn counts(&self) -> (usize, usize) {
+        (
+            self.findings.remaining().len(),
+            self.findings.unchecked().len(),
+        )
+    }
+
     fn show_first(&mut self, difference: Difference, what: String, took: Duration) -> Result<()> {
         let summary = Summary {
             failures: difference.failures,
@@ -695,6 +704,7 @@ impl<'a> Session<'a> {
         };
         let line = self.screen.show(&summary, &self.findings)?;
         self.tree.has_printed(line);
+        self.shown = self.counts();
         Ok(())
     }
 
@@ -715,6 +725,7 @@ impl<'a> Session<'a> {
         };
         let line = self.screen.show(&summary, &self.findings)?;
         self.tree.has_printed(line);
+        self.shown = self.counts();
         Ok(())
     }
 
@@ -1041,7 +1052,7 @@ impl<'a> Session<'a> {
         } else {
             difference.changes_nothing()
         };
-        if says_nothing && !first {
+        if says_nothing && !first && self.shown == self.counts() {
             return Ok(());
         }
         if first {

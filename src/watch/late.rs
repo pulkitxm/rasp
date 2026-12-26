@@ -831,6 +831,10 @@ fn compare(world: &World, args: &WatchArgs, session: &Session<'_>) {
     faults.extend(extra.map(|found| format!("extra {found:?}")));
     let unchecked = session.findings.unchecked();
     faults.extend(unchecked.iter().map(|what| format!("not finished: {what}")));
+    let (shown, counts) = (session.shown, session.counts());
+    if shown != counts {
+        faults.push(format!("shows {shown:?} for {counts:?}"));
+    }
     lock(&world.state).faults.extend(faults);
 }
 
@@ -1280,6 +1284,22 @@ fn a_file_that_is_gone_for_a_moment_does_not_take_the_findings_of_others_along()
             tell(&["a.js", "b.js"]),
             tell(&["a.js"]),
         ]);
+}
+
+#[test]
+fn a_check_that_a_later_look_finishes_is_not_shown_as_unfinished() {
+    let files = [("sub/a.rb", "one")];
+    let mut script = Script::new(Engine::Lint, &files).at("after lint", vec![]);
+    for _ in 0..super::runs::MOST_TRIES {
+        script = script
+            .at("lint", vec![rename("sub", "other")])
+            .at("after lint", vec![rename("other", "sub")]);
+    }
+    script.then(vec![
+        save("sub/.rubocop.yml", "A: 1\n"),
+        tell(&["sub/.rubocop.yml"]),
+        tell(&["sub", "other"]),
+    ]);
 }
 
 #[test]

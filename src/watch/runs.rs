@@ -22,7 +22,7 @@ use crate::style::plural;
 
 const MOST_LINES_OF_AN_ERROR: usize = 3;
 const MOST_FILES_OF_A_NOTE: usize = 5;
-const MOST_TRIES: usize = 4;
+pub(super) const MOST_TRIES: usize = 4;
 const NO_SUCH_PATH: &[u8] = b"rasp: no such path ";
 const GO_SCRATCH: &str = "GOTMPDIR";
 
