@@ -326,3 +326,21 @@ fn piped_files_grep_and_loc_print_what_main_printed() {
         );
     }
 }
+
+#[test]
+fn files_counts_what_it_handed_to_a_program() {
+    let dir = fixture();
+    for args in [
+        &["files", "cart", "-x", "echo"][..],
+        &["files", "cart", "-j", "1", "-x", "echo"],
+        &["files", "cart", "-X", "echo"],
+        &["files", "cart", "-l"],
+    ] {
+        let output = in_terminal(dir.path(), args);
+        assert!(
+            last_line(&output).starts_with("Found 2 files in "),
+            "rasp {}\n{output}",
+            args.join(" ")
+        );
+    }
+}
