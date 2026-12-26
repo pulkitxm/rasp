@@ -181,6 +181,14 @@ impl Walk<'_> {
     }
 }
 
+fn is_of_raspignore(error: &ignore::Error) -> bool {
+    match error {
+        ignore::Error::Partial(errors) => errors.iter().any(is_of_raspignore),
+        ignore::Error::WithPath { path, err } => !err.is_io() && path.ends_with(RASPIGNORE),
+        _ => false,
+    }
+}
+
 fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignore {
     let mut builder = GitignoreBuilder::new(dir);
     let added = rasp_write::once_a_file_is_free(|| match builder.add(file) {
@@ -347,7 +355,12 @@ impl Inside<'_> {
             .into_iter()
             .any(has)
         {
-            self.walk.layer(dir, has, folder.layer.clone(), false).0
+            let (layer, errors) = self.walk.layer(dir, has, folder.layer.clone(), false);
+            let own = errors.iter().filter(|error| is_of_raspignore(error));
+            for error in own.filter(|_| !self.walk.is_quiet()) {
+                crate::skipped::walk_error(error);
+            }
+            layer
         } else {
             folder.layer.clone()
         };
