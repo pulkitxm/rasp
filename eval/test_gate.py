@@ -292,6 +292,15 @@ class JudgeTest(unittest.TestCase):
             )
             self.assertEqual(len(verdict["new"]), new, count)
 
+    def test_an_entry_with_too_low_a_count_is_not_called_outdated(self):
+        known = [{"repo": "a/a", **LOST, "count": 2, "issue": 7}]
+        lost = {**LOST, "count": 3, "detail": "3 lost: a.py:1"}
+        verdict = gate.judge([result("a/a", lost)], known, ["a/a"])
+        self.assertEqual((verdict["gone"], verdict["fewer"]), ([], []))
+        self.assertEqual(
+            [row["detail"] for row in verdict["new"]], ["3 lost: a.py:1 (2 are known)"]
+        )
+
     def test_an_entry_for_some_repos_names_the_ones_that_did_not_need_it(self):
         planned = ["a/a", "b/b", "c/c"]
         known = [{**LOST, "repos": planned, "reason": "read wrong before"}]

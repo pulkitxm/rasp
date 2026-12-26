@@ -186,6 +186,15 @@ def parts(known, name, failure):
     return split
 
 
+def exceeded(known, name, failure):
+    return [
+        (index, entry["count"])
+        for index, entry in enumerate(known)
+        if entry.get("count", math.inf) < failure.get("count", 0)
+        and matches({**entry, "count": math.inf}, name, failure, "", None)
+    ]
+
+
 def read_again(entry, failures):
     messages = [message for row in failures for message in row.get("messages", [])]
     return [
@@ -224,6 +233,7 @@ def unneeded(entry, rows, planned, stopped, ever_stopped):
 def judge(results, known, planned):
     swept = {result["name"]: result["failures"] for result in results}
     new, expected, used, most = [], [], {}, collections.Counter()
+    passed = set()
     for name in planned:
         failures = swept.get(
             name, [{"class": "no result", "command": "gate", "detail": "did not run"}]
@@ -234,10 +244,11 @@ def judge(results, known, planned):
             if index is not None:
                 used.setdefault(index, []).append(row)
                 most[index] = max(most[index], failure.get("count", 0))
-            if index is None or failure.get("count", 0) > known[index].get(
-                "count", math.inf
-            ):
-                new.append(row)
+            if index is None:
+                over = exceeded(known, name, failure)
+                passed |= {at for at, _ in over}
+                allowed = "".join(f" ({count} are known)" for _, count in over)
+                new.append({**row, "detail": f"{row.get('detail', '')}{allowed}"})
             else:
                 entry = known[index]
                 expected.append(
@@ -251,6 +262,7 @@ def judge(results, known, planned):
         "gone": [
             idle
             for index, entry in enumerate(known)
+            if index not in passed
             for idle in unneeded(entry, used.get(index, []), planned, *stopped)
         ],
         "fewer": [
