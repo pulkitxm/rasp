@@ -1078,7 +1078,11 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
 }
 
 pub(crate) fn skips_the_name(rel: &str) -> bool {
-    engine::skip_by_name(rel) && Kind::detect(rel) != Some(RUST)
+    name_skip(rel).is_some() && Kind::detect(rel) != Some(RUST)
+}
+
+fn name_skip(rel: &str) -> Option<&'static str> {
+    engine::name_skip(rel).or_else(|| crate::keep::is_a_lockfile(rel).then_some("lock file"))
 }
 
 pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
@@ -1497,7 +1501,7 @@ impl Unformattable {
 
 fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
     let missing = crate::tools::missing::formatter(path);
-    if let Some(reason) = engine::name_skip(rel)
+    if let Some(reason) = name_skip(rel)
         && (!asked || reason == "lock file" || Kind::detect(rel).is_some() || missing.is_some())
     {
         let known = asked || reason == "lock file" || Kind::detect(rel).is_some_and(Kind::native);

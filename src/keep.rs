@@ -582,6 +582,11 @@ const LOCK_NAMES: &[&str] = &[
     ".pnp.loader.mjs",
 ];
 
+pub(crate) fn is_a_lockfile(rel: &str) -> bool {
+    let name = rel_name(rel).to_ascii_lowercase();
+    matches!(name.rsplit_once('.'), Some((_, "lock" | "lockfile"))) || is_lock(&name)
+}
+
 fn is_lock(name: &str) -> bool {
     let mut known = crate::engine::SKIPPED_NAMES.iter().chain(LOCK_NAMES);
     let is_pylock = || {
