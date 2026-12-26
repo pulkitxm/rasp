@@ -92,6 +92,12 @@ fn many_signed_numbers_on_one_line_format_in_linear_time() {
 }
 
 #[test]
+fn many_lines_of_c_comments_format_in_linear_time() {
+    let lines = repeated(60_000, |at| format!("// c{at}\n"));
+    assert_formats_in_time("comments.c", &format!("{lines}int a;\n"));
+}
+
+#[test]
 fn unclosed_brackets_of_styles_are_named_at_once() {
     for (name, unit) in [
         ("values.scss", "a{b:-"),
