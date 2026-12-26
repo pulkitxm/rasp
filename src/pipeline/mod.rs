@@ -1368,7 +1368,7 @@ pub(crate) fn list() -> Result<ExitCode> {
         writeln!(
             out,
             "  {:16} {}",
-            visible(&name),
+            visible(name),
             style.dim(&visible(&detail))
         )?;
     }
