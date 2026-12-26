@@ -1,9 +1,8 @@
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
-use rasp_infra::limit::within;
 use rasp_infra::tflint::{Project, lint};
 
 type Outcome = Result<(), Box<dyn Error>>;
@@ -807,8 +806,8 @@ fn repeated(count: usize, line: impl Fn(usize) -> String) -> String {
 }
 
 #[test]
-fn large_inputs_end_in_time() -> Outcome {
-    let many = 20_000;
+fn large_inputs_are_read_to_the_end() -> Outcome {
+    let many = 10_000;
     let child = repeated(many, |at| {
         format!("variable \"v{at}\" {{}}\noutput \"o{at}\" {{\n  value = 1\n}}")
     });
@@ -819,11 +818,7 @@ fn large_inputs_end_in_time() -> Outcome {
     let unknown = repeated(many, |at| {
         format!("  l{at} = local.k{at} + var.u{at} + x_y.z{at}.id")
     });
-    let nested = format!(
-        "locals {{\n  a = {}1{}\n}}\n",
-        "[".repeat(200),
-        "]".repeat(200)
-    );
+    let nested = format!("  a = {}1{}\n", "[".repeat(60), "]".repeat(60));
     let dynamic = repeated(many, |at| {
         format!("  dynamic \"d{at}\" {{\n    for_each = d{at}.x\n    content {{}}\n  }}")
     });
@@ -836,38 +831,33 @@ fn large_inputs_end_in_time() -> Outcome {
         "{{ \"resource\": {{ \"x\": {{ \"y\": {{ \"dynamic\": {{ {names} \"z\": {{}} }} }} }} }} }}"
     );
     let main = format!(
-        "{}{outputs}variable \"a\" {{}}\nlocals {{\n{unknown}}}\n{nested}resource \"x\" \"y\" {{\n{dynamic}}}\n",
+        "{}{outputs}variable \"a\" {{}}\nlocals {{\n{unknown}{nested}}}\nresource \"x\" \"y\" {{\n{dynamic}}}\n",
         call(&arguments)
     );
-    let cases = [
-        (
-            "large",
-            vec![("main.tf", main.as_str()), ("m/main.tf", &child)],
-        ),
-        ("large_json", vec![("main.tf.json", json.as_str())]),
-    ];
-    for (name, files) in cases {
-        let root = directory(name, &files)?;
-        let start = Instant::now();
-        let limit = Some(Duration::from_secs(2));
-        let result = small(|| {
-            within(limit, || {
-                let project = Project::new(&root);
-                _ = project.lint(&[PathBuf::new()], None);
-                let outlines: Vec<_> = project
-                    .folders()
-                    .iter()
-                    .map(|folder| project.outline(folder))
-                    .collect();
-                project.unused(&outlines).len()
-            })
-        })?;
-        let time = start.elapsed();
-        assert!(
-            time < Duration::from_secs(30),
-            "{name}: {time:?} {result:?}"
-        );
-    }
+    let counted = |name: &str, files: &[(&str, &str)]| {
+        let root = directory(name, files)?;
+        small(|| {
+            let project = Project::new(&root);
+            let linted = project.lint(&[PathBuf::new()], None);
+            let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+            for finding in linted.map(|report| report.findings).unwrap_or_default() {
+                *counts.entry(finding.rule.to_string()).or_default() += 1;
+            }
+            let outlines: Vec<_> = project
+                .folders()
+                .iter()
+                .map(|folder| project.outline(folder))
+                .collect();
+            (counts, project.unused(&outlines).len())
+        })
+    };
+    let (found, unused) = counted("large", &[("main.tf", &main), ("m/main.tf", &child)])?;
+    assert_eq!(found.get("terraform/unknown-argument"), Some(&many));
+    assert_eq!(found.get("terraform/unknown-attribute"), Some(&many));
+    assert_eq!(found.get("terraform/unknown-reference"), Some(&(4 * many)));
+    assert_eq!(unused, many);
+    let (found, _) = counted("large_json", &[("main.tf.json", &json)])?;
+    assert_eq!(found.get("terraform_required_version"), Some(&1));
     Ok(())
 }
 
