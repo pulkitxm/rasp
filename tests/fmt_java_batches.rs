@@ -41,7 +41,16 @@ fn many_files_are_split_over_the_cores_and_a_broken_one_is_named_alone() {
     let said = said(&output);
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(said.contains("Broken.java"), "{said}");
-    assert!(!said.contains("C1.java"), "{said}");
+    let failed: Vec<&str> = said
+        .lines()
+        .filter(|line| line.starts_with("failed "))
+        .collect();
+    assert_eq!(failed.len(), 1, "{said}");
+    assert!(
+        failed[0].starts_with("failed with space/Broken.java"),
+        "{said}"
+    );
+    assert!(said.contains("formatted 200 files, 1 file could"), "{said}");
     for name in &names {
         let want = if name == "Broken.java" {
             broken

@@ -578,12 +578,7 @@ fn a_fix_of_clippy_is_still_counted_beside_one_that_failed() {
     assert_eq!(project.read("bad/src/lib.rs"), source);
     let summary = &json(&output)["summary"];
     assert_eq!(summary["filesFixed"], 1, "{}", text(&output));
-    assert_eq!(
-        summary["fixesApplied"],
-        serde_json::Value::Null,
-        "{}",
-        text(&output)
-    );
+    assert_eq!(summary["fixesApplied"], 1, "{}", text(&output));
 }
 
 fn piped(project: &Project, arguments: &[&str], crashes: &str, input: &str) -> Output {

@@ -435,7 +435,7 @@ fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
     let (_dir, root) = project(&files);
     let output = rasp(&root, &["lint", "--output-format", "json"]);
     let text = printed(&output);
-    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let found = |path: &str, message: &str| {
         report["diagnostics"].as_array().unwrap().iter().any(|one| {
@@ -446,7 +446,7 @@ fn lint_reports_scripts_that_are_nested_too_deep_and_lints_the_rest() {
         })
     };
     for (file, _) in &deep {
-        let message = "nested more than 20000 levels deep, too deep to lint";
+        let message = "it is nested too deeply, more than 1000 levels deep, too deep to lint";
         assert!(found(file, message), "{file}: {text}");
     }
     assert!(found("flat.js", "debugger"), "{text}");
