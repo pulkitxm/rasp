@@ -91,6 +91,7 @@ fn drain(receiver: &mpsc::Receiver<Vec<u8>>, bytes: &mut Vec<u8>, quiet: Duratio
 }
 
 fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Result<Captured> {
+    let program = command.get_program().to_owned();
     let own = ends_what_it_started
         .then(|| crate::child::in_own_session(&command))
         .flatten();
@@ -102,7 +103,8 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
         .stdin(std::process::Stdio::null())
         .stdout(writer.try_clone()?)
         .stderr(writer);
-    let mut child = Session::start(&mut command, is_own).context("cannot start the task")?;
+    let mut child = Session::start(&mut command, is_own)
+        .with_context(|| format!("cannot start the task with {}", program.display()))?;
     drop(command);
     let (sender, receiver) = mpsc::channel::<Vec<u8>>();
     drop(std::thread::spawn(move || {

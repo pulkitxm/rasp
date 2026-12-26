@@ -160,3 +160,22 @@ fn init_without_a_network_gives_a_short_list_of_what_is_missing() {
         "{said}"
     );
 }
+
+#[test]
+fn a_task_names_the_shell_that_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let project = root.join("project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    fs::write(
+        project.join("rasp.toml"),
+        "[tasks.say]\nrun = \"echo hi\"\n",
+    )
+    .unwrap();
+    let (output, said) = rasp(root, &["run", "say"], &[("PATH", root.join("nothing"))]);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("cannot start the task with sh: No such file"),
+        "{said}"
+    );
+}
