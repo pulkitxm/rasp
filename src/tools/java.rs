@@ -1967,8 +1967,7 @@ mod tests {
             .map(|at| folder.join(format!("Class{at}.java")))
             .collect();
         let batches = super::batches(root, &files.iter().collect::<Vec<_>>());
-        let names: Vec<&String> = batches.iter().flatten().collect();
-        assert_eq!(names.len(), files.len());
+        assert_eq!(batches.iter().flatten().count(), files.len());
         for batch in &batches {
             let bytes: usize = batch.iter().map(|name| name.len() + 1).sum();
             assert!(batch.len() <= 256, "{}", batch.len());
