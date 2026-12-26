@@ -126,6 +126,65 @@ fn a_locale_without_messages_has_no_key_with_its_name() {
 }
 
 #[test]
+fn rails_plural_forms_follow_the_language() {
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        (
+            "config/locales/en.yml",
+            "en:\n  posts:\n    zero: No posts\n    one: One post\n    other: \"%{count} posts\"\n",
+        ),
+        (
+            "config/locales/ja.yml",
+            "ja:\n  posts:\n    other: \"%{count} 件\"\n",
+        ),
+        (
+            "config/locales/ru.yml",
+            "ru:\n  posts:\n    one: \"%{count} пост\"\n    few: \"%{count} поста\"\n    many: \"%{count} постов\"\n    other: \"%{count} поста\"\n",
+        ),
+        (
+            "config/locales/pl.yml",
+            "pl:\n  posts:\n    one: Wpis\n    few: \"%{count} wpisy\"\n    other: \"%{count} wpisu\"\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(
+        of(&found, "missing-key"),
+        ["config/locales/pl.yml:1 pl is missing plural key `posts.many` required by pl"],
+        "{found:?}"
+    );
+    assert_eq!(of(&found, "extra-key"), Vec::<String>::new(), "{found:?}");
+}
+
+#[test]
+fn a_form_for_one_number_may_leave_the_count_out() {
+    let folder = project(&[
+        ("package.json", I18NEXT),
+        (
+            "locales/en.json",
+            "{\"file_one\": \"{{count}} file\", \"file_other\": \"{{count}} files\"}",
+        ),
+        (
+            "locales/de.json",
+            "{\"file_zero\": \"keine Datei\", \"file_one\": \"eine Datei\", \"file_other\": \"{{count}} Dateien\"}",
+        ),
+        (
+            "locales/ru.json",
+            "{\"file_one\": \"один файл\", \"file_few\": \"{{count}} файла\", \"file_many\": \"{{count}} файлов\", \"file_other\": \"файла\"}",
+        ),
+    ]);
+    let found = check(folder.path());
+    let mismatches = of(&found, "placeholder-mismatch");
+    assert_eq!(mismatches.len(), 2, "{found:?}");
+    assert!(mismatches[0].contains("`file_one`"), "{found:?}");
+    assert!(mismatches[1].contains("`file_other`"), "{found:?}");
+    assert_eq!(
+        of(&found, "plural-forms"),
+        Vec::<String>::new(),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn each_framework_reads_its_own_syntax() {
     let i18next = project(&[
         ("package.json", "{}"),

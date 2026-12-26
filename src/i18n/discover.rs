@@ -89,6 +89,10 @@ impl Bundle {
         }
     }
 
+    pub(crate) fn has_nested_plurals(&self) -> bool {
+        self.kind == Kind::Yaml && matches!(self.framework, None | Some("rails"))
+    }
+
     pub(crate) fn expected_path(&self, locale: &str, namespace: &str) -> String {
         let locale = if self.kind == Kind::Android {
             android_qualifier(locale)

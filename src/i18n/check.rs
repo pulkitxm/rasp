@@ -538,12 +538,77 @@ fn plural_suffix(key: &str) -> Option<(&str, &str)> {
     Some((base, category))
 }
 
-fn plural_groups(keys: &BTreeSet<&str>) -> BTreeSet<String> {
-    keys.iter()
-        .filter_map(|k| plural_suffix(k))
-        .filter(|(base, category)| *category == "other" && !base.is_empty())
-        .map(|(base, _)| base.to_owned())
-        .collect()
+#[derive(Debug, Default)]
+pub(crate) struct Plurals<'a> {
+    suffixed: BTreeSet<&'a str>,
+    nested: BTreeSet<&'a str>,
+    separator: &'a str,
+}
+
+pub(crate) struct Form<'a> {
+    pub(crate) category: &'a str,
+    is_nested: bool,
+}
+
+impl<'a> Plurals<'a> {
+    pub(crate) fn of(bundle: &Bundle, source: &'a Namespace, separator: &'a str) -> Self {
+        let keys = || source.entries.keys().map(String::as_str);
+        let other = |(base, category): &(&str, &str)| *category == "other" && !base.is_empty();
+        let mut nested: BTreeSet<&str> = BTreeSet::new();
+        if bundle.has_nested_plurals() {
+            nested = keys()
+                .filter_map(|key| key.rsplit_once(separator))
+                .filter(other)
+                .map(|(base, _)| base)
+                .collect();
+            for key in keys() {
+                let parents = key
+                    .match_indices(separator)
+                    .filter_map(|(at, _)| Some((key.get(..at)?, key.get(at + separator.len()..)?)));
+                for (base, name) in parents {
+                    if !plural::is_category(name) {
+                        _ = nested.remove(base);
+                    }
+                }
+            }
+        }
+        let suffixed = keys().filter_map(plural_suffix).filter(other);
+        Self {
+            suffixed: suffixed.map(|(base, _)| base).collect(),
+            nested,
+            separator,
+        }
+    }
+
+    pub(crate) fn form<'k>(&self, key: &'k str) -> Option<Form<'k>> {
+        let suffixed = plural_suffix(key).filter(|(base, _)| self.suffixed.contains(base));
+        let nested = || {
+            key.rsplit_once(self.separator)
+                .filter(|(base, name)| self.nested.contains(base) && plural::is_category(name))
+        };
+        let is_nested = suffixed.is_none();
+        let (_, category) = suffixed.or_else(nested)?;
+        Some(Form {
+            category,
+            is_nested,
+        })
+    }
+
+    pub(crate) fn required(&self, locale: &str) -> Vec<(String, String)> {
+        let suffixed = self.suffixed.iter().flat_map(|base| {
+            let names = plural::categories(locale).iter();
+            names.map(move |name| (format!("{base}_{name}"), format!("{base}_other")))
+        });
+        let separator = self.separator;
+        let nested = self.nested.iter().flat_map(|base| {
+            let names = plural::rails_categories(locale).into_iter();
+            names.map(move |name| {
+                let key = |name: &str| format!("{base}{separator}{name}");
+                (key(name), key("other"))
+            })
+        });
+        suffixed.chain(nested).collect()
+    }
 }
 
 struct Checker<'a> {
@@ -676,6 +741,11 @@ pub(crate) struct Reading<'a> {
     pub(crate) untranslated_ok: bool,
     pub(crate) same_language: bool,
     pub(crate) syntax: Syntax,
+    pub(crate) category: Option<&'a str>,
+}
+
+fn without_count(names: &mut Vec<String>) {
+    names.retain(|name| !matches!(name.as_str(), "`{count}`" | "`{{count}}`"));
 }
 
 #[expect(
@@ -774,8 +844,16 @@ pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>)
             *count = 1;
         }
     }
-    let (missing, _) = diff(&needed.0, &tgt.placeholders);
-    let (_, extra) = diff(&src.placeholders, &tgt.placeholders);
+    let (mut missing, _) = diff(&needed.0, &tgt.placeholders);
+    let (_, mut extra) = diff(&src.placeholders, &tgt.placeholders);
+    if let Some(category) = reading.category {
+        without_count(&mut extra);
+        if matches!(category, "zero" | "two")
+            || category == "one" && plural::one_is_only_for_one(locale)
+        {
+            without_count(&mut missing);
+        }
+    }
     if !missing.is_empty() || !extra.is_empty() {
         let mut parts = Vec::new();
         if !missing.is_empty() {
@@ -1083,8 +1161,7 @@ fn check_bundle(
             .locales
             .get(&bundle.source)
             .is_some_and(|n| n.contains_key(namespace));
-        let keys: BTreeSet<&str> = source.entries.keys().map(String::as_str).collect();
-        let groups = plural_groups(&keys);
+        let plurals = Plurals::of(&bundle.bundle, &source, config.separator());
         let levels = sink.levels;
         if has_source_file {
             let found: Vec<Vec<Pending>> = source
@@ -1111,7 +1188,7 @@ fn check_bundle(
                     &Scope {
                         namespace,
                         source: &source,
-                        groups: &groups,
+                        plurals: &plurals,
                         has_source_file,
                     },
                     target,
@@ -1168,7 +1245,7 @@ fn check_source_entry(
 struct Scope<'s> {
     namespace: &'s str,
     source: &'s Namespace,
-    groups: &'s BTreeSet<String>,
+    plurals: &'s Plurals<'s>,
     has_source_file: bool,
 }
 
@@ -1188,7 +1265,7 @@ fn check_target(
     let Scope {
         namespace,
         source,
-        groups,
+        plurals,
         has_source_file,
     } = *scope;
     let locale = LoadedBundle::plural_locale(target, config).to_owned();
@@ -1217,18 +1294,9 @@ fn check_target(
         return;
     };
     let target_rel = translated.files.first().map_or_default(|(r, _)| r.clone());
-    let required: BTreeSet<String> = groups
-        .iter()
-        .flat_map(|base| {
-            plural::categories(&locale)
-                .iter()
-                .map(move |c| format!("{base}_{c}"))
-        })
-        .collect();
-    let plural_member =
-        |key: &str| plural_suffix(key).is_some_and(|(base, _)| groups.contains(base));
+    let required: BTreeMap<String, String> = plurals.required(&locale).into_iter().collect();
     for (key, located) in &source.entries {
-        if plural_member(key) {
+        if plurals.form(key).is_some() {
             continue;
         }
         tally.0 += 1;
@@ -1271,12 +1339,13 @@ fn check_target(
                     untranslated_ok: false,
                     same_language: false,
                     syntax: bundle.bundle.syntax(),
+                    category: None,
                 };
                 compare_entry(bundle, checker, sink, key, located, t, reading);
             }
         }
     }
-    for key in &required {
+    for (key, other) in &required {
         tally.0 += 1;
         match translated.entries.get(key) {
             None => {
@@ -1293,11 +1362,10 @@ fn check_target(
                 if !t.entry.message.is_empty() {
                     tally.1 += 1;
                 }
-                let base = plural_suffix(key).map_or(key.as_str(), |(b, _)| b);
                 let reference = source
                     .entries
                     .get(key)
-                    .or_else(|| source.entries.get(&format!("{base}_other")));
+                    .or_else(|| source.entries.get(other));
                 if let Some(reference) = reference {
                     let reading = Reading {
                         locale: &locale,
@@ -1305,6 +1373,7 @@ fn check_target(
                         untranslated_ok: false,
                         same_language: false,
                         syntax: bundle.bundle.syntax(),
+                        category: plurals.form(key).map(|form| form.category),
                     };
                     compare_entry(bundle, checker, sink, key, reference, t, reading);
                 }
@@ -1312,10 +1381,16 @@ fn check_target(
         }
     }
     for (key, located) in &translated.entries {
-        if source.entries.contains_key(key) && !plural_member(key) || required.contains(key) {
+        let form = plurals.form(key);
+        if source.entries.contains_key(key) && form.is_none()
+            || required.contains_key(key)
+            || form
+                .as_ref()
+                .is_some_and(|form| form.is_nested || form.category == "zero")
+        {
             continue;
         }
-        if plural_member(key) {
+        if form.is_some() {
             sink.emit(
                 "plural-forms",
                 &located.rel,
