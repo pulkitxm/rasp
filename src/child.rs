@@ -1100,6 +1100,9 @@ fn run_to_its_end(
         let starting = STARTING.pass();
         let child = spawn(command)?;
         _ = running().insert(child.id());
+        if rasp_ends() {
+            kill_families(&BTreeSet::from([child.id()]));
+        }
         drop(starting);
         Ok(child)
     })?;
@@ -1689,24 +1692,18 @@ fn group_members(system: &sysinfo::System, leader: u32) -> Vec<sysinfo::Pid> {
 }
 
 #[cfg(unix)]
-fn relatives(system: &sysinfo::System, mut family: Vec<sysinfo::Pid>) -> Vec<sysinfo::Pid> {
-    loop {
-        let children: Vec<_> = system
-            .processes()
-            .iter()
-            .filter(|(pid, process)| {
-                process
-                    .parent()
-                    .is_some_and(|parent| family.contains(&parent))
-                    && !family.contains(pid)
-            })
-            .map(|(pid, _)| *pid)
-            .collect();
-        if children.is_empty() {
-            return family;
-        }
-        family.extend(children);
-    }
+fn children(system: &sysinfo::System, stopped: &[sysinfo::Pid]) -> Vec<sysinfo::Pid> {
+    let is_a_child = |process: &sysinfo::Process| {
+        process
+            .parent()
+            .is_some_and(|parent| stopped.contains(&parent))
+    };
+    system
+        .processes()
+        .iter()
+        .filter(|(pid, process)| is_a_child(process) && !stopped.contains(pid))
+        .map(|(pid, _)| *pid)
+        .collect()
 }
 
 #[cfg(windows)]
@@ -2142,7 +2139,7 @@ fn kill_families(leaders: &BTreeSet<u32>) {
             true,
             sysinfo::ProcessRefreshKind::nothing().without_tasks(),
         );
-        found = relatives(&system, found);
+        found.extend(children(&system, &found));
     }
     for member in found {
         signal(member.as_u32(), Signal::KILL);

@@ -26,6 +26,7 @@ const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 const LONGEST_REASON: usize = 200;
 const LONGEST_PRINT: Duration = Duration::from_secs(5);
 const LONGEST_WRITE: Duration = Duration::from_secs(10);
+const LONGEST_TRIAL: Duration = Duration::from_secs(20);
 
 static RESTARTS: AtomicBool = AtomicBool::new(false);
 static STUCK: AtomicBool = AtomicBool::new(false);
@@ -40,6 +41,8 @@ static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
     if started_again() {
+        #[cfg(unix)]
+        crate::process_tree::forget_the_ended();
         match std::env::var_os(STATE).and_then(|path| earlier(Path::new(&path))) {
             Some(earlier) => rasp_crash::recall(earlier),
             None => STUCK.store(true, Ordering::Release),
@@ -206,7 +209,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
     crate::child::watch_signals();
     let quiet = restarts.then(stop_printing).flatten();
     rasp_crash::stop_working();
-    let trials = crate::write::no_more_trials(LONGEST_WRITE);
+    let trials = crate::write::no_more_trials(LONGEST_TRIAL);
     let idle = crate::child::stop_starting();
     crate::child::end_the_children(idle.is_some());
     crate::write::take_back_all(&trials);
@@ -249,8 +252,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
         drop(holder.join());
     }
     remove_all(&temporary());
-    drop(idle);
-    end(2);
+    end(2, idle);
 }
 
 fn stop_printing() -> Option<JoinHandle<()>> {
@@ -287,7 +289,7 @@ pub(crate) fn stay_here() -> ! {
     clippy::exit,
     reason = "a crashed thread cannot return, and its locks may block every other way out"
 )]
-fn end(code: i32) -> ! {
+fn end(code: i32, _blocked: impl Sized) -> ! {
     std::process::exit(code)
 }
 
@@ -307,6 +309,7 @@ fn reason(info: &PanicHookInfo<'_>) -> String {
 }
 
 fn restart(blocked: impl Sized) -> Result<()> {
+    let blocked = std::mem::ManuallyDrop::new(blocked);
     let mut crashes = rasp_crash::crashes().to_vec();
     for crash in CRASHED
         .lock()
@@ -339,7 +342,7 @@ fn restart(blocked: impl Sized) -> Result<()> {
     crate::child::hold_signals();
     if crate::child::interrupted() {
         drop(folder);
-        drop(blocked);
+        drop(std::mem::ManuallyDrop::into_inner(blocked));
         stay_here();
     }
     let error = replace_with(&mut command, folder.path());
@@ -431,7 +434,7 @@ fn replace_with(command: &mut Command, state: &Path) -> std::io::Error {
         Ok(status) => {
             remove_state(state);
             remove_all(&temporary());
-            end(status.code().unwrap_or(2))
+            end(status.code().unwrap_or(2), ())
         }
         Err(error) => error,
     }
