@@ -232,7 +232,8 @@ impl Reader<'_> {
         });
         files
             .iter()
-            .any(|file| self.root.join(file).is_file())
+            .map(|file| self.root.join(file))
+            .any(|path| path.is_file() || path.is_symlink())
             .then(|| Declared {
                 main: self.requirements_files(&files),
                 dev: self.requirements_files(&self.settings.dev_requirements),

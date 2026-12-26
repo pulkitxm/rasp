@@ -36,6 +36,7 @@ pub(crate) fn named<T>(path: &Path, read: std::io::Result<T>) -> std::io::Result
 
     read.inspect_err(|error| match error.kind() {
         InvalidData => unchecked(path, &"it is not UTF-8 text"),
+        NotFound if path.is_symlink() => unread(path, error),
         IsADirectory | NotADirectory | NotFound => {}
         _ if path.is_dir() => {}
         _ => unread(path, error),

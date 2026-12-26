@@ -298,3 +298,29 @@ fn a_file_that_stays_keeps_what_it_uses() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_broken_link_in_place_of_settings_is_named_and_nothing_is_removed() {
+    for name in ["tsconfig.json", "p/x/package.json", "requirements.txt"] {
+        let project = Project::new(&[
+            ("src/a.js", "import \"~/b\";\n"),
+            ("src/dead.js", "export {};\n"),
+            ("p/x/index.js", "export {};\n"),
+            ("a.py", "import requests\n\nprint(requests)\n"),
+            (
+                "package.json",
+                "{ \"name\": \"a\", \"main\": \"src/a.js\", \"workspaces\": [\"p/*\"] }\n",
+            ),
+        ]);
+        std::os::unix::fs::symlink("nowhere", project.0.path().join(name)).unwrap();
+        let (code, said) = project.deadcode(FIX);
+        assert_eq!(code, Some(2), "{name}: {said}");
+        assert!(
+            said.contains(&format!("cannot read {name}")),
+            "{name}: {said}"
+        );
+        assert!(project.has("src/dead.js"), "{name}: {said}");
+        assert!(project.has("p/x/index.js"), "{name}: {said}");
+    }
+}
