@@ -218,7 +218,7 @@ pub(crate) fn context(config_path: Option<&Path>) -> Result<Context> {
 }
 
 pub(crate) fn command(command: I18nCommand) -> Result<ExitCode> {
-    rasp_write::has_space_to_work("rasp i18n", 112)?;
+    rasp_write::has_space_to_work("rasp i18n", 96)?;
     rasp_write::expect(rasp_write::Work::Lint);
     rasp_write::start_workers(None)?;
     match command {

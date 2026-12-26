@@ -325,3 +325,14 @@ fn a_limit_on_memory_gives_the_right_answer_or_names_the_limit() {
         }
     }
 }
+
+#[test]
+fn a_limit_on_memory_changes_no_setting_of_a_task() {
+    let (_dir, root) = large_project();
+    let tasks = "[tasks.shown]\nrun = \"echo is ${MALLOC_ARENA_MAX-unset} ${MIMALLOC_ARENA_RESERVE-unset}\"\n";
+    std::fs::write(root.join("rasp.toml"), tasks).unwrap();
+    let output = with_limit(&root, 4096, &["run", "shown"]);
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("is unset unset"), "{text}");
+}

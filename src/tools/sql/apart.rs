@@ -1,6 +1,6 @@
-use std::io::{BufRead as _, Error, Write as _};
+use std::io::{BufRead as _, Error, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{ExitCode, ExitStatus};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,17 @@ use crate::fmt::stable::Settled;
 use crate::tools::Found;
 
 pub(crate) const HELPER: &str = "--sql-helper";
+const NO_THREAD: u8 = 3;
+const NO_SPACE: u8 = 4;
+
+pub(super) fn why_silent(ended: ExitStatus) -> &'static str {
+    match ended.code().and_then(|code| u8::try_from(code).ok()) {
+        Some(NO_THREAD) => "its process cannot start a thread",
+        Some(NO_SPACE) => "the limit on the address space leaves its process too little",
+        _ => "its process gave no answer",
+    }
+}
+
 pub(super) const READY: &str = concat!("rasp ", env!("CARGO_PKG_VERSION"), " reads SQL\n");
 const ROOM_TO_WORK: usize = 64 << 20;
 
@@ -270,6 +281,13 @@ pub(crate) fn serve() -> ExitCode {
     }));
     match answer_all() {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error)
+            if error.kind() == ErrorKind::OutOfMemory
+                || rasp_write::is_lack_of_space(&error.to_string()) =>
+        {
+            ExitCode::from(NO_SPACE)
+        }
+        Err(error) if rasp_write::is_refused(&error) => ExitCode::from(NO_THREAD),
         Err(_) => ExitCode::FAILURE,
     }
 }
