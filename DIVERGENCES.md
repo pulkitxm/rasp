@@ -765,6 +765,8 @@ rasp leaves the comma out when the project's PHP version is older than 8.4.
 
 mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanceof $c` becomes `$a instanceof ($b instanceof $c)`, which PHP refuses at run time, and `(1.5)->a()` or `(eval($code))->a()` loses the parentheses that PHP needs. rasp reports such a file as failed and does not change it.
 
+It also reads the variable in `"Zeile $Ωl"` as text, because the name starts with a letter that is not ASCII, and writes `'Zeile $Ωl'`, which prints another text. rasp reports such a file as failed too. `"Zeile {$Ωl}"` is formatted.
+
 ## PHP: only the formatter's part of a mago config is checked
 
 mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.

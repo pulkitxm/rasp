@@ -5,8 +5,9 @@ use mago_database::file::File;
 use mago_formatter::settings::{FormatSettings, SortOrder};
 use mago_span::HasSpan;
 use mago_syntax::cst::{
-    ArrayElement, BinaryOperator, ClassLikeMember, DocumentKind, Expression, Hint, Node, Program,
-    Statement, StringPart, TraitUseSpecification, UseItem, UseItems, UseType,
+    ArrayElement, BinaryOperator, ClassLikeMember, DocumentKind, Expression, Hint, LiteralString,
+    LiteralStringKind, Node, Program, Statement, StringPart, TraitUseSpecification, UseItem,
+    UseItems, UseType,
 };
 use mago_syntax::lexer::Lexer;
 use mago_syntax::settings::LexerSettings;
@@ -78,6 +79,15 @@ fn words(comment: &[u8]) -> impl Iterator<Item = Vec<u8>> {
             kept.unwrap_or_default().to_vec()
         })
         .filter(|word| !word.is_empty())
+}
+
+fn holds_variable(string: &LiteralString<'_>) -> bool {
+    string.kind == LiteralStringKind::DoubleQuoted
+        && !string.raw.contains(&b'\\')
+        && string
+            .raw
+            .array_windows()
+            .any(|[mark, name]| *mark == b'$' && !name.is_ascii())
 }
 
 pub(super) fn with_unix_lines(text: &[u8]) -> Vec<u8> {
@@ -172,7 +182,8 @@ impl Reader<'_, '_> {
         match node {
             Node::Terminator(_) | Node::OpeningTag(_) | Node::ClosingTag(_) => {}
             Node::LiteralString(string) => {
-                into.push(hash_of(("string", string.value.unwrap_or(string.raw))));
+                let value = string.value.unwrap_or(string.raw);
+                into.push(hash_of(("string", value, holds_variable(string))));
             }
             Node::DocumentString(document) => {
                 let mut parts = vec![hash_of((
