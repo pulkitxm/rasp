@@ -259,6 +259,19 @@ pub(super) fn unread_by_lint(root: &Path, files: &[PathBuf], java: &JavaLint) ->
                 format!("the build names the Checkstyle rules {name}, which rasp cannot find; Java files are checked with {used}")
             }),
     );
+    unused.extend(
+        folders
+            .get(&Linter::Java)
+            .filter(|_| is_checkstyle)
+            .and_then(|_| super::checkstyle_config::passed_over(root))
+            .map(|found| {
+                format!(
+                    "the build also names the Checkstyle rules {}, which rasp does not use; Java files are checked with {}",
+                    and_more(&found.names),
+                    found.used
+                )
+            }),
+    );
     let modules: BTreeSet<String> = java_dirs
         .into_iter()
         .flatten()

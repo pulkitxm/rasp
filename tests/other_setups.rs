@@ -414,6 +414,51 @@ fn checkstyle_rules_that_cannot_be_found_are_named() {
 }
 
 #[test]
+fn checkstyle_rules_of_a_second_execution_are_named() {
+    let rules = "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\"/>\n";
+    let pom = |locations: &[&str]| {
+        let runs = locations.iter().enumerate().map(|(at, name)| {
+            format!("<execution><id>run-{at}</id><configuration><configLocation>{name}</configLocation></configuration></execution>")
+        });
+        let runs = runs.collect::<Vec<_>>().concat();
+        format!(
+            "<project><plugin><artifactId>maven-checkstyle-plugin</artifactId><executions>{runs}</executions></plugin></project>\n"
+        )
+    };
+    let line = |other: &str, used: &str| {
+        vec![format!(
+            "the build also names the Checkstyle rules {other}, which rasp does not use; Java files are checked with {used}"
+        )]
+    };
+    for (locations, told) in [
+        (
+            vec!["org/acme/rules.xml", "one.xml"],
+            line("org/acme/rules.xml", "one.xml"),
+        ),
+        (vec!["one.xml", "two.xml"], line("two.xml", "one.xml")),
+        (
+            vec![
+                "one.xml",
+                "${project.basedir}/two.xml",
+                "org/acme/rules.xml",
+            ],
+            line("org/acme/rules.xml (and 1 more)", "one.xml"),
+        ),
+        (vec!["one.xml", "${project.basedir}/one.xml"], Vec::new()),
+        (vec!["one.xml"], Vec::new()),
+    ] {
+        let build = pom(&locations);
+        let (_dir, root) = project(&[
+            ("pom.xml", &build),
+            ("one.xml", rules),
+            ("two.xml", rules),
+            ("src/A.java", JAVA),
+        ]);
+        assert_eq!(warnings(&rasp(&root, &["lint", "."])), told, "{build}");
+    }
+}
+
+#[test]
 fn many_missing_pmd_rule_sets_take_one_line() {
     let build = "pmd { ruleSetFiles = files('one.xml', 'three.xml', 'two.xml') }\n";
     let engine = ("rasp.toml", "[lint.java]\nengine = \"pmd\"\n");

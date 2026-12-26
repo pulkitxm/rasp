@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -180,11 +180,30 @@ pub(super) fn missing(root: &Path) -> Option<String> {
     let named = super::build_options::checkstyle_location(root)
         .or_else(in_gradle)
         .or_else(in_a_variable)?;
+    declared(root).is_none().then(|| shown(root, &named))
+}
+
+fn shown(root: &Path, named: &str) -> String {
     let here = root.to_string_lossy();
-    let shown = named.strip_prefix(here.as_ref()).unwrap_or(&named);
+    let shown = named.strip_prefix(here.as_ref()).unwrap_or(named);
     let shown = shown.trim_start_matches(['/', '\\']);
-    let shown = shown.strip_prefix("./").unwrap_or(shown);
-    declared(root).is_none().then(|| shown.to_owned())
+    shown.strip_prefix("./").unwrap_or(shown).to_owned()
+}
+
+pub(super) struct PassedOver {
+    pub(super) names: BTreeSet<String>,
+    pub(super) used: String,
+}
+
+pub(super) fn passed_over(root: &Path) -> Option<PassedOver> {
+    let used = maven(root)?.config;
+    let names: BTreeSet<String> = super::build_options::checkstyle_locations(root)
+        .into_iter()
+        .filter(|name| checks(root, name).as_ref() != Some(&used))
+        .map(|name| shown(root, &name))
+        .collect();
+    let used = shown(root, &used);
+    (!names.is_empty()).then_some(PassedOver { names, used })
 }
 
 impl Declared {
