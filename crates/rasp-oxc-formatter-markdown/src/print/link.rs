@@ -98,7 +98,7 @@ fn push_target<'a>(kind: &LinkKind<'a>, parts: &mut Parts<'a>, f: &MarkdownForma
                 let cooked = decode::title(source, title);
                 if !cooked.is_empty() {
                     parts.push_str(" ");
-                    parts.push_lines(print_title(&cooked, f));
+                    parts.push_lines(print_title(&cooked, join_pieces(title, f), f));
                 }
             }
             parts.push_str(")");
@@ -139,9 +139,9 @@ pub fn write_definition<'a>(definition: &'a Definition<'a>, f: &mut MarkdownForm
     let title: Option<&'a str> = definition
         .title
         .as_ref()
-        .map(|title| decode::title(source, title))
-        .filter(|cooked| !cooked.is_empty())
-        .map(|cooked| print_title(&cooked, f));
+        .map(|title| (decode::title(source, title), title))
+        .filter(|(cooked, _)| !cooked.is_empty())
+        .map(|(cooked, title)| print_title(&cooked, join_pieces(title, f), f));
     // A destination wrapped to its own line must not open a block there (`:::x`, `<div>`)
     let always = f.options().prose_wrap == ProseWrap::Always
         && lexical::line_start(&Constructs::markdown(), url, false).is_none();
@@ -265,7 +265,7 @@ fn has_balanced_parens(url: &str) -> bool {
 /// The title in the preferred quote (see `MarkdownFormatOptions::preferred_quote`),
 /// or `(...)` when both quotes appear and no parenthesis does (prettier/prettier#19890).
 /// Backslashes, the chosen quote and character-reference `&`s are escaped.
-fn print_title<'a>(title: &str, f: &MarkdownFormatter<'_, 'a>) -> &'a str {
+fn print_title<'a>(title: &str, written: &str, f: &MarkdownFormatter<'_, 'a>) -> &'a str {
     let parenthesized = title.contains('"') && title.contains('\'') && !title.contains(['(', ')']);
     let (open, close, quote) = if parenthesized {
         ('(', ')', None)
@@ -274,10 +274,15 @@ fn print_title<'a>(title: &str, f: &MarkdownFormatter<'_, 'a>) -> &'a str {
         (quote, quote, Some(quote))
     };
 
+    let lines = |text: &str| text.bytes().filter(|&byte| byte == b'\n').count();
+    let has_escaped_break = lines(title) > lines(written);
+
     let mut out = StringBuilder::with_capacity_in(title.len() + 2, f.allocator());
     out.push(open);
     for (i, c) in title.char_indices() {
         match c {
+            '\n' if has_escaped_break => out.push_str("&#10;"),
+            '\r' => out.push_str("&#13;"),
             '\\' => out.push_str("\\\\"),
             '&' if decode::entity(title, i).is_some() => out.push_str("\\&"),
             _ if Some(c) == quote => {

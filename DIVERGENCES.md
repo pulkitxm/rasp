@@ -3033,6 +3033,17 @@ Prettier prints the following, rasp keeps the source:
 {% endif %}
 ```
 
+## Markdown: an escaped line break in a title stays escaped
+
+`&#10;` in the title of a link, an image or a definition is a line break that a browser shows in the tooltip.
+
+```text
+[a]: /u "one&#10;> two"
+[b]: /v
+```
+
+Prettier 3.10.3 writes a real line break in its place. Its next run reads the second line as a quote, and both definitions are lost. rasp keeps `&#10;`.
+
 ## GraphQL: a text value keeps the spaces at its ends
 
 In a `"""` string, GraphQL drops the common indentation and the blank lines at both ends. Other spaces at the start and at the end of a line are part of the value. Prettier 3.10.3 removes them, which changes what a query or a default value sends.
