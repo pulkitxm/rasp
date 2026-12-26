@@ -142,11 +142,8 @@ fn a_lint_step_of_a_project_in_a_repository_sees_the_files_outside_of_the_projec
         ("net/main.tf", "variable \"name\" {\n  type = string\n}\n"),
         ("net/other.txt", "one\n"),
         ("sh/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
-        (
-            "sh/run.sh",
-            "#!/bin/sh\n. ../lib/names.sh\necho \"$name\"\n",
-        ),
-        ("lib/names.sh", "name=a\n"),
+        ("sh/run.sh", "#!/bin/sh\necho a\n"),
+        ("lib/names.sh", "echo a\n"),
     ]);
     let (env, sh) = (project.path().join("env"), project.path().join("sh"));
     for folder in [&env, &sh] {
@@ -160,7 +157,7 @@ fn a_lint_step_of_a_project_in_a_repository_sees_the_files_outside_of_the_projec
     let (code, shown) = run(&env, "lint");
     assert_ne!(code, Some(0), "{shown}");
     passes(&sh, "lint", true);
-    write(project.path(), "lib/names.sh", "name=b\n");
+    write(project.path(), "lib/names.sh", "echo b\n");
     passes(&sh, "lint", false);
     passes(&sh, "lint", true);
 }
