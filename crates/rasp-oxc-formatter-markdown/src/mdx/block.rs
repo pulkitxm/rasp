@@ -89,7 +89,7 @@ fn fence_open(value: &str) -> Option<Fence<'_>> {
     if marker == b'`' && value[start..end].contains('`') {
         return None;
     }
-    let flag = value[start..end].trim_end_matches([' ', '\t']);
+    let flag = &value[start..end];
     Some(Fence { indent, marker, count, flag, end })
 }
 
@@ -116,13 +116,8 @@ fn fenced_code(value: &str) -> Option<Fenced> {
         }
         lines.push(&line[indent.min(open.indent)..]);
     }
-    let flag = decode_escaped(open.flag, true);
-    let (lang, meta) = match flag.find([' ', '\t']) {
-        Some(at) => {
-            (flag[..at].to_string(), flag[at..].trim_start_matches([' ', '\t']).to_string())
-        }
-        None => (flag, String::new()),
-    };
+    let (lang, meta) = open.flag.split_at(open.flag.find([' ', '\t']).unwrap_or(open.flag.len()));
+    let (lang, meta) = (lang.to_string(), meta.trim_start_matches([' ', '\t']).to_string());
     Some(Fenced {
         len: index,
         lang: Some(lang).filter(|lang| !lang.is_empty()),

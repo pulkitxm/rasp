@@ -465,7 +465,7 @@ fn write_code<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
     let run = embedded.as_ref().map_or_else(|| max_run(value, marker), |embedded| embedded.1);
     let fence = arena_cow_str(&fence_run(marker, (run + 1).max(3)), f);
     let info: Vec<&str> = info.into_iter().flatten().map(String::as_str).collect();
-    let open = arena(format!("{fence}{}", info.join(" ")).trim_end(), f);
+    let open = arena(&format!("{fence}{}", info.join(" ")), f);
     let fenced = FormatOnce::new(|f: &mut Fmt<'_, 'a>| {
         write!(f, [text(open), hard_line_break()]);
         if let Some((ir, _)) = embedded {

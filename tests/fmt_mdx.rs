@@ -485,6 +485,23 @@ fn code_and_lists_directly_below_a_tag_stay_whole() {
 }
 
 #[test]
+fn the_opening_line_of_code_is_kept_as_written() {
+    for line in [
+        "```txt /f\\(.*\\)/ {1}",
+        "```txt title=\"a &amp; b\"",
+        "```txt title=\"a\" ",
+    ] {
+        let text = format!("{line}\nx\n```\n");
+        assert_eq!(
+            formatted(&format!("*  a\n\n{text}")),
+            format!("- a\n\n{text}"),
+            "{line:?}"
+        );
+    }
+    assert_eq!(formatted("```txt \nx\n```\n"), "```txt\nx\n```\n");
+}
+
+#[test]
 fn a_marker_beside_an_emoji_stays_as_written() {
     for text in [
         "\u{1f642}_e_ x\n",
