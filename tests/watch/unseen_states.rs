@@ -38,7 +38,7 @@ fn a_file_that_was_gone_while_unused_code_was_looked_for_keeps_its_finding() {
         burst.join().unwrap();
     });
     if let Some(last) = watch.quiet(SILENCE).pop() {
-        assert!(last.names("new/d.js:1:1"), "{}", watch.seen.join("\n"));
+        assert!(last.has(" 1 remaining"), "{}", watch.seen.join("\n"));
     }
 }
 
@@ -47,6 +47,7 @@ mod steps {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
+    use crate::running::runs;
     use crate::watching::{Project, Watch};
 
     pub(crate) const PROBE: &str = "grep -qs found lib.sh .shellcheckrc sub/lib.sh late.sh late/lib.sh ../.shellcheckrc && echo '{\"comments\":[{\"file\":\"main.sh\",\"line\":1,\"endLine\":1,\"column\":1,\"endColumn\":2,\"level\":\"error\",\"code\":1,\"message\":\"probe\",\"fix\":null}]}' || echo '{\"comments\":[]}'";
@@ -60,7 +61,7 @@ mod steps {
         pub(crate) fn new(project: &'a Project, answer: &str) -> Self {
             let tool = project.outside().join("shellcheck");
             let body = format!(
-                "#!/bin/sh\ncase \"$*\" in *--version*) echo 'version: 0.11.0'; exit;; esac\nif [ -e \"$0.held\" ]; then\n: > \"$0.started\"\nwhile [ -e \"$0.held\" ]; do sleep 0.01; done\nfi\nanswer=$({answer})\n: > \"$0.ended\"\nwhile [ -e \"$0.kept\" ]; do sleep 0.01; done\necho \"$answer\"\n"
+                "#!/bin/sh\ncase \"$*\" in *--version*) echo 'version: 0.11.0'; exit;; esac\nif [ -e \"$0.held\" ]; then\necho $$ > \"$0.started\"\nwhile [ -e \"$0.held\" ]; do sleep 0.01; done\nfi\nanswer=$({answer})\n: > \"$0.ended\"\nwhile [ -e \"$0.kept\" ]; do sleep 0.01; done\necho \"$answer\"\n"
             );
             std::fs::write(&tool, body).unwrap();
             std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -96,6 +97,29 @@ mod steps {
 
         pub(crate) fn started(&self) {
             self.reached("started");
+        }
+
+        fn waiting(&self) -> Option<String> {
+            let pid = std::fs::read_to_string(self.mark("started")).ok()?;
+            runs(&pid, &[self.tool.to_str()?]).then_some(pid)
+        }
+
+        pub(crate) fn stop_while_it_waits(&self, watch: &Watch) {
+            let end = Instant::now() + Duration::from_secs(60);
+            loop {
+                assert!(Instant::now() < end, "no linter went on waiting");
+                let waiting = self.waiting();
+                std::thread::sleep(Duration::from_millis(400));
+                if waiting.is_none() || self.waiting() != waiting {
+                    continue;
+                }
+                watch.signal("STOP");
+                std::thread::sleep(Duration::from_millis(50));
+                if self.waiting() == waiting {
+                    return;
+                }
+                watch.signal("CONT");
+            }
         }
 
         pub(crate) fn go_on(&self) {
@@ -145,8 +169,7 @@ fn for_some_rounds(rounds: usize, files: &[(&str, &str)], before: usize, away: &
         let text = project.read("main.sh");
         project.write("main.sh", &format!("{text}echo\n"));
         step.started();
-        std::thread::sleep(Duration::from_millis(400));
-        watch.signal("STOP");
+        step.stop_while_it_waits(&watch);
         run(away);
         step.go_on();
         step.ended();

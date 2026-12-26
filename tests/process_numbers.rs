@@ -18,6 +18,7 @@ const NAMESPACE: [&str; 6] = [
 ];
 const FIRST_LINUX_WITH_ITS_OWN_LIMIT: (u32, u32) = (6, 14);
 const RUNS: usize = 5;
+const MOST_RUNS: usize = 60;
 const STRANGERS: usize = 100;
 
 fn inside(script: &str) -> Command {
@@ -79,8 +80,8 @@ fn stranger(own_session: bool) -> Child {
     command.arg("0.5").spawn().unwrap()
 }
 
-fn come_and_go(done: &AtomicBool) -> (usize, usize, Vec<Option<i32>>) {
-    let mut numbers = std::collections::BTreeMap::<u32, usize>::new();
+fn come_and_go(done: &AtomicBool, came_round: &AtomicBool) -> (usize, Vec<Option<i32>>) {
+    let mut numbers = std::collections::BTreeSet::new();
     let mut signals = Vec::new();
     let mut running = std::collections::VecDeque::new();
     let mut started = 0;
@@ -88,7 +89,9 @@ fn come_and_go(done: &AtomicBool) -> (usize, usize, Vec<Option<i32>>) {
         if !done.load(Ordering::Acquire) && running.len() < STRANGERS {
             let child = stranger(started % 2 == 0);
             started += 1;
-            *numbers.entry(child.id()).or_default() += 1;
+            if !numbers.insert(child.id()) {
+                came_round.store(true, Ordering::Release);
+            }
             running.push_back(child);
             for _ in 0..2 {
                 _ = Command::new("true").status().unwrap();
@@ -101,8 +104,7 @@ fn come_and_go(done: &AtomicBool) -> (usize, usize, Vec<Option<i32>>) {
             signals.push(status.signal());
         }
     }
-    let most = numbers.into_values().max().unwrap_or_default();
-    (started, most, signals)
+    (started, signals)
 }
 
 fn write(root: &Path, name: &str, text: &str) {
@@ -128,9 +130,13 @@ fn no_stranger_is_signalled_when_numbers_come_round_quickly() {
         let pipeline = "[pipelines.ci]\ntasks = [\"one\", \"two\", \"three\", \"rest\"]\n";
         write(root, "rasp.toml", &(config.concat() + pipeline));
         let done = AtomicBool::new(false);
-        let (started, most, signals) = std::thread::scope(|scope| {
-            let strangers = scope.spawn(|| come_and_go(&done));
-            for _ in 0..RUNS {
+        let came_round = AtomicBool::new(false);
+        let (started, signals) = std::thread::scope(|scope| {
+            let strangers = scope.spawn(|| come_and_go(&done, &came_round));
+            for run in 0..MOST_RUNS {
+                if run >= RUNS && came_round.load(Ordering::Acquire) {
+                    break;
+                }
                 let ran = Command::new(env!("CARGO_BIN_EXE_rasp"))
                     .args(["ci", "--verbose"])
                     .current_dir(root)
@@ -147,8 +153,10 @@ fn no_stranger_is_signalled_when_numbers_come_round_quickly() {
             done.store(true, Ordering::Release);
             strangers.join().unwrap()
         });
-        println!("{started} strangers, one number for up to {most} of them");
-        assert!(most > 1, "the numbers did not come round: {started}");
+        assert!(
+            came_round.load(Ordering::Acquire),
+            "the numbers did not come round: {started}"
+        );
         assert_eq!(signals, [], "of {started}");
     });
 }
