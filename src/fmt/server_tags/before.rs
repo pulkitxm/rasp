@@ -7,7 +7,7 @@ use crate::generate::Random;
 
 static NOT_SERVER_CODE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?is)<!--(?:[^\[>].*?)?-->|<script\s[^>]*?\btype\s*=\s*["']?[^"'\s>]*(?:template|tmpl|html|ejs|underscore)[^>]*>.*?</script\s*>"#,
+        r#"(?is)<!--(?:[^\[>].*?)??-->|<script\s[^>]*?\btype\s*=\s*["']?[^"'\s>]*(?:template|tmpl|html|ejs|underscore)[^>]*>.*?</script\s*>"#,
     )
     .unwrap()
 });

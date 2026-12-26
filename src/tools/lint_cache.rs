@@ -559,13 +559,14 @@ mod tests {
 
     fn prepared(root: &Path) -> Prepared {
         let results = ResultCache::at(root.join("cache"), 1);
-        look_up(
-            root,
-            Linter::Sqruff.tool(),
-            vec![root.join("a.sql")],
-            results,
-            false,
-        )
+        let files = vec![root.join("a.sql")];
+        let mut ready = look_up(root, Linter::Sqruff.tool(), files, results, false);
+        let key = super::Key::new(String::new());
+        let linter = Linter::Sqruff;
+        let namespace = key.finish(&super::name(linter), super::rejects(linter));
+        let inputs = super::Inputs::of(key, linter, namespace.unwrap(), &ready.misses);
+        ready.inputs = Some(inputs);
+        ready
     }
 
     #[test]

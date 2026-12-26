@@ -2659,11 +2659,6 @@ const COMMENT_ENDS: [&str; 17] = [
 
 const ENCLOSING_ENDS: [char; 7] = ['"', '\'', '`', ')', ']', '}', '>'];
 
-fn before_the_comment_ends(word: &str) -> &str {
-    let end = COMMENT_ENDS.iter().filter_map(|end| word.find(end)).min();
-    end.and_then(|end| word.get(..end)).unwrap_or(word)
-}
-
 fn belongs_to_a_name(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -2677,47 +2672,62 @@ const fn separates(c: char) -> bool {
     c.is_whitespace() || c == ','
 }
 
-struct Named<'t> {
-    words: Vec<(usize, &'t str)>,
-    is_everything: bool,
-    is_ended: bool,
+const LONGEST_RULE: usize = 128;
+
+#[derive(Clone, Copy)]
+struct Ends {
+    enclosing: usize,
+    comment: usize,
 }
 
-fn named_rules(tail: &str, start: usize) -> Named<'_> {
-    let after_colon = tail.strip_prefix(':').unwrap_or(tail);
-    let mut next = start + tail.len() - after_colon.len();
-    let mut words: Vec<(usize, &str)> = Vec::new();
-    let mut is_everything = true;
-    let mut is_ended = false;
-    for piece in after_colon.split_inclusive(separates) {
-        let at = next;
-        next += piece.len();
-        let word = piece.trim_end_matches(separates);
-        if starts_a_reason(word) {
-            is_ended = true;
-            break;
-        }
-        let shown = before_the_comment_ends(word);
-        let name = shown.split(ENCLOSING_ENDS).next().unwrap_or(shown);
-        if name.is_empty() {
-            is_everything &= !shown.contains(belongs_to_a_name);
-        } else if name != "\\" {
-            is_everything = false;
-            for form in [name, shown, word] {
-                if words.last() != Some(&(at, form)) {
-                    words.push((at, form));
-                }
-            }
-        }
-        if shown != word || word.starts_with("--") {
-            is_ended = true;
-            break;
+impl Ends {
+    fn seen_from(self, text: &str, from: usize, to: usize) -> Self {
+        let part = text.get(from..to).unwrap_or("");
+        let comment = COMMENT_ENDS.iter().filter_map(|end| part.find(end)).min();
+        Self {
+            enclosing: part
+                .find(ENCLOSING_ENDS)
+                .map_or(self.enclosing, |at| from + at),
+            comment: comment.map_or(self.comment, |at| from + at),
         }
     }
-    Named {
-        words,
-        is_everything,
-        is_ended,
+}
+
+struct Piece<'t> {
+    forms: [&'t str; 3],
+    is_everything: bool,
+    is_reason: bool,
+    is_last: bool,
+}
+
+impl<'t> Piece<'t> {
+    fn of(text: &'t str, start: usize, end: usize, ends: Ends) -> Self {
+        let up_to = |end: usize| text.get(start..end).unwrap_or("");
+        let (word, shown) = (up_to(end), up_to(ends.comment));
+        let name = up_to(ends.enclosing.min(ends.comment));
+        let is_reason = starts_a_reason(word);
+        let is_named = !is_reason && !name.is_empty() && name != "\\";
+        Self {
+            forms: if is_named {
+                [name, shown, word]
+            } else {
+                [""; 3]
+            },
+            is_everything: is_reason
+                || !is_named && (!name.is_empty() || !shown.contains(belongs_to_a_name)),
+            is_reason,
+            is_last: is_reason || ends.comment < end || word.starts_with("--"),
+        }
+    }
+
+    fn words(&self, start: usize) -> impl Iterator<Item = (usize, &'t str)> {
+        let [name, shown, word] = self.forms;
+        let is_shown = shown.len() != name.len();
+        let is_word = word.len() != shown.len();
+        [(true, name), (is_shown, shown), (is_word, word)]
+            .into_iter()
+            .filter(|(is_new, form)| *is_new && !form.is_empty())
+            .map(move |(_, form)| (start, form))
     }
 }
 
@@ -2745,42 +2755,78 @@ fn line_suppressions<'a>(
     line: usize,
     found: &mut Suppressions<'a>,
 ) {
-    let mut words: Vec<(usize, &'a str)> = Vec::new();
+    let mut markers = markers.iter().rev().copied().peekable();
+    let mut later: Vec<(usize, &'a str)> = Vec::new();
+    let mut is_everything = true;
     let mut added = [0; 2];
+    let mut named = 0;
     let mut end = text.len();
-    for marker in markers.iter().rev() {
-        let part = text.get(marker + IGNORE.len()..end).unwrap_or("");
-        let (next, tail) = part
-            .strip_prefix(NEXT_LINE)
-            .map_or((false, part), |tail| (true, tail));
-        let mut named = named_rules(tail, end - tail.len());
-        let is_cut = end < text.len() && !named.is_ended;
-        if is_cut {
-            let last = end - tail.len() + tail.rfind(separates).map_or(0, |at| at + 1);
-            named.words.retain(|(at, _)| *at < last);
+    while markers.peek().is_some() {
+        let before = text.get(..end).unwrap_or("");
+        let split = before.char_indices().rfind(|(_, c)| separates(*c));
+        let start = split.map_or(0, |(at, c)| at + c.len_utf8());
+        let mut ends = Ends {
+            enclosing: end,
+            comment: end,
+        };
+        let mut seen = end;
+        while let Some(marker) = markers.next_if(|marker| *marker >= start) {
+            let mut from = marker + IGNORE.len();
+            let after = |from: usize| text.get(from..end).unwrap_or("");
+            let is_next = after(from).starts_with(NEXT_LINE);
+            from += if is_next { NEXT_LINE.len() } else { 0 };
+            from += usize::from(after(from).starts_with(':'));
+            ends = ends.seen_from(text, from, seen);
+            seen = from;
+            let piece = Piece::of(text, from, end, ends);
+            let suppressed = found.lines.entry(line + usize::from(is_next)).or_default();
+            suppressed.every_rule |= piece.is_everything && (piece.is_last || is_everything);
+            for (at, word) in piece.words(from) {
+                if can_be_a_rule(word) {
+                    _ = suppressed.rules.insert(word);
+                }
+                if is_rule_name(word) {
+                    found.names.push(at..at + word.len());
+                }
+            }
+            if piece.is_last {
+                continue;
+            }
+            for added in added.iter_mut().skip(usize::from(is_next)).take(1) {
+                let new = later.iter().skip(*added).map(|(_, word)| *word);
+                let new = new.filter(|word| can_be_a_rule(word));
+                suppressed.rules.extend(new);
+                *added = later.len();
+            }
+            let new = later.iter().skip(named);
+            let new = new.filter(|(_, word)| is_rule_name(word));
+            found
+                .names
+                .extend(new.map(|(at, word)| *at..at + word.len()));
+            named = later.len();
         }
-        if named.is_ended {
-            words.clear();
-            added = [0; 2];
+        if markers.peek().is_some() {
+            ends = ends.seen_from(text, start, seen);
+            let piece = Piece::of(text, start, end, ends);
+            if piece.is_last {
+                later.clear();
+                added = [0; 2];
+                named = 0;
+                is_everything = true;
+            }
+            is_everything &= piece.is_everything;
+            later.extend(piece.words(start));
         }
-        let of_rules = named.words.iter().filter(|(_, word)| is_rule_name(word));
-        found
-            .names
-            .extend(of_rules.map(|(start, word)| *start..start + word.len()));
-        words.extend(named.words);
-        let suppressed = found.lines.entry(line + usize::from(next)).or_default();
-        suppressed.every_rule |= named.is_everything && !is_cut;
-        for added in added.iter_mut().skip(usize::from(next)).take(1) {
-            let new = words.iter().skip(*added);
-            suppressed.rules.extend(new.map(|(_, word)| *word));
-            *added = words.len();
-        }
-        end = *marker;
+        end = split.map_or(0, |(at, _)| at);
     }
 }
 
+fn can_be_a_rule(named: &str) -> bool {
+    named.len() <= LONGEST_RULE || named.starts_with(CUSTOM) && !named.contains(IGNORE)
+}
+
 fn is_rule_name(word: &str) -> bool {
-    word.starts_with(CUSTOM) || rules::meta(word).is_some()
+    word.starts_with(CUSTOM) || word.len() <= LONGEST_RULE && rules::meta(word).is_some()
 }
 
 fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
@@ -3134,7 +3180,7 @@ mod tests {
             ("rasp-ignore -- one", all, &[]),
             ("rasp-ignore-- one", all, &[]),
             ("rasp-ignore one\u{a0}two", &["one", "two"], &[]),
-            ("rasp-ignore (one)", all, &[]),
+            ("rasp-ignore (one)", &[], &[]),
             ("rasp-ignore-next-line one", &[], &["one"]),
             ("rasp-ignore-next-line", &[], all),
             (
@@ -3144,7 +3190,7 @@ mod tests {
             ),
             ("rasp-ignore one */ rasp-ignore two", &["one", "two"], &[]),
             ("rasp-ignore */ rasp-ignore two", all, &[]),
-            ("rasp-ignore (rasp-ignore-old )", all, &[]),
+            ("rasp-ignore (rasp-ignore-old )", &[], &[]),
             ("rasp-ignore one (rasp-ignore)", all, &[]),
             ("rasp-ignorerasp-ignore one", &["one"], &[]),
             ("rasp-ignore one\nrasp-ignore two", &["one"], &["two"]),
