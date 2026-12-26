@@ -533,7 +533,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
-    let mut out = rasp_write::stdout().lock();
+    let mut out = crate::style::Painted(rasp_write::stdout().lock());
     let style = Style::stdout();
     if !args.json {
         crate::footer::say(format!(
@@ -544,7 +544,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     if args.json {
         serde_json::to_writer_pretty(
             &mut out,
-            &serde_json::json!({ "findings": plan.findings, "new_keys": plan.additions.len(), "written": args.write }),
+            &serde_json::json!({ "findings": plan.findings, "skipped": plan.skipped, "new_keys": plan.additions.len(), "written": args.write }),
         )?;
         writeln!(out)?;
     } else {
@@ -573,9 +573,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 }
             )?;
         }
-    }
-    for note in &plan.skipped {
-        writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+        for note in &plan.skipped {
+            writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+        }
     }
     if args.write && !plan.findings.is_empty() {
         let Some((path, kind, locale)) = catalog else {
@@ -597,9 +597,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     } else if !args.json && !plan.has_left {
-        if plan.findings.is_empty() {
+        if plan.findings.is_empty() && plan.skipped.is_empty() {
             writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
-        } else {
+        } else if !plan.findings.is_empty() {
             writeln!(
                 out,
                 "{} {} in {}, run with --write to extract",
@@ -609,7 +609,8 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    Ok(if args.check && !args.write && !plan.findings.is_empty() {
+    let is_clean = plan.findings.is_empty() && plan.skipped.is_empty();
+    Ok(if args.check && !args.write && !is_clean {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

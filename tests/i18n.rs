@@ -1758,3 +1758,24 @@ fn a_split_counts_the_keys_of_each_file() {
     assert!(out.contains("a/c.json  1 key\n"), "{out}");
     assert!(out.contains("b/c.json  3 keys\n"), "{out}");
 }
+
+#[test]
+fn a_string_that_extract_leaves_is_not_called_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "rasp.toml", "[i18n]\nsource = \"en\"\n");
+    write(d, "locales/en.json", r#"{ "a": "x" }"#);
+    write(d, "src/a.tsx", "export const A = () => <p>Hello</p>;\n");
+    for (args, expected) in [
+        (&["i18n", "extract"][..], 0),
+        (&["i18n", "extract", "--write"], 0),
+        (&["i18n", "extract", "--check"], 1),
+    ] {
+        let out = code(d, args, expected);
+        assert!(out.contains("extract `Hello` by hand"), "{out}");
+        assert!(!out.contains("no hardcoded strings"), "{out}");
+    }
+    let out = code(d, &["i18n", "extract", "--json", "--check"], 1);
+    let found: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(found["skipped"].as_array().unwrap().len(), 1, "{found}");
+}
