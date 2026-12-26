@@ -124,8 +124,9 @@ jobs:
         run: |
           cd dist && sha256sum ./* | sed 's# \./# #' > "$RUNNER_TEMP/extra.sums"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir "$RUNNER_TEMP/old"
-          cat "$RUNNER_TEMP/old/SHA256SUMS" "$RUNNER_TEMP/extra.sums" | sort -u -k2,2 > SHA256SUMS
           gh release upload "$TAG" ./* --repo "$GITHUB_REPOSITORY" --clobber
+          cat "$RUNNER_TEMP/extra.sums" "$RUNNER_TEMP/old/SHA256SUMS" | sort -u -k2,2 > SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
           echo "Packages: deb, rpm, apk, pkg.tar.zst, Homebrew formula, Scoop manifest, WinGet and Chocolatey sources uploaded" >> "$GITHUB_STEP_SUMMARY"
 
   follow-up:

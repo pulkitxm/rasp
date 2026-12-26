@@ -190,6 +190,37 @@ fn a_published_release_without_checksums_gets_its_archives() {
     release.sums_are_right();
 }
 
+#[test]
+fn the_checksums_follow_packages_that_are_built_again() {
+    let release = Release::new();
+    archives(&release, "one");
+    assert!(release.run(&create()).status.success());
+    let upload = step("release.yml", "packages", "Upload to the release");
+    for text in ["first", "second"] {
+        drop(std::fs::remove_dir_all(release.path("dist")));
+        write(&release.path("dist/rasp.deb"), text);
+        write(&release.path("dist/rasp.rb"), "same");
+        let output = release.run(&upload);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(read(&release.path("assets/rasp.deb")), text);
+        assert_eq!(read(&release.path("assets/SHA256SUMS")).lines().count(), 3);
+        release.sums_are_right();
+    }
+}
+
+#[test]
+fn checksums_name_no_package_that_was_not_uploaded() {
+    let release = Release::new();
+    archives(&release, "one");
+    assert!(release.run(&create()).status.success());
+    let upload = step("release.yml", "packages", "Upload to the release");
+    write(&release.path("dist/rasp.deb"), "first");
+    write(&release.path("broken"), "rasp.deb");
+    let output = release.run(&upload);
+    assert!(!output.status.success(), "{output:?}");
+    release.sums_are_right();
+}
+
 const PUKBOT: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 command="$1 $2"
