@@ -35,7 +35,7 @@ pub(super) fn with_plugin_ids(script: &Path, text: String) -> String {
     let Some(plugins) = script
         .ancestors()
         .skip(1)
-        .find_map(|dir| rasp_write::read_to_string(&dir.join(CATALOG)).ok())
+        .find_map(|dir| text_of(&dir.join(CATALOG)).ok())
         .and_then(|catalog| toml::from_str::<toml::Table>(&catalog).ok())
         .and_then(|mut catalog| match catalog.remove("plugins") {
             Some(toml::Value::Table(plugins)) => Some(plugins),

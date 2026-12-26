@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::build_blocks::without_comments;
+use super::build_scripts::text_of;
 use super::checkstyle_config::{existing, gradle_files, maven_value};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -118,7 +119,7 @@ impl Declared {
 }
 
 pub(super) fn sets_rules(path: &Path) -> bool {
-    rasp_write::read_to_string(path).is_ok_and(|text| {
+    text_of(path).is_ok_and(|text| {
         let text = without_comments(&text);
         GRADLE_PLUGIN.is_match(&text)
             && [&GRADLE_FILES, &GRADLE_RULE_SETS, &GRADLE_PRIORITY]
@@ -128,7 +129,7 @@ pub(super) fn sets_rules(path: &Path) -> bool {
 }
 
 fn maven(root: &Path) -> Option<Declared> {
-    let pom = rasp_write::read_to_string(&root.join("pom.xml")).ok()?;
+    let pom = text_of(&root.join("pom.xml")).ok()?;
     let text = XML_COMMENT.replace_all(&pom, "");
     let plugins: Vec<&str> = PLUGIN
         .find_iter(&text)
@@ -155,7 +156,7 @@ fn maven(root: &Path) -> Option<Declared> {
 
 fn gradle(root: &Path) -> Option<Declared> {
     gradle_files(root).iter().find_map(|path| {
-        let text = rasp_write::read_to_string(path).ok()?;
+        let text = text_of(path).ok()?;
         let text = without_comments(&text);
         named_in_gradle(root, &text)
     })

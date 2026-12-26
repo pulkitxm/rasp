@@ -73,7 +73,7 @@ pub(crate) fn declared(root: &Path) -> Option<Declared> {
 
 fn checkstyle_scripts(root: &Path) -> impl Iterator<Item = String> {
     gradle_files(root).into_iter().filter_map(|path| {
-        let text = rasp_write::read_to_string(&path).ok()?;
+        let text = text_of(&path).ok()?;
         text.contains("heckstyle").then(|| for_all_files(&text))
     })
 }
@@ -157,7 +157,7 @@ pub(super) fn missing(root: &Path) -> Option<String> {
     };
     let in_a_variable = || {
         gradle_files(root).into_iter().find_map(|path| {
-            let text = rasp_write::read_to_string(&path).ok()?;
+            let text = text_of(&path).ok()?;
             let text = super::build_blocks::without_comments(&text);
             let blocks = super::build_blocks::parts(&text).into_iter();
             let mut blocks = blocks
@@ -662,8 +662,7 @@ fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
     let named = paths_in_gradle(root, text);
     let mut paths = named.into_iter().flat_map(|named| named.paths);
     let config = paths.find(|path| {
-        rasp_write::read_to_string(path)
-            .is_ok_and(|text| text.contains("<module") && text.contains("Checker"))
+        text_of(path).is_ok_and(|text| text.contains("<module") && text.contains("Checker"))
     })?;
     Some(Declared {
         config: config.to_string_lossy().into_owned(),
