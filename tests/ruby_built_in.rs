@@ -1078,6 +1078,21 @@ fn the_paths_of_a_cop_count_from_the_folder_of_a_project_below() {
     assert_eq!(project.read("part/lib/other.rb"), long);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_script_that_cannot_be_executed_is_reported_in_every_folder() {
+    let rule = "rubocop/Lint/ScriptPermission";
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        ("tools/run.rb", "#!/usr/bin/env ruby\nputs 1\n"),
+    ]);
+    for folder in ["", "tools"] {
+        let mut command = project.command(&JSON);
+        let output = command.current_dir(project.root.join(folder));
+        assert_eq!(count(&output.output().unwrap(), rule), 1, "{folder}");
+    }
+}
+
 #[test]
 fn only_the_cops_of_the_style_guide_run_when_the_config_asks_for_them() {
     let project = Project::new(&[
