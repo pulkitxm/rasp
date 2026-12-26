@@ -14,6 +14,7 @@ use super::dart_runs::{self, Target};
 use super::lint_cache::Linted;
 use super::{Corrected, Fixed, Found};
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.')
@@ -300,6 +301,7 @@ const FILES_PER_RUN: usize = 2000;
 const BYTES_PER_RUN: usize = if cfg!(windows) { 24_000 } else { 200_000 };
 
 const OPTIONS: &str = "analysis_options.yaml";
+pub(super) const EXCLUDED: &str = "left out by analysis_options.yaml";
 
 struct Analysis {
     include: Option<serde_yaml_ng::Value>,
@@ -927,12 +929,24 @@ fn drop_left_out(
     });
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let files = in_scope(root, files);
-    if !available() {
-        return Ok(lint_syntax(root, &files));
-    }
+fn left_out(root: &Path, files: &[PathBuf], wanted: &BTreeSet<String>) -> Vec<Skipped> {
+    files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .filter(|rel| !wanted.contains(rel))
+        .map(|rel| Skipped::by_design(&rel, EXCLUDED))
+        .collect()
+}
+
+pub(crate) fn lint(root: &Path, named: &[PathBuf]) -> Result<Linted> {
+    let files = in_scope(root, named);
     let mut wanted: BTreeSet<String> = BTreeSet::new();
+    if !available() {
+        wanted.extend(files.iter().map(|file| crate::engine::relative(root, file)));
+        let mut linted = lint_syntax(root, &files);
+        linted.skipped.extend(left_out(root, named, &wanted));
+        return Ok(linted);
+    }
     let mut included = Included::default();
     let mut targets: BTreeMap<PathBuf, Target> = BTreeMap::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
@@ -1008,6 +1022,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         analyzed.stopped.extend(more.stopped);
     }
     let mut linted = Linted::from(kept(root, &analyzed.texts, &options, &wanted));
+    linted.skipped = left_out(root, named, &wanted);
     linted.unlinted = wanted
         .iter()
         .filter(|rel| {

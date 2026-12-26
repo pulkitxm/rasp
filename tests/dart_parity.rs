@@ -1986,3 +1986,76 @@ fn a_dart_fix_is_checked_with_the_errors_of_the_new_text() {
     let hint = r#"{"type":"HINT","code":"unused_import"}"#;
     assert_eq!(after_fix(hint), "Object a() => Object();\n");
 }
+
+#[test]
+fn lint_skips_the_files_dart_analyze_skips_beside_a_nested_package() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let wrong = "int count = \"x\";\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", PUBSPEC),
+        ("analysis_options.yaml", "include: shared.yaml\n"),
+        (
+            "shared.yaml",
+            "analyzer:\n  exclude:\n    - test/made.dart\n",
+        ),
+        ("lib/main.dart", wrong),
+        ("test/made.dart", wrong),
+        ("test/fixtures/one/pubspec.yaml", PUBSPEC),
+        ("test/fixtures/one/lib/one.dart", wrong),
+        (".hidden/main.dart", wrong),
+    ]);
+    let want = analyze_findings(&dart, &root);
+    assert!(
+        want.iter()
+            .map(|key| key.0.as_str())
+            .eq(["lib/main.dart", "test/fixtures/one/lib/one.dart"]),
+        "{want:?}"
+    );
+    assert_eq!(rasp_findings(&root, Some(&dart)), want);
+}
+
+#[test]
+fn files_that_the_analyzer_excludes_are_named_and_not_counted() {
+    let wrong = "int count = \"x\";\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", PUBSPEC),
+        (
+            "analysis_options.yaml",
+            "include: shared.yaml\nanalyzer:\n  exclude:\n    - lib/made/**\n",
+        ),
+        ("shared.yaml", "analyzer:\n  exclude:\n    - lib/*.g.dart\n"),
+        ("lib/main.dart", wrong),
+        ("lib/main.g.dart", wrong),
+        ("lib/made/a.dart", wrong),
+    ]);
+    let Some(dart) = official() else {
+        return;
+    };
+    let left_out = |path: &str| {
+        serde_json::json!({
+            "path": path,
+            "reason": "left out by analysis_options.yaml",
+            "byDesign": true
+        })
+    };
+    let both = [left_out("lib/made/a.dart"), left_out("lib/main.g.dart")];
+    for (target, skipped, checked) in [
+        ("lib", &both[..], 1),
+        ("lib/made", &both[..1], 0),
+        ("lib/main.g.dart", &both[1..], 0),
+    ] {
+        for _ in 0..2 {
+            let output = rasp(
+                &root,
+                Some(&dart),
+                &["lint", "--output-format=json", target],
+            );
+            let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report["skipped"], serde_json::json!(skipped), "{report}");
+            assert_eq!(report["filesChecked"], checked, "{report}");
+            assert_eq!(report["summary"]["complete"], true, "{report}");
+        }
+    }
+}
