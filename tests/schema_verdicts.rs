@@ -209,3 +209,25 @@ fn the_content_of_a_string_is_a_note() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("b.json:1 /options:"), "{found:?}");
 }
+
+#[test]
+fn a_star_in_a_catalog_stays_in_its_folder() {
+    let catalog = r#"{"schemas": [{"name": "Site", "url": "SCHEMA", "fileMatch": ["admin/config*.yml", "**/deep/**/x.json"]}]}"#;
+    let folder = tempfile::tempdir().unwrap();
+    let schema = folder.path().join("s.json");
+    std::fs::write(&schema, r#"{"required": ["backend"]}"#).unwrap();
+    let catalog = catalog.replace("SCHEMA", &schema.to_string_lossy().replace('\\', "/"));
+    let found = validate(
+        &[
+            ("catalog.json", &catalog),
+            ("rasp.toml", "[schema]\ncatalog = \"catalog.json\"\n"),
+            ("admin/config.yml", "a: 1\n"),
+            ("admin/config/locales/de.yml", "de: {}\n"),
+            ("a/deep/b/c/x.json", "{}\n"),
+        ],
+        &[],
+    );
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("a/deep/b/c/x.json:"), "{found:?}");
+    assert!(found[1].starts_with("admin/config.yml:"), "{found:?}");
+}

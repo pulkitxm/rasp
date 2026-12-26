@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result, anyhow};
 use clap::{Args, Subcommand};
-use globset::{Glob, GlobMatcher, GlobSet, GlobSetBuilder};
+use globset::{Glob, GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
 use regex::Regex;
 use schemars::JsonSchema;
@@ -244,7 +244,10 @@ fn catalog_entries(value: &Value) -> Vec<(Vec<GlobMatcher>, Vec<GlobMatcher>, St
                 } else {
                     format!("**/{raw}")
                 };
-                if let Ok(glob) = Glob::new(&normalized) {
+                let glob = GlobBuilder::new(&normalized)
+                    .literal_separator(true)
+                    .build();
+                if let Ok(glob) = glob {
                     target.push(glob.compile_matcher());
                 }
             }
