@@ -1436,8 +1436,7 @@ pub(crate) fn run(
     report.excuse(request.root, resolver)?;
     mark_told(&mut report.skipped, request.root, &named);
     let batched = batched.iter().flat_map(|(_, batch)| batch);
-    let checked = looked_at(resolver, files.iter().chain(&php).chain(batched));
-    let checked = checked.chain(sql.iter().map(|(path, ..)| path.as_path()));
+    let checked = looked_at(resolver, files.iter().chain(&php).chain(batched), &sql);
     report.close(request.root, mode.saves, checked);
     report.duration = started.elapsed();
     Ok(report)
@@ -1446,10 +1445,12 @@ pub(crate) fn run(
 fn looked_at<'a>(
     resolver: &Resolver,
     files: impl Iterator<Item = &'a (PathBuf, String, Kind)>,
+    sql: &'a [SqlFile],
 ) -> impl Iterator<Item = &'a Path> {
     files
         .filter(|(path, _, kind)| !is_left_out(resolver, path, *kind))
         .map(|(path, ..)| path.as_path())
+        .chain(sql.iter().map(|(path, ..)| path.as_path()))
 }
 
 fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
