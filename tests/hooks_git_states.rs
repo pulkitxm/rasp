@@ -173,6 +173,24 @@ fn a_hook_leaves_the_files_of_a_staged_submodule_alone() {
     assert_eq!(seen, ".gitmodules\n.gitmodules rasp.toml\n", "{said}");
 }
 
+#[cfg(unix)]
+#[test]
+fn scoped_runs_do_not_follow_a_link_to_a_file_outside_their_scope() {
+    let project = project("pre-commit", "true");
+    project.put("package.json", "{ \"workspaces\": [\"packages/*\"] }\n");
+    project.put("packages/a/package.json", "{ \"name\": \"a\" }\n");
+    project.put("packages/b/package.json", "{ \"name\": \"b\" }\n");
+    project.put("packages/b/real.yaml", "a:   1\n");
+    project.save();
+    let link = project.dir.join("packages/a/link.yaml");
+    std::os::unix::fs::symlink("../b/real.yaml", link).unwrap();
+    for scope in ["--changed", "--affected", "--staged"] {
+        drop(passes(&run(project.path(), RASP, &["fmt", scope])));
+        assert_eq!(project.get("packages/b/real.yaml"), "a:   1\n", "{scope}");
+        drop(project.git(&["add", "-A"]));
+    }
+}
+
 #[test]
 fn a_folder_in_the_place_of_a_staged_file_is_left_alone() {
     let project = project("pre-commit", "touch ../ran");
