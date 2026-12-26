@@ -1412,6 +1412,12 @@ fn may_write_lock(workspace: &Path) -> Result<()> {
     Ok(())
 }
 
+fn build_folders(workspace: &Workspace, target: Option<PathBuf>) -> Vec<PathBuf> {
+    let folder = workspace.build_directory.as_ref();
+    let folder = folder.unwrap_or(&workspace.target).clone();
+    std::iter::once(folder).chain(target).collect()
+}
+
 fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Result<Run> {
     let lock = workspace.root.join("Cargo.lock");
     let had_lock = lock.is_file() && rasp_crash::kept(NO_LOCK, &lock).is_none();
@@ -1495,11 +1501,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         run.compiled.refuse(packages, lacking);
         run.compiled.add_stopped_tests(packages, &said);
         if run.compiled.needs_proof() {
-            let folder = workspace
-                .build_directory
-                .as_ref()
-                .unwrap_or(&workspace.target);
-            let folders: Vec<PathBuf> = std::iter::once(folder.clone()).chain(target).collect();
+            let folders = build_folders(workspace, target);
             run.compiled.prove(&workspace.root, &folders, started);
         }
     }
