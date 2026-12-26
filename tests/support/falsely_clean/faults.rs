@@ -98,6 +98,22 @@ fn google_java_format_that_prints_something_is_told() {
 }
 
 #[test]
+fn ktlint_that_fails_with_an_empty_report_is_told() {
+    let project = project(&[("Main.kt", b"val a = 1\n")]);
+    let body = r#"case " $* " in
+*" -version "*) echo 'openjdk version "21.0.1"' >&2; exit 0;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+  --reporter=json,output=*) echo '[]' > "${arg#*output=}";;
+  esac
+done
+exit 1"#;
+    stand_in(&project, "java", body);
+    assert_refused(&rasp(&project, &["lint"]), "ktlint");
+}
+
+#[test]
 fn a_source_with_a_zero_byte_is_named() {
     let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
     for command in ["check", "spell"] {

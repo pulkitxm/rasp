@@ -497,6 +497,10 @@ fn lint_reports(rest: Vec<String>, cwd: &Path, limits: Limits) -> Result<Vec<Rep
     }
     let mut reports: Vec<Report> =
         serde_json::from_str(&text).context("ktlint failed: its report cannot be read")?;
+    let is_silent = reports.iter().all(|report| report.errors.is_empty());
+    if is_silent && !output.status.success() && !args.iter().any(|arg| arg == "--format") {
+        bail!("ktlint failed: {}", failure(&output));
+    }
     let errors = reports.iter_mut().flat_map(|report| &mut report.errors);
     for error in errors.filter(|error| error.rule.is_empty()) {
         error.message = super::message::message(&error.message);
