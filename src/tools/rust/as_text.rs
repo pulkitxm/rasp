@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-const READERS: [&str; 2] = ["include_str!", "include_bytes!"];
+const READERS: [&str; 2] = ["include_str", "include_bytes"];
 const LONGEST_CALL: usize = 300;
 
 fn literals(call: &str) -> impl Iterator<Item = &str> {
@@ -12,8 +12,11 @@ fn read_by(file: &Path, text: &str, package: Option<&Path>) -> Vec<PathBuf> {
     READERS
         .iter()
         .flat_map(|reader| text.match_indices(reader))
-        .flat_map(|(at, _)| {
-            let rest = text.get(at..).unwrap_or_default();
+        .filter_map(|(at, reader)| {
+            let rest = text.get(at + reader.len()..)?;
+            rest.trim_start().starts_with('!').then_some(rest)
+        })
+        .flat_map(|rest| {
             let end = rest
                 .char_indices()
                 .map(|(at, _)| at)
@@ -80,6 +83,16 @@ fn may_declare(declaring: &Path, text: &str, name: &str, file: &Path) -> bool {
     places.is_empty() || places.iter().any(|place| place == file) || is_nested()
 }
 
+fn is_named_as_code(line: &str, at: usize) -> bool {
+    let start = line.floor_char_boundary(at.saturating_sub(LONGEST_CALL));
+    let before = line.get(start..at).unwrap_or_default();
+    let is_followed_by = |word: &str, sign: char| {
+        let mut parts = before.split(word).skip(1);
+        parts.any(|rest| rest.trim_start().starts_with(sign))
+    };
+    is_followed_by("path", '=') || is_followed_by("include", '!')
+}
+
 fn is_module(file: &Path, texts: &[(&PathBuf, String)]) -> bool {
     let Some(name) = module_name(file) else {
         return true;
@@ -101,7 +114,9 @@ fn is_module(file: &Path, texts: &[(&PathBuf, String)]) -> bool {
                     })
             });
             (declares && may_declare(declaring, text, &name, file))
-                || (line.contains(&named) && (line.contains("path") || line.contains("include!")))
+                || line
+                    .match_indices(&named)
+                    .any(|(at, _)| is_named_as_code(line, at))
         })
 }
 
@@ -112,6 +127,7 @@ pub(super) fn only_text(
 ) -> Vec<PathBuf> {
     let texts: Vec<(&PathBuf, String)> = files
         .iter()
+        .filter(|file| file.extension().is_none_or(|extension| extension != "toml"))
         .filter_map(|file| Some((file, std::fs::read_to_string(file).ok()?)))
         .collect();
     let read: HashSet<PathBuf> = texts
@@ -129,6 +145,48 @@ mod tests {
     use std::collections::HashSet;
 
     use super::only_text;
+
+    #[test]
+    fn a_file_that_generated_code_reads_as_text_is_not_compiled() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(folder.path()).unwrap();
+        let path = |name: &str| format!("{:?}", root.join(name));
+        let first = "# [path = \"parts/named.rs\"] mod n ; pub static ALL : & [& [u8]] = & [";
+        let generated = format!(
+            "{first}{} include_bytes ! ({}) , include_bytes ! ({}) , include_str ! ({})] ;",
+            " ".repeat(300),
+            path("exercises/one.rs"),
+            path("exercises/two.rs"),
+            path("parts/named.rs"),
+        );
+        let files: HashSet<_> = [
+            ("src/lib.rs", "pub mod parts;\n"),
+            ("src/parts.rs", ""),
+            ("out/made.rs", &generated),
+            (
+                "dev/Cargo.toml",
+                "bin = [{ path = \"../exercises/one.rs\" }]\n",
+            ),
+            ("exercises/one.rs", ""),
+            ("exercises/two.rs", ""),
+            ("parts/named.rs", ""),
+        ]
+        .into_iter()
+        .map(|(name, text)| {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        })
+        .collect();
+        let roots = HashSet::from([root.join("src/lib.rs")]);
+        let mut read = only_text(&files, &roots, |_| Some(root.clone()));
+        read.sort();
+        assert_eq!(
+            read,
+            ["exercises/one.rs", "exercises/two.rs"].map(|name| root.join(name))
+        );
+    }
 
     #[test]
     fn a_file_that_is_only_read_as_text_is_not_compiled() {
