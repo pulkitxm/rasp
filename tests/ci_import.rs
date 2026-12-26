@@ -2771,3 +2771,42 @@ fn a_local_action_gets_what_the_step_that_calls_it_says() {
     assert!(said.contains("needs the secret TOKEN"), "{said}");
     assert!(!config.contains("frob"), "{config}");
 }
+
+#[test]
+fn a_setup_action_that_installs_leaves_its_install_behind() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, "api/Gemfile", "\n");
+    write(root, "package.json", "{}\n");
+    let pnpm = |asked: &str| {
+        let steps = format!(
+            "      - uses: pnpm/action-setup@v4\n        with:\n          run_install: {asked}\n      - run: pnpm test\n"
+        );
+        write(root, CI, &job(&steps));
+        drop(ok(root, &["ci", "import"]));
+        read(root, "rasp.toml")
+    };
+    let config = pnpm("true");
+    assert!(config.contains("\"pnpm install\""), "{config}");
+    let config = pnpm("false");
+    assert!(!config.contains("pnpm install"), "{config}");
+    let config = pnpm("|\n            - args: [--frozen-lockfile]\n              cwd: ./web\n");
+    assert!(
+        config.contains("pnpm install --frozen-lockfile"),
+        "{config}"
+    );
+    assert!(
+        config.contains("dir = \"web\"") || config.contains("cd web"),
+        "{config}"
+    );
+
+    let steps = "      - uses: ruby/setup-ruby@v1\n        with:\n          ruby-version: '3.3'\n          bundler-cache: true\n          working-directory: api\n      - run: bundle exec rspec\n        working-directory: api\n";
+    write(root, CI, &job(steps));
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("ruby") && said.contains("3.3"), "{said}");
+    let config = read(root, "rasp.toml");
+    let install = config
+        .split("[tasks.")
+        .find(|task| task.contains("bundle install"));
+    assert!(install.is_some_and(|task| task.contains("api")), "{config}");
+}

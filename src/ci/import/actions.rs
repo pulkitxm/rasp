@@ -8,6 +8,7 @@ pub(super) enum Action {
     Skip,
     Tool(String, Option<String>),
     Run(Vec<Step>),
+    Prepare(String, Option<String>, Vec<Step>),
     Refuse(&'static str),
     Unknown,
 }
@@ -112,7 +113,10 @@ const REPORTING: &[&str] = &[
 ];
 
 pub(super) fn is_ready(uses: &str) -> bool {
-    matches!(of(uses, &|_| None), Action::Skip | Action::Tool(..))
+    matches!(
+        of(uses, &|_| None),
+        Action::Skip | Action::Tool(..) | Action::Prepare(..)
+    )
 }
 
 pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
@@ -120,11 +124,6 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
     let is = |known: &&&str| known.eq_ignore_ascii_case(name);
     if NOT_NEEDED.iter().any(|known| is(&known)) {
         return Action::Skip;
-    }
-    if name.eq_ignore_ascii_case("ruby/setup-ruby")
-        && with("bundler-cache").as_deref() == Some("true")
-    {
-        return Action::Run(vec![Step::plain("bundle install")]);
     }
     if let Some((_, tool, keys)) = TOOLS
         .iter()
@@ -134,7 +133,13 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
         let from_ref = (*tool == "rust" && is_channel(version))
             .then(|| version.to_owned())
             .filter(|_| name.eq_ignore_ascii_case("dtolnay/rust-toolchain"));
-        return Action::Tool((*tool).to_owned(), pinned.or(from_ref));
+        let version = pinned.or(from_ref);
+        let installs = installs_of(&name.to_ascii_lowercase(), with);
+        return if installs.is_empty() {
+            Action::Tool((*tool).to_owned(), version)
+        } else {
+            Action::Prepare((*tool).to_owned(), version, installs)
+        };
     }
     let lower = name.to_ascii_lowercase();
     let short = lower
@@ -166,6 +171,48 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
         return Action::Tool(tool.trim_end_matches("-action").to_owned(), None);
     }
     Action::Unknown
+}
+
+fn installs_of(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Vec<Step> {
+    let in_dir = |run: String, dir: Option<String>| Step {
+        dir: dir
+            .map(|dir| {
+                dir.trim_start_matches("./")
+                    .trim_end_matches('/')
+                    .to_owned()
+            })
+            .filter(|dir| !dir.is_empty() && dir != "."),
+        ..Step::plain(run)
+    };
+    match name {
+        "ruby/setup-ruby" if with("bundler-cache").as_deref() == Some("true") => {
+            vec![in_dir(
+                "bundle install".to_owned(),
+                with("working-directory"),
+            )]
+        }
+        "pnpm/action-setup" => {
+            let asked = with("run_install").unwrap_or_default();
+            let asked: Yaml = serde_yaml_ng::from_str(&asked).unwrap_or_default();
+            let runs = match asked {
+                Yaml::Bool(true) => return vec![Step::plain("pnpm install")],
+                Yaml::Sequence(runs) => runs,
+                run @ Yaml::Mapping(_) => vec![run],
+                _ => Vec::new(),
+            };
+            let each = runs.iter().map(|run| {
+                let is_recursive = run.get("recursive").and_then(Yaml::as_bool) == Some(true);
+                let mut words = vec!["pnpm".to_owned()];
+                words.extend(is_recursive.then(|| "recursive".to_owned()));
+                words.push("install".to_owned());
+                let args = yaml::strings(run.get("args"));
+                words.extend(args.iter().map(|arg| crate::hooks::run::quote(arg)));
+                in_dir(words.join(" "), yaml::text(run, "cwd"))
+            });
+            each.collect()
+        }
+        _ => Vec::new(),
+    }
 }
 
 pub(super) fn reports(name: &str) -> bool {

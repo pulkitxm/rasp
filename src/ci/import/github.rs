@@ -854,8 +854,16 @@ impl Reader<'_> {
             );
             return Ok(());
         }
-        match actions::of(uses, &with) {
-            Action::Skip => {}
+        let action = match actions::of(uses, &with) {
+            Action::Prepare(tool, version, steps) => {
+                self.found
+                    .tool(tool, version.map(|version| one_line(&version)));
+                Action::Run(steps)
+            }
+            other => other,
+        };
+        match action {
+            Action::Skip | Action::Prepare(..) => {}
             Action::Tool(tool, version) => {
                 let version = version.map(|version| one_line(&version));
                 if tool == "rust" {
