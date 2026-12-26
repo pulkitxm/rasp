@@ -662,10 +662,10 @@ runs:
             assert_eq!(texts(kind, "{\"scripts\": {").len(), 0);
             assert_eq!(
                 refusal(kind, &"[".repeat(200_000)),
-                "nested more than 100 levels deep"
+                "is nested more than 100 levels deep"
             );
         }
-        assert!(refusal(Kind::GitLab, "{\"a\": {").starts_with("not valid YAML: "));
+        assert!(refusal(Kind::GitLab, "{\"a\": {").starts_with("is not valid YAML: "));
     }
 
     #[test]

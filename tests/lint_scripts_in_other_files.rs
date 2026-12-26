@@ -503,9 +503,8 @@ mod starts {
 
     #[test]
     fn all_pieces_of_a_project_share_one_start() {
-        let make: String = (0..15)
-            .map(|at| format!("a{at}:\n\techo $$x{at}\n"))
-            .collect();
+        let rule = |at| format!("a{at}:\n\techo $$x{at}\n");
+        let make: String = (0..15).map(rule).collect();
         let package = "{\"scripts\": {\"a\": \"ls $x\"}}\n";
         let dir = repo(&[
             ("Makefile", &make),

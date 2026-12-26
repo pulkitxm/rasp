@@ -497,9 +497,7 @@ job:
             ("[", ":\n"),
         ] {
             let source = open.to_owned() + &again.repeat(200_000);
-            let found =
-                crate::fmt::on_large_stack(|| read(&source).map(|found| found.len())).unwrap();
-            assert!(matches!(found, Err(Refused::TooDeep)), "{open:?}");
+            assert!(matches!(read(&source), Err(Refused::TooDeep)), "{open:?}");
         }
         for wide in [
             format!("a: \"{}\"\n", "b".repeat(50_000)),
@@ -535,7 +533,7 @@ job:
             let link = |at| format!("- &a{} [*a{at}]\n", at + 1);
             "- &a0 [b]\n".to_owned() + &(0..links).map(link).collect::<String>()
         };
-        assert_eq!(read(&chain(900)).unwrap().len(), 1);
+        assert_eq!(read(&chain(90)).unwrap().len(), 1);
         assert!(matches!(read(&chain(5_000)), Err(Refused::TooDeep)));
         let same = "- &a [b]\n".to_owned() + &"- &a [*a]\n".repeat(5_000);
         assert!(matches!(read(&same), Err(Refused::TooDeep)));

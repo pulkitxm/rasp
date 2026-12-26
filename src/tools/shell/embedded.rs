@@ -150,10 +150,10 @@ fn steps(kind: Kind, path: &Path, source: &str) -> Result<Vec<Step>, String> {
         )),
         Kind::Markdown => Ok(markdown::steps(source)),
         #[cfg(feature = "js")]
-        Kind::Package => match shell_of_packages(path) {
-            Some(shell) => pipelines::steps(kind, source, shell),
-            None => Ok(Vec::new()),
-        },
+        Kind::Package => shell_of_packages(path).map_or_else(
+            || Ok(Vec::new()),
+            |shell| pipelines::steps(kind, source, shell),
+        ),
         #[cfg(feature = "js")]
         _ => pipelines::steps(kind, source, Shell::new("sh")),
     }

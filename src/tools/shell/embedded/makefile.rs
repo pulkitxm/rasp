@@ -46,7 +46,6 @@ struct Reader {
     in_rule: bool,
     defines: usize,
     one_shell: bool,
-    is_foreign: bool,
 }
 
 #[derive(Default)]
@@ -98,13 +97,17 @@ impl Reader {
             self.is_included = true;
             self.in_rule = false;
         }
-        self.is_foreign |= first.starts_with('!') && self.defines == 0;
+        if first.starts_with('!') && self.defines == 0 {
+            self.shell = None;
+        }
     }
 
     fn special(&mut self, lines: &[(usize, &str)]) {
         let first = lines.first().map_or("", |(_, line)| line);
         self.one_shell |= first.starts_with(".ONESHELL");
-        self.is_foreign |= first.starts_with(".RECIPEPREFIX");
+        if first.starts_with(".RECIPEPREFIX") {
+            self.shell = None;
+        }
         if first.starts_with(".POSIX") {
             self.shell = self.shell.map(Shell::that_stops);
         }
@@ -160,7 +163,7 @@ impl Reader {
     }
 
     fn finish(self) -> Vec<Step> {
-        let Some(mut shell) = self.shell.filter(|_| !self.is_foreign) else {
+        let Some(mut shell) = self.shell else {
             return Vec::new();
         };
         if self.is_included && !shell.is_stated {
