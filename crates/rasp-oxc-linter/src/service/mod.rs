@@ -12,7 +12,7 @@ mod runtime;
 use runtime::Runtime;
 pub use runtime::{
     OsFileSystem, RuntimeFileSystem, SeeMessages, leave_files_with, may_fix, messages_are_seen,
-    not_written, on_unread_file, see_messages, see_messages_with,
+    not_written, on_unread_file, see_messages, see_messages_with, tell_of_unread_file,
 };
 #[derive(Clone)]
 pub struct LintServiceOptions {
