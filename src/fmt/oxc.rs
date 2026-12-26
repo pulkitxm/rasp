@@ -995,7 +995,7 @@ fn vue_root(part: JsInVueTemplate) -> (JsRoot, JsEmbeddedIn) {
         JsEmbeddedIn {
             in_html_attribute: part != JsInVueTemplate::Interpolation,
             inlines_code: true,
-            joins_last_line: part == JsInVueTemplate::Interpolation,
+            joins_last_line: true,
             ..JsEmbeddedIn::default()
         },
     )

@@ -498,3 +498,41 @@ fn an_address_with_a_dot_before_a_hyphen_is_read_as_an_address() {
     );
     assert_refused("a.less", ".-1{b:c}\n", "a class name cannot start this way");
 }
+
+#[test]
+fn a_comma_after_a_percent_sign_is_not_doubled() {
+    let sheet = "$m: (\n  k: #{$x}-5%,\n);\n";
+    assert_formats("a.scss", "$m: (k: #{$x}-5%);\n", sheet);
+    assert_formats("a.scss", sheet, sheet);
+    assert_formats(
+        "a.scss",
+        "$m: (\n  a: b // one, two,\n);\n",
+        "$m: (\n  a: b, // one, two,\n);\n",
+    );
+}
+
+#[test]
+fn a_minus_before_the_name_of_a_module_keeps_its_space() {
+    for (value, printed) in [
+        ("1px + - m.$a", "1px + - m.$a"),
+        ("- m.$a", "- m.$a"),
+        ("- m.f(1)", "- m.f(1)"),
+        ("-m.f(1)", "-m.f(1)"),
+        ("- null", "- null"),
+        ("- a", "-a"),
+    ] {
+        assert_formats(
+            "a.scss",
+            &format!("a{{b:{value}}}\n"),
+            &format!("a {{\n  b: {printed};\n}}\n"),
+        );
+    }
+}
+
+#[test]
+fn a_color_beside_parentheses_in_less_is_no_call() {
+    for value in ["#fff (2)", "0 0 1px #ccc (1px + 2px)", "#ns(2)"] {
+        let sheet = format!("a {{\n  b: {value};\n}}\n");
+        assert_formats("a.less", &sheet, &sheet);
+    }
+}

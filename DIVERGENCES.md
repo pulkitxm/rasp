@@ -1608,6 +1608,8 @@ prettier-plugin-astro 1.1.2 prints `<a href="/">Home</a>|<a href="/about">About<
 
 When markup comes first in the braces, Astro 7 reads everything behind it as text. prettier-plugin-astro 1.1.2 removes the parentheses, and the page then shows `x || fallback` and `y /* note */`. rasp keeps the parentheses. It removes them where nothing follows, as in `{(<b>x</b>)}`.
 
+A space between two elements in an expression, as in `{ok && (<Card /> <Card />)}`, stays a space when the line is too long. The plugin puts the elements in a `<>` of their own and writes `{" "}` between them. rasp adds no fragment, and without one Astro accepts no `{" "}` there.
+
 ## Astro: a comment or a loose `<` that a new layout would change is refused
 
 ```text
@@ -1664,6 +1666,106 @@ rasp prints what the plugin prints with `astroCompressHTML: "html"`:
   ><b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)
 </p>
 ```
+
+## Vue: the space before a `<select>` stays
+
+Vue removes white space between two elements when it holds a line break, and keeps a space. In `<label>Size</label> <select>…</select>` Prettier puts the `<select>` on its own line, and the space between the label and the box disappears from the page. rasp keeps the `<select>` on the line of the label.
+
+## HTML: a `<textarea>` is a box in the line
+
+Prettier treats a `<textarea>` as a block: it drops the space in `<label>Text <textarea></textarea> </label>next`, and adds one in `a<span><textarea>…</textarea></span>` when the text has several lines. Browsers show both. rasp keeps the space, or adds none, as it does for an `<input>`. A `<textarea>` or a `<pre>` that starts with `&#10;` gets no line break after its tag: the browser drops the first line break only, so the value would grow by one.
+
+## Astro: brackets an older compiler needs
+
+The compiler of Astro 6 and older (`@astrojs/compiler`) misreads some markup in `{}` that has no brackets around it, and prettier-plugin-astro 1.1.2 removes them. In a project that uses `html` or `none`, rasp keeps them in three places.
+
+| Page                                   | Prettier                         | What the compiler makes of Prettier's                                 |
+| -------------------------------------- | -------------------------------- | --------------------------------------------------------------------- |
+| `{ok && (<b>x</b> <i>y</i>)}`          | `{ok && <><b>x</b> <i>y</i></>}` | a fragment that drops the space between its two elements              |
+| `{(<>x</>)}` and `{ <>x</> }`          | `{<>x</>}`                       | `(void 0)` followed by a template, which stops the page with an error |
+| `<table>…{ok && (<tr>…</tr>)}</table>` | `{ok && <tr>…</tr>}`             | a table that takes in all that follows it                             |
+
+A space or line break beside the markup does the same work as the brackets, so `{ <b>x</b><i>y</i> }` gets them too. rasp prints the first two with brackets, and the row on lines of its own:
+
+```text
+{ok && (
+  <tr>
+    <td>2</td>
+  </tr>
+)}
+```
+
+Markup that already sits right against its `{` and `}` stays there. Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0.
+
+## Astro: white space the compiler of Astro 7 treats its own way
+
+Cases where the layout of prettier-plugin-astro adds or removes a space that visitors see:
+
+- In a component, Astro 7 drops the space of `<Card>{first} {last}</Card>`. When the line is too long, Prettier writes `{" "}` there and the space appears. rasp breaks the line without it. A `{" "}` in the source stays.
+- A space between two elements with a `slot` attribute is no content. As `{" "}` it would be, and the component would no longer show the fallback of its default slot. rasp writes no `{" "}` there.
+- A `{" "}` stays an expression where Astro would drop a plain space: in a component after an expression or before one at the start, and in other elements where only comments are between it and a tag, as in `<p>{first}{" "}<!-- note --></p>`.
+- Astro takes a `<style>` out of the page and puts a bundled `<script>` elsewhere. When only these are before or after a space, Astro drops the space, and rasp writes no `{" "}` there. In an expression a `<style>` stays where it is, and so does the space beside it.
+- A no-break space between two tags of a component counts as white space, so a line break beside it would remove it. rasp leaves such a component as written.
+
+## Astro: a `style` attribute beside `define:vars` stays on one line
+
+When a page has `<style define:vars={{ color }}>`, the compiler of Astro 6 and older copies every `style` attribute into a JavaScript string. Prettier breaks a long `style` over several lines, and the build stops with `Unterminated string literal`. In a project that uses `html` or `none`, rasp leaves the `style` attributes of such a page as written.
+
+## Astro: an end tag holds a name and comments, nothing else
+
+In `<b>Price</b⏎<Icon name="right" />` the end tag has no `>`, so everything up to the next `>` belongs to it. Astro 7 stops the build with an error. Prettier refuses such a page too. rasp does the same for a project with Astro 7. It also refuses a comment that holds a `>`, as in `</p /* a > b */>`, because its parser ends the tag there. Astro 6 and older ignore what stands in an end tag and build the page, so there rasp formats the page and keeps the end tag as written.
+
+## Astro: an export an older compiler misreads
+
+The compiler of Astro 6 and older moves each `export` of the frontmatter out of the page's function. It finds the end of the statement by its line breaks and brackets, not with a parser. That goes wrong in two ways:
+
+- It stops too early. `export type Props = Omit<A, "b">` works on one line and fails the build when `Omit<` ends the line. The same goes for a union, a condition, a chain of calls and `as const` after a list on several lines.
+- It stops too late. After an arrow function it waits for a `{` or for a list on several lines. When `[⏎ () => import("./a.astro") ⏎]` is joined into one line, the statement after it, such as `const { title } = Astro.props`, moves out of the page's function too, and the page loses its props.
+
+In a project that uses `html` or `none`, rasp leaves the statement as written when the compiler reads it right as the page has it and would misread it in the new layout. `export function`, `export interface`, objects and most lists and calls are formatted as usual.
+
+```text
+export type Props = Omit<HTMLAttributes<"button">, "type" | "onclick" | "aria-label">;
+```
+
+Checked with `@astrojs/compiler` 2.10.3, 2.13.1, 3.0.1 and 4.0.0, which Astro 4, 5 and 6 use.
+
+## Astro: the end of a fragment an older compiler misses
+
+In the text of a fragment, the compiler of Astro 6 and older reads a quote or a slash as the start of a string that ends with the line. Tags and expressions on the rest of that line become text. In `<>it's</>` it misses the `</>` and puts the rest of the page into the fragment. In a project that uses `html` or `none`, rasp prints the `</>` of such a fragment on a line of its own when there is a space or a line break before it, where Prettier pulls it up. When a tag or an expression comes after the quote, rasp leaves the content of the fragment as written, because other line breaks would turn markup into text or text into markup. The text of a page before its first tag has the same problem when the page has no frontmatter, and rasp leaves such a page as written. A `</>` on the line of such a text there shows as text, and rasp leaves the page as written too. A single word in quotes, such as `"late"`, does no harm.
+
+```text
+{
+  isLate && (
+    <>
+      It's late
+    </>
+  )
+}
+```
+
+## Vue and Astro: a line comment does not move to the end
+
+Vue puts the code of `{{ }}` in a call without a line break after it, and Astro 6 and older do the same with `{ }`. A line comment at the end of the code takes in the closing bracket, and the page no longer compiles. Parentheses around the code prevent that, and Prettier removes them. rasp leaves an expression as written when a line comment would come last in it and does not in the page.
+
+```vue
+<p>
+  {{ (total // in cents
+  ) }}
+</p>
+```
+
+## Vue: `}}` in an expression does not end it early
+
+Vue ends the code of `{{ }}` at the first `}}`. When a function is the last thing in a `${ }`, Prettier prints the two brackets next to each other and the page no longer compiles. rasp leaves such an expression as written.
+
+```vue
+<p>{{ `${list.map(function (x) { return x.name } )}` + `${function () { return b } }` }}</p>
+```
+
+## Astro: a comment beside the name of a tag stays
+
+Astro 7 reads `</* note */ p>` as a paragraph with a comment in its tag. The same goes for `</ /* note */ p>` and `</p /* note */>`. rasp leaves such an element as written. Prettier formats it and moves the name behind the comment, to `< /* note */ p>`.
 
 ## HTML and Markdown: front matter with a line that starts with dashes stays as written
 
