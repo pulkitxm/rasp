@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod first_look;
 mod random;
 #[cfg(unix)]
 #[path = "../support/running.rs"]

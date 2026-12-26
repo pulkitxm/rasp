@@ -182,6 +182,7 @@ struct Session<'a> {
     untold: Vec<Failure>,
     gate: Arc<Gate>,
     last_run: Option<Instant>,
+    first_look: Option<Duration>,
     screen: Screen,
 }
 
@@ -266,6 +267,7 @@ impl<'a> Session<'a> {
             untold: Vec::new(),
             gate: Arc::default(),
             last_run: None,
+            first_look: None,
             screen: Screen::new(),
         })
     }
@@ -912,21 +914,47 @@ impl<'a> Session<'a> {
         if let Some(units) = &outcome.units {
             self.findings.keep_units(units, &mut difference);
         }
-        let first = job.whole == Some(Whole::First);
+        if job.whole == Some(Whole::First) {
+            self.first_look = Some(Duration::ZERO);
+        }
+        if let Some(earlier) = self.first_look {
+            let took = earlier + outcome.took;
+            return self.end_first_look(difference, &touched, took);
+        }
         let is_announced = self.args.runs(Engine::Lint) || self.args.runs(Engine::Deadcode);
         let says_nothing = if is_announced && job.is_awaited {
             nothing && difference.is_empty()
         } else {
             difference.changes_nothing()
         };
-        if says_nothing && !first {
+        if says_nothing {
             return Ok(());
         }
-        if first {
-            self.show_first(difference, outcome.what, outcome.took)
-        } else {
-            self.show(difference, true, outcome.what, outcome.took)
+        self.show(difference, true, outcome.what, outcome.took)
+    }
+
+    fn end_first_look(
+        &mut self,
+        difference: Difference,
+        touched: &BTreeSet<String>,
+        took: Duration,
+    ) -> Result<()> {
+        let decides = |name: &String| {
+            let path = Path::new(name);
+            depends::is_linted(path) || depends::is_config(path) || tree::shapes_the_walk(path)
+        };
+        let is_unproven = self.pending.whole.is_some()
+            || (!self.pending.is_empty() && touched.iter().any(decides));
+        self.first_look = is_unproven.then_some(took);
+        if !is_unproven {
+            return self.show_first(difference, "checked the whole project".to_owned(), took);
         }
+        if self.pending.is_awaited && !difference.is_empty() {
+            let what = "still linting, checked what did not change".to_owned();
+            return self.show_first(difference, what, took);
+        }
+        self.untold.extend(difference.failures);
+        Ok(())
     }
 
     fn end_job(&mut self, receive: &Receiver<Message>) {
