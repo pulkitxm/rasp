@@ -286,3 +286,20 @@ fn a_folder_that_was_away_while_events_were_lost() {
     let away = "for i in $(seq 9000); do echo > noise1; echo > noise2; done; mv sub ../sub";
     while_nobody_looks(&files, 1, away, "mv ../sub sub");
 }
+
+#[test]
+fn a_finding_that_a_slow_linter_finds_on_another_line_is_shown_there() {
+    let project = Project::new(&[("main.sh", "found\n")]);
+    let answer = "line=$(grep -n found main.sh | cut -d: -f1); echo '{\"comments\":[{\"file\":\"main.sh\",\"line\":'$line',\"endLine\":'$line',\"column\":1,\"endColumn\":2,\"level\":\"error\",\"code\":1,\"message\":\"probe\",\"fix\":null}]}'";
+    let step = steps::Step::new(&project, answer);
+    let mut watch = step.watch(&["--only", "check,lint"]);
+    assert!(watch.whole_project().names("main.sh:1:1"));
+    drop(watch.quiet(Duration::from_millis(500)));
+    step.begin();
+    project.write("main.sh", "echo\necho\nfound\n");
+    drop(watch.until(|summary| summary.has("still linting")));
+    step.go_on();
+    let last = watch.next();
+    assert!(last.has("0 new, 0 fixed, 1 remaining"), "{last:?}");
+    assert!(last.names("main.sh:3:1"), "{last:?}");
+}

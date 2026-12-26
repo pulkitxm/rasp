@@ -288,6 +288,7 @@ fn files_that_a_config_above_excludes_are_not_rewritten() {
     project.write("kept/a.py", messy);
     project.write("b.py", messy);
     let summaries = after_it_reads(&project, &mut watch, &[("b.py", "x = 1\n")]);
+    assert!(!summaries.is_empty());
     assert!(!watch.seen.concat().contains("kept/a.py"), "{summaries:?}");
     assert_eq!(project.read("b.py"), "x = 1\n");
     assert_eq!(project.read("kept/a.py"), messy);
@@ -551,9 +552,7 @@ fn after_it_reads(
     for (name, wanted) in files {
         until_it_reads(project, watch, name, wanted);
     }
-    let mut summaries = vec![watch.next()];
-    summaries.extend(watch.quiet(SILENCE * 2));
-    summaries
+    watch.next_and_quiet(SILENCE * 2)
 }
 
 fn until_it_reads(project: &Project, watch: &mut watching::Watch, name: &str, wanted: &str) {
