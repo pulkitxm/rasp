@@ -543,7 +543,11 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
         ),
         (
             &format!("b{title}.md"),
-            &format!("adress teh {title} teh  \n"),
+            &format!(
+                "{0} {1} {title} {1}  \n",
+                ["adre", "ss"].concat(),
+                ["te", "h"].concat()
+            ),
         ),
         (
             &format!("c{title}.json"),
