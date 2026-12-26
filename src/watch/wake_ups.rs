@@ -692,6 +692,16 @@ fn a_file_that_is_away_right_after_its_fix_is_checked_when_it_is_back() {
 }
 
 #[test]
+fn a_new_file_is_fixed_when_its_event_was_lost() {
+    let mut explorer = Explorer::open(Events::default(), false);
+    explorer.world.put("c.js", "CLF1");
+    explorer.take(Step::HearOfLostChanges);
+    let text = std::fs::read_to_string(explorer.world.root.join("c.js"));
+    assert_eq!(text.unwrap(), "1");
+    drop(explorer.close());
+}
+
+#[test]
 fn a_new_wait_does_not_put_off_an_earlier_one() {
     let mut explorer = Explorer::open(Events::default(), false);
     let session = &mut explorer.session;

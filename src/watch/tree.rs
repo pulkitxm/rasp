@@ -136,6 +136,15 @@ impl Stamp {
         self.len == other.len && self.modified == other.modified && self.file == other.file
     }
 
+    fn touched(&self) -> Option<SystemTime> {
+        self.changed
+            .and_then(|(seconds, nanos)| {
+                let since = Duration::new(seconds.try_into().ok()?, nanos.try_into().ok()?);
+                SystemTime::UNIX_EPOCH.checked_add(since)
+            })
+            .or(self.modified)
+    }
+
     fn settled(&self) -> bool {
         self.modified
             .is_some_and(|at| at.elapsed().is_ok_and(|age| age > UNSURE_FOR))
@@ -209,6 +218,7 @@ pub(super) struct Tree {
     just_left_out: Vec<PathBuf>,
     written_again: BTreeSet<PathBuf>,
     folders: BTreeMap<PathBuf, Folder>,
+    looks: [SystemTime; 2],
     debouncer: Debouncer<Listening>,
     pub(super) python: Arc<PythonFiles>,
 }
@@ -365,6 +375,7 @@ impl Tree {
             just_left_out: Vec::new(),
             written_again: BTreeSet::new(),
             folders: BTreeMap::new(),
+            looks: [SystemTime::now(); 2],
             debouncer,
             python: Arc::default(),
         };
@@ -424,6 +435,17 @@ impl Tree {
             && stamp
                 .and_then(|stamp| stamp.modified)
                 .is_none_or(|at| at.elapsed().unwrap_or_default() < RECENT_FOR)
+    }
+
+    fn is_after_the_last_look(&self, at: SystemTime) -> bool {
+        at + UNSURE_FOR >= self.looks[0]
+    }
+
+    pub(super) fn is_new(&self, path: &Path) -> bool {
+        let stamp = self.files.get(path).and_then(|known| known.stamp);
+        stamp
+            .and_then(|stamp| stamp.touched())
+            .is_none_or(|at| self.is_after_the_last_look(at))
     }
 
     pub(super) fn reread(&mut self, paths: &BTreeSet<PathBuf>) {
@@ -539,6 +561,7 @@ impl Tree {
         if paths.is_empty() && !everything {
             return Ok(Delta::default());
         }
+        self.looks = [self.looks[1], SystemTime::now()];
         if everything {
             for folder in std::mem::take(&mut self.folders).into_keys() {
                 self.unwatch(&folder);
@@ -590,7 +613,7 @@ impl Tree {
             .into_par_iter()
             .filter_map(|file| {
                 let known = self.files.get(&file).copied();
-                match look(&file, known, named.contains(file.as_path())) {
+                match look(&file, known, everything || named.contains(file.as_path())) {
                     Look::Now(now) => Some((file, now)),
                     Look::Same | Look::Gone => None,
                 }
@@ -822,5 +845,25 @@ mod tests {
         let mut queued = delta(&["a"], &["b", "c"], &["d", "e"]);
         queued.merge(delta(&["b", "f"], &["d"], &["a", "c"]));
         assert_eq!(queued, delta(&["d", "f"], &["b"], &["a", "e"]));
+    }
+
+    fn tree_of(files: &[(&str, &str)]) -> (tempfile::TempDir, Tree) {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        for (name, text) in files {
+            std::fs::write(root.join(name), text).unwrap();
+        }
+        let configs = Arc::new(config::Tree::new(&root, None).unwrap());
+        let tree = Tree::open(root.clone(), vec![root], configs, |_| {}).unwrap();
+        (folder, tree)
+    }
+
+    #[test]
+    fn a_fresh_file_is_read_again_when_events_were_lost() {
+        let (_folder, mut tree) = tree_of(&[("a.js", "let a;")]);
+        let path = tree.root.join("a.js");
+        tree.files.get_mut(&path).unwrap().content = Some(0);
+        let delta = tree.update(&BTreeSet::new(), true).unwrap();
+        assert_eq!(delta.changed, BTreeSet::from([path]));
     }
 }

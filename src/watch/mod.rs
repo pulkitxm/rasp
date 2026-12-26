@@ -735,7 +735,7 @@ impl<'a> Session<'a> {
         }
         let is_watched = |path: &PathBuf| self.tree.is_watched(path);
         let saved = delta.present().into_iter().filter(is_watched).collect();
-        let mut foreign = self.foreign(&saved, &delta, &arrived);
+        let mut foreign = self.foreign(&saved, &delta, &arrived, batch.lost);
         foreign.extend(again.iter().filter(|path| self.own().owes(path)).cloned());
         delta.changed.extend(again);
         let present: BTreeSet<PathBuf> = delta.present().into_iter().filter(is_watched).collect();
@@ -825,7 +825,7 @@ impl<'a> Session<'a> {
         batch.add(std::mem::take(&mut self.again));
         let arrived = self.arrived(&batch);
         if let Ok(delta) = self.tree.update(&batch.paths, batch.lost) {
-            owed.extend(self.foreign(&delta.present(), &delta, &arrived));
+            owed.extend(self.foreign(&delta.present(), &delta, &arrived, batch.lost));
         }
         owed
     }
@@ -856,13 +856,16 @@ impl<'a> Session<'a> {
         present: &BTreeSet<PathBuf>,
         delta: &Delta,
         arrived: &BTreeSet<&Path>,
+        has_lost_some: bool,
     ) -> BTreeSet<PathBuf> {
         let own = self.own();
         present
             .iter()
             .filter(|path| {
                 delta.changed.contains(*path)
-                    || (self.tree.is_recent(path) && self.is_saved(path, arrived))
+                    || (self.tree.is_recent(path)
+                        && (self.is_saved(path, arrived)
+                            || (has_lost_some && self.tree.is_new(path))))
             })
             .filter(|path| {
                 let content = self.tree.content(path);
