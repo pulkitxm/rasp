@@ -4,7 +4,7 @@ The numbers are those of "Faults of the program that are left" in DOCS.md on `la
 
 ## 2. MCP: `dry_run` of `lint`, and unknown arguments
 
-- Before: `lint` with `fix: true, dry_run: true` wrote the files. Every tool ignored an argument it does not know.
+- Before: `lint` with `fix: true, dry_run: true` wrote the files. Every tool but `audit_fix` ignored an argument it does not know.
 - After: `lint` and `spell` take `dry_run`. The answer has `dry_run`, the `diff` and in `fixed` the number of problems the fixes would solve; `diagnostics` is what is there now. No file is written. `dry_run: true` alone previews too. Every tool refuses an argument it does not know by its name and lists those it takes.
 - How: `rasp-write`, through which every fixer writes, has a preview mode that keeps the new texts in memory. So the diff comes from the same code as the real fix.
 - Next to it: `spell` ignored `dry_run` too. `i18n_missing` took a `limit` of 0, negative or as text without a word. `i18n_apply` dropped a translation for an unknown message without a word (now in `rejected`). An unknown locale was ignored. Prompts ignored unknown arguments.
