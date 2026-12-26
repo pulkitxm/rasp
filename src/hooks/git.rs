@@ -238,6 +238,14 @@ pub(crate) fn name(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
+pub(crate) fn names<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Vec<PathBuf>> {
+    Ok(output(dir, args)?
+        .split(|byte| *byte == 0)
+        .filter(|item| !item.is_empty())
+        .map(name)
+        .collect())
+}
+
 pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
     Ok(output(dir, args)?
         .split(|b| *b == 0)
@@ -309,8 +317,9 @@ pub(crate) fn toplevel(dir: &Path) -> Result<PathBuf> {
     })
 }
 
-pub(crate) fn git_path(top: &Path, name: &str) -> Result<PathBuf> {
-    let path = PathBuf::from(text(top, &["rev-parse", "--git-path", name])?);
+pub(crate) fn git_path(top: &Path, inside: &str) -> Result<PathBuf> {
+    let told = output(top, &["rev-parse", "--git-path", inside])?;
+    let path = name(told.strip_suffix(b"\n").unwrap_or(&told));
     Ok(if path.is_absolute() {
         path
     } else {

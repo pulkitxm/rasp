@@ -1,4 +1,7 @@
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
+#[cfg(unix)]
+use std::fmt::Write as _;
 use std::io::{IsTerminal as _, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -72,11 +75,11 @@ impl Skipping {
 
 #[derive(Debug, Default)]
 struct Lists {
-    staged: Option<Vec<String>>,
-    all: Option<Vec<String>>,
-    push: Option<Vec<String>>,
-    natural: Option<Vec<String>>,
-    set_aside: BTreeSet<String>,
+    staged: Option<Vec<PathBuf>>,
+    all: Option<Vec<PathBuf>>,
+    push: Option<Vec<PathBuf>>,
+    natural: Option<Vec<PathBuf>>,
+    set_aside: BTreeSet<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -90,7 +93,7 @@ struct Context<'a> {
 }
 
 impl Context<'_> {
-    fn existing(&self, files: Vec<String>) -> Vec<String> {
+    fn existing(&self, files: Vec<PathBuf>) -> Vec<PathBuf> {
         let mut seen = BTreeSet::new();
         files
             .into_iter()
@@ -99,9 +102,9 @@ impl Context<'_> {
             .collect()
     }
 
-    fn staged(&self, lists: &mut Lists) -> Result<Vec<String>> {
+    fn staged(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
         if lists.staged.is_none() {
-            lists.staged = Some(git::paths(
+            lists.staged = Some(git::names(
                 self.top,
                 &[
                     "diff",
@@ -115,15 +118,15 @@ impl Context<'_> {
         Ok(lists.staged.clone().unwrap_or_default())
     }
 
-    fn all(&self, lists: &mut Lists) -> Result<Vec<String>> {
+    fn all(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
         if lists.all.is_none() {
-            let files = git::paths(self.top, &["ls-files", "-z", "--cached"])?;
+            let files = git::names(self.top, &["ls-files", "-z", "--cached"])?;
             lists.all = Some(self.existing(files));
         }
         Ok(lists.all.clone().unwrap_or_default())
     }
 
-    fn push(&self, lists: &mut Lists) -> Result<Vec<String>> {
+    fn push(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
         if lists.push.is_none() {
             let files = self.push_files()?;
             lists.push = Some(self.existing(files));
@@ -131,7 +134,7 @@ impl Context<'_> {
         Ok(lists.push.clone().unwrap_or_default())
     }
 
-    fn push_files(&self) -> Result<Vec<String>> {
+    fn push_files(&self) -> Result<Vec<PathBuf>> {
         let refs = self
             .stdin
             .as_deref()
@@ -148,7 +151,7 @@ impl Context<'_> {
                 continue;
             }
             if *remote != ZERO_SHA && git::succeeds(self.top, &["cat-file", "-e", remote]) {
-                files.extend(git::paths(
+                files.extend(git::names(
                     self.top,
                     &["diff", "--name-only", "-z", remote, local, "--"],
                 )?);
@@ -158,7 +161,7 @@ impl Context<'_> {
         }
         if !any {
             if git::succeeds(self.top, &["rev-parse", "--verify", "-q", "@{upstream}"]) {
-                files.extend(git::paths(
+                files.extend(git::names(
                     self.top,
                     &["diff", "--name-only", "-z", "@{upstream}...HEAD", "--"],
                 )?);
@@ -182,7 +185,7 @@ impl Context<'_> {
         pushed.peek().is_some() && pushed.all(|local| local == ZERO_SHA)
     }
 
-    fn natural(&self, lists: &mut Lists) -> Result<Vec<String>> {
+    fn natural(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
         if let Some(files) = &lists.natural {
             return Ok(files.clone());
         }
@@ -198,7 +201,7 @@ impl Context<'_> {
                     if previous == ZERO_SHA {
                         self.all(lists)?
                     } else {
-                        let changed = git::paths(
+                        let changed = git::names(
                             self.top,
                             &["diff", "--name-only", "-z", previous, next, "--"],
                         )?;
@@ -209,7 +212,7 @@ impl Context<'_> {
             }
         } else if matches!(self.hook, "post-merge" | "post-rewrite") {
             if git::succeeds(self.top, &["rev-parse", "--verify", "-q", "ORIG_HEAD"]) {
-                let changed = git::paths(
+                let changed = git::names(
                     self.top,
                     &["diff", "--name-only", "-z", "ORIG_HEAD", "HEAD", "--"],
                 )?;
@@ -225,8 +228,8 @@ impl Context<'_> {
     }
 }
 
-fn new_commit_files(top: &Path, tip: &str) -> Result<Vec<String>> {
-    git::paths(
+fn new_commit_files(top: &Path, tip: &str) -> Result<Vec<PathBuf>> {
+    git::names(
         top,
         &[
             "log",
@@ -290,14 +293,14 @@ impl Filter {
             || self.exclude_regex.is_some()
     }
 
-    fn relative<'f>(&self, file: &'f str) -> Option<&'f str> {
+    fn relative<'f>(&self, file: &'f Path) -> Option<&'f Path> {
         self.root.as_ref().map_or(Some(file), |root| {
-            file.strip_prefix(root.as_str())
-                .and_then(|rest| rest.strip_prefix('/'))
+            let inside = file.strip_prefix(root).ok()?;
+            (!inside.as_os_str().is_empty()).then_some(inside)
         })
     }
 
-    fn selects(&self, script: Script<'_>, relative: &str) -> Result<bool> {
+    fn selects(&self, script: Script<'_>, relative: &Path) -> Result<bool> {
         if self
             .glob
             .as_ref()
@@ -318,9 +321,9 @@ impl Filter {
     fn apply(
         &self,
         top: &Path,
-        set_aside: &BTreeSet<String>,
-        files: &[String],
-    ) -> Result<Vec<(String, String)>> {
+        set_aside: &BTreeSet<PathBuf>,
+        files: &[PathBuf],
+    ) -> Result<Vec<(PathBuf, PathBuf)>> {
         let mut chosen = Vec::new();
         for file in files {
             let Some(relative) = self.relative(file) else {
@@ -331,12 +334,13 @@ impl Filter {
                 file,
                 staged: set_aside.contains(file),
             };
+            let name = file.to_string_lossy();
             let keep = self.exclude.as_ref().is_none_or(|g| !g.is_match(relative))
-                && self.regex.as_ref().is_none_or(|r| r.is_match(file))
+                && self.regex.as_ref().is_none_or(|r| r.is_match(&name))
                 && self
                     .exclude_regex
                     .as_ref()
-                    .is_none_or(|r| !r.is_match(file))
+                    .is_none_or(|r| !r.is_match(&name))
                 && self.selects(script, relative)?;
             if keep {
                 chosen.push((file.clone(), relative.to_owned()));
@@ -349,7 +353,7 @@ impl Filter {
 #[derive(Clone, Copy)]
 struct Script<'a> {
     top: &'a Path,
-    file: &'a str,
+    file: &'a Path,
     staged: bool,
 }
 
@@ -360,7 +364,8 @@ impl Script<'_> {
             return Ok(None);
         }
         if self.staged {
-            let entry = git::output(self.top, &["ls-files", "-s", "-z", "--", self.file])?;
+            let args = ["ls-files", "-s", "-z", "--"].map(OsStr::new);
+            let entry = git::output(self.top, &[&args[..], &[self.file.as_os_str()]].concat())?;
             let runs = entry.starts_with(if cfg!(unix) { b"100755 " } else { b"100" });
             return runs.then(|| git::staged(self.top, &path)).transpose();
         }
@@ -432,10 +437,33 @@ pub(crate) fn quote(value: &str) -> String {
     }
 }
 
-fn join(files: &[(String, String)]) -> String {
+#[cfg(unix)]
+fn quote_name(name: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt as _;
+    if let Some(name) = name.to_str() {
+        return quote(name);
+    }
+    let mut quoted = String::new();
+    for part in name.as_os_str().as_bytes().utf8_chunks() {
+        if !part.valid().is_empty() {
+            quoted.push_str(&quote(part.valid()));
+        }
+        for byte in part.invalid() {
+            _ = write!(quoted, "\"$(printf '\\{byte:03o}')\"");
+        }
+    }
+    quoted
+}
+
+#[cfg(not(unix))]
+fn quote_name(name: &Path) -> String {
+    quote(&name.to_string_lossy())
+}
+
+fn join(files: &[(PathBuf, PathBuf)]) -> String {
     files
         .iter()
-        .map(|(_, relative)| quote(relative))
+        .map(|(_, relative)| quote_name(relative))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -451,7 +479,7 @@ struct Prepared {
     script: String,
     dir: PathBuf,
     env: Vec<(String, String)>,
-    restage: Vec<String>,
+    restage: Vec<PathBuf>,
 }
 
 const FILE_PLACEHOLDERS: &[&str] = &["{staged_files}", "{push_files}", "{all_files}", "{files}"];
@@ -518,7 +546,7 @@ fn plan(
     }
     let mut script = command.run.clone();
     let mut used_files = false;
-    let mut chosen: Vec<(String, String)> = Vec::new();
+    let mut chosen: Vec<(PathBuf, PathBuf)> = Vec::new();
     for placeholder in FILE_PLACEHOLDERS {
         if !script.contains(placeholder) {
             continue;
@@ -558,8 +586,8 @@ fn plan(
         script = script.replace(&format!("{{{index}}}"), &value);
     }
     let restage = if command.stage_fixed.unwrap_or(stage_fixed) {
-        let staged: BTreeSet<String> = ctx.staged(lists)?.into_iter().collect();
-        let mut candidates: Vec<String> = chosen
+        let staged: BTreeSet<PathBuf> = ctx.staged(lists)?.into_iter().collect();
+        let mut candidates: Vec<PathBuf> = chosen
             .into_iter()
             .map(|(file, _)| file)
             .filter(|file| staged.contains(file))
@@ -684,7 +712,7 @@ fn run_sequential(
     plans: Vec<(String, Plan)>,
     fail_fast: bool,
     style: Style,
-    restage: &mut Vec<String>,
+    restage: &mut Vec<PathBuf>,
 ) -> Result<Vec<Outcome>> {
     let mut outcomes = Vec::new();
     let mut stop = false;
@@ -726,7 +754,7 @@ struct Running {
     child: ProcessTree,
     started: Instant,
     readers: Vec<std::thread::JoinHandle<Vec<u8>>>,
-    restage: Vec<String>,
+    restage: Vec<PathBuf>,
 }
 
 fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
@@ -743,7 +771,7 @@ fn run_parallel(
     ctx: &Context<'_>,
     plans: Vec<(String, Plan)>,
     fail_fast: bool,
-    restage: &mut Vec<String>,
+    restage: &mut Vec<PathBuf>,
 ) -> Result<Vec<Outcome>> {
     let mut outcomes: Vec<Outcome> = Vec::new();
     let mut running: Vec<Running> = Vec::new();
@@ -817,11 +845,11 @@ fn finish_job(outcomes: &mut [Outcome], job: Running, status: Status) {
     }
 }
 
-fn partly_staged(top: &Path, staged: &[String]) -> Result<(Vec<String>, BTreeSet<String>)> {
-    let unstaged: BTreeSet<String> = git::paths(top, &["diff", "--name-only", "-z"])?
+fn partly_staged(top: &Path, staged: &[PathBuf]) -> Result<(Vec<PathBuf>, BTreeSet<PathBuf>)> {
+    let unstaged: BTreeSet<PathBuf> = git::names(top, &["diff", "--name-only", "-z"])?
         .into_iter()
         .collect();
-    let is_folder = |file: &str| {
+    let is_folder = |file: &Path| {
         top.join(file)
             .symlink_metadata()
             .is_ok_and(|meta| meta.is_dir())
@@ -836,8 +864,8 @@ fn partly_staged(top: &Path, staged: &[String]) -> Result<(Vec<String>, BTreeSet
 
 fn set_aside_unstaged(
     top: &Path,
-    staged: &[String],
-) -> Result<(Option<Unstaged>, BTreeSet<String>)> {
+    staged: &[PathBuf],
+) -> Result<(Option<Unstaged>, BTreeSet<PathBuf>)> {
     let (partial, mut unstaged) = partly_staged(top, staged)?;
     if partial.is_empty() {
         return Ok((None, unstaged));
@@ -847,25 +875,22 @@ fn set_aside_unstaged(
     Ok((Some(aside), unstaged))
 }
 
-fn restage_files(top: &Path, candidates: &[String], dirty: &BTreeSet<String>) -> Result<usize> {
-    let files: Vec<&str> = candidates
+fn restage_files(top: &Path, candidates: &[PathBuf], dirty: &BTreeSet<PathBuf>) -> Result<usize> {
+    let files: BTreeSet<&PathBuf> = candidates
         .iter()
         .filter(|file| !dirty.contains(*file))
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
         .collect();
     if files.is_empty() {
         return Ok(0);
     }
-    let mut diff = vec!["diff", "--name-only", "-z", "--"];
-    diff.extend(files.iter().copied());
-    let changed = git::paths(top, &diff)?;
+    let files: Vec<&OsStr> = files.iter().map(|file| file.as_os_str()).collect();
+    let diff = ["diff", "--name-only", "-z", "--"].map(OsStr::new);
+    let changed = git::names(top, &[&diff[..], &files].concat())?;
     if changed.is_empty() {
         return Ok(0);
     }
-    let mut add = vec!["add", "--"];
-    add.extend(changed.iter().map(String::as_str));
+    let mut add = ["add", "--"].map(OsStr::new).to_vec();
+    add.extend(changed.iter().map(|file| file.as_os_str()));
     drop(git::output(top, &add)?);
     Ok(changed.len())
 }
@@ -1024,7 +1049,7 @@ fn run_commands(
         let staged = ctx.staged(&mut lists)?;
         set_aside_unstaged(ctx.top, &staged)?
     } else if stage_fixed {
-        let dirty = git::paths(ctx.top, &["diff", "--name-only", "-z"])?
+        let dirty = git::names(ctx.top, &["diff", "--name-only", "-z"])?
             .into_iter()
             .collect();
         (None, dirty)
