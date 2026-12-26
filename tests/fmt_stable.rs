@@ -4,7 +4,7 @@
 mod fake_formatter;
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const CYCLE: &str = r#"case "$text" in
@@ -20,6 +20,7 @@ const GROWING: &str = r#"echo "${text}x""#;
 
 struct Project {
     dir: tempfile::TempDir,
+    formatter: PathBuf,
     cached: bool,
 }
 
@@ -32,8 +33,12 @@ impl Project {
             "echo run >> '{}'\ntext=$(cat)\n{body}",
             root.join("runs").display()
         );
-        _ = fake_formatter::that_prints(root, &body);
-        Self { dir, cached }
+        let formatter = fake_formatter::that_prints(root, &body);
+        Self {
+            dir,
+            formatter,
+            cached,
+        }
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -43,10 +48,7 @@ impl Project {
             .args(args)
             .current_dir(self.dir.path().join("repo"))
             .env("NO_COLOR", "1")
-            .env(
-                fake_formatter::VARIABLE,
-                self.dir.path().join("google-java-format"),
-            )
+            .env(fake_formatter::VARIABLE, &self.formatter)
             .env("RASP_CACHE_DIR", self.dir.path().join("cache"))
             .env_remove("RASP_NO_CACHE")
             .env_remove("GITHUB_ACTIONS");
@@ -92,7 +94,7 @@ impl Project {
         std::fs::read_to_string(self.file()).unwrap()
     }
 
-    fn file(&self) -> std::path::PathBuf {
+    fn file(&self) -> PathBuf {
         Path::new(self.dir.path()).join("repo/A.java")
     }
 

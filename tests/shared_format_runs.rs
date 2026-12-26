@@ -362,9 +362,9 @@ fn a_file_that_ends_its_formatter_costs_only_itself() {
     let script = wrapper(
         dir.path(),
         &format!(
-            "echo start >> '{}'\ncase \"$*\" in *deadly*) kill -9 $$ ;; esac\nexec '{}' \"$@\"",
-            log.display(),
-            program.display()
+            "echo start >> '{log}'\ncase \"$*\" in\n*deadly*) kill -9 $$ ;;\n-)\n  text=$(cat)\n  case \"$text\" in *Deadly*) kill -9 $$ ;; esac\n  printf '%s\\n' \"$text\" | '{program}' -\n  exit ;;\nesac\nexec '{program}' \"$@\"",
+            log = log.display(),
+            program = program.display()
         ),
     );
     let root = dir.path().join("project");
@@ -372,13 +372,14 @@ fn a_file_that_ends_its_formatter_costs_only_itself() {
     for n in 0..200 {
         write(&root, &format!("{n}.{}", tool.ending), source);
     }
-    write(&root, &format!("deadly.{}", tool.ending), source);
+    let deadly = "class  Deadly {}\n";
+    write(&root, &format!("deadly.{}", tool.ending), deadly);
     let output = rasp(&root, tool, &script, dir.path());
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert_eq!(failures(&text).len(), 1, "{text}");
     assert!(text.contains("killed by signal 9"), "{text}");
-    assert_eq!(read(&root, &format!("deadly.{}", tool.ending)), source);
+    assert_eq!(read(&root, &format!("deadly.{}", tool.ending)), deadly);
     for n in 0..200 {
         let name = format!("{n}.{}", tool.ending);
         assert_ne!(read(&root, &name), source, "{name}");
