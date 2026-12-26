@@ -180,6 +180,7 @@ fn absolute(path: &Path) -> Result<PathBuf, String> {
     Ok(clean)
 }
 
+#[must_use]
 pub fn user_file() -> Option<PathBuf> {
     let var = |name: &str| {
         std::env::var_os(name)

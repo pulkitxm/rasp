@@ -429,3 +429,192 @@ echo 'a'   # b
 ---
 echo 'héé' # é
 echo 'a'   # b
+=== two heredocs on one line|
+cat <<A   <<'B' ; echo   x
+a $x `y`
+A
+b $x `y`
+B
+---
+cat <<A <<'B'
+a $x $(y)
+A
+b $x `y`
+B
+echo x
+=== heredoc in a substitution|
+x=$(  cat <<EOF
+  keep   $(echo   this)
+EOF
+)
+---
+x=$(cat <<EOF
+  keep   $(echo this)
+EOF
+)
+=== heredoc before a pipe and a block|
+{
+cat <<EOF |
+  a
+EOF
+sort   -u ; }  >out
+---
+{
+	cat <<EOF |
+  a
+EOF
+		sort -u
+} >out
+=== heredoc body with tabs|
+if a; then
+cat <<-EOF
+		deep
+			deeper
+	EOF
+fi
+---
+if a; then
+	cat <<-EOF
+		deep
+			deeper
+	EOF
+fi
+=== heredoc without its end|
+cat <<EOF
+  text
+---
+cat <<EOF
+  text
+EOF
+=== escaped heredoc word|
+cat <<\EOF  >f
+$(not   run)
+EOF
+---
+cat <<\EOF >f
+$(not   run)
+EOF
+=== comments in every place|
+# a
+
+if a # b
+then # c
+  # d
+  b # e
+fi # f
+case x in # g
+# h
+a) # i
+b ;; # j
+esac # k
+# l
+---
+# a
+
+if a; then # b
+	# c
+	# d
+	b # e
+fi        # f
+case x in # g
+# h
+a) # i
+	b
+	;; # j
+esac # k
+# l
+=== hash that is no comment|
+echo a#b $# ${#x} ${x#y} "#" \# # real
+---
+echo a#b $# ${#x} ${x#y} "#" \# # real
+=== continued words and pipes|
+echo a \
+ b\
+c | \
+  tr   a b && \
+d
+---
+echo a \
+	bc |
+	tr a b &&
+	d
+=== arithmetic commands|
+(( x=1,y  = x<<2 ))
+for ((i=0;i<3;i++)); do echo $[ i+1 ]; done
+echo $(( 16#ff + (a?b:c) ))
+let  x+=1
+---
+((x = 1, y = x << 2))
+for ((i = 0; i < 3; i++)); do echo $((i + 1)); done
+echo $((16#ff + (a ? b : c)))
+let x+=1
+=== case patterns|
+case $x in
+(a|"b c"|[0-9]*) echo   1;;
+*\ *|?) echo 2 ;&
+@(x|y)) ;;
+'*') echo 3
+esac
+---
+case $x in
+a | "b c" | [0-9]*) echo 1 ;;
+*\ * | ?) echo 2 ;&
+@(x|y)) ;;
+'*') echo 3 ;;
+esac
+=== process substitutions|
+diff <( sort   a ) <(sort b) > >( tee   log )
+---
+diff <(sort a) <(sort b) > >(tee log)
+=== functions of all kinds|
+a ( ) { b; }
+function c { d; }
+function e() ( f )
+g() if h; then i; fi
+---
+a() { b; }
+function c { d; }
+function e() (f)
+g() if h; then i; fi
+=== ksh forms|-ln=mksh
+x=${ echo   a; }
+print -p |&
+select i in a b; do :; done
+---
+x=${ echo a;}
+print -p |&
+select i in a b; do :; done
+=== posix|-ln=posix
+a="$(b  )" c  2>&1 >&-
+if ! d; then :; elif e; then f; else g; fi
+---
+a="$(b)" c 2>&1 >&-
+if ! d; then :; elif e; then f; else g; fi
+=== indirect and transformed parameters|
+echo ${!x} ${x^^} ${x@Q} ${x/a/b} ${x:-$(y  z)} ${x:?"a  b"}
+---
+echo ${!x} ${x^^} ${x@Q} ${x/a/b} ${x:-$(y z)} ${x:?"a  b"}
+=== minified safety|-mn
+a() { # c
+  b   'x  y'
+
+  cat <<E
+  q
+E
+}
+c & d
+---
+a(){
+b 'x  y'
+cat <<E
+  q
+E
+}
+c&
+d
+=== simplified tests|-s
+[[ "$a" == 'x'* ]] && echo $(( ($b) + ${c} ))
+x=$(( (y) ))
+---
+[[ $a == 'x'* ]] && echo $(((b) + c))
+x=$((y))

@@ -10,6 +10,7 @@ mod parser;
 mod pattern;
 mod pos;
 mod printer;
+mod self_read;
 mod signature;
 mod simplify;
 mod tabwriter;
@@ -106,17 +107,30 @@ impl Formatter {
 }
 
 fn format_text(text: &str, lang: Lang, options: Options) -> Result<String, Failure> {
-    match stable(text, lang, options, INLINE_NESTING) {
+    match checked(text, lang, options, INLINE_NESTING) {
         Err(Failure::Parse(error)) if error.is_too_deep() => std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .stack_size(DEEP_STACK)
-                .spawn_scoped(scope, || stable(text, lang, options, parser::MAX_NESTING))
+                .spawn_scoped(scope, || checked(text, lang, options, parser::MAX_NESTING))
                 .map_err(|_| Failure::Parse(error))?
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
         }),
         outcome => outcome,
     }
+}
+
+fn checked(text: &str, lang: Lang, options: Options, max_nodes: u32) -> Result<String, Failure> {
+    let output = stable(text, lang, options, max_nodes)?;
+    if output != text && self_read::may_read_itself(text) {
+        let file = parser::parse(text, lang, max_nodes)?;
+        if !self_read::reads_the_same(&file, text, &output) {
+            return Err(Failure::Unsafe(
+                "reads its own lines, which formatting would change".to_owned(),
+            ));
+        }
+    }
+    Ok(output)
 }
 
 enum Step {
