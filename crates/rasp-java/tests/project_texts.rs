@@ -33,3 +33,19 @@ fn a_text_for_one_fault_of_a_module_is_not_shown_for_another() {
     let mut todo = texts("TodoComment", "todo.match", "class A {\n  // TODO:\n}\n");
     assert!(todo.all(|text| text == "Own text"));
 }
+
+#[test]
+fn a_message_on_a_whole_category_of_pmd_says_nothing() {
+    let texts = |path: &str| -> Vec<String> {
+        let rules = ruleset(&format!("<rule ref=\"{path}\" message=\"hello\"/>"));
+        let config = pmd::project::Config::new(&rules.expect("the rules")).expect("its rules");
+        let found = config.check("A.java", "package a;\nimport java.util.*;\nclass A {}\n");
+        let found = found.expect("Java").into_iter();
+        found.map(|one| one.message.to_string()).collect()
+    };
+    let category = texts("category/java/codestyle.xml");
+    assert!(!category.is_empty());
+    assert!(category.iter().all(|text| text != "hello"), "{category:?}");
+    let rule = texts("category/java/codestyle.xml/UnnecessaryImport");
+    assert_eq!(rule, ["hello"]);
+}
