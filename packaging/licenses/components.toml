@@ -151,6 +151,19 @@ files = [
 ]
 
 [[component]]
+name = "globset"
+url = "https://github.com/BurntSushi/ripgrep/tree/master/crates/globset"
+version = "0.4.22"
+commit = "669cb4c755db20b26c3af3d923c042ae224c7496"
+license = "Unlicense OR MIT"
+paths = ["crates/globset"]
+files = [
+  "crates/globset/COPYING",
+  "crates/globset/LICENSE-MIT",
+  "crates/globset/UNLICENSE",
+]
+
+[[component]]
 name = "prettier-plugin-svelte"
 url = "https://github.com/sveltejs/prettier-plugin-svelte"
 version = "4.2.0"
