@@ -340,7 +340,11 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           IDENTITY: ${{ steps.app.outputs.identity }}
         run: |
-          slug="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=$CHECK" --jq '.check_runs[0].app.slug // empty')"
+          for _ in {1..12}; do
+            slug="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=$CHECK" --jq '.check_runs[0].app.slug // empty')"
+            [ -z "$slug" ] || break
+            sleep 5
+          done
           echo "The action's check run was created by \`${slug:-nobody}[bot]\`." | tee -a "$GITHUB_STEP_SUMMARY"
           test "${slug}[bot]" = "$IDENTITY"
 
