@@ -3188,3 +3188,16 @@ fn an_action_of_the_project_that_a_condition_skips_is_named() {
     assert!(said.contains("cache-keys: runs only if"), "{said}");
     assert!(!said.contains("actions/cache@"), "{said}");
 }
+
+#[test]
+fn an_empty_gitlab_file_has_nothing_to_run() {
+    for text in ["", "# later\n"] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".gitlab-ci.yml", text);
+        let out = rasp(root, &["ci", "import"]);
+        let said = self::text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{said}");
+        assert!(said.contains("has nothing rasp can run"), "{said}");
+    }
+}
