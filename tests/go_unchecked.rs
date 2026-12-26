@@ -118,6 +118,7 @@ fn empty() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
 
+const HOWEVER_OLD_THE_FILES_ARE: &str = "goindex=0";
 const VERSIONED: &str = "module example.com/app\n\ngo 1.21\n\nrequire example.com/missing v1.0.0\n";
 const PRINTF: &str = "import \"fmt\"\n\nfunc F() {\n\tfmt.Printf(\"%d\\n\", \"x\")\n}\n";
 const MISSING: &str = "import _ \"example.com/missing\"\n\nfunc G(x int) {\n\tx = x\n\tfmt.Printf(\"%d\\n\", \"x\")\n}\n";
@@ -741,7 +742,10 @@ fn a_file_that_is_not_built_here_and_cannot_be_read_is_named() {
     let project = go_project(&left_out_files()[..2]);
     let text = b"package app\n\n// \xff\n";
     std::fs::write(project.root().join("l_plan9.go"), text).unwrap();
-    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let env: [(&str, &Path); 2] = [
+        ("RASP_GO", &go),
+        ("GODEBUG", Path::new(HOWEVER_OLD_THE_FILES_ARE)),
+    ];
     let report = project.lint(&env);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(
@@ -1368,7 +1372,10 @@ fn a_left_out_go_file_stays_named_when_its_comment_is_fixed() {
             "//go:build ignore\n\npackage {{.Name}}\n\nfunc F() {}\n",
         ),
     ]);
-    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let env: [(&str, &Path); 2] = [
+        ("RASP_GO", &go),
+        ("GODEBUG", Path::new(HOWEVER_OLD_THE_FILES_ARE)),
+    ];
     let named = ["b.go", "text.go"].map(|file| format!("{file}: left out of the Go build here"));
     let report = project.lint(&env);
     assert_eq!(report.rules, ["b.go:5 govet/buildtag"]);
