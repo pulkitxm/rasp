@@ -445,23 +445,27 @@ fn fail(message: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
-fn named_type(name: &str) -> Result<Lang> {
-    Lang::parse(name.trim()).with_context(|| {
-        format!("unknown language `{name}` in --types; run `rasp loc --languages` to list them")
-    })
+fn named_type(name: &str) -> Option<Lang> {
+    let name = name.trim();
+    let known = Lang::parse(name);
+    if known.is_none() && !name.is_empty() {
+        let mut err = std::io::stderr().lock();
+        drop(writeln!(
+            err,
+            "warning: unknown language `{name}` in --types is left out; run `rasp loc --languages` to list them"
+        ));
+    }
+    known
 }
 
-fn plan(args: &LocArgs, settings: &LocConfig) -> Result<Plan> {
+fn plan(args: &LocArgs, settings: &LocConfig) -> Plan {
     let types = if args.types.is_empty() {
         settings.types.clone()
     } else {
-        let names = args.types.iter().flat_map(|names| {
-            let given = names.split(',').filter(|name| !name.trim().is_empty());
-            given.chain(names.trim().is_empty().then_some(names.as_str()))
-        });
-        Some(names.map(named_type).collect::<Result<_>>()?)
+        let names = args.types.iter().flat_map(|names| names.split(','));
+        Some(names.filter_map(named_type).collect())
     };
-    Ok(Plan {
+    Plan {
         hidden: args.hidden || settings.hidden == Some(true),
         no_ignore: args.no_ignore || settings.no_ignore == Some(true),
         no_ignore_parent: args.no_ignore_parent || settings.no_ignore_parent == Some(true),
@@ -479,7 +483,7 @@ fn plan(args: &LocArgs, settings: &LocConfig) -> Result<Plan> {
         },
         streaming: args.streaming,
         verbose: args.verbose > 0,
-    })
+    }
 }
 
 fn terminal_width() -> Option<usize> {
@@ -496,7 +500,7 @@ pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
     let cwd = std::env::current_dir()?;
     let rasp = config::load(&cwd, None)?.config.loc;
     let settings = settings::resolve(&cwd, rasp);
-    let plan = plan(args, &settings)?;
+    let plan = plan(args, &settings);
     let paths: Vec<String> = if args.paths.is_empty() {
         vec![".".to_owned()]
     } else {

@@ -529,8 +529,7 @@ fn options_that_name_nothing_are_refused() {
         ("a.js", "const a = 1;\n"),
     ]);
     for (args, said) in [
-        (&["loc", "--types", "Rust,zz"][..], "zz"),
-        (&["fmt", "--check", "--ignore-path", "zz"], "zz"),
+        (&["fmt", "--check", "--ignore-path", "zz"][..], "zz"),
         (&["i18n", "translate", "--agent", "zz-agent"], "zz-agent"),
         (&["i18n", "translate", "--key", "zz.*"], "zz.*"),
         (&["i18n", "translate", "--apply", "zz.json"], "zz.json"),
@@ -814,5 +813,18 @@ fn a_list_of_languages_may_end_with_a_comma() {
         let shown = text(&output);
         assert!(shown.contains("Python") && !shown.contains("JavaScript"));
     }
-    refused(dir.path(), &["loc", "--types", ""], "unknown language");
+}
+
+#[test]
+fn an_unknown_language_is_named_and_left_out_as_in_tokei() {
+    let dir = project(&[("a.py", "x = 1\n"), ("a.js", "x = 1;\n")]);
+    for (types, counted) in [("Python,zz", 1), ("zz,PYTHON", 1), ("zz", 0)] {
+        let output = rasp(dir.path(), &["loc", "--output", "json", "--types", types]);
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{types}: {said}");
+        assert_eq!(said.matches("unknown language `zz` in --types").count(), 1);
+        let shown: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(shown["Total"]["code"], counted, "{types}: {shown}");
+        assert!(shown["JavaScript"].is_null(), "{types}: {shown}");
+    }
 }

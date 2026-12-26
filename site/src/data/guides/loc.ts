@@ -42,7 +42,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "-t, --types <TYPES>",
-              text: "Only count these languages, separated by commas, such as `-t TypeScript,Python`. Names are the ones `--languages` prints, in any case; another name is an error.",
+              text: "Only count these languages, separated by commas, such as `-t TypeScript,Python`. Names are the ones `--languages` prints, in any case. Another name gets a warning and counts nothing.",
             },
             {
               flag: "--hidden",
