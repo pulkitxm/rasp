@@ -821,13 +821,13 @@ mod unix {
 
     #[test]
     fn a_file_with_links_saved_while_it_was_being_formatted_is_left_alone() {
-        let project = Project::new(&[("A.java", "class  A {}\n")]);
-        project.link("A.java", Path::new("link"));
-        let formatter = project.dir.path().join("google-java-format");
+        let project = Project::new(&[("a.rb", "a  = 1\n")]);
+        project.link("a.rb", Path::new("link"));
+        let formatter = project.dir.path().join("rubocop");
         fs::write(
             &formatter,
             format!(
-                "#!/bin/sh\nprintf 'class  A {{}}\\nclass Saved {{}}\\n' > '{}'\nfor file; do :; done\necho 'class A {{}}' > \"$file\"\n",
+                "#!/bin/sh\ncase \"$*\" in *--version*) exit ;; esac\nprintf 'a  = 1\\nsaved = 1\\n' > '{}'\necho '====================' >&2\necho 'a = 1'\n",
                 project.root().join("link").display()
             ),
         )
@@ -836,7 +836,7 @@ mod unix {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
             .arg("fmt")
             .current_dir(project.root())
-            .env("RASP_GOOGLE_JAVA_FORMAT", formatter)
+            .env("RASP_RUBOCOP", formatter)
             .env("RASP_NO_CACHE", "1")
             .env("NO_COLOR", "1")
             .env_remove("GITHUB_ACTIONS")
@@ -845,13 +845,13 @@ mod unix {
         let said =
             String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{said}");
-        assert!(said.contains("A.java"), "{said}");
+        assert!(said.contains("a.rb"), "{said}");
         assert!(
             said.contains("the file changed while rasp was running"),
             "{said}"
         );
-        for name in ["A.java", "link"] {
-            assert_eq!(project.read(name), "class  A {}\nclass Saved {}\n");
+        for name in ["a.rb", "link"] {
+            assert_eq!(project.read(name), "a  = 1\nsaved = 1\n");
         }
     }
 }

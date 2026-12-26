@@ -67,7 +67,7 @@ impl Project {
 
     fn stdin(&self, text: &str) -> (String, String) {
         let mut child = self
-            .command(&["--stdin-filepath", "A.java"])
+            .command(&["--stdin-filepath", "a.rb"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -95,7 +95,7 @@ impl Project {
     }
 
     fn file(&self) -> PathBuf {
-        Path::new(self.dir.path()).join("repo/A.java")
+        Path::new(self.dir.path()).join("repo/a.rb")
     }
 
     fn runs(&self) -> usize {
@@ -186,7 +186,7 @@ fn a_file_that_never_settles_is_left_alone_with_a_warning() {
             } else {
                 (
                     Some(0),
-                    "A.java still changes after 16 runs of its formatter, so it was left unformatted",
+                    "a.rb still changes after 16 runs of its formatter, so it was left unformatted",
                 )
             };
             assert_eq!(code, expected_code, "{args:?}: {text}");
@@ -197,7 +197,7 @@ fn a_file_that_never_settles_is_left_alone_with_a_warning() {
         assert_eq!(out, "x\n");
         assert!(
             err.contains(
-                "A.java still changes after 16 runs of its formatter, so it was left unformatted"
+                "a.rb still changes after 16 runs of its formatter, so it was left unformatted"
             ),
             "{err}"
         );

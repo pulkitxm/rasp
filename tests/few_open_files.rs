@@ -74,7 +74,7 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
 fn every_program_starts_when_few_files_may_be_open() {
     let dir = tempfile::tempdir().unwrap();
     for number in 0..60 {
-        std::fs::write(dir.path().join(format!("A{number}.java")), "class A {}\n").unwrap();
+        std::fs::write(dir.path().join(format!("{number}.rb")), "a = 1\n").unwrap();
     }
     let tools = tempfile::tempdir().unwrap();
     let formatter = fake_formatter::that_prints(tools.path(), "cat");
@@ -104,9 +104,9 @@ fn every_python_file_is_saved_when_few_files_may_be_open() {
 #[test]
 fn long_files_are_copied_for_a_formatter_when_few_files_may_be_open() {
     let dir = tempfile::tempdir().unwrap();
-    let text = format!("class A {{}}\n// {}\n", "x".repeat(400_000));
+    let text = format!("a = 1\n# {}\n", "x".repeat(400_000));
     for number in 0..60 {
-        std::fs::write(dir.path().join(format!("A{number}.java")), &text).unwrap();
+        std::fs::write(dir.path().join(format!("{number}.rb")), &text).unwrap();
     }
     let tools = tempfile::tempdir().unwrap();
     let formatter = fake_formatter::that_prints(tools.path(), "cat");
@@ -126,7 +126,7 @@ fn an_interrupt_ends_the_wait_for_a_program_that_cannot_start() {
     use std::time::{Duration, Instant};
 
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(dir.path().join("a.rb"), "a = 1\n").unwrap();
     let mut run = limited(dir.path(), 8, "fmt --check")
         .env(fake_formatter::VARIABLE, "/bin/cat")
         .stdout(Stdio::null())

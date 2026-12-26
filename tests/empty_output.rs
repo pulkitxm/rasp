@@ -11,9 +11,9 @@ fn a_formatter_that_prints_nothing_does_not_empty_the_file() {
     let root = dir.path().join("project");
     std::fs::create_dir_all(&root).unwrap();
     let formatter = fake_formatter::that_prints(dir.path(), "cat > /dev/null");
-    let text = "\u{1b}[0mclass A {}\n";
-    std::fs::write(root.join("A.java"), text).unwrap();
-    std::fs::write(root.join("Blank.java"), "\n\n").unwrap();
+    let text = "\u{1b}[0ma = 1\n";
+    std::fs::write(root.join("a.rb"), text).unwrap();
+    std::fs::write(root.join("blank.rb"), "\n\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "--no-cache", "."])
         .current_dir(&root)
@@ -23,14 +23,14 @@ fn a_formatter_that_prints_nothing_does_not_empty_the_file() {
     let shown = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert_eq!(
-        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        std::fs::read_to_string(root.join("a.rb")).unwrap(),
         text,
         "{shown}"
     );
     assert_eq!(output.status.code(), Some(2), "{shown}");
     assert!(
-        shown.contains("failed A.java  the formatter printed nothing"),
+        shown.contains("failed a.rb  the formatter printed nothing"),
         "{shown}"
     );
-    assert!(!shown.contains("failed Blank.java"), "{shown}");
+    assert!(!shown.contains("failed blank.rb"), "{shown}");
 }

@@ -35,25 +35,20 @@ fn text(output: &Output) -> String {
 fn fmt_leaves_a_file_saved_while_it_was_being_formatted() {
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
-    let path = project.path().join("A.java");
-    std::fs::write(&path, "class  A {}\n").unwrap();
+    let path = project.path().join("a.rb");
+    std::fs::write(&path, "a  = 1\n").unwrap();
     let formatter = tool(
         tools.path(),
-        "google-java-format",
+        "rubocop",
         &format!(
-            "printf 'class  A {{}}\\nclass Saved {{}}\\n' > '{}'\nfor file; do :; done\necho 'class A {{}}' > \"$file\"",
+            "case \"$*\" in *--version*) exit ;; esac\nprintf 'a  = 1\\nsaved = 1\\n' > '{}'\necho '====================' >&2\necho 'a = 1'",
             path.display()
         ),
     );
-    let output = rasp(
-        project.path(),
-        &["fmt"],
-        "RASP_GOOGLE_JAVA_FORMAT",
-        &formatter,
-    );
+    let output = rasp(project.path(), &["fmt"], "RASP_RUBOCOP", &formatter);
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
-        "class  A {}\nclass Saved {}\n"
+        "a  = 1\nsaved = 1\n"
     );
     assert_eq!(output.status.code(), Some(2), "{}", text(&output));
     assert!(
@@ -161,12 +156,7 @@ fn a_file_and_a_link_to_it_are_fixed_and_formatted_together() {
             let path = project.path().join("real.py");
             std::fs::write(&path, "import os\nx = [ 1 ]\n").unwrap();
             std::os::unix::fs::symlink("real.py", project.path().join("link.py")).unwrap();
-            let output = rasp(
-                project.path(),
-                arguments,
-                "RASP_GOOGLE_JAVA_FORMAT",
-                Path::new("none"),
-            );
+            let output = rasp(project.path(), arguments, "RASP_RUBOCOP", Path::new("none"));
             assert!(output.status.success(), "{}", text(&output));
             let now = std::fs::read_to_string(&path).unwrap();
             let wanted = if arguments == ["fmt"] {

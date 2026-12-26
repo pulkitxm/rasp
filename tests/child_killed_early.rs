@@ -62,10 +62,10 @@ fn a_rasp_that_is_killed_while_it_starts_a_tool_leaves_no_process() {
         .tempdir()
         .unwrap();
     for number in 0..FILES {
-        let path = project.path().join(format!("A{number}.java"));
-        std::fs::write(path, "class  A {}\n").unwrap();
+        let path = project.path().join(format!("{number}.rb"));
+        std::fs::write(path, "a  = 1\n").unwrap();
     }
-    let tool = tools.path().join("google-java-format.cmd");
+    let tool = tools.path().join("rubocop.cmd");
     std::fs::write(&tool, "@echo off\r\nexit /b 1\r\n").unwrap();
     let marker = tools.path().file_name().unwrap().to_string_lossy();
     for pause in 0..60 {

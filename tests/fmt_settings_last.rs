@@ -79,10 +79,10 @@ fn settings_are_written_after_the_files_that_need_them() {
     let seen = tools.path().join("seen");
     let formatter = fake_formatter::that_prints(
         tools.path(),
-        "cat > /dev/null\nsleep 1\ncat \"$SETTINGS\" > \"$SEEN\"\necho 'class A {}'",
+        "cat > /dev/null\nsleep 1\ncat \"$SETTINGS\" > \"$SEEN\"\necho 'a = 1'",
     );
     std::fs::write(project.path().join(".prettierrc"), LOOSE).unwrap();
-    std::fs::write(project.path().join("A.java"), "class  A {}\n").unwrap();
+    std::fs::write(project.path().join("a.rb"), "a  = 1\n").unwrap();
     let output = fmt(
         project.path(),
         &[

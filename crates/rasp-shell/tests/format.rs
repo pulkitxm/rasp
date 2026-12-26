@@ -276,7 +276,10 @@ fn a_script_is_read_as_the_shell_that_it_names_when_the_usual_one_refuses_it() {
         "#!/bin/sh\n# shellcheck shell=bash\na=(1 2)\n"
     );
     for (path, text) in [
-        ("a.sh", format!("#!/bin/sh\na\n# shellcheck shell=ksh\n{ksh}")),
+        (
+            "a.sh",
+            format!("#!/bin/sh\na\n# shellcheck shell=ksh\n{ksh}"),
+        ),
         ("a.ksh", format!("#!/bin/sh\n{ksh}")),
         ("a.sh", "#!/bin/sh\na=(1  2)\n".to_owned()),
     ] {

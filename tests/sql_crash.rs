@@ -569,7 +569,7 @@ fn ends_within_a_minute(command: &mut Command) -> Output {
 #[cfg(unix)]
 #[test]
 fn sql_leaves_room_for_other_tools_under_a_small_memory_budget() {
-    let dir = project(&[("a.sql", UNFORMATTED), ("B.java", "class  B {}\n")]);
+    let dir = project(&[("a.sql", UNFORMATTED), ("b.rb", "b  = 1\n")]);
     limited(dir.path(), "total_memory = 100");
     let tools = tempfile::tempdir().unwrap();
     let formatter = fake_formatter::that_prints(tools.path(), "cat");

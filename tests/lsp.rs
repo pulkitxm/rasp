@@ -1298,9 +1298,9 @@ fn every_file_without_its_tool_says_so() {
 #[test]
 fn cancelling_a_format_ends_the_tool_it_started() {
     use std::os::unix::fs::PermissionsExt as _;
-    let dir = project(&[("A.java", "class  A {}\n")]);
+    let dir = project(&[("a.rb", "a  = 1\n")]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = tools.path().join("google-java-format");
+    let tool = tools.path().join("rubocop");
     let started = tools.path().join("started");
     std::fs::write(
         &tool,
@@ -1311,13 +1311,9 @@ fn cancelling_a_format_ends_the_tool_it_started() {
     )
     .unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = dir.path().join("A.java");
-    let mut client = Client::start_with(
-        dir.path(),
-        &json!({}),
-        &[("RASP_GOOGLE_JAVA_FORMAT", &tool)],
-    );
-    client.open(&path, "class  A {}\n");
+    let path = dir.path().join("a.rb");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_RUBOCOP", &tool)]);
+    client.open(&path, "a  = 1\n");
     let id = client.begin(
         "textDocument/formatting",
         &json!({ "textDocument": { "uri": uri(&path) }, "options": { "tabSize": 2, "insertSpaces": true } }),
@@ -2002,21 +1998,17 @@ fn a_message_that_ends_early_never_reserves_what_it_announced() {
 #[test]
 fn a_file_that_is_closed_or_opened_again_waits_for_nothing() {
     use std::os::unix::fs::PermissionsExt as _;
-    let dir = project(&[("A.java", "class  A {}\n")]);
+    let dir = project(&[("a.rb", "a  = 1\n")]);
     let tools = tempfile::tempdir().unwrap();
-    let tool = tools.path().join("google-java-format");
+    let tool = tools.path().join("rubocop");
     std::fs::write(&tool, "#!/bin/sh\nexec sleep 600\n").unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = dir.path().join("A.java");
-    let mut client = Client::start_with(
-        dir.path(),
-        &json!({}),
-        &[("RASP_GOOGLE_JAVA_FORMAT", &tool)],
-    );
+    let path = dir.path().join("a.rb");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("RASP_RUBOCOP", &tool)]);
     let params = json!({ "textDocument": { "uri": uri(&path) }, "options": { "tabSize": 2, "insertSpaces": true } });
-    client.open(&path, "class  A {}\n");
+    client.open(&path, "a  = 1\n");
     let format = client.begin("textDocument/formatting", &params);
-    client.open(&path, "class  B {}\n");
+    client.open(&path, "b  = 1\n");
     assert_eq!(client.finish(format).unwrap_err()["code"], -32801);
     let format = client.begin("textDocument/formatting", &params);
     client.tell(

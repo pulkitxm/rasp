@@ -237,11 +237,8 @@ fn check_of_piped_text_fails_when_it_was_not_checked() {
 fn check_of_piped_text_fails_when_its_formatter_never_settles() {
     let dir = project();
     let tools = tempfile::tempdir().unwrap();
-    let formatter = fake_formatter::that_prints(tools.path(), "cat; echo 'class More {}'");
-    let mut run = command(
-        dir.path(),
-        &["fmt", "--check", "--stdin-filepath", "A.java"],
-    );
+    let formatter = fake_formatter::that_prints(tools.path(), "cat; echo '# more'");
+    let mut run = command(dir.path(), &["fmt", "--check", "--stdin-filepath", "a.rb"]);
     _ = run
         .env(fake_formatter::VARIABLE, formatter)
         .stdin(std::process::Stdio::null());
@@ -280,7 +277,7 @@ fn a_formatter_that_keeps_the_layout_does_not_count_as_leaving_the_file_out() {
         printf '%s\\n' \"$input\"";
     let dir = project();
     let tools = tempfile::tempdir().unwrap();
-    write(dir.path(), "Latin.java", b"class  A {} // \xe9\n");
+    write(dir.path(), "latin.rb", b"a  = 1 # \xe9\n");
     let mut run = command(dir.path(), &["fmt", "--check"]);
     _ = run.env(
         fake_formatter::VARIABLE,
@@ -288,7 +285,7 @@ fn a_formatter_that_keeps_the_layout_does_not_count_as_leaving_the_file_out() {
     );
     let (code, text) = code_and_text(run);
     assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("  Latin.java: "), "{text}");
+    assert!(text.contains("  latin.rb: "), "{text}");
 }
 
 #[cfg(unix)]
@@ -395,36 +392,36 @@ fn with_tool(body: &str, config: &str, args: &[&str]) -> (Option<i32>, String, S
     let dir = project();
     let tools = tempfile::tempdir().unwrap();
     write(dir.path(), "rasp.toml", config.as_bytes());
-    write(dir.path(), "Deploy.java", b"class A {}\n");
+    write(dir.path(), "deploy.rb", b"a = 1\n");
     let mut command = command(dir.path(), args);
     _ = command.env(
         fake_formatter::VARIABLE,
         fake_formatter::that_prints(tools.path(), body),
     );
     let (code, text) = code_and_text(command);
-    let script = std::fs::read_to_string(dir.path().join("Deploy.java")).unwrap();
+    let script = std::fs::read_to_string(dir.path().join("deploy.rb")).unwrap();
     (code, text, script)
 }
 
 #[cfg(unix)]
 #[test]
 fn check_fails_for_a_file_whose_formatter_never_settles() {
-    let body = "cat; echo 'class More {}'";
+    let body = "cat; echo '# more'";
     let (code, text, script) = with_tool(body, "", &["fmt", "--check"]);
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("failed Deploy.java  the file still changes after 16 runs of its formatter"),
+        text.contains("failed deploy.rb  the file still changes after 16 runs of its formatter"),
         "{text}"
     );
-    assert_eq!(script, "class A {}\n");
+    assert_eq!(script, "a = 1\n");
 
     let (code, text, script) = with_tool(body, "", &["fmt"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(
-        text.contains("Deploy.java still changes after 16 runs"),
+        text.contains("deploy.rb still changes after 16 runs"),
         "{text}"
     );
-    assert_eq!(script, "class A {}\n");
+    assert_eq!(script, "a = 1\n");
 }
 
 #[cfg(unix)]
@@ -437,10 +434,10 @@ fn a_formatter_that_spins_is_stopped_at_its_processor_time() {
     );
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("failed Deploy.java  google-java-format used more than 1s of processor time"),
+        text.contains("failed deploy.rb  rubocop used more than 1s of processor time"),
         "{text}"
     );
-    assert_eq!(script, "class A {}\n");
+    assert_eq!(script, "a = 1\n");
 }
 
 #[cfg(unix)]
