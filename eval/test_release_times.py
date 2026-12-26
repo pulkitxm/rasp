@@ -71,6 +71,12 @@ class Clock(unittest.TestCase):
                 times.LIMIT = before
         self.assertEqual(found, {"over_s": 0.3})
 
+    def test_a_run_that_ends_in_another_way_is_no_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            command = ["sh", "-c", "test ! -e seen && touch seen"]
+            with self.assertRaisesRegex(ValueError, "ended with 0, then 1"):
+                times.measure(command, folder, self.env)
+
     def test_the_exit_code_and_last_line_are_kept(self):
         found = times.measure(["sh", "-c", "echo why; exit 3"], "/", self.env)
         self.assertEqual((found["exit"], found["said"], found["runs"]), (3, "why", 5))
