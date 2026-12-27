@@ -12,8 +12,9 @@ Work in progress. Base: main 6d9502287. It is train-69 as one commit, and its fi
 | infra-rest         | e163a4c0a8601139af2c55e316663472ed4d7da5 | 42eef49ad, four conflicts  |
 | channels-rehearsal | 9b99504490aa74113fe2300513cfb9cad49e8ddd | 88d70e712, no conflict     |
 | docs-match         | decd2ce957b853f9bae6d1de68be020c27e42660 | 45183ce17, eight conflicts |
+| deadcode-speed     | 8bf4feebdd9823590158c297c15c71ac7773d0c9 | 64261570a, one conflict    |
 
-channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, first as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts), then its landing form train-68 at 6cda195f1 (merge 6c2b9cf0e). That merge took only what train-68 has beyond 6c1f76806 and had no conflict. train-68 lands before this batch anyway.
+channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, first as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts), then its landing form train-68 at 6cda195f1 (merge 6c2b9cf0e). That merge took only what train-68 has beyond 6c1f76806 and had no conflict. train-68 took deadcode-speed in as well, so its newer state 0b0a212e4 (merge 574ad92cd) changed no file here. train-68 lands before this batch anyway.
 
 ## Conflicts and how both sides stay in force
 
@@ -28,6 +29,7 @@ channels-rehearsal and deadcode-speed start from land-68. So land-68 went in bef
 - land-68, `src/tools/shell.rs` and `languages.astro`: a file that starts another language is left out by the lint and by the built in layout, and the page says both.
 - docs-match: shfmt, Terraform and the tests of `rasp files`. The pages say both that shell is formatted by the built in port and what docs-match corrected: the last line with the count in a terminal, mago without `--fix` in the list of shared limits, the text of a task that is incomplete. The sample with the official Terraform tools turns `terraform` off as well and needs no `skip_plugins`, because a tool that is off reads no settings. This was tried with a `buf.yaml` and a `.tflint.hcl` that do not parse. Both tests about the help of `rasp files` stay.
 - docs-match, `THIRD-PARTY-LICENSES.txt` and clippy: the notice about buf names `buf breaking` too, and two places in tests and code are written as clippy asks.
+- docs-match and deadcode-speed, `src/deadcode/js/mod.rs`: deadcode-speed looks up the workspace of a file by its folders, docs-match leaves out the files of a workspace that `ignoreWorkspaces` names. The loop does both. Tests: `a_file_belongs_to_the_deepest_package_around_it` and the one of docs-match in `tests/docs_match.rs`.
 
 ## Faults found and repaired
 
