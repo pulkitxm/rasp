@@ -330,7 +330,7 @@ fn text_of(path: &Path) -> std::io::Result<Option<String>> {
     if !kind.is_file() || kind.len() > crate::skipped::MAX_BYTES {
         return Ok(None);
     }
-    Ok(decoded(std::fs::read(path)?).and_then(|text| without_silent_fields(path, text)))
+    Ok(decoded(rasp_write::read(path)?).and_then(|text| without_silent_fields(path, text)))
 }
 
 fn without_silent_fields(path: &Path, text: String) -> Option<String> {
