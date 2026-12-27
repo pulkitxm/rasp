@@ -721,15 +721,20 @@ oxlint 1.98.0 answers `--format nope` with ``Error: couldn't parse `nope`: 'nope
 | --------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unicorn/no-useless-spread`             | `[...x.slice(1)]`                     | `x.slice(1)`, which may be a string, a typed array or an iterator. rasp removes the copy where the value is always a new array, such as `Object.keys(x)` |
 | `unicorn/no-useless-spread`             | `f(...[], x)`                         | `f(, x)`, a syntax error                                                                                                                                 |
+| `unicorn/no-useless-spread`             | `return[...Object.keys(x)]`           | `returnObject.keys(x)`. rasp writes `return Object.keys(x)`                                                                                              |
 | `unicorn/no-unnecessary-await`          | `await 0;`                            | `0;`, so the code after it runs too early. `await await x` is repaired                                                                                   |
 | `unicorn/require-module-specifiers`     | `const a = 1; export {};`             | removes the `export {}` that makes the file a module                                                                                                     |
 | `unicorn/prefer-class-fields`           | `declare a: number;`                  | gives the field a value, a syntax error                                                                                                                  |
+| `unicorn/prefer-class-fields`           | `bar; #bar;` and `this.#bar = a`      | gives the value to the field `bar`                                                                                                                       |
 | `unicorn/prefer-string-raw`             | `with { type: 'a\\b' }`               | writes a template, a syntax error                                                                                                                        |
 | `eslint/no-var`                         | `for (var i = 1 in x)`                | writes `let`, a syntax error                                                                                                                             |
 | `unicorn/text-encoding-identifier-case` | `charset === 'utf-8'`, `<p>UTF-8</p>` | `'utf8'`, and `<p>Uutf88</p>`. rasp repairs the encoding of `readFile`, `readFileSync`, `TextDecoder`, `<meta>` and `<form>`                             |
 | `unicorn/prefer-query-selector`         | `getElementById('a.b')`               | `querySelector('#a.b')`, another element                                                                                                                 |
+| `unicorn/prefer-at`                     | `a.charAt(a.length - 1)`              | `a.at(-1)`, `undefined` for an empty text                                                                                                                |
+| `unicorn/prefer-at`                     | `new a[a.length - 1]()`               | `new a.at(-1)()`, a TypeError                                                                                                                            |
 | `unicorn/prefer-single-call`            | `router.push(a); router.push(b);`     | `router.push(a, b);`. rasp joins the calls on a variable that starts as an array                                                                         |
 | `unicorn/prefer-dom-node-dataset`       | `x.getAttribute('data-a')`            | `x.dataset.a`, `undefined` in place of `null`                                                                                                            |
+| `unicorn/prefer-dom-node-dataset`       | `x.setAttribute('data-a-1', b)`       | `x.dataset.a1`, another attribute. rasp writes `x.dataset["a-1"]`                                                                                        |
 | `unicorn/prefer-dom-node-text-content`  | `x.innerText`                         | `x.textContent`, which has the hidden text as well                                                                                                       |
 | `vitest/prefer-expect-resolves`         | `expect(await x, 'reason')`           | drops the reason                                                                                                                                         |
 
@@ -741,7 +746,7 @@ The npm package of oxlint 1.98.0 runs the ESLint plugins that `jsPlugins` names.
 
 ## JavaScript: a template of `htm` keeps the case of its attributes
 
-Prettier 3.10.3 reads every `` html`...` `` as HTML, where the case of a name does not count, and writes `tabIndex` as `tabindex`. rasp does the same. The library `htm` makes elements of React or Preact from such a template, and there the names are properties: React focuses `<input autoFocus />` and not `<input autofocus />`. In a file that imports `htm`, such as `import { html } from "htm/preact"`, rasp keeps the names of tags and attributes as written.
+Prettier 3.10.3 reads every `` html`...` `` as HTML, where the case of a name does not count, and writes `tabIndex` as `tabindex`. rasp does the same. The library `htm` makes elements of React or Preact from such a template, and there the names are properties: React focuses `<input autoFocus />` and not `<input autofocus />`. In a file that loads `htm`, such as `import { html } from "htm/preact"` or `require("htm")`, rasp keeps the names of tags and attributes as written.
 
 ## JavaScript: a template tag that is a statement stays on its line
 

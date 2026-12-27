@@ -118,3 +118,34 @@ fn a_rule_of_an_unknown_plugin_is_an_error() {
         assert_eq!(code, Some(2), "{text}");
     }
 }
+
+#[test]
+fn the_name_of_a_rule_reaches_the_terminal_as_text() {
+    let config = r#"{
+        "jsPlugins": ["./plug.js"],
+        "rules": { "plug/a\u001b[31mb\n::error::c": "error" }
+    }"#;
+    let dir = project(config, "export const a = 1;\n");
+    let (code, text) = lint(dir.path(), &["a.js"]);
+    assert!(text.contains(r"plug/a\u{1b}[31mb\n::error::c."), "{text}");
+    assert!(!text.contains('\u{1b}'), "{text}");
+    assert_eq!(code, Some(0), "{text}");
+}
+
+#[test]
+fn the_place_of_a_project_does_not_decide_what_a_plugin_of_a_parent_does() {
+    let parent = r#"{ "jsPlugins": ["../plug.js"], "rules": { "plug/no-foo": "error" } }"#;
+    let child = r#"{ "rules": { "plug/no-bar": "error" } }"#;
+    for _ in 0..12 {
+        let dir = project("{}", "export const a = 1;\n");
+        for (name, config) in [("b", parent), ("b/c", child)] {
+            let folder = dir.path().join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(".oxlintrc.json"), config).unwrap();
+            std::fs::write(folder.join("a.js"), "export const a = 1;\n").unwrap();
+        }
+        let (code, text) = lint(dir.path(), &["."]);
+        assert!(text.contains("left out 2 rules"), "{text}");
+        assert_eq!(code, Some(0), "{text}");
+    }
+}
