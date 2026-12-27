@@ -682,6 +682,13 @@ impl<'a> Layout<'a, '_> {
     }
 
     pub(super) fn align_chained_conditionals(&mut self) {
+        let is_conditional = |tok: Option<Tok<'_>>| tok.is(TT::ConditionalExpr);
+        if !self.changes.iter().any(|change| {
+            is_conditional(Some(change.tok))
+                || change.newlines_before > 0 && is_conditional(change.tok.previous_non_comment())
+        }) {
+            return;
+        }
         let acs = AlignConsecutiveStyle::default();
         if self.style.break_before_ternary_operators {
             self.align(Strategy::Normal, acs, false, |change, _| {

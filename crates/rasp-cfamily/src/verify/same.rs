@@ -69,6 +69,42 @@ impl<'a> Reader<'a> {
     }
 }
 
+fn next_line_of_plain_code(text: &str, at: usize) -> Option<&str> {
+    let line = text.get(at..)?.strip_prefix('\n')?;
+    let mut last = 0;
+    for (end, byte) in line.bytes().enumerate() {
+        match (last, byte) {
+            (_, b'\n') => {
+                let line = line.get(..end)?;
+                return (!line.contains("asm")).then_some(line);
+            }
+            (_, b'\\') | (b'/', b'*') | (b'R', b'"') | (b'?', b'?') => return None,
+            _ => last = byte,
+        }
+    }
+    None
+}
+
+fn skip_equal_lines(left: &mut Reader<'_>, right: &mut Reader<'_>) -> bool {
+    let from = left.end;
+    while let Some(line) = next_line_of_plain_code(left.text, left.end)
+        && right
+            .text
+            .get(right.end..)
+            .and_then(|rest| rest.strip_prefix('\n')?.strip_prefix(line))
+            .is_some_and(|rest| rest.starts_with('\n'))
+    {
+        left.end += line.len() + 1;
+        right.end += line.len() + 1;
+    }
+    if left.end == from {
+        return false;
+    }
+    left.lexer.seek(left.end);
+    right.lexer.seek(right.end);
+    true
+}
+
 fn is_the_same_comment(left: &str, right: &str) -> bool {
     left == right
         || !left.contains('\\')
@@ -115,6 +151,9 @@ pub fn reads_the_same(rules: &Rules<'_>, before: &str, after: &str) -> bool {
     let mut directive = Directive::default();
     let labels = rules.style.fix_namespace_comments;
     loop {
+        if skip_equal_lines(&mut left, &mut right) {
+            directive.is_open = false;
+        }
         let (a, b) = (left.next(), right.next());
         if a.kind != b.kind || is_spent() {
             return false;
@@ -190,7 +229,7 @@ mod tests {
     use crate::presets::{google_style, llvm_style};
     use crate::style::LanguageKind;
 
-    const CODE: [&str; 14] = [
+    const CODE: [&str; 15] = [
         "#include <a/b.h> // x\n#include \"c.h\"\nint a;\n",
         "#define F(a) a + (b)\n#define G (a) <x/y.h>\n# if A\nint b;\n#endif\n",
         "#define H <a//b>\n#include_alias(<a.h>, <b/c.h>)\n#embed <a/b> c - d\n",
@@ -204,6 +243,7 @@ mod tests {
         "/* a */ # /* b */ include /* c */ <d.h> /* e */\n#import <a>\n#import <b>\n",
         "#if A(<a/b.h>) && B (<c>)\nint a;/* b */int c;\n#else\n}\n#endif\n",
         "#def\\\nine A(x) x\nas\\\nm(\"a\" \n \"b\");\nint a = _T(\"b\") _T(\"c\");\n",
+        "int a;\nint b; // c\n  char d = '\"';\n}\n// e\nint /* f\n g */ h;\nR\"(\ni\n)\"\nj;\n",
         "};\n// a\n} /* a */ /* b */\n\u{e4}\u{f6} = '\\'' + $a @\"b\" % : %:\n",
     ];
 

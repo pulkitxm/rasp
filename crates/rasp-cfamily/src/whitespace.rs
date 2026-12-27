@@ -325,6 +325,20 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
             if !change.create_replacement {
                 continue;
             }
+            let indent_level = change.indent_level();
+            let spaces = change.spaces.max(0).cast_unsigned();
+            change
+                .tok
+                .applied_indent_level
+                .set(if change.aligned_to.is_some() {
+                    indent_level
+                } else {
+                    spaces.checked_div(self.style.indent_width).unwrap_or(0)
+                });
+            if let Some(text) = self.plain_text(change) {
+                self.store_replacement(change.range_start, change.range_end, text);
+                continue;
+            }
             text.clear();
             text.push_str(&change.previous_line_postfix);
             if change.continues_pp_directive {
@@ -332,8 +346,6 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
             } else {
                 self.append_newline_text(&mut text, change);
             }
-            let indent_level = change.indent_level();
-            let spaces = change.spaces.max(0).cast_unsigned();
             let whitespace_start_column = change
                 .start_of_token_column
                 .cast_signed()
@@ -347,16 +359,23 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                 whitespace_start_column,
                 change.aligned_to.is_some(),
             );
-            change
-                .tok
-                .applied_indent_level
-                .set(if change.aligned_to.is_some() {
-                    indent_level
-                } else {
-                    spaces.checked_div(self.style.indent_width).unwrap_or(0)
-                });
             text.push_str(&change.current_line_prefix);
             self.store_replacement(change.range_start, change.range_end, &text);
+        }
+    }
+
+    fn plain_text(&self, change: &Change<'a>) -> Option<&'static str> {
+        let is_plain = change.newlines_before == 0
+            && change.previous_line_postfix.is_empty()
+            && change.current_line_prefix.is_empty();
+        match change.spaces {
+            ..=0 if is_plain => Some(""),
+            1 if is_plain
+                && matches!(self.style.use_tab, UseTabStyle::Never | UseTabStyle::Always) =>
+            {
+                Some(" ")
+            }
+            _ => None,
         }
     }
 

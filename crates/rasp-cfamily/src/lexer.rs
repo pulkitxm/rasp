@@ -634,6 +634,11 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
 
     fn measure(&mut self, tok: Tok<'a>) {
         let text = tok.text.get();
+        if text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
+            tok.column_width.set(saturate(text.len()));
+            self.column = self.column.wrapping_add(tok.column_width.get());
+            return;
+        }
         let tab_width = self.style.tab_width;
         let Some((first_line, _)) = text.split_once('\n') else {
             tok.column_width
