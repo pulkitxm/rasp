@@ -77,7 +77,7 @@ pub(super) fn chain(path: &Path) -> Vec<Json> {
     let mut at = 0;
     while let Some(path) = paths.get(at).cloned() {
         at += 1;
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = crate::skipped::text(&path).unwrap_or_default();
         let Ok(value) = json5::from_str::<Json>(text.trim_start_matches('\u{feff}')) else {
             continue;
         };
