@@ -23,7 +23,7 @@ use self::document::{DocumentJson, DocumentNode};
 use self::fetch::{Fetcher, file_uri, is_remote};
 use self::zod::Field;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::{Outcome, ToolFailure};
+use crate::engine::Outcome;
 use crate::output::Format;
 
 pub(crate) const SCHEMASTORE_CATALOG: &str = "https://www.schemastore.org/api/json/catalog.json";
@@ -760,23 +760,19 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         return Err(problem);
     }
     diagnostics.sort();
-    let outcome = Outcome {
-        diagnostics,
-        files_checked,
-        failed: failures()?,
-        duration: started.elapsed(),
-        ..Outcome::default()
-    };
-    crate::env::finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
-}
-
-fn failures() -> Result<Vec<ToolFailure>> {
     let mut failed = crate::skipped::failures("schema");
     for failure in &failed {
         writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
     }
     failed.extend(crate::crash::failures());
-    Ok(failed)
+    let outcome = Outcome {
+        diagnostics,
+        files_checked,
+        failed,
+        duration: started.elapsed(),
+        ..Outcome::default()
+    };
+    crate::env::finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
 }
 
 #[expect(
