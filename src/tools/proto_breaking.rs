@@ -226,7 +226,7 @@ impl Group<'_> {
                 buf::changes(&disk, &base.files(&shown), &input)
             })
         });
-        let (mut reports, mut stopped) = (Vec::new(), BTreeSet::new());
+        let mut reports = Vec::new();
         for (module, run) in modules.keys().zip(runs) {
             let failure = match run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))? {
                 Ok(Ok(report)) => {
@@ -243,22 +243,25 @@ impl Group<'_> {
                 }
                 Err(over) => self.lost(&self.place.join(over.path), &over.reason),
             };
-            _ = stopped.insert(module);
             linted.failed.push(failure);
         }
-        let mut seen = HashSet::new();
+        let key = |found: &Found| {
+            let place = (found.path.clone(), found.line, found.column);
+            (place, found.rule.clone(), found.message.clone())
+        };
+        let mut from_users = Vec::new();
         for (module, report) in reports {
             for (found, owner) in self.changes(&owners, report) {
-                let is_own = owner == module;
-                let key = || {
-                    let place = (found.path.clone(), found.line, found.column);
-                    (place, found.rule.clone(), found.message.clone())
-                };
-                if is_own || (stopped.contains(owner) && seen.insert(key())) {
+                if owner == module {
                     linted.found.push(found);
+                } else {
+                    from_users.push(found);
                 }
             }
         }
+        let mut seen: HashSet<_> = linted.found.iter().map(key).collect();
+        from_users.retain(|found| seen.insert(key(found)));
+        linted.found.append(&mut from_users);
         Ok(linted)
     }
 
