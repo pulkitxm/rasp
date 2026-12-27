@@ -72,6 +72,8 @@ const OXFMT_FILES: &[&str] = &[
     "oxfmt.config.mts",
 ];
 
+const FIRST_LETTERS: [u8; 4] = *b".bop";
+
 pub(crate) const BIOME_FILES: &[&str] =
     &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
@@ -911,12 +913,24 @@ impl Resolver {
 
 const LISTED_AT_MOST: usize = 100;
 
+fn may_hold_settings(name: &OsString) -> bool {
+    let first = name.as_encoded_bytes().first();
+    first.is_some_and(|first| FIRST_LETTERS.contains(&first.to_ascii_lowercase()))
+}
+
+fn listed(dir: &Path) -> Option<Vec<OsString>> {
+    let mut found = Vec::new();
+    for (count, entry) in std::fs::read_dir(dir).ok()?.enumerate() {
+        if count == LISTED_AT_MOST {
+            return None;
+        }
+        found.extend(Some(entry.ok()?.file_name()).filter(may_hold_settings));
+    }
+    Some(found)
+}
+
 fn present(dir: &Path, names: Vec<&'static str>) -> Vec<&'static str> {
-    let listed: Result<Vec<OsString>, _> = std::fs::read_dir(dir).and_then(|entries| {
-        let entries = entries.take(LISTED_AT_MOST);
-        entries.map(|entry| Ok(entry?.file_name())).collect()
-    });
-    let Some(listed) = listed.ok().filter(|listed| listed.len() < LISTED_AT_MOST) else {
+    let Some(listed) = listed(dir) else {
         return names;
     };
     names
@@ -1850,13 +1864,23 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
 mod tests {
     use std::path::Path;
 
-    use super::{BIOME_FILES, LISTED_AT_MOST, PRETTIER_FILES, present};
+    use super::{BIOME_FILES, FIRST_LETTERS, LISTED_AT_MOST, OXFMT_FILES, PRETTIER_FILES, present};
 
     fn named(dir: &Path) -> Vec<&'static str> {
         let names = PRETTIER_FILES.iter().chain(BIOME_FILES).copied();
         let mut found = present(dir, names.collect());
         found.retain(|name| dir.join(name).is_file());
         found
+    }
+
+    #[test]
+    fn every_settings_file_starts_with_one_of_the_first_letters() {
+        for name in [OXFMT_FILES, PRETTIER_FILES, BIOME_FILES]
+            .into_iter()
+            .flatten()
+        {
+            assert!(FIRST_LETTERS.contains(&name.as_bytes()[0]), "{name}");
+        }
     }
 
     #[test]

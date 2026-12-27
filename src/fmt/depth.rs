@@ -1,3 +1,4 @@
+#[cfg(feature = "js")]
 use std::sync::LazyLock;
 
 #[cfg(feature = "js")]
@@ -8,6 +9,10 @@ pub(crate) const MAX_NESTING: usize = 1000;
 const LONGEST_CHAIN: usize = 12_000;
 #[cfg(feature = "js")]
 const SHORT_CHAIN: usize = 3000;
+#[cfg(feature = "js")]
+const MOST_NESTED: usize = 20_000;
+#[cfg(feature = "js")]
+const _: () = assert!(LONGEST_CHAIN < MOST_NESTED);
 #[cfg(feature = "js")]
 const LONG_STRETCH: usize = 50_000;
 
@@ -44,41 +49,46 @@ fn levels(limit: usize, text: &str, jsx: bool) -> usize {
 }
 
 #[cfg(feature = "js")]
-const STARTS_OF_KEYWORDS: [[u8; 2]; 13] = [
-    *b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do", *b"in", *b"as", *b"sa", *b"ex", *b"of",
-    *b"cl",
-];
+#[derive(Clone, Copy, Default)]
+struct Weight {
+    levels: u8,
+    begins: u16,
+    ends: u16,
+}
 
 #[cfg(feature = "js")]
-static LEVELS_OF_BYTES: LazyLock<[(u8, u16, u16); 256]> = LazyLock::new(|| {
-    std::array::from_fn(|byte| {
-        let Ok(byte) = u8::try_from(byte) else {
-            return (0, 0, 0);
-        };
-        let own = match byte {
-            b'(' | b'[' => 2,
-            b'{' | b'`' | b'?' | b'=' | b'.' | b'<' | b'+' | b'-' | b'!' | b'~' | b':' | b'*'
-            | b'/' | b'%' | b'^' | b'&' | b'|' | b'>' => 1,
-            _ => 0,
-        };
-        let keywords = STARTS_OF_KEYWORDS.iter().enumerate();
-        keywords.fold((own, 0, 0), |(own, first, second), (at, [a, b])| {
-            let first = first | u16::from(*a == byte) << at;
-            (own, first, second | u16::from(*b == byte) << at)
+fn weight_of(byte: u8) -> Weight {
+    const TWO_LEVELS: [u8; 2] = *b"([";
+    const ONE_LEVEL: [u8; 18] = *b"{`?=.<+-!~:*/%^&|>";
+    const STARTS_OF_KEYWORDS: [[u8; 2]; 13] = [
+        *b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do", *b"in", *b"as", *b"sa", *b"ex",
+        *b"of", *b"cl",
+    ];
+    let of_pairs = |at: usize| {
+        let pairs = STARTS_OF_KEYWORDS.iter().enumerate();
+        pairs.fold(0, |all, (number, pair)| {
+            all | u16::from(pair.get(at) == Some(&byte)) << number
         })
-    })
-});
+    };
+    Weight {
+        levels: 2 * u8::from(TWO_LEVELS.contains(&byte)) + u8::from(ONE_LEVEL.contains(&byte)),
+        begins: of_pairs(0),
+        ends: of_pairs(1),
+    }
+}
 
 #[cfg(feature = "js")]
 fn most_levels(bytes: &[u8]) -> usize {
-    let table = &*LEVELS_OF_BYTES;
-    let start = (0_usize, 0_u16);
-    let (levels, _) = bytes.iter().fold(start, |(levels, before), byte| {
-        let (own, first, second) = table.get(usize::from(*byte)).copied().unwrap_or_default();
-        let of_keyword = usize::from(before & second != 0);
-        (levels + usize::from(own) + of_keyword, first)
-    });
-    levels
+    static WEIGHTS: LazyLock<[Weight; 256]> =
+        LazyLock::new(|| std::array::from_fn(|byte| weight_of(u8::try_from(byte).unwrap_or(0))));
+    let weights = &*WEIGHTS;
+    let add = |(all, begun): (usize, u16), byte: &u8| {
+        let weight = weights.get(usize::from(*byte)).copied().unwrap_or_default();
+        let is_keyword = weight.ends & begun != 0;
+        let levels = usize::from(weight.levels) + usize::from(is_keyword);
+        (all + levels, weight.begins)
+    };
+    bytes.iter().fold((0, 0), add).0
 }
 
 #[cfg(feature = "js")]
@@ -97,8 +107,12 @@ pub(crate) fn is_script_too_deep(path: &std::path::Path, text: &str) -> bool {
         "ts" | "mts" | "cts" => Syntax::Script { jsx: false },
         _ => Syntax::Script { jsx: true },
     };
+    let jsx = syntax != Syntax::Script { jsx: false };
     looks_deep(text) && is_too_deep(text, syntax, MAX_NESTING)
-        || is_chain_longer_than(LONGEST_CHAIN, text)
+        || text.len() > LONGEST_CHAIN
+            && most_levels(text.as_bytes()) > LONGEST_CHAIN
+            && (is_chain_longer_than(LONGEST_CHAIN, text)
+                || is_script_deeper_than(MOST_NESTED, text, jsx))
 }
 
 #[cfg(feature = "js")]
