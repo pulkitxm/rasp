@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value as Json;
 
-use super::super::glob::compile;
+use super::super::glob::{compile, expression};
 use super::super::report::Kind;
 
 pub(crate) const CONFIG_FILES: &[&str] = &[
@@ -433,12 +433,12 @@ pub(crate) fn matches_name(patterns: &[String], name: &str) -> bool {
                 || {
                     if pattern.contains(['*', '+', '\\', '(', '|', '{', '^', '$']) {
                         compile(pattern).is_some_and(|r| r.is_match(name))
-                            || regex::Regex::new(pattern).is_ok_and(|r| r.is_match(name))
+                            || expression(pattern).is_some_and(|r| r.is_match(name))
                     } else {
                         pattern == name
                     }
                 },
-                |body| regex::Regex::new(body).is_ok_and(|r| r.is_match(name)),
+                |body| expression(body).is_some_and(|r| r.is_match(name)),
             )
     })
 }
