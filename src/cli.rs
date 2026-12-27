@@ -2823,7 +2823,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     let compared = compared(setup, &files)?;
     if files.is_empty() && compared.is_none() {
         for warning in tools::ruby::take_notes() {
-            crash::say_once(&format!("warning: {}", visible_lines(&warning)));
+            crash::say_once(&format!("warning: {}", crate::style::visible(&warning)));
         }
         return Ok(None);
     }
@@ -2848,7 +2848,7 @@ impl External {
         }
         let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {}", visible_lines(warning))?;
+            writeln!(err, "warning: {}", crate::style::visible(warning))?;
         }
         for (linter, failure) in &self.failures {
             let said = first_line(&format!("{failure:#}"));
