@@ -251,45 +251,34 @@ fn files_a_built_in_formatter_would_change_are_remembered() {
 #[cfg(unix)]
 #[test]
 fn a_changed_global_shfmt_config_formats_every_script_again() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     let dir = repo();
-    write(dir.path(), "a.sh", "a\n");
+    write(dir.path(), "a.sh", "if a; then\n\tb\nfi\n");
     let outside = tempfile::tempdir().unwrap();
     let path = |rel: &str| outside.path().join(rel);
-    let shfmt = format!(
-        "#!/bin/sh\necho run >> '{}'\nexec cat\n",
-        path("log").display()
-    );
-    write(outside.path(), "shfmt", &shfmt);
-    std::fs::set_permissions(path("shfmt"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let runs = |home: &str| {
-        write(outside.path(), "log", "");
+    let code = |home: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "--check", "."])
             .current_dir(dir.path())
-            .env("RASP_SHFMT", path("shfmt"))
-            .env("XDG_CONFIG_HOME", path(home))
+            .env("HOME", path(home))
+            .env("XDG_CONFIG_HOME", path(home).join(".config"))
             .env("RASP_CACHE_DIR", path("cache"))
             .env_remove("RASP_NO_CACHE")
             .output()
             .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        std::fs::read_to_string(path("log"))
-            .unwrap()
-            .lines()
-            .count()
+        output.status.code()
     };
-    assert_eq!([runs("home"), runs("home")], [1, 0]);
-    write(outside.path(), "home/shfmt/editorconfig", "root = true\n");
-    assert_eq!([runs("home"), runs("home")], [1, 0]);
-    write(
-        outside.path(),
-        "home/shfmt/editorconfig",
-        "root = true\n[*]\nindent_size = 3\n",
-    );
-    assert_eq!([runs("home"), runs("home")], [1, 0]);
-    assert_eq!([runs("other"), runs("other")], [1, 0]);
+    let configure = |text: &str| {
+        for place in [".config", "Library/Application Support"] {
+            let config = format!("home/{place}/shfmt/editorconfig");
+            write(outside.path(), &config, text);
+        }
+    };
+    assert_eq!([code("home"), code("home")], [Some(0); 2]);
+    configure("root = true\n");
+    assert_eq!([code("home"), code("home")], [Some(0); 2]);
+    configure("root = true\n[*]\nindent_style = space\nindent_size = 3\n");
+    assert_eq!([code("home"), code("home")], [Some(1); 2]);
+    assert_eq!([code("other"), code("other")], [Some(0); 2]);
 }
 
 const BUILT_IN: &[(&str, &str)] = &[

@@ -1027,9 +1027,11 @@ fn a_text_of_the_config_in_a_warning_sends_nothing_to_the_terminal() {
         ("rasp.toml", "[i18n]\nlocales = [\"en\", \"\\u001bcred\"]\n"),
         ("locales/en.json", "{\"a\": \"b\"}\n"),
     ]);
+    let python = project(&[("p\u{1b}cred.py", "def f(:\n")]);
     for (dir, args) in [
         (&example, &["env", "check"][..]),
         (&locale, &["i18n", "check"]),
+        (&python, &["deadcode", "."]),
     ] {
         let shown = text(&rasp(dir.path(), args));
         assert!(shown.contains("cred"), "{args:?}: {shown}");

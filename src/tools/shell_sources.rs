@@ -601,7 +601,7 @@ fn configured_settings(folder: &Path) -> Settings {
 pub(super) fn sets_shellcheck(config: &Path) -> bool {
     config.is_file()
         && (!config.ends_with(EDITOR_CONFIG)
-            || std::fs::read(config).is_ok_and(|bytes| {
+            || rasp_write::own_file(config).is_some_and(|bytes| {
                 !settings_for_editors(&String::from_utf8_lossy(&bytes)).is_empty()
             }))
 }

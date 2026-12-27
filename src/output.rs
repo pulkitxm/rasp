@@ -678,12 +678,12 @@ pub(crate) fn xml_escape(text: &str) -> String {
 pub(crate) fn diagnostic_line(d: &Diagnostic) -> String {
     format!(
         "{}:{}:{}: {} [{}] {}",
-        d.path,
+        visible(&d.path),
         d.line,
         d.column,
         d.severity.label(),
-        d.rule,
-        d.message
+        visible(&d.rule),
+        visible_lines(&d.message)
     )
 }
 

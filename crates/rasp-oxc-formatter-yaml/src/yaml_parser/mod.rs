@@ -7,4 +7,4 @@ mod scanner;
 pub use error::ErrorKind;
 pub use parser::Parser;
 pub use pos::Span;
-pub use scanner::{Scanner, leading_spaces};
+pub(crate) use scanner::{Scanner, leading_spaces};

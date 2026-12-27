@@ -416,7 +416,7 @@ impl Project<'_> {
                 return true;
             }
             let is_silent = silent.entry(item.path.clone()).or_insert_with(|| {
-                let text = std::fs::read_to_string(self.root.join(&item.path));
+                let text = rasp_write::read_to_string(&self.root.join(&item.path));
                 crate::engine::suppressed(&text.unwrap_or_default())
             });
             !is_silent(item.line, &item.rule)

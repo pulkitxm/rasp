@@ -3107,6 +3107,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             .filter(|path| is_script(path) && path.starts_with(root))
             .cloned(),
     );
+    let given = entries.clone();
     let inputs = |((index, ws), layout): ((usize, &Ws), &exports::Layout)| {
         let Inputs {
             mut entries,
@@ -3123,7 +3124,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             {
                 _ = entries.insert(path.clone());
             }
-            if ws.project.matches(rel) && (!ws.dev_only.matches(rel) || entries.contains(path)) {
+            if ws.project.matches(rel)
+                && (!ws.dev_only.matches(rel) || entries.contains(path) || given.contains(path))
+            {
                 _ = project.insert(path.clone());
             }
         }

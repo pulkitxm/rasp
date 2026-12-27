@@ -107,6 +107,7 @@ fn a_batched_format_past_the_time_limit_fails_its_files() {
             "{text}"
         );
     }
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[cfg(unix)]

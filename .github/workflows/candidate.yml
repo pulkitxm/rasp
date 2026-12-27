@@ -21,6 +21,7 @@ on:
       - "src/tools/**"
       - "crates/rasp-dart/**"
       - "crates/rasp-go/**"
+      - "crates/rasp-shell/**"
       - "crates/rasp-svelte-fmt/**"
       - "crates/rasp-oxc-formatter*/**"
       - "crates/rasp-ruff/**"
@@ -69,6 +70,7 @@ jobs:
             src/tools/**
             crates/rasp-dart/**
             crates/rasp-go/**
+            crates/rasp-shell/**
             crates/rasp-svelte-fmt/**
             crates/rasp-oxc-formatter*/**
             crates/rasp-ruff/**

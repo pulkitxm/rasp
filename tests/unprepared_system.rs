@@ -51,11 +51,16 @@ fn a_tool_that_cannot_start_does_not_stop_the_others() {
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert_eq!(said.matches(reason).count(), 1, "{said}");
 
-    for name in ["A.java", "B.java"] {
-        fs::write(project.join(name), "class  A {}\n").unwrap();
+    for name in ["a.rb", "b.rb"] {
+        fs::write(project.join(name), "a  =  1\n").unwrap();
     }
+    fs::write(
+        project.join(".rubocop.yml"),
+        "require: rubocop-unknown-gem\n",
+    )
+    .unwrap();
     script(&root.join("formatter"), "#!/nonexistent/loader\n");
-    let env = [("RASP_GOOGLE_JAVA_FORMAT", root.join("formatter"))];
+    let env = [("RASP_RUBOCOP", root.join("formatter"))];
     let (output, said) = rasp(root, &["fmt"], &env);
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(said.contains(reason), "{said}");
@@ -109,14 +114,14 @@ fn a_temporary_folder_that_cannot_be_used_stops_nothing() {
     fs::write(project.join("checkstyle.xml"), OWN_CHECKSTYLE_OPTION).unwrap();
     fs::write(project.join("A.java"), "class A {}\n").unwrap();
     script(
-        &root.join("shfmt"),
-        "#!/bin/sh\ncat > /dev/null\necho 'echo 1'\n",
+        &root.join("formatter"),
+        "#!/bin/sh\ncase \"$*\" in *--version*) exit ;; esac\ncat > /dev/null\necho 'a = 1'\necho '====================' >&2\n",
     );
     let used = root.join("used");
     script(
         &root.join("java"),
         &format!(
-            "#!/bin/sh\ncase \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0 ;; esac\nfound=\nfor file in \"$@\"; do\n  case \"$file\" in\n    /*/checkstyle.xml) grep -q TreeWalker \"$file\" || {{ echo \"$file\" > '{}'; found=\"<file name=\\\"$PWD/A.java\\\">\n</file>\n\"; }} ;;\n  esac\ndone\necho '<?xml version=\"1.0\"?>'\necho \"<checkstyle version=\\\"14.5.0\\\">\n$found</checkstyle>\"\n",
+            "#!/bin/sh\ncase \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0 ;; esac\nfound=\nfor file in \"$@\"; do\n  case \"$file\" in\n    /*/checkstyle.xml) grep -q TreeWalker \"$file\" || {{ echo \"$file\" > '{}'; found=\"<file name=\\\"$PWD/A.java\\\"></file>\"; }} ;;\n  esac\ndone\necho '<?xml version=\"1.0\"?>'\necho \"<checkstyle version=\\\"14.5.0\\\">$found</checkstyle>\"\n",
             used.display()
         ),
     );
@@ -124,10 +129,10 @@ fn a_temporary_folder_that_cannot_be_used_stops_nothing() {
     let closed = root.join("closed");
     fs::create_dir_all(&closed).unwrap();
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o500)).unwrap();
-    for temp in [root.join("missing"), root.join("shfmt"), closed] {
-        fs::write(project.join("a.sh"), "echo   1\n").unwrap();
+    for temp in [root.join("missing"), root.join("formatter"), closed] {
+        fs::write(project.join("a.rb"), "a  =  1\n").unwrap();
         let env = [
-            ("RASP_SHFMT", root.join("shfmt")),
+            ("RASP_RUBOCOP", root.join("formatter")),
             ("RASP_JAVA", root.join("java")),
             ("RASP_CHECKSTYLE", root.join("checkstyle.jar")),
             ("RASP_NO_CACHE", PathBuf::from("1")),
@@ -135,8 +140,8 @@ fn a_temporary_folder_that_cannot_be_used_stops_nothing() {
         ];
         let (output, said) = rasp(root, &["fmt"], &env);
         assert_eq!(output.status.code(), Some(0), "{temp:?}: {said}");
-        let formatted = fs::read_to_string(project.join("a.sh")).unwrap();
-        assert_eq!(formatted, "echo 1\n", "{temp:?}: {said}");
+        let formatted = fs::read_to_string(project.join("a.rb")).unwrap();
+        assert_eq!(formatted, "a = 1\n", "{temp:?}: {said}");
         let (output, said) = rasp(root, &["lint", "A.java"], &env);
         assert_eq!(output.status.code(), Some(0), "{temp:?}: {said}");
         fs::remove_file(&used).unwrap();
