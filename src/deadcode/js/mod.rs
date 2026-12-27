@@ -3122,7 +3122,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             mut config_patterns,
             mut ws_scripts,
             mut project,
-            layout: _,
+            ..
         } = Inputs::default();
         let files = owned.get(index).map_or_default(Vec::as_slice);
         for (path, rel) in files {
