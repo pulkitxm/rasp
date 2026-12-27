@@ -46,3 +46,32 @@ fn output_without_a_comment_of_the_file_is_refused_and_the_comment_named() {
         TEXT.find("/*")
     );
 }
+
+#[test]
+fn a_question_mark_alone_is_no_type() {
+    for text in [
+        "type P = {title:?,items:{}}",
+        "class A { a: ? }",
+        "let a: ? = 1;",
+        "let a: Array<?>;",
+    ] {
+        let allocator = Allocator::default();
+        let source = Source::from_str(text, SourceType::ts(), &allocator);
+        let error = format(source, JsFormatOptions::default())
+            .result
+            .and_then(without_lost_comments)
+            .err()
+            .unwrap_or_else(|| panic!("{text} was accepted"));
+        assert_eq!(error.message, "Expected a type but found `?`", "{text}");
+        let offset = error
+            .labels
+            .iter()
+            .next()
+            .map(oxc_span::LabeledSpan::offset);
+        assert_eq!(
+            offset.and_then(|offset| usize::try_from(offset).ok()),
+            text.find('?'),
+            "{text}"
+        );
+    }
+}

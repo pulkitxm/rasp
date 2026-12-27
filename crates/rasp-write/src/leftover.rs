@@ -91,14 +91,20 @@ pub(crate) fn settle(path: &Path) -> bool {
         return true;
     }
     if !is_draft {
-        _ = left().insert(crate::whole(path));
+        name_later(path);
     }
     false
 }
 
+fn name_later(path: &Path) {
+    _ = left().insert(crate::whole(path));
+}
+
 pub(crate) fn forget(path: &Path) {
-    if is_abandoned(path) || !is_known(path) || has_partner(path) {
+    if is_abandoned(path) {
         _ = settle(path);
+    } else if !is_known(path) || has_partner(path) {
+        name_later(path);
     }
 }
 
@@ -123,6 +129,7 @@ const fn is_abandoned(_: &Path) -> bool {
 mod tests {
     use std::fs;
     use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::{is_leftover, left, name, settle};
 
@@ -165,6 +172,27 @@ mod tests {
         super::forget(&old);
         assert!(old.exists() && !left().remove(&crate::whole(&old)));
         assert!(settle(&old));
+    }
+
+    #[test]
+    fn a_text_of_a_swap_that_ends_during_the_cleanup_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let staged = folder.path().join(".rasp-aB3xY9.tmp");
+        let old = name(&staged, Some(b"read"), b"written");
+        fs::write(&old, "read").unwrap();
+        let has_ended = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            _ = scope.spawn(|| {
+                while !has_ended.load(Ordering::Relaxed) {
+                    drop(fs::write(&staged, "written"));
+                    drop(fs::remove_file(&staged));
+                }
+            });
+            (0..5000).for_each(|_| super::forget(&old));
+            has_ended.store(true, Ordering::Relaxed);
+        });
+        _ = left().remove(&crate::whole(&old));
+        assert!(old.exists());
     }
 
     #[test]
