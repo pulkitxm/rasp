@@ -116,7 +116,8 @@ mod tests {
             assert!(error.to_string().contains("nested more than"), "{error}");
         }
         let brackets = "[".repeat(DEEPEST * 3);
-        assert!(from_str::<Value>(&format!("/*/{brackets}*/[1]")).is_ok());
+        let read = from_str::<Value>(&format!("/*/{brackets}*/[1]"));
+        assert!(read.is_ok(), "{read:?}");
     }
 
     #[test]
