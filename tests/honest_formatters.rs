@@ -6,8 +6,7 @@ use std::sync::Mutex;
 
 type Files = &'static [(&'static str, &'static str)];
 
-const FORMATTERS: [(&str, &str, Files); 4] = [
-    ("SHFMT", "shfmt", &[("a.sh", "#!/bin/sh\necho   hi\n")]),
+const FORMATTERS: [(&str, &str, Files); 3] = [
     ("JAVA", "ktlint", &[("a.kt", "val  a = 1\n")]),
     (
         "GOOGLE_JAVA_FORMAT",

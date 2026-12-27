@@ -590,6 +590,13 @@ fn configured_settings(folder: &Path) -> Settings {
     all
 }
 
+pub(super) fn sets_shellcheck(config: &Path) -> bool {
+    rasp_write::is_there(config)
+        && (!config.ends_with(EDITOR_CONFIG)
+            || rasp_write::own_text(config)
+                .is_some_and(|text| !settings_for_editors(&text).is_empty()))
+}
+
 fn settings_for_editors(text: &str) -> String {
     let settings: Vec<String> = text
         .lines()

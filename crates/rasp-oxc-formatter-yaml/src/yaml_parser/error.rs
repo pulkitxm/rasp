@@ -25,6 +25,8 @@ impl Error {
 pub enum ErrorKind {
     /// The source exceeds the maximum supported size (4 GiB).
     SourceTooLong,
+    /// Nodes nested deeper than the recursive parser can follow safely.
+    TooDeep,
     UnexpectedEof,
     /// A control character or other char that cannot appear in a YAML stream.
     InvalidChar,
@@ -69,6 +71,7 @@ impl Display for ErrorKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let message = match self {
             ErrorKind::SourceTooLong => "source exceeds the maximum supported size (4 GiB)",
+            ErrorKind::TooDeep => "nested too deep",
             ErrorKind::UnexpectedEof => "unexpected end of input",
             ErrorKind::InvalidChar => "invalid character",
             ErrorKind::TabAsIndent => "tabs are not allowed as indentation",

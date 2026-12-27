@@ -1,0 +1,19 @@
+-- new/a.proto --
+syntax = "proto3";
+package z;
+message A {
+  int32 v = 1;
+}
+-- old/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+-- both/buf.yaml --
+version: v2
+breaking:
+  use: [FILE, PACKAGE, WIRE, WIRE_JSON]
+-- want --
+:1:1-1:1: PACKAGE_NO_DELETE: Previously present package "a" was deleted.
+a.proto:2:1-2:11: FILE_SAME_PACKAGE: File package changed from "a" to "z".

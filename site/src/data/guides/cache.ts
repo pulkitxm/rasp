@@ -51,7 +51,7 @@ const guide: CommandGuide = {
           list: [
             "the tool itself: its path, size and modification time, for ktlint, Checkstyle and PMD the Java it runs on, and for hadolint and actionlint, which are compiled into rasp, the ShellCheck that checks the scripts in their files, so an upgrade starts over;",
             "the `[lint]` settings and `[rules]` levels rasp passes to the tool;",
-            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.editorconfig` for ktlint and shellcheck, `lychee.toml` and `.lycheeignore`, plus the hadolint config file in use and `.github/actionlint.yaml` for actionlint;",
+            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.editorconfig` for ktlint and shellcheck, `.npmrc` and `pnpm-workspace.yaml` for the scripts in other files, `lychee.toml` and `.lycheeignore`, plus the hadolint config file in use and `.github/actionlint.yaml` for actionlint;",
             "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_`, `KTLINT_` and `LYCHEE_`;",
             "for Checkstyle and PMD, the config rasp picked and each file it names, such as suppressions, headers and import control;",
             "for Checkstyle and PMD, the options in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS` and `OPENJ9_JAVA_OPTIONS`, and the language, from `LANG` and `LC_` variables or on macOS and Windows from what Java says it uses;",
@@ -59,7 +59,7 @@ const guide: CommandGuide = {
             "for lychee, each local file and anchor a link points to: editing or deleting a target lints the files that link to it again.",
           ],
         },
-        "shellcheck looks at files together, since a script can source another, so when any of its files changed it runs on all of them again. Checkstyle does the same when its config has `JavadocPackage`, as `sun_checks.xml` does, because that rule reports once per folder. A stored result of a workflow names every file its check looked at: local actions, the scripts they run, and called workflows. The workflow is checked again when one of them changes, appears or goes away. A workflow whose `run:` scripts source a file is checked on every run. When `SHELLCHECK_OPTS` makes ShellCheck read other files, as `-x` does, nothing that ShellCheck checks is kept.",
+        "shellcheck looks at files together, since a script can source another, so when any of its files changed it runs on all of them again. The scripts inside of makefiles, pipelines and other files are kept per file. Checkstyle does the same when its config has `JavadocPackage`, as `sun_checks.xml` does, because that rule reports once per folder. A stored result of a workflow names every file its check looked at: local actions, the scripts they run, and called workflows. The workflow is checked again when one of them changes, appears or goes away. A workflow whose `run:` scripts source a file is checked on every run. When `SHELLCHECK_OPTS` makes ShellCheck read other files, as `-x` does, nothing that ShellCheck checks is kept.",
         "Some results are never cached:",
         {
           list: [
@@ -94,7 +94,7 @@ const guide: CommandGuide = {
         {
           code: cacheStats,
         },
-        "The `fmt` line counts files that a formatter built into rasp checked. For one that would change, rasp keeps only the number of lines, so `rasp fmt --check` does not format it again, while `rasp fmt` and `--diff` do. Files an external formatter handles, such as shfmt, and C, C++, PHP, Rust and Swift files get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. Dart files are stored the same way under `fmt-dart`, with the options that `analysis_options.yaml`, the package configuration and `pubspec.yaml` give each file as part of the key. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
+        "The `fmt` line counts files that a formatter built into rasp checked. For one that would change, rasp keeps only the number of lines, so `rasp fmt --check` does not format it again, while `rasp fmt` and `--diff` do. Files an external formatter handles, such as ktlint, and C, C++, PHP, Rust, shell and Swift files get a line per tool, such as `fmt-ktlint`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. Dart files are stored the same way under `fmt-dart`, with the options that `analysis_options.yaml`, the package configuration and `pubspec.yaml` give each file as part of the key. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
         {
           code: cacheStale,
         },

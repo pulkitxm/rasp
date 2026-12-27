@@ -1,0 +1,231 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+enum Two {
+  TWO_UNSPECIFIED = 0;
+  TWO_ONE = 1;
+  TWO_THREE = 2;
+}
+
+message Three {
+  message Four {
+    enum Five {
+      FIVE_UNSPECIFIED = 0;
+      FIVE_ONE = 1;
+      FIVE_THREE = 2;
+    }
+    enum Six {
+      SIX_UNSPECIFIED = 0;
+      SIX_ONE = 1;
+      SIX_TWO = 2;
+    }
+  }
+  enum Seven {
+    SEVEN_UNSPECIFIED = 0;
+    SEVEN_ONE = 1;
+    SEVEN_THREE = 2;
+  }
+  enum Eight {
+    EIGHT_UNSPECIFIED = 0;
+    EIGHT_ONE = 1;
+    EIGHT_TWO = 2;
+  }
+}
+
+enum Ten {
+  option allow_alias = true;
+  TEN_UNSPECIFIED = 0;
+  TEN_ONE = 1;
+  TEN_TWO = 1;
+}
+
+enum Eleven {
+  option allow_alias = true;
+  ELEVEN_UNSPECIFIED = 0;
+  ELEVEN_ONE = 1;
+  ELEVEN_THREE = 1;
+}
+
+enum Twelve {
+  option allow_alias = true;
+  TWELVE_UNSPECIFIED = 0;
+  TWELVE_ONE = 1;
+  TWELVE_TWO = 1;
+  TWELVE_THREE = 1;
+}
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+enum One {
+  ONE_UNSPECIFIED = 0;
+  ONE_ONE = 1;
+  ONE_TWO = 2;
+}
+
+enum Two {
+  TWO_UNSPECIFIED = 0;
+  TWO_ONE = 1;
+  TWO_TWO = 2;
+}
+
+message Three {
+  message Four {
+    enum Five {
+      FIVE_UNSPECIFIED = 0;
+      FIVE_ONE = 1;
+      FIVE_TWO = 2;
+    }
+    enum Six {
+      SIX_UNSPECIFIED = 0;
+      SIX_ONE = 1;
+      SIX_TWO = 2;
+    }
+  }
+  enum Seven {
+    SEVEN_UNSPECIFIED = 0;
+    SEVEN_ONE = 1;
+    SEVEN_TWO = 2;
+  }
+  enum Eight {
+    EIGHT_UNSPECIFIED = 0;
+    EIGHT_ONE = 1;
+    EIGHT_TWO = 2;
+  }
+}
+
+enum Nine {
+  NINE_UNSPECIFIED = 0;
+  NINE_ONE = 1;
+  NINE_TWO = 2;
+}
+
+enum Ten {
+  option allow_alias = true;
+  TEN_UNSPECIFIED = 0;
+  TEN_ONE = 1;
+  TEN_TWO = 1;
+}
+
+enum Eleven {
+  option allow_alias = true;
+  ELEVEN_UNSPECIFIED = 0;
+  ELEVEN_ONE = 1;
+  ELEVEN_TWO = 1;
+}
+
+enum Twelve {
+  option allow_alias = true;
+  TWELVE_UNSPECIFIED = 0;
+  TWELVE_ONE = 1;
+  TWELVE_TWO = 1;
+}
+-- new/2.proto --
+syntax = "proto3";
+
+package a;
+
+enum One {
+  ONE_UNSPECIFIED = 0;
+  ONE_ONE = 1;
+  ONE_TWO = 2;
+}
+
+enum One2 {
+  ONE2_UNSPECIFIED = 0;
+  ONE2_ONE = 1;
+  ONE2_TWO = 2;
+}
+
+enum Two2 {
+  TWO2_UNSPECIFIED = 0;
+  TWO2_ONE = 1;
+  TWO2_TWO = 2;
+}
+
+message Three2 {
+  message Four2 {
+    enum Five2 {
+      FIVE_UNSPECIFIED = 0;
+      FIVE_ONE = 1;
+      FIVE_TWO = 2;
+    }
+    enum Six2 {
+      SIX_UNSPECIFIED = 0;
+      SIX_ONE = 1;
+      SIX_TWO = 2;
+    }
+  }
+  enum Seven2 {
+    SEVEN_UNSPECIFIED = 0;
+    SEVEN_ONE = 1;
+    SEVEN_TWO = 2;
+  }
+  enum Eight2 {
+    EIGHT_UNSPECIFIED = 0;
+    EIGHT_ONE = 1;
+    EIGHT_TWO = 2;
+  }
+}
+
+enum Nine {
+  NINE_UNSPECIFIED = 0;
+  NINE_ONE = 1;
+  NINE_THREE = 2;
+}
+-- old/2.proto --
+syntax = "proto3";
+
+package a;
+
+enum One2 {
+  ONE2_UNSPECIFIED = 0;
+  ONE2_ONE = 1;
+  ONE2_TWO = 2;
+}
+
+enum Two2 {
+  TWO2_UNSPECIFIED = 0;
+  TWO2_ONE = 1;
+  TWO2_TWO = 2;
+}
+
+message Three2 {
+  message Four2 {
+    enum Five2 {
+      FIVE_UNSPECIFIED = 0;
+      FIVE_ONE = 1;
+      FIVE_TWO = 2;
+    }
+    enum Six2 {
+      SIX_UNSPECIFIED = 0;
+      SIX_ONE = 1;
+      SIX_TWO = 2;
+    }
+  }
+  enum Seven2 {
+    SEVEN_UNSPECIFIED = 0;
+    SEVEN_ONE = 1;
+    SEVEN_TWO = 2;
+  }
+  enum Eight2 {
+    EIGHT_UNSPECIFIED = 0;
+    EIGHT_ONE = 1;
+    EIGHT_TWO = 2;
+  }
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - ENUM_VALUE_SAME_NAME
+-- want --
+1.proto:8:15-8:16: ENUM_VALUE_SAME_NAME: Enum value "2" on enum "Two" changed name from "TWO_TWO" to "TWO_THREE".
+1.proto:16:20-16:21: ENUM_VALUE_SAME_NAME: Enum value "2" on enum "Five" changed name from "FIVE_TWO" to "FIVE_THREE".
+1.proto:27:19-27:20: ENUM_VALUE_SAME_NAME: Enum value "2" on enum "Seven" changed name from "SEVEN_TWO" to "SEVEN_THREE".
+1.proto:46:16-46:17: ENUM_VALUE_SAME_NAME: Enum value "1" on enum "Eleven" changed names from "ELEVEN_ONE", "ELEVEN_TWO" to "ELEVEN_ONE", "ELEVEN_THREE".
+1.proto:47:18-47:19: ENUM_VALUE_SAME_NAME: Enum value "1" on enum "Eleven" changed names from "ELEVEN_ONE", "ELEVEN_TWO" to "ELEVEN_ONE", "ELEVEN_THREE".
+2.proto:51:16-51:17: ENUM_VALUE_SAME_NAME: Enum value "2" on enum "Nine" changed name from "NINE_TWO" to "NINE_THREE".

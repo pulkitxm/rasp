@@ -27,6 +27,7 @@ pub(super) const UNKNOWN: Value = Value::Unknown(Type::Any);
 
 #[derive(Debug, Default)]
 pub(super) struct Scope<'m, 'a> {
+    pub(super) open: bool,
     pub(super) base: PathBuf,
     pub(super) module: String,
     pub(super) variables: HashMap<String, Value>,
@@ -64,7 +65,7 @@ impl<'m, 'a> Scope<'m, 'a> {
     fn needs(&self, name: &str) -> Vec<&'a str> {
         let mut found = Vec::new();
         if let Some((_, expr)) = self.locals.get(name) {
-            free(expr, &mut Vec::new(), &mut found);
+            free(expr, &mut found);
         }
         let locals = found.iter().rev().filter(|found| found.root == "local");
         locals.filter_map(|found| found.name(0)).collect()
@@ -242,7 +243,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
     pub(super) fn resolve(&mut self, file: usize, expr: &Expr<'a>) -> bool {
         self.file = file;
         let mut found = Vec::new();
-        free(expr, &mut Vec::new(), &mut found);
+        free(expr, &mut found);
         found
             .iter()
             .filter(|reference| !self.check(reference))
@@ -262,6 +263,17 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         let value = self.eval_in(file, expr);
         self.problems.truncate(before);
         value
+    }
+
+    pub(super) fn wrong_steps(&mut self, file: usize, expr: &Expr<'a>) -> Vec<Span> {
+        self.file = file;
+        self.problems.clear();
+        _ = self.eval(expr);
+        self.problems
+            .drain(..)
+            .filter(|problem| problem.file == file)
+            .map(|problem| problem.span)
+            .collect()
     }
 
     fn stop(&mut self) -> Value {
@@ -788,6 +800,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         match (root, name) {
             ("var", _) => scope.variables.get(name).cloned().unwrap_or(UNKNOWN),
             ("local", _) => self.local(scope, name).unwrap_or(UNKNOWN),
+            ("path", _) | ("terraform", "workspace") if scope.open => Value::Unknown(Type::Text),
             ("path", "module") => Value::Text(scope.module.clone()),
             ("path", "root") => Value::Text(".".to_owned()),
             ("path", _) => {
@@ -887,6 +900,9 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         }
         if arguments.len() < signature.required() {
             return self.fail(end, format!("`{name}` needs more arguments"));
+        }
+        if scope.open && (name.starts_with("file") || name == "templatefile") {
+            return Value::Unknown(signature.output());
         }
         match functions::call(scope, name, &arguments) {
             Ok(Some(value)) => bounded(value),

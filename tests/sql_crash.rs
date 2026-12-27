@@ -1,5 +1,9 @@
 #![cfg(feature = "sql")]
 
+#[cfg(unix)]
+#[path = "support/fake_formatter.rs"]
+mod fake_formatter;
+
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -566,16 +570,13 @@ fn ends_within_a_minute(command: &mut Command) -> Output {
 #[cfg(unix)]
 #[test]
 fn sql_leaves_room_for_other_tools_under_a_small_memory_budget() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let dir = project(&[("a.sql", UNFORMATTED), ("b.sh", "echo   1\n")]);
+    let dir = project(&[("a.sql", UNFORMATTED), ("b.rb", "b  = 1\n")]);
     limited(dir.path(), "total_memory = 100");
     let tools = tempfile::tempdir().unwrap();
-    let shfmt = tools.path().join("shfmt");
-    std::fs::write(&shfmt, "#!/bin/sh\nexec cat\n").unwrap();
-    std::fs::set_permissions(&shfmt, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let output =
-        ends_within_a_minute(rasp(dir.path(), &["fmt", "--check"]).env("RASP_SHFMT", &shfmt));
+    let formatter = fake_formatter::that_prints(tools.path(), "cat");
+    let output = ends_within_a_minute(
+        rasp(dir.path(), &["fmt", "--check"]).env(fake_formatter::VARIABLE, &formatter),
+    );
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(1), "{text}");
     assert!(text.contains("a.sql"), "{text}");

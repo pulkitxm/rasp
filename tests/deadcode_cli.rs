@@ -310,6 +310,21 @@ fn python_names_used_in_a_file_with_another_encoding_are_used() {
     assert_eq!(code, Some(2));
 }
 
+#[test]
+fn python_that_does_not_parse_comes_with_the_way_to_leave_it_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = [("ok.py", "X = 1\nprint(X)\n"), ("bad.py", "print \"x\"\n")];
+    write(dir.path(), &files);
+    let advice = "to leave it out, add it to `exclude` under [tool.vulture] in pyproject.toml";
+    let (_, stderr, code) = deadcode(dir.path(), &["--lang", "python"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(stderr.matches(advice).count(), 1, "{stderr}");
+    let manifest = "[tool.vulture]\nexclude = [\"bad.py\"]\n";
+    write(dir.path(), &[("pyproject.toml", manifest)]);
+    let (_, stderr, code) = deadcode(dir.path(), &["--lang", "python"]);
+    assert_eq!(code, Some(0), "{stderr}");
+}
+
 fn dependencies_after_fix(
     lock: Option<(&str, &str)>,
     files: &[(&str, &str)],

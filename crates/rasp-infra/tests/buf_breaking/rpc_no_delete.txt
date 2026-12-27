@@ -1,0 +1,102 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+import "google/protobuf/empty.proto";
+
+service Two {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+import "google/protobuf/empty.proto";
+
+service One {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+
+service Two {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+
+service Three {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+-- new/2.proto --
+syntax = "proto3";
+
+package a;
+
+import "google/protobuf/empty.proto";
+
+service One {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+
+service One2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+
+service Two2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+
+service Three2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+
+service Three {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+-- old/2.proto --
+syntax = "proto3";
+
+package a;
+
+import "google/protobuf/empty.proto";
+
+service One2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+
+service Two2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+
+service Three2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - RPC_NO_DELETE
+-- want --
+1.proto:7:1-10:2: RPC_NO_DELETE: Previously present RPC "Baz" on service "Two" was deleted.
+2.proto:31:1-34:2: RPC_NO_DELETE: Previously present RPC "Baz" on service "Three" was deleted.

@@ -35,6 +35,24 @@ fn policy(linter: Linter) -> Option<Policy> {
             env_prefixes: &["SHELLCHECK_"],
             whole_run: true,
         }),
+        Linter::Scripts => Some(Policy {
+            tools: vec![&shell::SHELLCHECK],
+            java: false,
+            configs: &[
+                ".shellcheckrc",
+                "shellcheckrc",
+                ".editorconfig",
+                ".npmrc",
+                "pnpm-workspace.yaml",
+            ],
+            home_configs: &[
+                ".shellcheckrc",
+                ".config/shellcheckrc",
+                ".config/editorconfig.ini",
+            ],
+            env_prefixes: &["SHELLCHECK_"],
+            whole_run: false,
+        }),
         Linter::Hadolint => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
             java: false,
@@ -418,6 +436,9 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key:
 fn name(linter: Linter) -> String {
     if linter == Linter::Java {
         return "lint-java".to_owned();
+    }
+    if linter == Linter::Scripts {
+        return "lint-scripts".to_owned();
     }
     format!("lint-{}", linter.tool())
 }
