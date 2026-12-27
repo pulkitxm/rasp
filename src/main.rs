@@ -219,7 +219,7 @@ fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
             err,
             "{}: {}",
             if gate { "rasp" } else { "warning" },
-            failure.message
+            style::visible_but_colored(&failure.message)
         ));
     }
     if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {

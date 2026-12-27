@@ -1010,7 +1010,11 @@ fn named_locales(bundles: &[LoadedBundle]) -> BTreeSet<&str> {
 fn warn_once(text: &str) -> Result<()> {
     static SAID: AtomicBool = AtomicBool::new(false);
     if !SAID.swap(true, Ordering::Relaxed) {
-        writeln!(rasp_write::stderr().lock(), "warning: {text}")?;
+        writeln!(
+            rasp_write::stderr().lock(),
+            "warning: {}",
+            crate::style::visible_but_colored(text)
+        )?;
     }
     Ok(())
 }

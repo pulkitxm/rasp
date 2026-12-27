@@ -559,6 +559,7 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
         ),
         (&format!("d{title}.sh"), &format!("echo   $a {title}\nfi\n")),
         (&format!("e{title}.py"), "x   = 1\n"),
+        (&format!("g{title}.py"), "x = 1\n\0\n"),
         (".prettierrc", "{ \"no\\u001b[2J\": 1 }\n"),
         (
             "tasks/rasp.toml",
@@ -596,6 +597,8 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
         &["loc", &format!("no{title}")],
         &["fmt", "--check", &format!("e{title}.py")],
         &["check", &format!("no{title}")],
+        &["check", "--strict"],
+        &["spell", "--strict"],
     ] {
         outputs.push((args.join(" "), project.rasp(args)));
     }
