@@ -247,6 +247,17 @@ fn not_fixed(relative: &str, reason: &dyn std::fmt::Display) -> anyhow::Error {
     })
 }
 
+fn solved_problems(file: &Path, before: &str, after: &str, config: &Configuration) -> usize {
+    let check = |text: &str| lint::check(file, text, config).map(|checked| checked.violations);
+    let (Ok(before), Ok(after)) = (check(before), check(after)) else {
+        return 0;
+    };
+    super::solved(
+        before.iter().map(|found| found.rule.as_ref()),
+        after.iter().map(|found| found.rule.as_ref()),
+    )
+}
+
 fn corrected(
     file: &Path,
     relative: &str,
@@ -255,6 +266,7 @@ fn corrected(
 ) -> Result<Option<Corrected>> {
     match lint::fix(file, text, config) {
         Ok(fixed) => Ok((fixed != text).then(|| Corrected {
+            problems: solved_problems(file, text, &fixed, config),
             path: file.to_owned(),
             before: text.as_bytes().to_vec(),
             after: fixed.into_bytes(),

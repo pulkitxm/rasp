@@ -2612,3 +2612,101 @@ fn a_file_in_a_new_folder_is_formatted_through_a_link_too() {
     let edits = client.format(&path).unwrap();
     assert_eq!(apply_lines(text, &edits), "x = 'a'\n");
 }
+
+#[test]
+fn an_editor_that_miscounts_line_endings_sends_the_whole_text() {
+    let dir = project(&[]);
+    for (name, change) in [("helix", 1), ("Neovim", 2), ("Visual Studio Code", 2)] {
+        let client = Client::start_as(dir.path(), &json!({}), name);
+        let sync = &client.ready()["capabilities"]["textDocumentSync"];
+        assert_eq!(sync["change"], change, "{name}: {sync}");
+    }
+}
+
+#[test]
+fn an_edit_at_the_end_of_a_file_without_a_final_newline_adds_no_empty_line_in_neovim() {
+    let files = [
+        ("a.py", "x = {  'a':1 }", [0, 14], [1, 0]),
+        ("b.json", "{\"a\":1}", [0, 7], [1, 0]),
+        ("c.py", "x = {  'a':1 }\n", [1, 0], [1, 0]),
+    ];
+    let dir = project(&files.map(|(name, text, ..)| (name, text)));
+    for is_neovim in [true, false] {
+        let name = if is_neovim { "Neovim" } else { "Emacs" };
+        let mut client = Client::start_as(dir.path(), &json!({}), name);
+        for (file, text, end, past) in files {
+            let path = dir.path().join(file);
+            client.open(&path, text);
+            let edits = client.format(&path).unwrap();
+            let [line, character] = if is_neovim { past } else { end };
+            let last = edits.as_array().unwrap().last().unwrap();
+            assert_eq!(
+                last["range"]["end"],
+                json!({ "line": line, "character": character }),
+                "{name} {file}: {edits}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_fix_at_the_end_of_a_file_without_a_final_newline_adds_no_empty_line_in_neovim() {
+    let text = "x = 1";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    for (name, [line, character]) in [("Neovim", [1, 0]), ("Emacs", [0, 5])] {
+        let mut client = Client::start_as(dir.path(), &json!({}), name);
+        client.open(&path, text);
+        assert_eq!(rules(&client.published(&path, 1)), ["final-newline"]);
+        let actions = client.actions(&path, &everywhere(), &["quickfix"]);
+        let edit = &actions[0]["edit"]["changes"][uri(&path)][0];
+        assert_eq!(
+            edit["range"]["end"],
+            json!({ "line": line, "character": character }),
+            "{name}: {actions:?}"
+        );
+    }
+}
+
+#[test]
+fn a_file_without_a_linter_is_logged_and_not_shown_to_the_user() {
+    let dir = project(&[("a.css", "a {\n  color: red;\n}\n")]);
+    let path = dir.path().join("a.css");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "a {\n  color: red;\n}\n");
+    let said = client.wait(|message| {
+        let text = message["params"]["message"].as_str();
+        text.is_some_and(|text| text.contains("has no linter"))
+    });
+    assert_eq!(said["method"], "window/logMessage", "{said}");
+}
+
+#[test]
+fn a_buffer_without_a_name_is_formatted_and_has_no_findings() {
+    let dir = project(&[]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    let text = "import os\nx = {  'a':1 }\n";
+    for uri in ["file://", "file:///", "untitled:Untitled-1"] {
+        client.tell(
+            "textDocument/didOpen",
+            &json!({ "textDocument": { "uri": uri, "languageId": "python", "version": 1, "text": text } }),
+        );
+        let edits = client
+            .ask(
+                "textDocument/formatting",
+                &json!({ "textDocument": { "uri": uri }, "options": { "tabSize": 4, "insertSpaces": true } }),
+            )
+            .unwrap();
+        assert_eq!(
+            apply(text, &edits),
+            "import os\n\nx = {\"a\": 1}\n",
+            "{uri}"
+        );
+    }
+    client.tell(
+        "textDocument/didClose",
+        &json!({ "textDocument": { "uri": "file://" } }),
+    );
+    let gone = client.wait(|message| message["method"] == "textDocument/publishDiagnostics");
+    assert_eq!(gone["params"]["diagnostics"], json!([]), "{gone}");
+}

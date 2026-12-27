@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 use rasp_ci::docker::{Config, analyse};
 use rasp_ci::{Finding, Severity};
 
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
+
 type Case = (&'static str, &'static str, &'static [&'static str]);
 
 const FAILING: &[Case] = &[
@@ -1392,7 +1395,7 @@ fn check(cases: &[Case]) {
     assert!(different.is_empty(), "{}", different.join("\n"));
 }
 
-fn quickly(source: &str) {
+fn soon(source: &str) {
     let start = Instant::now();
     let _ = findings("", source);
     let shown: String = source.chars().take(40).collect();
@@ -1401,6 +1404,11 @@ fn quickly(source: &str) {
         "{shown:?} took {:?}",
         start.elapsed()
     );
+}
+
+fn quickly(count: usize, source: impl Fn(usize) -> String) {
+    let shown: String = source(count).chars().take(40).collect();
+    growth::in_a_straight_line(&shown, count, source, |source| drop(findings("", source)));
 }
 
 #[test]
@@ -1527,12 +1535,20 @@ fn deep_nesting_is_read_quickly() {
         ("command ", ""),
     ];
     for (open, close) in pairs {
-        let opened = open.repeat(DEPTH);
-        quickly(&format!("FROM a:1\nRUN {opened}b{}\n", close.repeat(DEPTH)));
-        quickly(&format!("FROM a:1\nRUN {opened}"));
+        quickly(DEPTH, |depth| {
+            let (opened, closed) = (open.repeat(depth), close.repeat(depth));
+            format!("FROM a:1\nRUN {opened}b{closed}\n")
+        });
+        quickly(DEPTH, |depth| {
+            format!("FROM a:1\nRUN {}", open.repeat(depth))
+        });
     }
-    quickly(&format!("FROM a:1\n{}RUN b\n", "ONBUILD ".repeat(DEPTH)));
-    quickly(&format!("FROM a:1\nCMD {}\n", "[".repeat(DEPTH)));
+    quickly(DEPTH, |depth| {
+        format!("FROM a:1\n{}RUN b\n", "ONBUILD ".repeat(depth))
+    });
+    quickly(DEPTH, |depth| {
+        format!("FROM a:1\nCMD {}\n", "[".repeat(depth))
+    });
 }
 
 fn nested(depth: usize, open: &str, close: &str) -> String {
@@ -1583,11 +1599,11 @@ fn commands_that_look_like_something_else_are_read_once() {
     for (open, close) in pairs {
         for depth in [1, 6, 9] {
             let text = format!("FROM a:1\nRUN <<EOF\n{}\nEOF\n", nested(depth, open, close));
-            quickly(&text);
+            soon(&text);
             assert_eq!(findings("", &text), ["DL3004 2:1 error"], "{text}");
         }
         for depth in (10..60).chain([400]) {
-            quickly(&format!(
+            soon(&format!(
                 "FROM a:1\nRUN <<EOF\n{}\nEOF\n",
                 nested(depth, open, close)
             ));
@@ -1636,7 +1652,9 @@ fn long_inputs_are_read_quickly() {
         ("HEALTHCHECK", " --retries=1"),
     ];
     for (start, unit) in units {
-        quickly(&format!("FROM a:1\n{start}{}", unit.repeat(COUNT)));
+        quickly(COUNT, |count| {
+            format!("FROM a:1\n{start}{}", unit.repeat(count))
+        });
     }
 }
 
@@ -1655,36 +1673,48 @@ fn many_instructions_are_read_quickly() {
         "RUN <<b\na\nb\n",
         "ENTRYPOINT [\"a\"]\nCMD [\"b\"]\n",
     ] {
-        quickly(&format!("FROM a:1\n{}", unit.repeat(COUNT)));
+        quickly(COUNT, |count| format!("FROM a:1\n{}", unit.repeat(count)));
     }
 }
 
 #[test]
 fn many_stages_and_variables_do_not_multiply() {
     use std::fmt::Write as _;
-    let mut stages = String::from("FROM a:1 AS s0\n");
-    let mut runs = String::from("FROM a:1\n");
-    for index in 0..8_000 {
-        writeln!(
-            stages,
-            "ENV abcdef{index}=1\nFROM s{index} AS s{}",
-            index + 1
-        )
-        .unwrap();
-        writeln!(runs, "ENV abcdef{index}=1\nRUN echo $abcdef{index}").unwrap();
-    }
-    stages.push_str("RUN sudo $abcdef0 $abcdef7999 $other\n");
-    let started = Instant::now();
-    let found = analyse(&stages, &Config::default());
-    let script = &found.scripts()[0].text;
-    assert!(script.contains("export abcdef0=1\n") && script.contains("export abcdef7999=1\n"));
-    assert!(!script.contains("export abcdef5=1\n"));
-    let found = analyse(&runs, &Config::default());
-    let bytes: usize = found.scripts().iter().map(|script| script.text.len()).sum();
-    assert!(bytes < 4 << 20, "{bytes}");
-    let checked = found.scripts().len();
-    assert_eq!(checked, 8_000);
-    assert!(started.elapsed() < Duration::from_secs(20));
+    const STAGES: usize = 16_000;
+    let stages = |count: usize| {
+        let mut stages = String::from("FROM a:1 AS s0\n");
+        for index in 0..count {
+            writeln!(
+                stages,
+                "ENV abcdef{index}=1\nFROM s{index} AS s{}",
+                index + 1
+            )
+            .unwrap();
+        }
+        writeln!(stages, "RUN sudo $abcdef0 $abcdef{} $other", count - 1).unwrap();
+        (count, stages)
+    };
+    growth::in_a_straight_line("stages", STAGES, stages, |(count, stages)| {
+        let found = analyse(stages, &Config::default());
+        let script = &found.scripts()[0].text;
+        for index in [0, count - 1] {
+            assert!(script.contains(&format!("export abcdef{index}=1\n")));
+        }
+        assert!(*count < STAGES || !script.contains("export abcdef5=1\n"));
+    });
+    let runs = |count: usize| {
+        let mut runs = String::from("FROM a:1\n");
+        for index in 0..count {
+            writeln!(runs, "ENV abcdef{index}=1\nRUN echo $abcdef{index}").unwrap();
+        }
+        (count, runs)
+    };
+    growth::in_a_straight_line("runs", 8_000, runs, |(count, runs)| {
+        let found = analyse(runs, &Config::default());
+        let bytes: usize = found.scripts().iter().map(|script| script.text.len()).sum();
+        assert!(bytes < 4 << 20, "{bytes}");
+        assert_eq!(found.scripts().len(), *count);
+    });
 }
 
 #[test]
@@ -1755,10 +1785,14 @@ fn commands_of_coprocesses_and_tests_are_found() {
 
 #[test]
 fn many_braces_are_read_quickly() {
-    quickly(&format!("FROM a:1\nRUN echo {}\n", "{".repeat(250_000)));
-    let braces = nested(28, "a[$(", ")]=1")
-        .replace("a[$()]", &format!("a[$(echo {})]", "{".repeat(100_000)));
-    quickly(&format!("FROM a:1\nRUN {braces}\n"));
+    quickly(250_000, |count| {
+        format!("FROM a:1\nRUN echo {}\n", "{".repeat(count))
+    });
+    quickly(100_000, |count| {
+        let braces = format!("a[$(echo {})]", "{".repeat(count));
+        let braces = nested(28, "a[$(", ")]=1").replace("a[$()]", &braces);
+        format!("FROM a:1\nRUN {braces}\n")
+    });
 }
 
 #[test]
@@ -1791,17 +1825,19 @@ fn a_shell_named_after_the_heredoc_word_reads_the_script() {
 
 #[test]
 fn names_that_use_each_other_are_found_among_many() {
-    let pairs: Vec<String> = (0..5_000).map(|index| format!("k{index}=v")).collect();
-    let pairs = pairs.join(" ");
-    let found = |last: &str| findings("", &format!("FROM a:1\nENV {pairs} {last}\n"));
-    let started = Instant::now();
-    for last in ["a=$k7", "a=${k7}/bin", "a=x$k7.b", "a=1 a=$a"] {
-        assert_eq!(found(last), ["DL3044 2:1 error"], "{last}");
-    }
-    for last in ["a=$k7x", "a=\\$k7", "a=$k7_", "a=$a", "a=${k7-x}", "a=$"] {
-        assert_eq!(found(last), Vec::<String>::new(), "{last}");
-    }
-    assert!(started.elapsed() < Duration::from_secs(20));
+    let pairs = |count| {
+        let pairs: Vec<String> = (0..count).map(|index| format!("k{index}=v")).collect();
+        pairs.join(" ")
+    };
+    growth::in_a_straight_line("names", 5_000, pairs, |pairs| {
+        let found = |last: &str| findings("", &format!("FROM a:1\nENV {pairs} {last}\n"));
+        for last in ["a=$k7", "a=${k7}/bin", "a=x$k7.b", "a=1 a=$a"] {
+            assert_eq!(found(last), ["DL3044 2:1 error"], "{last}");
+        }
+        for last in ["a=$k7x", "a=\\$k7", "a=$k7_", "a=$a", "a=${k7-x}", "a=$"] {
+            assert_eq!(found(last), Vec::<String>::new(), "{last}");
+        }
+    });
 }
 
 #[test]
@@ -1862,12 +1898,12 @@ fn commands_after_a_redirected_compound_command_are_found() {
 
 #[test]
 fn heredocs_without_an_end_are_read_quickly() {
-    quickly(&"RUN <<E\n".repeat(8_000));
-    quickly(&"RUN <<\n".repeat(35_000));
-    let different: Vec<String> = (0..8_000)
-        .map(|index| format!("COPY <<E{index} /a\n"))
-        .collect();
-    quickly(&different.concat());
+    quickly(8_000, |count| "RUN <<E\n".repeat(count));
+    quickly(35_000, |count| "RUN <<\n".repeat(count));
+    quickly(8_000, |count| {
+        let different = (0..count).map(|index| format!("COPY <<E{index} /a\n"));
+        different.collect()
+    });
 }
 
 #[test]

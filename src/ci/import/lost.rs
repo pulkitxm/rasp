@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::commands::only_prepares;
@@ -158,6 +159,30 @@ struct Script {
 #[derive(Debug, Default)]
 pub(super) struct Lost {
     scripts: Vec<Script>,
+    folders: Vec<(String, String)>,
+}
+
+fn uses_folder(step: &Step, folder: &str) -> bool {
+    const ROOTS: &[&str] = &[
+        "./",
+        "$RASP_ROOT/",
+        "${RASP_ROOT}/",
+        "$GITHUB_WORKSPACE/",
+        "${GITHUB_WORKSPACE}/",
+    ];
+    let is_inside = |path: &str| {
+        let path = ROOTS
+            .iter()
+            .find_map(|root| path.strip_prefix(root))
+            .unwrap_or(path);
+        path.strip_prefix(folder)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    step.dir.as_deref().is_some_and(is_inside)
+        || commands(&step.run)
+            .iter()
+            .flat_map(|command| &command.words)
+            .any(|word| is_inside(word.split_once('=').map_or(word, |(_, value)| value)))
 }
 
 fn is_work(why: &str) -> bool {
@@ -246,6 +271,36 @@ fn kind_of(run: &str) -> Kind {
     kind
 }
 
+fn package_scripts(run: &str, folder: &Path, seen: &mut BTreeSet<String>) -> String {
+    const CALLS: &[&str] = &["run", "run-script", "exec"];
+    let package = std::fs::read_to_string(folder.join("package.json")).unwrap_or_default();
+    let package: serde_json::Value = serde_json::from_str(&package).unwrap_or_default();
+    let mut whole = run.to_owned();
+    for command in commands(run) {
+        let mut words = command.words.iter().map(String::as_str);
+        let is_a_manager = words
+            .next()
+            .is_some_and(|word| matches!(program(word), "npm" | "pnpm" | "yarn" | "bun"));
+        let script = words.find(|word| !word.starts_with('-') && !CALLS.contains(word));
+        let Some(script) = script.filter(|_| is_a_manager) else {
+            continue;
+        };
+        for name in [
+            format!("pre{script}"),
+            script.to_owned(),
+            format!("post{script}"),
+        ] {
+            let text = package.get("scripts").and_then(|all| all.get(&name));
+            let text = text.and_then(serde_json::Value::as_str);
+            if let Some(text) = text.filter(|_| seen.insert(name)) {
+                whole.push('\n');
+                whole.push_str(&package_scripts(text, folder, seen));
+            }
+        }
+    }
+    whole
+}
+
 fn may_make_a_program(run: &str) -> bool {
     const FETCHING: &[&str] = &["clone", "cp", "download", "pull"];
     commands(run).iter().any(|command| {
@@ -293,10 +348,20 @@ impl Lost {
         });
     }
 
-    pub(super) fn add(&mut self, label: &str, run: &str, why: &str) {
-        let kind = kind_of(run);
+    pub(super) fn add(&mut self, label: &str, run: &str, why: &str, folder: &Path) {
+        let kind = match kind_of(&package_scripts(run, folder, &mut BTreeSet::new())) {
+            Kind::Builds => Kind::Builds,
+            _ => kind_of(run),
+        };
         if kind == Kind::Builds || is_work(why) || may_make_a_program(run) {
             self.push(label, kind, is_work(why));
+        }
+    }
+
+    pub(super) fn checkout(&mut self, label: &str, path: &str, root: &Path) {
+        let folder = path.trim().trim_start_matches("./").trim_matches('/');
+        if !folder.is_empty() && folder != "." && !root.join(folder).exists() {
+            self.folders.push((label.to_owned(), folder.to_owned()));
         }
     }
 
@@ -350,6 +415,12 @@ impl Lost {
     }
 
     pub(super) fn needed_by(&self, step: &Step, root: &Path) -> Option<String> {
+        let mut folders = self.folders.iter();
+        if let Some((label, folder)) = folders.find(|(_, folder)| uses_folder(step, folder)) {
+            return Some(format!(
+                "`{label}` is left out, and a later step uses its folder {folder}"
+            ));
+        }
         if only_prepares(&step.run) {
             return None;
         }

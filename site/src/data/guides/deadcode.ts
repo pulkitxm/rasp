@@ -250,11 +250,11 @@ const guide: CommandGuide = {
             },
             {
               flag: "-W, --workspace <NAME>",
-              text: "Only report issues for one workspace, by package name or directory.",
+              text: "Only report issues for one workspace, by package name or directory. A name that matches no workspace is an error with exit code `2`.",
             },
             {
               flag: "--include <TYPE>",
-              text: "Report only these issue types, comma separated, using the keys in the table above.",
+              text: "Report only these issue types, comma separated, using the keys in the table above. An unknown type is an error with exit code `2`.",
             },
             { flag: "--exclude <TYPE>", text: "Skip these issue types." },
             {

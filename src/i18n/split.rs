@@ -213,6 +213,7 @@ pub(crate) fn write_plan(plan: &SplitPlan, indent: &str) -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     for (path, before, text) in texts {
         if let Some(parent) = path.parent() {
+            rasp_write::stay_in_the_project(parent)?;
             std::fs::create_dir_all(parent)?;
         }
         crate::write::amend(path, before.as_deref(), &text)

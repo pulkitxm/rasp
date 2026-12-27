@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::free::once_a_file_is_free;
+use crate::preview;
 use crate::turns::Turn;
 
 struct Held {
@@ -62,15 +63,17 @@ pub fn hold(names: Vec<PathBuf>, contents: Vec<u8>) {
 }
 
 pub fn is_holding() -> bool {
-    HELD.get().is_some()
+    HELD.get().is_some() || preview::is_previewing()
 }
 
 pub fn is_held(path: &Path) -> bool {
-    find(path).is_some()
+    find(path).is_some() || preview::text(path).is_some()
 }
 
 pub fn held(path: &Path) -> Option<Vec<u8>> {
-    find(path).map(|held| held.contents().clone())
+    find(path)
+        .map(|held| held.contents().clone())
+        .or_else(|| preview::text(path))
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
@@ -85,7 +88,13 @@ pub fn read_to_string(path: &Path) -> io::Result<String> {
     }
 }
 
-fn refused() -> io::Error {
+pub(crate) fn refused() -> io::Error {
+    if preview::is_previewing() {
+        return io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "a preview creates, moves and removes no file",
+        );
+    }
     io::Error::new(
         io::ErrorKind::PermissionDenied,
         "only the open file may change while its text is held in memory",

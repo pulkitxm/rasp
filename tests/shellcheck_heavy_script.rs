@@ -5,6 +5,9 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "support/time_limit.rs"]
+mod time_limit;
+
 const HEAVY_WITH_DATAFLOW: &str = r#"#!/bin/sh
 case "$*" in
 *--extended-analysis=false*) ;;
@@ -81,12 +84,12 @@ fn a_script_too_heavy_for_the_dataflow_analysis_keeps_every_other_finding() {
     assert_eq!(output.status.code(), Some(2), "{report}");
 }
 
-#[test]
-fn a_hanging_script_is_not_waited_for_beside_the_others_again() {
+fn beside_a_hanging_script(limit: u64) -> (serde_json::Value, String) {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
-    drop(write(root.join("rasp.toml"), "[limits]\ntimeout = 1\n"));
+    let limits = format!("[limits]\ntimeout = {limit}\n");
+    drop(write(root.join("rasp.toml"), &limits));
     for name in ["a.sh", "b.sh", "hang.sh"] {
         drop(write(root.join(name), "#!/bin/sh\nx=1\n"));
     }
@@ -94,7 +97,7 @@ fn a_hanging_script_is_not_waited_for_beside_the_others_again() {
     let log = tools.path().join("runs.log");
     let shellcheck = write(
         tools.path().join("shellcheck"),
-        "#!/bin/sh\necho \"$*\" >> \"$LOG\"\ncase \"$*\" in *hang.sh*) exec sleep 30 ;; esac\necho '{\"comments\": []}'\n",
+        "#!/bin/sh\necho \"$*\" >> \"$LOG\"\ncase \"$*\" in *hang.sh*) exec sleep 600 ;; esac\necho '{\"comments\": []}'\n",
     );
     std::fs::set_permissions(&shellcheck, std::fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|error| panic!("{error}"));
@@ -109,14 +112,23 @@ fn a_hanging_script_is_not_waited_for_beside_the_others_again() {
         .unwrap_or_else(|error| panic!("{error}"));
     let report: serde_json::Value =
         serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
+    let runs = std::fs::read_to_string(&log).unwrap_or_else(|error| panic!("{error}"));
+    (report, runs)
+}
+
+#[test]
+fn a_hanging_script_is_not_waited_for_beside_the_others_again() {
+    let (limit, (report, runs)) =
+        time_limit::enough(3, beside_a_hanging_script, |(report, _), _| {
+            texts(report, "failed", "message").len() > 1
+        });
     let failed = texts(&report, "failed", "message");
     assert_eq!(failed.len(), 1, "{report}");
+    let wanted = format!("shellcheck could not lint hang.sh: shellcheck timed out after {limit}s");
     assert!(
-        failed.iter().all(|message| message
-            .starts_with("shellcheck could not lint hang.sh: shellcheck timed out after 1s")),
+        failed.iter().all(|message| message.starts_with(&wanted)),
         "{report}"
     );
-    let runs = std::fs::read_to_string(&log).unwrap_or_else(|error| panic!("{error}"));
     let again: Vec<&str> = runs
         .lines()
         .filter(|run| run.contains("--extended-analysis=false -- "))
