@@ -2798,6 +2798,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     let compared = compared(setup, &files)?;
     if files.is_empty() && compared.is_none() {
         for warning in tools::ruby::take_notes() {
+            let warning = crate::style::visible(&warning);
             crash::say_once(&format!("warning: {warning}"));
         }
         return Ok(None);

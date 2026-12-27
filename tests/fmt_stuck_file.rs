@@ -72,7 +72,10 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
         .iter()
         .map(|name| format!("{name}.rb"))
         .collect();
-    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "a  =  1\n")).collect();
+    let files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "a  =  1\n"))
+        .collect();
     let (limit, run) = fmt(&files);
     assert_eq!(
         run.texts,

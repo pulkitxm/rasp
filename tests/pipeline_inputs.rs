@@ -563,7 +563,7 @@ fn an_output_folder_that_cannot_be_listed_is_named_and_nothing_is_kept() {
     let dir = repo();
     let root = dir.path();
     let shut = root.join("probe");
-    std::fs::create_dir(&shut).unwrap();
+    std::fs::create_dir_all(&shut).unwrap();
     let is_checked = is_closed(&shut);
     open(&shut);
     write(
