@@ -533,7 +533,11 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
-    let unread: Vec<(PathBuf, String)> = crate::skipped::take_unread()
+    let judges = args.check && !args.write;
+    let has_unread = !crate::skipped::unread_so_far().is_empty();
+    let unread: Vec<(PathBuf, String)> = judges
+        .then(crate::skipped::take_unread)
+        .unwrap_or_default()
         .into_iter()
         .filter(|(path, _)| {
             roots
@@ -609,7 +613,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     } else if !args.json && !plan.has_left {
-        if plan.findings.is_empty() && plan.skipped.is_empty() && unread.is_empty() {
+        if plan.findings.is_empty() && plan.skipped.is_empty() && !has_unread {
             writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
         } else if !plan.findings.is_empty() {
             writeln!(
@@ -624,7 +628,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     let is_clean = plan.findings.is_empty() && plan.skipped.is_empty();
     Ok(if !unread.is_empty() {
         ExitCode::from(2)
-    } else if args.check && !args.write && !is_clean {
+    } else if judges && !is_clean {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
