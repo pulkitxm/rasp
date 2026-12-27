@@ -45,10 +45,11 @@ impl Script {
 
     fn leaves_backquotes(self, text: &str) -> bool {
         let inner = text.trim_matches('`');
-        let special = ["\\", "#", "|&", "<<", "! !"];
+        let special = ["\\", "#", "|&", "! !"];
         let words = |c: char| !c.is_alphanumeric() && c != '_';
         !inner.replace("$(", "").contains('(')
             && !special.iter().any(|text| inner.contains(text))
+            && !inner.replace("<<<", "").contains("<<")
             && !inner.split(words).any(|word| KEYWORDS.contains(&word))
             && !has_a_number_as_file(inner)
             && (self.bash || reads_alike_in_every_shell(inner))
