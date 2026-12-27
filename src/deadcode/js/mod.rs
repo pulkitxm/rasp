@@ -3009,8 +3009,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
 
     let mut tsconfigs: Vec<Vec<PathBuf>> = vec![Vec::new(); workspaces.len()];
     for path in all_tsconfigs {
-        let holder = workspace_dirs.iter().find(|(dir, _)| path.starts_with(dir));
-        if let Some(list) = holder.and_then(|(_, ws)| tsconfigs.get_mut(*ws)) {
+        let holder = workspace_dirs.owner(&path);
+        if let Some(list) = holder.and_then(|index| tsconfigs.get_mut(index)) {
             list.push(path);
         }
     }
