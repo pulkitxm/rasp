@@ -2718,8 +2718,8 @@ pub(crate) fn every_file(folders: &[PathBuf]) -> Vec<PathBuf> {
     builder.build_parallel().run(|| {
         let sender = sender.clone();
         Box::new(move |entry| {
-            drop(sender.send(entry.map(ignore::DirEntry::into_path)));
-            ignore::WalkState::Continue
+            drop(sender.send(entry.map(rasp_grep::ignore::DirEntry::into_path)));
+            rasp_grep::ignore::WalkState::Continue
         })
     });
     drop(sender);

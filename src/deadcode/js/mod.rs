@@ -3039,7 +3039,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut config_texts: Vec<(usize, String)> = Vec::new();
     let mut config_patterns: Vec<Patterns> = Vec::new();
     let mut ws_scripts: Vec<(usize, String, bool)> = Vec::new();
-    let mut layouts: Vec<exports::Layout> = Vec::new();
+    let layouts: Vec<exports::Layout> = workspaces
+        .par_iter()
+        .map(|ws| exports::Layout::read(&ws.dir))
+        .collect();
     let mut project_sets: Vec<BTreeSet<PathBuf>> = Vec::with_capacity(workspaces.len());
     entries.extend(
         config
@@ -3048,7 +3051,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             .filter(|path| is_script(path) && path.starts_with(root))
             .cloned(),
     );
-    let inputs = |(index, ws): (usize, &Ws)| {
+    let inputs = |((index, ws), layout): ((usize, &Ws), &exports::Layout)| {
         let Inputs {
             mut entries,
             mut string_files,
@@ -3088,11 +3091,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 );
             }
         }
-        let layout = exports::Layout::read(&ws.dir);
         for entry in manifest_entries(&ws.manifest) {
             let found = if entry.contains('*') {
                 let hidden = exports::hidden_targets(&ws.manifest, &entry);
-                exports::wildcard_entries(files, &entry, &hidden, &layout)
+                exports::wildcard_entries(files, &entry, &hidden, layout)
             } else {
                 let moved = layout.source_of(&entry);
                 [moved, Some(entry)]
@@ -3108,7 +3110,6 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
-        layouts.push(layout);
         if let Some(included) = tsconfig::included(root, &ws.dir) {
             entries.extend(
                 files
@@ -3374,7 +3375,12 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             project,
         }
     };
-    let found: Vec<Inputs> = workspaces.par_iter().enumerate().map(inputs).collect();
+    let found: Vec<Inputs> = workspaces
+        .par_iter()
+        .enumerate()
+        .zip(&layouts)
+        .map(inputs)
+        .collect();
     for inputs in found {
         entries.extend(inputs.entries);
         string_files.extend(inputs.string_files);
