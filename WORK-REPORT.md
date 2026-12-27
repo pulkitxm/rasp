@@ -4,11 +4,11 @@ Work in progress. This file is kept current until the branch is ready.
 
 ## What went in
 
-| Branch | Commit | Result |
-| --- | --- | --- |
+| Branch                                     | Commit                     | Result                               |
+| ------------------------------------------ | -------------------------- | ------------------------------------ |
 | wip-land-63 (`land-63` does not exist yet) | dd8ae613e, later 836f8f262 | base; three files with the later one |
-| java-wide | 95f51f048 | no conflict |
-| kotlin-wide | fe878973a | one file, four places |
+| java-wide                                  | 95f51f048                  | no conflict                          |
+| kotlin-wide                                | fe878973a                  | one file, four places                |
 
 ## Conflicts and how both sides stay in force
 
@@ -36,16 +36,16 @@ Merge with wip-land-63 836f8f262, which had moved on, three files:
 
 ## Faults and fixes
 
-| Fault | Fix | Test |
-| --- | --- | --- |
-| macOS: the panic hook of ruff was set while other threads ran | `listen_for_panics` in rasp-ruff and in `src/fmt/mdx.rs`, called right after `crash::watch()` | `tests/audit_pages.rs`, which waits 50 ms where a file must be newer than a run |
-| The ktlint step of a parent in the local Maven repository was missed, and a parent that is not there was named for Java only | `.pom` files are read as Maven files, and the missing parent is named for Kotlin too | `a_spotless_step_of_a_parent_in_the_local_maven_repository_is_followed` |
-| From kotlin-wide: the notes about settings that rasp does not follow were shown on the first run only, a second run that used the cache was silent | The cache key asks for the notes again | `what_is_not_followed_is_told_on_every_run` |
-| compose-rules: a build that adds its own step to Spotless (`addStep`, `diktat`, `prettier`) had its Kotlin files formatted with ktlint | The files stay as they are and a note names the step | `another_formatter_that_spotless_runs_keeps_the_kotlin_files` |
-| compose-destinations, calcite: a raw string that ends in an empty line before `.trimIndent()` made rasp refuse the whole Kotlin file | ktlint drops that line and so changes the value. rasp keeps the line and formats the rest | `an_empty_line_at_the_end_of_a_raw_string_stays` |
-| calcite, jmeter: the Checkstyle file was not found when a script sets `configDirectory` from a variable and names the file in it | `File(rootDir, ..)` in a variable, `configDirectory.get().file(..)` and `folder.resolve(..)` are read | `lint_finds_a_checkstyle_config_by_its_name_in_the_folder_that_the_build_sets` |
-| hibernate-validator: Checkstyle rules among the resources of a module were not found, nor the suppressions beside them | They are looked for in `src/main/resources` of the modules that the pom names, when exactly one module has the file | `lint_finds_a_checkstyle_config_among_the_resources_of_a_module` |
-| nacos, shiro: three settings started the official Checkstyle for every Java file: `SummaryJavadoc.period` set to nothing, the old names of tags (`PARAM_LITERAL`), `Checker.basedir` | Built in. Only a plain text comment filter together with `basedir` still needs the official tool | `crates/rasp-java/tests/projects.rs`, with findings of the official 14.5.0 and 11.0.0 |
+| Fault                                                                                                                                                                                | Fix                                                                                                                 | Test                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| macOS: the panic hook of ruff was set while other threads ran                                                                                                                        | `listen_for_panics` in rasp-ruff and in `src/fmt/mdx.rs`, called right after `crash::watch()`                       | `tests/audit_pages.rs`, which waits 50 ms where a file must be newer than a run       |
+| The ktlint step of a parent in the local Maven repository was missed, and a parent that is not there was named for Java only                                                         | `.pom` files are read as Maven files, and the missing parent is named for Kotlin too                                | `a_spotless_step_of_a_parent_in_the_local_maven_repository_is_followed`               |
+| From kotlin-wide: the notes about settings that rasp does not follow were shown on the first run only, a second run that used the cache was silent                                   | The cache key asks for the notes again                                                                              | `what_is_not_followed_is_told_on_every_run`                                           |
+| compose-rules: a build that adds its own step to Spotless (`addStep`, `diktat`, `prettier`) had its Kotlin files formatted with ktlint                                               | The files stay as they are and a note names the step                                                                | `another_formatter_that_spotless_runs_keeps_the_kotlin_files`                         |
+| compose-destinations, calcite: a raw string that ends in an empty line before `.trimIndent()` made rasp refuse the whole Kotlin file                                                 | ktlint drops that line and so changes the value. rasp keeps the line and formats the rest                           | `an_empty_line_at_the_end_of_a_raw_string_stays`                                      |
+| calcite, jmeter: the Checkstyle file was not found when a script sets `configDirectory` from a variable and names the file in it                                                     | `File(rootDir, ..)` in a variable, `configDirectory.get().file(..)` and `folder.resolve(..)` are read               | `lint_finds_a_checkstyle_config_by_its_name_in_the_folder_that_the_build_sets`        |
+| hibernate-validator: Checkstyle rules among the resources of a module were not found, nor the suppressions beside them                                                               | They are looked for in `src/main/resources` of the modules that the pom names, when exactly one module has the file | `lint_finds_a_checkstyle_config_among_the_resources_of_a_module`                      |
+| nacos, shiro: three settings started the official Checkstyle for every Java file: `SummaryJavadoc.period` set to nothing, the old names of tags (`PARAM_LITERAL`), `Checker.basedir` | Built in. Only a plain text comment filter together with `basedir` still needs the official tool                    | `crates/rasp-java/tests/projects.rs`, with findings of the official 14.5.0 and 11.0.0 |
 
 ## Tests that failed at some time
 
@@ -63,6 +63,10 @@ Three tests and one more from main failed on the unfinished merge of land-63 (dd
 
 In this container, through the container and not through the code, repaired there:
 
+- `growth::fmt_grows_with_the_file` of `tests/hard_inputs` named four cases of TypeScript and Vue as too steep. The release binary
+  under test was faulty, not the code: I had built the binary of main and the one of this branch in one target folder, and crates of
+  main with the same name and version were taken for this branch. Built in folders of their own, all five tests pass (the chain of 3,300
+  members needs 45 million instructions instead of 225 million). The instruction count below comes from binaries built apart as well.
 - `files_matches_fd_for_every_flag`: `fd` was not installed. Installed in the version of CI, 10.5.2, and the test passes.
 - `fmt_matches_gofmt_on_the_go_tree` and `fmt_matches_gofmt_simplify_on_the_go_tree`: the Go toolchain came without its folder `test`.
   Added from the sources of 1.27.5, and both pass.
@@ -79,7 +83,12 @@ In this container, through the container and not through the code, repaired ther
 - **New and changed tests**, 34, and all of `tests/audit_pages.rs`, 68 together: 30 runs on idle and 30 on busy cores (a release build and three busy
   loops beside them), no failure in any.
 - **As a user that is not root**, 30 test binaries that take a permission away, among them `honest_files` (26 passed), `refused_threads`, `daemon`,
-  `watch`, `unchecked_files`, `kotlin_files`, `java_closed_files`, `jvm_left_files`: RESULT_NOT_ROOT
+  `watch`, `unchecked_files`, `kotlin_files`, `java_closed_files`, `jvm_left_files`: pass, the
+  nine that concern refused threads, closed files and Cargo once more after the last merge. Two tests cannot run as another user in this
+  container: `a_disk_with_little_room_leaves_the_old_or_the_new_text` mounts a small disk, and
+  `rustup_installs_no_toolchain_unless_asked` runs the Cargo it was built with, which lies in root's home. Both pass as root. On the first
+  try more tests failed for want of the set-up: the user could not reach Cargo, `target/tmp` or the certificates. With these in reach
+  they pass, and no code was changed for them.
 
 ## Survey of public projects
 
@@ -128,38 +137,39 @@ kotlinx-atomicfu, kotlinx-kover, tivi, haze, accompanist, sunflower, epoxy, leak
 
 Downloaded by rasp when a file needs them:
 
-| Program | For | Command | To build it in |
-| --- | --- | --- | --- |
-| Checkstyle 14.5.0, jar, with the Java of the machine | Java, only when the rules file has a rule or a property that rasp lacks, such as a class or an XPath rule of the project, or a file uses a newer word as a name | `lint` | an XPath engine over the tree of Checkstyle; classes of a project can never be built in |
-| PMD 7.30.0, jar, with the Java of the machine | Java with `engine = "pmd"`, only for rule sets outside the built-in ones and files of an old Java | `lint` | the XPath 3.1 rules and the type resolution of PMD against the class path |
-| clang-tidy 23.1.7 | C and C++ | `lint`, `lint --fix` | a C++ front end with templates and macros; not worth it, keep |
-| lychee 0.24.2 | links in Markdown | `lint` | an HTTP client with retries, limits per host and fragments; small enough for a batch of its own |
-| mago 1.66.3 | PHP rules | `lint`, `lint --fix` | the linter crates of mago, as its formatter already is |
-| shfmt 3.15.0 | shell | `fmt`, `lint --fix` | a port of the printer and parser of mvdan/sh from Go |
-| ShellCheck 0.12.0 | shell | `lint`, `lint --fix` | a port of about 400 checks from Haskell |
+| Program                                              | For                                                                                                                                                             | Command              | To build it in                                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
+| Checkstyle 14.5.0, jar, with the Java of the machine | Java, only when the rules file has a rule or a property that rasp lacks, such as a class or an XPath rule of the project, or a file uses a newer word as a name | `lint`               | an XPath engine over the tree of Checkstyle; classes of a project can never be built in         |
+| PMD 7.30.0, jar, with the Java of the machine        | Java with `engine = "pmd"`, only for rule sets outside the built-in ones and files of an old Java                                                               | `lint`               | the XPath 3.1 rules and the type resolution of PMD against the class path                       |
+| clang-tidy 23.1.7                                    | C and C++                                                                                                                                                       | `lint`, `lint --fix` | a C++ front end with templates and macros; not worth it, keep                                   |
+| lychee 0.24.2                                        | links in Markdown                                                                                                                                               | `lint`               | an HTTP client with retries, limits per host and fragments; small enough for a batch of its own |
+| mago 1.66.3                                          | PHP rules                                                                                                                                                       | `lint`, `lint --fix` | the linter crates of mago, as its formatter already is                                          |
+| shfmt 3.15.0                                         | shell                                                                                                                                                           | `fmt`, `lint --fix`  | a port of the printer and parser of mvdan/sh from Go                                            |
+| ShellCheck 0.12.0                                    | shell                                                                                                                                                           | `lint`, `lint --fix` | a port of about 400 checks from Haskell                                                         |
 
 From the machine, never downloaded:
 
-| Program | For | Command | To build it in |
-| --- | --- | --- | --- |
-| Cargo with Clippy | Rust | `lint`, `lint --fix` | not possible, Clippy is a part of the compiler |
-| `go vet` | Go | `lint` | the type checker of Go |
-| `dart` | Dart, for rules that need types | `lint` | the analyzer of Dart |
-| RuboCop with Ruby | Ruby, for cops of gems and of the project | `lint`, `lint --fix` | the cops of the gems; those of a project can never be |
-| TFLint, Terraform, Buf | only when a variable names them | `lint` | built in already |
-| Lighthouse with a browser | pages | `audit` | a browser; not possible |
-| `git`, `xcrun` on macOS | changed files and hooks; the SDK for C | all | reading the index and packs of git; the SDK never |
+| Program                   | For                                       | Command              | To build it in                                        |
+| ------------------------- | ----------------------------------------- | -------------------- | ----------------------------------------------------- |
+| Cargo with Clippy         | Rust                                      | `lint`, `lint --fix` | not possible, Clippy is a part of the compiler        |
+| `go vet`                  | Go                                        | `lint`               | the type checker of Go                                |
+| `dart`                    | Dart, for rules that need types           | `lint`               | the analyzer of Dart                                  |
+| RuboCop with Ruby         | Ruby, for cops of gems and of the project | `lint`, `lint --fix` | the cops of the gems; those of a project can never be |
+| TFLint, Terraform, Buf    | only when a variable names them           | `lint`               | built in already                                      |
+| Lighthouse with a browser | pages                                     | `audit`              | a browser; not possible                               |
+| `git`, `xcrun` on macOS   | changed files and hooks; the SDK for C    | all                  | reading the index and packs of git; the SDK never     |
 
 Java and Kotlin need no download any more for `fmt`, and for `lint` only in the two cases above. In the survey rasp fetched lychee, ShellCheck,
 shfmt, clang-tidy and mago for other files of the projects, and no jar.
 
 ## The other batches, merged in a scratch worktree
 
-Each was merged into this branch alone, with git's own merge. Files not named merge without help. `WORK-REPORT.md` conflicts everywhere and belongs to no merge.
+Each was merged into this branch alone, with git's own merge. Files not named merge without help. The batches moved on while this one was
+built. They were merged once more at the commits named here: the same files conflict as at the commits first described, only that wip-land-67 adds `site/src/data/guides/check.ts` (both sides) and drops seven that train-67-2 had. `WORK-REPORT.md` conflicts everywhere and belongs to no merge.
 Where a batch holds main as a merge of its own, `src/process_tree.rs` and `src/child/numbers_tests.rs` conflict only because git finds
 two common ancestors: this branch has `is_a_child` visible to the crate and `ask_to_end` with the signal as an argument; keep both, they contain what the other side has.
 
-**wip-land-71 (88c2b4f82)**
+**wip-land-71 (3b8ada48b)**
 
 - `src/tools/java.rs`, `src/tools/kotlin.rs`, `tests/fmt_java_batches.rs`: 71 repairs how paths are passed to google-java-format and ktlint on
   the JVM. That code is gone here; take this side and drop the test file, whose tests ask for a jar. The fault it covers was tried on this branch:
@@ -172,7 +182,7 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
 - `src/fmt/mod.rs`: `resolve_file` with the closing bracket of this side.
 - `tests/fmt_cache.rs`: both blocks. `rasp.toml`, `fmt.ts`, `lint.ts`, `languages.astro`: long lines, both additions.
 
-**wip-land-70 (36f4658e9)**
+**wip-land-70 (c80fe5d3f)**
 
 - `crates/rasp-write/src/workers.rs`: the pool of this side, started through `stack::start`, already chooses the stack; of 70 keep only the larger stack as the first size to try.
 - `src/python.rs`, `src/cli.rs`: `overrides` takes `&tree, &own` of 70 and returns the third value `walked` of this side; `refuse_sources_with` stands before `Hooks` with `shown`.
@@ -182,7 +192,7 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
   chained commands, the broken link, `stands_alone` and `migration.note`.
 - `src/ruff_excludes.rs`, `src/tools/lint_cache.rs`, `src/tools/rubocop.rs`: additions side by side; `lint.ts`: both sentences.
 
-**wip-land-69 (917ac7c7a)**
+**land-69 (cbbf51764)**
 
 - `crates/rasp-oxc-linter/src/{lib,service/mod}.rs`, `src/oxlint.rs`: two ways to leave a deeply nested script out, `refuse_scripts_with` here and `leave_files_with` there. Keep both exports; the
   guard of this side runs first and stops a script earlier when the stack is small.
@@ -191,7 +201,7 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
 - `src/cli.rs`: `names_first` around the arguments, then `project_code::refuse()` for `fmt`. `src/tools/golang.rs`: `stay_with_this_go(&mut command)` before the arguments.
 - `src/fmt/mod.rs`, `lint.ts`, `languages.astro`: both.
 
-**wip-land-68 (0fd9abd8d)**
+**land-68 (99254c32d)**
 
 - `crates/rasp-oxc-formatter-markdown`: `parse_source` of 68 (labels of formulas) calls `parse_with_attributes` of this side, and
   `settle_tag_lines` has to call `parse_source`; `mod generate` and `mod math_labels`; `content_column` of this side with `usize::from(padding.max(1))`.
@@ -200,7 +210,7 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
 - `src/engine.rs`: the map of suppressions by line of this side, filled with the rule of 68 for the end of a comment and its `is_everything` as `every_rule`.
 - `src/cli.rs`: `name_every_file`, then the question whether a range has one file. `src/tools/kotlin.rs`: this side. `src/tools/php.rs`, `languages.astro`: both.
 
-**train-67-2 (0b970b23c)**
+**wip-land-67 (bcba41189), before that train-67-2 (0b970b23c)**
 
 - All of 68 and 69 above, since it contains the same work, and besides:
 - `src/tools/kotlin.rs`: the search for Java by `RASP_JAVA` is taken with `variables::path`; the code of the ktlint jar goes. `fix(root, files)` counts problems: `correctable` has to ask
@@ -210,7 +220,7 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
 - `src/child.rs`: sessions carry their time (`end_sessions(&ids, time)`), leftovers are read with `held_within` and removed with `remove`, which also takes folders.
 - `src/main.rs`, `src/hooks/mod.rs`, `src/python.rs`, `Cargo.toml` (`pthread` for nix, `event` for rustix), `_typos.toml`: both. `tests/rustfmt_parity.rs`: the condition by words from the train with the comparison of paths of this side.
 
-**wip-land-65 (45640e158)**, the largest: it changes how every file is read.
+**wip-land-65 (9661a00fe)**, the largest: it changes how every file is read.
 
 - The rule for all of `src/tools/{checkstyle_compat,checkstyle_config,docker,java,java_inputs,project_formatter,php,rubocop,rustfmt,rust_scope,sql*}.rs`, `src/jvm_package.rs`, `src/loc/mod.rs`:
   keep the code of this side and replace its reads by `rasp_write::own_text`, `own_utf8`, `own_folder`, `is_there` and `list` of 65. New files of this batch, `src/tools/spotless_ktlint.rs` and `src/tools/plugin_pom.rs`,
@@ -222,3 +232,21 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
 - `crates/rasp-write/src/workers.rs`: `threads_that_fit` of 65 chooses the number, `stack::start` of this side the size.
 - `src/main.rs`: `reserve_no_space` first, then `crash::watch()` and the two `listen_for_panics`. `src/tools/lint_cache.rs`: `inputs.quiet.later()` in the loop of this side.
 - `Cargo.toml` files: `rasp-crash` and `rasp-write` both; build `Cargo.lock` again with `cargo metadata`. `tests/few_open_files.rs`, `tests/daemon.rs`: both.
+- Smaller places: `crates/rasp-ruff/src/recall.rs`, `src/cache.rs`, `src/skipped.rs`: the functions of 65, and `warn` of this side stays. `crates/rasp-write/src/lib.rs`: the exports of both.
+  `src/doctor/engines.rs`: this side reads the failures that ruff prints, keep it. `src/lsp/worker.rs`: the read of 65, with `is_external(job)` of this side.
+  `src/oxlint.rs`: `may_restart(false)`, then `can_start`; `too_deep` and the two functions of 65. `src/tools/cfamily.rs`: 65 stores all results at the end; it has to go through
+  `store_unchanged` there, or a file that changed meanwhile is stored with the wrong findings. `src/tools/threads.rs`: the count of 65. `src/tools/tool_key.rs`: both lists in `use`.
+
+**land-66 (6929a38bb)**: main holds it as ca7944cbe. The five files are those of the merge with main above, solved in the same way.
+
+**wip-land-73 (adc7ec307)**, not on the list of the task, but on its way:
+
+- `src/tools/kotlin.rs`, `tests/ktlint_internal_error.rs`: they explain a failure inside the ktlint jar and look for Java. This side; no jar runs here any more. If `rasp doctor` or another part of 73
+  asks `java_version`, move it to a file of its own.
+- `src/tools/rust/trouble.rs`: `reason_of_a_crash` of this side, with the sections of 73 inside it. `src/tools/rubocop.rs`: huge files alone from 73, with `patience` of this side.
+- `src/child.rs`: `stop_if_rasp_ends` and the note about heavy tools. `src/fmt/mod.rs`: `engine::name_skip` with the question of 73 about missing formatters.
+- `src/fmt/server_tags.rs`, `src/fmt/template.rs`: both sides change how tags in scripts are found; the expression of 73 also covers comments. Run the tests of both after the merge.
+- `src/oxlint.rs`, `crates/rasp-oxc-linter`: as with 69.
+
+wip-land-74 (6e9da22d8) and wip-land-75 (7d904b946) hold the batches above and conflict in the same files, and besides in `src/tools/java.rs` and
+`tests/fmt_java_batches.rs`, where the rule of 71 applies. They were compared by their list of files only.
