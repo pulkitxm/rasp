@@ -930,6 +930,18 @@ fn a_file_that_a_dependency_brings_now_is_not_deleted() {
     assert_eq!(run.found, want, "{:?} {}", run.failed, run.stderr);
 }
 
+#[test]
+fn a_folder_is_not_compared_with_itself() {
+    let project = users_and_teams(&against("."));
+    let run = compare(project.path(), &["."]);
+    assert_eq!(run.code, Some(2), "{:?}", run.found);
+    assert!(
+        run.failed[0].contains("cannot be compared with `.`: it is the folder itself"),
+        "{:?}",
+        run.failed
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn an_older_version_behind_a_link_is_compared() {
