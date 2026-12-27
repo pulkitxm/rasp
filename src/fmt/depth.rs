@@ -10,8 +10,6 @@ const LONGEST_CHAIN: usize = 12_000;
 #[cfg(feature = "js")]
 const SHORT_CHAIN: usize = 3000;
 #[cfg(feature = "js")]
-pub(crate) const MOST_NESTED: usize = 20_000;
-#[cfg(feature = "js")]
 const LONG_STRETCH: usize = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,11 +28,6 @@ pub(crate) enum Syntax {
 
 pub(crate) fn is_too_deep(text: &str, syntax: Syntax, most: usize) -> bool {
     text.len() > most && nesting(text, syntax) > most
-}
-
-#[cfg(feature = "js")]
-pub(crate) fn is_script_deeper_than(most: usize, text: &str, jsx: bool) -> bool {
-    may_be_deeper_than(most, text.as_bytes()) && levels(most, text, jsx) > most
 }
 
 #[cfg(feature = "js")]
@@ -112,13 +105,6 @@ fn may_be_deeper_than(most: usize, bytes: &[u8]) -> bool {
 pub(crate) fn is_chain_longer_than(most: usize, text: &str) -> bool {
     let is_deeper = |jsx| levels(most, text, jsx) > most;
     may_be_deeper_than(most, text.as_bytes()) && [true, false].into_iter().all(is_deeper)
-}
-
-#[cfg(feature = "js")]
-pub(crate) fn is_script_too_deep(path: &std::path::Path, text: &str) -> bool {
-    let extension = super::extension(&path.to_string_lossy());
-    let is_plain = ["vue", "svelte", "astro", "ts", "mts", "cts"].contains(&extension.as_str());
-    is_script_deeper_than(MOST_NESTED, text, !is_plain)
 }
 
 #[cfg(feature = "js")]

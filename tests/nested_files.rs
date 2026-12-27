@@ -85,9 +85,8 @@ fn a_deep_script_does_not_end_the_check_of_the_others() {
         let (code, printed) = rasp(&root, &["lint"]);
         assert_eq!(code, Some(2), "{name} {open}: {printed}");
         assert!(printed.contains("no-debugger"), "{name} {open}: {printed}");
-        let reason = "nested more than 20000 levels deep";
         assert!(
-            printed.contains(name) && printed.contains(reason),
+            printed.contains(name) && printed.contains("levels deep, too deep to lint"),
             "{name} {open}: {printed}"
         );
     }
