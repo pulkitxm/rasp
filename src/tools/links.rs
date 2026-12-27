@@ -247,9 +247,9 @@ fn is_heading(url: &str, known: &mut HashMap<PathBuf, HashSet<String>>) -> bool 
         .or_insert_with_key(|path| {
             let is_folder = path.is_dir();
             let text = if is_folder {
-                rasp_write::own_text(&path.join("README.md"))
+                rasp_write::own_utf8(&path.join("README.md"))
             } else {
-                rasp_write::own_text(path)
+                rasp_write::own_utf8(path)
             };
             let text = text.unwrap_or_default();
             let marked = text.strip_prefix('\u{feff}');

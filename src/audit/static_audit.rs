@@ -493,7 +493,8 @@ pub(crate) fn audit_dir(
         let error = error
             .into_io_error()
             .unwrap_or_else(|| std::io::Error::other("it cannot be listed"));
-        if is_wanted(&place) && !crate::skipped::was_removed(&place, &error) {
+        let is_refused = rasp_write::refusal(&error).is_some();
+        if is_refused || is_wanted(&place) && !crate::skipped::was_removed(&place, &error) {
             return Err(error)
                 .with_context(|| unread(&crate::engine::relative(display_root, &place)));
         }

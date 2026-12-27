@@ -270,8 +270,8 @@ impl Parsed {
 }
 
 fn load_file(path: &Path, reporter: &mut Reporter<'_>) -> Result<Parsed> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let text = rasp_write::read_to_string(path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
     let (entries, errors) = dotenv::parse(&text);
     for error in errors {
         reporter.push(
@@ -387,7 +387,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     let mut files_checked = 0;
     if is_there(&schema_path) {
         files_checked += 1;
-        let text = std::fs::read_to_string(&schema_path)
+        let text = rasp_write::read_to_string(&schema_path)
             .with_context(|| format!("cannot read {}", schema_path.display()))?;
         let (parsed, errors) = spec::parse_schema(&text);
         for error in errors {
