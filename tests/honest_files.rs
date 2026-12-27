@@ -783,6 +783,21 @@ mod closed {
     }
 
     #[test]
+    fn translations_are_merged_below_a_list_with_a_line_that_is_no_pattern() {
+        let project = Project::new(&[
+            (".gitignore", b"[z-a]\nold.json\n"),
+            ("words/.gitignore", b"{a\n"),
+            ("words/a.json", b"{ \"a\": \"A\" }\n"),
+            ("words/old.json", b"{ \"b\": \"B\" }\n"),
+        ]);
+        let merge = project.rasp(&["i18n", "merge", "words"]);
+        assert_eq!(merge.code, Some(0), "{}", merge.both());
+        let merged = std::fs::read_to_string(project.root().join("words.json")).unwrap();
+        assert!(merged.contains("\"A\""), "{merged}");
+        assert!(!merged.contains("\"B\""), "{merged}");
+    }
+
+    #[test]
     fn only_a_command_that_judges_the_files_fails_for_a_closed_folder() {
         let project = Project::new(&[
             ("messages/en.json", b"{ \"a\": \"A\" }\n"),

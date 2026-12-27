@@ -29,6 +29,7 @@ pub(super) struct Property<'a> {
     is_nilable: bool,
     fallback: Option<Fallback<'a>>,
     style: Style,
+    keeps_code: bool,
 }
 
 fn fallback(options: Node<'_>) -> Option<Fallback<'_>> {
@@ -45,7 +46,7 @@ fn fallback(options: Node<'_>) -> Option<Fallback<'_>> {
 }
 
 impl<'a> Property<'a> {
-    pub(super) fn new(node: Node<'a>, style: Style) -> Option<Self> {
+    pub(super) fn new(node: Node<'a>, style: Style, keeps_code: bool) -> Option<Self> {
         let arguments = node.arguments();
         let (name, kind, options) = match arguments[..] {
             [name, kind] => (name, kind, None),
@@ -62,17 +63,24 @@ impl<'a> Property<'a> {
             Some(options) => Some(fallback(options)?),
             None => None,
         };
-        let source = replaced(kind.source(), &SPACES, "").replace(',', ", ");
+        let source = if keeps_code {
+            replaced(kind.source(), &SPACES, " ")
+        } else {
+            replaced(kind.source(), &SPACES, "").replace(',', ", ")
+        };
+        let is_nilable = |source: &str| source.starts_with("T.nilable(");
         Some(Self {
             node,
             name: symbol,
-            is_nilable: source.starts_with("T.nilable("),
+            is_nilable: is_nilable(&source)
+                || (keeps_code && source.strip_prefix("::").is_some_and(is_nilable)),
             kind: match style {
                 Style::Sig => source,
                 Style::Rbs => rbs_type(kind).unwrap_or_else(|| "untyped".to_owned()),
             },
             fallback,
             style,
+            keeps_code,
         })
     }
 
@@ -85,6 +93,20 @@ impl<'a> Property<'a> {
             Some(Fallback::Default(value) | Fallback::Factory(value)) => Some(value),
             None => None,
         }
+    }
+
+    pub(super) fn is_computed_elsewhere(&self) -> bool {
+        let is_default = matches!(self.fallback, Some(Fallback::Default(_)));
+        let mut nodes = self.fallback_value().into_iter().flat_map(Node::each_node);
+        nodes.any(|node| {
+            let has_receiver = node.receiver().is_some();
+            let is_known = if has_receiver {
+                !is_default || node.is_method_in(&["new", "freeze", "[]"])
+            } else {
+                node.is_method_in(&["lambda", "proc"])
+            };
+            node.is(Kind::Self_) || (node.is_call() && !is_known)
+        })
     }
 
     pub(super) fn attribute(&self, indent: &str) -> String {
@@ -109,6 +131,9 @@ impl<'a> Property<'a> {
     fn parameter(&self) -> String {
         let name = self.name;
         match self.fallback {
+            Some(Fallback::Factory(value)) if self.keeps_code => {
+                format!("{name}: ({}).call", value.source())
+            }
             Some(Fallback::Default(value) | Fallback::Factory(value)) => {
                 format!("{name}: {}", value.source())
             }
@@ -119,7 +144,7 @@ impl<'a> Property<'a> {
 
     fn assignment(&self) -> String {
         let call = match self.fallback {
-            Some(Fallback::Factory(_)) => ".call",
+            Some(Fallback::Factory(_)) if !self.keeps_code => ".call",
             _ => "",
         };
         format!("@{0} = {0}{call}", self.name)

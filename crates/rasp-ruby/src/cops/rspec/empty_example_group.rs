@@ -70,7 +70,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         .is_some_and(|body| examples.are_in_conditionals(body) || examples.are_in(body));
     if !has_examples {
         cx.add(node.send_node()?, "Empty example group detected.", |fix| {
-            if has_own_lines(node) {
+            if has_own_lines(node) && (node.body().is_none() || !cx.keeps_code()) {
                 fix.remove(by_whole_lines(node, true));
             }
         });

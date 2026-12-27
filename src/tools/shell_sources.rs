@@ -572,10 +572,18 @@ fn search_paths(text: &str) -> Vec<String> {
 fn configured_settings(folder: &Path) -> Settings {
     let mut all = Settings::default();
     let places = folder.ancestors();
+    let mut has_nearer = false;
     for config in places.flat_map(|dir| CONFIGS.map(|name| dir.join(name))) {
-        let Some(bytes) = rasp_write::own_file(&config) else {
+        let is_own = !config.ends_with(EDITOR_CONFIG);
+        let read = if is_own && has_nearer {
+            rasp_write::read(&config).ok()
+        } else {
+            rasp_write::own_file(&config)
+        };
+        let Some(bytes) = read else {
             continue;
         };
+        has_nearer |= is_own;
         let text = String::from_utf8_lossy(&bytes);
         let text = if config.ends_with(EDITOR_CONFIG) {
             settings_for_editors(&text)

@@ -770,6 +770,8 @@ struct Offer {
     package: String,
     suggestion: rustfix::Suggestion,
     tests_may_need: Option<PathBuf>,
+    imports: Vec<conditional::Import>,
+    of: usize,
 }
 
 impl Offer {
@@ -1094,10 +1096,14 @@ impl Run {
                 }))
         {
             has_fix = true;
+            let imports = (message.code() == "unused_imports")
+                .then(|| conditional::imported(&message.text).collect());
             self.offered.push(Offer {
                 package: from.package,
                 suggestion,
                 tests_may_need: from.target.filter(|_| message.code().starts_with("unused")),
+                imports: imports.unwrap_or_default(),
+                of: self.found.len(),
             });
         }
         self.found.push(Found {
@@ -1115,6 +1121,38 @@ impl Run {
             message: message.text.clone(),
             fixes: Vec::new(),
             has_fix,
+        });
+    }
+
+    fn keep_imports_of_other_systems(&mut self, packages: &[Package]) {
+        let mut unread: HashMap<String, Vec<String>> = HashMap::new();
+        let compiled = &self.compiled;
+        let found = &mut self.found;
+        self.offered.retain(|offer| {
+            if offer.imports.is_empty() {
+                return true;
+            }
+            let texts = unread.entry(offer.package.clone()).or_insert_with(|| {
+                let own = packages
+                    .iter()
+                    .filter(|package| package.id == offer.package);
+                own.flat_map(|package| {
+                    let targets = package.targets.iter();
+                    targets.flat_map(|target| package.may_hold(target))
+                })
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .filter(|file| !compiled.has(file))
+                .filter_map(|file| std::fs::read_to_string(file).ok())
+                .collect()
+            });
+            let is_needed = texts
+                .iter()
+                .any(|text| conditional::may_reach(text, &offer.imports));
+            if is_needed && let Some(item) = found.get_mut(offer.of) {
+                item.has_fix = false;
+            }
+            !is_needed
         });
     }
 
@@ -1499,6 +1537,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         let target = offer.tests_may_need.as_ref();
         !target.is_some_and(|target| compiled.misses_the_tests_of(target))
     });
+    run.keep_imports_of_other_systems(packages);
     run.compiled.set_text_apart(package_of, || {
         packages
             .iter()

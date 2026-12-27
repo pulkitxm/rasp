@@ -62,8 +62,9 @@ impl<'a> Cop<'a> for EmptyLineAfterSig {
         if between.source().lines().all(is_directive) {
             return;
         }
+        let is_in_one_branch = node.parent().is_none_or(|parent| !parent.is(Kind::If));
         cx.add(between, "Extra empty line or comment detected", |fix| {
-            if !cx.line(node.last_line()).ends_with('\\') {
+            if is_in_one_branch && !cx.line(node.last_line()).ends_with('\\') {
                 move_comments(fix, node, between);
             }
         });

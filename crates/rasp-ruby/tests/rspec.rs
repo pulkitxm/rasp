@@ -83,6 +83,15 @@ fn corrections_that_change_the_program_are_not_applied() {
             "ExcessiveDocstringSpacing",
             "it \"does #{x  +  1} \" do\nend\n",
         ),
+        (
+            "ExcessiveDocstringSpacing",
+            "it \"adds #@x  things\" do\nend\n",
+        ),
+        (
+            "ExcessiveDocstringSpacing",
+            "it \"adds #$1  things\" do\nend\n",
+        ),
+        ("ExampleWording", "it \"should #$z things\" do\nend\n"),
         ("MatchArray", "expect(a).to match_array([1], 2)\n"),
         ("ReturnFromStub", "allow(Foo).to(receive(:bar)) { 1 }\n"),
         (
