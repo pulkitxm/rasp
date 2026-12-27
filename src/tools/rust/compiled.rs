@@ -369,7 +369,7 @@ impl Compiled {
     }
 
     pub(super) fn has(&self, file: &Path) -> bool {
-        self.files.contains(&canonical(file))
+        self.files.contains(file)
     }
 
     pub(super) fn refuse(&mut self, packages: &[super::Package], lacking: Lacking) {

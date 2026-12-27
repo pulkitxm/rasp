@@ -4,6 +4,7 @@
 )]
 
 mod alias;
+mod bare;
 mod binaries;
 mod blocks;
 mod build_settings;
@@ -25,7 +26,7 @@ mod tsconfig;
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
 use oxc_resolver::{ResolveError, ResolveOptions, Resolver, TsconfigDiscovery};
@@ -421,6 +422,7 @@ struct Used {
 
 struct Graph<'r> {
     gitignores: Mutex<HashMap<PathBuf, Arc<Gitignore>>>,
+    bare: bare::Bare,
     elsewhere: Mutex<HashSet<PathBuf>>,
     root: PathBuf,
     resolvers: [&'r Resolver; 2],
@@ -428,7 +430,7 @@ struct Graph<'r> {
     mappings: Vec<alias::Mapping>,
     nodes: Vec<Node>,
     index: HashMap<PathBuf, usize>,
-    workspace_dirs: Vec<(PathBuf, usize)>,
+    workspace_dirs: Dirs,
     workspace_names: HashMap<String, usize>,
     workspace_paths: Vec<PathBuf>,
     string_files: HashSet<PathBuf>,
@@ -592,10 +594,7 @@ impl Graph<'_> {
     }
 
     fn owner(&self, path: &Path) -> Option<usize> {
-        self.workspace_dirs
-            .iter()
-            .find(|(dir, _)| path.starts_with(dir))
-            .map(|(_, ws)| *ws)
+        self.workspace_dirs.owner(path)
     }
 
     fn resolve(&self, from: &Path, specifier: &str) -> Result<PathBuf, bool> {
@@ -610,6 +609,11 @@ impl Graph<'_> {
         {
             return Ok(found);
         }
+        self.bare
+            .resolved(self.resolvers, from, clean, || self.look_up(from, clean))
+    }
+
+    fn look_up(&self, from: &Path, clean: &str) -> Result<PathBuf, bool> {
         for path in self.paths.iter().flat_map(|m| m.apply(from, clean)) {
             for resolver in self.resolvers {
                 if let Ok(found) = resolver.resolve_file(from, &path) {
@@ -1226,19 +1230,32 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
             }
         })
         .collect();
-    let dirs: Vec<PathBuf> = list.iter().map(|w| w.dir.clone()).collect();
+    let dirs = Dirs::of(&list);
     for ws in &mut list {
-        let mut ancestors: Vec<usize> = dirs
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| **d != ws.dir && ws.dir.starts_with(d))
-            .map(|(i, _)| i)
-            .collect();
-        ancestors
-            .sort_by_key(|i| std::cmp::Reverse(dirs.get(*i).map_or(0, |d| d.as_os_str().len())));
-        ws.ancestors = ancestors;
+        ws.ancestors = dirs.above(&ws.dir).skip(1).collect();
     }
     list
+}
+
+#[derive(Debug, Default)]
+struct Dirs(HashMap<PathBuf, usize>);
+
+impl Dirs {
+    fn of(workspaces: &[Ws]) -> Self {
+        let mut dirs = HashMap::with_capacity(workspaces.len());
+        for (index, ws) in workspaces.iter().enumerate() {
+            _ = dirs.entry(ws.dir.clone()).or_insert(index);
+        }
+        Self(dirs)
+    }
+
+    fn above(&self, path: &Path) -> impl Iterator<Item = usize> {
+        path.ancestors().filter_map(|dir| self.0.get(dir).copied())
+    }
+
+    fn owner(&self, path: &Path) -> Option<usize> {
+        self.above(path).next()
+    }
 }
 
 fn install_metadata(ws: &mut Ws, root: &Path, production: bool, lock: &binaries::Lock) {
@@ -1474,9 +1491,13 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
 }
 
 fn css_dependencies(dir: &Path) -> Vec<String> {
-    let Ok(regex) = regex::Regex::new(
-        r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']?~?([^"'()\s.~/:;{}][^"'()\s:;{}]*)["')]"#,
-    ) else {
+    static NAMED: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']?~?([^"'()\s.~/:;{}][^"'()\s:;{}]*)["')]"#,
+        )
+        .ok()
+    });
+    let Some(regex) = &*NAMED else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -2819,6 +2840,16 @@ fn is_ambient(module: &Module, source: &str) -> bool {
         || source.contains("declare module")
 }
 
+#[derive(Debug, Default)]
+struct Inputs {
+    entries: BTreeSet<PathBuf>,
+    string_files: HashSet<PathBuf>,
+    config_texts: Vec<(usize, String)>,
+    config_patterns: Vec<Patterns>,
+    ws_scripts: Vec<(usize, String, bool)>,
+    project: BTreeSet<PathBuf>,
+}
+
 #[expect(clippy::too_many_lines, reason = "the analysis is one pipeline")]
 pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let config = config::load(root, options.config.as_deref())?;
@@ -2840,128 +2871,125 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         let known = binaries::from_json(&ws.name, &ws.manifest);
         drop(lock.insert(ws.name.clone(), known));
     }
-    for (index, ws) in workspaces.iter_mut().enumerate() {
-        install_metadata(ws, root, production, &lock);
-        let mut deps = ws.all.clone();
-        if index != 0 {
-            deps.extend(root_deps.iter().cloned());
-        }
-        ws.plugins = plugins::enabled(&deps, &ws.scope.plugins, &ws.dir, root, ws.rel == ".");
-        let lists: Vec<&[String]> = ws.plugins.iter().map(|p| p.config.as_slice()).collect();
-        let found = find_configs(&ws.dir, &lists, true);
-        for (plugin, files) in ws.plugins.iter_mut().zip(found) {
-            plugin.files = files;
-            if matches!(plugin.name.as_str(), "vite" | "vitest") {
-                let projects = vitest_projects(&plugin.files);
-                plugin.files.extend(projects);
+    workspaces
+        .par_iter_mut()
+        .enumerate()
+        .for_each(|(index, ws)| {
+            install_metadata(ws, root, production, &lock);
+            let mut deps = ws.all.clone();
+            if index != 0 {
+                deps.extend(root_deps.iter().cloned());
             }
-            let settings: Vec<Json> = plugin
-                .files
-                .iter()
-                .filter(|path| is_script(path))
-                .filter_map(|path| {
-                    let text = crate::skipped::text(path)?;
-                    parse::config_object(path, &text)
-                })
-                .collect();
-            plugin.move_sources(&ws.dir, &settings);
-            ws.scope
-                .ignore_dependencies
-                .extend(plugin.ignore_dependencies.iter().cloned());
-            ws.scope
-                .ignore_unresolved
-                .extend(plugin.ignore_unresolved.iter().cloned());
-        }
-        if ws.plugins.iter().any(|p| p.name == "rails-importmap") {
-            ws.scope
-                .ignore_dependencies
-                .extend(plugins::pinned_names(&ws.dir));
-        }
-        let mut entry: Vec<String> = ws.scope.entry.clone().map_or_else(
-            || {
-                vec![
-                    format!("{{index,cli,main}}.{DEFAULT_EXTENSIONS}!"),
-                    format!("src/{{index,cli,main}}.{DEFAULT_EXTENSIONS}!"),
-                ]
-            },
-            |e| {
-                e.into_iter()
-                    .map(|p| {
-                        if production {
-                            p
-                        } else {
-                            p.trim_end_matches('!').to_owned()
-                        }
-                    })
-                    .collect()
-            },
-        );
-        if production && ws.scope.entry.is_some() && entry.iter().all(|e| !e.ends_with('!')) {
-            entry = entry.into_iter().map(|e| format!("{e}!")).collect();
-        }
-        ws.entry = vec![Patterns::new(&expand(&entry, production))];
-        let mut project = ws.scope.project.clone().map_or_else(
-            || vec![format!("**/*.{DEFAULT_EXTENSIONS}")],
-            |p| expand(&p, false),
-        );
-        let sources = site_roots(&ws.manifest);
-        for plugin in &ws.plugins {
-            let mut patterns = Patterns::new(&plugin.production);
-            if !production {
-                for pattern in &plugin.entry {
-                    patterns.add(pattern);
+            ws.plugins = plugins::enabled(&deps, &ws.scope.plugins, &ws.dir, root, ws.rel == ".");
+            let lists: Vec<&[String]> = ws.plugins.iter().map(|p| p.config.as_slice()).collect();
+            let found = find_configs(&ws.dir, &lists, true);
+            for (plugin, files) in ws.plugins.iter_mut().zip(found) {
+                plugin.files = files;
+                if matches!(plugin.name.as_str(), "vite" | "vitest") {
+                    let projects = vitest_projects(&plugin.files);
+                    plugin.files.extend(projects);
                 }
-                if plugin.name == "vitepress" {
-                    for source in &sources {
-                        for pattern in &plugin.entry {
-                            patterns.add(&format!("{source}/{pattern}"));
+                let settings: Vec<Json> = plugin
+                    .files
+                    .iter()
+                    .filter(|path| is_script(path))
+                    .filter_map(|path| {
+                        let text = crate::skipped::text(path)?;
+                        parse::config_object(path, &text)
+                    })
+                    .collect();
+                plugin.move_sources(&ws.dir, &settings);
+                ws.scope
+                    .ignore_dependencies
+                    .extend(plugin.ignore_dependencies.iter().cloned());
+                ws.scope
+                    .ignore_unresolved
+                    .extend(plugin.ignore_unresolved.iter().cloned());
+            }
+            if ws.plugins.iter().any(|p| p.name == "rails-importmap") {
+                ws.scope
+                    .ignore_dependencies
+                    .extend(plugins::pinned_names(&ws.dir));
+            }
+            let mut entry: Vec<String> = ws.scope.entry.clone().map_or_else(
+                || {
+                    vec![
+                        format!("{{index,cli,main}}.{DEFAULT_EXTENSIONS}!"),
+                        format!("src/{{index,cli,main}}.{DEFAULT_EXTENSIONS}!"),
+                    ]
+                },
+                |e| {
+                    e.into_iter()
+                        .map(|p| {
+                            if production {
+                                p
+                            } else {
+                                p.trim_end_matches('!').to_owned()
+                            }
+                        })
+                        .collect()
+                },
+            );
+            if production && ws.scope.entry.is_some() && entry.iter().all(|e| !e.ends_with('!')) {
+                entry = entry.into_iter().map(|e| format!("{e}!")).collect();
+            }
+            ws.entry = vec![Patterns::new(&expand(&entry, production))];
+            let mut project = ws.scope.project.clone().map_or_else(
+                || vec![format!("**/*.{DEFAULT_EXTENSIONS}")],
+                |p| expand(&p, false),
+            );
+            let sources = site_roots(&ws.manifest);
+            for plugin in &ws.plugins {
+                let mut patterns = Patterns::new(&plugin.production);
+                if !production {
+                    for pattern in &plugin.entry {
+                        patterns.add(pattern);
+                    }
+                    if plugin.name == "vitepress" {
+                        for source in &sources {
+                            for pattern in &plugin.entry {
+                                patterns.add(&format!("{source}/{pattern}"));
+                            }
                         }
                     }
                 }
+                ws.entry.push(patterns);
+                project.extend(plugin.project.iter().cloned());
+                match plugin.name.as_str() {
+                    "vue" | "nuxt"
+                        if VUE_COMPILERS
+                            .iter()
+                            .any(|name| ws.deps.iter().chain(&ws.dev).any(|dep| dep == name)) =>
+                    {
+                        project.push("**/*.vue".to_owned());
+                    }
+                    "svelte" | "sveltekit" => project.push("**/*.svelte".to_owned()),
+                    "astro" => {
+                        project.push("**/*.astro".to_owned());
+                        project.push("**/*.mdx".to_owned());
+                    }
+                    "mdx" | "next-mdx" | "docusaurus" | "storybook" => {
+                        project.push("**/*.mdx".to_owned());
+                    }
+                    _ => {}
+                }
             }
-            ws.entry.push(patterns);
-            project.extend(plugin.project.iter().cloned());
-            match plugin.name.as_str() {
-                "vue" | "nuxt"
-                    if VUE_COMPILERS
-                        .iter()
-                        .any(|name| ws.deps.iter().chain(&ws.dev).any(|dep| dep == name)) =>
-                {
-                    project.push("**/*.vue".to_owned());
-                }
-                "svelte" | "sveltekit" => project.push("**/*.svelte".to_owned()),
-                "astro" => {
-                    project.push("**/*.astro".to_owned());
-                    project.push("**/*.mdx".to_owned());
-                }
-                "mdx" | "next-mdx" | "docusaurus" | "storybook" => {
-                    project.push("**/*.mdx".to_owned());
-                }
-                _ => {}
+            let node = ws.plugins.iter().any(|plugin| plugin.name == "node");
+            if !production
+                && (node && (root_tests || runs_tests(&ws.manifest, &["node"], "--test"))
+                    || runs_tests(&ws.manifest, &["tsx"], "--test"))
+            {
+                ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
             }
-        }
-        let node = ws.plugins.iter().any(|plugin| plugin.name == "node");
-        if !production
-            && (node && (root_tests || runs_tests(&ws.manifest, &["node"], "--test"))
-                || runs_tests(&ws.manifest, &["tsx"], "--test"))
-        {
-            ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
-        }
-        ws.project = Patterns::new(&project);
-        ws.ignore = Patterns::new(&ws.scope.ignore);
-    }
+            ws.project = Patterns::new(&project);
+            ws.ignore = Patterns::new(&ws.scope.ignore);
+        });
     let root_ignore = if config.workspaces.is_empty() {
         Patterns::default()
     } else {
         Patterns::new(&config.root.ignore)
     };
-    let mut workspace_dirs: Vec<(PathBuf, usize)> = workspaces
-        .iter()
-        .enumerate()
-        .map(|(i, w)| (w.dir.clone(), i))
-        .collect();
-    workspace_dirs.sort_by_key(|(d, _)| std::cmp::Reverse(d.as_os_str().len()));
-
+    let workspace_dirs = Dirs::of(&workspaces);
     let owned_dirs: HashSet<PathBuf> = workspaces.iter().map(|w| w.dir.clone()).collect();
     let Files {
         own: all_files,
@@ -2971,10 +2999,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     } = project_files(root, &owned_dirs);
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
     for file in all_files {
-        if let Some((dir, ws)) = workspace_dirs.iter().find(|(d, _)| file.starts_with(d))
-            && let Some(list) = owned.get_mut(*ws)
+        if let Some(index) = workspace_dirs.owner(&file)
+            && let (Some(ws), Some(list)) = (workspaces.get(index), owned.get_mut(index))
         {
-            let rel = rel_path(dir, &file);
+            let rel = rel_path(&ws.dir, &file);
             list.push((file, rel));
         }
     }
@@ -3012,7 +3040,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut config_patterns: Vec<Patterns> = Vec::new();
     let mut ws_scripts: Vec<(usize, String, bool)> = Vec::new();
     let mut layouts: Vec<exports::Layout> = Vec::new();
-    let mut project_sets: Vec<BTreeSet<PathBuf>> = vec![BTreeSet::new(); workspaces.len()];
+    let mut project_sets: Vec<BTreeSet<PathBuf>> = Vec::with_capacity(workspaces.len());
     entries.extend(
         config
             .file
@@ -3020,7 +3048,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             .filter(|path| is_script(path) && path.starts_with(root))
             .cloned(),
     );
-    for (index, ws) in workspaces.iter().enumerate() {
+    let inputs = |(index, ws): (usize, &Ws)| {
+        let Inputs {
+            mut entries,
+            mut string_files,
+            mut config_texts,
+            mut config_patterns,
+            mut ws_scripts,
+            mut project,
+        } = Inputs::default();
         let files = owned.get(index).map_or_default(Vec::as_slice);
         for (path, rel) in files {
             if ws.entry.iter().any(|p| p.matches(rel))
@@ -3028,10 +3064,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             {
                 _ = entries.insert(path.clone());
             }
-            if ws.project.matches(rel)
-                && let Some(set) = project_sets.get_mut(index)
-            {
-                _ = set.insert(path.clone());
+            if ws.project.matches(rel) {
+                _ = project.insert(path.clone());
             }
         }
         if ws
@@ -3331,6 +3365,23 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 ws_scripts.push((index, script, false));
             }
         }
+        Inputs {
+            entries,
+            string_files,
+            config_texts,
+            config_patterns,
+            ws_scripts,
+            project,
+        }
+    };
+    let found: Vec<Inputs> = workspaces.par_iter().enumerate().map(inputs).collect();
+    for inputs in found {
+        entries.extend(inputs.entries);
+        string_files.extend(inputs.string_files);
+        config_texts.extend(inputs.config_texts);
+        config_patterns.extend(inputs.config_patterns);
+        ws_scripts.extend(inputs.ws_scripts);
+        project_sets.push(inputs.project);
     }
     let mut parsed_scripts: Vec<(usize, scripts::Parsed, bool)> = Vec::new();
     let mut read_builds: HashSet<(usize, PathBuf, bool)> = HashSet::new();
@@ -3433,8 +3484,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         .enumerate()
         .map(|(i, w)| (w.name.clone(), i))
         .collect();
+    let scopes = paths.iter().chain(&mappings).map(|m| m.scope.clone());
     let mut graph = Graph {
         gitignores: Mutex::default(),
+        bare: bare::Bare::new(scopes),
         elsewhere: Mutex::default(),
         root: root.to_path_buf(),
         resolvers: [&primary, &fallback],
@@ -4413,4 +4466,33 @@ pub(crate) fn root_of(start: &Path) -> Result<PathBuf> {
 
 pub(crate) fn plugin_count() -> usize {
     plugins::count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_belongs_to_the_deepest_workspace_above_it() {
+        let workspaces: Vec<Ws> = ["/r", "/r/packages/a", "/r/packages/a/b", "/r/packages/ab"]
+            .into_iter()
+            .map(|dir| Ws {
+                dir: PathBuf::from(dir),
+                ..Ws::default()
+            })
+            .collect();
+        let dirs = Dirs::of(&workspaces);
+        for (path, owner) in [
+            ("/r/x.ts", Some(0)),
+            ("/r/packages/x.ts", Some(0)),
+            ("/r/packages/a/x.ts", Some(1)),
+            ("/r/packages/a/b/c/x.ts", Some(2)),
+            ("/r/packages/ab/x.ts", Some(3)),
+            ("/other/x.ts", None),
+        ] {
+            assert_eq!(dirs.owner(Path::new(path)), owner, "{path}");
+        }
+        let above: Vec<usize> = dirs.above(Path::new("/r/packages/a/b")).collect();
+        assert_eq!(above, [2, 1, 0], "the nearest first");
+    }
 }

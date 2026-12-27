@@ -148,19 +148,16 @@ fn kloc(files: &[PathBuf]) -> f64 {
     let options = crate::loc::Options {
         doc_strings_as_comments: false,
     };
-    let code: usize = files
-        .iter()
-        .filter(|path| {
-            path.extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| CODE_EXTENSIONS.contains(&ext))
-        })
-        .filter_map(|path| {
-            let lang = crate::loc::Lang::from_path(path)?;
-            let bytes = std::fs::read(path).ok()?;
-            Some(crate::loc::parse(lang, &bytes, options).code)
-        })
-        .sum();
+    let counted = crate::engine::spread(files, |path| {
+        let extension = path.extension()?.to_str()?;
+        if !CODE_EXTENSIONS.contains(&extension) {
+            return None;
+        }
+        let lang = crate::loc::Lang::from_path(path)?;
+        let bytes = std::fs::read(path).ok()?;
+        Some(crate::loc::parse(lang, &bytes, options).code)
+    });
+    let code: usize = counted.into_iter().flatten().sum();
     #[expect(clippy::cast_precision_loss, reason = "line counts are far below 2^52")]
     let code = code as f64;
     code / 1000.0

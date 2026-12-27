@@ -285,7 +285,7 @@ impl Roots {
     fn files(&self) -> &BTreeMap<String, Vec<PathBuf>> {
         self.files.get_or_init(|| {
             let mut files: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
-            for file in super::walk(std::slice::from_ref(&self.root)) {
+            for file in super::every_file(std::slice::from_ref(&self.root)) {
                 let name = file.file_name().map(|name| name.to_string_lossy());
                 if let Some(name) = name.filter(|name| is_proto(name)) {
                     files.entry(name.into_owned()).or_default().push(file);

@@ -182,7 +182,7 @@ impl Matcher {
 struct PrettierPattern {
     text: String,
     negated: bool,
-    glob: Option<Glob>,
+    glob: Option<Arc<Glob>>,
 }
 
 impl PrettierPattern {
@@ -1848,7 +1848,33 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{LISTED_AT_MOST, present};
+    use std::path::Path;
+
+    use super::{BIOME_FILES, LISTED_AT_MOST, PRETTIER_FILES, present};
+
+    fn named(dir: &Path) -> Vec<&'static str> {
+        let names = PRETTIER_FILES.iter().chain(BIOME_FILES).copied();
+        let mut found = present(dir, names.collect());
+        found.retain(|name| dir.join(name).is_file());
+        found
+    }
+
+    #[test]
+    fn settings_files_are_found_in_their_order_in_a_small_and_a_large_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        for name in ["biome.json", ".prettierrc.toml", "package.json", "other.js"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        std::fs::create_dir_all(dir.join(".prettierrc")).unwrap();
+        let expected = ["package.json", ".prettierrc.toml", "biome.json"];
+        assert_eq!(named(dir), expected);
+        for number in 0..=LISTED_AT_MOST {
+            std::fs::write(dir.join(format!("{number}.txt")), "").unwrap();
+        }
+        assert_eq!(named(dir), expected);
+        assert_eq!(named(&dir.join("missing")), <[&str; 0]>::default());
+    }
 
     #[test]
     fn a_folder_is_asked_only_for_the_names_it_holds() {
