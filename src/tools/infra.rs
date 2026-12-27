@@ -13,11 +13,13 @@ pub(crate) fn note(text: String) {
     _ = NOTES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(crate::style::visible(&text).into_owned());
+        .insert(text);
 }
 
 pub(crate) fn take_notes() -> BTreeSet<String> {
-    std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
+    let notes = std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner));
+    let shown = notes.iter().map(|note| crate::style::visible(note));
+    shown.map(std::borrow::Cow::into_owned).collect()
 }
 
 pub(crate) struct Official {
