@@ -262,11 +262,11 @@ pub fn is_ignored(path: &Path) -> bool {
     let Some(directory) = absolute
         .ancestors()
         .skip(1)
-        .find(|directory| directory.join(".clang-format-ignore").is_file())
+        .find(|directory| rasp_write::is_there(&directory.join(".clang-format-ignore")))
     else {
         return false;
     };
-    let Ok(patterns) = std::fs::read(directory.join(".clang-format-ignore")) else {
+    let Some(patterns) = rasp_write::own_file(&directory.join(".clang-format-ignore")) else {
         return false;
     };
     let directory = path_bytes(directory);

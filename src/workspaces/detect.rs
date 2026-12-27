@@ -176,10 +176,9 @@ fn hidden_starts(root: &Path, pattern: &str) -> Vec<String> {
         return Vec::new();
     };
     let names = names.compile_matcher();
-    std::fs::read_dir(root.join(fixed.join("/")))
+    rasp_write::own_folder(&root.join(fixed.join("/")))
         .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| names.is_match(name) && name != ".git")
         .map(|name| [&fixed[..], &[name.as_str()]].concat().join("/"))
         .collect()
@@ -191,7 +190,7 @@ pub(crate) fn expand(root: &Path, patterns: &[String], manifest: &str) -> Result
     if include.is_match(".") && root.join(manifest).is_file() {
         found.push(String::new());
     }
-    let mut walker = ignore::WalkBuilder::new(root);
+    let mut walker = rasp_grep::ignore::WalkBuilder::new(root);
     for folder in patterns.iter().flat_map(|p| hidden_starts(root, p)) {
         _ = walker.add(root.join(folder));
     }
@@ -203,7 +202,7 @@ pub(crate) fn expand(root: &Path, patterns: &[String], manifest: &str) -> Result
             entry.file_name() != "node_modules"
                 && !(entry.file_name() == "target" && entry.path().join("CACHEDIR.TAG").is_file())
         });
-    for entry in walker.build().filter_map(Result::ok) {
+    for entry in crate::skipped::every(&walker)? {
         if !entry.file_type().is_some_and(|t| t.is_dir()) || entry.path() == root {
             continue;
         }
@@ -769,12 +768,12 @@ fn nx(root: &Path, found: &mut Found) -> Result<()> {
         return Ok(());
     }
     _ = found.tools.insert("nx");
-    let mut walker = ignore::WalkBuilder::new(root);
+    let mut walker = rasp_grep::ignore::WalkBuilder::new(root);
     _ = walker
         .hidden(true)
         .filter_entry(|entry| entry.file_name() != "node_modules" && entry.file_name() != "dist");
     let mut any = false;
-    for entry in walker.build().filter_map(Result::ok) {
+    for entry in crate::skipped::every(&walker)? {
         if entry.file_name() != "project.json" {
             continue;
         }

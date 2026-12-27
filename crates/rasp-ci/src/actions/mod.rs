@@ -89,12 +89,20 @@ pub fn analyze(
     }
 }
 
+fn read_named(path: &Path) -> std::io::Result<Vec<u8>> {
+    read(path).inspect_err(|error| {
+        if std::fs::metadata(path).map_or(true, |data| data.is_file()) {
+            rasp_write::name(path, error);
+        }
+    })
+}
+
 fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     let kind = std::fs::metadata(path)?.file_type();
     if !kind.is_file() && !kind.is_dir() {
         return Err(std::io::Error::other("it is not a regular file"));
     }
-    std::fs::read(path)
+    rasp_write::read(path)
 }
 
 fn width(text: &str) -> usize {

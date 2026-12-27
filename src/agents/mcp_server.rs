@@ -21,6 +21,7 @@ const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
+const INTERNAL_ERROR: i64 = -32603;
 const UNSUPPORTED_VERSION: i64 = -32022;
 
 const LOOK_EVERY: Duration = Duration::from_millis(5);
@@ -88,6 +89,7 @@ fn read_all<'scope>(
             ("notifications/cancelled", None) => cancel(running, &message),
             ("tools/call", Some(id)) => {
                 let cancelled = Arc::new(AtomicBool::new(false));
+                let asked = message.get("id").cloned().unwrap_or_default();
                 let listed = Listed::new(running, id, &cancelled);
                 let call = std::thread::Builder::new()
                     .stack_size(TOOL_STACK)
@@ -99,8 +101,11 @@ fn read_all<'scope>(
                         {
                             drop(send(&reply));
                         }
-                    })?;
-                drop(call);
+                    });
+                if let Err(refused) = call {
+                    let why = format!("cannot start a thread for this call: {refused}");
+                    send(&error(&asked, INTERNAL_ERROR, &why))?;
+                }
             }
             _ => {
                 if let Some(reply) = respond(&message, &AtomicBool::new(false)) {

@@ -101,16 +101,8 @@ fn before_the_glob(pattern: &str) -> &str {
     pattern.get(..end).unwrap_or(pattern)
 }
 
-fn or_named(
-    entry: Result<ignore::DirEntry, ignore::Error>,
-    root: &Path,
-    patterns: &[String],
-) -> Option<ignore::DirEntry> {
-    let error = match entry {
-        Ok(entry) => return Some(entry),
-        Err(error) => error,
-    };
-    let may_hold_one = match &error {
+fn name_if_it_may_hide_one(error: &ignore::Error, root: &Path, patterns: &[String]) {
+    let may_hold_one = match error {
         ignore::Error::WithPath { path, .. } => {
             let mut folder = crate::engine::relative(root, path);
             if !folder.is_empty() {
@@ -122,15 +114,14 @@ fn or_named(
             })
         }
         ignore::Error::WithDepth { err, .. } => {
-            return or_named(Err(err.as_ref().clone()), root, patterns);
+            return name_if_it_may_hide_one(err, root, patterns);
         }
         ignore::Error::Loop { .. } => false,
         _ => true,
     };
     if may_hold_one {
-        crate::skipped::walk_error(&error);
+        crate::skipped::walk_error(error);
     }
-    None
 }
 
 fn discover(root: &Path, config: &EnvConfig, warnings: &mut Vec<String>) -> Result<Vec<PathBuf>> {
@@ -156,7 +147,8 @@ fn discover(root: &Path, config: &EnvConfig, warnings: &mut Vec<String>) -> Resu
         );
     }
     let set = builder.build()?;
-    let matched: Vec<PathBuf> = ignore::WalkBuilder::new(root)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+    _ = walk
         .hidden(false)
         .git_ignore(false)
         .git_global(false)
@@ -170,11 +162,15 @@ fn discover(root: &Path, config: &EnvConfig, warnings: &mut Vec<String>) -> Resu
                     || name == "node_modules"
                     || name == ".rasp"
                     || name == "target"))
-        })
-        .build()
-        .filter_map(|entry| or_named(entry, root, &globs))
+        });
+    let (entries, errors) = walk.found();
+    for error in errors {
+        name_if_it_may_hide_one(&crate::skipped::of_our_walk(error), root, &globs);
+    }
+    let matched: Vec<PathBuf> = entries
+        .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
-        .map(ignore::DirEntry::into_path)
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|path| {
             path.strip_prefix(root)
                 .is_ok_and(|relative| set.is_match(relative.to_string_lossy().replace('\\', "/")))

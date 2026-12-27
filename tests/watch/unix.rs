@@ -374,6 +374,10 @@ fn new_rights_or_a_new_time_are_not_a_save() {
     touched.set_modified(later).unwrap();
     drop(touched);
     assert_eq!(watch.quiet(Duration::from_millis(700)).len(), 0);
+    project.write("c.js", "debugger;\n");
+    let next = watch.next();
+    assert!(next.names("c.js:1:1"), "{next:?}");
+    assert!(next.has("1 new, 0 fixed, 1 remaining"), "{next:?}");
     assert_eq!(project.read("a.js"), UNTIDY);
     assert_eq!(project.read("b.js"), UNTIDY);
 }
@@ -389,7 +393,6 @@ fn a_file_that_is_no_longer_ignored_is_checked_and_not_rewritten() {
     drop(watch.next());
     project.write("sub/.gitignore", "c.js\n");
     project.write("sub/c.js", UNTIDY);
-    drop(watch.quiet(Duration::from_millis(300)));
     project.write("a.js", "debugger;\n");
     drop(watch.until(|summary| summary.names("a.js:1:1")));
     project.write("a.js", "export const a = 2;\n");
@@ -403,7 +406,9 @@ fn a_file_that_is_no_longer_ignored_is_checked_and_not_rewritten() {
     assert_eq!(project.read("gen/b.js"), "debugger;\nlet  b;\n");
     project.write("gen/b.js", "let  b;\n");
     drop(watch.until(|summary| summary.has(" 0 remaining")));
+    crate::until_it_reads(&project, &mut watch, "gen/b.js", "let b;\n");
     drop(watch.quiet(Duration::from_secs(1)));
+    assert_eq!(project.read("sub/c.js"), UNTIDY);
     assert_eq!(project.read("gen/b.js"), "let b;\n");
 }
 
@@ -557,6 +562,8 @@ fn a_config_that_is_a_link_follows_its_target() {
     std::fs::create_dir_all(project.path("sub")).unwrap();
     symlink("../now/ruff.toml", project.path("sub/ruff.toml")).unwrap();
     project.write("sub/c.py", "import os\n");
+    project.write("z.py", "import os\n");
+    drop(watch.until(|summary| summary.names("z.py:1:8")));
     drop(watch.quiet(Duration::from_secs(2)));
     assert!(!watch.seen.concat().contains("sub/c.py"));
     project.remove("now");
@@ -632,4 +639,50 @@ fn a_cancelled_go_tool_leaves_nothing_in_the_temp_folder() {
     assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
     let given = std::fs::read_to_string(ran).unwrap();
     assert_eq!(Path::new(given.trim()), scratch.path());
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const NO_FILE_IS_FREE: &str = r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <string.h>
+static int seen;
+int open64(const char *name, int flags, ...) {
+    int (*real)(const char *, int, ...) = dlsym(RTLD_NEXT, "open64");
+    const char *last = strrchr(name, '/');
+    va_list rest;
+    va_start(rest, flags);
+    mode_t mode = va_arg(rest, mode_t);
+    va_end(rest);
+    if (last && !strcmp(last, "/refused.js") && __sync_add_and_fetch(&seen, 1) < 3) {
+        errno = EMFILE;
+        return -1;
+    }
+    return real(name, flags, mode);
+}
+"#;
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn a_file_that_is_saved_while_no_file_can_be_opened_is_fixed() {
+    let tools = tempfile::tempdir().unwrap();
+    let source = tools.path().join("refuse.c");
+    let library = tools.path().join("refuse.so");
+    std::fs::write(&source, NO_FILE_IS_FREE).unwrap();
+    let built = Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .args([&library, &source])
+        .arg("-ldl")
+        .status()
+        .unwrap();
+    assert!(built.success());
+    let project = Project::new(&[("a.js", "export const a = 1;\n")]);
+    let args = ["--fix", "--fmt", "--only", "check"];
+    let mut watch = project.watch_with(&args, &[("LD_PRELOAD", &library)]);
+    drop(watch.next());
+    project.write("refused.js", "export  const b = 1;\n");
+    crate::until_it_reads(&project, &mut watch, "refused.js", "export const b = 1;\n");
 }

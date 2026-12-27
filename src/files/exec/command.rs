@@ -1,5 +1,6 @@
 use std::io;
 use std::io::Write;
+use std::sync::Once;
 
 use argmax::Command;
 
@@ -85,6 +86,13 @@ pub(crate) fn execute_commands<I: Iterator<Item = io::Result<Command>>>(
 }
 
 pub(crate) fn handle_cmd_error(cmd: Option<&Command>, err: io::Error) -> ExitCode {
+    static REFUSED: Once = Once::new();
+    if rasp_write::is_refused(&err) {
+        REFUSED.call_once(|| {
+            print_error!("cannot start a command for every file: {}", err);
+        });
+        return ExitCode::Refused;
+    }
     match (cmd, err) {
         (Some(cmd), err) if err.kind() == io::ErrorKind::NotFound => {
             print_error!(

@@ -200,7 +200,11 @@ fn is_full(error: &io::Error) -> bool {
 
 #[cfg(unix)]
 pub fn has_too_many_open_files(error: &io::Error) -> bool {
-    error.raw_os_error() == Some(nix::errno::Errno::EMFILE as i32)
+    use nix::errno::Errno;
+    let code = error.raw_os_error();
+    [Errno::EMFILE, Errno::ENFILE]
+        .map(|errno| Some(errno as i32))
+        .contains(&code)
 }
 
 #[cfg(not(unix))]

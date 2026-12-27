@@ -492,7 +492,7 @@ fn apply(analysis: &Mapping, options: &mut Options) {
 }
 
 pub(crate) fn read(file: &Path) -> Result<Option<Vec<u8>>, String> {
-    match std::fs::read(file) {
+    match rasp_write::read(file) {
         Ok(content) => Ok(Some(content)),
         Err(error)
             if matches!(

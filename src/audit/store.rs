@@ -12,6 +12,7 @@ use super::discover::Folder;
 use super::lighthouse::Measurement;
 use super::problem::Audits;
 use super::runtime::{Engine, Runtime};
+use crate::cache::Later;
 use crate::output::hex;
 
 const FORMAT: u32 = 4;
@@ -24,6 +25,8 @@ pub(crate) struct Record {
     pub(crate) saved: u64,
     #[serde(skip)]
     pub(crate) touched: bool,
+    #[serde(skip)]
+    pub(crate) is_in_doubt: bool,
     pub(crate) files: Option<BTreeMap<String, Option<String>>>,
     pub(crate) elsewhere: Option<BTreeMap<String, String>>,
     pub(crate) result: TargetResult,
@@ -48,6 +51,8 @@ pub(crate) struct Store {
     dir: PathBuf,
     settings: String,
     elsewhere: Mutex<HashMap<String, Print>>,
+    tools: Vec<PathBuf>,
+    opened: Later,
 }
 
 fn now() -> u64 {
@@ -109,6 +114,7 @@ pub(crate) fn changed_since(folder: &Folder, address: &str, moment: SystemTime) 
 
 impl Store {
     pub(crate) fn open(root: &Path, runtime: &Runtime, runs: usize) -> Self {
+        let opened = Later::from_now();
         let dir = crate::cache::configured_dir(root)
             .unwrap_or_else(|| root.join(crate::pipeline::cache::DIR))
             .join("audit");
@@ -123,7 +129,21 @@ impl Store {
                 &runs.to_string(),
             ]),
             elsewhere: Mutex::default(),
+            tools: match &runtime.engine {
+                Engine::Program(program) => vec![program, &runtime.chrome],
+                Engine::Managed { .. } => vec![&runtime.chrome],
+            }
+            .into_iter()
+            .filter(|tool| tool.is_file())
+            .cloned()
+            .collect(),
+            opened,
         }
+    }
+
+    pub(crate) fn has_the_same_tools(&self) -> bool {
+        let mut later = self.opened.clone();
+        self.tools.iter().all(|tool| later.held(tool))
     }
 
     pub(crate) fn print_of(&self, url: &str) -> Option<String> {
@@ -276,6 +296,44 @@ mod tests {
         assert!(written(0), "at the start");
         assert!(written(4), "one tick of the file clock behind");
         assert!(!written(1000), "before the start");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_that_was_another_one_for_a_moment_is_in_doubt() {
+        let held = |during: &dyn Fn(&std::path::Path)| {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap().join("dist");
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(root.join("a.html"), "one").unwrap();
+            let folder = Folder {
+                dir: root.clone(),
+                mount: String::new(),
+            };
+            std::thread::sleep(Duration::from_millis(40));
+            let mut later = crate::cache::Later::from_now();
+            during(&root);
+            folder.held("/a", &mut later)
+        };
+        assert!(held(&|_| {}));
+        assert!(!held(&|root| {
+            std::fs::rename(root.join("a.html"), root.join("b")).unwrap();
+            std::fs::rename(root.join("b"), root.join("a.html")).unwrap();
+        }));
+        assert!(!held(&|root| {
+            std::fs::write(root.join("a"), "two").unwrap();
+            std::fs::remove_file(root.join("a")).unwrap();
+        }));
+        assert!(!held(&|root| {
+            let file = std::fs::File::options()
+                .write(true)
+                .open(root.join("a.html"))
+                .unwrap();
+            let before = file.metadata().unwrap().modified().unwrap();
+            std::fs::write(root.join("a.html"), "two").unwrap();
+            std::fs::write(root.join("a.html"), "one").unwrap();
+            file.set_modified(before).unwrap();
+        }));
     }
 
     #[test]

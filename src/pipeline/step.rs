@@ -171,7 +171,7 @@ pub(super) const fn has_signs(step: Step) -> bool {
     matches!(step, Step::Lint | Step::Fmt)
 }
 
-fn above(node: &Node, step: Step, loaded: &Loaded) -> Vec<(String, PathBuf)> {
+fn above(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
     let is_sign = |path: &Path| {
         let name = path.file_name().map(std::ffi::OsStr::as_encoded_bytes);
         name.is_some_and(|name| name.starts_with(SIGN.as_bytes()))
@@ -180,14 +180,15 @@ fn above(node: &Node, step: Step, loaded: &Loaded) -> Vec<(String, PathBuf)> {
         .last()
         .filter(|top| top.join(".git").exists())
         .unwrap_or(&loaded.root);
-    node.dir
-        .ancestors()
-        .skip(1)
-        .take_while(|dir| dir.starts_with(top))
-        .flat_map(cache::files_in)
+    let folders = node.dir.ancestors().skip(1);
+    let folders = folders.take_while(|dir| dir.starts_with(top));
+    let files: Vec<Vec<PathBuf>> = folders.map(cache::files_in).collect::<Result<_>>()?;
+    Ok(files
+        .into_iter()
+        .flatten()
         .filter(|path| !has_signs(step) || !is_sign(path))
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
-        .collect()
+        .collect())
 }
 
 fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
@@ -201,15 +202,13 @@ fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBu
         .dir
         .ancestors()
         .take_while(|dir| dir.starts_with(&loaded.root))
-        .filter_map(|dir| std::fs::read_dir(dir).ok())
-        .flatten()
-        .filter_map(Result::ok)
+        .flat_map(rasp_write::own_folder)
         .filter(|entry| entry.file_name().to_string_lossy().starts_with(".env"))
         .map(|entry| entry.path())
         .collect();
     if !globs.is_empty() {
         found.extend(
-            cache::every_file(&loaded.root)
+            cache::every_file(&loaded.root)?
                 .filter(|(name, _)| globs.is_match(name))
                 .map(|(_, path)| path),
         );
@@ -225,19 +224,19 @@ fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBu
         .collect())
 }
 
-fn configs(node: &Node, loaded: &Loaded) -> Vec<(String, PathBuf)> {
+fn configs(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
     let repository = node
         .dir
         .ancestors()
         .position(|at| at.join(".git").exists())
         .unwrap_or(usize::MAX);
     let below = if node.spec.inputs.is_some() {
-        cache::folders(&node.dir)
+        cache::folders(&node.dir)?
     } else {
         Vec::new()
     };
     let above = node.dir.ancestors().map(Path::to_path_buf).enumerate();
-    above
+    Ok(above
         .chain(below.into_iter().map(|folder| (0, folder)))
         .flat_map(|(up, folder)| {
             let has_config = up <= repository && folder != loaded.root;
@@ -247,11 +246,28 @@ fn configs(node: &Node, loaded: &Loaded) -> Vec<(String, PathBuf)> {
         })
         .filter(|path| path.is_file())
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
-        .collect()
+        .collect())
 }
 
 pub(super) const fn reads_the_project(step: Step) -> bool {
     matches!(step, Step::Check | Step::Lint | Step::Schema)
+}
+
+pub(super) fn files_around(
+    node: &Node,
+    step: Step,
+    loaded: &Loaded,
+) -> Result<Vec<(String, PathBuf)>> {
+    let mut found = at_home();
+    if node.spec.inputs.is_none() {
+        found.extend(above(node, step, loaded)?);
+        if step == Step::Env {
+            found.extend(environment_files(node, loaded)?);
+        }
+    } else {
+        found.extend(configs(node, loaded)?);
+    }
+    Ok(found)
 }
 
 pub(super) fn surroundings(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<String>> {
@@ -268,9 +284,9 @@ pub(super) fn surroundings(node: &Node, step: Step, loaded: &Loaded) -> Result<V
                 }),
         );
     }
-    parts.push(cache::hash_files(&configs(node, loaded))?);
+    parts.push(cache::hash_files(&configs(node, loaded)?)?);
     if node.spec.inputs.is_none() {
-        parts.push(cache::hash_files(&above(node, step, loaded))?);
+        parts.push(cache::hash_files(&above(node, step, loaded)?)?);
         if step == Step::Env {
             parts.push(cache::hash_files(&environment_files(node, loaded)?)?);
         }

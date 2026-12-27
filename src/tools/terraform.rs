@@ -67,7 +67,7 @@ fn own_config(dir: &Path) -> Option<PathBuf> {
     [".tflint.hcl", ".tflint.json"]
         .map(|name| dir.join(name))
         .into_iter()
-        .find(|path| path.is_file())
+        .find(|path| rasp_write::is_there(path))
 }
 
 fn in_hidden_dir(file: &str) -> bool {
@@ -113,7 +113,7 @@ struct Project<'a> {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> Result<Linted> {
     let config = config_file(root, options)
-        .map(|path| match std::fs::read_to_string(&path) {
+        .map(|path| match rasp_write::read_to_string(&path) {
             Ok(text) => Ok((path, text)),
             Err(error) => Err(lost(
                 crate::engine::relative(root, &path),
@@ -304,8 +304,8 @@ impl Project<'_> {
         let is_code = |name: &str| [".tf", ".tf.json"].iter().any(|end| name.ends_with(end));
         let mut selected = self.selected.iter();
         selected.any(|file| folder_of(file) == folder && is_code(file))
-            || std::fs::read_dir(self.root.join(folder)).map_or(true, |entries| {
-                entries.flatten().any(|entry| {
+            || rasp_write::list(&self.root.join(folder)).map_or(true, |entries| {
+                entries.iter().any(|entry| {
                     let name = entry.file_name().to_string_lossy().into_owned();
                     is_code(&name)
                         && !name.starts_with('.')
