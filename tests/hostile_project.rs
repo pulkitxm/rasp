@@ -519,6 +519,18 @@ fn a_file_of_endless_nesting_ends_no_run() {
 }
 
 #[test]
+fn a_config_that_extends_itself_is_named_with_the_reason() {
+    let project = Project::new(&[
+        ("a.ts", "const a = 1;\n"),
+        ("biome.json", "{ \"extends\": [\"./biome.json\"] }\n"),
+    ]);
+    let output = project.rasp(&["fmt"]);
+    let text = said(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("biome.json extends itself"), "{text}");
+}
+
+#[test]
 fn a_long_chain_of_a_generated_script_is_linted() {
     let chain = format!(
         "debugger;\nexport const a = ''{};\n",
