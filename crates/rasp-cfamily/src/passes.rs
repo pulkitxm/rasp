@@ -151,6 +151,7 @@ impl Analyzer for Formatter {
 
         let env = &context.env;
         let whitespaces = WhitespaceManager::new(env.code, style, uses_crlf(style, env.code));
+        whitespaces.expect_changes(context.tokens.len());
         let indenter = ContinuationIndenter::new(
             context.arenas,
             style,

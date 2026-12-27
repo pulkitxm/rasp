@@ -1819,9 +1819,9 @@ Prettier prints the following, which renders one paragraph:
 
 rasp prints the source. This holds for `markdown` without a value and with the values `1`, `block`, `span` and `true`, in HTML files and in HTML code blocks.
 
-## HTML: pages with server code stay as written
+## HTML: server code stays as written
 
-Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it. Comments and scripts with a template type, such as `text/template`, do not count.
+Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp formats an HTML page around the `<% %>` tags of ERB, EJS and lodash when each tag is on one line, as in the `public/index.html` of Vue CLI. The text inside a tag stays as written, and rasp keeps the result only when every tag is still in the same place between the same elements and quotes. It leaves every other HTML page with such code as it is: one with a tag over several lines, with code lines of Mako, with a tag beside an element that has no closing tag, or with a tag as a value without quotes. An HTML code block in Markdown with server code stays as written too. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it. Comments and scripts with a template type, such as `text/template`, do not count.
 
 With the source:
 

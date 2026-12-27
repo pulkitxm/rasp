@@ -95,10 +95,12 @@ fn killed_compiles(stderr: &str) -> BTreeSet<String> {
 
 fn reason_of_a_crash(output: &Output, said: &str) -> String {
     let killed: Vec<String> = killed_compiles(said).into_iter().collect();
-    if killed.is_empty() {
-        super::super::reason(output)
-    } else {
-        format!("error: could not compile {}", killed.join(", "))
+    if !killed.is_empty() {
+        return format!("error: could not compile {}", killed.join(", "));
+    }
+    match sections(said).as_slice() {
+        [first, _, ..] => super::super::message::message(&format!("error: {first}")),
+        _ => super::super::reason(output),
     }
 }
 
@@ -151,6 +153,7 @@ pub(super) fn sections(stderr: &str) -> Vec<String> {
             section.push_str(line);
         }
     }
+    sections.sort_by_cached_key(|section| (!is_no_lint(section), section.clone()));
     sections
 }
 

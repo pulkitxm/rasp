@@ -3,6 +3,7 @@ import collections
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,11 +32,24 @@ NO_BASELINE = "no readable report of the last release"
 WHY = ("issue", "reason")
 STARTS = 0.8
 AGAIN = " (second run)"
+UNFINISHED = {
+    "gate error",
+    "no result",
+    "download failed",
+    "repo budget",
+    "timeout",
+    "memory limit",
+    "panic",
+}
+
+
+def listing(path):
+    return path.with_name(KNOWN.get(path.name, path.name))
 
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
-    known = path.with_name(KNOWN.get(path.name, path.name))
+    known = listing(path)
     table = data if known == path else tomllib.loads(known.read_text())
     entries = table.get("known", [])
     for entry in entries:
@@ -80,13 +94,9 @@ def collect(path, rasp):
         for command, args in COMPARED.items():
             limit = sweep.TIMEOUT_S
             result = sweep.execute([rasp, *args], path, env, False, limit)
-            if result["timed_out"]:
+            if result["timed_out"] or result["memory_killed"]:
                 found[command] = None
                 continue
-            if result["memory_killed"]:
-                raise ValueError(
-                    f"{rasp} {command} was stopped at {result['memory_killed']} MB"
-                )
             found[command] = findings(sweep.parse_json(result["stdout"]))
         return found
 
@@ -146,12 +156,13 @@ def matches(known, name, failure, message, tool):
 
 
 def names(file, message):
-    return f" {file}: " in f" {message}"
+    pattern = "[^:]*".join(map(re.escape, file.split("*")))
+    return re.search(f" {pattern}: ", f" {message}") is not None
 
 
 def parts(known, name, failure):
     groups = {}
-    messages = failure.get("messages") or [""]
+    messages = failure.get("messages") or [failure.get("detail", "")]
     tools = failure.get("tools") or [None] * len(messages)
     for message, tool in zip(messages, tools, strict=True):
         index = next(
@@ -162,12 +173,23 @@ def parts(known, name, failure):
             ),
             None,
         )
-        groups.setdefault(index, []).append(message)
+        groups.setdefault(index, []).append((message, tool))
     if len(groups) == 1:
         return [(index, failure) for index in groups]
+    split = []
+    for index, found in groups.items():
+        messages, tools = map(list, zip(*found, strict=True))
+        part = {"messages": messages, "tools": tools, "detail": "; ".join(messages)}
+        split.append((index, {**failure, **part}))
+    return split
+
+
+def exceeded(known, name, failure):
     return [
-        (index, {**failure, "messages": messages, "detail": "; ".join(messages)})
-        for index, messages in groups.items()
+        (index, entry["count"])
+        for index, entry in enumerate(known)
+        if entry.get("count", math.inf) < failure.get("count", 0)
+        and matches({**entry, "count": math.inf}, name, failure, "", None)
     ]
 
 
@@ -180,9 +202,36 @@ def read_again(entry, failures):
     ]
 
 
+def unneeded(entry, rows, planned, stopped, ever_stopped):
+    whole = concerns(entry, planned, stopped, ever_stopped)
+    if not rows and whole:
+        return [entry]
+    used = {row["repo"] for row in rows}
+    idle = {
+        "repos": [
+            name
+            for name in entry.get("repos", [])
+            if name not in used
+            and concerns({**entry, "repos": [name]}, planned, stopped, ever_stopped)
+        ]
+    }
+    if rows and whole:
+        folders = {row.get("folder") for row in rows}
+        tools = {tool for row in rows for tool in row.get("tools") or []}
+        idle |= {
+            "folders": [
+                name for name in entry.get("folders", []) if name not in folders
+            ],
+            "tools": [name for name in entry.get("tools", []) if name not in tools],
+            "files": read_again(entry, rows),
+        }
+    return [{**entry, key: names, "only": key} for key, names in idle.items() if names]
+
+
 def judge(results, known, planned):
     swept = {result["name"]: result["failures"] for result in results}
     new, expected, used, most = [], [], {}, collections.Counter()
+    passed = set()
     for name in planned:
         failures = swept.get(
             name, [{"class": "no result", "command": "gate", "detail": "did not run"}]
@@ -191,27 +240,29 @@ def judge(results, known, planned):
         for index, failure in split:
             row = {"repo": name, **failure}
             if index is not None:
-                used.setdefault(index, []).append(failure)
+                used.setdefault(index, []).append(row)
                 most[index] = max(most[index], failure.get("count", 0))
-            if index is None or failure.get("count", 0) > known[index].get(
-                "count", math.inf
-            ):
-                new.append(row)
+            if index is None:
+                over = exceeded(known, name, failure)
+                passed |= {at for at, _ in over}
+                allowed = "".join(f" ({count} are known)" for _, count in over)
+                new.append({**row, "detail": f"{row.get('detail', '')}{allowed}"})
             else:
                 entry = known[index]
                 expected.append(
                     {**row, **{key: entry[key] for key in WHY if key in entry}}
                 )
     stopped = unfinished(new), unfinished([*new, *expected])
-    gone = [entry for index, entry in enumerate(known) if index not in used]
-    for index, failures in used.items():
-        if files := read_again(known[index], failures):
-            gone.append({**known[index], "files": files})
     return {
         "repos": len(planned),
         "new": new,
         "known": expected,
-        "gone": [entry for entry in gone if concerns(entry, planned, *stopped)],
+        "gone": [
+            idle
+            for index, entry in enumerate(known)
+            if index not in passed
+            for idle in unneeded(entry, used.get(index, []), planned, *stopped)
+        ],
         "fewer": [
             {**entry, "found": most[index]}
             for index, entry in enumerate(known)
@@ -224,15 +275,16 @@ def judge(results, known, planned):
 
 def unfinished(rows):
     return {
-        (row["repo"], row["command"])
+        (row["repo"], row["command"].removesuffix(AGAIN))
         for row in rows
-        if row["class"] in ("gate error", "no result")
+        if row["class"] in UNFINISHED
+        or row["class"].startswith("signal ")
         or row.get("detail") == UNREADABLE
     }
 
 
 def concerns(entry, planned, stopped, ever_stopped):
-    commands = ("gate", entry["command"])
+    commands = ("gate", "sweep", entry["command"].removesuffix(AGAIN))
     repos = entry.get("repos", [entry.get("repo")])
     if repos == [None]:
         return not any(command in commands for _, command in stopped)
@@ -250,7 +302,17 @@ def why(entry):
 
 
 def listed(entry):
-    return "".join(f"\n  - {file}" for file in entry.get("files", []))
+    only = entry.get("only", "files")
+    return "".join(f"\n  - {name}" for name in entry.get(only, []) if only != "repos")
+
+
+def about(entry):
+    limits = [
+        entry.get("rule"),
+        *(entry.get(key) and ", ".join(entry[key]) for key in ("tools", "folders")),
+        entry.get("message") and f'"{entry["message"]}"',
+    ]
+    return "".join(f", {cell(limit)}" for limit in limits if limit)
 
 
 def cell(text):
@@ -278,13 +340,19 @@ def markdown(verdict):
                 f"| {row['repo']}: {row['class']} | `{row['command']}` | {cell(why(row))} |"
             )
     if verdict["gone"]:
-        lines += ["", "Known failures that no longer happen, to remove from the list:"]
+        lines += [
+            "",
+            "Warning: known failures that this run did not need, to remove from the list:",
+        ]
         for entry in verdict["gone"]:
             lines.append(
-                f"- {place(entry)}: {entry['class']} in `{entry['command']}`, {why(entry)}{listed(entry)}"
+                f"- {place(entry)}: {entry['class']} in `{entry['command']}`{about(entry)}, {why(entry)}{listed(entry)}"
             )
     if verdict["fewer"]:
-        lines += ["", "Known failures with fewer findings now, to lower their count:"]
+        lines += [
+            "",
+            "Warning: known failures with fewer findings now, to lower their count:",
+        ]
         for entry in verdict["fewer"]:
             lines.append(
                 f"- {place(entry)}: {entry.get('rule', entry['class'])} in `{entry['command']}`, {entry['found']} instead of {entry['count']}"
@@ -305,15 +373,20 @@ def detail(result, failure):
         )[:300]
     if failure["class"] == "orphan":
         return ", ".join(command["orphans"][:3])
+    if failure["class"] in ("exit 1", "error exit") and command.get("reasons"):
+        return "; ".join(command["reasons"])[:300]
     if failure["class"] in ("high memory", "memory limit") and "heaviest" in command:
         return "{mb} MB in {command}".format(**command["heaviest"])[:300]
     return command.get("stderr_tail", "")[-300:]
 
 
 def messages(result, failure):
+    command = result["stability"]["commands"].get(failure["command"], {})
+    if failure["class"] in ("exit 1", "error exit"):
+        reasons = command.get("reasons")
+        return {"messages": reasons} if reasons else {}
     if failure["class"] != "tool failure":
         return {}
-    command = result["stability"]["commands"][failure["command"]]
     failed = command["tool_failures"]
     return {
         "messages": [entry["message"] for entry in failed],
@@ -392,6 +465,14 @@ def cmd_report(args):
         sweep.load_results(args.results), known, [repo["name"] for repo in repos]
     )
     print(markdown(verdict))
+    outdated = len(verdict["gone"]) + len(verdict["fewer"])
+    if outdated and "GITHUB_ACTIONS" in os.environ:
+        name = listing(Path(args.manifest)).name
+        print(
+            f"::warning title=Outdated known failures::This run did not need {outdated}"
+            f" entries of eval/{name} as they are. The report names them.",
+            file=sys.stderr,
+        )
     return 1 if verdict["new"] else 0
 
 

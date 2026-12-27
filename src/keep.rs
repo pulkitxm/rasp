@@ -521,7 +521,11 @@ pub(crate) fn forgive() {
 
 pub(crate) fn settle(out: &mut dyn Write, code: ExitCode) -> ExitCode {
     let has_left = HAS_LEFT.load(Ordering::Relaxed) && !IS_FORGIVEN.load(Ordering::Relaxed);
-    let notes = take_notes();
+    let left = take_left();
+    let mut notes = summary(NOT_CHANGED, &left);
+    if has_left && !left.is_empty() {
+        notes.push(include::advice(left.iter().map(|(keep, _)| *keep)));
+    }
     if !HUSHED.load(Ordering::Relaxed) {
         for note in notes {
             drop(writeln!(out, "note: {note}"));
@@ -535,9 +539,13 @@ pub(crate) fn settle(out: &mut dyn Write, code: ExitCode) -> ExitCode {
 }
 
 pub(crate) fn take_notes() -> Vec<String> {
+    summary(NOT_CHANGED, &take_left())
+}
+
+fn take_left() -> Vec<(Keep, String)> {
     HAS_LEFT.store(false, Ordering::Relaxed);
     let left = std::mem::take(&mut *LEFT.lock().unwrap_or_else(PoisonError::into_inner));
-    summary(NOT_CHANGED, &left.into_iter().collect::<Vec<_>>())
+    left.into_iter().collect()
 }
 
 const KEY_EXTENSIONS: &[&str] = &[
@@ -628,6 +636,14 @@ const LOCK_NAMES: &[&str] = &[
     ".pnp.cjs",
     ".pnp.loader.mjs",
 ];
+
+pub(crate) fn is_a_lockfile(rel: &str) -> bool {
+    if is_plain_source(rel_name(rel)) {
+        return false;
+    }
+    let name = rel_name(rel).to_ascii_lowercase();
+    matches!(name.rsplit_once('.'), Some((_, "lock" | "lockfile"))) || is_lock(&name)
+}
 
 fn is_lock(name: &str) -> bool {
     let mut known = crate::engine::SKIPPED_NAMES.iter().chain(LOCK_NAMES);

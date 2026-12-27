@@ -68,6 +68,7 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
         if unexpected.len() > NAMED {
             writeln!(err, "  and {} more", unexpected.len() - NAMED)?;
         }
+        writeln!(err, "{WAY_OUT}")?;
     }
     Ok(fails)
 }

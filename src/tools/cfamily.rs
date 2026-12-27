@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, bail};
@@ -20,7 +20,7 @@ use super::tidy_sources::{
     is_header, other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
-use super::{FileFailure, Found, run_bounded, run_tool};
+use super::{FileFailure, Found, run_bounded, run_tool, run_tool_with};
 use crate::cache::{Later, Lookup, ResultCache};
 use crate::child::Stopped;
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -268,6 +268,7 @@ pub(crate) fn lint(
         views: Utf8Views::default(),
         includers: Includers::default(),
         whole: Mutex::default(),
+        without_cuda: Mutex::default(),
     };
     let merged = Merged::default();
     let failures = if let Some((results, inputs)) = opened {
@@ -299,6 +300,7 @@ pub(crate) fn lint(
 }
 
 const NOT_ALONE: &str = "does not compile without the file that includes it";
+const CLOCK: &str = "SOURCE_DATE_EPOCH";
 const SDKS: [(&str, &str); 2] = [
     (WITHOUT_CUDA, "the CUDA toolkit"),
     ("cannot find ROCm device library", "ROCm"),
@@ -339,6 +341,7 @@ fn open_cache(
         "OBJC_INCLUDE_PATH",
         "SDKROOT",
         "INCLUDE",
+        CLOCK,
     ]);
     if let Some(dir) = database {
         for above in dir.ancestors() {
@@ -993,9 +996,18 @@ struct Tidy<'a> {
     views: Utf8Views,
     includers: Includers,
     whole: Mutex<Wholes>,
+    without_cuda: Mutex<BTreeSet<PathBuf>>,
 }
 
 impl Tidy<'_> {
+    fn place_of_cuda(&self, request: Request<'_>) -> Option<PathBuf> {
+        (request.flags == Flags::Alone && is_cuda(request.rel)).then(|| {
+            let file = self.root.join(request.config_of.unwrap_or(request.rel));
+            let folder = file.parent().and_then(config_folder);
+            folder.unwrap_or(self.root).to_path_buf()
+        })
+    }
+
     fn check(&self, rel: &str) -> Result<Run> {
         if rel.contains(['\n', '\r']) {
             return Ok(Run::failed(BREAKS_THE_LINE.to_owned()));
@@ -1563,11 +1575,25 @@ impl Tidy<'_> {
         let found = request.reach.map(found_folders).transpose()?;
         let found = found.as_ref().map(tempfile::NamedTempFile::path);
         let mut unread = BTreeSet::new();
-        let mut learned = Learned::default();
+        let place = self.place_of_cuda(request);
+        let without_cuda = || {
+            self.without_cuda
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let mut learned = Learned {
+            no_cuda: place
+                .as_ref()
+                .is_some_and(|place| without_cuda().contains(place)),
+            ..Learned::default()
+        };
         loop {
-            let output = match run_tool(
+            let clock = [(CLOCK, Path::new("0"))];
+            let is_set = std::env::var_os(CLOCK).is_some();
+            let output = match run_tool_with(
                 &CLANG_TIDY,
                 &self.args(request, config, found, &learned),
+                if is_set { &[] } else { &clock },
                 None,
                 Some(self.root),
                 crate::child::Limits::per_file(1),
@@ -1594,6 +1620,7 @@ impl Tidy<'_> {
                     .any(|text| text.contains(CUDA_MISSING))
             {
                 learned.no_cuda = true;
+                without_cuda().extend(place.clone());
                 continue;
             }
             if request.flags == Flags::Listed
@@ -2048,7 +2075,55 @@ pub(crate) fn is_c_family(name: &str) -> bool {
     })
 }
 
+const LARGE_TEXT: usize = 512 * 1024;
+const LARGE_TOGETHER: usize = 4 * 1024 * 1024;
+
+struct Room {
+    held: Mutex<usize>,
+    freed: Condvar,
+}
+
+struct Place<'a> {
+    room: &'a Room,
+    bytes: usize,
+}
+
+impl Room {
+    const fn new() -> Self {
+        Self {
+            held: Mutex::new(0),
+            freed: Condvar::new(),
+        }
+    }
+
+    fn enter(&self, bytes: usize) -> Option<Place<'_>> {
+        if bytes <= LARGE_TEXT {
+            return None;
+        }
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_full = |held: &mut usize| *held > 0 && *held + bytes > LARGE_TOGETHER;
+        let mut held = self
+            .freed
+            .wait_while(held, is_full)
+            .unwrap_or_else(PoisonError::into_inner);
+        *held += bytes;
+        drop(held);
+        Some(Place { room: self, bytes })
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        let held = self.room.held.lock();
+        *held.unwrap_or_else(PoisonError::into_inner) -= self.bytes;
+        self.room.freed.notify_all();
+    }
+}
+
+static ROOM: Room = Room::new();
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    let _place = ROOM.enter(text.len());
     let limits = crate::child::Limits::per_file(1);
     let formatted = rasp_cfamily::safe::format(
         path,
@@ -2075,11 +2150,37 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 mod tests {
     use std::collections::BTreeSet;
     use std::path::PathBuf;
-    use std::sync::PoisonError;
+    use std::sync::{Mutex, PoisonError};
 
     use super::{
-        Found, Merged, Severity, Stamps, Watched, is_c_family, is_include_fragment, shortened,
+        Found, LARGE_TEXT, LARGE_TOGETHER, Merged, Room, Severity, Stamps, Watched, is_c_family,
+        is_include_fragment, shortened,
     };
+
+    #[test]
+    fn large_files_are_formatted_with_little_beside_them() {
+        let room = Room::new();
+        let most = Mutex::new((0, 0));
+        let sizes = [LARGE_TOGETHER * 2, LARGE_TEXT * 4, LARGE_TEXT * 3];
+        std::thread::scope(|scope| {
+            for bytes in sizes.into_iter().cycle().take(24) {
+                let (room, most) = (&room, &most);
+                drop(scope.spawn(move || {
+                    let place = room.enter(bytes);
+                    assert!(place.is_some());
+                    let held = *room.held.lock().unwrap();
+                    assert!(held == bytes || held <= LARGE_TOGETHER, "{held}");
+                    let mut most = most.lock().unwrap();
+                    *most = (most.0.max(held), most.1 + 1);
+                }));
+            }
+        });
+        assert_eq!(*most.lock().unwrap(), (LARGE_TOGETHER * 2, 24));
+        assert_eq!(*room.held.lock().unwrap(), 0);
+
+        let _huge = room.enter(LARGE_TOGETHER * 2);
+        assert!(room.enter(LARGE_TEXT).is_none());
+    }
 
     fn include_folders(
         folders: usize,

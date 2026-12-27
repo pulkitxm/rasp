@@ -22,6 +22,8 @@ pub struct WhitespaceManager<'a, 's> {
     replaces: RefCell<Replacements>,
 }
 
+const MANY_CHANGES: usize = 1 << 16;
+
 struct Change<'a> {
     tok: Tok<'a>,
     aligned_to: Option<Tok<'a>>,
@@ -160,6 +162,12 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
             use_crlf,
             changes: RefCell::default(),
             replaces: RefCell::default(),
+        }
+    }
+
+    pub fn expect_changes(&self, tokens: usize) {
+        if tokens >= MANY_CHANGES {
+            self.changes.borrow_mut().reserve_exact(tokens);
         }
     }
 

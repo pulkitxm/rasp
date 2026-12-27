@@ -170,7 +170,7 @@ pub struct FormatToken<'a> {
     pub first_after_pp_line: Cell<bool>,
     pub brace_count: Cell<i8>,
     pub children: RefCell<Vec<Line<'a>>>,
-    pub macro_ctx: RefCell<Option<MacroExpansion<'a>>>,
+    pub macro_ctx: RefCell<Option<Box<MacroExpansion<'a>>>>,
     pub macro_parent: Cell<bool>,
     pub line: Cell<Option<Line<'a>>>,
 }

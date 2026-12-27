@@ -93,7 +93,7 @@ fn check_fails_for_a_file_with_a_nul_byte() {
 #[test]
 fn check_fails_for_a_page_with_template_code() {
     check_fails_for(
-        &[("page.html", b"<p>a   b</p>\n<%= name %>\n")],
+        &[("page.html", b"<p>a   b</p>\n<%! name %>\n")],
         "page.html",
         "holds template code that a new layout could break",
     );
@@ -195,8 +195,13 @@ fn a_large_python_file_is_left_to_ruff() {
 }
 
 fn piped(root: &Path, name: &str, input: &[u8]) -> (Option<i32>, String) {
+    let mut check = command(root, &["fmt", "--check", "--stdin-filepath", name]);
+    piped_text(&mut check, input)
+}
+
+fn piped_text(command: &mut Command, input: &[u8]) -> (Option<i32>, String) {
     use std::io::Write as _;
-    let mut child = command(root, &["fmt", "--check", "--stdin-filepath", name])
+    let mut child = command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -225,7 +230,7 @@ fn check_of_piped_text_fails_when_it_was_not_checked() {
         text.contains("parser, which rasp does not support"),
         "{text}"
     );
-    let (code, text) = piped(dir.path(), "view.htm", b"<p>a   b</p>\n<%= name %>\n");
+    let (code, text) = piped(dir.path(), "view.htm", b"<p>a   b</p>\n<%! name %>\n");
     assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("holds template code"), "{text}");
     let (code, text) = piped(dir.path(), "fine.js", b"const b = 1;\n");
@@ -478,4 +483,33 @@ fn a_file_that_the_formatter_config_leaves_out_does_not_fail_the_check() {
         let (code, text) = piped(dir.path(), "src/a.js", latin);
         assert_eq!(code, Some(2), "{config}: {text}");
     }
+}
+
+#[test]
+fn a_check_that_could_not_read_a_file_tells_how_to_leave_it_out() {
+    let dir = project();
+    write(dir.path(), "latin.ts", b"const a = '\xe9';\n");
+    let advice = "to leave a file out on purpose, add it to `exclude` under [files] in rasp.toml";
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(2), "{text}");
+    assert_eq!(text.matches(advice).count(), 1, "{text}");
+    write(dir.path(), "a.md", b"# a\0\n");
+    for args in [&["lint", "--strict", "a.md"][..], &["check", "--strict"]] {
+        let (code, text) = code_and_text(command(dir.path(), args));
+        assert_eq!(code, Some(2), "{args:?} {text}");
+        assert_eq!(text.matches(advice).count(), 1, "{args:?} {text}");
+    }
+    let mut strict = command(dir.path(), &["fmt", "--strict", "--stdin-filepath", "b.ts"]);
+    let (code, text) = piped_text(&mut strict, b"const a = '\xe9';\n");
+    assert_eq!(code, Some(2), "{text}");
+    assert_eq!(text.matches(advice).count(), 1, "{text}");
+    std::fs::remove_file(dir.path().join("a.md")).unwrap();
+    write(
+        dir.path(),
+        "rasp.toml",
+        b"[files]\nexclude = [\"latin.ts\"]\n",
+    );
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!text.contains(advice), "{text}");
 }
