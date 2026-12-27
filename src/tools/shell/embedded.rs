@@ -545,7 +545,29 @@ fn is_for_windows(script: &str) -> bool {
         "rmdir" | "mkdir" | "start" | "call" | "dir" => next.starts_with('/'),
         _ => false,
     };
-    is_batch || reads_a_batch_variable(script)
+    is_batch || holds_a_batch_command(script) || reads_a_batch_variable(script)
+}
+
+fn holds_a_batch_command(script: &str) -> bool {
+    script.split(['\n', '&', '|', ';', '(']).any(|command| {
+        let command = command.trim_start().trim_start_matches('@');
+        let words = command.split_ascii_whitespace();
+        let mut words = words.map(str::to_ascii_lowercase);
+        let first = words.next().unwrap_or_default();
+        let next = words.next().unwrap_or_default();
+        match first.as_str() {
+            "if" => {
+                let test = if next == "not" { words.next() } else { None };
+                let test = test.unwrap_or(next);
+                let has_a_name = words.next().is_some();
+                has_a_name && matches!(test.as_str(), "exist" | "defined" | "errorlevel")
+            }
+            "for" => next.starts_with('%') || next.starts_with("/d") || next.starts_with("/f"),
+            "exit" => next == "/b",
+            "rd" | "rmdir" | "del" => matches!(next.as_str(), "/s" | "/q"),
+            _ => false,
+        }
+    })
 }
 
 fn reads_a_batch_variable(script: &str) -> bool {

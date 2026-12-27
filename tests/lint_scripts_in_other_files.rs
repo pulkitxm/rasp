@@ -411,6 +411,37 @@ fn only_an_error_of_shellcheck_is_an_error() {
 }
 
 #[test]
+fn a_batch_command_after_another_one_is_left_alone() {
+    for script in [
+        "tsc && if not exist dist\\\\x mkdir dist\\\\x",
+        "npm run a && if exist dist (rmdir dist)",
+        "(if exist build rd /s /q build)",
+        "@if exist a del a",
+        "cd x && for /d %i in (*) do rd /s /q %i",
+        "npm run x || exit /b 0",
+    ] {
+        let package = format!("{{\"scripts\": {{\"a\": \"{script}\"}}}}\n");
+        let dir = repo(&[("package.json", &package)]);
+        let (found, output, code) = lint(dir.path(), &["."]);
+        assert_eq!(found, [""; 0], "{script}: {output}");
+        assert_eq!(code, Some(0), "{script}: {output}");
+    }
+    for job in [
+        "  tags: [win10]\n  script: ls $x\n",
+        "  tags: [vs2019]\n  script:\n    - msbuild a.sln\n    - if not exist out mkdir out\n",
+    ] {
+        let dir = repo(&[(".gitlab-ci.yml", &format!("a:\n{job}"))]);
+        let (found, output, code) = lint(dir.path(), &["."]);
+        assert_eq!(found, [""; 0], "{job}: {output}");
+        assert_eq!(code, Some(0), "{job}: {output}");
+    }
+    let sound = "a:\n  script: if [ -d exist ]; then ls $x; fi\n";
+    let dir = repo(&[(".gitlab-ci.yml", sound)]);
+    let (found, output, _) = lint(dir.path(), &["."]);
+    assert_eq!(found, [".gitlab-ci.yml:2:36 SC2086"], "{output}");
+}
+
+#[test]
 fn a_makefile_that_reads_others_may_have_another_shell() {
     let line = "a:\n\t[[ -n $$x ]] && echo $$x\n";
     let dir = repo(&[
