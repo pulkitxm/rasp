@@ -34,8 +34,8 @@ pub(crate) fn is_rust(name: &str) -> bool {
 }
 
 fn program(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
+    if let Some(path) = crate::variables::path(env) {
+        return Some(path);
     }
     let name = if cfg!(windows) {
         format!("{name}.exe")
@@ -863,6 +863,22 @@ impl Run {
         needed
     }
 
+    fn doubt_an_empty_answer(&mut self, output: &Output, packages: &[Package]) {
+        let is_empty = self.artifacts.is_empty() && self.found.is_empty();
+        if !is_empty || self.trouble.is_some() || !output.status.success() {
+            return;
+        }
+        let builds_any = |package: &Package| {
+            let mut targets = package.targets.iter();
+            targets.any(|target| package.builds(target))
+        };
+        if packages.iter().any(builds_any) {
+            self.trouble = Some(Trouble::Failed("it compiled nothing".to_owned()));
+        } else {
+            self.compiled.had_nothing_to_do();
+        }
+    }
+
     fn has_started(&self) -> bool {
         !self.built.is_empty() || !self.errors.is_empty()
     }
@@ -1346,6 +1362,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         let output = untested.as_ref()?;
         trouble::of(output, has_error, online)
     });
+    run.doubt_an_empty_answer(&output, packages);
     let is_clean_without_tests = !has_error
         && run.trouble.is_none()
         && untested
@@ -1416,6 +1433,7 @@ const NOT_CONFIRMED: &str = "cargo clippy stopped before it checked the fixes";
 struct Edit {
     packages: BTreeSet<String>,
     names: Vec<String>,
+    problems: usize,
 }
 
 type Edits = BTreeMap<String, Edit>;
@@ -1465,7 +1483,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     let held = held(&checked);
     let mut shared = held_by_several(&held);
     shared.extend(linked_to_several(files, &checked, &held));
-    let mut fixed = BTreeSet::new();
+    let mut fixed = BTreeMap::new();
     let mut left = Left::new();
     let mut notes = Vec::new();
     for (workspace, own, offered) in checked {
@@ -1483,9 +1501,10 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             result.fail(error);
         }
     }
-    fixed.retain(|path| !left.contains_key(path));
-    let saved_now = |path: &&String| !super::saved_before(&root.join(path));
-    result.files = fixed.iter().filter(saved_now).count();
+    fixed.retain(|path, _| !left.contains_key(path));
+    let saved_now = |path: &&String| super::saved_before(&root.join(path)).is_none();
+    result.files = fixed.keys().filter(saved_now).count();
+    result.problems = fixed.values().sum();
     for note in notes {
         result.note(note);
     }
@@ -1632,7 +1651,7 @@ fn fix_workspace(
     (mut before, mut offered): Checked,
     check: &dyn Fn() -> Result<Checked>,
     mut wanted: BTreeSet<String>,
-    (fixed, left, notes): (&mut BTreeSet<String>, &mut Left, &mut Vec<String>),
+    (fixed, left, notes): (&mut BTreeMap<String, usize>, &mut Left, &mut Vec<String>),
 ) -> Result<()> {
     let mut known = (offered.broken.clone(), offered.unchecked(workspace));
     let twins = twins(root, before.keys());
@@ -1643,6 +1662,13 @@ fn fix_workspace(
         left.extend(applied.left);
         wanted.retain(|path| !left.contains_key(path));
         let mut edits = applied.done;
+        if rasp_write::is_previewing() {
+            for path in edits.keys() {
+                crate::write::keep(&root.join(path));
+            }
+            count(root, edits, fixed);
+            return Ok(());
+        }
         (before, offered) = loop {
             if edits.is_empty() {
                 return Ok(());
@@ -1688,12 +1714,21 @@ fn fix_workspace(
         for path in edits.keys() {
             crate::write::keep(&root.join(path));
         }
-        let confirmed = edits
-            .into_values()
-            .filter_map(|edit| edit.names.into_iter().next());
-        fixed.extend(confirmed.inspect(|path| super::keep_saved(&root.join(path))));
+        count(root, edits, fixed);
     }
     Ok(())
+}
+
+fn count(root: &Path, edits: Edits, fixed: &mut BTreeMap<String, usize>) {
+    for edit in edits.into_values() {
+        if let Some(name) = edit.names.into_iter().next() {
+            let file = root.join(&name);
+            let problems = fixed.entry(name).or_default();
+            *problems += edit.problems;
+            let earlier = super::saved_before(&file).unwrap_or(0);
+            super::keep_saved(&file, earlier + *problems);
+        }
+    }
 }
 
 fn unverified(root: &Path, workspace: &Workspace, run: &Run, edits: &Edits) -> Vec<String> {
@@ -1783,11 +1818,12 @@ fn apply(
             if !wanted.contains(&path) || (is_broken && !is_read(&path)) {
                 continue;
             }
-            by_file
+            let (_, offered) = by_file
                 .entry(path)
-                .or_insert_with(|| (package.clone(), Vec::new()))
-                .1
-                .push(suggestion.clone());
+                .or_insert_with(|| (package.clone(), Vec::new()));
+            if !offered.contains(suggestion) {
+                offered.push(suggestion.clone());
+            }
         }
     }
     let mut applied = Applied::default();
@@ -1808,34 +1844,42 @@ fn apply(
                 return Err(crate::write::changed());
             }
             let mut code = rustfix::CodeFix::new(&before);
-            for suggestion in suggestions.iter().rev() {
-                drop(code.apply(suggestion));
-            }
+            let applied = suggestions.iter().rev();
+            let problems = applied
+                .filter(|suggestion| code.apply(suggestion).is_ok())
+                .count();
             let after = code.finish().map_err(std::io::Error::other)?;
             if after == before {
-                return Ok(false);
+                return Ok(0);
             }
             let content = crate::keep::Change::Content;
             for name in &names {
                 let name = root.join(name);
                 if let Some(keep) = crate::keep::refused(&name, &before, &after, content) {
                     crate::keep::note_left(&name, keep);
-                    return Ok(false);
+                    return Ok(0);
                 }
             }
             journal.note(&file, &before, &after)?;
             crate::write::try_out(&file, &before, &after)?;
-            Ok(true)
+            Ok(problems.max(1))
         });
         match saved {
-            Ok(false) => {}
-            Ok(true) => {
+            Ok(0) => {}
+            Ok(problems) => {
                 let twins = names.iter().filter(|name| **name != path);
                 let packages = twins
                     .filter_map(|name| package_id(workspace, &root.join(name)))
                     .chain([package])
                     .collect();
-                drop(applied.done.insert(path, Edit { packages, names }));
+                drop(applied.done.insert(
+                    path,
+                    Edit {
+                        packages,
+                        names,
+                        problems,
+                    },
+                ));
             }
             Err(error) => drop(applied.left.insert(path, error)),
         }

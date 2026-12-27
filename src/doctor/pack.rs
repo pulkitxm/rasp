@@ -101,6 +101,12 @@ pub(crate) struct Custom {
     pub(crate) replace: Option<String>,
 }
 
+impl Custom {
+    pub(crate) fn severity(&self) -> Severity {
+        self.level.unwrap_or(Severity::Error)
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct Meta {
     pub(crate) category: Option<Category>,

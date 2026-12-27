@@ -412,7 +412,7 @@ impl Configs {
             .config_path(path)
             .is_some_and(|path| is_standard(&path));
         let line = self.command_line(path);
-        let may_run = line.held_back.is_empty();
+        let may_run = line.held_back.is_empty() && !is_kept_from_running(path);
         let can_run = rubocop::available() && may_run;
         if (rubocop::is_chosen() && may_run) || (config.is_err() && !is_standard && can_run) {
             return Ok(Engine::Installed(config));
@@ -489,6 +489,10 @@ impl Configs {
         }
         let remedy = match (is_standard, line.held_back.is_empty()) {
             (true, _) => "Run standardrb".to_owned(),
+            (false, true) if is_kept_from_running(path) => format!(
+                "Only RuboCop follows that, and with this configuration it can run code of the project, which `rasp fmt` never does; {}",
+                crate::project_code::WAY_OUT
+            ),
             (false, true) => "Install RuboCop and what the configuration asks for".to_owned(),
             (false, false) => format!(
                 "Take {} out of {options_file} and RUBOCOP_OPTS",
@@ -502,6 +506,10 @@ impl Configs {
             ),
         ))
     }
+}
+
+fn is_kept_from_running(path: &Path) -> bool {
+    crate::project_code::is_refused() && rubocop::code::is_in_the_setup_of(path)
 }
 
 fn gaps(config: &Config) -> Vec<String> {
@@ -1152,7 +1160,10 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Correcte
     if output == text {
         return Ok(None);
     }
+    let made = outcome.offenses.iter();
+    let made = made.filter(|offense| offense.status == Status::Corrected);
     Ok(Some(Corrected {
+        problems: made.count(),
         path: file.to_path_buf(),
         before: text.into_bytes(),
         after: output.into_bytes(),

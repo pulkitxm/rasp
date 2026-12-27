@@ -27,8 +27,8 @@ pub(super) fn dart() -> Option<&'static PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
-            if let Some(path) = std::env::var_os("RASP_DART") {
-                return Some(PathBuf::from(path));
+            if let Some(path) = crate::variables::path("RASP_DART") {
+                return Some(path);
             }
             let names: &[&str] = if cfg!(windows) {
                 &["dart.exe", "dart.bat"]
@@ -790,6 +790,18 @@ fn fixed(file: &Path) -> Result<Attempt> {
     match rasp_dart::lint::fix(&before, file, &admitted.options, &settings, &LIBRARIES) {
         Ok(after) if after == before => Ok(Attempt::Unchanged),
         Ok(after) => Ok(Attempt::Changed(Corrected {
+            problems: {
+                let lint = |text: &str| {
+                    let options = &admitted.options;
+                    rasp_dart::lint::lint(text, file, options, &settings, &LIBRARIES)
+                        .map_or_else(|_| Vec::new(), |linted| linted.findings)
+                };
+                let (before, after) = (lint(&before), lint(&after));
+                super::solved(
+                    before.iter().map(|finding| finding.rule),
+                    after.iter().map(|finding| finding.rule),
+                )
+            },
             path: file.to_path_buf(),
             before: before.into_bytes(),
             after: after.into_bytes(),

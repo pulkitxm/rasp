@@ -89,7 +89,7 @@ impl KeyStyle {
 pub(crate) struct Usage {
     #[serde(default = "yes")]
     pub(crate) enabled: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::config::globs")]
     pub(crate) include: Vec<String>,
     #[serde(default)]
     pub(crate) functions: Vec<String>,
@@ -115,7 +115,7 @@ pub(crate) struct Extract {
     #[serde(default)]
     pub(crate) attributes: Vec<String>,
     pub(crate) key_style: Option<KeyStyle>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::config::globs")]
     pub(crate) ignore: Vec<String>,
     #[serde(default)]
     pub(crate) ignore_text: Vec<String>,
@@ -139,7 +139,7 @@ pub(crate) struct Translate {
     pub(crate) glossary: BTreeMap<String, String>,
     pub(crate) glossary_file: Option<String>,
     pub(crate) instructions: Option<String>,
-    pub(crate) batch_size: Option<usize>,
+    pub(crate) batch_size: Option<std::num::NonZeroUsize>,
     #[serde(default)]
     pub(crate) agents: BTreeMap<String, AgentDef>,
 }
@@ -152,7 +152,7 @@ pub(crate) struct I18nConfig {
     pub(crate) locales: Vec<String>,
     #[serde(default)]
     pub(crate) paths: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::config::globs")]
     pub(crate) exclude: Vec<String>,
     pub(crate) key_separator: Option<String>,
     #[serde(default)]

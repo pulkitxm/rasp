@@ -40,8 +40,8 @@ pub struct DialectRules {
     /// (DIVERGENCES.md#doctype-case).
     pub lowercase_doctype: bool,
     /// A known HTML element's name and its known attributes print lowercase, as Prettier's HTML parser reads them:
-    /// in a `.html` file and a Vue file read as HTML, whose reader is an HTML parser;
-    /// as written where embedded, in XHTML, a Vue SFC and Angular (DIVERGENCES.md#tag-name-case).
+    /// in a `.html` file, a template in JavaScript and a Vue file read as HTML, whose reader is an HTML parser;
+    /// as written where embedded elsewhere, in XHTML, a Vue SFC and Angular (DIVERGENCES.md#tag-name-case).
     pub lowercase_known_names: bool,
 
     // Code: the parts in another language, and the values the compiler reads as code
@@ -79,10 +79,12 @@ pub enum LoneWhitespace {
 impl DialectRules {
     /// `sfc`: a Vue file read as a single-file component, not as HTML.
     /// `standalone`: a file of its own, not a part embedded in another language.
+    /// `names_ignore_case`: such a file, or a part whose names print as in one.
     pub fn new(
         variant: HtmlishVariant,
         sfc: bool,
         standalone: bool,
+        names_ignore_case: bool,
         compress_html: AstroCompressHtml,
     ) -> Self {
         let is_astro_html =
@@ -118,7 +120,7 @@ impl DialectRules {
                     variant,
                     HtmlishVariant::Html | HtmlishVariant::Angular | HtmlishVariant::Astro
                 ) || (variant == HtmlishVariant::Vue && !sfc)),
-            lowercase_known_names: standalone
+            lowercase_known_names: names_ignore_case
                 && (variant == HtmlishVariant::Html || (variant == HtmlishVariant::Vue && !sfc)),
         }
     }

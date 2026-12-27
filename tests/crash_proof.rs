@@ -541,9 +541,46 @@ fn files_fixed_before_the_crash_are_still_counted() {
     let whole = json(&twin.rasp(&arguments, ""));
     let output = project.rasp(&arguments, "ruff=z.py");
     assert_left_out(&output, "ruff", "z.py");
-    let fixed = &json(&output)["summary"]["filesFixed"];
-    assert_eq!(*fixed, whole["summary"]["filesFixed"], "{}", text(&output));
+    let report = json(&output);
+    for count in ["filesFixed", "fixesApplied"] {
+        let fixed = &report["summary"][count];
+        assert_eq!(*fixed, whole["summary"][count], "{}", text(&output));
+    }
+    let fixed = &report["summary"]["filesFixed"];
     assert!(fixed.as_u64().unwrap() >= 31, "{fixed}");
+}
+
+#[test]
+fn the_diff_of_a_dry_run_is_whole_after_a_crash() {
+    let files = [
+        ("rasp.toml", ""),
+        ("a.py", "import os\n"),
+        ("b.py", "import os\nimport sys\n"),
+        ("a.js", "const a = 1;\nexport { a as a };\n"),
+        ("a.sql", "SELECT a from b\n"),
+    ];
+    let twin = Project::new(&files);
+    let project = Project::new(&files);
+    std::fs::write(project.path("z.py"), "import os\n").unwrap();
+    let arguments = serde_json::json!({ "dry_run": true });
+    let answer = |project: &Project, crashes: &str| {
+        let reply = call_through_mcp(project, crashes, "lint", &arguments);
+        assert_eq!(reply["isError"], false, "{reply}");
+        reply["structuredContent"].clone()
+    };
+    let whole = answer(&twin, "");
+    let left = answer(&project, "ruff=z.py");
+    assert!(left["failed"].to_string().contains("z.py"), "{left}");
+    for told in ["diff", "fixed", "files_fixed"] {
+        assert_eq!(left[told], whole[told], "{told}");
+    }
+    let diff = left["diff"].as_str().unwrap();
+    for name in ["a.py", "b.py", "a.js", "a.sql"] {
+        assert!(diff.contains(&format!("+++ b/{name}")), "{name}: {diff}");
+    }
+    for (name, text) in files {
+        assert_eq!(project.read(name), text);
+    }
 }
 
 #[cfg(unix)]
@@ -585,12 +622,7 @@ fn a_fix_of_clippy_is_still_counted_beside_one_that_failed() {
     assert_eq!(project.read("bad/src/lib.rs"), source);
     let summary = &json(&output)["summary"];
     assert_eq!(summary["filesFixed"], 1, "{}", text(&output));
-    assert_eq!(
-        summary["fixesApplied"],
-        serde_json::Value::Null,
-        "{}",
-        text(&output)
-    );
+    assert_eq!(summary["fixesApplied"], 1, "{}", text(&output));
 }
 
 fn piped(project: &Project, arguments: &[&str], crashes: &str, input: &str) -> Output {
@@ -1121,7 +1153,7 @@ fn an_mcp_check_of_changed_files_in_a_folder_writes_nothing() {
     let result = check_through_mcp(
         &project,
         "",
-        &serde_json::json!({ "changed": true, "paths": ["src"], "fix": true }),
+        &serde_json::json!({ "changed": true, "paths": ["src"] }),
     );
     assert_eq!(result["files_checked"], 1, "{result}");
     assert_eq!(project.read("src/a.sh"), "echo   \n");

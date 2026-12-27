@@ -26,6 +26,7 @@ use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{SourceType, VALID_EXTENSIONS};
 use oxc_str::CompactStr;
 
+use crate::fixer::note_fixed;
 use crate::{
     DirectivesStore, ENGINE, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
     context::{ContextSubHost, ContextSubHostOptions},
@@ -471,6 +472,14 @@ pub fn messages_are_seen() -> bool {
     SEE_MESSAGES.get().is_some()
 }
 
+type WhyLeft = fn(&Path, &str) -> Option<String>;
+
+static WHY_LEFT: std::sync::OnceLock<WhyLeft> = std::sync::OnceLock::new();
+
+pub fn leave_files_with(why: WhyLeft) {
+    _ = WHY_LEFT.set(why);
+}
+
 pub struct OsFileSystem;
 
 pub fn may_fix(path: &Path, source_text: &str, messages: &mut [Message]) -> bool {
@@ -502,12 +511,16 @@ impl RuntimeFileSystem for OsFileSystem {
         source_type: SourceType,
         allocator: &'a Allocator,
     ) -> Result<Source<'a>, std::io::Error> {
-        if let Some(held) = rasp_write::held(path) {
-            return Source::read_from_reader(held.as_slice(), source_type, allocator);
+        let mut source = match rasp_write::held(path) {
+            Some(held) => Source::read_from_reader(held.as_slice(), source_type, allocator),
+            None => rasp_write::once_a_file_is_free(|| {
+                Source::read_from_file_with_source_type(path, source_type, allocator)
+            }),
+        }?;
+        match WHY_LEFT.get().and_then(|why| why(path, source.as_str().ok()?)) {
+            Some(why) => Err(std::io::Error::other(why)),
+            None => Ok(source),
         }
-        rasp_write::once_a_file_is_free(|| {
-            Source::read_from_file_with_source_type(path, source_type, allocator)
-        })
     }
 
     fn write_file(&self, path: &Path, read: &str, content: &str) -> Result<(), std::io::Error> {
@@ -1133,7 +1146,7 @@ impl Runtime {
                                 dep.source_text,
                                 new_source_text,
                             ) {
-                                Ok(true) => {}
+                                Ok(true) => note_fixed(path, &unfixed, &messages),
                                 Ok(false) => {
                                     let fix = rasp_write::Fix::new(
                                         path,
@@ -1161,7 +1174,10 @@ impl Runtime {
         let written = rasp_write::update_linked(&fixes, checked);
         for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
             let messages = match written {
-                Ok(()) => left,
+                Ok(()) => {
+                    note_fixed(&fix.path, &unfixed, &left);
+                    left
+                }
                 Err(error) => {
                     tx_error.send(vec![not_written(&fix.path, &error)]).unwrap();
                     unfixed

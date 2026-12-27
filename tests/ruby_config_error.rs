@@ -16,6 +16,7 @@ fn rasp(rubocop: &Path, dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .env("RASP_RUBOCOP", rubocop)
+        .env("RASP_RUNNING", "a task\n")
         .env("RASP_NO_CACHE", "1")
         .env_remove("BUNDLE_GEMFILE")
         .current_dir(dir)

@@ -1,8 +1,10 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write;
 
 use anyhow::Result;
+use memchr::{memchr2, memmem, memrchr2};
 
 use super::budget::{
     Aggregate, TargetResult, format_metric, format_score, format_value, metric_label,
@@ -871,7 +873,34 @@ fn command_value(text: &str) -> String {
         .replace('\n', "%0A")
 }
 
-pub(crate) fn inert(text: &str) -> String {
+fn has_command(text: &[u8]) -> bool {
+    if memmem::find(text, b"##[").is_some() {
+        return true;
+    }
+    let mut rest = text;
+    while let Some((before, after)) =
+        memmem::find(rest, b"::").and_then(|at| rest.split_at_checked(at))
+    {
+        let start = memrchr2(b'\n', b'\r', before).map_or(0, |end| end + 1);
+        let start_of_line = before.get(start..).unwrap_or_default();
+        if String::from_utf8_lossy(start_of_line).trim().is_empty() {
+            return true;
+        }
+        let end = memchr2(b'\n', b'\r', after);
+        rest = end.and_then(|end| after.get(end..)).unwrap_or_default();
+    }
+    false
+}
+
+pub(crate) fn inert(text: &[u8]) -> Cow<'_, [u8]> {
+    if has_command(text) {
+        Cow::Owned(line_by_line(&String::from_utf8_lossy(text)).into_bytes())
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+fn line_by_line(text: &str) -> String {
     text.split_inclusive(['\n', '\r'])
         .map(|line| {
             let line = line.replace("##[", "# #[");
@@ -948,6 +977,8 @@ pub(crate) fn github(out: &mut dyn Write, report: &Report) -> Result<()> {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::borrow::Cow;
+
     use super::{COMMENT, github, html, markdown, markdown_with, pretty};
     use crate::audit::budget::{Finding, FindingKind, TargetResult};
     use crate::audit::config::{FormFactor, Scope};
@@ -1137,8 +1168,26 @@ pub(super) mod tests {
             assert_eq!(super::escape_cell(given), shown);
         }
         assert_eq!(
-            super::inert("ok\n  ::error::x\n##[group]y\n"),
-            "ok\n| ::error::x\n# #[group]y\n"
+            super::inert(b"ok\n  ::error::x\n##[group]y\n").as_ref(),
+            b"ok\n| ::error::x\n# #[group]y\n"
         );
+    }
+
+    #[test]
+    fn a_text_is_copied_only_when_github_would_read_a_command_in_it() {
+        let parts = ["::", "##[", ":", "#", "\n", "\r", " ", "\u{2028}", "a"];
+        let mut texts = vec![String::new()];
+        for _ in 0..5 {
+            let longer = texts
+                .iter()
+                .flat_map(|text| parts.map(|part| format!("{text}{part}")));
+            texts = longer.collect();
+            for text in &texts {
+                let shown = super::inert(text.as_bytes());
+                assert_eq!(*shown, *super::line_by_line(text).as_bytes(), "{text:?}");
+                let is_changed = *shown != *text.as_bytes();
+                assert_eq!(matches!(shown, Cow::Owned(_)), is_changed, "{text:?}");
+            }
+        }
     }
 }
