@@ -180,12 +180,18 @@ impl<W: Write> Write for Painted<W> {
     }
 }
 
-const fn marks(word: [u8; 8]) -> u64 {
-    const EACH: u64 = u64::from_ne_bytes([1; 8]);
-    let word = u64::from_ne_bytes(word);
+const EACH: u64 = u64::from_ne_bytes([1; 8]);
+
+const fn marks(word: u64) -> u64 {
     let is_delete_or_more = word | word.wrapping_add(EACH);
     let is_low = !word.wrapping_add(EACH * 0x60);
     (is_delete_or_more | is_low) & (EACH * 0x80)
+}
+
+const fn marks_but(word: u64, kept: u64) -> u64 {
+    const LOW: u64 = EACH * 0x7F;
+    let other = word ^ kept;
+    marks(word) & (((other & LOW) + LOW) | other)
 }
 
 fn is_plain(bytes: &[u8]) -> bool {
@@ -193,14 +199,30 @@ fn is_plain(bytes: &[u8]) -> bool {
         return bytes.iter().all(|byte| (b' '..0x7F).contains(byte));
     };
     let (words, _) = bytes.as_chunks();
-    let all = words
+    let marked = |word: &[u8; 8]| marks(u64::from_ne_bytes(*word));
+    words
         .iter()
-        .fold(marks(*last), |all, word| all | marks(*word));
-    all == 0
+        .fold(marked(last), |all, word| all | marked(word))
+        == 0
+}
+
+fn is_plain_but(bytes: &[u8], kept: u8) -> bool {
+    let Some(last) = bytes.last_chunk() else {
+        return bytes
+            .iter()
+            .all(|byte| *byte == kept || (b' '..0x7F).contains(byte));
+    };
+    let (words, _) = bytes.as_chunks();
+    let kept = EACH * u64::from(kept);
+    let marked = |word: &[u8; 8]| marks_but(u64::from_ne_bytes(*word), kept);
+    words
+        .iter()
+        .fold(marked(last), |all, word| all | marked(word))
+        == 0
 }
 
 fn escaped(text: &str, kept: u8) -> Cow<'_, str> {
-    if is_plain(text.as_bytes()) {
+    if is_plain(text.as_bytes()) || is_plain_but(text.as_bytes(), kept) {
         return Cow::Borrowed(text);
     }
     let ends_a_line =
@@ -305,6 +327,24 @@ mod tests {
                     super::visible(&ascii).contains(c),
                     !(c.is_control() && c != '\t')
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_control_character_is_shown_beside_line_breaks_wherever_it_stands() {
+        for c in (0..0x200).filter_map(char::from_u32) {
+            for before in 0..17 {
+                for breaks in ["\n", "\n\n", "\na\n"] {
+                    let text = format!("{}{breaks}{c}{breaks}aaaaaaaa\n", "a".repeat(before));
+                    let is_hidden = c.is_control() && c != '\t' && c != '\n';
+                    let hidden = format!("\\x{:02X}", u32::from(c));
+                    let is_line_end = c == '\r';
+                    let shown = super::visible_lines(&text);
+                    let is_shown = shown.contains(&hidden);
+                    assert_eq!(is_shown, is_hidden && !is_line_end, "{text:?}");
+                    assert_eq!(shown == text, !is_shown, "{text:?}");
+                }
             }
         }
     }
