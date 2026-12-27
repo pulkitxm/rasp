@@ -440,6 +440,10 @@ impl Project<'_> {
             }
         }
         if !linted.failed.is_empty() {
+            note(
+                "unused Terraform outputs and modules were not searched, because a folder was not linted"
+                    .to_owned(),
+            );
             return Ok(());
         }
         match within(NAME, limits, || self.whole.unused(&outlines)) {

@@ -551,6 +551,11 @@ fn a_crash_while_unused_modules_are_searched_leaves_the_other_findings() {
     let output = project.rasp(&arguments, &format!("{engine}={}", project.name()));
     assert_left_out(&output, engine, "the project folder");
     assert_eq!(findings(&json(&output)), whole);
+    std::fs::create_dir_all(project.path("two")).unwrap();
+    std::fs::write(project.path("two/main.tf"), LOCALS).unwrap();
+    let output = project.rasp(&["lint", "."], "tflint=two");
+    assert_left_out(&output, "tflint", "two");
+    assert_eq!(times(&output, "were not searched"), 1, "{}", text(&output));
 }
 
 #[test]
