@@ -251,11 +251,17 @@ fn a_walk_ends_when_only_some_of_its_threads_can_start() {
         ("locales/en.json", b"{ \"a\": \"A\", \"b\": \"B\" }\n"),
         ("locales/de.json", b"{ \"a\": \"A\" }\n"),
     ]);
-    for args in [["deadcode"].as_slice(), &["i18n", "check"], &["loc"]] {
+    for args in [
+        ["deadcode"].as_slice(),
+        &["i18n", "check"],
+        &["loc"],
+        &["deadcode", "--fix", "--allow-remove-files"],
+    ] {
         let whole = rasp(&project, args);
         assert_ne!(whole.code, Some(crate::run::STUCK_CODE), "{whole:?}");
         for quarters in 2..16 {
             let limit = format!("ulimit -v {}", quarters * (1 << 18));
+            project.write("extra.js", "export const extra = 1;\n");
             let mut command = project.command(args, Some(&limit));
             let ran = run(command.env("RUST_MIN_STACK", (1 << 28).to_string()));
             assert_ne!(ran.code, Some(crate::run::STUCK_CODE), "{limit}: {ran:?}");
