@@ -72,7 +72,7 @@ const OXFMT_FILES: &[&str] = &[
     "oxfmt.config.mts",
 ];
 
-const MOST_LISTED: usize = 512;
+const MOST_LISTED: usize = 64;
 
 const FIRST_LETTERS: [u8; 4] = *b".bop";
 
