@@ -532,7 +532,8 @@ pub(super) fn digest(path: &Path) -> std::io::Result<String> {
             }
             bytes
         }
-        Err(_) => rasp_write::read(path)?,
+        Err(_) if path.symlink_metadata()?.is_file() => rasp_write::read(path)?,
+        Err(_) => b"not a regular file\0".to_vec(),
     };
     let run = if can_run(path) { "+x" } else { "" };
     let digest = hex(&Sha256::digest(&bytes)) + run;
