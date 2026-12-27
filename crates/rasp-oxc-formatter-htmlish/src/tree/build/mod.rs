@@ -26,6 +26,7 @@ impl<'a> Tree<'a> {
         sensitivity: WhitespaceSensitivity,
         variant: HtmlishVariant,
         standalone: bool,
+        names_ignore_case: bool,
         compress_html: AstroCompressHtml,
         tailwind: Option<&[String]>,
     ) -> Self {
@@ -36,7 +37,13 @@ impl<'a> Tree<'a> {
         let mut builder = Builder {
             tree: Self {
                 allocator,
-                rules: DialectRules::new(variant, root.sfc, standalone, compress_html),
+                rules: DialectRules::new(
+                    variant,
+                    root.sfc,
+                    standalone,
+                    names_ignore_case,
+                    compress_html,
+                ),
                 root,
                 source,
                 facts,

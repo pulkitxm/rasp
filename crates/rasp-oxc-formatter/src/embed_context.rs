@@ -55,6 +55,8 @@ pub struct HtmlInJsTemplate {
     /// The backticks hug the content (no whitespace on both ends, whitespace sensitivity not `ignore`):
     /// the child indents its content when more than one node prints at the root.
     pub indent_multiple_roots: bool,
+    /// The names in the template are attributes of HTML, which know no case, and not the properties that `htm` makes of them.
+    pub names_ignore_case: bool,
 }
 
 impl HtmlInJsTemplate {

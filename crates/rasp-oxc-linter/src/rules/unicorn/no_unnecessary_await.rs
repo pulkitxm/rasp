@@ -58,10 +58,10 @@ impl Rule for NoUnnecessaryAwait {
             if !not_promise(&expr.argument) {
                 return;
             }
-            if is_fixable(expr, ctx.nodes()) {
+            if still_waits(&expr.argument) && is_fixable(expr, ctx.nodes()) {
                 ctx.diagnostic_with_fix(
                     no_unnecessary_await_diagnostic(Span::sized(expr.span.start, 5)),
-                    |fixer| fixer.replace_with(expr, &expr.argument),
+                    |fixer| fixer.replace_with(expr, expr.argument.without_parentheses()),
                 );
             } else {
                 ctx.diagnostic(no_unnecessary_await_diagnostic(Span::sized(expr.span.start, 5)));
@@ -93,6 +93,10 @@ fn not_promise(expr: &Expression) -> bool {
         Expression::ParenthesizedExpression(expr) => not_promise(&expr.expression),
         _ => false,
     }
+}
+
+fn still_waits(argument: &Expression) -> bool {
+    matches!(argument.without_parentheses(), Expression::AwaitExpression(_))
 }
 
 fn is_fixable(expr: &AwaitExpression, nodes: &AstNodes<'_>) -> bool {
@@ -181,18 +185,21 @@ fn test() {
     ];
 
     let fix = vec![
-        ("await []", "[]"),
-        ("await (a == b)", "(a == b)"),
-        ("+await -1", "+-1"),
-        ("-await +1", "-+1"),
+        ("await await foo", "await foo"),
+        ("await (await foo)", "await foo"),
+        ("await 0", "await 0"),
+        ("await []", "await []"),
+        ("await (a == b)", "await (a == b)"),
+        ("+await -1", "+await -1"),
+        ("-await +1", "-await +1"),
         ("await function() {}", "await function() {}"), // no autofix
         ("await class {}", "await class {}"),           // no autofix
         ("+await +1", "+await +1"),                     // no autofix
         ("-await -1", "-await -1"),                     // no autofix
         ("+await ++a", "+await ++a"), // no autofix: `+++a` would be a syntax error
         ("-await --a", "-await --a"), // no autofix: `---a` would be a syntax error
-        ("+await --a", "+--a"),       // safe: `+--a` parses as `+(--a)`
-        ("-await ++a", "-++a"),       // safe: `-++a` parses as `-(++a)`
+        ("+await --a", "+await --a"),
+        ("-await ++a", "-await ++a"),
     ];
 
     Tester::new(NoUnnecessaryAwait::NAME, NoUnnecessaryAwait::PLUGIN, pass, fail)

@@ -457,6 +457,72 @@ fn a_path_of_the_config_writes_nothing_outside_of_the_project() {
         assert_eq!(fs::read_dir(&project.outside).unwrap().count(), 1);
         assert_eq!(fs::read_to_string(&catalog).unwrap(), "{}\n");
     }
+    let project = Project::new(&[("dist/index.html", page)]);
+    let alias = project.outside.with_file_name("alias");
+    symlink(&project.root, &alias).unwrap();
+    let config = audit(&format!("output = {:?}", alias.join("reports")));
+    fs::write(project.root.join("rasp.toml"), config).unwrap();
+    let output = project.rasp(&run);
+    let text = said(&output);
+    assert!(!text.contains("leads out of the project"), "{text}");
+    assert!(project.root.join("reports").is_dir(), "{text}");
+}
+
+#[test]
+fn a_glossary_outside_of_the_project_reaches_no_agent() {
+    let project = Project::new(&[
+        ("messages/en.json", "{\n  \"save\": \"Save\"\n}\n"),
+        ("messages/fr.json", "{}\n"),
+        ("terms/words.txt", "Save = keepsake\n"),
+        ("site/messages/en.json", "{\n  \"save\": \"Save\"\n}\n"),
+        ("site/messages/fr.json", "{}\n"),
+    ]);
+    let secret = project.outside.join("secret.txt");
+    fs::write(&secret, "Save = topsecret\n").unwrap();
+    let alias = project.outside.with_file_name("alias");
+    symlink(&project.root, &alias).unwrap();
+    symlink(&secret, project.root.join("file.txt")).unwrap();
+    symlink(&project.outside, project.root.join("folder")).unwrap();
+    symlink("file.txt", project.root.join("chain.txt")).unwrap();
+    symlink("terms/words.txt", project.root.join("inside.txt")).unwrap();
+    let ask = |folder: &str, named: &str| {
+        let config = format!("[i18n.translate]\nglossary-file = {named:?}\n");
+        let folder = project.root.join(folder);
+        fs::write(folder.join("rasp.toml"), config).unwrap();
+        let mut command = project.command(&["i18n", "translate", "--print-prompt"]);
+        command.current_dir(folder).output().unwrap()
+    };
+    for named in [
+        "../outside/secret.txt",
+        secret.to_str().unwrap(),
+        "file.txt",
+        "chain.txt",
+        "folder/secret.txt",
+        "folder/../outside/secret.txt",
+        "../outside/missing.txt",
+    ] {
+        let output = ask("", named);
+        let text = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{named}: {text}");
+        assert!(
+            text.contains("[i18n.translate] glossary-file") && text.contains("leads out of"),
+            "{named}: {text}"
+        );
+        assert!(!text.contains("topsecret"), "{named}: {text}");
+    }
+    let by_alias = alias.join("terms/words.txt");
+    for (folder, named) in [
+        ("", "terms/words.txt"),
+        ("", "inside.txt"),
+        ("", "terms/../terms/words.txt"),
+        ("", by_alias.to_str().unwrap()),
+        ("site", "../terms/words.txt"),
+    ] {
+        let output = ask(folder, named);
+        let text = said(&output);
+        assert_eq!(output.status.code(), Some(0), "{named}: {text}");
+        assert!(text.contains("- Save: keepsake"), "{named}: {text}");
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -537,7 +603,11 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
         ),
         (
             &format!("b{title}.md"),
-            &format!("adress teh {title} teh  \n"),
+            &format!(
+                "{0} {1} {title} {1}  \n",
+                ["adre", "ss"].concat(),
+                ["te", "h"].concat()
+            ),
         ),
         (
             &format!("c{title}.json"),
@@ -704,6 +774,29 @@ fn an_imported_workflow_sends_nothing_to_the_terminal() {
         assert!(!text.contains('\u{1b}'), "{args:?}: {text:?}");
         assert!(text.contains("\\x1B[2J"), "{args:?}: {text}");
         assert!(!text.contains("\\x0D"), "{args:?}: {text}");
+    }
+}
+
+#[test]
+fn the_name_of_a_file_that_is_left_alone_sends_nothing_to_the_terminal() {
+    let pointer = format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 5\n",
+        "0".repeat(64)
+    );
+    let project = Project::new(&[
+        ("pointer\u{1b}[2J.ts", &pointer),
+        ("made\u{1b}[2J.py", "# @generated\nimport os\n"),
+    ]);
+    project.git(&["add", "-A"]);
+    for (args, reason) in [
+        (&["check", "--staged"][..], "Git LFS pointers"),
+        (&["fmt", "--staged"], "Git LFS pointers"),
+        (&["lint", "--fix", "."], "because they are generated"),
+    ] {
+        let text = said(&project.rasp(args));
+        assert!(text.contains(reason), "{args:?}: {text:?}");
+        assert!(!text.contains('\u{1b}'), "{args:?}: {text:?}");
+        assert!(text.contains("\\x1B[2J."), "{args:?}: {text:?}");
     }
 }
 

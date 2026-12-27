@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod first_look;
 mod random;
 #[cfg(unix)]
 #[path = "../support/running.rs"]
@@ -244,13 +246,19 @@ fn fixes_and_formatting_do_not_start_another_run() {
     project.write("b.py", "import os\nx   =  1   \n");
     let formatted = "var a = \"x\";\nexport { a };\n";
     let files = [("a.js", formatted), ("b.py", "x = 1\n")];
-    let summaries = after_it_reads(&project, &mut watch, &files);
-    let most = if cfg!(target_os = "linux") { 6 } else { 9 };
+    for (name, wanted) in files {
+        until_it_reads(&project, &mut watch, name, wanted);
+    }
+    watch.pass_over_what_came();
+    let already_at_work = ["a run", "a job"].len();
+    let caused_by_the_last_writes = files.len() * ["a run", "a job"].len();
+    let most = already_at_work + caused_by_the_last_writes;
+    let is_over = watch.is_quiet_after(most, SILENCE * 2);
+    assert!(is_over, "{}", watch.seen.join("\n"));
+    let last = watch.seen.last().unwrap();
     assert!(
-        (1..=most).contains(&summaries.len()),
-        "{} runs\n{}",
-        summaries.len(),
-        watch.seen.join("\n")
+        last.contains(" 0 new") && last.contains(" 1 remaining"),
+        "{last}"
     );
     assert_eq!(project.read("a.js"), formatted);
     assert_eq!(project.read("b.py"), "x = 1\n");

@@ -40,28 +40,53 @@ pub fn stay_in_the_project(path: &Path) -> io::Result<()> {
 }
 
 pub fn refuse_outside(root: &Path, named: &str, setting: &str) -> io::Result<()> {
-    let root = std::fs::canonicalize(root)?;
-    let mut path = PathBuf::new();
-    for part in root.join(named).components() {
-        match part {
-            Component::ParentDir => _ = path.pop(),
-            _ => path.push(part),
-        }
-    }
-    let project = project_of(&root).unwrap_or_else(|| root.clone());
-    let project = if root.starts_with(&project) {
-        project
-    } else {
-        root
-    };
-    if path.starts_with(&project) || settled(&path).starts_with(&project) {
+    let Some(project) = left_by(root, named)? else {
         return Ok(());
-    }
+    };
     Err(io::Error::other(format!(
         "{setting} = \"{}\" in the config leads out of the project at {}, where rasp writes nothing; name a path in the project, or give this path on the command line",
         named.escape_debug(),
         project.display()
     )))
+}
+
+pub fn refuse_to_read_outside(root: &Path, named: &str, setting: &str) -> io::Result<()> {
+    let Some(project) = left_by(root, named)? else {
+        return Ok(());
+    };
+    Err(io::Error::other(format!(
+        "{setting} = \"{}\" in the config leads out of the project at {}, and rasp does not read it there; put the file in the project",
+        named.escape_debug(),
+        project.display()
+    )))
+}
+
+fn left_by(root: &Path, named: &str) -> io::Result<Option<PathBuf>> {
+    let root = std::fs::canonicalize(root)?;
+    let place = place_of(&root.join(named));
+    let project = project_of(&root)
+        .filter(|project| root.starts_with(project))
+        .unwrap_or(root);
+    Ok((!place.starts_with(&project)).then_some(project))
+}
+
+fn place_of(path: &Path) -> PathBuf {
+    let mut place = PathBuf::new();
+    for part in path.components() {
+        if part == Component::ParentDir {
+            _ = place.pop();
+            continue;
+        }
+        place.push(part);
+        if is_link(&place) {
+            place = end_of(&place);
+        }
+    }
+    let real = place.ancestors().find_map(|dir| {
+        let real = std::fs::canonicalize(dir).ok()?;
+        Some(real.join(place.strip_prefix(dir).ok()?))
+    });
+    real.unwrap_or(place)
 }
 
 fn followed_to(path: &Path) -> Option<WayOut> {

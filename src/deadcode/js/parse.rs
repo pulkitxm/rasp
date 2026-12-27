@@ -68,7 +68,8 @@ pub(crate) struct Export {
     pub(crate) pos: u32,
     pub(crate) members: Vec<Member>,
     pub(crate) public: bool,
-    pub(crate) fix: Option<(u32, u32)>,
+    pub(crate) fix: Vec<(u32, u32)>,
+    pub(crate) list: Option<(u32, u32)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -115,7 +116,15 @@ pub(crate) struct Input {
     pub(crate) text: String,
     pub(crate) in_files: bool,
     pub(crate) entry: bool,
+    pub(crate) role: Role,
     pub(crate) no_source: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Role {
+    Pages,
+    Setup,
+    Other,
 }
 
 #[derive(Debug, Default)]
@@ -129,6 +138,8 @@ pub(crate) struct Module {
     pub(crate) exports: Vec<Export>,
     pub(crate) reexports: Vec<ReExport>,
     pub(crate) strings: Vec<String>,
+    pub(crate) augmented: Vec<String>,
+    pub(crate) commands: Vec<String>,
     pub(crate) inputs: Vec<Input>,
     pub(crate) folders: Vec<String>,
     pub(crate) patterns: Vec<String>,
@@ -568,6 +579,33 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
     })
 }
 
+pub(crate) fn has_module_syntax(path: &Path, source: &str) -> bool {
+    if blocks::code(path, source).is_some() {
+        return true;
+    }
+    let allocator = Allocator::default();
+    let ret = Parser::new(&allocator, source, source_type(path)).parse();
+    let mut statements = ret.program.body.iter();
+    statements.any(Statement::is_module_declaration)
+}
+
+fn environments(source: &str) -> Vec<String> {
+    static NAMED: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"@(?:jest|vitest)-environment\s+([\w@./-]+)").ok()
+    });
+    if !source.contains("-environment ") {
+        return Vec::new();
+    }
+    let named = NAMED.iter().flat_map(|named| named.captures_iter(source));
+    named
+        .filter_map(|found| found.get(1))
+        .flat_map(|name| {
+            let name = name.as_str();
+            [name.to_owned(), format!("jest-environment-{name}")]
+        })
+        .collect()
+}
+
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     let Code {
         text: source,
@@ -608,6 +646,9 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         imports: Vec::new(),
         globs: Vec::new(),
         strings: Vec::new(),
+        augmented: Vec::new(),
+        commands: Vec::new(),
+        elements: BTreeSet::new(),
         inputs: Vec::new(),
         folders: Vec::new(),
         joined: false,
@@ -636,11 +677,18 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     }
     module.urls = collector.urls;
     module.strings = collector.strings;
+    module.augmented = collector.augmented;
+    module.augmented.extend(environments(raw));
+    for export in &mut module.exports {
+        let name = export.local.as_ref();
+        export.public |= name.is_some_and(|name| collector.elements.contains(name));
+    }
+    module.commands = collector.commands;
     module.inputs = collector.inputs;
     module.folders = collector.folders;
     if path
         .extension()
-        .is_some_and(|ext| ext == "svelte" || ext == "mdx")
+        .is_some_and(|ext| ext == "astro" || ext == "svelte" || ext == "mdx")
     {
         module.exports.clear();
     }
@@ -1140,6 +1188,12 @@ fn binding_for(local: &str, imported: String, uses: &HashMap<&str, Usage>) -> Bi
     }
 }
 
+fn keyword_range(source: &str, start: u32) -> Option<(u32, u32)> {
+    let rest = source.get(start as usize..)?.strip_prefix("export")?;
+    let end = source.len() - rest.trim_ascii_start().len();
+    Some((start, u32::try_from(end).ok()?))
+}
+
 #[expect(clippy::too_many_lines, reason = "one pass over the module items")]
 fn declarations(
     program: &Program<'_>,
@@ -1153,6 +1207,12 @@ fn declarations(
     let mut push = |module: &mut Module, export: Export| {
         if seen.insert(export.name.clone()) {
             module.exports.push(export);
+        } else if let Some(known) = module
+            .exports
+            .iter_mut()
+            .find(|e| e.name == export.name && e.list.is_none() && export.list.is_none())
+        {
+            known.fix.extend(export.fix);
         }
     };
     for statement in &program.body {
@@ -1199,8 +1259,10 @@ fn declarations(
             }
             Statement::ExportDeclaration(export) => {
                 let public = has_public_tag(program, source, export.span.start);
-                let fix = Some((export.span.start, export.declaration.span().start));
-                for (name, pos, kind, members) in declaration_exports(&export.declaration) {
+                let names = declaration_exports(&export.declaration);
+                let keyword = keyword_range(source, export.span.start);
+                let fix: Vec<_> = keyword.filter(|_| names.len() == 1).into_iter().collect();
+                for (name, pos, kind, members) in names {
                     push(
                         module,
                         Export {
@@ -1210,7 +1272,8 @@ fn declarations(
                             pos,
                             members,
                             public,
-                            fix,
+                            fix: fix.clone(),
+                            list: None,
                         },
                     );
                 }
@@ -1259,7 +1322,8 @@ fn declarations(
                             pos: specifier.exported.span().start,
                             members,
                             public,
-                            fix: Some((specifier.span.start, specifier.span.end)),
+                            fix: vec![(specifier.span.start, specifier.span.end)],
+                            list: Some((export.span.start, export.span.end)),
                         },
                     );
                 }
@@ -1359,7 +1423,8 @@ fn declarations(
                         pos,
                         members,
                         public,
-                        fix: None,
+                        fix: Vec::new(),
+                        list: None,
                     },
                 );
             }
@@ -1379,7 +1444,8 @@ fn declarations(
                             pos: id.span.start,
                             members,
                             public: true,
-                            fix: None,
+                            fix: Vec::new(),
+                            list: None,
                         },
                     );
                 }
@@ -1408,7 +1474,8 @@ fn declarations(
                             pos,
                             members: Vec::new(),
                             public: false,
-                            fix: None,
+                            fix: Vec::new(),
+                            list: None,
                         },
                     );
                 }
@@ -1470,6 +1537,9 @@ struct Collector<'a> {
     imports: Vec<Import>,
     globs: Vec<ImportGlob>,
     strings: Vec<String>,
+    augmented: Vec<String>,
+    commands: Vec<String>,
+    elements: BTreeSet<String>,
     inputs: Vec<Input>,
     folders: Vec<String>,
     joined: bool,
@@ -1576,6 +1646,21 @@ const ENTRY_KEYS: &[&str] = &[
 ];
 
 const ENTRY_MAPS: &[&str] = &["entry", "entries", "entryPoints", "input"];
+
+const PAGE_KEYS: &[&str] = &["dirs", "pagesDir", "routesFolder"];
+
+fn role(keys: &[String]) -> Role {
+    let has = |names: &[&str]| keys.iter().any(|key| names.contains(&key.as_str()));
+    if has(SETUP_KEYS) {
+        Role::Setup
+    } else if has(PAGE_KEYS) {
+        Role::Pages
+    } else {
+        Role::Other
+    }
+}
+
+const SETUP_KEYS: &[&str] = &["globalSetup", "setupFiles", "setupFilesAfterEnv"];
 
 const TEST_RUNNERS: &[&str] = &["test", "benchmark", "typecheck"];
 
@@ -1766,6 +1851,7 @@ impl<'a> Collector<'a> {
             self.inputs.push(Input {
                 text: value.to_owned(),
                 in_files: self.keys.iter().any(|key| key == "files"),
+                role: role(&self.keys),
                 entry,
                 no_source: self.place == Place::Key
                     || self.place == Place::NoSource && !entry
@@ -1782,6 +1868,9 @@ impl<'a> Collector<'a> {
     fn visit_call(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
         let before = self.place;
         self.visit_expression(&call.callee);
+        if let Some(types) = &call.type_arguments {
+            self.visit_ts_type_parameter_instantiation(types);
+        }
         let name = called_name(&call.callee);
         let builds = starts_at_mix(&call.callee);
         for (index, argument) in call.arguments.iter().enumerate() {
@@ -1960,6 +2049,42 @@ impl<'a> Visit<'a> for Collector<'a> {
         walk::walk_variable_declarator(self, it);
     }
 
+    fn visit_class(&mut self, it: &oxc_ast::ast::Class<'a>) {
+        if let Some(id) = &it.id
+            && it.decorators.iter().any(|decorator| {
+                matches!(&decorator.expression, Expression::CallExpression(call)
+                    if call.callee.is_specific_id("customElement"))
+            })
+        {
+            _ = self.elements.insert(id.name.as_str().to_owned());
+        }
+        walk::walk_class(self, it);
+    }
+
+    fn visit_ts_external_module_declaration(
+        &mut self,
+        it: &oxc_ast::ast::TSExternalModuleDeclaration<'a>,
+    ) {
+        self.augmented.push(text(it.id.value));
+        walk::walk_ts_external_module_declaration(self, it);
+    }
+
+    fn visit_tagged_template_expression(
+        &mut self,
+        it: &oxc_ast::ast::TaggedTemplateExpression<'a>,
+    ) {
+        let tag = match &it.tag {
+            Expression::CallExpression(call) => &call.callee,
+            tag => tag,
+        };
+        if tag.is_specific_id("$") || tag.is_specific_id("$sync") {
+            let parts = it.quasi.quasis.iter();
+            let parts: Vec<String> = parts.filter_map(|q| q.value.cooked.map(text)).collect();
+            self.commands.push(parts.join("$UNKNOWN"));
+        }
+        walk::walk_tagged_template_expression(self, it);
+    }
+
     fn visit_import_expression(&mut self, it: &oxc_ast::ast::ImportExpression<'a>) {
         if let Some((specifier, pos)) = literal_specifier(&it.source) {
             self.side_effect(specifier, pos, true);
@@ -1991,6 +2116,13 @@ impl<'a> Visit<'a> for Collector<'a> {
 
     fn visit_call_expression(&mut self, it: &oxc_ast::ast::CallExpression<'a>) {
         self.globs.extend(import_glob(it));
+        if let Expression::StaticMemberExpression(member) = &it.callee
+            && member.object.is_specific_id("customElements")
+            && member.property.name == "define"
+            && let Some(Argument::Identifier(id)) = it.arguments.get(1)
+        {
+            _ = self.elements.insert(id.name.as_str().to_owned());
+        }
         let reads = self.reads;
         if self.collect_strings {
             self.read_stream(it);
@@ -2012,7 +2144,7 @@ impl<'a> Visit<'a> for Collector<'a> {
                 let mock = matches!(property, "requireActual" | "importActual")
                     && (object.is_specific_id("vi") || object.is_specific_id("jest"));
                 if resolve || mock {
-                    self.side_effect(specifier, pos, mock);
+                    self.side_effect(specifier, pos, true);
                 }
             }
         }
@@ -2143,6 +2275,18 @@ impl<'a> Visit<'a> for Collector<'a> {
             let value = text(it.value);
             self.input(&value);
             self.strings.push(value);
+        }
+    }
+
+    fn visit_binary_expression(&mut self, it: &oxc_ast::ast::BinaryExpression<'a>) {
+        let path = (self.collect_strings && !self.joined && is_config_folder(&it.left))
+            .then(|| named_path(&it.right, &Texts::new()))
+            .flatten();
+        if let Some(path) = path {
+            self.input(path.trim_start_matches('/'));
+            self.strings.push(path);
+        } else {
+            walk::walk_binary_expression(self, it);
         }
     }
 

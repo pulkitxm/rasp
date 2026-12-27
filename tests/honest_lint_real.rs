@@ -35,7 +35,12 @@ impl Project {
     }
 
     fn rasp(&self, args: &[&str]) -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_rasp"))
+        self.command(args).output().unwrap()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
             .args(args)
             .current_dir(&self.root)
             .env("RASP_CACHE_DIR", self.cache.path().join("rasp"))
@@ -43,9 +48,8 @@ impl Project {
             .env("CARGO_HOME", self.cache.path().join("cargo"))
             .env_remove("CARGO_TARGET_DIR")
             .env_remove("RUSTC_WRAPPER")
-            .env_remove("GITHUB_ACTIONS")
-            .output()
-            .unwrap()
+            .env_remove("GITHUB_ACTIONS");
+        command
     }
 
     fn lint(&self, paths: &[&str]) -> Ran {
@@ -1891,4 +1895,60 @@ fn an_error_in_the_same_package_is_named_and_its_own_file_counts_as_checked() {
             ran.text
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_clippy_that_ends_well_and_compiled_nothing_is_a_failure() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", "pub fn one() -> i32 {\n    return 1;\n}\n"),
+    ]);
+    let cargo = project.cache.path().join("cargo-that-does-nothing");
+    let foreign = r#"{"reason":"compiler-artifact","package_id":"registry+https://example.com#a@1.0.0","target":{"kind":["lib"],"name":"a","src_path":"/a/src/lib.rs"},"profile":{"test":false},"filenames":["/a/liba.rmeta"],"features":[]}"#;
+    let finished = r#"{"reason":"build-finished","success":true}"#;
+    for said in [finished.to_owned(), format!("{foreign}\n{finished}")] {
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in clippy) echo '{said}';; *) exec cargo \"$@\";; esac\n"
+        );
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let output = project
+            .command(&["lint"])
+            .env("RASP_CARGO", &cargo)
+            .output()
+            .unwrap();
+        let told = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{told}");
+        assert!(
+            told.contains("clippy could not lint Cargo.toml: it compiled nothing"),
+            "{told}"
+        );
+    }
+}
+
+#[test]
+fn a_program_that_waits_for_a_feature_is_not_called_clean() {
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nx = []\n\n[[bin]]\nname = \"demo\"\npath = \"src/main.rs\"\nrequired-features = [\"x\"]\n",
+        ),
+        (
+            "src/main.rs",
+            "fn one() -> i32 {\n    return 1;\n}\n\nfn main() {\n    println!(\"{}\", one());\n}\n",
+        ),
+    ]);
+    let ran = project.lint(&[]);
+    let left = (
+        "src/main.rs".to_owned(),
+        "not compiled by any target of its package here".to_owned(),
+    );
+    assert_eq!(ran.skipped, [left], "{}", ran.text);
+    assert_eq!(ran.code, Some(0), "{}", ran.text);
 }

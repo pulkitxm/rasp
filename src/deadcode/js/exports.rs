@@ -17,6 +17,7 @@ fn deep(target: &str) -> String {
 pub(super) struct Layout {
     out: Option<String>,
     source: Option<String>,
+    dir: PathBuf,
 }
 
 impl Layout {
@@ -25,12 +26,19 @@ impl Layout {
         Self {
             out,
             source: source.flatten(),
+            dir: dir.to_path_buf(),
         }
     }
 
     pub(super) fn source_of(&self, target: &str) -> Option<String> {
-        let source = self.source.as_deref()?;
-        let rest = self.compiled(target)?;
+        let mut source = self.source.as_deref()?;
+        let mut rest = self.compiled(target)?;
+        if Path::new(source).is_absolute() {
+            let inside = self.dir.strip_prefix(source).ok()?.to_str()?;
+            rest = rest.strip_prefix(&inside.replace('\\', "/"))?;
+            rest = rest.strip_prefix('/')?;
+            source = "";
+        }
         Some(
             format!("{source}/{rest}")
                 .trim_start_matches('/')
@@ -41,8 +49,11 @@ impl Layout {
     fn compiled<'t>(&self, target: &'t str) -> Option<&'t str> {
         target
             .trim_start_matches("./")
-            .strip_prefix(self.out.as_deref()?)?
-            .strip_prefix('/')
+            .strip_prefix(self.out.as_deref()?)
+            .and_then(|rest| match self.out.as_deref() {
+                Some("") => self.source.is_some().then_some(rest),
+                _ => rest.strip_prefix('/'),
+            })
     }
 }
 
@@ -163,6 +174,7 @@ mod tests {
         let layout = Layout {
             out: out.map(str::to_owned),
             source: None,
+            dir: PathBuf::new(),
         };
         let files: Vec<_> = names
             .iter()

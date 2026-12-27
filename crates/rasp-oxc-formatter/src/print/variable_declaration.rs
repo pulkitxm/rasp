@@ -72,15 +72,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Variab
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let length = self.len();
 
-        let is_parent_for_loop = matches!(
-            self.grand_parent(),
-            AstNodes::ForStatement(_) | AstNodes::ForInStatement(_) | AstNodes::ForOfStatement(_)
+        let is_in_for_head = matches!(
+            self.parent(),
+            AstNodes::VariableDeclaration(declaration) if is_for_head_declaration(declaration)
         );
 
         let has_any_initializer = self.iter().any(|declarator| declarator.init().is_some());
 
         let format_separator = format_with(|f| {
-            if !is_parent_for_loop && has_any_initializer {
+            if !is_in_for_head && has_any_initializer {
                 write!(f, hard_line_break());
             } else {
                 write!(f, soft_line_break_or_space());
