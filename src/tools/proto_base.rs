@@ -13,7 +13,7 @@ use crate::child::Limits;
 use crate::engine::relative;
 use crate::hooks::git;
 
-const CONFIGS: [&str; 3] = ["buf.yaml", "buf.work.yaml", "buf.mod"];
+const CONFIGS: [&str; 4] = ["buf.yaml", "buf.work.yaml", "buf.work", "buf.mod"];
 const MAX_SUBMODULES: usize = 1000;
 const MAX_LINK: usize = 4096;
 const LINK: &str = "120000";
@@ -139,7 +139,15 @@ fn commit(top: &Path, reference: &str, repository: Repository) -> Result<String>
 
 pub(super) fn state(place: &Path, against: &str, repository: Repository) -> Result<String> {
     if !names_a_folder(against) {
-        return commit(&repository.top(place)?, against, repository);
+        let top = repository.top(place)?;
+        let mut state = commit(&top, against, repository)?;
+        let left_out = left_out(&top, "", repository)?;
+        let protos: BTreeSet<&String> = left_out.iter().filter(|path| is_proto(path)).collect();
+        for path in protos {
+            state.push('\n');
+            state.push_str(path);
+        }
+        return Ok(state);
     }
     let mut hasher = Sha256::new();
     for (path, file) in wanted_files(&place.join(against))? {
@@ -161,10 +169,14 @@ fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     let mut files = Vec::new();
     for entry in ignore::WalkBuilder::new(folder)
         .standard_filters(false)
+        .follow_links(true)
         .filter_entry(|entry| entry.file_name() != ".git")
         .build()
     {
-        let entry = entry?;
+        let entry = match entry {
+            Err(error) if leads_nowhere(&error) => continue,
+            entry => entry?,
+        };
         let path = relative(folder, entry.path());
         if is_wanted(&path) && entry.path().is_file() {
             files.push((path, entry.into_path()));
@@ -172,6 +184,20 @@ fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     }
     files.sort();
     Ok(files)
+}
+
+fn leads_nowhere(error: &ignore::Error) -> bool {
+    match error {
+        ignore::Error::Loop { .. } => true,
+        ignore::Error::WithDepth { err, .. } => leads_nowhere(err),
+        ignore::Error::WithPath { path, err } => {
+            path.is_symlink()
+                && err
+                    .io_error()
+                    .is_some_and(|error| error.kind() != io::ErrorKind::PermissionDenied)
+        }
+        _ => false,
+    }
 }
 
 fn is_wanted(path: &str) -> bool {
@@ -263,7 +289,13 @@ impl Base {
     pub(super) fn read(place: &Path, against: &str, repository: Repository) -> Result<Self> {
         let mut base = Self::default();
         if names_a_folder(against) {
-            for (path, file) in wanted_files(&place.join(against))? {
+            let folder = place.join(against);
+            if let Ok(folder) = folder.canonicalize()
+                && place.canonicalize().is_ok_and(|place| place == folder)
+            {
+                bail!("it is the folder itself. Name a commit or a folder with the older files");
+            }
+            for (path, file) in wanted_files(&folder)? {
                 base.add(path, content(&file)?);
             }
             base.compare(place, &HashSet::new());

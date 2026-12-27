@@ -1,5 +1,7 @@
 use std::time::{Duration, Instant};
 
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+
 use rasp_kotlin::{Config, Failure, Limit, Limits, Loader, lint};
 
 fn config(limits: Limits) -> Config {
@@ -8,15 +10,39 @@ fn config(limits: Limits) -> Config {
     config
 }
 
-fn in_time<T>(work: impl Fn() -> Result<T, Failure>) -> Result<T, Failure> {
-    let mut done = work();
-    for _ in 0..4 {
-        if !matches!(&done, Err(failure) if failure.limit == Some(Limit::Time)) {
-            break;
+const MOST_WORK: Duration = Duration::from_secs(20);
+const LONGEST_WAIT: Duration = Duration::from_secs(300);
+
+fn work_so_far() -> Result<Duration, String> {
+    let own = sysinfo::get_current_pid()?;
+    let mut system = System::new();
+    _ = system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[own]),
+        true,
+        ProcessRefreshKind::nothing().without_tasks().with_cpu(),
+    );
+    let own = system
+        .process(own)
+        .ok_or("the process does not see itself")?;
+    Ok(Duration::from_millis(own.accumulated_cpu_time()))
+}
+
+fn with_little_work<T>(work: impl Fn(&Config) -> Result<T, Failure>) -> Result<T, String> {
+    let config = config(Limits {
+        time: Some(LONGEST_WAIT),
+        memory: None,
+    });
+    let mut needed = Vec::new();
+    for _ in 0..3 {
+        let before = work_so_far()?;
+        let done = work(&config).map_err(|failure| failure.message)?;
+        let work = work_so_far()?.saturating_sub(before);
+        if work < MOST_WORK {
+            return Ok(done);
         }
-        done = work();
+        needed.push(work);
     }
-    done
+    Err(format!("too much work: {needed:?}"))
 }
 
 #[test]
@@ -34,17 +60,14 @@ fn a_file_that_takes_too_long_is_stopped() {
 
 #[test]
 fn a_file_full_of_comments_takes_no_longer_than_one_without() {
-    let most = config(Limits {
-        time: Some(Duration::from_secs(20)),
-        memory: None,
-    });
     let between = format!("@A\n{}private val x = 1\n", "// c\n".repeat(64_000));
-    in_time(|| lint(&between, "A.kt", &most).1.map_or(Ok(()), Err)).unwrap();
+    with_little_work(|config| lint(&between, "A.kt", config).1.map_or(Ok(()), Err)).unwrap();
     let behind = format!(
         "fun f() {{\n{}}}\n\nval  y = 1\n",
         "    g() // c\n".repeat(16_000)
     );
-    let formatted = in_time(|| rasp_kotlin::format(&behind, "A.kt", &most)).unwrap();
+    let formatted =
+        with_little_work(|config| rasp_kotlin::format(&behind, "A.kt", config)).unwrap();
     assert!(formatted.ends_with("val y = 1\n"));
 }
 
@@ -293,12 +316,9 @@ fn a_changed_config_is_read_again() {
 fn nested_function_types_are_read_once() {
     let nested = format!("val a: {}Int{} = b\n", "(".repeat(60), ") -> A".repeat(60));
     let many = format!("val a: {}Int{} = b\n", "(".repeat(12), ") -> A".repeat(12)).repeat(100);
-    let most = config(Limits {
-        time: Some(Duration::from_secs(20)),
-        memory: None,
-    });
     for source in [nested, many] {
-        let formatted = in_time(|| rasp_kotlin::format(&source, "a.kts", &most)).unwrap();
+        let formatted =
+            with_little_work(|config| rasp_kotlin::format(&source, "a.kts", config)).unwrap();
         assert_eq!(
             formatted.matches("-> A").count(),
             source.matches("-> A").count()

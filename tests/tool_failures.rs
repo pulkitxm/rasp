@@ -5,7 +5,7 @@ use serde_json::Value;
 
 const TOOL_ENV: [&str; 5] = [
     "RASP_SHELLCHECK",
-    "RASP_GOOGLE_JAVA_FORMAT",
+    "RASP_RUBOCOP",
     "RASP_OFFLINE",
     "GITHUB_ACTIONS",
     "GITHUB_STEP_SUMMARY",
@@ -219,22 +219,32 @@ fn lint_ends_with_the_incomplete_line_after_other_engines() {
 }
 
 #[test]
-fn fmt_names_the_formatter_that_could_not_be_installed() {
-    let dir = project(&[("Deploy.java", "class  Deploy {}\n")]);
-    let (stdout, _) = offline(dir.path(), &["fmt", "--check", "Deploy.java"]);
-    assert!(
-        stdout.contains(
-            "✗ 0 files need formatting, 1 file could not be formatted because google-java-format could not be installed"
+fn fmt_names_the_formatter_that_is_not_installed() {
+    let dir = project(&[
+        (".rubocop.yml", "require: rubocop-unknown-gem\n"),
+        ("deploy.rb", "a  =  1\n"),
+    ]);
+    for (args, summary) in [
+        (
+            &["fmt", "--check", "deploy.rb"][..],
+            "✗ 0 files need formatting",
         ),
-        "{stdout}"
-    );
-    let (stdout, _) = offline(dir.path(), &["fmt", "Deploy.java"]);
-    assert!(
-        stdout.contains(
-            "✗ formatted 0 files, 1 file could not be formatted because google-java-format could not be installed"
-        ),
-        "{stdout}"
-    );
+        (&["fmt", "deploy.rb"], "✗ formatted 0 files"),
+    ] {
+        let output = rasp(dir.path(), args, &[("RASP_OFFLINE", "1"), ("PATH", "")]);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
+        assert!(
+            stdout.contains(&format!("{summary}, 1 file could not be formatted")),
+            "{stdout}"
+        );
+        assert!(
+            format!("{stdout}{stderr}")
+                .contains("Install RuboCop and what the configuration asks for"),
+            "{stdout}{stderr}"
+        );
+    }
 }
 
 #[test]

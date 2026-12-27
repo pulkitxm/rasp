@@ -32,6 +32,7 @@ impl ProtobufLint {
 }
 
 pub(super) const NAME: &str = "buf";
+pub(super) const LINTER: &str = "buf lint";
 const BUF: Official = Official {
     name: NAME,
     env: "RASP_BUF",
@@ -92,7 +93,11 @@ pub(super) fn has_build_file(root: &Path, file: &Path) -> bool {
     file.ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
-        .any(|dir| BUILD_FILES.iter().any(|name| dir.join(name).is_file()))
+        .any(|dir| {
+            BUILD_FILES
+                .iter()
+                .any(|name| rasp_write::is_there(&dir.join(name)))
+        })
 }
 
 fn source_folder(root: &Path, roots: &Roots, file: &Path) -> PathBuf {
@@ -183,7 +188,105 @@ impl Project<'_> {
     }
 }
 
+fn project_of(file: &Path) -> Option<PathBuf> {
+    let folders = || file.ancestors().skip(1);
+    let is_project = |dir: &&Path| {
+        let mut names = crate::config::FILE_NAMES.iter().chain(&[".git"]);
+        names.any(|name| dir.join(name).exists())
+    };
+    let is_configured = |dir: &&Path| {
+        let mut names = ["buf.work.yaml", "buf.yaml"].iter();
+        names.any(|name| dir.join(name).is_file())
+    };
+    let project = folders().find(is_project);
+    let project = project.or_else(|| folders().filter(is_configured).last());
+    project.map(Path::to_path_buf)
+}
+
+fn above_package(file: &Path) -> Option<PathBuf> {
+    let text = std::fs::read(file).unwrap_or_default();
+    let source = super::proto_names::read(&String::from_utf8_lossy(&text));
+    let dir = file.parent()?;
+    let above = source.package().and_then(|package| {
+        let parts: PathBuf = package.split('.').collect();
+        dir.ends_with(&parts)
+            .then(|| dir.ancestors().nth(parts.components().count()))?
+    });
+    Some(above.unwrap_or(dir).to_path_buf())
+}
+
+fn links_to(root: &Path, files: &HashSet<&PathBuf>) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    let mut links: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    for path in super::walk(&[root.to_path_buf()]) {
+        if path.to_str().is_some_and(is_proto)
+            && path.is_symlink()
+            && let Ok(real) = dunce::canonicalize(&path)
+            && files.contains(&real)
+        {
+            links.entry(real).or_default().push(path);
+        }
+    }
+    links
+}
+
+fn by_home(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    let (outside, inside): (Vec<&PathBuf>, Vec<&PathBuf>) = files
+        .iter()
+        .partition(|file| Path::new(&crate::engine::relative(root, file)).is_absolute());
+    let mut inside: Vec<PathBuf> = inside.into_iter().cloned().collect();
+    let mut homes: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    let mut loose: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    let mut links = if outside.is_empty() {
+        BTreeMap::new()
+    } else {
+        links_to(root, &outside.iter().copied().collect())
+    };
+    for file in outside {
+        if let Some(links) = links.remove(file) {
+            inside.extend(links);
+            continue;
+        }
+        let (group, home) = project_of(file).map_or_else(
+            || (&mut loose, above_package(file)),
+            |home| (&mut homes, Some(home)),
+        );
+        let home = home.unwrap_or_else(|| root.to_path_buf());
+        group.entry(home).or_default().push(file.clone());
+    }
+    if !inside.is_empty() {
+        homes.entry(root.to_path_buf()).or_default().extend(inside);
+    }
+    let mut top: Option<PathBuf> = None;
+    for (home, files) in loose {
+        let home = top.filter(|top| home.starts_with(top)).unwrap_or(home);
+        homes.entry(home.clone()).or_default().extend(files);
+        top = Some(home);
+    }
+    homes
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
+    let mut linted = Linted::default();
+    for (home, files) in by_home(root, files) {
+        let mut more = lint_in(&home, &files, options)?;
+        if home != root {
+            let found = more.found.iter_mut().map(|found| &mut found.path);
+            let failed = more.failed.iter_mut().map(|failure| &mut failure.path);
+            let skipped = more.skipped.iter_mut().map(|skipped| &mut skipped.path);
+            for path in found.chain(failed).chain(skipped).chain(&mut more.unlinted) {
+                let whole = path == WHOLE;
+                *path = crate::engine::relative(root, &home.join(if whole { "" } else { &**path }));
+            }
+        }
+        linted.found.extend(more.found);
+        linted.failed.extend(more.failed);
+        linted.skipped.extend(more.skipped);
+        linted.unlinted.extend(more.unlinted);
+    }
+    Ok(linted)
+}
+
+fn lint_in(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
     let roots = Roots::new(root);
     let modules = match within(NAME, Limits::per_file(1), || modules(root, &roots, files)) {
         Ok(modules) => modules,
@@ -246,7 +349,8 @@ pub(super) fn shown<'m>(
             roots.push(module.dir.clone());
         }
     }
-    super::walk(&roots)
+    super::every_file(&roots)
+        .into_iter()
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
@@ -466,10 +570,12 @@ impl Run {
     }
 }
 
+const WHOLE: &str = "the project";
+
 pub(super) fn shown_folder(root: &Path, dir: &Path) -> String {
     let folder = crate::engine::relative(root, dir);
     if folder.is_empty() {
-        "the project".to_owned()
+        WHOLE.to_owned()
     } else {
         folder
     }
@@ -505,6 +611,13 @@ fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>
     let input = if folder.is_empty() { "." } else { &folder };
     let folder = shown_folder(root, &module.dir);
     let mut run = Run::default();
+    let Some(_working) = rasp_crash::working(LINTER, &module.dir) else {
+        rasp_crash::tell(LINTER, &module.dir);
+        let reason = rasp_crash::left_out(LINTER, &module.dir).unwrap_or_default();
+        run.linted.unlinted.extend(wanted.iter().cloned());
+        run.linted.failed.push(unread(folder, reason));
+        return run;
+    };
     let disk = visible(root, &project.shown);
     let mut report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
         Ok(Ok(report)) => report,

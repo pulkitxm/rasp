@@ -184,8 +184,11 @@ pub(super) fn missing(root: &Path) -> Option<String> {
 }
 
 fn shown(root: &Path, named: &str) -> String {
-    let here = root.to_string_lossy();
-    let shown = named.strip_prefix(here.as_ref()).unwrap_or(named);
+    let path = dunce::simplified(Path::new(named));
+    let shown = path.strip_prefix(dunce::simplified(root)).map_or_else(
+        |_| named.to_owned(),
+        |inside| inside.to_string_lossy().replace('\\', "/"),
+    );
     let shown = shown.trim_start_matches(['/', '\\']);
     shown.strip_prefix("./").unwrap_or(shown).to_owned()
 }
@@ -197,9 +200,12 @@ pub(super) struct PassedOver {
 
 pub(super) fn passed_over(root: &Path) -> Option<PassedOver> {
     let used = maven(root)?.config;
+    let is_used = |config: String| {
+        dunce::simplified(Path::new(&config)) == dunce::simplified(Path::new(&used))
+    };
     let names: BTreeSet<String> = super::build_options::checkstyle_locations(root)
         .into_iter()
-        .filter(|name| checks(root, name).as_ref() != Some(&used))
+        .filter(|name| !checks(root, name).is_some_and(is_used))
         .map(|name| shown(root, &name))
         .collect();
     let used = shown(root, &used);

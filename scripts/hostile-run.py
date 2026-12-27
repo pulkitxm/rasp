@@ -21,7 +21,6 @@ FILES = {
     "src/run.sh": "#!/bin/sh\necho   $1\n",
     "d é/ü.py": "y=2\n",
 }
-JAVA = "echo 'class  A {}' > A.java; rasp fmt; code=$?; rm A.java; exit $code"
 FILL = "dd if=/dev/zero of=fill bs=1024 2>/dev/null; sync;"
 FULL = f"cp -r /project/. /small && cd /small && {FILL} rasp fmt; code=$?; rm fill; cp -r . /after; exit $code"
 
@@ -38,12 +37,12 @@ class Case:
 
 
 CASES = (
-    Case("no network, fmt", JAVA, (2,), tools=False, says="not be installed"),
+    Case("no network, fmt", "rasp fmt", (0,), tools=False),
     Case("no network, lint", "rasp lint", (2,), tools=False, says="not be installed"),
     Case("no network, tools installed", "rasp fmt", (0,)),
     Case(
         "a proxy that does not answer",
-        JAVA,
+        "rasp lint",
         (2,),
         ("--env", "HTTPS_PROXY=http://127.0.0.1:9"),
         tools=False,

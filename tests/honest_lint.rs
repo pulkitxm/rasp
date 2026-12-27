@@ -257,13 +257,19 @@ fn skipped_files_are_counted_next_to_python_findings() {
 
 #[test]
 fn php_with_other_bytes_keeps_its_findings() {
-    let project = Project::new(&[("a.php", b"<?php\n# c\n$a = \"\xe9\";\n")]);
-    let ran = project.lint(None);
-    assert!(
-        ran.rules().contains(&"mago/no-hash-comment"),
-        "{}",
-        ran.text
-    );
+    for text in [
+        &b"<?php\n# c\n$a = \"\xe9\";\n"[..],
+        b"<?php\n# c\n$a = \"\0\x01\xe9\";\n",
+    ] {
+        let project = Project::new(&[("a.php", text)]);
+        let ran = project.lint(None);
+        assert!(
+            ran.rules().contains(&"mago/no-hash-comment"),
+            "{}",
+            ran.text
+        );
+        assert_eq!(ran.skipped(), [("", ""); 0], "{}", ran.text);
+    }
 }
 
 #[test]
@@ -339,8 +345,29 @@ fn a_format_in_the_hadolint_config_does_not_hide_its_findings() {
 type Files = &'static [(&'static str, &'static str)];
 
 const LINTERS: [(&str, &str, Files); 13] = [
-    ("JAVA", "ktlint", &[("a.kt", "val a = 1\n")]),
-    ("JAVA", "checkstyle", &[("A.java", "class A {}\n")]),
+    (
+        "JAVA",
+        "checkstyle",
+        &[
+            ("A.java", "class A {}\n"),
+            (
+                "checkstyle.xml",
+                "<module name=\"Checker\"><module name=\"com.example.Own\"/></module>\n",
+            ),
+        ],
+    ),
+    (
+        "JAVA",
+        "pmd",
+        &[
+            ("A.java", "class A {}\n"),
+            ("rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
+            (
+                "pmd.xml",
+                "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>Own</description><rule name=\"Own\" language=\"java\" message=\"Own\" class=\"net.sourceforge.pmd.lang.rule.xpath.XPathRule\"><properties><property name=\"xpath\"><value>//ForStatement</value></property></properties></rule></ruleset>\n",
+            ),
+        ],
+    ),
     (
         "SHELLCHECK",
         "shellcheck",
@@ -428,7 +455,13 @@ fn a_linter_that_gives_no_answer_never_means_no_problems() {
                 .map(|(path, text)| (*path, text.as_bytes()))
                 .collect();
             if what == "no end" {
-                files.push(("rasp.toml", b"[limits]\ntimeout = 1\n"));
+                files.retain(|(path, _)| *path != "rasp.toml");
+                let limited: &[u8] = if name == "pmd" {
+                    b"[limits]\ntimeout = 1\n[lint.java]\nengine = \"pmd\"\n"
+                } else {
+                    b"[limits]\ntimeout = 1\n"
+                };
+                files.push(("rasp.toml", limited));
             }
             let project = Project::new(&files);
             let body = if name == "clippy" {
@@ -485,10 +518,7 @@ fn a_file_with_a_nul_byte_is_not_called_another_encoding() {
     ]);
     let ran = project.lint(None);
     let reason = "contains a NUL byte";
-    assert_eq!(
-        ran.skipped(),
-        [("a.md", reason), ("b.swift", reason), ("c.php", reason)]
-    );
+    assert_eq!(ran.skipped(), [("a.md", reason), ("b.swift", reason)]);
     assert!(!ran.text.contains("UTF-8"), "{}", ran.text);
     assert_eq!(ran.code, Some(2), "{}", ran.text);
 }
