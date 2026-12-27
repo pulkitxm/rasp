@@ -571,7 +571,11 @@ pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
 
 pub(crate) fn warn(path: &Path, text: &str) {
     if enter(&WALK, path, &text) {
-        drop(writeln!(rasp_write::stderr().lock(), "warning: {text}"));
+        drop(writeln!(
+            rasp_write::stderr().lock(),
+            "warning: {}",
+            visible_lines(text)
+        ));
     }
 }
 
@@ -598,8 +602,9 @@ fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
     if enter(&WALK, path, reason) && crate::crash::first_time("not walked", path) {
         drop(writeln!(
             rasp_write::stderr().lock(),
-            "warning: {}: {reason}",
-            visible(&shown(path))
+            "warning: {}: {}",
+            visible(&shown(path)),
+            visible_lines(&reason.to_string())
         ));
     }
 }
