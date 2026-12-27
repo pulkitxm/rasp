@@ -44,6 +44,9 @@ mod generate;
 mod github;
 mod glance;
 mod grammars;
+#[cfg(test)]
+#[path = "../tests/support/growth.rs"]
+mod growth;
 mod hooks;
 mod i18n;
 #[cfg(feature = "js")]
@@ -54,6 +57,7 @@ mod kept_spaces;
 mod lang;
 mod left_out;
 mod lenient_json;
+mod lint_formats;
 mod loc;
 mod lsp;
 mod markup;
@@ -68,8 +72,10 @@ mod oxlint;
 mod oxlint;
 mod pipeline;
 mod plain;
+mod preview;
 mod process_tree;
 mod progress;
+mod project_code;
 mod prose;
 #[cfg(feature = "python")]
 mod python;
@@ -92,6 +98,7 @@ mod style;
 mod survey;
 mod timings;
 mod tools;
+mod variables;
 mod watch;
 mod workspaces;
 mod write;
@@ -176,7 +183,8 @@ fn run() -> ExitCode {
         }
         Err(error) => {
             let mut err = rasp_write::stderr().lock();
-            drop(writeln!(err, "rasp: {error:#}"));
+            let error = format!("{error:#}");
+            drop(writeln!(err, "rasp: {}", style::visible_lines(&error)));
             drop(err);
             with_unread(ExitCode::from(2), true)
         }

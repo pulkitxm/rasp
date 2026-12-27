@@ -27,7 +27,7 @@ pub(crate) use crate::jvm_package::is_jvm_package;
 use crate::keep::Change;
 use crate::lang::Lang;
 use crate::lsp::details::Detail;
-use crate::rules::{self, CATALOG, FileCtx, Options};
+use crate::rules::{self, CATALOG, CUSTOM, FileCtx, Options};
 use crate::skipped::Skipped;
 use crate::tools::FixFailure;
 use crate::write::Linked;
@@ -318,11 +318,22 @@ impl Outcome {
             .collect::<BTreeSet<_>>()
             .len()
     }
+
+    pub(crate) const fn add_fixed(&mut self, files: usize, told: rasp_write::Tally) {
+        let is_counted = told.files >= files && (self.fixes_applied > 0 || self.files_fixed == 0);
+        self.files_fixed += files;
+        self.fixes_applied = if is_counted {
+            self.fixes_applied + told.problems
+        } else {
+            0
+        };
+    }
 }
 
 #[derive(Debug)]
 struct CustomCompiled {
     id: String,
+    reported: String,
     regex: Regex,
     message: String,
     files: Option<GlobSet>,
@@ -397,10 +408,16 @@ impl Plan {
         let custom = config
             .custom
             .iter()
-            .filter(|c| rule_filter.is_empty() || rule_filter.contains(&c.id))
+            .filter(|c| {
+                rule_filter.is_empty()
+                    || rule_filter
+                        .iter()
+                        .any(|rule| rules::names_custom(rule, &c.id))
+            })
             .map(|c| {
                 Ok(CustomCompiled {
                     id: c.id.clone(),
+                    reported: format!("{CUSTOM}{}", c.id),
                     regex: Regex::new(&c.pattern)?,
                     message: c.message.clone(),
                     files: if c.files.is_empty() {
@@ -409,7 +426,7 @@ impl Plan {
                         Some(config::globset(&c.files)?)
                     },
                     level: config
-                        .setting(&c.id)
+                        .custom_setting(&c.id)
                         .and_then(RuleSetting::level)
                         .unwrap_or(c.level),
                     replace: c.replace.clone(),
@@ -655,6 +672,19 @@ impl FilePlan<'_> {
             .unwrap_or(base)
     }
 
+    fn custom_level(&self, custom: &CustomCompiled) -> Severity {
+        self.overrides
+            .iter()
+            .rev()
+            .find_map(|(_, o)| {
+                o.rules
+                    .get(&custom.reported)
+                    .or_else(|| o.rules.get(&custom.id))
+            })
+            .copied()
+            .unwrap_or(custom.level)
+    }
+
     fn level(&self, rule: &str) -> Severity {
         let base = self.plan.levels.get(rule).copied();
         self.overridden(rule, base.unwrap_or(Severity::Off))
@@ -872,6 +902,7 @@ fn is_ignored_below(top: &Path, file: &Path) -> bool {
             .flatten()
             .map(|name| dir.join(name))
         })
+        .filter(|rules| rules.is_file())
         .any(|rules| {
             ignore::gitignore::Gitignore::new(rules)
                 .0
@@ -1228,7 +1259,7 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
     {
         return rel.to_owned();
     }
-    let rel = below(root, path).unwrap_or(path);
+    let rel = below(root, path).unwrap_or_else(|| dunce::simplified(path));
     let text = rel.to_string_lossy();
     if std::path::MAIN_SEPARATOR == '/' {
         text.into_owned()
@@ -1774,6 +1805,19 @@ pub(crate) struct Planned<'a> {
     pub(crate) results: ResultCache,
 }
 
+fn refuse_rules_of_others(rule_filter: &[String], custom: &[&str]) -> Result<()> {
+    let runs = |rule: &String| {
+        rules::meta(rule).is_some() || custom.iter().any(|id| rules::names_custom(rule, id))
+    };
+    if let Some(rule) = rule_filter.first()
+        && !rule_filter.iter().any(runs)
+    {
+        let owner = if rule == "typos" { "spell" } else { "lint" };
+        anyhow::bail!("`rasp check` does not run rule `{rule}`; `rasp {owner}` reports it");
+    }
+    Ok(())
+}
+
 pub(crate) fn scopes<'a>(
     request: &Request<'_>,
     groups: &'a [Group],
@@ -1787,6 +1831,9 @@ pub(crate) fn scopes<'a>(
         .flat_map(|home| home.config.custom.iter().map(|custom| custom.id.as_str()))
         .collect();
     rules::check_ids(&request.rule_filter, "", &custom_ids)?;
+    if tool == "check" {
+        refuse_rules_of_others(&request.rule_filter, &custom_ids)?;
+    }
     groups
         .iter()
         .map(|group| {
@@ -1977,8 +2024,6 @@ fn examined<'a>(scopes: &'a [Planned<'_>]) -> impl Iterator<Item = &'a Path> {
 }
 
 type Hit = (String, Severity, Finding);
-
-const CUSTOM: &str = "custom/";
 
 struct Held {
     fixed: FileResult,
@@ -2440,7 +2485,7 @@ impl FilePlan<'_> {
                 },
                 |set| !set.is_match(rel),
             );
-            !is_skipped && self.overridden(&custom.id, custom.level) != Severity::Off
+            !is_skipped && self.custom_level(custom) != Severity::Off
         })
     }
 
@@ -2450,7 +2495,7 @@ impl FilePlan<'_> {
         rel: &str,
         text: &'t str,
     ) -> Vec<Hit> {
-        let level = self.overridden(&custom.id, custom.level);
+        let level = self.custom_level(custom);
         let found = custom.regex.find_iter(text).map(move |found| {
             let mut finding = Finding::new(found.start(), found.end(), custom.message.clone());
             if let Some(replace) = &custom.replace {
@@ -2460,7 +2505,7 @@ impl FilePlan<'_> {
                     .into_owned();
                 finding = finding.with_fix(replacement);
             }
-            (format!("{CUSTOM}{}", custom.id), level, finding)
+            (custom.reported.clone(), level, finding)
         });
         self.guarded(rel, text, found.collect())
     }
@@ -2561,6 +2606,89 @@ struct Suppressed<'a> {
 
 const LONGEST_RULE: usize = 128;
 
+const COMMENT_ENDS: [&str; 17] = [
+    "*/", "-->", "--%>", "%>", "%}", "#}", "}}", "--]]", "]]", "*)", "-}", "|#", "#>", "=#", "*@",
+    "*#", "*}",
+];
+
+const ENCLOSING_ENDS: [char; 7] = ['"', '\'', '`', ')', ']', '}', '>'];
+
+fn belongs_to_a_name(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn starts_a_reason(word: &str) -> bool {
+    word.strip_prefix("--")
+        .is_some_and(|rest| !rest.starts_with(belongs_to_a_name))
+}
+
+struct Word<'a> {
+    text: &'a str,
+    comment_end: usize,
+    enclosing_end: usize,
+    name: usize,
+}
+
+impl<'a> Word<'a> {
+    const fn new(text: &'a str) -> Self {
+        let none = text.len();
+        Self {
+            text,
+            comment_end: none,
+            enclosing_end: none,
+            name: none,
+        }
+    }
+
+    fn look_from(&mut self, start: usize, known: usize) {
+        let longest = COMMENT_ENDS.iter().map(|end| end.len()).max();
+        let bytes = self.text.as_bytes();
+        let near = (known + longest.unwrap_or_default().saturating_sub(1)).min(bytes.len());
+        let ends = bytes.get(start..near).unwrap_or_default();
+        let end = COMMENT_ENDS
+            .iter()
+            .filter_map(|end| memchr::memmem::find(ends, end.as_bytes()))
+            .min();
+        let before = self.text.get(start..known).unwrap_or_default();
+        self.comment_end = end.map_or(self.comment_end, |at| start + at);
+        self.enclosing_end = before
+            .find(ENCLOSING_ENDS)
+            .map_or(self.enclosing_end, |at| start + at);
+        self.name = before
+            .find(belongs_to_a_name)
+            .map_or(self.name, |at| start + at);
+    }
+
+    fn named_from(&self, start: usize) -> Named<'a> {
+        let word = self.text.get(start..).unwrap_or_default();
+        if starts_a_reason(word) {
+            return Named {
+                forms: [None; 3],
+                is_everything: true,
+                is_last: true,
+            };
+        }
+        let to = |end: usize| self.text.get(start..end).unwrap_or_default();
+        let (name, shown) = (
+            to(self.enclosing_end.min(self.comment_end)),
+            to(self.comment_end),
+        );
+        let names_a_rule = !name.is_empty() && name != "\\";
+        let form = |form: &'a str, before: &str| (names_a_rule && form != before).then_some(form);
+        Named {
+            forms: [form(name, ""), form(shown, name), form(word, shown)],
+            is_everything: !names_a_rule && (!name.is_empty() || self.name >= self.comment_end),
+            is_last: shown != word || word.starts_with("--"),
+        }
+    }
+}
+
+struct Named<'a> {
+    forms: [Option<&'a str>; 3],
+    is_everything: bool,
+    is_last: bool,
+}
+
 fn suppressions<'a>(text: &'a str, index: &LineIndex) -> Suppressions<'a> {
     let mut found = Suppressions::default();
     let markers: Vec<usize> =
@@ -2590,70 +2718,75 @@ fn line_suppressions<'a>(
     number: usize,
     found: &mut Suppressions<'a>,
 ) {
-    let ends_list = |word: &str| ["--", "*/", "-->"].iter().any(|end| word.starts_with(end));
-    let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '/';
     let mut markers = markers.rev().peekable();
-    let mut rules: Vec<(usize, &'a str)> = Vec::new();
+    let mut after: Vec<(usize, &'a str)> = Vec::new();
+    let mut is_everything_after = true;
     let mut added = [0; 2];
-    let mut named_rules = 0;
+    let mut named_after = 0;
     let mut left = Some(line);
     while let Some(part) = left {
-        let (before, word) = part
+        let (before, text) = part
             .rsplit_once(|c: char| c.is_whitespace() || c == ',')
             .map_or((None, part), |(before, word)| (Some(before), word));
         left = before;
-        let word_end = part.len();
-        let word_start = word_end - word.len();
-        let rule_start = word
-            .rfind(|c: char| !allowed(c))
-            .map_or(word_start, |at| word_start + at + 1);
+        let word_start = part.len() - text.len();
+        let mut word = Word::new(text);
+        let mut known = text.len();
         while let Some(marker) = markers.next_if(|marker| *marker >= word_start) {
-            let named = line.get(marker + IGNORE.len()..word_end).unwrap_or("");
-            let (next, named) = named
+            let tail = line.get(marker + IGNORE.len()..part.len()).unwrap_or("");
+            let (next, tail) = tail
                 .strip_prefix(NEXT_LINE)
-                .map_or((false, named), |rest| (true, rest));
+                .map_or((false, tail), |rest| (true, rest));
+            let start = text.len() - tail.strip_prefix(':').unwrap_or(tail).len();
+            word.look_from(start, known);
+            known = start;
+            let named = word.named_from(start);
             let suppressed = found.lines.entry(number + usize::from(next)).or_default();
-            if ends_list(named) {
-                suppressed.every_rule = true;
+            suppressed.every_rule |= named.is_everything && (named.is_last || is_everything_after);
+            for form in named.forms.into_iter().flatten() {
+                if can_be_a_rule(form) {
+                    _ = suppressed.rules.insert(form);
+                }
+                if is_rule_name(form) {
+                    let start = line_start + word_start + start;
+                    found.names.push(start..start + form.len());
+                }
+            }
+            if named.is_last {
                 continue;
             }
-            let is_rule = !named.is_empty() && word_end - named.len() >= rule_start;
-            if is_rule && can_be_a_rule(named) {
-                _ = suppressed.rules.insert(named);
-            }
-            if is_rule && is_rule_name(named) {
-                let end = line_start + word_end;
-                found.names.push(end - named.len()..end);
-            }
-            suppressed.every_rule |= !is_rule && rules.is_empty();
             for added in added.iter_mut().skip(usize::from(next)).take(1) {
-                let new = rules.iter().skip(*added);
+                let new = after.iter().skip(*added);
                 suppressed.rules.extend(new.map(|(_, rule)| *rule));
-                *added = rules.len();
+                *added = after.len();
             }
-            let new = rules.iter().skip(named_rules);
+            let new = after.iter().skip(named_after);
             let new = new.filter(|(_, rule)| is_rule_name(rule));
             found
                 .names
                 .extend(new.map(|(start, rule)| *start..start + rule.len()));
-            named_rules = rules.len();
+            named_after = after.len();
         }
-        if ends_list(word) {
-            rules.clear();
+        word.look_from(0, known);
+        let named = word.named_from(0);
+        if named.is_last {
+            after.clear();
+            is_everything_after = true;
             added = [0; 2];
-            named_rules = 0;
-        } else if !word.is_empty() && rule_start == word_start {
-            rules.push((line_start + word_start, word));
+            named_after = 0;
         }
+        is_everything_after &= named.is_everything;
+        let forms = named.forms.into_iter().flatten();
+        after.extend(forms.map(|form| (line_start + word_start, form)));
     }
 }
 
 fn can_be_a_rule(named: &str) -> bool {
-    named.len() <= LONGEST_RULE || named.starts_with("custom/") && !named.contains(IGNORE)
+    named.len() <= LONGEST_RULE || named.starts_with(CUSTOM) && !named.contains(IGNORE)
 }
 
 fn is_rule_name(word: &str) -> bool {
-    word.starts_with("custom/") || word.len() <= LONGEST_RULE && rules::meta(word).is_some()
+    word.starts_with(CUSTOM) || word.len() <= LONGEST_RULE && rules::meta(word).is_some()
 }
 
 fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
@@ -2746,8 +2879,29 @@ mod before;
 mod tests {
     use std::path::Path;
 
-    use super::{FixFailure, apply_fixes, collect_files, is_suppressed, settled, suppressions};
+    use super::{
+        FixFailure, Outcome, apply_fixes, collect_files, is_suppressed, settled, suppressions,
+    };
     use crate::diagnostic::{Finding, Severity};
+
+    #[test]
+    fn the_number_of_fixes_is_told_only_when_every_linter_said_it() {
+        let sum = |before: (usize, usize), changed, (files, problems): (usize, usize)| {
+            let mut outcome = Outcome {
+                files_fixed: before.0,
+                fixes_applied: before.1,
+                ..Outcome::default()
+            };
+            outcome.add_fixed(changed, rasp_write::Tally { files, problems });
+            (outcome.files_fixed, outcome.fixes_applied)
+        };
+        assert_eq!(sum((0, 0), 0, (0, 0)), (0, 0));
+        assert_eq!(sum((1, 2), 0, (0, 0)), (1, 2));
+        assert_eq!(sum((1, 2), 2, (2, 4)), (3, 6));
+        assert_eq!(sum((0, 0), 1, (2, 2)), (1, 2));
+        assert_eq!(sum((1, 2), 2, (1, 3)), (3, 0), "one file unsaid");
+        assert_eq!(sum((1, 0), 1, (1, 3)), (2, 0), "the other tools unsaid");
+    }
 
     #[test]
     fn an_absolute_path_is_the_one_of_the_standard_library() {
@@ -2922,24 +3076,20 @@ mod tests {
 
     #[test]
     fn many_findings_on_one_long_line_take_little_time() {
-        let text = "let word = 1; ".repeat(60_000);
-        let found = (0..50_000)
-            .map(|at| {
-                (
-                    "typos".to_owned(),
-                    Severity::Error,
-                    Finding::new(16 * at, 16 * at + 3, String::new()),
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        let diagnostics = super::to_diagnostics("a.js", &text, found);
-        assert_eq!(diagnostics.len(), 50_000);
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(10),
-            "{:?}",
-            started.elapsed()
-        );
+        let text = |count: usize| (count, "let word = 1; ".repeat(2 * count));
+        crate::growth::in_a_straight_line("findings", 50_000, text, |(count, text)| {
+            let found = (0..*count)
+                .map(|at| {
+                    (
+                        "typos".to_owned(),
+                        Severity::Error,
+                        Finding::new(16 * at, 16 * at + 3, String::new()),
+                    )
+                })
+                .collect();
+            let diagnostics = super::to_diagnostics("a.js", text, found);
+            assert_eq!(diagnostics.len(), *count);
+        });
     }
 
     #[test]
@@ -2990,7 +3140,8 @@ mod tests {
             ("rasp-ignore -- one", all, &[]),
             ("rasp-ignore-- one", all, &[]),
             ("rasp-ignore one\u{a0}two", &["one", "two"], &[]),
-            ("rasp-ignore (one)", all, &[]),
+            ("rasp-ignore (one)", &[], &[]),
+            ("rasp-ignore one)", &["one"], &[]),
             ("rasp-ignore-next-line one", &[], &["one"]),
             ("rasp-ignore-next-line", &[], all),
             (
@@ -3000,7 +3151,7 @@ mod tests {
             ),
             ("rasp-ignore one */ rasp-ignore two", &["one", "two"], &[]),
             ("rasp-ignore */ rasp-ignore two", all, &[]),
-            ("rasp-ignore (rasp-ignore-old )", all, &[]),
+            ("rasp-ignore (rasp-ignore-old )", &[], &[]),
             ("rasp-ignore one (rasp-ignore)", all, &[]),
             ("rasp-ignorerasp-ignore one", &["one"], &[]),
             ("rasp-ignore one\nrasp-ignore two", &["one"], &["two"]),

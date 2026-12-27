@@ -10,9 +10,10 @@ use serde_json::json;
 
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Outcome, ToolFailure};
+use crate::lint_formats;
 use crate::rules;
 use crate::skipped::Skipped;
-use crate::style::{Style, duration, plural, timing};
+use crate::style::{Style, duration, plural, timing, visible, visible_lines};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum Format {
@@ -23,6 +24,16 @@ pub(crate) enum Format {
     Github,
     Junit,
     Gitlab,
+    #[value(skip)]
+    JsonLines,
+    #[value(skip)]
+    Rdjson,
+    #[value(skip)]
+    Azure,
+    #[value(skip)]
+    Agent,
+    #[value(skip)]
+    Checkstyle,
 }
 
 pub(crate) fn render(
@@ -41,7 +52,10 @@ pub(crate) fn render(
         Format::Sarif => sarif(out, outcome, left_out_properties(Path::new(root))),
         Format::Github => {
             github(out, outcome, root)?;
-            pretty(out, outcome, root, Style { color: false })
+            let mut shown = Vec::new();
+            pretty(&mut shown, outcome, root, Style { color: false })?;
+            out.write_all(&crate::audit::report::inert(&shown))?;
+            Ok(())
         }
         Format::Junit => {
             junit(out, outcome)?;
@@ -51,7 +65,24 @@ pub(crate) fn render(
             gitlab(out, outcome)?;
             tell_left_out(root)
         }
+        Format::JsonLines => findings_only(out, outcome, root, lint_formats::json_lines),
+        Format::Rdjson => findings_only(out, outcome, root, lint_formats::rdjson),
+        Format::Azure => findings_only(out, outcome, root, lint_formats::azure),
+        Format::Agent => findings_only(out, outcome, root, lint_formats::agent),
+        Format::Checkstyle => findings_only(out, outcome, root, lint_formats::checkstyle),
     }
+}
+
+fn findings_only(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    root: &str,
+    write: fn(&mut dyn Write, &Outcome) -> Result<()>,
+) -> Result<()> {
+    write(out, outcome)?;
+    out.flush()?;
+    tell_skipped(&outcome.skipped)?;
+    tell_left_out(root)
 }
 
 pub(crate) fn render_quiet(
@@ -66,9 +97,15 @@ pub(crate) fn render_quiet(
             github(out, outcome, root)?;
             counts(out, outcome, Style { color: false })
         }
-        Format::Json | Format::Sarif | Format::Junit | Format::Gitlab => {
-            render(out, format, outcome, root)
-        }
+        Format::Json
+        | Format::Sarif
+        | Format::Junit
+        | Format::Gitlab
+        | Format::JsonLines
+        | Format::Rdjson
+        | Format::Azure
+        | Format::Agent
+        | Format::Checkstyle => render(out, format, outcome, root),
     }
 }
 
@@ -106,8 +143,9 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
             .or_default()
             .push(diagnostic);
     }
+    let bar = style.dim("│");
     for (path, diagnostics) in &by_file {
-        writeln!(out, "{}", style.underline(&style.bold(path)))?;
+        writeln!(out, "{}", style.underline(&style.bold(&visible(path))))?;
         for d in diagnostics {
             let position = format!("{}:{}", d.line, d.column);
             let fix = if d.fixable {
@@ -118,18 +156,19 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
             writeln!(
                 out,
                 "  {:>8}  {}  {}{}  {}",
-                style.dim(&position),
+                style.dimmed(position.into()),
                 severity_word(style, d.severity),
-                d.message,
+                visible_lines(&d.message),
                 fix,
-                style.dim(&d.rule)
+                style.dimmed(visible(&d.rule))
             )?;
             if let Some(source) = d.source.as_deref().filter(|s| !s.trim().is_empty()) {
                 let trimmed = source.trim_start();
                 let before = source.get(..source.len() - trimmed.len()).unwrap_or("");
                 let indent = before.chars().count();
                 let shown = first_chars(trimmed, 100);
-                writeln!(out, "  {:>8}  {}", style.dim("│"), style.dim(shown))?;
+                let shown = style.dimmed(visible(shown));
+                writeln!(out, "  {bar:>8}  {shown}")?;
                 let caret_at = d.column.saturating_sub(1).saturating_sub(indent);
                 let width = if d.end_line == d.line {
                     d.end_column.saturating_sub(d.column).clamp(1, 60)
@@ -139,8 +178,7 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
                 if caret_at < 100 {
                     writeln!(
                         out,
-                        "  {:>8}  {}{}",
-                        style.dim("│"),
+                        "  {bar:>8}  {}{}",
                         " ".repeat(caret_at),
                         style.red(&"^".repeat(width))
                     )?;
@@ -204,14 +242,21 @@ fn left_out_by_the_project(out: &mut dyn Write, skipped: &[Skipped], style: Styl
                 if more == 1 { "is" } else { "are" }
             ),
         };
-        writeln!(out, "{}", style.dim(&format!("{first} {reason}{more}")))?;
+        writeln!(
+            out,
+            "{}",
+            style.dim(&visible_lines(&format!(
+                "{} {reason}{more}",
+                visible(first)
+            )))
+        )?;
     }
     Ok(())
 }
 
 pub(crate) fn left_out(out: &mut dyn Write, root: &str, style: Style) -> Result<()> {
     if let Some(line) = crate::left_out::line(Path::new(root)) {
-        writeln!(out, "{}", style.dim(&line))?;
+        writeln!(out, "{}", style.dim(&visible(&line)))?;
     }
     Ok(())
 }
@@ -284,12 +329,12 @@ fn compact(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         writeln!(
             out,
             "{}:{}:{}: {} [{}] {}",
-            d.path,
+            visible(&d.path),
             d.line,
             d.column,
             d.severity.label(),
-            d.rule,
-            d.message
+            visible(&d.rule),
+            visible_lines(&d.message)
         )?;
     }
     let mut line = format!(
@@ -779,8 +824,12 @@ fn gitlab_failure(failure: &ToolFailure) -> serde_json::Value {
     })
 }
 
-pub(crate) fn gitlab_value(diagnostics: &[Diagnostic]) -> serde_json::Value {
-    serde_json::Value::Array(diagnostics.iter().map(gitlab_item).collect())
+pub(crate) fn gitlab_value(
+    diagnostics: &[Diagnostic],
+    failed: &[ToolFailure],
+) -> serde_json::Value {
+    let found = diagnostics.iter().map(gitlab_item);
+    found.chain(failed.iter().map(gitlab_failure)).collect()
 }
 
 struct Gitlab<'a>(&'a Outcome);
@@ -797,7 +846,7 @@ impl Serialize for Gitlab<'_> {
 
 pub(crate) fn tell_left_out(root: &str) -> Result<()> {
     if let Some(line) = crate::left_out::line(Path::new(root)) {
-        writeln!(std::io::stderr().lock(), "{line}")?;
+        writeln!(std::io::stderr().lock(), "{}", visible(&line))?;
     }
     Ok(())
 }
@@ -859,7 +908,7 @@ pub(crate) fn fmt_report(
                 out,
                 "{} {}  {}",
                 style.dim("needs formatting"),
-                style.bold(&changed.path),
+                style.bold(&visible(&changed.path)),
                 style.dim(reason)
             )?;
             continue;
@@ -869,7 +918,7 @@ pub(crate) fn fmt_report(
             out,
             "{} {}  {} {}",
             style.dim(verb),
-            style.bold(&changed.path),
+            style.bold(&visible(&changed.path)),
             style.green(&format!("+{}", changed.added)),
             style.red(&format!("-{}", changed.removed))
         )?;
@@ -879,8 +928,8 @@ pub(crate) fn fmt_report(
             out,
             "{} {}  {}",
             style.red("failed"),
-            style.bold(&failed.path),
-            style.dim(&failed.message)
+            style.bold(&visible(&failed.path)),
+            style.dim(&visible_lines(&failed.message))
         )?;
     }
     let changed = report.changed.len() + others.changed;

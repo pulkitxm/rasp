@@ -1,6 +1,6 @@
 use oxc_ast::{
     AstKind,
-    ast::{ExportNamedDeclaration, ImportDeclaration, ImportDeclarationSpecifier},
+    ast::{ExportNamedDeclaration, ImportDeclaration, ImportDeclarationSpecifier, Statement},
 };
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_macros::declare_oxc_lint;
@@ -71,6 +71,10 @@ impl Rule for RequireModuleSpecifiers {
             AstKind::ExportNamedDeclaration(export_decl) if export_decl.specifiers.is_empty() => {
                 let span =
                     find_empty_braces_in_export(ctx, export_decl).unwrap_or(export_decl.span);
+                if !is_module_without(node, ctx) {
+                    ctx.diagnostic(require_module_specifiers_diagnostic(span, "export"));
+                    return;
+                }
                 ctx.diagnostic_with_fix(
                     require_module_specifiers_diagnostic(span, "export"),
                     |fixer| fix_export(fixer, export_decl),
@@ -84,6 +88,15 @@ impl Rule for RequireModuleSpecifiers {
             _ => {}
         }
     }
+}
+
+fn is_module_without(export: &AstNode<'_>, ctx: &LintContext<'_>) -> bool {
+    !ctx.source_type().is_typescript_definition()
+        && matches!(ctx.nodes().parent_kind(export.id()), AstKind::Program(_))
+        && ctx.nodes().program().body.iter().any(|statement| match statement {
+            Statement::ExportNamedDeclaration(export) => !export.specifiers.is_empty(),
+            statement => statement.is_module_declaration(),
+        })
 }
 
 /// Finds empty braces `{}` within `span` and returns their span
@@ -207,12 +220,14 @@ fn test() {
     let fix = vec![
         // neither the `,` nor the `from` inside a comment is the real token
         (r#"import /* , */ foo, {} from "foo";"#, r#"import /* , */ foo from "foo";"#),
-        // the comment sits in the removed `, {} ` region, so it goes with it
-        (r#"import foo, {} /* from */ from "foo";"#, r#"import foo from "foo";"#),
+        (r#"import foo, {} /* from */ from "foo";"#, r#"import foo, {} /* from */ from "foo";"#),
         (r#"import foo, {} from "foo";"#, r#"import foo from "foo";"#),
         (r#"import foo,{} from "foo";"#, r#"import foo from "foo";"#),
-        ("export {}", ""),
-        ("export {};", ""),
+        ("import 'foo'; export {}", "import 'foo'; "),
+        ("export const foo = 1; export {};", "export const foo = 1; "),
+        ("export {}", "export {}"),
+        ("export {}; export {};", "export {}; export {};"),
+        ("await foo; export {};", "await foo; export {};"),
     ];
 
     Tester::new(RequireModuleSpecifiers::NAME, RequireModuleSpecifiers::PLUGIN, pass, fail)

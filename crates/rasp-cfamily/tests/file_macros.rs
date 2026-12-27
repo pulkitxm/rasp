@@ -1,4 +1,6 @@
 mod common;
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
 
 use common::{becomes, stays};
 use std::fmt::Write as _;
@@ -284,19 +286,20 @@ fn numbers_of_directives_without_expressions_stay() {
 
 #[test]
 fn a_long_chain_of_macros_is_read_in_one_pass() {
-    let count = 40_000;
-    let mut code = String::new();
-    for index in 0..count {
-        let _ = writeln!(code, "#define A{index} A{}", index + 1);
-    }
-    let _ = write!(code, "#define A{count}\nenum E {{ B A0 }};\n");
-    let strings = typed_arena::Arena::new();
+    let chain = |count: usize| {
+        let mut code = String::new();
+        for index in 0..count {
+            let _ = writeln!(code, "#define A{index} A{}", index + 1);
+        }
+        code + &format!("#define A{count}\nenum E {{ B A0 }};\n")
+    };
     let style = rasp_cfamily::presets::llvm_style(rasp_cfamily::style::LanguageKind::Cpp);
     let lang = rasp_cfamily::kinds::LangOpts::new(&style);
-    let started = std::time::Instant::now();
-    let source = rasp_cfamily::macros::Source::read(&code, lang, &strings);
-    assert!(source.names().ends_a_list("A0"));
-    assert!(started.elapsed().as_secs() < 20);
+    growth::in_a_straight_line("macros", 40_000, chain, |code| {
+        let strings = typed_arena::Arena::new();
+        let source = rasp_cfamily::macros::Source::read(code, lang, &strings);
+        assert!(source.names().ends_a_list("A0"));
+    });
 }
 
 #[test]

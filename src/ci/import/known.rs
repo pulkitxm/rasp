@@ -249,7 +249,6 @@ const LOCAL: &[&str] = &[
     "mkdirp",
     "mktemp",
     "mocha",
-    "modd",
     "mv",
     "mypy",
     "nc",
@@ -435,7 +434,6 @@ const LOCAL: &[&str] = &[
     "wasm-validate",
     "wasm2wat",
     "wat2wasm",
-    "watchexec",
     "wc",
     "webpack",
     "webpack-cli",
@@ -1402,6 +1400,9 @@ fn runs_known_goals(name: &str, words: &[&str]) -> Option<String> {
                     .iter()
                     .any(|token| CHANGE.contains(&token.as_str()) || token == "release")
         }
+        "gradle" if word.starts_with("flyway") || word.contains(":flyway") => {
+            word.ends_with("Info") || word.ends_with("Validate")
+        }
         "gradle" | "sbt" => !changes(word) && !rewrites(word),
         _ => !changes(word),
     };
@@ -1930,6 +1931,31 @@ pub(super) fn wrapped<'a>(name: &str, rest: &'a [String]) -> Option<&'a [String]
         inner = after.get(usize::from(takes_a_value)..).unwrap_or_default();
     }
     (!inner.is_empty()).then_some(inner)
+}
+
+pub(super) fn only_builds_a_release(rest: &[String]) -> bool {
+    const LOCAL: &[&str] = &[
+        "--help",
+        "--snapshot",
+        "--version",
+        "-h",
+        "-v",
+        "build",
+        "check",
+        "completion",
+        "healthcheck",
+        "help",
+        "init",
+        "jsonschema",
+        "man",
+    ];
+    rest.iter().any(|word| LOCAL.contains(&word.as_str()))
+}
+
+pub(super) fn changes_a_package(rest: &[String]) -> bool {
+    let given = verbs("yarn", rest);
+    given.first() == Some(&"npm")
+        && !matches!(given.get(1), None | Some(&("audit" | "info" | "whoami")))
 }
 
 pub(super) fn is_known(name: &str) -> bool {

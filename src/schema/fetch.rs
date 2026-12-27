@@ -146,6 +146,9 @@ pub(crate) fn download_agent(timeouts: &Timeouts) -> ureq::Agent {
 pub(crate) fn download(what: &str, url: &str, limit: u64) -> Result<Vec<u8>> {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     static SILENT: Silent = Mutex::new(BTreeMap::new());
+    if crate::variables::is_offline() {
+        bail!("{what} is not installed and RASP_OFFLINE is set");
+    }
     let agent = AGENT.get_or_init(|| download_agent(&DOWNLOAD));
     download_with(agent, &DOWNLOAD, &SILENT, what, url, limit)
 }
@@ -238,7 +241,8 @@ pub(crate) fn parse_text(text: &str, hint: &str) -> Result<Value> {
         let table: toml::Value = toml::from_str(text)?;
         return Ok(super::zod::toml_to_json(&table));
     }
-    serde_json::from_str(text).or_else(|_| json5::from_str(text).map_err(|e| anyhow!("{e}")))
+    serde_json::from_str(text)
+        .or_else(|_| crate::fmt::depth::json5(text).map_err(|e| anyhow!("{e}")))
 }
 
 impl Fetcher {
@@ -267,7 +271,12 @@ impl Fetcher {
             return Ok(text);
         }
         if self.offline {
-            bail!("{location} is not cached and --offline is set");
+            let by = if crate::variables::is_offline() {
+                crate::variables::OFFLINE
+            } else {
+                "--offline"
+            };
+            bail!("{location} is not cached and {by} is set");
         }
         let text = agent()
             .get(location)

@@ -8,6 +8,7 @@ use rustc_hash::FxHashMap;
 
 use oxc_diagnostics::{DiagnosticSender, DiagnosticService};
 
+use crate::fixer::note_fixed;
 use crate::service::may_fix;
 use crate::{
     AllowWarnDeny, DisableDirectives, FixKind, Fixer, LintService, LintServiceOptions, Linter,
@@ -122,7 +123,10 @@ impl DirectivesStore {
         let written = rasp_write::update_all(&fixes, checked);
         for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
             let messages = match written {
-                Ok(()) => left,
+                Ok(()) => {
+                    note_fixed(&fix.path, &unfixed, &left);
+                    left
+                }
                 Err(error) => {
                     tx_error
                         .send(vec![not_written(&fix.path, &error)])

@@ -48,11 +48,11 @@ pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
 fn is_script_too_deep(script: &[u8], jsx: bool, stack: usize) -> bool {
     let most = levels_on(MAX_NESTING, stack);
     script.len() > most
-        && bytes_between_words(script) > most
+        && bytes_between_words(script) >= most
         && (nesting(script, jsx, stack) > most || has_brackets_for(script, stack))
 }
 
-fn bytes_between_words(text: &[u8]) -> usize {
+pub(crate) fn bytes_between_words(text: &[u8]) -> usize {
     count(text, |byte| {
         1 - u8::from(byte.is_ascii_digit())
             - u8::from((byte | 0x20).is_ascii_lowercase())

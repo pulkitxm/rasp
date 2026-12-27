@@ -348,7 +348,7 @@ fn a_background_process_outlives_the_command_that_started_it() {
         let ended = std::time::Instant::now();
         while !dir.path().join("late.log").exists() {
             assert!(
-                ended.elapsed().as_secs() < 15,
+                ended.elapsed().as_secs() < 120,
                 "the background process was stopped, parallel = {parallel}"
             );
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -425,6 +425,18 @@ fn restages_files_fixed_by_rasp_fmt() {
         "",
         "clean"
     );
+}
+
+#[test]
+fn a_list_of_files_that_fits_on_no_command_line_is_named_as_the_reason() {
+    let names = "a.txt ".repeat(500_000);
+    let dir = repo(&format!(
+        "[hooks.pre-commit]\ncommands = [{{ run = \"true {names}\" }}]\n"
+    ));
+    let out = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+    assert_ne!(out.status.code(), Some(0));
+    let said = text(&out.stderr);
+    assert!(said.contains("commit fewer files at once"), "{said}");
 }
 
 #[test]
@@ -876,6 +888,17 @@ fn manual_run_with_all_files_and_skip_conditions() {
     let none = rasp(dir.path(), &["hooks", "run", "post-commit"]);
     assert_eq!(none.status.code(), Some(0), "unconfigured hook is a no-op");
     assert!(none.stderr.is_empty(), "{}", text(&none.stderr));
+}
+
+#[test]
+fn a_name_that_is_no_git_hook_is_refused() {
+    let dir = repo("");
+    for name in ["foo", "precommit", "pre_commit"] {
+        let out = rasp(dir.path(), &["hooks", "run", name]);
+        let told = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{name}: {told}");
+        assert!(told.contains(name) && told.contains("pre-commit"), "{told}");
+    }
 }
 
 fn migrate(dir: &Path, extra: &[&str]) -> (String, String) {

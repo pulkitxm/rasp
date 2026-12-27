@@ -595,6 +595,13 @@ mod checker {
         diagnostics.sort();
         let mut notes = unlocked(too_big);
         notes.sort();
+        if let Some(rule) = request.rule_filter.first()
+            && !request.rule_filter.iter().any(|rule| rule == RULE)
+        {
+            notes.push(format!(
+                "`rasp spell` does not run rule `{rule}`, so nothing was spell checked"
+            ));
+        }
         let mut skipped = unlocked(left_out);
         let files_checked =
             engine::looked_at(ENGINE, &groups).saturating_sub(skipped.len() + unread.into_inner());

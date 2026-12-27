@@ -19,6 +19,7 @@ use oxc_diagnostics::{DiagnosticSender, DiagnosticService, NamedSource, OxcDiagn
 use oxc_span::{SourceType, Span};
 
 use super::{AllowWarnDeny, ConfigStore, DisableDirectives, ResolvedLinterState, read_to_string};
+use crate::fixer::note_fixed;
 use crate::service::may_fix;
 
 use crate::{
@@ -404,7 +405,10 @@ impl TsGoLintRun {
                     }
                     let fixed_code = &*fix_result.fixed_code;
                     match file_system.write_unless_linked(&path, &source_text, fixed_code) {
-                        Ok(true) => report(&path, fixed_code, fix_result.messages),
+                        Ok(true) => {
+                            note_fixed(&path, &unfixed, &fix_result.messages);
+                            report(&path, fixed_code, fix_result.messages);
+                        }
                         Ok(false) => {
                             fixes.push(rasp_write::Fix::new(path, &*source_text, fixed_code));
                             held.push((unfixed, fix_result.messages));
@@ -419,7 +423,10 @@ impl TsGoLintRun {
                 let written = rasp_write::update_linked(&fixes, checked);
                 for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
                     let (text, messages) = match written {
-                        Ok(()) => (&fix.contents, left),
+                        Ok(()) => {
+                            note_fixed(&fix.path, &unfixed, &left);
+                            (&fix.contents, left)
+                        }
                         Err(error) => {
                             failed(&fix.path, &error);
                             (&fix.read, unfixed)

@@ -77,7 +77,8 @@ enum Done {
 
 pub(crate) fn progress(text: &str) {
     let mut err = std::io::stderr().lock();
-    drop(writeln!(err, "{}", super::report::inert(text)));
+    let line = format!("{text}\n");
+    drop(err.write_all(&super::report::inert(line.as_bytes())));
 }
 
 fn performance(measurement: &Measurement) -> f64 {
