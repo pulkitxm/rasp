@@ -437,8 +437,11 @@ impl Rule for ImportOrderingRule {
         if is_sorted(tree, &imports, &sorted) {
             return Ok(());
         }
+        let ends = |nodes: &[Option<Node>]| (nodes.first().copied(), nodes.last().copied());
+        let actual: Vec<Option<Node>> = imports.iter().copied().map(Some).collect();
+        let moves_an_end = ends(&actual) != ends(&sorted);
         let fix = emitter.emit_unless(
-            self.careful && is_import_near_comment(tree, node),
+            self.careful && moves_an_end && is_import_near_comment(tree, node),
             tree.start(node),
             message,
         );
