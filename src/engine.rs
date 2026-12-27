@@ -2659,11 +2659,6 @@ const COMMENT_ENDS: [&str; 17] = [
 
 const ENCLOSING_ENDS: [char; 7] = ['"', '\'', '`', ')', ']', '}', '>'];
 
-fn before_the_comment_ends(word: &str) -> &str {
-    let end = COMMENT_ENDS.iter().filter_map(|end| word.find(end)).min();
-    end.and_then(|end| word.get(..end)).unwrap_or(word)
-}
-
 fn belongs_to_a_name(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -2677,47 +2672,66 @@ const fn separates(c: char) -> bool {
     c.is_whitespace() || c == ','
 }
 
-struct Named<'t> {
-    words: Vec<(usize, &'t str)>,
+struct Word<'t> {
+    forms: [&'t str; 3],
     is_everything: bool,
     is_ended: bool,
 }
 
-fn named_rules(tail: &str, start: usize) -> Named<'_> {
-    let after_colon = tail.strip_prefix(':').unwrap_or(tail);
-    let mut next = start + tail.len() - after_colon.len();
-    let mut words: Vec<(usize, &str)> = Vec::new();
-    let mut is_everything = true;
-    let mut is_ended = false;
-    for piece in after_colon.split_inclusive(separates) {
-        let at = next;
-        next += piece.len();
-        let word = piece.trim_end_matches(separates);
-        if starts_a_reason(word) {
-            is_ended = true;
-            break;
-        }
-        let shown = before_the_comment_ends(word);
-        let name = shown.split(ENCLOSING_ENDS).next().unwrap_or(shown);
-        if name.is_empty() {
-            is_everything &= !shown.contains(belongs_to_a_name);
-        } else if name != "\\" {
-            is_everything = false;
-            for form in [name, shown, word] {
-                if words.last() != Some(&(at, form)) {
-                    words.push((at, form));
-                }
-            }
-        }
-        if shown != word || word.starts_with("--") {
-            is_ended = true;
-            break;
+struct Ends {
+    from: usize,
+    comment: usize,
+    name: usize,
+    word: usize,
+}
+
+impl Ends {
+    const fn of_a_word(end: usize) -> Self {
+        Self {
+            from: end,
+            comment: end,
+            name: end,
+            word: end,
         }
     }
-    Named {
-        words,
-        is_everything,
-        is_ended,
+
+    fn read<'t>(&mut self, text: &'t str, from: usize) -> Word<'t> {
+        let bytes = text.get(..self.word).unwrap_or(text).as_bytes();
+        let ends_a_comment = |at: &usize| {
+            let rest = bytes.get(*at..).unwrap_or_default();
+            COMMENT_ENDS
+                .iter()
+                .any(|end| rest.starts_with(end.as_bytes()))
+        };
+        let ends_a_name = |at: &usize| {
+            let byte = bytes.get(*at).copied().unwrap_or_default();
+            ENCLOSING_ENDS.contains(&char::from(byte))
+        };
+        self.comment = (from..self.from)
+            .find(ends_a_comment)
+            .unwrap_or(self.comment);
+        self.name = (from..self.from).find(ends_a_name).unwrap_or(self.name);
+        self.from = from;
+        let word = text.get(from..self.word).unwrap_or("");
+        if starts_a_reason(word) {
+            return Word {
+                forms: [""; 3],
+                is_everything: true,
+                is_ended: true,
+            };
+        }
+        let shown = text.get(from..self.comment).unwrap_or("");
+        let name = text.get(from..self.name.min(self.comment)).unwrap_or("");
+        let is_named = !name.is_empty() && name != "\\";
+        Word {
+            forms: if is_named {
+                [name, shown, word]
+            } else {
+                [""; 3]
+            },
+            is_everything: !is_named && !(name.is_empty() && shown.contains(belongs_to_a_name)),
+            is_ended: shown != word || word.starts_with("--"),
+        }
     }
 }
 
@@ -2745,38 +2759,68 @@ fn line_suppressions<'a>(
     line: usize,
     found: &mut Suppressions<'a>,
 ) {
-    let mut words: Vec<(usize, &'a str)> = Vec::new();
+    let mut markers = markers.iter().rev().copied().peekable();
+    let mut rules: Vec<(usize, &'a str)> = Vec::new();
     let mut added = [0; 2];
+    let mut named = 0;
+    let mut is_everything = true;
     let mut end = text.len();
-    for marker in markers.iter().rev() {
-        let part = text.get(marker + IGNORE.len()..end).unwrap_or("");
-        let (next, tail) = part
-            .strip_prefix(NEXT_LINE)
-            .map_or((false, part), |tail| (true, tail));
-        let mut named = named_rules(tail, end - tail.len());
-        let is_cut = end < text.len() && !named.is_ended;
-        if is_cut {
-            let last = end - tail.len() + tail.rfind(separates).map_or(0, |at| at + 1);
-            named.words.retain(|(at, _)| *at < last);
+    while markers.peek().is_some() {
+        let before = text.get(..end).unwrap_or(text);
+        let separator = before.rfind(separates);
+        let start = separator.map_or(0, |at| before.ceil_char_boundary(at + 1));
+        let mut ends = Ends::of_a_word(end);
+        while let Some(marker) = markers.next_if(|marker| *marker >= start) {
+            let mut from = marker + IGNORE.len();
+            let after = |from: usize| before.get(from..).unwrap_or("");
+            let next = after(from).starts_with(NEXT_LINE);
+            from += if next { NEXT_LINE.len() } else { 0 };
+            from += usize::from(after(from).starts_with(':'));
+            let word = ends.read(text, from);
+            let suppressed = found.lines.entry(line + usize::from(next)).or_default();
+            suppressed.every_rule |= word.is_everything && (word.is_ended || is_everything);
+            for form in word.forms {
+                if can_be_a_rule(form) {
+                    _ = suppressed.rules.insert(form);
+                }
+                if is_rule_name(form) {
+                    found.names.push(from..from + form.len());
+                }
+            }
+            if word.is_ended {
+                continue;
+            }
+            for added in added.iter_mut().skip(usize::from(next)).take(1) {
+                let new = rules.iter().skip(*added);
+                suppressed.rules.extend(new.map(|(_, rule)| *rule));
+                *added = rules.len();
+            }
+            let new = rules.iter().skip(named);
+            let new = new.filter(|(_, rule)| is_rule_name(rule));
+            found
+                .names
+                .extend(new.map(|(start, rule)| *start..start + rule.len()));
+            named = rules.len();
         }
-        if named.is_ended {
-            words.clear();
+        let word = ends.read(text, start);
+        if word.is_ended {
+            rules.clear();
             added = [0; 2];
+            named = 0;
+            is_everything = true;
         }
-        let of_rules = named.words.iter().filter(|(_, word)| is_rule_name(word));
-        found
-            .names
-            .extend(of_rules.map(|(start, word)| *start..start + word.len()));
-        words.extend(named.words);
-        let suppressed = found.lines.entry(line + usize::from(next)).or_default();
-        suppressed.every_rule |= named.is_everything && !is_cut;
-        for added in added.iter_mut().skip(usize::from(next)).take(1) {
-            let new = words.iter().skip(*added);
-            suppressed.rules.extend(new.map(|(_, word)| *word));
-            *added = words.len();
-        }
-        end = *marker;
+        is_everything &= word.is_everything;
+        let forms = word.forms.into_iter().filter(|form| !form.is_empty());
+        rules.extend(forms.map(|form| (start, form)));
+        end = separator.unwrap_or(0);
     }
+}
+
+const LONGEST_RULE: usize = 128;
+
+fn can_be_a_rule(named: &str) -> bool {
+    !named.is_empty()
+        && (named.len() <= LONGEST_RULE || named.starts_with(CUSTOM) && !named.contains(IGNORE))
 }
 
 fn is_rule_name(word: &str) -> bool {
@@ -3134,7 +3178,7 @@ mod tests {
             ("rasp-ignore -- one", all, &[]),
             ("rasp-ignore-- one", all, &[]),
             ("rasp-ignore one\u{a0}two", &["one", "two"], &[]),
-            ("rasp-ignore (one)", all, &[]),
+            ("rasp-ignore (one)", &[], &[]),
             ("rasp-ignore-next-line one", &[], &["one"]),
             ("rasp-ignore-next-line", &[], all),
             (
@@ -3144,7 +3188,7 @@ mod tests {
             ),
             ("rasp-ignore one */ rasp-ignore two", &["one", "two"], &[]),
             ("rasp-ignore */ rasp-ignore two", all, &[]),
-            ("rasp-ignore (rasp-ignore-old )", all, &[]),
+            ("rasp-ignore (rasp-ignore-old )", &[], &[]),
             ("rasp-ignore one (rasp-ignore)", all, &[]),
             ("rasp-ignorerasp-ignore one", &["one"], &[]),
             ("rasp-ignore one\nrasp-ignore two", &["one"], &["two"]),
