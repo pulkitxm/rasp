@@ -94,8 +94,7 @@ pub(crate) struct CustomRule {
     #[serde(deserialize_with = "filled")]
     #[schemars(length(min = 1))]
     pub(crate) message: String,
-    #[serde(default, deserialize_with = "patterns")]
-    #[schemars(length(min = 1))]
+    #[serde(default, deserialize_with = "globs")]
     pub(crate) files: Vec<String>,
     #[serde(default = "default_error")]
     pub(crate) level: Severity,

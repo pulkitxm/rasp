@@ -314,6 +314,7 @@ impl WorkerState {
             .require_git(config.require_git_to_read_vcsignore)
             .overrides(overrides)
             .follow_links(config.follow_links)
+            .follow_links_to_parents(true)
             .same_file_system(config.one_file_system)
             .max_depth(config.max_depth);
 

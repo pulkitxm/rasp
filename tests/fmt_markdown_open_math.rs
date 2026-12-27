@@ -16,6 +16,8 @@ fn formatted(source: &str) -> String {
             "{source:?}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+        let told = String::from_utf8_lossy(&output.stderr);
+        assert!(!told.contains("left unformatted"), "{source:?}: {told}");
         runs.push(std::fs::read_to_string(&path).unwrap());
     }
     assert_eq!(runs[0], runs[1], "second run of {source:?}");
@@ -53,5 +55,42 @@ fn a_math_block_with_an_end_is_formatted() {
         (">$$\n>a\n>$$\n\n*b*\n", "> $$\n> a\n> $$\n\n_b_\n"),
     ] {
         assert_eq!(formatted(source), expected);
+    }
+}
+
+#[test]
+fn a_math_block_with_a_label_behind_its_end_is_closed() {
+    for (source, expected) in [
+        (
+            "$$\na\n$$ {#eq-a}\n\n*b*\n\n$$\nc\n$$\n",
+            "$$\na\n$$ {#eq-a}\n\n_b_\n\n$$\nc\n$$\n",
+        ),
+        (
+            "* a\n\n  $$\n  b\n  $$ (c)\n\n  $$\n  d\n  $$\n",
+            "- a\n\n  $$\n  b\n  $$ (c)\n\n  $$\n  d\n  $$\n",
+        ),
+        (
+            ">$$\n>a\n>$$ {#b .c}\n>\n>$$\n>d\n>$$\n",
+            "> $$\n> a\n> $$ {#b .c}\n>\n> $$\n> d\n> $$\n",
+        ),
+        (
+            "```md\n$$\na\n```\n\n*b*\n\n$$ {#c}\n",
+            "```md\n$$\na\n```\n\n_b_\n\n$$ {#c}\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected);
+    }
+}
+
+#[test]
+fn a_label_behind_dollars_that_end_no_block_is_content() {
+    for source in [
+        "$$ {#a}\n$$ (b)\n",
+        "$$\n    $$ (b)\n",
+        "$$ {#a}\n> $$ {#b}\n",
+        "$$ {#a}\n$$ (b)\n$$ (c)\nd\n",
+        "- a\n\n  $$ (b)\n  $$ {#c}\n",
+    ] {
+        assert_eq!(formatted(source), source);
     }
 }
