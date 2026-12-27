@@ -524,6 +524,12 @@ fn a_script_is_never_deeper_than_its_estimate() {
             assert!(deep <= most, "{round}: {deep} over {most} in {text:?}");
             let deep = super::levels(usize::MAX, &text, syntax == JS);
             assert!(deep <= most, "{round}: {deep} over {most} in {text:?}");
+            let between_words = crate::nesting::bytes_between_words(text.as_bytes());
+            let deep = nesting(&text, syntax);
+            assert!(
+                deep <= between_words + 1,
+                "{round}: {deep} over {between_words} in {text:?}"
+            );
             let is_found = |limit| super::may_be_deeper_than(limit, text.as_bytes());
             assert!(
                 !is_found(most) && (most == 0 || is_found(most - 1)),
