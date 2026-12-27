@@ -501,6 +501,28 @@ pub(crate) const SAMPLES: &[Sample] = &[
     ),
 ];
 
+const ONLY_CHECKSTYLE_READS: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="TreeWalker">
+    <module name="Indentation"/>
+    <module name="SuppressionXpathSingleFilter">
+      <property name="checks" value="Indentation"/>
+      <property name="query" value="//METHOD_DEF"/>
+    </module>
+  </module>
+</module>
+"#;
+
+pub(crate) const ASKS_FOR_PMD: &str = "[lint.java]\nengine = \"pmd\"\nconfig = \"rules.xml\"\n";
+
+pub(crate) const ONLY_PMD_READS: &str = r#"<?xml version="1.0"?>
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>own</description>
+  <rule name="Own" language="java" message="own" class="com.example.OwnRule"/>
+</ruleset>
+"#;
+
 pub(crate) const BESIDE: &[(&str, &str)] = &[
     ("go/go.mod", "module example.com/app\n\ngo 1.21\n"),
     (
@@ -511,7 +533,9 @@ pub(crate) const BESIDE: &[(&str, &str)] = &[
         "rust/Cargo.lock",
         "version = 4\n\n[[package]]\nname = \"part\"\nversion = \"0.1.0\"\n",
     ),
-    ("pmd/rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
+    ("checkstyle.xml", ONLY_CHECKSTYLE_READS),
+    ("pmd/rasp.toml", ASKS_FOR_PMD),
+    ("pmd/rules.xml", ONLY_PMD_READS),
     (".sqruff", "[sqruff]\ndialect = ansi\n"),
     ("pubspec.yaml", "name: part\nenvironment:\n  sdk: ^3.0.0\n"),
     (
