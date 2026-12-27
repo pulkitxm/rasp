@@ -336,10 +336,12 @@ fn guard() {
     oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
     oxc_linter::leave_files_with(|path, text| {
         depth::is_script_too_deep(path, text).then(|| {
-            let jsx = path
+            let is_page = path
                 .extension()
-                .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
-            too_deep(text.as_bytes(), jsx).unwrap_or_else(|| {
+                .is_some_and(|ext| ext == "vue" || ext == "svelte" || ext == "astro");
+            let as_script = |jsx| too_deep(text.as_bytes(), jsx);
+            let reason = if is_page { None } else { as_script(true) };
+            reason.or_else(|| as_script(false)).unwrap_or_else(|| {
                 let most = depth::MAX_NESTING;
                 format!("it is nested too deeply, more than {most} levels deep, too deep to lint")
             })
