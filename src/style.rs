@@ -203,7 +203,7 @@ fn is_plain(bytes: &[u8]) -> bool {
 }
 
 fn has_plain_lines(bytes: &[u8]) -> bool {
-    let is_marked = |byte: &u8| (*byte < b' ' && *byte != b'\n') | (*byte >= 0x7F);
+    let is_marked = |byte: &u8| (*byte < b' ' && *byte != b'\n') || *byte >= 0x7F;
     let (blocks, rest) = bytes.as_chunks::<64>();
     blocks
         .iter()
