@@ -814,16 +814,17 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         return Err(problem);
     }
     diagnostics.sort();
-    let failed = crate::skipped::failures("schema");
+    let mut failed = crate::skipped::failures("schema");
     for failure in &failed {
-        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+        let message = crate::style::visible_but_colored(&failure.message);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
+    failed.extend(crate::crash::failures());
     let outcome = Outcome {
         diagnostics,
         files_checked,
         failed,
         duration: started.elapsed(),
-        failed: crate::crash::failures().collect(),
         ..Outcome::default()
     };
     crate::env::finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)

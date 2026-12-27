@@ -660,7 +660,8 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         ..Outcome::default()
     };
     for failure in &outcome.failed {
-        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+        let message = crate::style::visible_but_colored(&failure.message);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
     finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
 }

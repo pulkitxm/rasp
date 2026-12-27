@@ -127,7 +127,7 @@ fn a_comment_after_the_equals_sign_is_no_value() {
 
 #[test]
 fn the_first_comment_behind_a_value_ends_it() {
-    let found = check(
+    let found = found_in(
         "# @type=int\nA=\n# @type=int\nB=\nC=\n",
         "A=1\t# one #two\nB=2 \t#x # y\nC=a#b\n",
     );
@@ -184,5 +184,5 @@ fn references_that_multiply_each_other_do_not_fill_the_memory() {
     }
     env.push_str("Z=${I}\n");
     let schema = "# @type=int\nA=\nB=\nC=\nD=\nE=\nF=\nG=\nH=\nI=\nZ=\n";
-    assert_eq!(check(schema, &env), ["2 A must be an integer"]);
+    assert_eq!(found_in(schema, &env), ["2 A must be an integer"]);
 }
