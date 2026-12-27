@@ -682,11 +682,7 @@ impl<'a> Layout<'a, '_> {
     }
 
     pub(super) fn align_chained_conditionals(&mut self) {
-        let is_conditional = |tok: Option<Tok<'_>>| tok.is(TT::ConditionalExpr);
-        if !self.changes.iter().any(|change| {
-            is_conditional(Some(change.tok))
-                || change.newlines_before > 0 && is_conditional(change.tok.previous_non_comment())
-        }) {
+        if !self.has_conditional {
             return;
         }
         let acs = AlignConsecutiveStyle::default();
@@ -875,7 +871,7 @@ impl<'a> Layout<'a, '_> {
             }
             if let Some(block_comment) = change
                 .start_of_block_comment
-                .and_then(|start| self.changes.get(start))
+                .and_then(|start| self.changes.get(start as usize))
             {
                 shift = block_comment
                     .start_of_token_column

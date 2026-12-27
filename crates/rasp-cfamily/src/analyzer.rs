@@ -168,7 +168,7 @@ fn process_in<'a>(
         tokens: &tokens,
     };
     let mut reuse = Reuse::new(analyzer.kept_lines());
-    for run in &runs {
+    for (index, run) in runs.iter().enumerate() {
         let mut lines = Vec::with_capacity(run.len());
         {
             let mut annotator = reuse.start_run(&style);
@@ -188,8 +188,10 @@ fn process_in<'a>(
             return (Replacements::default(), 0);
         }
         let (replacements, run_penalty) = analyzer.analyze(&context, &mut style, &lines);
-        for line in &lines {
-            line.release();
+        if index + 1 < runs.len() {
+            for line in &lines {
+                line.release();
+            }
         }
         if analyzer.is_done() {
             return (Replacements::default(), 0);
