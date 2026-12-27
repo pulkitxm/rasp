@@ -83,6 +83,8 @@ Both `unread-configs` and `refused-resources` had their own answer for the same 
 
 19. **A `lint` step of a pipeline did not watch the older `.proto` files that `[lint.protobuf] against = "../old"` names** (merge of #1056 with `cache-honest`). They are in the key of the task, but if they were others only while the step ran, "passed" was stored and given again for files that fail. `the_files_that_a_lint_step_compares_with_are_watched` (fails without the fix).
 
+20. **`rasp audit web` named a closed folder that `[audit.web.static] exclude` leaves out**, and ended with 2 (merge of #1051 with `unread-configs`; seen only as a normal user). The search for the pages of a folder asks the same patterns now before it names one. `tests/audit.rs::a_page_or_a_folder_that_cannot_be_read_is_named`.
+
 Tests for 11 and 12: `deep_folders_are_searched_in_full_when_few_files_may_be_open`, `a_closed_folder_is_named_by_the_schema_check_and_the_audit_of_a_folder` and `translations_are_not_merged_while_one_of_their_folders_is_closed` (they fail without the fixes).
 
 ## Guarantees of the reports, and how each was checked again
