@@ -198,6 +198,11 @@ fn extension_in(path: &Path, list: &[&str]) -> bool {
         .is_some_and(|extension| list.contains(&extension))
 }
 
+fn is_gradle(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    name.is_some_and(|name| name.ends_with(".gradle") || name.ends_with(".gradle.kts"))
+}
+
 fn may_be_included(path: &Path) -> bool {
     extension_in(path, &CONFIG_FORMATS) || extension_in(path, &SCRIPT_CONFIG_FORMATS)
 }
@@ -487,6 +492,7 @@ impl Search<'_> {
             .filter(|path| !is_config(path) && may_be_included(path))
             .cloned()
             .collect();
+        found.extend(self.jvm_configs(delta));
         if included.is_empty() {
             return found;
         }
@@ -509,6 +515,33 @@ impl Search<'_> {
             found.extend(mentioning_in_turn(&files, &start));
         }
         found
+    }
+
+    fn jvm_configs(&self, delta: &Delta) -> BTreeSet<PathBuf> {
+        let is_jvm = |(_, language): &(&PathBuf, Language)| Governs::Jvm.holds(*language);
+        if !self.languages.iter().any(is_jvm) {
+            return BTreeSet::new();
+        }
+        let start: BTreeSet<PathBuf> = delta
+            .every()
+            .filter(|path| !is_config(path) && (is_gradle(path) || language(path).is_none()))
+            .cloned()
+            .collect();
+        if start.is_empty() {
+            return start;
+        }
+        let of_java = Governs::Only(Language::Other(Linter::Java));
+        let is_known = |file: &&PathBuf| {
+            is_gradle(file) || governs(file).is_some_and(|it| it == Governs::Jvm || it == of_java)
+        };
+        let known: Vec<&PathBuf> = self.files.iter().filter(is_known).collect();
+        in_turn(&known, &start, |path| {
+            let name = path.file_name().map(|name| name.to_string_lossy());
+            let name = name.unwrap_or_default().into_owned();
+            let plugin = name.strip_suffix(".kts").unwrap_or(&name);
+            let plugin = plugin.strip_suffix(".gradle").map(str::to_owned);
+            plugin.into_iter().chain([name]).collect()
+        })
     }
 
     fn follow_config(&mut self, config: &Path) {
@@ -817,6 +850,29 @@ mod tests {
 
         fn lint(&self, changed: &[&str], removed: &[&str]) -> Vec<String> {
             self.shown(&self.after(changed, removed).lint)
+        }
+    }
+
+    #[test]
+    fn a_file_that_a_jvm_config_names_reaches_what_it_governs() {
+        let project = project(&[
+            ("checkstyle.xml", "<property value=\"etc/h.txt\"/>"),
+            ("build.gradle", "plugins { id 'own-java' }\n"),
+            (
+                "buildSrc/own-java.gradle",
+                "apply from: 'gradle/lint.gradle'\n",
+            ),
+            ("gradle/lint.gradle", "checkstyle {}\n"),
+            ("etc/h.txt", "// a\n"),
+            ("etc/other.txt", "// a\n"),
+            ("app/A.java", ""),
+            ("app/a.kt", ""),
+        ]);
+        assert_eq!(project.lint(&["etc/h.txt"], &[]), ["app/A.java"]);
+        assert_eq!(project.lint(&[], &["etc/h.txt"]), ["app/A.java"]);
+        assert_eq!(project.lint(&["etc/other.txt"], &[]), Vec::<String>::new());
+        for script in ["gradle/lint.gradle", "buildSrc/own-java.gradle"] {
+            assert_eq!(project.lint(&[script], &[]), ["app/A.java", "app/a.kt"]);
         }
     }
 

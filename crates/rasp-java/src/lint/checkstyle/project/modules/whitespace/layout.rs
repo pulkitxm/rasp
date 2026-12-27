@@ -25,6 +25,9 @@ pub fn indentation(options: &mut Options<'_>) -> Check {
         array: offset(options, "arrayInitIndent", 4),
         strict: options.flag("forceStrictCondition", false),
     };
+    if by.basic == 0 {
+        options.refuse("basicOffset");
+    }
     Box::new(move |source, found| found.append(|all| indentation::check(source.file, by, all)))
 }
 

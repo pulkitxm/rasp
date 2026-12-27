@@ -420,6 +420,28 @@ fn a_line_break_that_splits_a_statement_is_seen() {
 }
 
 #[test]
+fn a_missing_branch_is_an_empty_one() {
+    accepted_in_function(&[
+        ("if (a) else { b() }", "if (a) {\n} else {\nb()\n}"),
+        (
+            "if (a) else if (c) { b() }",
+            "if (a) {\n} else if (c) {\nb()\n}",
+        ),
+        (
+            "if (a) { b() } else if (c) else { d() }",
+            "if (a) {\nb()\n} else if (c) {\n} else {\nd()\n}",
+        ),
+    ]);
+    refused_in_function(
+        CODE,
+        &[
+            ("if (a) else { b() }", "if (a) { b() } else { }"),
+            ("if (a) else { b() }", "if (a) { b() }"),
+        ],
+    );
+}
+
+#[test]
 fn an_empty_block_is_not_a_lambda_or_nothing() {
     refused(
         CODE,

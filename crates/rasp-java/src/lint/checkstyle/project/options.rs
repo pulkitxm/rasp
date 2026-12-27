@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::super::tree::Kind;
-use super::filters::Files;
+use super::filters::{Files, no_files};
 use super::modules::Reader;
 use super::pattern::Pattern;
 
@@ -32,7 +32,7 @@ impl Kinds {
 
 impl<'m> Options<'m> {
     pub fn new(properties: &'m [(String, String)]) -> Self {
-        Self::with_files(properties, &|_| None)
+        Self::with_files(properties, &no_files)
     }
 
     pub fn with_files(properties: &'m [(String, String)], files: Files<'m>) -> Self {
@@ -72,7 +72,7 @@ impl<'m> Options<'m> {
     }
 
     pub fn read(&self, path: &str) -> Option<String> {
-        (self.files)(path)
+        (self.files)(path).ok()
     }
 
     pub fn flag(&mut self, name: &'static str, default: bool) -> bool {
@@ -91,10 +91,13 @@ impl<'m> Options<'m> {
         let Some(value) = self.given(name) else {
             return default;
         };
-        value.trim().parse().unwrap_or_else(|_| {
-            self.refuse(name);
-            default
-        })
+        let number = value.trim().parse::<i32>().ok();
+        number
+            .and_then(|number| usize::try_from(number).ok())
+            .unwrap_or_else(|| {
+                self.refuse(name);
+                default
+            })
     }
 
     pub fn java_version(&mut self, name: &'static str, default: usize) -> usize {
@@ -153,13 +156,30 @@ impl<'m> Options<'m> {
     }
 
     pub fn choice<T: Copy>(&mut self, name: &'static str, default: T, choices: &[(&str, T)]) -> T {
+        self.chosen(name, default, choices, str::eq_ignore_ascii_case)
+    }
+
+    pub fn exact_choice<T: Copy>(
+        &mut self,
+        name: &'static str,
+        default: T,
+        choices: &[(&str, T)],
+    ) -> T {
+        self.chosen(name, default, choices, |choice, value| choice == value)
+    }
+
+    fn chosen<T: Copy>(
+        &mut self,
+        name: &'static str,
+        default: T,
+        choices: &[(&str, T)],
+        is_same: fn(&str, &str) -> bool,
+    ) -> T {
         let Some(value) = self.given(name) else {
             return default;
         };
         let value = value.trim();
-        let chosen = choices
-            .iter()
-            .find(|(choice, _)| choice.eq_ignore_ascii_case(value));
+        let chosen = choices.iter().find(|(choice, _)| is_same(choice, value));
         chosen.map_or_else(
             || {
                 self.refuse(name);

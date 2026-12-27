@@ -825,7 +825,7 @@ impl Report {
                     path: engine::relative(root, &path),
                     message: format!(
                         "cannot read it: {reason}; {}",
-                        crate::skipped::advice(&path)
+                        crate::skipped::advice(&path, &reason)
                     ),
                     missing: None,
                     unread: true,

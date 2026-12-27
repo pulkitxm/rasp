@@ -71,6 +71,10 @@ official tool keeps. rasp keeps the same ones in all 574 cases.
 
 After formatting, the tokens, the values of the strings and the text of all comments are compared
 with the input. A file that fails this check is left as it is. No file of the corpus fails it.
+The two known cases: a character reference in a code fence of a `///` comment, which the official tool
+replaces, and a file that holds nothing but unused imports, which the official tool empties. A list
+item of a `///` comment without text on its first line keeps its comment as written, because the
+official tool writes an empty line behind it, which takes that part away from the declaration.
 71,940 randomly changed files gave no crash, no output that a second run changes and no output that
 a second run rejects.
 
@@ -155,8 +159,8 @@ The official tool is wrong:
 rasp is not exact yet:
 
 - Indentation, on a few layouts that no formatter writes, such as an annotation with its qualified name
-  on three lines, the parentheses of a record pattern on their own line in a switch expression, or an
-  annotation argument on the line where the declaration goes on, such as `1) int f()`.
+  on three lines, a parenthesis of a record pattern on its own line, or an annotation argument on the
+  line where the declaration goes on, such as `1) int f()`.
 - CommentsIndentation, on a comment between two `->` rules that starts in the column of the whole
   `switch`, when misplaced comments also follow that `switch`. The official tool then sometimes
   accepts the first comment.
@@ -228,8 +232,15 @@ A file goes to the official tool, with a note, when it has something that is not
 
 None of these is in a real file of the comparison. They come from generated and changed code.
 
-- A `message` with a `{0}` in a Checkstyle file or a PMD ruleset: rasp prints its own text. Line, column
-  and rule are the same.
+- A `message` with a `{0}` in a Checkstyle file or a PMD ruleset, and a `message` for a Checkstyle module
+  that has a text for more than one fault: rasp prints its own text. Line, column and rule are the same.
+- Only `.java` files are checked. OrderedProperties, UniqueProperties and Translation, and modules whose
+  `fileExtensions` leave `java` out, find nothing, where the Maven plugin also checks `.properties` files.
+- PMD LawOfDemeter, UnnecessaryImport and other rules that ask for types, in Java code that uses the
+  libraries of PMD's own `lib` folder other than Groovy, such as picocli or the Kotlin standard library:
+  PMD knows their types and rasp does not. 4 more findings in 36,652.
+- An assignment to something that is no variable, such as `f() = 3;` or `this = null;`: the official PMD
+  names the file as one it cannot read. rasp checks it, and the compiler refuses it.
 - Checkstyle LeftCurlyEol before the `{` of a method with brackets after its parameters, as in
   `int[] a()[] {`, and Indentation of explicit type arguments such as `a.<A>b()` on a line of their own.
 - Checkstyle FallThrough with a `reliefPattern` that matches the name of a syntax node such as `EXPR`
@@ -260,6 +271,10 @@ None of these is in a real file of the comparison. They come from generated and 
 - PMD reports CallSuperFirst, CallSuperLast and ExceptionAsFlowControl twice at one place in rare
   cases. rasp reports them once.
 - PMD CloseResource with `closeNotInFinally` keeps names from the file it read before. rasp does not.
+- PMD MissingStaticMethodInNonInstantiatableClass reports nothing when its property `annotations` holds
+  no name or one name. rasp reports the class.
+- PMD translates an escape such as `\u00A0` in a comment before the regular expressions of its comment
+  rules and the `NOPMD` marker are looked for. rasp reads the comment as it is written.
 
 `tests/projects` holds rules files with small Java files and the findings of the official tools.
 

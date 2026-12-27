@@ -37,7 +37,7 @@ use crate::rules::{self, CATALOG};
 use crate::skipped::Skipped;
 use crate::spell;
 use crate::strict::{self, Gate};
-use crate::style::{Style, plural, thousands};
+use crate::style::{Style, plural, thousands, visible_lines};
 use crate::survey::{Follow, Languages, Survey, Surveys, Trail};
 use crate::tools;
 use crate::workspaces;
@@ -987,10 +987,10 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     spinner.finish();
     let mut err = rasp_write::stderr().lock();
     for note in &outcome.notes {
-        writeln!(err, "warning: {note}")?;
+        writeln!(err, "warning: {}", visible_lines(note))?;
     }
     for failure in &outcome.failed {
-        writeln!(err, "rasp: {}", failure.message)?;
+        writeln!(err, "rasp: {}", visible_lines(&failure.message))?;
     }
     drop(err);
     outcome.failed.extend(crash::failures());
@@ -1133,6 +1133,14 @@ struct Opened {
 }
 
 impl Setup {
+    const fn start(&self) -> &PathBuf {
+        if self.extras.scoped() {
+            &self.root
+        } else {
+            &self.cwd
+        }
+    }
+
     fn survey(&self, targets: &[PathBuf]) -> Arc<Survey> {
         self.surveys.of(targets, self.home.config.files.vendored)
     }
@@ -1508,7 +1516,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     let (ruff, script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
-            let found = setup.languages(std::slice::from_ref(&setup.cwd));
+            let found = setup.languages(std::slice::from_ref(setup.start()));
             if found.scripts && !found.python {
                 return Ok(rejected.report());
             }
@@ -1562,7 +1570,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && script
             .as_ref()
             .is_some_and(|scripts| scripts.paths().is_empty())
-        && !setup.languages(std::slice::from_ref(&setup.cwd)).scripts
+        && !setup.languages(std::slice::from_ref(setup.start())).scripts
     {
         script = None;
     }
@@ -1572,7 +1580,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     if ruff_parsed && let Some(scripts) = &script {
         let targets: Vec<PathBuf> = if scripts.paths().is_empty() {
-            vec![setup.cwd.clone()]
+            vec![setup.start().clone()]
         } else {
             scripts.paths().iter().map(|p| setup.cwd.join(p)).collect()
         };
@@ -1671,7 +1679,7 @@ fn tell_unlintable(setup: &Setup) -> Result<()> {
         .take(NAMED_AT_ONCE)
         .map(|path| engine::relative(&setup.root, path))
         .collect();
-    let names = names.join(", ");
+    let names = visible_lines(&names.join(", ")).into_owned();
     let mut err = rasp_write::stderr().lock();
     match unlintable.len() {
         0 => {}
@@ -1774,6 +1782,9 @@ fn loses_its_name(path: &Path, root: &Path) -> bool {
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
+    if setup.extras.scoped() && names_and_options(&setup.extras.rest).0.is_empty() {
+        return vec![setup.start().clone()];
+    }
     targets(&setup.extras.rest, &setup.cwd)
 }
 
@@ -2776,7 +2787,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     }
     if files.is_empty() {
         for warning in tools::ruby::take_notes() {
-            crash::say_once(&format!("warning: {warning}"));
+            crash::say_once(&format!("warning: {}", visible_lines(&warning)));
         }
         return Ok(None);
     }
@@ -2800,10 +2811,10 @@ impl External {
         }
         let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {warning}")?;
+            writeln!(err, "warning: {}", visible_lines(warning))?;
         }
         for (linter, failure) in &self.failures {
-            let said = first_line(&format!("{failure:#}"));
+            let said = visible_lines(&first_line(&format!("{failure:#}"))).into_owned();
             if is_only_a_warning(failure) {
                 writeln!(err, "warning: {said}")?;
                 continue;
@@ -2995,7 +3006,11 @@ impl UnreadSetups {
         };
         let code = code?;
         for unread in unread {
-            writeln!(rasp_write::stderr().lock(), "warning: {unread}")?;
+            writeln!(
+                rasp_write::stderr().lock(),
+                "warning: {}",
+                visible_lines(&unread)
+            )?;
         }
         Ok(code)
     }
@@ -3937,7 +3952,7 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
     if level >= LogLevel::Warn {
         let mut err = rasp_write::stderr().lock();
         for note in &report.notes {
-            writeln!(err, "warning: {note}")?;
+            writeln!(err, "warning: {}", visible_lines(note))?;
         }
         let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
         let to_say = |file: &&Skipped| !file.said && !fmt::is_partly_formatted(file);
@@ -3954,7 +3969,11 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
                 files.len()
             };
             for Skipped { path, reason, .. } in files.iter().take(named) {
-                writeln!(err, "warning: {}", fmt::left_unformatted(path, reason))?;
+                writeln!(
+                    err,
+                    "warning: {}",
+                    visible_lines(&fmt::left_unformatted(path, reason))
+                )?;
             }
             if files.len() > named {
                 writeln!(
@@ -4185,8 +4204,8 @@ fn piped_error(level: LogLevel, path: &Path, reason: &str) -> Result<()> {
     if level >= LogLevel::Error {
         writeln!(
             rasp_write::stderr().lock(),
-            "error: {}: {reason}",
-            path.display()
+            "error: {}",
+            visible_lines(&format!("{}: {reason}", path.display()))
         )?;
     }
     Ok(())
@@ -4255,7 +4274,7 @@ fn format_stdin(
             writeln!(
                 rasp_write::stderr().lock(),
                 "warning: {}",
-                fmt::left_unformatted(&path.display().to_string(), reason)
+                visible_lines(&fmt::left_unformatted(&path.display().to_string(), reason))
             )?;
         }
         let is_told = quiet || gate == Gate::Open;
@@ -4334,7 +4353,7 @@ fn format_stdin(
             .filter(|note| !is_told_by_the_project(note))
             .chain(built)
         {
-            writeln!(err, "warning: {note}")?;
+            writeln!(err, "warning: {}", visible_lines(&note))?;
         }
     }
     let differs = kept.is_some() || formatted != text;

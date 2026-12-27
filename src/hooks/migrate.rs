@@ -146,16 +146,12 @@ fn has(args: &[&str], flags: &[&str]) -> bool {
 }
 
 fn with_files(base: &str, paths: &[&str], files: &str) -> String {
-    let target = if paths.is_empty() {
-        files.to_owned()
-    } else {
-        paths.join(" ")
-    };
-    if target.is_empty() {
-        base.to_owned()
-    } else {
-        format!("{base} {target}")
+    let mut words = vec![base];
+    words.extend(paths);
+    if !files.is_empty() && !words.iter().any(|word| word.contains('{')) {
+        words.push(files);
     }
+    words.join(" ")
 }
 
 pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
@@ -2214,7 +2210,7 @@ mod tests {
         );
         assert_eq!(
             cmd("isort src"),
-            Mapped::Command("rasp lint --fix --select I src".to_owned()),
+            Mapped::Command("rasp lint --fix --select I src {staged_files}".to_owned()),
             "isort"
         );
         assert_eq!(
@@ -2227,14 +2223,32 @@ mod tests {
             Mapped::Command("rasp lint {staged_files}".to_owned()),
             "shellcheck"
         );
+        for (line, mapped) in [
+            ("eslint --fix --max-warnings 0", "rasp lint --fix"),
+            ("eslint --rule x:2 --fix", "rasp lint --fix"),
+            ("eslint -c own.js --fix", "rasp lint --fix"),
+            ("prettier --write --config .prettierrc", "rasp fmt"),
+            ("prettier --tab-width 8 --write", "rasp fmt"),
+        ] {
+            let mapped = Mapped::Command(format!("{mapped} {{staged_files}}"));
+            assert_eq!(cmd(line), mapped, "{line}");
+        }
+        assert_eq!(
+            map_tool("npx eslint --max-warnings 0 --ext .js,.ts src", ""),
+            Mapped::Command("rasp lint src".to_owned()),
+            "a value and a path"
+        );
         assert_eq!(cmd("cargo test"), Mapped::Unknown, "other");
         for (line, expected) in [
-            ("eslint --color src", "rasp lint src"),
-            ("codespell -q 3 src", "rasp spell src"),
+            ("eslint --color src", "rasp lint src {staged_files}"),
+            ("codespell -q 3 src", "rasp spell src {staged_files}"),
             ("typos -w", "rasp spell --fix {staged_files}"),
-            ("shellcheck -P lib a.sh", "rasp lint a.sh"),
+            ("shellcheck -P lib a.sh", "rasp lint a.sh {staged_files}"),
             ("oxlint --deny correctness", "rasp lint {staged_files}"),
-            ("prettier --write --list-different src", "rasp fmt src"),
+            (
+                "prettier --write --list-different src",
+                "rasp fmt src {staged_files}",
+            ),
             ("biome lint --write --staged", "rasp lint --fix --staged"),
             (
                 "biome ci",

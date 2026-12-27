@@ -479,11 +479,19 @@ fn gathered(
 }
 
 pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
-    format!("cannot read {}: {reason}; {}", shown(path), advice(path))
+    format!(
+        "cannot read {}: {reason}; {}",
+        shown(path),
+        advice(path, reason)
+    )
 }
 
-pub(crate) fn advice(path: &Path) -> &'static str {
-    if path.is_dir() {
+pub(crate) const NAME_NOT_UTF8: &str = "a path that is not valid UTF-8";
+
+pub(crate) fn advice(path: &Path, reason: &str) -> &'static str {
+    if reason.ends_with(NAME_NOT_UTF8) {
+        "rename it, or exclude it"
+    } else if path.is_dir() {
         "make the folder readable, or add it to .gitignore"
     } else {
         "make it readable, or exclude it"
@@ -674,7 +682,11 @@ pub(crate) fn of_our_walk(error: rasp_grep::ignore::Error) -> ignore::Error {
 
 pub(crate) fn warn(path: &Path, text: &str) {
     if enter(&WALK, path, &text) {
-        drop(writeln!(rasp_write::stderr().lock(), "warning: {text}"));
+        drop(writeln!(
+            rasp_write::stderr().lock(),
+            "warning: {}",
+            visible_lines(text)
+        ));
     }
 }
 
@@ -701,8 +713,9 @@ fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
     if enter(&WALK, path, reason) && crate::crash::first_time("not walked", path) {
         drop(writeln!(
             rasp_write::stderr().lock(),
-            "warning: {}: {reason}",
-            visible(&shown(path))
+            "warning: {}: {}",
+            visible(&shown(path)),
+            visible_lines(&reason.to_string())
         ));
     }
 }

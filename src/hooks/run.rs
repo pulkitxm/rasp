@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 #[cfg(unix)]
@@ -475,6 +476,14 @@ pub(crate) fn quote(value: &str) -> String {
     }
 }
 
+fn never_an_option(name: &Path) -> Cow<'_, Path> {
+    if name.as_os_str().as_encoded_bytes().starts_with(b"-") {
+        Path::new(".").join(name).into()
+    } else {
+        name.into()
+    }
+}
+
 #[cfg(unix)]
 fn quote_name(name: &Path) -> String {
     use std::os::unix::ffi::OsStrExt as _;
@@ -663,7 +672,10 @@ fn plan(
         if files.is_empty() && !command.always_run {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
-        let names = files.iter().map(|(_, name)| quote_name(name)).collect();
+        let names = files
+            .iter()
+            .map(|(_, name)| quote_name(&never_an_option(name)))
+            .collect();
         drop(lists_of_files.insert(placeholder, names));
         chosen.extend(files);
     }
