@@ -224,3 +224,27 @@ fn an_import_that_only_the_page_of_a_blade_template_uses_stays() {
     assert_eq!(fixed("page.blade.php", source), source);
     assert!(!fixed("page.php", source).contains("use App"));
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_crash_while_a_fix_is_checked_leaves_out_one_file() {
+    if !mago() {
+        return;
+    }
+    let text = "<?php\n$list = array(1);\n";
+    let (_dir, root) = project(&[("a.php", text), ("b.php", text)]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "."])
+        .current_dir(&root)
+        .env("RASP_CRASH_ON", "mago=a.php")
+        .env_remove("RASP_MAGO")
+        .env_remove("MAGO_PHP_VERSION")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{errors}");
+    assert!(errors.contains("a.php"), "{errors}");
+    assert_eq!(std::fs::read_to_string(root.join("a.php")).unwrap(), text);
+    assert_ne!(std::fs::read_to_string(root.join("b.php")).unwrap(), text);
+}

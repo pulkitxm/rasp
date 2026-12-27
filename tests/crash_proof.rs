@@ -397,9 +397,14 @@ fn a_state_file_of_another_process_is_not_read() {
 #[test]
 fn an_analysis_of_a_whole_project_stops_and_names_the_file() {
     let project = Project::new(&[
-        ("package.json", "{\"name\":\"a\",\"main\":\"a.js\"}"),
+        (
+            "package.json",
+            "{\"name\":\"a\",\"main\":\"a.js\",\"devDependencies\":{\"vite\":\"7\"}}",
+        ),
         ("a.js", "import './b.js';\n"),
         ("b.js", "export const unused = 1;\n"),
+        ("vite.config.ts", "import './vite.shared.ts';\n"),
+        ("vite.shared.ts", "export default {};\n"),
         ("d.d.ts", "export type Unused = 1;\n"),
         ("c.py", "import os\n"),
         ("dist/index.html", "<html></html>\n"),
@@ -409,6 +414,7 @@ fn an_analysis_of_a_whole_project_stops_and_names_the_file() {
     for (arguments, engine, file) in [
         (&["deadcode", "."][..], "deadcode", "b.js"),
         (&["deadcode", "."], "deadcode", "d.d.ts"),
+        (&["deadcode", "."], "deadcode", "vite.shared.ts"),
         (&["deadcode", "--lang", "python", "."], "deadcode", "c.py"),
         (&["i18n", "check"], "the i18n check", "fr.json"),
         (

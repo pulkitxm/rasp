@@ -304,7 +304,13 @@ fn code_of(path: &Path, source: &str) -> Code {
     })
 }
 
+fn naming(path: &Path) -> Option<rasp_crash::Working> {
+    path.is_absolute()
+        .then(|| rasp_crash::reading(crate::deadcode::ENGINE, path))
+}
+
 pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)> {
+    let _reading = naming(path);
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut finder = AliasFinder::default();
@@ -560,6 +566,7 @@ fn starts_at_module_scope(expression: &Expression<'_>) -> bool {
 }
 
 pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
+    let _reading = naming(path);
     if path
         .extension()
         .is_none_or(|ext| ext != "js" && ext != "mjs")
@@ -580,6 +587,7 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 }
 
 pub(crate) fn has_module_syntax(path: &Path, source: &str) -> bool {
+    let _reading = naming(path);
     if blocks::code(path, source).is_some() {
         return true;
     }
@@ -607,6 +615,7 @@ fn environments(source: &str) -> Vec<String> {
 }
 
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
+    let _reading = naming(path);
     let Code {
         text: source,
         kinds: [kind, other],
@@ -2314,6 +2323,7 @@ fn named_value<'e, 'a>(
 }
 
 pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
+    let _reading = naming(path);
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let program = &ret.program;

@@ -477,6 +477,9 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         let Ok(path) = std::fs::canonicalize(&source.path) else {
             continue;
         };
+        let Some(_working) = rasp_crash::working(MAGO.name, &path) else {
+            continue;
+        };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
             && text.len() == source.size
             && let Some(folder) = path.parent()

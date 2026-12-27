@@ -1587,6 +1587,7 @@ fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBu
 }
 
 fn mocha_settings(path: &Path, text: &str) -> Option<Json> {
+    let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
     if is_script(path) {
         return parse::config_object(path, text);
     }
@@ -2877,7 +2878,6 @@ fn kept_exports(graph: &Graph<'_>, from: usize) -> HashSet<(PathBuf, String)> {
 
 fn declares_globals(path: &Path) -> bool {
     let source = crate::skipped::text(path).unwrap_or_default();
-    let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
     is_ambient(&parse::parse(path, &source, false), &source)
 }
 
@@ -3374,7 +3374,6 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         config_patterns.extend(patterns);
         for (plugin, path) in shared_configs(ws) {
             let source = crate::skipped::text(&path).unwrap_or_default();
-            let _reading = rasp_crash::reading(crate::deadcode::ENGINE, &path);
             let strings = parse::parse(&path, &source, true).strings;
             config_texts.extend(strings.into_iter().map(|text| (index, text)));
             _ = string_files.insert(path.clone());
