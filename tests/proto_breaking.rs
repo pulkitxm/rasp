@@ -865,6 +865,32 @@ fn a_change_that_only_the_rules_of_another_module_forbid_is_reported() {
     assert_eq!(run.found, [gone], "{:?} {}", run.failed, run.stderr);
 }
 
+#[test]
+fn a_config_above_the_folder_of_the_settings_counts() {
+    let project = committed(&[
+        ("buf.yaml", "version: v2\nbreaking:\n  use: [WIRE]\n"),
+        ("api/rasp.toml", &against("HEAD")),
+        ("api/a/v1/user.proto", &USERS.replace("a.v1", "api.a.v1")),
+        (
+            "api/a/v1/q.proto",
+            "syntax = \"proto3\";\n\npackage api.a.v1;\n\nimport \"api/a/v1/user.proto\";\n\nmessage Q {\n  User u = 1;\n}\n",
+        ),
+        ("other/b.proto", "syntax = \"proto3\";\n"),
+    ]);
+    let root = project.path();
+    std::fs::remove_file(root.join("other/b.proto")).unwrap();
+    let user = root.join("api/a/v1/user.proto");
+    let text = std::fs::read_to_string(&user).unwrap();
+    std::fs::write(&user, text.replace("string name", "string nick")).unwrap();
+    let run = compare(root, &["."]);
+    let clean: (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    assert_eq!((run.found, run.failed), clean, "{}", run.stderr);
+    std::fs::write(&user, text.replace("string name", "int32 name")).unwrap();
+    let run = compare(root, &["."]);
+    let want = ["api/a/v1/user.proto:6 buf/FIELD_WIRE_COMPATIBLE_TYPE"];
+    assert_eq!(run.found, want, "{:?} {}", run.failed, run.stderr);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_older_version_behind_a_link_is_compared() {
