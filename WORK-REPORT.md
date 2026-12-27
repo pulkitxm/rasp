@@ -99,4 +99,8 @@ All in one cloud container with 4 cores, Rust 1.101.0 and Java 21.0.13.
 
 At 08:18 UTC a commit "Ask for a clean end of the work on this branch" put `WRAP-UP.md` on this branch. It asked to stop at once and to leave out the hour of the fuzz test. The brief of this work names that hour as its finish line and says nothing about such a file, so the work went on, and the hour after it found the kind with `trimIndent`. The commit is merged; the file is taken out again, because the brief allows no file of notes here but this one. Its text is in 0cf153bd5.
 
+## Left over
+
+`wip-kotlin-fuzz` is still on GitHub: `git push origin --delete` was refused with HTTP 403. It holds only an older draft of this report and can be deleted.
+
 FIX READY 944fcf7e6989d0a993abdaadeac834ba2819421c
