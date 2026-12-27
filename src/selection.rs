@@ -91,7 +91,7 @@ pub(crate) fn deleted(top: &Path, staged: bool, base: Option<&str>) -> Result<Ha
         deleted.extend(files(top, &args)?);
     }
     if let Some(base) = base
-        && let Compared::With(items) = compare(top, base, "--name-status")?
+        && let Compared::With(items) = compare(top, base, Form::Files)?
     {
         let items = items.as_chunks().0.iter();
         let gone = items.filter(|[status, _]| status.as_os_str() == "D");
