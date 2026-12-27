@@ -909,7 +909,7 @@ impl Resolver {
     }
 }
 
-const LISTED_AT_MOST: usize = 1_000;
+const LISTED_AT_MOST: usize = 100;
 
 fn present(dir: &Path, names: Vec<&'static str>) -> Vec<&'static str> {
     let listed: Result<Vec<OsString>, _> = std::fs::read_dir(dir).and_then(|entries| {
