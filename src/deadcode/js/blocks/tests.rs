@@ -390,8 +390,8 @@ fn text_in_strings_and_comments_is_not_nested() {
     assert_eq!(imports("a.vue", &page), ["./side"]);
     let nested = format!(
         "---\nconst a = {}1{};\n---\n",
-        "(".repeat(5000),
-        ")".repeat(5000)
+        "(".repeat(20_100),
+        ")".repeat(20_100)
     );
     assert!(read("a.astro", &nested).broken.is_some());
 }
@@ -459,7 +459,7 @@ fn code_after_a_closing_tag_is_still_seen_as_nested() {
         let source = format!("---\nconst a = <a>{before}{{{open}1{close}}}</a>;\n---\n");
         let module = read("a.astro", &source);
         let told = module.broken.unwrap_or_default();
-        assert_eq!(told, "it is nested too deeply", "{before}");
+        assert_eq!(told, "it is nested more than 20000 levels deep", "{before}");
     }
 }
 

@@ -310,7 +310,7 @@ pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)>
 
 fn aliases(path: &Path, source: &str) -> Vec<(String, String)> {
     let allocator = Allocator::default();
-    let source = shallow(path, source);
+    let source = shallow(path, source).unwrap_or_default();
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut finder = AliasFinder::default();
     finder.visit_program(&ret.program);
@@ -564,13 +564,13 @@ fn starts_at_module_scope(expression: &Expression<'_>) -> bool {
     }
 }
 
-fn shallow<'s>(path: &Path, source: &'s str) -> &'s str {
+fn shallow<'s>(path: &Path, source: &'s str) -> Result<&'s str, String> {
     let jsx = source_type(path).is_jsx();
     let Some(reason) = crate::nesting::unparsable(source, jsx) else {
-        return source;
+        return Ok(source);
     };
     crate::deadcode::too_deep(path, &reason);
-    ""
+    Err(reason)
 }
 
 pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
@@ -585,7 +585,7 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 
 fn holds_module_code(path: &Path, raw: &str) -> bool {
     let allocator = Allocator::default();
-    let raw = shallow(path, raw);
+    let raw = shallow(path, raw).unwrap_or_default();
     let ret = Parser::new(&allocator, raw, source_type(path)).parse();
     ret.program.body.iter().any(|statement| match statement {
         Statement::VariableDeclaration(declaration) => declaration
@@ -636,7 +636,17 @@ fn module_of(path: &Path, raw: &str, strings: bool) -> Module {
         named,
     } = code_of(path, raw);
     let is_script = source == raw;
-    let source = shallow(path, &source);
+    let source = match shallow(path, &source) {
+        Ok(source) => source,
+        Err(reason) => {
+            return Module {
+                digest: crate::cache::content(raw.as_bytes()),
+                broken: Some(format!("it is {reason}")),
+                named,
+                ..Module::default()
+            };
+        }
+    };
     let (allocator, spare) = (Allocator::default(), Allocator::default());
     let mut ret = Parser::new(&allocator, source, kind).parse();
     let mut is_broken = blocks::stops_early(&ret, source);
@@ -2339,7 +2349,7 @@ pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
 
 fn exported_object(path: &Path, source: &str) -> Option<Json> {
     let allocator = Allocator::default();
-    let source = shallow(path, source);
+    let source = shallow(path, source).unwrap_or_default();
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let program = &ret.program;
     let mut constants: HashMap<&str, &Expression<'_>> = HashMap::new();

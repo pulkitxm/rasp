@@ -246,6 +246,7 @@ fn these_commands_answer_the_same_without_other_threads() {
         &["files", "-e", "json", "-X", "echo"],
         &["grep", "--files"],
         &["grep", "used"],
+        &["i18n", "check"],
         &["loc"],
         &["plan", "ci"],
         &["tasks"],
@@ -276,7 +277,6 @@ fn every_other_command_names_the_threads_it_could_not_start() {
         &["ci"],
         &["run", "second"],
         &["hooks", "run", "pre-commit"],
-        &["i18n", "check"],
         &["watch"],
         &["schema", "validate", "--schema", "schema.json", "data.json"],
     ] {

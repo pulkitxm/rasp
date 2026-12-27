@@ -13,9 +13,7 @@ use oxlint::cli::{
 };
 
 use crate::diagnostic::Fix;
-use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
-use crate::nesting::MAX_NESTING;
 use crate::style::plural;
 use oxc_linter::{FixKind, PossibleFixes};
 
@@ -339,8 +337,7 @@ fn guard() {
         let jsx = path
             .extension()
             .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
-        depth::is_script_deeper_than(MAX_NESTING, text, jsx)
-            .then(|| format!("nested more than {MAX_NESTING} levels deep, too deep to lint"))
+        crate::nesting::unparsable(text, jsx).map(|reason| format!("{reason}, too deep to lint"))
     });
     oxc_linter::refuse_scripts_with(too_deep);
 }

@@ -30,11 +30,6 @@ pub(crate) fn is_too_deep(text: &str, syntax: Syntax, most: usize) -> bool {
 }
 
 #[cfg(feature = "js")]
-pub(crate) fn is_script_deeper_than(most: usize, text: &str, jsx: bool) -> bool {
-    text.len() > most && most_levels(text.as_bytes()) > most && levels(most, text, jsx) > most
-}
-
-#[cfg(feature = "js")]
 fn levels(limit: usize, text: &str, jsx: bool) -> usize {
     let script = Script {
         most: limit,

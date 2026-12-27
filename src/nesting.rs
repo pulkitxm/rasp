@@ -49,6 +49,9 @@ pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
 
 #[cfg(feature = "js")]
 pub(crate) fn unparsable(script: &str, jsx: bool) -> Option<String> {
+    if script.trim_ascii_start().is_empty() {
+        return None;
+    }
     script_too_deep(script.as_bytes(), jsx).or_else(|| {
         depth::is_chain_longer_than(LONGEST_CHAIN, script)
             .then(|| reason(LONGEST_CHAIN, stack::SMALLEST))
