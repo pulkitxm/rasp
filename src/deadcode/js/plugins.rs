@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use serde_json::Value as Json;
 
+use super::super::glob::expression;
 use super::config::PluginSetting;
 
 const DATA: &str = include_str!("../../../data/knip-plugins.json");
@@ -132,13 +133,20 @@ pub(crate) fn is_known(name: &str) -> bool {
 }
 
 fn enabled_by(enabler: &str, deps: &BTreeSet<String>) -> bool {
-    if let Some(body) = enabler.strip_prefix('/').and_then(|e| e.strip_suffix('/')) {
-        let Ok(regex) = regex::Regex::new(body) else {
-            return false;
-        };
-        deps.iter().any(|d| regex.is_match(d))
+    let Some(body) = enabler.strip_prefix('/').and_then(|e| e.strip_suffix('/')) else {
+        return deps.contains(enabler);
+    };
+    let plain = body.replace("\\/", "/");
+    let plain = plain.strip_suffix(".*").unwrap_or(&plain);
+    let (is_start, plain) = plain
+        .strip_prefix('^')
+        .map_or((false, plain), |plain| (true, plain));
+    if plain.contains(|c: char| c.is_ascii_punctuation() && !matches!(c, '@' | '/' | '-')) {
+        expression(body).is_some_and(|regex| deps.iter().any(|d| regex.is_match(d)))
+    } else if is_start {
+        deps.iter().any(|name| name.starts_with(plain))
     } else {
-        deps.contains(enabler)
+        deps.iter().any(|name| name.contains(plain))
     }
 }
 
@@ -216,6 +224,10 @@ pub(crate) fn enabled(
                     custom_enabled(&plugin.name, ws_dir, root_dir, deps, is_root)
                 } else {
                     plugin.enablers.iter().any(|e| enabled_by(e, deps))
+                        || (matches!(plugin.name.as_str(), "netlify" | "vercel")
+                            && ["json", "toml"]
+                                .iter()
+                                .any(|ext| ws_dir.join(format!("{}.{ext}", plugin.name)).is_file()))
                 }
             }
         };
@@ -243,4 +255,51 @@ pub(crate) fn enabled(
         out.push(plugin);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_enabler_reads_as_its_pattern() {
+        let names = [
+            "@babel/core",
+            "babel",
+            "babel-preset-env",
+            "@me/babel-preset",
+            "@nestjs/",
+            "@nestjs/core",
+            "@nestjsx/core",
+            "my-@nestjs/core",
+            "@playwright/experimental-ct-react",
+            "@playwright/test",
+            "@storybook/react",
+            "storybook",
+        ];
+        let known = PLUGINS.iter().flat_map(|plugin| &plugin.enablers);
+        let patterns: Vec<(&String, regex::Regex)> = known
+            .filter_map(|enabler| {
+                let body = enabler.strip_prefix('/')?.strip_suffix('/')?;
+                Some((enabler, regex::Regex::new(body).ok()?))
+            })
+            .collect();
+        assert!(patterns.len() > 10, "{patterns:?}");
+        for (enabler, regex) in patterns {
+            for name in names {
+                let deps = BTreeSet::from([name.to_owned()]);
+                let is_named = regex.is_match(name);
+                assert_eq!(enabled_by(enabler, &deps), is_named, "{enabler} {name}");
+            }
+        }
+        for (enabler, name, is_named) in [
+            ("/^a.c$/", "abc", true),
+            ("/^a.c$/", "abcd", false),
+            ("/a|b/", "b", true),
+            ("/(/", "(", false),
+        ] {
+            let deps = BTreeSet::from([name.to_owned()]);
+            assert_eq!(enabled_by(enabler, &deps), is_named, "{enabler} {name}");
+        }
+    }
 }

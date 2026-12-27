@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -13,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 from pathlib import Path
 from queue import Queue
+from threading import Timer
 
 USAGE = """Measure how much work rasp does, and compare its speed with other tools.
 
@@ -34,6 +37,11 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       the linker puts that text changes the whole count by up to 4 percent.
       "lint one" lints a single small script, and "long line" one with thousands
       of findings on a single line, like a minified file.
+      "deadcode js" and every line after it run on one small application with
+      twelve packages, tools in Python, translations, schemas, workflows, tasks
+      and a built site. "run warm" finds every task in the cache. watch is
+      stopped as soon as it has checked the whole project, and is counted with
+      the rasp that it starts for that.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
@@ -68,6 +76,25 @@ COMMANDS = {
     "python fmt cold": ["fmt", "--check"],
     "python fmt warm": ["fmt", "--check"],
 }
+
+IN_APP = {
+    "deadcode js": ["deadcode", "--lang", "js"],
+    "deadcode python": ["deadcode", "--lang", "python"],
+    "audit web": ["audit", "web", "dist", "--static-only"],
+    "i18n check": ["i18n", "check"],
+    "schema check": ["schema", "validate"],
+    "run warm": ["run"],
+    "plan": ["plan"],
+    "ci import": ["ci", "import", "--dry-run"],
+    "doctor": ["doctor"],
+    "watch": ["watch"],
+}
+
+COMMANDS |= IN_APP
+
+CHILDREN = ("fmt rust", "watch")
+
+LOOKED = b"checked the whole project"
 
 LAYOUT = {"spell cold": 2}
 
@@ -111,6 +138,228 @@ select = ["E", "F", "I", "UP"]
 }
 
 
+PACKAGES = 12
+MODULES = 10
+LOCALES = ("en", "de", "fr", "pl")
+
+APP = {
+    "package.json": """{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "vite build --outDir dist",
+    "test": "vitest run --coverage",
+    "lint": "eslint . && prettier --check .",
+    "types": "tsc --build && node scripts/release.mjs"
+  },
+  "dependencies": { "next-intl": "4.0.0", "react": "19.0.0" },
+  "devDependencies": {
+    "@vitest/coverage-v8": "3.0.0",
+    "eslint": "9.0.0",
+    "left-over": "1.0.0",
+    "prettier": "3.0.0",
+    "typescript": "5.9.0",
+    "vite": "7.0.0",
+    "vitest": "3.0.0"
+  }
+}
+""",
+    "tsconfig.json": '{ "extends": "./tsconfig.base.json", "references": [] }\n',
+    "tsconfig.base.json": '{ "compilerOptions": { "strict": true, "types": ["node"] } }\n',
+    "vite.config.ts": 'import { defineConfig } from "vite";\n\nexport default defineConfig({ build: { rollupOptions: { input: "src/index.ts" } } });\n',
+    "vitest.config.ts": 'import { defineConfig } from "vitest/config";\n\nexport default defineConfig({ test: { include: ["packages/*/test/**/*.test.ts"] } });\n',
+    "scripts/release.mjs": 'import { readFile } from "node:fs/promises";\n\nawait readFile("package.json", "utf8");\n',
+    "src/index.ts": 'export { start } from "./start";\n',
+    "src/start.ts": "export const start = (): number => oldFetch(1);\nexport const unused = 2;\n",
+    "src/globals.d.ts": "declare const VERSION: string;\n",
+    ".github/actions/setup/action.yml": "name: Setup\nruns:\n  using: composite\n  steps:\n    - run: npm ci\n      shell: bash\n",
+    "schemas/service.json": """{
+  "type": "object",
+  "required": ["name", "port"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "tags": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+  }
+}
+""",
+    "packs/team.json": """{
+  "schemaVersion": 1,
+  "name": "acme/team",
+  "version": "1.0.0",
+  "minRasp": "0.1.5",
+  "description": "The rules of one team",
+  "oxlint": {
+    "plugins": ["eslint", "typescript", "unicorn"],
+    "categories": { "correctness": "error" },
+    "rules": { "eslint/no-console": "error", "eslint/eqeqeq": "error" }
+  },
+  "custom": [
+    { "id": "acme/no-old-api", "pattern": "oldFetch\\\\(", "message": "Use the new API", "level": "warn" }
+  ],
+  "meta": { "acme/no-old-api": { "category": "architecture" } }
+}
+""",
+    "pyproject.toml": '[project]\nname = "tools"\nversion = "1.0.0"\nrequires-python = ">=3.10"\ndependencies = ["requests", "left-over"]\n',
+    "rasp.toml": """root = true
+
+[rules]
+"actionlint/shellcheck" = "off"
+
+[doctor]
+packs = ["./packs/team.json"]
+
+[i18n]
+source = "en"
+
+[[schema.mappings]]
+files = ["services/*.yaml"]
+schema = "schemas/service.json"
+
+[pipelines.ci]
+tasks = [{tasks}]
+""",
+}
+
+MODULE = """import {{ useTranslations }} from "next-intl";
+
+import {{ helper{before} }} from "./module{before}";
+import type {{ Shape{before} }} from "./module{before}";
+
+export interface Shape{n} {{
+  id: number;
+  label: string;
+}}
+
+export type Unused{n} = Shape{before} | undefined;
+
+export function helper{n}(shape: Shape{n}): string {{
+  const t = useTranslations("part{package}");
+  return `${{shape.id}}: ${{t("text{n}")}} ${{helper{before}({{ id: {n}, label: "x" }})}}`;
+}}
+
+export const spare{n} = (value: string): number => value.length + {n};
+"""
+
+LOCK = """version = 1
+
+[[pack]]
+spec = "./packs/team.json"
+name = "acme/team"
+version = "1.0.0"
+url = "./packs/team.json"
+sha256 = "{digest}"
+signer = "local"
+"""
+
+PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page {n}</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<h1>Page {n}</h1>
+<img src="/logo.svg" alt="logo" width="10" height="10">
+<img src="/logo.svg" alt="logo">
+{links}
+</body>
+</html>
+"""
+
+
+def app(root: Path) -> None:
+    files = dict(APP)
+    names = [f"job{number}" for number in range(PACKAGES)]
+    quoted = ", ".join(f'"{name}"' for name in names)
+    tasks = "".join(
+        f'\n[tasks.{name}]\nrun = "true"\ninputs = ["packages/part{number}/**"]\n'
+        + (f'deps = ["{names[number - 1]}"]\n' if number else "")
+        for number, name in enumerate(names)
+    )
+    files["rasp.toml"] = files["rasp.toml"].replace("{tasks}", quoted) + tasks
+    for number in range(PACKAGES):
+        folder = f"packages/part{number}"
+        needs = {f"@app/part{number - 1}": "workspace:*"} if number else {}
+        manifest = {
+            "name": f"@app/part{number}",
+            "version": "1.0.0",
+            "main": "dist/index.js",
+            "types": "dist/index.d.ts",
+            "exports": {".": "./dist/index.js", "./more": "./dist/module2.js"},
+            "scripts": {"build": "tsc -p .", "test": "vitest run"},
+            "dependencies": needs | {"next-intl": "4.0.0"},
+            "devDependencies": {"typescript": "5.9.0", "vitest": "3.0.0"},
+        }
+        files[f"{folder}/package.json"] = json.dumps(manifest, indent=2) + "\n"
+        files[f"{folder}/tsconfig.json"] = (
+            '{ "extends": "../../tsconfig.base.json", "compilerOptions": { "rootDir": "src", "outDir": "dist" }, "include": ["src"] }\n'
+        )
+        for n in range(MODULES):
+            files[f"{folder}/src/module{n}.ts"] = MODULE.format(
+                n=n, before=max(n - 1, 0), package=number
+            )
+        files[f"{folder}/src/index.ts"] = (
+            f'export * from "./module{MODULES - 2}";\nexport {{ helper1, spare1 }} from "./module1";\n'
+            + (
+                f'export {{ helper2 }} from "@app/part{number - 1}/more";\n'
+                * bool(number)
+            )
+        )
+        files[f"{folder}/src/shims.d.ts"] = (
+            f'declare module "*.part{number}" {{\n  const text: string;\n  export default text;\n}}\n'
+        )
+        files[f"{folder}/src/style.css"] = SOURCES["css"].format(n=number)
+        files[f"{folder}/test/module.test.ts"] = (
+            'import { expect, test } from "vitest";\n\nimport { helper3 } from "../src/module3";\n\ntest("helps", () => {\n  expect(helper3({ id: 1, label: "a" })).toBeTruthy();\n});\n'
+        )
+        files[f"services/part{number}.yaml"] = (
+            f"name: part-{number}\nport: {8000 + number}\ntags: [a, b]\n"
+        )
+        files[f"services/part{number}.json"] = json.dumps(
+            {
+                "$schema": "../schemas/service.json",
+                "name": f"part-{number}",
+                "port": "80" if number == 1 else 80,
+            },
+            indent=2,
+        )
+        files[f".github/workflows/part{number}.yml"] = (
+            f"name: Part {number}\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n      - uses: ./.github/actions/setup\n      - run: npx vitest run packages/part{number}\n      - run: npm run build --workspace packages/part{number}\n"
+        )
+        files[f"tools/part{number}.py"] = "import requests\n" + "".join(
+            SOURCES["py"].format(n=10 * number + copy) for copy in range(4)
+        )
+        links = "".join(
+            f'<p><a href="/page{to}/">Page {to}</a></p>\n' for to in range(PACKAGES + 1)
+        )
+        files[f"dist/page{number}/index.html"] = PAGE.format(n=number, links=links)
+    files["dist/index.html"] = PAGE.format(n="home", links="")
+    files["dist/style.css"] = "body{margin:0}"
+    files["dist/logo.svg"] = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+    for locale in LOCALES:
+        texts = {
+            f"part{number}": {
+                f"text{n}": f"{locale} text {n} for {{name}}"
+                for n in range(MODULES + (locale == "en"))
+            }
+            for number in range(PACKAGES)
+        }
+        files[f"messages/{locale}.json"] = json.dumps(texts, indent=2) + "\n"
+    digest = hashlib.sha256(files["packs/team.json"].encode()).hexdigest()
+    files[".rasp/doctor.lock"] = LOCK.format(digest=digest)
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
 def project(root: Path, files: int, kinds: tuple[str, ...]) -> None:
     for number in range(files):
         kind = kinds[number % len(kinds)]
@@ -136,6 +385,9 @@ def environment(cache: Path) -> dict[str, str]:
     kept = {
         key: value for key, value in os.environ.items() if not key.startswith("RASP_")
     }
+    if "GITHUB_STEP_SUMMARY" in kept:
+        kept["GITHUB_STEP_SUMMARY"] = str(cache / "summary.md")
+    kept.pop("NODE_PATH", None)
     return kept | {
         "RASP_CACHE_DIR": str(cache),
         "RAYON_NUM_THREADS": "1",
@@ -155,8 +407,34 @@ def run(command: list, root: Path, cache: Path) -> subprocess.CompletedProcess:
     )
 
 
+def first_look(command: list, root: Path, cache: Path) -> subprocess.CompletedProcess:
+    with subprocess.Popen(
+        command,
+        cwd=root,
+        env=environment(cache),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    ) as watching:
+        too_long = Timer(600, watching.kill)
+        too_long.start()
+        looked = False
+        for line in watching.stdout:
+            if LOOKED in line and not looked:
+                looked = True
+                watching.send_signal(signal.SIGINT)
+        code = watching.wait()
+        too_long.cancel()
+    return subprocess.CompletedProcess(command, code if looked else 2)
+
+
 def instructions(
-    command: list, root: Path, cache: Path, cpu: int, children: bool
+    command: list,
+    root: Path,
+    cache: Path,
+    cpu: int,
+    children: bool,
+    looks: bool = False,
 ) -> int | None:
     counter = (
         "valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null"
@@ -166,7 +444,8 @@ def instructions(
             f"--trace-children={'yes' if children else 'no'}",
             f"--log-file={reports}/%p",
         ]
-        done = run(
+        start = first_look if looks else run
+        done = start(
             ["taskset", "-c", str(cpu), *counter.split(), *watch, *command],
             root,
             cache,
@@ -195,8 +474,9 @@ def measure(
             if name.endswith("warm"):
                 for _ in range(2):
                     run(command, root, Path(cache))
+            children, looks = name in CHILDREN, name == "watch"
             counts.append(
-                instructions(command, root, Path(cache), cpu, name == "fmt rust")
+                instructions(command, root, Path(cache), cpu, children, looks)
             )
     cpus.put(cpu)
     return None if None in counts else min(counts)
@@ -243,7 +523,10 @@ def count(options: argparse.Namespace) -> int:
             config = base / "python" / name
             config.parent.mkdir(exist_ok=True)
             config.write_text(text, encoding="utf-8")
+        (base / "app").mkdir()
+        app(base / "app")
         roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
+        roots |= dict.fromkeys(IN_APP, "app")
         for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))
         settle(base)

@@ -64,3 +64,19 @@ fn html_inside_a_list_item_and_below_other_text_keeps_its_place() {
         assert_eq!(formatted(source), source, "{source:?}");
     }
 }
+
+#[test]
+fn html_that_starts_a_list_item_on_its_second_line_keeps_the_text_below_it_inside() {
+    for (source, expected) in [
+        (
+            "1.\n    <img src=\"a\">\n\n    *b*\n\n2. c\n",
+            "1. <img src=\"a\">\n\n   _b_\n\n2. c\n",
+        ),
+        (
+            "*\n     <p>a</p>\n\n     ```\n     b\n     ```\n",
+            "- <p>a</p>\n\n  ```\n  b\n  ```\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected);
+    }
+}

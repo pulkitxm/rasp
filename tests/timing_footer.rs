@@ -326,3 +326,52 @@ fn piped_files_grep_and_loc_print_what_main_printed() {
         );
     }
 }
+
+#[test]
+fn files_counts_what_it_handed_to_a_program() {
+    let dir = fixture();
+    for args in [
+        &["files", "cart", "-x", "echo"][..],
+        &["files", "cart", "-j", "1", "-x", "echo"],
+        &["files", "cart", "-X", "echo"],
+        &["files", "cart", "-l"],
+    ] {
+        let output = in_terminal(dir.path(), args);
+        assert!(
+            last_line(&output).starts_with("Found 2 files in "),
+            "rasp {}\n{output}",
+            args.join(" ")
+        );
+    }
+}
+
+#[test]
+fn grep_lists_the_same_files_on_a_terminal_as_in_a_pipe() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("late.txt"),
+        "needle\n".repeat(40_000) + "\0\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("binary.txt"), "\0\n").unwrap();
+    std::fs::write(dir.path().join("other.txt"), "thread\n").unwrap();
+    for (mode, found) in [("-l", "late.txt"), ("--files-without-match", "other.txt")] {
+        for threads in ["-j1", "-j2"] {
+            let args = ["grep", mode, threads, "needle"];
+            let piped = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(args)
+                .current_dir(dir.path())
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(piped.stdout, format!("{found}\n").as_bytes(), "{args:?}");
+            let output = in_terminal(dir.path(), &args);
+            let shown = output.lines().any(|line| line.trim_end() == found);
+            assert!(shown, "{args:?}\n{output}");
+            assert!(
+                last_line(&output).starts_with("Found 1 file in "),
+                "{args:?}\n{output}"
+            );
+        }
+    }
+}
