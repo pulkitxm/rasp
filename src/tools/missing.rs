@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{Formatter, Linter, Unusable, dart, golang, jvm, managed, needed, rust};
+use super::{Formatter, Linter, Unusable, dart, golang, jvm, managed, rust};
 use crate::engine::KeptOn;
 use crate::style::plural;
 

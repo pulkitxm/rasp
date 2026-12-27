@@ -26,7 +26,6 @@ mod links;
 mod lint_cache;
 pub(crate) mod managed;
 mod message;
-mod mirror;
 pub(crate) mod missing;
 mod needed;
 pub(crate) mod other_setups;

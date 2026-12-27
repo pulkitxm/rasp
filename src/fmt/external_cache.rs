@@ -226,12 +226,6 @@ impl Caches {
         }
     }
 
-    pub(super) fn begin(&self, tool: Formatter, path: &Path) {
-        if let Some(group) = self.get(tool, path) {
-            group.begin();
-        }
-    }
-
     pub(super) fn were_quiet(&self, tool: Formatter, path: &Path, mut since: Later) -> bool {
         self.get(tool, path)
             .and_then(|group| group.quiet.get()?.lock().ok())
@@ -263,10 +257,6 @@ impl Caches {
                 .push((pending, settled.clone()));
         }
     }
-}
-
-pub(super) const fn takes_longer_than_its_key(tool: Formatter) -> bool {
-    matches!(tool, Formatter::Shfmt)
 }
 
 fn beside(formatter: Formatter, files: &[PathBuf], inputs: &Inputs) -> Vec<PathBuf> {

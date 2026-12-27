@@ -18,7 +18,7 @@ use super::lint_cache::{Dependency, Linted};
 use super::managed::{Archive, Asset, Tool};
 use super::shell_sources::{Library, Script};
 use super::shell_stage::Stage;
-use super::{Crashed, FileFailure, Found, run_bounded, run_tool, run_tool_with, why_stopped};
+use super::{Crashed, FileFailure, Found, run_bounded, run_tool, why_stopped};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[expect(

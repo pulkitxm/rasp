@@ -36,7 +36,6 @@ fn policy(linter: Linter) -> Option<Policy> {
         }),
         Linter::Scripts => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
-            java: false,
             configs: &[
                 ".shellcheckrc",
                 "shellcheckrc",

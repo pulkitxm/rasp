@@ -439,7 +439,7 @@ fn node_key(
         .transpose()?;
     let is_lint = node.spec.run.is_none() && node.spec.step == Some(Step::Lint);
     let compared = is_lint
-        .then(|| crate::tools::proto_breaking::states(&ring.loaded.root, &node.dir, files))
+        .then(|| crate::tools::proto_breaking::states(&ring.loaded.root, &node.dir, &content.files))
         .transpose()?;
     Ok(Some(cache::key(&KeyParts {
         node,
