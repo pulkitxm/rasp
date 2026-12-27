@@ -295,6 +295,7 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "shellcheck",
     "sqruff",
     "swiftlint",
+    "terraform",
     "tflint",
     "typos",
 ];
@@ -1458,8 +1459,8 @@ fn offset_of(text: &str, line: usize, column: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        FileCtx, Options, conflict_markers, debug_leftovers, final_newline, invisible_unicode,
-        no_comments, no_em_dash, secrets, trailing_whitespace,
+        ENGINE_FAMILIES, FileCtx, Options, conflict_markers, debug_leftovers, final_newline,
+        invisible_unicode, no_comments, no_em_dash, secrets, trailing_whitespace,
     };
     use crate::config::Config;
     use crate::diagnostic::Finding;
@@ -1474,6 +1475,17 @@ mod tests {
         let mut out = Vec::new();
         check(&ctx, &mut out);
         out
+    }
+
+    #[test]
+    fn the_configuration_page_shows_how_to_turn_every_tool_off() {
+        let page = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("site/src/pages/docs/configuration.astro");
+        let text = std::fs::read_to_string(page).unwrap();
+        for tool in ENGINE_FAMILIES {
+            let setting = format!("<code>{tool} = \"off\"</code>");
+            assert!(text.contains(&setting), "{setting}");
+        }
     }
 
     #[test]

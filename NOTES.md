@@ -82,3 +82,14 @@ Main keeps the meaning of code in every fix and names what it could not read. Si
 - **Stacks of the shared threads.** Main now uses large stacks only when they take a quarter of a memory limit at most. This branch already keeps to that share, so its code stays.
 - **Notebooks in `rasp deadcode`.** Main names a notebook that does not parse. The check of this branch for code that is nested too deep comes before that.
 - **Comments inside a fix.** Main compares each comment with all others. This branch first looks for them in their order, in one pass, which is enough for almost every fix that keeps them.
+
+## The twelfth merge
+
+Main formats shell scripts inside rasp, lints the scripts in other files, and compares Protocol Buffers files with an older state. Seven files conflicted, four of them documents and settings.
+
+- **Shell scripts that are nested deep.** Main reads a script with more than 48 levels on a thread with a stack of 1 GiB. Under a tight memory limit that thread does not start, and a script with 91 levels was named as deeper than 10,000. Under any memory limit the thread now takes 64 MiB, or less when that does not fit, as elsewhere in this branch, so 625 levels or fewer are read. Main reads up to 10,000 where 1 GiB fits. A script beyond the limit is named with the limit that was used, and the exit code is 2. A thread that cannot start at all is an error of the run, so it is never kept in the cache. A small stack for one script does not lower the limits of the other files.
+- **`rasp-ignore` in Terraform files.** The rules of rasp for Terraform ask the parser of this branch, which reads each line once.
+- **Scripts in other files, below a folder whose name is not UTF-8.** Only the text of such a script goes to shellcheck, so these files are linted like others.
+- **Unused Terraform locals.** `rasp lint --fix` of main lints a folder again for each link of a chain of locals that only use each other, which takes quadratic time. It stays: 1,000 links take 11 s with a debug build, and real chains are short.
+- **Downloads ahead of formatting.** Main dropped them together with shfmt, so the version of this branch, which read each file only once for them, is gone too.
+- **Scripts with thousands of findings on one line.** The place of each finding is counted from the start of its line, which takes quadratic time in rasp. It stays, because shellcheck itself is slower on such a line: for 4,000 findings it takes 7.6 s, and a debug build of rasp 1.9 s.

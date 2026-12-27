@@ -416,7 +416,10 @@ const faq = [
     <dd>
       An unknown key or a typo in <code>rasp.toml</code> stops every command
       that reads it with exit code <code>2</code> and names the valid keys, so a
-      setting never silently does nothing.
+      setting never silently does nothing. <code>rasp schema validate</code>{" "}
+      reads only the <code>[schema]</code> table. When it validates{" "}
+      <code>rasp.toml</code> too, it reports a mistake there as a finding with
+      exit code <code>1</code>.
     </dd>
     <dt>The same everywhere</dt>
     <dd>

@@ -154,3 +154,62 @@ fn a_module_left_out_of_formatting_stays_left_out_under_every_limit() {
     }
     assert!(passed > 0, "no limit was enough");
 }
+
+#[test]
+fn a_nested_shell_script_is_formatted_under_a_limit_and_a_deeper_one_is_named() {
+    const LIMIT: u64 = 1_500_000;
+    let project = tempfile::tempdir().unwrap();
+    let nested =
+        |levels: usize| format!("{}a  b{}\n", "f() { ".repeat(levels), "; }".repeat(levels));
+    let (nested, deep) = (nested(45), nested(3000));
+    write(
+        project.path(),
+        &[("nested.sh", nested.as_str()), ("deep.sh", deep.as_str())],
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let read = |name| std::fs::read_to_string(project.path().join(name)).unwrap();
+    let (code, text) = under_a_limit(project.path(), cache.path(), Some(LIMIT), "fmt");
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("deep.sh:1:1877: nesting is deeper than 625 levels under this memory limit"),
+        "{text}"
+    );
+    assert_eq!(read("nested.sh"), nested.replace("  ", " "));
+    assert_eq!(read("deep.sh"), deep);
+    let (code, text) = under_a_limit(project.path(), cache.path(), None, "fmt");
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(read("deep.sh"), deep.replace("  ", " "));
+}
+
+#[test]
+fn a_nested_shell_script_does_not_lower_the_limits_of_other_files() {
+    const LIMITS: std::ops::Range<u64> = 45..70;
+    let script = format!("echo {}a{}\n", "$( ".repeat(150), " )".repeat(150));
+    let data = format!("{}1{}\n", "[".repeat(700), "]".repeat(700));
+    let alone = tempfile::tempdir().unwrap();
+    write(alone.path(), &[("b.json", data.as_str())]);
+    let both = tempfile::tempdir().unwrap();
+    write(
+        both.path(),
+        &[("a.sh", script.as_str()), ("b.json", data.as_str())],
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let command = "fmt --check --no-cache";
+    let is_lowered = |text: &str| {
+        text.lines()
+            .any(|line| line.contains("b.json") && line.contains("under this memory limit"))
+    };
+    let mut compared = 0;
+    for step in LIMITS {
+        let limit = Some(step * 10_000);
+        let (code, text) = under_a_limit(alone.path(), cache.path(), limit, command);
+        if code != Some(1) {
+            continue;
+        }
+        assert!(!is_lowered(&text), "{limit:?}: {text}");
+        let (_, text) = under_a_limit(both.path(), cache.path(), limit, command);
+        assert!(!is_lowered(&text), "{limit:?}: {text}");
+        compared += 1;
+    }
+    assert!(compared > 0, "no limit was enough");
+}

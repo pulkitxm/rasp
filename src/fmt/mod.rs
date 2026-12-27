@@ -43,7 +43,7 @@ mod static_config;
 mod template;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -705,6 +705,7 @@ pub(crate) struct Report {
     pub(crate) changed: Vec<Changed>,
     pub(crate) failed: Vec<Failed>,
     pub(crate) more_failed: usize,
+    pub(crate) broken_configs: usize,
     pub(crate) skipped: Vec<Skipped>,
     pub(crate) files: usize,
     pub(crate) duration: Duration,
@@ -734,6 +735,7 @@ impl Report {
             FileOutcome::Failed(failed) => self.failed.push(failed),
             FileOutcome::Config(config) => {
                 if broken.insert(config.path.clone()) {
+                    self.broken_configs += 1;
                     self.failed.push(Failed {
                         path: engine::relative(root, &config.path),
                         message: config.reason,
@@ -1010,6 +1012,9 @@ fn settle_external(
         return crate::tools::settle(path, text);
     }
     let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
+    if tool.settles() {
+        return stable::settle_once(text, format);
+    }
     let first = match stable::first(text, format)? {
         Ok(first) => first,
         Err(settled) => return Ok(settled),
@@ -1161,6 +1166,17 @@ impl Report {
     }
 }
 
+fn note_replaced(files: &[(PathBuf, String, Kind)]) {
+    let formatters = files
+        .iter()
+        .filter_map(|(_, _, kind)| match kind {
+            Kind::External(tool) => Some(*tool),
+            _ => None,
+        })
+        .collect();
+    crate::tools::note_replaced(&formatters);
+}
+
 fn is_rust(path: &Path) -> bool {
     crate::tools::rust::is_rust(&path.to_string_lossy())
 }
@@ -1300,9 +1316,9 @@ pub(crate) fn run(
     let selected = to_format(request, groups, resolver, &named, &mut skipped)?;
     let (files, unhandled) = sorted_out(request, resolver, selected, mode.unknown, &mut skipped)?;
     let total = files.len();
+    note_replaced(&files);
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
-    fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
     let (php, files) = split_php(files);
     let (sql, files) = split_sql(files);
@@ -1877,23 +1893,6 @@ fn external_with(
     }
 }
 
-fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Caches) {
-    let mut wanted = BTreeMap::new();
-    for (path, rel, kind) in files {
-        if let Kind::External(formatter) = kind
-            && let Some(tool) = crate::tools::formatter_tool(*formatter)
-            && !*wanted
-                .entry(tool.name)
-                .or_insert_with(|| tool.is_installed())
-            && let Found::New(_, bytes) = caches.lookup(*formatter, path, rel)
-            && source(*formatter, bytes).is_some()
-        {
-            _ = wanted.insert(tool.name, true);
-            crate::tools::managed::prefetch([tool]);
-        }
-    }
-}
-
 fn source(tool: crate::tools::Formatter, bytes: Option<Vec<u8>>) -> Option<String> {
     if tool == crate::tools::Formatter::Rustfmt {
         return String::from_utf8(bytes?).ok();
@@ -1961,6 +1960,8 @@ fn external(
     }
     let settled = if tool.is_sqruff() {
         crate::tools::settle(path, &text)
+    } else if tool.settles() {
+        stable::settle_once(&text, &printer.format).or_else(LeftAlone::settled)
     } else {
         stable::settle(&text, &printer.format).or_else(LeftAlone::settled)
     };

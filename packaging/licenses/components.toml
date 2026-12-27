@@ -28,6 +28,32 @@ paths = ["crates/rasp-go"]
 files = ["crates/rasp-go/LICENSE-BSD-3-Clause", "crates/rasp-go/PATENTS"]
 
 [[component]]
+name = "shfmt"
+url = "https://github.com/mvdan/sh"
+version = "v3.15.0"
+commit = "967d10da4ad3279b595dfe8cb514839b2c443314"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-shell"]
+files = ["crates/rasp-shell/LICENSE-BSD-3-Clause"]
+
+[[component]]
+name = "mvdan/editorconfig"
+url = "https://github.com/mvdan/editorconfig"
+version = "v0.3.0"
+commit = "7d5283842e170f07b730f662eb6594963707addc"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-shell"]
+files = ["crates/rasp-shell/LICENSE-BSD-3-Clause"]
+
+[[component]]
+name = "text/tabwriter of Go"
+url = "https://github.com/golang/go"
+version = "go1.27.5"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-shell"]
+files = ["crates/rasp-shell/LICENSE-BSD-3-Clause"]
+
+[[component]]
 name = "dart_style"
 url = "https://github.com/dart-lang/dart_style"
 version = "3.1.14"

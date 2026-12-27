@@ -2,7 +2,7 @@ name: rasp
 base: core24
 version: "@VERSION@"
 title: Rasp
-summary: Policy checks, formatters, linters and type checkers in one binary
+summary: Policy checks, formatters and linters in one binary
 description: |
   Rasp keeps any project clean: policy checks, formatters, linters and type
   checkers across every language, from one fast native binary.

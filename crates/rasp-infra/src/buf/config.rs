@@ -4,12 +4,12 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_yaml_ng::Value;
 
 use super::path::{ROOT, contains, extension, normalize, parent, relative};
-use super::rules::{Selection, Version, select};
+use super::rules::{Kind, Selection, Version, select};
 use super::yaml::{Table, parse};
 
 const LINT_KEYS: &[&str] = &[
@@ -45,6 +45,26 @@ pub(super) struct Lint {
     pub(super) allows: Allows,
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct Breaking {
+    pub(super) version: Version,
+    pub(super) rules: Result<Selection, String>,
+    pub(super) ignore: Vec<String>,
+    pub(super) lenient: bool,
+    pub(super) ignore_unstable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Settings {
+    version: Version,
+    uses: Vec<String>,
+    except: Vec<String>,
+    ignore: Vec<String>,
+    ignore_only: BTreeMap<String, Vec<String>>,
+    disable_builtin: bool,
+    ignore_unstable: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Allows {
     pub(super) same_request_response: bool,
@@ -65,6 +85,8 @@ pub(super) struct Module {
     pub(super) name: String,
     pub(super) roots: Vec<Root>,
     pub(super) lint: Option<Lint>,
+    pub(super) breaking: Option<Breaking>,
+    pub(super) settings: Option<Settings>,
     pub(super) uses: Vec<String>,
 }
 
@@ -210,12 +232,56 @@ impl Section<'_> {
         Ok(uses)
     }
 
+    fn settings(&self, version: Version) -> Result<Option<Settings>, String> {
+        let table = &self.table;
+        let Some(Ignores { whole, only }) = self.ignores()? else {
+            return Ok(None);
+        };
+        let names = |key| {
+            let names: BTreeSet<String> = table.list(key)?.into_iter().collect();
+            Ok::<_, String>(names.into_iter().collect())
+        };
+        Ok(Some(Settings {
+            version,
+            uses: names("use")?,
+            except: names("except")?,
+            ignore: whole,
+            ignore_only: only.into_iter().collect(),
+            disable_builtin: table.flag("disable_builtin")?,
+            ignore_unstable: table.flag("ignore_unstable_packages")?,
+        }))
+    }
+
+    fn breaking(&self, version: Version) -> Result<Option<Breaking>, String> {
+        let table = &self.table;
+        let Some(Ignores { whole, only }) = self.ignores()? else {
+            return Ok(None);
+        };
+        let rules = select(
+            Kind::Breaking,
+            version,
+            &table.list("use")?,
+            &table.list("except")?,
+            &only,
+            self.lenient,
+        );
+        let ignore_unstable = table.flag("ignore_unstable_packages")?;
+        Ok((!table.flag("disable_builtin")?).then_some(Breaking {
+            version,
+            rules,
+            ignore: whole,
+            lenient: self.lenient,
+            ignore_unstable,
+        }))
+    }
+
     fn lint(&self, version: Version) -> Result<Option<Lint>, String> {
         let table = &self.table;
         let Some(Ignores { whole, only }) = self.ignores()? else {
             return Ok(None);
         };
         let rules = select(
+            Kind::Lint,
             version,
             &table.list("use")?,
             &table.list("except")?,
@@ -347,6 +413,8 @@ fn read_early(table: Table<'_>, version: Version) -> Result<Config, String> {
             name,
             roots: split_roots(&roots, &build.list("excludes")?)?,
             lint: lint.lint(version)?,
+            breaking: breaking.breaking(version)?,
+            settings: breaking.settings(version)?,
             uses: all_uses(&lint, &breaking)?,
         }],
         deps: table.list("deps")?,
@@ -462,16 +530,16 @@ fn read_v2(table: Table<'_>) -> Result<Config, String> {
         let [shared, shared_breaking] = tables(&table, Version::V2)?;
         let own = own_section("lint", [own, shared], &dir, lenient);
         let lint = own.lint(Version::V2)?;
-        let uses = all_uses(
-            &own,
-            &own_section("breaking", [own_breaking, shared_breaking], &dir, lenient),
-        )?;
+        let breaking = own_section("breaking", [own_breaking, shared_breaking], &dir, lenient);
+        let uses = all_uses(&own, &breaking)?;
         modules.push(Module {
-            dir,
             name,
             roots: vec![root],
             lint,
+            breaking: breaking.breaking(Version::V2)?,
+            settings: breaking.settings(Version::V2)?,
             uses,
+            dir,
         });
     }
     if modules.is_empty() {
@@ -480,6 +548,8 @@ fn read_v2(table: Table<'_>) -> Result<Config, String> {
             name,
             roots: split_roots(&[], &[])?,
             lint: whole.lint(Version::V2)?,
+            breaking: whole_breaking.breaking(Version::V2)?,
+            settings: whole_breaking.settings(Version::V2)?,
             uses: all_uses(&whole, &whole_breaking)?,
         });
     } else {

@@ -185,8 +185,8 @@ fn namespace(
     let mut key = Key::new(format!("{formatter:?}\n{config:?}"));
     match formatter {
         Formatter::Shfmt => {
-            key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
+            key.files(rasp_shell::user_file());
         }
         Formatter::Gofmt => {}
         #[cfg(feature = "sql")]

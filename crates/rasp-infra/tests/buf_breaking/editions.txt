@@ -1,0 +1,33 @@
+-- new/a.proto --
+edition = "2024";
+package a;
+message A {
+  string s = 1;
+  repeated int32 r = 2;
+  B b = 3;
+  bytes c = 4;
+}
+message B {}
+enum E {
+  E_ZERO = 0;
+}
+-- old/a.proto --
+edition = "2023";
+package a;
+message A {
+  string s = 1;
+  repeated int32 r = 2;
+  B b = 3;
+  bytes c = 4;
+}
+message B {}
+enum E {
+  E_ZERO = 0;
+}
+-- both/buf.yaml --
+version: v2
+breaking:
+  use: [FILE, PACKAGE, WIRE, WIRE_JSON]
+-- want --
+a.proto:4:3-4:16: FIELD_SAME_CPP_STRING_TYPE: Field "1" with name "s" on message "A" changed C++ string type from "STRING" to "VIEW".
+a.proto:7:3-7:15: FIELD_SAME_CPP_STRING_TYPE: Field "4" with name "c" on message "A" changed C++ string type from "STRING" to "VIEW".

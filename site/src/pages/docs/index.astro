@@ -42,11 +42,11 @@ run = "rasp fmt {staged_files}"`;
 const hookRun = `rasp hooks pre-commit
 > check
 ✓ no problems
-Checked 7 files in 31ms
+Checked 5 files in 31ms
 > format
 formatted src/x.ts  +1 -1
 ✓ formatted 1 file
-Scanned 6 files in 5ms
+Scanned 5 files in 5ms
   pass check 115ms
   pass format 26ms
   restaged 1 fixed file
@@ -63,7 +63,7 @@ const runOutput = `rasp run ci pipeline: 3 tasks, up to 14 at once
 ✓ check 112ms
 ✓ fmt 118ms
   ✓ 0 files need formatting
-  Scanned 3 files in 18ms
+  Scanned 5 files in 18ms
 ✓ lint 143ms
 ✓ pipeline ci: 3 passed (0 cached), 0 failed, 0 skipped in 153ms`;
 
@@ -168,8 +168,8 @@ jobs:
   </p>
   <p>
     To uninstall, delete <code>~/.rasp</code> (or your{" "}
-    <code>RASP_INSTALL_DIR</code>) and the line that mentions it in your startup
-    file, which ends in <code>.rasp/bin</code>.
+    <code>RASP_INSTALL_DIR</code>) and the line in your startup file that names
+    that folder, such as <code>~/.rasp/bin</code>.
   </p>
   <p>
     The macOS binaries need macOS 12 or later. On macOS, a release archive

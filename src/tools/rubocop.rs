@@ -60,7 +60,7 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
     key.binary(rubocop)?;
     let own = tempfile::tempdir().ok()?;
     let script = own.path().join("list.rb");
-    std::fs::write(&script, LIST_GEMS).ok()?;
+    keep_script(&script, LIST_GEMS).ok()?;
     let mut known = HashMap::new();
     let folders = files
         .iter()
@@ -116,6 +116,10 @@ pub(super) fn version() -> Option<&'static str> {
             text.lines().last().map(|line| line.trim().to_owned())
         })
         .as_deref()
+}
+
+fn keep_script(place: &Path, text: &str) -> std::io::Result<()> {
+    rasp_write::once_a_file_is_free(|| std::fs::write(place, text))
 }
 
 fn run(
@@ -332,7 +336,7 @@ const ASK_FOR_EXCLUDES: &str = include_str!("rubocop_excluded.rb");
 pub(super) fn excluded(dir: &Path, files: &[PathBuf], ignores_parents: bool) -> Result<Vec<bool>> {
     let own = tempfile::tempdir()?;
     let script = own.path().join("excluded.rb");
-    std::fs::write(&script, ASK_FOR_EXCLUDES)?;
+    keep_script(&script, ASK_FOR_EXCLUDES)?;
     let mut args = Vec::new();
     if asks_for_a_server(dir) {
         args.push("--no-server".to_owned());
@@ -873,7 +877,7 @@ fn ask(files: &[Source<'_>], only_asks: bool, dir: &Path, plugins: Plugins) -> O
     let request =
         serde_json::json!({ "seconds": seconds, "files": sources, "asks": only_asks }).to_string();
     let driver = dir.join("batch.rb");
-    std::fs::write(&driver, DRIVER).ok()?;
+    keep_script(&driver, DRIVER).ok()?;
     let args = [
         "--require".to_owned(),
         driver.to_str()?.to_owned(),
@@ -905,7 +909,7 @@ fn run_correction(
     own: &Path,
 ) -> Result<Output> {
     let script = own.join("literals.rb");
-    std::fs::write(&script, KEEP_LITERALS)?;
+    keep_script(&script, KEEP_LITERALS)?;
     let mut guarded = vec!["--require".to_owned(), script.display().to_string()];
     guarded.extend(partial.into_iter().flat_map(Partial::arguments));
     if asks_for_a_server(dir) {
@@ -1098,7 +1102,7 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
             let dir = crate::child::private_temp_folder()?;
             let script = dir.path().join("corrections.rb");
             let report = dir.path().join("report.json");
-            std::fs::write(&script, [CORRECTIONS, ONLY_ASKED].concat())?;
+            keep_script(&script, &[CORRECTIONS, ONLY_ASKED].concat())?;
             std::fs::create_dir_all(dir.path().join("corrected"))?;
             let mut args = vec![
                 "--require".to_owned(),
@@ -1158,7 +1162,7 @@ fn autocorrect(
     let script = dir.path().join("corrections.rb");
     let reports = dir.path().join("corrected");
     let offenses = dir.path().join("report.json");
-    std::fs::write(&script, CORRECTIONS)?;
+    keep_script(&script, CORRECTIONS)?;
     std::fs::create_dir_all(&reports)?;
     let mut args = vec![
         "--require".to_owned(),
@@ -1328,7 +1332,7 @@ impl Run {
             .transpose()?;
         if let Some(own) = &own {
             let script = own.path().join("report.rb");
-            std::fs::write(&script, ONLY_REPORT)?;
+            keep_script(&script, ONLY_REPORT)?;
             args.extend(["--require".to_owned(), script.display().to_string()]);
             if asks_for_a_server(dir) {
                 args.push("--no-server".to_owned());

@@ -62,7 +62,7 @@ const fn answers_at_once(language: Language) -> bool {
     is_built_in(language)
         || matches!(
             language,
-            Language::Other(Linter::Shellcheck | Linter::Hadolint | Linter::Mago)
+            Language::Other(Linter::Shellcheck | Linter::Scripts | Linter::Hadolint | Linter::Mago)
         )
 }
 
@@ -91,7 +91,7 @@ impl Governs {
             Self::Only(only) => only == language,
             Self::Shell => matches!(
                 language,
-                Language::Other(Linter::Shellcheck | Linter::Actionlint)
+                Language::Other(Linter::Shellcheck | Linter::Scripts | Linter::Actionlint)
             ),
         }
     }

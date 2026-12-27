@@ -399,7 +399,7 @@ fn check_with(
             }
             return Ok(ExitStatus::Error);
         }
-        if diagnostics::has_refused() {
+        if diagnostics::has_refused() && !cli.exit_zero {
             return Ok(ExitStatus::Failure);
         }
         return Ok(ExitStatus::Success);
