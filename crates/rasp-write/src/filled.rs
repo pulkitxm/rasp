@@ -79,6 +79,11 @@ fn names(folder: &Path) -> Option<impl Iterator<Item = SystemTime>> {
 }
 
 #[must_use]
+pub fn is_our_own_change(folder: &Path, from: SystemTime) -> bool {
+    Spans::of(folder).is_some_and(|own| own.reach(from))
+}
+
+#[must_use]
 pub fn is_explained(folder: &Path, from: SystemTime, before: SystemTime) -> bool {
     let Some(own) = Spans::of(folder) else {
         return false;

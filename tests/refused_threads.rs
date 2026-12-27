@@ -346,9 +346,15 @@ fn the_linter_for_editors_names_the_threads_it_could_not_start() {
 
 #[test]
 fn a_tool_that_must_be_downloaded_is_named_when_no_thread_can_look_for_its_host() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let (_dir, root) = project(true);
-    std::fs::write(root.join("deploy.sh"), "if true; then\necho   1\nfi\n").unwrap();
-    for args in [&["fmt", "."][..], &["fmt", "--check", "deploy.sh"]] {
+    std::fs::write(root.join("main.kt"), "val a   = 1\n").unwrap();
+    let programs = tempfile::tempdir().unwrap();
+    let java = programs.path().join("java");
+    std::fs::write(&java, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for args in [&["fmt", "."][..], &["fmt", "--check", "main.kt"]] {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(args)
             .env("RUST_MIN_STACK", LARGER_THAN_MEMORY)
@@ -356,6 +362,7 @@ fn a_tool_that_must_be_downloaded_is_named_when_no_thread_can_look_for_its_host(
             .env("RASP_CACHE_DIR", root.join(".cache"))
             .env("HTTPS_PROXY", "http://127.0.0.1:9")
             .env("https_proxy", "http://127.0.0.1:9")
+            .env("RASP_JAVA", &java)
             .env("PATH", "")
             .current_dir(&root)
             .output()
@@ -363,7 +370,7 @@ fn a_tool_that_must_be_downloaded_is_named_when_no_thread_can_look_for_its_host(
         let text = printed(&output);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
         assert!(!text.contains("panicked"), "{args:?}: {text}");
-        assert!(text.contains("shfmt"), "{args:?}: {text}");
+        assert!(text.contains("ktlint"), "{args:?}: {text}");
     }
 }
 

@@ -171,9 +171,10 @@ fn shell_of_packages(package: &Path) -> Option<Shell> {
     for folder in package.ancestors().skip(1) {
         for (name, key) in settings {
             let settings = folder.join(name);
-            let Some(text) = rasp_write::own_text(&settings) else {
+            if !rasp_write::is_there(&settings) {
                 continue;
-            };
+            }
+            let text = rasp_write::own_text(&settings).unwrap_or_default();
             let shell = text.lines().find_map(|line| {
                 let value = line.trim_start().strip_prefix(key)?.trim_start();
                 value.strip_prefix(['=', ':'])
