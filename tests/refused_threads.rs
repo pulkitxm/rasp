@@ -241,6 +241,7 @@ fn these_commands_answer_the_same_without_other_threads() {
     let (_dir, root) = large_project();
     for args in [
         &["files"][..],
+        &["deadcode"],
         &["files", "-e", "py", "-x", "echo"],
         &["files", "-e", "json", "-X", "echo"],
         &["grep", "--files"],
@@ -271,7 +272,6 @@ fn every_other_command_names_the_threads_it_could_not_start() {
     let (_dir, root) = large_project();
     for args in [
         &["lsp"][..],
-        &["deadcode"],
         &["doctor"],
         &["ci"],
         &["run", "second"],
