@@ -536,6 +536,22 @@ impl Plan {
     }
 }
 
+impl Plan {
+    pub(crate) fn named_level(&self, rule: &str, path: &str) -> Severity {
+        let family = rule.split_once('/').map_or(rule, |(family, _)| family);
+        let level = |rules: &BTreeMap<String, Severity>| {
+            let is_off = || rules.get(family).filter(|level| **level == Severity::Off);
+            rules.get(rule).or_else(is_off).copied()
+        };
+        let overrides = self.overrides.iter().rev();
+        overrides
+            .filter(|o| o.files.is_match(path))
+            .find_map(|o| level(&o.rules))
+            .or_else(|| level(&self.engine_levels))
+            .unwrap_or(Severity::Off)
+    }
+}
+
 pub(crate) struct Switch<'a> {
     plan: &'a Plan,
     families: &'a [&'a str],
@@ -1684,6 +1700,24 @@ pub(crate) fn read_whole(file: &mut impl Read, len: u64) -> std::io::Result<Vec<
 pub(crate) fn is_binary(bytes: &[u8]) -> bool {
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(bytes);
     memchr::memchr(0, probe).is_some()
+}
+
+pub(crate) const HAS_A_NUL: &str = "contains a NUL byte";
+
+pub(crate) fn why_no_text(bytes: &[u8]) -> Option<&'static str> {
+    if std::str::from_utf8(bytes).is_err() || is_utf16_without_a_mark(bytes) {
+        return Some("not UTF-8 text");
+    }
+    is_binary(bytes).then_some(HAS_A_NUL)
+}
+
+fn is_utf16_without_a_mark(bytes: &[u8]) -> bool {
+    let (pairs, []) = bytes.as_chunks::<2>() else {
+        return false;
+    };
+    let high = pairs.iter().filter(|[first, _]| *first == 0).count();
+    let low = pairs.iter().filter(|[_, second]| *second == 0).count();
+    high.min(low) == 0 && high.max(low) * 4 > pairs.len() * 3
 }
 
 pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
@@ -2843,6 +2877,23 @@ fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
     names.get(next).is_some_and(|name| name.start < fix.end)
 }
 
+pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool + use<> {
+    let owned = |found: Suppressed<'_>| {
+        let rules: BTreeSet<String> = found.rules.iter().map(|rule| (*rule).to_owned()).collect();
+        (found.every_rule, rules)
+    };
+    let lines: HashMap<usize, (bool, BTreeSet<String>)> = suppressions(text, &LineIndex::new(text))
+        .lines
+        .into_iter()
+        .map(|(line, found)| (line, owned(found)))
+        .collect();
+    move |line, rule| {
+        lines
+            .get(&line)
+            .is_some_and(|(every_rule, rules)| *every_rule || rules.contains(rule))
+    }
+}
+
 fn is_suppressed(suppressions: &Suppressions<'_>, line: usize, rule: &str) -> bool {
     suppressions
         .lines
@@ -2932,6 +2983,22 @@ mod tests {
         FixFailure, Outcome, apply_fixes, collect_files, is_suppressed, settled, suppressions,
     };
     use crate::diagnostic::{Finding, Severity};
+
+    #[test]
+    fn only_utf16_is_called_no_utf8_text_when_a_file_has_nul_bytes() {
+        let wide = |text: &str, bytes: fn(u16) -> [u8; 2]| -> Vec<u8> {
+            text.encode_utf16().flat_map(bytes).collect()
+        };
+        let text = "SELECT 1;\n";
+        for bytes in [wide(text, u16::to_le_bytes), wide(text, u16::to_be_bytes)] {
+            assert_eq!(super::why_no_text(&bytes), Some("not UTF-8 text"));
+        }
+        assert_eq!(super::why_no_text(b"\xe9\n"), Some("not UTF-8 text"));
+        assert_eq!(super::why_no_text(b"\xc3\xa9\n"), None);
+        for bytes in [&b"SELECT 1;\0\n"[..], b"a\0b\n", b"a\0\0b", b"# a\0\n"] {
+            assert_eq!(super::why_no_text(bytes), Some(super::HAS_A_NUL));
+        }
+    }
 
     #[test]
     fn the_number_of_fixes_is_told_only_when_every_linter_said_it() {

@@ -121,7 +121,6 @@ impl Project {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for name in [
-            "RASP_SHFMT",
             "RASP_SHELLCHECK",
             "RASP_BUF",
             "RASP_CLANG_TIDY",
@@ -152,11 +151,11 @@ fn all(output: &Output) -> String {
     )
 }
 
-const SCRIPT: &str = "if true; then\necho   hi\nfi\n";
+const CLASS: &str = "class A {int a;}\n";
 
-fn scripts(count: usize) -> Project {
-    let names: Vec<String> = (0..count).map(|at| format!("run{at}.sh")).collect();
-    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), SCRIPT)).collect();
+fn classes(count: usize) -> Project {
+    let names: Vec<String> = (0..count).map(|at| format!("Run{at}.java")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), CLASS)).collect();
     Project::new(&files)
 }
 
@@ -178,7 +177,7 @@ fn leftovers(tools: &Path) -> Vec<String> {
 
 #[test]
 fn a_wrong_download_is_tried_once_for_all_files() {
-    let project = scripts(40);
+    let project = classes(200);
     let mirror = Mirror::start(|stream, _, from, to| send(stream, b"not a program", from, to));
     let output = project.run(&mirror, &["fmt", "--check", "."]);
     let text = all(&output);
@@ -187,7 +186,9 @@ fn a_wrong_download_is_tried_once_for_all_files() {
     let asked = mirror.asked();
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(
-        asked[0].0.starts_with("/tools/github.com/mvdan/sh/"),
+        asked[0]
+            .0
+            .starts_with("/tools/github.com/google/google-java-format/"),
         "{asked:?}"
     );
     assert_eq!(leftovers(&project.tools()), Vec::<String>::new());
@@ -196,7 +197,7 @@ fn a_wrong_download_is_tried_once_for_all_files() {
 #[test]
 fn the_tools_of_a_project_are_asked_for_together() {
     let project = Project::new(&[
-        ("run.sh", SCRIPT),
+        ("run.sh", "echo hi\n"),
         ("main.cpp", "int main() { return 0; }\n"),
         ("app.php", "<?php\n\necho 1;\n"),
     ]);
@@ -233,11 +234,11 @@ fn the_tools_of_a_project_are_asked_for_together() {
 
 #[test]
 fn two_runs_at_once_download_a_tool_once() {
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
+    let Some(formatter) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT") else {
         return;
     };
-    let project = scripts(3);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
+    let project = classes(3);
+    let mirror = Mirror::of(vec![("google-java-format", formatter)]);
     let start = || {
         project
             .command(&mirror, &["fmt", "--check", "."])
@@ -252,12 +253,15 @@ fn two_runs_at_once_download_a_tool_once() {
     let first = asked.iter().filter(|(_, from)| *from == 0).count();
     assert_eq!(first, 1, "{asked:?}");
     let kept = leftovers(&project.tools());
-    assert!(kept.len() == 1 && kept[0].starts_with("shfmt-"), "{kept:?}");
+    assert!(
+        kept.len() == 1 && kept[0].starts_with("google-java-format-"),
+        "{kept:?}"
+    );
 }
 
 #[test]
 fn a_home_that_holds_tools_leaves_the_temporary_folder_empty() {
-    let project = scripts(1);
+    let project = classes(1);
     let mirror = Mirror::start(|stream, _, _, _| refuse(stream));
     let temporary = project.dir.path().join("tmp");
     let home = project.dir.path().join("home");
@@ -389,11 +393,11 @@ exit 100
 fn a_home_that_cannot_hold_tools_uses_the_temporary_folder() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
+    let Some(formatter) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT") else {
         return;
     };
-    let project = scripts(2);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
+    let project = classes(2);
+    let mirror = Mirror::of(vec![("google-java-format", formatter)]);
     let temporary = project.dir.path().join("tmp");
     let home = project.dir.path().join("home");
     std::fs::create_dir_all(&temporary).unwrap();
@@ -448,18 +452,18 @@ fn a_home_that_cannot_hold_tools_uses_the_temporary_folder() {
 fn a_tool_without_its_loader_is_named_and_fails_the_run() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
+    let Some(formatter) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT") else {
         return;
     };
-    let project = Project::new(&[("Dockerfile", "FROM alpine:3.20\n"), ("run.sh", SCRIPT)]);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
+    let project = Project::new(&[("Dockerfile", "FROM alpine:3.20\n"), ("A.java", CLASS)]);
+    let mirror = Mirror::of(vec![("google-java-format", formatter)]);
     assert_eq!(
         project.run(&mirror, &["fmt", "--check", "."]).status.code(),
         Some(1)
     );
     let tools = project.tools();
     let folder = leftovers(&tools).pop().unwrap();
-    let binary = tools.join(folder).join("shfmt");
+    let binary = tools.join(folder).join("google-java-format");
     std::fs::write(&binary, "#!/no/such/loader\n").unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = project.run(&mirror, &["fmt", "--check", "."]);
@@ -469,17 +473,17 @@ fn a_tool_without_its_loader_is_named_and_fails_the_run() {
         text.contains("this system does not have /no/such/loader"),
         "{text}"
     );
-    assert!(text.contains("RASP_SHFMT"), "{text}");
+    assert!(text.contains("RASP_GOOGLE_JAVA_FORMAT"), "{text}");
 }
 
 #[cfg(unix)]
 #[test]
 fn an_empty_tools_folder_variable_counts_as_unset() {
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
+    let Some(formatter) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT") else {
         return;
     };
-    let project = scripts(1);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
+    let project = classes(1);
+    let mirror = Mirror::of(vec![("google-java-format", formatter)]);
     let home = project.dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let output = project
@@ -490,16 +494,19 @@ fn an_empty_tools_folder_variable_counts_as_unset() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{}", all(&output));
-    assert_eq!(leftovers(&home.join(".cache/rasp/tools")), ["shfmt-3.15.0"]);
+    assert_eq!(
+        leftovers(&home.join(".cache/rasp/tools")),
+        ["google-java-format-2.0.0"]
+    );
 }
 
 #[test]
 fn a_relative_tools_folder_works_for_files_in_subfolders() {
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
+    let Some(formatter) = official("RASP_PARITY_GOOGLE_JAVA_FORMAT") else {
         return;
     };
-    let project = Project::new(&[("sub/a.sh", SCRIPT)]);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
+    let project = Project::new(&[("sub/A.java", CLASS)]);
+    let mirror = Mirror::of(vec![("google-java-format", formatter)]);
     let output = project
         .command(&mirror, &["fmt", "--check", "."])
         .env("RASP_TOOLS_DIR", "../tools")
@@ -530,7 +537,7 @@ fn the_first_process_of_a_container_stops_during_a_download() {
     {
         return;
     }
-    let project = scripts(1);
+    let project = classes(1);
     let mirror = Mirror::start(|_, _, _, _| std::thread::sleep(Duration::from_secs(60)));
     let rasp = project.command(&mirror, &["fmt", "--check", "."]);
     let script = r#""$0" "$@" & for i in $(seq 100); do sleep 0.1; p=$(pgrep -x rasp -P $!) && break; done; sleep 1; kill -TERM $p; wait $!; echo ended $?"#;

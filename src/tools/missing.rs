@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{Formatter, Linter, dart, golang, jvm, managed, rust};
+use super::{Formatter, Linter, Unusable, dart, golang, jvm, managed, rust};
 use crate::engine::KeptOn;
 use crate::style::plural;
 
@@ -45,6 +45,26 @@ pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
 
 pub(super) fn skipped_as(program: &str) -> String {
     format!("not linted without {program}")
+}
+
+pub(super) fn for_pieces(error: &anyhow::Error) -> Unusable {
+    let tool = super::shell::SHELLCHECK.name;
+    let scripts = error.downcast_ref::<super::ScriptsUnchecked>();
+    let causes: Vec<String> = error.chain().skip(1).map(ToString::to_string).collect();
+    let reason = if error.is::<managed::NotInstalled>() {
+        format!(
+            "{}; to do without it, turn it off with `shellcheck = \"off\"` under [rules]",
+            causes.join(": ")
+        )
+    } else {
+        causes.join(": ")
+    };
+    Unusable {
+        tool,
+        path: scripts.map_or_else(String::new, |scripts| scripts.paths.join(", ")),
+        reason,
+        fatal: false,
+    }
 }
 
 pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {

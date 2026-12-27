@@ -464,7 +464,8 @@ const S = {
     itself (XLIFF, String Catalogs, a <code>.pot</code>), then framework config
     such as <code>defaultLocale</code>, <code>sourceLocale</code>,{" "}
     <code>fallbackLng</code> or <code>template-arb-file</code>, then English if
-    present, then the locale with the most keys.
+    present, then the locale with the most keys. An Android <code>values</code>{" "}
+    folder and an Apple <code>Base.lproj</code> folder are always the source.
   </p>
 
   <h2>What counts as usage</h2>
@@ -506,15 +507,15 @@ const S = {
     </dt>
     <dd>
       The source locale. Default: detected as described above, then{" "}
-      <code>en</code>. A locale that no file has is an error, here and in{" "}
-      <code>locales</code>.
+      <code>en</code>. A locale that no file has is an error.
     </dd>
     <dt>
       <code>locales</code>
     </dt>
     <dd>
       Only check and translate these target locales. Default: every locale
-      found.
+      found. A locale that no file has is a warning, and an error when none of
+      them has one.
     </dd>
     <dt>
       <code>paths</code>
@@ -692,8 +693,9 @@ const S = {
       <code>stdin</code>
     </dt>
     <dd>
-      Send the prompt on stdin. Default: <code>true</code> when no argument
-      contains <code>{"{prompt}"}</code>.
+      Also send the prompt on stdin when an argument contains{" "}
+      <code>{"{prompt}"}</code>. Default: <code>false</code>. Without such an
+      argument the prompt always goes to stdin.
     </dd>
   </dl>
 

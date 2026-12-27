@@ -507,7 +507,10 @@ todo-comments = "warn"`}</code></pre>
     when you pass its path. Inside <code>packages/web</code> paths are shown
     from the package, since its <code>rasp.toml</code> makes it the project root
     for that run. A <code>rasp.toml</code> inside a folder that the config above
-    it excludes is never read, so test fixtures can hold broken configs.
+    it excludes is read only when you run rasp inside that folder, so test
+    fixtures can hold broken configs. <code>rasp schema validate</code> still
+    checks them, unless <code>exclude</code> under <code>[schema]</code> covers
+    them, as with <code>tests/fixtures/**</code>.
   </p>
   <h3 id="per-run">What comes from the folder you run in</h3>
   <p>

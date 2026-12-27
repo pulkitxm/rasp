@@ -141,7 +141,8 @@ todo-comments = "error"`}</code></pre>
     markers as errors there and keeps every other root setting. Add{" "}
     <code>root = true</code> to the package config to ignore the root config
     completely. A config in a folder whose files the configs above exclude, as
-    with <code>packages/api/**</code>, is not read.
+    with <code>packages/api/**</code>, is read only when you run rasp inside
+    that folder.
   </p>
   <p>
     Most arrays are replaced by the nearer config. These are combined instead,
@@ -537,11 +538,11 @@ include = ["snapshots", "migrations"]`}</code></pre>
 
   <h2 id="limits">limits</h2>
   <p>
-    rasp runs official tools such as shfmt, mago and clang-tidy as child
+    rasp runs official tools such as shellcheck, mago and clang-tidy as child
     processes. A pathological input can make one of them run for hours or grow
     without bound, so each one is watched and stopped when it passes a limit.{" "}
     <code>rasp fmt</code> then reports the file as failed, for example{" "}
-    <code>failed a.sh shfmt used more than 120s of processor time</code>,
+    <code>failed a.rb rubocop used more than 120s of processor time</code>,
     formats the others and exits <code>2</code>. The built-in C formatter and
     the Kotlin rules run inside of rasp and keep to <code>timeout</code> and{" "}
     <code>memory</code> for each file. In <code>rasp lint</code>, the file is
@@ -582,12 +583,13 @@ include = ["snapshots", "migrations"]`}</code></pre>
       stopped too: when it has used less than a hundredth of the limit over that
       many seconds, and in any case after thirty times the limit. A tool that
       checks a batch of files gets that much time for each file in the batch.
-      Checkstyle, PMD, shellcheck and shfmt share the time of a batch instead:
-      one <code>timeout</code> and a 64th of it for each file. When that runs
-      out for a Java linter, the files are linted one at a time, each with the
-      limit of one file. The scripts of one workflow or Dockerfile may take
-      shellcheck four times as long together, and a file over that limit fails
-      the run. Default <code>120</code>; <code>0</code> turns these limits off.
+      Checkstyle, PMD, shellcheck and mago without <code>--fix</code> share the
+      time of a batch instead: one <code>timeout</code> and a 64th of it for
+      each file. When that runs out for a Java linter, the files are linted one
+      at a time, each with the limit of one file. The scripts of one workflow or
+      Dockerfile may take shellcheck four times as long together, and a file
+      over that limit fails the run. Default <code>120</code>; <code>0</code>{" "}
+      turns these limits off.
     </dd>
     <dt>
       <code>memory</code>
@@ -730,6 +732,184 @@ sqruff = "warn"
     <code>oxlint.config.ts</code> instead. The{" "}
     <a href="/docs/commands/lint/">rasp lint</a> page has the details.
   </p>
+  <h3 id="tools-off">Turn a tool off</h3>
+  <p>
+    The name of a tool with the level <code>"off"</code> turns the whole tool
+    off, for the project under <code>[rules]</code> or for some files in an{" "}
+    <a href="#overrides">override</a>. rasp then does not start it, does not
+    miss it when it is not installed, and counts its files as left out on
+    purpose. A level other than <code>"off"</code> for one rule of the tool, or
+    for a second name of it such as <code>rustc</code>, keeps it running. To
+    leave a kind of file unformatted, use <code>off</code> under{" "}
+    <code>[fmt]</code>, as the <a href="/docs/commands/fmt/">rasp fmt</a> page
+    describes.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Setting</th>
+        <th>What it turns off</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>actionlint = "off"</code>
+        </td>
+        <td>actionlint for GitHub Actions workflows</td>
+      </tr>
+      <tr>
+        <td>
+          <code>"actionlint/shellcheck" = "off"</code>
+        </td>
+        <td>
+          ShellCheck for the scripts in GitHub Actions workflows, and nothing
+          else of actionlint
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>buf = "off"</code>
+        </td>
+        <td>The linter for Protocol Buffers</td>
+      </tr>
+      <tr>
+        <td>
+          <code>cargo = "off"</code>
+        </td>
+        <td>The warnings of cargo about a Rust package</td>
+      </tr>
+      <tr>
+        <td>
+          <code>checkstyle = "off"</code>
+        </td>
+        <td>Checkstyle for Java</td>
+      </tr>
+      <tr>
+        <td>
+          <code>clang-tidy = "off"</code>
+        </td>
+        <td>clang-tidy for C and C++</td>
+      </tr>
+      <tr>
+        <td>
+          <code>clippy = "off"</code>
+        </td>
+        <td>
+          clippy for Rust. Alone, it also turns off <code>rustc</code> and{" "}
+          <code>cargo</code>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>dart = "off"</code>
+        </td>
+        <td>
+          The Dart analyzer and rasp's own Dart rules, so a machine without the
+          Dart SDK needs nothing more
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>gomod = "off"</code>
+        </td>
+        <td>
+          The check that <code>go.mod</code> is tidy
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>govet = "off"</code>
+        </td>
+        <td>
+          go vet for Go. Alone, it also turns off <code>gomod</code>
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>hadolint = "off"</code>
+        </td>
+        <td>The linter for Dockerfiles</td>
+      </tr>
+      <tr>
+        <td>
+          <code>ktlint = "off"</code>
+        </td>
+        <td>ktlint for Kotlin</td>
+      </tr>
+      <tr>
+        <td>
+          <code>links = "off"</code>
+        </td>
+        <td>The link check of lychee for Markdown and HTML</td>
+      </tr>
+      <tr>
+        <td>
+          <code>mago = "off"</code>
+        </td>
+        <td>mago for PHP</td>
+      </tr>
+      <tr>
+        <td>
+          <code>pmd = "off"</code>
+        </td>
+        <td>
+          PMD for Java, when <code>[lint.java]</code> chooses it
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>rubocop = "off"</code>
+        </td>
+        <td>RuboCop for Ruby</td>
+      </tr>
+      <tr>
+        <td>
+          <code>rustc = "off"</code>
+        </td>
+        <td>The warnings of the Rust compiler</td>
+      </tr>
+      <tr>
+        <td>
+          <code>shellcheck = "off"</code>
+        </td>
+        <td>
+          ShellCheck for shell scripts, and for the scripts in workflows,
+          makefiles and other files
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>sqruff = "off"</code>
+        </td>
+        <td>sqruff for SQL</td>
+      </tr>
+      <tr>
+        <td>
+          <code>swiftlint = "off"</code>
+        </td>
+        <td>The linter for Swift</td>
+      </tr>
+      <tr>
+        <td>
+          <code>terraform = "off"</code>
+        </td>
+        <td>Only the rules that rasp adds to those of tflint</td>
+      </tr>
+      <tr>
+        <td>
+          <code>tflint = "off"</code>
+        </td>
+        <td>The linter for Terraform, with the rules that rasp adds</td>
+      </tr>
+      <tr>
+        <td>
+          <code>typos = "off"</code>
+        </td>
+        <td>The spell checker</td>
+      </tr>
+    </tbody>
+  </table>
   <Alert warning>
     <p>
       An unknown rule, an unknown engine before the <code>/</code> and an

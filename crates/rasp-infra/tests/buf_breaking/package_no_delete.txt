@@ -1,0 +1,182 @@
+-- new/a1.proto --
+syntax = "proto3";
+
+package a;
+
+message One {}
+
+service Foo {}
+-- old/a1.proto --
+syntax = "proto3";
+
+package a;
+
+message One {}
+
+message Two {
+  enum EnumOne {
+    ENUM_ONE_UNSPECIFIED = 0;
+  }
+}
+
+message Three {
+  message Four {
+    message Five {
+      enum EnumOne {
+        ENUM_ONE_UNSPECIFIED = 0;
+      }
+    }
+    message Six {}
+  }
+  message Seven {
+    enum EnumOne {
+      ENUM_ONE_UNSPECIFIED = 0;
+    }
+  }
+  message Eight {}
+}
+
+message Nine {}
+
+enum EnumOne {
+  ENUM_ONE_UNSPECIFIED = 0;
+}
+
+enum EnumTwo {
+  ENUM_TWO_UNSPECIFIED = 0;
+}
+
+service Foo {}
+service Bar {}
+service Baz {}
+-- new/a2.proto --
+syntax = "proto3";
+
+package a;
+
+message Two {
+  enum EnumOne {
+    ENUM_ONE_UNSPECIFIED = 0;
+  }
+}
+
+message Three {
+  message Four {
+    message Six {}
+  }
+  message Eight {}
+}
+
+enum EnumTwo {
+  ENUM_TWO_UNSPECIFIED = 0;
+}
+
+service Baz {}
+-- new/b1.proto --
+syntax = "proto3";
+
+package b;
+
+message One {}
+
+service Foo {}
+-- old/b1.proto --
+syntax = "proto3";
+
+package b;
+
+message One {}
+
+message Two {
+  enum EnumOne {
+    ENUM_ONE_UNSPECIFIED = 0;
+  }
+}
+
+message Three {
+  message Four {
+    message Five {
+      enum EnumOne {
+        ENUM_ONE_UNSPECIFIED = 0;
+      }
+    }
+    message Six {}
+  }
+  message Seven {
+    enum EnumOne {
+      ENUM_ONE_UNSPECIFIED = 0;
+    }
+  }
+  message Eight {}
+}
+
+message Nine {}
+
+enum EnumOne {
+  ENUM_ONE_UNSPECIFIED = 0;
+}
+
+enum EnumTwo {
+  ENUM_TWO_UNSPECIFIED = 0;
+}
+
+service Foo {}
+service Bar {}
+service Baz {}
+-- new/b2.proto --
+syntax = "proto3";
+
+package b;
+
+message Two {}
+
+message Three {
+  message Four {
+    message Five {
+      enum EnumOne {
+        ENUM_ONE_UNSPECIFIED = 0;
+      }
+    }
+    message Six {}
+  }
+  message Seven {
+    enum EnumOne {
+      ENUM_ONE_UNSPECIFIED = 0;
+    }
+  }
+}
+
+message Nine {}
+
+enum EnumTwo {
+  ENUM_TWO_UNSPECIFIED = 0;
+}
+
+service Baz {}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - PACKAGE
+-- old/buf.yaml --
+version: v1
+breaking:
+  use:
+    - FILE
+-- old/c.proto --
+syntax = "proto3";
+
+package c;
+-- want --
+:1:1-1:1: PACKAGE_NO_DELETE: Previously present package "c" was deleted.
+a1.proto:1:1-1:1: PACKAGE_ENUM_NO_DELETE: Previously present enum "EnumOne" was deleted from package "a".
+a1.proto:1:1-1:1: PACKAGE_ENUM_NO_DELETE: Previously present enum "Three.Four.Five.EnumOne" was deleted from package "a".
+a1.proto:1:1-1:1: PACKAGE_ENUM_NO_DELETE: Previously present enum "Three.Seven.EnumOne" was deleted from package "a".
+a1.proto:1:1-1:1: PACKAGE_MESSAGE_NO_DELETE: Previously present message "Nine" was deleted from package "a".
+a1.proto:1:1-1:1: PACKAGE_SERVICE_NO_DELETE: Previously present service "Bar" was deleted from package "a".
+a2.proto:11:1-16:2: PACKAGE_MESSAGE_NO_DELETE: Previously present message "Three.Seven" was deleted from package "a".
+a2.proto:12:3-14:4: PACKAGE_MESSAGE_NO_DELETE: Previously present message "Three.Four.Five" was deleted from package "a".
+b1.proto:1:1-1:1: PACKAGE_ENUM_NO_DELETE: Previously present enum "EnumOne" was deleted from package "b".
+b1.proto:1:1-1:1: PACKAGE_ENUM_NO_DELETE: Previously present enum "Two.EnumOne" was deleted from package "b".
+b1.proto:1:1-1:1: PACKAGE_SERVICE_NO_DELETE: Previously present service "Bar" was deleted from package "b".
+b2.proto:7:1-21:2: PACKAGE_MESSAGE_NO_DELETE: Previously present message "Three.Eight" was deleted from package "b".

@@ -1,0 +1,25 @@
+-- new/1.proto --
+syntax = "proto3";
+message Foo {
+  Foo foo = 1;
+}
+-- old/1.proto --
+syntax = "proto3";
+message Foo {
+  int32 foo = 1;
+}
+-- new/2.proto --
+syntax = "proto3";
+message Foo2 {
+  int32 foo = 1;
+}
+-- old/2.proto --
+syntax = "proto3";
+message Foo2 {
+  Foo2 foo = 1;
+}
+-- want --
+1.proto:3:3-3:15: FIELD_SAME_CARDINALITY: Field "1" with name "foo" on message "Foo" changed cardinality from "optional with implicit presence" to "optional with explicit presence".
+1.proto:3:3-3:6: FIELD_SAME_TYPE: Field "1" with name "foo" on message "Foo" changed type from "int32" to "message".
+2.proto:3:3-3:17: FIELD_SAME_CARDINALITY: Field "1" with name "foo" on message "Foo2" changed cardinality from "optional with explicit presence" to "optional with implicit presence".
+2.proto:3:3-3:8: FIELD_SAME_TYPE: Field "1" with name "foo" on message "Foo2" changed type from "message" to "int32".

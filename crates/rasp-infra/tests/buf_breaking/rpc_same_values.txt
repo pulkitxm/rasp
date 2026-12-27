@@ -1,0 +1,176 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+import "google/protobuf/any.proto";
+import "google/protobuf/empty.proto";
+
+service Two {
+  rpc Foo(stream google.protobuf.Any) returns (google.protobuf.Any) {}
+  rpc Bar(google.protobuf.Any) returns (stream google.protobuf.Any) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+import "google/protobuf/empty.proto";
+
+service One {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service Two {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service Three {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service Four {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option idempotency_level = IDEMPOTENCY_UNKNOWN;
+  }
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+-- new/2.proto --
+syntax = "proto3";
+
+package a;
+
+import "google/protobuf/any.proto";
+import "google/protobuf/empty.proto";
+
+service One {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service One2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service Two2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service Three2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service Three {
+  rpc Foo(stream google.protobuf.Any) returns (google.protobuf.Any) {}
+  rpc Bar(google.protobuf.Any) returns (stream google.protobuf.Any) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+}
+
+service Four {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option idempotency_level = IDEMPOTENT;
+  }
+}
+
+service Four2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option idempotency_level = IDEMPOTENT;
+  }
+}
+-- old/2.proto --
+syntax = "proto3";
+
+package a;
+
+import "google/protobuf/empty.proto";
+
+service One2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service Two2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service Three2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Baz(stream google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bat(google.protobuf.Empty) returns (stream google.protobuf.Empty) {}
+}
+
+service Four2 {
+  rpc Foo(google.protobuf.Empty) returns (google.protobuf.Empty) {}
+  rpc Bar(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option idempotency_level = IDEMPOTENCY_UNKNOWN;
+  }
+  rpc Baz(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  except:
+    - SERVICE_NO_DELETE
+-- want --
+1.proto:9:3-9:71: RPC_SAME_CLIENT_STREAMING: RPC "Foo" on service "Two" changed from client unary to client streaming.
+1.proto:9:18-9:37: RPC_SAME_REQUEST_TYPE: RPC "Foo" on service "Two" changed request type from "google.protobuf.Empty" to "google.protobuf.Any".
+1.proto:9:48-9:67: RPC_SAME_RESPONSE_TYPE: RPC "Foo" on service "Two" changed response type from "google.protobuf.Empty" to "google.protobuf.Any".
+1.proto:10:3-10:71: RPC_SAME_SERVER_STREAMING: RPC "Bar" on service "Two" changed from server unary to server streaming.
+1.proto:10:11-10:30: RPC_SAME_REQUEST_TYPE: RPC "Bar" on service "Two" changed request type from "google.protobuf.Empty" to "google.protobuf.Any".
+1.proto:10:48-10:67: RPC_SAME_RESPONSE_TYPE: RPC "Bar" on service "Two" changed response type from "google.protobuf.Empty" to "google.protobuf.Any".
+1.proto:11:3-11:68: RPC_SAME_CLIENT_STREAMING: RPC "Baz" on service "Two" changed from client streaming to client unary.
+1.proto:12:3-12:68: RPC_SAME_SERVER_STREAMING: RPC "Bat" on service "Two" changed from server streaming to server unary.
+2.proto:37:3-37:71: RPC_SAME_CLIENT_STREAMING: RPC "Foo" on service "Three" changed from client unary to client streaming.
+2.proto:37:18-37:37: RPC_SAME_REQUEST_TYPE: RPC "Foo" on service "Three" changed request type from "google.protobuf.Empty" to "google.protobuf.Any".
+2.proto:37:48-37:67: RPC_SAME_RESPONSE_TYPE: RPC "Foo" on service "Three" changed response type from "google.protobuf.Empty" to "google.protobuf.Any".
+2.proto:38:3-38:71: RPC_SAME_SERVER_STREAMING: RPC "Bar" on service "Three" changed from server unary to server streaming.
+2.proto:38:11-38:30: RPC_SAME_REQUEST_TYPE: RPC "Bar" on service "Three" changed request type from "google.protobuf.Empty" to "google.protobuf.Any".
+2.proto:38:48-38:67: RPC_SAME_RESPONSE_TYPE: RPC "Bar" on service "Three" changed response type from "google.protobuf.Empty" to "google.protobuf.Any".
+2.proto:39:3-39:68: RPC_SAME_CLIENT_STREAMING: RPC "Baz" on service "Three" changed from client streaming to client unary.
+2.proto:40:3-40:68: RPC_SAME_SERVER_STREAMING: RPC "Bat" on service "Three" changed from server streaming to server unary.
+2.proto:45:5-45:48: RPC_SAME_IDEMPOTENCY_LEVEL: RPC "Foo" on service "Four" changed option "idempotency_level" from "IDEMPOTENCY_UNKNOWN" to "NO_SIDE_EFFECTS".
+2.proto:49:5-49:43: RPC_SAME_IDEMPOTENCY_LEVEL: RPC "Baz" on service "Four" changed option "idempotency_level" from "NO_SIDE_EFFECTS" to "IDEMPOTENT".
+2.proto:55:5-55:48: RPC_SAME_IDEMPOTENCY_LEVEL: RPC "Foo" on service "Four2" changed option "idempotency_level" from "IDEMPOTENCY_UNKNOWN" to "NO_SIDE_EFFECTS".
+2.proto:59:5-59:43: RPC_SAME_IDEMPOTENCY_LEVEL: RPC "Baz" on service "Four2" changed option "idempotency_level" from "NO_SIDE_EFFECTS" to "IDEMPOTENT".

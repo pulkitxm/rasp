@@ -160,6 +160,8 @@ fn a_refused_file_is_forgiven_only_when_asked() {
         &["lint", "--fix", "--exit-zero"][..],
         &["lint", "--fix", "-e"],
         &["lint", "--fix-only", "--exit-zero"],
+        &["lint", "--add-noqa", "--exit-zero"],
+        &["lint", "--add-ignore", "-e"],
     ] {
         expect(dir.path(), arguments, 0, "b.py");
     }

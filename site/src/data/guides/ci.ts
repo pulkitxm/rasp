@@ -82,7 +82,7 @@ const guide: CommandGuide = {
               flag: "--from <ORIGIN,...>",
               text: "Read only these: `github`, `gitlab`, `make`, `just`, `task` or `npm`.",
               default:
-                "GitHub Actions and GitLab CI, or the first task runner file when there is no hosted CI",
+                "GitHub Actions and GitLab CI, or the first task runner file when there is no hosted CI rasp can import",
             },
           ],
         },
@@ -122,7 +122,7 @@ const guide: CommandGuide = {
               ["`1`", "At least one task failed."],
               [
                 "`2`",
-                "rasp could not start: an invalid `rasp.toml`, an unknown job, a CI file that is not valid YAML, or nothing to import.",
+                "rasp could not start: an invalid `rasp.toml`, an unknown job, a CI file that is not valid YAML, or no CI rasp can import.",
               ],
             ],
           },

@@ -28,6 +28,7 @@ rasp walks your repository in parallel and checks, formats, lints and spell chec
 | Windows          | `scoop bucket add pulkitxm https://github.com/pulkitxm/scoop-bucket; scoop install rasp`                                                       |
 | Windows          | `choco install rasp`                                                                                                                           |
 | Windows          | `powershell -c "irm https://rasp.pulkit.page/install.ps1 \| iex"`                                                                              |
+| Windows          | `choco install rasp`                                                                                                                           |
 | Node             | `npm i -g @pulkitxm/rasp` (or `bun`, `pnpm`, `yarn`, `deno`; `--prefix ~/.local` without sudo)                                                 |
 | Node, one-shot   | `npx @pulkitxm/rasp`, `bunx @pulkitxm/rasp`, `pnpm dlx @pulkitxm/rasp`, `yarn dlx @pulkitxm/rasp` or `deno run -A npm:@pulkitxm/rasp`          |
 | Python           | `uv tool install rasp-cli` or `pipx install rasp-cli`                                                                                          |
