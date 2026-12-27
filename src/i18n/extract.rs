@@ -414,7 +414,9 @@ mod jsx {
         ignore: &[regex::Regex],
     ) -> anyhow::Result<Vec<Candidate>> {
         if crate::deadcode::is_too_deep(source) {
-            anyhow::bail!("cannot parse {}: it is nested too deeply", path.display());
+            let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+            let reason = crate::i18n::ast::why_too_deep(source, source_type);
+            anyhow::bail!("{} is {reason}", path.display());
         }
         crate::deadcode::with_room(source, || candidates(path, source, attributes, ignore))
     }
