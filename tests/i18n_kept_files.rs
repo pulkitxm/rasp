@@ -198,3 +198,22 @@ fn a_refused_notebook_on_stdin_comes_back_as_it_was() {
         assert!(out.starts_with(notebook), "{arguments:?} {out}");
     }
 }
+
+#[test]
+fn a_po_catalog_may_hold_any_blanks_between_a_keyword_and_its_text() {
+    let english = "msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\nmsgid \"Bye\"\nmsgstr \"Bye\"\n";
+    let german = "msgid  \"\"\nmsgstr\t\"\"\n\"Language: de\\n\"\nmsgid   \"Bye\"\nmsgstr\"\"\n";
+    let dir = project(&[("po/en.po", english), ("po/de.po", german)]);
+    let output = rasp(dir.path(), &["i18n", "check"], "");
+    let text = said(&output);
+    assert!(!text.contains("expected a keyword"), "{text}");
+    assert!(!text.contains("missing-key"), "{text}");
+    assert!(text.contains("empty-value"), "{text}");
+    let filled = german.replace("msgstr\"\"", "msgstr\"Tsch\u{fc}ss\"");
+    std::fs::write(dir.path().join("po/de.po"), filled).unwrap();
+    let output = rasp(dir.path(), &["i18n", "check"], "");
+    assert!(output.status.success(), "{}", said(&output));
+    std::fs::write(dir.path().join("po/de.po"), "msgid \"Bye\nmsgstr \"\"\n").unwrap();
+    let text = said(&rasp(dir.path(), &["i18n", "check"], ""));
+    assert!(text.contains("expected a keyword"), "{text}");
+}
