@@ -411,7 +411,8 @@ pub(crate) fn known(path: &str, text: &str) -> Option<Known> {
         None => from_name(&lower)
             .or_else(|| matches!(name, "BUILD" | "WORKSPACE").then_some(Known::Like(Lang::Python))),
     };
-    found.filter(|known| match known {
+    let is_licence = || crate::keep::is_licence(path, text).then_some(Known::Prose);
+    found.or_else(is_licence).filter(|known| match known {
         Known::Markup => text.trim_start().starts_with('<'),
         Known::Like(Lang::Php) => text.contains("<?php"),
         _ => true,

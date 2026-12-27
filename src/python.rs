@@ -513,10 +513,7 @@ fn with_ranges(command: clap::Command) -> clap::Command {
             clap::Arg::new("rasp_range_start")
                 .long("range-start")
                 .value_name("BYTE")
-                .help(
-                    "Only format from this byte offset, together with --range-end; a Python file \
-                     is formatted whole",
-                ),
+                .help("Only format from this byte offset, together with --range-end"),
         )
         .arg(
             clap::Arg::new("rasp_range_end")
@@ -1090,6 +1087,10 @@ fn format_found(files: ruff::Found<'_>, out: &mut (dyn Write + Send)) -> Result<
     })
 }
 
+pub(crate) fn byte_range(start: usize, end: usize) -> OsString {
+    format!("--range={}{start}-{end}", ruff::args::BYTES).into()
+}
+
 pub(crate) fn parse(
     mode: Mode,
     user_args: &[OsString],
@@ -1341,7 +1342,11 @@ fn check(
     reach: Option<&mut Option<Reach>>,
 ) -> Result<ExitStatus> {
     crate::child::watch_signals();
-    let hooks = ruff::Hooks { findings, reach };
+    let hooks = ruff::Hooks {
+        findings,
+        reach,
+        shown: crate::slash::tool_text,
+    };
     let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();
     status?

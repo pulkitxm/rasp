@@ -5,7 +5,7 @@ use oxc_formatter_core::{
 };
 
 use crate::{
-    ast_nodes::AstNode,
+    ast_nodes::{AstNode, AstNodes},
     embed_context::{HTML_PLACEHOLDER_PREFIX, HTML_PLACEHOLDER_SUFFIX, HtmlInJsTemplate},
     format_args,
     formatter::prelude::*,
@@ -47,7 +47,7 @@ pub(super) fn format_html_doc<'a>(
         let has_trailing_ws = cooked.ends_with(|c: char| c.is_ascii_whitespace());
         let ws_ignore = f.options().html_whitespace_sensitivity_ignore;
 
-        let context = html_in_js_template(has_leading_ws, has_trailing_ws, ws_ignore);
+        let context = html_in_js_template(quasi, has_leading_ws, has_trailing_ws, ws_ignore);
         let Some(ir) = dispatch_fragment_ir(f, embedded_language, cooked, Some(&context)) else {
             return false;
         };
@@ -86,7 +86,7 @@ pub(super) fn format_html_doc<'a>(
     let ws_ignore = f.options().html_whitespace_sensitivity_ignore;
 
     // Phase 2: Format via the dispatcher (IR path)
-    let context = html_in_js_template(has_leading_ws, has_trailing_ws, ws_ignore);
+    let context = html_in_js_template(quasi, has_leading_ws, has_trailing_ws, ws_ignore);
     let Some(ir) = dispatch_fragment_ir(f, embedded_language, joined, Some(&context)) else {
         return false;
     };
@@ -155,11 +155,30 @@ pub(super) fn format_html_doc<'a>(
 
 /// The child indents its content only where the backticks hug it (the last case of [`write_html_template`]).
 fn html_in_js_template(
+    template: &AstNode<'_, '_, TemplateLiteral<'_>>,
     has_leading_ws: bool,
     has_trailing_ws: bool,
     ws_ignore: bool,
 ) -> HtmlInJsTemplate {
-    HtmlInJsTemplate { indent_multiple_roots: !(ws_ignore || has_leading_ws && has_trailing_ws) }
+    HtmlInJsTemplate {
+        indent_multiple_roots: !(ws_ignore || has_leading_ws && has_trailing_ws),
+        names_ignore_case: !imports_htm(template),
+    }
+}
+
+/// Whether the file imports `htm`, whose templates make properties of React or Preact, where `autoFocus` is not `autofocus`.
+fn imports_htm(template: &AstNode<'_, '_, TemplateLiteral<'_>>) -> bool {
+    template.ancestors().any(|ancestor| {
+        let AstNodes::Program(program) = ancestor else { return false };
+        program.body.iter().any(|statement| match statement {
+            Statement::ImportDeclaration(import) => import
+                .source
+                .value
+                .as_str()
+                .is_some_and(|source| source.split(['/', '@', '?']).any(|part| part == "htm")),
+            _ => false,
+        })
+    })
 }
 
 // ---

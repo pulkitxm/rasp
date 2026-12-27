@@ -132,7 +132,7 @@ fn a_blank_that_a_fix_cannot_remove_stays_a_finding() {
 #[test]
 fn source_with_a_nul_byte_fails_a_strict_run_and_is_named() {
     let dir = project(&[
-        ("nul.js", b"\0let a = 1;\n// b\n"),
+        ("null.js", b"\0let a = 1;\n// b\n"),
         ("data.bin", b"\0\x01\x02"),
         ("logo.ai", b"%PDF-1.5\r%\xe2\xe3  \n"),
     ]);
@@ -144,14 +144,14 @@ fn source_with_a_nul_byte_fails_a_strict_run_and_is_named() {
         &["spell", "--fix", "--strict"],
         &["fmt", "--check", "--strict"],
     ] {
-        let said = heard(dir.path(), arguments, 2, "nul.js");
+        let said = heard(dir.path(), arguments, 2, "null.js");
         assert!(!said.contains("  data.bin: "), "{said}");
     }
     let skipped = "1 contains a NUL byte";
     for arguments in [&["check"][..], &["spell"]] {
         expect(dir.path(), arguments, 0, skipped);
     }
-    std::fs::remove_file(dir.path().join("nul.js")).unwrap();
+    std::fs::remove_file(dir.path().join("null.js")).unwrap();
     expect(dir.path(), &["check"], 0, "");
     expect(dir.path(), &["spell"], 0, "");
 }
@@ -165,7 +165,7 @@ fn source_that_git_crypt_locked_passes() {
 
 #[test]
 fn an_unread_file_stays_unread_when_the_result_is_cached() {
-    let dir = project(&[("nul.js", b"\0let a = 1;\n")]);
+    let dir = project(&[("null.js", b"\0let a = 1;\n")]);
     let cache = tempfile::tempdir().unwrap();
     for _ in 0..3 {
         let output = command(dir.path(), &["check", "--strict"])
@@ -175,7 +175,7 @@ fn an_unread_file_stays_unread_when_the_result_is_cached() {
             .unwrap();
         let said = said(&output);
         assert_eq!(output.status.code(), Some(2), "{said}");
-        assert!(said.contains("nul.js"), "{said}");
+        assert!(said.contains("null.js"), "{said}");
     }
 }
 
@@ -229,16 +229,16 @@ fn an_agent_is_told_which_files_were_not_checked() {
     );
     let dir = project(&[
         ("big.js", large.as_bytes()),
-        ("nul.js", b"\0let a = 1;\n"),
+        ("null.js", b"\0let a = 1;\n"),
         ("packed.js", packed.as_bytes()),
         ("rasp.toml", b"[rules]\nmax-file-size = \"off\"\n"),
     ]);
     let answers = ask_mcp(
         dir.path(),
         &[
-            ("check", json!({"paths": ["big.js", "nul.js"]})),
-            ("fix", json!({"paths": ["nul.js"]})),
-            ("format", json!({"paths": ["nul.js", "packed.js"]})),
+            ("check", json!({"paths": ["big.js", "null.js"]})),
+            ("fix", json!({"paths": ["null.js"]})),
+            ("format", json!({"paths": ["null.js", "packed.js"]})),
             ("check", json!({"paths": ["rasp.toml"]})),
         ],
     );
@@ -246,9 +246,12 @@ fn an_agent_is_told_which_files_were_not_checked() {
         panic!("{answers:?}");
     };
     assert!(check["skipped"].to_string().contains("big.js"), "{check}");
-    assert!(check["skipped"].to_string().contains("nul.js"), "{check}");
-    assert!(fix["skipped"].to_string().contains("nul.js"), "{fix}");
-    assert!(format["skipped"].to_string().contains("nul.js"), "{format}");
+    assert!(check["skipped"].to_string().contains("null.js"), "{check}");
+    assert!(fix["skipped"].to_string().contains("null.js"), "{fix}");
+    assert!(
+        format["skipped"].to_string().contains("null.js"),
+        "{format}"
+    );
     assert!(
         format["skipped"].to_string().contains("packed.js"),
         "{format}"
@@ -538,12 +541,12 @@ fn a_very_large_file_in_another_encoding_is_named() {
     let nul = [&b"\0\n"[..], &body].concat();
     let dir = project(&[
         ("latin.js", &latin),
-        ("nul.js", &nul),
+        ("null.js", &nul),
         ("rasp.toml", b"[rules]\nmax-file-size = \"off\"\n"),
     ]);
     expect(dir.path(), &["check"], 0, "2 over the size limit");
     let said = heard(dir.path(), &["check", "--strict"], 2, "latin.js");
-    assert!(said.contains("nul.js"), "{said}");
+    assert!(said.contains("null.js"), "{said}");
 }
 
 #[test]

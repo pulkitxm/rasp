@@ -35,6 +35,7 @@ fn rasp(dir: &Path, arguments: &[&str]) -> Output {
             "RASP_RUBOCOP",
             std::env::var_os("RASP_PARITY_RUBOCOP").unwrap(),
         )
+        .env("RASP_RUNNING", "a task\n")
         .env("RASP_NO_CACHE", "1")
         .env_remove("GITHUB_ACTIONS")
         .output()

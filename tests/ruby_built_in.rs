@@ -1364,3 +1364,40 @@ fn the_nearest_ruby_configuration_applies() {
     assert_eq!(project.read("engine/a.rb"), text);
     assert_eq!(project.read("engine/gem/a.rb"), "x = \"a\"\nputs x\n");
 }
+
+const COMMENTS_BEFORE_A_BODY: &str = "# frozen_string_literal: true
+
+[1].each do | # first
+  number|
+  puts number
+end
+[[1, 2]].each do |one, # second
+                  two|
+  puts one, two
+end
+";
+
+#[test]
+fn a_comment_between_do_and_the_parameters_stays() {
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        let project = Project::new(&[
+            (".rubocop.yml", PLAIN),
+            ("a.rb", COMMENTS_BEFORE_A_BODY),
+            ("b.rb", "[1].each do |\n  number|\n  puts number\nend\n"),
+        ]);
+        let output = project.rasp(args);
+        let fixed = project.read("a.rb");
+        for comment in ["# first", "# second"] {
+            assert!(
+                fixed.contains(comment),
+                "{args:?} {fixed}{}",
+                shown(&output)
+            );
+        }
+        assert!(
+            project.read("b.rb").contains("[1].each do |number|\n"),
+            "{args:?} {}",
+            shown(&output)
+        );
+    }
+}

@@ -103,6 +103,7 @@ fn shared_scope(workspace: &Workspace) -> Option<String> {
 
 fn write(root: &Path, relative: &str, content: &str, created: &mut Vec<String>) -> Result<()> {
     let path = root.join(relative);
+    rasp_write::stay_in_the_project(&path)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

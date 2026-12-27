@@ -230,6 +230,14 @@ fn try_format_comment_embedded<'a>(
     template: &AstNode<'_, 'a, TemplateLiteral<'a>>,
     f: &mut JsFormatter<'_, 'a>,
 ) -> bool {
+    let comment_leads_the_parent = match template.parent() {
+        AstNodes::ExpressionStatement(_) => false,
+        AstNodes::TSAsExpression(cast) if cast.type_annotation.is_const_type_reference() => false,
+        parent => parent.span().start == template.span.start,
+    };
+    if comment_leads_the_parent {
+        return false;
+    }
     match template_comment_language(template, f) {
         Some(EmbedLanguage::Html) => html::format_html_doc(template, f, false),
         Some(EmbedLanguage::Graphql) => graphql::format_graphql_doc(template, f),

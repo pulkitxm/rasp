@@ -142,7 +142,7 @@ pub(crate) fn disabled() -> bool {
 }
 
 pub(crate) fn is_turned_off() -> bool {
-    std::env::var_os("RASP_NO_CACHE").is_some_and(|value| !value.is_empty() && value != "0")
+    crate::variables::is_on("RASP_NO_CACHE")
 }
 
 pub(crate) fn configured_dir(root: &Path) -> Option<PathBuf> {
