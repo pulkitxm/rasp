@@ -4,8 +4,8 @@ version: "@VERSION@"
 title: Rasp
 summary: Policy checks, formatters and linters in one binary
 description: |
-  Rasp keeps any project clean: policy checks, formatters, linters and type
-  checkers across every language, from one fast native binary.
+  Rasp keeps any project clean: policy checks, formatters and
+  linters across every language, from one fast native binary.
 license: MIT
 website: https://rasp.pulkit.page
 source-code: https://github.com/pulkitxm/rasp
