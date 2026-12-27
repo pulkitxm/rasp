@@ -135,6 +135,32 @@ fn a_key_below_a_message_does_not_hang() {
 }
 
 #[test]
+fn a_text_that_is_left_by_hand_is_no_clean_file() {
+    let deep = format!("const a = {}1{};\n", "[".repeat(3000), "]".repeat(3000));
+    let below = "const a = <p>Hello there</p>;\n";
+    for (page, code, reason) in [
+        (below, 1, "does not fit below the message"),
+        (deep.as_str(), 2, "nested too deeply"),
+    ] {
+        let dir = project(&[
+            ("messages/en.json", "{\"a\": \"Hi\"}\n"),
+            ("src/a.jsx", page),
+        ]);
+        let output = rasp(dir.path(), &["i18n", "extract", "--check"], "");
+        let printed = said(&output);
+        assert_eq!(output.status.code(), Some(code), "{printed}");
+        assert!(printed.contains(reason), "{printed}");
+        assert!(!printed.contains("no hardcoded strings"), "{printed}");
+        let output = rasp(dir.path(), &["i18n", "extract", "--check", "--json"], "");
+        assert_eq!(output.status.code(), Some(code), "{}", said(&output));
+        let report: Result<serde_json::Value, _> = serde_json::from_slice(&output.stdout);
+        assert!(report.is_ok(), "{}", said(&output));
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains(reason), "{errors}");
+    }
+}
+
+#[test]
 fn a_refused_notebook_on_stdin_comes_back_as_it_was() {
     let notebook = "{\"cells\":[{\"cell_type\":\"code\",\"execution_count\":null,\"id\":\"a\",\"metadata\":{},\"outputs\":[],\"source\":[\"import os\\n\",\"x   = '\\u00e9'\"]}],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}\n";
     let sums = format!("{HEX}  a.ipynb\n");
