@@ -637,15 +637,20 @@ fn module_of(path: &Path, raw: &str, strings: bool) -> Module {
         named,
     } = code_of(path, raw);
     let is_script = source == raw;
-    if !is_script && blocks::is_too_deep(&source) {
+    let is_too_deep = !is_script && blocks::is_too_deep(&source);
+    let source = if is_too_deep {
+        None
+    } else {
+        Some(shallow(path, &source)).filter(|shallow| shallow.len() == source.len())
+    };
+    let Some(source) = source else {
         return Module {
             digest: crate::cache::content(raw.as_bytes()),
             broken: Some("it is nested too deeply".to_owned()),
             named,
             ..Module::default()
         };
-    }
-    let source = shallow(path, &source);
+    };
     let (allocator, spare) = (Allocator::default(), Allocator::default());
     let mut ret = Parser::new(&allocator, source, kind).parse();
     let mut is_broken = blocks::stops_early(&ret, source);
