@@ -415,6 +415,8 @@ impl<'a> ConfigLoader<'a> {
             }
         }
 
+        configs.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+
         let mut built_configs = Vec::new();
 
         for config in configs {

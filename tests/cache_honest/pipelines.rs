@@ -163,6 +163,32 @@ fn a_config_above_a_package_that_was_another_during_a_step_is_forgotten() {
 }
 
 #[test]
+fn settings_below_a_task_with_inputs_that_were_others_during_a_step_are_forgotten() {
+    let config = "[tasks.lint]\nstep = \"lint\"\ninputs = [\"**/*.sh\"]\n\n[pipelines.ci]\ntasks = [\"lint\"]\n";
+    for name in [".raspignore", "a/.raspignore", "a/rasp.toml"] {
+        let stage = Stage::new(&[
+            ("a/run.sh", "echo\n"),
+            ("a/rasp.toml", "# own\n"),
+            (".raspignore", "bad\n"),
+            ("a/.raspignore", "bad\n"),
+            ("rasp.toml", config),
+        ])
+        .tool(
+            "RASP_SHELLCHECK",
+            "*--version*) echo 'version: 0.11.0';",
+            "echo '{\"comments\":[]}'",
+        );
+        let change = format!("cp {name} ../kept; echo '# other' >> {name}");
+        let during = stage.while_it_runs(&["run", "lint"], &change, &format!("cp ../kept {name}"));
+        assert!(during.contains("1 passed"), "{name}: {during}");
+        assert!(
+            during.contains("lint is not cached: files it reads changed during the run"),
+            "{name}: {during}"
+        );
+    }
+}
+
+#[test]
 fn a_file_that_was_gone_during_a_task_is_forgotten() {
     let stage = stage(
         &[("src/a.txt", "")],

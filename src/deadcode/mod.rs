@@ -190,6 +190,30 @@ fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
     Ok(all)
 }
 
+#[cfg(feature = "js")]
+fn say_named(
+    err: &mut dyn std::io::Write,
+    args: &DeadcodeArgs,
+    named: &[PathBuf],
+    cwd: &Path,
+) -> Result<()> {
+    let is_asked = args.fix_type.is_empty() || args.fix_type.iter().any(|kind| kind == "files");
+    if named.is_empty() || !args.allow_remove_files || !is_asked {
+        return Ok(());
+    }
+    let paths: Vec<String> = named
+        .iter()
+        .map(|path| crate::engine::relative(cwd, path))
+        .collect();
+    writeln!(
+        err,
+        "rasp deadcode: kept {} that other files name: {}",
+        plural(named.len(), "unused file"),
+        paths.join(", ")
+    )?;
+    Ok(())
+}
+
 fn python_across(folders: &[&Path]) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let mut roots = Vec::new();
     let mut files = BTreeSet::new();
@@ -625,7 +649,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     has_workspace |= analysis.has_workspace;
                     names.extend(analysis.names);
                     for note in &analysis.notes {
-                        let note = crate::audit::static_audit::printable(note.clone());
+                        let note = crate::style::visible(note);
                         writeln!(err, "warning: {note}")?;
                     }
                     let mut issues = analysis.issues;
@@ -708,6 +732,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     #[cfg(feature = "js")]
     if let Some(mut removals) = removals {
         removals.checked.extend(unsure);
+        let held = js::named::hold(&mut removals, &cwd)?;
         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
         let applied = removals.apply(&types, args.allow_remove_files)?;
         writeln!(
@@ -722,6 +747,13 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 applied.kept
             )?;
         }
+        if held.by_unread {
+            writeln!(
+                err,
+                "rasp deadcode: removed nothing, because a file that rasp cannot read may name an unused file"
+            )?;
+        }
+        say_named(&mut err, args, &held.files, &cwd)?;
         unsaved.extend(applied.unsaved);
         left = applied.left;
     }

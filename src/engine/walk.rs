@@ -34,7 +34,7 @@ fn holds_site_packages(lib: &Path) -> bool {
         .iter()
         .any(|entry| entry.path().join("site-packages").is_dir())
 }
-const RASPIGNORE: &str = ".raspignore";
+pub(crate) const RASPIGNORE: &str = ".raspignore";
 const DOT_IGNORE: &str = ".ignore";
 const GITIGNORE: &str = ".gitignore";
 const GIT: &str = ".git";
@@ -176,6 +176,14 @@ impl Walk<'_> {
             by_kind,
         };
         (Some(Arc::new(layer)), errors)
+    }
+}
+
+fn is_of_raspignore(error: &ignore::Error) -> bool {
+    match error {
+        ignore::Error::Partial(errors) => errors.iter().any(is_of_raspignore),
+        ignore::Error::WithPath { path, err } => !err.is_io() && path.ends_with(RASPIGNORE),
+        _ => false,
     }
 }
 
@@ -345,7 +353,12 @@ impl Inside<'_> {
             .into_iter()
             .any(has)
         {
-            self.walk.layer(dir, has, folder.layer.clone(), false).0
+            let (layer, errors) = self.walk.layer(dir, has, folder.layer.clone(), false);
+            let own = errors.iter().filter(|error| is_of_raspignore(error));
+            for error in own.filter(|_| !self.walk.is_quiet()) {
+                crate::skipped::walk_error(error);
+            }
+            layer
         } else {
             folder.layer.clone()
         };

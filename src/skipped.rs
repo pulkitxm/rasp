@@ -35,6 +35,7 @@ fn or_named<T>(path: &Path, read: std::io::Result<T>) -> Option<T> {
 pub(crate) fn named<T>(path: &Path, read: std::io::Result<T>) -> std::io::Result<T> {
     read.inspect_err(|error| match error.kind() {
         std::io::ErrorKind::InvalidData => unchecked(path, &"it is not UTF-8 text"),
+        std::io::ErrorKind::NotFound if path.is_symlink() => unread(path, error),
         _ if rasp_write::is_absent(error) || path.is_dir() => {}
         _ => unread(path, error),
     })
@@ -570,7 +571,7 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
         .map(|(problem, message)| crate::engine::ToolFailure {
             tool: tool.to_owned(),
             problem,
-            message,
+            message: visible_lines(&message).into_owned(),
         })
         .collect()
 }
@@ -592,10 +593,15 @@ pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
 }
 
 pub(crate) fn walked(walk: &rasp_grep::ignore::WalkBuilder) -> Vec<rasp_grep::ignore::DirEntry> {
+    walked_with(walk, |error| walk_error(&error))
+}
+
+pub(crate) fn walked_with(
+    walk: &rasp_grep::ignore::WalkBuilder,
+    failed: impl FnMut(ignore::Error),
+) -> Vec<rasp_grep::ignore::DirEntry> {
     let (found, errors) = walk.found();
-    for error in errors {
-        walk_error(&of_our_walk(error));
-    }
+    errors.into_iter().map(of_our_walk).for_each(failed);
     found
 }
 

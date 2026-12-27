@@ -170,7 +170,8 @@ fn a_sql_file_that_is_not_utf8_is_counted_as_skipped() {
         std::fs::write(dir.path().join("a.sql"), bad).unwrap();
         let output = run(dir.path(), args);
         let text = shown(&output);
-        assert_eq!(output.status.code(), Some(0), "{args:?}: {text}");
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+        assert!(text.contains("cannot check a.sql"), "{text}");
         assert!(text.contains("Skipped 1 file: 1 not UTF-8 text"), "{text}");
         assert_eq!(std::fs::read(dir.path().join("a.sql")).unwrap(), bad);
     }

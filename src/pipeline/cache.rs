@@ -78,6 +78,11 @@ fn plain_with_slashes(pattern: &str, has_shares: bool) -> String {
     }
 }
 
+fn with_brackets(pattern: &str) -> Option<String> {
+    let may_name_a_file = pattern.contains('[') && !pattern.contains('\\');
+    may_name_a_file.then(|| pattern.replace('[', "[[]"))
+}
+
 #[derive(Debug)]
 struct Patterns {
     include: GlobSet,
@@ -95,12 +100,17 @@ impl Patterns {
                     (&mut exclude, rest)
                 });
             let raw = plain(raw);
-            _ = target.add(
+            drop(
                 Glob::new(&raw)
                     .with_context(|| format!("bad glob `{pattern}` in task inputs or outputs"))?,
             );
-            if !raw.ends_with("**") {
-                _ = target.add(Glob::new(&format!("{raw}/**"))?);
+            let mut spellings = vec![raw];
+            spellings.extend(spellings.first().and_then(|raw| with_brackets(raw)));
+            for raw in spellings {
+                _ = target.add(Glob::new(&raw)?);
+                if !raw.ends_with("**") {
+                    _ = target.add(Glob::new(&format!("{raw}/**"))?);
+                }
             }
         }
         Ok(Self {
@@ -191,11 +201,7 @@ fn is_plain(kind: std::fs::FileType) -> bool {
     kind.is_file()
 }
 
-fn walk(dir: &Path, honor_ignore: bool) -> Result<Walked<Entry>> {
-    let mut walked = Walked {
-        files: Vec::new(),
-        folders: Vec::new(),
-    };
+fn below(dir: &Path, honor_ignore: bool) -> Result<Vec<rasp_grep::ignore::DirEntry>> {
     let mut every = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = every
         .hidden(false)
@@ -208,7 +214,25 @@ fn walk(dir: &Path, honor_ignore: bool) -> Result<Walked<Entry>> {
                 && entry.file_type().is_some_and(|t| t.is_dir())
                 && (name == ".git" || name == ".rasp"))
         });
-    for entry in crate::skipped::every(&every)? {
+    crate::skipped::every(&every)
+}
+
+pub(super) fn folders(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut found: Vec<PathBuf> = below(dir, true)?
+        .into_iter()
+        .filter(|entry| entry.depth() > 0 && entry.file_type().is_some_and(|t| t.is_dir()))
+        .map(rasp_grep::ignore::DirEntry::into_path)
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
+fn walk(dir: &Path, honor_ignore: bool) -> Result<Walked<Entry>> {
+    let mut walked = Walked {
+        files: Vec::new(),
+        folders: Vec::new(),
+    };
+    for entry in below(dir, honor_ignore)? {
         let Some((name, kind)) = entry.path().strip_prefix(dir).ok().zip(entry.file_type()) else {
             continue;
         };
@@ -367,7 +391,12 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
     let mut wanted = Walked::default();
     for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
         let pattern = plain(pattern);
-        let start = fixed_start(&pattern);
+        let has_the_name = pattern.contains('[') && dir.join(&pattern).exists();
+        let start = if has_the_name {
+            pattern.as_str()
+        } else {
+            fixed_start(&pattern)
+        };
         let is_whole = start == pattern;
         if !is_whole && !is_outside(start) {
             continue;

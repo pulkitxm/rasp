@@ -679,7 +679,18 @@ fn left_out_js_rules(store: &ExternalPluginStore) -> Option<String> {
     if rules.is_empty() {
         return None;
     }
-    let named = rules.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let named = rules
+        .iter()
+        .take(NAMED)
+        .map(|rule| {
+            rule.chars()
+                .map(
+                    |c| if c.is_control() { c.escape_default().to_string() } else { c.to_string() },
+                )
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     let more = rules.len().saturating_sub(NAMED);
     let more = if more == 0 { String::new() } else { format!(" and {more} more") };
     let count =

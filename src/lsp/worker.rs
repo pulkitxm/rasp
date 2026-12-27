@@ -365,6 +365,10 @@ impl Project {
     fn excludes(&self, file: &Path) -> bool {
         crate::engine::is_excluded(&self.root, file, &self.home(file))
     }
+
+    fn hides_python(&self, file: &Path) -> bool {
+        self.at_root.excludes(file) && self.home(file).base == self.at_root.base
+    }
 }
 
 impl Place {
@@ -458,7 +462,7 @@ impl Place {
         let target = real(&self.file);
         let home = project.home(&target);
         is_vendored(&self.base, &self.file, project.vendored())
-            || project.at_root.excludes(&self.file)
+            || project.hides_python(&self.file)
             || project.excludes(&target)
             || crate::engine::is_left_out(&self.base, &self.file, |builder| {
                 _ = builder
@@ -469,12 +473,21 @@ impl Place {
             || self.is_excluded_by_ruff(mode, &project.at_root, || self.is_ignored(by_git))
             || !Arc::ptr_eq(&project.at_root, &home)
                 && crate::python::sets_excludes(&home.config)
-                && self.is_excluded_by_ruff(mode, &home, || false)
+                && self.is_excluded_in_real_folder(mode, &home)
+    }
+
+    fn is_excluded_in_real_folder(&self, mode: Mode, home: &Home) -> bool {
+        let base = real(&self.base);
+        let file = self
+            .file
+            .strip_prefix(&self.base)
+            .map_or_else(|_| self.file.clone(), |below| base.join(below));
+        crate::python::is_left_out(mode, &base, &file, &home.config, || false)
     }
 
     fn has_blocks_excluded_by_ruff(&self) -> bool {
         self.project.as_ref().is_some_and(|project| {
-            project.at_root.excludes(&self.file)
+            project.hides_python(&self.file)
                 || self.is_excluded_by_ruff(Mode::Format, &project.at_root, || false)
         })
     }

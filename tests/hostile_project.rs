@@ -55,6 +55,7 @@ impl Project {
             .args(["-c", "commit.gpgsign=false"])
             .args(args)
             .current_dir(&self.root)
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .status()
             .unwrap();
@@ -150,6 +151,62 @@ fn the_git_settings_of_a_project_start_no_program() {
     }
     let output = project.rasp(&["check", "--changed", "--format", "compact"]);
     assert!(said(&output).contains("src/edited.ts:1:"), "{output:?}");
+}
+
+#[test]
+fn the_git_settings_of_a_submodule_start_no_program() {
+    let manifest = |name: &str| format!(r#"{{ "name": "{name}", "version": "1.0.0" }}"#);
+    let project = Project::new(&[
+        (
+            "package.json",
+            r#"{ "name": "top", "private": true, "workspaces": ["packages/*"] }"#,
+        ),
+        ("packages/one/package.json", &manifest("one")),
+        ("packages/two/package.json", &manifest("two")),
+        ("a.ts", "const needle = 1;\n"),
+        ("packages/one/sub/b.ts", "const needle = 1;\n"),
+        ("packages/one/sub/.gitattributes", "*.ts filter=evil\n"),
+        ("packages/one/sub/deep/c.ts", "const needle = 1;\n"),
+        (
+            "packages/one/sub/deep/.gitattributes",
+            "*.ts filter=worse\n",
+        ),
+    ]);
+    let evil = project.trojan("evil.sh", "cat");
+    fs::write(project.root.join(".git/info/exclude"), "evil.sh\n").unwrap();
+    for (folder, filter) in [
+        ("packages/one/sub/deep", "filter.worse.clean"),
+        ("packages/one/sub", "filter.evil.clean"),
+        (".", "core.pager"),
+    ] {
+        let folder = folder.to_owned();
+        if folder != "." {
+            project.git(&["init", "-q", &folder]);
+        }
+        project.git(&["-C", &folder, "add", "-A"]);
+        project.git(&["-C", &folder, "commit", "-qm", "one"]);
+        project.git(&["-C", &folder, "config", "core.fsmonitor", &evil]);
+        project.git(&["-C", &folder, "config", filter, &evil]);
+    }
+    let edited = "const needle = 2; \n";
+    age(&project.write("packages/one/sub/deep/c.ts", edited));
+    project.git(&["diff", "--name-only"]);
+    assert!(project.mark().exists(), "git runs them");
+    fs::remove_file(project.mark()).unwrap();
+
+    for args in [
+        &["check", "--changed"][..],
+        &["check", "--staged"],
+        &["fmt", "--check", "--changed"],
+        &["plan", "--affected", "HEAD"],
+        &["workspaces", "--affected"],
+    ] {
+        let output = project.rasp(args);
+        project.assert_nothing_ran(&args.join(" "), &output);
+    }
+    let listed = said(&project.rasp(&["workspaces", "--affected"]));
+    let [one, two] = ["packages/one", "packages/two"].map(|name| listed.contains(name));
+    assert!(one && !two, "{listed}");
 }
 
 #[test]
@@ -592,6 +649,104 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
         let text = said(&output);
         assert!(!text.contains(['\u{1b}', '\u{7}']), "{about}: {text:?}");
         assert!(text.contains("\\x1B"), "{about}: {text}");
+    }
+}
+
+#[test]
+fn a_project_of_scripts_alone_sends_nothing_to_the_terminal() {
+    let title = "\u{1b}]0;PWNED\u{7}\u{1b}[2J\u{1b}[8m\u{1b}]8;;file:///etc\u{1b}\\";
+    let script = format!("debugger; // {title}\r\n// {title}\r\n");
+    let project = Project::new(&[(&format!("a{}.ts", "\u{1b}[2J"), &script)]);
+    for format in [
+        "default",
+        "full",
+        "grouped",
+        "agent",
+        "stylish",
+        "checkstyle",
+        "junit",
+        "unix",
+        "azure",
+    ] {
+        for is_painted in [false, true] {
+            let mut command = project.command(&["lint", "--format", format]);
+            if is_painted {
+                _ = command.env("FORCE_COLOR", "1").env("FORCE_HYPERLINK", "1");
+            }
+            let output = command.output().unwrap();
+            let text = said(&output);
+            for part in [
+                "\u{7}",
+                "\u{1b}]0",
+                "\u{1b}[2J",
+                "\u{1b}[8m",
+                "\u{1b}]8;;file:",
+            ] {
+                assert!(!text.contains(part), "{format}: {text:?}");
+            }
+            assert!(!text.contains("\\x0D"), "{format}: {text:?}");
+            assert!(text.contains("no-debugger"), "{format}: {text:?}");
+        }
+    }
+    let mut painted = project.command(&["lint", "--format", "default"]);
+    let painted = painted.env("FORCE_COLOR", "1").output().unwrap();
+    assert!(said(&painted).contains("\u{1b}[0m"), "{painted:?}");
+}
+
+#[test]
+fn a_project_of_python_alone_sends_nothing_to_the_terminal() {
+    let title = "\u{1b}]0;PWNED\u{7}\u{1b}[2J";
+    let script = format!("import os # {title}\n");
+    let project = Project::new(&[(&format!("a{title}.py"), &script)]);
+    for args in [
+        &["lint", "--format", "full"][..],
+        &["lint", "--format", "grouped"],
+        &["lint", "--format", "concise"],
+        &["fmt", "--check"],
+    ] {
+        let text = said(&project.rasp(args));
+        assert!(!text.contains(['\u{1b}', '\u{7}']), "{args:?}: {text:?}");
+        assert!(text.contains("\\x1B[2J"), "{args:?}: {text}");
+    }
+}
+
+#[test]
+fn a_change_is_shown_escaped_on_a_terminal_and_exact_in_a_pipe() {
+    let title = "\u{1b}]0;PWNED\u{7}\u{1b}[2J";
+    for (name, text) in [
+        ("a.sh", format!("echo   $a # {title}\n")),
+        ("a.ts", format!("const   a = 1; // {title}\n")),
+    ] {
+        let project = Project::new(&[(name, &text)]);
+        let piped = said(&project.rasp(&["fmt", "--diff"]));
+        assert!(piped.contains(&format!("{title}\n")), "{piped:?}");
+        let pair = portable_pty::native_pty_system()
+            .openpty(portable_pty::PtySize {
+                rows: 40,
+                cols: 200,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut command = portable_pty::CommandBuilder::new(env!("CARGO_BIN_EXE_rasp"));
+        command.args(["fmt", "--diff"]);
+        command.cwd(&project.root);
+        command.env("RASP_NO_DAEMON", "1");
+        command.env("NO_COLOR", "1");
+        command.env("XDG_CACHE_HOME", project.outside.with_file_name("cache"));
+        let mut child = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let reading = std::thread::spawn(move || {
+            let mut shown = Vec::new();
+            drop(std::io::copy(&mut reader, &mut shown));
+            String::from_utf8_lossy(&shown).into_owned()
+        });
+        drop(child.wait().unwrap());
+        drop(pair.master);
+        let shown = reading.join().unwrap();
+        assert!(!shown.contains("\u{1b}[2J"), "{name}: {shown:?}");
+        assert!(shown.contains("\\x1B[2J"), "{name}: {shown:?}");
     }
 }
 
