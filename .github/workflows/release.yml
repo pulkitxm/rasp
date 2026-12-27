@@ -358,6 +358,7 @@ jobs:
           choco install rasp --source "$PWD" --yes --no-progress
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & "$env:ChocolateyInstall\bin\rasp.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not $env:CHOCOLATEY_API_KEY) {
             Write-Output "::notice::Chocolatey skipped: CHOCOLATEY_API_KEY is not set"
             "Chocolatey: skipped, CHOCOLATEY_API_KEY is not set" >> $env:GITHUB_STEP_SUMMARY
@@ -370,10 +371,7 @@ jobs:
             "Chocolatey: pushed, awaiting moderation" >> $env:GITHUB_STEP_SUMMARY
             exit 0
           }
-          if ($output -match '403') {
-            Write-Output "::warning::Chocolatey refused $env:TAG with 403, usually because an earlier version is still in moderation"
-            exit 0
-          }
+          Write-Output "::error::Chocolatey refused $env:TAG; run this job again once the key is right and no earlier version waits in moderation"
           exit 1
 
   snap:
