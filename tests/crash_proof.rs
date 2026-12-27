@@ -458,6 +458,38 @@ fn a_crash_in_a_script_that_is_formatted_alone_leaves_the_others_formatted() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn the_schema_check_tells_of_a_crash_and_of_a_folder_it_cannot_read() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = Project::new(&[
+        ("schema.json", "{\"type\":\"object\"}"),
+        (
+            "rasp.toml",
+            "[[schema.mappings]]\nfiles = \"**/*.data.json\"\nschema = \"schema.json\"\n",
+        ),
+        ("a.data.json", "{}"),
+        ("locked/b.data.json", "{}"),
+    ]);
+    let locked = project.path("locked");
+    let mode = |mode| std::fs::set_permissions(&locked, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o000);
+    let is_locked = std::fs::read_dir(&locked).is_err();
+    let output = project.rasp(
+        &["schema", "validate", "--format", "json"],
+        "the schema check=a.data.json",
+    );
+    mode(0o755);
+    assert_left_out(&output, "the schema check", "a.data.json");
+    let failed = json(&output)["failed"].to_string();
+    assert!(failed.contains("a.data.json"), "{}", text(&output));
+    assert_eq!(failed.contains("locked"), is_locked, "{}", text(&output));
+    let told = String::from_utf8_lossy(&output.stderr);
+    let times = told.matches("locked").count();
+    assert_eq!(times, usize::from(is_locked), "{told}");
+}
+
 #[test]
 fn a_crash_while_unused_code_is_removed_changes_no_file() {
     let files = [
