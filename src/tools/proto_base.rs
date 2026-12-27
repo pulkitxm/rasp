@@ -281,7 +281,13 @@ impl Base {
     pub(super) fn read(place: &Path, against: &str, repository: Repository) -> Result<Self> {
         let mut base = Self::default();
         if names_a_folder(against) {
-            for (path, file) in wanted_files(&place.join(against))? {
+            let folder = place.join(against);
+            if let Ok(folder) = folder.canonicalize()
+                && place.canonicalize().is_ok_and(|place| place == folder)
+            {
+                bail!("it is the folder itself. Name a commit or a folder with the older files");
+            }
+            for (path, file) in wanted_files(&folder)? {
                 base.add(path, content(&file)?);
             }
             base.compare(place, &HashSet::new());

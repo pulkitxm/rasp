@@ -138,7 +138,12 @@ pub(super) fn lint(plans: &Plans<'_>, files: &[PathBuf], chosen: &Chosen) -> Res
 
 fn shown_against(root: &Path, against: &str) -> String {
     if names_a_folder(against) {
-        relative(root, Path::new(against))
+        let shown = relative(root, Path::new(against));
+        if shown.is_empty() {
+            ".".to_owned()
+        } else {
+            shown
+        }
     } else {
         against.to_owned()
     }
