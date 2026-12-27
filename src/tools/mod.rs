@@ -347,7 +347,9 @@ impl std::fmt::Display for FileFailure {
         write!(
             f,
             "{} could not lint {}: {}",
-            self.tool, self.path, self.reason
+            self.tool,
+            crate::style::visible(&self.path),
+            self.reason
         )
     }
 }
@@ -492,11 +494,13 @@ pub(crate) struct Corrected {
     pub(crate) path: PathBuf,
     pub(crate) before: Vec<u8>,
     pub(crate) after: Vec<u8>,
+    pub(crate) problems: usize,
 }
 
 #[derive(Default)]
 pub(crate) struct Fixed {
     files: usize,
+    problems: usize,
     failures: Vec<anyhow::Error>,
     notes: Vec<String>,
 }
@@ -514,12 +518,13 @@ fn begin(tool: &'static str, root: &Path, file: &Path) -> Result<rasp_crash::Wor
 
 const SAVED: &str = "saved by a fixer";
 
-fn keep_saved(file: &Path) {
-    rasp_crash::keep(SAVED, file, String::new());
+fn keep_saved(file: &Path, problems: usize) {
+    let problems = problems + saved(file).unwrap_or_default();
+    rasp_crash::keep(SAVED, file, problems.to_string());
 }
 
-fn saved_before(file: &Path) -> bool {
-    rasp_crash::kept(SAVED, file).is_some()
+fn saved(file: &Path) -> Option<usize> {
+    rasp_crash::kept(SAVED, file)?.parse().ok()
 }
 
 impl Fixed {
@@ -541,6 +546,7 @@ impl Fixed {
         writers: crate::write::Writers,
         checked: &[PathBuf],
     ) {
+        let mut problems: HashMap<PathBuf, usize> = HashMap::new();
         for file in files.into_iter().filter(|file| file.before != file.after) {
             let (before, after) = (file.before.as_ref(), file.after.as_ref());
             if let Some(error) =
@@ -549,16 +555,20 @@ impl Fixed {
                 self.fail(engine::Unsaved::new(&file.path, error));
                 continue;
             }
-            self.files += usize::from(!saved_before(&file.path));
+            let count = file.problems.max(1);
             let saved = file.path.clone();
+            _ = problems.insert(file.path.clone(), count);
             writers.update_and(&file.path, file.before, file.after, move || {
-                keep_saved(&saved);
+                keep_saved(&saved, count);
             });
         }
         for unsaved in writers.finish_among(checked.iter().map(PathBuf::as_path)) {
-            self.files -= usize::from(!saved_before(&unsaved.path));
+            _ = problems.remove(&unsaved.path);
             self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
+        let new = problems.keys().filter(|file| saved(file).is_none());
+        self.files += new.count();
+        self.problems += problems.values().sum::<usize>();
     }
 
     pub(crate) fn fail(&mut self, error: impl Into<anyhow::Error>) {
@@ -571,20 +581,36 @@ impl Fixed {
 
     fn absorb(&mut self, other: Self) {
         self.files += other.files;
+        self.problems += other.problems;
         self.failures.extend(other.failures);
         self.notes.extend(other.notes);
     }
 }
 
-impl From<Result<usize>> for Fixed {
-    fn from(result: Result<usize>) -> Self {
+impl From<anyhow::Error> for Fixed {
+    fn from(error: anyhow::Error) -> Self {
         let mut fixed = Self::default();
-        match result {
-            Ok(files) => fixed.files = files,
-            Err(error) => fixed.fail(error),
-        }
+        fixed.fail(error);
         fixed
     }
+}
+
+fn solved<'a>(
+    before: impl IntoIterator<Item = &'a str>,
+    after: impl IntoIterator<Item = &'a str>,
+) -> usize {
+    let mut left: HashMap<&str, usize> = HashMap::new();
+    for rule in after {
+        *left.entry(rule).or_default() += 1;
+    }
+    let mut gone = 0;
+    for rule in before {
+        match left.get_mut(rule) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => gone += 1,
+        }
+    }
+    gone
 }
 
 pub(crate) fn is_encoded(tool: Formatter, text: &str) -> bool {
@@ -1502,7 +1528,7 @@ fn replaced_tools(files: &[PathBuf]) -> impl Iterator<Item = String> {
     ]
     .into_iter()
     .filter(|(variable, replaced, _)| {
-        std::env::var_os(variable).is_some()
+        crate::variables::given(variable).is_some()
             && files.iter().any(|file| linter(file) == Some(*replaced))
     })
     .map(|(variable, replaced, what)| {
@@ -2079,17 +2105,16 @@ fn write_fixes(
     outcome: &mut Outcome,
     unfixed: &mut Vec<EngineFailure>,
 ) {
-    let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
-    for item in found {
-        edits
-            .entry(item.path.clone())
-            .or_default()
-            .append(&mut item.fixes);
+    let mut edits: BTreeMap<String, (usize, Vec<Fix>)> = BTreeMap::new();
+    for item in found.iter_mut().filter(|item| !item.fixes.is_empty()) {
+        let (problems, fixes) = edits.entry(item.path.clone()).or_default();
+        *problems += 1;
+        fixes.append(&mut item.fixes);
     }
     let mut unsaved = Vec::new();
     let mut updates = Vec::new();
     let mut counts: HashMap<PathBuf, usize> = HashMap::new();
-    for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
+    for (path, (problems, fixes)) in edits {
         let absolute = root.join(&path);
         let text = match rasp_write::read_to_string(&absolute) {
             Err(error) => {
@@ -2108,7 +2133,6 @@ fn write_fixes(
             unsaved.push((absolute, crate::write::changed()));
             continue;
         }
-        let count = fixes.len();
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
@@ -2117,8 +2141,8 @@ fn write_fixes(
                 crate::keep::note_left(&absolute, keep);
                 continue;
             }
-            updates.push((absolute.clone(), text, updated, count));
-            _ = counts.insert(absolute, count);
+            updates.push((absolute.clone(), text, updated, problems));
+            _ = counts.insert(absolute, problems);
         }
     }
     let writers = crate::write::writers();
@@ -2149,7 +2173,7 @@ fn run_fixers(
     online: bool,
     lenient_ruby: &BTreeSet<PathBuf>,
     unfixed: &mut Vec<EngineFailure>,
-) -> (usize, Vec<String>) {
+) -> (usize, usize, Vec<String>) {
     let fixers: &[(Linter, Fixer<'_>)] = &[
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
@@ -2172,7 +2196,7 @@ fn run_fixers(
             fixed
         }),
     ];
-    let mut fixed = 0;
+    let (mut fixed, mut problems) = (0, 0);
     let mut notes = Vec::new();
     for &(fixer, run) in fixers {
         if missing::for_linter(fixer).is_some() {
@@ -2188,10 +2212,14 @@ fn run_fixers(
         }
         sources.sort();
         let section = format!("fixes of {fixer:?}");
-        let (files, said) = crate::crash::done(&section).unwrap_or_else(|| {
+        let (files, solved, said) = crate::crash::done(&section).unwrap_or_else(|| {
             let result = run(root, &sources);
-            let before = sources.iter().filter(|file| saved_before(file)).count();
-            let fixed = (result.files + before, result.notes);
+            let before: Vec<usize> = sources.iter().filter_map(|file| saved(file)).collect();
+            let fixed = (
+                result.files + before.len(),
+                result.problems + before.iter().sum::<usize>(),
+                result.notes,
+            );
             if result.failures.is_empty() {
                 crate::crash::finish(&section, &fixed);
             }
@@ -2199,9 +2227,10 @@ fn run_fixers(
             fixed
         });
         fixed += files;
+        problems += solved;
         notes.extend::<Vec<String>>(said);
     }
-    (fixed, notes)
+    (fixed, problems, notes)
 }
 
 fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -2364,14 +2393,13 @@ pub(crate) fn lint(
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
-    let mut files_of_fixers = 0;
     let lenient_ruby = if fix {
         lenient_ruby(root, tree, files)?
     } else {
         BTreeSet::new()
     };
     if fix {
-        (files_of_fixers, warnings) =
+        (outcome.files_fixed, outcome.fixes_applied, warnings) =
             run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
         add_written_fixes(files, &mut outcome);
     }
@@ -2390,10 +2418,6 @@ pub(crate) fn lint(
             &mut outcome,
             &mut unfixed,
         );
-        if files_of_fixers > 0 {
-            outcome.files_fixed += files_of_fixers;
-            outcome.fixes_applied = 0;
-        }
         if outcome.files_fixed > 0 {
             take_notes().for_each(drop);
             collected = collect(root, &lintable, options, jobs);

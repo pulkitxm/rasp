@@ -71,6 +71,18 @@ fn shown(text: &str) -> String {
 }
 
 fn difference(source: &str, before: Option<Token<'_>>, after: Option<Token<'_>>) -> Difference {
+    if let (Some(old), Some(new)) = (before, after)
+        && let mut lines = old.text.split('\n').zip(new.text.split('\n')).enumerate()
+        && let Some((above, (old_line, new_line))) = lines.find(|(_, (old, new))| old != new)
+        && above > 0
+    {
+        let head = source.get(..old.start).unwrap_or_default();
+        return Difference {
+            line: head.matches('\n').count() + above + 1,
+            before: Some(shown(old_line)),
+            after: Some(shown(new_line)),
+        };
+    }
     let place = before.map_or(source.len(), |token| token.start);
     let head = source.as_bytes().get(..place).unwrap_or_default();
     Difference {
@@ -277,7 +289,8 @@ fn reads_clearly(text: &str, syntax: Syntax) -> bool {
             && token.text.ends_with('\'')
             && rest.starts_with(char::is_alphanumeric)
             && !lexer::starts_with_a_word_behind_a_string(rest);
-        token.complete && !is_glued
+        let is_escaped = token.text.starts_with("\\'") || token.text.starts_with("\\\"");
+        token.complete && !is_glued && !is_escaped
     })
 }
 
@@ -316,6 +329,7 @@ const KEYWORDS: &[&str] = &[
     "SECOND",
     "MILLENNIUM",
     "WK",
+    "TAG",
     "RUN",
     "CURRENT_DATE",
     "CURRENT_DATETIME",
@@ -675,6 +689,12 @@ fn may_change_case(
     keywords.contain(word) || (allowed.case == Case::Calls && (left.called || among(TYPES)))
 }
 
+fn above_its_end(comment: &str) -> Option<&str> {
+    let above = comment.strip_suffix("*/")?;
+    let above = above.trim_end_matches([' ', '\t']);
+    (comment.starts_with("/*") && above.ends_with('\n')).then_some(above)
+}
+
 fn string_prefix(text: &str) -> &str {
     text.split_once('\'').map_or("", |(prefix, _)| prefix)
 }
@@ -703,6 +723,8 @@ fn same_token(
             let marks = [left.text, right.text].map(lexer::chosen_separator);
             left.text.eq_ignore_ascii_case("go") && same_letters()
                 || marks[0].is_some() && marks[0] == marks[1]
+                || above_its_end(left.text)
+                    .is_some_and(|above| Some(above) == above_its_end(right.text))
         }
         Kind::Quoted if left.text.starts_with(':') => {
             [":new", ":old"]

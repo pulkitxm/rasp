@@ -5,7 +5,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::commands::items;
-use super::mcp::{CANCELLED, FILES, ToolError, ToolResult, bool_arg, limited, project, shorten};
+use super::mcp::{
+    CANCELLED, FILES, ToolError, ToolResult, bool_arg, count_arg, limited, project, shorten,
+};
 use crate::child;
 
 const MOST_WORST: usize = 20;
@@ -95,28 +97,6 @@ pub(super) fn fix_tool() -> Value {
     })
 }
 
-fn only_known(args: &Value, schema: &Value) -> Result<(), ToolError> {
-    let known = schema
-        .pointer("/inputSchema/properties")
-        .and_then(Value::as_object);
-    let unknown = args
-        .as_object()
-        .into_iter()
-        .flat_map(serde_json::Map::keys)
-        .find(|key| !known.is_some_and(|known| known.contains_key(*key)));
-    unknown.map_or(Ok(()), |key| {
-        let names: Vec<&str> = known
-            .into_iter()
-            .flat_map(serde_json::Map::keys)
-            .map(String::as_str)
-            .collect();
-        Err(ToolError(format!(
-            "`{key}` is not an argument of this tool; it takes {}",
-            names.join(", ")
-        )))
-    })
-}
-
 static AUDITS: RwLock<()> = RwLock::new(());
 
 fn patiently<T>(
@@ -159,17 +139,6 @@ fn text(args: &Value, key: &str) -> Result<Option<String>, ToolError> {
     }
 }
 
-fn count(args: &Value, key: &str) -> Result<Option<u64>, ToolError> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(value) => value
-            .as_u64()
-            .filter(|count| *count > 0)
-            .map(Some)
-            .ok_or_else(|| ToolError(format!("`{key}` must be a whole number above 0"))),
-    }
-}
-
 fn target(text: String, root: &std::path::Path) -> Result<String, ToolError> {
     if text.starts_with("http://") || text.starts_with("https://") {
         return Ok(text);
@@ -201,7 +170,7 @@ fn flags(args: &Value, root: &std::path::Path) -> Result<Vec<String>, ToolError>
         }
     }
     for (key, flag) in [("sample", "--sample"), ("runs", "--runs")] {
-        if let Some(value) = count(args, key)? {
+        if let Some(value) = count_arg(args, key)? {
             flags.push(format!("{flag}={value}"));
         }
     }
@@ -407,7 +376,6 @@ fn treatment(report: &Value) -> Value {
 }
 
 pub(super) fn fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
-    only_known(args, &fix_tool())?;
     let mut more = vec!["--fix"];
     for (key, flag) in [("dry_run", "--dry-run"), ("unsafe", "--unsafe")] {
         if bool_arg(args, key)? {

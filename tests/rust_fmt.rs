@@ -694,11 +694,8 @@ fn a_changed_config_in_the_config_folder_of_the_user_is_not_served_from_the_cach
 #[cfg(unix)]
 #[test]
 fn a_changed_config_behind_a_link_is_not_served_from_the_cache() {
-    let outside = tempfile::tempdir().unwrap();
-    let outside = outside.path().canonicalize().unwrap();
-    std::fs::create_dir_all(outside.join("src")).unwrap();
-    std::fs::write(outside.join("src/a.rs"), WIDE).unwrap();
-    let (_dir, root) = project(&[]);
+    let (_dir, root) = project(&[("shared/src/a.rs", WIDE)]);
+    let outside = root.join("shared");
     std::os::unix::fs::symlink(outside.join("src"), root.join("src")).unwrap();
     let file = root.join("src/a.rs");
     let file = file.to_str().unwrap();

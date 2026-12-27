@@ -20,7 +20,7 @@ fn indented(count: usize, unit: &str, line: &str) -> String {
         + "pass\n"
 }
 
-fn generate(count: usize, line: impl Fn(usize) -> String) -> String {
+fn generate(count: usize, mut line: impl FnMut(usize) -> String) -> String {
     (0..count).fold(String::new(), |mut text, index| {
         text.push_str(&line(index));
         text
@@ -412,4 +412,54 @@ fn hidden_depth_is_still_counted() {
             "{syntax:?} missed depth in {text:.120}"
         );
     }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_script_is_never_deeper_than_its_estimate() {
+    const TOKENS: [&str; 58] = [
+        "typeof", "void", "delete", "await", "new", "yield", "do", "else", "if", "for", "while",
+        "return", "case", "default", "x", "1", "1.", ".5", "é", "#p", "$", "@", "\\", "`", "${",
+        "(", ")", "[", "]", "{", "}", "<", ">", "</a>", "<a", "/>", "=", "==", "=>", "+", "++",
+        "-", "!", "~", "?", "?.", "??", ":", ";", ",", ".", "...", "/", "//", "/*", "*/", "'",
+        "\"",
+    ];
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        usize::try_from(state >> 33).unwrap() % below
+    };
+    for round in 0..20_000 {
+        let few = 1 + next(6);
+        let chosen: Vec<&str> = (0..few).map(|_| TOKENS[next(TOKENS.len())]).collect();
+        let text = generate(next(200), |_| {
+            let space = ["", " ", "\n"][next(3)];
+            format!("{}{space}", chosen[next(few)])
+        });
+        for syntax in [JS, TS] {
+            let (deep, most) = (
+                nesting(&text, syntax),
+                crate::nesting::bytes_between_words(text.as_bytes()),
+            );
+            assert!(deep <= most + 1, "{round}: {deep} over {most} in {text:?}");
+        }
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_script_deeper_than_the_limit_is_found() {
+    let is_deeper = |most: usize, text: &str| {
+        super::script(text.as_bytes(), false, super::Patterns::None, most).0 > most
+    };
+    for part in [
+        "(", "[", "{", "typeof ", "a=>", "!", "do ", "if(1)", "`${", "a?b:", "a.",
+    ] {
+        let text = part.repeat(200);
+        assert!(is_deeper(150, &text), "{part}");
+        assert!(!is_deeper(450, &text), "{part}");
+    }
+    assert!(!is_deeper(150, &"debugger;".repeat(200)));
 }

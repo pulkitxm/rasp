@@ -246,6 +246,10 @@ pub(crate) fn overrides(
     Ok((Vec::new(), Vec::new(), None))
 }
 
+pub(crate) fn byte_range(start: usize, end: usize) -> OsString {
+    format!("--range={start}-{end}").into()
+}
+
 pub(crate) fn parse(
     _: Mode,
     user_args: &[OsString],

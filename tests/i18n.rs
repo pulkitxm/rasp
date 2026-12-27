@@ -1066,6 +1066,76 @@ fn mcp_exposes_i18n_tools() {
     drop(code(d, &["i18n", "check"], 0));
 }
 
+fn call_tool(dir: &Path, name: &str, arguments: &Value) -> Value {
+    let request = serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": name, "arguments": arguments }
+    });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let mut reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    reply["result"].take()
+}
+
+#[test]
+fn mcp_i18n_tools_refuse_what_they_cannot_use() {
+    let dir = project();
+    let d = dir.path();
+    translate_project(d);
+    let before = read(d, "messages/fr.json");
+    for (name, arguments, word) in [
+        ("i18n_missing", serde_json::json!({ "limit": 0 }), "limit"),
+        ("i18n_missing", serde_json::json!({ "limit": -3 }), "limit"),
+        ("i18n_missing", serde_json::json!({ "limit": "5" }), "limit"),
+        (
+            "i18n_missing",
+            serde_json::json!({ "locales": ["xx"] }),
+            "xx",
+        ),
+    ] {
+        let result = call_tool(d, name, &arguments);
+        assert_eq!(result["isError"], true, "{name} {arguments}: {result}");
+        let told = result["content"][0]["text"].as_str().unwrap();
+        assert!(told.contains(word), "{name} {arguments}: {told}");
+    }
+    let one = call_tool(d, "i18n_missing", &serde_json::json!({ "limit": 1 }));
+    let items = one["structuredContent"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{one}");
+    let translations = serde_json::json!({
+        "fr": { "save": "Enregistrer <b>vite</b>", "nope": "Rien" },
+        "xx": { "save": "x" }
+    });
+    let result = call_tool(
+        d,
+        "i18n_apply",
+        &serde_json::json!({ "translations": translations, "dry_run": true }),
+    );
+    let applied = &result["structuredContent"];
+    assert_eq!(applied["dry_run"], true, "{applied}");
+    assert_eq!(applied["written"], 1, "{applied}");
+    let mut rejected: Vec<_> = applied["rejected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["locale"].as_str().unwrap(),
+                item["key"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    rejected.sort_unstable();
+    assert_eq!(rejected, [("fr", "nope"), ("xx", "save")], "{applied}");
+    assert_eq!(read(d, "messages/fr.json"), before, "dry_run wrote");
+}
+
 fn positions(dir: &Path, rule: &str) -> Vec<(String, usize, usize, String)> {
     let out = code(dir, &["i18n", "check", "--format", "json"], 1);
     let value: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));

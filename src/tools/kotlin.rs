@@ -99,7 +99,12 @@ fn corrected(path: &Path) -> Result<Option<Corrected>> {
         return Ok(None);
     };
     match rasp_kotlin::format(&text, &path.to_string_lossy(), &config) {
-        Ok(updated) => Ok(Some(Corrected {
+        Ok(updated) => Ok((updated != text).then(|| Corrected {
+            problems: rasp_kotlin::lint(&text, &path.to_string_lossy(), &config)
+                .0
+                .iter()
+                .filter(|finding| finding.fixable)
+                .count(),
             path: path.to_path_buf(),
             before: text.into_bytes(),
             after: updated.into_bytes(),

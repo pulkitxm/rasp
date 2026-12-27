@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod first_look;
 mod random;
 #[cfg(unix)]
 #[path = "../support/running.rs"]
@@ -242,19 +244,19 @@ fn fixes_and_formatting_do_not_start_another_run() {
 
     project.write("a.js", "var a   = 'x'  \r\nexport {a}   \n\n\n\n");
     project.write("b.py", "import os\nx   =  1   \n");
-    let summaries = watch.next_and_quiet(SILENCE);
-    let most = if cfg!(target_os = "linux") { 6 } else { 9 };
+    let formatted = "var a = \"x\";\nexport { a };\n";
+    until_it_reads(&project, &mut watch, "a.js", formatted);
+    until_it_reads(&project, &mut watch, "b.py", "x = 1\n");
+    watch.pass_over_what_came();
+    let a_job_and_two_for_each_file = 1 + 2 * 2;
+    let is_over = watch.is_quiet_after(a_job_and_two_for_each_file, SILENCE * 2);
+    assert!(is_over, "{}", watch.seen.join("\n"));
+    let last = watch.seen.last().unwrap();
     assert!(
-        (1..=most).contains(&summaries.len()),
-        "{} runs\n{}",
-        summaries.len(),
-        watch.seen.join("\n")
+        last.contains(" 0 new") && last.contains(" 1 remaining"),
+        "{last}"
     );
-    let js = project.read("a.js");
-    assert!(
-        js.contains("a = \"x\";") && js.ends_with("export { a };\n"),
-        "{js:?}"
-    );
+    assert_eq!(project.read("a.js"), formatted);
     assert_eq!(project.read("b.py"), "x = 1\n");
     assert_eq!(project.read("untouched.js"), "export   const b=1\n");
     assert!(
@@ -271,6 +273,7 @@ fn fixes_and_formatting_do_not_start_another_run() {
     project.write("b.py", "import os\nx = 1\n");
     let again = watch.next();
     assert!(again.has("checked 1 file"), "{again:?}");
+    until_it_reads(&project, &mut watch, "b.py", "x = 1\n");
     drop(watch.quiet(SILENCE));
     assert_eq!(project.read("b.py"), "x = 1\n");
 }
@@ -288,7 +291,7 @@ fn files_that_a_config_above_excludes_are_not_rewritten() {
     let messy = "import os\nx   =  1\n";
     project.write("kept/a.py", messy);
     project.write("b.py", messy);
-    let summaries = watch.next_and_quiet(SILENCE);
+    let summaries = after_it_reads(&project, &mut watch, &[("b.py", "x = 1\n")]);
     assert!(!summaries.is_empty());
     assert!(!watch.seen.concat().contains("kept/a.py"), "{summaries:?}");
     assert_eq!(project.read("b.py"), "x = 1\n");
@@ -321,7 +324,9 @@ fn a_file_that_a_fix_must_leave_alone_is_not_rewritten() {
     let messy = "export   const a=1  \n\n\n";
     project.write("kept.js", messy);
     project.write("free.js", messy);
-    let summaries = watch.next_and_quiet(SILENCE);
+    let free = [("free.js", "export const a = 1;\n")];
+    let summaries = after_it_reads(&project, &mut watch, &free);
+    watch.until_said("not changed");
     assert_eq!(project.read("kept.js"), messy, "{summaries:?}");
     assert_eq!(project.read("free.js"), "export const a = 1;\n");
     let seen = watch.seen.concat();
@@ -572,6 +577,17 @@ fn a_file_that_is_written_slowly_keeps_all_of_its_text() {
         until_it_reads(&project, &mut watch, "a.js", &wanted.concat());
         drop(watch.quiet(SILENCE));
     }
+}
+
+fn after_it_reads(
+    project: &Project,
+    watch: &mut watching::Watch,
+    files: &[(&str, &str)],
+) -> Vec<watching::Summary> {
+    for (name, wanted) in files {
+        until_it_reads(project, watch, name, wanted);
+    }
+    watch.next_and_quiet(SILENCE * 2)
 }
 
 fn until_it_reads(project: &Project, watch: &mut watching::Watch, name: &str, wanted: &str) {

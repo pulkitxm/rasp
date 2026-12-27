@@ -62,6 +62,8 @@ pub(crate) fn render(lock: &Lock) -> Result<String> {
 
 pub(crate) fn write(root: &Path, lock: &Lock) -> Result<()> {
     let path = root.join(PATH);
+    rasp_write::stay_in_the_project(&path)
+        .with_context(|| format!("cannot write {}", path.display()))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;

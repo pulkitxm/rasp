@@ -613,7 +613,9 @@ fn expression_statement_needs_semicolon<'a>(
         return true;
     }
 
-    if !verbatim && starts_with_suppressed_hazard(stmt, f) {
+    if !verbatim
+        && (starts_with_suppressed_hazard(stmt, f) || is_cast_target(stmt.expression.span(), f))
+    {
         return true;
     }
 

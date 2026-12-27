@@ -17,14 +17,15 @@ use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 use crate::style::plural;
 
+pub(super) mod code;
 mod partial;
 
 fn rubocop() -> Option<&'static PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
-            if let Some(path) = std::env::var_os("RASP_RUBOCOP") {
-                return Some(anywhere(PathBuf::from(path)));
+            if let Some(path) = crate::variables::path("RASP_RUBOCOP") {
+                return Some(anywhere(path));
             }
             let names: &[&str] = if cfg!(windows) {
                 &["rubocop.bat", "rubocop.cmd", "rubocop.exe"]
@@ -66,6 +67,14 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
         .filter_map(|file| nearest(file, &mut known, |dir| holds(dir, &VERSIONS)))
         .filter(|dir| dir.starts_with(root));
     let folders: BTreeSet<&Path> = folders.filter(|dir| *dir != root).collect();
+    if crate::project_code::is_refused()
+        && folders
+            .iter()
+            .chain([&root])
+            .any(|dir| loads_more(&options(dir)))
+    {
+        return None;
+    }
     let gems = |dir: &Path| {
         let mut command = Command::new(rubocop);
         _ = command.arg("--require").arg(&script).arg("--version");
@@ -93,7 +102,7 @@ pub(crate) fn available() -> bool {
 }
 
 pub(super) fn is_chosen() -> bool {
-    std::env::var_os("RASP_RUBOCOP").is_some()
+    crate::variables::given("RASP_RUBOCOP").is_some()
 }
 
 pub(super) fn version() -> Option<&'static str> {
@@ -128,7 +137,9 @@ fn run(
 
 fn options(dir: &Path) -> String {
     let set = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-    let written = std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
+    let file = Some(dir.join(".rubocop")).filter(|file| file.is_file());
+    let written = file.and_then(|file| std::fs::read_to_string(file).ok());
+    let written = written.unwrap_or_default();
     format!("{set}\n{written}")
 }
 
@@ -332,7 +343,7 @@ pub(super) fn excluded(dir: &Path, files: &[PathBuf], ignores_parents: bool) -> 
         .map(|file| plain_name_from(dir, file))
         .collect();
     let request = serde_json::json!({ "names": names, "ignore_parents": ignores_parents });
-    let cache = std::env::var_os("RUBOCOP_CACHE_ROOT").map(PathBuf::from);
+    let cache = crate::variables::path("RUBOCOP_CACHE_ROOT");
     let mut settings = vec![
         ("RUBOCOP_OPTS", Path::new("")),
         ("RUBOCOP_CACHE_ROOT", own.path()),
@@ -1022,19 +1033,24 @@ fn like_before(before: &[u8], after: &[u8]) -> Vec<u8> {
 
 type Texts = HashMap<PathBuf, (PathBuf, Vec<u8>)>;
 
-fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
+fn corrected(
+    report: &Path,
+    texts: &mut Texts,
+    solved: &HashMap<PathBuf, usize>,
+) -> Result<Corrected> {
     let report = std::fs::read(report)?;
     let (path, text) = memchr::memchr(b'\n', &report)
         .and_then(|end| report.split_at_checked(end))
         .context("RuboCop kept a correction without its path")?;
     let path: PathBuf = serde_json::from_slice(path)?;
-    let (path, before) = std::fs::canonicalize(&path)
+    let (problems, (path, before)) = std::fs::canonicalize(&path)
         .ok()
-        .and_then(|found| texts.remove(&found))
+        .and_then(|found| Some((solved.get(&found).copied(), texts.remove(&found)?)))
         .with_context(|| format!("RuboCop corrected another file: {}", path.display()))?;
     let _working = rasp_crash::working("rubocop", &path);
     let after = like_before(&before, text.get(1..).unwrap_or_default());
     Ok(Corrected {
+        problems: problems.unwrap_or_default(),
         path,
         before,
         after,
@@ -1127,6 +1143,18 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
     Ok(found)
 }
 
+fn solved(folder: &Path, report: &Path) -> HashMap<PathBuf, usize> {
+    let report = std::fs::read(report).unwrap_or_default();
+    let files =
+        serde_json::from_slice(&report).map_or_else(|_| Vec::new(), |report: Report| report.files);
+    let count = |file: FileReport| {
+        let path = std::fs::canonicalize(folder.join(&file.path)).ok()?;
+        let made = file.offenses.iter().filter(|made| made.corrected);
+        Some((path, made.count()))
+    };
+    files.into_iter().filter_map(count).collect()
+}
+
 fn autocorrect(
     root: &Path,
     folder: &Path,
@@ -1137,6 +1165,7 @@ fn autocorrect(
     let dir = crate::crash::folder()?;
     let script = dir.path().join("corrections.rb");
     let reports = dir.path().join("corrected");
+    let offenses = dir.path().join("report.json");
     std::fs::write(&script, CORRECTIONS)?;
     std::fs::create_dir_all(&reports)?;
     let mut args = vec![
@@ -1145,6 +1174,8 @@ fn autocorrect(
         "--autocorrect".to_owned(),
         "--force-exclusion".to_owned(),
         "--format=quiet".to_owned(),
+        "--format=json".to_owned(),
+        format!("--out={}", offenses.display()),
     ];
     args.extend(files.iter().map(|p| argument(folder, p)));
     let limits = crate::child::Limits::per_file(files.len());
@@ -1173,11 +1204,12 @@ fn autocorrect(
     let is_endless =
         |path: &Path| std::fs::canonicalize(path).is_ok_and(|path| endless.contains_key(&path));
     let mut corrections = Vec::new();
+    let solved = solved(folder, &offenses);
     let reports = std::fs::read_dir(&reports)?;
     for report in reports.filter(|_| !lacks_a_gem) {
         let report = report?.path();
         if report.extension().is_none() {
-            match corrected(&report, &mut texts) {
+            match corrected(&report, &mut texts, &solved) {
                 Ok(correction) => match other_encoding(&correction.before) {
                     Some(encoding) => fixed.note(format!(
                         "{} was not fixed, because it is written in {encoding} and RuboCop would save it as UTF-8",

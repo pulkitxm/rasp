@@ -16,6 +16,7 @@ const guide: CommandGuide = {
             "New findings for every open file when `rasp.toml`, `ruff.toml`, `.oxlintrc.json`, another tool config or any other TOML, JSON or YAML file that a config may extend is saved in the editor. Editors that watch files for language servers, such as VS Code, also pick up changes made elsewhere to the configs that the tools look for by name. In others, and for a file that a config extends, the next edit does. Linters that are separate programs read an extended file again when you save the file they check.",
           ],
         },
+        "Linting can run code of the project, as ESLint, RuboCop and Cargo do on their own: a file that `.rubocop.yml` names under `require`, or a `build.rs` when clippy builds the crate. So start the server only in projects you trust.",
       ],
     },
     {

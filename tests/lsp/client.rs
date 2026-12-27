@@ -108,9 +108,18 @@ impl Client {
     }
 
     pub(crate) fn start_with(dir: &Path, capabilities: &Value, env: &[(&str, &Path)]) -> Self {
-        let mut client = Self::spawn_with(dir, env);
+        Self::greet(Self::spawn_with(dir, env), dir, capabilities, &Value::Null)
+    }
+
+    pub(crate) fn start_as(dir: &Path, capabilities: &Value, name: &str) -> Self {
+        let info = json!({ "name": name, "version": "1.0" });
+        Self::greet(Self::spawn(dir), dir, capabilities, &info)
+    }
+
+    fn greet(mut client: Self, dir: &Path, capabilities: &Value, info: &Value) -> Self {
         let params = json!({
             "processId": null,
+            "clientInfo": info,
             "capabilities": capabilities,
             "workspaceFolders": [{ "uri": uri(dir), "name": "project" }],
         });
