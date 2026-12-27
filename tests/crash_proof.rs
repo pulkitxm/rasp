@@ -572,6 +572,34 @@ fn problems_of_python_are_counted_once_after_a_crash_in_another_project() {
     assert_eq!(summary["fixesApplied"], 3, "{}", text(&output));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dry_run_counts_a_file_with_an_odd_name_once_after_a_crash() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let project = Project::new(&[("rasp.toml", "")]);
+    let wrong = concat!("This is the text that we rec", "ieve from all of them.\n");
+    let odd: Vec<PathBuf> = (0..20)
+        .map(|at| {
+            let name = [format!("n{at}").as_bytes(), b"\xff.md"].concat();
+            project.path(".").join(std::ffi::OsStr::from_bytes(&name))
+        })
+        .collect();
+    for path in &odd {
+        std::fs::write(path, wrong).unwrap();
+    }
+    std::fs::write(project.path("zz.md"), wrong).unwrap();
+    let arguments = serde_json::json!({ "dry_run": true });
+    let reply = call_through_mcp(&project, "spell=zz.md", "spell", &arguments);
+    let result = &reply["structuredContent"];
+    assert!(result["failed"].to_string().contains("zz.md"), "{reply}");
+    assert_eq!(result["fixed"], 20, "{reply}");
+    assert_eq!(result["files_fixed"], 20, "{reply}");
+    for path in &odd {
+        assert_eq!(std::fs::read_to_string(path).unwrap(), wrong);
+    }
+}
+
 #[test]
 fn the_diff_of_a_dry_run_is_whole_after_a_crash() {
     let files = [
