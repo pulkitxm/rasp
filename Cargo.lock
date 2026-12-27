@@ -5011,6 +5011,7 @@ dependencies = [
  "rasp-write",
  "regex",
  "sha1",
+ "sysinfo",
  "tempfile",
 ]
 

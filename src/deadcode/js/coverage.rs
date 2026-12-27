@@ -20,22 +20,15 @@ static NAMED: LazyLock<Regex> = LazyLock::new(|| {
 static OPEN: LazyLock<Regex> =
     LazyLock::new(|| compile(r#"\bprovider["']?\s*(?::\s*[^\s"'`]|[,}])|\.\.\.\s*process\b"#));
 
-static ELSEWHERE: LazyLock<Regex> =
-    LazyLock::new(|| compile(r"(?:^|\s)(?:cd|pushd|--root|--dir|--prefix|--cwd|-r|-C)(?:[=\s]|$)"));
-
-const OPTIONS_OF_A_FOLDER: [&str; 8] = [
+const ELSEWHERE: [&str; 8] = [
     "cd", "pushd", "--root", "--dir", "--prefix", "--cwd", "-r", "-C",
 ];
 
 fn runs_elsewhere(script: &str) -> bool {
-    OPTIONS_OF_A_FOLDER
-        .iter()
-        .any(|option| script.contains(option))
-        && ELSEWHERE.is_match(script)
-}
-
-fn is_open(text: &str) -> bool {
-    ["provider", "..."].iter().any(|part| text.contains(part)) && OPEN.is_match(text)
+    script.split_whitespace().any(|word| {
+        let name = word.split_once('=').map_or(word, |(name, _)| name);
+        ELSEWHERE.contains(&name)
+    })
 }
 
 const KNOWN: &[&str] = &[
@@ -101,7 +94,11 @@ pub(super) fn providers(dir: &Path, script: &str) -> Vec<String> {
         .flat_map(|text| NAMED.captures_iter(text))
         .filter_map(|found| Some(found.get(1)?.as_str()))
         .collect();
-    unsure |= texts.iter().any(|text| is_open(text));
+    let may_be_open = |text: &&String| text.contains("provider") || text.contains("...");
+    unsure |= texts
+        .iter()
+        .filter(may_be_open)
+        .any(|text| OPEN.is_match(text));
     PROVIDERS
         .iter()
         .filter(|name| {
