@@ -758,7 +758,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     #[cfg(feature = "js")]
     if let Some(mut removals) = removals {
         removals.checked.extend(unsure);
-        let held = js::named_files::hold(&mut removals, &cwd)?;
+        let held = js::held_back::hold(&mut removals, &cwd)?;
         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
         let applied = removals.apply(&types, args.allow_remove_files)?;
         writeln!(

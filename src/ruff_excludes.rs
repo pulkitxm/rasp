@@ -38,9 +38,9 @@ pub(crate) fn excluded(
     let whole = is_whole.then_some(&layout);
     let (mut excluded, kept) = listed(
         homes,
-        root,
-        config,
-        (targets, only_files),
+        (root, config),
+        targets,
+        only_files,
         nested_configs,
         whole,
     )?;
@@ -149,9 +149,9 @@ fn vendored(root: &Path, targets: &[PathBuf], kept: &[WalkEntry]) -> Vec<String>
 
 fn listed(
     homes: &config::Tree,
-    root: &Path,
-    config: &Config,
-    (targets, only_files): (&[PathBuf], bool),
+    (root, config): (&Path, &Config),
+    targets: &[PathBuf],
+    only_files: bool,
     nested_configs: bool,
     whole: Option<&Layout<'_>>,
 ) -> Result<(Excluded, Vec<WalkEntry>)> {
@@ -468,9 +468,8 @@ mod tests {
         }
         let mut config = Config::default();
         config.files.exclude = vec!["b.py".to_owned()];
-        let homes = Tree::single(&root, config.clone()).unwrap();
         let whole = excluded(
-            &homes,
+            &Tree::single(&root, Config::default()).unwrap(),
             &root,
             &config,
             std::slice::from_ref(&root),
@@ -479,7 +478,7 @@ mod tests {
         )
         .unwrap();
         let part = excluded(
-            &homes,
+            &Tree::single(&root, Config::default()).unwrap(),
             &root,
             &config,
             &[root.join("sub")],
@@ -521,9 +520,9 @@ mod tests {
         std::fs::write(root.join("sub/rasp.toml"), nested).unwrap();
         let mut config = Config::default();
         config.files.exclude = vec!["gone.py".to_owned()];
-        let homes = Tree::new(&root, None).unwrap();
+        let tree = Tree::new(&root, None).unwrap();
         let whole = excluded(
-            &homes,
+            &tree,
             &root,
             &config,
             std::slice::from_ref(&root),
@@ -533,7 +532,7 @@ mod tests {
         .unwrap();
         let request = Request {
             root: &root,
-            tree: &homes,
+            tree: &tree,
             paths: Vec::new(),
             only: None,
             fix: false,

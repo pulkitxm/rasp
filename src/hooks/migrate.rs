@@ -29,24 +29,24 @@ pub(crate) struct Migration {
     pub(crate) hooks: Hooks,
     pub(crate) notes: Vec<String>,
     pub(crate) imported: Vec<String>,
-    pub(super) sources: Vec<Source>,
+    sources: Vec<Source>,
     pub(super) calls_lint_staged: bool,
     pub(super) lint_staged: Vec<Source>,
 }
 
 impl Migration {
-    pub(super) fn note(&mut self, note: String) {
-        if !self.notes.contains(&note) {
-            self.notes.push(note);
-        }
-    }
-
     pub(super) fn hook(&mut self, name: &str) -> &mut HookConfig {
         self.hooks.entry(name.to_owned()).or_default()
     }
 
     pub(super) fn command(&mut self, hook: &str, command: HookCommand) {
         self.hook(hook).commands.push(command);
+    }
+
+    pub(super) fn note(&mut self, note: String) {
+        if !self.notes.contains(&note) {
+            self.notes.push(note);
+        }
     }
 
     fn conventional(&mut self, top: &Path, hook: &str) {
@@ -82,7 +82,7 @@ fn commitlint_rules(top: &Path) -> Option<String> {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Mapped {
     Command(String),
-    LintStaged(String),
+    LintStaged,
     Conventional,
     Unknown,
 }
@@ -121,7 +121,7 @@ const RUNNERS: &[&[&str]] = &[
     &["pipx", "run"],
 ];
 
-fn strip_runner<'t, 'a>(tokens: &'t [&'a str]) -> &'t [&'a str] {
+pub(super) fn strip_runner<'t, 'a>(tokens: &'t [&'a str]) -> &'t [&'a str] {
     if let ["npm" | "pnpm", "run", script, ..] = tokens {
         let is_same = matches!(*script, "commitlint" | "lint-staged");
         return tokens.get(2..).filter(|_| is_same).unwrap_or(tokens);
@@ -157,23 +157,10 @@ fn with_files(base: &str, paths: &[&str], files: &str) -> String {
 pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
     let is_chained = ["&&", "||", ";"].iter().any(|join| line.contains(join));
     let tokens: Vec<&str> = line.split_whitespace().collect();
-    if is_chained {
+    if is_chained || !arguments::is_plain(&tokens) {
         return Mapped::Unknown;
     }
-    if !arguments::is_plain(&tokens) {
-        return quoted_lint_staged(line).map_or(Mapped::Unknown, Mapped::LintStaged);
-    }
     map_words(&tokens, files)
-}
-
-fn quoted_lint_staged(line: &str) -> Option<String> {
-    if line.contains(['|', '<', '>', '&', '`', '\\', '$', '\n']) {
-        return None;
-    }
-    let words = shell_words::split(line).ok()?;
-    let tokens: Vec<&str> = words.iter().map(String::as_str).collect();
-    let (tool, args) = strip_runner(&tokens).split_first()?;
-    (tool.rsplit('/').next() == Some("lint-staged")).then(|| shell_words::join(args))
 }
 
 fn is_pattern(path: &str) -> bool {
@@ -187,7 +174,7 @@ fn map_words(tokens: &[&str], files: &str) -> Mapped {
     };
     let tool = tool.rsplit('/').next().unwrap_or(tool);
     match tool {
-        "lint-staged" => return Mapped::LintStaged(args.join(" ")),
+        "lint-staged" => return Mapped::LintStaged,
         "commitlint" if has(args, &["--edit", "-e", "-E", "--env"]) => return Mapped::Conventional,
         "cz" if args.first() == Some(&"check") => return Mapped::Conventional,
         _ => {}
@@ -336,49 +323,12 @@ pub(super) fn package_json(top: &Path) -> Result<Option<Json>> {
         .transpose()
 }
 
-pub(super) fn plain_globs(glob: &str) -> Option<Vec<String>> {
-    static GROUP: std::sync::LazyLock<Option<Regex>> =
-        std::sync::LazyLock::new(|| Regex::new(r"([?@])\(([^()]*)\)").ok());
-    let lone_star = glob
-        .split('/')
-        .rev()
-        .skip(1)
-        .any(|step| step != "**" && step.contains('*'))
-        || (glob.contains('/')
-            && !glob.contains("**/")
-            && glob
-                .rsplit('/')
-                .next()
-                .is_some_and(|name| name.contains('*')));
-    if lone_star || glob.starts_with('!') {
-        return None;
-    }
-    let mut globs = vec![glob.to_owned()];
-    while let Some(one) = globs.iter().find(|glob| glob.contains('(')).cloned() {
-        let found = GROUP.as_ref()?.captures(&one)?;
-        let (all, kind, inner) = (found.get(0)?, found.get(1)?, found.get(2)?);
-        let names = inner.as_str().split('|');
-        let empty = (kind.as_str() == "?").then_some("");
-        let (before, after) = (one.get(..all.start())?, one.get(all.end()..)?);
-        let more: Vec<String> = names
-            .chain(empty)
-            .map(|name| format!("{before}{name}{after}"))
-            .collect();
-        globs.retain(|glob| *glob != one);
-        globs.extend(more);
-    }
-    Some(globs)
-}
-
 fn shell_line(top: &Path, migration: &mut Migration, hook: &str, line: &str) -> Result<()> {
     for part in line.split("&&").map(str::trim).filter(|p| !p.is_empty()) {
+        if super::lint_staged::call(top, migration, hook, part)? {
+            continue;
+        }
         let run = match map_tool(part, "") {
-            Mapped::LintStaged(args) => {
-                if super::lint_staged::call(top, migration, hook, part, &args)? {
-                    continue;
-                }
-                part.to_owned()
-            }
             Mapped::Conventional if hook == "commit-msg" => {
                 note_dropped(migration, part);
                 migration.conventional(top, hook);
@@ -2204,7 +2154,7 @@ mod tests {
         );
         assert_eq!(
             cmd("npx --no -- lint-staged"),
-            Mapped::LintStaged(String::new()),
+            Mapped::LintStaged,
             "lint-staged"
         );
         assert_eq!(
