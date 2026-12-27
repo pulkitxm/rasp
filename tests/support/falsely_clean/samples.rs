@@ -384,7 +384,7 @@ pub(crate) const SAMPLES: &[Sample] = &[
         "java/Own.java",
         Some("java"),
         None,
-        "",
+        "package own;\n\n",
         "class Own {}\n",
         "// ".."",
         "class own_part {}\n",
@@ -538,16 +538,6 @@ const OWN_CHECKSTYLE_OPTION: &str = r#"<?xml version="1.0"?>
 </module>
 "#;
 
-const CHECKSTYLE_OF_RASP: &str = r#"<?xml version="1.0"?>
-<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
-  "https://checkstyle.org/dtds/configuration_1_3.dtd">
-<module name="Checker">
-  <module name="TreeWalker">
-    <module name="TypeName"/>
-  </module>
-</module>
-"#;
-
 pub(crate) const BESIDE: &[(&str, &str)] = &[
     ("go/go.mod", "module example.com/app\n\ngo 1.21\n"),
     (
@@ -561,7 +551,7 @@ pub(crate) const BESIDE: &[(&str, &str)] = &[
     ("pmd/rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
     ("pmd/pmd.xml", OWN_PMD_RULE),
     ("checkstyle.xml", OWN_CHECKSTYLE_OPTION),
-    ("java/checkstyle.xml", CHECKSTYLE_OF_RASP),
+    ("java/rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
     (".sqruff", "[sqruff]\ndialect = ansi\n"),
     ("pubspec.yaml", "name: part\nenvironment:\n  sdk: ^3.0.0\n"),
     (
