@@ -12,6 +12,7 @@
 | `review-67-fixes` at 36be218fd | its last commit; the older ones are in the base, some in a later form |
 | `review-68-fixes` at b1d71a4f4 | its last commit; the older ones are in the base |
 | `review-71-fixes`, `review-74-fixes`, `train-74` | hold nothing new but reports |
+| `java-last-line` at 9d43e62d7 | its five commits after 55eee1071, in `crates/rasp-java` and `eval/gate.toml` |
 | `wip-joined` at a73c0d4a7 | not merged. It had joined the same batches, so its repairs of the tests that used a replaced program are taken, and three small repairs of code (below) |
 
 `leftover-formatters`, `speed-parity`, `c-kernel` and `fmt-settled` are left for after the release, as asked.
@@ -52,4 +53,29 @@ The 40 names that main and train-75 hold and reviewed-74 does not were explained
 
 ## Checks
 
-@CHECKS@
+### Passed
+
+- `cargo fmt --all --check`; clippy as in `ci.yml` for the workspace without the `rasp-oxc-*` crates and rasp-oxlint, with all targets, at the commit "Count the files of a lint run in one place and bring the pages up to date". The commits after it were compiled and tested, not linted.
+- `cargo test --locked -p rasp-java` after the five commits of `java-last-line`: all 20 test programs, no failure.
+- typos, `scripts/licenses.py --check`, `scripts/test_licenses.py`, `scripts/check-version.sh`, the 268 Python tests of `eval`, `test_test_parts.py`, `test_clippy_elsewhere.py`.
+- `git merge-tree` with main 4678f0d3a: no conflict.
+- The whole suite, `cargo nextest run --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --profile parts`, with CI=true, GITHUB_ACTIONS=true, the parity tools and the managed tools, 11,147 tests, as root, on the state before the last seven commits: it was still running when this was written; four failures so far, all named below.
+
+### Failed at some time, and why
+
+- `honest_lint php_with_other_bytes_keeps_its_findings`: fault 5 above. Repaired (`Lint a PHP file that holds a NUL byte, as before the merge`). Not run again yet.
+- `unprepared_system a_temporary_folder_that_cannot_be_used_stops_nothing`: the stand-in for Checkstyle, taken from `wip-joined`, printed its report in one line. It prints the lines of reviewed-74 again. Not run again yet.
+- `swift_parity fmt_matches_swift_format` and `fmt_matches_swift_format_on_every_example`: swift-format was not installed in this container, because its installation takes it from a Docker image and Docker did not run yet. No fault of the branch. It is installed now. Not run again yet.
+
+### Did not run
+
+Left to CI, because the session had to end:
+
+- clippy for the `rasp-oxc-*` crates and rasp-oxlint, `scripts/clippy-elsewhere.py` (Windows and macOS), and clippy on the last commit.
+- `cargo nextest run --locked --no-default-features --bin rasp --profile parts`.
+- `fuzz_fmt` with PROPTEST_CASES=400 (it ran in the suite with its usual number of cases).
+- `scripts/bench.py count` against main. The numbers of this join are unknown.
+- `scripts/hostile-run.py`: changed, never started.
+- The build of the site and its tests; `rasp fmt --check` and `rasp check` on the repository with this build.
+- The tests that take a permission away, as a user that is not root.
+- The Ruby suites with the older RuboCop, the vendored CSS and Markdown parsers, and everything on Windows and macOS.
