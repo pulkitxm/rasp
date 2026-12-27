@@ -103,11 +103,8 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
         .stdin(std::process::Stdio::null())
         .stdout(writer.try_clone()?)
         .stderr(writer);
-    let mut child = Session::start(&mut command, is_own)
-        .with_context(|| format!("cannot start the task with {}", program.display()))?;
-    drop(command);
     let (sender, receiver) = mpsc::channel::<Vec<u8>>();
-    drop(std::thread::spawn(move || {
+    let read = move || {
         let mut buffer = vec![0; 64 * 1024];
         while let Ok(read @ 1..) = reader.read(&mut buffer) {
             let part = buffer.get(..read).unwrap_or_default().to_vec();
@@ -115,7 +112,15 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
                 break;
             }
         }
-    }));
+    };
+    drop(
+        std::thread::Builder::new()
+            .spawn(read)
+            .context("cannot start the thread that reads what the task prints")?,
+    );
+    let mut child = Session::start(&mut command, is_own)
+        .with_context(|| format!("cannot start the task with {}", program.display()))?;
+    drop(command);
     let mut bytes = Vec::new();
     let mut looked = Instant::now();
     let status = loop {

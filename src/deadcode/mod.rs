@@ -560,6 +560,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 .with_context(|| format!("no such path {}", p.display()))
         })
         .collect::<Result<_>>()?;
+    crate::cli::refuse_special(&paths)?;
     let base = paths
         .iter()
         .find(|p| p.is_dir())

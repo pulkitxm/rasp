@@ -271,6 +271,7 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
             continue;
         }
         if path.extension().is_some_and(|e| e == "rs")
+            && !crate::engine::is_special(&entry)
             && let Some(content) = std::fs::read_to_string(path)
                 .map_err(|error| crate::skipped::unchecked(path, &error))
                 .ok()

@@ -583,7 +583,14 @@ fn format_chunk(
         crate::child::Limits::per_batch(relative.len()),
     )?;
     if output.status.success() {
-        return Ok(Some(HashMap::new()));
+        let printed = String::from_utf8_lossy(&output.stdout);
+        let Some(line) = printed.lines().find(|line| !line.trim().is_empty()) else {
+            return Ok(Some(HashMap::new()));
+        };
+        let told = format!("google-java-format printed something unexpected: {line}");
+        return Ok(Some(
+            (0..relative.len()).map(|at| (at, told.clone())).collect(),
+        ));
     }
     Ok(attribute(
         &String::from_utf8_lossy(&output.stderr),
@@ -622,7 +629,6 @@ fn attribute(stderr: &str, relative: &[String]) -> Option<HashMap<usize, String>
 
 #[derive(Deserialize)]
 struct PmdReport {
-    #[serde(default)]
     files: Vec<PmdFile>,
     #[serde(default, rename = "processingErrors")]
     processing_errors: Vec<PmdError>,
@@ -1197,17 +1203,10 @@ fn never_opened(
     rules: &Prepared,
 ) -> Result<Vec<FileFailure>> {
     let seen: HashSet<&String> = reported.values().collect();
-    let (plain, other): (Vec<&String>, Vec<&String>) = sources
-        .iter()
-        .filter(|source| !seen.contains(source))
-        .partition(|source| source.is_ascii());
-    let other: Vec<String> = other.into_iter().cloned().collect();
-    let lost = plain
-        .into_iter()
-        .filter(|source| !root.join(source).exists())
-        .cloned()
-        .chain(out_of_reach(root, other, rules)?);
+    let unseen = sources.iter().filter(|source| !seen.contains(source));
+    let lost = out_of_reach(root, unseen.cloned().collect(), rules)?;
     Ok(lost
+        .into_iter()
         .map(|path| FileFailure {
             tool: CHECKSTYLE.name,
             path,

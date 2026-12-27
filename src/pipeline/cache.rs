@@ -418,6 +418,7 @@ fn digest(path: &Path) -> std::io::Result<String> {
             }
             bytes
         }
+        Err(_) if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file()) => b"special".to_vec(),
         Err(_) => std::fs::read(path)?,
     };
     let run = if can_run(path) { "+x" } else { "" };

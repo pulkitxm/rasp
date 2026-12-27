@@ -12,6 +12,8 @@ use crate::text::Span;
 
 type Values = BTreeMap<String, Value>;
 
+const VERSION: [u64; 3] = [0, 66, 0];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Level {
     Recommended,
@@ -307,6 +309,25 @@ impl Reader<'_> {
         Ok(())
     }
 
+    fn required(&self, block: &Block<'_>) -> Result<(), Error> {
+        let wanted = block.body.items.iter().find_map(|item| match item {
+            Item::Attribute(attribute) if attribute.name.text == "required_version" => {
+                Some(attribute)
+            }
+            _ => None,
+        });
+        let Some(wanted) = wanted else {
+            return Ok(());
+        };
+        let text = self.text(wanted)?;
+        if super::rules::allows(&text, &VERSION) == Some(true) {
+            return Ok(());
+        }
+        let own = VERSION.map(|part| part.to_string()).join(".");
+        let message = format!("rasp follows tflint {own}, and `required_version` is `{text}`");
+        Err(self.error(place(&wanted.value), message))
+    }
+
     fn config(&self, body: &Body<'_>) -> Result<Config, Error> {
         let mut config = Config::default();
         let mut blocks = Vec::new();
@@ -336,6 +357,7 @@ impl Reader<'_> {
                 "config" => self.options(&mut config, block)?,
                 "rule" => self.rule(&mut config, block)?,
                 "plugin" => self.plugin(&mut config, block)?,
+                "tflint" => self.required(block)?,
                 _ => {}
             }
         }

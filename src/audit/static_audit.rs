@@ -474,9 +474,9 @@ pub(crate) fn audit_dir(
     mount: &str,
     display_root: &Path,
     config: &StaticConfig,
-) -> Result<(usize, Vec<Diagnostic>)> {
+) -> Result<(usize, Vec<Diagnostic>, Vec<String>)> {
     let skip = excludes(config)?;
-    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(site)
+    let (mut files, others): (Vec<PathBuf>, Vec<PathBuf>) = ignore::WalkBuilder::new(site)
         .standard_filters(false)
         .hidden(false)
         .filter_entry(super::discover::is_served)
@@ -488,15 +488,24 @@ pub(crate) fn audit_dir(
             path.strip_prefix(site)
                 .is_ok_and(|relative| !skip.is_match(relative))
         })
-        .filter(|path| path.is_file())
-        .collect();
+        .partition(|path| path.is_file());
     files.sort();
+    let unread = others
+        .iter()
+        .filter(|path| is_html(path) && !path.is_dir())
+        .map(|path| shown(path, display_root))
+        .collect();
     let found: Vec<Vec<Diagnostic>> = files
         .par_iter()
         .map(|page| audit_file(site, mount, page, display_root, config))
         .collect::<Result<_>>()?;
     let pages = files.iter().filter(|file| is_html(file)).count();
-    Ok((pages, found.concat()))
+    Ok((pages, found.concat(), unread))
+}
+
+fn shown(page: &Path, root: &Path) -> String {
+    let page = page.strip_prefix(root).unwrap_or(page);
+    page.to_string_lossy().replace('\\', "/")
 }
 
 fn is_html(path: &Path) -> bool {
@@ -511,11 +520,7 @@ fn audit_file(
     display_root: &Path,
     config: &StaticConfig,
 ) -> Result<Vec<Diagnostic>> {
-    let display = page
-        .strip_prefix(display_root)
-        .unwrap_or(page)
-        .to_string_lossy()
-        .replace('\\', "/");
+    let display = shown(page, display_root);
     let bytes = std::fs::metadata(page)?.len();
     if is_html(page) {
         let source = markup::decoded(&std::fs::read(page)?);

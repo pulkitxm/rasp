@@ -1092,6 +1092,7 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
             let mut found: Vec<PathBuf> = walker
                 .filter_map(|entry| or_named(entry, paths))
                 .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
+                .filter(|e| !crate::engine::is_special(e))
                 .map(ignore::DirEntry::into_path)
                 .filter(|p| p.extension().is_some_and(|e| e == "py"))
                 .collect();

@@ -480,7 +480,6 @@ impl Project<'_> {
 
 #[derive(Deserialize)]
 struct Report {
-    #[serde(default)]
     issues: Vec<Issue>,
     #[serde(default)]
     errors: Vec<Problem>,

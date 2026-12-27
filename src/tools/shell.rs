@@ -1023,7 +1023,9 @@ fn comments(output: &std::process::Output) -> Result<Vec<Comment>> {
     }
     serde_json::from_slice(&output.stdout)
         .map(|report: Report| report.comments)
-        .map_err(|_| Crashed(super::reason(output)).into())
+        .ok()
+        .filter(|comments: &Vec<Comment>| output.status.success() || !comments.is_empty())
+        .ok_or_else(|| Crashed(super::reason(output)).into())
 }
 
 fn found(source: &Indexed, comment: Comment) -> Found {
