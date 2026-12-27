@@ -352,7 +352,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
             writeln!(
                 rasp_write::stderr().lock(),
                 "warning: no file matches `files` in [env]: {}",
-                crate::audit::static_audit::printable(patterns.join(", "))
+                crate::style::visible(&patterns.join(", "))
             )?;
         }
         found
@@ -430,7 +430,8 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         }
         writeln!(
             rasp_write::stderr().lock(),
-            "warning: the file of `example` in [env] does not exist yet: {name}"
+            "warning: the file of `example` in [env] does not exist yet: {}",
+            crate::style::visible(name)
         )?;
     }
     if example_path.is_file() {

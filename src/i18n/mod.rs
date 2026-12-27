@@ -293,7 +293,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         writeln!(
             rasp_write::stderr().lock(),
             "warning: found no file for {} of [i18n] locales, so nothing was checked there{}",
-            unread.join(", "),
+            crate::style::visible(&unread.join(", ")),
             if ctx.config.i18n.source.is_none() {
                 "; set source when one of them is the language of the default files"
             } else {

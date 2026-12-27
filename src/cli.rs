@@ -2668,10 +2668,11 @@ impl External {
         }
         let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {warning}")?;
+            writeln!(err, "warning: {}", crate::style::visible_lines(warning))?;
         }
         for (linter, failure) in &self.failures {
             let said = first_line(&format!("{failure:#}"));
+            let said = crate::style::visible(&said);
             if is_only_a_warning(failure) {
                 writeln!(err, "warning: {said}")?;
                 continue;
