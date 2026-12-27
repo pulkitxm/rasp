@@ -48,5 +48,5 @@ fn a_pause_while_the_parts_are_measured_hides_nothing() {
 #[test]
 #[should_panic(expected = "at once and")]
 fn two_pauses_while_the_parts_are_measured_hide_nothing() {
-    squares_after_pauses_of(&[200, 40]);
+    squares_after_pauses_of(&[200, 10]);
 }

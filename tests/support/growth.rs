@@ -6,7 +6,7 @@ const TRIES: u32 = 64;
 const FEWEST_TRIES: u32 = 8;
 const PATIENCE: Duration = Duration::from_mins(1);
 const PAUSE: Duration = Duration::from_millis(1);
-const ENOUGH: Duration = Duration::from_millis(100);
+const ENOUGH: Duration = Duration::from_millis(250);
 
 #[cfg(test)]
 pub(crate) fn in_a_straight_line<T>(
