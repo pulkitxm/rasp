@@ -5,6 +5,7 @@ use rayon::prelude::*;
 
 use super::discover::Resolver;
 use super::{Kind, Mode};
+use crate::tools::php::CONFIG_NAMES;
 
 const NAMED: &[&str] = &[
     "analysis_options.yaml",
@@ -21,6 +22,7 @@ fn holds_settings(rel: &str) -> bool {
     (name.starts_with('.') && !name.starts_with(".pnp."))
         || super::extension(name) == "toml"
         || NAMED.contains(&name)
+        || CONFIG_NAMES.contains(&name)
 }
 
 pub(super) fn is_last(mode: &Mode, (_, rel, kind): &(PathBuf, String, Kind)) -> bool {
@@ -59,6 +61,9 @@ mod tests {
             "crates/a/rustfmt.TOML",
             "proto/buf.yaml",
             "app/analysis_options.yaml",
+            "mago.json",
+            "api/mago.yaml",
+            "mago.dist.yml",
         ] {
             assert!(holds_settings(rel), "{rel}");
         }
