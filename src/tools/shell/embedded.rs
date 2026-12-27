@@ -22,10 +22,10 @@ use crate::tools::lint_cache::Linted;
 use crate::tools::shell_scripts::{Embedded, Placed, Shellcheck, settings_above};
 use crate::tools::{Found, Unusable, missing};
 
-const NEVER: &[u32] = &[1090, 1091, 1128, 2153, 2154];
+const NEVER: &[u32] = &[1090, 1091, 1128, 2153, 2154, 2209];
 #[cfg(feature = "js")]
 const IN_ANOTHER_JOB: [u32; 3] = [2034, 2317, 2329];
-const MAY_BE_MEANT: [u32; 3] = [1035, 2045, 2068];
+const MAY_BE_MEANT: [u32; 8] = [1035, 1105, 2045, 2066, 2068, 2283, 2284, 3426];
 const CHANGE_OF_FOLDER: u32 = 2164;
 const WITH_UNKNOWN_TEXT: [u32; 10] = [2034, 2043, 2050, 2078, 2157, 2162, 2170, 2193, 2194, 2195];
 const NOT_READ: Range<u32> = 1000..2000;

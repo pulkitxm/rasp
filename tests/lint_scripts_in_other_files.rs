@@ -398,6 +398,11 @@ fn only_an_error_of_shellcheck_is_an_error() {
         ("cat $$(which b)", &["SC2046"], 0),
         ("for a in $$(ls b); do c \"$$a\"; done", &["SC2045"], 0),
         ("[[ -n $$x ]]", &["SC3010"], 0),
+        ("echo === a ===", &["SC2284"], 0),
+        ("echo = a", &["SC2283"], 0),
+        ("((ls) || true) && ls", &["SC1105"], 0),
+        ("a || exit -1", &["SC3426"], 0),
+        ("for a in \"*.c\"; do ls $$a; done", &["SC2066"], 0),
     ] {
         let dir = repo(&[("Makefile", &format!("a:\n\t{line}\n"))]);
         let (found, output, exit) = lint(dir.path(), &["."]);
@@ -408,6 +413,23 @@ fn only_an_error_of_shellcheck_is_an_error() {
         assert!(codes.iter().all(|code| found.contains(code)), "{output}");
         assert_eq!(exit, Some(code), "{output}");
     }
+}
+
+#[test]
+fn a_comment_in_a_recipe_of_several_lines_needs_its_backslash() {
+    let make = "a:\n\t@if [ -d . ]; then \\\n\t  # why \\\n\t  ls $$x; \\\n\tfi\n";
+    let dir = repo(&[("Makefile", make)]);
+    let (found, output, code) = lint(dir.path(), &["."]);
+    assert_eq!(found, ["Makefile:4:7 SC2086"], "{output}");
+    assert_eq!(code, Some(0), "{output}");
+}
+
+#[test]
+fn a_variable_that_is_set_to_test_is_no_finding() {
+    let package = "{\"scripts\": {\"a\": \"NODE_ENV=test mocha $x\"}}\n";
+    let dir = repo(&[("package.json", package)]);
+    let (found, output, _) = lint(dir.path(), &["."]);
+    assert_eq!(found, ["package.json:1:40 SC2086"], "{output}");
 }
 
 #[test]

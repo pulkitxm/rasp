@@ -5,6 +5,7 @@ use super::text::Text;
 use super::{Shell, Step, is_for_windows, stops_on_errors};
 
 const CONDITIONS: [&str; 4] = ["ifeq", "ifneq", "ifdef", "ifndef"];
+const BACKSLASH_IN_A_COMMENT: u32 = 1143;
 const PREFIXES: [char; 3] = ['@', '-', '+'];
 const BSD_DIRECTIVES: [&str; 15] = [
     "if", "ifdef", "ifndef", "ifmake", "ifnmake", "elif", "elifdef", "elifndef", "else", "endif",
@@ -348,7 +349,7 @@ fn expanded(line: &Text, shell: Shell) -> Step {
         };
         at += len;
     }
-    Step::new(source, filled, Some(shell), Vec::new())
+    Step::new(source, filled, Some(shell), vec![BACKSLASH_IN_A_COMMENT])
 }
 
 fn starts_compound(text: &str) -> bool {
