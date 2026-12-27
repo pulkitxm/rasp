@@ -86,14 +86,34 @@ const PAINTS: [&str; 8] = [
 ];
 
 pub(crate) fn visible_but_painted(text: &str) -> String {
+    visible_but(text, |code| {
+        let paint = PAINTS.iter().find(|paint| code.starts_with(**paint));
+        paint.map(|paint| paint.len())
+    })
+}
+
+pub(crate) fn visible_but_colored(text: &str) -> String {
+    visible_but(text, |code| {
+        let numbers = code.strip_prefix("\u{1b}[")?;
+        let end = numbers.find(|c: char| !c.is_ascii_digit() && c != ';')?;
+        let is_color = numbers.get(end..)?.starts_with('m');
+        is_color.then(|| code.len() - numbers.len() + end + 1)
+    })
+}
+
+fn visible_but(text: &str, kept: impl Fn(&str) -> Option<usize>) -> String {
     let mut shown = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('\u{1b}') {
         let (before, after) = rest.split_at(at);
         shown.push_str(&visible_lines(before));
-        let paint = PAINTS.iter().find(|paint| after.starts_with(**paint));
-        let (kept, left) = after.split_at(paint.map_or(1, |paint| paint.len()));
-        shown.push_str(&paint.map_or_else(|| visible_lines(kept), |paint| Cow::Borrowed(*paint)));
+        let code = kept(after);
+        let (code_text, left) = after.split_at(code.unwrap_or(1));
+        if code.is_some() {
+            shown.push_str(code_text);
+        } else {
+            shown.push_str(&visible_lines(code_text));
+        }
         rest = left;
     }
     shown.push_str(&visible_lines(rest));
@@ -209,6 +229,20 @@ mod tests {
             assert_eq!(super::visible_lines(text), shown, "{text:?}");
         }
         assert_eq!(super::visible("a\r\nb"), "a\\x0D\\x0Ab");
+    }
+
+    #[test]
+    fn only_the_colors_of_a_tool_pass() {
+        for (text, shown) in [
+            (
+                "\u{1b}[1m\u{1b}[94ma\u{1b}[0m\r\n",
+                "\u{1b}[1m\u{1b}[94ma\u{1b}[0m\r\n",
+            ),
+            ("\u{1b}[38;5;9ma\u{1b}[2J", "\u{1b}[38;5;9ma\\x1B[2J"),
+            ("\u{1b}]0;t\u{7}\u{1b}[", "\\x1B]0;t\\x07\\x1B["),
+        ] {
+            assert_eq!(super::visible_but_colored(text), shown, "{text:?}");
+        }
     }
 
     #[test]

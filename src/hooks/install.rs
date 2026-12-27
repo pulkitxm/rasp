@@ -347,7 +347,7 @@ pub(crate) fn list(json_output: bool) -> Result<ExitCode> {
             if command.always_run {
                 line.push_str(" [always run]");
             }
-            writeln!(out, "{line}")?;
+            writeln!(out, "{}", crate::style::visible_lines(&line))?;
         }
     }
     Ok(ExitCode::SUCCESS)
