@@ -87,9 +87,9 @@ fn a_hook_leaves_the_variables_of_the_shell_alone() {
 #[test]
 fn a_name_that_is_no_git_hook_is_an_error() {
     let project = with(&[]);
-    let (code, said) = project.rasp(&["hooks", "run", "pre-comit"]);
+    let (code, said) = project.rasp(&["hooks", "run", "pre-commits"]);
     assert_eq!(code, Some(2), "{said}");
-    assert!(said.contains("`pre-comit` is not a git hook"), "{said}");
+    assert!(said.contains("`pre-commits` is not a git hook"), "{said}");
     let (code, said) = project.rasp(&["hooks", "run", "pre-commit"]);
     assert_eq!(code, Some(0), "{said}");
 }
