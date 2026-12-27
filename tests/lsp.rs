@@ -2593,6 +2593,27 @@ fn a_file_follows_the_config_of_its_own_folder() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_project_opened_through_a_link_follows_the_configs_in_it() {
+    let dir = project(&[
+        ("rasp.toml", ""),
+        ("py/rasp.toml", "[lint.python]\nexclude = [\"old\"]\n"),
+        ("py/a.py", "import os\n"),
+        ("py/old/a.py", "import os\n"),
+    ]);
+    let beside = tempfile::tempdir().unwrap();
+    let link = beside.path().join("link");
+    std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+    let mut client = Client::start(&link, &json!({}));
+    for (name, found) in [("py/a.py", &["ruff/F401"][..]), ("py/old/a.py", &[])] {
+        let path = link.join(name);
+        client.open(&path, "import os\n");
+        assert_eq!(rules(&client.published(&path, 1)), found, "{name}");
+    }
+    assert_eq!(client.stop(), Some(0));
+}
+
 #[test]
 fn a_nested_config_hides_only_what_the_command_line_leaves_out() {
     let python = "import os \nx = \"a\"\n";
