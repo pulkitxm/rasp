@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -81,9 +81,7 @@ fn is_script(name: &str) -> bool {
 }
 
 fn asks_a_console(text: &str) -> bool {
-    let asks =
-        text.contains("terraform") && text.contains("console") || text.contains("tofu console");
-    asks && !text.contains('\0')
+    text.contains("terraform") && text.contains("console") || text.contains("tofu console")
 }
 
 fn read_whole(path: &Path) -> Option<String> {
@@ -100,6 +98,21 @@ fn read_whole(path: &Path) -> Option<String> {
     }
     let bytes = std::fs::read(path).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn read_script(path: &Path) -> String {
+    let is_text = || {
+        let mut first = Vec::new();
+        let mut file = std::fs::File::open(path).ok()?.take(1024);
+        _ = file.read_to_end(&mut first).ok()?;
+        Some(!first.contains(&0))
+    };
+    let is_file = path.metadata().is_ok_and(|data| data.is_file());
+    if is_file && is_text() == Some(true) {
+        read(path)
+    } else {
+        String::new()
+    }
 }
 
 pub(super) fn read(path: &Path) -> String {
@@ -318,7 +331,7 @@ fn scan(root: &Path) -> Option<Facts> {
         let path = root.join(dir).join(name);
         if !is_module && !is_beside(name) {
             if is_script(name) {
-                let text = read(&path);
+                let text = read_script(&path);
                 if asks_a_console(&text) {
                     facts
                         .named
