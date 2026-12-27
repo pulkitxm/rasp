@@ -268,6 +268,31 @@ fn reads_editorconfig_files_up_to_the_root() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn an_editorconfig_that_never_ends_is_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join(".editorconfig");
+    let script = dir.path().join("a.sh");
+    let run = || {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let script = script.clone();
+        drop(std::thread::spawn(move || {
+            sender.send(Formatter::default().format(&script, "a  b\n", None))
+        }));
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .unwrap()
+    };
+    let made = Command::new("mkfifo").arg(&config).status().unwrap();
+    assert!(made.success(), "no pipe was made");
+    let reason = format!("{}: it is not a regular file", config.display());
+    assert_eq!(run(), Err(rasp_shell::Refusal::Settings(reason)));
+    std::fs::remove_file(&config).unwrap();
+    std::os::unix::fs::symlink("/dev/null", &config).unwrap();
+    assert_eq!(run().as_deref(), Ok("a b\n"));
+}
+
 #[test]
 fn refuses_options_that_exclude_each_other() {
     let error = format("a.sh", "a\n", options("-fn -bl")).unwrap_err();
