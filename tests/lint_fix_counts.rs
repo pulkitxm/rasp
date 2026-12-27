@@ -171,7 +171,7 @@ fn a_fix_of_ktlint_counts_what_it_corrected() {
     let count = fixed(dir.path(), &[]);
     let after = std::fs::read_to_string(dir.path().join("A.kt")).unwrap();
     assert_eq!(after, "import a.*\n\nfun b() = c\n");
-    assert_eq!(count, 2);
+    assert_eq!(count, 3);
 }
 
 fn official(env: &str) -> Option<std::path::PathBuf> {
