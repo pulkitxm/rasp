@@ -3,7 +3,7 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use rasp_infra::tflint::{Project, lint};
+use rasp_infra::tflint::{Project, Severity, lint};
 
 type Outcome = Result<(), Box<dyn Error>>;
 
@@ -1032,5 +1032,59 @@ fn a_local_in_the_documentation_stays() -> Outcome {
             .any(|found| found.rule == "terraform_unused_declarations")
     );
     assert!(report.findings.iter().all(|found| found.cut.is_none()));
+    Ok(())
+}
+
+#[test]
+fn a_name_that_terraform_may_never_read_is_a_warning() -> Outcome {
+    let main = r#"variable "all" {
+  type = list(string)
+}
+resource "a_b" "c" {
+  dynamic "set" {
+    for_each = var.all
+    content {
+      name = each_item.value
+      dynamic "inner" {
+        for_each = [1]
+        content {
+          name = inner.value + var.alll
+        }
+      }
+    }
+  }
+  dynamic "get" {
+    for_each = [1]
+    content {
+      name = var.alll
+    }
+  }
+  dynamic "put" {
+    for_each = var.alll
+    content {}
+  }
+}
+output "x" {
+  value = a_b.c
+}
+"#;
+    let backend = "terraform {\n  backend \"local\" {}\n}\n";
+    let root = directory("doubtful", &[("main.tf", main), ("run.tf", backend)])?;
+    let report = lint(&root, &[PathBuf::new()], None)?;
+    let found: Vec<(usize, Severity)> = report
+        .findings
+        .iter()
+        .filter(|found| found.rule == "terraform/unknown-reference")
+        .map(|found| (found.line, found.severity))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (8, Severity::Warning),
+            (12, Severity::Warning),
+            (20, Severity::Error),
+            (24, Severity::Error),
+        ]
+    );
     Ok(())
 }

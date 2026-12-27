@@ -318,6 +318,11 @@ python3 scripts/terraform-cross.py OTHER --corpus WORK
 
 No finding of the first five rules is false. `terraform validate` with the real providers has an error on the same line for 412 of them. It cannot start in a folder that needs a registry, and it stops before it reads the names in some others. There the names of `unknown-reference` were searched in the text of the folder, and the other findings were read one by one. Most are in test data and in broken examples of providers.
 
+### What terraform accepts and rasp reports
+
+- A wrong name in the `content` of a `dynamic` block, such as `each_item.value` where the block is called `set`. terraform reads the content only when `for_each` is known and not empty, so `terraform validate` is silent and the first plan with a value fails. It is a warning in rasp, and an error only when `for_each` is a list or map that is written there and not empty.
+- A wrong name in a `connection` block of a resource without a provisioner, a missing attribute in the condition of a `check` block, and a branch of a condition with another type than the argument of the module.
+
 ### What gives no finding
 
 - Modules from a registry or a repository, a source that is not a plain text, and a module with a file that does not parse.
