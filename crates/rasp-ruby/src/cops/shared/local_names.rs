@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use crate::ast::Node;
+use crate::ast::{LocKey, Node};
+use crate::cops::shared::element_line_breaks::heredocs;
 use crate::kind::Kind;
 
 fn names<'a>(node: Node<'a>, is_used: impl Fn(Node<'a>) -> bool) -> HashSet<&'a str> {
@@ -109,6 +110,15 @@ pub fn can_reorder(node: Node<'_>, first: Option<Node<'_>>, second: Option<Node<
 
 #[must_use]
 pub fn can_swap_branches(node: Node<'_>) -> bool {
+    let has_text_below = |branch: Option<Node<'_>>| {
+        branch.is_some_and(|branch| {
+            let mut texts = heredocs(branch).filter_map(|heredoc| heredoc.loc(LocKey::HeredocBody));
+            texts.any(|text| text.begin_pos() >= node.end_pos())
+        })
+    };
+    if has_text_below(node.if_branch()) && has_text_below(node.else_branch()) {
+        return false;
+    }
     keeps_names(node.if_branch(), node.else_branch(), |name| {
         is_assigned_before(node, name) || is_declared_in_condition(node, name)
     })

@@ -123,6 +123,7 @@ impl Token {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Heredoc<'a> {
     pub(crate) opening: Range<'a>,
+    pub(crate) body: Range<'a>,
     pub(crate) text: Range<'a>,
     pub(crate) terminator: Range<'a>,
 }
@@ -130,9 +131,11 @@ pub(crate) struct Heredoc<'a> {
 impl<'a> Heredoc<'a> {
     fn new(node: Node<'a>) -> Option<Self> {
         let terminator = node.loc(LocKey::HeredocEnd)?;
+        let body = node.loc(LocKey::HeredocBody)?;
         Some(Self {
             opening: node.range(),
-            text: node.loc(LocKey::HeredocBody)?.join(terminator),
+            body,
+            text: body.join(terminator),
             terminator,
         })
     }

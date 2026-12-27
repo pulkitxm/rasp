@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::ast::Node;
+use crate::ast::{LocKey, Node};
 use crate::comment_config::CommentConfig;
 use crate::config::Config;
 use crate::cop::{BoxCop, CopDef, Cx, Failure, Offense, Options, Status, is_correcting};
@@ -9,6 +9,7 @@ use crate::kind::Kind;
 use crate::meaning::fingerprint;
 use crate::parse::parse;
 use crate::rewriter::Corrector;
+use crate::source::Range;
 
 pub(crate) const SCRIPT_PERMISSION: &str = "Lint/ScriptPermission";
 
@@ -338,16 +339,73 @@ fn corrected<'a>(
     keep_valid: bool,
 ) -> Option<String> {
     let changed = |corrector: Corrector<'a>| (!corrector.is_empty()).then(|| corrector.process());
-    let all = changed(merged(file, results.iter().copied(), keep_code))?;
-    let is_valid = |text: &str| {
-        let source = file.src.read_alike(text.to_owned());
-        parse(&source, config.target_ruby_version()).is_valid()
+    let is_sound = |corrector: &Corrector<'a>, text: &str| {
+        let keeps_texts = !keep_code || keeps_heredocs(file, config, corrector, text);
+        keeps_texts && {
+            let source = file.src.read_alike(text.to_owned());
+            !keep_valid || parse(&source, config.target_ruby_version()).is_valid()
+        }
     };
-    if !keep_valid || is_valid(&all) {
-        return Some(all);
+    let sound = |results: &[&CopResult<'a>]| {
+        let corrector = merged(file, results.iter().copied(), keep_code);
+        let text = changed(corrector.clone())?;
+        is_sound(&corrector, &text).then_some(text)
+    };
+    if let Some(text) = sound(results) {
+        return Some(text);
     }
-    let sound = results.iter().copied().filter(|result| {
-        !result.corrector.is_empty() && is_valid(&result.corrector.clone().process())
+    let mut results: Vec<_> = results.to_vec();
+    results.retain(|result| {
+        let text = changed(result.corrector.clone());
+        text.is_some_and(|text| is_sound(&result.corrector, &text))
     });
-    changed(merged(file, sound, keep_code)).filter(|text| is_valid(text))
+    sound(&results).or_else(|| {
+        if !keep_code {
+            return None;
+        }
+        results.retain(|result| result.def.department() != "Layout");
+        sound(&results)
+    })
+}
+
+fn with_edits_inside(text: Range<'_>, edits: &[(usize, usize, String)]) -> String {
+    let mut out = String::new();
+    let mut at = text.begin_pos();
+    let source = text.source();
+    let first = edits.partition_point(|(begin, _, _)| *begin < at);
+    let inside = edits[first..]
+        .iter()
+        .take_while(|(begin, _, _)| *begin < text.end_pos());
+    for (begin, end, inserted) in inside {
+        if *begin < at || *end > text.end_pos() {
+            return source.to_owned();
+        }
+        out += &source[at - text.begin_pos()..begin - text.begin_pos()];
+        out += inserted;
+        at = *end;
+    }
+    out + &source[at - text.begin_pos()..]
+}
+
+fn keeps_heredocs<'a>(
+    file: &'a SourceFile<'a>,
+    config: &Config,
+    corrector: &Corrector<'a>,
+    text: &str,
+) -> bool {
+    if file.heredocs().is_empty() {
+        return true;
+    }
+    let mut edits = corrector.edits();
+    edits.sort_by_key(|(begin, end, _)| (*begin, *end));
+    let mut known: HashSet<String> = HashSet::new();
+    for heredoc in file.heredocs() {
+        known.insert(heredoc.body.source().to_owned());
+        known.insert(with_edits_inside(heredoc.body, &edits));
+    }
+    let source = file.src.read_alike(text.to_owned());
+    let parsed = parse(&source, config.target_ruby_version());
+    let nodes = parsed.tree.root().into_iter().flat_map(Node::each_node);
+    let mut texts = nodes.filter_map(|node| node.loc(LocKey::HeredocBody));
+    texts.all(|text| known.contains(text.source()))
 }

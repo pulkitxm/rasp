@@ -747,3 +747,43 @@ a = Class.new do
     a
   end
 end
+@@ Style/IfInsideElse,Layout/IndentationWidth
+if a
+  x
+else
+if b
+  y(<<~T)
+    one
+    two
+  T
+end
+end
+==
+if a
+  x
+elsif b
+  y(<<~T)
+    one
+    two
+  T
+end
+@@ Style/NegatedIfElseCondition
+if !x
+  a(<<~T)
+    one
+  T
+else
+  a(<<~T)
+    two
+  T
+end
+==
+if x
+  a(<<~T)
+    two
+  T
+else
+  a(<<~T)
+    one
+  T
+end

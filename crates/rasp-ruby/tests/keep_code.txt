@@ -858,3 +858,49 @@ foo.instance_eval do
     1
   end
 end
+@@ Style/GuardClause
+def body3(user)
+  if user
+    log(user)
+  else
+    return <<~TEXT
+      Hello
+    TEXT
+  end
+  'x'
+end
+@@ Style/GuardClause
+def a(b)
+  if b
+    # why
+    raise <<~TEXT
+      Hello
+    TEXT
+  else
+    log(b)
+  end
+end
+@@ Style/IfInsideElse
+if a
+  x
+else
+  if b
+    # why
+    z
+    y(<<~T)
+      text
+    T
+  end
+end
+@@ Style/NegatedIfElseCondition
+a(x != 1 ? <<~T : <<~T)
+  one
+T
+  two
+T
+@@ Style/UnlessElse
+unless x then b(<<~T) else b(<<~T) end
+  one
+T
+  two
+T
