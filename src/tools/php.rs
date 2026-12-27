@@ -12,6 +12,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{Corrected, Crashed, Fixed, Found, Ran, run_tool};
 use crate::diagnostic::Severity;
+use crate::lang::Lang;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -133,11 +134,15 @@ fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
     })
 }
 
-fn workspace(root: &Path, file: &Path) -> PathBuf {
-    file.ancestors()
-        .skip(1)
-        .take_while(|dir| dir.starts_with(root))
-        .find(|dir| dir.join("mago.toml").is_file() || dir.join("composer.json").is_file())
+fn workspace(root: &Path, folder: &Path) -> PathBuf {
+    let nearest = |names: &[&str]| {
+        folder
+            .ancestors()
+            .take_while(|dir| dir.starts_with(root))
+            .find(|dir| names.iter().any(|name| dir.join(name).is_file()))
+    };
+    nearest(&CONFIG_NAMES)
+        .or_else(|| nearest(&["composer.json"]))
         .unwrap_or(root)
         .to_path_buf()
 }
@@ -204,11 +209,13 @@ struct Position {
 
 fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
     let mut groups: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    let mut workspaces: HashMap<&Path, PathBuf> = HashMap::new();
     for file in files {
-        groups
-            .entry(workspace(root, file))
-            .or_default()
-            .push(file.clone());
+        let folder = file.parent().unwrap_or(root);
+        let dir = workspaces
+            .entry(folder)
+            .or_insert_with(|| workspace(root, folder));
+        groups.entry(dir.clone()).or_default().push(file.clone());
     }
     groups
 }
@@ -419,6 +426,56 @@ fn accept((problems, chosen): &mut (usize, Vec<Edit>), text: &[u8], offered: Vec
     }
 }
 
+fn holds_comment(code: &[u8]) -> bool {
+    let code = format!("<?php {}", String::from_utf8_lossy(code));
+    crate::quoting::lex(&code, Lang::Php).is_some_and(|lexed| !lexed.comments.is_empty())
+}
+
+fn starts_a_statement(before: &[u8]) -> bool {
+    let line = before.rsplit(|byte| *byte == b'\n').next();
+    (matches!(before, [.., b';' | b'{' | b'}' | b':']) || before.ends_with(b"<?php"))
+        && !line.is_some_and(holds_comment)
+}
+
+fn has_visibility(before: &[u8], after: &[u8]) -> bool {
+    let is_visibility = |word: Option<&[u8]>| {
+        let word = word.unwrap_or_default().to_ascii_lowercase();
+        matches!(&*word, b"public" | b"protected" | b"private")
+    };
+    let ends_word = |byte: &u8| !byte.is_ascii_alphanumeric() && *byte != b'_';
+    is_visibility(before.rsplit(ends_word).next()) || is_visibility(after.split(ends_word).next())
+}
+
+fn first_php_that_reads(rule: &str) -> (u32, u32) {
+    match rule {
+        "array-style" => (5, 4),
+        "explicit-nullable-param" => (7, 1),
+        "readable-literal" => (7, 4),
+        "sensitive-parameter" => (8, 0),
+        "explicit-octal" => (8, 1),
+        _ => (0, 0),
+    }
+}
+
+fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
+    let (Some(before), Some(removed), Some(after)) = (
+        text.get(..edit.range.start),
+        text.get(edit.range.clone()),
+        text.get(edit.range.end..),
+    ) else {
+        return false;
+    };
+    let is_sound = match rule {
+        "no-self-assignment" => starts_a_statement(before.trim_ascii_end()),
+        "no-redundant-readonly" => {
+            has_visibility(before.trim_ascii_end(), after.trim_ascii_start())
+        }
+        "no-redundant-use" => !path.to_string_lossy().ends_with(".blade.php"),
+        _ => true,
+    };
+    is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))
+}
+
 fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
     let unparsed: BTreeSet<PathBuf> = offered
         .issues
@@ -428,12 +485,26 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         .filter_map(|found| std::fs::canonicalize(&found.span.file_id.path).ok())
         .collect();
     let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
-    for (source, edits) in offered.issues.into_iter().flat_map(|issue| issue.edits) {
+    let mut oldest: HashMap<PathBuf, Option<(u32, u32)>> = HashMap::new();
+    let edits = offered.issues.into_iter().flat_map(|issue| {
+        let code = issue.code;
+        let named = move |(source, edits)| (code.clone(), source, edits);
+        issue.edits.into_iter().map(named)
+    });
+    for (code, source, edits) in edits {
         let Ok(path) = std::fs::canonicalize(&source.path) else {
             continue;
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
             && text.len() == source.size
+            && let Some(folder) = path.parent()
+            && oldest
+                .entry(folder.to_path_buf())
+                .or_insert_with(|| oldest_allowed(&project_php(folder)?))
+                .is_none_or(|version| version >= first_php_that_reads(&code))
+            && edits
+                .iter()
+                .all(|edit| keeps_the_rest(&code, &path, text, edit))
         {
             accept(chosen.entry(path).or_default(), text, edits);
         }

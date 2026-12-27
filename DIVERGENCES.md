@@ -432,7 +432,7 @@ rasp prints the source.
 
 - A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
 - When such a block starts on the line right below a list item or a quote, outside of its indent, it gets a blank line before it. Prettier reads that line as more text of the item and moves the block into it.
-- In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. A page without such a config is treated the same when one of the blocks above is indented by four spaces or more inside a list item. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
+- In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. A page without such a config is treated the same when one of the blocks above is indented by four spaces or more inside a list item. Text on the line below `[^1]:` stays there, as Python-Markdown reads it as the footnote. So does the line below `<!-- a --> text`, as the paragraph goes on there. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
@@ -863,7 +863,7 @@ $a = (new Foo())->bar();
 
 The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
 
-When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. mago indents the end of a heredoc whatever the version is, which PHP 7.2 and older refuse, and so does rasp. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. It also leaves out mago's finding that code uses syntax of a newer PHP, because libraries often keep such code in a file that only a newer PHP loads. mago indents the end of a heredoc whatever the version is, which PHP 7.2 and older refuse, and so does rasp. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
 
 ## Java: a doc comment that never settles stays as written
 
@@ -2180,6 +2180,34 @@ start()
 
 rasp keeps the source.
 
+## Markdown: data between template tags stays as written
+
+A Liquid or Jekyll block can hold YAML that the tag reads, such as the options of a setting. Prettier 3.10.3 reads the lines as text and removes their indentation, so the YAML means something else. rasp keeps everything between `{% name %}` and `{% endname %}` when the first line below the tag is a YAML entry and the lines hold an entry or a block of text below a key, or start with two lower-case keys. In a list item the lines move with the item.
+
+With the source:
+
+```text
+{% configuration %}
+name:
+  description: >
+    The name to show.
+  required: true
+{% endconfiguration %}
+```
+
+Prettier prints:
+
+```text
+{% configuration %}
+name:
+description: >
+The name to show.
+required: true
+{% endconfiguration %}
+```
+
+rasp keeps the source.
+
 ## Markdown: the text between Hugo's `{{< >}}` tags stays as written
 
 Hugo hands the text between `{{< name >}}` and `{{< /name >}}` to the shortcode without reading it as Markdown. It can be code, TOML or a diagram. Prettier 3.10.3 formats it as Markdown: it drops the indentation, turns `*` into `_` and `* one` into `- one`. rasp prints the text as written when the closing tag is on a later line. A tag shown as code is not one, and neither is a pair in two items of a list or two rows of a table. In a list item the text moves with the item. A tag that spans several lines stays as written too, where Prettier prints its end as `> }}`, which Hugo cannot read.
@@ -2267,7 +2295,7 @@ second paragraph
 
 ## Markdown: attribute lines of kramdown and Python-Markdown stay next to their block
 
-Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
+Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Hugo and the attribute plugins of markdown-it write it without the colon, such as `{.wide #sizes}` or `{class="wide"}`. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
 
 With the source:
 
@@ -2501,7 +2529,7 @@ into this, where the first comment has swallowed `#ifndef OP`:
 // Opcodes. #ifndef OP #define OP(name) #endif OP(ADD)
 ```
 
-rasp formats none of these files.
+rasp formats none of these files, and no code block in Markdown with one of these names.
 
 ## Spelling: `--fix` changes prose, not code
 
@@ -2557,7 +2585,7 @@ ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
 
 ## Markdown: a math block without an end gets none
 
-Prettier 3.10.3 reads a line with only `$$` as the start of a math block that runs to the end of its quote, its list item or the file, and writes a second `$$` there. On GitHub, and wherever `$$` has no meaning, the new line is text on the page. rasp adds no `$$`. When the block is cut off because its next lines lack the `>` or the indent, rasp prints the quote or list and the text directly below it as written.
+Prettier 3.10.3 reads a line with only `$$` as the start of a math block that runs to the end of its quote, its list item or the file, and writes a second `$$` there. On GitHub, and wherever `$$` has no meaning, the new line is text on the page. rasp adds no `$$`. A line such as `$$ {#eq-a}` or `$$ (a)` ends the block with a label in Quarto and MyST; Prettier takes it for more of the formula, reads every `$$` after it the wrong way round and puts blank lines into the next formula. rasp ends the block there. When the block is cut off because its next lines lack the `>` or the indent, rasp prints the quote or list and the text directly below it as written.
 
 With the source:
 
@@ -2658,6 +2686,12 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
+The same goes for a page or template that ends with text and has no line break after it, such as a file that holds only `main/page`: mago adds a line break, which PHP prints, and rasp does not.
+
+## PHP: a constant named `SELF` keeps its name
+
+Every CodeIgniter 3 project has `define('SELF', ...)` in its `index.php`. mago 1.66.3 takes the constant for the keyword and writes `echo SELF;` as `echo self;`, and PHP then stops with "Undefined constant". rasp keeps the name, and that of a constant named `PARENT`. In `SELF::create()`, `new SELF` and `$a instanceof SELF` the word means the class, and rasp prints it in lower case like mago.
+
 ## Python: a file that ruff could not read again stays as written
 
 Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file as it is and names the star. A code block in Markdown still gets the layout of ruff.
@@ -2757,6 +2791,18 @@ mago 1.66.3 calls some fixes safe that change what a program does. rasp reports 
 | `use-compound-assignment`, `prefer-null-coalescing-assignment` | call a function in `$list[f()] = $list[f()] + 1` once and not twice                                                                                  |
 | `no-redundant-nullsafe`                                        | writes `$user?->{$user->key()} ?? 1` with `->`, and the call on `null` is then an error                                                              |
 | `no-protected-in-final`                                        | makes a property private that a trait declares as protected, which PHP refuses                                                                       |
+
+Some fixes rasp applies, but not everywhere:
+
+| Rule                                               | Where rasp leaves the code as it is                                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `no-self-assignment`                               | when `$a = $a;` is the whole body of an `if` or a loop without braces: without it, the next statement would become the body |
+| `no-redundant-readonly`                            | when `readonly` stands alone, as in `__construct(readonly int $x)`: without it, the class loses the property `$x`           |
+| `combine-consecutive-issets`, `no-redundant-isset` | when a comment stands between the parts, which the fix would delete                                                         |
+| `no-redundant-use`                                 | in a Blade template: mago does not see that `@if ($user instanceof User)` in the page uses the import                       |
+| `array-style`, `explicit-nullable-param`           | when the nearest `composer.json` allows a PHP that cannot read `[1]` (5.3) or `?A` (7.0), also with a mago config           |
+| `explicit-octal`, `readable-literal`               | likewise for `0o755` (PHP 8.0) and `1_000_000` (PHP 7.3)                                                                    |
+| `sensitive-parameter`                              | likewise for `#[\SensitiveParameter]` (PHP 7.4)                                                                             |
 
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
 
@@ -2936,7 +2982,7 @@ rm -f $files
 rm -f "$files"
 ```
 
-`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#` and no `case` and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
+`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#`, no `case` and no here-document and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands, and dash refuses a script in which the last line of a here-document is `EOF)`. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
 
 ## Markdown: the label of a link stays as written
 
@@ -3138,7 +3184,7 @@ rasp also compares the tokens, comments and includes before and after. When the 
 
 ## Markdown: content of a list item below a template tag stays there
 
-Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none.
+Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none. Prettier also removes a line that holds only `>` when it stands directly above or below a tag in a quote. Without the tag, the two paragraphs around it become one, so rasp keeps the line.
 
 With the source:
 
@@ -3203,6 +3249,18 @@ uniform vec4 u_params[2]
 ```
 
 rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any line with `<<<`, with `<<` and no `;` at its end, with a quote at its end or with a text such as `src="` or `echo "` that it opens and does not close (lines that start with `#` do not count). A file of the second kind is still checked as a script when it has a here-document or a `# shellcheck` comment, when it has more lines that only a shell script has, such as `fi`, `echo hello`, `name=value`, a `$variable` or a `# comment`, than statements that end in `;` (such a line counts as a script line only when it starts with a command such as `cd`, or holds a `$(`, a backtick, `=$` or a `$variable` and no `=`), or when none of its lines looks like C code.
+
+## Files named `.sh` in another language are left alone
+
+A file can be named `.sh` and start with `#!/usr/bin/perl` or `#!/usr/bin/expect -f`. shfmt 3.15.0 reads it as bash and removes the semicolons of the Perl script:
+
+```perl
+#!/usr/bin/perl
+my $x = 1;
+print $x;
+```
+
+rasp does not format a file whose `#!` line runs a program for another language, such as `perl`, `python3`, `node`, `expect`, `tclsh`, `awk`, `csh` or `fish`, and `lint --fix` does not change it. `rasp lint` still reports SC1071 or SC1008 for it, as ShellCheck does.
 
 ## HTML: expressions of a Fluid template stay as written
 
