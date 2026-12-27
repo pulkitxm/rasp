@@ -11,6 +11,7 @@ use oxlint::cli::{
 };
 
 use crate::diagnostic::Fix;
+use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
 use crate::style::plural;
 use oxc_linter::{FixKind, PossibleFixes};
@@ -271,6 +272,8 @@ fn start_workers(command: &LintCommand) -> std::io::Result<()> {
     rasp_write::start_workers(Some(asked.unwrap_or_else(cores)))
 }
 
+const MOST_NESTED: usize = 20_000;
+
 fn runner(command: LintCommand) -> CliRunner {
     skip_files_with(crate::skipped::too_large);
     if details::wanted() {
@@ -278,6 +281,13 @@ fn runner(command: LintCommand) -> CliRunner {
     }
     oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
+    oxc_linter::leave_files_with(|path, text| {
+        let jsx = path
+            .extension()
+            .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
+        depth::is_script_deeper_than(MOST_NESTED, text, jsx)
+            .then(|| format!("nested more than {MOST_NESTED} levels deep, too deep to lint"))
+    });
     CliRunner::new(command, None)
 }
 

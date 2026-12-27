@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use super::language::Lang;
 use super::stats::{CodeStats, Language, Languages, Report, grand_total};
-use crate::style::Style;
+use crate::style::{Style, visible};
 
 pub(crate) const FALLBACK_ROW_LEN: usize = 81;
 const NO_LANG_HEADER_ROW_LEN: usize = 69;
@@ -56,7 +56,7 @@ fn clip(name: &str, max_len: usize) -> String {
 
 fn report_line(report: &Report, width: usize) -> String {
     let max = width + 2;
-    let name = clip(&report.name.to_string_lossy(), max);
+    let name = clip(&visible(&report.name.to_string_lossy()), max);
     format!(
         " {name: <max$} {:>12} {:>12} {:>12} {:>12}",
         report.stats.lines(),
@@ -250,7 +250,7 @@ impl<W: Write> Printer<W> {
         for (lang, stats) in &report.stats.blobs {
             self.report(*lang, stats, inaccurate)?;
         }
-        self.report_with_name(&report.name.to_string_lossy(), &report.stats)
+        self.report_with_name(&visible(&report.name.to_string_lossy()), &report.stats)
     }
 
     fn files(

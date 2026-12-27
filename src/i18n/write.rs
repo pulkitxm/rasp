@@ -106,6 +106,7 @@ pub(crate) fn apply(
         }
     };
     if let Some(parent) = path.parent() {
+        rasp_write::stay_in_the_project(parent)?;
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }

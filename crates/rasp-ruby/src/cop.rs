@@ -7,7 +7,7 @@ use crate::comment_config::CommentConfig;
 use crate::config::{Config, CopConfig};
 use crate::cops::is_extension_cop;
 use crate::cover::Cover;
-use crate::file::SourceFile;
+use crate::file::{Comment, SourceFile};
 use crate::kind::Kind;
 use crate::rewriter::{Corrector, Ranged};
 use crate::source::Range;
@@ -274,17 +274,25 @@ impl<'a> Cx<'a> {
     }
 
     fn loses_comment(&self, corrector: &Corrector<'a>) -> bool {
-        self.keeps_code()
-            && is_extension_cop(self.def.name)
-            && corrector.edits().iter().any(|(begin, end, text)| {
-                let first = self
-                    .comments
-                    .partition_point(|comment| comment.range.begin_pos() < *begin);
-                self.comments[first..]
-                    .iter()
-                    .take_while(|comment| comment.range.begin_pos() < *end)
-                    .any(|comment| !text.contains(comment.text()))
-            })
+        if !self.keeps_code()
+            || self.comments.is_empty()
+            || (self.def.department() != "Layout" && !is_extension_cop(self.def.name))
+        {
+            return false;
+        }
+        let edits = corrector.edits();
+        edits.iter().any(|(begin, end, _)| {
+            let first = self
+                .comments
+                .partition_point(|comment| comment.range.begin_pos() < *begin);
+            self.comments[first..]
+                .iter()
+                .take_while(|comment| comment.range.begin_pos() < *end)
+                .copied()
+                .map(Comment::text)
+                .filter(|comment| !comment.trim_matches(['#', ' ']).is_empty())
+                .any(|comment| !edits.iter().any(|(_, _, text)| text.contains(comment)))
+        })
     }
 
     #[must_use]

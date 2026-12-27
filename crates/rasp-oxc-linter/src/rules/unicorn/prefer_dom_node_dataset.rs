@@ -164,26 +164,7 @@ impl Rule for PreferDomNodeDataset {
                 });
             }
             AttributeMethod::Get => {
-                ctx.diagnostic_with_fix(get(span), |fixer| {
-                    if call_expr.optional {
-                        return fixer.noop();
-                    }
-
-                    let Some(dataset_property_name) = dataset_property_name else {
-                        return fixer.noop();
-                    };
-                    let dataset_property_name_camel = dash_to_camel_case(dataset_property_name);
-                    let object_span = member_expr.object().span();
-
-                    fix_to_dataset_access(
-                        fixer,
-                        call_expr.span,
-                        object_span,
-                        member_expr.optional(),
-                        &dataset_property_name_camel,
-                        ctx,
-                    )
-                });
+                ctx.diagnostic(get(span));
             }
             AttributeMethod::Remove => {
                 ctx.diagnostic_with_fix(remove(string_lit.span), |fixer| {
@@ -300,21 +281,6 @@ fn fix_to_dataset_assignment(
     let object_text = ctx.source_range(object_span);
     let property_access = dataset_property_text(fixer, property_name);
     let fixed = format!("{object_text}.dataset{property_access} = {value}");
-    fixer.replace(call_span, fixed)
-}
-
-fn fix_to_dataset_access(
-    fixer: RuleFixer,
-    call_span: Span,
-    object_span: Span,
-    optional: bool,
-    property_name: &str,
-    ctx: &LintContext,
-) -> RuleFix {
-    let object_text = ctx.source_range(object_span);
-    let access = if optional { "?." } else { "." };
-    let property_access = dataset_property_text(fixer, property_name);
-    let fixed = format!("{object_text}{access}dataset{property_access}");
     fixer.replace(call_span, fixed)
 }
 
@@ -591,17 +557,17 @@ fn test() {
             r#"element.hasAttribute("data-unicorn").toString()"#,
             r#"Object.hasOwn(element.dataset, "unicorn").toString()"#,
         ),
-        (r"element.getAttribute('data-unicorn');", r"element.dataset.unicorn;"),
-        (r#"element.getAttribute("data-unicorn");"#, r"element.dataset.unicorn;"),
-        (r#"element.getAttribute("data-unicorn",);"#, r"element.dataset.unicorn;"),
-        (r#"element.getAttribute("data-🦄");"#, r#"element.dataset["🦄"];"#),
-        (r#"element.getAttribute("data-ゆ");"#, r"element.dataset.ゆ;"),
-        (r#"element.getAttribute("data-foo2");"#, r"element.dataset.foo2;"),
-        (r#"element.getAttribute("data-foo:bar");"#, r#"element.dataset["foo:bar"];"#),
-        (r#"element.getAttribute("data-foo.bar");"#, r#"element.dataset["foo.bar"];"#),
-        (r#"element.getAttribute("data-foo-bar");"#, r"element.dataset.fooBar;"),
-        (r#"element.getAttribute("data-foo");"#, r"element.dataset.foo;"),
-        (r#"element.getAttribute('data-a"b');"#, r#"element.dataset["a\"b"];"#),
+        (r"element.getAttribute('data-unicorn');", r"element.getAttribute('data-unicorn');"),
+        (r#"element.getAttribute("data-unicorn");"#, r#"element.getAttribute("data-unicorn");"#),
+        (r#"element.getAttribute("data-unicorn",);"#, r#"element.getAttribute("data-unicorn",);"#),
+        (r#"element.getAttribute("data-🦄");"#, r#"element.getAttribute("data-🦄");"#),
+        (r#"element.getAttribute("data-ゆ");"#, r#"element.getAttribute("data-ゆ");"#),
+        (r#"element.getAttribute("data-foo2");"#, r#"element.getAttribute("data-foo2");"#),
+        (r#"element.getAttribute("data-foo:bar");"#, r#"element.getAttribute("data-foo:bar");"#),
+        (r#"element.getAttribute("data-foo.bar");"#, r#"element.getAttribute("data-foo.bar");"#),
+        (r#"element.getAttribute("data-foo-bar");"#, r#"element.getAttribute("data-foo-bar");"#),
+        (r#"element.getAttribute("data-foo");"#, r#"element.getAttribute("data-foo");"#),
+        (r#"element.getAttribute('data-a"b');"#, r#"element.getAttribute('data-a"b');"#),
         (
             r##"element.querySelector("#selector").getAttribute("data-AllowAccess");"##,
             r##"element.querySelector("#selector").dataset.allowaccess;"##,
@@ -626,7 +592,10 @@ fn test() {
             r#"element.getAttribute("data-unicorn").toString()"#,
             r"element.dataset.unicorn.toString()",
         ),
-        (r#"(await promise).getAttribute("data-foo")"#, r"(await promise).dataset.foo"),
+        (
+            r#"(await promise).getAttribute("data-foo")"#,
+            r#"(await promise).getAttribute("data-foo")"#,
+        ),
         (r#"el.setAttribute("data-\uD800", "x");"#, r#"el.setAttribute("data-\uD800", "x");"#),
     ];
 

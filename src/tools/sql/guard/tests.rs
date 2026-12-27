@@ -611,6 +611,18 @@ fn a_difference_names_its_line() {
 }
 
 #[test]
+fn the_line_that_changes_in_a_string_is_named() {
+    assert_eq!(
+        check(
+            DialectKind::Oracle,
+            "select 1,\nq'[a\n'b' c]' from d",
+            "select 1,\nq'[a\n' b ' c]' from d"
+        ),
+        Err("line 3: `'b' c]'` would become `' b ' c]'`".to_owned())
+    );
+}
+
+#[test]
 fn a_moved_comment_is_named() {
     assert_eq!(
         check(DialectKind::Bigquery, "select #x\n a", "#x\nselect a"),

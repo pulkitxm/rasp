@@ -181,7 +181,8 @@ rules = { debug-leftovers = "off" }`}</code></pre>
     A comment containing <code>rasp-ignore</code> silences the rules named after
     it on that line. <code>rasp-ignore-next-line</code> silences them on the
     next line. Name several rules with spaces or commas between them, or name
-    none to silence every rule on that line.
+    none to silence every rule on that line. A name that rasp does not know
+    silences nothing.
   </p>
   <pre data-lang="text"><code>{`const sample = "  ";  // rasp-ignore trailing-whitespace
 # rasp-ignore-next-line todo-comments, no-comments

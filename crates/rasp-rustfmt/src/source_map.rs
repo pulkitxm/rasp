@@ -9,13 +9,14 @@ use std::collections::BTreeSet;
 use crate::bug;
 use crate::comment::FindUncommented;
 use crate::syntax::span::{BytePos, Span};
-use crate::used::functions_and_macros;
+use crate::used::{defined_functions_and_macros, functions_and_macros};
 use crate::utils::starts_with_newline;
 
 pub(crate) struct SnippetProvider {
     source: String,
     line_starts: Vec<u32>,
     used: OnceCell<BTreeSet<String>>,
+    defined: OnceCell<Option<BTreeSet<String>>>,
 }
 
 impl SnippetProvider {
@@ -34,6 +35,7 @@ impl SnippetProvider {
             source,
             line_starts,
             used: OnceCell::new(),
+            defined: OnceCell::new(),
         }
     }
 
@@ -43,6 +45,12 @@ impl SnippetProvider {
 
     pub(crate) fn used_functions_and_macros(&self) -> &BTreeSet<String> {
         self.used.get_or_init(|| functions_and_macros(&self.source))
+    }
+
+    pub(crate) fn defined_functions_and_macros(&self) -> Option<&BTreeSet<String>> {
+        self.defined
+            .get_or_init(|| defined_functions_and_macros(&self.source))
+            .as_ref()
     }
 
     pub(crate) fn start_pos() -> BytePos {

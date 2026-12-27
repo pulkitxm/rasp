@@ -693,9 +693,7 @@ fn named_with_care(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     {
         return Some(Keep::Recorded);
     }
-    let loud = rel_name(rel).starts_with(|c: char| c.is_ascii_uppercase());
-    (is_licence(&name, ext, loud, text) && scope.included.refuses(Keep::Licence))
-        .then_some(Keep::Licence)
+    (is_licence(rel, text) && scope.included.refuses(Keep::Licence)).then_some(Keep::Licence)
 }
 
 fn names_a_secret(text: &str) -> bool {
@@ -723,7 +721,7 @@ fn is_ml(text: &str) -> bool {
     lines.any(|line| line.starts_with("signature ") && line.contains('='))
 }
 
-fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
+pub(crate) fn is_licence(rel: &str, text: &str) -> bool {
     const NAMES: &[&str] = &[
         "license",
         "licenses",
@@ -738,7 +736,13 @@ fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
         "unlicence",
         "thirdpartynotices",
     ];
-    let stem = name.strip_suffix(ext).unwrap_or(name).trim_end_matches('.');
+    let loud = rel_name(rel).starts_with(|c: char| c.is_ascii_uppercase());
+    let name = rel_name(rel).to_ascii_lowercase();
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    let stem = name
+        .strip_suffix(ext)
+        .unwrap_or(&name)
+        .trim_end_matches('.');
     let (first, last) = (name.as_bytes().first(), stem.as_bytes().last());
     let known = NAMES.iter().any(|known| {
         let begins = || name.strip_prefix(known);
@@ -755,7 +759,7 @@ fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
             "md" | "markdown" => is_exact || grants(text),
             _ if TEMPLATES.contains(&ext) => is_exact || template_grants(text),
             _ => {
-                Lang::detect(name) == Lang::Text
+                Lang::detect(&name) == Lang::Text
                     && !literals::is_code(ext)
                     && (is_exact || says_licence(text))
             }
@@ -860,7 +864,7 @@ fn is_migration(folders: &[&str], name: &str) -> bool {
         let last = folder.rsplit(['_', '-', '.', ' ']).next();
         matches!(
             last,
-            Some("migration" | "migrations" | "migrate" | "drizzle")
+            Some("migration" | "migrations" | "migrate" | "evolutions" | "drizzle")
         ) || folder.ends_with("dbmigrations")
     });
     versioned
@@ -1089,10 +1093,10 @@ pub(crate) fn summary(lead: &str, kept: &[(Keep, String)]) -> Vec<String> {
     kept.chunk_by(|a, b| a.0 == b.0)
         .filter_map(|group| {
             let (keep, _) = group.first()?;
-            let names: Vec<&str> = group
+            let names: Vec<_> = group
                 .iter()
                 .take(SHOWN)
-                .map(|(_, path)| path.as_str())
+                .map(|(_, path)| crate::style::visible(path))
                 .collect();
             let more = group.len().saturating_sub(SHOWN);
             let more = if more == 0 {

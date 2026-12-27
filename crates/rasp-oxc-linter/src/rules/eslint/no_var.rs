@@ -142,6 +142,10 @@ fn can_fix<'a>(node: &AstNode<'a>, dec: &VariableDeclaration<'a>, ctx: &LintCont
         _ => {}
     }
 
+    if is_loop_assignee && dec.declarations.iter().any(|decl| decl.init.is_some()) {
+        return false;
+    }
+
     let in_loop = is_in_loop(node, ctx);
     // A `var` keeps its value from the previous iteration, but a `let` without an
     // initializer starts each iteration as `undefined`.

@@ -483,16 +483,17 @@ mod tests {
     #[test]
     fn many_different_blocks_are_told_apart_quickly() {
         let code = |n: usize| format!("\na{n} {{\n");
-        let blocks: Vec<String> = (0..4_000)
-            .map(|n| format!("<style lang=\"postcss\">{}</style>\n", code(n)))
-            .collect();
-        let text = blocks.concat();
-        let own = Own::of(&text);
-        let started = std::time::Instant::now();
-        for n in 0..4_000 {
-            assert!(own.body("style", &code(n)).is_none());
-        }
-        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let page = |count: usize| {
+            let blocks =
+                (0..count).map(|n| format!("<style lang=\"postcss\">{}</style>\n", code(n)));
+            (count, blocks.collect::<String>())
+        };
+        crate::growth::in_a_straight_line("blocks", 4_000, page, |(count, text)| {
+            let own = Own::of(text);
+            for n in 0..*count {
+                assert!(own.body("style", &code(n)).is_none());
+            }
+        });
     }
 
     #[test]
