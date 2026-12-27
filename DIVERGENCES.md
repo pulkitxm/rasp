@@ -3629,7 +3629,7 @@ ShellCheck 0.12.0 reads shell files only. `rasp lint` also takes the scripts out
 
 Text that another program fills in first is unknown: `$(NAME)` in make, `${{ }}`, `$[[ ]]`, `<< parameters.name >>` and the tags of templates (`{{ }}`, `{% %}`, `<% %>`). A finding that touches such text is dropped, and so is one that such text could make wrong. rasp leaves a script alone when it cannot take it out safely:
 
-- scripts for PowerShell, cmd or another program than ash, bash, dash, ksh and sh, and jobs that run on Windows;
+- scripts for PowerShell, cmd or another program than ash, bash, dash, ksh and sh, scripts with a command of cmd such as `if exist` or `exit /b`, and jobs that run on Windows;
 - a recipe with `.ONESHELL` that has a conditional inside, a makefile with `.RECIPEPREFIX` or for nmake, and the lines of a `define`;
 - a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole;
 - entries of `scripts` that are notes, such as `"//": "..."`;
