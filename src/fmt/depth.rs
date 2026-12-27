@@ -1,4 +1,3 @@
-#[cfg(feature = "js")]
 use std::sync::LazyLock;
 
 #[cfg(feature = "js")]

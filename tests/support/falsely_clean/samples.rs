@@ -381,6 +381,18 @@ pub(crate) const SAMPLES: &[Sample] = &[
     ),
     sample!(
         "Java",
+        "java/Own.java",
+        Some("java"),
+        None,
+        "",
+        "class Own {}\n",
+        "// ".."",
+        "class own_part {}\n",
+        "",
+        "class B {\n"
+    ),
+    sample!(
+        "Java",
         "pmd/Other.java",
         Some("pmd"),
         None,
@@ -501,6 +513,41 @@ pub(crate) const SAMPLES: &[Sample] = &[
     ),
 ];
 
+pub(crate) const OWN_PMD_RULE: &str = r#"<?xml version="1.0"?>
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Own rules</description>
+  <rule name="OwnRule" language="java" message="A method"
+    class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+    <priority>3</priority>
+    <properties>
+      <property name="xpath"><value>//MethodDeclaration</value></property>
+    </properties>
+  </rule>
+</ruleset>
+"#;
+
+const OWN_CHECKSTYLE_OPTION: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+  "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="TreeWalker">
+    <module name="JavadocMethod">
+      <property name="violateExecutionOnNonTightHtml" value="true"/>
+    </module>
+  </module>
+</module>
+"#;
+
+const CHECKSTYLE_OF_RASP: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+  "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="TreeWalker">
+    <module name="TypeName"/>
+  </module>
+</module>
+"#;
+
 pub(crate) const BESIDE: &[(&str, &str)] = &[
     ("go/go.mod", "module example.com/app\n\ngo 1.21\n"),
     (
@@ -512,6 +559,9 @@ pub(crate) const BESIDE: &[(&str, &str)] = &[
         "version = 4\n\n[[package]]\nname = \"part\"\nversion = \"0.1.0\"\n",
     ),
     ("pmd/rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
+    ("pmd/pmd.xml", OWN_PMD_RULE),
+    ("checkstyle.xml", OWN_CHECKSTYLE_OPTION),
+    ("java/checkstyle.xml", CHECKSTYLE_OF_RASP),
     (".sqruff", "[sqruff]\ndialect = ansi\n"),
     ("pubspec.yaml", "name: part\nenvironment:\n  sdk: ^3.0.0\n"),
     (
