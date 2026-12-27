@@ -58,6 +58,8 @@ The wide sweep (`.github/workflows/wide.yml`) runs it on every repository in `ev
 
 The WinGet, Chocolatey, Snap, AUR and PPA jobs skip with a notice when their secret is not set. When the workflow is done, check that the release has all its assets and that `releases/latest` is the new tag.
 
+When a job fails, use "Re-run failed jobs". Each job skips what is published already, and the archives of a published release are never replaced, because npm, PyPI, WinGet, Chocolatey and Homebrew name their checksums. The first five crates that crates.io has never seen go up at once and each further one waits about 10 minutes, so the crates.io job of a release with new crates can take an hour. Do not re-run the image job of an older tag: it moves `:latest` back.
+
 ## 6. Merge the pin pull request
 
 After the packages are attached, the Release workflow calls the Release follow-up workflow (`.github/workflows/release-follow-up.yml`). It runs `scripts/pin-release.sh vX.Y.Z`, which points CI and the reusable workflow at the new release (the `version:` and `test "$INSTALLED"` lines in `.github/workflows/ci.yml` and the `uses: pulkitxm/rasp@` line in `.github/workflows/rasp.yml`), and opens a pull request from `pin-vX.Y.Z`. Review and squash merge it. The tag itself keeps the previous pin; callers pass `version`.
@@ -110,7 +112,7 @@ The Published installs workflow (`published.yml`) checks the remaining routes da
 | AUR           | AUR refuses `AUR_SSH_PRIVATE_KEY`. Add its public key to the AUR account (My Account, SSH Public Key), then re-run the release's AUR job; the first push creates `rasp-bin` |
 | Snap          | `SNAPCRAFT_STORE_CREDENTIALS` is not set. Register the `rasp` name, export store credentials into that secret, then re-run the Snap jobs                                    |
 | Launchpad PPA | `LAUNCHPAD_SIGNING_KEY` is empty. Set it to the armored private key registered on Launchpad, then run `gh workflow run ppa.yml -R pulkitxm/rasp -f tag=vX.Y.Z`              |
-| Chocolatey    | A version waits for human moderation, and a newer push is refused while an older one is still in moderation. Once it is approved, re-run the release's Chocolatey job       |
+| Chocolatey    | A version waits for human moderation, and a newer push is refused while an older one is still in moderation. The job fails then. Once it is approved, re-run it             |
 | WinGet        | Every version waits for review by the winget-pkgs maintainers on the open PR                                                                                                |
 
 ## The rasp-cli GitHub App

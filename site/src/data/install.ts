@@ -86,7 +86,6 @@ export const installGroups: InstallGroup[] = [
         id: "choco",
         label: "choco",
         command: "choco install rasp",
-        coming: true,
       },
     ],
   },
