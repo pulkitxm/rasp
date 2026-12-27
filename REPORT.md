@@ -91,7 +91,7 @@ What the sweeps show besides right answers and named refusals: with 112 MiB no c
 
 ## Test names
 
-The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resources`, `watch-wake-ups`, `watch-late-events`, `cache-honest` and `rare-failures` were compared with this branch: none is missing, none is newly ignored (11,319 here, 11,192 on `main`). One has another name, because it demands more now: `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it` of `refused-resources` expected exit 2 and an untouched file; as `a_named_python_file_is_formatted_when_no_thread_can_look_for_it` it expects exit 0 and the formatted file (fault 13). The bodies were compared as well. The ones that differ from every side were changed because a function got another name or signature in the merge, and check at least what they checked before.
+The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resources`, `watch-wake-ups`, `watch-late-events`, `cache-honest` and `rare-failures` were compared with this branch: none is missing, none is newly ignored (11,705 here, 11,572 on `main`; `test_only_fmt_rust_counts_the_programs_that_rasp_starts` of the branches got another name on `main` itself with #1046). One has another name, because it demands more now: `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it` of `refused-resources` expected exit 2 and an untouched file; as `a_named_python_file_is_formatted_when_no_thread_can_look_for_it` it expects exit 0 and the formatted file (fault 13). The bodies were compared as well. The ones that differ from every side were changed because a function got another name or signature in the merge, and check at least what they checked before.
 
 ## Every test that ever failed, and why
 
