@@ -91,4 +91,6 @@ An earlier count showed +1.2% for `lint cold` and +1.3% for `lint warm`. Counted
 
 macOS and Windows: only read, and compiled or linted for them. The Go steps used one version of Go (1.27.5). The cache and action steps of CI were not run.
 
+The branch wip-review-69-fixes could not be deleted: the remote refused it with HTTP 403. It points at the last commit of this branch and holds nothing else, so it can be deleted.
+
 FIX READY ed4a7b80e6d0f160b08be24aa51665e26b3bf69e
