@@ -73,9 +73,18 @@ pub(crate) fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("constant pattern")
 }
 
+fn captures<'t>(
+    regex: &'static LazyLock<Regex>,
+    text: &'t str,
+    may_match: bool,
+) -> impl Iterator<Item = regex::Captures<'t>> {
+    let found = may_match.then(|| regex.captures_iter(text));
+    found.into_iter().flatten()
+}
+
 pub(crate) fn analyze(text: &str, syntax: Syntax) -> Analysis {
     let mut analysis = Analysis::default();
-    for capture in TAG.captures_iter(if text.contains('<') { text } else { "" }) {
+    for capture in captures(&TAG, text, text.contains('<')) {
         let close = capture.get(1).is_some_and(|m| !m.as_str().is_empty());
         let name = capture.get(2).map_or("", |m| m.as_str());
         let selfclose = capture.get(4).is_some_and(|m| !m.as_str().is_empty());
@@ -89,11 +98,7 @@ pub(crate) fn analyze(text: &str, syntax: Syntax) -> Analysis {
         *analysis.tags.entry(token).or_default() += 1;
     }
     let mut positional = 0;
-    for capture in PRINTF.captures_iter(if syntax.has_printf() && text.contains('%') {
-        text
-    } else {
-        ""
-    }) {
+    for capture in captures(&PRINTF, text, syntax.has_printf() && text.contains('%')) {
         let whole = capture.get(0).map_or("", |m| m.as_str());
         if whole == "%%" {
             continue;
@@ -114,7 +119,7 @@ pub(crate) fn analyze(text: &str, syntax: Syntax) -> Analysis {
         );
         *analysis.placeholders.entry(token).or_default() += 1;
     }
-    for capture in NESTING.captures_iter(if text.contains("$t(") { text } else { "" }) {
+    for capture in captures(&NESTING, text, text.contains("$t(")) {
         let key = capture.get(1).map_or("", |m| m.as_str());
         *analysis
             .placeholders
@@ -131,7 +136,7 @@ pub(crate) fn analyze(text: &str, syntax: Syntax) -> Analysis {
         }
         return analysis;
     }
-    if !syntax.is_plain() || BRANCHING.is_match(text) {
+    if !syntax.is_plain() || text.contains(',') && BRANCHING.is_match(text) {
         let chars: Vec<char> = text.chars().collect();
         let mut read = analysis.clone();
         let mut parser = Icu {
@@ -145,13 +150,16 @@ pub(crate) fn analyze(text: &str, syntax: Syntax) -> Analysis {
             return read;
         }
     }
-    let unquoted = VUE_LITERAL.replace_all(text, "");
-    let is_vue = syntax == Syntax::Vue;
-    if is_vue && NAME.replace_all(&unquoted, "").contains(['{', '}']) {
-        analysis.error = Some("a `{` or `}` has no partner".to_owned());
-    }
-    let text = if is_vue { &unquoted } else { text };
-    for capture in NAME.captures_iter(if text.contains('{') { text } else { "" }) {
+    let unquoted = if syntax == Syntax::Vue && text.contains(['{', '}']) {
+        let unquoted = VUE_LITERAL.replace_all(text, "");
+        if NAME.replace_all(&unquoted, "").contains(['{', '}']) {
+            analysis.error = Some("a `{` or `}` has no partner".to_owned());
+        }
+        unquoted
+    } else {
+        text.into()
+    };
+    for capture in captures(&NAME, &unquoted, unquoted.contains('{')) {
         let name = capture.get(1).map_or("", |m| m.as_str());
         *analysis
             .placeholders

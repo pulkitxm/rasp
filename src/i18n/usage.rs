@@ -587,7 +587,8 @@ fn scan_regex(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<
                 chain.start(),
             );
         }
-        for symbol in SYMBOL.captures_iter(if is_ruby { text } else { "" }) {
+        let symbols = is_ruby.then(|| SYMBOL.captures_iter(text));
+        for symbol in symbols.into_iter().flatten() {
             if let Some(name) = symbol.get(1)
                 && !seen_offsets.contains(&name.start())
             {
