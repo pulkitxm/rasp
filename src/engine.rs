@@ -1799,10 +1799,28 @@ fn refuse_rules_of_others(rule_filter: &[String], custom: &[&str]) -> Result<()>
     if let Some(rule) = rule_filter.first()
         && !rule_filter.iter().any(runs)
     {
-        let owner = if rule == "typos" { "spell" } else { "lint" };
-        anyhow::bail!("`rasp check` does not run rule `{rule}`; `rasp {owner}` reports it");
+        anyhow::bail!(run_elsewhere(rule));
     }
     Ok(())
+}
+
+fn run_elsewhere(rule: &str) -> String {
+    let owner = if rule == "typos" { "spell" } else { "lint" };
+    format!("`rasp check` does not run rule `{rule}`; `rasp {owner}` reports it")
+}
+
+fn notes_on_rules(rule_filter: &[String], scopes: &[Planned<'_>]) -> Vec<String> {
+    let is_custom = |rule: &str| {
+        let homes = scopes.iter().map(|scope| &scope.group.home.config.custom);
+        homes
+            .flatten()
+            .any(|custom| rules::names_custom(rule, &custom.id))
+    };
+    rule_filter
+        .iter()
+        .filter(|rule| rules::is_of_another_tool(rule) && !is_custom(rule))
+        .map(|rule| run_elsewhere(rule))
+        .collect()
 }
 
 pub(crate) fn scopes<'a>(
@@ -1989,7 +2007,7 @@ pub(crate) fn check_scopes(
         .unwrap_or_else(PoisonError::into_inner);
     failed.extend(crate::skipped::failures("check"));
     Outcome {
-        notes: Vec::new(),
+        notes: notes_on_rules(&request.rule_filter, scopes),
         failed,
         skipped,
         diagnostics,
