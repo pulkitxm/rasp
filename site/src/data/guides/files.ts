@@ -83,7 +83,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "-t, --type <filetype>",
-              text: "Only entries of a type: `f` file, `d` directory, `l` symlink, `x` executable, `e` empty, `s` socket, `p` pipe, `b` block device, `c` character device. Repeat it to allow several.",
+              text: "Only entries of a type: `f` file, `d` directory, `l` symlink, `x` executable, `e` empty, `s` socket, `p` pipe, `b` block device, `c` character device. Repeat it to allow several; `x` and `e` narrow the others instead.",
             },
             {
               flag: "-E, --exclude <glob>",
@@ -112,6 +112,14 @@ const guide: CommandGuide = {
             {
               flag: "--min-depth <depth> / --exact-depth <depth>",
               text: "Only show entries at least, or exactly, this deep.",
+            },
+            {
+              flag: "--search-path <path>",
+              text: "Search this path, as an alternative to `[path]`. Repeat it for more.",
+            },
+            {
+              flag: "-C, --base-directory <path>",
+              text: "Run as if started in this directory.",
             },
             {
               flag: "--prune",
@@ -191,6 +199,15 @@ const guide: CommandGuide = {
               default: "`auto`",
             },
             {
+              flag: "--hyperlink[=<when>]",
+              text: "Turn the printed paths into terminal links: `auto`, `always` or `never`.",
+              default: "`never`",
+            },
+            {
+              flag: "--show-errors",
+              text: "Report file system errors, such as a folder that cannot be read.",
+            },
+            {
               flag: "--strip-cwd-prefix[=<when>]",
               text: "Control the `./` prefix that `--exec`, `--exec-batch` and `--print0` add to relative paths.",
             },
@@ -227,7 +244,7 @@ const guide: CommandGuide = {
         "`rasp files` has no table in `rasp.toml`. Control it with ignore files:",
         {
           list: [
-            "`.raspignore` hides paths from `rasp files` and from every other rasp command.",
+            "`.raspignore` hides paths from `rasp files` and from the other commands that [read it](/docs/raspignore/).",
             "`.fdignore` hides paths from `rasp files` and `fd` only.",
             "`~/.config/rasp/ignore` or `~/.config/fd/ignore` hides paths in every project on your machine.",
           ],
@@ -319,7 +336,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp files` replaces fd. It is a port of fd 10.5.2, and CI runs a parity suite that executes the real fd 10.5.2 on the same fixture for each flag and compares the sorted results and exit codes. A separate test checks that `.raspignore` is honored.",
-        "The differences from fd are intended: `.raspignore` is read next to `.fdignore`, `rasp/ignore` is read next to `fd/ignore`, and help and errors name `rasp files`.",
+        "The differences from fd are intended: `.raspignore` is read next to `.fdignore`, `rasp/ignore` is read next to `fd/ignore`, help and errors name `rasp files`, and a terminal gets a last line with the count.",
       ],
     },
     {

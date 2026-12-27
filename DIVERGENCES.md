@@ -670,6 +670,10 @@ const a = {
 };
 ```
 
+## TypeScript: a `?` in place of a type is a syntax error
+
+Only documentation comments may name a type `?`, and TypeScript refuses it everywhere else. Prettier 3.10.3 formats `type P = {title:?,items:{}}` as `type P = { title: ?; items: {} };`, which it cannot read again. rasp reports ``Expected a type but found `?` `` with the place and leaves the file as it is.
+
 ## TypeScript: comments on both sides of the `]` of a mapped type stay there
 
 With the source:
@@ -2855,9 +2859,38 @@ Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two v
 
 Sass 1 divides in `1 / - 2`, which gives `-0.5`, and it reads `1 / -2` as two numbers with a slash between them. Sass 2 reads both as two numbers. Every version reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, and between two minus signs. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
 
-## Shell: the end word of a here-document keeps its dash
+## Shell: places where shfmt changes what a script does
 
-In `cat << -EOF` the here-document ends at a line `-EOF`. shfmt 3.15.0 drops the space and prints `cat <<-EOF`, which means something else: the shell then removes tabs and waits for a line `EOF`, so the rest of the script becomes part of the text. rasp keeps the space.
+shfmt 3.15.0 gives some scripts another meaning. rasp prints these as they were meant:
+
+```sh
+# the source
+eval "echo $`echo name`"
+cat << -END
+
+# shfmt: $$ is the number of the process, and <<- is another operator that ends at END
+eval "echo $$(echo name)"
+cat <<-END
+
+# rasp
+eval "echo \$$(echo name)"
+cat << -END
+```
+
+In a `<<-` text, shfmt also adds tabs to a line that continues the one above it, where they become part of the text. rasp leaves that line as written. `crates/rasp-shell/PARITY.md` lists every case.
+
+## Shell: a script that reads its own lines stays as written
+
+A script can print its own comments as help, or unpack data that follows its `exit`:
+
+```sh
+tail -n +4 "$0" | base64 -d >logo.png
+exit
+# the data starts here
+aGVs   bG8=
+```
+
+shfmt formats those lines too, or moves them to another line number. rasp formats such a script only when the lines it reads stay the same. Otherwise it leaves the file as it is and says that the script `reads its own lines, which formatting would change`.
 
 ## Shell: `lint --fix` leaves out fixes that can change the script
 
@@ -3242,6 +3275,10 @@ tflint follows local modules that call each other until `count` or `for_each` en
 
 `buf lint` stops at the first module that does not compile and prints only its errors. rasp prints them and lints the other modules of the workspace.
 
+## Protocol Buffers: a deleted file is reported at its old path
+
+`buf breaking` gives no path for a file or a package that was deleted. rasp names the old path of the file, line 1. Files that only a sparse checkout or `.gitignore` leaves out are not deleted. When a file no longer imports a file that buf brings along, such as `google/protobuf/duration.proto`, buf reports that one as deleted too. rasp only counts it in the note about files that were not chosen. `crates/rasp-infra/PARITY.md` lists every difference.
+
 ## Markdown: a hard line break beside a template tag stays
 
 Two spaces at the end of a line are a line break on the page. Prettier 3.10.3 reads a line that starts with a `{{ }}` or `{% %}` tag as a block of its own and drops the spaces after it and before it. Jekyll and Hugo fill in the tag before or while they read the Markdown, so the break is lost on their pages. rasp keeps it.
@@ -3358,6 +3395,51 @@ npm takes the part behind `#` as the commit, tag or branch. hadolint 2.16.1 acce
 ## Dockerfile: more heredoc scripts are checked
 
 hadolint 2.16.1 gives a `RUN` heredoc to shellcheck when it has no `#!` line or names one of a few interpreters, such as `#!/bin/bash`. rasp also checks a script whose `#!` line is only the path of ash, bash, dash, ksh or sh in any folder, such as `#!/bin/ash`, `#!/bin/dash` or `#!/usr/bin/bash`.
+
+## Shell: the scripts inside of other files are checked
+
+ShellCheck 0.12.0 reads shell files only. `rasp lint` also takes the scripts out of the files below, gives them to ShellCheck and reports each finding on the line and column of the file:
+
+| File                                                                                            | What is one script                                                                                                                        | Shell                                                                           |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `Makefile`, `makefile`, `GNUmakefile`, `*.mk`                                                   | one line of a recipe, or the whole recipe with `.ONESHELL`                                                                                | `SHELL`, else `sh`                                                              |
+| `.gitlab-ci.yml`, `*.gitlab-ci.yml`, YAML files in `.gitlab-ci`, `.gitlab-ci.d` or `.gitlab/ci` | `before_script` and `script` of a job together, `after_script` on its own, with `extends`, `default`, `inherit`, anchors and `!reference` | `bash -e`                                                                       |
+| YAML files in `.circleci`                                                                       | each `run` step                                                                                                                           | `shell` of the step, job or executor, else `bash -e`                            |
+| `action.yml`, `action.yaml`                                                                     | each `run` step of a composite action                                                                                                     | `shell` of the step                                                             |
+| `package.json`                                                                                  | each entry of `scripts`                                                                                                                   | `script-shell` in `.npmrc` or `scriptShell` in `pnpm-workspace.yaml`, else `sh` |
+| Markdown                                                                                        | each fenced block that starts with a `#!` line                                                                                            | the shell in that line                                                          |
+
+Text that another program fills in first is unknown: `$(NAME)` in make, `${{ }}`, `$[[ ]]`, `<< parameters.name >>` and the tags of templates (`{{ }}`, `{% %}`, `<% %>`). A finding that touches such text is dropped, and so is one that such text could make wrong. rasp leaves a script alone when it cannot take it out safely:
+
+- scripts for PowerShell, cmd or another program than ash, bash, dash, ksh and sh, and jobs that run on Windows;
+- a recipe with `.ONESHELL` that has a conditional inside, a makefile with `.RECIPEPREFIX` or for nmake, and the lines of a `define`;
+- a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole;
+- entries of `scripts` that are notes, such as `"//": "..."`;
+- a YAML file that is not valid or nested more than 100 levels deep. The run counts it as skipped. An invalid `package.json` or `action.yml` is passed over.
+
+These findings make no sense for a part of a script and are never reported in these files:
+
+- SC1090, SC1091: a file named by `source` is searched from the folder of the script, and the folder that a CI job or make uses is not known.
+- SC1128: a `#!` line that is not the first line. rasp puts a line with the shell in front of a script.
+- SC2153, SC2154: a variable that nothing sets. Make, the CI service, npm or an earlier step sets it.
+- SC2034, SC2317, SC2329 in GitLab and CircleCI files: a variable or function that nothing uses. A later step, `after_script` or an included file can use it.
+- SC2164 for a `cd` at the end of a script: nothing runs after it.
+- SC2016 in a CircleCI step that writes to `BASH_ENV`, where the variable belongs to a later step, and behind unknown text, which may be the name of a program such as awk.
+- SC2034, SC2043, SC2050, SC2078, SC2157, SC2162, SC2170, SC2193, SC2194 and SC2195 in a script with unknown text: they compare or count values that are not known yet.
+
+A recipe in a `.mk` file, or in a makefile with `include`, runs in the shell that the other makefile sets. Without a `SHELL` of its own it is checked as `bash -e`, so nothing is reported that only another shell forbids.
+
+Only what ShellCheck calls an error is an error in these files. Its warnings are warnings of rasp and do not fail the run, although they do for a shell file, because most of them name a risk, such as a file name with a space in `go vet $(go list ./...)`. SC1035, SC2045 and SC2068 are warnings too: `!(cmd)`, `for f in $(ls)` and `$@` without quotes do what was meant for most values. To make a rule fail the run, set it: `"shellcheck/SC2046" = "error"` in `[rules]`.
+
+`lint --fix` never changes these files. `# shellcheck disable=` works inside of a script, and `.shellcheckrc` and the `shellcheck` settings in `.editorconfig` count from the folder of the file; a mistake in them is reported for shell files only. When ShellCheck is missing, crashes or runs into a time limit, rasp prints a warning for these files and the exit code stays as it is.
+
+To leave out a kind of file or a folder:
+
+```toml
+[[overrides]]
+files = ["**/Makefile", "vendor/**"]
+rules = { shellcheck = "off" }
+```
 
 ## `RASP_ACTIONLINT` and `RASP_HADOLINT` have no effect
 

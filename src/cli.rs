@@ -37,6 +37,7 @@ use crate::strict::{self, Gate};
 use crate::style::{Style, plural, thousands};
 use crate::survey::{Follow, Languages, Survey, Surveys, Trail};
 use crate::tools;
+use crate::tools::proto_breaking::Chosen as Compared;
 use crate::workspaces;
 
 mod again;
@@ -131,7 +132,7 @@ enum Command {
             value_delimiter = ',',
             num_args = 0..,
             value_name = "AGENT",
-            help = "Wire hooks, MCP, the rasp skills and a section about `rasp ci` into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config directory exists"
+            help = "Wire hooks, MCP, the rasp skills and a section about `rasp ci` into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config file or directory exists"
         )]
         agents: Option<Vec<agents::setup::Target>>,
         #[arg(
@@ -968,7 +969,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         _ => home.config.check.strict,
     };
     let strict = strict::requested(args.strict, configured);
-    let unchecked = strict::conclude(&outcome.skipped, Gate::of(strict, false), args.quiet)?;
+    let unchecked = strict::refuses(&outcome.skipped, Gate::of(strict, false), args.quiet)?;
     if unchecked || !outcome.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
@@ -1128,7 +1129,7 @@ impl Setup {
         let strict = strict::requested(self.extras.strict, self.home.config.lint.strict);
         let gate = Gate::of(strict, false);
         let quiet = self.extras.rest.iter().any(|arg| is_quiet(arg));
-        strict::conclude(skipped, gate, quiet)
+        strict::refuses(skipped, gate, quiet)
     }
 
     fn forgiven(&self, code: u8) -> u8 {
@@ -1817,6 +1818,14 @@ fn installed_above<'a>(folder: &'a Path, is_start: impl Fn(&'a Path) -> bool) ->
         .map(Path::to_path_buf)
 }
 
+fn remember_home(setup: &Setup, path: &Path) {
+    if config::is_file_name(path)
+        && let Some(dir) = path.parent()
+    {
+        drop(setup.tree.home(dir));
+    }
+}
+
 fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     if setup.stdin {
         return Ok(Scan {
@@ -1863,6 +1872,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             || folders.hold_a_config_above(&path)
             || walks && is_link;
         let parent = path.parent().unwrap_or_else(|| Path::new(""));
+        remember_home(setup, &path);
         if parent.as_os_str() != last_parent.as_os_str() {
             parent.clone_into(&mut last_parent);
             install = installed_above(parent, |dir| starts.contains(dir));
@@ -2626,6 +2636,28 @@ struct External {
     warnings: Vec<String>,
 }
 
+fn compared(setup: &Setup, files: &[PathBuf]) -> Result<Option<Compared>> {
+    let real = |target: PathBuf| hooks::git::real(&target);
+    let targets: Vec<PathBuf> = lint_targets(setup).into_iter().map(real).collect();
+    if setup.stdin || !tools::proto_breaking::is_on(&setup.tree, &targets, files)? {
+        return Ok(None);
+    }
+    let extras = &setup.extras;
+    let base = extras.changed.as_deref().or(extras.affected.as_deref());
+    let deleted = (extras.staged || base.is_some())
+        .then(|| crate::selection::deleted(&real_toplevel(&setup.root)?, extras.staged, base))
+        .transpose()?;
+    Ok(Some(Compared { targets, deleted }))
+}
+
+fn writes_fixes(rest: &[OsString]) -> bool {
+    let mut switches = rest
+        .iter()
+        .filter(|arg| *arg == "--fix" || *arg == "--no-fix");
+    switches.next_back().is_some_and(|last| last == "--fix")
+        && !rest.iter().any(|arg| arg == "--diff")
+}
+
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     let files: Vec<PathBuf> = files
         .iter()
@@ -2643,15 +2675,17 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         let targets = lint_targets(setup);
         tools::ruby::note_skipped_links(&setup.root, &targets, &checked, &setup.tree)?;
     }
-    if files.is_empty() {
+    let compared = compared(setup, &files)?;
+    if files.is_empty() && compared.is_none() {
         for warning in tools::ruby::take_notes() {
             writeln!(rasp_write::stderr().lock(), "warning: {warning}")?;
         }
         return Ok(None);
     }
     let options = tools::LintOptions {
-        fix: setup.flag("--fix") && !setup.flag("--diff"),
+        fix: writes_fixes(&setup.extras.rest),
         online: setup.extras.online,
+        compared: compared.as_ref(),
     };
     let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.tree, &files, options)?;
     Ok(Some(External {
@@ -2690,6 +2724,16 @@ impl External {
             } else {
                 writeln!(err, "rasp: {}: {said}", linter.runner())?;
             }
+        }
+        if self
+            .failures
+            .iter()
+            .any(|(linter, failure)| linter.is_sqruff() && failure.is::<tools::FileFailure>())
+        {
+            writeln!(
+                err,
+                "to leave a SQL file out on purpose, list it in .sqlfluffignore"
+            )?;
         }
         if self
             .failures
@@ -2852,7 +2896,11 @@ fn lint_with(
     {
         return lint_to_file(path.as_deref(), format, &setup, ruff, script);
     }
-    if ruff.is_none() && script.is_none() && external_files(&setup)?.is_empty() {
+    if ruff.is_none()
+        && script.is_none()
+        && external_files(&setup)?.is_empty()
+        && compared(&setup, &[])?.is_none()
+    {
         let skipped = crate::skipped::reported(&setup.root);
         if !skipped.is_empty() {
             return show_only_skipped(&setup, skipped);
@@ -2881,7 +2929,8 @@ fn lint_with(
         return merged_lint(&setup, ruff, script);
     }
     let found = scan(&setup, false)?;
-    let engines = [!found.external.is_empty(), script.is_some(), ruff.is_some()];
+    let has_external = !found.external.is_empty() || compared(&setup, &[])?.is_some();
+    let engines = [has_external, script.is_some(), ruff.is_some()];
     if merging
         && (engines.into_iter().filter(|used| *used).count() > 1
             || (owner != Some(lint_formats::Engine::Ruff)
@@ -3854,7 +3903,15 @@ fn web_code(
 fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Result<bool> {
     let strict = strict::requested(flags.strict, prepared.home.config.fmt.strict);
     let gate = Gate::of(strict, flags.dry());
-    strict::conclude(&report.skipped, gate, flags.level() < LogLevel::Error)
+    let quiet = flags.level() < LogLevel::Error;
+    let unchecked = strict::conclude(&report.skipped, gate, quiet)?;
+    let left = |failed: &fmt::Failed| failed.missing.is_none() && !failed.unread;
+    let stops = flags.dry()
+        && report.failed.iter().filter(|failed| left(failed)).count() > report.broken_configs;
+    if !quiet && (unchecked || stops || crate::keep::has_left()) {
+        strict::name_the_way_out()?;
+    }
+    Ok(unchecked)
 }
 
 fn native_report(
@@ -3996,7 +4053,7 @@ fn format_stdin(
                 fmt::left_unformatted(&path.display().to_string(), reason)
             )?;
         }
-        let fails = strict::conclude(&[Skipped::new(&rel, reason)], gate, quiet)?;
+        let fails = strict::refuses(&[Skipped::new(&rel, reason)], gate, quiet)?;
         return Ok(if fails { 2 } else { 0 });
     }
     let text = String::from_utf8(bytes)?;
@@ -4076,7 +4133,7 @@ fn format_stdin(
     }
     let differs = kept.is_some() || formatted != text;
     show_piped(flags, (path, &rel), &text, &formatted, differs)?;
-    if strict::conclude(&skipped, gate, quiet)? {
+    if strict::refuses(&skipped, gate, quiet)? {
         return Ok(2);
     }
     Ok(u8::from(kept.is_some() || flags.dry() && differs))

@@ -13,6 +13,7 @@ use super::managed::{Archive, Asset, Tool};
 use super::{Corrected, Crashed, FileFailure, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
 use crate::lang::Lang;
+use crate::skipped::Skipped;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -556,7 +557,30 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             }
         }
     }
+    let stopped: BTreeSet<String> = linted
+        .found
+        .iter()
+        .filter(|found| stops_at_a_nul(root, found))
+        .map(|found| found.path.clone())
+        .collect();
+    for path in stopped {
+        let reason = crate::engine::HAS_A_NUL;
+        crate::skipped::unchecked(&root.join(&path), &format!("it {reason}"));
+        linted.skipped.push(Skipped::new(&path, reason));
+    }
     Ok(linted)
+}
+
+fn stops_at_a_nul(root: &Path, found: &Found) -> bool {
+    let is_unread = |code| UNREADABLE.contains(&code);
+    let byte = |text: Vec<u8>| {
+        let line = text
+            .split(|byte| *byte == b'\n')
+            .nth(found.line.checked_sub(1)?)?;
+        line.get(found.column.checked_sub(1)?).copied()
+    };
+    found.rule.strip_prefix("mago/").is_some_and(is_unread)
+        && rasp_write::read(&root.join(&found.path)).is_ok_and(|text| byte(text) == Some(0))
 }
 
 fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {

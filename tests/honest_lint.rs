@@ -482,6 +482,23 @@ fn text_that_a_linter_cannot_decode_is_counted() {
     assert_eq!(ran.code, Some(2), "{}", ran.text);
 }
 
+#[test]
+fn a_file_with_a_nul_byte_is_not_called_another_encoding() {
+    let project = Project::new(&[
+        ("a.md", b"# a\0\n"),
+        ("b.swift", b"let a = 1\0\n"),
+        ("c.php", b"<?php\necho 1;\0\n"),
+    ]);
+    let ran = project.lint(None);
+    let reason = "contains a NUL byte";
+    assert_eq!(
+        ran.skipped(),
+        [("a.md", reason), ("b.swift", reason), ("c.php", reason)]
+    );
+    assert!(!ran.text.contains("UTF-8"), "{}", ran.text);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+}
+
 #[cfg(feature = "sql")]
 #[test]
 fn sql_that_sqruff_reads_only_in_part_is_named_and_fails_the_lint() {

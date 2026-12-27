@@ -15,8 +15,8 @@
     <packageSourceUrl>https://github.com/pulkitxm/rasp/tree/main/packaging/chocolatey</packageSourceUrl>
     <releaseNotes>https://github.com/pulkitxm/rasp/releases/tag/v@VERSION@</releaseNotes>
     <tags>rasp cli lint formatter monorepo ci code-quality portable</tags>
-    <summary>One fast binary that keeps any project clean: policy checks, formatters, linters and type checkers across every language</summary>
-    <description>Rasp runs policy checks, formatters, linters and type checkers across every language in a project from one fast native binary.</description>
+    <summary>One fast binary that keeps any project clean: policy checks, formatters and linters across every language</summary>
+    <description>Rasp runs policy checks, formatters and linters across every language in a project from one fast native binary.</description>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />

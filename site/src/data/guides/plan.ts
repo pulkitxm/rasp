@@ -23,7 +23,7 @@ const guide: CommandGuide = {
             ],
             [
               "`uncached`",
-              "The task is never cached: a `run` task with neither `inputs` nor `cache = true`, a task with `cache = false`, or a task that depends on one of those.",
+              "The task is not cached: a `run` task or an `audit` step with neither `inputs` nor `cache = true`, a task with `cache = false`, a step with `--staged`, `--process` or `--online`, a task with a pattern in `pass_env`, an output above its directory or an input that cannot be read, or a task that depends on one of those.",
             ],
           ],
         },
@@ -98,7 +98,7 @@ const guide: CommandGuide = {
             ],
             [
               "`inputs`, `outputs`",
-              "The globs that are hashed and the globs that are stored. `inputs` is `null` when the task itself is never cached: `cache = false`, or a `run` task with neither `inputs` nor `cache = true`. A task that is uncached only because of a dependency still lists its `inputs`, with `key` `null`.",
+              "The globs that are hashed and the globs that are stored. `inputs` is `null` when the task itself is never cached: `cache = false`, or a `run` task or an `audit` step with neither `inputs` nor `cache = true`. A task that is uncached for another reason, such as a dependency, still lists its `inputs`, with `key` `null`.",
             ],
             [
               "`key`, `status`",

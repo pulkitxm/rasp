@@ -1403,7 +1403,7 @@ const SCRIPT: &str =
 const JAVA: &str = "package a;\n\n/**\n * Doc   with   spaces.\n *   indented\n */\nclass A {\n  String s = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\";\n}\n";
 
 #[test]
-fn shell_and_java_formatter_settings_reach_shfmt_and_google_java_format() {
+fn shell_and_java_formatter_settings_reach_their_formatters() {
     let repo = Journey::new(&[("run.sh", SCRIPT)]);
     let plain = repo.command(RASP, &["fmt", "run.sh"]);
     if unavailable(&plain.out) {

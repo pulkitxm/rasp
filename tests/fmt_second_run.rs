@@ -1,14 +1,23 @@
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const COUNTING: &str = "#!/bin/sh\necho run >> \"$STARTS\"\ncat\n";
+const COUNTING: &str = r#"#!/bin/sh
+case "$*" in *-version*) exit 0 ;; esac
+echo run >> "$STARTS"
+for word; do
+  case "$word" in
+  --reporter=json,output=*) echo '[]' > "${word#--reporter=json,output=}" ;;
+  esac
+done
+"#;
 
 struct Project {
     dir: tempfile::TempDir,
     outside: tempfile::TempDir,
+    formatter: PathBuf,
 }
 
 impl Project {
@@ -19,10 +28,14 @@ impl Project {
         for (name, text) in files {
             std::fs::write(dir.path().join(name), text).unwrap();
         }
-        let tool = outside.path().join("shfmt");
-        std::fs::write(&tool, COUNTING).unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Self { dir, outside }
+        let formatter = outside.path().join("java");
+        std::fs::write(&formatter, COUNTING).unwrap();
+        std::fs::set_permissions(&formatter, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Self {
+            dir,
+            outside,
+            formatter,
+        }
     }
 
     fn root(&self) -> &Path {
@@ -36,7 +49,8 @@ impl Project {
             .args(["fmt", "."])
             .current_dir(self.root())
             .env("RASP_CACHE_DIR", self.outside.path().join("cache"))
-            .env("RASP_SHFMT", self.outside.path().join("shfmt"))
+            .env("RASP_JAVA", &self.formatter)
+            .env("RASP_KTLINT", &self.formatter)
             .env("STARTS", &log)
             .env_remove("RASP_NO_CACHE")
             .output()
@@ -84,7 +98,7 @@ fn a_changed_value_in_a_config_formats_the_files_again() {
 
 #[test]
 fn a_comment_in_another_config_formats_the_files_again() {
-    let project = Project::new(&[("a.sh", "echo a\n"), (".editorconfig", "")]);
+    let project = Project::new(&[("a.kt", "val a = 1\n"), (".editorconfig", "")]);
     assert!(project.starts() > 0);
     assert_eq!(project.starts(), 0);
     let config = project.root().join(".editorconfig");

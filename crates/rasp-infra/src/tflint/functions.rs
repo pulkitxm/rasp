@@ -260,7 +260,7 @@ fn untemplated(scope: &Scope<'_, '_>, name: &str, variables: Option<&Value>) -> 
         }
     };
     let mut found = Vec::new();
-    free_parts(&parts, &mut Vec::new(), &mut found);
+    free_parts(&parts, &mut found);
     let is_given = |name: &str| match variables {
         Some(Value::Object(items)) => items.contains_key(name),
         Some(Value::Unknown(Type::Object(fields))) => fields.contains_key(name),
@@ -608,7 +608,7 @@ fn template(scope: &Scope<'_, '_>, name: &str, variables: &Value) -> Outcome {
         .and_then(|tokens| parser::parse_template(&content, &tokens))
         .map_err(|_| Failure::Whole)?;
     let mut found = Vec::new();
-    free_parts(&parts, &mut Vec::new(), &mut found);
+    free_parts(&parts, &mut found);
     let missing = |names: HashSet<&str>| {
         found
             .iter()

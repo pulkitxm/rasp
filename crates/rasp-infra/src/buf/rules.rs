@@ -15,7 +15,12 @@ pub(super) enum Version {
     V2,
 }
 
-const NOTHING: &str = "no lint rules are left, because \"except\" contains every rule of \"use\"";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Lint,
+    Breaking,
+}
+
 const COMMENTS: &[&str] = &["COMMENTS"];
 const UNARY: &[&str] = &["UNARY_RPC"];
 const OTHER: &[&str] = &["OTHER"];
@@ -117,91 +122,126 @@ const RULES: &[Rule] = &[
     stable("SYNTAX_SPECIFIED", None, Some(BASIC)),
 ];
 
-const BREAKING: &[(&str, [bool; 3])] = &[
-    ("CSR", [false, false, true]),
-    ("ENUM_NO_DELETE", [true, true, true]),
-    ("ENUM_SAME_JSON_FORMAT", [true, true, true]),
-    ("ENUM_SAME_TYPE", [true, true, true]),
-    ("ENUM_VALUE_NO_DELETE", [true, true, true]),
-    (
+struct Change {
+    id: &'static str,
+    versions: [&'static str; 3],
+}
+
+const fn change(id: &'static str, versions: [&'static str; 3]) -> Change {
+    Change { id, versions }
+}
+
+const MISSING: &str = "-";
+const DEFAULT: char = '+';
+const CATEGORIES: &[(&str, char)] = &[
+    ("CSR", 'C'),
+    ("FILE", 'F'),
+    ("PACKAGE", 'P'),
+    ("WIRE", 'W'),
+    ("WIRE_JSON", 'J'),
+];
+
+const CHANGES: &[Change] = &[
+    change("ENUM_NO_DELETE", ["+F", "+F", "+FC"]),
+    change("ENUM_SAME_JSON_FORMAT", ["+FPJ", "+FPJ", "+FPJC"]),
+    change("ENUM_SAME_TYPE", ["+FP", "+FP", "+FP"]),
+    change("ENUM_VALUE_NO_DELETE", ["+FP", "+FP", "+FPC"]),
+    change(
         "ENUM_VALUE_NO_DELETE_UNLESS_NAME_RESERVED",
-        [true, true, true],
+        ["J", "J", "JC"],
     ),
-    (
+    change(
         "ENUM_VALUE_NO_DELETE_UNLESS_NUMBER_RESERVED",
-        [true, true, true],
+        ["JW", "JW", "JWC"],
     ),
-    ("ENUM_VALUE_SAME_JSON_NAME", [false, false, true]),
-    ("ENUM_VALUE_SAME_NAME", [true, true, true]),
-    ("EXTENSION_MESSAGE_NO_DELETE", [true, true, true]),
-    ("EXTENSION_NO_DELETE", [false, false, true]),
-    ("FIELD_NO_DELETE", [true, true, true]),
-    ("FIELD_NO_DELETE_UNLESS_NAME_RESERVED", [true, true, true]),
-    ("FIELD_NO_DELETE_UNLESS_NUMBER_RESERVED", [true, true, true]),
-    ("FIELD_SAME_CARDINALITY", [true, true, true]),
-    ("FIELD_SAME_CPP_STRING_TYPE", [true, true, true]),
-    ("FIELD_SAME_CTYPE", [true, true, false]),
-    ("FIELD_SAME_DEFAULT", [false, false, true]),
-    ("FIELD_SAME_JAVA_UTF8_VALIDATION", [true, true, true]),
-    ("FIELD_SAME_JSON_NAME", [true, true, true]),
-    ("FIELD_SAME_JSTYPE", [true, true, true]),
-    ("FIELD_SAME_LABEL", [true, true, false]),
-    ("FIELD_SAME_NAME", [true, true, true]),
-    ("FIELD_SAME_ONEOF", [true, true, true]),
-    ("FIELD_SAME_TYPE", [true, true, true]),
-    ("FIELD_SAME_UTF8_VALIDATION", [true, true, true]),
-    ("FIELD_WIRE_COMPATIBLE_CARDINALITY", [true, true, true]),
-    ("FIELD_WIRE_COMPATIBLE_TYPE", [false, true, true]),
-    ("FIELD_WIRE_JSON_COMPATIBLE_CARDINALITY", [true, true, true]),
-    ("FIELD_WIRE_JSON_COMPATIBLE_TYPE", [false, true, true]),
-    ("FILE", [true, true, true]),
-    ("FILE_NO_DELETE", [true, true, true]),
-    ("FILE_SAME_CC_ENABLE_ARENAS", [true, true, true]),
-    ("FILE_SAME_CC_GENERIC_SERVICES", [true, true, true]),
-    ("FILE_SAME_CSHARP_NAMESPACE", [true, true, true]),
-    ("FILE_SAME_GO_PACKAGE", [true, true, true]),
-    ("FILE_SAME_JAVA_GENERIC_SERVICES", [true, true, true]),
-    ("FILE_SAME_JAVA_MULTIPLE_FILES", [true, true, true]),
-    ("FILE_SAME_JAVA_OUTER_CLASSNAME", [true, true, true]),
-    ("FILE_SAME_JAVA_PACKAGE", [true, true, true]),
-    ("FILE_SAME_JAVA_STRING_CHECK_UTF8", [true, true, false]),
-    ("FILE_SAME_OBJC_CLASS_PREFIX", [true, true, true]),
-    ("FILE_SAME_OPTIMIZE_FOR", [true, true, true]),
-    ("FILE_SAME_PACKAGE", [true, true, true]),
-    ("FILE_SAME_PHP_CLASS_PREFIX", [true, true, true]),
-    ("FILE_SAME_PHP_GENERIC_SERVICES", [true, true, false]),
-    ("FILE_SAME_PHP_METADATA_NAMESPACE", [true, true, true]),
-    ("FILE_SAME_PHP_NAMESPACE", [true, true, true]),
-    ("FILE_SAME_PY_GENERIC_SERVICES", [true, true, true]),
-    ("FILE_SAME_RUBY_PACKAGE", [true, true, true]),
-    ("FILE_SAME_SWIFT_PREFIX", [true, true, true]),
-    ("FILE_SAME_SYNTAX", [true, true, true]),
-    ("MESSAGE_NO_DELETE", [true, true, true]),
-    (
+    change("ENUM_VALUE_SAME_JSON_NAME", ["-", "-", "+FPJC"]),
+    change("ENUM_VALUE_SAME_NAME", ["+FPJ", "+FPJ", "+FPJC"]),
+    change("EXTENSION_MESSAGE_NO_DELETE", ["+FP", "+FP", "+FPC"]),
+    change("EXTENSION_NO_DELETE", ["-", "-", "+F"]),
+    change("FIELD_NO_DELETE", ["+FP", "+FP", "+FPC"]),
+    change("FIELD_NO_DELETE_UNLESS_NAME_RESERVED", ["J", "J", "JC"]),
+    change(
+        "FIELD_NO_DELETE_UNLESS_NUMBER_RESERVED",
+        ["JW", "JW", "JWC"],
+    ),
+    change("FIELD_SAME_CARDINALITY", ["+FPJW", "+FP", "+FP"]),
+    change("FIELD_SAME_CPP_STRING_TYPE", ["+FP", "+FP", "+FP"]),
+    change("FIELD_SAME_CTYPE", ["", "", "-"]),
+    change("FIELD_SAME_DEFAULT", ["-", "-", "+FPJWC"]),
+    change("FIELD_SAME_JAVA_UTF8_VALIDATION", ["+FP", "+FP", "+FP"]),
+    change("FIELD_SAME_JSON_NAME", ["+FPJ", "+FPJ", "+FPJC"]),
+    change("FIELD_SAME_JSTYPE", ["+FP", "+FP", "+FP"]),
+    change("FIELD_SAME_LABEL", ["", "", "-"]),
+    change("FIELD_SAME_NAME", ["+FPJ", "+FPJ", "+FPJC"]),
+    change("FIELD_SAME_ONEOF", ["+FPJW", "+FPJW", "+FPJWC"]),
+    change("FIELD_SAME_TYPE", ["+FPJW", "+FP", "+FPC"]),
+    change("FIELD_SAME_UTF8_VALIDATION", ["+FP", "+FP", "+FP"]),
+    change("FIELD_WIRE_COMPATIBLE_CARDINALITY", ["W", "W", "W"]),
+    change("FIELD_WIRE_COMPATIBLE_TYPE", ["-", "W", "W"]),
+    change("FIELD_WIRE_JSON_COMPATIBLE_CARDINALITY", ["J", "J", "JC"]),
+    change("FIELD_WIRE_JSON_COMPATIBLE_TYPE", ["-", "J", "JC"]),
+    change("FILE_NO_DELETE", ["+F", "+F", "+FC"]),
+    change("FILE_SAME_CC_ENABLE_ARENAS", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_CC_GENERIC_SERVICES", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_CSHARP_NAMESPACE", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_GO_PACKAGE", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_JAVA_GENERIC_SERVICES", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_JAVA_MULTIPLE_FILES", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_JAVA_OUTER_CLASSNAME", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_JAVA_PACKAGE", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_JAVA_STRING_CHECK_UTF8", ["", "", "-"]),
+    change("FILE_SAME_OBJC_CLASS_PREFIX", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_OPTIMIZE_FOR", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_PACKAGE", ["+F", "+FPJW", "+FPJWC"]),
+    change("FILE_SAME_PHP_CLASS_PREFIX", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_PHP_GENERIC_SERVICES", ["", "", "-"]),
+    change("FILE_SAME_PHP_METADATA_NAMESPACE", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_PHP_NAMESPACE", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_PY_GENERIC_SERVICES", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_RUBY_PACKAGE", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_SWIFT_PREFIX", ["+FP", "+FP", "+FP"]),
+    change("FILE_SAME_SYNTAX", ["+FP", "+FP", "+FPC"]),
+    change("MESSAGE_NO_DELETE", ["+F", "+F", "+FC"]),
+    change(
         "MESSAGE_NO_REMOVE_STANDARD_DESCRIPTOR_ACCESSOR",
-        [true, true, true],
+        ["+FP", "+FP", "+FPC"],
     ),
-    ("MESSAGE_SAME_JSON_FORMAT", [true, true, true]),
-    ("MESSAGE_SAME_MESSAGE_SET_WIRE_FORMAT", [true, true, true]),
-    ("MESSAGE_SAME_REQUIRED_FIELDS", [true, true, true]),
-    ("ONEOF_NO_DELETE", [true, true, true]),
-    ("PACKAGE", [true, true, true]),
-    ("PACKAGE_ENUM_NO_DELETE", [true, true, true]),
-    ("PACKAGE_EXTENSION_NO_DELETE", [false, false, true]),
-    ("PACKAGE_MESSAGE_NO_DELETE", [true, true, true]),
-    ("PACKAGE_NO_DELETE", [true, true, true]),
-    ("PACKAGE_SERVICE_NO_DELETE", [true, true, true]),
-    ("RESERVED_ENUM_NO_DELETE", [true, true, true]),
-    ("RESERVED_MESSAGE_NO_DELETE", [true, true, true]),
-    ("RPC_NO_DELETE", [true, true, true]),
-    ("RPC_SAME_CLIENT_STREAMING", [true, true, true]),
-    ("RPC_SAME_IDEMPOTENCY_LEVEL", [true, true, true]),
-    ("RPC_SAME_REQUEST_TYPE", [true, true, true]),
-    ("RPC_SAME_RESPONSE_TYPE", [true, true, true]),
-    ("RPC_SAME_SERVER_STREAMING", [true, true, true]),
-    ("SERVICE_NO_DELETE", [true, true, true]),
-    ("WIRE", [true, true, true]),
-    ("WIRE_JSON", [true, true, true]),
+    change("MESSAGE_SAME_JSON_FORMAT", ["+FPJ", "+FPJ", "+FPJC"]),
+    change("MESSAGE_SAME_MESSAGE_SET_WIRE_FORMAT", ["", "", ""]),
+    change("MESSAGE_SAME_REQUIRED_FIELDS", ["+FPJW", "+FPJW", "+FPJWC"]),
+    change("ONEOF_NO_DELETE", ["+FP", "+FP", "+FPC"]),
+    change("PACKAGE_ENUM_NO_DELETE", ["P", "P", "P"]),
+    change("PACKAGE_EXTENSION_NO_DELETE", ["-", "-", "P"]),
+    change("PACKAGE_MESSAGE_NO_DELETE", ["P", "P", "P"]),
+    change("PACKAGE_NO_DELETE", ["P", "P", "P"]),
+    change("PACKAGE_SERVICE_NO_DELETE", ["P", "P", "P"]),
+    change("RESERVED_ENUM_NO_DELETE", ["+FPJW", "+FPJW", "+FPJWC"]),
+    change("RESERVED_MESSAGE_NO_DELETE", ["+FPJW", "+FPJW", "+FPJWC"]),
+    change("RPC_NO_DELETE", ["+FP", "+FP", "+FP"]),
+    change("RPC_SAME_CLIENT_STREAMING", ["+FPJW", "+FPJW", "+FPJWC"]),
+    change("RPC_SAME_IDEMPOTENCY_LEVEL", ["+FPJW", "+FPJW", "+FPJWC"]),
+    change("RPC_SAME_REQUEST_TYPE", ["+FPJW", "+FPJW", "+FPJWC"]),
+    change("RPC_SAME_RESPONSE_TYPE", ["+FPJW", "+FPJW", "+FPJWC"]),
+    change("RPC_SAME_SERVER_STREAMING", ["+FPJW", "+FPJW", "+FPJWC"]),
+    change("SERVICE_NO_DELETE", ["+F", "+F", "+F"]),
+];
+
+const REPLACED: &[(&str, &[&str])] = &[
+    ("FIELD_SAME_CTYPE", &["FIELD_SAME_CPP_STRING_TYPE"]),
+    (
+        "FIELD_SAME_LABEL",
+        &[
+            "FIELD_SAME_CARDINALITY",
+            "FIELD_WIRE_COMPATIBLE_CARDINALITY",
+            "FIELD_WIRE_JSON_COMPATIBLE_CARDINALITY",
+        ],
+    ),
+    (
+        "FILE_SAME_JAVA_STRING_CHECK_UTF8",
+        &["FIELD_SAME_JAVA_UTF8_VALIDATION"],
+    ),
+    ("FILE_SAME_PHP_GENERIC_SERVICES", &[]),
+    ("MESSAGE_SAME_MESSAGE_SET_WIRE_FORMAT", &[]),
 ];
 
 impl Rule {
@@ -210,6 +250,72 @@ impl Rule {
             Version::V1Beta1 => self.beta,
             Version::V1 => self.v1,
             Version::V2 => self.v2,
+        }
+    }
+}
+
+impl Change {
+    fn categories(&self, version: Version) -> Option<&'static str> {
+        let [beta, v1, v2] = self.versions;
+        let found = match version {
+            Version::V1Beta1 => beta,
+            Version::V1 => v1,
+            Version::V2 => v2,
+        };
+        (found != MISSING).then_some(found)
+    }
+}
+
+fn unknown(name: &str) -> String {
+    format!("\"{name}\" is not a known rule or category ID")
+}
+
+fn changes(version: Version, wanted: char) -> Vec<&'static str> {
+    let known = CHANGES.iter().filter(|change| {
+        change
+            .categories(version)
+            .is_some_and(|categories| categories.contains(wanted))
+    });
+    known.map(|change| change.id).collect()
+}
+
+fn expand_breaking(version: Version, name: &str) -> Result<Vec<&'static str>, String> {
+    let mut rules = CHANGES.iter().filter(|change| change.id == name);
+    if let Some(change) = rules.find(|change| change.categories(version).is_some()) {
+        let replaced = REPLACED.iter().find(|(id, _)| *id == name);
+        return Ok(replaced.map_or_else(|| vec![change.id], |(_, ids)| ids.to_vec()));
+    }
+    let category = CATEGORIES.iter().find(|(id, _)| *id == name);
+    let ids = category.map_or_default(|(_, category)| changes(version, *category));
+    if ids.is_empty() {
+        return Err(unknown(name));
+    }
+    Ok(ids)
+}
+
+impl Kind {
+    fn expand(self, version: Version, name: &str) -> Result<Vec<&'static str>, String> {
+        match self {
+            Self::Lint => expand(version, name),
+            Self::Breaking => expand_breaking(version, name),
+        }
+    }
+
+    fn defaults(self, version: Version) -> Result<Vec<&'static str>, String> {
+        match self {
+            Self::Lint => expand(version, "STANDARD"),
+            Self::Breaking => Ok(changes(version, DEFAULT)),
+        }
+    }
+
+    fn nothing(self) -> &'static str {
+        match self {
+            Self::Lint => {
+                "no lint rules are left, because \"except\" contains every rule of \"use\""
+            }
+            Self::Breaking => {
+                "no breaking rules are left, because of the values of \"use\" and \"except\""
+            }
         }
     }
 }
@@ -228,7 +334,7 @@ fn expand(version: Version, name: &str) -> Result<Vec<&'static str>, String> {
         .map(|rule| rule.id)
         .collect();
     if ids.is_empty() {
-        return Err(format!("\"{name}\" is not a known rule or category ID"));
+        return Err(unknown(name));
     }
     Ok(ids)
 }
@@ -240,6 +346,7 @@ pub(super) struct Selection {
 }
 
 fn expand_all<'n>(
+    kind: Kind,
     version: Version,
     names: impl Iterator<Item = &'n String>,
     lenient: bool,
@@ -250,7 +357,7 @@ fn expand_all<'n>(
         .collect();
     let mut ids = BTreeSet::new();
     for name in names {
-        match expand(version, name) {
+        match kind.expand(version, name) {
             Ok(found) => ids.extend(found),
             Err(_) if lenient => {}
             Err(error) => return Err(error),
@@ -260,6 +367,7 @@ fn expand_all<'n>(
 }
 
 pub(super) fn select(
+    kind: Kind,
     version: Version,
     chosen: &[String],
     except: &[String],
@@ -267,16 +375,21 @@ pub(super) fn select(
     lenient: bool,
 ) -> Result<Selection, String> {
     let mut rules = if chosen.iter().all(|name| name.trim().is_empty()) {
-        expand(version, "STANDARD")?.into_iter().collect()
+        kind.defaults(version)?.into_iter().collect()
     } else {
-        expand_all(version, chosen.iter(), lenient)?
+        expand_all(kind, version, chosen.iter(), lenient)?
     };
-    for id in expand_all(version, except.iter(), lenient)? {
+    for id in expand_all(kind, version, except.iter(), lenient)? {
         rules.remove(id);
     }
-    expand_all(version, ignore_only.iter().map(|(name, _)| name), lenient)?;
+    expand_all(
+        kind,
+        version,
+        ignore_only.iter().map(|(name, _)| name),
+        lenient,
+    )?;
     if rules.is_empty() && !lenient {
-        return Err(NOTHING.to_owned());
+        return Err(kind.nothing().to_owned());
     }
     if ignore_only
         .iter()
@@ -286,7 +399,7 @@ pub(super) fn select(
     }
     let mut ignored: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (name, paths) in ignore_only {
-        for id in expand(version, name).unwrap_or_default() {
+        for id in kind.expand(version, name).unwrap_or_default() {
             ignored.entry(id).or_default().extend(paths.iter().cloned());
         }
     }
@@ -295,20 +408,12 @@ pub(super) fn select(
 
 #[must_use]
 pub fn has_rule(name: &str) -> bool {
-    RULES.iter().any(|rule| rule.id == name)
+    RULES.iter().any(|rule| rule.id == name) || CHANGES.iter().any(|change| change.id == name)
 }
 
 pub(super) fn known_rules(version: Version, names: &[String]) -> Result<(), String> {
     for name in names.iter().filter(|name| !name.is_empty()) {
-        let is_breaking = BREAKING.iter().any(|(id, [beta, v1, v2])| {
-            id == name
-                && match version {
-                    Version::V1Beta1 => *beta,
-                    Version::V1 => *v1,
-                    Version::V2 => *v2,
-                }
-        });
-        if !is_breaking {
+        if expand_breaking(version, name).is_err() {
             expand(version, name)?;
         }
     }
