@@ -206,6 +206,8 @@ binary bytes           164262040       164594904    +0.2%
 - What the reports of the reviewers list as open: a FIFO in the place of a manifest makes some commands wait, `rasp i18n split` with keys that differ only in case on Windows and macOS.
 - The report of review-67-fixes still says that the review is not finished. Everything they had pushed is in.
 
+`wip-reviewed-70` could not be deleted: the remote refuses that from here with HTTP 403. It points at the last commit of this branch and holds nothing else, so it can be deleted.
+
 ## Which commit of each part is in
 
 main 9266c924f, train-68 f3e0a3d1d, review-67-fixes 7e20e47f9, review-69-fixes 23d8d4a6d, review-68-fixes 2f7e3c5a3, land-70 a85c83a0a, review-70-fixes 2e0e52c05.
