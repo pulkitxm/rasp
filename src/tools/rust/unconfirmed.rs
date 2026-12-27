@@ -212,6 +212,8 @@ fn restore_in(folders: &[PathBuf], root: &Path) -> Restored {
         }
         if restored.failed.len() == known {
             discard(&path, file);
+        } else {
+            drop(file.unlock());
         }
     }
     restored
@@ -223,7 +225,10 @@ pub(super) fn left(root: &Path, workspace: &Workspace) -> Vec<PathBuf> {
 
 fn left_in(folders: &[PathBuf], root: &Path) -> Vec<PathBuf> {
     abandoned(folders)
-        .flat_map(|journal| journal.trials)
+        .flat_map(|Abandoned { file, trials, .. }| {
+            drop(file.unlock());
+            trials
+        })
         .filter_map(|trial| {
             let path = root.join(&trial.path);
             let is_left = trial.state(&path).is_ok_and(|state| state == State::Tried);
@@ -256,7 +261,7 @@ mod tests {
             journal.note(&folder.join(name), before, after).unwrap();
         }
         let (path, file) = journal.open.take().unwrap();
-        drop(file);
+        file.unlock().unwrap();
         std::fs::read(path).unwrap()
     }
 
@@ -323,6 +328,33 @@ mod tests {
             let count = ends.iter().filter(|line| **line <= end).count();
             assert_eq!(left_in(&target, &folder).len(), count, "{end}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_starts_meanwhile_hides_no_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dunce::canonicalize(dir.path()).unwrap();
+        drop(stopped(&folder, &[("a.rs", "old", "new")]));
+        let target = [folder.join("target")];
+        let is_done = std::sync::atomic::AtomicBool::new(false);
+        let found = std::thread::scope(|scope| {
+            let start = || {
+                while !is_done.load(std::sync::atomic::Ordering::Relaxed) {
+                    _ = std::process::Command::new("true").status().unwrap();
+                }
+            };
+            let starting = [start; 4].map(|start| scope.spawn(start));
+            let found = (0..3000)
+                .filter(|_| left_in(&target, &folder).len() == 1)
+                .count();
+            is_done.store(true, std::sync::atomic::Ordering::Relaxed);
+            for thread in starting {
+                thread.join().unwrap();
+            }
+            found
+        });
+        assert_eq!(found, 3000);
     }
 
     #[test]
