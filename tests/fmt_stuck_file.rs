@@ -8,6 +8,8 @@ mod fake_formatter;
 #[path = "support/time_limit.rs"]
 mod time_limit;
 
+const FORMATTED: &str = "a = 1\n";
+
 struct Run {
     code: Option<i32>,
     texts: Vec<String>,
@@ -23,7 +25,7 @@ fn fmt(files: &[(&str, &str)]) -> (u64, Run) {
             files
                 .iter()
                 .zip(&run.texts)
-                .any(|((rel, _), text)| !rel.starts_with("Slow.") && text != "formatted\n")
+                .any(|((rel, _), text)| !rel.starts_with("Slow.") && text != FORMATTED)
         },
     )
 }
@@ -42,7 +44,7 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
     let tools = tempfile::tempdir().unwrap();
     let formatter = fake_formatter::that_prints(
         tools.path(),
-        "echo \"$*\" >> \"$LOG\"\ncase \"$*\" in *Slow.*) exec sleep 600 ;; esac\ncat > /dev/null\necho formatted",
+        "echo \"$*\" >> \"$LOG\"\ncase \"$*\" in *Slow.*) exec sleep 600 ;; esac\ncat > /dev/null\necho 'a = 1'",
     );
     let log = tools.path().join("runs.log");
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -70,17 +72,11 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
         .iter()
         .map(|name| format!("{name}.rb"))
         .collect();
-    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "x\n")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "a  =  1\n")).collect();
     let (limit, run) = fmt(&files);
     assert_eq!(
         run.texts,
-        [
-            "formatted\n",
-            "formatted\n",
-            "x\n",
-            "formatted\n",
-            "formatted\n"
-        ],
+        [FORMATTED, FORMATTED, "a  =  1\n", FORMATTED, FORMATTED],
         "{}",
         run.report
     );
