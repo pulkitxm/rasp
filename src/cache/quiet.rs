@@ -22,7 +22,7 @@ pub(crate) struct Quiet {
     since: i64,
     files: FxHashMap<OsString, Mark>,
     folders: FxHashMap<OsString, Folder>,
-    inside: FxHashSet<OsString>,
+    inside: FxHashMap<OsString, Option<Mark>>,
     listener: Option<listen::Listener>,
     is_lost: bool,
 }
@@ -32,7 +32,7 @@ struct Places {
     seen: FxHashSet<OsString>,
     named: FxHashMap<OsString, FxHashSet<OsString>>,
     files: Vec<OsString>,
-    inside: FxHashSet<OsString>,
+    inside: FxHashMap<OsString, Option<Mark>>,
     links: usize,
 }
 
@@ -62,7 +62,8 @@ impl Places {
             return;
         };
         if meta.is_dir() {
-            _ = self.inside.insert(path.as_os_str().to_owned());
+            let known = cfg!(not(unix)).then(|| link_mark(path));
+            _ = self.inside.insert(path.as_os_str().to_owned(), known);
             return;
         }
         self.files.push(path.as_os_str().to_owned());
@@ -169,11 +170,12 @@ impl Quiet {
             if cfg!(unix) && self.is_a_known_file(&inside) {
                 return true;
             }
-            if self.inside.contains(inside.as_os_str()) {
-                return cfg!(unix)
-                    && inside.is_dir()
+            if let Some(known) = self.inside.get(inside.as_os_str()) {
+                let now = link_mark(&inside);
+                return inside.is_dir()
                     && !inside.is_symlink()
-                    && !was_moved_after(link_mark(&inside), self.since);
+                    && known.is_none_or(|known| now.was_made_with(known))
+                    && !was_moved_after(now, self.since);
             }
             *is_explained.get_or_insert_with(|| {
                 mark(path).is_of_the_same_file(folder.before)
@@ -433,6 +435,51 @@ mod listen {
         pub(super) const fn touched(&self) -> Option<Vec<(&Path, OsString)>> {
             match self.0 {}
         }
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use std::fs;
+    use std::path::Path;
+    use std::time::Duration;
+
+    use super::Quiet;
+
+    fn held(during: impl Fn(&Path)) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().join("top");
+        fs::create_dir_all(top.join("deep/er")).unwrap();
+        fs::write(top.join("deep/er/there"), "a").unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        let mut quiet = Quiet::over(&[top.join("deep/er/there")]);
+        quiet.listener = None;
+        during(&top);
+        quiet.held()
+    }
+
+    #[test]
+    fn a_new_neighbour_of_a_folder_is_no_change() {
+        assert!(held(|_| {}));
+        assert!(held(|top| fs::write(top.join("new"), "a").unwrap()));
+        assert!(held(|top| fs::create_dir(top.join("new")).unwrap()));
+        assert!(held(|top| {
+            fs::write(top.join("new"), "a").unwrap();
+            fs::remove_file(top.join("new")).unwrap();
+        }));
+    }
+
+    #[test]
+    fn another_folder_in_the_place_of_a_known_one_is_noticed() {
+        assert!(!held(|top| {
+            fs::rename(top.join("deep"), top.join("old")).unwrap();
+            fs::create_dir_all(top.join("deep/er")).unwrap();
+            fs::write(top.join("deep/er/there"), "a").unwrap();
+        }));
+        assert!(!held(|top| fs::remove_dir_all(top.join("deep")).unwrap()));
+        assert!(!held(
+            |top| fs::write(top.join("deep/er/there"), "b").unwrap()
+        ));
     }
 }
 

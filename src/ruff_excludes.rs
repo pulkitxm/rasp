@@ -453,6 +453,8 @@ fn dropped(root: &Path, all: &[WalkEntry], kept: &HashSet<&Path>) -> Vec<PathBuf
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::excluded;
     use crate::config::{Config, Tree};
     use crate::engine::{Request, flattened, select_groups};
@@ -544,8 +546,8 @@ mod tests {
         let files = flattened(select_groups(&request).unwrap());
         let names: Vec<_> = files
             .iter()
-            .map(|file| file.strip_prefix(&root).unwrap().to_str().unwrap())
+            .map(|file| file.strip_prefix(&root).unwrap())
             .collect();
-        assert_eq!(names, ["a.py", "sub/c.py", "sub/rasp.toml"]);
+        assert_eq!(names, ["a.py", "sub/c.py", "sub/rasp.toml"].map(Path::new));
     }
 }

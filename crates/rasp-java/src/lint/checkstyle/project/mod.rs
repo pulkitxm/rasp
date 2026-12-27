@@ -200,7 +200,14 @@ fn normal(path: &Path) -> PathBuf {
     plain
 }
 
+const VERBATIM: &str = r"\\?\";
+
 fn relative<'p>(base: &Path, path: &'p str) -> Cow<'p, str> {
+    let path = if base.to_string_lossy().starts_with(VERBATIM) {
+        path
+    } else {
+        path.strip_prefix(VERBATIM).unwrap_or(path)
+    };
     let mut outside = PathBuf::new();
     for folder in base.ancestors() {
         if let Ok(rest) = Path::new(path).strip_prefix(folder)

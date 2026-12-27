@@ -124,7 +124,8 @@ fn a_task_may_write_a_file_once_that_has_two_names() {
         "echo one > src/a.txt",
     );
     stage.sh("ln -s src linked");
-    for expected in [1, 0] {
+    let is_told_of_each_write = cfg!(target_os = "linux");
+    for expected in [1, usize::from(!is_told_of_each_write)] {
         let told = stage.run(&CI);
         assert_eq!(stage.runs(), expected, "{told}");
     }
