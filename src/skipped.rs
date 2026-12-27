@@ -515,7 +515,7 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
         .map(|(problem, message)| crate::engine::ToolFailure {
             tool: tool.to_owned(),
             problem,
-            message,
+            message: visible_lines(&message).into_owned(),
         })
         .collect()
 }

@@ -441,7 +441,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     };
     if !args.process {
         for warning in warnings {
-            let warning = crate::audit::static_audit::printable(warning);
+            let warning = crate::style::visible(&warning);
             writeln!(rasp_write::stderr().lock(), "warning: {warning}")?;
         }
     }
@@ -508,7 +508,8 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         }
         writeln!(
             rasp_write::stderr().lock(),
-            "warning: the file of `example` in [env] does not exist yet: {name}"
+            "warning: the file of `example` in [env] does not exist yet: {}",
+            crate::style::visible(name)
         )?;
     }
     if is_there(&example_path) {
