@@ -4,7 +4,31 @@
 
 | Stack | Holds | State |
 | --- | --- | --- |
-@STATE@
+| `stack-69` 6d9502287, `stack-68` 9266c924f, `stack-70` 4678f0d3a | what `main` held after #1034, #1046 and #1051 | landed |
+| `stack-65` 398a8b966 | `main` 264a1e07d, land-65 up to f169ab5ef, review of 75 | good. 3728 of 3728 tests of the area (one third of all tests, 3314 of 3314, on the content before the last commits of 65). After the last commits: 727 of 727 tests about audit, cache, unread files and pipelines |
+| `stack-71` fda3783c7 (#1068) | 65, land-71, reviews of 65 and 71 | good. Whole workspace on the content before the last commits of 65: all pass after one repair. 3790 of 3790 tests of the area on this content |
+| `stack-72` 5920c5a5f | 71, land-72 up to 2572701a9, land-63 | good, but no run of the whole workspace: 3942 of 3942 tests of the area |
+| `stack-73` 507cee359 | 72, land-73 up to 9b3c1d806 | good, but no run of the whole workspace: 3948 of 3948 tests of the area |
+| `stack-74` 6dbf4e0f0 | 73, land-74, reviews of 72 to 74, `reviewed-75`, `train-76` up to ff023357a | good. Whole workspace on exactly this content: 11,166 of 11,166, and every other test run of CI |
+
+"Tests of the area" are all unit tests of `rasp`, all tests of `rasp-write`, `rasp-shell` and `rasp-infra`, and the test files about the cache, pipelines, dead code, unread files, hooks, threads, Protocol Buffers, audit, env, schema, open files, links, counts of fixes, CI, Terraform, SQL and shell.
+
+All of them are pushed, merge into `main` 264a1e07d without a conflict and then have exactly the tested tree. On each level: `cargo fmt --all --check`, both clippy commands of CI, `scripts/clippy-elsewhere.py` (Windows and macOS), `typos`, `rasp fmt --check` and `rasp --deny-warnings` on the project itself, and the count against the level below, with nothing above 3%. On `stack-74` also: doc tests, `cargo nextest run --locked --no-default-features --bin rasp` (1287 of 1287), the runs for Markdown, CSS and the older RuboCop, and `rasp schema`, which prints exactly `schema/rasp.schema.json`. The step "Hard inputs take instructions in proportion to their size" passes with the release build of `stack-74` (5 of 5). The tests that take a permission away ran again as a user that is not root, with one failure that this container causes (see "Every test that ever failed").
+
+**The batches still move. These commits came after the levels were frozen at about 11:20 UTC and are in no stack:**
+
+| Branch | Commits |
+| --- | --- |
+| `wip-land-65` | 9915a71e2 "Read every name of a file before one of them is fixed" (code, with tests), 176f1406e (its report) |
+| `wip-land-72` | f70b4f747, which brings land-63 up to d4f6b4dd1 (code, with tests; conflicts in `src/tools/shell/embedded.rs`, `src/tools/terraform.rs` and `tests/crash_proof.rs`) |
+| `wip-land-73` | 2c8d62a58, 2192c0f46, aa6e51598 (how `tests/growth.rs` measures) |
+| `wip-land-74` | dbd95126e, 8f91e750d (05:58): its own merge of `main` and a report. The finished join of 74 is in the stack by way of `train-74` and `reviewed-75` |
+
+The most useful next step: merge them level by level, from 65 up. d4f6b4dd1 is worth it first: crash recovery for unused values of Terraform and for the comparison of Protocol Buffers, with three tests that no level has. 9915a71e2 is about files with two names, which `train-76` counts in another way (see "Tests that were changed").
+
+`git merge -s ours` is the wrong tool for a batch that has merged `main` itself. It lost three pieces here before a comparison of the trees showed it. A real merge brings the conflicts, and most of them are two spellings of one repair.
+
+`joined` is `stack-74` and this report.
 
 `stack-69` is in main (6d9502287, #1034) with the same tree. `train-68` (0b0a212e4) is the first `stack-68` of this work, file by file, and 34 files with further repairs (a faster `rasp deadcode`, more commands in the speed check, PHP versions). So `stack-68` is `train-68`, and it is in main (9266c924f, #1046) with the same tree. The stacks above were joined with it again.
 
@@ -12,11 +36,11 @@
 
 ### How to land and renew a stack
 
-Each `stack-<number>` is one merge commit on the stack below, with the batch as second parent. When stack N is merged into main by squash, main has the tree of stack N. The stack above then only needs a merge that keeps its own content:
+Each stack holds the one below it as a parent, and the batch as another. When stack N is merged into `main` by squash, `main` has the tree of stack N. The stack above then only needs a merge that keeps its own content:
 
-`git checkout stack-<N+1> && git merge -s ours origin/main`
+`git checkout stack-<next> && git merge -s ours origin/main`
 
-That is right only when `git diff origin/main stack-<N>` is empty. When it is not, merge the difference: `git merge-tree --write-tree --merge-base=stack-<N> stack-<N+1> origin/main`.
+That is right only when `git diff origin/main stack-<N>` is empty. When it is not, merge the difference: `git merge-tree --write-tree --merge-base=stack-<N> stack-<next> origin/main`.
 No WORK-REPORT.md is in a stack. `REPORT.md` is the one of main in every stack.
 
 ## Conflicts, and how both sides stay in force
@@ -132,7 +156,7 @@ No WORK-REPORT.md is in a stack. `REPORT.md` is the one of main in every stack.
 Other sessions joined the same batches: `reviewed-71` (#1055: 65, 71), `reviewed-74` (#1057) and `train-74` (#1058, the same files as `reviewed-74`), which add 72, 73 and 74 and were made before train-75 landed, and `reviewed-75` (#1064) and `train-76` (#1067), which hold all. Each of them is merged into my stack at its place. So:
 
 - The tree of `stack-71` is the solution for the conflicts of #1055 with main. The orchestrator opened #1068 for it.
-- The tree of `stack-74` is the solution for #1057 and #1058. It is `train-76` (84ea156bb) with the last commits of `land-72` (06:19 to 07:14), one more test and a few places without copies: 23 files differ.
+- The tree of `stack-74` is the solution for #1057, #1058, #1064 and #1067. It is `train-76` (ff023357a) with the later commits of 65, 72 and 73, the repairs named below, and a few places without copies.
 
 `review-67-fixes` (36be218fd) is only in `stack-74`, by way of `reviewed-75`. Its report calls it unfinished, so the lower stacks leave it out.
 
@@ -273,11 +297,11 @@ Faults of one batch alone, repaired in the stack:
 
 ## Test names
 
-The names of all tests of `main`, of each batch and of each review were compared with the stack. `stack-74` holds 13076. No name is missing by accident:
+The names of all tests of `main`, of each batch and of each review were compared with the stack. `stack-74` holds 13078. No name is missing by accident:
 
 - 36 names of `main` are gone because land-72 removed them itself (the tests of the jars of ktlint, google-java-format, Checkstyle and PMD, which rasp no longer starts).
 - `a_file_with_two_names_is_one_file_and_its_problems_count_for_each_name` is `a_file_with_two_names_is_one_file_and_its_problems_count_once` in `train-76`.
-- `a_batch_that_fails_is_split_until_the_file_is_found`, `a_shfmt_that_stops_on_the_second_try_is_a_failure`: removed by train-75, which made shfmt a part of rasp.
+- `a_batch_that_fails_is_split_until_the_file_is_found`, `a_shfmt_that_stops_on_the_second_try_is_a_failure`: removed by train-75, which made shfmt a part of rasp. So is `a_batched_java_format_past_the_time_limit_fails_its_files`, and `shell_and_java_formatter_settings_reach_shfmt_and_google_java_format` is `shell_and_java_formatter_settings_reach_their_formatters` in `main`. `land-74` still has the old names.
 - `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it`: 65 has `a_named_python_file_is_formatted_when_no_thread_can_look_for_it` instead.
 - `a_tool_that_must_be_downloaded_is_named_when_no_thread_can_look_for_its_host` is `a_download_is_named_when_no_thread_can_look_for_its_host`, with `rasp doctor update`.
 - `fmt_names_the_formatter_that_could_not_be_installed` is `fmt_names_the_formatter_that_is_not_installed`, with RuboCop.
@@ -286,12 +310,100 @@ The names of all tests of `main`, of each batch and of each review were compared
 
 ## Numbers
 
-@NUMBERS@
+Instructions, `scripts/bench.py count` with `GITHUB_ACTIONS=true --limit 3`. Every count ended with exit 0.
+
+| Command | `main` 264a1e07d | 65 on main | 71 on 65 | 72 on 71 | 73 on 72 | 74 on 73 | `stack-74` | 74 against main |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| start | 2,133,247 | -0.0% | +0.0% | +0.7% | +0.1% | -0.4% | 2,143,200 | +0.5% |
+| check cold | 41,955,337 | +0.1% | +0.0% | -1.2% | +0.1% | +0.0% | 41,948,012 | -0.0% |
+| check warm | 22,423,239 | +0.0% | -0.0% | +0.6% | -0.0% | -0.0% | 22,967,176 | +2.4% |
+| fmt cold | 365,053,478 | +0.4% | +0.1% | -1.5% | +0.1% | +0.0% | 362,230,921 | -0.8% |
+| fmt warm | 34,656,409 | +1.8% | +1.0% | -13.1% | +1.1% | -0.7% | 31,303,037 | -9.7% |
+| fmt rust | 33,508,531 | +0.6% | +1.5% | +0.3% | +0.0% | -0.1% | 34,258,495 | +2.2% |
+| lint cold | 179,286,781 | +1.0% | +0.0% | -1.2% | +0.1% | +0.1% | 179,656,359 | +0.2% |
+| lint warm | 60,364,352 | +0.4% | +0.0% | -0.0% | -1.0% | +0.2% | 60,820,388 | +0.8% |
+| spell cold | 309,350,347 | +0.0% | -0.0% | +0.1% | -0.0% | +0.5% | 311,207,668 | +0.6% |
+| spell warm | 209,039,851 | +0.0% | -0.0% | +0.1% | +0.0% | +0.7% | 210,704,288 | +0.8% |
+| grep | 12,130,077 | +0.0% | -0.0% | +0.1% | +0.0% | -0.1% | 12,146,636 | +0.1% |
+| files | 14,448,025 | -0.1% | +0.0% | +0.1% | -0.1% | -0.1% | 14,460,026 | +0.1% |
+| loc | 22,243,648 | +0.7% | -0.0% | +0.7% | +0.0% | +1.5% | 22,864,492 | +2.8% |
+| lint | 158,697,833 | -0.6% | +0.3% | +0.1% | -0.0% | +0.3% | 159,323,648 | +0.4% |
+| lint one | 4,370,157 | +0.2% | +0.1% | +1.5% | +0.1% | -0.1% | 4,447,269 | +1.8% |
+| long line | 185,515,251 | +0.0% | +0.0% | -0.2% | -0.0% | +0.1% | 185,181,625 | -0.2% |
+| python lint cold | 599,113,948 | +0.2% | -0.0% | -2.9% | +0.0% | +0.2% | 584,500,208 | -2.4% |
+| python lint warm | 41,653,522 | +0.0% | +0.0% | +0.2% | +0.0% | -0.0% | 41,755,808 | +0.2% |
+| python fmt cold | 708,884,576 | +0.1% | -0.0% | -1.1% | +0.0% | +0.1% | 704,117,494 | -0.7% |
+| python fmt warm | 15,844,086 | +0.1% | +0.0% | -0.5% | +0.9% | -0.1% | 15,918,884 | +0.5% |
+| deadcode js | 110,617,815 | -0.6% | -0.0% | -0.1% | +0.0% | -9.4% | 99,564,781 | -10.0% |
+| deadcode python | 112,209,990 | -0.8% | -0.0% | -0.1% | -0.0% | -77.3% | 25,199,781 | -77.5% |
+| audit web | 15,979,571 | +0.1% | +0.0% | +0.1% | +0.0% | -0.0% | 16,019,860 | +0.3% |
+| i18n check | 92,652,831 | -1.0% | -0.0% | -0.1% | -0.0% | -1.0% | 90,793,223 | -2.0% |
+| schema check | 31,327,653 | -3.2% | +0.1% | +0.1% | +0.0% | -9.3% | 27,557,107 | -12.0% |
+| run warm | 45,863,600 | -10.1% | +0.0% | +0.1% | +0.0% | -0.0% | 41,243,192 | -10.1% |
+| plan | 45,754,692 | -10.2% | +0.1% | +0.1% | +0.0% | +0.0% | 41,122,546 | -10.1% |
+| ci import | 58,350,384 | +0.2% | +0.0% | +0.1% | -0.0% | -0.0% | 58,532,262 | +0.3% |
+| doctor | 49,919,667 | -0.1% | +0.0% | +0.5% | -0.0% | +0.4% | 50,331,396 | +0.8% |
+| watch | 368,185,555 | +0.8% | +0.3% | +1.0% | +0.1% | -25.3% | 280,458,704 | -23.8% |
+| binary bytes | 166,347,928 | +0.3% | +1.1% | +6.0% | +0.0% | +1.0% | 180,589,880 | +8.6% |
+
+Where one level needs more than 1% more, the same commands were measured by function with callgrind on the project of `bench.py`, one run for each level:
+
+- `fmt warm`: 65 +1.8% and 71 +1.0% in the count, +0.1% and +0.5% by function. So most of it is variation between two runs, and the rest on 71 is that each file asks for its settings in a way that notices a folder that cannot be listed. 73 +1.1% in the count is +0.6% by function. 72 needs 13.1% less.
+- `loc` on 74: +1.5% in the count, +2.2% by function, and on 73, where the count sees nothing, +1.9%. The extra work is in the comparison of paths and in the search for work among threads: the order in which the files are found changes, and with it the work of sorting. On 74 there is also memory that is cleared for one more structure (50,000 instructions, the same for every project). No loop over the files got longer.
+- `lint one` on 72: +1.5% in the count, 2.2% less by function. It is a run of 4.6 million instructions, and waking threads makes up the difference.
+- `fmt rust` on 71 (+1.5%): not measured by function, so its cause is open.
+- The program is 6.0% larger with 72 (Checkstyle, PMD, ktlint and google-java-format are parts of rasp).
+
+Against `main`, `stack-74` stays below 3% everywhere (`loc` +2.8% is the most) and needs much less for `rasp deadcode`, `rasp schema`, `rasp run` and `watch`.
 
 ## Every test that ever failed
 
-@FAILED@
+"Joined" means that the test failed because two sides met; the repair is in one of the tables above. The names after the colon are the stacks.
+
+| Test | Stack | Why, and what was done |
+| --- | --- | --- |
+| `loc_parity` (6 tests), `swift_parity::fmt_matches_swift_format`, `…_on_every_example` | 69 | tokei and swift-format 6.4.4 were not installed in this container yet. Both are, and the tests pass |
+| `loc_parity::filters_match_tokei` | 68 | joined, see the table of stack-68 |
+| `ruby_fix_keeps_programs::a_new_cop_keeps_the_text_of_a_heredoc`, `ruby_fmt_syntax::layout_never_changes_what_a_ruby_program_reads`, `ruby_missing_plugin::an_option_that_changes_what_rubocop_does_…` | 68 | only in the step of CI with the older RuboCop, which writes heredocs in another way and does not know `--diff`; with the version of CI they passed. land-68 repaired the three tests before it landed |
+| `refused_threads::every_other_command_names_the_threads_it_could_not_start`, `the_linter_for_editors_…` | 65, 74 | joined, see "Tests that were changed" |
+| `cache_honest::formatters::a_config_that_was_there_only_during_the_run_is_forgotten` | 65 | the stand-in for the formatter; repaired in the test |
+| `fmt_stable::later_passes_over_text_on_stdin_are_cached` | 65 | joined |
+| `lint_fix_switches::the_last_of_fix_and_no_fix_counts` | 71 | joined |
+| `shell_parity::lint_fix_leaves_a_here_document_between_backticks` | 71 | joined |
+| `cfamily_lint_parity::a_file_with_a_line_break_in_its_name_…` | 71 | joined, see "Tests that were changed" |
+| `fmt_stuck_file::a_file_that_the_formatter_never_finishes_fails_alone` | 72 | joined, two faults one after the other: the stand-in printed another program, and it did not hand its arguments on |
+| `tool_downloads` (8 tests), `tool_failures::fmt_names_the_formatter_that_could_not_be_installed`, `unprepared_system` (2 tests), `missing_tools::init_does_not_download_what_is_turned_off` | 72 | joined: they used a program that is a part of rasp now |
+| `crash_proof` (2 tests), `memory_limits::what_a_smaller_stack_…`, `refused_threads::a_limit_on_memory_…`, `lint_threads::a_repeated_lint_reads_deep_scripts_on_large_stacks` | 72 | joined |
+| `bin/rasp engine::before::ignore_comments_…`, `engine::tests::every_marker_on_a_line_…`, `tools::lint_cache::tests::findings_under_settings_…` | 72 | joined |
+| `hooks::lint_staged_without_a_config_keeps_running`, `hooks::migrate_reads_or_names_every_lint_staged_config` | 72 | joined |
+| `fmt_java_batches::many_files_are_split_…`, `ruby_project_folder::the_options_file_of_a_project_…`, `signals_heard::every_test_program_that_sends_a_signal_…`, `rasp-rustfmt formatting::an_empty_comment_in_a_chain_may_go` | 72 | joined, see "Tests that were changed" |
+| `bin/rasp fmt::server_tags::before::browser_code_…` | 73 | joined |
+| `honest_lint::a_file_with_a_nul_byte_…`, `honest_lint::php_with_other_bytes_keeps_its_findings` | 73 | joined: 75 and 73 want opposite things for PHP with a NUL byte |
+| `ktlint_internal_error` (2 tests) | 73 | removed, see "Tests that were changed" |
+| `unparsed_rules::a_file_that_a_linter_cannot_parse_…` | 70 | joined |
+| `bin/rasp deadcode::js::blocks::tests::marks_that_never_close_take_little_work`, `deadcode_nesting` (2 tests), `deep_files::translations_are_checked_next_to_deep_scripts`, `fmt_nesting` (2 tests), `hard_inputs::nesting::nested_code_is_linted_on_a_small_main_stack`, `lint_nested_code::deeply_nested_code_…`, `nested_files::deep_settings_are_named_…` | 74 | joined: the limits for depth of 72 and 74 |
+| `deadcode_read_in_full::a_component_never_gets_an_export_in_its_markup`, `odd_folders::java_is_formatted_below_…` | 74 | joined, see "Tests that were changed" |
+| `never_falsely_clean::no_cell_of_the_table_is_falsely_clean`, `faults::a_report_of_pmd_without_files_is_told` | 74 | joined: Checkstyle, PMD and shfmt are parts of rasp |
+| `bin/rasp tools::swift::tests::a_fix_does_not_write_over_an_edit_made_while_rasp_ran` | 74 | joined: the one file that was saved counted as two (2, 0 and not 1, 0) |
+| `rasp-infra terraform_own::an_unused_local_can_be_cut_out_with_its_lines`, `a_local_in_a_linked_file_or_folder_stays` | 75 | a compiled program was taken for a script |
+| `rasp-write linked::unix::a_disk_with_little_room_leaves_the_old_or_the_new_text` | 71 | only as a user that is not root: the test mounts a small disk, and that user has no `sudo` here. As root it passed in the whole run |
+| `hostile_project::the_notes_of_a_command_send_nothing_to_the_terminal` | 74 | joined: the newest `land-72` says "rasp cannot express" where the review of 74 looks for "is not a command". The promise held, no control character reached the terminal. The test looks for the new words |
+| `lint_fix_counts::a_file_with_two_names_counts_for_both` | 74 | a fault of `train-76` alone, see "Tests that were changed" |
+| 60 tests of `lint_…`, `lsp`, `loc_parity`, `mcp_unread` and others in one run, within one second | 65 | the disk of this container was full. They failed at their first write, after a few milliseconds. The run was ended; the renewed level was tested again |
 
 ## What could not be tried
 
-@UNTRIED@
+- Nothing ran on macOS or Windows. Clippy for both targets is clean.
+- `scripts/hostile-run.py` needs Docker, which this container does not have. The script was changed (see the table of faults), so its job in CI has the first word.
+- A run of the whole workspace for `stack-65`, `stack-72` and `stack-73` on the published content. `stack-74`, which holds them, had one.
+- The checks of CI on GitHub for these exact commits: #1068 (`stack-71`, fda3783c7) had 14 green, 28 skipped and no failed check, and was mergeable, when this was written. Nothing opened a pull request for the others.
+- `linked::unix::a_disk_with_little_room_leaves_the_old_or_the_new_text` as a user that is not root (it mounts a disk with `sudo`). As root it passes.
+- The tests that take a permission away ran as a user that is not root, on 65, 71, 73 and 74. Not on 72.
+
+## Left behind
+
+- `wip-joined`: the brief asks for its deletion at the end. #1073 was opened for it meanwhile, and deleting the branch would close that pull request, so it stays. Its content is the one of `joined`.
+- `wip-joined-65` (9bda459af): an extra branch of this work with an old state of level 65. Nothing needs it. Deleting it was refused (HTTP 403), so someone with that right has to do it.
+- `WRAP-UP.md` was pushed to `wip-joined` and to branches of batches. It asks for a clean end of the work, because the project is being paused. It is in no stack.
+
+FIX READY 6dbf4e0f0b24628d45cf6fffe0467210f7868744
