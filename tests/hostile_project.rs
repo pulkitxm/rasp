@@ -675,7 +675,7 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
     ] {
         outputs.push((args.join(" "), project.rasp(args)));
     }
-    let mut on_github = project.command(&["check", "."]);
+    let mut on_github = project.command(&["check", &format!("g{title}.py")]);
     let output = on_github.env("GITHUB_ACTIONS", "true").output().unwrap();
     outputs.push(("check on GitHub".to_owned(), output));
     for (about, output) in outputs {

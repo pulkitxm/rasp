@@ -2821,7 +2821,7 @@ impl External {
             let said = first_line(&format!("{failure:#}"));
             let said = crate::style::visible(&said);
             if is_only_a_warning(failure) {
-                writeln!(err, "warning: {said}")?;
+                writeln!(err, "warning: {}", visible_but_colored(&said))?;
                 continue;
             }
             let named = failure.is::<tools::FileFailure>()
@@ -2833,9 +2833,14 @@ impl External {
                 || tools::is_refused_fix(failure)
                 || said.starts_with(linter.tool());
             if named {
-                writeln!(err, "rasp: {said}")?;
+                writeln!(err, "rasp: {}", visible_but_colored(&said))?;
             } else {
-                writeln!(err, "rasp: {}: {said}", linter.runner())?;
+                writeln!(
+                    err,
+                    "rasp: {}: {}",
+                    linter.runner(),
+                    visible_but_colored(&said)
+                )?;
             }
         }
         if self
