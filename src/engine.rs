@@ -1197,6 +1197,12 @@ impl<'a> Scope<'a> {
     }
 }
 
+pub(crate) fn is_special(entry: &rasp_grep::ignore::DirEntry) -> bool {
+    let is_special = |kind: std::fs::FileType| !kind.is_dir() && !is_regular_file(kind);
+    entry.file_type().is_some_and(is_special)
+        && std::fs::metadata(entry.path()).is_ok_and(|about| is_special(about.file_type()))
+}
+
 #[expect(
     clippy::filetype_is_file,
     reason = "only regular files are read so FIFOs and sockets never block the walk"
@@ -2578,7 +2584,7 @@ impl FilePlan<'_> {
 }
 
 fn not_text(rel: &str) -> &'static str {
-    if crate::fmt::Kind::detect(rel).is_some() {
+    if crate::fmt::Kind::detect(rel).is_some() || Lang::detect(rel) != Lang::Text {
         "contains a NUL byte"
     } else {
         "binary"

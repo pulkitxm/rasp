@@ -442,8 +442,14 @@ fn static_pass(
         .collect();
     for (index, site) in found.sites.iter().enumerate() {
         if let Kindred::Folder(folder) = &site.place {
-            let (pages, diagnostics) =
+            let (pages, diagnostics, unread) =
                 static_audit::audit_dir(&folder.dir, &folder.mount, root, config)?;
+            report.failed.extend(unread.into_iter().map(|page| Failure {
+                url: page.clone(),
+                message: format!("{page} is not a file that rasp can read"),
+                target: page,
+                form_factor: None,
+            }));
             report.static_pages += pages;
             all.extend(diagnostics);
             continue;

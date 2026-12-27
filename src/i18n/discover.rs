@@ -345,8 +345,9 @@ fn walk(root: &Path, excluded: &globset::GlobSet) -> Vec<(PathBuf, String)> {
             !(entry.file_type().is_some_and(|t| t.is_dir())
                 && SKIPPED_DIRS.contains(&name.as_ref()))
         });
-    let found =
-        crate::survey::files_below(&walk, |entry| entry.file_name() != super::split::ORDER_FILE);
+    let found = crate::survey::files_below(&walk, |entry| {
+        entry.file_name() != super::split::ORDER_FILE && !crate::engine::is_special(entry)
+    });
     let mut out: Vec<(PathBuf, String)> = found
         .into_iter()
         .filter_map(|path| {
