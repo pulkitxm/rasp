@@ -12,12 +12,19 @@ enum Item<'s> {
     Text(Cow<'s, str>),
 }
 
+#[derive(Debug)]
+struct Comment {
+    place: usize,
+    text: String,
+    start: u32,
+}
+
 #[derive(Debug, Default)]
 struct Outline<'s> {
     header: String,
     imports: Vec<String>,
     items: Vec<Item<'s>>,
-    comments: Vec<(usize, String)>,
+    comments: Vec<Comment>,
 }
 
 struct Reader<'s, 'l> {
@@ -63,21 +70,25 @@ impl<'s, 'l> Reader<'s, 'l> {
 
     fn take_comments(&mut self, end: u32) {
         let lexed = self.lexed;
+        let mut is_markdown = false;
         while let Some(comment) = lexed.comments.get(self.next_comment)
             && comment.start < end
         {
             self.next_comment += 1;
-            let text = words(&self.source[comment.start as usize..comment.end as usize]);
+            let text = &self.source[comment.start as usize..comment.end as usize];
+            is_markdown = text.starts_with("///") || (is_markdown && text.starts_with("//"));
+            let text = words(text, is_markdown);
             if comment.start < self.header_end {
                 self.outline.header.push_str(&text);
                 continue;
             }
             let place = self.outline.items.len();
             match self.outline.comments.last_mut() {
-                Some((known, all)) if *known == place => all.extend(text.split(' ')),
+                Some(known) if known.place == place => known.text.extend(text.split(' ')),
                 _ => {
                     let text: String = text.split(' ').collect();
-                    self.outline.comments.push((place, text));
+                    let start = comment.start;
+                    self.outline.comments.push(Comment { place, text, start });
                 }
             }
         }
@@ -89,7 +100,9 @@ impl<'s, 'l> Reader<'s, 'l> {
             self.item();
         }
         self.take_comments(u32::MAX);
-        self.outline.comments.retain(|(_, text)| !text.is_empty());
+        self.outline
+            .comments
+            .retain(|comment| !comment.text.is_empty());
         self.outline
     }
 
@@ -253,7 +266,7 @@ fn header_end(lexed: &Lexed) -> u32 {
 
 fn same_header(old: &str, new: &str) -> bool {
     old.split(' ').eq(new.split(' '))
-        || old.replace(' ', "") == new.replace(' ', "")
+        || closes_fences(&old.replace(' ', ""), &new.replace(' ', ""))
         || sorted_words(old) == sorted_words(new)
 }
 
@@ -263,11 +276,10 @@ fn sorted_words(text: &str) -> Vec<&str> {
     words
 }
 
-fn words(comment: &str) -> String {
+fn words(comment: &str, is_markdown: bool) -> String {
     let mut out = String::with_capacity(comment.len());
     let mut rest = comment;
-    let is_markdown = comment.starts_with("///");
-    let is_doc = comment.starts_with("/**");
+    let is_doc = is_markdown || comment.starts_with("/**");
     while let Some(c) = rest.chars().next() {
         if let Some(end) = tag_end(rest, &LAYOUT_TAGS) {
             out.push(' ');
@@ -289,25 +301,38 @@ fn words(comment: &str) -> String {
     out
 }
 
-fn same_comments(old: &[(usize, String)], new: &[(usize, String)]) -> bool {
-    old.len() == new.len()
-        && old.iter().zip(new).all(|((old_place, old), (place, new))| {
-            old_place == place && (old == new || closes_a_fence(old, new))
-        })
+fn changed_comment(old: &[Comment], new: &[Comment]) -> Option<u32> {
+    let is_same = |(old, new): &(&Comment, &Comment)| {
+        old.place == new.place && (old.text == new.text || closes_fences(&old.text, &new.text))
+    };
+    let same = old.iter().zip(new).take_while(is_same).count();
+    if same == old.len() && same == new.len() {
+        return None;
+    }
+    let first = old.get(same).or(old.last());
+    Some(first.map_or(0, |comment| comment.start))
 }
 
-fn closes_a_fence(old: &str, new: &str) -> bool {
-    let same = old.bytes().zip(new.bytes());
-    let same = same.take_while(|(old, new)| old == new).count();
-    let Some((end, rest)) = old.get(same..).zip(new.get(same..)) else {
-        return false;
-    };
-    let Some(added) = rest.strip_suffix(end) else {
-        return false;
-    };
-    added.len() >= 3
-        && (added.bytes().all(|byte| byte == b'`') || added.bytes().all(|byte| byte == b'~'))
-        && old.contains(added)
+fn closes_fences(old: &str, new: &str) -> bool {
+    let (mut left, mut rest) = (old, new);
+    loop {
+        let same = left.bytes().zip(rest.bytes());
+        let same = same.take_while(|(old, new)| old == new).count();
+        let Some((next, after)) = left.get(same..).zip(rest.get(same..)) else {
+            return false;
+        };
+        (left, rest) = (next, after);
+        if rest.is_empty() {
+            return left.is_empty();
+        }
+        let fence = rest.chars().next().filter(|mark| matches!(mark, '`' | '~'));
+        let count = fence.map_or(0, |mark| rest.len() - rest.trim_start_matches(mark).len());
+        let (added, after) = rest.split_at(count);
+        if count < 3 || !old.contains(&added[..3]) {
+            return false;
+        }
+        rest = after;
+    }
 }
 
 fn tag_end(text: &str, names: &[&str]) -> Option<usize> {
@@ -325,16 +350,19 @@ pub fn same_meaning(before: &str, after: &str) -> Result<(), SyntaxError> {
     let (old, new) = (lex(before)?, lex(after)?);
     let (old, new) = (outline(before, &old), outline(after, &new));
     let is_known = |name: &String| old.imports.contains(name);
-    let problem = if old.items != new.items || !new.imports.iter().all(is_known) {
-        "formatting would change the code, so the file is left as it is"
-    } else if !same_comments(&old.comments, &new.comments) || !same_header(&old.header, &new.header)
-    {
-        "formatting would change a comment, so the file is left as it is"
+    const COMMENT: &str = "formatting would change a comment, so the file is left as it is";
+    let (offset, problem) = if old.items != new.items || !new.imports.iter().all(is_known) {
+        let problem = "formatting would change the code, so the file is left as it is";
+        (0, problem)
+    } else if let Some(start) = changed_comment(&old.comments, &new.comments) {
+        (start, COMMENT)
+    } else if !same_header(&old.header, &new.header) {
+        (0, COMMENT)
     } else {
         return Ok(());
     };
     Err(SyntaxError {
-        offset: 0,
+        offset,
         message: problem.to_owned(),
     })
 }
@@ -345,6 +373,15 @@ mod tests {
 
     fn body(code: &str) -> String {
         format!("class A {{\n  void f() {{\n    {code}\n  }}\n}}\n")
+    }
+
+    #[test]
+    fn a_changed_comment_is_named_by_its_place() {
+        let before = "class C {}\n// a\nclass D {}\n// b\nclass E {}\n";
+        let error = same_meaning(before, &before.replace("// b", "// c")).unwrap_err();
+        assert_eq!(error.offset as usize, before.find("// b").unwrap());
+        let error = same_meaning(before, &before.replace("// b\n", "")).unwrap_err();
+        assert_eq!(error.offset as usize, before.find("// b").unwrap());
     }
 
     #[test]
@@ -417,6 +454,19 @@ mod tests {
             (
                 "/** a<BR>b<br/> */ class C {}",
                 "/** a<br>\n * b<br> */ class C {}",
+            ),
+            ("/// a<BR>b\nclass C {}", "/// a<br>\n/// b\nclass C {}"),
+            (
+                "import a.B;\n\n/// ```\n/// a\nclass C { B b; }",
+                "import a.B;\n\n/// ```\n/// a\n/// ```\nclass C { B b; }",
+            ),
+            (
+                "class C { void f() {\n/// a > b > c\ng(); } }",
+                "class C { void f() {\n/// a > b\n// > c\ng(); } }",
+            ),
+            (
+                "/// - a\n///   ```\n///   b\n/// ```\n/// c\nclass C {}",
+                "/// - a\n///\n///   ```\n///   b\n///   ```\n///\n/// ```\n/// c\n/// ```\nclass C {}",
             ),
         ] {
             let result = same_meaning(before, after);

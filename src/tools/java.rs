@@ -41,9 +41,18 @@ pub(crate) enum Style {
     Aosp,
 }
 
+#[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Retired {
+    Native,
+    Jvm,
+}
+
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct JavaFormat {
+    #[schemars(extend("deprecated" = true))]
+    runtime: Option<Retired>,
     style: Option<Style>,
     sort_imports: Option<bool>,
     remove_unused_imports: Option<bool>,
@@ -357,6 +366,9 @@ pub(crate) fn format_identity(
 }
 
 fn steps(path: &Path, options: &JavaFormat) -> Result<Steps> {
+    if options.runtime.is_some() {
+        super::infra::note(NO_RUNTIME.to_owned());
+    }
     let build = super::project_formatter::java_steps(
         path,
         options.style.is_some(),
@@ -638,7 +650,7 @@ fn choose(root: &Path, engine: Engine, prepared: &Prepared) -> Choice {
     let lacks = |missing: Vec<String>| super::java_rules::lacks(&missing);
     let rules = match (engine, prepared.config.as_str()) {
         (Engine::Checkstyle, GOOGLE) => {
-            let read = |name: &str| rasp_write::read_to_string(&root.join(name)).ok();
+            let read = |name: &str| rasp_write::read_to_string(&root.join(name));
             let [plain, xpath] = GOOGLE_SUPPRESSIONS;
             sets_for(prepared, "org.checkstyle.google.")
                 .map_or(Ok(()), Err)
@@ -697,7 +709,10 @@ fn checkstyle_rules(
         let places = checkstyle_config::places(root, folder, &name);
         places.into_iter().find(|place| place.is_file())
     };
-    let read = |name: &str| rasp_write::read_to_string(&place(name)?).ok();
+    let read = |name: &str| {
+        let place = place(name).ok_or(std::io::ErrorKind::NotFound)?;
+        rasp_write::read_to_string(&place)
+    };
     if prepared.config == SUN {
         let rules = checkstyle::project::Module::sun();
         return Ok((
@@ -1024,6 +1039,7 @@ fn without_closed<'a>(
     })
 }
 
+const NO_RUNTIME: &str = "`runtime` in `[fmt.java]` no longer does anything, because rasp formats Java itself; remove it";
 const LARGE_FILE: usize = 128 * 1024;
 
 fn is_large(path: &Path) -> bool {
@@ -1885,12 +1901,8 @@ fn run_pmd(
     rules: &PmdRules<'_>,
     level: Level,
 ) -> Result<PmdReport> {
-    let lib = rules
-        .tool
-        .binary()?
-        .parent()
-        .context("pmd has no install directory")?
-        .join("lib");
+    let lib = super::java_inputs::library(&rules.tool.binary()?)
+        .context("pmd has no install directory")?;
     let separator = if cfg!(windows) { ";" } else { ":" };
     let classpath = format!("{}{separator}{}", lib.join("*").display(), lib.display());
     let mut args = vec![
@@ -2052,6 +2064,10 @@ mod tests {
         let config = crate::config::Config::parse("", Path::new("rasp.toml")).unwrap();
         for options in [&JavaFormat::default(), &empty, &config.fmt.java] {
             assert_eq!(options.over(Steps::default()).options(), all);
+        }
+        for runtime in ["native", "jvm"] {
+            let old: JavaFormat = toml::from_str(&format!("runtime = \"{runtime}\"")).unwrap();
+            assert_eq!(old.over(Steps::default()), Steps::default());
         }
         let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
         let expected = rasp_java::Options {

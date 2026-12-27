@@ -123,7 +123,7 @@ fn sets_up_detekt(build: &Path) -> bool {
     if name.is_none_or(is_a_setting) {
         return false;
     }
-    rasp_write::read_to_string(build).is_ok_and(|text| {
+    super::build_scripts::text_of(build).is_ok_and(|text| {
         if !text.contains("detekt") {
             return false;
         }

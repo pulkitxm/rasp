@@ -146,6 +146,12 @@ pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
     }
 }
 
+static TOO_DEEP: std::sync::OnceLock<fn(&str) -> bool> = std::sync::OnceLock::new();
+
+pub fn refuse_standard_input(is_too_deep: fn(&str) -> bool) {
+    _ = TOO_DEEP.set(is_too_deep);
+}
+
 pub fn set_up(args: &Args) -> Result<()> {
     static DONE: AtomicBool = AtomicBool::new(false);
     // Set color before so all outputs are properly colored
@@ -526,10 +532,16 @@ fn check_with(
             {
                 diagnostics::mark_unread();
                 if is_unreported && config_arguments.log_level > LogLevel::Silent {
+                    let range = span.as_ref().and_then(ruff_db::diagnostic::Span::range);
+                    let place = file
+                        .zip(range)
+                        .filter(|_| !name.ends_with(".ipynb"))
+                        .map(|(file, range)| file.to_source_code().line_column(range.start()))
+                        .map(|start| format!(":{}:{}", start.line, start.column));
                     writeln!(
                         rasp_write::stderr().lock(),
-                        "error: Failed to lint {}: {}",
-                        name,
+                        "error: Failed to lint {name}{}: {}",
+                        place.unwrap_or_default(),
                         diagnostic.concise_message()
                     )?;
                 }

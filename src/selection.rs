@@ -38,7 +38,11 @@ pub(crate) fn leave_pointers_out(root: &Path, selected: &mut HashSet<PathBuf>) {
     });
     pointers.sort();
     for note in crate::keep::summary("skipped", &pointers) {
-        drop(writeln!(rasp_write::stderr().lock(), "warning: {note}"));
+        drop(writeln!(
+            rasp_write::stderr().lock(),
+            "warning: {}",
+            crate::style::visible_lines(&note)
+        ));
     }
 }
 

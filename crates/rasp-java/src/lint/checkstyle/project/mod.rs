@@ -5,7 +5,7 @@ mod modules;
 mod options;
 #[cfg(test)]
 mod origin;
-mod pattern;
+pub(crate) mod pattern;
 mod source;
 mod sun;
 mod suppressions;
@@ -14,8 +14,8 @@ mod xpath;
 
 use super::super::File;
 use crate::token::SyntaxError;
-pub use filters::Files;
 use filters::{Active, Filter, Subject};
+pub use filters::{Files, no_files};
 pub use known::Known;
 use modules::{GROUPS, Reader};
 pub use options::Options;
@@ -78,6 +78,89 @@ impl Rule {
         }
     }
 }
+
+const SEVERAL_TEXTS: &[&str] = &[
+    "AbstractClassName",
+    "AnnotationLocation",
+    "AnnotationUseStyle",
+    "AtclauseOrder",
+    "AvoidModuleImport",
+    "AvoidStarImport",
+    "CommentsIndentation",
+    "ConstructorsDeclarationGrouping",
+    "CustomImportOrder",
+    "DeclarationOrder",
+    "DefaultComesLast",
+    "DescendantToken",
+    "EmptyBlock",
+    "EmptyForInitializerPad",
+    "EmptyForIteratorPad",
+    "EmptyLineSeparator",
+    "EqualsAvoidNull",
+    "EqualsHashCode",
+    "FallThrough",
+    "FileTabCharacter",
+    "GenericWhitespace",
+    "Header",
+    "ImportControl",
+    "ImportOrder",
+    "Indentation",
+    "JavaNCSS",
+    "JavadocBlockTagLocation",
+    "JavadocContentLocation",
+    "JavadocLeadingAsteriskAlign",
+    "JavadocMethod",
+    "JavadocMissingLeadingAsterisk",
+    "JavadocMissingWhitespaceAfterAsterisk",
+    "JavadocPackage",
+    "JavadocParagraph",
+    "JavadocRegexp",
+    "JavadocTagContinuationIndentation",
+    "JavadocType",
+    "LeftCurly",
+    "LineEnding",
+    "MethodCount",
+    "MethodName",
+    "MethodParamPad",
+    "MissingDeprecated",
+    "MissingJavadocType",
+    "MissingOverride",
+    "ModifierOrder",
+    "ModuleDirectiveOrder",
+    "MultiFileRegexpHeader",
+    "MultipleVariableDeclarations",
+    "NewlineAtEndOfFile",
+    "NonEmptyAtclauseDescription",
+    "OperatorWrap",
+    "OrderedProperties",
+    "OverloadMethodsDeclarationOrder",
+    "PackageDeclaration",
+    "ParenPad",
+    "RedundantImport",
+    "Regexp",
+    "RegexpHeader",
+    "RegexpMultiline",
+    "RegexpOnFilename",
+    "RegexpSingleline",
+    "RegexpSinglelineJava",
+    "RequireEmptyLineBeforeBlockTagGroup",
+    "RequireThis",
+    "ReturnCount",
+    "RightCurly",
+    "SeparatorWrap",
+    "SingleLineJavadoc",
+    "SummaryJavadoc",
+    "Translation",
+    "TypecastParenPad",
+    "UniqueProperties",
+    "UnnecessaryParentheses",
+    "UnusedImports",
+    "UnusedLocalVariable",
+    "VariableDeclarationUsageDistance",
+    "WhitespaceAfter",
+    "WhitespaceAround",
+    "WriteTag",
+];
 
 pub struct Config {
     rules: Vec<Rule>,
@@ -144,7 +227,7 @@ fn builder(name: &str) -> Option<Build> {
 
 impl Config {
     pub fn new(root: &Module) -> Result<Self, Vec<String>> {
-        Self::with_files(root, &|_| None)
+        Self::with_files(root, &no_files)
     }
 
     pub fn with_files(root: &Module, files: Files<'_>) -> Result<Self, Vec<String>> {
@@ -282,7 +365,11 @@ impl Config {
             && shared.reads_java
         {
             let message = match module.messages.as_slice() {
-                [message] if !message.contains('{') => Some(unquoted(message)),
+                [message]
+                    if !message.contains('{') && !SEVERAL_TEXTS.contains(&short_name(name)) =>
+                {
+                    Some(unquoted(message))
+                }
                 _ => None,
             };
             self.rules.push(Rule {
@@ -356,10 +443,7 @@ impl Config {
             self.run(&file, is_first, &mut all)?;
         }
         if pattern::gave_up() {
-            return Err(SyntaxError {
-                offset: 0,
-                message: "a pattern of the configuration takes too long on this file".to_owned(),
-            });
+            return Err(pattern::too_slow());
         }
         all.sort_by(|a, b| (a.line, a.column, &a.rule).cmp(&(b.line, b.column, &b.rule)));
         all.dedup();
