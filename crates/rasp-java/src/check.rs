@@ -263,7 +263,7 @@ fn header_end(lexed: &Lexed) -> u32 {
 
 fn same_header(old: &str, new: &str) -> bool {
     old.split(' ').eq(new.split(' '))
-        || old.replace(' ', "") == new.replace(' ', "")
+        || closes_fences(&old.replace(' ', ""), &new.replace(' ', ""))
         || sorted_words(old) == sorted_words(new)
 }
 
@@ -301,7 +301,7 @@ fn words(comment: &str) -> String {
 
 fn changed_comment(old: &[Comment], new: &[Comment]) -> Option<u32> {
     let is_same = |(old, new): &(&Comment, &Comment)| {
-        old.place == new.place && (old.text == new.text || closes_a_fence(&old.text, &new.text))
+        old.place == new.place && (old.text == new.text || closes_fences(&old.text, &new.text))
     };
     let same = old.iter().zip(new).take_while(is_same).count();
     if same == old.len() && same == new.len() {
@@ -311,18 +311,26 @@ fn changed_comment(old: &[Comment], new: &[Comment]) -> Option<u32> {
     Some(first.map_or(0, |comment| comment.start))
 }
 
-fn closes_a_fence(old: &str, new: &str) -> bool {
-    let same = old.bytes().zip(new.bytes());
-    let same = same.take_while(|(old, new)| old == new).count();
-    let Some((end, rest)) = old.get(same..).zip(new.get(same..)) else {
-        return false;
-    };
-    let Some(added) = rest.strip_suffix(end) else {
-        return false;
-    };
-    added.len() >= 3
-        && (added.bytes().all(|byte| byte == b'`') || added.bytes().all(|byte| byte == b'~'))
-        && old.contains(added)
+fn closes_fences(old: &str, new: &str) -> bool {
+    let (mut left, mut rest) = (old, new);
+    loop {
+        let same = left.bytes().zip(rest.bytes());
+        let same = same.take_while(|(old, new)| old == new).count();
+        let Some((next, after)) = left.get(same..).zip(rest.get(same..)) else {
+            return false;
+        };
+        (left, rest) = (next, after);
+        if rest.is_empty() {
+            return left.is_empty();
+        }
+        let fence = rest.chars().next().filter(|mark| matches!(mark, '`' | '~'));
+        let count = fence.map_or(0, |mark| rest.len() - rest.trim_start_matches(mark).len());
+        let (added, after) = rest.split_at(count);
+        if count < 3 || !old.contains(added) {
+            return false;
+        }
+        rest = after;
+    }
 }
 
 fn tag_end(text: &str, names: &[&str]) -> Option<usize> {
@@ -446,6 +454,10 @@ mod tests {
                 "/** a<br>\n * b<br> */ class C {}",
             ),
             ("/// a<BR>b\nclass C {}", "/// a<br>\n/// b\nclass C {}"),
+            (
+                "/// - a\n///   ```\n///   b\n/// ```\n/// c\nclass C {}",
+                "/// - a\n///\n///   ```\n///   b\n///   ```\n///\n/// ```\n/// c\n/// ```\nclass C {}",
+            ),
         ] {
             let result = same_meaning(before, after);
             assert!(result.is_ok(), "{before}: {result:?}");
