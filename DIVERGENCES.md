@@ -2565,6 +2565,19 @@ restart() if (  # after a change
 
 With `docstring-code-format`, ruff 0.17.7 measures the code in a docstring that is indented with tabs before it turns the tabs into spaces. A line that is then too long is only wrapped by the next `ruff format`. rasp repeats the run for such a file and writes the text that further runs of ruff do not change.
 
+## Python: comments, parentheses and `# fmt: off` settle in one run
+
+`ruff format --no-cache` 0.17.7 changes some of its own output in the next run. That happens with a comment inside an expression, with two parentheses around the value of a `with` or around a string of several lines, and with `# fmt: off`.
+
+```text
+with ((a, b)):
+    pass
+```
+
+The first run of ruff prints `with (a, b):`, the second prints `with a, b:`. Python reads both as two context managers instead of one tuple, which cannot be one and fails when it runs. rasp repeats the run for a script or a notebook that holds one of these and writes the text that further runs of ruff do not change.
+
+Around an empty stretch between `# fmt: off` and `# fmt: on`, ruff adds two more blank lines in every run and never stops. rasp names such a file, exits with 2 and changes nothing.
+
 ## Python: no dependency findings when the dependencies are dynamic
 
 `dynamic = ["dependencies"]` leaves the list to the build backend, for example

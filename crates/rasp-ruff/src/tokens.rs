@@ -1,4 +1,5 @@
 use ruff_python_ast::token::{Token, TokenKind};
+use ruff_text_size::Ranged as _;
 
 const SAFE_TO_PARSE: usize = 3000;
 const SAFE_LENGTH: usize = 1 << 20;
@@ -63,11 +64,65 @@ pub(crate) fn may_break(text: &str, tokens: &[Token]) -> bool {
         })
 }
 
+pub(crate) fn may_move(text: &str, tokens: &[Token]) -> bool {
+    let mut before = TokenKind::Newline;
+    let mut last = TokenKind::Newline;
+    let mut is_commented = false;
+    let mut is_target = false;
+    for token in tokens {
+        let kind = token.kind();
+        let written = || text.get(token.range().to_std_range()).unwrap_or_default();
+        match kind {
+            TokenKind::Comment => {
+                if ["fmt:", "yapf:"]
+                    .iter()
+                    .any(|mark| written().contains(mark))
+                {
+                    return true;
+                }
+                if is_target {
+                    return true;
+                }
+                is_commented = true;
+                continue;
+            }
+            TokenKind::NonLogicalNewline => continue,
+            TokenKind::For => is_target = true,
+            TokenKind::In => is_target = false,
+            TokenKind::Lpar if (before, last) == (TokenKind::With, TokenKind::Lpar) => return true,
+            TokenKind::String | TokenKind::FStringStart | TokenKind::TStringStart
+                if (before, last) == (TokenKind::Lpar, TokenKind::Lpar)
+                    && ["\"\"\"", "'''"]
+                        .iter()
+                        .any(|quotes| written().contains(quotes)) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+        if std::mem::take(&mut is_commented) && splits(last, kind) {
+            return true;
+        }
+        before = std::mem::replace(&mut last, kind);
+    }
+    false
+}
+
+const fn splits(before: TokenKind, after: TokenKind) -> bool {
+    match before {
+        TokenKind::Newline | TokenKind::Indent | TokenKind::Dedent | TokenKind::Comma => false,
+        TokenKind::Lpar | TokenKind::Lsqb | TokenKind::Lbrace => {
+            matches!(after, TokenKind::Rpar | TokenKind::Rsqb | TokenKind::Rbrace)
+        }
+        _ => !matches!(after, TokenKind::Newline | TokenKind::EndOfFile),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ruff_python_parser::parse_module;
 
-    use super::{is_shallow, may_break, may_nest_deeply};
+    use super::{is_shallow, may_break, may_move, may_nest_deeply};
 
     #[test]
     fn deep_text_is_scanned_before_it_is_parsed() {
@@ -116,6 +171,33 @@ mod tests {
             "(x := 1)\n",
         ] {
             assert!(breaks(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_odd_places_can_take_a_second_run() {
+        let moves = |text: &str| may_move(text, parse_module(text).unwrap().tokens());
+        for text in [
+            "# a\nx = 1  # b\n# c\nif x:  # d\n    # e\n    y = 2\n# f\nz = 3\n# g\n",
+            "x = [  # a\n    1,  # b\n    # c\n    2,\n    # d\n]\n",
+            "x = f((a, b), ('c', 1))\n",
+            "with (a, b):\n    pass\n",
+        ] {
+            assert!(!moves(text), "{text}");
+        }
+        for text in [
+            "x = (1  # a\n    + 2)\n",
+            "x = [1  # a\n]\n",
+            "x = (\n    # a\n)\n",
+            "x = [a for a in # b\n    (c)]\n",
+            "x = [a for a,\n# b\nc in d]\n",
+            "with ((a, b)):\n    pass\n",
+            "# fmt: off\nx = 1\n",
+            "x = 1 # fmt: skip\n",
+            "x = f((\n'''a\n'''))\n",
+            "x = f((f'''a\n'''))\n",
+        ] {
+            assert!(moves(text), "{text}");
         }
     }
 }
