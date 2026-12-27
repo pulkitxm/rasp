@@ -6,11 +6,12 @@ Not finished: the checks below that are marked as open still run.
 
 | Part | Commit | How |
 | --- | --- | --- |
-| `train-70` | 5a71b6a7d | the base, on `main` 9266c924f |
+| `train-70` | 5a71b6a7d, 3eff85b4d | the base; merged again when it moved |
+| `main` | 4678f0d3a | `train-70` landed as #1051 with exactly the files of 3eff85b4d, so `main` is merged without a change of any file |
 | `level-71` | 01b1f63ff | merged; holds land-65, land-70 and land-71 as the session joined put them together |
-| `wip-land-65` | 02cf89da0 | merged; `land-65` does not exist |
-| `review-71-fixes` | 223300c07 of `wip-review-71-fixes` | merged; the last commit is only its report |
-| `review-65-fixes` | aa26be767 | merged |
+| `wip-land-65` | 8cf91cc83 | merged; `land-65` does not exist |
+| `review-71-fixes` | 6b25d6256 | merged; `wip-review-71-fixes` 3aee174cf has only its report beyond that |
+| `review-65-fixes` | aa26be767, 0cd801c6e | merged; the second is the same line of commits, rebased by the reviewer on the newer `wip-land-65`, and brought no change |
 
 `train-70` is one commit on `main`, so git knew nothing of the commits of land-70 that `level-71` holds as well. For the merge the files of `wip-reviewed-70` (the same files, with their history) were given to git as the origin of `train-70`, only in this clone. That made 15 files with conflicts out of 34. The history that is pushed is not changed.
 
@@ -28,11 +29,11 @@ Not finished: the checks below that are marked as open still run.
 | Keep the code where a correction of rubocop-sorbet does not run | 7d234aa99 | cases in the same two files |
 | End the reading of a deep signature in a comment and of a block in a block | 08842e76a | `a_type_without_an_end_or_with_a_block_in_a_block_is_no_signature`, `a_block_of_an_asserted_value_stays_with_its_call`, `a_signature_stays_in_its_branch` in `crates/rasp-ruby/tests/sorbet_safety.rs` |
 | Leave out a correction that changes the text of a heredoc | 11baaff6b, 4e7b916f8, fef3d4f17 | cases in `keep_code.txt` and `keep_code_corrected.txt` |
-| See the names that a regular expression sets as local variables | beb06e05a | cases in the same two files |
+| See the names that a regular expression sets as local variables | beb06e05a, 6b25d6256 | cases in the same two files |
 | Find the here-documents of a line without going through those of the file | 1f66060e9 | none of its own: the result is the same, only the time differs |
 | Match a text against a regular expression in the generated Ruby programs | 65644d222 | `scripts/ruby-behavior.py` itself |
 | Read a script with lone carriage returns as lines | 1af6ba812a12760a842622fde9f01e6c7f205c90 | `lines_that_end_with_a_carriage_return_add_no_text_to_a_page` in `src/fmt/tests.rs` |
-| Say which corrections of a heredoc are left out | 17eacce1f | documentation only |
+| Say which corrections of a heredoc are left out, and that the first generated programs held no match | 17eacce1f, 025c63b6f | documentation only |
 
 ### review-65-fixes
 
@@ -41,7 +42,7 @@ Not finished: the checks below that are marked as open still run.
 | Leave C and Swift files alone while their ignore list cannot be read | b0f9e2784 | two more cases in `tests/unreadable_configs.rs` |
 | Change no file while an ignore file that may list it cannot be read | 88941f0eb | `a_file_is_not_changed_while_a_list_that_may_name_it_cannot_be_read` in `tests/unreadable_configs.rs` |
 | Merge translations below an ignore file with a line that is no pattern | 16a1ed6cb | `translations_are_merged_below_a_list_with_a_line_that_is_no_pattern` in `tests/honest_files.rs` |
-| Find how many threads fit without trying every number | 88294eea3 | see "Without a test" |
+| Find how many threads fit without trying every number | 88294eea3 | `fewer_threads_start_where_not_all_of_them_fit` in `crates/rasp-write/src/address_space.rs`, with a limit of `usize::MAX` threads |
 | Leave SQL files alone while a list that may name them cannot be read | 9be330f9f | `a_query_is_not_changed_while_a_list_that_may_name_it_cannot_be_read`, `nothing_is_changed_while_the_config_of_git_cannot_be_read` in `tests/unreadable_configs.rs` |
 | Promise no change from the cache while a list cannot be read | 76178732e | `a_kept_result_does_not_promise_a_change_while_a_list_cannot_be_read` in `tests/unreadable_configs.rs` |
 | Test refused threads with the same answers in CI and in GitHub Actions | 45aeaab3c, 40010c5e3 | `tests/refused_threads.rs` |
@@ -58,6 +59,8 @@ Not finished: the checks below that are marked as open still run.
 | Watch files behind links, above packages and around steps while a task runs | 211a944d5, in `level-71` already | four tests in `tests/cache_honest/pipelines.rs` and `tests/ci_import.rs` |
 | End a thread before its handle goes when its answer has come | 1482d3f39, in `level-71` already | `an_answer_comes_once_its_thread_has_ended` in `src/fmt/mdx.rs` |
 | Tell the memory tests where the temporary folder is | b969f8c6e, in `level-71` already | `tests/whole_run_memory.rs` |
+| Write no newer PHP while the manifest of the project cannot be read | fc943bf4e | `no_fix_needs_a_newer_php_while_the_manifest_cannot_be_read` in `tests/php_fix_keeps_meaning.rs`; the code was here already, in the same words |
+| Name a `tsconfig` that another one extends and that cannot be read | fc943bf4e | the cases `base.json` and `.github/actions/a/action.yml` in `tests/unreadable_configs.rs` |
 | The reads of `src/ci/import`, `src/hooks/install.rs`, `src/tools/golang.rs` and `src/tools/rubocop/code.rs` that wait for a free file and name what cannot be read | in the merge c31b35771, **not** in `level-71` | see "Faults that the merges brought" |
 
 ## Conflicts, and how both sides stay in force
@@ -86,8 +89,9 @@ Not finished: the checks below that are marked as open still run.
 - From the same commit: an input of a task in a closed folder was passed over, so the task stayed cached whatever happened to that file; and an output folder that cannot be listed was kept as if it held nothing. Both are named now and nothing is kept. They had no test. New: `an_input_in_a_closed_folder_is_named_and_nothing_is_kept` and `an_output_folder_that_cannot_be_listed_is_named_and_nothing_is_kept` in `tests/pipeline_inputs.rs`.
 - `src/deadcode/js/named.rs` of train-70 read files with `std::fs::read`, which fails at once when no file is free; it uses `rasp_write::read` now, as every other place of level-71.
 - `tests/honest_options.rs` merged without a conflict and did not compile: git had written half a conflict into it. It is the file of train-70, which holds all that level-71 has.
+- `rasp audit web --static-only` ended with 2 when a folder that `[audit.web.static] exclude` leaves out was closed. The audit itself (train-70) passes over it, but the search for pages (land-65) named it. It names it no more; an audit in the browser, which visits those pages, still does. The test was there, `a_page_or_a_folder_that_cannot_be_read_is_named` in `tests/audit.rs`, and it says something only for a user that is not root.
 - `src/agents/mcp_server.rs` merged without a conflict and held one line twice.
 
 ## Checks
 
-Passed on 71e8ce068: `cargo check` and both clippy commands of ci.yml, `cargo fmt --all --check`, typos, the 1738 tests of the files with conflicts and their areas. The whole workspace, the build without the optional languages, clippy for Windows and macOS, the site, rasp on this repository and the instruction count still run.
+The last run of the whole workspace still goes on.
