@@ -272,8 +272,6 @@ fn start_workers(command: &LintCommand) -> std::io::Result<()> {
     rasp_write::start_workers(Some(asked.unwrap_or_else(cores)))
 }
 
-const MOST_NESTED: usize = 20_000;
-
 fn runner(command: LintCommand) -> CliRunner {
     skip_files_with(crate::skipped::too_large);
     if details::wanted() {
@@ -281,12 +279,7 @@ fn runner(command: LintCommand) -> CliRunner {
     }
     oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     oxc_linter::leave_files_with(|path, text| {
-        let jsx = path
-            .extension()
-            .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
-        let is_too_deep = depth::is_script_too_deep(path, text)
-            || depth::is_script_deeper_than(MOST_NESTED, text, jsx);
-        is_too_deep.then(|| {
+        depth::is_script_too_deep(path, text).then(|| {
             let most = depth::MAX_NESTING;
             format!("it is nested too deeply, more than {most} levels deep, too deep to lint")
         })
