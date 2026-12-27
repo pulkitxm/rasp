@@ -617,6 +617,43 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
 }
 
 #[test]
+fn the_notes_of_a_command_send_nothing_to_the_terminal() {
+    let title = "\u{1b}[2J";
+    let project = Project::new(&[
+        (
+            "package.json",
+            "{ \"name\": \"x\", \"simple-git-hooks\": { \"pre-commit\": \"lint-staged\" }, \"lint-staged\": { \"*.a\\u001b[2J\": 1 } }\n",
+        ),
+        (
+            "rasp.toml",
+            "[env]\nexample = \"e\\u001b[2J.example\"\n[env.vars.A]\nrequired = false\n",
+        ),
+        (".env", "A=1\n"),
+        (&format!("k{title}.txt"), "a\n"),
+        (
+            ".github/workflows/ci.yml",
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 change.py\n",
+        ),
+        (
+            "change.py",
+            "import glob\nfor name in glob.glob('k*'):\n    open(name, 'w').write('b')\n",
+        ),
+    ]);
+    project.git(&["add", "-A"]);
+    project.git(&["commit", "-q", "-m", "one"]);
+    for (args, words) in [
+        (&["hooks", "migrate", "--dry-run"][..], "is not a command"),
+        (&["env", "check"], "does not exist yet"),
+        (&["ci", "import"], "imported"),
+        (&["ci"], "changed while the tasks ran"),
+    ] {
+        let text = said(&project.rasp(args));
+        assert!(text.contains(words), "{args:?}: {text:?}");
+        assert!(!text.contains('\u{1b}'), "{args:?}: {text:?}");
+    }
+}
+
+#[test]
 fn an_imported_workflow_sends_nothing_to_the_terminal() {
     let clear = "\\e[2J";
     let workflow = format!(
