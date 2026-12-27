@@ -70,11 +70,14 @@ impl<'s, 'l> Reader<'s, 'l> {
 
     fn take_comments(&mut self, end: u32) {
         let lexed = self.lexed;
+        let mut is_markdown = false;
         while let Some(comment) = lexed.comments.get(self.next_comment)
             && comment.start < end
         {
             self.next_comment += 1;
-            let text = words(&self.source[comment.start as usize..comment.end as usize]);
+            let text = &self.source[comment.start as usize..comment.end as usize];
+            is_markdown = text.starts_with("///") || (is_markdown && text.starts_with("//"));
+            let text = words(text, is_markdown);
             if comment.start < self.header_end {
                 self.outline.header.push_str(&text);
                 continue;
@@ -273,10 +276,9 @@ fn sorted_words(text: &str) -> Vec<&str> {
     words
 }
 
-fn words(comment: &str) -> String {
+fn words(comment: &str, is_markdown: bool) -> String {
     let mut out = String::with_capacity(comment.len());
     let mut rest = comment;
-    let is_markdown = comment.starts_with("///");
     let is_doc = is_markdown || comment.starts_with("/**");
     while let Some(c) = rest.chars().next() {
         if let Some(end) = tag_end(rest, &LAYOUT_TAGS) {
@@ -326,7 +328,7 @@ fn closes_fences(old: &str, new: &str) -> bool {
         let fence = rest.chars().next().filter(|mark| matches!(mark, '`' | '~'));
         let count = fence.map_or(0, |mark| rest.len() - rest.trim_start_matches(mark).len());
         let (added, after) = rest.split_at(count);
-        if count < 3 || !old.contains(added) {
+        if count < 3 || !old.contains(&added[..3]) {
             return false;
         }
         rest = after;
@@ -454,6 +456,14 @@ mod tests {
                 "/** a<br>\n * b<br> */ class C {}",
             ),
             ("/// a<BR>b\nclass C {}", "/// a<br>\n/// b\nclass C {}"),
+            (
+                "import a.B;\n\n/// ```\n/// a\nclass C { B b; }",
+                "import a.B;\n\n/// ```\n/// a\n/// ```\nclass C { B b; }",
+            ),
+            (
+                "class C { void f() {\n/// a > b > c\ng(); } }",
+                "class C { void f() {\n/// a > b\n// > c\ng(); } }",
+            ),
             (
                 "/// - a\n///   ```\n///   b\n/// ```\n/// c\nclass C {}",
                 "/// - a\n///\n///   ```\n///   b\n///   ```\n///\n/// ```\n/// c\n/// ```\nclass C {}",
