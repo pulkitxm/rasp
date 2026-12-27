@@ -309,12 +309,18 @@ pub(crate) fn files_below(
     })
 }
 
+pub(crate) fn can_walk_at_once() -> bool {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    rasp_write::can_start(cores.min(MOST_WALKERS)).is_ok()
+}
+
 fn at_once(
     walk: &WalkBuilder,
     is_wanted: &(impl Fn(&DirEntry) -> bool + Sync),
 ) -> Option<Vec<PathBuf>> {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    rasp_write::can_start(cores.min(MOST_WALKERS)).ok()?;
+    if !can_walk_at_once() {
+        return None;
+    }
     let (found, files) = crossbeam_channel::unbounded();
     let (failed, errors) = crossbeam_channel::unbounded();
     walk.build_parallel().run(|| {
