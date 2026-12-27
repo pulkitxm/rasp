@@ -718,17 +718,18 @@ fn frozen_run_of(daemon: &str) -> Option<nix::unistd::Pid> {
 #[test]
 fn stop_does_not_wait_for_a_run_in_the_background() {
     let project = Project::new();
+    let write = |text: &str| {
+        for name in 0..40 {
+            let line = format!("export const a = \"{text}\";\n");
+            project.write(&format!("big{name}.ts"), &line.repeat(45_000));
+        }
+    };
     let mut answers = Vec::new();
     let is_stopped = (0..4).any(|round| {
-        for name in 0..40 {
-            project.write(
-                &format!("big{name}.ts"),
-                &format!("export const a = {round};\n").repeat(45_000),
-            );
-        }
+        write(&format!("before {round}"));
         project.warm_up(&["check"]);
         let daemon = project.status()["pid"].to_string();
-        drop(project.warm(&["check", "--rule", "no-comments", "--rule", "secrets"]));
+        write(&format!("after {round}"));
         let Some(run) = frozen_run_of(&daemon) else {
             answers.push("no run in the background".to_owned());
             return false;
