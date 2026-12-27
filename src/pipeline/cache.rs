@@ -226,10 +226,6 @@ impl From<Walked> for Found {
     }
 }
 
-fn is_empty(folder: &Path) -> bool {
-    rasp_write::list(folder).is_ok_and(|entries| entries.is_empty())
-}
-
 #[expect(
     clippy::filetype_is_file,
     reason = "a pipe or a socket must not be read; links are followed before"
@@ -433,8 +429,12 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
             continue;
         }
         let path = dir.join(start);
-        let Ok(meta) = path.metadata() else {
-            continue;
+        let meta = match path.metadata() {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                return Err(error).with_context(|| format!("cannot read {}", path.display()));
+            }
+            Err(_) => continue,
         };
         if !meta.is_dir() {
             if meta.is_file() {
@@ -835,7 +835,7 @@ impl Cache {
                 continue;
             }
             if entry.kind == Kind::Folder {
-                if is_empty(&path) {
+                if rasp_write::list(&path)?.is_empty() {
                     record.empty_folders.push(relative);
                 }
                 continue;
