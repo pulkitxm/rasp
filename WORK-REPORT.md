@@ -1,18 +1,19 @@
 # land-75: the last old branches and the way from 0.1.6
 
-Work in progress. Base: `origin/train-69` at 8095b7629, which holds main ca7944cbe.
+Work in progress. Base: main 6d9502287. It is train-69 as one commit, and its files are those of train-69 at 5ee8a9d10, on which the work began.
 
 ## What went in
 
-| Branch             | Commit of its FIX READY line             | Merge                     |
-| ------------------ | ---------------------------------------- | ------------------------- |
-| upgrade-path       | ecdc35fd8b6a219db017d5e5b71b6b40c0ca5e2b | no conflict               |
-| embedded-scripts   | ab3fdebcc6778dacfb5845b63d6f372297276ff8 | 763b55b27, one conflict   |
-| shell-native       | 9eb04eca528f4fe92ff1307fe92cd14032392b29 | bbe67fbad, one conflict   |
-| infra-rest         | e163a4c0a8601139af2c55e316663472ed4d7da5 | 42eef49ad, four conflicts |
-| channels-rehearsal | 9b99504490aa74113fe2300513cfb9cad49e8ddd | 88d70e712, no conflict    |
+| Branch             | Commit of its FIX READY line             | Merge                      |
+| ------------------ | ---------------------------------------- | -------------------------- |
+| upgrade-path       | ecdc35fd8b6a219db017d5e5b71b6b40c0ca5e2b | no conflict                |
+| embedded-scripts   | ab3fdebcc6778dacfb5845b63d6f372297276ff8 | 763b55b27, one conflict    |
+| shell-native       | 9eb04eca528f4fe92ff1307fe92cd14032392b29 | bbe67fbad, one conflict    |
+| infra-rest         | e163a4c0a8601139af2c55e316663472ed4d7da5 | 42eef49ad, four conflicts  |
+| channels-rehearsal | 9b99504490aa74113fe2300513cfb9cad49e8ddd | 88d70e712, no conflict     |
+| docs-match         | decd2ce957b853f9bae6d1de68be020c27e42660 | 45183ce17, eight conflicts |
 
-channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts). It lands before this batch anyway.
+channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, first as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts), then its landing form train-68 at 6cda195f1 (merge 6c2b9cf0e). That merge took only what train-68 has beyond 6c1f76806 and had no conflict. train-68 lands before this batch anyway.
 
 ## Conflicts and how both sides stay in force
 
@@ -25,6 +26,8 @@ channels-rehearsal and deadcode-speed start from land-68. So land-68 went in bef
 - infra-rest and the rule about git: every call of git in `src/tools/proto_base.rs` takes the settings of `runs_nothing` in `src/hooks/git.rs`, which `look` uses too. A repository whose filter has a name that git cannot be told to leave out stops the comparison with exit code 2. Test: `a_program_that_git_cannot_be_kept_from_stops_the_comparison` in `tests/proto_breaking.rs`.
 - infra-rest and the table of what can be turned off: `terraform` is a name of its own there. Test: `the_names_of_the_terraform_tools_turn_off_what_the_page_says` in `tests/terraform_modules.rs`.
 - land-68, `src/tools/shell.rs` and `languages.astro`: a file that starts another language is left out by the lint and by the built in layout, and the page says both.
+- docs-match: shfmt, Terraform and the tests of `rasp files`. The pages say both that shell is formatted by the built in port and what docs-match corrected: the last line with the count in a terminal, mago without `--fix` in the list of shared limits, the text of a task that is incomplete. The sample with the official Terraform tools turns `terraform` off as well and needs no `skip_plugins`, because a tool that is off reads no settings. This was tried with a `buf.yaml` and a `.tflint.hcl` that do not parse. Both tests about the help of `rasp files` stay.
+- docs-match, `THIRD-PARTY-LICENSES.txt` and clippy: the notice about buf names `buf breaking` too, and two places in tests and code are written as clippy asks.
 
 ## Faults found and repaired
 
@@ -61,3 +64,22 @@ The tests about outside formatters (time, memory, a program that dies, a file th
 - `the_configuration_page_shows_how_to_turn_every_tool_off` after infra-rest: the page did not name `terraform`. It does now.
 - `cancelling_a_format_ends_the_tool_it_started` in `tests/lsp.rs`, once in 10 rounds on busy cores: opening the file starts the lint too, which runs the same fake RuboCop. When it came second, the test waited for the wrong process. Only the call that formats writes its number now.
 - `daemon` as another user (32 tests): the folder `target/tmp` belonged to root. All pass once it is open.
+
+## Speed
+
+`scripts/bench.py count`, built as in the job "No command gets slower", train-69 against this branch with upgrade-path, embedded-scripts, shell-native and infra-rest (c490f8973):
+
+| Command                   | without `GITHUB_ACTIONS` | with `GITHUB_ACTIONS=true` |
+| ------------------------- | ------------------------ | -------------------------- |
+| start                     | -0.2%                    | -0.2%                      |
+| check cold, warm          | 0.0%, 0.0%               | 0.0%, 0.0%                 |
+| fmt cold, warm, rust      | +0.1%, +0.8%, 0.0%       | +0.1%, +0.7%, 0.0%         |
+| lint cold, warm           | +0.5%, -0.7%             | +0.5%, +0.5%               |
+| spell cold, warm          | 0.0%, 0.0%               | 0.0%, 0.0%                 |
+| grep, files, loc          | 0.0%, +0.6%, 0.0%        | +0.1%, -0.1%, 0.0%         |
+| lint, lint one, long line | +0.5%, 0.0%, 0.0%        | +0.5%, 0.0%, 0.0%          |
+| python lint cold, warm    | +0.1%, 0.0%              | 0.0%, 0.0%                 |
+| python fmt cold, warm     | 0.0%, +0.6%              | 0.0%, +0.6%                |
+| binary bytes              | +1.1%                    | +1.1%                      |
+
+Only the size of the program is above 1%. It grew by 1.75 MB. The port of shfmt, the Terraform rules, `buf breaking` and the readers of scripts in other files are new code in it, so there is nothing to repair.
