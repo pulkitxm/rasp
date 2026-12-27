@@ -73,6 +73,8 @@ Both `unread-configs` and `refused-resources` had their own answer for the same 
 
 16. **`rasp fmt` of an MDX file could die of a segmentation fault** (in `src/fmt/mdx.rs`, the same on `main`; seen once, see the list of failures). Rasp reads MDX on a thread of its own and dropped the handle of that thread right after the answer had come, so exactly while the thread was ending. `pthread_detach` of glibc 2.39 looks at a thread that ends and then frees it, and if the thread was faster its memory is gone: MDX threads have large stacks, which are given back at once. A thread whose answer is there is joined now. The two other places with the same order, the lookup of a host (`src/schema/resolve.rs`, new in this batch) and the end of `Heard` in `src/child.rs`, do the same. `an_answer_comes_once_its_thread_has_ended` (fails without the change).
 
+17. **`rasp run` and `rasp plan` needed 9.5% more instructions than `main`**, shown by the lines that #1046 added to `scripts/bench.py count`. Since `cache-honest`, every file of the project was matched against the inputs of a task twice, once for the files that may choose an SQL dialect and once for the inputs, and the name of the file was taken out of its path twice more. Both happen once now; the key and the watched files are the same.
+
 Tests for 11 and 12: `deep_folders_are_searched_in_full_when_few_files_may_be_open`, `a_closed_folder_is_named_by_the_schema_check_and_the_audit_of_a_folder` and `translations_are_not_merged_while_one_of_their_folders_is_closed` (they fail without the fixes).
 
 ## Guarantees of the reports, and how each was checked again
