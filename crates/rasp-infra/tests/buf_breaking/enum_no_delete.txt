@@ -1,0 +1,86 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+enum One {
+  ONE_UNSPECIFIED = 0;
+}
+
+message Three {
+  message Four {
+    enum Six {
+      SIX_UNSPECIFIED = 0;
+    }
+  }
+  enum Eight {
+    EIGHT_UNSPECIFIED = 0;
+  }
+}
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+enum One {
+  ONE_UNSPECIFIED = 0;
+}
+
+enum Two {
+  TWO_UNSPECIFIED = 0;
+}
+
+message Three {
+  message Four {
+    enum Five {
+      FIVE_UNSPECIFIED = 0;
+    }
+    enum Six {
+      SIX_UNSPECIFIED = 0;
+    }
+  }
+  enum Seven {
+    SEVEN_UNSPECIFIED = 0;
+  }
+  enum Eight {
+    EIGHT_UNSPECIFIED = 0;
+  }
+}
+-- both/2.proto --
+syntax = "proto3";
+
+package a;
+
+enum One2 {
+  ONE_2_UNSPECIFIED = 0;
+}
+
+enum Two2 {
+  TWO_2_UNSPECIFIED = 0;
+}
+
+message Three2 {
+  message Four2 {
+    enum Five2 {
+      FIVE_2_UNSPECIFIED = 0;
+    }
+    enum Six2 {
+      SIX_2_UNSPECIFIED = 0;
+    }
+  }
+  enum Seven2 {
+    SEVEN_2_UNSPECIFIED = 0;
+  }
+  enum Eight2 {
+    EIGHT_2_UNSPECIFIED = 0;
+  }
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - ENUM_NO_DELETE
+-- want --
+1.proto:1:1-1:1: ENUM_NO_DELETE: Previously present enum "Two" was deleted from file.
+1.proto:9:1-18:2: ENUM_NO_DELETE: Previously present enum "Three.Seven" was deleted from file.
+1.proto:10:3-14:4: ENUM_NO_DELETE: Previously present enum "Three.Four.Five" was deleted from file.

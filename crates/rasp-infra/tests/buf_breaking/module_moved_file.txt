@@ -1,0 +1,35 @@
+-- both/buf.yaml --
+version: v2
+modules:
+  - path: x
+  - path: y
+-- both/x/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+-- old/x/b.proto --
+syntax = "proto3";
+package a;
+message B {
+  int32 v = 1;
+}
+message C {
+  int32 v = 1;
+}
+-- new/y/b.proto --
+syntax = "proto3";
+package a;
+message B {
+  int32 v = 1;
+}
+-- old/y/c.proto --
+syntax = "proto3";
+package a;
+message Z {
+  int32 v = 1;
+}
+-- want --
+:1:1-1:1: FILE_NO_DELETE: Previously present file "b.proto" was deleted.
+:1:1-1:1: FILE_NO_DELETE: Previously present file "c.proto" was deleted.

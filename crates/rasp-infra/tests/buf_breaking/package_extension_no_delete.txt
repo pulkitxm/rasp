@@ -1,0 +1,207 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+message Two {
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+
+message Three {
+  message Four {
+    message Five {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+    message Six {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  message Seven {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+  message Eight {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+message One {
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+
+message Two {
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+
+message Three {
+  message Four {
+    message Five {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+    message Six {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  message Seven {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+  message Eight {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+
+message Nine {
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+-- new/2.proto --
+syntax = "proto2";
+
+package a;
+
+import "3.proto";
+import "4.proto";
+
+message One {
+  optional int32 one = 1;
+  optional int32 two = 2;
+}
+
+message Nine {
+  optional int32 one = 1;
+  optional int32 three = 3;
+}
+
+extend Foo {
+  optional bytes meta = 20;
+  optional Foo ch = 22;
+}
+
+extend b.Fizz {
+  optional b.Fizz child = 22;
+}
+-- old/2.proto --
+syntax = "proto2";
+
+package a;
+
+message Foo {
+  extensions 10 to 100;
+
+  message Bar {
+    optional int32 len = 1;
+
+    extend Foo {
+      optional string str = 10;
+      repeated string labels = 11;
+    }
+  }
+}
+
+extend Foo {
+  optional bytes meta = 20;
+  repeated uint64 tags = 21;
+  optional Foo ch = 22;
+}
+-- new/3.proto --
+syntax = "proto2";
+
+package b;
+
+message Fizz {
+  extensions 10 to 100;
+
+  message Buzz {
+    optional int32 len = 1;
+
+    extend Fizz {
+      optional string str = 10;
+    }
+  }
+}
+
+extend Fizz {
+  optional bytes meta = 20;
+  repeated uint64 tags = 21;
+}
+-- old/3.proto --
+syntax = "proto2";
+
+package b;
+
+message Fizz {
+  extensions 10 to 100;
+
+  message Buzz {
+    optional int32 len = 1;
+
+    extend Fizz {
+      optional string str = 10;
+      repeated string labels = 11;
+    }
+  }
+}
+
+extend Fizz {
+  optional bytes meta = 20;
+  repeated uint64 tags = 21;
+  optional Fizz child = 22;
+}
+-- new/4.proto --
+syntax = "proto2";
+
+package a;
+
+message Foo {
+  extensions 10 to 100;
+
+  message Bar {
+    optional int32 len = 1;
+
+    extend Foo {
+      optional string str = 10;
+      repeated string labels = 11;
+    }
+  }
+}
+-- new/buf.yaml --
+version: v2
+breaking:
+  use:
+    - PACKAGE_EXTENSION_NO_DELETE
+-- want --
+2.proto:1:1-1:1: PACKAGE_EXTENSION_NO_DELETE: Previously present extension "tags" was deleted from package "a".
+3.proto:1:1-1:1: PACKAGE_EXTENSION_NO_DELETE: Previously present extension "child" was deleted from package "b".
+3.proto:8:3-14:4: PACKAGE_EXTENSION_NO_DELETE: Previously present extension "Fizz.Buzz.labels" was deleted from package "b".

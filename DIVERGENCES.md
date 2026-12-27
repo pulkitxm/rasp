@@ -3203,6 +3203,10 @@ tflint follows local modules that call each other until `count` or `for_each` en
 
 `buf lint` stops at the first module that does not compile and prints only its errors. rasp prints them and lints the other modules of the workspace.
 
+## Protocol Buffers: a deleted file is reported at its old path
+
+`buf breaking` gives no path for a file or a package that was deleted. rasp names the old path of the file, line 1. Files that only a sparse checkout or `.gitignore` leaves out are not deleted. When a file no longer imports a file that buf brings along, such as `google/protobuf/duration.proto`, buf reports that one as deleted too. rasp only counts it in the note about files that were not chosen. `crates/rasp-infra/PARITY.md` lists every difference.
+
 ## Markdown: a hard line break beside a template tag stays
 
 Two spaces at the end of a line are a line break on the page. Prettier 3.10.3 reads a line that starts with a `{{ }}` or `{% %}` tag as a block of its own and drops the spaces after it and before it. Jekyll and Hugo fill in the tag before or while they read the Markdown, so the break is lost on their pages. rasp keeps it.

@@ -1,0 +1,215 @@
+-- new/1.proto --
+syntax = "proto2";
+
+package a;
+
+message A1 {
+  optional string s = 1;
+}
+
+message B1 {
+  optional string s = 1;
+}
+
+message C1 {
+  optional string s = 1;
+}
+
+message D1 {
+  optional string s = 1;
+}
+-- old/1.proto --
+syntax = "proto2";
+
+package a;
+
+message A1 {
+  optional string s = 1;
+}
+
+message A2 {
+  optional string s = 1;
+}
+
+message A3 {
+  optional string s = 1;
+}
+
+message A4 {
+  optional string s = 1;
+}
+-- new/2.proto --
+syntax = "proto3";
+
+package a;
+
+message A2 {
+  string s = 1;
+}
+
+message B2 {
+  string s = 1;
+}
+
+message C2 {
+  string s = 1;
+}
+
+message D2 {
+  string s = 1;
+}
+-- old/2.proto --
+syntax = "proto3";
+
+package a;
+
+message B1 {
+  string s = 1;
+}
+
+message B2 {
+  string s = 1;
+}
+
+message B3 {
+  string s = 1;
+}
+
+message B4 {
+  string s = 1;
+}
+-- new/3.proto --
+edition = "2023";
+
+package a;
+
+message A3 {
+  string s = 1;
+}
+
+message B3 {
+  string s = 1;
+}
+
+message C3 {
+  string s = 1;
+}
+
+message D3 {
+  string s = 1;
+}
+
+message D5 {
+  string s = 1;
+}
+
+message D6 {
+  option features.json_format = LEGACY_BEST_EFFORT;
+  string s = 1;
+}
+-- old/3.proto --
+edition = "2023";
+
+package a;
+
+message C1 {
+  string s = 1;
+}
+
+message C2 {
+  string s = 1;
+}
+
+message C3 {
+  string s = 1;
+}
+
+message C4 {
+  option features.json_format = LEGACY_BEST_EFFORT;
+  string s = 1;
+}
+
+message C5 {
+  option features.json_format = LEGACY_BEST_EFFORT;
+  string s = 1;
+}
+
+message C6 {
+  option features.json_format = LEGACY_BEST_EFFORT;
+  string s = 1;
+}
+-- new/4.proto --
+edition = "2023";
+
+package a;
+
+option features.json_format = LEGACY_BEST_EFFORT;
+
+message A4 {
+  string s = 1;
+}
+
+message B4 {
+  string s = 1;
+}
+
+message C4 {
+  string s = 1;
+}
+
+message D4 {
+  option features.json_format = ALLOW;
+  string s = 1;
+}
+
+message C5 {
+  string s = 1;
+}
+
+message C6 {
+  option features.json_format = ALLOW;
+  string s = 1;
+}
+-- old/4.proto --
+edition = "2023";
+
+package a;
+
+option features.json_format = LEGACY_BEST_EFFORT;
+
+message D1 {
+  string s = 1;
+}
+
+message D2 {
+  string s = 1;
+}
+
+message D3 {
+  string s = 1;
+}
+
+message D4 {
+  option features.json_format = ALLOW;
+  string s = 1;
+}
+
+message D5 {
+  option features.json_format = ALLOW;
+  string s = 1;
+}
+
+message D6 {
+  option features.json_format = ALLOW;
+  string s = 1;
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - MESSAGE_SAME_JSON_FORMAT
+-- want --
+1.proto:9:1-11:2: MESSAGE_SAME_JSON_FORMAT: Message "B1" JSON format support changed from ALLOW to LEGACY_BEST_EFFORT.
+1.proto:13:1-15:2: MESSAGE_SAME_JSON_FORMAT: Message "C1" JSON format support changed from ALLOW to LEGACY_BEST_EFFORT.
+3.proto:26:3-26:52: MESSAGE_SAME_JSON_FORMAT: Message "D6" JSON format support changed from ALLOW to LEGACY_BEST_EFFORT.
+4.proto:11:1-13:2: MESSAGE_SAME_JSON_FORMAT: Message "B4" JSON format support changed from ALLOW to LEGACY_BEST_EFFORT.
