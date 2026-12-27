@@ -59,7 +59,7 @@ pub(crate) fn staged_files(top: &Path) -> Result<Vec<PathBuf>> {
 }
 
 pub(crate) fn changed(top: &Path, base: &str) -> Result<HashSet<PathBuf>> {
-    let mut files: Vec<PathBuf> = match compare(top, base, "--name-status")? {
+    let mut files: Vec<PathBuf> = match compare(top, base, Form::Files)? {
         Compared::With(items) => items
             .as_chunks()
             .0
@@ -78,7 +78,7 @@ pub(crate) fn changed(top: &Path, base: &str) -> Result<HashSet<PathBuf>> {
 }
 
 pub(crate) fn touched(top: &Path, base: &str) -> Result<Vec<PathBuf>> {
-    Ok(match compare(top, base, "--name-only")? {
+    Ok(match compare(top, base, Form::Folders)? {
         Compared::With(items) => items.iter().map(|name| top.join(name)).collect(),
         Compared::NoCommitYet(files) => files,
     })
@@ -89,11 +89,28 @@ enum Compared {
     NoCommitYet(Vec<PathBuf>),
 }
 
-fn compare(top: &Path, base: &str, form: &str) -> Result<Compared> {
+#[derive(Debug, Clone, Copy)]
+enum Form {
+    Files,
+    Folders,
+}
+
+fn compare(top: &Path, base: &str, form: Form) -> Result<Compared> {
     if base.starts_with('-') {
         bail!("`{base}` is not a git revision to compare with");
     }
-    match git::look(top, &["diff", "-z", form, "--no-renames", base, "--"]) {
+    let found = match form {
+        Form::Files => {
+            let settled = "--ignore-submodules=dirty";
+            let args = ["diff", "-z", "--name-status", settled, "--no-renames"];
+            git::look(top, &[args.as_slice(), &[base, "--"]].concat())
+        }
+        Form::Folders => {
+            let args = ["diff", "-z", "--name-only", "--no-renames", base, "--"];
+            git::look_into_submodules(top, &args)
+        }
+    };
+    match found {
         Ok(found) => Ok(Compared::With(items(&found.stdout))),
         Err(_)
             if matches!(base, "HEAD" | "@")

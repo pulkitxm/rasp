@@ -68,7 +68,10 @@ impl Step {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected true, false or a list of package names or globs"
+)]
 pub(crate) enum Workspaces {
     All(bool),
     Only(Vec<String>),
