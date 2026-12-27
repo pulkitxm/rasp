@@ -548,6 +548,9 @@ impl<'a> Scanner<'a> {
     // ------------------------------------------------------------- public API
 
     /// Return the next token in the stream, or `None` after `StreamEnd`.
+    ///
+    /// # Errors
+    /// When the source is not valid YAML at the next token.
     pub fn next_token(&mut self) -> ScanResult<Option<Token>> {
         if self.stream_end_produced {
             return Ok(None);

@@ -2877,21 +2877,9 @@ fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
     names.get(next).is_some_and(|name| name.start < fix.end)
 }
 
-pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool + use<> {
-    let owned = |found: Suppressed<'_>| {
-        let rules: BTreeSet<String> = found.rules.iter().map(|rule| (*rule).to_owned()).collect();
-        (found.every_rule, rules)
-    };
-    let lines: HashMap<usize, (bool, BTreeSet<String>)> = suppressions(text, &LineIndex::new(text))
-        .lines
-        .into_iter()
-        .map(|(line, found)| (line, owned(found)))
-        .collect();
-    move |line, rule| {
-        lines
-            .get(&line)
-            .is_some_and(|(every_rule, rules)| *every_rule || rules.contains(rule))
-    }
+pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool {
+    let suppressions = suppressions(text, &LineIndex::new(text));
+    move |line, rule| is_suppressed(&suppressions, line, rule)
 }
 
 fn is_suppressed(suppressions: &Suppressions<'_>, line: usize, rule: &str) -> bool {

@@ -16,6 +16,8 @@ use crate::child::Limits;
 use crate::config::{Home, Tree};
 use crate::engine::relative;
 
+const ENGINE: &str = "buf breaking";
+
 pub(crate) struct Chosen {
     pub(crate) targets: Vec<PathBuf>,
     pub(crate) deleted: Option<HashSet<PathBuf>>,
@@ -167,6 +169,12 @@ impl Group<'_> {
         )
     }
 
+    fn crashed(&self, folder: &Path) -> super::FileFailure {
+        rasp_crash::tell(ENGINE, folder);
+        let reason = rasp_crash::left_out(ENGINE, folder).unwrap_or_default();
+        self.lost(folder, &reason)
+    }
+
     fn is_chosen(&self, path: &str) -> bool {
         self.chosen.holds(&self.place.join(path))
     }
@@ -192,6 +200,10 @@ impl Group<'_> {
         }
         base.keep_gone(|path| self.is_linted(plans, &self.place.join(path)));
         let limits = Limits::per_file(1);
+        let Some(working) = rasp_crash::working(ENGINE, self.place) else {
+            linted.failed.push(self.crashed(self.place));
+            return Ok(linted);
+        };
         let split = || {
             let modules = self.modules(files, &base);
             let shown = shown(
@@ -209,6 +221,7 @@ impl Group<'_> {
                 return Ok(linted);
             }
         };
+        drop(working);
         let owners: HashMap<&str, &Module> = modules
             .iter()
             .flat_map(|(module, files)| {
@@ -217,23 +230,25 @@ impl Group<'_> {
             })
             .collect();
         let runs = super::run_bounded(modules.keys().collect(), super::cores(), |module| {
+            let _working = rasp_crash::working(ENGINE, &module.dir)?;
             let input = match relative(self.place, &module.dir) {
                 input if input.is_empty() => ".".to_owned(),
                 input => input,
             };
             let disk = visible(self.place, &shown);
-            within(NAME, limits, || {
+            Some(within(NAME, limits, || {
                 buf::changes(&disk, &base.files(&shown), &input)
-            })
+            }))
         });
         let (mut reports, mut stopped) = (Vec::new(), BTreeSet::new());
         for (module, run) in modules.keys().zip(runs) {
             let failure = match run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))? {
-                Ok(Ok(report)) => {
+                None => self.crashed(&module.dir),
+                Some(Ok(Ok(report))) => {
                     reports.push((module, report));
                     continue;
                 }
-                Ok(Err(reason)) => {
+                Some(Ok(Err(reason))) => {
                     let hint = if module.configured {
                         ""
                     } else {
@@ -241,7 +256,7 @@ impl Group<'_> {
                     };
                     self.lost(&module.dir, &format!("{reason}{hint}"))
                 }
-                Err(over) => self.lost(&self.place.join(over.path), &over.reason),
+                Some(Err(over)) => self.lost(&self.place.join(over.path), &over.reason),
             };
             _ = stopped.insert(module);
             linted.failed.push(failure);

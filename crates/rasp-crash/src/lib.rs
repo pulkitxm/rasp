@@ -458,6 +458,16 @@ pub fn kept(what: &str, path: &Path) -> Option<&'static str> {
     known.kept.get(place).map(|kept| kept.value.as_str())
 }
 
+#[must_use]
+pub fn kept_so_far(what: &str, path: &Path) -> Option<String> {
+    let now = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    now.iter()
+        .rev()
+        .find(|kept| kept.what == what && kept.path == path)
+        .map(|kept| kept.value.clone())
+        .or_else(|| kept(what, path).map(str::to_owned))
+}
+
 fn key(what: &str, path: &Path) -> String {
     let path: PathBuf = path.components().collect();
     path.to_str().map_or_else(

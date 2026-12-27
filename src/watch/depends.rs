@@ -67,7 +67,7 @@ const fn answers_at_once(language: Language) -> bool {
                     | Linter::Scripts
                     | Linter::Hadolint
                     | Linter::Mago
-                    | Linter::Java,
+                    | Linter::Java
             )
         )
 }

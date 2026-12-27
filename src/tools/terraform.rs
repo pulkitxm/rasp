@@ -12,7 +12,6 @@ use super::{EngineFailure, FileFailure, Found};
 use crate::child::{Limits, Stopped};
 use crate::config::Config;
 use crate::diagnostic::{Fix, Severity};
-use crate::engine::Outcome;
 use crate::skipped::Skipped;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -183,7 +182,7 @@ pub(crate) fn fix(
     options: &TerraformLint,
     is_on: impl Fn(&Found) -> bool,
     unfixed: &mut Vec<EngineFailure>,
-) -> (usize, usize) {
+) -> (BTreeSet<PathBuf>, usize) {
     let mut fixed = BTreeSet::new();
     let mut places = 0;
     let folders = folders_of(root, files);
@@ -202,12 +201,11 @@ pub(crate) fn fix(
             .flat_map(|run| run.linted.found)
             .filter(|item| !item.fixes.is_empty() && is_on(item))
             .collect();
-        let mut outcome = Outcome::default();
-        super::write_fixes(root, &mut found, &before, &mut outcome, unfixed);
-        places += outcome.fixes_applied;
-        if outcome.files_fixed == 0 {
+        let written = super::write_fixes(root, &mut found, &before, unfixed);
+        places += written.values().sum::<usize>();
+        if written.is_empty() {
             if is_fresh {
-                return (fixed.len(), places);
+                return (fixed, places);
             }
             whole = tflint::Project::new(root);
             files.clone_into(&mut left);
@@ -215,10 +213,12 @@ pub(crate) fn fix(
             continue;
         }
         is_fresh = false;
-        let changed: BTreeSet<String> = found.into_iter().map(|item| item.path).collect();
-        let again: BTreeSet<&str> = changed.iter().map(|path| folder_of(path)).collect();
-        left.retain(|file| folders.get(file).is_some_and(|dir| again.contains(&**dir)));
-        fixed.extend(changed);
+        let again: BTreeSet<&String> = written
+            .keys()
+            .filter_map(|file| folders.get(file))
+            .collect();
+        left.retain(|file| folders.get(file).is_some_and(|dir| again.contains(dir)));
+        fixed.extend(written.into_keys());
     }
 }
 
@@ -394,21 +394,28 @@ impl Project<'_> {
     }
 
     fn silence(&self, found: &mut Vec<Found>) {
-        let mut silent = HashMap::new();
-        found.retain(|item| {
-            if !item.rule.starts_with(OWN) {
-                return true;
-            }
-            let is_silent = silent.entry(item.path.clone()).or_insert_with(|| {
+        let mut texts: HashMap<String, String> = HashMap::new();
+        for item in found.iter().filter(|item| item.rule.starts_with(OWN)) {
+            if !texts.contains_key(&item.path) {
                 let text = std::fs::read_to_string(self.root.join(&item.path));
-                crate::engine::suppressed(&text.unwrap_or_default())
-            });
-            !is_silent(item.line, &item.rule)
+                drop(texts.insert(item.path.clone(), text.unwrap_or_default()));
+            }
+        }
+        let silent: HashMap<&str, _> = texts
+            .iter()
+            .map(|(path, text)| (path.as_str(), crate::engine::suppressed(text)))
+            .collect();
+        found.retain(|item| {
+            let is_silent = silent
+                .get(item.path.as_str())
+                .filter(|_| item.rule.starts_with(OWN));
+            is_silent.is_none_or(|is_silent| !is_silent(item.line, &item.rule))
         });
     }
 
     fn unused(&self, wanted: &[&str], linted: &mut Linted) -> Result<()> {
         let limits = Limits::per_file(1);
+        let _reading = rasp_crash::reading(NAME, self.root);
         let folders = match within(NAME, limits, || self.whole.folders()) {
             Ok(folders) => folders,
             Err(over) => {
@@ -417,13 +424,21 @@ impl Project<'_> {
             }
         };
         let runs = super::run_bounded(folders, super::cores(), |folder| {
+            let place = self.root.join(&folder);
+            let Some(_working) = rasp_crash::working(NAME, &place) else {
+                rasp_crash::tell(NAME, &place);
+                let reason = rasp_crash::left_out(NAME, &place).unwrap_or_default();
+                let folder = crate::engine::relative(self.root, &place);
+                return Err(lost(self.name_of(&folder), reason));
+            };
             within(NAME, limits, || self.whole.outline(&folder))
+                .map_err(|over| lost(over.path, over.reason))
         });
         let mut outlines = Vec::new();
         for run in runs {
             match run.map_err(|_| anyhow!("the Terraform linter panicked"))? {
                 Ok(outline) => outlines.push(outline),
-                Err(over) => linted.failed.push(lost(over.path, over.reason)),
+                Err(failure) => linted.failed.push(failure),
             }
         }
         if !linted.failed.is_empty() {

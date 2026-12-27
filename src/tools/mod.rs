@@ -2212,9 +2212,8 @@ fn write_fixes(
     root: &Path,
     found: &mut [Found],
     before: &HashMap<PathBuf, u128>,
-    outcome: &mut Outcome,
     unfixed: &mut Vec<EngineFailure>,
-) {
+) -> HashMap<PathBuf, usize> {
     let mut edits: BTreeMap<String, (usize, Vec<Fix>)> = BTreeMap::new();
     for item in found.iter_mut().filter(|item| !item.fixes.is_empty()) {
         let (problems, fixes) = edits.entry(item.path.clone()).or_default();
@@ -2257,7 +2256,9 @@ fn write_fixes(
     }
     let writers = crate::write::writers();
     for (path, text, updated, count) in updates {
-        let fixes = written_fixes(&path).unwrap_or(0) + count;
+        let earlier = rasp_crash::kept_so_far(WRITTEN_FIXES, &path);
+        let earlier = earlier.and_then(|fixes| fixes.parse().ok());
+        let fixes: usize = earlier.unwrap_or(0) + count;
         let saved = path.clone();
         writers.update_and(&path, text, updated, move || {
             rasp_crash::keep(WRITTEN_FIXES, &saved, fixes.to_string());
@@ -2270,8 +2271,11 @@ fn write_fixes(
         let unsaved = engine::Unsaved::new(&path, error);
         unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
-    let is_new = |path: &&PathBuf| written_fixes(path).is_none();
-    let (files, problems) = (counts.keys().filter(is_new).count(), counts.values().sum());
+    counts
+}
+
+fn add_new<'f>(outcome: &mut Outcome, files: impl Iterator<Item = &'f PathBuf>, problems: usize) {
+    let files = files.filter(|path| written_fixes(path).is_none()).count();
     outcome.add_fixed(files, rasp_write::Tally { files, problems });
 }
 
@@ -2476,8 +2480,8 @@ fn lenient_ruby(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<BTreeSet<
 
 fn add_written_fixes(files: &[PathBuf], outcome: &mut Outcome) {
     for count in files.iter().filter_map(|file| written_fixes(file)) {
-        outcome.files_fixed += 1;
-        outcome.fixes_applied += count;
+        let (files, problems) = (1, count);
+        outcome.add_fixed(files, rasp_write::Tally { files, problems });
     }
 }
 
@@ -2499,7 +2503,7 @@ fn remove_unused_locals(
     for (_, (home, files)) in wanted.iter().filter(|((of, _), _)| *of == Linter::Tflint) {
         let options = &home.config.lint.terraform;
         let (files, problems) = terraform::fix(root, files, options, is_on, unfixed);
-        outcome.add_fixed(files, rasp_write::Tally { files, problems });
+        add_new(outcome, files.iter(), problems);
     }
 }
 
@@ -2552,13 +2556,8 @@ pub(crate) fn lint(
     keep_found(root, &mut collected.found, fix, &lenient_ruby);
     if fix {
         keep_locals_of_a_rule_that_is_off(&mut collected.found, is_on);
-        write_fixes(
-            root,
-            &mut collected.found,
-            &before,
-            &mut outcome,
-            &mut unfixed,
-        );
+        let written = write_fixes(root, &mut collected.found, &before, &mut unfixed);
+        add_new(&mut outcome, written.keys(), written.values().sum());
         if outcome.files_fixed > 0 {
             take_notes().for_each(drop);
             collected = collect(root, &lintable, options, jobs);
@@ -2605,7 +2604,15 @@ pub(crate) fn lint(
     skipped.dedup_by(|left, right| left.path == right.path);
     outcome.skipped = skipped;
     outcome.duration = started.elapsed();
-    outcome.failed = told_once(&mut failures);
+    let mut reported = BTreeSet::new();
+    failures.retain(|(_, error)| {
+        error.downcast_ref::<managed::NotInstalled>().is_none()
+            || reported.insert(format!("{error:#}"))
+    });
+    outcome.failed = failures
+        .iter()
+        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
+        .collect();
     if outcome.skipped.iter().any(Skipped::waits) {
         crate::skipped::tell_that_it_waits();
     }
@@ -2623,18 +2630,6 @@ pub(crate) fn lint(
     warnings.extend(replaced_tools(files));
     warnings.extend(take_notes());
     Ok((outcome, failures, warnings))
-}
-
-fn told_once(failures: &mut Vec<EngineFailure>) -> Vec<ToolFailure> {
-    let mut reported = BTreeSet::new();
-    failures.retain(|(_, error)| {
-        error.downcast_ref::<managed::NotInstalled>().is_none()
-            || reported.insert(format!("{error:#}"))
-    });
-    failures
-        .iter()
-        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
-        .collect()
 }
 
 #[derive(Debug, Clone, Copy)]

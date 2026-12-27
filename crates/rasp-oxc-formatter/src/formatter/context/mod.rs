@@ -109,7 +109,6 @@ pub struct JsFormatContext<'ast> {
     type_outside_braces: Option<Span>,
 
     chain_answers: ChainAnswers,
-
     /// The first `?` that stands for a whole type: only documentation comments have it, but the parser accepts it in `{ a: ?, b: B }`.
     unknown_type: Option<Span>,
 }

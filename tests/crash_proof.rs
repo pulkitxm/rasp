@@ -1425,6 +1425,71 @@ fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
 }
 
 #[test]
+fn a_crash_on_a_file_with_scripts_leaves_the_other_files_checked() {
+    let rules = "all:\n\trm $(X) $$FILE\n";
+    for bad in ["bad/Makefile", "bad/README.md"] {
+        let page = "```\n#!/bin/sh\nrm $FILE\n```\n";
+        let text = if bad.ends_with("md") { page } else { rules };
+        let project = Project::new(&[(bad, text), ("good/Makefile", rules)]);
+        let output = project.rasp(
+            &["lint", "--output-format", "json", "."],
+            &format!("shellcheck={bad}"),
+        );
+        assert_left_out(&output, "shellcheck", bad);
+        let found = findings(&json(&output));
+        assert_eq!(
+            found,
+            [("good/Makefile".to_owned(), "shellcheck/SC2086".to_owned())],
+            "{}",
+            self::text(&output)
+        );
+    }
+}
+
+#[test]
+fn a_crash_while_messages_are_compared_leaves_the_other_modules_compared() {
+    let message = "syntax = \"proto3\";\npackage a.v1;\nmessage X {\n  string b = 1;\n}\n";
+    let project = Project::new(&[
+        ("rasp.toml", "[lint.protobuf]\nagainst = \"HEAD\"\n"),
+        ("bad/buf.yaml", "version: v1\n"),
+        ("good/buf.yaml", "version: v1\n"),
+        ("bad/a/v1/x.proto", message),
+        ("good/a/v1/x.proto", message),
+    ]);
+    git(&project, &["init", "-q"]);
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-q", "-m", "a"]);
+    for name in ["bad/a/v1/x.proto", "good/a/v1/x.proto"] {
+        std::fs::write(project.path(name), message.replace("  string b = 1;\n", "")).unwrap();
+    }
+    let output = project.rasp(
+        &["lint", "--output-format", "json", "."],
+        "buf breaking=bad",
+    );
+    assert_left_out(&output, "buf breaking", "bad");
+    let gone = "buf/FIELD_NO_DELETE".to_owned();
+    let found = findings(&json(&output));
+    let changed: Vec<_> = found.iter().filter(|(_, rule)| *rule == gone).collect();
+    assert_eq!(changed.len(), 1, "{found:?}");
+    assert_eq!(changed[0].0, "good/a/v1/x.proto", "{found:?}");
+}
+
+#[test]
+fn locals_removed_before_a_crash_are_counted_once() {
+    let locals = "locals {\n  a = local.b\n  b = local.c\n  c = 1\n}\n";
+    let fixed = |crashes: &str| {
+        let project = Project::new(&[("main.tf", locals), ("z.kt", "val a = 1\n")]);
+        let output = project.rasp(&["lint", "--fix", "--output-format", "json", "."], crashes);
+        let summary = json(&output)["summary"].clone();
+        assert!(!project.read("main.tf").contains(" = "), "{summary}");
+        let count = |name: &str| summary[name].as_u64().unwrap();
+        (count("filesFixed"), count("fixesApplied"))
+    };
+    assert_eq!(fixed(""), (1, 3));
+    assert_eq!(fixed("ktlint=z.kt"), (1, 3));
+}
+
+#[test]
 fn a_file_that_a_finished_fixer_skipped_is_still_named_after_a_crash() {
     let project = Project::new(&[
         ("a.py", "import os\n"),
@@ -1585,6 +1650,13 @@ fn a_crash_in_a_formatter_inside_rasp_leaves_the_other_files_formatted() {
             "good.swift",
             "let  a=1\n",
             "let a = 1\n",
+        ),
+        (
+            "shfmt",
+            "bad.sh",
+            "good.sh",
+            "a() {\necho   1\n}\n",
+            "a() {\n\techo 1\n}\n",
         ),
     ] {
         let project = Project::new(&[(bad, before), (good, before)]);
