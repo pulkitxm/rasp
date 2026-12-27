@@ -533,7 +533,19 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
-    let mut out = rasp_write::stdout().lock();
+    let unread: Vec<(PathBuf, String)> = crate::skipped::take_unread()
+        .into_iter()
+        .filter(|(path, _)| {
+            roots
+                .iter()
+                .any(|root| path.starts_with(root) || root.starts_with(path))
+        })
+        .collect();
+    for (path, reason) in &unread {
+        let message = crate::skipped::unread_message(path, reason);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
+    }
+    let mut out = crate::style::Painted(rasp_write::stdout().lock());
     let style = Style::stdout();
     if !args.json {
         crate::footer::say(format!(
@@ -544,7 +556,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     if args.json {
         serde_json::to_writer_pretty(
             &mut out,
-            &serde_json::json!({ "findings": plan.findings, "new_keys": plan.additions.len(), "written": args.write }),
+            &serde_json::json!({ "findings": plan.findings, "skipped": plan.skipped, "new_keys": plan.additions.len(), "written": args.write }),
         )?;
         writeln!(out)?;
     } else {
@@ -573,9 +585,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 }
             )?;
         }
-    }
-    for note in &plan.skipped {
-        writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+        for note in &plan.skipped {
+            writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+        }
     }
     if args.write && !plan.findings.is_empty() {
         let Some((path, kind, locale)) = catalog else {
@@ -597,9 +609,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     } else if !args.json && !plan.has_left {
-        if plan.findings.is_empty() {
+        if plan.findings.is_empty() && plan.skipped.is_empty() && unread.is_empty() {
             writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
-        } else {
+        } else if !plan.findings.is_empty() {
             writeln!(
                 out,
                 "{} {} in {}, run with --write to extract",
@@ -609,7 +621,10 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    Ok(if args.check && !args.write && !plan.findings.is_empty() {
+    let is_clean = plan.findings.is_empty() && plan.skipped.is_empty();
+    Ok(if !unread.is_empty() {
+        ExitCode::from(2)
+    } else if args.check && !args.write && !is_clean {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -723,7 +738,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
                 ),
             }
         };
-        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir);
+        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir)?;
         writeln!(
             out,
             "{}",
@@ -732,14 +747,9 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
             ))
         )?;
         for path in plan.outputs.keys() {
-            let name = path
-                .file_stem()
-                .map_or_default(|s| s.to_string_lossy().into_owned());
-            let count = plan
-                .counts
-                .iter()
-                .find(|(n, _)| n.rsplit('/').next() == Some(name.as_str()))
-                .map_or(0, |(_, c)| *c);
+            let file = discover::normalize(path.strip_prefix(&plan.dir).unwrap_or(path));
+            let name = file.strip_suffix(".json").unwrap_or(&file);
+            let count = plan.counts.get(name).copied().unwrap_or(0);
             writeln!(
                 out,
                 "  {}  {}",

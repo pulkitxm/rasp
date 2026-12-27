@@ -3815,7 +3815,7 @@ fn web_code(
     if flags.list_different || level < LogLevel::Log {
         if flags.list_different {
             for changed in &report.changed {
-                writeln!(out, "{}", changed.path)?;
+                writeln!(out, "{}", crate::style::exact_in_a_pipe(&changed.path))?;
             }
         }
         if level >= LogLevel::Error {
@@ -3827,7 +3827,7 @@ fn web_code(
         if flags.diff {
             for changed in &report.changed {
                 if let Some(diff) = &changed.diff {
-                    write!(out, "{diff}")?;
+                    write!(out, "{}", crate::style::painted_or_patch(diff))?;
                 }
             }
         }
@@ -3942,7 +3942,8 @@ fn show_piped(
             writeln!(out, "{}", path.display())?;
         }
     } else if flags.diff {
-        write!(out, "{}", fmt::unified_diff(rel, text, formatted))?;
+        let diff = fmt::unified_diff(rel, text, formatted);
+        write!(out, "{}", crate::style::painted_or_patch(&diff))?;
     } else if flags.check {
         if differs && flags.level() >= LogLevel::Log {
             writeln!(out, "{} is not formatted", path.display())?;

@@ -47,7 +47,10 @@ pub(crate) enum Preset {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected `off`, `warn` or `error`, or a table with one of them as `level` and the options of the rule"
+)]
 pub(crate) enum RuleSetting {
     Level(Severity),
     Table(RuleTable),
@@ -1179,7 +1182,11 @@ fn one_line(error: &toml::de::Error) -> String {
         .replace("a nonzero usize", "a whole number of 1 or more")
         .replace("a nonzero u64", "a whole number of 1 or more")
         .replace("expected usize", "expected a whole number of 0 or more")
-        .replace("expected u64", "expected a whole number of 0 or more");
+        .replace("expected u64", "expected a whole number of 0 or more")
+        .replace(
+            "invalid type: unit variant, expected string only",
+            "expected one of the names of this setting in quotes",
+        );
     let text = text.trim_end();
     match text.rsplit_once("\nin `") {
         Some((message, keys)) if !message.contains('\n') => {
@@ -1231,7 +1238,7 @@ fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, expecting = "expected a string or a list of strings")]
 pub(crate) enum OneOrMany {
     One(String),
     Many(Vec<String>),

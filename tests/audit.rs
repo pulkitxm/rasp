@@ -534,3 +534,36 @@ done
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_page_or_a_folder_that_cannot_be_read_is_named() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for closed in ["dist/docs", "dist/docs/index.html"] {
+        let dir = project();
+        site(dir.path());
+        let place = dir.path().join(closed);
+        let mode = std::fs::metadata(&place).unwrap().permissions();
+        std::fs::set_permissions(&place, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let can_read_all = std::fs::read_dir(&place).is_ok() || std::fs::read(&place).is_ok();
+        let args = ["audit", "web", "dist", "--static-only"];
+        let output = rasp(dir.path(), &args, &[]);
+        write(
+            dir.path(),
+            "rasp.toml",
+            "[audit.web.static]\nexclude = [\"docs\", \"docs/**\"]\n",
+        );
+        let without = rasp(dir.path(), &args, &[]);
+        std::fs::set_permissions(&place, mode).unwrap();
+        assert_eq!(without.status.code(), Some(0), "{without:?}");
+        if can_read_all {
+            return;
+        }
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let said = text(&output.stderr);
+        assert!(
+            said.contains(&format!("cannot read {closed}: ")),
+            "{said:?}"
+        );
+    }
+}

@@ -1713,3 +1713,93 @@ fn a_configured_locale_without_a_file_is_named() {
     assert!(!named(&app, "source = \"fr\"\nlocales = [\"fr\", \"de\"]"));
     assert!(named(&app, "source = \"en\"\nlocales = [\"fr\", \"de\"]"));
 }
+
+#[test]
+fn a_key_that_leads_out_of_the_folder_is_not_split() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    let outside = dir.path().canonicalize().unwrap().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let full = format!("{}/new", outside.to_str().unwrap().replace('\\', "/"));
+    write(
+        &project,
+        "rasp.toml",
+        "[i18n]\nsource = \"en\"\nkey-separator = \"|\"\n",
+    );
+    for key in [
+        full.as_str(),
+        "../../../outside/new",
+        "a/../../../../outside/new",
+    ] {
+        let catalog = serde_json::json!({ "home": { "x": "1" }, key: { "y": "2" } });
+        write(&project, "messages/en.json", &catalog.to_string());
+        for args in [
+            &["i18n", "split", "messages/en.json"][..],
+            &["i18n", "split", "messages/en.json", "--dry-run"],
+        ] {
+            let out = rasp(&project, args);
+            let said = text(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{key} {said}");
+            assert!(said.contains("cannot be a file in"), "{key} {said}");
+            assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "{key}");
+            assert!(!project.join("messages/en/home.json").exists(), "{key}");
+        }
+    }
+}
+
+#[test]
+fn a_split_counts_the_keys_of_each_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "rasp.toml", "[i18n]\nsource = \"en\"\n");
+    let catalog = r#"{ "a/c": { "x": "1" }, "b/c": { "x": "1", "y": "2", "z": "3" } }"#;
+    write(d, "messages/en.json", catalog);
+    let out = code(d, &["i18n", "split", "messages/en.json"], 0);
+    assert!(out.contains("a/c.json  1 key\n"), "{out}");
+    assert!(out.contains("b/c.json  3 keys\n"), "{out}");
+}
+
+#[test]
+fn a_string_that_extract_leaves_is_not_called_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "rasp.toml", "[i18n]\nsource = \"en\"\n");
+    write(d, "locales/en.json", r#"{ "a": "x" }"#);
+    write(d, "src/a.tsx", "export const A = () => <p>Hello</p>;\n");
+    for (args, expected) in [
+        (&["i18n", "extract"][..], 0),
+        (&["i18n", "extract", "--write"], 0),
+        (&["i18n", "extract", "--check"], 1),
+    ] {
+        let out = code(d, args, expected);
+        assert!(out.contains("extract `Hello` by hand"), "{out}");
+        assert!(!out.contains("no hardcoded strings"), "{out}");
+    }
+    let out = code(d, &["i18n", "extract", "--json", "--check"], 1);
+    let found: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(found["skipped"].as_array().unwrap().len(), 1, "{found}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_extract_cannot_read_is_not_called_clean() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "rasp.toml", "[i18n]\nsource = \"en\"\n");
+    write(d, "locales/en.json", r#"{ "a": "x" }"#);
+    write(d, "src/a.tsx", "export const a = 1;\n");
+    write(d, "shut/b.tsx", "export const B = () => <p>Hello</p>;\n");
+    let shut = d.join("shut");
+    let set = |mode| {
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set(0o000);
+    if std::fs::read_dir(&shut).is_err() {
+        let out = code(d, &["i18n", "extract", "--check"], 2);
+        assert!(!out.contains("no hardcoded strings"), "{out}");
+        drop(code(d, &["i18n", "extract", "--check", "src"], 0));
+    }
+    set(0o755);
+}

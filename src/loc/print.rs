@@ -280,7 +280,7 @@ impl<W: Write> Printer<W> {
                     writeln!(self.writer, "{}", report_line(report, self.path_length))?;
                     continue;
                 }
-                let shown = report.name.display().to_string();
+                let shown = visible(&report.name.to_string_lossy()).into_owned();
                 if first && plain.is_empty() {
                     writeln!(self.writer, " {shown}")?;
                     first = false;

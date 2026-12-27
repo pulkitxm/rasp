@@ -77,6 +77,11 @@ fn plain_with_slashes(pattern: &str, has_shares: bool) -> String {
     }
 }
 
+fn with_brackets(pattern: &str) -> Option<String> {
+    let may_name_a_file = pattern.contains('[') && !pattern.contains('\\');
+    may_name_a_file.then(|| pattern.replace('[', "[[]"))
+}
+
 #[derive(Debug)]
 struct Patterns {
     include: GlobSet,
@@ -94,12 +99,17 @@ impl Patterns {
                     (&mut exclude, rest)
                 });
             let raw = plain(raw);
-            _ = target.add(
+            drop(
                 Glob::new(&raw)
                     .with_context(|| format!("bad glob `{pattern}` in task inputs or outputs"))?,
             );
-            if !raw.ends_with("**") {
-                _ = target.add(Glob::new(&format!("{raw}/**"))?);
+            let mut spellings = vec![raw];
+            spellings.extend(spellings.first().and_then(|raw| with_brackets(raw)));
+            for raw in spellings {
+                _ = target.add(Glob::new(&raw)?);
+                if !raw.ends_with("**") {
+                    _ = target.add(Glob::new(&format!("{raw}/**"))?);
+                }
             }
         }
         Ok(Self {
@@ -288,7 +298,12 @@ fn named_inputs(
     let mut wanted = Vec::new();
     for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
         let pattern = plain(pattern);
-        let start = fixed_start(&pattern);
+        let has_the_name = pattern.contains('[') && dir.join(&pattern).exists();
+        let start = if has_the_name {
+            pattern.as_str()
+        } else {
+            fixed_start(&pattern)
+        };
         let is_whole = start == pattern;
         if !is_whole && !is_outside(start) {
             continue;

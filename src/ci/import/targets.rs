@@ -480,7 +480,7 @@ pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> O
         if !is_known && tool == "make" && matches!(*name, "install" | "uninstall") {
             return Some("installs into the system".to_owned());
         }
-        risk_of_target(&project, name, &listed, tool)
+        risk_of_target(&project, name, &listed, tool).filter(|why| project.counts(why))
     })?;
     Some(format!("runs {why}"))
 }
