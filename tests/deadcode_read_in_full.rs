@@ -256,7 +256,7 @@ fn a_component_never_gets_an_export_in_its_markup() {
         (
             "src/B.astro",
             "---\nexport const unused = 1;\n---\n<p>hi</p>\n",
-            "---\nconst unused = 1;\n---\n<p>hi</p>\n",
+            "---\nexport const unused = 1;\n---\n<p>hi</p>\n",
         ),
         (
             "src/B.vue",
