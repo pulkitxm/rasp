@@ -1,5 +1,6 @@
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::local_names::can_reorder;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 use crate::source::{Range, is_space};
@@ -93,7 +94,9 @@ impl<'a> Cop<'a> for MultilineIfModifier {
             node.keyword()
         );
         cx.add(node, message, |fix| {
-            correct(cx, fix, node, condition, body);
+            if !cx.keeps_code() || can_reorder(node, Some(body), Some(condition)) {
+                correct(cx, fix, node, condition, body);
+            }
         });
         cx.ignore_node(node);
     }

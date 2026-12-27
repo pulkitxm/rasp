@@ -132,7 +132,8 @@ pub(crate) struct Document {
 }
 
 pub(crate) fn read_text(path: &Path) -> Result<String> {
-    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let bytes =
+        rasp_write::read(path).with_context(|| format!("cannot read {}", path.display()))?;
     Ok(decode(&bytes))
 }
 

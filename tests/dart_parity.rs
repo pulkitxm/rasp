@@ -2132,3 +2132,152 @@ fn a_dart_fix_is_checked_with_the_errors_of_the_new_text() {
     let hint = r#"{"type":"HINT","code":"unused_import"}"#;
     assert_eq!(after_fix(hint), "Object a() => Object();\n");
 }
+
+#[test]
+fn lint_skips_the_files_dart_analyze_skips_beside_a_nested_package() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let wrong = "int count = \"x\";\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", PUBSPEC),
+        ("analysis_options.yaml", "include: shared.yaml\n"),
+        (
+            "shared.yaml",
+            "analyzer:\n  exclude:\n    - test/made.dart\n",
+        ),
+        ("lib/main.dart", wrong),
+        ("test/made.dart", wrong),
+        ("test/fixtures/one/pubspec.yaml", PUBSPEC),
+        ("test/fixtures/one/lib/one.dart", wrong),
+        (".hidden/main.dart", wrong),
+    ]);
+    let want = analyze_findings(&dart, &root);
+    assert!(
+        want.iter()
+            .map(|key| key.0.as_str())
+            .eq(["lib/main.dart", "test/fixtures/one/lib/one.dart"]),
+        "{want:?}"
+    );
+    assert_eq!(rasp_findings(&root, Some(&dart)), want);
+}
+
+#[test]
+fn files_that_the_analyzer_excludes_are_named_and_not_counted() {
+    let wrong = "int count = \"x\";\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", PUBSPEC),
+        (
+            "analysis_options.yaml",
+            "include: shared.yaml\nanalyzer:\n  exclude:\n    - lib/made/**\n",
+        ),
+        ("shared.yaml", "analyzer:\n  exclude:\n    - lib/*.g.dart\n"),
+        ("lib/main.dart", wrong),
+        ("lib/main.g.dart", wrong),
+        ("lib/made/a.dart", wrong),
+    ]);
+    let Some(dart) = official() else {
+        return;
+    };
+    let left_out = |path: &str| {
+        serde_json::json!({
+            "path": path,
+            "reason": "left out by analysis_options.yaml",
+            "byDesign": true
+        })
+    };
+    let both = [left_out("lib/made/a.dart"), left_out("lib/main.g.dart")];
+    for (target, skipped, checked) in [
+        ("lib", &both[..], 1),
+        ("lib/made", &both[..1], 0),
+        ("lib/main.g.dart", &both[1..], 0),
+    ] {
+        for _ in 0..2 {
+            let output = rasp(
+                &root,
+                Some(&dart),
+                &["lint", "--output-format=json", target],
+            );
+            let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report["skipped"], serde_json::json!(skipped), "{report}");
+            assert_eq!(report["filesChecked"], checked, "{report}");
+            assert_eq!(report["summary"]["complete"], true, "{report}");
+        }
+    }
+}
+
+#[test]
+fn a_nested_package_that_is_not_installed_gets_a_notice_and_no_error() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let named = |name: &str| PUBSPEC.replace("demo", name);
+    let rules = "include: package:lints/recommended.yaml\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", PUBSPEC),
+        (
+            ".dart_tool/package_config.json",
+            r#"{"configVersion":2,"packages":[{"name":"demo","rootUri":"../","packageUri":"lib/","languageVersion":"3.10"},{"name":"member","rootUri":"../member/","packageUri":"lib/","languageVersion":"3.10"}]}"#,
+        ),
+        ("lib/a.dart", "int one() => 1;\n"),
+        ("tool/pubspec.yaml", &named("tool")),
+        ("tool/analysis_options.yaml", rules),
+        ("tool/lib/b.dart", "int two() => 2;\n"),
+        ("member/pubspec.yaml", &named("member")),
+        ("member/lib/c.dart", "int three() => 3;\n"),
+    ]);
+    let output = rasp(&root, Some(&dart), &["lint", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stderr.contains("tool/analysis_options.yaml includes the rules of a package"),
+        "{stderr}"
+    );
+    std::fs::write(root.join("member/analysis_options.yaml"), rules).unwrap();
+    let output = rasp(&root, Some(&dart), &["lint", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stdout.contains("member/analysis_options.yaml") && !stdout.contains("tool/"),
+        "{stdout}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_line_break_in_a_path_never_costs_the_file_or_hides_it() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let ugly = "void main( ) { print( 'aaaaaaaaaa', ); }\n";
+    let neat = "void main() {\n  print('aaaaaaaaaa');\n}\n";
+    for (folder, names) in [
+        ("a", &["new\nline.dart"][..]),
+        ("b\nc", &["plain.dart"][..]),
+        (
+            "d",
+            &["re\rturn.dart", "new\nline/b.dart", "new\nline/c.dart"][..],
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(folder);
+        for name in names {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, ugly).unwrap();
+        }
+        let output = rasp(&root, Some(&dart), &["fmt", "."]);
+        assert!(output.status.success(), "{output:?}");
+        for name in names {
+            let now = std::fs::read_to_string(root.join(name)).unwrap();
+            assert_eq!(now, neat, "{name:?}");
+            std::fs::write(root.join(name), "void main( {\n").unwrap();
+        }
+        let output = rasp(&root, Some(&dart), &["lint", "--output-format", "json"]);
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found = report["diagnostics"].as_array().unwrap();
+        for name in names {
+            assert!(found.iter().any(|item| item["path"] == *name), "{report}");
+        }
+    }
+}

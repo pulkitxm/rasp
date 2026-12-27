@@ -7,6 +7,7 @@ use crate::source::Range;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(IoReadlines),
     ..CopDef::new("Performance/IoReadlines")
 };
@@ -43,7 +44,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         |fix| {
             let dot = node.loc_dot().map(Range::begin_pos);
             let end = if is_each { Some(node.end_pos()) } else { dot };
-            if let Some(end) = end.filter(|_| is_corrected && !cx.keeps_code()) {
+            if let Some(end) = end.filter(|_| is_corrected) {
                 let arguments = read.arguments();
                 let text = if arguments.is_empty() {
                     "each_line".to_owned()

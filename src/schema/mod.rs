@@ -1,6 +1,7 @@
 pub(crate) mod document;
 pub(crate) mod fetch;
 mod locate;
+pub(crate) mod resolve;
 pub(crate) mod zod;
 
 use std::collections::{BTreeMap, HashMap};
@@ -566,28 +567,15 @@ fn candidates(
             found.push(start);
             continue;
         }
-        for entry in ignore::WalkBuilder::new(&start)
-            .hidden(false)
-            .filter_entry(|entry| {
-                let name = entry.file_name();
-                !(entry.depth() > 0
-                    && entry.file_type().is_some_and(|t| t.is_dir())
-                    && (name == ".git" || name == ".rasp" || name == "node_modules"))
-            })
-            .build()
-        {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    let place = crate::workspaces::failed_at(&error);
-                    if !place
-                        .is_some_and(|place| exclude.is_match(crate::engine::relative(root, place)))
-                    {
-                        crate::skipped::walk_error(&error);
-                    }
-                    continue;
-                }
-            };
+        let mut walk = rasp_grep::ignore::WalkBuilder::new(&start);
+        _ = walk.hidden(false).filter_entry(|entry| {
+            let name = entry.file_name();
+            !(entry.depth() > 0
+                && entry.file_type().is_some_and(|t| t.is_dir())
+                && (name == ".git" || name == ".rasp" || name == "node_modules"))
+        });
+        let is_excluded = |place: &Path| exclude.is_match(crate::engine::relative(root, place));
+        for entry in crate::skipped::walked_but(&walk, is_excluded) {
             if entry.file_type().is_none_or(|t| t.is_dir()) {
                 continue;
             }
@@ -726,6 +714,7 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         rules,
         show_values: args.show_values,
     };
+    rasp_write::start_workers(None)?;
     let results: Vec<(bool, Vec<Diagnostic>)> = files
         .par_iter()
         .map(|path| {

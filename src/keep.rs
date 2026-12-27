@@ -367,10 +367,9 @@ fn other_names(path: &Path) -> Vec<PathBuf> {
     if !rasp_write::is_linked(path) {
         return Vec::new();
     }
-    let beside = path.parent().and_then(|dir| std::fs::read_dir(dir).ok());
+    let beside = path.parent().map(rasp_write::own_folder);
     let beside: Vec<PathBuf> = beside
         .into_iter()
-        .flatten()
         .flatten()
         .map(|entry| entry.path())
         .collect();
@@ -953,7 +952,7 @@ const LONGEST_POINTER: u64 = 1024;
 pub(crate) fn is_pointer(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|found| found.is_file() && found.len() < LONGEST_POINTER)
-        && std::fs::read(path).is_ok_and(|bytes| bytes.starts_with(POINTER.as_bytes()))
+        && rasp_write::read(path).is_ok_and(|bytes| bytes.starts_with(POINTER.as_bytes()))
 }
 
 fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {

@@ -167,6 +167,7 @@ pub(crate) enum Problem {
     Unformatted,
     FixFailed,
     Unsaved,
+    WithoutDiff,
 }
 
 #[derive(Debug)]
@@ -233,6 +234,8 @@ impl ToolFailure {
                 Problem::FixFailed
             } else if error.downcast_ref::<Unsaved>().is_some() {
                 Problem::Unsaved
+            } else if error.is::<crate::tools::WithoutDiff>() {
+                Problem::WithoutDiff
             } else {
                 Problem::Failed
             },
@@ -242,7 +245,7 @@ impl ToolFailure {
 }
 
 impl Problem {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Missing,
         Self::NotInstalled,
         Self::Failed,
@@ -253,6 +256,7 @@ impl Problem {
         Self::Unformatted,
         Self::FixFailed,
         Self::Unsaved,
+        Self::WithoutDiff,
     ];
 
     const fn phrase(self, tools: usize) -> &'static str {
@@ -268,6 +272,8 @@ impl Problem {
             Self::Unformatted => "could not format every file",
             Self::FixFailed => "could not fix every file",
             Self::Unsaved => "could not save every fix",
+            Self::WithoutDiff if tools == 1 => "shows no diff",
+            Self::WithoutDiff => "show no diff",
         }
     }
 }
@@ -905,7 +911,7 @@ fn is_ignored_below(top: &Path, file: &Path) -> bool {
         })
         .filter(|rules| rules.is_file())
         .any(|rules| {
-            ignore::gitignore::Gitignore::new(rules)
+            rasp_grep::ignore::gitignore::Gitignore::new(rules)
                 .0
                 .matched_path_or_any_parents(file, false)
                 .is_ignore()
@@ -915,14 +921,12 @@ fn is_ignored_below(top: &Path, file: &Path) -> bool {
 pub(crate) fn is_left_out(
     start: &Path,
     file: &Path,
-    configure: impl FnOnce(&mut ignore::WalkBuilder),
+    configure: impl FnOnce(&mut rasp_grep::ignore::WalkBuilder),
 ) -> bool {
-    let mut builder = ignore::WalkBuilder::new(start);
+    let mut builder = rasp_grep::ignore::WalkBuilder::new(start);
     configure(&mut builder);
-    let matcher = builder.build_matchers().pop();
-    matcher
-        .zip(file.strip_prefix(start).ok())
-        .is_some_and(|(mut matcher, inside)| matcher.matched(inside, false).is_ignore())
+    file.strip_prefix(start)
+        .is_ok_and(|inside| builder.leaves_out(start, inside, false))
 }
 
 pub(crate) fn is_excluded(root: &Path, file: &Path, home: &Home) -> bool {
@@ -973,7 +977,7 @@ fn holds_source(dir: &Path) -> bool {
         return true;
     }
     let mut loose = Vec::new();
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    for entry in rasp_write::folder_if_allowed(dir) {
         let name = entry.file_name().into_encoded_bytes();
         if entry.file_type().is_ok_and(|kind| kind.is_dir())
             && entry.path().join("Cargo.toml").is_file()
@@ -1438,6 +1442,7 @@ pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> D
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     let path = path.as_ref();
+    rasp_write::has_space_to_read(path)?;
     let mut text = rasp_write::once_a_file_is_free(|| std::fs::read_to_string(path))?;
     if text.starts_with('\u{feff}') {
         text.replace_range(..'\u{feff}'.len_utf8(), "");
@@ -1610,6 +1615,7 @@ pub(crate) fn read_known(path: &Path, len: u64) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn read_whole(file: &mut impl Read, len: u64) -> std::io::Result<Vec<u8>> {
+    rasp_write::has_space_for_a_file(len)?;
     let len = usize::try_from(len).unwrap_or(usize::MAX);
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(len.saturating_add(1))?;

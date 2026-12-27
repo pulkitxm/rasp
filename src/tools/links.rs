@@ -247,9 +247,9 @@ fn is_heading(url: &str, known: &mut HashMap<PathBuf, HashSet<String>>) -> bool 
         .or_insert_with_key(|path| {
             let is_folder = path.is_dir();
             let text = if is_folder {
-                std::fs::read_to_string(path.join("README.md"))
+                rasp_write::own_utf8(&path.join("README.md"))
             } else {
-                std::fs::read_to_string(path)
+                rasp_write::own_utf8(path)
             };
             let text = text.unwrap_or_default();
             let marked = text.strip_prefix('\u{feff}');
@@ -329,7 +329,7 @@ pub(crate) fn lint(
             Some(root),
             crate::child::Limits::per_file(chunk.len()),
         )?;
-        let report = std::fs::read(&written)
+        let report = rasp_write::read(&written)
             .ok()
             .and_then(|json| serde_json::from_slice::<Report>(&json).ok());
         let Some(report) = report else {

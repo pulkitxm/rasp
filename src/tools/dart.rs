@@ -7,16 +7,18 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use rasp_dart::config::{ConfigCache, Exclusion, Note, Settings};
 use rasp_dart::lint::Libraries;
-use rasp_dart::{Error, Options};
+use rasp_dart::{Error, Options, Version};
 use regex::Regex;
 
 use super::dart_runs::{self, Target};
 use super::lint_cache::Linted;
 use super::{Corrected, Fixed, Found};
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 pub(crate) fn is_dart(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| rasp_dart::is_dart_extension(ext))
 }
 
 pub(crate) fn is_dart_config(name: &str) -> bool {
@@ -90,7 +92,7 @@ fn has_packages(path: &Path) -> bool {
 }
 
 fn has_resolved(folder: &Path) -> bool {
-    folder.join(".dart_tool/package_config.json").is_file()
+    rasp_write::is_there(&folder.join(".dart_tool/package_config.json"))
 }
 
 fn settings(path: &Path, is_formatting: bool) -> Result<Arc<Settings>, String> {
@@ -123,6 +125,7 @@ pub(crate) fn take_notes() -> Vec<String> {
     let mut damaged = Vec::new();
     let mut projects = Vec::new();
     let mut uncertain = Vec::new();
+    let mut newer = None;
     for note in notes {
         match note {
             Note::MissingInclude {
@@ -136,6 +139,7 @@ pub(crate) fn take_notes() -> Vec<String> {
             Note::DamagedPackages { file } => damaged.push(file),
             Note::DamagedProject { file } => projects.push(file),
             Note::UncertainStyle { file } => uncertain.push(file),
+            Note::NewerLanguage { version } => newer = newer.max(Some(version)),
         }
     }
     let all = |files: &[PathBuf]| match files {
@@ -173,6 +177,13 @@ pub(crate) fn take_notes() -> Vec<String> {
         notes.push(format!(
             "rasp formats Dart files the way the newest version of a lint package asks for, and its other versions ask for another style (included by {}); run `dart pub get` to use the right one",
             all(&uncertain)
+        ));
+    }
+    if let Some(Version { major, minor }) = newer {
+        let latest = Version::LATEST;
+        notes.push(format!(
+            "some Dart files ask for language version {major}.{minor}, and rasp read them with the rules of {}.{}, the newest it knows",
+            latest.major, latest.minor
         ));
     }
     let unchecked = std::mem::take(&mut *UNCHECKED.lock().unwrap_or_else(PoisonError::into_inner));
@@ -292,6 +303,7 @@ const FILES_PER_RUN: usize = 2000;
 const BYTES_PER_RUN: usize = if cfg!(windows) { 24_000 } else { 200_000 };
 
 const OPTIONS: &str = "analysis_options.yaml";
+pub(super) const EXCLUDED: &str = "left out by analysis_options.yaml";
 
 struct Analysis {
     include: Option<serde_yaml_ng::Value>,
@@ -346,14 +358,14 @@ fn options(dir: &Path) -> Option<Analysis> {
 }
 
 fn parsed(file: &Path) -> Option<Analysis> {
-    let text = crate::engine::read_text(file).ok()?;
+    let text = rasp_write::own_text(file)?;
     let options: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).ok()?;
     Some(Analysis::from(&options))
 }
 
 fn is_unreadable(file: &Path) -> bool {
-    crate::engine::read_text(file)
-        .is_ok_and(|text| serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text).is_err())
+    rasp_write::own_text(file)
+        .is_some_and(|text| serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text).is_err())
 }
 
 fn reads_unreadable(options: &Path) -> bool {
@@ -459,7 +471,7 @@ impl Included {
         self.0
             .entry(folder.to_path_buf())
             .or_insert_with(|| {
-                let has_options = folder.join(OPTIONS).is_file();
+                let has_options = rasp_write::is_there(&folder.join(OPTIONS));
                 has_options.then(|| included_excludes(folder))
             })
             .as_deref()
@@ -469,7 +481,7 @@ impl Included {
         let mut between = package.ancestors().take_while(|folder| *folder != holder);
         package != holder
             && package.starts_with(holder)
-            && !between.any(|folder| folder.join(OPTIONS).is_file())
+            && !between.any(|folder| rasp_write::is_there(&folder.join(OPTIONS)))
             && package
                 .parent()
                 .is_some_and(|parent| self.leaves_out(holder, parent))
@@ -528,8 +540,8 @@ fn included(dir: &Path, folder: &Path, uri: &str) -> Option<PathBuf> {
     let tool = dir
         .ancestors()
         .map(|dir| dir.join(".dart_tool"))
-        .find(|dir| dir.join("package_config.json").is_file())?;
-    let text = crate::engine::read_text(tool.join("package_config.json")).ok()?;
+        .find(|dir| rasp_write::is_there(&dir.join("package_config.json")))?;
+    let text = rasp_write::own_text(&tool.join("package_config.json"))?;
     let listed: Packages = serde_json::from_str(&text).ok()?;
     let package = listed
         .packages
@@ -618,7 +630,7 @@ pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
 pub(super) fn package(file: &Path) -> Option<PathBuf> {
     file.ancestors()
         .skip(1)
-        .find(|dir| dir.join("pubspec.yaml").is_file())
+        .find(|dir| rasp_write::is_there(&dir.join("pubspec.yaml")))
         .map(Path::to_path_buf)
 }
 
@@ -628,7 +640,11 @@ fn fields(line: &str) -> Vec<String> {
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
         match c {
-            '\\' => field.extend(chars.next()),
+            '\\' => field.extend(chars.next().map(|escaped| match escaped {
+                'n' => '\n',
+                'r' => '\r',
+                other => other,
+            })),
             '|' => fields.push(std::mem::take(&mut field)),
             _ => field.push(c),
         }
@@ -672,7 +688,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         column,
         end_line: line_no,
         end_column: column,
-        message: message.clone(),
+        message: message.replace(['\n', '\r'], " "),
         has_fix: true,
         fixes: Vec::new(),
     })
@@ -699,7 +715,7 @@ fn not_text(root: &Path, rel: &str) -> Option<super::FileFailure> {
     if !is_dart(rel) {
         return None;
     }
-    let bytes = std::fs::read(root.join(rel)).ok()?;
+    let bytes = rasp_write::own_file(&root.join(rel))?;
     std::str::from_utf8(&bytes)
         .is_err()
         .then(|| super::FileFailure {
@@ -729,7 +745,7 @@ pub(crate) fn is_left_out(named: &HashSet<&Path>, file: &Path) -> bool {
     let outermost = || {
         file.ancestors()
             .skip(1)
-            .filter(|dir| dir.join("pubspec.yaml").is_file())
+            .filter(|dir| rasp_write::is_there(&dir.join("pubspec.yaml")))
             .last()
     };
     root.is_some_and(|root| is_hidden_in(root, file))
@@ -760,7 +776,7 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>> {
             ));
         }
     }
-    let text = std::fs::read_to_string(file)?;
+    let text = rasp_write::read_to_string(file)?;
     let linted = match admitted(&text, &settings.options, Work::Linting)
         .map_err(|error| (error, None))
         .and_then(|admitted| {
@@ -822,7 +838,7 @@ fn fixed(file: &Path) -> Result<Attempt> {
     if settings.exclusion(file) != Exclusion::No {
         return Ok(Attempt::Unchanged);
     }
-    let Ok(before) = std::fs::read_to_string(file) else {
+    let Some(before) = rasp_write::own_utf8(file) else {
         return Ok(Attempt::Unchanged);
     };
     let admitted = admitted(&before, &settings.options, Work::Fixing)?;
@@ -973,12 +989,24 @@ fn drop_left_out(
     });
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let files = in_scope(root, files);
-    if !available() {
-        return Ok(lint_syntax(root, &files));
-    }
+fn left_out(root: &Path, files: &[PathBuf], wanted: &BTreeSet<String>) -> Vec<Skipped> {
+    files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .filter(|rel| !wanted.contains(rel))
+        .map(|rel| Skipped::by_design(&rel, EXCLUDED))
+        .collect()
+}
+
+pub(crate) fn lint(root: &Path, named: &[PathBuf]) -> Result<Linted> {
+    let files = in_scope(root, named);
     let mut wanted: BTreeSet<String> = BTreeSet::new();
+    if !available() {
+        wanted.extend(files.iter().map(|file| crate::engine::relative(root, file)));
+        let mut linted = lint_syntax(root, &files);
+        linted.skipped.extend(left_out(root, named, &wanted));
+        return Ok(linted);
+    }
     let mut included = Included::default();
     let mut targets: BTreeMap<PathBuf, Target> = BTreeMap::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
@@ -1054,6 +1082,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         analyzed.stopped.extend(more.stopped);
     }
     let mut linted = Linted::from(kept(root, &analyzed.texts, &options, &wanted));
+    linted.skipped = left_out(root, named, &wanted);
     linted.unlinted = wanted
         .iter()
         .filter(|rel| {
@@ -1108,10 +1137,16 @@ fn kept(
     found
 }
 
+fn has_its_packages(options: &Path) -> bool {
+    package(options)
+        .and_then(|package| super::dart_packages::is_installed(&package))
+        .unwrap_or_else(|| has_packages(options))
+}
+
 fn is_uninstalled(root: &Path, item: &Found) -> bool {
     item.rule == "dart/include_file_not_found"
         && item.message.contains("'package:")
-        && !has_packages(&root.join(&item.path))
+        && !has_its_packages(&root.join(&item.path))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

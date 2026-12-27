@@ -159,6 +159,18 @@
       "license": "MIT"
     },
     {
+      "name": "RuboCop Minitest",
+      "url": "https://github.com/rubocop/rubocop-minitest",
+      "version": "0.41.0",
+      "license": "MIT"
+    },
+    {
+      "name": "RuboCop Rake",
+      "url": "https://github.com/rubocop/rubocop-rake",
+      "version": "0.7.1",
+      "license": "MIT"
+    },
+    {
       "name": "RuboCop RSpec",
       "url": "https://github.com/rubocop/rubocop-rspec",
       "version": "3.11.0",
@@ -171,9 +183,15 @@
       "license": "MIT"
     },
     {
-      "name": "RuboCop Sorbet",
+      "name": "RuboCop Sorbet, rbi and spoom",
       "url": "https://github.com/Shopify/rubocop-sorbet",
       "version": "0.17.2",
+      "license": "MIT"
+    },
+    {
+      "name": "rubocop-shopify",
+      "url": "https://github.com/Shopify/ruby-style-guide",
+      "version": "3.1.0",
       "license": "MIT"
     },
     {

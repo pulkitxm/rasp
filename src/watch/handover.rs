@@ -26,10 +26,8 @@ fn respect_writers(list: PathBuf) {
                 let mut name = vec![0];
                 name.extend_from_slice(target.as_os_str().as_encoded_bytes());
                 name.push(0);
-                std::fs::File::options()
-                    .append(true)
-                    .open(list)?
-                    .write_all(&name)?;
+                let open = || std::fs::File::options().append(true).open(list);
+                rasp_write::once_a_file_is_free(open)?.write_all(&name)?;
             }
             Err(std::io::Error::other(rasp_write::HELD))
         });
@@ -37,7 +35,7 @@ fn respect_writers(list: PathBuf) {
 }
 
 pub(super) fn held(list: &Path, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
-    let bytes = std::fs::read(list).unwrap_or_default();
+    let bytes = rasp_write::read(list).unwrap_or_default();
     let held: BTreeSet<PathBuf> = bytes
         .get(encoded(files).len()..)
         .into_iter()
@@ -79,7 +77,8 @@ pub(super) fn write(files: &BTreeSet<PathBuf>) -> Result<tempfile::TempPath> {
 }
 
 pub(crate) fn read(list: &Path) -> Result<Vec<PathBuf>> {
-    let bytes = std::fs::read(list).with_context(|| format!("cannot read {}", list.display()))?;
+    let bytes =
+        rasp_write::read(list).with_context(|| format!("cannot read {}", list.display()))?;
     let files: Vec<PathBuf> = names(&bytes).collect();
     anyhow::ensure!(!files.is_empty(), "{} names no files", list.display());
     respect_writers(list.to_path_buf());

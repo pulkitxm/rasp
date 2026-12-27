@@ -12,13 +12,12 @@ fn reports(path: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
         return Ok(());
     }
     let before = found.len();
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(path);
+    _ = walk.standard_filters(false).sort_by_file_name(Ord::cmp);
     found.extend(
-        ignore::WalkBuilder::new(path)
-            .standard_filters(false)
-            .sort_by_file_path(Path::cmp)
-            .build()
-            .filter_map(std::result::Result::ok)
-            .map(ignore::DirEntry::into_path)
+        crate::skipped::walked(&walk)
+            .into_iter()
+            .map(rasp_grep::ignore::DirEntry::into_path)
             .filter(|path| path.file_name().is_some_and(|name| name == "report.json")),
     );
     if found.len() == before {

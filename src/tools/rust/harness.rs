@@ -89,8 +89,7 @@ pub(super) fn add_benches(packages: &mut [Package]) {
         if !package.targets.iter().any(without_tests) {
             continue;
         }
-        let manifest: toml::Table = std::fs::read_to_string(&package.manifest_path)
-            .ok()
+        let manifest: toml::Table = rasp_write::own_text(&package.manifest_path)
             .and_then(|text| text.parse().ok())
             .unwrap_or_default();
         for target in &mut package.targets {

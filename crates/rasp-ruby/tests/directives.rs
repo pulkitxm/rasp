@@ -100,8 +100,8 @@ fn removing_a_pop_after_code_keeps_the_line_break() {
 #[test]
 fn unknown_cops_are_reported_when_no_extension_can_provide_them() {
     let text = "# rubocop:disable Naming/PredicateNames\n\
-                # rubocop:disable Minitest/MultipleAssertions\n\
-                # rubocop:disable MultipleAssertions\n";
+                # rubocop:disable Capybara/SpecificMatcher\n\
+                # rubocop:disable SpecificMatcher\n";
     let outcome = run("a.rb", text, &config("extension.yml"), Request::default()).unwrap();
     let lines: Vec<usize> = outcome
         .offenses
@@ -114,9 +114,9 @@ fn unknown_cops_are_reported_when_no_extension_can_provide_them() {
 
 #[test]
 fn directives_for_the_cops_of_an_extension_are_kept() {
-    let text = "x = 1 # rubocop:disable Minitest/MultipleAssertions\n\
-                y = 1 # rubocop:disable Minitest/MultipleAssertions, Layout/LineLength\n\
-                # rubocop:disable Minitest\nz = 1\n# rubocop:enable Minitest\n\
+    let text = "x = 1 # rubocop:disable Capybara/SpecificMatcher\n\
+                y = 1 # rubocop:disable Capybara/SpecificMatcher, Layout/LineLength\n\
+                # rubocop:disable Capybara\nz = 1\n# rubocop:enable Capybara\n\
                 w = 1 # rubocop:disable Rails/Date\n";
     let request = Request {
         options: Options {
@@ -129,9 +129,9 @@ fn directives_for_the_cops_of_an_extension_are_kept() {
     assert_eq!(
         outcome.output.as_deref(),
         Some(
-            "x = 1 # rubocop:disable Minitest/MultipleAssertions\n\
-             y = 1 # rubocop:disable Minitest/MultipleAssertions\n\
-             # rubocop:disable Minitest\nz = 1\n# rubocop:enable Minitest\n\
+            "x = 1 # rubocop:disable Capybara/SpecificMatcher\n\
+             y = 1 # rubocop:disable Capybara/SpecificMatcher\n\
+             # rubocop:disable Capybara\nz = 1\n# rubocop:enable Capybara\n\
              w = 1 # rubocop:disable Rails/Date\n"
         )
     );

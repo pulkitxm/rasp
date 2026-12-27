@@ -256,10 +256,9 @@ fn is_global(relative: &str) -> bool {
 }
 
 pub(crate) fn global_files(root: &Path) -> Vec<(String, PathBuf)> {
-    let mut names: BTreeSet<String> = std::fs::read_dir(root)
+    let mut names: BTreeSet<String> = rasp_write::folder_if_allowed(root)
         .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| is_global(name))
         .collect();
     let nested = GLOBAL_FILES.iter().filter(|name| name.contains('/'));
@@ -353,25 +352,27 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
             .filter(|other| package.path == "." && other.path != ".")
             .map(|other| workspace.abs(other))
             .collect();
-        let walk = ignore::WalkBuilder::new(workspace.abs(package))
+        let mut walk = rasp_grep::ignore::WalkBuilder::new(workspace.abs(package));
+        _ = walk
             .hidden(false)
             .git_global(false)
             .filter_entry(move |entry| {
                 entry.file_name() != ".git" && !others.contains(entry.path())
-            })
-            .build();
-        for entry in walk {
-            match entry {
-                Ok(entry)
-                    if entry
+            });
+        let (found, errors) = walk.found();
+        files.extend(
+            found
+                .into_iter()
+                .filter(|entry| {
+                    entry
                         .file_type()
-                        .is_some_and(|kind| !kind.is_dir() && !kind.is_symlink()) =>
-                {
-                    files.push(entry.into_path());
-                }
-                Ok(_) => {}
-                Err(error) => files.extend(failed_at(&error).map(Path::to_path_buf)),
-            }
+                        .is_some_and(|kind| !kind.is_dir() && !kind.is_symlink())
+                })
+                .map(rasp_grep::ignore::DirEntry::into_path),
+        );
+        for error in errors {
+            let error = crate::skipped::of_our_walk(error);
+            files.extend(failed_at(&error).map(Path::to_path_buf));
         }
     }
     Ok(Some(within_reach(files)))

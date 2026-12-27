@@ -77,10 +77,9 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::ruby_follow::RubySettings;
 pub(crate) use self::shell::ShellFormat;
-#[cfg(feature = "sql")]
-pub(crate) use self::sql_config::may_choose_sql_dialect;
 pub(crate) use self::sql_config::{
-    SqlConfig, configure_sql, forget_sql_folders, say_sql_dialects, signs_of_sql_dialects,
+    SqlConfig, configure_sql, forget_sql_folders, may_choose_sql_dialect, say_sql_dialects,
+    signs_of_sql_dialects,
 };
 pub(crate) use self::terraform::TerraformLint;
 
@@ -321,6 +320,29 @@ impl FixFailure {
         Self { tool, reason }
     }
 }
+
+#[derive(Debug)]
+pub(crate) struct WithoutDiff(pub(crate) BTreeSet<String>);
+
+impl std::fmt::Display for WithoutDiff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let files = &self.0;
+        let first = files.first().map_or("the files", String::as_str);
+        let (more, them) = match files.len().saturating_sub(1) {
+            0 => (String::new(), "it"),
+            others => {
+                let others = crate::style::plural(others, "other file");
+                (format!(" and {others}"), "them")
+            }
+        };
+        write!(
+            f,
+            "there is no diff of {first}{more}: --diff shows only what would change in Python files, and `rasp lint --fix` would change {them} too"
+        )
+    }
+}
+
+impl std::error::Error for WithoutDiff {}
 
 impl Linter {
     pub(crate) const fn is_built_in(self) -> bool {
@@ -693,12 +715,15 @@ fn format_halves(
     files: &[(&Path, &str)],
     format: &impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
 ) -> Result<Vec<Result<String>>> {
-    let stopped = match format(files) {
+    let error = match format(files) {
         Ok(results) => return Ok(results),
-        Err(error) => error.downcast::<crate::child::Stopped>()?,
+        Err(error) => error,
     };
+    if !error.is::<crate::child::Stopped>() && !error.is::<Crashed>() {
+        return Err(error);
+    }
     if files.len() == 1 {
-        return Ok(vec![Err(stopped.into())]);
+        return Ok(vec![Err(error)]);
     }
     let mut results = Vec::with_capacity(files.len());
     for half in files.chunks(files.len().div_ceil(2)) {
@@ -879,6 +904,7 @@ fn reported_rule(config: &Config, rule: String) -> String {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct LintOptions {
     pub(crate) fix: bool,
+    pub(crate) diff: bool,
     pub(crate) online: bool,
 }
 
@@ -1502,9 +1528,10 @@ where
                 .push((index, result));
         }
     };
+    let may_start = rasp_write::other_threads_have_workers();
     let has_threads = std::thread::scope(|scope| {
         let start = |_| std::thread::Builder::new().spawn_scoped(scope, run).ok();
-        (0..workers).map_while(start).count() > 0
+        may_start && (0..workers).map_while(start).count() > 0
     });
     if !has_threads {
         run();
@@ -1681,10 +1708,22 @@ fn fixes_on_its_own(path: &Path) -> bool {
     )
 }
 
+fn is_kept(path: &Path) -> bool {
+    let text = engine::read_bytes(path).and_then(engine::decode);
+    text.is_some_and(|text| crate::keep::of(path, &text, crate::keep::Change::Content).is_some())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    EveryFile,
+    KeptFiles,
+}
+
 fn ask_fixer(
     root: &Path,
     found: &mut [Found],
     prefix: &str,
+    of: Asked,
     ask: impl Fn(&Path, &[PathBuf]) -> Result<BTreeSet<(String, String)>>,
 ) {
     let paths: HashSet<&str> = found
@@ -1692,28 +1731,23 @@ fn ask_fixer(
         .filter(|item| item.has_fix && item.rule.starts_with(prefix))
         .map(|item| item.path.as_str())
         .collect();
-    let refused: Vec<PathBuf> = paths
+    let asked: Vec<PathBuf> = paths
         .into_iter()
         .map(|rel| root.join(rel))
-        .filter(|path| {
-            let text = engine::read_bytes(path).and_then(engine::decode);
-            text.is_some_and(|text| {
-                crate::keep::of(path, &text, crate::keep::Change::Content).is_some()
-            })
-        })
+        .filter(|path| of == Asked::EveryFile || is_kept(path))
         .collect();
-    if refused.is_empty() {
+    if asked.is_empty() {
         return;
     }
-    let Ok(made) = ask(root, &refused) else {
+    let Ok(made) = ask(root, &asked) else {
         return;
     };
-    let refused: HashSet<String> = refused
+    let asked: HashSet<String> = asked
         .iter()
         .map(|path| engine::relative(root, path))
         .collect();
     for item in found {
-        if refused.contains(&item.path) && item.rule.starts_with(prefix) {
+        if asked.contains(&item.path) && item.rule.starts_with(prefix) {
             item.has_fix &= made.contains(&(item.path.clone(), item.rule.clone()));
         }
     }
@@ -1738,19 +1772,48 @@ fn by_ruby_settings(
         })
 }
 
+fn ask_fixers(root: &Path, found: &mut [Found], of: Asked, lenient_ruby: &BTreeSet<PathBuf>) {
+    ask_fixer(root, found, "rubocop/", of, |root, files| {
+        let mut made = BTreeSet::new();
+        for (files, settings) in by_ruby_settings(files, lenient_ruby) {
+            made.extend(ruby::would_correct(root, &files, settings)?);
+        }
+        Ok(made)
+    });
+    ask_fixer(root, found, "swiftlint/", of, swift::would_correct);
+    ask_fixer(root, found, "dart/", of, dart::would_correct);
+}
+
+fn without_diff(
+    root: &Path,
+    found: &mut [Found],
+    lenient_ruby: &BTreeSet<PathBuf>,
+) -> Vec<EngineFailure> {
+    ask_fixers(root, found, Asked::EveryFile, lenient_ruby);
+    let mut left: BTreeMap<Linter, BTreeSet<String>> = BTreeMap::new();
+    for item in found {
+        let path = root.join(&item.path);
+        let is_fixed_by_its_tool = || item.has_fix && fixes_on_its_own(&path);
+        if (!item.fixes.is_empty() || is_fixed_by_its_tool())
+            && let Some(linter) = linter(&path)
+        {
+            _ = left.entry(linter).or_default().insert(item.path.clone());
+        }
+    }
+    for files in left.values_mut() {
+        files.retain(|rel| !is_kept(&root.join(rel)));
+    }
+    left.into_iter()
+        .filter(|(_, files)| !files.is_empty())
+        .map(|(linter, files)| (linter, WithoutDiff(files).into()))
+        .collect()
+}
+
 fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeSet<PathBuf>) {
     use crate::keep::{Change, of};
 
     if fix {
-        ask_fixer(root, found, "rubocop/", |root, files| {
-            let mut made = BTreeSet::new();
-            for (files, settings) in by_ruby_settings(files, lenient_ruby) {
-                made.extend(ruby::would_correct(root, &files, settings)?);
-            }
-            Ok(made)
-        });
-        ask_fixer(root, found, "swiftlint/", swift::would_correct);
-        ask_fixer(root, found, "dart/", dart::would_correct);
+        ask_fixers(root, found, Asked::KeptFiles, lenient_ruby);
     }
     let could_change = |item: &Found| {
         !item.fixes.is_empty() || fix && item.has_fix && fixes_on_its_own(&root.join(&item.path))
@@ -1973,7 +2036,7 @@ fn to_diagnostics(
             continue;
         }
         let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = rasp_write::read_to_string(&root.join(&item.path)).unwrap_or_default();
+            let text = rasp_write::own_utf8(&root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
             (text, index, BTreeMap::new())
         });
@@ -2019,6 +2082,7 @@ pub(crate) fn lint(
     options: LintOptions,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let (fix, started) = (options.fix, Instant::now());
+    rasp_write::expect(rasp_write::Work::Lint);
     rasp_write::start_workers(None)?;
     let plans = Plans::new(root, tree);
     #[cfg(feature = "sql")]
@@ -2037,7 +2101,7 @@ pub(crate) fn lint(
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
-    let lenient_ruby = if fix {
+    let lenient_ruby = if fix || options.diff {
         lenient_ruby(root, tree, files)?
     } else {
         BTreeSet::new()
@@ -2066,6 +2130,10 @@ pub(crate) fn lint(
             collected = collect(root, &lintable, options, jobs);
             keep_found(root, &mut collected.found, fix, &lenient_ruby);
         }
+    }
+    if options.diff {
+        let undiffed = without_diff(root, &mut collected.found, &lenient_ruby);
+        collected.failures.extend(undiffed);
     }
     let Collected {
         mut found,
@@ -2237,9 +2305,9 @@ pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
-pub(crate) fn walk_builder(dirs: &[PathBuf]) -> Option<ignore::WalkBuilder> {
+fn walk_builder(dirs: &[PathBuf]) -> Option<rasp_grep::ignore::WalkBuilder> {
     let (first, rest) = dirs.split_first()?;
-    let mut builder = ignore::WalkBuilder::new(first);
+    let mut builder = rasp_grep::ignore::WalkBuilder::new(first);
     for dir in rest {
         _ = builder.add(dir);
     }
@@ -2263,24 +2331,18 @@ pub(crate) fn workflows(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
 
 pub(crate) fn paths(
     roots: &[PathBuf],
-    configure: impl FnOnce(&mut ignore::WalkBuilder),
+    configure: impl FnOnce(&mut rasp_grep::ignore::WalkBuilder),
 ) -> impl Iterator<Item = PathBuf> {
     let (files, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
         roots.iter().cloned().partition(|root| root.is_file());
-    let walked = walk_builder(&dirs).map(|mut builder| {
+    let walked = walk_builder(&dirs).map_or_default(|mut builder| {
         configure(&mut builder);
-        builder.build()
+        crate::skipped::walked(&builder)
     });
     files.into_iter().chain(
         walked
             .into_iter()
-            .flatten()
-            .filter_map(|entry| {
-                entry
-                    .map_err(|error| crate::skipped::walk_error(&error))
-                    .ok()
-            })
-            .map(ignore::DirEntry::into_path),
+            .map(rasp_grep::ignore::DirEntry::into_path),
     )
 }
 

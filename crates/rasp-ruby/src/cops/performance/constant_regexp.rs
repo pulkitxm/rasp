@@ -5,6 +5,7 @@ use crate::kind::Kind;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Regexp],
     autocorrect: true,
+    may_change_code: true,
     incompatible: &["Performance/RegexpMatch"],
     make: |_| Box::new(ConstantRegexp),
     ..CopDef::new("Performance/ConstantRegexp")
@@ -32,9 +33,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
             node,
             "Extract this regexp into a constant, memoize it, or append an `/o` option to its options.",
             |fix| {
-                if !cx.keeps_code() {
-                    fix.insert_after(node, "o");
-                }
+                fix.insert_after(node, "o");
             },
         );
     }

@@ -448,10 +448,8 @@ fn members_like(directory: &Path, glob: &str) -> Option<Vec<PathBuf>> {
     let mut open = vec![(folder, String::new(), 0)];
     let mut seen = 0;
     while let Some((folder, prefix, level)) = open.pop() {
-        let mut names: Vec<OsString> = std::fs::read_dir(&folder)
+        let mut names: Vec<OsString> = rasp_write::own_folder(&folder)
             .into_iter()
-            .flatten()
-            .flatten()
             .filter(|entry| entry.path().is_dir())
             .map(|entry| entry.file_name())
             .collect();

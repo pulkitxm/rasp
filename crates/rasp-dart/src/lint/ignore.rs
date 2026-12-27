@@ -96,7 +96,7 @@ fn names(text: &str) -> Vec<String> {
     listed(text).names
 }
 
-fn on_line(text: &str) -> Option<&str> {
+pub(crate) fn on_line(text: &str) -> Option<&str> {
     text.strip_prefix("//")?
         .trim_start_matches('/')
         .trim_start_matches(' ')

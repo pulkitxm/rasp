@@ -224,9 +224,9 @@ impl Journal {
             match record.put_back(&put_back, true) {
                 Ok(notes) => {
                     let notes = notes.iter().map(|note| format!("rasp: {note}"));
-                    tell(notes.collect::<Vec<_>>().join("\n"));
+                    tell(&notes.collect::<Vec<_>>().join("\n"));
                 }
-                Err(error) => tell(format!("rasp: {error:#}")),
+                Err(error) => tell(&format!("rasp: {error:#}")),
             }
         }));
     }
@@ -258,7 +258,7 @@ impl Journal {
                 "rasp: stopped after {} checked, so they stay; git diff shows them",
                 plural_were(checked)
             );
-            let undo: crate::child::Undo = Box::new(move |_| tell(text));
+            let undo: crate::child::Undo = Box::new(move |_| tell(&text));
             undo
         });
         let mut left = Ok(());
@@ -530,15 +530,19 @@ fn named(files: &[String]) -> String {
 }
 
 #[cfg(unix)]
-fn tell(text: String) {
+fn tell(text: &str) {
     if text.is_empty() {
         return;
     }
     let (told, wait) = std::sync::mpsc::channel();
-    drop(std::thread::spawn(move || {
-        progress(&text);
+    let shown = text.to_owned();
+    let tell = move || {
+        progress(&shown);
         _ = told.send(());
-    }));
+    };
+    if std::thread::Builder::new().spawn(tell).is_err() {
+        progress(text);
+    }
     _ = wait.recv_timeout(Duration::from_secs(1));
 }
 

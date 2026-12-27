@@ -3,10 +3,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+#[cfg(all(test, unix))]
+use notify::NullWatcher as System;
+#[cfg(not(all(test, unix)))]
+use notify::RecommendedWatcher as System;
 use notify::event::{AccessKind, AccessMode, CreateKind, EventKind, ModifyKind, RemoveKind};
-use notify::{
-    self, Config, Event, EventHandler, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher,
-};
+use notify::{self, Config, Event, EventHandler, EventKindMask, RecursiveMode, Watcher};
 
 use super::open_files::OpenFiles;
 
@@ -19,7 +21,7 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(30);
 const QUIET: Duration = Duration::from_millis(300);
 
 #[derive(Debug)]
-pub(super) struct Listening(RecommendedWatcher);
+pub(super) struct Listening(System);
 
 fn written_to() -> MutexGuard<'static, BTreeSet<PathBuf>> {
     WRITTEN_TO.lock().unwrap_or_else(PoisonError::into_inner)
@@ -73,6 +75,14 @@ fn follow_names(event: &Event) {
     drop(known);
 }
 
+#[cfg(all(test, unix, feature = "js", feature = "python"))]
+pub(super) fn tell_names(paths: &[PathBuf]) {
+    let renamed = EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::Any));
+    let event = Event::new(renamed);
+    let event = paths.iter().cloned().fold(event, Event::add_path);
+    follow_names(&event);
+}
+
 pub(super) fn forget_name(path: &Path) {
     _ = came_or_went().remove(path);
 }
@@ -97,7 +107,7 @@ impl Watcher for Listening {
             handler.handle_event(event);
         };
         let config = config.with_event_kinds(EventKindMask::CORE | EventKindMask::ACCESS_CLOSE);
-        RecommendedWatcher::new(listen, config).map(Self)
+        System::new(listen, config).map(Self)
     }
 
     fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
@@ -109,8 +119,19 @@ impl Watcher for Listening {
     }
 
     fn kind() -> notify::WatcherKind {
-        RecommendedWatcher::kind()
+        System::kind()
     }
+}
+
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+pub(super) fn tell(path: &Path, is_open: bool) {
+    let mut open = written_to();
+    _ = if is_open {
+        open.insert(path.to_path_buf())
+    } else {
+        open.remove(path)
+    };
 }
 
 fn changed_within(path: &Path, time: Duration) -> bool {
