@@ -258,3 +258,29 @@ fn what_an_ordinary_task_leaves_and_takes_away_keeps_its_answer() {
     assert!(second.contains("1 cached"), "{second}");
     assert_eq!(stage.runs(), 1);
 }
+
+#[test]
+fn a_config_above_a_step_that_was_another_meanwhile_is_forgotten() {
+    let config =
+        "[tasks.unit]\nstep = \"lint\"\ncwd = \"pk/a\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n";
+    for path in [".shellcheckrc", "pk/.shellcheckrc", "lib/names.sh"] {
+        let stage = Stage::new(&[("pk/a/main.sh", "echo 1\n"), (path, "# quiet\n")]).tool(
+            "RASP_SHELLCHECK",
+            "*--version*) echo 'version: 0.11.0';",
+            "echo '{\"comments\":[]}'",
+        );
+        stage.write("rasp.toml", config);
+        stage.sh("mkdir .git");
+        let change = format!("cp {path} ../kept; echo '# other' > {path}");
+        let during = stage.while_it_runs(&CI, &change, &format!("cp ../kept {path}"));
+        assert!(during.contains("1 passed"), "{path}: {during}");
+        assert!(
+            during.contains("unit is not cached: files it reads changed during the run ("),
+            "{path}: {during}"
+        );
+        let after = stage.run(&CI);
+        assert!(!after.contains("(1 cached)"), "{path}: {after}");
+        let last = stage.run(&CI);
+        assert!(last.contains("(1 cached)"), "{path}: {last}");
+    }
+}

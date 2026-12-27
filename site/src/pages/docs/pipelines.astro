@@ -690,6 +690,23 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       as the lockfile;
     </li>
     <li>
+      for a built-in step in a folder of the project and without its own{" "}
+      <code>inputs</code>, the files that lie directly in each folder above it,
+      such as <code>ruff.toml</code> or <code>.editorconfig</code>, and the
+      files that <code>rasp.toml</code> names; scripts and pages above the
+      folder, other than the settings of Prettier, oxlint and oxfmt, do not
+      count for <code>fmt</code>, nor for <code>lint</code> of files that are
+      checked one by one;
+    </li>
+    <li>
+      for <code>check</code>, <code>schema</code> and <code>lint</code> in a
+      folder of the project, every file of the project; for <code>lint</code> of
+      a folder that holds only Python, JSON, Terraform and Protocol Buffers
+      files, the names of the Python files and the Terraform and Protocol
+      Buffers files of the whole repository instead, each when the folder has
+      files of that kind;
+    </li>
+    <li>
       the text of <code>rasp.toml</code> (or <code>.rasp.toml</code>, or the
       file passed to <code>--config</code>), and of each one above it in the
       repository; for a built-in step also of those and of every

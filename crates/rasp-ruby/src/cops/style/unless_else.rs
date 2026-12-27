@@ -1,5 +1,6 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::branch_swap::can_swap;
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
@@ -28,12 +29,14 @@ impl<'a> Cop<'a> for UnlessElse {
             if cx.is_part_of_ignored_node(node) {
                 return;
             }
-            fix.replace(keyword, "if");
             let begin = node.loc_begin().unwrap_or_else(|| condition.range());
-            fix.swap(
-                begin.end().join(middle.begin()),
-                middle.end().join(end.begin()),
-            );
+            let first = begin.end().join(middle.begin());
+            let second = middle.end().join(end.begin());
+            if cx.keeps_code() && !can_swap(node, first, second) {
+                return;
+            }
+            fix.replace(keyword, "if");
+            fix.swap(first, second);
         });
         cx.ignore_node(node);
     }

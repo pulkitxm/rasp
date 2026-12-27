@@ -8,6 +8,7 @@ use crate::util::{inspect, inspect_bytes};
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Dstr, Kind::Dsym, Kind::Xstr, Kind::Regexp],
     autocorrect: true,
+    may_change_code: true,
     incompatible: &["Style/PercentLiteralDelimiters", "Style/RegexpLiteral"],
     make: |_| Box::new(LiteralInInterpolation),
     ..CopDef::new("Lint/LiteralInInterpolation")

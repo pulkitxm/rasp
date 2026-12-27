@@ -31,8 +31,10 @@ pub use gems::{GemSource, GemVersion, LockedGem, Lockfile};
 pub use registry::cop_names;
 pub use standard::is_standard;
 pub use store::ConfigStore;
+pub(crate) use value::inspect_sym;
 pub use value::{Map, Regexp, Value};
 
+use crate::cops::rspec::language::Language;
 use crate::cops::{Cops, is_built_in};
 use crate::directive::Registry;
 
@@ -260,6 +262,7 @@ pub struct Config {
     files: Files,
     target_ruby: TargetRuby,
     gems: OnceLock<Option<Lockfile>>,
+    rspec_language: OnceLock<Language>,
     warnings: Vec<String>,
     unsupported: Vec<Unsupported>,
     extensions: Vec<String>,
@@ -316,6 +319,7 @@ impl Config {
             unlisted: CopConfig(Map::from([("Enabled".to_owned(), enabled)])),
             target_ruby,
             gems: OnceLock::new(),
+            rspec_language: OnceLock::new(),
             warnings,
             unsupported,
             registry: Cops::with_extensions(&extensions),
@@ -668,6 +672,10 @@ impl Config {
                 )
             })
             .as_ref()
+    }
+
+    pub(crate) fn rspec_language(&self) -> &Language {
+        self.rspec_language.get_or_init(|| Language::new(self))
     }
 
     pub fn path_sourced_gems_in_target(&self) -> Option<Vec<&str>> {

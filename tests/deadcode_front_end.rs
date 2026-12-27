@@ -104,3 +104,23 @@ fn the_entry_files_of_wordpress_and_symfony_builds_are_used() {
         assert_eq!(unused, ["assets/old.js"], "{package}");
     }
 }
+
+#[test]
+fn the_scripts_a_laravel_vite_config_names_are_used() {
+    let unused = unused_files(&[
+        (
+            "package.json",
+            r#"{"private":true,"devDependencies":{"laravel-vite-plugin":"^2.0.0","vite":"^7.0.0"}}"#,
+        ),
+        (
+            "vite.config.js",
+            "import laravel from 'laravel-vite-plugin';\nexport default {\n  plugins: [\n    laravel({\n      input: ['resources/css/app.css', './resources/js/app.js'],\n      ssr: 'resources/js/ssr.js',\n    }),\n  ],\n};\n",
+        ),
+        ("resources/css/app.css", "a {\n  color: red;\n}\n"),
+        ("resources/js/app.js", "import './greet';\n"),
+        ("resources/js/greet.js", "console.log('hello');\n"),
+        ("resources/js/ssr.js", "console.log('server');\n"),
+        ("resources/js/old.js", "console.log('old');\n"),
+    ]);
+    assert_eq!(unused, ["resources/js/old.js"]);
+}

@@ -167,6 +167,7 @@ pub(crate) enum Problem {
     Unformatted,
     FixFailed,
     Unsaved,
+    WithoutDiff,
 }
 
 #[derive(Debug)]
@@ -233,6 +234,8 @@ impl ToolFailure {
                 Problem::FixFailed
             } else if error.downcast_ref::<Unsaved>().is_some() {
                 Problem::Unsaved
+            } else if error.is::<crate::tools::WithoutDiff>() {
+                Problem::WithoutDiff
             } else {
                 Problem::Failed
             },
@@ -242,7 +245,7 @@ impl ToolFailure {
 }
 
 impl Problem {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Missing,
         Self::NotInstalled,
         Self::Failed,
@@ -253,6 +256,7 @@ impl Problem {
         Self::Unformatted,
         Self::FixFailed,
         Self::Unsaved,
+        Self::WithoutDiff,
     ];
 
     const fn phrase(self, tools: usize) -> &'static str {
@@ -268,6 +272,8 @@ impl Problem {
             Self::Unformatted => "could not format every file",
             Self::FixFailed => "could not fix every file",
             Self::Unsaved => "could not save every fix",
+            Self::WithoutDiff if tools == 1 => "shows no diff",
+            Self::WithoutDiff => "show no diff",
         }
     }
 }

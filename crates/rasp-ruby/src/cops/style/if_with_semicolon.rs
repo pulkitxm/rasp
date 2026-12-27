@@ -156,18 +156,18 @@ fn with_elsif(node: Node<'_>) -> String {
     let mut text = format!(
         "if {}\n  {}\n",
         source(node.condition()),
-        source(node.if_branch())
+        source(node.node(1))
     );
-    let mut branch = node.else_branch();
+    let mut branch = node.node(2);
     while let Some(current) = branch {
         if current.is(Kind::If) {
             _ = writeln!(
                 text,
                 "elsif {}\n  {}",
                 source(current.condition()),
-                source(current.if_branch())
+                source(current.node(1))
             );
-            branch = current.else_branch();
+            branch = current.node(2);
         } else {
             _ = writeln!(text, "else\n  {}", current.source());
             branch = None;

@@ -340,6 +340,29 @@ impl FixFailure {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct WithoutDiff(pub(crate) BTreeSet<String>);
+
+impl std::fmt::Display for WithoutDiff {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let files = &self.0;
+        let first = files.first().map_or("the files", String::as_str);
+        let (more, them) = match files.len().saturating_sub(1) {
+            0 => (String::new(), "it"),
+            others => {
+                let others = crate::style::plural(others, "other file");
+                (format!(" and {others}"), "them")
+            }
+        };
+        write!(
+            f,
+            "there is no diff of {first}{more}: --diff shows only what would change in Python files, and `rasp lint --fix` would change {them} too"
+        )
+    }
+}
+
+impl std::error::Error for WithoutDiff {}
+
 impl Linter {
     pub(crate) const fn is_built_in(self) -> bool {
         matches!(self, Self::Hadolint | Self::Actionlint)
@@ -711,12 +734,15 @@ fn format_halves(
     files: &[(&Path, &str)],
     format: &impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
 ) -> Result<Vec<Result<String>>> {
-    let stopped = match format(files) {
+    let error = match format(files) {
         Ok(results) => return Ok(results),
-        Err(error) => error.downcast::<crate::child::Stopped>()?,
+        Err(error) => error,
     };
+    if !error.is::<crate::child::Stopped>() && !error.is::<Crashed>() {
+        return Err(error);
+    }
     if files.len() == 1 {
-        return Ok(vec![Err(stopped.into())]);
+        return Ok(vec![Err(error)]);
     }
     let mut results = Vec::with_capacity(files.len());
     for half in files.chunks(files.len().div_ceil(2)) {
@@ -904,6 +930,7 @@ fn reported_rule(config: &Config, rule: String) -> String {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct LintOptions<'a> {
     pub(crate) fix: bool,
+    pub(crate) diff: bool,
     pub(crate) online: bool,
     pub(crate) compared: Option<&'a proto_breaking::Chosen>,
 }
@@ -1768,10 +1795,22 @@ fn fixes_on_its_own(path: &Path) -> bool {
     )
 }
 
+fn is_kept(path: &Path) -> bool {
+    let text = engine::read_bytes(path).and_then(engine::decode);
+    text.is_some_and(|text| crate::keep::of(path, &text, crate::keep::Change::Content).is_some())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    EveryFile,
+    KeptFiles,
+}
+
 fn ask_fixer(
     root: &Path,
     found: &mut [Found],
     prefix: &str,
+    of: Asked,
     ask: impl Fn(&Path, &[PathBuf]) -> Result<BTreeSet<(String, String)>>,
 ) {
     let paths: HashSet<&str> = found
@@ -1779,28 +1818,23 @@ fn ask_fixer(
         .filter(|item| item.has_fix && item.rule.starts_with(prefix))
         .map(|item| item.path.as_str())
         .collect();
-    let refused: Vec<PathBuf> = paths
+    let asked: Vec<PathBuf> = paths
         .into_iter()
         .map(|rel| root.join(rel))
-        .filter(|path| {
-            let text = engine::read_bytes(path).and_then(engine::decode);
-            text.is_some_and(|text| {
-                crate::keep::of(path, &text, crate::keep::Change::Content).is_some()
-            })
-        })
+        .filter(|path| of == Asked::EveryFile || is_kept(path))
         .collect();
-    if refused.is_empty() {
+    if asked.is_empty() {
         return;
     }
-    let Ok(made) = ask(root, &refused) else {
+    let Ok(made) = ask(root, &asked) else {
         return;
     };
-    let refused: HashSet<String> = refused
+    let asked: HashSet<String> = asked
         .iter()
         .map(|path| engine::relative(root, path))
         .collect();
     for item in found {
-        if refused.contains(&item.path) && item.rule.starts_with(prefix) {
+        if asked.contains(&item.path) && item.rule.starts_with(prefix) {
             item.has_fix &= made.contains(&(item.path.clone(), item.rule.clone()));
         }
     }
@@ -1825,19 +1859,48 @@ fn by_ruby_settings(
         })
 }
 
+fn ask_fixers(root: &Path, found: &mut [Found], of: Asked, lenient_ruby: &BTreeSet<PathBuf>) {
+    ask_fixer(root, found, "rubocop/", of, |root, files| {
+        let mut made = BTreeSet::new();
+        for (files, settings) in by_ruby_settings(files, lenient_ruby) {
+            made.extend(ruby::would_correct(root, &files, settings)?);
+        }
+        Ok(made)
+    });
+    ask_fixer(root, found, "swiftlint/", of, swift::would_correct);
+    ask_fixer(root, found, "dart/", of, dart::would_correct);
+}
+
+fn without_diff(
+    root: &Path,
+    found: &mut [Found],
+    lenient_ruby: &BTreeSet<PathBuf>,
+) -> Vec<EngineFailure> {
+    ask_fixers(root, found, Asked::EveryFile, lenient_ruby);
+    let mut left: BTreeMap<Linter, BTreeSet<String>> = BTreeMap::new();
+    for item in found {
+        let path = root.join(&item.path);
+        let is_fixed_by_its_tool = || item.has_fix && fixes_on_its_own(&path);
+        if (!item.fixes.is_empty() || is_fixed_by_its_tool())
+            && let Some(linter) = linter(&path)
+        {
+            _ = left.entry(linter).or_default().insert(item.path.clone());
+        }
+    }
+    for files in left.values_mut() {
+        files.retain(|rel| !is_kept(&root.join(rel)));
+    }
+    left.into_iter()
+        .filter(|(_, files)| !files.is_empty())
+        .map(|(linter, files)| (linter, WithoutDiff(files).into()))
+        .collect()
+}
+
 fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeSet<PathBuf>) {
     use crate::keep::{Change, of};
 
     if fix {
-        ask_fixer(root, found, "rubocop/", |root, files| {
-            let mut made = BTreeSet::new();
-            for (files, settings) in by_ruby_settings(files, lenient_ruby) {
-                made.extend(ruby::would_correct(root, &files, settings)?);
-            }
-            Ok(made)
-        });
-        ask_fixer(root, found, "swiftlint/", swift::would_correct);
-        ask_fixer(root, found, "dart/", dart::would_correct);
+        ask_fixers(root, found, Asked::KeptFiles, lenient_ruby);
     }
     let could_change = |item: &Found| {
         !item.fixes.is_empty() || fix && item.has_fix && fixes_on_its_own(&root.join(&item.path))
@@ -2149,7 +2212,7 @@ pub(crate) fn lint(
         let level = plans.settle(item.rule.clone(), &item.path, item.severity);
         level.is_ok_and(|(_, level)| level != Severity::Off)
     };
-    let lenient_ruby = if fix {
+    let lenient_ruby = if fix || options.diff {
         lenient_ruby(root, tree, files)?
     } else {
         BTreeSet::new()
@@ -2182,6 +2245,10 @@ pub(crate) fn lint(
         }
     }
     collected.compare(&plans, files, options)?;
+    if options.diff {
+        let undiffed = without_diff(root, &mut collected.found, &lenient_ruby);
+        collected.failures.extend(undiffed);
+    }
     let Collected {
         mut found,
         mut failures,

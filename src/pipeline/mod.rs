@@ -1,3 +1,4 @@
+mod around;
 pub(crate) mod cache;
 pub(crate) mod config;
 mod exec;
@@ -146,6 +147,7 @@ pub(crate) struct Loaded {
     pub(crate) config: crate::config::Config,
     config_text: String,
     configs: Vec<(PathBuf, Look)>,
+    around: around::Around,
     is_strict: bool,
 }
 
@@ -169,15 +171,16 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let names = up_to_repository(&root)
-        .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)));
-    let given = config.map(|path| cwd.join(path));
-    let configs = scene::looks(names.chain(given));
+        .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)))
+        .chain(config.map(|path| cwd.join(path)));
+    let configs = scene::looks(names);
     let config_text = configs
         .iter()
         .filter_map(|(path, _)| rasp_write::own_text(path))
         .collect::<Vec<_>>()
         .join("\n");
     Ok(Loaded {
+        around: around::Around::new(&root),
         root,
         config: loaded.config,
         config_text,
@@ -289,7 +292,7 @@ type Hashes = HashMap<Hashed, Arc<Content>>;
 impl Hashed {
     fn of(node: &Node) -> Option<Self> {
         let mut inputs = inputs_for(node)?;
-        if !inputs.is_empty() && own_step(node).is_some() {
+        if !inputs.is_empty() && step_of(node).is_some() {
             inputs.extend(step::named(node));
         }
         Some(Self {
@@ -299,29 +302,43 @@ impl Hashed {
         })
     }
 
-    fn around(node: &Node, root: &Path) -> Option<Self> {
-        let step = own_step(node).filter(|step| step::reads_the_project(*step))?;
-        if node.dir == root || node.spec.inputs.is_some() {
+    fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Option<Self> {
+        let step = step_of(node).filter(|step| step::reads_the_project(*step))?;
+        if node.dir == loaded.root || node.spec.inputs.is_some() {
             return None;
+        }
+        if let Some(kinds) = kinds_beside(step, files) {
+            return loaded.around.wanted(&kinds).map(|(wanted, _)| wanted);
         }
         let mut inputs = vec!["**".to_owned()];
         if step::has_signs(step) {
             inputs.push(format!("!**/{}*", step::SIGN));
         }
         Some(Self {
-            dir: root.to_path_buf(),
+            dir: loaded.root.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
         })
     }
 }
 
-fn own_step(node: &Node) -> Option<Step> {
+fn kinds_beside(step: Step, files: &[String]) -> Option<Vec<around::Kind>> {
+    (step == Step::Lint)
+        .then(|| around::kinds_beside(files))
+        .flatten()
+}
+
+fn step_of(node: &Node) -> Option<Step> {
     node.spec.step.filter(|_| node.spec.run.is_none())
 }
 
 fn reads_sql(node: &Node) -> bool {
     node.spec.step.is_some_and(step::has_signs)
+}
+
+fn global_files(graph: &Graph, node: &Node) -> Vec<(String, PathBuf)> {
+    let root = node.package.as_ref().and(graph.workspace.as_deref());
+    root.map_or_default(crate::workspaces::global_files)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -343,11 +360,11 @@ fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result
     if let Some(known) = hashes.get(&shared) {
         return Ok(Some(known.hash.clone()));
     }
-    let hash = cache::hash_files(&crate::workspaces::global_files(root))?;
     let content = Content {
-        hash: hash.clone(),
+        hash: cache::hash_files(&global_files(graph, node))?,
         ..Content::default()
     };
+    let hash = content.hash.clone();
     drop(hashes.insert(shared, Arc::new(content)));
     Ok(Some(hash))
 }
@@ -366,10 +383,14 @@ fn around_step(
     node: &Node,
     step: Step,
     loaded: &Loaded,
+    files: &[String],
     hashes: &mut Hashes,
 ) -> Result<Vec<String>> {
-    let mut parts = step::surroundings(node, step, loaded)?;
-    if let Some(project) = Hashed::around(node, &loaded.root) {
+    let mut parts = step::surroundings(node, step, loaded, files)?;
+    let is_alone = node.dir == loaded.root || node.spec.inputs.is_some();
+    if let Some(kinds) = kinds_beside(step, files).filter(|_| !is_alone) {
+        parts.extend(loaded.around.beside(&kinds, hashes)?);
+    } else if let Some(project) = Hashed::around(node, loaded, files) {
         parts.push(hashed(project, hashes)?.hash.clone());
     }
     Ok(parts)
@@ -387,7 +408,7 @@ fn node_key(
     let Some(wanted) = Hashed::of(node) else {
         return Ok(None);
     };
-    let step = own_step(node);
+    let step = step_of(node);
     if step.is_some() && step::is_outside_the_files(node) {
         return Ok(None);
     }
@@ -399,6 +420,9 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
+    if hashes.is_empty() {
+        ring.loaded.around.forget();
+    }
     if let Some(why) = cache::why_never(&node.spec) {
         return Err(std::io::Error::other(why).into());
     }
@@ -411,7 +435,7 @@ fn node_key(
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
     let around = step
-        .map(|step| around_step(node, step, ring.loaded, hashes))
+        .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
         .transpose()?;
     let is_lint = node.spec.run.is_none() && node.spec.step == Some(Step::Lint);
     let compared = is_lint
@@ -741,7 +765,7 @@ struct Scheduler<'a> {
     running: usize,
     files: Files,
     witness: Witness,
-    scenes: BTreeMap<usize, Vec<Scene>>,
+    scenes: BTreeMap<usize, Vec<(Hashed, Scene)>>,
     made: BTreeMap<usize, Vec<PathBuf>>,
 }
 
@@ -873,23 +897,23 @@ impl Scheduler<'_> {
         without_unreadable(key).map(|(key, _)| key)
     }
 
-    fn content(&self, node: &Node) -> Option<Arc<Content>> {
-        let wanted = Hashed::of(node)?;
+    fn content(&self, wanted: &Hashed) -> Option<Arc<Content>> {
         if wanted.inputs.is_empty() {
             return Some(Arc::default());
         }
-        self.hashes.get(&wanted).map(Arc::clone)
+        self.hashes.get(wanted).map(Arc::clone)
     }
 
     fn watch(&mut self, index: usize, node: &Node) -> Result<()> {
         if self.running == 0 {
             self.witness.rest();
         }
-        let Some((wanted, content)) = self
-            .keys
-            .get(index)
-            .and_then(Option::as_ref)
-            .and_then(|_| Hashed::of(node).zip(self.content(node)))
+        let Some((wanted, content)) =
+            self.keys.get(index).and_then(Option::as_ref).and_then(|_| {
+                let wanted = Hashed::of(node)?;
+                let content = self.content(&wanted)?;
+                Some((wanted, content))
+            })
         else {
             return Ok(());
         };
@@ -910,44 +934,36 @@ impl Scheduler<'_> {
                 !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        let Ok(around) = self.around(node) else {
+        let around =
+            step_of(node).map(|step| step::files_around(node, step, self.loaded, &content.files));
+        let Ok(around) = around.transpose() else {
             self.remember(index, None);
             return Ok(());
         };
-        others.extend(scene::looks(around));
-        let mut scenes = vec![self.witness.begin(&node.dir, content, reads, others)];
-        if let Some(project) = Hashed::around(node, &self.loaded.root)
-            && let Some(content) = self.hashes.get(&project).map(Arc::clone)
+        let beside = global_files(self.graph, node)
+            .into_iter()
+            .chain(around.into_iter().flatten());
+        others.extend(scene::looks(beside.map(|(_, path)| path)));
+        let project = Hashed::around(node, self.loaded, &content.files);
+        let scene = self.witness.begin(&node.dir, content, reads, others);
+        let mut scenes = vec![(wanted, scene)];
+        if let Some(project) = project
+            && let Some(content) = self.content(&project)
         {
             let reads = Reads::new(&project.inputs, &project.outputs, false)?;
             let scene = self.witness.begin(&project.dir, content, reads, Vec::new());
-            scenes.push(scene);
+            scenes.push((project, scene));
         }
         drop(self.scenes.insert(index, scenes));
         Ok(())
     }
 
-    fn around(&self, node: &Node) -> Result<Vec<PathBuf>> {
-        let workspace = node.package.as_ref().and(self.graph.workspace.as_deref());
-        let shared = workspace.map_or_default(crate::workspaces::global_files);
-        let step = own_step(node).map(|step| step::files_around(node, step, self.loaded));
-        let around = step.transpose()?.unwrap_or_default();
-        Ok(shared
-            .into_iter()
-            .chain(around)
-            .map(|(_, path)| path)
-            .collect())
-    }
-
-    fn doubt(&mut self, index: usize, node: &Node, passing: &[PathBuf]) -> Option<String> {
+    fn doubt(&mut self, index: usize, passing: &[PathBuf]) -> Option<String> {
         let scenes = self.scenes.remove(&index)?;
-        let project = Hashed::around(node, &self.loaded.root)
-            .and_then(|project| self.hashes.get(&project).map(Arc::clone));
-        let now = std::iter::once(self.content(node)?).chain(project);
-        scenes
-            .iter()
-            .zip(now)
-            .find_map(|(scene, now)| self.witness.doubt(scene, &now, passing))
+        scenes.iter().find_map(|(wanted, scene)| {
+            let now = self.content(wanted)?;
+            self.witness.doubt(scene, &now, passing)
+        })
     }
 
     fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {
@@ -1236,7 +1252,7 @@ impl Scheduler<'_> {
         } else {
             None
         };
-        let doubt = self.doubt(message.index, node, &finished.passing);
+        let doubt = self.doubt(message.index, &finished.passing);
         let after = after.filter(|_| doubt.is_none());
         if finished.success && after != before {
             self.remember(message.index, None);

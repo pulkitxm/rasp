@@ -12,6 +12,7 @@ use rasp_dart::lint::{Libraries, RULES};
 use rasp_dart::{Error, Options, TrailingCommas, Version};
 
 const SLOW: Duration = Duration::from_secs(1);
+const SLOW_FIX: Duration = Duration::from_secs(5);
 const LIMIT: Duration = Duration::from_secs(20);
 const VERSIONS: [Version; 6] = [
     Version::new(2, 7),
@@ -245,10 +246,48 @@ fn problem(
         _ => {}
     }
     let formatted = formatted.ok()?;
+    if linted.is_ok_and(|linted| !linted.findings.is_empty())
+        && let Some(found) = fixing(source, &with_deadline(), project)
+    {
+        return Some(found);
+    }
     match rasp_dart::format(&formatted, &with_deadline()) {
         Ok(again) if again == formatted => None,
         Ok(_) => Some("changed by a second run".to_owned()),
         Err(error) => Some(format!("rejected by a second run: {error}")),
+    }
+}
+
+fn fixing(source: &str, options: &Options, project: &Project) -> Option<String> {
+    let fix = |source: &str| {
+        rasp_dart::lint::fix(
+            source,
+            &project.file,
+            options,
+            &project.settings,
+            &Libraries::default(),
+        )
+    };
+    let start = Instant::now();
+    let fixed = fix(source);
+    let time = start.elapsed();
+    if time > SLOW_FIX {
+        return Some(format!("slow fix {time:?}"));
+    }
+    let fixed = match fixed {
+        Ok(fixed) => fixed,
+        Err(error) => return Some(format!("not fixed: {error}")),
+    };
+    if fixed == source {
+        return None;
+    }
+    if let Err(error) = rasp_dart::parse(&fixed, options) {
+        return Some(format!("broken by a fix: {error}"));
+    }
+    match fix(&fixed) {
+        Ok(again) if again == fixed => None,
+        Ok(_) => Some("changed by a second fix".to_owned()),
+        Err(error) => Some(format!("not fixed a second time: {error}")),
     }
 }
 

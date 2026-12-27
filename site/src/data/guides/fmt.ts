@@ -259,7 +259,7 @@ const guide: CommandGuide = {
           code: fmtParser,
         },
         { h3: "Biome formatter options" },
-        "In a project with a `biome.json` or `biome.jsonc`, also with a dot in front of the name, rasp formats JavaScript, TypeScript, JSON, CSS and GraphQL with Biome's own formatter crates. A file Biome does not format, such as SCSS, Vue, Markdown or a file the Biome config ignores, takes the nearest Prettier config instead, as a project that runs both tools does. Without one, rasp formats SCSS and Less with Biome's settings, HTML, Vue, Svelte and Astro too when `html.formatter.enabled` is true, and leaves the rest alone.",
+        "In a project with a `biome.json` or `biome.jsonc`, also with a dot in front of the name, rasp formats JavaScript, TypeScript, JSON, CSS and GraphQL with Biome's own formatter crates. A file Biome does not format, such as SCSS, Vue, Markdown or a file the Biome config ignores, takes the nearest Prettier config instead, as a project that runs both tools does. Without a Prettier config, rasp formats SCSS and Less with Biome's settings, the first script of a Vue, Svelte or Astro file as Biome does, and HTML when `html.formatter.enabled` is true. It leaves the rest alone. `.editorconfig` counts only with `useEditorconfig: true`, as in Biome.",
         {
           table: {
             head: ["Option", "Handling"],

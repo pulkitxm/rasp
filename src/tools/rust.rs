@@ -24,7 +24,9 @@ use unconfirmed::Journal;
 
 mod as_text;
 mod compiled;
+mod conditional;
 mod harness;
+mod manifest_lints;
 mod settings;
 mod trouble;
 mod unconfirmed;
@@ -731,6 +733,16 @@ struct Offer {
     tests_may_need: Option<PathBuf>,
 }
 
+impl Offer {
+    fn paths(&self, root: &Path, workspace: &Workspace) -> BTreeSet<String> {
+        let solutions = self.suggestion.solutions.iter();
+        solutions
+            .flat_map(|solution| &solution.replacements)
+            .map(|replacement| told_path(root, &workspace.root, &replacement.snippet.file_name))
+            .collect()
+    }
+}
+
 #[derive(Default)]
 struct Run {
     found: Vec<Found>,
@@ -909,6 +921,7 @@ impl Run {
                 && !lacking.is_some_and(|lacking| lacking.supersedes(&event))
                 && let Some(message) = event.message
                 && matches!(message.level.as_str(), "error" | "warning")
+                && trouble::missing_target(&message).is_none()
             {
                 let from = From {
                     line,
@@ -968,8 +981,7 @@ impl Run {
         if message.level == "error" && !message.is_a_summary() {
             self.record_error(&from, &path, &message);
         }
-        if message.primary().is_some()
-            && Path::new(&path).extension() != Some("rs".as_ref())
+        if Path::new(&path).extension() != Some("rs".as_ref())
             && let Some(target) = &from.target
         {
             let by = self.included.entry(path.clone()).or_default();
@@ -984,17 +996,17 @@ impl Run {
             .primary()
             .map_or((0, 0), |span| (span.line_start, span.column_start));
         if seen.insert((path.clone(), line, column, told)) {
-            self.record(from, path, &message);
+            self.record(root, from, path, &message);
         }
     }
 
     fn record_error(&mut self, from: &From<'_>, path: &str, message: &Message) {
         let (primary, stops) = (message.primary(), message.stops_the_crate());
+        self.compiled
+            .stop_at(from.line, if stops { Stop::Error } else { Stop::Lint });
         if primary.is_none() && !stops {
             return;
         }
-        self.compiled
-            .stop_at(from.line, if stops { Stop::Error } else { Stop::Lint });
         if stops {
             _ = self.broken.insert(Breakage {
                 package: from.package.clone(),
@@ -1015,10 +1027,21 @@ impl Run {
         }
     }
 
-    fn record(&mut self, from: From<'_>, path: String, message: &Message) {
-        let Some(span) = message.primary() else {
+    fn has_error(&self) -> bool {
+        let mut found = self.found.iter();
+        !self.errors.is_empty() || found.any(|item| item.severity == Severity::Error)
+    }
+
+    fn record(&mut self, root: &Path, from: From<'_>, path: String, message: &Message) {
+        if message.is_a_summary() || (message.primary().is_none() && message.stops_the_crate()) {
             return;
-        };
+        }
+        let (start, end) = message.primary().map_or(((1, 1), (1, 1)), |span| {
+            (
+                (span.line_start, span.column_start),
+                (span.line_end, span.column_end),
+            )
+        });
         let mut has_fix = false;
         if let Ok(Suggested { message: told }) = serde_json::from_str(from.line)
             && let Some(suggestion) = rustfix::collect_suggestions(
@@ -1026,6 +1049,10 @@ impl Run {
                 &HashSet::<String>::new(),
                 rustfix::Filter::MachineApplicableOnly,
             )
+            && !(message.code().starts_with("unused")
+                && std::fs::read_to_string(root.join(&path)).is_ok_and(|text| {
+                    conditional::may_need(&text, message.code(), &message.text, &suggestion)
+                }))
         {
             has_fix = true;
             self.offered.push(Offer {
@@ -1042,14 +1069,46 @@ impl Run {
                 Severity::Warn
             },
             path,
-            line: span.line_start,
-            column: span.column_start,
-            end_line: span.line_end,
-            end_column: span.column_end,
+            line: start.0,
+            column: start.1,
+            end_line: end.0,
+            end_column: end.1,
             message: message.text.clone(),
             fixes: Vec::new(),
             has_fix,
         });
+    }
+
+    fn read_manifest_lints(&mut self, root: &Path, workspace: &Workspace, stderr: &str) {
+        for told in manifest_lints::told(stderr) {
+            let manifest = canonical(&workspace.root.join(told.path));
+            let path = told_path(root, &workspace.root, told.path);
+            let packages = workspace.packages.iter();
+            let targets = packages
+                .filter(|package| canonical(&package.manifest_path) == manifest)
+                .flat_map(|package| &package.targets)
+                .map(|target| target.src_path.clone());
+            self.included
+                .entry(path.clone())
+                .or_default()
+                .extend(targets);
+            self.found.push(Found {
+                rule: told.rule,
+                severity: if told.is_error {
+                    Severity::Error
+                } else {
+                    Severity::Warn
+                },
+                path,
+                line: told.line,
+                column: told.column,
+                end_line: told.line,
+                end_column: told.column,
+                message: told.message.to_owned(),
+                fixes: Vec::new(),
+                has_fix: false,
+            });
+        }
     }
 }
 
@@ -1119,6 +1178,8 @@ struct Note {
 impl Message {
     fn is_a_summary(&self) -> bool {
         self.text.starts_with("aborting due to ")
+            || self.text.ends_with(" warning emitted")
+            || self.text.ends_with(" warnings emitted")
     }
 
     fn rule(&self) -> String {
@@ -1303,6 +1364,12 @@ fn may_write_lock(workspace: &Path) -> Result<()> {
     Ok(())
 }
 
+fn build_folders(workspace: &Workspace, target: Option<PathBuf>) -> Vec<PathBuf> {
+    let folder = workspace.build_directory.as_ref();
+    let folder = folder.unwrap_or(&workspace.target).clone();
+    std::iter::once(folder).chain(target).collect()
+}
+
 fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Result<Run> {
     let lock = workspace.root.join("Cargo.lock");
     let had_lock = lock.is_file();
@@ -1340,7 +1407,8 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let packages = &workspace.packages;
     let output = keep_going(cargo, &command(&["--workspace", "--all-targets"]))?;
     let has_failed = !output.status.success();
-    let mut lacking = if has_failed {
+    let no_target = trouble::no_target(&output);
+    let mut lacking = if has_failed && no_target.is_none() {
         Lacking::of(&String::from_utf8_lossy(&output.stdout), packages)
     } else {
         Lacking::default()
@@ -1366,11 +1434,11 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     if let Some(output) = &untested {
         run.read(root, workspace, output, None);
     }
-    let has_error = !run.errors.is_empty();
-    run.trouble = trouble::of(&output, has_error || untested.is_some(), online).or_else(|| {
-        let output = untested.as_ref()?;
-        trouble::of(output, has_error, online)
-    });
+    run.read_manifest_lints(root, workspace, &said);
+    let has_error = run.has_error();
+    run.trouble = no_target
+        .or_else(|| trouble::of(&output, has_error || untested.is_some(), online))
+        .or_else(|| trouble::of(untested.as_ref()?, has_error, online));
     run.doubt_an_empty_answer(&output, packages);
     let is_clean_without_tests = !has_error
         && run.trouble.is_none()
@@ -1384,11 +1452,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         run.compiled.refuse(packages, lacking);
         run.compiled.add_stopped_tests(packages, &said);
         if run.compiled.needs_proof() {
-            let folder = workspace
-                .build_directory
-                .as_ref()
-                .unwrap_or(&workspace.target);
-            let folders: Vec<PathBuf> = std::iter::once(folder.clone()).chain(target).collect();
+            let folders = build_folders(workspace, target);
             run.compiled.prove(&workspace.root, &folders, started);
         }
     }
@@ -1494,7 +1558,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     shared.extend(linked_to_several(files, &checked, &held));
     let mut fixed = BTreeMap::new();
     let mut left = Left::new();
-    let mut notes = Vec::new();
+    let mut notes: Vec<String> = left_to_several(root, &checked, &shared)
+        .into_iter()
+        .collect();
     for (workspace, own, offered) in checked {
         let Some(offered) = offered else {
             continue;
@@ -1653,6 +1719,33 @@ fn held_by_several(held: &[BTreeSet<PathBuf>]) -> BTreeSet<PathBuf> {
     shared
 }
 
+fn left_to_several(
+    root: &Path,
+    checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)],
+    shared: &BTreeSet<PathBuf>,
+) -> Option<String> {
+    let mut left = BTreeSet::new();
+    for (workspace, own, offered) in checked {
+        let own: BTreeSet<String> = own
+            .iter()
+            .filter(|file| shared.contains(&canonical(file)))
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        let offers = offered.iter().flat_map(|(_, run)| &run.offered);
+        let paths = offers.flat_map(|offer| offer.paths(root, workspace));
+        left.extend(paths.filter(|path| own.contains(path)));
+    }
+    let first = left.first()?;
+    Some(if left.len() == 1 {
+        format!("{first} was not fixed, because more than one Cargo workspace compiles it")
+    } else {
+        let others = crate::style::plural(left.len() - 1, "other file");
+        format!(
+            "{first} and {others} were not fixed, because more than one Cargo workspace compiles them"
+        )
+    })
+}
+
 fn fix_workspace(
     root: &Path,
     workspace: &Workspace,
@@ -1774,13 +1867,16 @@ fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> Vec<String> {
         return by_file;
     }
     let by_package = of(&|edit| {
-        !unchecked.is_disjoint(&edit.packages)
-            || broken
-                .iter()
-                .any(|new| edit.packages.contains(&new.package))
+        broken
+            .iter()
+            .any(|new| edit.packages.contains(&new.package))
     });
     if !by_package.is_empty() {
         return by_package;
+    }
+    let by_unchecked = of(&|edit| !unchecked.is_disjoint(&edit.packages));
+    if !by_unchecked.is_empty() {
+        return by_unchecked;
     }
     of(&|_| true)
 }
@@ -1799,19 +1895,14 @@ fn apply(
             .as_ref()
             .is_none_or(|holders| holders.missed(&root.join(path)).is_empty())
     };
-    for Offer {
-        package,
-        suggestion,
-        ..
-    } in &fixes.offered
-    {
+    for offer in &fixes.offered {
+        let Offer {
+            package,
+            suggestion,
+            ..
+        } = offer;
         let is_broken = fixes.broken.iter().any(|known| known.package == *package);
-        let paths: BTreeSet<String> = suggestion
-            .solutions
-            .iter()
-            .flat_map(|solution| &solution.replacements)
-            .map(|replacement| told_path(root, &workspace.root, &replacement.snippet.file_name))
-            .collect();
+        let paths = offer.paths(root, workspace);
         if paths.len() > 1 {
             continue;
         }
@@ -2035,7 +2126,7 @@ fn settle(
         let files = sources.iter().map(|file| (*file).clone()).collect();
         linted
             .absent
-            .push(Absent::part_of_rust(program, what, install, files));
+            .push(Absent::part_of_rust(program, what, &install, files));
         return;
     }
     if let Some(note) = trouble.note(manifest) {
@@ -2119,7 +2210,7 @@ fn lint_workspace(
         trouble.of_every(manifests)
     });
     let holders = (!run.is_stale() && run.failure.is_some()).then(|| Holders::of(workspace, &run));
-    let left = if trouble
+    let mut left = if trouble
         .as_ref()
         .is_some_and(|trouble| trouble.waiting_for().is_some())
     {
@@ -2141,6 +2232,21 @@ fn lint_workspace(
                 &mut failures,
                 linted,
             );
+        }
+        Some(trouble @ Trouble::NoTarget(_)) => {
+            let is_waiting = |unread: &Unread<'_>| ![NO_TARGET, AS_TEXT].contains(&unread.why);
+            let (waiting, others): (Vec<_>, Vec<_>) = left.into_iter().partition(is_waiting);
+            let files: Vec<PathBuf> = waiting.iter().map(|unread| unread.source.into()).collect();
+            left = others;
+            if !files.is_empty() {
+                settle(
+                    root,
+                    trouble,
+                    &manifest,
+                    &files.iter().collect::<Vec<_>>(),
+                    linted,
+                );
+            }
         }
         Some(trouble) => settle(root, trouble, &manifest, sources, linted),
         None => blame(

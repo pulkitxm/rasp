@@ -1,0 +1,3957 @@
+@@ RSpec/AlignLeftLetBrace
+RSpec.describe Foo do
+  let(:foo) { 1 }
+  let(:é) { 2 }
+  let(:hi_there) { 3 }
+
+  let(:b) { 4 }
+  let(:alone) do
+    5
+  end
+  let!(:cc) { 6 }
+  let(:d, &blk)
+end
+
+== offenses
+2:12 Align left let brace
+3:10 Align left let brace
+== corrected
+RSpec.describe Foo do
+  let(:foo)      { 1 }
+  let(:é)        { 2 }
+  let(:hi_there) { 3 }
+
+  let(:b) { 4 }
+  let(:alone) do
+    5
+  end
+  let!(:cc) { 6 }
+  let(:d, &blk)
+end
+
+@@ RSpec/AlignRightLetBrace
+RSpec.describe Foo do
+  let(:foo) { 1 }
+  let(:é) { '日本' }
+  let(:hi_there) { 3 }
+
+  let(:b) { 4 }
+  let!(:cc) { 6 }
+end
+
+== offenses
+2:16 Align right let brace
+3:17 Align right let brace
+== corrected
+RSpec.describe Foo do
+  let(:foo) { 1      }
+  let(:é) { '日本'     }
+  let(:hi_there) { 3 }
+
+  let(:b) { 4 }
+  let!(:cc) { 6 }
+end
+
+@@ RSpec/AnyInstance
+allow_any_instance_of(Foo).to receive(:bar)
+expect_any_instance_of(Foo).to receive(:bar)
+Foo.any_instance.stub(:bar)
+foo.allow_any_instance_of(Foo)
+any_instance
+
+== offenses
+1:0 Avoid stubbing using `allow_any_instance_of`.
+2:0 Avoid stubbing using `expect_any_instance_of`.
+3:0 Avoid stubbing using `any_instance`.
+4:0 Avoid stubbing using `allow_any_instance_of`.
+5:0 Avoid stubbing using `any_instance`.
+
+@@ RSpec/AroundBlock
+RSpec.describe Foo do
+  around { |example| foo }
+  around { foo }
+  around { |ex| ex.run }
+  around(:each) { |ex, other| ex.call }
+  around { |ex| freeze_time(&ex) }
+  around { |ex| run_later(ex) }
+  around { |ex| ex.metadata }
+  around { it.run }
+  around { _1.run }
+  around { _1.metadata }
+  around { it.metadata }
+  around { |ex| yield ex }
+  before { |ex| foo }
+end
+
+== offenses
+2:12 You should call `example.call` or `example.run`.
+3:2 Test object should be passed to around block.
+8:12 You should call `ex.call` or `ex.run`.
+9:2 Test object should be passed to around block.
+11:11 You should call `_1.call` or `_1.run`.
+12:2 Test object should be passed to around block.
+
+@@ RSpec/Be
+expect(foo).to be
+expect(foo).not_to be
+expect(foo).to_not(be)
+expect(foo).to be.positive
+expect(foo).to be(1)
+foo.to be
+
+== offenses
+1:15 Don't use `be` without an argument.
+2:19 Don't use `be` without an argument.
+3:19 Don't use `be` without an argument.
+6:7 Don't use `be` without an argument.
+
+@@ RSpec/BeEmpty
+expect(foo).to contain_exactly
+expect(foo).to match_array([])
+expect(foo).to(match_array([]))
+expect(foo).not_to contain_exactly
+expect(foo).to match_array([1])
+expect(foo).to contain_exactly(1)
+is_expected.to match_array([])
+expect('é').to match_array [ ]
+
+== offenses
+1:15 Use `be_empty` matchers for checking an empty array.
+2:15 Use `be_empty` matchers for checking an empty array.
+3:15 Use `be_empty` matchers for checking an empty array.
+4:19 Use `be_empty` matchers for checking an empty array.
+8:15 Use `be_empty` matchers for checking an empty array.
+== corrected
+expect(foo).to be_empty
+expect(foo).to be_empty
+expect(foo).to(be_empty)
+expect(foo).not_to be_empty
+expect(foo).to match_array([1])
+expect(foo).to contain_exactly(1)
+is_expected.to match_array([])
+expect('é').to be_empty
+
+@@ RSpec/BeEq
+expect(foo).to eq(true)
+expect(foo).to eq(false)
+expect(foo).to eq nil
+expect(foo).to eq(1)
+expect(foo).to eq
+foo.eq(true)
+
+== offenses
+1:15 Prefer `be` over `eq`.
+2:15 Prefer `be` over `eq`.
+3:15 Prefer `be` over `eq`.
+== corrected
+expect(foo).to be(true)
+expect(foo).to be(false)
+expect(foo).to be nil
+expect(foo).to eq(1)
+expect(foo).to eq
+foo.eq(true)
+
+@@ RSpec/BeEql
+expect(foo).to eql(1)
+expect(foo).to eql(1.0)
+expect(foo).to eql(true)
+expect(foo).to eql(:é)
+expect(foo).to eql(nil)
+expect(foo).to eql "a"
+expect(foo).not_to eql(1)
+expect(foo).to_not eql(1)
+
+== offenses
+1:15 Prefer `be` over `eql`.
+2:15 Prefer `be` over `eql`.
+3:15 Prefer `be` over `eql`.
+4:15 Prefer `be` over `eql`.
+5:15 Prefer `be` over `eql`.
+== corrected
+expect(foo).to be(1)
+expect(foo).to be(1.0)
+expect(foo).to be(true)
+expect(foo).to be(:é)
+expect(foo).to be(nil)
+expect(foo).to eql "a"
+expect(foo).not_to eql(1)
+expect(foo).to_not eql(1)
+
+@@ RSpec/BeNil
+expect(foo).to be(nil)
+expect(foo).not_to be nil
+expect(foo).to be_nil
+expect(foo).to be(1)
+
+== offenses
+1:15 Prefer `be_nil` over `be(nil)`.
+2:19 Prefer `be_nil` over `be(nil)`.
+== corrected
+expect(foo).to be_nil
+expect(foo).not_to be_nil
+expect(foo).to be_nil
+expect(foo).to be(1)
+
+@@ RSpec/BeforeAfterAll
+before(:all) { foo }
+before(:context) { foo }
+after(:all) { foo }
+append_after(:context) { foo }
+before(:each) { foo }
+before(:suite) { foo }
+around(:all) { foo }
+config.before(:all) { foo }
+
+== offenses
+1:0 Beware of using `before(:all)` as it may cause state to leak between tests. If you are using `rspec-rails`, and `use_transactional_fixtures` is enabled, then records created in `before(:all)` are not automatically rolled back.
+2:0 Beware of using `before(:context)` as it may cause state to leak between tests. If you are using `rspec-rails`, and `use_transactional_fixtures` is enabled, then records created in `before(:context)` are not automatically rolled back.
+3:0 Beware of using `after(:all)` as it may cause state to leak between tests. If you are using `rspec-rails`, and `use_transactional_fixtures` is enabled, then records created in `after(:all)` are not automatically rolled back.
+8:0 Beware of using `config.before(:all)` as it may cause state to leak between tests. If you are using `rspec-rails`, and `use_transactional_fixtures` is enabled, then records created in `config.before(:all)` are not automatically rolled back.
+
+@@ RSpec/ChangeByZero
+it do
+  expect { foo }.to change(Foo, :bar).by(0)
+  expect { foo }.to change { Foo.bar }.by(0)
+  expect { foo }.to change { Foo.bar }.by(1)
+  expect { foo }.to change(Foo, :é).by(0).and change(Foo, :baz).by(0)
+  expect { foo }.to(change { Foo.bar }.by(0))
+  expect { foo }
+    .to change(Foo, :bar).by(0)
+    .and change(Foo, :baz).by(0)
+end
+
+== offenses
+2:20 Prefer `not_to change` over `to change.by(0)`.
+3:20 Prefer `not_to change` over `to change.by(0)`.
+5:20 Prefer negated matchers with compound expectations over `change.by(0)`.
+5:46 Prefer negated matchers with compound expectations over `change.by(0)`.
+6:20 Prefer `not_to change` over `to change.by(0)`.
+8:8 Prefer negated matchers with compound expectations over `change.by(0)`.
+9:9 Prefer negated matchers with compound expectations over `change.by(0)`.
+== corrected
+it do
+  expect { foo }.not_to change(Foo, :bar)
+  expect { foo }.not_to change { Foo.bar }
+  expect { foo }.to change { Foo.bar }.by(1)
+  expect { foo }.to change(Foo, :é).by(0).and change(Foo, :baz).by(0)
+  expect { foo }.not_to(change { Foo.bar })
+  expect { foo }
+    .to change(Foo, :bar).by(0)
+    .and change(Foo, :baz).by(0)
+end
+
+@@ RSpec/ClassCheck
+expect(object).to be_kind_of(String)
+expect(object).to be_a_kind_of(String)
+expect(object).to be_a(String)
+expect(object).to be_an(String)
+expect(object).to foo.be_kind_of(String)
+
+== offenses
+1:18 Prefer `be_a` over `be_kind_of`.
+2:18 Prefer `be_a` over `be_a_kind_of`.
+== corrected
+expect(object).to be_a(String)
+expect(object).to be_a(String)
+expect(object).to be_a(String)
+expect(object).to be_an(String)
+expect(object).to foo.be_kind_of(String)
+
+@@ RSpec/ContainExactly
+expect(array).to contain_exactly(*foo)
+expect(array).to contain_exactly(*foo, *bar)
+expect(array).to contain_exactly(1, *foo)
+expect(array).to contain_exactly(*[1, 2])
+expect(array).to contain_exactly
+expect(array).to contain_exactly(1, 2)
+
+== offenses
+1:17 Prefer `match_array` when matching array values.
+4:17 Prefer `match_array` when matching array values.
+== corrected
+expect(array).to match_array(foo)
+expect(array).to contain_exactly(*foo, *bar)
+expect(array).to contain_exactly(1, *foo)
+expect(array).to match_array([1, 2])
+expect(array).to contain_exactly
+expect(array).to contain_exactly(1, 2)
+
+@@ RSpec/ContextMethod
+context '.foo_bar' do
+end
+context '#foo_bar' do
+end
+context '#é' do
+end
+context 'when # is used' do
+end
+context '. dot' do
+end
+context :"#foo" do
+end
+RSpec.context '#foo' do
+end
+describe '.foo_bar' do
+end
+context "#foo#{bar}" do
+end
+
+== offenses
+1:8 Use `describe` for testing methods.
+3:8 Use `describe` for testing methods.
+5:8 Use `describe` for testing methods.
+9:8 Use `describe` for testing methods.
+13:14 Use `describe` for testing methods.
+17:8 Use `describe` for testing methods.
+== corrected
+describe '.foo_bar' do
+end
+describe '#foo_bar' do
+end
+describe '#é' do
+end
+context 'when # is used' do
+end
+describe '. dot' do
+end
+context :"#foo" do
+end
+RSpec.describe '#foo' do
+end
+describe '.foo_bar' do
+end
+describe "#foo#{bar}" do
+end
+
+@@ RSpec/ContextWording
+context 'the display name not present' do
+end
+context 'when present' do
+end
+context 'with' do
+end
+context "without #{foo}" do
+end
+context "é #{foo}" do
+end
+context 'whenever' do
+end
+context `foo` do
+end
+context 'when' do
+end
+RSpec.context 'foo' do
+end
+shared_context 'the foo' do
+end
+context "when\nfoo" do
+end
+context 'where' do
+end
+context Foo do
+end
+
+== offenses
+1:8 Context description should match /^when\b/, /^with\b/, or /^without\b/.
+9:8 Context description should match /^when\b/, /^with\b/, or /^without\b/.
+11:8 Context description should match /^when\b/, /^with\b/, or /^without\b/.
+13:8 Context description should match /^when\b/, /^with\b/, or /^without\b/.
+17:14 Context description should match /^when\b/, /^with\b/, or /^without\b/.
+19:15 Context description should match /^when\b/, /^with\b/, or /^without\b/.
+23:8 Context description should match /^when\b/, /^with\b/, or /^without\b/.
+
+@@ RSpec/DescribeClass
+describe 'Some::Class' do
+end
+describe 'describe a feature' do
+end
+describe Foo do
+end
+RSpec.describe 'a' do
+end
+describe 'a', type: :request do
+end
+describe 'a', type: :unknown do
+end
+describe 'a', :type => :job, foo: 1 do
+end
+describe "Foo::Bar é" do
+end
+context 'x' do
+end
+describe do
+end
+describe('a') { it { foo } }
+
+== offenses
+3:9 The first argument to describe should be the class or module being tested.
+7:15 The first argument to describe should be the class or module being tested.
+11:9 The first argument to describe should be the class or module being tested.
+15:9 The first argument to describe should be the class or module being tested.
+21:9 The first argument to describe should be the class or module being tested.
+
+@@ RSpec/DescribeMethod
+describe Foo, 'method name' do
+end
+describe Foo, '#bar' do
+end
+describe Foo, '.bar' do
+end
+describe Foo, :bar do
+end
+describe Foo, "é #{x}" do
+end
+describe Foo, '::nope' do
+end
+RSpec.describe Foo, 'x' do
+end
+
+== offenses
+1:14 The second argument to describe should be the method being tested. '#instance' or '.class'.
+9:14 The second argument to describe should be the method being tested. '#instance' or '.class'.
+11:14 The second argument to describe should be the method being tested. '#instance' or '.class'.
+13:20 The second argument to describe should be the method being tested. '#instance' or '.class'.
+
+@@ RSpec/DescribeSymbol
+describe :my_method do
+  # ...
+end
+describe :é, foo: true do
+end
+describe '#my_method' do
+end
+RSpec.describe :foo do
+end
+context :foo do
+end
+
+== offenses
+1:9 Avoid describing symbols.
+4:9 Avoid describing symbols.
+8:15 Avoid describing symbols.
+
+@@ RSpec/DescribedClass
+describe MyClass do
+  subject { MyClass.do_something }
+  let(:foo) { MyClass::Bar.new(MyClass) }
+  before { MyClass }
+  it { ::MyClass }
+  it { Other::MyClass }
+
+  describe Inner do
+    subject { MyClass.do_something }
+    it { Inner.new }
+  end
+
+  context 'é' do
+    it { MyClass }
+    it { MyClass.class_eval { MyClass } }
+    def helper
+      MyClass
+    end
+    Class.new { MyClass }
+    Class.new(MyClass)
+    module Foo
+      MyClass
+    end
+    MyClass::FOO.each { |x| x }
+    MyClass = 1
+  end
+end
+
+== offenses
+2:12 Use `described_class` instead of `MyClass`.
+3:31 Use `described_class` instead of `MyClass`.
+4:11 Use `described_class` instead of `MyClass`.
+10:9 Use `described_class` instead of `Inner`.
+14:9 Use `described_class` instead of `MyClass`.
+20:14 Use `described_class` instead of `MyClass`.
+== corrected
+describe MyClass do
+  subject { described_class.do_something }
+  let(:foo) { MyClass::Bar.new(described_class) }
+  before { described_class }
+  it { ::MyClass }
+  it { Other::MyClass }
+
+  describe Inner do
+    subject { MyClass.do_something }
+    it { described_class.new }
+  end
+
+  context 'é' do
+    it { described_class }
+    it { MyClass.class_eval { MyClass } }
+    def helper
+      MyClass
+    end
+    Class.new { MyClass }
+    Class.new(described_class)
+    module Foo
+      MyClass
+    end
+    MyClass::FOO.each { |x| x }
+    MyClass = 1
+  end
+end
+
+@@ RSpec/DescribedClass
+module A
+  module B
+    describe C::D do
+      it { C::D }
+      it { A::B::C::D }
+      it { B::C::D }
+      it { D }
+      it { ::A::B::C::D }
+    end
+  end
+end
+
+== offenses
+4:11 Use `described_class` instead of `C::D`.
+5:11 Use `described_class` instead of `A::B::C::D`.
+6:11 Use `described_class` instead of `B::C::D`.
+== corrected
+module A
+  module B
+    describe C::D do
+      it { described_class }
+      it { described_class }
+      it { described_class }
+      it { D }
+      it { ::A::B::C::D }
+    end
+  end
+end
+
+@@ RSpec/DescribedClassModuleWrapping
+module MyModule
+  RSpec.describe MyClass do
+  end
+end
+module Other
+  describe MyClass do
+  end
+end
+module Outer
+  module Inner
+    RSpec.describe('é') { }
+  end
+end
+
+== offenses
+1:0 Avoid opening modules and defining specs within them.
+9:0 Avoid opening modules and defining specs within them.
+10:2 Avoid opening modules and defining specs within them.
+
+@@ RSpec/DiscardedMatcher
+it 'x' do
+  expect { foo }.to change(Foo, :bar)
+  change(Foo, :baz).by(1)
+  change { Foo.é }
+  if foo
+    receive(:foo)
+  end
+  begin
+    receive(:foo).and_return(1)
+  end
+  x = change(Foo, :bar)
+  foo(change(Foo, :bar))
+  receive(:foo)
+end
+it 'y' do
+  change(Foo, :bar)
+end
+specify do
+  expect(foo).to receive(:foo)
+  case foo
+  when 1
+    have_received(:foo)
+  else
+    output('x')
+  end
+end
+
+== offenses
+3:2 The result of `change` is not used. Did you mean to chain it with `.and`?
+4:2 The result of `change` is not used. Did you mean to chain it with `.and`?
+13:2 The result of `receive` is not used. Did you mean to chain it with `.and`?
+22:4 The result of `have_received` is not used. Did you mean to chain it with `.and`?
+24:4 The result of `output` is not used. Did you mean to chain it with `.and`?
+
+@@ RSpec/DuplicatedMetadata
+describe 'Something', :a, :a do
+end
+describe 'Something', :a, :b, :a, foo: 1 do
+end
+it 'é', :a, :a, 'a', 'a' do
+end
+RSpec.configure do |config|
+  config.before(:each, :a, :a) { }
+end
+describe :a, :a do
+end
+include_examples 'x', :a, :a
+
+== offenses
+1:26 Avoid duplicated metadata.
+3:30 Avoid duplicated metadata.
+5:12 Avoid duplicated metadata.
+5:21 Avoid duplicated metadata.
+8:27 Avoid duplicated metadata.
+10:13 Avoid duplicated metadata.
+== corrected
+describe 'Something', :a do
+end
+describe 'Something', :a, :b, foo: 1 do
+end
+it 'é', :a, 'a' do
+end
+RSpec.configure do |config|
+  config.before(:each, :a) { }
+end
+describe :a do
+end
+include_examples 'x', :a, :a
+
+@@ RSpec/EmptyExampleGroup
+describe Bacon do
+  let(:bacon)      { Bacon.new(chunkiness) }
+  let(:chunkiness) { false }
+
+  context 'extra chunky' do   # not flagged by rule
+    let(:chunkiness) { true }
+
+    it 'is chunky' do
+      expect(bacon.chunky?).to be_truthy
+    end
+  end
+
+  context 'é' do   # flagged by rule
+    let(:chunkiness) { false }
+  end
+
+  context 'pending'
+  context('x') { }
+  context 'include' do
+    include_examples 'foo'
+  end
+  context 'iterates' do
+    [1].each { |x| it { x } }
+  end
+  context 'iterates empty' do
+    [1].each { |x| foo(x) }
+  end
+  context 'conditional' do
+    if foo
+      it { bar }
+    else
+      bar
+    end
+  end
+  context 'conditional empty' do
+    if foo
+      bar
+    end
+  end
+  context 'case' do
+    case foo
+    when 1 then it { bar }
+    end
+  end
+  context 'unless' do
+    bar unless foo
+  end
+  context 'custom' do
+    it_behaves_like_é
+    pending
+  end
+end
+
+== offenses
+13:2 Empty example group detected.
+18:2 Empty example group detected.
+25:2 Empty example group detected.
+35:2 Empty example group detected.
+45:2 Empty example group detected.
+== corrected
+describe Bacon do
+  let(:bacon)      { Bacon.new(chunkiness) }
+  let(:chunkiness) { false }
+
+  context 'extra chunky' do   # not flagged by rule
+    let(:chunkiness) { true }
+
+    it 'is chunky' do
+      expect(bacon.chunky?).to be_truthy
+    end
+  end
+
+
+  context 'pending'
+  context 'include' do
+    include_examples 'foo'
+  end
+  context 'iterates' do
+    [1].each { |x| it { x } }
+  end
+  context 'conditional' do
+    if foo
+      it { bar }
+    else
+      bar
+    end
+  end
+  context 'case' do
+    case foo
+    when 1 then it { bar }
+    end
+  end
+  context 'custom' do
+    it_behaves_like_é
+    pending
+  end
+end
+
+@@ RSpec/EmptyHook
+describe 'x' do
+  before {}
+  after do; end
+  before(:all) do
+  end
+  around { |x| }
+  before(:all) do
+    # comment é
+  end
+  after(:all) { cleanup_feed }
+  foo.before {}
+  foo; after { }
+end
+
+== offenses
+2:2 Empty hook detected.
+3:2 Empty hook detected.
+4:2 Empty hook detected.
+6:2 Empty hook detected.
+7:2 Empty hook detected.
+12:7 Empty hook detected.
+== corrected
+describe 'x' do
+  after(:all) { cleanup_feed }
+  foo.before {}
+  foo;
+end
+
+@@ RSpec/EmptyLineAfterExample
+RSpec.describe Foo do
+  it 'does this' do
+  end
+  it 'does that' do
+  end
+  it { one }
+  it { two }
+  it { é }
+  let(:foo) { 1 }
+  it 'x' do
+  end
+  # comment
+  let(:bar) { 1 }
+  it('y') { }
+  # rubocop:enable Foo
+  let(:bar) { 1 }
+  it 'last' do
+  end
+end
+
+== offenses
+3:2 Add an empty line after `it`.
+5:2 Add an empty line after `it`.
+8:2 Add an empty line after `it`.
+11:2 Add an empty line after `it`.
+15:2 Add an empty line after `it`.
+== corrected
+RSpec.describe Foo do
+  it 'does this' do
+  end
+
+  it 'does that' do
+  end
+
+  it { one }
+  it { two }
+  it { é }
+
+  let(:foo) { 1 }
+  it 'x' do
+  end
+
+  # comment
+  let(:bar) { 1 }
+  it('y') { }
+  # rubocop:enable Foo
+
+  let(:bar) { 1 }
+  it 'last' do
+  end
+end
+
+@@ RSpec/EmptyLineAfterExampleGroup
+RSpec.describe Foo do
+  describe '#bar' do
+  end
+  describe '#baz' do
+  end
+
+  context 'é' do
+  end
+  # comment
+  shared_examples 'foo' do
+  end
+  it { }
+  describe('x') { }
+  describe('y') { }
+end
+RSpec.describe Bar do
+end
+foo
+
+== offenses
+3:2 Add an empty line after `describe`.
+8:2 Add an empty line after `context`.
+11:2 Add an empty line after `shared_examples`.
+13:2 Add an empty line after `describe`.
+15:0 Add an empty line after `describe`.
+17:0 Add an empty line after `describe`.
+== corrected
+RSpec.describe Foo do
+  describe '#bar' do
+  end
+
+  describe '#baz' do
+  end
+
+  context 'é' do
+  end
+
+  # comment
+  shared_examples 'foo' do
+  end
+
+  it { }
+  describe('x') { }
+
+  describe('y') { }
+end
+
+RSpec.describe Bar do
+end
+
+foo
+
+@@ RSpec/EmptyLineAfterFinalLet
+describe 'x' do
+  let(:foo) { bar }
+  let(:something) { other }
+  it { does_something }
+end
+describe 'y' do
+  let(:foo) { bar }
+  let!(:something) do
+    'é'
+  end
+  # comment
+  it { does_something }
+end
+describe 'z' do
+  let(:foo) { bar }
+
+  it { x }
+  let(:foo) { bar }
+end
+describe 'heredoc' do
+  let(:foo) { <<-SQL }
+    x
+  SQL
+  it { x }
+end
+
+== offenses
+3:2 Add an empty line after the last `let`.
+10:2 Add an empty line after the last `let!`.
+23:2 Add an empty line after the last `let`.
+== corrected
+describe 'x' do
+  let(:foo) { bar }
+  let(:something) { other }
+
+  it { does_something }
+end
+describe 'y' do
+  let(:foo) { bar }
+  let!(:something) do
+    'é'
+  end
+
+  # comment
+  it { does_something }
+end
+describe 'z' do
+  let(:foo) { bar }
+
+  it { x }
+  let(:foo) { bar }
+end
+describe 'heredoc' do
+  let(:foo) { <<-SQL }
+    x
+  SQL
+
+  it { x }
+end
+
+@@ RSpec/EmptyLineAfterHook
+describe 'x' do
+  before { do_something }
+  it { does_something }
+
+  after do
+    do_something é
+  end
+  it { does_something }
+
+  around { |test| test.run }
+  it { does_something }
+
+  before { a }
+  after { b }
+  it { does_something }
+  before { a }
+  before do
+    b
+  end
+end
+
+== offenses
+2:2 Add an empty line after `before`.
+7:2 Add an empty line after `after`.
+10:2 Add an empty line after `around`.
+14:2 Add an empty line after `after`.
+16:2 Add an empty line after `before`.
+== corrected
+describe 'x' do
+  before { do_something }
+
+  it { does_something }
+
+  after do
+    do_something é
+  end
+
+  it { does_something }
+
+  around { |test| test.run }
+
+  it { does_something }
+
+  before { a }
+  after { b }
+
+  it { does_something }
+  before { a }
+
+  before do
+    b
+  end
+end
+
+@@ RSpec/EmptyLineAfterSharedInclusion
+describe 'x' do
+  include_context 'foo'
+  include_examples 'é'
+  let(:a) { 1 }
+  it_behaves_like('x') { let(:b) { 2 } }
+  # comment
+  let(:a) { 1 }
+  include_context 'foo' if bar
+  let(:a) { 1 }
+
+  include_context 'foo'
+
+  let(:a) { 1 }
+  include_context 'last'
+end
+
+== offenses
+3:2 Add an empty line after shared example inclusion.
+5:2 Add an empty line after shared example inclusion.
+8:2 Add an empty line after shared example inclusion.
+== corrected
+describe 'x' do
+  include_context 'foo'
+  include_examples 'é'
+
+  let(:a) { 1 }
+  it_behaves_like('x') { let(:b) { 2 } }
+
+  # comment
+  let(:a) { 1 }
+  include_context 'foo' if bar
+
+  let(:a) { 1 }
+
+  include_context 'foo'
+
+  let(:a) { 1 }
+  include_context 'last'
+end
+
+@@ RSpec/EmptyLineAfterSubject
+describe 'x' do
+  subject(:obj) { described_class }
+  let(:foo) { bar }
+end
+describe 'y' do
+  subject!(:é) do
+    described_class
+  end
+  # rubocop:enable Foo
+  let(:foo) { bar }
+end
+describe 'z' do
+  subject { a }
+
+  let(:foo) { bar }
+end
+describe 'w' do
+  let(:foo) { bar }
+  subject { a }
+end
+subject { a }
+foo
+
+== offenses
+2:2 Add an empty line after `subject`.
+9:2 Add an empty line after `subject!`.
+== corrected
+describe 'x' do
+  subject(:obj) { described_class }
+
+  let(:foo) { bar }
+end
+describe 'y' do
+  subject!(:é) do
+    described_class
+  end
+  # rubocop:enable Foo
+
+  let(:foo) { bar }
+end
+describe 'z' do
+  subject { a }
+
+  let(:foo) { bar }
+end
+describe 'w' do
+  let(:foo) { bar }
+  subject { a }
+end
+subject { a }
+foo
+
+@@ RSpec/EmptyMetadata
+describe 'Something', {}
+describe 'Something', {} do
+end
+it 'é', {} do
+end
+it 'x', foo: 1 do
+end
+RSpec.configure do |config|
+  config.before(:each, {}) { }
+end
+
+== offenses
+2:22 Avoid empty metadata hash.
+4:8 Avoid empty metadata hash.
+9:23 Avoid empty metadata hash.
+== corrected
+describe 'Something', {}
+describe 'Something' do
+end
+it 'é' do
+end
+it 'x', foo: 1 do
+end
+RSpec.configure do |config|
+  config.before(:each) { }
+end
+
+@@ RSpec/EmptyOutput
+expect { foo }.to output('').to_stdout
+expect { foo }.to output.to_stdout
+expect { foo }.not_to output('').to_stderr
+expect { bar }.not_to output.to_stderr
+expect { bar }.to output('é').to_stderr
+expect { bar }.to_not output('').to_stderr
+
+== offenses
+1:18 Use `not_to` instead of matching on an empty output.
+3:22 Use `to` instead of matching on an empty output.
+6:22 Use `to` instead of matching on an empty output.
+== corrected
+expect { foo }.not_to output.to_stdout
+expect { foo }.to output.to_stdout
+expect { foo }.to output.to_stderr
+expect { bar }.not_to output.to_stderr
+expect { bar }.to output('é').to_stderr
+expect { bar }.to output.to_stderr
+
+@@ RSpec/Eq
+expect(foo).to be == 42
+expect(foo).to be == 'é'
+expect(foo).to eq 42
+expect(foo).to be > 42
+expect(foo).to be() == 42
+
+== offenses
+1:15 Use `eq` instead of `be ==` to compare objects.
+2:15 Use `eq` instead of `be ==` to compare objects.
+5:15 Use `eq` instead of `be ==` to compare objects.
+== corrected
+expect(foo).to eq 42
+expect(foo).to eq 'é'
+expect(foo).to eq 42
+expect(foo).to be > 42
+expect(foo).to eq 42
+
+@@ RSpec/ExampleLength
+it do
+  a
+  b
+  c
+
+  # comment
+  d
+  é
+  f
+end
+it do
+  a
+  b
+  c
+  d
+  e
+end
+specify 'x' do
+  foo([
+    1,
+    2,
+    3
+  ])
+  bar
+end
+foo do
+  a
+  b
+  c
+  d
+  e
+  f
+end
+it { 1 }
+
+== offenses
+1:0 Example has too many lines. [6/5]
+18:0 Example has too many lines. [6/5]
+
+@@ RSpec/ExampleWithoutDescription
+it('') { is_expected.to be_good }
+it '' do
+  result = service.call
+end
+it do
+  result = service.call
+  é
+end
+it { is_expected.to be_good }
+it 'x' do
+end
+
+== offenses
+1:3 Omit the argument when you want to have auto-generated description.
+2:3 Omit the argument when you want to have auto-generated description.
+
+@@ RSpec/ExampleWording
+it 'should find nothing' do
+end
+it 'will find nothing' do
+end
+it 'finds nothing' do
+end
+it 'it does things' do
+end
+it 'works' do
+end
+it 'WORKS' do
+end
+it "should #{x} é" do
+end
+it 'should be é' do
+end
+it "should'nt" do
+end
+it "shouldn't have trait" do
+end
+it 'SHOULD HAVE x' do
+end
+it "won't do" do
+end
+it 'will not do' do
+end
+it 'should not do' do
+end
+it 'should worry about buzz and fizz' do
+end
+it 'should' do
+end
+it "should \
+  span lines" do
+end
+it 'should only have' do
+end
+describe 'should x' do
+end
+it "should have \"quotes\"" do
+end
+it 'should only really do' do
+end
+it 'should push the fish' do
+end
+
+== offenses
+1:4 Do not use should when describing your tests.
+3:4 Do not use the future tense when describing your tests.
+7:4 Do not repeat 'it' when describing your tests.
+9:4 Your example description is insufficient.
+11:4 Your example description is insufficient.
+13:4 Do not use should when describing your tests.
+15:4 Do not use should when describing your tests.
+17:4 Do not use should when describing your tests.
+19:4 Do not use should when describing your tests.
+21:4 Do not use should when describing your tests.
+23:4 Do not use the future tense when describing your tests.
+25:4 Do not use the future tense when describing your tests.
+27:4 Do not use should when describing your tests.
+29:4 Do not use should when describing your tests.
+31:4 Do not use should when describing your tests.
+33:4 Do not use should when describing your tests.
+36:4 Do not use should when describing your tests.
+40:4 Do not use should when describing your tests.
+42:4 Do not use should when describing your tests.
+44:4 Do not use should when describing your tests.
+== corrected
+it 'finds nothing' do
+end
+it 'finds nothing' do
+end
+it 'finds nothing' do
+end
+it 'does things' do
+end
+it 'works' do
+end
+it 'WORKS' do
+end
+it "#{x}s é" do
+end
+it 'is é' do
+end
+it "" do
+end
+it "does not have trait" do
+end
+it 'HAS x' do
+end
+it "does not do" do
+end
+it 'does not do' do
+end
+it 'does not do' do
+end
+it 'worries about buzz and fizz' do
+end
+it '' do
+end
+it "\S span lines" do
+end
+it 'onlies have' do
+end
+describe 'should x' do
+end
+it "has \"quotes\"" do
+end
+it 'onlies really do' do
+end
+it 'pushes the fish' do
+end
+
+@@ RSpec/ExcessiveDocstringSpacing
+describe '  this is the description  ' do
+end
+context '  when some   condition    ' do
+end
+it '  é   does stuff ' do
+end
+it "does #{x}  stuff " do
+end
+it "a \
+    b" do
+end
+describe 'fine' do
+end
+describe Foo, '#a  b' do
+end
+it "  \u00a0a" do
+end
+
+== offenses
+1:10 Excessive whitespace.
+3:9 Excessive whitespace.
+5:4 Excessive whitespace.
+7:4 Excessive whitespace.
+9:4 Excessive whitespace.
+16:4 Excessive whitespace.
+== corrected
+describe 'this is the description' do
+end
+context 'when some condition' do
+end
+it 'é does stuff' do
+end
+it "does #{x} stuff" do
+end
+it "a b" do
+end
+describe 'fine' do
+end
+describe Foo, '#a  b' do
+end
+it "a" do
+end
+
+@@ RSpec/ExpectActual
+expect(5).to eq(price)
+expect("foo").to eq(name)
+expect(name).to eq("foo")
+expect([1, 'é']).to eq(bar)
+expect({ a: 1 }).to eq(bar)
+expect(1..2).to include(x)
+expect(true).to be_truthy
+expect(5).to be == price
+expect(:a).to be(b)
+expect("#{x}").to eq(y)
+expect(/a/).not_to eq y
+expect(__FILE__).to eq(y)
+expect(1).to eq(2)
+expect([foo]).to eq(bar)
+expect('x').to all(be(1))
+
+== offenses
+1:7 Provide the actual value you are testing to `expect(...)`.
+2:7 Provide the actual value you are testing to `expect(...)`.
+4:7 Provide the actual value you are testing to `expect(...)`.
+5:7 Provide the actual value you are testing to `expect(...)`.
+6:7 Provide the actual value you are testing to `expect(...)`.
+7:7 Test a non-literal value with `expect(...)`.
+8:7 Provide the actual value you are testing to `expect(...)`.
+9:7 Provide the actual value you are testing to `expect(...)`.
+11:7 Provide the actual value you are testing to `expect(...)`.
+12:7 Provide the actual value you are testing to `expect(...)`.
+13:7 Provide the actual value you are testing to `expect(...)`.
+15:7 Provide the actual value you are testing to `expect(...)`.
+== corrected
+expect(price).to eq(5)
+expect(name).to eq("foo")
+expect(name).to eq("foo")
+expect(bar).to eq([1, 'é'])
+expect(bar).to eq({ a: 1 })
+expect(1..2).to include(x)
+expect(true).to be_truthy
+expect(price).to be == 5
+expect(b).to be(:a)
+expect("#{x}").to eq(y)
+expect(y).not_to eq(/a/)
+expect(y).to eq(__FILE__)
+expect(1).to eq(2)
+expect([foo]).to eq(bar)
+expect('x').to all(be(1))
+
+@@ RSpec/ExpectChange
+expect { run }.to change { Foo.bar }
+expect { run }.to change { foo.baz }
+expect { run }.to change { Foo.bar }.by(1)
+expect { run }.to change { User.é }.from(1)
+expect { run }.to change { Foo::Bar.count }
+expect { run }.to change { Foo.count(1) }
+expect { run }.to change { Foo.bar.count }
+expect { run }.to change(Foo, :bar)
+expect { run }.to change { user.reload.name }
+expect { run }.to change { @a.b }
+
+== offenses
+1:18 Prefer `change(Foo, :bar)`.
+2:18 Prefer `change(foo, :baz)`.
+3:18 Prefer `change(Foo, :bar)`.
+4:18 Prefer `change(User, :é)`.
+5:18 Prefer `change(Foo::Bar, :count)`.
+== corrected
+expect { run }.to change(Foo, :bar)
+expect { run }.to change(foo, :baz)
+expect { run }.to change(Foo, :bar).by(1)
+expect { run }.to change(User, :é).from(1)
+expect { run }.to change(Foo::Bar, :count)
+expect { run }.to change { Foo.count(1) }
+expect { run }.to change { Foo.bar.count }
+expect { run }.to change(Foo, :bar)
+expect { run }.to change { user.reload.name }
+expect { run }.to change { @a.b }
+
+@@ RSpec/ExpectInHook
+before do
+  expect(something).to eq 'foo'
+end
+after do
+  is_expected.to eq 'é'
+  expect_any_instance_of(Something).to receive(:foo)
+end
+around { |x| expect { x.run }.to raise_error }
+it do
+  expect(something).to eq 'foo'
+end
+before { allow(foo).to receive(:bar) }
+
+== offenses
+2:2 Do not use `expect` in `before` hook
+5:2 Do not use `is_expected` in `after` hook
+6:2 Do not use `expect_any_instance_of` in `after` hook
+8:13 Do not use `expect` in `around` hook
+
+@@ RSpec/ExpectInLet
+let(:foo) do
+  expect(something).to eq('foo')
+end
+let!(:é) { is_expected.to eq 1 }
+let(:foo) { something }
+subject { expect(foo).to eq 1 }
+
+== offenses
+2:2 Do not use `expect` in let
+4:11 Do not use `is_expected` in let
+
+@@ RSpec/ExpectOutput
+specify do
+  $stdout = StringIO.new
+  my_app.print_report
+  $stdout = STDOUT
+  $stderr = StringIO.new
+  $foo = 'é'
+end
+before(:each) { $stdout = StringIO.new }
+before(:all) { $stdout = StringIO.new }
+def x
+  $stdout = StringIO.new
+end
+
+== offenses
+2:2 Use `expect { ... }.to output(...).to_stdout` instead of mutating $stdout.
+4:2 Use `expect { ... }.to output(...).to_stdout` instead of mutating $stdout.
+5:2 Use `expect { ... }.to output(...).to_stderr` instead of mutating $stderr.
+8:16 Use `expect { ... }.to output(...).to_stdout` instead of mutating $stdout.
+
+@@ RSpec/Focus
+describe MyClass, focus: true do
+end
+describe MyClass, :focus do
+end
+fdescribe MyClass do
+end
+focus 'x' do
+end
+fit 'é' do
+end
+fit { x }
+it 'x', js: true, focus: true do
+end
+it 'x', :focus, :js do
+end
+RSpec.fdescribe MyClass do
+end
+def fit(x)
+  fit
+end
+describe MyClass do
+end
+it 'x', focus: false do
+end
+pending 'x', :focus
+xit 'x', :focus => true
+fcontext 'x', :focus do
+end
+shared_examples 'x', focus: true do
+end
+
+== offenses
+1:18 Focused spec found.
+3:18 Focused spec found.
+5:0 Focused spec found.
+7:0 Focused spec found.
+9:0 Focused spec found.
+11:0 Focused spec found.
+12:18 Focused spec found.
+14:8 Focused spec found.
+16:0 Focused spec found.
+25:13 Focused spec found.
+26:9 Focused spec found.
+27:0 Focused spec found.
+27:13 Focused spec found.
+29:21 Focused spec found.
+== corrected
+describe MyClass do
+end
+describe MyClass do
+end
+describe MyClass do
+end
+focus 'x' do
+end
+it 'é' do
+end
+it { x }
+it 'x', js: true do
+end
+it 'x', :js do
+end
+RSpec.describe MyClass do
+end
+def fit(x)
+  fit
+end
+describe MyClass do
+end
+it 'x', focus: false do
+end
+pending 'x'
+xit 'x'
+context 'x' do
+end
+shared_examples 'x' do
+end
+
+@@ RSpec/HookArgument
+before(:each) do
+  foo
+end
+after(:example) { é }
+around(:each) { |x| x.run }
+before { }
+before(:all) { }
+before(:each, :js) { }
+config.before(:each) { }
+before(:each) { _1 }
+prepend_before :each do
+end
+
+== offenses
+1:0 Omit the default `:each` argument for RSpec hooks.
+4:0 Omit the default `:example` argument for RSpec hooks.
+5:0 Omit the default `:each` argument for RSpec hooks.
+9:0 Omit the default `:each` argument for RSpec hooks.
+10:0 Omit the default `:each` argument for RSpec hooks.
+11:0 Omit the default `:each` argument for RSpec hooks.
+== corrected
+before do
+  foo
+end
+after { é }
+around { |x| x.run }
+before { }
+before(:all) { }
+before(:each, :js) { }
+config.before { }
+before { _1 }
+prepend_before do
+end
+
+@@ RSpec/HooksBeforeExamples
+describe 'x' do
+  it 'checks what foo does' do
+    expect(foo).to be
+  end
+
+  before { prepare }
+  after do
+    clean_é
+  end
+end
+describe 'y' do
+  before { prepare }
+  it { x }
+end
+describe 'z' do
+  context 'x' do
+  end
+
+  # comment
+  before { prepare }
+  let(:x) { 1 }
+end
+
+== offenses
+6:2 Move `before` above the examples in the group.
+7:2 Move `after` above the examples in the group.
+20:2 Move `before` above the examples in the group.
+== corrected
+describe 'x' do
+  after do
+    clean_é
+  end
+  before { prepare }
+  it 'checks what foo does' do
+    expect(foo).to be
+  end
+
+end
+describe 'y' do
+  before { prepare }
+  it { x }
+end
+describe 'z' do
+  # comment
+  before { prepare }
+  context 'x' do
+  end
+
+  let(:x) { 1 }
+end
+
+@@ RSpec/IdenticalEqualityAssertion
+expect(foo.bar).to eq(foo.bar)
+expect(foo.bar).to eql(foo.bar)
+expect(foo.bar).to eq(2)
+expect('é').to eq('é')
+expect(foo.bar).not_to eq foo.bar
+expect(a).to be(a)
+
+== offenses
+1:0 Identical expressions on both sides of the equality may indicate a flawed test.
+2:0 Identical expressions on both sides of the equality may indicate a flawed test.
+4:0 Identical expressions on both sides of the equality may indicate a flawed test.
+6:0 Identical expressions on both sides of the equality may indicate a flawed test.
+
+@@ RSpec/ImplicitBlockExpectation
+subject { -> { do_something } }
+it { is_expected.to change(something).to(new_value) }
+
+== offenses
+
+@@ RSpec/ImplicitBlockExpectation
+describe 'x' do
+  subject { -> { do_something } }
+  it { is_expected.to change(something).to(new_value) }
+  it { should change(something) }
+  context 'é' do
+    subject { lambda { 1 } }
+    it { is_expected.not_to change(something) }
+    it { is_expected }
+  end
+  context 'value' do
+    subject { 1 }
+    it { is_expected.to eq 1 }
+  end
+  context 'proc' do
+    subject(:x) { proc { 1 } }
+    it { is_expected.to eq 1 }
+  end
+end
+
+== offenses
+3:7 Avoid implicit block expectations.
+4:7 Avoid implicit block expectations.
+7:9 Avoid implicit block expectations.
+8:9 Avoid implicit block expectations.
+16:9 Avoid implicit block expectations.
+
+@@ RSpec/ImplicitExpect
+it { should be_truthy }
+it { should_not be_nil }
+it { is_expected.to be_é }
+it { should(be_truthy) }
+it { foo.should be_x }
+it { should }
+
+== offenses
+1:5 Prefer `is_expected.to` over `should`.
+2:5 Prefer `is_expected.to_not` over `should_not`.
+4:5 Prefer `is_expected.to` over `should`.
+6:5 Prefer `is_expected.to` over `should`.
+== corrected
+it { is_expected.to be_truthy }
+it { is_expected.to_not be_nil }
+it { is_expected.to be_é }
+it { is_expected.to(be_truthy) }
+it { foo.should be_x }
+it { is_expected.to }
+
+@@ RSpec/ImplicitSubject
+it do
+  is_expected.to be_truthy
+end
+it { is_expected.to be_truthy }
+it do
+  expect(subject).to be_truthy
+end
+it do
+  foo
+  should be_é
+  should_not be_a
+end
+it 'x' do is_expected.to be_a end
+its(:quality) { is_expected.to be :high }
+its(:x) do
+  is_expected.to be 1
+end
+
+== offenses
+2:2 Don't use implicit subject.
+10:2 Don't use implicit subject.
+11:2 Don't use implicit subject.
+== corrected
+it do
+  expect(subject).to be_truthy
+end
+it { is_expected.to be_truthy }
+it do
+  expect(subject).to be_truthy
+end
+it do
+  foo
+  expect(subject).to be_é
+  expect(subject).not_to be_a
+end
+it 'x' do is_expected.to be_a end
+its(:quality) { is_expected.to be :high }
+its(:x) do
+  is_expected.to be 1
+end
+
+@@ RSpec/IncludeExamples
+include_examples 'examples'
+include_examples('é') { foo }
+it_behaves_like 'examples'
+foo.include_examples 'x'
+include_examples
+
+== offenses
+1:0 Prefer `it_behaves_like` over `include_examples`.
+2:0 Prefer `it_behaves_like` over `include_examples`.
+4:4 Prefer `it_behaves_like` over `include_examples`.
+5:0 Prefer `it_behaves_like` over `include_examples`.
+== corrected
+it_behaves_like 'examples'
+it_behaves_like('é') { foo }
+it_behaves_like 'examples'
+foo.it_behaves_like 'x'
+it_behaves_like
+
+@@ RSpec/IndexedLet
+describe 'x' do
+  let(:item_1) { create(:item) }
+  let(:item_2) { create(:item) }
+  let(:item1) { create(:item) }
+  let(:item_é1) { create(:item) }
+  let(:item_é2) { create(:item) }
+  let(:single_1) { x }
+  let(:user_1_name) { x }
+  let(:user_2_name) { x }
+  let('a1') { x }
+  let('a2') { x }
+  let(:x12) { x }
+  let(:x_13) { x }
+end
+
+== offenses
+2:2 This `let` statement uses `1` in its name. Please give it a meaningful name.
+3:2 This `let` statement uses `2` in its name. Please give it a meaningful name.
+5:2 This `let` statement uses `1` in its name. Please give it a meaningful name.
+6:2 This `let` statement uses `2` in its name. Please give it a meaningful name.
+10:2 This `let` statement uses `1` in its name. Please give it a meaningful name.
+11:2 This `let` statement uses `2` in its name. Please give it a meaningful name.
+
+@@ RSpec/InstanceSpy
+it do
+  foo = instance_double(Foo).as_null_object
+  expect(foo).to have_received(:bar)
+end
+it 'é' do
+  foo = instance_double(Foo, x: 1).as_null_object
+  allow(foo).to receive(:bar)
+end
+it do
+  foo = instance_double(Foo, :x).as_null_object
+  bar = instance_double('Bar').as_null_object
+  expect(foo).to have_received(:bar)
+  expect(bar).to have_received(:bar).with(1)
+end
+
+== offenses
+2:8 Use `instance_spy` when you check your double with `have_received`.
+10:8 Use `instance_spy` when you check your double with `have_received`.
+== corrected
+it do
+  foo = instance_spy(Foo)
+  expect(foo).to have_received(:bar)
+end
+it 'é' do
+  foo = instance_double(Foo, x: 1).as_null_object
+  allow(foo).to receive(:bar)
+end
+it do
+  foo = instance_spy(Foo, :x)
+  bar = instance_double('Bar').as_null_object
+  expect(foo).to have_received(:bar)
+  expect(bar).to have_received(:bar).with(1)
+end
+
+@@ RSpec/InstanceVariable
+describe MyClass do
+  before { @foo = [] }
+  it { expect(@foo).to be_empty }
+  it { @é }
+  Class.new { @foo }
+  Struct.new(:a) do
+    def x
+      @foo
+    end
+  end
+  def helper
+    @foo
+  end
+end
+class Foo
+  @bar
+end
+RSpec::Matchers.define :have_color do
+  match { @foo }
+end
+
+== offenses
+3:14 Avoid instance variables - use let, a method call, or a local variable (if possible).
+4:7 Avoid instance variables - use let, a method call, or a local variable (if possible).
+8:6 Avoid instance variables - use let, a method call, or a local variable (if possible).
+12:4 Avoid instance variables - use let, a method call, or a local variable (if possible).
+
+@@ RSpec/IsExpectedSpecify
+specify { is_expected.to be_truthy }
+specify do
+  is_expected.to be_é
+end
+specify { expect(sqrt(4)).to eq(2) }
+it { is_expected.to be_truthy }
+specify 'x' do is_expected.to be_a end
+specify { should be_a }
+
+== offenses
+1:0 Use `it` instead of `specify`.
+== corrected
+it { is_expected.to be_truthy }
+specify do
+  is_expected.to be_é
+end
+specify { expect(sqrt(4)).to eq(2) }
+it { is_expected.to be_truthy }
+specify 'x' do is_expected.to be_a end
+specify { should be_a }
+
+@@ RSpec/ItBehavesLike
+it_should_behave_like 'a foo'
+it_behaves_like 'a foo'
+it_should_behave_like('é') { x }
+foo.it_should_behave_like 'a'
+
+== offenses
+1:0 Prefer `it_behaves_like` over `it_should_behave_like` when including examples in a nested context.
+3:0 Prefer `it_behaves_like` over `it_should_behave_like` when including examples in a nested context.
+4:0 Prefer `it_behaves_like` over `it_should_behave_like` when including examples in a nested context.
+== corrected
+it_behaves_like 'a foo'
+it_behaves_like 'a foo'
+it_behaves_like('é') { x }
+foo.it_behaves_like 'a'
+
+@@ RSpec/IteratedExpectation
+it 'validates users' do
+  [user1, user2, user3].each { |user| expect(user).to be_valid }
+  users.each { |é| expect(é).to eq(1) }
+  users.each { |user| foo; expect(user).to be_valid }
+  users.each { |user| expect(user.name).to be_valid }
+  users.each { |user| expect(user).to eq(user) }
+  users.each { expect(_1).to be_valid }
+  users.each do |user|
+    expect(user).to be_valid
+    expect(user).to be_a(Foo)
+  end
+  users.each { |a, b| expect(a).to b }
+  users.each { expect(it).to be_valid }
+end
+
+== offenses
+2:2 Prefer using the `all` matcher instead of iterating over an array.
+3:2 Prefer using the `all` matcher instead of iterating over an array.
+6:2 Prefer using the `all` matcher instead of iterating over an array.
+7:2 Prefer using the `all` matcher instead of iterating over an array.
+8:2 Prefer using the `all` matcher instead of iterating over an array.
+== corrected
+it 'validates users' do
+  expect([user1, user2, user3]).to all(be_valid)
+  expect(users).to all(eq(1))
+  users.each { |user| foo; expect(user).to be_valid }
+  users.each { |user| expect(user.name).to be_valid }
+  users.each { |user| expect(user).to eq(user) }
+  expect(users).to all(be_valid)
+  users.each do |user|
+    expect(user).to be_valid
+    expect(user).to be_a(Foo)
+  end
+  users.each { |a, b| expect(a).to b }
+  users.each { expect(it).to be_valid }
+end
+
+@@ RSpec/LeadingSubject
+RSpec.describe 'x' do
+  let(:params) { blah }
+  subject { described_class.new(params) }
+
+  before { do_something }
+  it { expect_something }
+end
+RSpec.describe 'y' do
+  before { é }
+  let(:params) { blah }
+
+  # about the subject
+  subject(:foo) do
+    described_class.new(params)
+  end
+  subject { other }
+end
+RSpec.describe 'z' do
+  include_context 'foo'
+  subject { a }
+end
+RSpec.describe 'ok' do
+  subject { a }
+  let(:b) { 1 }
+end
+
+== offenses
+3:2 Declare `subject` above any other `let` declarations.
+13:2 Declare `subject` above any other `before` declarations.
+16:2 Declare `subject` above any other `before` declarations.
+20:2 Declare `subject` above any other `include_context` declarations.
+== corrected
+RSpec.describe 'x' do
+  subject { described_class.new(params) }
+  let(:params) { blah }
+
+  before { do_something }
+  it { expect_something }
+end
+RSpec.describe 'y' do
+  # about the subject
+  subject(:foo) do
+    described_class.new(params)
+  end
+  subject { other }
+  before { é }
+  let(:params) { blah }
+
+end
+RSpec.describe 'z' do
+  subject { a }
+  include_context 'foo'
+end
+RSpec.describe 'ok' do
+  subject { a }
+  let(:b) { 1 }
+end
+
+@@ RSpec/LeakyConstantDeclaration
+describe SomeClass do
+  OtherClass = Struct.new
+  CONSTANT_HERE = 'é'
+  class FooClass < described_class
+    def double_that
+    end
+  end
+  module SomeModule
+  end
+  Foo::BAR = 1
+  class Foo::Bar
+  end
+  class ::Baz
+  end
+  self::X = 1
+  class << self
+    Y = 1
+  end
+  foo { Z = 1 }
+end
+Outer = 1
+
+== offenses
+2:2 Stub constant instead of declaring explicitly.
+3:2 Stub constant instead of declaring explicitly.
+4:2 Stub class constant instead of declaring explicitly.
+8:2 Stub module constant instead of declaring explicitly.
+17:4 Stub constant instead of declaring explicitly.
+19:8 Stub constant instead of declaring explicitly.
+
+@@ RSpec/LeakyLocalVariable
+describe User do
+  user = create(:user)
+  name = 'é'
+  type = 'x'
+  unused = 1
+  it { expect(user).to be_valid }
+  it "with #{name}" do
+    foo
+  end
+  let(:x) { type }
+  include_examples name
+  include_examples 'x', type
+  it_behaves_like "a #{type}"
+  before do
+    local = 1
+    foo(local)
+  end
+  [1].each do |n|
+    m = n
+    it { m }
+  end
+  it(name) { 1 }
+  it('x', skip: type) { type }
+end
+outside = 1
+it { outside }
+
+== offenses
+2:2 Do not use local variables defined outside of examples inside of them.
+4:2 Do not use local variables defined outside of examples inside of them.
+19:4 Do not use local variables defined outside of examples inside of them.
+
+@@ RSpec/LetBeforeExamples
+describe 'x' do
+  it 'checks what foo does' do
+    expect(foo).to be
+  end
+
+  let(:foo) { bar }
+  let!(:some) { é }
+end
+describe 'y' do
+  let(:foo) { bar }
+  it { x }
+end
+describe 'z' do
+  include_examples('some')
+
+  let(:bar) { baz }
+end
+describe 'w' do
+  it_behaves_like('some')
+
+  let(:bar) do
+    baz
+  end
+end
+
+== offenses
+6:2 Move `let` before the examples in the group.
+7:2 Move `let` before the examples in the group.
+16:2 Move `let` before the examples in the group.
+21:2 Move `let` before the examples in the group.
+== corrected
+describe 'x' do
+  let!(:some) { é }
+  let(:foo) { bar }
+  it 'checks what foo does' do
+    expect(foo).to be
+  end
+
+end
+describe 'y' do
+  let(:foo) { bar }
+  it { x }
+end
+describe 'z' do
+  include_examples('some')
+
+  let(:bar) { baz }
+end
+describe 'w' do
+  let(:bar) do
+    baz
+  end
+  it_behaves_like('some')
+
+end
+
+@@ RSpec/LetSetup
+describe 'x' do
+  let!(:my_widget) { create(:widget) }
+  let!(:used) { 1 }
+  let!('named') { 'é' }
+  let!(:arg, &blk)
+  let(:lazy) { 1 }
+
+  it 'counts widgets' do
+    expect(Widget.count).to eq(1)
+    used
+  end
+  context 'inner' do
+    let!(:used) { 2 }
+    let!(:my_widget) { 3 }
+    let!(:inner) { 3 }
+    it { inner(1) }
+  end
+end
+shared_examples 'x' do
+  let!(:foo) { }
+end
+it_behaves_like('x') do
+  let!(:foo) { }
+end
+
+== offenses
+2:2 Do not use `let!` to setup objects not referenced in tests.
+4:2 Do not use `let!` to setup objects not referenced in tests.
+5:2 Do not use `let!` to setup objects not referenced in tests.
+15:4 Do not use `let!` to setup objects not referenced in tests.
+20:2 Do not use `let!` to setup objects not referenced in tests.
+23:2 Do not use `let!` to setup objects not referenced in tests.
+
+@@ RSpec/MatchArray
+it { is_expected.to match_array([content1, content2]) }
+it { is_expected.to match_array %w(tremble in fear foolish mortals) }
+it { is_expected.to match_array([content] + array) }
+it { is_expected.to match_array(['é',
+  1]) }
+it { is_expected.to match_array [] }
+it { is_expected.to match_array [1, *foo] }
+
+== offenses
+1:20 Prefer `contain_exactly` when matching an array literal.
+4:20 Prefer `contain_exactly` when matching an array literal.
+7:20 Prefer `contain_exactly` when matching an array literal.
+== corrected
+it { is_expected.to contain_exactly(content1, content2) }
+it { is_expected.to match_array %w(tremble in fear foolish mortals) }
+it { is_expected.to match_array([content] + array) }
+it { is_expected.to contain_exactly('é', 1) }
+it { is_expected.to match_array [] }
+it { is_expected.to contain_exactly(1, *foo) }
+
+@@ RSpec/MatchWithSimpleRegex
+it do
+  expect(foo).to match(/é foo/)
+  expect(foo).to match(/foo\.bar/)
+  expect(foo).to match(/foo.bar/)
+  expect(foo).to match(/foo/i)
+  expect(foo).to match(/a's "x"/)
+  expect(foo).to match(/^foo/)
+  expect(foo).to match(/a\/b/)
+  expect(foo).to match(/a\nb/)
+  expect(foo).to match(/a#{b}/)
+  expect(foo).to match(//)
+  expect(foo).to include(match(/foo/))
+  expect(foo).to match(/ab+/)
+  expect(foo).to match(/(ab)/)
+  expect(foo).to match(%r{a/b})
+  expect(foo).to match('x')
+end
+match(/foo/)
+
+== offenses
+2:17 Prefer using `include('é foo')` when the regex is a simple string literal.
+3:17 Prefer using `include('foo.bar')` when the regex is a simple string literal.
+6:17 Prefer using `include("a's \"x\"")` when the regex is a simple string literal.
+8:17 Prefer using `include('a/b')` when the regex is a simple string literal.
+11:17 Prefer using `include('')` when the regex is a simple string literal.
+15:17 Prefer using `include('a/b')` when the regex is a simple string literal.
+== corrected
+it do
+  expect(foo).to include('é foo')
+  expect(foo).to include('foo.bar')
+  expect(foo).to match(/foo.bar/)
+  expect(foo).to match(/foo/i)
+  expect(foo).to include("a's \"x\"")
+  expect(foo).to match(/^foo/)
+  expect(foo).to include('a/b')
+  expect(foo).to match(/a\nb/)
+  expect(foo).to match(/a#{b}/)
+  expect(foo).to include('')
+  expect(foo).to include(match(/foo/))
+  expect(foo).to match(/ab+/)
+  expect(foo).to match(/(ab)/)
+  expect(foo).to include('a/b')
+  expect(foo).to match('x')
+end
+match(/foo/)
+
+@@ RSpec/MessageChain
+allow(foo).to receive_message_chain(:bar, :baz).and_return(42)
+foo.stub_chain(:é, :baz)
+allow(foo).to receive(bar: thing)
+receive_message_chain
+
+== offenses
+1:14 Avoid stubbing using `receive_message_chain`.
+2:4 Avoid stubbing using `stub_chain`.
+4:0 Avoid stubbing using `receive_message_chain`.
+
+@@ RSpec/MessageExpectation
+expect(foo).to receive(:bar)
+allow(foo).to receive(:bar)
+expect(foo).to receive(:é).with(1)
+expect(foo).to eq(1)
+expect(foo).not_to receive(:bar)
+
+== offenses
+1:0 Prefer `allow` for setting message expectations.
+3:0 Prefer `allow` for setting message expectations.
+
+@@ RSpec/MessageSpies
+expect(foo).to receive(:bar)
+do_something
+allow(foo).to receive(:bar)
+expect(foo).to have_received(:bar)
+expect(é).not_to receive(:bar).with(1)
+expect(foo).to receive(:a).and receive(:b)
+expect(foo).to have_received(:a).and receive(:b)
+expect { foo }.to receive(:x)
+
+== offenses
+1:15 Prefer `have_received` for setting message expectations. Setup `foo` as a spy using `allow` or `instance_spy`.
+5:17 Prefer `have_received` for setting message expectations. Setup `é` as a spy using `allow` or `instance_spy`.
+6:15 Prefer `have_received` for setting message expectations. Setup `foo` as a spy using `allow` or `instance_spy`.
+6:31 Prefer `have_received` for setting message expectations. Setup `foo` as a spy using `allow` or `instance_spy`.
+
+@@ RSpec/MetadataStyle
+describe 'Something', a: true do
+end
+describe 'Something', :a do
+end
+it 'é', :b, a: true, c: 1 do
+end
+it 'x', c: 1, a: true do
+end
+it('x', { a: true, b: 2 }) { }
+it 'x', 'a b': true do
+end
+it 'x', :a => true, 'b' => true do
+end
+it 'x', { a: true } do
+end
+RSpec.configure do |c|
+  c.before(:each, a: true) { }
+end
+
+== offenses
+1:22 Use symbol style for metadata.
+5:12 Use symbol style for metadata.
+7:14 Use symbol style for metadata.
+9:10 Use symbol style for metadata.
+10:8 Use symbol style for metadata.
+12:8 Use symbol style for metadata.
+14:10 Use symbol style for metadata.
+17:18 Use symbol style for metadata.
+== corrected
+describe 'Something', :a do
+end
+describe 'Something', :a do
+end
+it 'é', :b, :a, c: 1 do
+end
+it 'x', :a, c: 1 do
+end
+it('x', :a, { b: 2 }) { }
+it 'x', :"a b" do
+end
+it 'x', :a, 'b' => true do
+end
+it 'x', :a, {  } do
+end
+RSpec.configure do |c|
+  c.before(:each, :a) { }
+end
+
+@@ RSpec/MissingExampleGroupArgument
+describe do
+end
+context do
+end
+RSpec.describe do
+end
+describe 'é' do
+end
+describe { }
+it do
+end
+
+== offenses
+1:0 The first argument to `describe` should not be empty.
+3:0 The first argument to `context` should not be empty.
+5:0 The first argument to `describe` should not be empty.
+9:0 The first argument to `describe` should not be empty.
+
+@@ RSpec/MissingExpectationTargetMethod
+expect(something).kind_of? Foo
+is_expected == 42
+expect { something }.eq? BarError
+expect(something).to be_a Foo
+expect(é).foo.to eq 1
+expect(something)
+is_expected.to_not eq 1
+
+== offenses
+1:18 Use `.to`, `.not_to` or `.to_not` to set an expectation.
+2:12 Use `.to`, `.not_to` or `.to_not` to set an expectation.
+3:21 Use `.to`, `.not_to` or `.to_not` to set an expectation.
+5:10 Use `.to`, `.not_to` or `.to_not` to set an expectation.
+
+@@ RSpec/MultipleDescribes
+describe MyClass, '.do_something' do
+end
+describe MyClass, '#do_é' do
+end
+shared_examples 'x' do
+end
+
+== offenses
+1:0 Do not use multiple top-level example groups - try to nest them.
+
+@@ RSpec/MultipleExpectations
+describe UserCreator do
+  it 'builds a user' do
+    expect(user.name).to eq("John")
+    expect(user.age).to eq(22)
+  end
+  it 'é' do
+    is_expected.to eq 1
+    expect { foo }.to change(Foo, :a)
+    foo.should eq 1
+  end
+  it('x', :aggregate_failures) { expect(1).to 1; expect(1).to 1 }
+  it('x', aggregate_failures: false) { expect(1).to 1; expect(1).to 1 }
+  it 'x' do
+    aggregate_failures do
+      expect(1).to 1
+      expect(1).to 1
+    end
+  end
+  it 'x' do
+    aggregate_failures { expect(1).to 1 }
+    expect(1).to 1
+  end
+  context 'x', aggregate_failures: true do
+    it('x') { expect(1).to 1; expect(1).to 1 }
+    it('x', aggregate_failures: false) { expect(1).to 1; expect(1).to 1 }
+  end
+end
+
+== offenses
+2:2 Example has too many expectations [2/1].
+6:2 Example has too many expectations [2/1].
+12:2 Example has too many expectations [2/1].
+19:2 Example has too many expectations [2/1].
+25:4 Example has too many expectations [2/1].
+
+@@ RSpec/MultipleMemoizedHelpers
+describe MyClass do
+  let(:foo) { [] }
+  let(:bar) { [] }
+  let!(:é) { [] }
+  let(:qux) { [] }
+  let(:quux) { [] }
+  subject(:x) { 1 }
+  let(:foo) { 2 }
+  context 'inner' do
+    let('corge') { }
+    let(:foo) { }
+  end
+  shared_context 'y' do
+    let(:grault) { }
+  end
+  context 'fine' do
+    let(:foo) { }
+  end
+end
+
+== offenses
+9:2 Example group has too many memoized helpers [6/5]
+13:2 Example group has too many memoized helpers [6/5]
+
+@@ RSpec/MultipleSubjects
+describe Foo do
+  subject(:user) { User.new }
+  subject(:post) { Post.new }
+  subject { é }
+  subject do
+    1
+  end
+  subject(:x) { 1 }
+end
+
+== offenses
+2:2 Do not set more than one subject per example group
+3:2 Do not set more than one subject per example group
+4:2 Do not set more than one subject per example group
+5:2 Do not set more than one subject per example group
+== corrected
+describe Foo do
+  let(:user) { User.new }
+  let(:post) { Post.new }
+  subject(:x) { 1 }
+end
+
+@@ RSpec/MultipleSubjects
+describe Foo do
+  subject!(:last) { 1 }
+  subject(:x) { 1 }
+end
+describe Bar do
+  let(:user) { User.new }
+  subject { Post.new }
+end
+
+== offenses
+2:2 Do not set more than one subject per example group
+
+@@ RSpec/NamedSubject
+RSpec.describe User do
+  subject { described_class.new }
+
+  it 'is valid' do
+    expect(subject.valid?).to be(true)
+  end
+  it { is_expected.to be_é }
+  before { subject }
+  it { subject(1) }
+  let(:x) { subject }
+  shared_examples 'x' do
+    it { subject }
+  end
+  context 'named' do
+    subject(:foo) { 1 }
+    it { subject }
+  end
+end
+
+== offenses
+5:11 Name your test subject if you need to reference it explicitly.
+8:11 Name your test subject if you need to reference it explicitly.
+16:9 Name your test subject if you need to reference it explicitly.
+
+@@ RSpec/NestedGroups
+context 'when using some feature' do
+  let(:some)    { :various }
+  let(:feature) { :setup   }
+
+  context 'when user is signed in' do  # flagged by rubocop
+    let(:user) { UserCreate.call(user_attributes) }
+    context 'é' do
+      context 'when user is an admin' do # flagged by rubocop
+        it 'renders the admin page' do
+        end
+        describe('x') { }
+      end
+    end
+    if foo
+      context('a') { context('b') { context('c') { } } }
+    end
+  end
+end
+describe('ok') { }
+
+== offenses
+8:6 Maximum example group nesting exceeded [4/3].
+11:8 Maximum example group nesting exceeded [5/3].
+
+@@ RSpec/NoExpectationExample
+it do
+  a?
+end
+it do
+  expect(a?).to be(true)
+end
+it { expect_é }
+it { pending }
+it { assert_foo 1 }
+it('x', :skip) { a }
+xit { a }
+specify { foo.should eq 1 }
+it { _1 }
+its(:x) { a }
+it 'no block'
+
+== offenses
+1:0 No expectation found in this example.
+12:0 No expectation found in this example.
+13:0 No expectation found in this example.
+14:0 No expectation found in this example.
+
+@@ RSpec/NotToNot
+expect(foo).to_not eq 1
+expect(foo).not_to eq 1
+expect { é }.to_not(raise_error)
+to_not
+
+== offenses
+1:12 Prefer `not_to` over `to_not`.
+3:13 Prefer `not_to` over `to_not`.
+4:0 Prefer `not_to` over `to_not`.
+== corrected
+expect(foo).not_to eq 1
+expect(foo).not_to eq 1
+expect { é }.not_to(raise_error)
+not_to
+
+@@ RSpec/Output
+puts 'A debug message'
+pp 'é'
+print 'x'
+p
+p(1)
+$stdout.puts 'x'
+$stdout.write 'x'
+STDERR.binwrite('x')
+foo.p 1
+puts('x') { }
+p = 1
+x = p
+puts foo: 1
+if foo
+  puts 'x'
+end
+foo(puts('x'))
+STDOUT.syswrite 'a' if foo
+
+== offenses
+1:0 Do not write to stdout in specs.
+2:0 Do not write to stdout in specs.
+3:0 Do not write to stdout in specs.
+4:0 Do not write to stdout in specs.
+5:0 Do not write to stdout in specs.
+7:0 Do not write to stdout in specs.
+8:0 Do not write to stdout in specs.
+15:2 Do not write to stdout in specs.
+18:0 Do not write to stdout in specs.
+== corrected
+
+
+
+
+
+$stdout.puts 'x'
+
+
+foo.p 1
+puts('x') { }
+p = 1
+x = p
+puts foo: 1
+if foo
+  
+end
+foo(puts('x'))
+STDOUT.syswrite 'a' if foo
+
+@@ RSpec/OverwritingSetup
+describe Foo do
+  let(:foo) { bar }
+  let(:foo) { baz }
+  subject(:test) { something }
+  let!(:test) { something_else }
+  let('é') { 1 }
+  let(:é) { 1 }
+  subject { 1 }
+  let(:subject) { 1 }
+  let(foo) { 1 }
+  let(foo) { 1 }
+  let(:foo, &x)
+end
+
+== offenses
+3:2 `foo` is already defined.
+5:2 `test` is already defined.
+7:2 `é` is already defined.
+9:2 `subject` is already defined.
+
+@@ RSpec/Pending
+describe MyClass do
+  it "should be true"
+  xit 'é' do
+  end
+  it 'x', skip: true do
+  end
+  it 'x', :pending do
+  end
+  pending 'x'
+  skip
+  context 'y', skip: 'why' do
+  end
+  xcontext 'z' do
+  end
+  it 'x', skip: false do
+  end
+  it { foo }
+end
+it 'outside'
+xdescribe 'x' do
+end
+
+== offenses
+2:2 Pending spec found.
+3:2 Pending spec found.
+5:2 Pending spec found.
+7:2 Pending spec found.
+9:2 Pending spec found.
+10:2 Pending spec found.
+11:2 Pending spec found.
+13:2 Pending spec found.
+20:0 Pending spec found.
+
+@@ RSpec/PendingWithoutReason
+RSpec.describe 'x' do
+  pending 'does something' do
+  end
+  it 'does something', :pending do
+  end
+  it 'does something' do
+    pending
+  end
+  xdescribe 'é' do
+  end
+  skip 'does something' do
+  end
+  it 'does something', skip: true do
+  end
+  it 'does something' do
+    skip
+  end
+  it 'does something' do
+    skip 'reason'
+  end
+  xit 'x'
+  xit 'x' do
+  end
+  pending
+  it 'does something', skip: 'reason' do
+  end
+  it 'does something' do
+    foo
+    pending if bar
+    skip { }
+  end
+end
+RSpec.xdescribe 'x' do
+end
+skip 'top' do
+end
+
+== offenses
+2:2 Give the reason for pending.
+4:2 Give the reason for pending.
+7:4 Give the reason for pending.
+9:2 Give the reason for skip.
+11:2 Give the reason for skip.
+13:2 Give the reason for skip.
+16:4 Give the reason for skip.
+22:2 Give the reason for xit.
+24:2 Give the reason for pending.
+30:4 Give the reason for skip.
+33:0 Give the reason for skip.
+
+@@ RSpec/PredicateMatcher
+expect(foo.something?).to be_truthy
+expect(foo.something?).to be(true)
+expect(foo.something?).to be_falsey
+expect(foo.something?).not_to be_truthy
+expect(foo.something?).not_to eq false
+expect(foo.has_é?(1, 2)).to be_truthy
+expect(foo.is_a?(Array)).to be_truthy
+expect(foo.instance_of?(Array)).to be_truthy
+expect(foo.include?(1)).to be_truthy
+expect(foo.exist?).to be_truthy
+expect(foo.exists? 1).to be_falsy
+expect(foo.all? { |x| x.present? }).to be_truthy
+expect(foo.all?(&:present?)).to be_truthy
+expect(foo.respond_to?(:bar, true)).to be_truthy
+expect(foo&.valid?).to be_truthy
+expect(foo).to be_something
+expect(valid?).to be_truthy
+expect(foo.valid?).to be_truthy.and be(1)
+expect(foo.x?)
+  .to be_a_truthy_value
+
+== offenses
+1:0 Prefer using `be_something` matcher over `something?`.
+3:0 Prefer using `be_something` matcher over `something?`.
+4:0 Prefer using `be_something` matcher over `something?`.
+6:0 Prefer using `have_é` matcher over `has_é?`.
+7:0 Prefer using `be_a` matcher over `is_a?`.
+8:0 Prefer using `be_an_instance_of` matcher over `instance_of?`.
+9:0 Prefer using `include` matcher over `include?`.
+10:0 Prefer using `exist` matcher over `exist?`.
+11:0 Prefer using `exist` matcher over `exists?`.
+12:0 Prefer using `be_all` matcher over `all?`.
+13:0 Prefer using `be_all` matcher over `all?`.
+== corrected
+expect(foo).to be_something
+expect(foo.something?).to be(true)
+expect(foo).not_to be_something
+expect(foo).not_to be_something
+expect(foo.something?).not_to eq false
+expect(foo).to have_é(1, 2)
+expect(foo).to be_a(Array)
+expect(foo).to be_an_instance_of(Array)
+expect(foo).to include(1)
+expect(foo).to exist
+expect(foo).not_to exist 1
+expect(foo).to be_all { |x| x.present? }
+expect(foo).to be_all(&:present?)
+expect(foo.respond_to?(:bar, true)).to be_truthy
+expect(foo&.valid?).to be_truthy
+expect(foo).to be_something
+expect(valid?).to be_truthy
+expect(foo.valid?).to be_truthy.and be(1)
+expect(foo.x?)
+  .to be_a_truthy_value
+
+@@ RSpec/ReceiveCounts
+expect(foo).to receive(:bar).exactly(1).times
+expect(foo).to receive(:bar).exactly(2).times
+expect(foo).to receive(:bar).at_least(1).times
+expect(foo).to receive(:é).at_most(2).times
+expect(foo).to receive(:bar).exactly(3).times
+expect(foo).to receive(:bar).exactly(:once).times
+expect(foo).to receive(:bar).at_least(1).times.and_return(1)
+foo.exactly(1).times
+
+== offenses
+1:28 Use `.once` instead of `.exactly(1).times`.
+2:28 Use `.twice` instead of `.exactly(2).times`.
+3:28 Use `.at_least(:once)` instead of `.at_least(1).times`.
+4:26 Use `.at_most(:twice)` instead of `.at_most(2).times`.
+7:28 Use `.at_least(:once)` instead of `.at_least(1).times`.
+== corrected
+expect(foo).to receive(:bar).once
+expect(foo).to receive(:bar).twice
+expect(foo).to receive(:bar).at_least(:once)
+expect(foo).to receive(:é).at_most(:twice)
+expect(foo).to receive(:bar).exactly(3).times
+expect(foo).to receive(:bar).exactly(:once).times
+expect(foo).to receive(:bar).at_least(:once).and_return(1)
+foo.exactly(1).times
+
+@@ RSpec/ReceiveMessages
+before do
+  allow(Service).to receive(:foo).and_return(bar)
+  allow(Service).to receive(:baz).and_return(qux)
+  allow(Other).to receive(:é).and_return('x')
+  allow(Service).to receive(:q?).and_return(a: 1)
+  allow(Service).to receive(:w!).and_return({ a: 1 })
+end
+before do
+  allow(Service).to receive(:foo).and_return(1)
+  allow(Service).to receive(:foo).and_return(2)
+end
+before do
+  allow(Service).to receive(:foo).and_return(1)
+  allow(Service).to receive(:foo).and_return(2)
+  allow(Service).to receive(:bar).and_return(1, 2)
+  allow(Service).to receive(:x).and_return(1)
+  allow(Service).to receive(:y) { 1 }
+  allow(Service).to receive(:z).with(1).and_return(1)
+  allow(Service).to receive(:[]).and_return(1)
+end
+
+== offenses
+2:2 Use `receive_messages` instead of multiple stubs on lines [3, 5, 6].
+3:2 Use `receive_messages` instead of multiple stubs on lines [2, 5, 6].
+5:2 Use `receive_messages` instead of multiple stubs on lines [2, 3, 6].
+6:2 Use `receive_messages` instead of multiple stubs on lines [2, 3, 5].
+16:2 Use `receive_messages` instead of multiple stubs on lines [19].
+19:2 Use `receive_messages` instead of multiple stubs on lines [16].
+== corrected
+before do
+  allow(Other).to receive(:é).and_return('x')
+  allow(Service).to receive_messages(foo: bar, baz: qux, q?: { a: 1 }, w!: { a: 1 })
+end
+before do
+  allow(Service).to receive(:foo).and_return(1)
+  allow(Service).to receive(:foo).and_return(2)
+end
+before do
+  allow(Service).to receive(:foo).and_return(1)
+  allow(Service).to receive(:foo).and_return(2)
+  allow(Service).to receive(:bar).and_return(1, 2)
+  allow(Service).to receive(:y) { 1 }
+  allow(Service).to receive(:z).with(1).and_return(1)
+  allow(Service).to receive_messages(x: 1, '[]': 1)
+end
+
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).never
+expect(foo).to receive(:é).with(1).never
+expect(foo).not_to receive(:bar)
+allow(foo).to receive(:bar).never
+is_expected.to receive(:foo).never
+expect_any_instance_of(Foo).to receive(:bar).never
+expect(foo).to receive(:bar).with(1).at_least(:once)
+
+== offenses
+1:29 Use `not_to receive` instead of `never`.
+2:35 Use `not_to receive` instead of `never`.
+5:29 Use `not_to receive` instead of `never`.
+6:45 Use `not_to receive` instead of `never`.
+== corrected
+expect(foo).not_to receive(:bar)
+expect(foo).not_to receive(:é).with(1)
+expect(foo).not_to receive(:bar)
+allow(foo).to receive(:bar).never
+is_expected.not_to receive(:foo)
+expect_any_instance_of(Foo).not_to receive(:bar)
+expect(foo).to receive(:bar).with(1).at_least(:once)
+
+@@ RSpec/HookArgument
+before(:each) do
+  é
+end
+before(:each){ a }
+after :example do
+end
+
+== offenses
+1:0 Omit the default `:each` argument for RSpec hooks.
+4:0 Omit the default `:each` argument for RSpec hooks.
+5:0 Omit the default `:example` argument for RSpec hooks.
+== corrected
+before do
+  é
+end
+before{ a }
+after do
+end
+
+@@ RSpec/PredicateMatcher
+expect(a.b? do |c| c end).to be_truthy
+expect(a.b? { |c| c }).to be_truthy, 'é'
+expect(a.b? do |c| c end).to(be_truthy, 'd')
+expect(a.b? 1).to be_truthy
+
+== offenses
+1:0 Prefer using `be_b` matcher over `b?`.
+2:0 Prefer using `be_b` matcher over `b?`.
+3:0 Prefer using `be_b` matcher over `b?`.
+4:0 Prefer using `be_b` matcher over `b?`.
+== corrected
+expect(a).to be_b do |c| c end
+expect(a).to be_b { |c| c }, 'é'
+expect(a).to(be_b do |c| c end, 'd')
+expect(a).to be_b 1
+
+@@ RSpec/RedundantAround
+describe 'x' do
+  around(&:run)
+  around do |example|
+    example.run
+  end
+  around { |ex| ex.run }
+
+  around { |é| foo { é.run } }
+  around(:each, &:run)
+  around { _1.run }
+  around { it.run }
+  config.around { |ex| ex.run }
+end
+
+== offenses
+2:2 Remove redundant `around` hook.
+3:2 Remove redundant `around` hook.
+6:2 Remove redundant `around` hook.
+9:2 Remove redundant `around` hook.
+10:2 Remove redundant `around` hook.
+11:2 Remove redundant `around` hook.
+12:2 Remove redundant `around` hook.
+== corrected
+describe 'x' do
+  
+  
+  
+
+  around { |é| foo { é.run } }
+  
+  
+  
+  
+end
+
+@@ RSpec/RedundantPredicateMatcher
+expect(foo).to be_exist(bar)
+expect(foo).not_to be_include('é')
+expect(foo).to be_all(bar)
+expect(foo).to be_all(1)
+expect(foo).to be_exists(bar)
+expect(foo).to be_match bar
+expect(foo).to be_respond_to(:x)
+expect(foo).to be_exist
+expect(foo).to exist(bar)
+expect(foo).to be_equal(1) { x }
+
+== offenses
+1:15 Use `exist` instead of `be_exist`.
+2:19 Use `include` instead of `be_include`.
+3:15 Use `all` instead of `be_all`.
+5:15 Use `exist` instead of `be_exists`.
+6:15 Use `match` instead of `be_match`.
+7:15 Use `respond_to` instead of `be_respond_to`.
+== corrected
+expect(foo).to exist(bar)
+expect(foo).not_to include('é')
+expect(foo).to be_all(bar)
+expect(foo).to be_all(1)
+expect(foo).to exist(bar)
+expect(foo).to match bar
+expect(foo).to respond_to(:x)
+expect(foo).to be_exist
+expect(foo).to exist(bar)
+expect(foo).to be_equal(1) { x }
+
+@@ RSpec/RemoveConst
+before do
+  SomeClass.send(:remove_const, :SomeConstant)
+  Object.__send__(:remove_const, :É)
+  Object.send(:remove_const)
+  Object.send(:foo, :bar)
+  stub_const('A', 1)
+end
+
+== offenses
+2:2 Do not use remove_const in specs. Consider using e.g. `stub_const`.
+3:2 Do not use remove_const in specs. Consider using e.g. `stub_const`.
+
+@@ RSpec/RepeatedDescription
+RSpec.describe User do
+  it 'is valid' do
+  end
+  it 'is é' do
+  end
+  it 'is valid' do
+  end
+  it 'is é', :tag do
+  end
+  it 'is é', :tag do
+  end
+  its(:x) { is_expected.to be 1 }
+  its(:x) { is_expected.to be 1 }
+  its(:x) { is_expected.to be 2 }
+  it { a }
+  it { b }
+  context 'x' do
+    it 'is valid' do
+    end
+  end
+end
+
+== offenses
+2:2 Don't repeat descriptions within an example group.
+6:2 Don't repeat descriptions within an example group.
+8:2 Don't repeat descriptions within an example group.
+10:2 Don't repeat descriptions within an example group.
+12:2 Don't repeat descriptions within an example group.
+13:2 Don't repeat descriptions within an example group.
+
+@@ RSpec/RepeatedExample
+RSpec.describe User do
+  it 'is valid' do
+    expect(user).to be_valid
+  end
+  it 'validates the user' do
+    expect(user).to be_valid
+  end
+  it 'é', :tag do
+    expect(user).to be_valid
+  end
+  it { a }
+  it { a }
+  it { a }
+  it 'x'
+  specify { a }
+  its(:x) { a }
+  its(:y) { a }
+  its(:x) { a }
+  context 'x' do
+    it { a }
+  end
+end
+
+== offenses
+2:2 Don't repeat examples within an example group. Repeated on line(s) 5.
+5:2 Don't repeat examples within an example group. Repeated on line(s) 2.
+11:2 Don't repeat examples within an example group. Repeated on line(s) 12, 13, 15.
+12:2 Don't repeat examples within an example group. Repeated on line(s) 11, 13, 15.
+13:2 Don't repeat examples within an example group. Repeated on line(s) 11, 12, 15.
+15:2 Don't repeat examples within an example group. Repeated on line(s) 11, 12, 13.
+16:2 Don't repeat examples within an example group. Repeated on line(s) 18.
+18:2 Don't repeat examples within an example group. Repeated on line(s) 16.
+
+@@ RSpec/RepeatedExampleGroupBody
+describe 'when string is empty' do
+  it { is_expected.to eq 1 }
+end
+context 'é' do
+  it { is_expected.to eq 1 }
+end
+describe Foo do
+  it { is_expected.to eq 1 }
+end
+describe Foo do
+  it { is_expected.to eq 1 }
+end
+describe 'x' do
+  skip
+end
+describe 'y' do
+  skip
+end
+describe 'x', :js do
+  it { is_expected.to eq 1 }
+end
+describe 'x' do
+end
+describe 'y' do
+end
+
+== offenses
+1:0 Repeated describe block body on line(s) [4]
+4:0 Repeated context block body on line(s) [1]
+7:0 Repeated describe block body on line(s) [10]
+10:0 Repeated describe block body on line(s) [7]
+
+@@ RSpec/RepeatedExampleGroupDescription
+describe 'some feature' do
+  it { a }
+end
+describe 'some feature' do
+  it { b }
+end
+context 'some feature' do
+  it { b }
+end
+describe 'é', :js do
+  it { b }
+end
+describe 'é' do
+  it { b }
+end
+describe 'é', :js do
+  it { b }
+end
+describe do
+  it { b }
+end
+describe do
+  it { b }
+end
+xdescribe 'é' do
+  pending
+end
+
+== offenses
+1:0 Repeated describe block description on line(s) [4, 7]
+4:0 Repeated describe block description on line(s) [1, 7]
+7:0 Repeated context block description on line(s) [1, 4]
+10:0 Repeated describe block description on line(s) [16]
+16:0 Repeated describe block description on line(s) [10]
+
+@@ RSpec/RepeatedIncludeExample
+describe 'foo' do
+  include_examples 'cool stuff'
+  include_examples 'cool stuff'
+  it_behaves_like 'é', :a, 1
+  it_behaves_like 'é', :a, 1
+  include_examples 'x', foo
+  include_examples 'x', foo
+  include_examples 'x', { a: 1 }
+  include_examples 'x', { a: 1 }
+  include_examples 'y', Foo
+  it_should_behave_like 'y', Foo
+  include_examples 'z' do
+  end
+  include_examples 'z' do
+  end
+  include_context 'z'
+  include_context 'z'
+end
+
+== offenses
+2:2 Repeated include of shared_examples 'cool stuff' on line(s) [3]
+3:2 Repeated include of shared_examples 'cool stuff' on line(s) [2]
+4:2 Repeated include of shared_examples 'é' on line(s) [5]
+5:2 Repeated include of shared_examples 'é' on line(s) [4]
+8:2 Repeated include of shared_examples 'x' on line(s) [9]
+9:2 Repeated include of shared_examples 'x' on line(s) [8]
+10:2 Repeated include of shared_examples 'y' on line(s) [11]
+11:2 Repeated include of shared_examples 'y' on line(s) [10]
+
+@@ RSpec/RepeatedSubjectCall
+RSpec.describe Foo do
+  subject(:é) { bar }
+  it do
+    subject
+    expect { subject }.to not_change { A.count }
+  end
+  it do
+    expect { é }.to change { A.count }
+    expect { é }.to not_change { A.count }
+    expect { é.foo }.to not_change { A.count }
+    foo(é)
+  end
+  it do
+    expect { subject }.to change { A.count }
+    expect { é }.to not_change { A.count }
+  end
+  it { subject }
+  context 'x' do
+    subject(:other) { 1 }
+    it do
+      other
+      expect { other }.to raise_error
+      expect { subject }.to raise_error
+    end
+  end
+  it do
+    other
+    expect { other }.to raise_error
+  end
+end
+
+== offenses
+5:4 Calls to subject are memoized, this block is misleading
+9:4 Calls to subject are memoized, this block is misleading
+22:6 Calls to subject are memoized, this block is misleading
+
+@@ RSpec/ReturnFromStub
+allow(Foo).to receive(:bar) { "baz" }
+expect(Foo).to receive(:bar) { "baz" }
+allow(Foo).to receive(:bar) { bar.baz }
+allow(Foo).to receive(:bar) { 'é' }
+allow(Foo).to receive(:bar).with(1) { [1, { a: 1 }] }
+allow(Foo).to receive(:bar) {}
+allow(Foo).to receive(:bar) { "a#{b}" }
+allow(Foo).to receive(:bar) do
+  :foo
+end
+allow(Foo).to receive(:bar) { |x| 1 }
+allow(Foo).to(receive(:bar) { 1 })
+allow(Foo).to receive(:bar) { Foo::BAR }
+allow(Foo).to receive(:bar).and_return(1)
+foo.stub(:bar) { 1 }
+allow(Foo).to receive { 1 }
+allow(Foo).to receive(:bar).once { true }
+
+== offenses
+1:28 Use `and_return` for static values.
+2:29 Use `and_return` for static values.
+4:28 Use `and_return` for static values.
+5:36 Use `and_return` for static values.
+6:28 Use `and_return` for static values.
+8:28 Use `and_return` for static values.
+11:28 Use `and_return` for static values.
+12:28 Use `and_return` for static values.
+13:28 Use `and_return` for static values.
+17:33 Use `and_return` for static values.
+== corrected
+allow(Foo).to receive(:bar).and_return("baz")
+expect(Foo).to receive(:bar).and_return("baz")
+allow(Foo).to receive(:bar) { bar.baz }
+allow(Foo).to receive(:bar).and_return('é')
+allow(Foo).to receive(:bar).with(1).and_return([1, { a: 1 }])
+allow(Foo).to receive(:bar).and_return(nil)
+allow(Foo).to receive(:bar) { "a#{b}" }
+allow(Foo).to receive(:bar).and_return(:foo)
+allow(Foo).to receive(:bar).and_return(1)
+allow(Foo).to(receive(:bar).and_return(1))
+allow(Foo).to receive(:bar).and_return(Foo::BAR)
+allow(Foo).to receive(:bar).and_return(1)
+foo.stub(:bar) { 1 }
+allow(Foo).to receive { 1 }
+allow(Foo).to receive(:bar).once.and_return(true)
+
+@@ RSpec/ScatteredLet
+describe Foo do
+  let(:foo) { 1 }
+  subject { Foo }
+  let(:bar) { 2 }
+  before { prepare }
+  # about é
+  let!(:baz) do
+    'é'
+  end
+end
+describe Foo do
+  let(:foo) { 1 }
+  let(:bar) { 2 }
+
+  subject { Foo }
+end
+
+== offenses
+4:2 Group all let/let! blocks in the example group together.
+7:2 Group all let/let! blocks in the example group together.
+== corrected
+describe Foo do
+  let(:foo) { 1 }
+  let(:bar) { 2 }
+  subject { Foo }
+  before { prepare }
+  # about é
+  let!(:baz) do
+    'é'
+  end
+end
+describe Foo do
+  let(:foo) { 1 }
+  let(:bar) { 2 }
+
+  subject { Foo }
+end
+
+@@ RSpec/ScatteredSetup
+describe Foo do
+  before { setup1 }
+  before { setup2 }
+  after { a }
+  before(:all) { b }
+  before :context do
+    c
+  end
+  before(:each, :js) { é }
+  before(:example, js: true) { é2 }
+  before(foo) { x }
+  around { |x| x.run }
+  around { |x| x.run }
+  let(:x) { 1 }
+  before do
+    # with a comment
+    setup3
+    setup4
+  end
+  def self.setup
+    before { x }
+  end
+  context 'x' do
+    before { 1 }
+  end
+end
+
+== offenses
+3:2 Do not define multiple `before` hooks in the same example group (also defined on lines 2, 15).
+6:2 Do not define multiple `before` hooks in the same example group (also defined on line 5).
+10:2 Do not define multiple `before` hooks in the same example group (also defined on line 9).
+15:2 Do not define multiple `before` hooks in the same example group (also defined on lines 2, 3).
+== corrected
+describe Foo do
+  before { setup1
+setup2 
+setup3
+    setup4
+   }
+  after { a }
+  before(:all) { b
+c
+   }
+  before(:each, :js) { é
+é2  }
+  before(foo) { x }
+  around { |x| x.run }
+  around { |x| x.run }
+  let(:x) { 1 }
+  def self.setup
+    before { x }
+  end
+  context 'x' do
+    before { 1 }
+  end
+end
+
+@@ RSpec/SharedContext
+RSpec.shared_context 'only examples here' do
+  it 'does x' do
+  end
+end
+RSpec.shared_examples 'only é here' do
+  let(:foo) { :bar }
+end
+shared_examples_for 'both' do
+  let(:foo) { :bar }
+  it { x }
+end
+shared_context 'both' do
+  let(:foo) { :bar }
+  it { x }
+end
+shared_examples 'nothing' do
+  foo
+end
+shared_context 'empty' do
+end
+shared_examples('hook') { before { x } }
+
+== offenses
+1:0 Use `shared_examples` when you don't define context.
+5:0 Use `shared_context` when you don't define examples.
+21:0 Use `shared_context` when you don't define examples.
+== corrected
+RSpec.shared_examples 'only examples here' do
+  it 'does x' do
+  end
+end
+RSpec.shared_context 'only é here' do
+  let(:foo) { :bar }
+end
+shared_examples_for 'both' do
+  let(:foo) { :bar }
+  it { x }
+end
+shared_context 'both' do
+  let(:foo) { :bar }
+  it { x }
+end
+shared_examples 'nothing' do
+  foo
+end
+shared_context 'empty' do
+end
+shared_context('hook') { before { x } }
+
+@@ RSpec/SharedExamples
+it_behaves_like :foo_bar_baz
+it_should_behave_like :foo_bar_baz
+shared_examples :foo_bar_baz do
+end
+shared_examples_for :é_x do
+end
+include_examples :"a'b", 1
+shared_context :foo? do
+end
+RSpec.shared_examples :foo do
+end
+it_behaves_like 'foo bar baz'
+foo.include_examples :foo
+
+== offenses
+1:16 Prefer 'foo bar baz' over `:foo_bar_baz` to titleize shared examples.
+2:22 Prefer 'foo bar baz' over `:foo_bar_baz` to titleize shared examples.
+3:16 Prefer 'foo bar baz' over `:foo_bar_baz` to titleize shared examples.
+5:20 Prefer 'é x' over `:é_x` to titleize shared examples.
+7:17 Prefer "a'b" over `:"a'b"` to titleize shared examples.
+8:15 Prefer 'foo?' over `:foo?` to titleize shared examples.
+10:22 Prefer 'foo' over `:foo` to titleize shared examples.
+== corrected
+it_behaves_like 'foo bar baz'
+it_should_behave_like 'foo bar baz'
+shared_examples 'foo bar baz' do
+end
+shared_examples_for 'é x' do
+end
+include_examples "a'b", 1
+shared_context 'foo?' do
+end
+RSpec.shared_examples 'foo' do
+end
+it_behaves_like 'foo bar baz'
+foo.include_examples :foo
+
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(:bar).and_return(42)
+allow(foo).to receive_message_chain(bar: 42)
+allow(foo).to receive_message_chain("é" => 42)
+allow(foo).to receive_message_chain("bar.baz")
+allow(foo).to receive_message_chain([:bar])
+allow(foo).to receive_message_chain([:bar, :baz])
+allow(foo).to receive_message_chain(:bar, :baz)
+allow(foo).to receive_message_chain(bar)
+foo.stub_chain(:one) { :two }
+foo.stub_chain('a')
+allow(foo).to receive_message_chain :bar
+allow(foo).to receive_message_chain({ bar: 1 })
+
+== offenses
+1:14 Use `receive` instead of calling `receive_message_chain` with a single argument.
+2:14 Use `receive` instead of calling `receive_message_chain` with a single argument.
+3:14 Use `receive` instead of calling `receive_message_chain` with a single argument.
+5:14 Use `receive` instead of calling `receive_message_chain` with a single argument.
+9:4 Use `stub` instead of calling `stub_chain` with a single argument.
+10:4 Use `stub` instead of calling `stub_chain` with a single argument.
+11:14 Use `receive` instead of calling `receive_message_chain` with a single argument.
+12:14 Use `receive` instead of calling `receive_message_chain` with a single argument.
+== corrected
+allow(foo).to receive(:bar).and_return(42)
+allow(foo).to receive(:bar).and_return(42)
+allow(foo).to receive("é").and_return(42)
+allow(foo).to receive_message_chain("bar.baz")
+allow(foo).to receive(:bar)
+allow(foo).to receive_message_chain([:bar, :baz])
+allow(foo).to receive_message_chain(:bar, :baz)
+allow(foo).to receive_message_chain(bar)
+foo.stub(:one) { :two }
+foo.stub('a')
+allow(foo).to receive :bar
+allow(foo).to receive(:bar).and_return(1)
+
+@@ RSpec/SkipBlockInsideExample
+it 'does something' do
+  skip 'not yet implemented' do
+  end
+end
+it 'does é' do
+  skip 'not yet implemented'
+  skip { _1 }
+end
+skip 'x' do
+end
+skip 'y' do
+  skip { it }
+end
+
+== offenses
+2:2 Don't pass a block to `skip` inside examples.
+7:2 Don't pass a block to `skip` inside examples.
+12:2 Don't pass a block to `skip` inside examples.
+
+@@ RSpec/SortMetadata
+describe 'Something', :b, :a do
+end
+context 'Something', foo: 'bar', baz: true do
+end
+it 'works', :b, :a, foo: 'bar', baz: true do
+end
+it 'works', :a, :b, baz: true, foo: 'bar' do
+end
+it 'é', :B, :a, 'str', :d, :c do
+end
+it 'x', variable, :b, :a do
+end
+it 'x', :b, :a, variable do
+end
+it 'x', :b, :é, 'z' => 1, a: 2 do
+end
+RSpec.configure do |config|
+  config.before(:each, :b, :a) { }
+end
+include_examples 'x', :b, :a
+
+== offenses
+1:22 Sort metadata alphabetically.
+3:21 Sort metadata alphabetically.
+5:12 Sort metadata alphabetically.
+9:23 Sort metadata alphabetically.
+11:18 Sort metadata alphabetically.
+13:8 Sort metadata alphabetically.
+18:23 Sort metadata alphabetically.
+== corrected
+describe 'Something', :a, :b do
+end
+context 'Something', baz: true, foo: 'bar' do
+end
+it 'works', :a, :b, baz: true, foo: 'bar' do
+end
+it 'works', :a, :b, baz: true, foo: 'bar' do
+end
+it 'é', :B, :a, 'str', :c, :d do
+end
+it 'x', variable, :a, :b do
+end
+it 'x', :a, :b, variable do
+end
+it 'x', :b, :é, 'z' => 1, a: 2 do
+end
+RSpec.configure do |config|
+  config.before(:each, :a, :b) { }
+end
+include_examples 'x', :b, :a
+
+@@ RSpec/SpecFilePathFormat
+describe Foo do
+end
+
+== offenses
+1:0 Spec path should end with `foo*_spec.rb`.
+
+@@ RSpec/SpecFilePathFormat
+describe Foo::BarBaz, '#é foo?' do
+end
+
+== offenses
+1:0 Spec path should end with `foo/bar_baz*_foo*_spec.rb`.
+
+@@ RSpec/SpecFilePathFormat
+module Outer
+  RSpec.describe HTTPServer, '#one', :x do
+  end
+end
+
+== offenses
+2:2 Spec path should end with `outer/http_server*one*_spec.rb`.
+
+@@ RSpec/SpecFilePathFormat
+describe RuboCop::Cop::RSpec::HTTP2Foo, 'some method' do
+end
+
+== offenses
+1:0 Spec path should end with `rubocop/cop/rspec/http2_foo*some_method*_spec.rb`.
+
+@@ RSpec/SpecFilePathFormat
+describe A do
+end
+describe B do
+end
+
+== offenses
+
+@@ RSpec/SpecFilePathFormat
+describe 'foo' do
+end
+
+== offenses
+
+@@ RSpec/SpecFilePathFormat
+describe Foo, type: :routing do
+end
+
+== offenses
+
+@@ RSpec/SpecFilePathFormat
+shared_examples Foo do
+end
+
+== offenses
+
+@@ RSpec/SpecFilePathSuffix
+describe Foo do
+end
+
+== offenses
+
+@@ RSpec/StubbedMock
+expect(foo).to receive(:bar).with(42).and_return("hello world")
+expect(foo).to receive(:bar) { 1 }
+expect(foo).to receive(:bar, &blk)
+is_expected.to receive(:bar).and_return(1)
+expect_any_instance_of(é).to receive(:bar).and_raise(1)
+expect(foo).to receive_messages(a: 1)
+expect(foo).to receive_message_chain(:a, b: 1)
+expect(foo).to receive(:bar)
+allow(foo).to receive(:bar).and_return(1)
+expect(foo).to receive(:bar).once.and_return(1)
+are_expected.to receive(:bar).and_return(1)
+expect(foo).to receive(:bar).with(1) { |x| x }
+
+== offenses
+1:0 Prefer `allow` over `expect` when configuring a response.
+2:0 Prefer `allow` over `expect` when configuring a response.
+3:0 Prefer `allow` over `expect` when configuring a response.
+4:0 Prefer `allow(subject)` over `is_expected` when configuring a response.
+5:0 Prefer `allow_any_instance_of` over `expect_any_instance_of` when configuring a response.
+6:0 Prefer `allow` over `expect` when configuring a response.
+7:0 Prefer `allow` over `expect` when configuring a response.
+11:0 Prefer an allow statement over `are_expected` when configuring a response.
+
+@@ RSpec/SubjectDeclaration
+let(:subject) { foo }
+let!(:subject) { foo }
+subject(:subject) { foo }
+subject!(:subject) { foo }
+let('subject') { é }
+let(:subject!) { foo }
+subject(:foo) { bar }
+subject { bar }
+foo.let(:subject) { 1 }
+
+== offenses
+1:0 Use subject explicitly rather than using let
+2:0 Use subject explicitly rather than using let
+3:0 Ambiguous declaration of subject
+4:0 Ambiguous declaration of subject
+5:0 Use subject explicitly rather than using let
+6:0 Use subject explicitly rather than using let
+== corrected
+subject { foo }
+subject! { foo }
+subject { foo }
+subject! { foo }
+subject { é }
+subject { foo }
+subject(:foo) { bar }
+subject { bar }
+foo.let(:subject) { 1 }
+
+@@ RSpec/SubjectStub
+describe Article do
+  subject(:article) { Article.new }
+  it 'indicates that the author is unknown' do
+    allow(article).to receive(:author).and_return(nil)
+    expect(article.description).to include('by an unknown author')
+    expect(article).to receive(:x)
+    expect(subject).not_to have_received(:x)
+    is_expected.to receive(:x)
+    allow(other).to receive(:é)
+    expect(article).to all(receive(:x))
+    expect(article).to eq 1
+  end
+  context 'x' do
+    let(:article) { 1 }
+    it { allow(article).to receive(:é) }
+  end
+  context 'y' do
+    subject(:other) { 1 }
+    it { allow(other).to receive(:é) }
+    before { allow(article).to receive_messages(a: 1) }
+  end
+  it { allow(other).to receive(:é) }
+end
+
+== offenses
+4:4 Do not stub methods of the object under test.
+6:4 Do not stub methods of the object under test.
+7:4 Do not stub methods of the object under test.
+8:4 Do not stub methods of the object under test.
+10:4 Do not stub methods of the object under test.
+19:9 Do not stub methods of the object under test.
+20:13 Do not stub methods of the object under test.
+
+@@ RSpec/UndescriptiveLiteralsDescription
+describe `time` do
+end
+context /é/ do
+end
+it 10000 do
+end
+it 'x' do
+end
+describe Foo do
+end
+context 1.0 do
+end
+describe `time`, :x do
+end
+it :a do
+end
+it "#{a}" do
+end
+
+== offenses
+1:9 Description should be descriptive.
+3:8 Description should be descriptive.
+5:3 Description should be descriptive.
+
+@@ RSpec/UnspecifiedException
+expect {
+  raise StandardError.new('error')
+}.to raise_error
+expect { é }.to raise_exception
+expect { foo }.to raise_error(Foo)
+expect { foo }.to raise_error { |err| err }
+expect { foo }.not_to raise_error
+expect { foo }.to raise_error.with_message('x')
+expect(foo).to raise_error
+expect { foo }.to raise_error.and change { x }
+raise_error
+
+== offenses
+3:5 Specify the exception being captured
+4:16 Specify the exception being captured
+8:18 Specify the exception being captured
+10:18 Specify the exception being captured
+
+@@ RSpec/VariableDefinition
+describe 'x' do
+  subject('user') { create_user }
+  let('user_é') { 'Adam' }
+  let('a b') { 1 }
+  let!("x#{y}") { 1 }
+  subject(:user) { create_user }
+  let(:user_name) { 'Adam' }
+  let('a', &x)
+end
+let('outside') { 1 }
+
+== offenses
+2:10 Use symbols for variable names.
+3:6 Use symbols for variable names.
+4:6 Use symbols for variable names.
+8:6 Use symbols for variable names.
+== corrected
+describe 'x' do
+  subject(:user) { create_user }
+  let(:user_é) { 'Adam' }
+  let(:"a b") { 1 }
+  let!("x#{y}") { 1 }
+  subject(:user) { create_user }
+  let(:user_name) { 'Adam' }
+  let(:a, &x)
+end
+let('outside') { 1 }
+
+@@ RSpec/VariableName
+describe 'x' do
+  subject(:userName1) { 'Adam' }
+  let(:userName2) { 'Adam' }
+  let('userName') { 'Adam' }
+  let(:user_name) { 'Adam' }
+  let(:é_ü) { 'Adam' }
+  let(:"user-name") { 'Adam' }
+  let(:"user#{x}") { 'Adam' }
+  let(:user1?) { 'Adam' }
+end
+let(:userName) { 1 }
+
+== offenses
+2:10 Use snake_case for variable names.
+3:6 Use snake_case for variable names.
+4:6 Use snake_case for variable names.
+7:6 Use snake_case for variable names.
+
+@@ RSpec/VerifiedDoubleReference
+let(:foo) do
+  instance_double('ClassName', method_name: 'returned value')
+end
+class_double('Foo::É')
+class_spy('Foo::Bar')
+object_double('::Foo')
+instance_spy(Foo)
+instance_double(:foo)
+foo.instance_double('Foo')
+instance_double("Foo#{x}")
+mock_model 'Foo'
+
+== offenses
+2:18 Use a constant class reference for verified doubles. String references are not verifying unless the class is loaded.
+4:13 Use a constant class reference for verified doubles. String references are not verifying unless the class is loaded.
+5:10 Use a constant class reference for verified doubles. String references are not verifying unless the class is loaded.
+6:14 Use a constant class reference for verified doubles. String references are not verifying unless the class is loaded.
+11:11 Use a constant class reference for verified doubles. String references are not verifying unless the class is loaded.
+== corrected
+let(:foo) do
+  instance_double(ClassName, method_name: 'returned value')
+end
+class_double(Foo::É)
+class_spy(Foo::Bar)
+object_double(::Foo)
+instance_spy(Foo)
+instance_double(:foo)
+foo.instance_double('Foo')
+instance_double("Foo#{x}")
+mock_model Foo
+
+@@ RSpec/VerifiedDoubles
+let(:foo) do
+  double(method_name: 'returned value')
+end
+let(:foo) do
+  double("ClassName", method_name: 'returned value')
+end
+let(:foo) { instance_double("ClassName") }
+double
+double(:é)
+spy
+spy('x')
+foo.double('x')
+double(foo) { x }
+double(*args)
+
+== offenses
+5:2 Prefer using verifying doubles over normal doubles.
+9:0 Prefer using verifying doubles over normal doubles.
+11:0 Prefer using verifying doubles over normal doubles.
+13:0 Prefer using verifying doubles over normal doubles.
+14:0 Prefer using verifying doubles over normal doubles.
+
+@@ RSpec/VoidExpect
+it 'x' do
+  expect(something)
+  expect(é).to eq 1
+  expect { foo }
+  is_expected
+  expect(a) if b
+end
+it { expect(something) }
+expect(outside)
+before { expect(foo) }
+
+== offenses
+2:2 Do not use `expect()` without `.to` or `.not_to`. Chain the methods or remove it.
+4:2 Do not use `expect()` without `.to` or `.not_to`. Chain the methods or remove it.
+8:5 Do not use `expect()` without `.to` or `.not_to`. Chain the methods or remove it.
+
+@@ RSpec/Yield
+expect(foo).to receive(:bar) { |&block| block.call(1) }
+expect(foo).to receive(:bar) { |&é| é.call }
+allow(foo).to receive(:bar) do |&block|
+  block.call(1)
+  block.call(2, 'é')
+end
+expect(foo).to receive(:bar) { |&block| block.call(1); x }
+expect(foo).to receive(:bar) { |a, &block| block.call(1) }
+expect(foo).to(receive(:bar) { |&block| block.call })
+expect(foo).to receive(:bar).with(1) { |&block| block.call(*x) }
+foo.bar { |&block| block.call }
+
+== offenses
+1:29 Use `.and_yield`.
+2:29 Use `.and_yield`.
+3:28 Use `.and_yield`.
+9:29 Use `.and_yield`.
+10:37 Use `.and_yield`.
+== corrected
+expect(foo).to receive(:bar).and_yield(1)
+expect(foo).to receive(:bar).and_yield
+allow(foo).to receive(:bar).and_yield(1).and_yield(2, 'é')
+expect(foo).to receive(:bar) { |&block| block.call(1); x }
+expect(foo).to receive(:bar) { |a, &block| block.call(1) }
+expect(foo).to(receive(:bar).and_yield)
+expect(foo).to receive(:bar).with(1).and_yield(*x)
+foo.bar { |&block| block.call }
+
+@@ RSpec/EmptyLineAfterHook
+describe Foo do
+  before { a }
+  it { 'é' }
+end
+
+== offenses
+2:2 Add an empty line after `before`.
+== corrected
+describe Foo do
+  before { a }
+
+  it { 'é' }
+end
+
+@@ RSpec/LeadingSubject
+describe Foo do
+  let(:a) { 1 } # é
+
+  # about it
+  subject(:b) do
+    2
+  end
+
+  it { b }
+end
+
+== offenses
+5:2 Declare `subject` above any other `let` declarations.
+== corrected
+describe Foo do
+  # about it
+  subject(:b) do
+    2
+  end
+  let(:a) { 1 } # é
+
+
+  it { b }
+end
+
+@@ RSpec/ScatteredSetup
+describe Foo do
+  before { a }
+
+  before do
+    b
+    c
+  end
+
+  it { 'é' }
+end
+
+== offenses
+4:2 Do not define multiple `before` hooks in the same example group (also defined on line 2).
+== corrected
+describe Foo do
+  before { a
+b
+    c
+   }
+
+
+  it { 'é' }
+end
+
+@@ RSpec/ScatteredLet
+describe Foo do
+  let(:a) { <<~X }
+    é
+  X
+
+  it { a }
+
+  let(:b) { 1 }
+end
+
+== offenses
+8:2 Group all let/let! blocks in the example group together.
+== corrected
+describe Foo do
+  let(:a) { <<~X }
+    é
+  X
+  let(:b) { 1 }
+
+  it { a }
+
+end
+
+@@ RSpec/HooksBeforeExamples
+describe Foo do
+  it { a }
+
+  before { 'é' }
+end
+
+== offenses
+4:2 Move `before` above the examples in the group.
+== corrected
+describe Foo do
+  before { 'é' }
+  it { a }
+
+end
+
+@@ RSpec/ReceiveMessages
+before do
+  allow(foo).to receive(:é).and_return(1)
+  allow(foo).to receive(:b).and_return(2)
+end
+
+== offenses
+2:2 Use `receive_messages` instead of multiple stubs on lines [3].
+3:2 Use `receive_messages` instead of multiple stubs on lines [2].
+== corrected
+before do
+  allow(foo).to receive_messages('é': 1, b: 2)
+end

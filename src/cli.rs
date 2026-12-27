@@ -23,6 +23,7 @@ use crate::hooks;
 use crate::i18n;
 use crate::lint_formats;
 use crate::loc::{self, LocArgs};
+use crate::lsp::details;
 use crate::memory::Memory;
 use crate::output::{self, Format};
 use crate::oxlint;
@@ -1408,6 +1409,8 @@ fn target_of(raw: Vec<OsString>) -> Result<(Option<Target>, Vec<OsString>)> {
 }
 
 const DENY_WARNINGS: &str = "--deny-warnings";
+const DIFF: &str = "--diff";
+const FIXES_OF_OXLINT: [&str; 3] = ["--fix", "--fix-dangerously", "--fix-suggestions"];
 
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let raw = fmt_output::apart(raw, fmt_output::LINT_LETTERS);
@@ -1426,6 +1429,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     refuse_unknown_format(&raw)?;
     let (to_file, raw) = target_of(raw)?;
     oxlint::register_barrier_before_threads();
+    if shows_a_diff(&raw) {
+        details::want();
+    }
     refuse_names_like_options(&raw)?;
     rasp_write::has_space_to_work("rasp lint", 42)?;
     let raw = with_real_names(raw);
@@ -1445,7 +1451,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         parsed => parsed,
     };
     oxlint::leave_out(setup.home.config.files.vendored);
-    let script = oxlint::parse(&script_rest);
+    let script = oxlint::invocation(&script_rest);
     let (ruff, script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let found = setup.languages(std::slice::from_ref(&setup.cwd));
@@ -1996,7 +2002,13 @@ fn oxlint_format(value: &str) -> &str {
     }
 }
 
+fn shows_a_diff(rest: &[OsString]) -> bool {
+    let mut options = rest.iter().take_while(|arg| *arg != "--");
+    options.any(|arg| arg == DIFF)
+}
+
 fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
+    let writes_nothing = shows_a_diff(rest);
     let mut ruff = Vec::with_capacity(rest.len());
     let mut oxlint = Vec::with_capacity(rest.len());
     let mut args = rest.iter();
@@ -2046,10 +2058,15 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
             .then(|| args.next())
             .flatten();
         for (engine, list) in [(Owner::Ruff, &mut ruff), (Owner::Oxlint, &mut oxlint)] {
-            if matches!(
-                (owner, engine),
-                (Owner::Both, _) | (Owner::Ruff, Owner::Ruff) | (Owner::Oxlint, Owner::Oxlint)
-            ) {
+            let is_left_out = writes_nothing
+                && matches!(engine, Owner::Oxlint)
+                && FIXES_OF_OXLINT.contains(&name);
+            if !is_left_out
+                && matches!(
+                    (owner, engine),
+                    (Owner::Both, _) | (Owner::Ruff, Owner::Ruff) | (Owner::Oxlint, Owner::Oxlint)
+                )
+            {
                 list.push(arg.clone());
                 list.extend(value.cloned());
             }
@@ -2331,13 +2348,35 @@ fn lint_python(
     Ok(all)
 }
 
+fn scripts_without_diff(setup: &Setup, json: &[u8]) -> Option<tools::WithoutDiff> {
+    if !setup.flag(DIFF) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(json);
+    let (found, _) = pipeline::parse_lint(&text, &setup.root, &setup.cwd)?;
+    let repaired: HashSet<details::Key> = details::take()
+        .into_iter()
+        .filter(details::Recorded::is_safely_repaired)
+        .map(|recorded| recorded.key)
+        .collect();
+    let files: BTreeSet<String> = found
+        .into_iter()
+        .filter(|found| repaired.contains(&details::Key::of(found)))
+        .map(|found| found.path)
+        .collect();
+    (!files.is_empty()).then_some(tools::WithoutDiff(files))
+}
+
 fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -> Result<u8> {
     let mut is_partial = false;
     let error = match oxlint::run_into(script, out) {
         Ok(oxlint::Ran {
             code,
             incomplete: None,
-        }) => return Ok(code),
+        }) => match scripts_without_diff(setup, out) {
+            Some(files) => files.into(),
+            None => return Ok(code),
+        },
         Ok(oxlint::Ran {
             incomplete: Some(incomplete),
             ..
@@ -2692,6 +2731,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     }
     let options = tools::LintOptions {
         fix: writes_fixes(&setup.extras.rest),
+        diff: setup.flag(DIFF),
         online: setup.extras.online,
         compared: compared.as_ref(),
     };
@@ -2893,6 +2933,18 @@ fn show_only_skipped(setup: &Setup, skipped: Vec<Skipped>) -> Result<ExitCode> {
     Ok(ExitCode::from(if fails { 2 } else { 0 }))
 }
 
+fn shown_beside_python(setup: &Setup, quiet: bool) -> Result<Option<usize>> {
+    let format = lint_format(&setup.extras.rest);
+    if quiet
+        || !std::io::stderr().is_terminal()
+        || !matches!(format, Format::Pretty | Format::Compact)
+    {
+        return Ok(None);
+    }
+    let found = setup.languages(&lint_targets(setup));
+    Ok(Some(scan(setup, found.scripts)?.beside_python))
+}
+
 fn lint_with(
     setup: Setup,
     ruff: Option<python::Invocation>,
@@ -2969,17 +3021,7 @@ fn lint_with(
     if setup.extras.rest.iter().any(|arg| is_silent(arg)) {
         crate::keep::hush();
     }
-    let linted = (!quiet
-        && std::io::stderr().is_terminal()
-        && matches!(
-            lint_format(&setup.extras.rest),
-            Format::Pretty | Format::Compact
-        ))
-    .then(|| {
-        let found = setup.languages(&lint_targets(&setup));
-        scan(&setup, found.scripts).map(|scan| scan.beside_python)
-    })
-    .transpose()?;
+    let linted = shown_beside_python(&setup, quiet)?;
     let mut codes = vec![external];
     if let Some(mut script) = script
         && pick_scripts(&setup, only.as_ref(), &mut script)
@@ -2991,7 +3033,15 @@ fn lint_with(
             rasp_write::stdout().lock().write_all(&json)?;
             code
         } else {
-            setup.settle(oxlint::run(script)?)
+            let code = setup.settle(oxlint::run(script)?);
+            if setup.flag(DIFF) && details::has_safe_repairs() {
+                let files = BTreeSet::from(["the JavaScript and TypeScript files".to_owned()]);
+                let error = tools::WithoutDiff(files);
+                writeln!(rasp_write::stderr().lock(), "rasp: oxlint: {error}")?;
+                2
+            } else {
+                code
+            }
         });
     }
     if let Some(first) = ruff {
