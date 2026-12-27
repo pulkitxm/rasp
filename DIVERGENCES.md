@@ -716,6 +716,10 @@ const a = {
 };
 ```
 
+## TypeScript: a `?` in place of a type is a syntax error
+
+Only documentation comments may name a type `?`, and TypeScript refuses it everywhere else. Prettier 3.10.3 formats `type P = {title:?,items:{}}` as `type P = { title: ?; items: {} };`, which it cannot read again. rasp reports ``Expected a type but found `?` `` with the place and leaves the file as it is.
+
 ## TypeScript: comments on both sides of the `]` of a mapped type stay there
 
 With the source:
