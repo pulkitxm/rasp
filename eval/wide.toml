@@ -3394,7 +3394,7 @@ repo = "topjohnwu/Magisk"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 19
+count = 20
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -11475,7 +11475,7 @@ repo = "fastfetch-cli/fastfetch"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 8
+count = 27
 issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
@@ -11583,7 +11583,7 @@ repo = "google-ai-edge/mediapipe"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 496
+count = 498
 issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
@@ -12681,7 +12681,7 @@ repo = "postgis/postgis"
 class = "lost finding"
 command = "lint"
 rule = "sqruff/AL05"
-count = 32
+count = 39
 issue = 886
 reason = "False findings of 0.1.6, which read the files as ansi and took words of the dialect for aliases of tables"
 
@@ -12780,7 +12780,7 @@ repo = "radareorg/radare2"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 74
+count = 99
 issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
@@ -18140,7 +18140,7 @@ repo = "reactos/reactos"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 1643
+count = 1667
 issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
@@ -26954,5 +26954,109 @@ class = "tool failure"
 command = "lint"
 tools = ["lint"]
 files = ["payloads/library/exfiltration/SmartFileExtract_Exfiltrator/readme.md"]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "milvus-io/milvus"
+class = "tool failure"
+command = "lint"
+tools = ["go vet"]
+files = ["client/go.mod", "go.mod", "pkg/go.mod"]
+message = "github.com/bytedance/mockey@v1.4.6"
+reason = "The version of mockey that the project uses for its tests has no support for Go 1.27"
+
+[[known]]
+repo = "radareorg/radare2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 3
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "jekyll/jekyll"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["test/source/_encodings/Unicode16LECRLFandBOM.md"]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "lukevella/rallly"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["apps/landing/src/posts/fr/new-version-announcment.md"]
+message = "it contains a NUL byte"
+reason = "These files of the project hold a NUL byte, and rasp names each file that it could not check"
+
+[[known]]
+repo = "darold/pgFormatter"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = [
+  "t/pg-test-files/expected/collate.windows.win1252.sql",
+  "t/pg-test-files/sql/collate.windows.win1252.sql",
+  "t/test-files/ex113.sql",
+  "t/test-files/expected/ex113.sql",
+]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = [
+  "samples/databases/wide-world-importers/sample-scripts/dynamic-data-masking/DemonstrateDDM.SQL",
+  "samples/databases/wide-world-importers/sample-scripts/in-memory-oltp/VehicleLocation.sql",
+  "samples/databases/wide-world-importers/sample-scripts/operational-analytics/DemonstrateOperationalAnalyticsPerformance.sql",
+  "samples/features/query-store/NewDatabaseSettings.sql",
+  "samples/features/r-services/predictive-analytics/scripts/Create Procedure PredictTip.sql",
+  "samples/features/r-services/predictive-analytics/scripts/Exec PredictTip.sql",
+  "samples/features/r-services/predictive-analytics/scripts/Exec TrainTipPredictionModel.sql",
+  "samples/features/security/always-encrypted-with-secure-enclaves/azure-sql-database-sgx/tsql-scripts/ListAllEmployees.sql",
+  "samples/features/security/always-encrypted-with-secure-enclaves/azure-sql-database-vbs/tsql-scripts/ListAllEmployees.sql",
+  "samples/features/security/always-encrypted-with-secure-enclaves/sql-server-with-hgs/tsql-scripts/ListAllEmployees.sql",
+  "samples/features/security/always-encrypted-with-secure-enclaves/sql-server-without-attestation/tsql-scripts/ListAllEmployees.sql",
+  "samples/features/security/ledger/azure-sql-database/tsql-scripts/ListAllEmployees.sql",
+  "samples/features/sql-graph/README.md",
+]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "webpack/webpack"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = [
+  "test/fixtures/javascript/javascript-minifier-printing-a-syntax-tree-should-print-as-the-format-options-26/snapshot.md",
+]
+message = "it contains a NUL byte"
+reason = "These files of the project hold a NUL byte, and rasp names each file that it could not check"
+
+[[known]]
+repo = "marcingminski/sqlwatch"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["SqlWatch.Monitor/Project.SqlWatch.Database/SetDacVersion.sql"]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "dotnet/docs"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = [
+  "samples/snippets/tsql/VS_Snippets_Data/dp l2e maptodbfunction/tsql/create_avgstudentgrade.sql",
+]
 message = "it is not UTF-8 text"
 reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
