@@ -753,3 +753,28 @@ fn an_empty_line_at_the_end_of_a_raw_string_stays() {
         lint_once(source, "A.kt", &config).0
     );
 }
+
+#[test]
+fn a_function_without_a_type_keeps_its_body_and_the_others_change() {
+    let kept = "fun c() {\n    return d()\n}\n\nfun j(): Any {\n    return@j 1\n}\n";
+    let source = format!(
+        "fun a(): Int {{\n    return 1\n}}\n\nfun A.b(): Int {{\n    return 2\n}}\n\nfun A.e(): Unit {{\n    return f()\n}}\n\n{kept}"
+    );
+    let text = formatted(&source);
+    assert!(
+        text.starts_with("fun a(): Int = 1\n\nfun A.b(): Int = 2\n\n"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(&format!("fun A.e() {{\n    return f()\n}}\n\n{kept}")),
+        "{text}"
+    );
+    let (findings, failure) = lint(&source, "A.kt", &config());
+    assert!(failure.is_none());
+    let fixable: Vec<bool> = findings
+        .iter()
+        .filter(|finding| finding.rule.ends_with("function-expression-body"))
+        .map(|finding| finding.fixable)
+        .collect();
+    assert_eq!(fixable, [true, true, false, false, false]);
+}
