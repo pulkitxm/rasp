@@ -905,7 +905,11 @@ impl Scheduler<'_> {
                 !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        others.extend(scene::looks(self.around(node)?));
+        let Ok(around) = self.around(node) else {
+            self.remember(index, None);
+            return Ok(());
+        };
+        others.extend(scene::looks(around));
         let mut scenes = vec![self.witness.begin(&node.dir, content, reads, others)];
         if let Some(project) = Hashed::around(node, &self.loaded.root)
             && let Some(content) = self.hashes.get(&project).map(Arc::clone)

@@ -133,7 +133,7 @@ pub(super) struct Scene {
     reads: Reads,
     others: Vec<(PathBuf, Look)>,
     since: SystemTime,
-    folders: HashMap<usize, String>,
+    folders: HashMap<usize, Vec<String>>,
     place: usize,
 }
 
@@ -167,7 +167,7 @@ impl Witness {
             .map(|(folder, _)| folder)
             .filter(|folder| reads.may_be_below(folder))
             .collect();
-        let mut folders = HashMap::new();
+        let mut folders: HashMap<usize, Vec<String>> = HashMap::new();
         if wanted.len() > MOST_FOLDERS {
             self.is_lost = true;
         }
@@ -176,7 +176,7 @@ impl Witness {
         {
             for folder in wanted {
                 match listener.add(&dir.join(folder)) {
-                    Some(id) => drop(folders.insert(id, folder.clone())),
+                    Some(id) => folders.entry(id).or_default().push(folder.clone()),
                     None => self.is_lost |= dir.join(folder).is_dir(),
                 }
             }
@@ -248,7 +248,7 @@ impl Witness {
     fn stories(&self, scene: &Scene) -> BTreeMap<String, Story> {
         let mut stories: BTreeMap<String, Story> = BTreeMap::new();
         for event in self.events.iter().skip(scene.place) {
-            if let Some(folder) = scene.folders.get(&event.folder) {
+            for folder in scene.folders.get(&event.folder).into_iter().flatten() {
                 let story = stories.entry(joined(folder, &event.name)).or_default();
                 story.all.push(event.what);
                 story.is_folder |= event.is_folder;
