@@ -1,7 +1,3 @@
-#[cfg(unix)]
-#[path = "support/signals.rs"]
-mod signals;
-
 use std::io::{Read as _, Write as _};
 #[cfg(unix)]
 #[path = "support/signals.rs"]
