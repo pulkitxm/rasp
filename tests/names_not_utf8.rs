@@ -130,7 +130,12 @@ fn a_script_with_such_a_name_is_reported_and_the_others_are_linted() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stdout.contains("plain.sh:2:6"), "{stdout}{stderr}");
-        assert!(stderr.contains("skipped n\u{fffd}.sh"), "{stdout}{stderr}");
+        assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
+        assert!(
+            stderr.contains("cannot read n\u{fffd}.sh")
+                && stderr.contains("not valid UTF-8; rename it, or exclude it"),
+            "{stdout}{stderr}"
+        );
     }
 }
 
