@@ -9,7 +9,7 @@ const guide: CommandGuide = {
     {
       title: "How it works",
       blocks: [
-        "The text is built into the binary and does not read `rasp.toml`, so it shows the preset defaults. It covers rasp's own rules, the ones `rasp rules` lists. For a ruff rule use `rasp lint --explain`, as described on the [rasp lint](/docs/commands/lint/) page. Each rule also has a longer page on this site, linked from [All rules](/docs/rules/).",
+        "The text is built into the binary and does not read `rasp.toml`, so it shows the preset defaults. It covers rasp's own rules, the ones `rasp rules` lists. For a ruff rule use `rasp lint --explain`, as described on the [rasp lint](/docs/commands/lint/) page. For the id of a rule of ruff or oxlint, the error names the command or the page that explains it. Each rule also has a longer page on this site, linked from [All rules](/docs/rules/).",
       ],
     },
     {

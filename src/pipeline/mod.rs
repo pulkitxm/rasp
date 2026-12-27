@@ -1,13 +1,16 @@
+mod around;
 pub(crate) mod cache;
 pub(crate) mod config;
 mod exec;
 mod graph;
 pub(crate) mod init;
 mod report;
+mod scene;
 mod setup;
 mod steady;
 mod step;
 
+pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
 pub(crate) use steady::stdout;
 
@@ -24,11 +27,12 @@ use clap::Args;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
-use self::cache::{Cache, KeyParts, Record};
+use self::cache::{Cache, Content, KeyParts, Reads, Record};
 use self::config::Step;
 use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
+use self::scene::{Look, Scene, Witness};
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 
@@ -142,6 +146,8 @@ pub(crate) struct Loaded {
     pub(crate) root: PathBuf,
     pub(crate) config: crate::config::Config,
     config_text: String,
+    configs: Vec<(PathBuf, Look)>,
+    around: around::Around,
     is_strict: bool,
 }
 
@@ -164,16 +170,21 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
     let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
-    let config_text = up_to_repository(&root)
+    let names = up_to_repository(&root)
         .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)))
-        .chain(config.map(Path::to_path_buf))
-        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .chain(config.map(|path| cwd.join(path)));
+    let configs = scene::looks(names);
+    let config_text = configs
+        .iter()
+        .filter_map(|(path, _)| rasp_write::own_text(path))
         .collect::<Vec<_>>()
         .join("\n");
     Ok(Loaded {
+        around: around::Around::new(&root),
         root,
         config: loaded.config,
         config_text,
+        configs,
         is_strict: false,
     })
 }
@@ -276,7 +287,80 @@ struct Hashed {
     outputs: Vec<String>,
 }
 
-type Hashes = HashMap<Hashed, Arc<(String, Vec<String>)>>;
+type Hashes = HashMap<Hashed, Arc<Content>>;
+
+impl Hashed {
+    fn of(node: &Node) -> Option<Self> {
+        let mut inputs = inputs_for(node)?;
+        if !inputs.is_empty() && step_of(node).is_some() {
+            inputs.extend(step::named(node));
+        }
+        Some(Self {
+            dir: node.dir.clone(),
+            inputs,
+            outputs: node.spec.outputs.clone(),
+        })
+    }
+
+    fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<Self> {
+        let kinds = kinds_outside(node, loaded, files);
+        let outside = loaded.around.wanted(&kinds).map(|(wanted, _)| wanted);
+        let project = Self::project(node, loaded, files);
+        outside.into_iter().chain(project).collect()
+    }
+
+    fn project(node: &Node, loaded: &Loaded, files: &[String]) -> Option<Self> {
+        let step = step_of(node).filter(|step| step::reads_the_project(*step))?;
+        if node.dir == loaded.root
+            || node.spec.inputs.is_some()
+            || kinds_beside(step, files).is_some()
+        {
+            return None;
+        }
+        let mut inputs = vec!["**".to_owned()];
+        if step::has_signs(step) {
+            inputs.push(format!("!**/{}*", step::SIGN));
+        }
+        Some(Self {
+            dir: loaded.root.clone(),
+            inputs,
+            outputs: node.spec.outputs.clone(),
+        })
+    }
+}
+
+fn kinds_beside(step: Step, files: &[String]) -> Option<Vec<around::Kind>> {
+    (step == Step::Lint)
+        .then(|| around::kinds_beside(files))
+        .flatten()
+}
+
+fn kinds_outside(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<around::Kind> {
+    if step_of(node) != Some(Step::Lint) || node.spec.inputs.is_some() {
+        return Vec::new();
+    }
+    let (kinds, inner) = around::kinds_beside(files).map_or_else(
+        || (around::kinds_read_together(files), &loaded.root),
+        |kinds| (kinds, &node.dir),
+    );
+    if loaded.around.starts_at(inner) {
+        return Vec::new();
+    }
+    kinds
+}
+
+fn step_of(node: &Node) -> Option<Step> {
+    node.spec.step.filter(|_| node.spec.run.is_none())
+}
+
+fn reads_sql(node: &Node) -> bool {
+    node.spec.step.is_some_and(step::has_signs)
+}
+
+fn global_files(graph: &Graph, node: &Node) -> Vec<(String, PathBuf)> {
+    let root = node.package.as_ref().and(graph.workspace.as_deref());
+    root.map_or_default(crate::workspaces::global_files)
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Keyring<'a> {
@@ -295,14 +379,18 @@ fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result
         outputs: Vec::new(),
     };
     if let Some(known) = hashes.get(&shared) {
-        return Ok(Some(known.0.clone()));
+        return Ok(Some(known.hash.clone()));
     }
-    let hash = cache::hash_files(&crate::workspaces::global_files(root))?;
-    drop(hashes.insert(shared, Arc::new((hash.clone(), Vec::new()))));
+    let content = Content {
+        hash: cache::hash_files(&global_files(graph, node))?,
+        ..Content::default()
+    };
+    let hash = content.hash.clone();
+    drop(hashes.insert(shared, Arc::new(content)));
     Ok(Some(hash))
 }
 
-fn hashed(wanted: Hashed, hashes: &mut Hashes) -> Result<Arc<(String, Vec<String>)>> {
+fn hashed(wanted: Hashed, hashes: &mut Hashes) -> Result<Arc<Content>> {
     if let Some(known) = hashes.get(&wanted) {
         return Ok(Arc::clone(known));
     }
@@ -316,21 +404,14 @@ fn around_step(
     node: &Node,
     step: Step,
     loaded: &Loaded,
+    files: &[String],
     hashes: &mut Hashes,
 ) -> Result<Vec<String>> {
-    let mut parts = step::surroundings(node, step, loaded)?;
-    let is_below = node.dir != loaded.root && node.spec.inputs.is_none();
-    if is_below && step::reads_the_project(step) {
-        let mut inputs = vec!["**".to_owned()];
-        if step::has_signs(step) {
-            inputs.push(format!("!**/{}*", step::SIGN));
-        }
-        let project = Hashed {
-            dir: loaded.root.clone(),
-            inputs,
-            outputs: node.spec.outputs.clone(),
-        };
-        parts.push(hashed(project, hashes)?.0.clone());
+    let mut parts = step::surroundings(node, step, loaded, files)?;
+    let kinds = kinds_outside(node, loaded, files);
+    parts.extend(loaded.around.beside(&kinds, hashes)?);
+    if let Some(project) = Hashed::project(node, loaded, files) {
+        parts.push(hashed(project, hashes)?.hash.clone());
     }
     Ok(parts)
 }
@@ -344,10 +425,10 @@ fn node_key(
     let Some(node) = ring.graph.nodes.get(index) else {
         return Ok(None);
     };
-    let Some(mut inputs) = inputs_for(node) else {
+    let Some(wanted) = Hashed::of(node) else {
         return Ok(None);
     };
-    let step = node.spec.step.filter(|_| node.spec.run.is_none());
+    let step = step_of(node);
     if step.is_some() && step::is_outside_the_files(node) {
         return Ok(None);
     }
@@ -359,36 +440,31 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
+    if hashes.is_empty() {
+        ring.loaded.around.forget();
+    }
     if let Some(why) = cache::why_never(&node.spec) {
         return Err(std::io::Error::other(why).into());
     }
-    let content = if inputs.is_empty() {
+    let content = if wanted.inputs.is_empty() {
         Arc::default()
     } else {
-        inputs.extend(step.map_or_default(|_| step::named(node)));
-        let wanted = Hashed {
-            dir: node.dir.clone(),
-            inputs,
-            outputs: node.spec.outputs.clone(),
-        };
         hashed(wanted, hashes)?
     };
-    let (inputs_hash, files) = &*content;
-    let reads_sql = node.spec.step.is_some_and(step::has_signs);
-    let signs = reads_sql
-        .then(|| crate::tools::signs_of_sql_dialects(&node.dir, files))
+    let signs = reads_sql(node)
+        .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
     let around = step
-        .map(|step| around_step(node, step, ring.loaded, hashes))
+        .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
         .transpose()?;
     let is_lint = node.spec.run.is_none() && node.spec.step == Some(Step::Lint);
     let compared = is_lint
-        .then(|| crate::tools::proto_breaking::states(&ring.loaded.root, &node.dir, files))
+        .then(|| crate::tools::proto_breaking::states(&ring.loaded.root, &node.dir, &content.files))
         .transpose()?;
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
-        inputs: inputs_hash.clone(),
+        inputs: content.hash.clone(),
         config: ring.loaded.config_text.clone(),
         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
             .chain(shared_by_packages(ring.graph, node, hashes)?)
@@ -633,7 +709,9 @@ impl Printer {
     fn print(self, out: &mut dyn std::io::Write, outcome: &Outcome) -> Result<()> {
         let style = self.style;
         let mark = match outcome.status {
-            Status::Passed | Status::Cached => style.passed(outcome.skipped_files),
+            Status::Passed | Status::Cached => {
+                style.passed(outcome.skipped_files || !outcome.failed.is_empty())
+            }
             Status::Failed => style.red("✗"),
             Status::Skipped => style.dim("-"),
         };
@@ -651,24 +729,39 @@ impl Printer {
                     |code| format!("{verdict}, exit {code}, {}", duration(outcome.duration)),
                 ))
             }
+            Status::Passed if !outcome.failed.is_empty() => style.yellow(&format!(
+                "incomplete: {}, {}",
+                crate::engine::describe(&outcome.failed),
+                duration(outcome.duration)
+            )),
             Status::Passed => style.dim(&duration(outcome.duration)),
         };
         let wanted = match self.detail {
             Detail::Everything => outcome.status != Status::Skipped,
-            Detail::Failures => outcome.status == Status::Failed || !outcome.diagnostics.is_empty(),
+            Detail::Failures => {
+                outcome.status == Status::Failed
+                    || !outcome.diagnostics.is_empty()
+                    || !outcome.failed.is_empty()
+            }
             Detail::Nothing => false,
         };
         let body = wanted && (!outcome.log.trim().is_empty() || !outcome.diagnostics.is_empty());
         if self.grouped && body {
             writeln!(out, "::group::{} {}", outcome.id, outcome.status.label())?;
         }
-        writeln!(out, "{mark} {} {}", style.bold(&outcome.id), detail)?;
+        writeln!(
+            out,
+            "{mark} {} {}",
+            style.bold(&visible(&outcome.id)),
+            detail
+        )?;
         if body {
             for line in outcome.log.trim_end().lines() {
                 writeln!(out, "  {line}")?;
             }
             for d in &outcome.diagnostics {
-                writeln!(out, "  {}", crate::output::diagnostic_line(d))?;
+                let line = crate::output::diagnostic_line(d);
+                writeln!(out, "  {}", visible_lines(&line))?;
             }
         }
         if self.grouped && body {
@@ -705,8 +798,12 @@ struct Scheduler<'a> {
     started: Vec<bool>,
     demanded: Vec<bool>,
     stopped: bool,
+    refused: Option<String>,
     running: usize,
     files: Files,
+    witness: Witness,
+    scenes: BTreeMap<usize, Vec<(Hashed, Scene)>>,
+    made: BTreeMap<usize, Vec<PathBuf>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -837,6 +934,82 @@ impl Scheduler<'_> {
         without_unreadable(key).map(|(key, _)| key)
     }
 
+    fn content(&self, wanted: &Hashed) -> Option<Arc<Content>> {
+        if wanted.inputs.is_empty() {
+            return Some(Arc::default());
+        }
+        self.hashes.get(wanted).map(Arc::clone)
+    }
+
+    fn watch(&mut self, index: usize, node: &Node) -> Result<()> {
+        if self.running == 0 {
+            self.witness.rest();
+        }
+        let Some((wanted, content)) =
+            self.keys.get(index).and_then(Option::as_ref).and_then(|_| {
+                let wanted = Hashed::of(node)?;
+                let content = self.content(&wanted)?;
+                Some((wanted, content))
+            })
+        else {
+            return Ok(());
+        };
+        let chooses_sql = reads_sql(node);
+        let reads = Reads::new(&wanted.inputs, &wanted.outputs, chooses_sql)?;
+        let mut others = self.loaded.configs.clone();
+        if chooses_sql {
+            others.extend(content.choosers.iter().cloned());
+        }
+        let own = Reads::new(&wanted.outputs, &[], false)?;
+        let made = self
+            .with_deps(&[index], |_| true)
+            .into_iter()
+            .filter_map(|dep| self.made.get(&dep))
+            .flatten()
+            .filter(|path| {
+                let name = path.strip_prefix(&node.dir);
+                !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
+            });
+        others.extend(scene::looks(made.cloned()));
+        let around =
+            step_of(node).map(|step| step::files_around(node, step, self.loaded, &content.files));
+        let Ok(around) = around.transpose() else {
+            self.remember(index, None);
+            return Ok(());
+        };
+        let beside = global_files(self.graph, node)
+            .into_iter()
+            .chain(around.into_iter().flatten());
+        others.extend(scene::looks(beside.map(|(_, path)| path)));
+        let around = Hashed::around(node, self.loaded, &content.files);
+        let scene = self.witness.begin(&node.dir, content, reads, others);
+        let mut scenes = vec![(wanted, scene)];
+        for project in around {
+            let Some(content) = self.content(&project) else {
+                continue;
+            };
+            let reads = Reads::new(&project.inputs, &project.outputs, false)?;
+            let scene = self.witness.begin(&project.dir, content, reads, Vec::new());
+            scenes.push((project, scene));
+        }
+        drop(self.scenes.insert(index, scenes));
+        Ok(())
+    }
+
+    fn doubt(&mut self, index: usize, passing: &[PathBuf]) -> Option<String> {
+        let scenes = self.scenes.remove(&index)?;
+        scenes.iter().find_map(|(wanted, scene)| {
+            let now = self.content(wanted)?;
+            self.witness.doubt(scene, &now, passing)
+        })
+    }
+
+    fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {
+        let outputs = record.outputs.iter().chain(record.links.keys());
+        let outputs = outputs.map(|path| node.dir.join(path));
+        drop(self.made.insert(index, outputs.collect()));
+    }
+
     fn keys_to_drop(&mut self, index: usize) -> Vec<String> {
         if !self.use_cache {
             for next in self.with_deps(&[index], |dep| dep != index) {
@@ -854,7 +1027,12 @@ impl Scheduler<'_> {
 
     fn warn(&self, out: &mut dyn std::io::Write, text: &str) -> Result<()> {
         let style = self.printer.style;
-        Ok(writeln!(out, "{} {}", style.yellow("!"), style.dim(text))?)
+        Ok(writeln!(
+            out,
+            "{} {}",
+            style.yellow("!"),
+            style.dim(&visible_lines(text))
+        )?)
     }
 
     fn remember(&mut self, index: usize, key: Option<String>) {
@@ -925,6 +1103,7 @@ impl Scheduler<'_> {
 
     fn cached(
         &mut self,
+        index: usize,
         node: &Node,
         key: &str,
         out: &mut dyn std::io::Write,
@@ -954,12 +1133,15 @@ impl Scheduler<'_> {
                         out,
                         "{} {}",
                         self.printer.style.yellow("!"),
-                        self.printer.style.dim(&format!("{}: {error:#}", node.id))
+                        self.printer
+                            .style
+                            .dim(&visible_lines(&format!("{}: {error:#}", node.id)))
                     )?;
                     return Ok(None);
                 }
             }
         }
+        self.note_outputs(index, node, &record);
         Ok(Some(Outcome {
             id: node.id.clone(),
             command: node.spec.command_label(),
@@ -1055,7 +1237,7 @@ impl Scheduler<'_> {
                 self.files = Files::Changed;
             }
             if let Some(key) = &key
-                && let Some(outcome) = self.cached(node, key, out)?
+                && let Some(outcome) = self.cached(index, node, key, out)?
             {
                 self.finish(out, index, outcome)?;
                 return Ok(Next::Done);
@@ -1075,6 +1257,7 @@ impl Scheduler<'_> {
         if let Some(why) = self.unread.remove(&index) {
             self.warn(out, &format!("{} is not cached: {why}", node.id))?;
         }
+        self.watch(index, node)?;
         self.running += 1;
         self.files = Files::Changed;
         Ok(Next::Start)
@@ -1087,6 +1270,14 @@ impl Scheduler<'_> {
         let Some(node) = self.graph.nodes.get(message.index) else {
             return Ok(());
         };
+        if let Err(error) = &message.result
+            && let Some(why) = refusal(error)
+        {
+            self.stopped = true;
+            _ = self
+                .refused
+                .get_or_insert_with(|| format!("cannot run {}: {why}", node.id));
+        }
         let finished = message.result.unwrap_or_else(|error| Finished {
             success: false,
             code: None,
@@ -1097,6 +1288,7 @@ impl Scheduler<'_> {
             skipped: false,
             duration: Duration::ZERO,
             background: exec::Background::Quiet,
+            passing: Vec::new(),
         });
         let before = self.keys.get(message.index).cloned().flatten();
         let is_done = finished.success && finished.background == exec::Background::Quiet;
@@ -1105,20 +1297,24 @@ impl Scheduler<'_> {
         } else {
             None
         };
+        let doubt = self.doubt(message.index, &finished.passing);
+        let after = after.filter(|_| doubt.is_none());
         if finished.success && after != before {
             self.remember(message.index, None);
             if is_done {
                 self.warn(
                     out,
                     &format!(
-                        "{} is not cached: files it reads changed during the run",
-                        node.id
+                        "{} is not cached: files it reads changed during the run{}",
+                        node.id,
+                        doubt.map_or_default(|path| format!(" ({path})"))
                     ),
                 )?;
             }
         }
         if finished.success
             && !finished.waits
+            && finished.failed.is_empty()
             && after == before
             && let Some(key) = after
         {
@@ -1139,6 +1335,7 @@ impl Scheduler<'_> {
             } else {
                 self.cache.store(node, &mut record)
             };
+            self.note_outputs(message.index, node, &record);
             if let Err(error) = stored {
                 self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
             }
@@ -1223,6 +1420,13 @@ fn github_report(
     crate::output::append_step_summary(&summary)
 }
 
+fn refusal(error: &anyhow::Error) -> Option<String> {
+    let mut causes = error.chain().filter_map(|cause| cause.downcast_ref());
+    causes
+        .any(rasp_write::is_refused)
+        .then(|| format!("{error:#}"))
+}
+
 fn worker<'a>(
     index: usize,
     node: &'a Node,
@@ -1285,7 +1489,9 @@ impl Done {
     }
 
     pub(crate) fn has_skipped_files(&self) -> bool {
-        self.outcomes.iter().any(|outcome| outcome.skipped_files)
+        self.outcomes
+            .iter()
+            .any(|outcome| outcome.skipped_files || !outcome.failed.is_empty())
     }
 
     pub(crate) fn exit_code(&self) -> ExitCode {
@@ -1296,7 +1502,7 @@ impl Done {
         format!(
             "{} {}: {} passed ({} cached), {} failed, {} skipped in {}",
             graph.kind.label(),
-            graph.name,
+            visible(&graph.name),
             self.count(Status::Passed) + self.count(Status::Cached),
             self.count(Status::Cached),
             self.failed(),
@@ -1375,14 +1581,18 @@ pub(crate) fn execute(
         started: vec![false; graph.nodes.len()],
         demanded: vec![false; graph.nodes.len()],
         stopped: false,
+        refused: None,
         running: 0,
         files: Files::Changed,
+        witness: Witness::default(),
+        scenes: BTreeMap::new(),
+        made: BTreeMap::new(),
     };
     let mut out = stdout();
     writeln!(
         out,
         "{} {}: {}, up to {} at once",
-        style.bold(title),
+        style.bold(&visible(title)),
         style.dim(graph.kind.label()),
         plural(graph.nodes.len(), "task"),
         graph.parallel
@@ -1398,10 +1608,15 @@ pub(crate) fn execute(
                 for index in 0..graph.nodes.len() {
                     let next = scheduler.next(index, &mut out)?;
                     progressed |= !matches!(next, Next::Wait);
-                    if matches!(next, Next::Start) {
-                        let node = graph.nodes.get(index).context("missing task")?;
-                        work.before(node.spec.source.as_deref(), &mut out)?;
-                        let _worker = scope.spawn(worker(index, node, &ctx, sender.clone()));
+                    if !matches!(next, Next::Start) {
+                        continue;
+                    }
+                    let node = graph.nodes.get(index).context("missing task")?;
+                    work.before(node.spec.source.as_deref(), &mut out)?;
+                    let work = || worker(index, node, &ctx, sender.clone());
+                    let thread = std::thread::Builder::new();
+                    if thread.spawn_scoped(scope, work()).is_err() {
+                        work()();
                     }
                 }
             }
@@ -1415,6 +1630,9 @@ pub(crate) fn execute(
         }
     })?;
     work.compare(&mut out)?;
+    if let Some(why) = scheduler.refused {
+        bail!(why);
+    }
     Ok(Done {
         outcomes: scheduler.outcomes.into_iter().flatten().collect(),
         elapsed: started.elapsed(),

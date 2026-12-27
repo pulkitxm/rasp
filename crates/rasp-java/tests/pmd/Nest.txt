@@ -1,0 +1,15 @@
+2 7 2 11 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+5 21 5 22 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'n' in a constructor.
+5 44 5 45 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'n' in a constructor.
+5 65 5 70 AssignmentInOperand 3 Avoid assignment to n in operand
+5 65 5 66 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'n' in a constructor.
+5 72 5 82 NonStaticInitializer 3 Non-static initializers are confusing
+5 74 5 75 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'n' in a constructor.
+6 20 6 30 DoubleBraceInitialization 3 Double-brace initialization should be avoided
+6 22 6 23 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'n' in a constructor.
+8 25 8 26 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'n' in a constructor.
+9 25 9 30 AssignmentInOperand 3 Avoid assignment to n in operand
+9 25 9 26 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'n' in a constructor.
+11 18 11 26 UncommentedEmptyConstructor 3 Document empty constructor
+12 66 12 71 AssignmentInOperand 3 Avoid assignment to k in operand
+12 66 12 67 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'k' in a constructor.

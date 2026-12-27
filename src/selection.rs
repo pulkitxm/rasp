@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::io::{ErrorKind, Write as _};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -38,7 +38,7 @@ pub(crate) fn leave_pointers_out(root: &Path, selected: &mut HashSet<PathBuf>) {
     });
     pointers.sort();
     for note in crate::keep::summary("skipped", &pointers) {
-        drop(writeln!(rasp_write::stderr().lock(), "warning: {note}"));
+        crate::crash::say_once(&format!("warning: {}", crate::style::visible_lines(&note)));
     }
 }
 

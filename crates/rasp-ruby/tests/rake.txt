@@ -1,0 +1,328 @@
+@@ Rake/ClassDefinitionInTask
+task :foo do
+  class C
+  end
+end
+namespace :foo do
+  module M
+    class Inner
+    end
+  end
+  Class.new do
+    class Allowed
+    end
+  end
+  ::Module.new { module Allowed; end }
+  Class.new(Base) do
+    class Reported
+    end
+  end
+end
+rake.task 'foo' do
+  begin
+    class A::B < C; end
+  end
+end
+class Outside
+  task(:foo) { class Allowed; end }
+end
+class << self
+  task(:foo) { class Allowed; end }
+end
+class C
+end
+
+== offenses
+2:2 Do not define a class in rake task, because it will be defined to the top level.
+6:2 Do not define a module in rake task, because it will be defined to the top level.
+16:4 Do not define a class in rake task, because it will be defined to the top level.
+22:4 Do not define a class in rake task, because it will be defined to the top level.
+
+@@ Rake/ClassDefinitionInTask
+task(:numbered) { _1; class C; end }
+tasks(:other) { class C; end }
+file 'a' do
+  class C; end
+end
+
+== offenses
+
+@@ Rake/MethodDefinitionInTask
+task :foo do
+  def helper_method
+    do_something
+  end
+  def self.helper = 1
+end
+namespace :foo do
+  def helper_method; end
+  private def other(a) = a
+  Class.new { def allowed; end }
+  Struct.new(:a) { def reported; end }
+end
+module M
+  task(:foo) { def allowed; end }
+end
+def helper
+end
+
+== offenses
+2:2 Do not define a method in rake task, because it will be defined to the top level.
+5:2 Do not define a method in rake task, because it will be defined to the top level.
+8:2 Do not define a method in rake task, because it will be defined to the top level.
+9:10 Do not define a method in rake task, because it will be defined to the top level.
+11:19 Do not define a method in rake task, because it will be defined to the top level.
+
+@@ Rake/MethodDefinitionInTask
+desc 'Größe 日本'
+task 'größe' do 'ä'; def größe; end end
+
+== offenses
+2:21 Do not define a method in rake task, because it will be defined to the top level.
+
+@@ Rake/Desc
+task :do_something
+task :do_something do
+end
+task do_something: :other
+task do_something: [:other]
+task do_something: %w[a b]
+task do_something: [:other] do
+end
+task :do_something, [:argument] => :other
+desc 'Do something'
+task :do_something do
+end
+
+desc 'Do something'
+task do_something: :other
+task :default
+task default: :other
+task 'default' => :other do
+end
+task
+task :do_something, &block
+other.task :do_something
+x = task :do_something
+Rake.application.desc 'Do something'
+task :other
+
+== offenses
+1:0 Describe the task with `desc` method.
+2:0 Describe the task with `desc` method.
+4:0 Describe the task with `desc` method.
+9:0 Describe the task with `desc` method.
+11:0 Describe the task with `desc` method.
+15:0 Describe the task with `desc` method.
+20:0 Describe the task with `desc` method.
+21:0 Describe the task with `desc` method.
+
+@@ Rake/Desc
+task :only
+
+== offenses
+1:0 Describe the task with `desc` method.
+
+@@ Rake/Desc
+task :only do
+end
+
+== offenses
+1:0 Describe the task with `desc` method.
+
+@@ Rake/Desc
+task :first
+desc 'last'
+
+== offenses
+
+@@ Rake/Desc
+desc 'last'
+task :first
+other
+task :first
+
+== offenses
+
+@@ Rake/Desc
+other
+task(:first) { a }
+desc 'described'
+task(:first) { a }
+desc 'described'
+task(:first) { b }
+
+== offenses
+2:0 Describe the task with `desc` method.
+4:0 Describe the task with `desc` method.
+
+@@ Rake/Desc
+namespace :foo do
+  task :bar
+end
+namespace :foo do
+  desc 'Do something'
+  task :bar
+  task(:bar) { _1 }
+  task(:other) { |t| t }
+  if foo
+    task :conditional
+  end
+  begin
+    task :rescued
+    task :rescued2
+  end
+  foo && task(:bar)
+end
+namespace(:foo) { task }
+task { task }
+[1].each { task(:bar); _1 }
+
+== offenses
+2:2 Describe the task with `desc` method.
+8:2 Describe the task with `desc` method.
+13:4 Describe the task with `desc` method.
+14:4 Describe the task with `desc` method.
+18:18 Describe the task with `desc` method.
+19:0 Describe the task with `desc` method.
+19:7 Describe the task with `desc` method.
+20:11 Describe the task with `desc` method.
+
+@@ Rake/Desc
+# größe
+task :größe
+desc 'größe'; task :größe; task 'größe'
+
+== offenses
+2:0 Describe the task with `desc` method.
+3:14 Describe the task with `desc` method.
+3:27 Describe the task with `desc` method.
+
+@@ Rake/DuplicateNamespace
+namespace :foo do
+  task :bar do
+  end
+end
+namespace :foo do
+  task :hoge do
+  end
+end
+namespace 'foo' do
+end
+namespace foo: :bar do
+end
+
+== offenses
+5:0 Namespace `foo` is defined at both Rakefile:1 and Rakefile:5.
+9:0 Namespace `foo` is defined at both Rakefile:1 and Rakefile:9.
+11:0 Namespace `foo` is defined at both Rakefile:1 and Rakefile:11.
+
+@@ Rake/DuplicateNamespace
+namespace :foo do
+  namespace(:bar) { a }
+  namespace(:bar) { b }
+end
+namespace :bar do
+end
+namespace 'foo:bar' do
+end
+namespace name do
+  namespace(:baz) { a }
+  namespace(:baz) { b }
+end
+namespace :a
+namespace :b
+rake.namespace :foo do
+  namespace(:bar) { b }
+end
+super(:baz) { namespace(:bar) { b } }
+namespace(:bar) { _1 }
+
+== offenses
+3:2 Namespace `foo:bar` is defined at both Rakefile:2 and Rakefile:3.
+7:0 Namespace `foo:bar` is defined at both Rakefile:2 and Rakefile:7.
+14:0 Namespace `` is defined at both Rakefile:13 and Rakefile:14.
+16:2 Namespace `foo:bar` is defined at both Rakefile:2 and Rakefile:16.
+18:14 Namespace `bar` is defined at both Rakefile:5 and Rakefile:18.
+19:0 Namespace `` is defined at both Rakefile:13 and Rakefile:19.
+
+@@ Rake/DuplicateTask
+task :foo do
+  p 'foo 1'
+end
+task :foo do
+  p 'foo 2'
+end
+task 'foo'
+task foo: :bar
+task 'foo' => [:bar]
+task foo: :bar, other: :baz
+task(**foo)
+task "f#{o}o"
+task name
+task
+task({})
+file :foo
+other.task :foo
+
+== offenses
+4:0 Task `foo` is defined at both Rakefile:1 and Rakefile:4.
+7:0 Task `foo` is defined at both Rakefile:1 and Rakefile:7.
+8:0 Task `foo` is defined at both Rakefile:1 and Rakefile:8.
+9:0 Task `foo` is defined at both Rakefile:1 and Rakefile:9.
+
+@@ Rake/DuplicateTask
+namespace :foo do
+  task :bar
+  task :bar
+end
+namespace :foo do
+  task(:bar) { a }
+end
+task 'foo:bar'
+task :bar
+namespace name do
+  task :bar
+  task :bar
+end
+
+== offenses
+3:2 Task `foo:bar` is defined at both Rakefile:2 and Rakefile:3.
+6:2 Task `foo:bar` is defined at both Rakefile:2 and Rakefile:6.
+8:0 Task `foo:bar` is defined at both Rakefile:2 and Rakefile:8.
+
+@@ Rake/DuplicateTask
+namespace 'größe' do
+  task :日本; task :日本
+end
+
+== offenses
+2:12 Task `größe:日本` is defined at both Rakefile:2 and Rakefile:2.
+
+@@ Rake/Desc
+desc 'a'
+task :a
+
+task :b do
+end
+
+== offenses
+4:0 Describe the task with `desc` method.
+
+@@ Rake/DuplicateTask
+task :a do
+end
+task :a do
+end
+
+== offenses
+3:0 Task `a` is defined at both Rakefile:1 and Rakefile:3.
+
+@@ Rake/MethodDefinitionInTask
+task :a do
+  def b
+  end
+end
+
+== offenses
+2:2 Do not define a method in rake task, because it will be defined to the top level.

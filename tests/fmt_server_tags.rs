@@ -64,6 +64,70 @@ fn pages_of_october_and_winter_cms_stay_as_written() {
 }
 
 #[test]
+fn a_page_with_tags_on_one_line_each_is_formatted_around_them() {
+    for (page, expected) in [
+        (
+            "<head>\n<link rel=icon href=\"<%= BASE_URL %>favicon.ico\">\n<title><%= options.title  || 'a  b' %></title>\n</head>\n",
+            "<head>\n  <link rel=\"icon\" href=\"<%= BASE_URL %>favicon.ico\" />\n  <title><%= options.title  || 'a  b' %></title>\n</head>\n",
+        ),
+        (
+            "<head>\n<% for (var i in cdn.css) { %>\n<link href=\"<%= cdn.css[i] %>\" rel=\"stylesheet\">\n<% } %>\n</head>\n",
+            "<head>\n  <% for (var i in cdn.css) { %>\n  <link href=\"<%= cdn.css[i] %>\" rel=\"stylesheet\" />\n  <% } %>\n</head>\n",
+        ),
+        (
+            "<%- include('header.html') -%>\n\n<ul   id=\"users\">\n<% users.forEach(function(user){ %>\n<li><%= user.name %></li>\n<% }) %>\n</ul>\n",
+            "<%- include('header.html') -%>\n\n<ul id=\"users\">\n  <% users.forEach(function(user){ %>\n  <li><%= user.name %></li>\n  <% }) %>\n</ul>\n",
+        ),
+        (
+            "<input   data-a='<%= JSON.stringify(\"x\") %>' <% if (a) { %>checked<% } %>>\n",
+            "<input data-a='<%= JSON.stringify(\"x\") %>' <% if (a) { %>checked<% } %> />\n",
+        ),
+        (
+            "<script>\nshow(JSON.parse('<%- data %>'))\n</script>\n",
+            "<script>\n  show(JSON.parse('<%- data %>'));\n</script>\n",
+        ),
+        (
+            "<html>\n<body   id=\"top\">\n<h1><%= title %></h1>\n",
+            "<html>\n  <body id=\"top\">\n    <h1><%= title %></h1>\n",
+        ),
+    ] {
+        assert_eq!(format("a.html", page), expected);
+        assert_eq!(format("a.html", expected), expected);
+    }
+}
+
+#[test]
+fn a_page_whose_tags_could_mean_something_else_stays_as_written() {
+    for page in [
+        "<p   >a</p>\n<% if a %>\n<p>b\n<% else %>\n<p>c</p>\n<% end %>\n",
+        "<p   >foo<% if (a) { %><div>b</div><% } %>bar</p>\n",
+        "<p   >a</p>\n<% if (a) { %>\n<div>\n<% } %>\nb\n",
+        "<a   href=<%= url %>>a</a>\n",
+        "<h<%= n %>   id=\"a\">a</h<%= n %>>\n",
+        "<p   >a</p>\n<!--[if IE]><script src=<%= url %>></script><![endif]-->\n",
+        "<script   type=\"text/html\"><a href=<%= url %>>a</a></script>\n<p><%= b %></p>\n",
+        "<p>\n<b>a</b><%= b -%> <%= c -%> <b>dddddddddddddddddddddddddddddddddddddddddddddddddddddd</b></p>\n",
+        "<p>a\n<%_ if (b) { _%> c <%_ } _%>\n  d</p>\n",
+        "<p   >a</p>\n<%! b = 1 %>\n",
+        "<p   >a</p>\n<%block>b</%block>\n",
+        "<p   >a</p>\n## note\n<% b %>\n",
+        "<p   >a</p>\n% include b\n<% b %>\n",
+        "<p>${a | \"b   c\"}</p>\n<% b %>\n",
+        "<p   >a</p>\n<% b\n",
+        "<p   >a</p>\n<script>\n/* <% a */ var b   = 1 %> */\n</script>\n",
+        "<p   >a</p>\n<script>\nvar a   = \"<%= '</script>' %>\";\n</script>\n",
+    ] {
+        assert_eq!(format("a.html", page), page);
+    }
+}
+
+#[test]
+fn a_tag_in_a_conditional_comment_stays_whole() {
+    let page = "<p>a</p>\n<!--[if IE]><script src=<%= url %>></script><![endif]-->\n";
+    assert_eq!(format("a.html", page), page);
+}
+
+#[test]
 fn a_cms_page_that_another_parser_reads_stays_as_written() {
     let page = "title = \"Blog\"\nurl = \"/blog\"\n==\nfunction onStart()\n{\n    // load it\n    $this[\"a\"] = 1;\n}\n==\n<h1>{{ title }}</h1>\n";
     for parser in ["html", "vue", "angular"] {

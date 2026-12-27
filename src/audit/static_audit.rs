@@ -474,53 +474,60 @@ pub(crate) fn audit_dir(
     mount: &str,
     display_root: &Path,
     config: &StaticConfig,
-) -> Result<(usize, Vec<Diagnostic>)> {
+) -> Result<(usize, Vec<Diagnostic>, Vec<String>)> {
     let skip = excludes(config)?;
     let is_wanted = |path: &Path| {
         path.strip_prefix(site)
             .is_ok_and(|relative| !skip.is_match(relative))
     };
-    let mut files = Vec::new();
-    for entry in ignore::WalkBuilder::new(site)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(site);
+    _ = walk
         .standard_filters(false)
         .hidden(false)
-        .filter_entry(super::discover::is_served)
-        .build()
-    {
-        match entry {
-            Ok(entry) => {
-                let is_folder = entry.file_type().is_none_or(|kind| kind.is_dir());
-                let path = entry.into_path();
-                if !is_folder && is_wanted(&path) && path.is_file() {
-                    files.push(path);
-                }
-            }
-            Err(error) => {
-                let place = crate::workspaces::failed_at(&error);
-                let place = place.map_or_default(Path::to_path_buf);
-                let error = error
-                    .into_io_error()
-                    .unwrap_or_else(|| std::io::Error::other("it cannot be listed"));
-                if is_wanted(&place) && !crate::skipped::was_removed(&place, &error) {
-                    return Err(error)
-                        .with_context(|| unread(&crate::engine::relative(display_root, &place)));
-                }
-            }
+        .filter_entry(super::discover::is_served);
+    let (entries, errors) = walk.found();
+    for error in errors.into_iter().map(crate::skipped::of_our_walk) {
+        let place = crate::workspaces::failed_at(&error);
+        let place = place.map_or_default(Path::to_path_buf);
+        let error = error
+            .into_io_error()
+            .unwrap_or_else(|| std::io::Error::other("it cannot be listed"));
+        let is_refused = rasp_write::refusal(&error).is_some();
+        if is_refused || is_wanted(&place) && !crate::skipped::was_removed(&place, &error) {
+            return Err(error)
+                .with_context(|| cannot_read(&crate::engine::relative(display_root, &place)));
         }
     }
+    let (mut files, others): (Vec<PathBuf>, Vec<PathBuf>) = entries
+        .into_iter()
+        .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
+        .map(rasp_grep::ignore::DirEntry::into_path)
+        .filter(|path| is_wanted(path))
+        .partition(|path| path.is_file());
     files.sort();
+    let unread = others
+        .iter()
+        .filter(|path| is_html(path) && !path.is_dir())
+        .map(|path| shown(path, display_root))
+        .collect();
     let found: Vec<Vec<Diagnostic>> = files
         .par_iter()
         .map(|page| {
+            let _reading = rasp_crash::reading("the site audit", page);
             audit_file(site, mount, page, display_root, config)
-                .with_context(|| unread(&crate::engine::relative(display_root, page)))
+                .with_context(|| cannot_read(&crate::engine::relative(display_root, page)))
         })
         .collect::<Result<_>>()?;
     let pages = files.iter().filter(|file| is_html(file)).count();
-    Ok((pages, found.concat()))
+    Ok((pages, found.concat(), unread))
 }
 
-fn unread(place: &str) -> String {
+fn shown(page: &Path, root: &Path) -> String {
+    let page = page.strip_prefix(root).unwrap_or(page);
+    page.to_string_lossy().replace('\\', "/")
+}
+
+fn cannot_read(place: &str) -> String {
     format!("cannot read {}", crate::style::visible(place))
 }
 
@@ -536,11 +543,7 @@ fn audit_file(
     display_root: &Path,
     config: &StaticConfig,
 ) -> Result<Vec<Diagnostic>> {
-    let display = page
-        .strip_prefix(display_root)
-        .unwrap_or(page)
-        .to_string_lossy()
-        .replace('\\', "/");
+    let display = shown(page, display_root);
     let bytes = std::fs::metadata(page)?.len();
     if is_html(page) {
         let source = markup::decoded(&std::fs::read(page)?);

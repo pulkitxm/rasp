@@ -10,6 +10,7 @@ use regex::Regex;
 
 use super::cfamily::is_include_fragment;
 use super::tidy_commands::Folders;
+use crate::cache::Later;
 
 const INCLUDERS: usize = 8;
 
@@ -125,7 +126,7 @@ impl Utf8Views {
         if shown.copies.contains_key(path) {
             return Ok(true);
         }
-        let Ok(bytes) = std::fs::read(path) else {
+        let Some(bytes) = rasp_write::own_file(path) else {
             return Ok(false);
         };
         let Some(text) = utf16(&bytes) else {
@@ -133,7 +134,11 @@ impl Utf8Views {
         };
         let folder = match &shown.dir {
             Some(dir) => dir.path().to_path_buf(),
-            None => shown.dir.insert(tempfile::tempdir()?).path().to_path_buf(),
+            None => shown
+                .dir
+                .insert(crate::crash::folder()?)
+                .path()
+                .to_path_buf(),
         };
         let number = shown.copies.len();
         let copy = folder.join(format!("{number}.txt"));
@@ -195,7 +200,7 @@ pub(super) fn is_all_seen_by_c(header: &Path) -> bool {
 }
 
 fn text_of(header: &Path) -> String {
-    let bytes = std::fs::read(header).unwrap_or_default();
+    let bytes = rasp_write::own_file(header).unwrap_or_default();
     utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -291,6 +296,7 @@ pub(super) enum Cpp {
 
 #[derive(Default)]
 pub(super) struct Includers {
+    files: OnceLock<Vec<PathBuf>>,
     graph: OnceLock<Graph>,
     tree: OnceLock<String>,
 }
@@ -358,7 +364,7 @@ impl Includers {
     fn graph(&self, root: &Path) -> &Graph {
         self.graph.get_or_init(|| {
             _ = self.tree(root);
-            graph(root)
+            graph(root, self.files(root))
         })
     }
 
@@ -373,7 +379,28 @@ impl Includers {
     }
 
     pub(super) fn tree(&self, root: &Path) -> &str {
-        self.tree.get_or_init(|| tree(root))
+        self.tree.get_or_init(|| tree(self.files(root)))
+    }
+
+    fn files(&self, root: &Path) -> &[PathBuf] {
+        self.files
+            .get_or_init(|| super::every_file(&[root.to_path_buf()]))
+    }
+
+    pub(super) fn held(root: &Path, later: &mut Later) -> bool {
+        let files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
+        let folders: BTreeSet<&Path> = files
+            .iter()
+            .filter_map(|file| file.parent())
+            .filter(|folder| folder.starts_with(root))
+            .collect();
+        folders
+            .into_iter()
+            .all(|folder| later.holds_the_same_names(folder))
+            && files
+                .iter()
+                .filter(|file| may_include(file))
+                .all(|file| later.held(file))
     }
 
     pub(super) fn reach(&self, root: &Path, rel: &str) -> Reach {
@@ -429,7 +456,7 @@ pub(super) fn is_a_system_header(header: &Path) -> bool {
     static PRAGMA: LazyLock<Regex> = LazyLock::new(|| {
         compile(r"(?m)^[ \t]*#[ \t]*pragma[ \t]+(?:GCC|clang)[ \t]+system_header\b")
     });
-    let bytes = std::fs::read(header).unwrap_or_default();
+    let bytes = rasp_write::own_file(header).unwrap_or_default();
     PRAGMA.is_match(&String::from_utf8_lossy(&bytes))
 }
 
@@ -446,9 +473,7 @@ fn from_root(root: &Path, folder: &Path) -> String {
     if rel.is_empty() { ".".to_owned() } else { rel }
 }
 
-fn tree(root: &Path) -> String {
-    let mut files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
-    files.sort_unstable();
+fn tree(files: &[PathBuf]) -> String {
     let states: Vec<String> = files
         .par_iter()
         .map(|file| {
@@ -509,13 +534,12 @@ fn reached<'a>(read: &[Read<'a>], starts: impl Fn(&Path) -> bool) -> BTreeSet<&'
     seen
 }
 
-fn graph(root: &Path) -> Graph {
+fn graph(root: &Path, files: &[PathBuf]) -> Graph {
     static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
         compile(r#"(?m)^\x{FEFF}?[ \t]*#[ \t]*(?:include|import)[ \t]*(?:"([^"\n]+)"|<([^>\n]+)>)"#)
     });
-    let files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
     let mut named: HashMap<&OsStr, Vec<&PathBuf>> = HashMap::new();
-    for file in &files {
+    for file in files {
         if let Some(name) = file.file_name() {
             named.entry(name).or_default().push(file);
         }
@@ -524,7 +548,8 @@ fn graph(root: &Path) -> Graph {
         .par_iter()
         .filter(|file| may_include(file))
         .map(|source| {
-            let (Ok(bytes), Some(folder)) = (std::fs::read(source), source.parent()) else {
+            let (Some(bytes), Some(folder)) = (rasp_write::own_file(source), source.parent())
+            else {
                 return (source, BTreeSet::new(), Vec::new());
             };
             let text = utf16(&bytes).map_or_else(|| String::from_utf8_lossy(&bytes), Cow::Owned);

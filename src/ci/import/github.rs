@@ -19,17 +19,15 @@ const DEEPEST: usize = 4;
 
 pub(super) fn find(root: &Root) -> Result<Found> {
     let mut found = Found::default();
-    let mut files: Vec<String> = std::fs::read_dir(root.join(DIR)).map_or_default(|entries| {
-        entries
-            .filter_map(Result::ok)
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| {
-                Path::new(name)
-                    .extension()
-                    .is_some_and(|ext| ext == "yml" || ext == "yaml")
-            })
-            .collect()
-    });
+    let mut files: Vec<String> = rasp_write::own_folder(&root.join(DIR))
+        .into_iter()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext == "yml" || ext == "yaml")
+        })
+        .collect();
     files.sort_unstable();
     let repository = repository(root);
     let mut only_called = Vec::new();

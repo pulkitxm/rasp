@@ -57,6 +57,16 @@ fn parenthesize(condition: Node<'_>) -> String {
     }
 }
 
+fn is_tested<'a>(condition: Node<'a>, is_found: fn(Node<'a>) -> bool) -> bool {
+    let is_logical = condition.is_any(&[Kind::Begin, Kind::And, Kind::Or])
+        || (condition.is_call() && condition.is_negation_method());
+    is_found(condition)
+        || (is_logical
+            && condition
+                .child_nodes()
+                .any(|part| is_tested(part, is_found)))
+}
+
 fn correct_conditions<'a>(fix: &mut Corrector<'a>, case: Node<'a>, when: Node<'a>) {
     let conditions = when.conditions();
     let (Some(first), Some(last)) = (conditions.first(), conditions.last()) else {
@@ -90,6 +100,12 @@ impl<'a> Cop<'a> for EmptyCaseCondition {
             return;
         };
         cx.add(keyword, MSG, |fix| {
+            let is_range =
+                |part: Node<'a>| part.is_any(&[Kind::Irange, Kind::Erange, Kind::Regexp]);
+            let conditions = || whens.iter().flat_map(|when| when.conditions());
+            if cx.keeps_code() && conditions().any(|condition| is_tested(condition, is_range)) {
+                return;
+            }
             let range = keyword.join(*first);
             fix.replace(range, "if");
             keep_first_when_comments(cx, fix, range);

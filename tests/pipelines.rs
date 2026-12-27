@@ -711,6 +711,45 @@ fn init_writes_a_github_workflow() {
 }
 
 #[test]
+fn init_runs_the_github_workflow_on_pushes_to_the_branch_that_origin_calls_its_default() {
+    let dir = repo();
+    let root = dir.path();
+    git(
+        root,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/release/v1.x",
+        ],
+    );
+    let out = ok(root, &["init", "--ci", "github"]);
+    assert!(out.contains("and pushes to release/v1.x\n"), "{out}");
+    let workflow = read(root, ".github/workflows/rasp.yml");
+    assert!(
+        workflow.contains("    branches: [\"release/v1.x\"]\n"),
+        "{workflow}"
+    );
+}
+
+#[test]
+fn init_names_a_branch_with_signs_that_github_and_yaml_read() {
+    let dir = repo();
+    let root = dir.path();
+    for (branch, wanted) in [
+        ("!next\u{200b}", "\\!next\u{200b}"),
+        ("c++", "c\\+\\+"),
+        ("a#\"b", "a#\"b"),
+    ] {
+        let origin = format!("refs/remotes/origin/{branch}");
+        git(root, &["symbolic-ref", "refs/remotes/origin/HEAD", &origin]);
+        drop(ok(root, &["init", "--ci", "github", "--force"]));
+        let workflow = read(root, ".github/workflows/rasp.yml");
+        let read: Value = serde_yaml_ng::from_str(&workflow).unwrap();
+        assert_eq!(read["on"]["push"]["branches"][0], wanted, "{workflow}");
+    }
+}
+
+#[test]
 fn check_writes_junit_and_gitlab_formats() {
     let dir = repo();
     let root = dir.path();

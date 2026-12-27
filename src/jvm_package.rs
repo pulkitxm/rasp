@@ -8,9 +8,8 @@ pub(crate) fn is_jvm_package(dir: &Path) -> bool {
     let Some(source) = first_source(dir) else {
         return false;
     };
-    let Some(package) = std::fs::read(&source)
-        .ok()
-        .and_then(|bytes| declared(&String::from_utf8_lossy(&bytes)))
+    let Some(package) =
+        rasp_write::own_file(&source).and_then(|bytes| declared(&String::from_utf8_lossy(&bytes)))
     else {
         return false;
     };
@@ -32,12 +31,9 @@ fn first_source(dir: &Path) -> Option<PathBuf> {
     let mut queue = VecDeque::from([dir.to_path_buf()]);
     for _ in 0..MAX_DIRS {
         let folder = queue.pop_front()?;
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            continue;
-        };
         let mut folders = Vec::new();
         let mut sources = Vec::new();
-        for entry in entries.flatten() {
+        for entry in rasp_write::folder_if_allowed(&folder) {
             let path = entry.path();
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 folders.push(path);

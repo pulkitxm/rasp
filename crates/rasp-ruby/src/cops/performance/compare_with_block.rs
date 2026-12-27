@@ -5,6 +5,7 @@ use crate::kind::Kind;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Block],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(CompareWithBlock),
     ..CopDef::new("Performance/CompareWithBlock")
 };
@@ -51,9 +52,7 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
             "Use `{better}{instead}` instead of `{current} {{ |{first}, {second}| {first}{value} <=> {second}{value} }}`."
         ),
         |fix| {
-            if !cx.keeps_code() {
-                fix.replace(range, format!("{better}{instead}"));
-            }
+            fix.replace(range, format!("{better}{instead}"));
         },
     );
     Some(())

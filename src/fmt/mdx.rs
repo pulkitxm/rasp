@@ -10,6 +10,7 @@ use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
 use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced, module_end};
+use rasp_write::stack;
 
 use super::Left;
 use super::oxc::Language;
@@ -137,7 +138,7 @@ fn stop_thread() -> ! {
     }
 }
 
-fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) fn place_panic_hook() {
     HOOK.call_once(|| {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -145,12 +146,19 @@ fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Op
                 return previous(info);
             };
             report();
-            stop_thread();
+            if cfg!(panic = "abort") {
+                stop_thread();
+            }
         }));
     });
+}
+
+fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    place_panic_hook();
     let (sender, receiver) = channel();
+    let stack = stack::smallest_in_use().min(stack::SMALLEST);
     let spawned = std::thread::Builder::new()
-        .stack_size(super::STACK_SIZE)
+        .stack_size(stack)
         .spawn(move || {
             let failed = sender.clone();
             ON_PANIC.set(Some(Box::new(move || drop(failed.send(None)))));
@@ -158,7 +166,12 @@ fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Op
             drop(ON_PANIC.take());
             drop(sender.send(Some(done)));
         });
-    spawned.ok().and_then(|_| receiver.recv().ok().flatten())
+    let thread = spawned.ok()?;
+    let answer = receiver.recv().ok().flatten();
+    if answer.is_some() {
+        drop(thread.join());
+    }
+    answer
 }
 
 fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool {
@@ -1065,6 +1078,36 @@ impl Outline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_comes_once_its_thread_has_ended() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        struct Last(Arc<AtomicBool>);
+
+        impl Drop for Last {
+            fn drop(&mut self) {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                self.0.store(true, Ordering::Release);
+            }
+        }
+
+        thread_local! {
+            static LAST: Cell<Option<Last>> = const { Cell::new(None) };
+        }
+
+        let has_ended = Arc::new(AtomicBool::new(false));
+        let last = Last(Arc::clone(&has_ended));
+        assert_eq!(
+            contained(move || {
+                LAST.set(Some(last));
+                7
+            }),
+            Some(7)
+        );
+        assert!(has_ended.load(Ordering::Acquire));
+    }
 
     #[test]
     fn only_the_tabs_in_the_text_of_a_template_count() {

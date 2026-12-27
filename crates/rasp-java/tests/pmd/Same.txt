@@ -1,0 +1,38 @@
+4 1 4 39 UnnecessaryImport 4 Unused import 'org.apache.commons.logging.Log'
+5 1 5 46 UnnecessaryImport 4 Unused import 'org.apache.commons.logging.LogFactory'
+8 7 8 8 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+10 8 10 12 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+13 5 13 10 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+14 5 14 15 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+15 5 15 15 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+16 5 16 20 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+18 5 18 10 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+19 5 19 12 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+19 9 19 12 UselessParentheses 4 Useless parentheses around `p`.
+20 5 20 12 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+20 5 20 8 UselessParentheses 4 Useless parentheses around `p`.
+22 5 22 20 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+23 5 23 25 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+24 5 24 25 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+27 5 27 14 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+28 5 28 24 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+30 5 30 10 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+31 5 31 9 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Same': 'z' is already in scope because it is declared in an enclosing type
+32 5 32 9 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Same': 'z' is already in scope because it is declared in an enclosing type
+32 14 32 18 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Same': 'z' is already in scope because it is declared in an enclosing type
+33 5 33 15 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+36 5 36 9 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+37 5 37 30 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+37 5 37 9 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+37 19 37 23 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+38 5 38 25 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+38 5 38 9 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+41 9 41 14 AssignmentInOperand 3 Avoid assignment to b in operand
+41 9 41 14 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+44 9 44 16 AssignmentInOperand 3 Avoid assignment to p in operand
+44 9 44 16 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+44 22 44 29 ControlStatementBraces 3 This statement should have braces
+47 5 47 10 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+49 14 49 15 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+49 24 49 39 IdempotentOperations 3 Avoid idempotent operations (like assigning a variable to itself).
+51 20 51 35 UnnecessaryAnnotationValueElement 3 Avoid the use of value in annotations when its the only element

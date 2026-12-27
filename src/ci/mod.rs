@@ -91,6 +91,7 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
         Some(CiCommand::Verify(args)) => record::verify(args),
         Some(CiCommand::Post(args)) => record::send(args),
         None => {
+            rasp_write::has_space_to_work("rasp ci", 24)?;
             let (mut loaded, _turn) = in_turn(&args)?;
             let records = record::is_wanted(&loaded, args.record);
             if records {
@@ -226,11 +227,14 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs, records: bool) -> Result<
     let before = (is_of_it && (records || record::has_any(&loaded.root)))
         .then(|| record::Snapshot::take(loaded, config));
     let hooks = managed_in(&loaded.root);
+    let vigil = (records && is_whole).then(|| record::watch(loaded));
     let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
     match before {
         Some(Ok(before)) if !done.passed() => record::take_back(&before, loaded, records)?,
-        Some(before) if records && is_whole && done.passed() => {
-            record::keep(before, loaded, config, args.push)?;
+        Some(before) if done.passed() => {
+            if let Some(vigil) = vigil {
+                record::keep(before, vigil, loaded, config, args.push)?;
+            }
         }
         _ => {}
     }

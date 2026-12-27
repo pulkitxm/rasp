@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -20,8 +21,8 @@ use super::tidy_sources::{
     is_header, other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
-use super::{FileFailure, Found, run_bounded, run_tool};
-use crate::cache::{Lookup, ResultCache};
+use super::{FileFailure, Found, run_bounded, run_tool, run_tool_with};
+use crate::cache::{Later, Lookup, ResultCache};
 use crate::child::Stopped;
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -106,24 +107,27 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
         } else {
             path.parent().map(Path::to_path_buf).unwrap_or(path)
         };
-        if !dir.join(DATABASE).is_file() {
+        if !rasp_write::is_there(&dir.join(DATABASE)) {
             bail!("no compile_commands.json in {}", dir.display());
         }
         return Ok(Some(dir));
     }
-    if root.join(DATABASE).is_file() {
+    if rasp_write::is_there(&root.join(DATABASE)) {
         return Ok(Some(root.to_path_buf()));
     }
-    let mut builds: Vec<PathBuf> = std::fs::read_dir(root)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|dir| dir.join(DATABASE).is_file())
+    let mut builds: Vec<PathBuf> = rasp_write::list(root)?
+        .iter()
+        .map(std::fs::DirEntry::path)
+        .filter(|dir| rasp_write::is_there(&dir.join(DATABASE)) && !rasp_write::is_closed(dir))
         .collect();
     builds.sort();
     Ok(builds.into_iter().next())
 }
 
 const SEARCHED: usize = 500;
+
+const BREAKS_THE_LINE: &str =
+    "its path holds a line break, and the report of clang-tidy cannot be read then";
 
 pub(crate) fn missing_headers(
     root: &Path,
@@ -147,11 +151,21 @@ pub(crate) fn missing_headers(
     if files.is_empty() {
         return None;
     }
-    let files = crate::style::plural(files.len(), "file");
-    let linted = linted
+    let settings = |path: &str| Some(format!("{:?}", home(path)?.config.lint.cpp));
+    let mut together: BTreeMap<String, usize> = files
         .iter()
-        .filter(|file| is_c_family(&file.to_string_lossy()))
-        .count();
+        .filter_map(|path| Some((settings(path)?, 0)))
+        .collect();
+    for file in linted {
+        let file = crate::engine::relative(root, file);
+        if is_c_family(&file)
+            && let Some(count) = settings(&file).and_then(|all| together.get_mut(&all))
+        {
+            *count += 1;
+        }
+    }
+    let files = crate::style::plural(files.len(), "file");
+    let linted = together.into_values().max().unwrap_or_default();
     let search = if linted > SEARCHED {
         format!(
             "; rasp searches the project for them only when it lints at most {SEARCHED} C and C++ files, and this run has {}",
@@ -166,17 +180,18 @@ pub(crate) fn missing_headers(
 }
 
 fn config_folder(folder: &Path) -> Option<&Path> {
-    folder
-        .ancestors()
-        .find(|dir| dir.join(".clang-tidy").is_file() || dir.join("_clang-tidy").is_file())
+    folder.ancestors().find(|dir| {
+        rasp_write::is_there(&dir.join(".clang-tidy"))
+            || rasp_write::is_there(&dir.join("_clang-tidy"))
+    })
 }
 
 fn config_without_removed_key(folder: &Path) -> Option<String> {
     let config = folder
         .ancestors()
         .map(|dir| dir.join(".clang-tidy"))
-        .find(|config| config.is_file())?;
-    let text = std::fs::read_to_string(config).ok()?;
+        .find(|config| rasp_write::is_there(config))?;
+    let text = rasp_write::own_text(&config)?;
     let kept: String = text
         .split_inclusive('\n')
         .filter(|line| !line.starts_with("AnalyzeTemporaryDtors:"))
@@ -203,7 +218,7 @@ fn sysroot() -> Option<&'static str> {
         if !cfg!(target_os = "macos") {
             return None;
         }
-        let output = Command::new("xcrun").arg("--show-sdk-path").output().ok()?;
+        let output = crate::child::unlimited(Command::new("xcrun").arg("--show-sdk-path")).ok()?;
         let path = String::from_utf8(output.stdout).ok()?.trim().to_owned();
         (output.status.success() && !path.is_empty()).then_some(path)
     })
@@ -236,10 +251,11 @@ pub(crate) fn lint(
     let database = compile_commands(root, options)?;
     let flags = flags_file(root);
     let given = Given::read(root, files, database.as_deref(), &flags);
-    let results = if cache {
+    let since = Later::from_now();
+    let opened = if cache {
         open_cache(root, files, database.as_deref(), &(&base, &flags), &given)
     } else {
-        ResultCache::off()
+        None
     };
     let tidy = Tidy {
         root,
@@ -248,15 +264,16 @@ pub(crate) fn lint(
         given,
         flags,
         database: Database::new(database),
-        watching: results.enabled(),
+        watching: opened.is_some(),
         searching: files.len() <= SEARCHED,
         views: Utf8Views::default(),
         includers: Includers::default(),
         whole: Mutex::default(),
+        without_cuda: Mutex::default(),
     };
     let merged = Merged::default();
-    let failures = if results.enabled() {
-        lint_cached(&tidy, files, &results, &merged)?
+    let failures = if let Some((results, inputs)) = opened {
+        lint_cached(&tidy, files, (&results, &inputs, since), &merged)?
     } else {
         let mut all: Vec<(usize, &PathBuf)> = files.iter().enumerate().collect();
         all.sort_by_cached_key(|(_, file)| largest_first(file));
@@ -284,6 +301,7 @@ pub(crate) fn lint(
 }
 
 const NOT_ALONE: &str = "does not compile without the file that includes it";
+const CLOCK: &str = "SOURCE_DATE_EPOCH";
 const SDKS: [(&str, &str); 2] = [
     (WITHOUT_CUDA, "the CUDA toolkit"),
     ("cannot find ROCm device library", "ROCm"),
@@ -304,7 +322,7 @@ fn open_cache(
     database: Option<&Path>,
     settings: &(&Vec<String>, &Vec<String>),
     given: &Given,
-) -> ResultCache {
+) -> Option<(ResultCache, Inputs)> {
     let mut key = Key::new(format!(
         "{settings:?}{database:?}{DEFAULT_CHECKS}{:?}",
         sysroot()
@@ -315,7 +333,7 @@ fn open_cache(
             .ancestors(files, &[".clang-tidy", "_clang-tidy", FLAGS])
             .is_none()
     {
-        return ResultCache::off();
+        return None;
     }
     key.env(&[
         "CPATH",
@@ -324,16 +342,32 @@ fn open_cache(
         "OBJC_INCLUDE_PATH",
         "SDKROOT",
         "INCLUDE",
+        CLOCK,
     ]);
     if let Some(dir) = database {
         for above in dir.ancestors() {
             key.files([above.join(DATABASE), above.join(FLAGS)]);
         }
     }
-    key.finish("lint-clang-tidy", |_, _| false)
-        .map_or_else(ResultCache::off, |namespace| {
-            ResultCache::open(root, "lint-clang-tidy", namespace)
-        })
+    let namespace = key.finish(CACHE, |_, _| false)?;
+    let results = ResultCache::open(root, CACHE, namespace);
+    results
+        .enabled()
+        .then_some((results, Inputs { key, namespace }))
+}
+
+const CACHE: &str = "lint-clang-tidy";
+
+struct Inputs {
+    key: Key,
+    namespace: u128,
+}
+
+impl Inputs {
+    fn are_the_same(&self) -> bool {
+        self.key.has_the_same_tools()
+            && self.key.finish(CACHE, |_, _| false) == Some(self.namespace)
+    }
 }
 
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
@@ -417,6 +451,20 @@ impl Watched {
         Some(watched)
     }
 
+    fn held(&self, later: &mut Later) -> bool {
+        self.deps.iter().all(|dep| later.held(dep))
+            && self.run_in.iter().all(|folder| later.held(folder))
+            && self.bases.iter().all(|base| {
+                let mut inner = self.inner.iter().map(|inner| base.join(inner));
+                (!base.is_dir() && later.held(base) || later.holds_the_same_names(base))
+                    && inner.all(|folder| !folder.is_dir() || later.holds_the_same_names(&folder))
+                    && self
+                        .missing
+                        .iter()
+                        .all(|missing| later.held(&base.join(missing)))
+            })
+    }
+
     fn join(self, other: Self) -> Self {
         let mut all = self;
         all.deps.extend(other.deps);
@@ -472,7 +520,7 @@ struct Cached {
 fn lint_cached(
     tidy: &Tidy<'_>,
     files: &[PathBuf],
-    results: &ResultCache,
+    (results, inputs, mut later): (&ResultCache, &Inputs, Later),
     merged: &Merged,
 ) -> Result<Vec<Option<FileFailure>>> {
     let root = tidy.root;
@@ -486,7 +534,7 @@ fn lint_cached(
         } else {
             format!("{rel}:unsearched")
         };
-        match results.lookup(file, &name, |cached: &Cached| {
+        match results.lookup(file, (&name, 0), |cached: &Cached| {
             stamps.digest(&cached.watched) == cached.digest
                 && twin(file) == cached.twin
                 && tidy.has_the_same_includes(&rel, cached)
@@ -513,6 +561,8 @@ fn lint_cached(
         }
     }
     misses.sort_by_cached_key(|(_, rel, _)| largest_first(&root.join(rel)));
+    let quiet = (!misses.is_empty()).then(|| inputs.key.quiet(files));
+    let fresh = Mutex::new(Vec::new());
     let failures = bounded(misses, |(at, rel, pending)| {
         let run = tidy.check(&rel)?;
         let failure = run.file_failure(&rel);
@@ -523,8 +573,8 @@ fn lint_cached(
         let found = match (pending, run.watched) {
             (Some(pending), Some(watched)) => {
                 let cached = Cached {
-                    digest: stamps.digest(&watched),
-                    found: run.found,
+                    digest: String::new(),
+                    found: run.found.clone(),
                     watched,
                     tree: (run.includers.is_some() || run.cpp.is_some() || !run.reach.is_empty())
                         .then(|| tidy.includers.tree(root).to_owned()),
@@ -535,14 +585,32 @@ fn lint_cached(
                     twin: twin(&root.join(&rel)),
                     incomplete: run.failure,
                 };
-                results.store(pending, &cached);
-                cached.found
+                fresh.lock().unwrap_or_else(PoisonError::into_inner).push((
+                    root.join(&rel),
+                    pending,
+                    cached,
+                ));
+                run.found
             }
             _ => run.found,
         };
         merged.add(at, found);
         Ok(failure)
     })?;
+    if quiet.is_some_and(|mut quiet| quiet.held()) && inputs.are_the_same() {
+        let fresh = fresh.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let same_tree = fresh.iter().all(|(.., cached)| cached.tree.is_none())
+            || Includers::held(root, &mut later);
+        for (file, pending, mut cached) in fresh {
+            if cached.twin == twin(&file)
+                && cached.watched.held(&mut later)
+                && (cached.tree.is_none() || same_tree)
+            {
+                cached.digest = stamps.digest(&cached.watched);
+                results.store_unchanged(&file, pending, &cached);
+            }
+        }
+    }
     drop(results.save());
     known.extend(failures);
     Ok(known)
@@ -569,10 +637,12 @@ fn stamp(path: &Path) -> Option<u128> {
 fn folder_stamp(path: &Path) -> Option<u128> {
     let mut states = vec![format!("{:?}", stamp(path)?)];
     let mut names = 0_u128;
-    let links = std::fs::read_dir(path)
+    let entries = match rasp_write::list(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotADirectory => return None,
+        entries => entries.unwrap_or_default(),
+    };
+    let links = entries
         .into_iter()
-        .flatten()
-        .flatten()
         .inspect(|entry| {
             let name = entry.file_name();
             names = names.wrapping_add(XxHash3_128::oneshot(name.as_encoded_bytes()));
@@ -757,6 +827,9 @@ impl Run {
             item.severity != Severity::Error
                 || item.rule != COMPILE_ERROR && !is_doubtful(&item.rule)
         });
+        if let Some(first) = &mut self.first {
+            first.drop_errors();
+        }
     }
 
     fn reads_an_import_as_a_type_library(&self) -> bool {
@@ -807,6 +880,14 @@ impl Run {
         self.error
             .as_deref()
             .filter(|_| self.partial || self.failure.is_none())
+    }
+
+    fn doubt(&self) -> Option<String> {
+        self.found
+            .iter()
+            .filter(|_| self.failure.is_none())
+            .find(|item| item.severity == Severity::Error && is_doubtful(&item.rule))
+            .map(|item| format!("{}:{}: {}", item.path, item.line, item.message))
     }
 
     fn reads(&self) -> Result<(), &str> {
@@ -916,10 +997,22 @@ struct Tidy<'a> {
     views: Utf8Views,
     includers: Includers,
     whole: Mutex<Wholes>,
+    without_cuda: Mutex<BTreeSet<PathBuf>>,
 }
 
 impl Tidy<'_> {
+    fn place_of_cuda(&self, request: Request<'_>) -> Option<PathBuf> {
+        (request.flags == Flags::Alone && is_cuda(request.rel)).then(|| {
+            let file = self.root.join(request.config_of.unwrap_or(request.rel));
+            let folder = file.parent().and_then(config_folder);
+            folder.unwrap_or(self.root).to_path_buf()
+        })
+    }
+
     fn check(&self, rel: &str) -> Result<Run> {
+        if rel.contains(['\n', '\r']) {
+            return Ok(Run::failed(BREAKS_THE_LINE.to_owned()));
+        }
         if self.database.dir().is_none() {
             return self.read_as(rel, Flags::Alone);
         }
@@ -999,6 +1092,48 @@ impl Tidy<'_> {
     }
 
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
+        let run = self.read_in_its_language(rel, flags)?;
+        if !is_header(rel) || run.reads().is_err() || !run.found.iter().any(lacks_definition) {
+            return Ok(run);
+        }
+        self.with_definitions(run, rel, flags)
+    }
+
+    fn with_definitions(&self, mut own: Run, rel: &str, flags: Flags) -> Result<Run> {
+        let sources = self.includers.of(self.root, rel);
+        own.includers = Some(sources.clone());
+        let mut failures = 0;
+        for source in &sources {
+            let whole = self.whole(source, rel, flags)?;
+            let Some(whole) = whole.whole.get() else {
+                continue;
+            };
+            own = own.after(Consulted {
+                watched: whole.watched.clone(),
+                reach: whole.reach.clone(),
+            });
+            if whole.reads().is_err() {
+                failures += 1;
+                if failures == SOURCES_TRIED {
+                    break;
+                }
+            } else if whole.files.contains(rel) {
+                own.found.retain(|item| {
+                    !lacks_definition(item)
+                        || whole.found.iter().any(|other| {
+                            (&other.rule, &other.path, other.line)
+                                == (&item.rule, &item.path, item.line)
+                        })
+                });
+                if !own.found.iter().any(lacks_definition) {
+                    break;
+                }
+            }
+        }
+        Ok(own)
+    }
+
+    fn read_in_its_language(&self, rel: &str, flags: Flags) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
         let alone = flags == Flags::Alone;
         let path = self.root.join(rel);
@@ -1038,7 +1173,7 @@ impl Tidy<'_> {
                 }
                 own = run.after(own.consulted());
                 own.cpp = cpp;
-                return self.read_in_a_source(own, rel, flags).map(Run::or_first);
+                return self.read_with_its_error(own, rel, flags);
             }
         }
         let includers = (first_as_cpp && own.errors_only_in_cpp() > 0)
@@ -1051,7 +1186,11 @@ impl Tidy<'_> {
         let may_be_c = includers.as_ref().is_some_and(is_free_of_cpp) && is_all_seen_by_c(&path);
         own.includers = own.includers.or_else(|| includers.clone());
         if own.compile_error().is_none() && !may_be_c || own.refusal.is_some() {
-            return Ok(own.or_first());
+            return match own.doubt().filter(|_| is_header(rel)) {
+                Some(error) => self.read_in_a_source(own, rel, flags, &error),
+                None => Ok(own),
+            }
+            .map(Run::or_first);
         }
         let mut stopped = None;
         if first_as_cpp {
@@ -1114,7 +1253,7 @@ impl Tidy<'_> {
             }
         }
         let own = own.left_open(stopped.as_deref());
-        self.read_in_a_source(own, rel, flags).map(Run::or_first)
+        self.read_with_its_error(own, rel, flags)
     }
 
     fn objective(&self, request: Request<'_>) -> Option<&'static str> {
@@ -1193,11 +1332,16 @@ impl Tidy<'_> {
         Ok(run)
     }
 
-    fn read_in_a_source(&self, mut own: Run, rel: &str, flags: Flags) -> Result<Run> {
+    fn read_with_its_error(&self, own: Run, rel: &str, flags: Flags) -> Result<Run> {
+        match own.compile_error().map(str::to_owned) {
+            Some(error) => self.read_in_a_source(own, rel, flags, &error),
+            None => Ok(own),
+        }
+        .map(Run::or_first)
+    }
+
+    fn read_in_a_source(&self, mut own: Run, rel: &str, flags: Flags, error: &str) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
-        let Some(error) = own.compile_error().map(str::to_owned) else {
-            return Ok(own);
-        };
         let missing = flags == Flags::Alone && error.contains("file not found");
         let sources = if missing {
             Vec::new()
@@ -1259,6 +1403,9 @@ impl Tidy<'_> {
             return Ok(own);
         }
         if !part {
+            if stopped.is_some() {
+                own.drop_errors();
+            }
             return Ok(own.left_open(stopped.as_deref()));
         }
         own.settled = flags == Flags::Alone && stopped.is_none();
@@ -1305,7 +1452,7 @@ impl Tidy<'_> {
     }
 
     fn config_of(&self, rel: &str) -> Result<tempfile::NamedTempFile> {
-        let file = tempfile::NamedTempFile::new()?;
+        let file = crate::crash::file()?;
         let folder = self.root.join(rel).parent().map(Path::to_path_buf);
         let Some(folder) = folder.as_deref().and_then(config_folder) else {
             std::fs::write(file.path(), format!("Checks: '{DEFAULT_CHECKS}'\n"))?;
@@ -1313,7 +1460,7 @@ impl Tidy<'_> {
         };
         let mut args = vec!["--dump-config".to_owned()];
         args.extend(config_without_removed_key(folder).map(|config| format!("--config={config}")));
-        args.extend([rel.to_owned(), "--".to_owned()]);
+        args.extend([super::argument(rel), "--".to_owned()]);
         let limits = crate::child::Limits::per_file(1);
         let output = run_tool(&CLANG_TIDY, &args, None, Some(self.root), limits)?;
         std::fs::write(file.path(), &output.stdout)?;
@@ -1402,10 +1549,10 @@ impl Tidy<'_> {
                 args.push(format!("{REMOVED_ARG}={END_OF_OPTIONS}"));
             }
             args.extend(["-p".to_owned(), dir.to_string_lossy().into_owned()]);
-            args.push(rel.to_owned());
+            args.push(super::argument(rel));
             return args;
         }
-        args.extend([rel.to_owned(), "--".to_owned()]);
+        args.extend([super::argument(rel), "--".to_owned()]);
         if let Some(sdk) = sysroot() {
             args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
         }
@@ -1429,11 +1576,25 @@ impl Tidy<'_> {
         let found = request.reach.map(found_folders).transpose()?;
         let found = found.as_ref().map(tempfile::NamedTempFile::path);
         let mut unread = BTreeSet::new();
-        let mut learned = Learned::default();
+        let place = self.place_of_cuda(request);
+        let without_cuda = || {
+            self.without_cuda
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let mut learned = Learned {
+            no_cuda: place
+                .as_ref()
+                .is_some_and(|place| without_cuda().contains(place)),
+            ..Learned::default()
+        };
         loop {
-            let output = match run_tool(
+            let clock = [(CLOCK, Path::new("0"))];
+            let is_set = std::env::var_os(CLOCK).is_some();
+            let output = match run_tool_with(
                 &CLANG_TIDY,
                 &self.args(request, config, found, &learned),
+                if is_set { &[] } else { &clock },
                 None,
                 Some(self.root),
                 crate::child::Limits::per_file(1),
@@ -1460,6 +1621,7 @@ impl Tidy<'_> {
                     .any(|text| text.contains(CUDA_MISSING))
             {
                 learned.no_cuda = true;
+                without_cuda().extend(place.clone());
                 continue;
             }
             if request.flags == Flags::Listed
@@ -1532,8 +1694,8 @@ impl Tidy<'_> {
         folders: &Folders,
         learned: &Learned,
     ) -> Run {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = printed(self.root, &output.stdout);
+        let stderr = printed(self.root, &output.stderr);
         let mut found: Vec<Found> = stdout
             .lines()
             .filter_map(|line| finding(self.root, folders, line))
@@ -1578,6 +1740,8 @@ impl Tidy<'_> {
                 .or_else(|| (!only_warned()).then(|| super::reason(output)))
         } else if failed && placed.is_none() {
             unplaced().or_else(crashed)
+        } else if !failed && !is_a_report(&stdout) {
+            Some("clang-tidy printed something that is no report".to_owned())
         } else {
             None
         };
@@ -1634,6 +1798,13 @@ impl Tidy<'_> {
 const UNREAD: &str = "could not be read: ";
 
 const TOO_MANY_ERRORS: &str = "too many errors emitted";
+
+fn is_a_report(stdout: &str) -> bool {
+    let is_finding = |line: &str| {
+        line.ends_with(']') && (line.contains("warning: ") || line.contains("error: "))
+    };
+    stdout.trim().is_empty() || stdout.lines().any(is_finding)
+}
 
 fn lacks_removed_arg(stderr: &str) -> bool {
     stderr
@@ -1703,6 +1874,14 @@ const REGISTER: [&str; 2] = [
     "clang-tidy/clang-diagnostic-deprecated-register",
 ];
 
+fn lacks_definition(found: &Found) -> bool {
+    matches!(
+        &*found.rule,
+        "clang-tidy/clang-diagnostic-undefined-internal"
+            | "clang-tidy/clang-diagnostic-undefined-inline"
+    )
+}
+
 fn is_doubtful(rule: &str) -> bool {
     matches!(
         rule.strip_prefix("clang-tidy/clang-diagnostic-"),
@@ -1749,7 +1928,7 @@ fn found_folders(reach: &Reach) -> Result<tempfile::NamedTempFile> {
         .names
         .iter()
         .map(|name| quoted(&format!("--no-system-header-prefix={name}")));
-    let file = tempfile::NamedTempFile::new()?;
+    let file = crate::crash::file()?;
     std::fs::write(file.path(), folders.chain(names).collect::<String>())?;
     Ok(file)
 }
@@ -1787,6 +1966,22 @@ fn header(line: &str) -> Option<String> {
         .trim_start_matches('.')
         .strip_prefix(' ')?;
     Some(unescaped(escaped))
+}
+
+fn printed<'a>(root: &Path, text: &'a [u8]) -> Cow<'a, str> {
+    let root = root.as_os_str().as_encoded_bytes();
+    if !root.contains(&b'\n') {
+        return String::from_utf8_lossy(text);
+    }
+    let folder = [root, b"/"].concat();
+    let mut plain = Vec::with_capacity(text.len());
+    let mut from = 0;
+    for at in memchr::memmem::find_iter(text, &folder) {
+        plain.extend_from_slice(text.get(from..at).unwrap_or_default());
+        from = at + folder.len();
+    }
+    plain.extend_from_slice(text.get(from..).unwrap_or_default());
+    Cow::Owned(String::from_utf8_lossy(&plain).into_owned())
 }
 
 fn finding(root: &Path, folders: &Folders, line: &str) -> Option<Found> {
@@ -2001,6 +2196,26 @@ mod tests {
         assert_eq!(digest(&watched), before);
         std::fs::remove_file(bases[1].join("sub/Header1.h")).unwrap();
         assert_ne!(digest(&watched), before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_entered_is_not_the_build_folder() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        use super::{CppLint, DATABASE, compile_commands};
+
+        let dir = tempfile::tempdir().unwrap();
+        let [closed, build] = ["a", "b"].map(|name| dir.path().join(name));
+        for folder in [&closed, &build] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(build.join(DATABASE), "[]").unwrap();
+        let mode = std::fs::Permissions::from_mode;
+        std::fs::set_permissions(&closed, mode(0o000)).unwrap();
+        let found = compile_commands(dir.path(), &CppLint::default());
+        std::fs::set_permissions(&closed, mode(0o755)).unwrap();
+        assert_eq!(found.unwrap(), Some(build));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -49,6 +50,9 @@ fn inline_values(text: &str, from: usize) -> impl Iterator<Item = Span> {
 
 fn code_spans(text: &str, from: usize) -> Vec<Span> {
     let mut found = Vec::new();
+    if memchr::memchr(b'`', text.as_bytes()).is_none() {
+        return found;
+    }
     let mut unsure = false;
     for (start, line) in lines(text) {
         if line.trim().is_empty() {
@@ -108,10 +112,14 @@ struct Fence<'a> {
 }
 
 fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
-    text.split_inclusive('\n').scan(0, |offset, line| {
-        let start = *offset;
-        *offset += line.len();
-        Some((start, line))
+    let mut ends = memchr::memchr_iter(b'\n', text.as_bytes());
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let end = ends.next().map_or(text.len(), |at| at + 1);
+        let start = std::mem::replace(&mut from, end);
+        text.get(start..end)
+            .filter(|line| !line.is_empty())
+            .map(|line| (start, line))
     })
 }
 
@@ -414,7 +422,49 @@ const NO_PROSE: &[&str] = &[
     "`", "::", "|", "<<", ">>", "[[", "{", "$", "image:", "link:", "xref:", "\t", "\\",
 ];
 
-fn is_sentence(line: &str) -> bool {
+pub(crate) fn holds_byte(text: &str, is_wanted: impl Fn(u8) -> u8) -> bool {
+    const AT_ONCE: usize = 1024;
+    text.as_bytes()
+        .chunks(AT_ONCE)
+        .any(|part| part.iter().fold(0, |found, &byte| found | is_wanted(byte)) != 0)
+}
+
+fn may_mark(byte: u8) -> u8 {
+    u8::from(byte | 2 == b'>')
+        | u8::from((byte | 32).wrapping_sub(b'{') < 3)
+        | u8::from(byte == b'`')
+        | u8::from(byte == b':')
+        | u8::from(byte == b'$')
+        | u8::from(byte == b'\t')
+}
+
+struct Marks {
+    may_be_there: bool,
+    no_prose: Vec<&'static str>,
+    has_wide_gaps: bool,
+}
+
+impl Marks {
+    fn of(text: &str) -> Self {
+        let holds = |mark: &str| memchr::memmem::find(text.as_bytes(), mark.as_bytes()).is_some();
+        let may_be_there = holds_byte(text, may_mark);
+        Self {
+            may_be_there,
+            no_prose: NO_PROSE
+                .iter()
+                .copied()
+                .filter(|mark| may_be_there && holds(mark))
+                .collect(),
+            has_wide_gaps: holds("  "),
+        }
+    }
+
+    const fn is_plain(&self) -> bool {
+        self.no_prose.is_empty() && !self.has_wide_gaps
+    }
+}
+
+fn is_sentence(line: &str, marks: &Marks) -> bool {
     let line = line.trim();
     let is_spaced = |at: usize| {
         line.get(..at)
@@ -423,8 +473,8 @@ fn is_sentence(line: &str) -> bool {
     line.len() <= LONGEST_LINE
         && line.contains(char::is_alphanumeric)
         && !line.starts_with(['.', ':', '[', '=', '#', '+', '/', '>', '%', ';'])
-        && !NO_PROSE.iter().any(|mark| line.contains(mark))
-        && !line.match_indices("  ").any(|(at, _)| is_spaced(at))
+        && !marks.no_prose.iter().any(|mark| line.contains(mark))
+        && !(marks.has_wide_gaps && line.match_indices("  ").any(|(at, _)| is_spaced(at)))
 }
 
 pub(crate) fn text_values(text: &str) -> Vec<Span> {
@@ -438,12 +488,25 @@ pub(crate) fn text_values(text: &str) -> Vec<Span> {
             found.push((start, end));
         }
     };
-    let last_of: HashMap<&str, usize> = lines(text)
-        .map(|(start, line)| (line.trim_end(), start))
-        .filter(|(line, _)| is_delimiter(line))
-        .collect();
+    let last_of: LazyCell<HashMap<&str, usize>, _> = LazyCell::new(|| {
+        lines(text)
+            .map(|(start, line)| (line.trim_end(), start))
+            .filter(|(line, _)| is_delimiter(line))
+            .collect()
+    });
+    let marks = Marks::of(text);
+    let is_plain = marks.is_plain();
+    let goes_on = |line: &str| {
+        is_plain
+            && line.len() <= LONGEST_LINE
+            && line.starts_with(|c: char| c.is_ascii_alphanumeric())
+    };
     let has_partner = |content, end| last_of.get(content).is_some_and(|last| *last >= end);
     for (start, line) in lines(text) {
+        if block.is_some() && delimiter.is_none() && goes_on(line) {
+            is_literal = false;
+            continue;
+        }
         let end = start + line.len();
         let content = line.trim_end_matches(|c: char| c.is_whitespace() || is_invisible(c));
         if let Some(mark) = delimiter {
@@ -472,14 +535,22 @@ pub(crate) fn text_values(text: &str) -> Vec<Span> {
         }
         let (_, is_free) =
             block.get_or_insert_with(|| (start, !is_literal && !line.starts_with([' ', '\t'])));
-        *is_free &= is_sentence(line) && indent_of(line) <= depth;
+        *is_free &= is_sentence(line, &marks) && indent_of(line) <= depth;
         is_literal = content.ends_with("::");
     }
     close(&mut block, text.len());
-    with_inline_values(text, found)
+    if marks.may_be_there {
+        with_inline_values(text, found)
+    } else {
+        crate::quoting::join(&mut found);
+        found
+    }
 }
 
 fn is_delimiter(line: &str) -> bool {
+    if line.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+        return false;
+    }
     let first = line.chars().next().unwrap_or(' ');
     let is_mark = matches!(first, '-' | '.' | '+' | '/' | '*' | '_');
     (line.len() >= 4 && is_mark && line.trim_start_matches(first).is_empty())
@@ -496,7 +567,7 @@ fn is_border(line: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{markdown_values, text_values};
+    use super::{Marks, NO_PROSE, code_spans, inline_values, markdown_values, text_values};
 
     fn holds(spans: &[(usize, usize)], text: &str) -> bool {
         let at = text.find('@').unwrap();
@@ -579,5 +650,20 @@ mod tests {
         for text in ["a @ b.\n", "* a\n  b @\n", "a.  B @ c\n", "----\n\na @\n"] {
             assert!(!holds(&text_values(text), text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_text_without_the_bytes_of_a_mark_holds_no_mark_code_or_link() {
+        for mark in NO_PROSE.iter().chain(&["](", "<", "://", "["]) {
+            for before in ["", "a", &"a\n".repeat(1024)] {
+                assert!(Marks::of(&format!("{before}{mark}")).may_be_there, "{mark}");
+            }
+        }
+        let every: String = ('\0'..='\u{7f}')
+            .filter(|c| !"\t$:<>[\\]`{|}".contains(*c))
+            .collect();
+        assert!(!Marks::of(&every).may_be_there);
+        assert_eq!(code_spans(&every, 0), []);
+        assert_eq!(inline_values(&every, 0).count(), 0);
     }
 }

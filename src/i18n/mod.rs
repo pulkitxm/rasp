@@ -5,8 +5,10 @@ pub(crate) mod config;
 pub(crate) mod discover;
 pub(crate) mod extract;
 pub(crate) mod formats;
+mod locate;
 pub(crate) mod message;
 pub(crate) mod plural;
+mod splice;
 pub(crate) mod split;
 pub(crate) mod translate;
 pub(crate) mod usage;
@@ -23,7 +25,9 @@ use check::LoadedBundle;
 
 use crate::diagnostic::Severity;
 use crate::output::{self, Format};
-use crate::style::Style;
+use crate::style::{Style, visible};
+
+const ENGINE: &str = "the i18n check";
 
 pub(crate) use check::rule_summary;
 
@@ -232,6 +236,9 @@ pub(crate) fn context(config_path: Option<&Path>) -> Result<Context> {
 }
 
 pub(crate) fn command(command: I18nCommand) -> Result<ExitCode> {
+    rasp_write::has_space_to_work("rasp i18n", 96)?;
+    rasp_write::expect(rasp_write::Work::Lint);
+    rasp_write::start_workers(None)?;
     match command {
         I18nCommand::Check(args) => run_check(&args),
         I18nCommand::Extract(args) => run_extract(&args),
@@ -283,6 +290,11 @@ pub(crate) fn pick_locales(
     Ok(())
 }
 
+fn shown(root: &Path, path: &Path) -> String {
+    let below = path.strip_prefix(root).unwrap_or(path);
+    visible(&discover::normalize(below)).into_owned()
+}
+
 fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
     pick_locales(&ctx.root, &mut ctx.config, &args.locales)?;
@@ -293,7 +305,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         writeln!(
             rasp_write::stderr().lock(),
             "warning: found no file for {} of [i18n] locales, so nothing was checked there{}",
-            crate::style::visible(&unread.join(", ")),
+            visible(&unread.join(", ")),
             if ctx.config.i18n.source.is_none() {
                 "; set source when one of them is the language of the default files"
             } else {
@@ -316,7 +328,8 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     }
     report.outcome.failed = crate::skipped::failures("i18n");
     for failure in &report.outcome.failed {
-        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+        let message = crate::style::visible_but_colored(&failure.message);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
     if args.quiet {
         output::render_quiet(
@@ -552,20 +565,24 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     if !args.json {
         crate::footer::say(format!(
             "Found {}",
-            crate::style::plural(plan.findings.len(), "hardcoded string")
+            crate::style::plural(plan.findings.len() + plan.by_hand.len(), "hardcoded string")
         ));
     }
     if args.json {
         serde_json::to_writer_pretty(
             &mut out,
-            &serde_json::json!({ "findings": plan.findings, "skipped": plan.skipped, "new_keys": plan.additions.len(), "written": args.write }),
+            &serde_json::json!({ "findings": plan.findings, "skipped": plan.by_hand.iter().chain(&plan.unread).collect::<Vec<_>>(), "new_keys": plan.additions.len(), "written": args.write }),
         )?;
         writeln!(out)?;
     } else {
         let mut last = "";
         for finding in &plan.findings {
             if finding.path != last {
-                writeln!(out, "{}", style.underline(&style.bold(&finding.path)))?;
+                writeln!(
+                    out,
+                    "{}",
+                    style.underline(&style.bold(&visible(&finding.path)))
+                )?;
                 last = &finding.path;
             }
             let position = format!("{}:{}", finding.line, finding.column);
@@ -577,9 +594,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 out,
                 "  {:>8}  {what}\"{}\"  {} {}{}",
                 style.dim(&position),
-                finding.text,
+                visible(&finding.text),
                 style.dim("->"),
-                finding.key,
+                visible(&finding.key),
                 if finding.reused {
                     style.dim(" (existing key)")
                 } else {
@@ -587,7 +604,13 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 }
             )?;
         }
-        for note in &plan.skipped {
+    }
+    let has_notes = !plan.by_hand.is_empty() || !plan.unread.is_empty();
+    for note in plan.by_hand.iter().chain(&plan.unread) {
+        let note = visible(note);
+        if args.json {
+            writeln!(rasp_write::stderr(), "! skipped {note}")?;
+        } else {
             writeln!(out, "{} skipped {note}", style.yellow("!"))?;
         }
     }
@@ -607,11 +630,11 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 style.green("✓"),
                 crate::style::plural(files, "file"),
                 crate::style::plural(plan.additions.len(), "key"),
-                discover::normalize(path.strip_prefix(&ctx.root).unwrap_or(&path))
+                shown(&ctx.root, &path)
             )?;
         }
     } else if !args.json && !plan.has_left {
-        if plan.findings.is_empty() && plan.skipped.is_empty() && unread.is_empty() {
+        if plan.findings.is_empty() && !has_notes && unread.is_empty() {
             writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
         } else if !plan.findings.is_empty() {
             writeln!(
@@ -623,8 +646,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    let is_clean = plan.findings.is_empty() && plan.skipped.is_empty();
-    Ok(if is_judged && !unread.is_empty() {
+    let is_clean = plan.findings.is_empty() && plan.by_hand.is_empty();
+    let is_unread = !plan.unread.is_empty() || is_judged && !unread.is_empty();
+    Ok(if args.check && is_unread {
         ExitCode::from(2)
     } else if is_judged && !is_clean {
         ExitCode::from(1)
@@ -741,13 +765,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
             }
         };
         let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir)?;
-        writeln!(
-            out,
-            "{}",
-            style.bold(&discover::normalize(
-                target.strip_prefix(&ctx.root).unwrap_or(target)
-            ))
-        )?;
+        writeln!(out, "{}", style.bold(&shown(&ctx.root, target)))?;
         for path in plan.outputs.keys() {
             let file = discover::normalize(path.strip_prefix(&plan.dir).unwrap_or(path));
             let name = file.strip_suffix(".json").unwrap_or(&file);
@@ -755,7 +773,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
             writeln!(
                 out,
                 "  {}  {}",
-                discover::normalize(path.strip_prefix(&ctx.root).unwrap_or(path)),
+                shown(&ctx.root, path),
                 style.dim(&crate::style::plural(count, "key"))
             )?;
         }
@@ -822,7 +840,7 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
             out,
             "{} merged into {}",
             Style::stdout().green("✓"),
-            discover::normalize(out_path.strip_prefix(&ctx.root).unwrap_or(&out_path))
+            shown(&ctx.root, &out_path)
         )?;
     }
     Ok(ExitCode::SUCCESS)
@@ -1112,9 +1130,9 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                 out,
                 "  {} {} {}  {}",
                 style.red("rejected"),
-                r.locale,
-                r.key,
-                style.dim(&r.reason)
+                visible(&r.locale),
+                visible(&r.key),
+                style.dim(&visible(&r.reason))
             )?;
         }
         for r in &total.skipped {
@@ -1122,9 +1140,9 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                 out,
                 "  {} {} {}  {}",
                 style.yellow("skipped "),
-                r.locale,
-                r.key,
-                style.dim(&r.reason)
+                visible(&r.locale),
+                visible(&r.key),
+                style.dim(&visible(&r.reason))
             )?;
         }
         let verb = if args.dry_run { "validated" } else { "wrote" };

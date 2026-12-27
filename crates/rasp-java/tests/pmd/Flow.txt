@@ -1,0 +1,85 @@
+15 13 15 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+31 13 31 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+34 13 34 20 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+40 9 40 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+45 13 45 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+57 13 57 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+63 13 63 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+77 13 77 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+95 17 95 23 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+97 25 97 32 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+99 17 99 23 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+101 25 101 32 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+103 17 103 23 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+108 25 108 32 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+110 17 110 23 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+111 30 111 32 UnusedLocalVariable 3 Avoid unused local variables such as 'j3'.
+112 25 112 32 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+114 17 114 23 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+115 21 121 22 NonCaseLabelInSwitch 3 A non-case label was present in a switch statement or expression
+122 17 122 23 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+123 21 126 22 NonCaseLabelInSwitch 3 A non-case label was present in a switch statement or expression
+123 21 126 22 UnusedLabel 3 Avoid unused labels such as 'label2'.
+153 13 153 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+159 13 159 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+163 21 163 28 ReturnFromFinallyBlock 3 Avoid returning from a finally block
+170 36 170 38 UnusedLocalVariable 3 Avoid unused local variables such as 'h4'.
+186 13 186 20 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+200 17 200 23 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+204 13 204 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+211 13 211 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+226 26 226 28 UnusedLocalVariable 3 Avoid unused local variables such as 'r5'.
+227 21 227 28 UnnecessaryReturn 3 Unnecessary return statement
+229 13 229 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+232 25 232 32 UnnecessaryReturn 3 Unnecessary return statement
+235 13 235 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+237 13 237 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+238 21 238 23 UnusedLocalVariable 3 Avoid unused local variables such as 'c5'.
+243 21 243 28 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+246 13 246 20 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+251 9 251 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+254 13 254 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+266 13 266 19 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+272 9 272 21 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+276 9 276 47 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+280 18 280 20 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'd7'.
+281 9 281 19 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+289 9 289 19 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+318 17 318 28 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+331 13 331 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+340 20 340 35 AssignmentInOperand 3 Avoid assignment to d14 in operand
+341 13 341 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+348 20 348 35 AssignmentInOperand 3 Avoid assignment to d15 in operand
+349 13 349 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+356 27 356 42 AssignmentInOperand 3 Avoid assignment to d16 in operand
+357 13 357 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+359 13 359 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+365 21 365 36 AssignmentInOperand 3 Avoid assignment to d17 in operand
+366 13 366 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+368 13 368 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+374 21 374 36 AssignmentInOperand 3 Avoid assignment to d18 in operand
+375 13 375 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+377 13 377 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+383 21 383 36 AssignmentInOperand 3 Avoid assignment to d19 in operand
+384 13 384 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+386 22 386 37 AssignmentInOperand 3 Avoid assignment to d19 in operand
+387 13 387 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+389 9 389 20 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+393 28 393 31 UnusedLocalVariable 3 Avoid unused local variables such as 'd20'.
+394 9 394 27 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+394 16 394 26 AssignmentInOperand 3 Avoid assignment to d20 in operand
+398 9 404 11 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+408 9 413 11 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+417 51 417 54 UnusedLocalVariable 3 Avoid unused local variables such as 's23'.
+432 9 432 20 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+448 9 448 20 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+453 16 453 33 AssignmentInOperand 3 Avoid assignment to d26 in operand
+454 9 454 20 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+461 17 461 28 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+472 17 472 28 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+488 9 488 20 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+492 9 492 21 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+502 17 502 28 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+506 9 506 20 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+514 13 514 20 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+525 13 525 24 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.

@@ -196,14 +196,14 @@ impl Tree {
         };
         folder.listed = true;
         let real = folder.real.clone();
-        let entries = match std::fs::read_dir(&real) {
+        let entries = match rasp_write::list(&real) {
             Ok(entries) => entries,
             Err(error) => {
                 folder.is_closed = error.kind() != std::io::ErrorKind::NotFound;
                 return;
             }
         };
-        for entry in entries.flatten() {
+        for entry in entries {
             let name = entry.file_name();
             let (Some(name), Ok(kind)) = (name.to_str(), entry.file_type()) else {
                 continue;

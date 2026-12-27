@@ -54,11 +54,19 @@ pub(crate) fn run(opts: FilesArgs) -> std::process::ExitCode {
             ExitCode::GeneralError
         }
     };
-    if !quiet && !matches!(code, ExitCode::GeneralError) {
+    if !quiet && !matches!(code, ExitCode::GeneralError | ExitCode::Refused) {
         let found = walk::FOUND.load(std::sync::atomic::Ordering::Relaxed);
         crate::footer::say_beside_data(format!("Found {}", crate::style::plural(found, "file")));
     }
     code.into()
+}
+
+fn threads_that_fit(most: usize) -> usize {
+    let stacks = rasp_write::Stacks {
+        own: 2 << 20,
+        beside: 2 << 20,
+    };
+    rasp_write::threads_that_fit(most, stacks).unwrap_or(1)
 }
 
 fn search(mut opts: FilesArgs) -> Result<ExitCode> {
@@ -240,7 +248,7 @@ fn construct_config(mut opts: FilesArgs) -> Result<Config> {
         max_depth: opts.max_depth(),
         min_depth: opts.min_depth(),
         prune: opts.prune,
-        threads: opts.threads().get(),
+        threads: threads_that_fit(opts.threads().get()),
         max_buffer_time: opts.max_buffer_time,
         ls_colors,
         hyperlink,

@@ -215,7 +215,7 @@ fn a_named_file_without_a_formatter_is_never_passed_over_in_silence() {
 }
 
 #[test]
-fn a_language_without_its_runtime_is_named_and_fails_the_check() {
+fn a_language_without_its_runtime_is_checked_all_the_same() {
     let project = Project::new(&[("b.kt", b"val a=1\n"), ("c.dart", b"var a=1;\n")]);
     let ran = ran(&project
         .command(&["fmt", "--check"])
@@ -227,13 +227,13 @@ fn a_language_without_its_runtime_is_named_and_fails_the_check() {
         .output()
         .unwrap());
     for said in [
-        "failed b.kt  ktlint needs Java, which is not installed",
+        "would reformat b.kt",
         "would reformat c.dart",
-        "1 file needs formatting, 1 file could not be formatted because Java is not installed",
+        "2 files need formatting",
     ] {
         assert!(ran.stdout.contains(said), "{said}: {}", ran.both());
     }
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(ran.code, Some(1), "{}", ran.both());
 }
 
 #[test]
@@ -736,6 +736,65 @@ mod closed {
             open(&project.root().join(name));
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_closed_folder_is_named_by_the_schema_check_and_the_audit_of_a_folder() {
+        let project = Project::new(&[
+            ("package.json", b"{ \"workspaces\": [\"*\"] }\n"),
+            ("schema.json", b"{}\n"),
+            ("a.json", b"{ \"$schema\": \"./schema.json\" }\n"),
+            (
+                "index.html",
+                b"<!doctype html><html lang=\"en\"><title>a</title>\n",
+            ),
+            ("shut/b.json", b"{ \"$schema\": \"../gone.json\" }\n"),
+        ]);
+        let folder = project.root().join("shut");
+        if !close(&folder) {
+            return;
+        }
+        let validate = project.rasp(&["schema", "validate"]);
+        let audit = project.rasp(&["audit", "web", "--static-only", "."]);
+        let workspaces = project.rasp(&["workspaces"]);
+        open(&folder);
+        for ran in [validate, audit] {
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            assert!(ran.stderr.contains("shut"), "{}", ran.both());
+        }
+        assert_eq!(workspaces.code, Some(0), "{}", workspaces.both());
+    }
+
+    #[test]
+    fn translations_are_not_merged_while_one_of_their_folders_is_closed() {
+        let project = Project::new(&[
+            ("words/a.json", b"{ \"a\": \"A\" }\n"),
+            ("words/shut/b.json", b"{ \"b\": \"B\" }\n"),
+        ]);
+        let folder = project.root().join("words/shut");
+        if !close(&folder) {
+            return;
+        }
+        let merge = project.rasp(&["i18n", "merge", "words"]);
+        open(&folder);
+        assert_eq!(merge.code, Some(2), "{}", merge.both());
+        assert!(merge.stderr.contains("shut"), "{}", merge.both());
+        assert!(!project.root().join("words.json").exists());
+    }
+
+    #[test]
+    fn translations_are_merged_below_a_list_with_a_line_that_is_no_pattern() {
+        let project = Project::new(&[
+            (".gitignore", b"[z-a]\nold.json\n"),
+            ("words/.gitignore", b"{a\n"),
+            ("words/a.json", b"{ \"a\": \"A\" }\n"),
+            ("words/old.json", b"{ \"b\": \"B\" }\n"),
+        ]);
+        let merge = project.rasp(&["i18n", "merge", "words"]);
+        assert_eq!(merge.code, Some(0), "{}", merge.both());
+        let merged = std::fs::read_to_string(project.root().join("words.json")).unwrap();
+        assert!(merged.contains("\"A\""), "{merged}");
+        assert!(!merged.contains("\"B\""), "{merged}");
     }
 
     #[test]

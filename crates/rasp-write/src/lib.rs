@@ -1,4 +1,5 @@
 mod address_space;
+mod filled;
 mod free;
 mod held;
 mod inside;
@@ -6,6 +7,7 @@ mod leftover;
 mod linked;
 mod names;
 mod output;
+mod own;
 mod pause;
 mod preview;
 mod room;
@@ -13,6 +15,7 @@ mod spare;
 mod swap;
 mod tally;
 mod turns;
+mod unread;
 mod workers;
 mod writers;
 
@@ -30,13 +33,24 @@ use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::time::Duration;
+use std::sync::{
+    Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError,
+};
+use std::time::{Duration, Instant};
 
 use tempfile::{NamedTempFile, TempPath};
 
-pub use crate::address_space::{claim_stack, has_space_for};
-pub use crate::free::{once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_walk};
+pub mod stack;
+
+pub use crate::address_space::{
+    Stacks, Work, all_threads_fit, claim_stack, expect, has_space_for, has_space_for_a_file,
+    has_space_to_read, has_space_to_work, is_lack_of_space, is_short_of_space, take_lack_of_space,
+    threads_that_fit,
+};
+pub use crate::filled::{is_explained, kept_its_names, take_away};
+pub use crate::free::{
+    once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_text, refusal_in_walk,
+};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::inside::{
     note_followed, refuse_outside, refuse_to_read_outside, stay_in_the_project,
@@ -45,19 +59,25 @@ pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
 pub use crate::names::{
     Fix, disputes, is_linked, names_of_linked, refuse, update_all, update_linked,
-    update_unless_linked,
+    update_unless_linked, update_unless_linked_and,
 };
 pub use crate::output::{Output, stderr, stdout};
+pub use crate::own::{Taken, changing, create_folders, note_own_changes, note_taken};
 use crate::pause::Point;
+pub use crate::pause::pause_at;
 use crate::platform::Seen;
 pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 use crate::room::Rooms;
-pub use crate::spare::can_start;
+pub use crate::spare::{both, can_start, is_refused};
 use crate::swap::{CHANGED, Swap, Swapped};
-pub use crate::tally::{Tally, note_fixed, take_fixed};
+pub use crate::tally::{Tally, fixed_so_far, note_fixed, take_fixed};
 use crate::turns::Turn;
 pub use crate::turns::updated_files;
-pub use crate::workers::start_workers;
+pub use crate::unread::{
+    folder_if_allowed, is_absent, is_closed, is_there, list, may_exist, name, named, on_unread,
+    own_file, own_folder, own_text, own_utf8,
+};
+pub use crate::workers::{has_workers, other_threads_have_workers, start_workers};
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 
 pub const HELD: &str = "another program is still writing it, so it was left alone";
@@ -144,6 +164,14 @@ fn resolve(path: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
+fn wait_for_a_replacement(path: &Path) {
+    if let Some(name) = path.file_name()
+        && let Ok(folder) = std::fs::canonicalize(parent(path))
+    {
+        drop(Turn::take(folder.join(name)));
+    }
+}
+
 fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
     if is_fix && !std::fs::symlink_metadata(target)?.is_file() {
         return Err(io::Error::other(CHANGED));
@@ -191,8 +219,43 @@ enum Put {
     Left,
 }
 
+pub fn block_within(patience: Duration) -> Option<RwLockWriteGuard<'static, ()>> {
+    let blocked = lock_within(&WRITING, patience)?;
+    room::abandon();
+    Some(blocked)
+}
+
+pub fn lock_within(lock: &RwLock<()>, patience: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
+    let asked = Instant::now();
+    loop {
+        match lock.try_write() {
+            Ok(locked) => return Some(locked),
+            Err(TryLockError::Poisoned(locked)) => return Some(locked.into_inner()),
+            Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
+pub fn undivided<T>(work: impl FnOnce() -> T) -> T {
+    let _writing = writing();
+    work()
+}
+
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    put(&Rooms::default(), path, None, contents.as_ref(), EVERY_NAME).map(drop)
+    replace_and(path, contents, || {})
+}
+
+pub fn replace_and(
+    path: &Path,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
+    undivided(|| {
+        _ = put_now(&Rooms::default(), path, None, contents.as_ref(), EVERY_NAME)?;
+        written();
+        Ok(())
+    })
 }
 
 pub fn put_while_blocked(
@@ -216,10 +279,22 @@ pub fn put_while_blocked(
 pub fn replace_without_gap(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     held::leave_disk()?;
     create(path, contents.as_ref(), |mut staged, path| {
-        platform::patient(|| std::fs::rename(&staged, path))?;
+        platform::patient(|| changing(&[&staged, path], || std::fs::rename(&staged, path)))?;
         staged.disable_cleanup(true);
         Ok(())
     })
+}
+
+pub fn update_while_blocked(
+    _blocked: &RwLockWriteGuard<'static, ()>,
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+) -> io::Result<()> {
+    let read = Some(read.as_ref());
+    put_now(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)
+        .map(drop)
+        .inspect_err(|_| note_unsaved(path))
 }
 
 pub fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -249,10 +324,25 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    update_and(path, read, contents, || {})
+}
+
+pub fn update_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
     let (read, contents) = (Some(read.as_ref()), contents.as_ref());
-    once_a_file_is_free(|| put(&Rooms::default(), path, read, contents, EVERY_NAME))
-        .map(drop)
-        .inspect_err(|_| note_unsaved(path))
+    let mut written = Some(written);
+    let mut update = || {
+        _ = put_now(&Rooms::default(), path, read, contents, EVERY_NAME)?;
+        if let Some(written) = written.take() {
+            written();
+        }
+        Ok(())
+    };
+    once_a_file_is_free(|| undivided(&mut update)).inspect_err(|_| note_unsaved(path))
 }
 
 static UNSAVED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -372,9 +462,13 @@ fn put_now(
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {
             return match read {
+                Some(_) if tries < TRIES => {
+                    wait_for_a_replacement(path);
+                    continue;
+                }
                 Some(_) => Err(deleted()),
                 None => create(path, contents, |staged, path| {
-                    staged.persist(path).map_err(|error| error.error)
+                    changing(&[path], || staged.persist(path)).map_err(|error| error.error)
                 })
                 .map(|()| Put::Done),
             };
@@ -579,7 +673,7 @@ fn clear(folder: &Path) {
 }
 
 pub fn discard(path: &Path) -> io::Result<()> {
-    platform::discard(path)
+    changing(&[path], || platform::discard(path))
 }
 
 pub fn forget(staged: &Path) {
@@ -623,7 +717,7 @@ fn staged_in(
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
             prepare(&mut options);
-            options.open(path)
+            changing(&[path], || options.open(path))
         })
 }
 
@@ -640,6 +734,27 @@ mod tests {
     use std::fs;
 
     use super::{copy_new, pause, put_while_blocked, replace_without_gap, wait_and_block};
+
+    #[test]
+    fn a_file_whose_name_is_missing_while_it_is_replaced_is_no_deleted_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().canonicalize().unwrap();
+        let (file, away) = (folder.join("a.txt"), folder.join("away"));
+        std::fs::write(&file, "a").unwrap();
+        let turn = crate::turns::Turn::take(file.clone());
+        std::fs::rename(&file, &away).unwrap();
+        std::thread::scope(|scope| {
+            let fix = scope.spawn(|| crate::update(&file, "a", "b"));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::fs::rename(&away, &file).unwrap();
+            drop(turn);
+            fix.join().unwrap().unwrap();
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "b");
+        std::fs::remove_file(&file).unwrap();
+        let error = crate::update(&file, "b", "c").unwrap_err();
+        assert_eq!(error.to_string(), crate::DELETED);
+    }
 
     #[test]
     fn a_text_goes_back_while_other_writes_wait_unless_someone_typed() {

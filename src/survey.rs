@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use ignore::{DirEntry, ParallelVisitorBuilder as _, WalkState};
+use rasp_grep::ignore::{
+    self as walking, DirEntry, ParallelVisitorBuilder as _, WalkBuilder, WalkState,
+};
 
 use crate::cache::{FileState, Stamp, look_into};
-use crate::{config, engine, memory, oxlint, python, tools};
+use crate::{config, engine, memory, oxlint, python};
 
 #[derive(Debug)]
 pub(crate) struct Entry {
@@ -97,6 +99,10 @@ impl python::Listing for Survey {
     fn top(&self) -> Option<&Path> {
         let fresh = |tree: &&Tree| tree.walked.elapsed() < FRESH;
         self.tree.as_ref().filter(fresh).map(|tree| &*tree.top)
+    }
+
+    fn top_at_any_age(&self) -> Option<&Path> {
+        self.tree.as_ref().map(|tree| &*tree.top)
     }
 
     fn folders(&self) -> Vec<&Path> {
@@ -226,16 +232,11 @@ struct Visitor<'a> {
     all: &'a Mutex<Walked>,
 }
 
-impl ignore::ParallelVisitor for Visitor<'_> {
-    fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
+impl walking::ParallelVisitor for Visitor<'_> {
+    fn visit(&mut self, entry: Result<DirEntry, walking::Error>) -> WalkState {
         match entry {
+            Ok(entry) if engine::is_special(&entry) => {}
             Ok(entry) => {
-                if let Some(error) = entry
-                    .error()
-                    .filter(|error| rasp_write::refusal_in_walk(error).is_some())
-                {
-                    self.walked.errors.push(error.clone());
-                }
                 let kind = entry.file_type();
                 if let Some(trail) = &mut self.walked.trail {
                     trail.follow(entry.path(), kind.is_some_and(|kind| kind.is_dir()));
@@ -258,7 +259,10 @@ impl ignore::ParallelVisitor for Visitor<'_> {
                     self.walked.named_dirs.push(found);
                 }
             }
-            Err(error) => self.walked.errors.push(error),
+            Err(error) => {
+                let error = crate::skipped::of_our_walk(error);
+                self.walked.errors.push(error);
+            }
         }
         WalkState::Continue
     }
@@ -282,8 +286,8 @@ struct Visitors<'a> {
     followed: bool,
 }
 
-impl<'a> ignore::ParallelVisitorBuilder<'a> for Visitors<'a> {
-    fn build(&mut self) -> Box<dyn ignore::ParallelVisitor + 'a> {
+impl<'a> walking::ParallelVisitorBuilder<'a> for Visitors<'a> {
+    fn build(&mut self) -> Box<dyn walking::ParallelVisitor + 'a> {
         Box::new(Visitor {
             walked: Walked::new(self.followed),
             all: self.all,
@@ -292,6 +296,57 @@ impl<'a> ignore::ParallelVisitorBuilder<'a> for Visitors<'a> {
 }
 
 const MOST_WALKERS: usize = 12;
+
+pub(crate) fn files_below(
+    walk: &WalkBuilder,
+    is_wanted: impl Fn(&DirEntry) -> bool + Sync,
+) -> Vec<PathBuf> {
+    let is_wanted =
+        |entry: &DirEntry| entry.file_type().is_some_and(|kind| !kind.is_dir()) && is_wanted(entry);
+    at_once(walk, &is_wanted).unwrap_or_else(|| {
+        let found = crate::skipped::walked(walk).into_iter();
+        found.filter(is_wanted).map(DirEntry::into_path).collect()
+    })
+}
+
+pub(crate) fn can_walk_at_once() -> bool {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    rasp_write::can_start(cores.min(MOST_WALKERS)).is_ok()
+}
+
+fn at_once(
+    walk: &WalkBuilder,
+    is_wanted: &(impl Fn(&DirEntry) -> bool + Sync),
+) -> Option<Vec<PathBuf>> {
+    if !can_walk_at_once() {
+        return None;
+    }
+    let (found, files) = crossbeam_channel::unbounded();
+    let (failed, errors) = crossbeam_channel::unbounded();
+    walk.build_parallel().run(|| {
+        Box::new(|entry| {
+            let unread = entry.as_ref().ok().and_then(DirEntry::error);
+            if let Some(error) = unread.filter(|error| error.refusal().is_some()) {
+                drop(failed.send(error.clone()));
+            }
+            match entry {
+                Ok(entry) if is_wanted(&entry) => drop(found.send(entry.into_path())),
+                Ok(_) => {}
+                Err(error) => drop(failed.send(error)),
+            }
+            WalkState::Continue
+        })
+    });
+    drop((found, failed));
+    let errors: Vec<walking::Error> = errors.into_iter().collect();
+    if errors.iter().any(|error| error.refusal().is_some()) {
+        return None;
+    }
+    for error in errors {
+        crate::skipped::walk_error(&crate::skipped::of_our_walk(error));
+    }
+    Some(files.into_iter().collect())
+}
 
 fn expected(dirs: &[PathBuf]) -> usize {
     let [dir] = dirs else {
@@ -336,7 +391,11 @@ fn walk_with(
 ) -> (Walked, LeftOut) {
     let all = Mutex::new(Walked::new(followed));
     let skipped = Arc::new(Mutex::new(LeftOut::default()));
-    if let Some(mut builder) = tools::walk_builder(dirs) {
+    if let Some((first, rest)) = dirs.split_first() {
+        let mut builder = WalkBuilder::new(first);
+        for dir in rest {
+            _ = builder.add(dir);
+        }
         let left_out = Arc::clone(&skipped);
         _ = builder
             .threads(threads)
@@ -397,7 +456,7 @@ impl Survey {
         let (named, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
             targets.iter().cloned().partition(|target| target.is_file());
         let wider = matches!(follow, Follow::PastGlobalIgnores)
-            && !ignore::gitignore::Gitignore::global().0.is_empty();
+            && !walking::gitignore::Gitignore::global().0.is_empty();
         let followed = !matches!(follow, Follow::Nothing);
         let (mut seen, mut left_out) = walk(&dirs, vendored, followed && !wider, true);
         let has_kept_texts = set_aside_kept_texts(&mut seen.files);
@@ -620,8 +679,10 @@ mod tests {
         assert_eq!(survey.top(), Some(root));
         std::thread::sleep(2 * FRESH);
         assert_eq!(survey.top(), None);
+        assert_eq!(survey.top_at_any_age(), Some(root));
         let file = Survey::take(&[root.join("a/b.py")], false, Follow::Nothing);
         assert_eq!(file.top(), None);
+        assert_eq!(file.top_at_any_age(), None);
     }
 
     #[cfg(all(feature = "python", feature = "js"))]

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -476,6 +477,14 @@ pub(crate) fn quote(value: &str) -> String {
     }
 }
 
+fn never_an_option(name: &Path) -> Cow<'_, Path> {
+    if name.as_os_str().as_encoded_bytes().starts_with(b"-") {
+        Path::new(".").join(name).into()
+    } else {
+        name.into()
+    }
+}
+
 #[cfg(unix)]
 fn quote_name(name: &Path) -> String {
     use std::os::unix::ffi::OsStrExt as _;
@@ -720,7 +729,10 @@ fn plan(
         if files.is_empty() && !command.always_run {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
-        let names = files.iter().map(|(_, name)| quote_name(name)).collect();
+        let names = files
+            .iter()
+            .map(|(_, name)| quote_name(&never_an_option(name)))
+            .collect();
         drop(lists_of_files.insert(placeholder, names));
         chosen.extend(files);
     }
@@ -840,6 +852,7 @@ fn spawn(
         .current_dir(&prepared.dir)
         .env("RASP_HOOK", ctx.hook)
         .env_remove(NO_REFS);
+    crate::child::let_it_reserve_space(&mut command);
     if ctx.has_no_refs {
         _ = command.env(NO_REFS, "1");
     }
@@ -875,7 +888,8 @@ fn spawn(
     })?;
     crate::process_tree::spare_the_started();
     if let (Some(data), Some(mut pipe)) = (ctx.stdin.clone(), child.take_stdin()) {
-        drop(std::thread::spawn(move || drop(pipe.write_all(&data))));
+        let write = move || drop(pipe.write_all(&data));
+        drop(crate::child::beside(&mut child, write)?);
     }
     Ok(child)
 }
@@ -941,7 +955,12 @@ fn run_sequential(
 
 fn announce(style: Style, label: &str) -> Result<()> {
     let mut err = std::io::stderr().lock();
-    writeln!(err, "{} {}", style.cyan(">"), style.bold(label))?;
+    writeln!(
+        err,
+        "{} {}",
+        style.cyan(">"),
+        style.bold(&style::visible(label))
+    )?;
     Ok(())
 }
 
@@ -957,8 +976,11 @@ struct Running {
     failure: Option<ExitStatus>,
 }
 
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
+fn drain<R: Read + Send + 'static>(
+    child: &mut ProcessTree,
+    pipe: Option<R>,
+) -> std::io::Result<std::thread::JoinHandle<Vec<u8>>> {
+    crate::child::beside(child, move || {
         let mut buffer = Vec::new();
         if let Some(mut pipe) = pipe {
             drop(pipe.read_to_end(&mut buffer));
@@ -980,7 +1002,14 @@ fn run_parallel(
             Plan::Skip(reason) => Status::Skipped(reason),
             Plan::Run(mut prepared) => {
                 let mut left = std::mem::take(&mut prepared.scripts).into_iter();
-                let (child, readers) = captured(ctx, &prepared, &left.next().unwrap_or_default())?;
+                let script = left.next().unwrap_or_default();
+                let (child, readers) = match captured(ctx, &prepared, &script) {
+                    Ok(started) => started,
+                    Err(error) => {
+                        end_all(&mut running);
+                        return Err(error);
+                    }
+                };
                 running.push(Running {
                     index,
                     child,
@@ -1003,7 +1032,8 @@ fn run_parallel(
     let mut failed = false;
     while !running.is_empty() {
         let mut still = Vec::new();
-        for mut job in running {
+        let mut jobs = running.into_iter();
+        while let Some(mut job) = jobs.next() {
             let interrupted = is_interrupted();
             match job.child.try_wait()? {
                 None if (failed && fail_fast) || interrupted => {
@@ -1022,7 +1052,14 @@ fn run_parallel(
                     }
                     let next = job.left.next().filter(|_| !(failed && fail_fast));
                     if let Some(script) = next {
-                        let (child, readers) = captured(ctx, &job.prepared, &script)?;
+                        let (child, readers) = match captured(ctx, &job.prepared, &script) {
+                            Ok(started) => started,
+                            Err(error) => {
+                                end_all(&mut still);
+                                end_all(jobs.as_mut_slice());
+                                return Err(error);
+                            }
+                        };
                         job.child = child;
                         let before = std::mem::replace(&mut job.readers, readers);
                         job.output.extend(before.into_iter().flat_map(read_whole));
@@ -1057,8 +1094,15 @@ fn captured(
     script: &str,
 ) -> Result<(ProcessTree, [std::thread::JoinHandle<Vec<u8>>; 2])> {
     let mut child = spawn(ctx, prepared, script, true)?;
-    let readers = [drain(child.take_stdout()), drain(child.take_stderr())];
+    let (stdout, stderr) = (child.take_stdout(), child.take_stderr());
+    let readers = [drain(&mut child, stdout)?, drain(&mut child, stderr)?];
     Ok((child, readers))
+}
+
+fn end_all(jobs: &mut [Running]) {
+    for job in jobs {
+        job.child.kill();
+    }
 }
 
 fn read_whole(reader: std::thread::JoinHandle<Vec<u8>>) -> Vec<u8> {
@@ -1142,13 +1186,13 @@ impl Piped {
     }
 }
 
-fn read_stdin(hook: &str, args: &[String]) -> (Option<Vec<u8>>, bool) {
+fn read_stdin(hook: &str, args: &[String]) -> Result<(Option<Vec<u8>>, bool)> {
     if !STDIN_HOOKS.contains(&hook) {
-        return (None, false);
+        return Ok((None, false));
     }
     let by_git = !args.is_empty();
     let patience = if by_git { FIRST_BYTE } else { BY_HAND };
-    let input = piped(patience);
+    let input = piped(patience)?;
     if matches!(input, Piped::Silent) {
         drop(writeln!(
             std::io::stderr(),
@@ -1156,26 +1200,26 @@ fn read_stdin(hook: &str, args: &[String]) -> (Option<Vec<u8>>, bool) {
             patience.as_secs_f32()
         ));
     }
-    match input {
+    Ok(match input {
         Piped::Terminal => (None, false),
         Piped::Silent => (Some(Vec::new()), false),
         Piped::Data(data) => {
             let has_no_refs = by_git && data.is_empty() && hook == "pre-push";
             (Some(data), has_no_refs)
         }
-    }
+    })
 }
 
-pub(crate) fn piped(patience: Duration) -> Piped {
+pub(crate) fn piped(patience: Duration) -> Result<Piped> {
     if std::io::stdin().is_terminal() {
-        return Piped::Terminal;
+        return Ok(Piped::Terminal);
     }
     within(std::io::stdin(), patience)
 }
 
-fn within(mut input: impl Read + Send + 'static, patience: Duration) -> Piped {
+fn within(mut input: impl Read + Send + 'static, patience: Duration) -> Result<Piped> {
     let (sender, receiver) = std::sync::mpsc::channel();
-    drop(std::thread::spawn(move || {
+    let read = move || {
         let mut data = Vec::new();
         let mut first = [0];
         let read = input.read(&mut first).unwrap_or(0);
@@ -1185,11 +1229,13 @@ fn within(mut input: impl Read + Send + 'static, patience: Duration) -> Piped {
             drop(input.read_to_end(&mut data));
         }
         drop(sender.send(data));
-    }));
+    };
+    let started = std::thread::Builder::new().spawn(read);
+    drop(started.context("cannot start a thread that reads stdin")?);
     if receiver.recv_timeout(patience).is_err() {
-        return Piped::Silent;
+        return Ok(Piped::Silent);
     }
-    receiver.recv().map_or(Piped::Silent, Piped::Data)
+    Ok(receiver.recv().map_or(Piped::Silent, Piped::Data))
 }
 
 pub(crate) fn run(options: &Options) -> Result<ExitCode> {
@@ -1211,7 +1257,7 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     let Some(hook) = loaded.config.hooks.get(&options.hook) else {
         return Ok(ExitCode::SUCCESS);
     };
-    let (stdin, has_no_refs) = read_stdin(&options.hook, &options.args);
+    let (stdin, has_no_refs) = read_stdin(&options.hook, &options.args)?;
     let ctx = Context {
         top: &top,
         hook: &options.hook,
@@ -1253,15 +1299,11 @@ fn is_interrupted() -> bool {
 
 #[cfg(unix)]
 fn notice_interrupts() {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-    let ignored = crate::child::ignored_signals();
-    for signal in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
-        if ignored >> (signal - 1) & 1 == 0 {
-            drop(signal_hook::flag::register(
-                signal,
-                Arc::clone(&INTERRUPTED),
-            ));
-        }
+    for signal in crate::child::ending() {
+        drop(signal_hook::flag::register(
+            *signal,
+            Arc::clone(&INTERRUPTED),
+        ));
     }
 }
 
@@ -1380,7 +1422,8 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
     let mut err = std::io::stderr().lock();
     for outcome in outcomes {
         if !outcome.output.is_empty() {
-            writeln!(err, "{} {}", style.cyan(">"), style.bold(&outcome.label))?;
+            let label = style::visible(&outcome.label);
+            writeln!(err, "{} {}", style.cyan(">"), style.bold(&label))?;
             err.write_all(&outcome.output)?;
             if !outcome.output.ends_with(b"\n") {
                 writeln!(err)?;
@@ -1388,17 +1431,18 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
         }
     }
     for outcome in outcomes {
+        let label = style::visible(&outcome.label);
         let line = match &outcome.status {
             Status::Passed(took) => format!(
                 "  {} {} {}",
                 style.green("pass"),
-                outcome.label,
+                label,
                 style.dim(&style::duration(*took))
             ),
             Status::Failed(took, code) => format!(
                 "  {} {} {}",
                 style.red("fail"),
-                outcome.label,
+                label,
                 style.dim(&code.map_or_else(
                     || format!("killed, {}", style::duration(*took)),
                     |code| format!("exit {code}, {}", style::duration(*took)),
@@ -1407,13 +1451,13 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
             Status::Skipped(reason) => format!(
                 "  {} {} {}",
                 style.dim("skip"),
-                outcome.label,
+                label,
                 style.dim(&format!("({reason})"))
             ),
             Status::NotRun => format!(
                 "  {} {} {}",
                 style.dim("stop"),
-                outcome.label,
+                label,
                 style.dim("(not run after a failure)")
             ),
         };
@@ -1453,17 +1497,17 @@ mod tests {
     #[test]
     fn stdin_is_read_when_something_arrives_in_time() {
         let (reader, mut writer) = std::io::pipe().unwrap();
-        let silent = within(reader, Duration::from_millis(50));
+        let silent = within(reader, Duration::from_millis(50)).unwrap();
         assert!(matches!(silent, Piped::Silent), "an open pipe says nothing");
         writer.write_all(b"late").unwrap();
 
         let (reader, mut writer) = std::io::pipe().unwrap();
         writer.write_all(b"refs").unwrap();
         drop(writer);
-        let data = within(reader, Duration::from_secs(20)).data();
+        let data = within(reader, Duration::from_secs(20)).unwrap().data();
         assert_eq!(data, b"refs", "all of it");
 
-        let closed = within(std::io::empty(), Duration::from_secs(20));
+        let closed = within(std::io::empty(), Duration::from_secs(20)).unwrap();
         assert_eq!(closed.data(), b"", "a closed stdin");
     }
 

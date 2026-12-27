@@ -1,0 +1,6 @@
+<ruleset name="x"><description>x</description>
+<rule ref="category/java/errorprone.xml/CloseResource"><properties><property name="closeNotInFinally" value="true"/><property name="types" value="java.io.InputStream"/></properties></rule>
+<rule ref="category/java/errorprone.xml/WrongTestAnnotation"><properties><property name="testFrameworks" value="testNG"/></properties></rule>
+<rule ref="category/java/errorprone.xml/EmptyCatchBlock"><properties><property name="allowCommentedBlocks" value="true"/></properties></rule>
+<rule ref="category/java/errorprone.xml/CompareObjectsWithEquals"><properties><property name="typesThatCompareByReference" value="p.MyRef, a.Foo ,a.Bar"/></properties></rule>
+</ruleset>

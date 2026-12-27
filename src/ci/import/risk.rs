@@ -948,7 +948,7 @@ impl Project {
         if path.to_string_lossy().contains('$') {
             return Script::Hidden;
         }
-        match std::fs::read(&path) {
+        match rasp_write::read(&path) {
             Ok(bytes) if bytes.contains(&0) => Script::Hidden,
             Ok(bytes) => Script::Text(String::from_utf8_lossy(&bytes).into_owned()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Script::Missing,
@@ -1019,12 +1019,12 @@ impl Project {
         let entries = self
             .path(folder)
             .filter(|_| !folder.contains(['*', '?', '[']))
-            .and_then(|path| std::fs::read_dir(path).ok());
+            .map(|path| rasp_write::own_folder(&path));
         let (Ok(glob), Some(entries)) = (glob, entries) else {
             return Vec::new();
         };
         let mut found: Vec<String> = entries
-            .filter_map(Result::ok)
+            .into_iter()
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .filter(|name| glob.is_match(name) && !name.starts_with('.'))
             .map(|name| {
@@ -1490,7 +1490,10 @@ fn risk_of_merging(source: &str, target: &str, project: &Project) -> Option<&'st
     let mut folders = vec![from.clone()];
     let mut seen = 0;
     while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder).ok()?.flatten() {
+        let Ok(entries) = rasp_write::list(&folder) else {
+            return Some(TRACKED);
+        };
+        for entry in entries {
             let path = entry.path();
             seen += 1;
             if seen > MOST_FILES {

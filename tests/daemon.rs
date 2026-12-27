@@ -586,7 +586,8 @@ fn what_was_not_checked_is_named_as_in_a_cold_run() {
 #[test]
 fn a_project_moved_away_and_replaced_is_not_answered_for_the_old_one() {
     let project = Project::warmed(&["check"]);
-    let moved = project.home.path().join("moved");
+    let apart = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let moved = apart.path().join("moved");
     std::fs::create_dir_all(&moved).unwrap();
     for name in ["src", "rasp.toml", ".git"] {
         std::fs::rename(project.path(name), moved.join(name)).unwrap();
@@ -718,17 +719,18 @@ fn frozen_run_of(daemon: &str) -> Option<nix::unistd::Pid> {
 #[test]
 fn stop_does_not_wait_for_a_run_in_the_background() {
     let project = Project::new();
+    let write = |text: &str| {
+        for name in 0..40 {
+            let line = format!("export const a = \"{text}\";\n");
+            project.write(&format!("big{name}.ts"), &line.repeat(45_000));
+        }
+    };
     let mut answers = Vec::new();
     let is_stopped = (0..4).any(|round| {
-        for name in 0..40 {
-            project.write(
-                &format!("big{name}.ts"),
-                &format!("export const a = {round};\n").repeat(45_000),
-            );
-        }
+        write(&format!("before {round}"));
         project.warm_up(&["check"]);
         let daemon = project.status()["pid"].to_string();
-        drop(project.warm(&["check", "--rule", "no-comments", "--rule", "secrets"]));
+        write(&format!("after {round}"));
         let Some(run) = frozen_run_of(&daemon) else {
             answers.push("no run in the background".to_owned());
             return false;
@@ -837,8 +839,8 @@ fn a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it() {
     assert_eq!(project.status(), Value::Null);
     let left = std::fs::read_dir(project.home.path().join("rasp/daemon")).unwrap();
     assert_eq!(left.count(), 0);
-    project.warm_up(&["check"]);
     settle();
+    project.warm_up(&["check"]);
     drop(project.assert_served(&["check"], "nothing changed"));
     assert_eq!(without_threads(&["check"]), project.cold(&["check"]));
     project.write("src/one.ts", "export const one = 3;  \n");

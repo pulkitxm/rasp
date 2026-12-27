@@ -11,12 +11,13 @@ pub fn is_at_least(path: &Path, version: (u32, u32)) -> bool {
 fn declared(path: &Path) -> Option<(u32, u32)> {
     let path = std::path::absolute(path).ok()?;
     let directory = path.ancestors().skip(1).find(|directory| {
-        directory.join(VERSION_FILE).is_file() || directory.join(MANIFEST).is_file()
+        rasp_write::is_there(&directory.join(VERSION_FILE))
+            || rasp_write::is_there(&directory.join(MANIFEST))
     })?;
-    if let Ok(text) = std::fs::read_to_string(directory.join(VERSION_FILE)) {
+    if let Some(text) = rasp_write::own_utf8(&directory.join(VERSION_FILE)) {
         return parsed(text.trim_start());
     }
-    let manifest = std::fs::read_to_string(directory.join(MANIFEST)).ok()?;
+    let manifest = rasp_write::own_utf8(&directory.join(MANIFEST))?;
     let first = manifest.trim_start_matches('\u{feff}').lines().next()?;
     let comment = first.strip_prefix("//")?.trim_start();
     let value = comment.strip_prefix(TOOLS_VERSION)?;

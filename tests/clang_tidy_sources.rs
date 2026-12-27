@@ -485,3 +485,20 @@ fn a_config_that_cannot_be_read_is_named_for_a_header_read_through_a_source() {
         assert_ne!(linted.code, Some(0));
     }
 }
+
+#[test]
+fn a_message_with_the_time_of_day_is_the_same_in_every_run() {
+    let text = "#define SHOWN(x) #x\n#define TEXT(x) SHOWN(x)\n#pragma message(\"built at \" TEXT(__TIME__))\nint a;\n";
+    let (_dir, root) = project(&[("a.c", text.as_bytes())]);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "."])
+        .current_dir(&root)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("SOURCE_DATE_EPOCH")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let said = report["diagnostics"][0]["message"].as_str().unwrap();
+    assert_eq!(said, "built at \"00:00:00\"", "{report}");
+}

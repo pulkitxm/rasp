@@ -191,11 +191,10 @@ fn matching(root: &Path, pattern: &str) -> Vec<String> {
         .split('/')
         .take_while(|part| !part.contains('*'))
         .collect();
-    let walk = ignore::WalkBuilder::new(root.join(fixed.join("/")))
-        .hidden(false)
-        .sort_by_file_path(Ord::cmp)
-        .build();
-    walk.flatten()
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root.join(fixed.join("/")));
+    _ = walk.hidden(false).sort_by_file_name(Ord::cmp);
+    crate::skipped::walked(&walk)
+        .into_iter()
         .filter(|entry| entry.path().is_file())
         .filter_map(|entry| {
             let inside = entry.path().strip_prefix(root).ok()?;

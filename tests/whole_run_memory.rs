@@ -81,6 +81,7 @@ impl Place {
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", self.at("home"))
+            .env("TMPDIR", std::env::temp_dir())
             .env("RASP_CACHE_DIR", self.cache.path())
             .env("RASP_TOOLS_DIR", tools_dir())
             .env("NO_COLOR", "1");

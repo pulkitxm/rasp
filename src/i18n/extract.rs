@@ -231,9 +231,9 @@ mod jsx {
     use oxc_ast_visit::{Visit, walk};
     use oxc_parser::Parser;
     use oxc_semantic::ScopeFlags;
-    use oxc_span::{GetSpan, SourceType};
+    use oxc_span::GetSpan;
 
-    use crate::i18n::ast::{factory_call, namespace_of};
+    use crate::i18n::ast::{factory_call, namespace_of, why_too_deep};
 
     use super::{Candidate, Piece, SKIPPED_ELEMENTS, finish_run, translatable};
 
@@ -384,8 +384,19 @@ mod jsx {
         source: &str,
         function: &str,
     ) -> Vec<super::Translator> {
+        crate::deadcode::with_room(source, || translators_of(path, source, function))
+    }
+
+    fn translators_of(
+        path: &std::path::Path,
+        source: &str,
+        function: &str,
+    ) -> Vec<super::Translator> {
         let allocator = Allocator::default();
-        let source_type = SourceType::from_path(path).unwrap_or_default();
+        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        if why_too_deep(source, source_type).is_some() {
+            return Vec::new();
+        }
         let parsed = Parser::new(&allocator, source, source_type).parse();
         let mut bindings = Bindings {
             function,
@@ -402,8 +413,20 @@ mod jsx {
         attributes: &[String],
         ignore: &[regex::Regex],
     ) -> anyhow::Result<Vec<Candidate>> {
+        crate::deadcode::with_room(source, || candidates(path, source, attributes, ignore))
+    }
+
+    fn candidates(
+        path: &std::path::Path,
+        source: &str,
+        attributes: &[String],
+        ignore: &[regex::Regex],
+    ) -> anyhow::Result<Vec<Candidate>> {
         let allocator = Allocator::default();
-        let source_type = SourceType::from_path(path).unwrap_or_default();
+        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        if let Some(reason) = why_too_deep(source, source_type) {
+            anyhow::bail!("{} is {reason}", path.display());
+        }
         let parsed = Parser::new(&allocator, source, source_type).parse();
         if !parsed.diagnostics.is_empty() && parsed.program.body.is_empty() {
             anyhow::bail!("cannot parse {}", path.display());
@@ -781,7 +804,8 @@ pub(crate) struct Plan {
     pub(crate) additions: Vec<(String, Message)>,
     pub(crate) files: BTreeMap<PathBuf, Vec<usize>>,
     pub(crate) digests: BTreeMap<PathBuf, u128>,
-    pub(crate) skipped: Vec<String>,
+    pub(crate) by_hand: Vec<String>,
+    pub(crate) unread: Vec<String>,
     pub(crate) has_left: bool,
 }
 
@@ -794,35 +818,35 @@ pub(crate) struct Options<'a> {
     pub(crate) writes: bool,
 }
 
+fn read(path: &Path, rel: &str) -> Result<String> {
+    rasp_write::read_to_string(path).with_context(|| format!("cannot read {rel}"))
+}
+
 pub(crate) fn plan(
     files: &[(PathBuf, String)],
     existing: &BTreeMap<String, String>,
     options: &Options<'_>,
 ) -> Result<Plan> {
-    let mut by_text: HashMap<String, String> = existing
-        .iter()
-        .map(|(k, v)| (v.clone(), k.clone()))
-        .collect();
-    let mut taken: HashMap<String, String> = existing
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    let copies = || existing.iter().map(|(k, v)| (k.clone(), v.clone()));
+    let mut by_text: HashMap<String, String> = copies().map(|(k, v)| (v, k)).collect();
+    let mut taken: HashMap<String, String> = copies().collect();
     let mut findings = Vec::new();
     let mut additions = Vec::new();
     let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
     let mut digests = BTreeMap::new();
-    let mut skipped = Vec::new();
+    let mut by_hand = Vec::new();
+    let mut unread = Vec::new();
     let mut has_left = false;
     for (path, rel) in files {
         let Some(syntax) = syntax_of(path) else {
             continue;
         };
-        let source = std::fs::read_to_string(path).with_context(|| format!("cannot read {rel}"))?;
+        let source = read(path, rel)?;
         _ = digests.insert(path.clone(), crate::cache::content(source.as_bytes()));
         let candidates = match collect(path, &source, &options.attributes, &options.ignore) {
             Ok(c) => c,
             Err(error) if syntax == Syntax::Jsx => {
-                skipped.push(format!("{rel}: {error:#}"));
+                unread.push(format!("{rel}: {error:#}"));
                 continue;
             }
             Err(error) => return Err(error),
@@ -844,7 +868,7 @@ pub(crate) fn plan(
         for candidate in candidates {
             let namespace = match translator_at(&translators, candidate.start) {
                 Some(translator) if translator.dynamic => {
-                    skipped.push(format!(
+                    by_hand.push(format!(
                         "{rel}:{}: {function} is bound to a namespace built at runtime, so extract `{}` by hand",
                         super::formats::line_at(&source, candidate.start),
                         candidate.message
@@ -861,17 +885,14 @@ pub(crate) fn plan(
             let (key, reused) = if let Some(key) = reusable {
                 (key, true)
             } else {
-                let base = format!(
-                    "{}{}",
-                    namespace
-                        .clone()
-                        .unwrap_or_else(|| format!("{scope}{}", options.separator)),
-                    options.style.render(&words(&candidate.message))
-                );
+                let prefix = namespace
+                    .clone()
+                    .unwrap_or_else(|| format!("{scope}{}", options.separator));
+                let base = prefix + &options.style.render(&words(&candidate.message));
                 let key = match free_key(&taken, &base, options.separator, &candidate.message) {
                     Ok(key) => key,
                     Err(why) => {
-                        skipped.push(format!("{rel}:{line}: {why}"));
+                        by_hand.push(format!("{rel}:{line}: {why}"));
                         continue;
                     }
                 };
@@ -916,7 +937,8 @@ pub(crate) fn plan(
         additions,
         files: by_file,
         digests,
-        skipped,
+        by_hand,
+        unread,
         has_left,
     })
 }
@@ -976,7 +998,7 @@ fn free_key(
 pub(crate) fn rewrite(plan: &Plan, files: &[(PathBuf, String)]) -> Result<usize> {
     let mut updates = Vec::new();
     for (path, indexes) in &plan.files {
-        let read = std::fs::read_to_string(path)?;
+        let read = rasp_write::read_to_string(path)?;
         if plan.digests.get(path) != Some(&crate::cache::content(read.as_bytes())) {
             bail!(
                 "{} changed while rasp was running, so it was left alone; run rasp again",

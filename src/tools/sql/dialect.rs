@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
@@ -175,6 +175,10 @@ pub(super) struct Told {
 pub(super) struct Learned {
     chosen: Option<Choice>,
     tried: Option<Choice>,
+    #[serde(default)]
+    pub(super) unread: Vec<(Name, String)>,
+    #[serde(default)]
+    asked: bool,
 }
 
 #[derive(Default)]
@@ -186,6 +190,7 @@ struct Run {
     folders: HashMap<PathBuf, Arc<Folder>>,
     chosen: BTreeMap<PathBuf, Choice>,
     tried: BTreeMap<PathBuf, Choice>,
+    asked: HashSet<PathBuf>,
 }
 
 static RUN: LazyLock<Mutex<Run>> = LazyLock::new(Mutex::default);
@@ -266,6 +271,11 @@ pub(super) fn learned(file: &Path) -> Learned {
     Learned {
         chosen: run.chosen.get(file).cloned(),
         tried: run.tried.get(file).cloned(),
+        unread: crate::skipped::take_needed()
+            .into_iter()
+            .map(|(path, reason)| (Name::of(&path), reason))
+            .collect(),
+        asked: run.asked.contains(file),
     }
 }
 
@@ -277,6 +287,9 @@ pub(super) fn learn(file: &Path, learned: Learned) {
     }
     if let Some(choice) = learned.tried {
         drop(run.tried.insert(file.to_path_buf(), choice));
+    }
+    if learned.asked {
+        _ = run.asked.insert(file.to_path_buf());
     }
 }
 
@@ -340,6 +353,14 @@ pub(super) fn of_sqlfluff(file: &Path) -> Result<Option<Written>> {
     }
     drop(run);
     found.map_err(|problem| anyhow!(problem))
+}
+
+pub(super) fn ask_the_project(file: &Path) {
+    _ = run().asked.insert(file.to_path_buf());
+}
+
+pub(crate) fn asked_the_project(file: &Path) -> bool {
+    run().asked.contains(file)
 }
 
 pub(super) fn remember(file: &Path, choice: Choice) {
@@ -455,13 +476,9 @@ fn is_foreign(folder: &Path) -> bool {
 }
 
 fn sql_files(folder: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let mut entries: Vec<_> = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            Some((entry.path(), entry.file_type().ok()?))
-        })
+    let mut entries: Vec<_> = rasp_write::folder_if_allowed(folder)
+        .iter()
+        .filter_map(|entry| Some((entry.path(), entry.file_type().ok()?)))
         .collect();
     entries.sort_by(|(one, _), (other, _)| one.cmp(other));
     let (folders, files): (Vec<_>, Vec<_>) =
@@ -522,7 +539,11 @@ impl Project {
         let home = std::env::home_dir();
         let ends = |path: &&Path| path.parent().is_none() || Some(*path) == home.as_deref();
         let own = around.iter().position(ends).unwrap_or(around.len());
-        let names_a_project = |path: &&Path| MANIFESTS.iter().any(|name| path.join(name).is_file());
+        let names_a_project = |path: &&Path| {
+            MANIFESTS
+                .iter()
+                .any(|name| rasp_write::is_there(&path.join(name)))
+        };
         let marked = around
             .iter()
             .position(|path| path.join(".git").exists())
@@ -671,14 +692,17 @@ pub(crate) fn signs_of(given: &Path, files: &[String]) -> Option<String> {
         .into_iter()
         .flat_map(|folder| IGNORE_FILES.map(|name| project::config(&folder.join(name))))
         .collect();
-    let parents: BTreeMap<_, _> = files
-        .iter()
-        .map(|(_, file)| (file.parent(), file))
-        .collect::<BTreeMap<_, _>>()
-        .into_par_iter()
-        .map(|(parent, file)| (parent, (config::settings(file).ok(), place(file).1)))
-        .collect();
-    let signs = files.par_iter().map(|(name, file)| {
+    let parents = files.iter().map(|(_, file)| (file.parent(), file));
+    let parents: BTreeMap<_, _> = parents.collect();
+    let has_workers = rasp_write::has_workers();
+    let known =
+        |(parent, file): (_, &PathBuf)| (parent, (config::settings(file).ok(), place(file).1));
+    let parents: BTreeMap<_, _> = if has_workers {
+        parents.into_par_iter().map(known).collect()
+    } else {
+        parents.into_iter().map(known).collect()
+    };
+    let signs = |(name, file): &(&String, PathBuf)| {
         let Some((settings, project)) = parents.get(&file.parent()) else {
             return String::new();
         };
@@ -691,8 +715,12 @@ pub(crate) fn signs_of(given: &Path, files: &[String]) -> Option<String> {
         let votes: Vec<_> = votes.collect();
         let is_of_sqlc = is_postgres_of_sqlc_in(project, &file);
         format!("{name} {is_of_sqlc} {signs:?} {near:?} {votes:?}\n")
-    });
-    let signs: String = signs.collect();
+    };
+    let signs: String = if has_workers {
+        files.par_iter().map(signs).collect()
+    } else {
+        files.iter().map(signs).collect()
+    };
     let mut seen = BTreeSet::new();
     let evidence: Vec<_> = parents
         .values()

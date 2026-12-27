@@ -1,5 +1,5 @@
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 const REL: &str = "src/main/kotlin/Close.kt";
@@ -85,23 +85,13 @@ fun open() {
 }
 ";
 
-fn java() -> Option<PathBuf> {
-    let java = std::env::var_os("RASP_PARITY_JAVA").map(PathBuf::from);
-    assert!(
-        java.is_some() || std::env::var_os("CI").is_none(),
-        "RASP_PARITY_JAVA must point at Java in CI"
-    );
-    java
-}
-
-fn rasp(root: &Path, java: &Path, args: &[&str]) -> Command {
+fn rasp(root: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(args)
         .current_dir(root)
-        .env("RASP_JAVA", java)
+        .env("RASP_OFFLINE", "1")
         .env("RASP_NO_CACHE", "1")
-        .env_remove("RASP_KTLINT")
         .env_remove("GITHUB_ACTIONS");
     command
 }
@@ -118,13 +108,10 @@ fn project() -> tempfile::TempDir {
 
 #[test]
 fn a_comment_before_catch_or_finally_keeps_its_line() {
-    let Some(java) = java() else {
-        return;
-    };
     for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
         let dir = project();
         for run in 1..=2 {
-            let output = rasp(dir.path(), &java, args).output().unwrap();
+            let output = rasp(dir.path(), args).output().unwrap();
             let read = |rel: &str| std::fs::read_to_string(dir.path().join(rel)).unwrap();
             let shown = String::from_utf8_lossy(&output.stderr);
             assert_eq!(read(REL), FORMATTED, "run {run} of {args:?}: {shown}");
@@ -135,11 +122,8 @@ fn a_comment_before_catch_or_finally_keeps_its_line() {
 
 #[test]
 fn stdin_keeps_the_line_of_a_comment_before_catch_or_finally() {
-    let Some(java) = java() else {
-        return;
-    };
     let dir = project();
-    let mut child = rasp(dir.path(), &java, &["fmt", "--stdin-filepath", REL])
+    let mut child = rasp(dir.path(), &["fmt", "--stdin-filepath", REL])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

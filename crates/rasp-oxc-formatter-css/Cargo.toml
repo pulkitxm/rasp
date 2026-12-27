@@ -25,7 +25,7 @@ oxc_formatter_core = { package = "rasp-oxc-formatter-core", version = "=0.1.6", 
 oxc_span = { version = "=0.163.0" }
 phf = { version = "0.14.0", features = ["macros"] }
 smallvec = { version = "1.15.2", features = ["serde", "union"] }
-oxc-css-parser = { version = "0.0.29" }
+oxc-css-parser = { package = "rasp-oxc-css-parser", version = "=0.1.6", path = "../rasp-oxc-css-parser" }
 
 [lints.rust]
 absolute_paths_not_starting_with_crate = "warn"

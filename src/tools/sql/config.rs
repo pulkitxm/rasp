@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::str::FromStr as _;
 
@@ -49,9 +50,13 @@ const MISFIRES: &[Misfire] = &[
 ];
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
-    let mut settings = ConfigLoader
-        .try_load_config_up_to_path(dunce::simplified(path), None, false)
-        .map_err(|error| anyhow!("{}", error.value))?;
+    let loaded = rasp_write::once_a_file_is_free(|| {
+        let loaded = ConfigLoader.try_load_config_up_to_path(dunce::simplified(path), None, false);
+        let refused = loaded.as_ref().err();
+        let refused = refused.and_then(|error| rasp_write::refusal_in_text(&error.value));
+        refused.map_or(Ok(loaded), Err)
+    })?;
+    let mut settings = loaded.map_err(|error| anyhow!("{}", error.value))?;
     check(&settings)?;
     if !sets_dialect(&settings) {
         let configured = dialect::configured(path)?;
@@ -79,6 +84,37 @@ pub(super) fn sorted(settings: &Settings) -> BTreeMap<&str, String> {
     settings
         .map(|(key, value)| (key.as_str(), written(value)))
         .collect()
+}
+
+pub(crate) fn digest(settings: &Settings) -> u128 {
+    let mut text = String::new();
+    describe_map(settings, &mut text);
+    twox_hash::XxHash3_128::oneshot(text.as_bytes())
+}
+
+fn describe_map(map: &Settings, text: &mut String) {
+    let mut entries: Vec<_> = map.iter().collect();
+    entries.sort_unstable_by_key(|(name, _)| *name);
+    text.push('{');
+    for (name, value) in entries {
+        _ = write!(text, "{name:?}:");
+        describe(value, text);
+    }
+    text.push('}');
+}
+
+fn describe(value: &Value, text: &mut String) {
+    match value {
+        Value::Map(map) => describe_map(map, text),
+        Value::Array(values) => {
+            text.push('[');
+            for value in values {
+                describe(value, text);
+            }
+            text.push(']');
+        }
+        value => _ = write!(text, "{value:?},"),
+    }
 }
 
 pub(super) fn sets_dialect(settings: &Settings) -> bool {
@@ -662,6 +698,23 @@ pub(super) fn check(settings: &Settings) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use sqruff_lib::core::config::FluffConfig;
+
+    use super::{Settings, Value, describe};
+
+    fn described(names: impl Iterator<Item = i32>) -> String {
+        let nested: Settings = names
+            .map(|name| (name.to_string(), Value::Int(name)))
+            .collect();
+        let mut text = String::new();
+        describe(&Value::Array(vec![Value::Map(nested)]), &mut text);
+        text
+    }
+
+    #[test]
+    fn settings_are_described_in_one_order() {
+        assert_eq!(described(0..50), described((0..50).rev()));
+        assert_ne!(described(0..50), described(0..49));
+    }
 
     #[test]
     fn the_defaults_of_sqruff_are_accepted() {

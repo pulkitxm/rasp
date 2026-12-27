@@ -167,14 +167,14 @@ pub(crate) fn sent_to(url: &Url) -> Vec<String> {
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
+        let config = ureq::Agent::config_builder()
             .tls_config(tls())
             .timeout_global(Some(REQUEST_WITHIN))
             .max_redirects(0)
             .max_redirects_will_error(false)
             .user_agent(concat!("rasp/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into()
+            .build();
+        crate::schema::resolve::agent(config)
     })
 }
 

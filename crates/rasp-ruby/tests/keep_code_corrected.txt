@@ -154,6 +154,376 @@ end
 BigDecimal(1.25)
 ==
 BigDecimal('1.25')
+@@ RSpec/RedundantAround
+describe 'x' do
+  around(&:run)
+  around { |example| example.run }
+  around { _1.run }
+  it { a }
+end
+==
+describe 'x' do
+  
+  
+  
+  it { a }
+end
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).with(1).never
+==
+expect(foo).not_to receive(:bar).with(1)
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(:bar)
+allow(foo).to receive_message_chain(bar: 1)
+==
+allow(foo).to receive(:bar)
+allow(foo).to receive(:bar).and_return(1)
+@@ RSpec/MetadataStyle
+it 'x', b: true, a: 1 do
+end
+==
+it 'x', :b, a: 1 do
+end
+@@ Minitest/AssertIncludes
+assert a.include?(1)
+==
+assert_includes a, 1
+@@ Minitest/AssertPredicate
+assert a.empty?
+==
+assert_predicate a, :empty?
+@@ Minitest/AssertEqual
+assert 1 == a
+assert a == 'b'
+==
+assert_equal 1, a
+assert_equal a, 'b'
+@@ Minitest/AssertInstanceOf
+assert @a.instance_of?(Foo)
+assert_equal Foo, a.b.class
+==
+assert_instance_of Foo, @a
+assert_instance_of Foo, a.b
+@@ RSpec/DuplicatedMetadata
+it 'x', :a, :a do
+end
+==
+it 'x', :a do
+end
+@@ Minitest/AssertOperator
+assert a < b
+==
+assert_operator a, :<, b
+@@ Minitest/AssertPathExists
+assert ::File.exist?('a')
+==
+assert_path_exists 'a'
+@@ RSpec/ImplicitExpect
+it { should eq(1) }
+==
+it { is_expected.to eq(1) }
+@@ RSpec/MatchArray
+expect(a).to match_array([1, b(<<~SQL)])
+  c
+SQL
+==
+expect(a).to contain_exactly(1, b(<<~SQL))
+  c
+SQL
+@@ Style/UnlessElse,Style/NegatedUnless,Style/NegatedIfElseCondition
+unless !ready
+  start
+else
+  wait
+end
+==
+if ready
+  start
+else
+  wait
+end
+@@ Style/IfWithSemicolon
+unless a; b else if c then d else e end end
+==
+if a
+  if c then d else e end
+else
+  b
+end
+@@ Style/IfWithSemicolon
+if a; b else unless c then d else e end end
+==
+if a
+  b
+elsif c
+  e
+else
+  d
+end
+@@ Style/UnlessElse
+unless a
+  b
+else c end
+unless d
+  e
+else
+  f
+end
+==
+unless a
+  b
+else c end
+if d
+  f
+else
+  e
+end
+@@ Style/NegatedIfElseCondition
+if !a
+  b
+else c end
+if !d; e else f end
+==
+if !a
+  b
+else c end
+if d; f else e end
+@@ Style/UnlessElse,Style/MultilineIfThen
+unless a? then
+  b
+else c
+  d
+end
+unless a? then
+  b
+else
+  d
+end
+==
+unless a?
+  b
+else c
+  d
+end
+if a?
+  d
+else
+  b
+end
+@@ Style/NegatedIfElseCondition,Style/UnlessElse
+if !a;b;else c end
+unless a;b;else c end
+if !a then b else c end
+==
+if !a;b;else c end
+unless a;b;else c end
+if a then c else b end
+@@ Style/IfInsideElse
+if a
+  b
+else
+  if c
+    # why
+    d
+  end
+end
+==
+if a
+  b
+elsif c
+  # why
+    d
+end
+@@ Style/OrAssignment
+b = 5 unless b
+c
+==
+b ||= 5
+c
+@@ Style/OperatorMethodCall,Style/RedundantParentheses
+2 * (a.+(1))
+b = (a.+(1))
+==
+2 * a.+(1)
+b = a + 1
+@@ Style/SoleNestedConditional
+if x
+  a if b ? c : d
+end
+if x
+  a if (b || c) and d
+end
+unless /b/ =~ x
+  a if b
+end
+if (1..2) === x
+  a if b in Integer
+end
+==
+if x && (b ? c : d)
+  a
+end
+if x && ((b || c) and d)
+  a
+end
+if !(/b/ =~ x) && b
+  a
+end
+if ((1..2) === x) && (b in Integer)
+  a
+end
+@@ Style/RedundantParentheses
+a = b - (1)
+c = -(d.e)
+==
+a = b - 1
+c = -d.e
+@@ Style/ConditionalAssignment
+x = if a and b
+  1
+elsif c
+  d e
+else
+  f || g
+end
+t << (a ? b(1) : [2])
+==
+if a and b
+  x = 1
+elsif c
+  x = d e
+else
+  x = f || g
+end
+a ? t << b(1) : t << [2]
+@@ Style/SoleNestedConditional
+if (i == 2)..(i == 4)
+  foo if c
+end
+unless a..b
+  foo if c
+end
+==
+if ((i == 2)..(i == 4)) && c
+  foo
+end
+if !(a..b) && c
+  foo
+end
+@@ Style/SoleNestedConditional
+if a && defined? String
+  foo if c
+end
+if !defined? b
+  foo if c
+end
+if !b? :z
+  foo if d
+end
+if a == defined? b
+  foo if c
+end
+==
+if (a && defined? String) && c
+  foo
+end
+if (!defined? b) && c
+  foo
+end
+if (!b? :z) && d
+  foo
+end
+if (a == defined? b) && c
+  foo
+end
+@@ Style/SoleNestedConditional
+if a.b = 1
+  foo if c
+end
+unless a and b
+  foo if c
+end
+if a && b
+  foo if c.d
+end
+==
+if (a.b = 1) && c
+  foo
+end
+if !(a and b) && c
+  foo
+end
+if a && b && c.d
+  foo
+end
+@@ Style/RedundantParentheses
+foo if (a && (b && defined? c)) && d
+==
+foo if a && (b && defined? c) && d
+@@ Style/OneLineConditional
+if !defined? a then b else c end
+==
+(!defined? a) ? b : c
+@@ Style/MultilineIfModifier
+def foo(name)
+  name = [
+    1
+  ] if name
+end
+==
+def foo(name)
+  if name
+    name = [
+      1
+    ]
+  end
+end
+@@ Style/UnlessElse
+name = 0
+unless a
+  name = 1
+else
+  b(name)
+end
+==
+name = 0
+if a
+  b(name)
+else
+  name = 1
+end
+@@ Style/RedundantParentheses,Style/TernaryParentheses
+((a.b? C)) ? d : e
+==
+a.b?(C) ? d : e
+@@ Style/UnlessElse
+a.each { name = 1 }
+name = 1
+unless b
+  name = 2
+else
+  c(name)
+end
+==
+a.each { name = 1 }
+name = 1
+if b
+  c(name)
+else
+  name = 2
+end
+@@ Style/RedundantBegin,Style/RedundantParentheses
+a << ((begin; b; end) + c)
+==
+a << ((; b; ) + c)
+@@ Style/ConditionalAssignment,Style/RedundantCondition
+a = (b ? b : c)
+==
+a = b || c
+@@ Style/RedundantCondition
+b ? a = b : a = c
+==
+a = b || c
 @@ Style/RedundantHeredocDelimiterQuotes
 p <<~'T'
   a
@@ -190,3 +560,294 @@ p <<~T
   a
     b
 T
+@@ Style/BisectedAttrAccessor
+class A
+  # The a.
+  attr_reader :a
+  attr_writer :a, :b
+
+  private
+
+  attr_reader :c; D = 1
+  attr_writer :c
+end
+==
+class A
+  # The a.
+  attr_accessor :a
+  attr_writer :b
+
+  private
+
+  attr_reader :c; D = 1
+  attr_writer :c
+end
+@@ Minitest/AssertOperator
+assert a != b
+==
+assert_operator a, :!=, b
+@@ Style/UnlessElse
+unless a
+  name = 1
+  b(name)
+else
+  name = 2
+  c(name)
+end
+==
+if a
+  name = 2
+  c(name)
+else
+  name = 1
+  b(name)
+end
+@@ Style/UnlessElse
+unless name = a[1]
+  name = b(1)
+  c(name)
+else
+  d(name)
+end
+==
+if name = a[1]
+  d(name)
+else
+  name = b(1)
+  c(name)
+end
+@@ Style/NegatedIfElseCondition
+if !a
+  name = 1
+  b(name)
+else
+  name = 2
+  c(name)
+end
+==
+if a
+  name = 2
+  c(name)
+else
+  name = 1
+  b(name)
+end
+@@ Layout/MultilineBlockLayout
+a do
+  |b| # note
+  c(b)
+end
+==
+a do |b|# note
+  c(b)
+end
+@@ Layout/EmptyComment
+#
+a = 1
+==
+a = 1
+@@ Lint/OrderedMagicComments
+# frozen_string_literal: true
+# encoding: ascii
+a = 1
+==
+# encoding: ascii
+# frozen_string_literal: true
+a = 1
+@@ RSpec/SubjectDeclaration
+let(:subject) { 1 }
+subject!('subject') { 2 }
+==
+subject { 1 }
+subject! { 2 }
+@@ RSpec/ReceiveMessages
+allow(a).to receive(:b).and_return(nil)
+allow(a).to receive(:c).and_return(3)
+foo
+==
+allow(a).to receive_messages(b: nil, c: 3)
+foo
+@@ RSpec/ExcessiveDocstringSpacing
+it "adds #{@x}  things" do
+end
+==
+it "adds #{@x} things" do
+end
+@@ RSpec/Dialect
+context 'x' do
+  it { a }
+end
+==
+describe 'x' do
+  it { a }
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  context 'x' do
+    it { Foo.new }
+  end
+  describe Bar do
+    it { Bar.new }
+  end
+end
+==
+describe Foo do
+  context 'x' do
+    it { described_class.new }
+  end
+  describe Bar do
+    it { described_class.new }
+  end
+end
+@@ RSpec/PredicateMatcher
+expect(a.empty?).to be_truthy
+==
+expect(a).to be_empty
+@@ RSpec/ExpectChange
+expect { x }.to change { User.count }
+==
+expect { x }.to change(User, :count)
+@@ RSpec/EmptyExampleGroup
+describe Foo do
+  describe "x" do
+  end
+  it { a }
+end
+==
+describe Foo do
+  it { a }
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  attr_accessor :name
+  def a(b, c = 1, *d, e:, f: 1, &g); end
+end
+==
+class A
+  extend T::Sig
+  sig { returns(T.untyped) }
+  attr_accessor :name
+  sig { params(b: T.untyped, c: T.untyped, d: T.untyped, e: T.untyped, f: T.untyped, g: T.untyped).returns(T.untyped) }
+  def a(b, c = 1, *d, e:, f: 1, &g); end
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  const :a, T::Array[String], factory: -> { [] }
+  prop :b, ::T.nilable(String)
+  const :c, T.proc.params(x: ::Integer).void, default: 1
+end
+==
+class A
+  extend T::Sig
+
+  sig { returns(T::Array[String]) }
+  attr_reader :a
+
+  sig { returns(::T.nilable(String)) }
+  attr_accessor :b
+
+  sig { returns(T.proc.params(x: ::Integer).void) }
+  attr_reader :c
+
+  sig { params(a: T::Array[String], b: ::T.nilable(String), c: T.proc.params(x: ::Integer).void).void }
+  def initialize(a: (-> { [] }).call, b: nil, c: 1)
+    @a = a
+    @b = b
+    @c = c
+  end
+end
+@@ Sorbet/BlockMethodDefinition
+a = Class.new do
+  def build(a)
+    a
+  end
+end
+==
+a = Class.new do
+  define_method(:build) do |a|
+    a
+  end
+end
+@@ Style/IfInsideElse,Layout/IndentationWidth
+if a
+  x
+else
+if b
+  y(<<~T)
+    one
+    two
+  T
+end
+end
+==
+if a
+  x
+elsif b
+  y(<<~T)
+    one
+    two
+  T
+end
+@@ Style/NegatedIfElseCondition
+if !x
+  a(<<~T)
+    one
+  T
+else
+  a(<<~T)
+    two
+  T
+end
+==
+if x
+  a(<<~T)
+    two
+  T
+else
+  a(<<~T)
+    one
+  T
+end
+@@ Style/UnlessElse
+unless a
+  /(?<year>\d+)/ =~ s
+else
+  puts b
+end
+==
+if a
+  puts b
+else
+  /(?<year>\d+)/ =~ s
+end
+@@ Style/RedundantSelf
+def é(本)
+  self.b(<<~T, "日本")
+    é#{self.c}本 #{self.d(本)}
+    日本
+  T
+end
+==
+def é(本)
+  b(<<~T, "日本")
+    é#{c}本 #{d(本)}
+    日本
+  T
+end
+@@ Layout/HeredocIndentation,Layout/ClosingHeredocIndentation
+def a
+  b(<<~A)
+  #{c(<<~B)}
+    d
+  B
+  A
+end
+==
+def a
+  b(<<~A)
+    #{c(<<~B)}
+      d
+    B
+  A
+end

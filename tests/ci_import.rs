@@ -1455,6 +1455,51 @@ fn copies_and_archives_never_go_over_tracked_files() {
     assert!(read(root, "rasp.toml").contains(fine));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_copy_out_of_a_folder_that_cannot_be_listed_is_left_out() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = made_of(&[
+        ("config/app.yml", "a: 1\n"),
+        ("fixtures/config/app.yml", "a: 2\n"),
+    ]);
+    let root = dir.path();
+    let copies = "cp -r fixtures/. .";
+    let steps = format!("      - run: {copies}\n      - run: cargo test\n");
+    write(root, CI, &workflow(&steps));
+    let closed = root.join("fixtures/config");
+    let allow = |mode| {
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o000);
+    let shown = ok(root, &["ci", "import"]);
+    allow(0o755);
+    assert!(shown.contains("left out"), "{shown}");
+    assert!(!read(root, "rasp.toml").contains(copies), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_of_workflows_that_cannot_be_listed_is_named() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = made_of(&[("Makefile", "lint:\n\techo a\n")]);
+    let root = dir.path();
+    write(root, CI, &workflow("      - run: cargo test\n"));
+    let closed = root.join(".github/workflows");
+    let allow = |mode| {
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o000);
+    let is_closed = std::fs::read_dir(&closed).is_err();
+    let out = rasp(root, &["ci", "import", "--dry-run"]);
+    allow(0o755);
+    let said = text(&out.stderr);
+    let is_named = said.contains("cannot read .github/workflows: permission denied");
+    assert_eq!(is_named, is_closed, "{said}");
+}
+
 #[test]
 fn a_step_that_only_fails_on_what_another_job_found_is_left_out() {
     let dir = made_of(&[]);

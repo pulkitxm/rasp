@@ -8,12 +8,14 @@ use oxc_span::{GetSpan as _, SourceType};
 use regex::Regex;
 
 use super::parse::{pattern_length, quoted_length, starts_pattern};
+use crate::fmt::depth::{count, is_chain_longer_than, needs_room};
 
 const OPEN: &str = "<script";
 const CLOSE: &str = "</script";
 const MOST_READ_TWICE: usize = 4 * 1024 * 1024;
 const MOST_OF_A_LINE: usize = 1024;
 const DEEPEST: usize = 1000;
+const LONGEST_CHAIN: usize = 50_000;
 
 type Range = (usize, usize);
 
@@ -443,9 +445,27 @@ pub(super) fn stops_early(ret: &ParserReturn<'_>, text: &str) -> bool {
 }
 
 pub(crate) fn is_too_deep(text: &str) -> bool {
-    [true, false]
-        .into_iter()
-        .all(|skips| nests_too_deep(text.as_bytes(), skips))
+    let bytes = text.as_bytes();
+    let opens = |byte| matches!(byte, b'(' | b'[' | b'{' | b'<');
+    let has_many = count(bytes, opens) > DEEPEST;
+    has_many
+        && [true, false]
+            .into_iter()
+            .all(|skips| nests_too_deep(bytes, skips))
+        || is_chain_longer_than(LONGEST_CHAIN, text)
+}
+
+pub(crate) fn chain_too_long(text: &str) -> Option<String> {
+    is_chain_longer_than(LONGEST_CHAIN, text)
+        .then(|| format!("nested more than {LONGEST_CHAIN} levels deep"))
+}
+
+pub(crate) fn with_room<T: Send>(text: &str, read: impl Fn() -> T + Sync) -> T {
+    if needs_room(text) {
+        crate::fmt::on_large_stack(&read).unwrap_or_else(|_| read())
+    } else {
+        read()
+    }
 }
 
 fn nests_too_deep(bytes: &[u8], skips: bool) -> bool {
@@ -739,13 +759,23 @@ fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
             })
         });
         if !is_esm {
-            let brace = line.find("{/*").into_iter().chain(line.find("{`")).min();
-            if let Some(brace) = brace
+            let is_comment = trimmed.starts_with("<!--");
+            let begin = if is_comment {
+                Some(line.len() - trimmed.len())
+            } else {
+                line.find("{/*").into_iter().chain(line.find("{`")).min()
+            };
+            if let Some(begin) = begin
                 && patience > 0
             {
-                let rest = source.as_bytes().get(here + brace..).unwrap_or(&[]);
-                match braces_length(rest) {
-                    Some(length) => at = next.max(here + brace + length),
+                let rest = source.as_bytes().get(here + begin..).unwrap_or(&[]);
+                let length = if is_comment {
+                    memchr::memmem::find(rest, b"-->").map(|end| end + 3)
+                } else {
+                    braces_length(rest)
+                };
+                match length {
+                    Some(length) => at = next.max(here + begin + length),
                     None => patience = patience.saturating_sub(rest.len()),
                 }
             }

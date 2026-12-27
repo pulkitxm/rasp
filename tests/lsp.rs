@@ -113,6 +113,29 @@ fn findings_match_the_command_line() {
     assert_eq!(client.stop(), Some(0));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn files_below_a_folder_that_is_not_text_are_checked() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let dir = project(&[]);
+    let folder = dir
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"folder\xe9 \xff"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut client = Client::start(&folder, &modern());
+    for (name, text) in &SAMPLES[..4] {
+        let path = folder.join(name);
+        std::fs::write(&path, text).unwrap();
+        client.open(&path, text);
+        let found = from_server(&client.published(&path, 1));
+        assert!(!found.is_empty(), "{name}");
+        assert_eq!(found, from_cli(&folder, name), "{name}");
+    }
+    let edits = client.format(&folder.join("a.py")).unwrap();
+    assert!(!edits.as_array().unwrap().is_empty(), "{edits}");
+    assert_eq!(client.stop(), Some(0));
+}
+
 #[test]
 fn an_unsaved_buffer_is_what_gets_checked() {
     let dir = project(&[("a.py", "x = 1\n"), ("b.ts", "let a = 1;\nexport { a };\n")]);
@@ -1274,13 +1297,18 @@ fn a_saved_file_that_is_not_the_open_text_is_never_clean() {
 
 #[test]
 fn every_file_without_its_tool_says_so() {
-    let dir = project(&[("a.kt", "val a = 1\n"), ("b.kt", "val a = 1\n")]);
+    let rules = "<module name=\"Checker\"><module name=\"TreeWalker\"><module name=\"org.example.OwnCheck\"/></module></module>\n";
+    let dir = project(&[
+        ("checkstyle.xml", rules),
+        ("A.java", "class A {}\n"),
+        ("B.java", "class A {}\n"),
+    ]);
     let nowhere = dir.path().join("nowhere");
     let environment = ["PATH", "JAVA_HOME", "RASP_JAVA"].map(|name| (name, nowhere.as_path()));
     let mut client = Client::start_with(dir.path(), &json!({}), &environment);
-    for name in ["a.kt", "b.kt"] {
+    for name in ["A.java", "B.java"] {
         let path = dir.path().join(name);
-        client.open(&path, "val a = 1\n");
+        client.open(&path, "class A {}\n");
         client.save(&path);
         let found = client.wait(|message| {
             message["method"] == "textDocument/publishDiagnostics"
@@ -1873,16 +1901,43 @@ fn python_in_markdown_is_formatted_like_the_command_line_does() {
 
 #[test]
 fn a_formatter_that_is_not_installed_is_named_as_missing() {
-    let dir = project(&[]);
+    let dir = project(&[(".rubocop.yml", "require: rubocop-unknown-gem\n")]);
+    let nowhere = dir.path().join("nowhere");
+    let mut client = Client::start_with(dir.path(), &json!({}), &[("PATH", &nowhere)]);
+    let path = dir.path().join("a.rb");
+    client.open(&path, "x=1\n");
+    let refused = client.format(&path).unwrap_err();
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains("a.rb"), "{refused}");
+    assert!(message.contains("Install RuboCop"), "{refused}");
+}
+
+#[test]
+fn kotlin_and_java_are_checked_and_formatted_without_java() {
+    let dir = project(&[("A.kt", "val a = 1\n"), ("A.java", "class A {}\n")]);
     let environment = ["PATH", "JAVA_HOME", "RASP_JAVA"].map(|name| (name, Path::new("")));
     let mut client = Client::start_with(dir.path(), &json!({}), &environment);
-    let path = dir.path().join("a.kt");
-    client.open(&path, "val a=1\n");
-    let refused = client.format(&path).unwrap_err();
-    assert!(
-        refused["message"].as_str().unwrap().contains("a.kt"),
-        "{refused}"
-    );
+    for (name, text, wanted, rule) in [
+        (
+            "A.kt",
+            "val a=1\n",
+            "val a = 1\n",
+            "ktlint/standard/op-spacing",
+        ),
+        (
+            "A.java",
+            "class A{}\n",
+            "class A {}\n",
+            "checkstyle/WhitespaceBeforeEmptyBody",
+        ),
+    ] {
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        let published = client.published(&path, 1);
+        assert!(rules(&published).contains(&rule), "{name}: {published:?}");
+        let edits = client.format(&path).unwrap();
+        assert_eq!(apply_lines(text, &edits), wanted, "{name}");
+    }
 }
 
 #[test]

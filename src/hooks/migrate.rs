@@ -17,7 +17,7 @@ use crate::config;
 use crate::write::Seen;
 
 #[derive(Debug)]
-enum Source {
+pub(super) enum Source {
     Path(PathBuf),
     PackageKey(&'static str),
     PrepareScript,
@@ -30,18 +30,20 @@ pub(crate) struct Migration {
     pub(crate) notes: Vec<String>,
     pub(crate) imported: Vec<String>,
     sources: Vec<Source>,
+    pub(super) calls_lint_staged: bool,
+    pub(super) lint_staged: Vec<Source>,
 }
 
 impl Migration {
-    fn hook(&mut self, name: &str) -> &mut HookConfig {
+    pub(super) fn hook(&mut self, name: &str) -> &mut HookConfig {
         self.hooks.entry(name.to_owned()).or_default()
     }
 
-    fn command(&mut self, hook: &str, command: HookCommand) {
+    pub(super) fn command(&mut self, hook: &str, command: HookCommand) {
         self.hook(hook).commands.push(command);
     }
 
-    fn note(&mut self, note: String) {
+    pub(super) fn note(&mut self, note: String) {
         if !self.notes.contains(&note) {
             self.notes.push(note);
         }
@@ -78,18 +80,20 @@ fn commitlint_rules(top: &Path) -> Option<String> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Mapped {
+pub(super) enum Mapped {
     Command(String),
     LintStaged,
     Conventional,
     Unknown,
 }
 
-const ESLINT_CONFIGS: &[&str] = &[
+pub(crate) const ESLINT_CONFIGS: &[&str] = &[
     "eslint.config.js",
     "eslint.config.mjs",
     "eslint.config.cjs",
     "eslint.config.ts",
+    "eslint.config.mts",
+    "eslint.config.cts",
     ".eslintrc.js",
     ".eslintrc.cjs",
     ".eslintrc.json",
@@ -117,7 +121,7 @@ const RUNNERS: &[&[&str]] = &[
     &["pipx", "run"],
 ];
 
-fn strip_runner<'t, 'a>(tokens: &'t [&'a str]) -> &'t [&'a str] {
+pub(super) fn strip_runner<'t, 'a>(tokens: &'t [&'a str]) -> &'t [&'a str] {
     if let ["npm" | "pnpm", "run", script, ..] = tokens {
         let is_same = matches!(*script, "commitlint" | "lint-staged");
         return tokens.get(2..).filter(|_| is_same).unwrap_or(tokens);
@@ -142,19 +146,15 @@ fn has(args: &[&str], flags: &[&str]) -> bool {
 }
 
 fn with_files(base: &str, paths: &[&str], files: &str) -> String {
-    let target = if paths.is_empty() {
-        files.to_owned()
-    } else {
-        paths.join(" ")
-    };
-    if target.is_empty() {
-        base.to_owned()
-    } else {
-        format!("{base} {target}")
+    let mut words = vec![base];
+    words.extend(paths);
+    if !files.is_empty() && !words.iter().any(|word| word.contains('{')) {
+        words.push(files);
     }
+    words.join(" ")
 }
 
-fn map_tool(line: &str, files: &str) -> Mapped {
+pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
     let is_chained = ["&&", "||", ";"].iter().any(|join| line.contains(join));
     let tokens: Vec<&str> = line.split_whitespace().collect();
     if is_chained || !arguments::is_plain(&tokens) {
@@ -264,7 +264,7 @@ fn map_arguments(tool: &str, args: &[&str], paths: &[&str], files: &str) -> Opti
     })
 }
 
-fn note_dropped(migration: &mut Migration, line: &str) {
+pub(super) fn note_dropped(migration: &mut Migration, line: &str) {
     let tokens: Vec<&str> = line.split_whitespace().collect();
     note_dropped_words(migration, &tokens);
 }
@@ -303,7 +303,7 @@ fn is_broken_link(path: &Path) -> bool {
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
-fn read(path: &Path) -> Result<Option<String>> {
+pub(super) fn read(path: &Path) -> Result<Option<String>> {
     if is_broken_link(path) {
         bail!(
             "cannot read {}: it is a broken link; fix or remove it",
@@ -317,183 +317,18 @@ fn read(path: &Path) -> Result<Option<String>> {
     }
 }
 
-fn package_json(top: &Path) -> Result<Option<Json>> {
+pub(super) fn package_json(top: &Path) -> Result<Option<Json>> {
     read(&top.join("package.json"))?
         .map(|text| serde_json::from_str(&text).context("invalid package.json"))
         .transpose()
 }
 
-fn lint_staged_config(top: &Path, migration: &mut Migration) -> Result<Option<(Json, Source)>> {
-    if let Some(value) = package_json(top)?.and_then(|p| p.get("lint-staged").cloned()) {
-        return Ok(Some((value, Source::PackageKey("lint-staged"))));
-    }
-    for name in [
-        ".lintstagedrc",
-        ".lintstagedrc.json",
-        ".lintstagedrc.yaml",
-        ".lintstagedrc.yml",
-    ] {
-        let path = top.join(name);
-        if let Some(text) = read(&path)? {
-            let value: Json = serde_json::from_str(&text).or_else(|_| {
-                serde_yaml_ng::from_str(&text).with_context(|| format!("invalid {name}"))
-            })?;
-            return Ok(Some((value, Source::Path(path))));
-        }
-    }
-    for name in [
-        ".lintstagedrc.js",
-        ".lintstagedrc.mjs",
-        ".lintstagedrc.cjs",
-        "lint-staged.config.js",
-        "lint-staged.config.mjs",
-        "lint-staged.config.cjs",
-        "lint-staged.config.ts",
-    ] {
-        if top.join(name).exists() {
-            migration.note(format!(
-                "{name} is JavaScript, which cannot be read statically, so the hook still runs lint-staged; port its tasks by hand"
-            ));
-            return Ok(None);
-        }
-    }
-    migration.note(
-        "lint-staged has no config in the top folder, so the hook still runs lint-staged"
-            .to_owned(),
-    );
-    Ok(None)
-}
-
-fn plain_globs(glob: &str) -> Option<Vec<String>> {
-    static GROUP: std::sync::LazyLock<Option<Regex>> =
-        std::sync::LazyLock::new(|| Regex::new(r"([?@])\(([^()]*)\)").ok());
-    let lone_star = glob
-        .split('/')
-        .rev()
-        .skip(1)
-        .any(|step| step != "**" && step.contains('*'))
-        || (glob.contains('/')
-            && !glob.contains("**/")
-            && glob
-                .rsplit('/')
-                .next()
-                .is_some_and(|name| name.contains('*')));
-    if lone_star || glob.starts_with('!') {
-        return None;
-    }
-    let mut globs = vec![glob.to_owned()];
-    while let Some(one) = globs.iter().find(|glob| glob.contains('(')).cloned() {
-        let found = GROUP.as_ref()?.captures(&one)?;
-        let (all, kind, inner) = (found.get(0)?, found.get(1)?, found.get(2)?);
-        let names = inner.as_str().split('|');
-        let empty = (kind.as_str() == "?").then_some("");
-        let (before, after) = (one.get(..all.start())?, one.get(all.end()..)?);
-        let more: Vec<String> = names
-            .chain(empty)
-            .map(|name| format!("{before}{name}{after}"))
-            .collect();
-        globs.retain(|glob| *glob != one);
-        globs.extend(more);
-    }
-    Some(globs)
-}
-
-fn nested_lint_staged(top: &Path) -> Option<String> {
-    let files = git::paths(
-        top,
-        &[
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ],
-    )
-    .ok()?;
-    files.into_iter().find(|path| {
-        let Some((_, name)) = path.rsplit_once('/') else {
-            return false;
-        };
-        name.starts_with(".lintstagedrc")
-            || name.starts_with("lint-staged.config.")
-            || (name == "package.json"
-                && crate::engine::read_text(top.join(path)).is_ok_and(|text| {
-                    text.contains("\"lint-staged\":")
-                        && serde_json::from_str::<Json>(&text)
-                            .is_ok_and(|package| package.get("lint-staged").is_some())
-                }))
-    })
-}
-
-fn lint_staged(top: &Path, migration: &mut Migration, hook: &str) -> Result<bool> {
-    let Some((config, source)) = lint_staged_config(top, migration)? else {
-        return Ok(false);
-    };
-    let Some(map) = config.as_object() else {
-        migration.note(
-            "the lint-staged config is not an object of glob to commands, so the hook still runs lint-staged".to_owned(),
-        );
-        return Ok(false);
-    };
-    if let Some(other) = nested_lint_staged(top) {
-        migration.note(format!(
-            "{other} has lint-staged rules of its own for its folder, so the hook still runs lint-staged; port them by hand"
-        ));
-        return Ok(false);
-    }
-    let mut commands = Vec::new();
-    for (pattern, tasks) in map {
-        let tasks: Option<Vec<&str>> = match tasks {
-            Json::String(task) => Some(vec![task.as_str()]),
-            Json::Array(items) => items.iter().map(Json::as_str).collect(),
-            _ => None,
-        };
-        let (Some(tasks), Some(glob)) = (tasks, plain_globs(pattern)) else {
-            migration.note(format!(
-                "lint-staged entry `{pattern}` has a glob or a task that rasp cannot express, so the hook still runs lint-staged; port it by hand"
-            ));
-            return Ok(false);
-        };
-        commands.extend(tasks.into_iter().map(|task| (glob.clone(), task)));
-    }
-    for (glob, task) in commands {
-        let run = match map_tool(task, "{staged_files}") {
-            Mapped::Command(run) => {
-                note_dropped(migration, task);
-                run
-            }
-            _ => format!("{task} {{staged_files}}"),
-        };
-        migration.command(
-            hook,
-            HookCommand {
-                run,
-                glob,
-                ..HookCommand::default()
-            },
-        );
-    }
-    migration.hook(hook).stage_fixed = Some(true);
-    migration.imported.push("lint-staged".to_owned());
-    migration.sources.push(source);
-    Ok(true)
-}
-
 fn shell_line(top: &Path, migration: &mut Migration, hook: &str, line: &str) -> Result<()> {
     for part in line.split("&&").map(str::trim).filter(|p| !p.is_empty()) {
-        let has_place = part.split_whitespace().any(|word| {
-            ["--config", "-c", "--cwd"].contains(&word)
-                || word.starts_with("--config=")
-                || word.starts_with("--cwd=")
-        });
+        if super::lint_staged::call(top, migration, hook, part)? {
+            continue;
+        }
         let run = match map_tool(part, "") {
-            Mapped::LintStaged if !has_place => {
-                if lint_staged(top, migration, hook)? {
-                    note_dropped(migration, part);
-                    continue;
-                }
-                part.to_owned()
-            }
             Mapped::Conventional if hook == "commit-msg" => {
                 note_dropped(migration, part);
                 migration.conventional(top, hook);
@@ -1878,12 +1713,20 @@ pub(crate) fn collect(top: &Path) -> Result<Migration> {
     lefthook(top, &mut migration)?;
     pre_commit(top, &mut migration)?;
     simple_git_hooks(top, &mut migration)?;
-    if !migration.imported.iter().any(|i| i == "lint-staged")
-        && migration.hooks.is_empty()
-        && lint_staged_config(top, &mut Migration::default())?.is_some()
-    {
-        _ = lint_staged(top, &mut migration, "pre-commit")?;
+    if !migration.calls_lint_staged && migration.hooks.is_empty() {
+        super::lint_staged::import_without_a_call(top, &mut migration)?;
     }
+    let mut lint_staged = std::mem::take(&mut migration.lint_staged);
+    let mut is_still_called = false;
+    for command in migration.hooks.values().flat_map(|hook| &hook.commands) {
+        is_still_called |= super::lint_staged::still_calls(top, &command.run)?;
+    }
+    if is_still_called && !lint_staged.is_empty() {
+        lint_staged.clear();
+        migration
+            .note("the lint-staged config is kept, since a hook still runs lint-staged".to_owned());
+    }
+    migration.sources.extend(lint_staged);
     for hook in migration.hooks.values_mut() {
         if hook.stage_fixed == Some(true) {
             hook.stage_fixed = None;
@@ -1959,10 +1802,11 @@ fn used_by_hooks(files: &[(PathBuf, Seen)], hooks: &Hooks) -> BTreeSet<PathBuf> 
             let mut parts = file.components().rev();
             let name = parts.next()?.as_os_str().to_str()?;
             let folder = parts.next()?.as_os_str();
-            if folder == "_" || name == ".gitignore" {
+            let is_hook = GIT_HOOKS.contains(&name);
+            let is_of_husky = folder == "_" && (is_hook || matches!(name, "h" | "husky.sh"));
+            if is_of_husky || name == ".gitignore" {
                 return None;
             }
-            let is_hook = GIT_HOOKS.contains(&name);
             let name = if is_hook {
                 format!(".husky/{name}")
             } else {
@@ -2173,7 +2017,7 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if migration.hooks.is_empty() {
         let mut err = std::io::stderr().lock();
         for note in &migration.notes {
-            writeln!(err, "note: {note}")?;
+            writeln!(err, "note: {}", crate::style::visible_lines(note))?;
         }
         if migration.imported.is_empty() {
             writeln!(
@@ -2236,12 +2080,12 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             if hook.parallel {
                 line.push_str(", parallel");
             }
-            writeln!(out, "{line}")?;
+            writeln!(out, "{}", crate::style::visible(&line))?;
         }
     }
     let mut notes = String::new();
     for note in &migration.notes {
-        writeln!(notes, "note: {note}")?;
+        writeln!(notes, "note: {}", crate::style::visible_lines(note))?;
     }
     if dry_run {
         std::io::stderr().lock().write_all(notes.as_bytes())?;
@@ -2320,7 +2164,7 @@ mod tests {
         );
         assert_eq!(
             cmd("isort src"),
-            Mapped::Command("rasp lint --fix --select I src".to_owned()),
+            Mapped::Command("rasp lint --fix --select I src {staged_files}".to_owned()),
             "isort"
         );
         assert_eq!(
@@ -2333,14 +2177,32 @@ mod tests {
             Mapped::Command("rasp lint {staged_files}".to_owned()),
             "shellcheck"
         );
+        for (line, mapped) in [
+            ("eslint --fix --max-warnings 0", "rasp lint --fix"),
+            ("eslint --rule x:2 --fix", "rasp lint --fix"),
+            ("eslint -c own.js --fix", "rasp lint --fix"),
+            ("prettier --write --config .prettierrc", "rasp fmt"),
+            ("prettier --tab-width 8 --write", "rasp fmt"),
+        ] {
+            let mapped = Mapped::Command(format!("{mapped} {{staged_files}}"));
+            assert_eq!(cmd(line), mapped, "{line}");
+        }
+        assert_eq!(
+            map_tool("npx eslint --max-warnings 0 --ext .js,.ts src", ""),
+            Mapped::Command("rasp lint src".to_owned()),
+            "a value and a path"
+        );
         assert_eq!(cmd("cargo test"), Mapped::Unknown, "other");
         for (line, expected) in [
-            ("eslint --color src", "rasp lint src"),
-            ("codespell -q 3 src", "rasp spell src"),
+            ("eslint --color src", "rasp lint src {staged_files}"),
+            ("codespell -q 3 src", "rasp spell src {staged_files}"),
             ("typos -w", "rasp spell --fix {staged_files}"),
-            ("shellcheck -P lib a.sh", "rasp lint a.sh"),
+            ("shellcheck -P lib a.sh", "rasp lint a.sh {staged_files}"),
             ("oxlint --deny correctness", "rasp lint {staged_files}"),
-            ("prettier --write --list-different src", "rasp fmt src"),
+            (
+                "prettier --write --list-different src",
+                "rasp fmt src {staged_files}",
+            ),
             ("biome lint --write --staged", "rasp lint --fix --staged"),
             (
                 "biome ci",

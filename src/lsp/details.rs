@@ -66,6 +66,12 @@ pub(crate) struct Recorded {
     pub(crate) detail: Detail,
 }
 
+impl Recorded {
+    pub(crate) fn is_safely_repaired(&self) -> bool {
+        self.detail.repairs.iter().any(|repair| repair.safe)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Unchecked {
     pub(crate) reason: String,
@@ -76,7 +82,7 @@ static UNCHECKED: Mutex<Vec<Unchecked>> = Mutex::new(Vec::new());
 static WANTED: OnceLock<()> = OnceLock::new();
 static RECORDED: Mutex<Vec<Recorded>> = Mutex::new(Vec::new());
 
-pub(super) fn want() {
+pub(crate) fn want() {
     _ = WANTED.set(());
 }
 
@@ -84,7 +90,7 @@ pub(crate) fn wanted() -> bool {
     WANTED.get().is_some()
 }
 
-pub(super) fn take() -> Vec<Recorded> {
+pub(crate) fn take() -> Vec<Recorded> {
     std::mem::take(&mut *RECORDED.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
@@ -236,6 +242,16 @@ pub(crate) fn see(seen: impl IntoIterator<Item = Seen>) {
             .push_back(item.repairs);
     }
     drop(kept);
+}
+
+pub(crate) fn has_safe_repairs() -> bool {
+    SEEN.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .flat_map(HashMap::values)
+        .flatten()
+        .flatten()
+        .any(|repair| repair.safe)
 }
 
 pub(crate) fn script(offset: Option<usize>, length: usize, message: &str) -> Detail {

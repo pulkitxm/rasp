@@ -1,10 +1,13 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
+use anyhow::{Context as _, Result};
 use rasp_rustfmt::{Module, Modules, declared_modules, may_skip_modules};
 use rayon::iter::{IntoParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
 
 use super::rust::is_rust;
+
+pub(super) const MODULES: &str = "rustfmt modules";
 
 const TARGET_FOLDERS: &[(&str, &str)] = &[
     ("bin", "src/bin"),
@@ -14,7 +17,7 @@ const TARGET_FOLDERS: &[(&str, &str)] = &[
 ];
 
 fn entries(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
-    std::fs::read_dir(dir).into_iter().flatten().flatten()
+    rasp_write::folder_if_allowed(dir).into_iter()
 }
 
 fn holds_sources(folder: &Path) -> bool {
@@ -177,17 +180,19 @@ pub(super) struct Scope {
 }
 
 impl Scope {
-    pub(super) fn of<'a>(packages: impl Iterator<Item = (&'a Path, &'a toml::Table)>) -> Self {
+    pub(super) fn of<'a>(
+        packages: impl Iterator<Item = (&'a Path, &'a toml::Table)>,
+    ) -> Result<Self> {
         let mut scope = Self::default();
         for (package, manifest) in packages {
             if manifest.contains_key("package") {
-                scope.add(package, manifest);
+                scope.add(package, manifest)?;
             }
         }
-        scope
+        Ok(scope)
     }
 
-    fn add(&mut self, package: &Path, manifest: &toml::Table) {
+    fn add(&mut self, package: &Path, manifest: &toml::Table) -> Result<()> {
         let roots: HashSet<Source> = roots(package, manifest)
             .into_iter()
             .filter(|file| file.is_file())
@@ -195,24 +200,37 @@ impl Scope {
             .collect();
         let mut files = sources(package);
         files.extend(roots.iter().map(|root| root.file.clone()));
-        let may_skip = files.par_iter().any(|file| {
-            read(file).is_some_and(|text| {
-                may_skip_modules(&text) && {
-                    let modules = declared_modules(&text);
-                    modules.opts_out || !modules.skipped.is_empty()
-                }
-            })
-        });
+        let skips = |file: &PathBuf| -> Result<bool> {
+            let Some(text) = read(file).filter(|text| may_skip_modules(text)) else {
+                return Ok(false);
+            };
+            let modules = modules_of(file, &text)?;
+            Ok(modules.opts_out || !modules.skipped.is_empty())
+        };
+        let has_workers = rasp_write::has_workers();
+        let may_skip = if has_workers {
+            files
+                .par_iter()
+                .map(skips)
+                .try_reduce(|| false, |one, other| Ok(one || other))?
+        } else {
+            let mut skip = files.iter().map(skips);
+            skip.try_fold(false, |one, other| other.map(|other| one || other))?
+        };
         if !may_skip {
-            return;
+            return Ok(());
         }
-        let mut known: BTreeMap<PathBuf, Modules> = files
-            .into_par_iter()
-            .filter_map(|file| {
-                let modules = declared_modules(&read(&file)?);
-                Some((file, modules))
-            })
-            .collect();
+        let declared = |file: PathBuf| {
+            let modules = modules_of(&file, &read(&file)?);
+            Some(modules.map(|modules| (file, modules)))
+        };
+        let mut known: BTreeMap<PathBuf, Modules> = if has_workers {
+            let known: Result<_> = files.into_par_iter().filter_map(declared).collect();
+            known?
+        } else {
+            let known: Result<_> = files.into_iter().filter_map(declared).collect();
+            known?
+        };
         let mut skipped = Vec::new();
         let mut waiting: Vec<Source> = roots.iter().cloned().collect();
         let mut seen = HashSet::new();
@@ -220,7 +238,7 @@ impl Scope {
             if !seen.insert(source.clone()) {
                 continue;
             }
-            let Some(modules) = declared_in(&source.file, &mut known) else {
+            let Some(modules) = declared_in(&source.file, &mut known)? else {
                 continue;
             };
             _ = self.formatted.insert(source.file.clone());
@@ -237,12 +255,13 @@ impl Scope {
             if !seen.insert(source.clone()) {
                 continue;
             }
-            if let Some(modules) = declared_in(&source.file, &mut known) {
+            if let Some(modules) = declared_in(&source.file, &mut known)? {
                 skipped.extend(source.modules(&modules.skipped));
                 skipped.extend(source.modules(&modules.formatted));
             }
             _ = self.skipped.insert(source.file);
         }
+        Ok(())
     }
 
     pub(super) fn leaves_out(&self, file: &Path) -> bool {
@@ -251,14 +270,26 @@ impl Scope {
 }
 
 fn read(file: &Path) -> Option<String> {
-    crate::engine::read_text(file).ok()
+    rasp_write::own_text(file)
 }
 
-fn declared_in(file: &Path, known: &mut BTreeMap<PathBuf, Modules>) -> Option<Modules> {
+fn modules_of(file: &Path, text: &str) -> Result<Modules> {
+    let Some(_working) = rasp_crash::working(MODULES, file) else {
+        return Ok(Modules::default());
+    };
+    declared_modules(text)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("cannot find the modules of {}", file.display()))
+}
+
+fn declared_in(file: &Path, known: &mut BTreeMap<PathBuf, Modules>) -> Result<Option<Modules>> {
     if let Some(modules) = known.get(file) {
-        return Some(modules.clone());
+        return Ok(Some(modules.clone()));
     }
-    let modules = declared_modules(&read(file)?);
+    let Some(text) = read(file) else {
+        return Ok(None);
+    };
+    let modules = modules_of(file, &text)?;
     drop(known.insert(file.to_path_buf(), modules.clone()));
-    Some(modules)
+    Ok(Some(modules))
 }

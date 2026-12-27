@@ -60,6 +60,8 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
         "loc --format json",
         "check --quiet",
         "lint --quiet",
+        "lint --quiet . d0",
+        "fmt --check --quiet . d0",
         "spell --quiet",
     ] {
         let expected = limited(dir.path(), 256, args).output().unwrap();
@@ -69,6 +71,153 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
             assert!(!text.contains("open files"), "{args}: {text}");
             assert_eq!(output.status, expected.status, "{args}: {text}");
             assert_eq!(lines(&output), lines(&expected), "{args}: {text}");
+        }
+    }
+}
+
+#[test]
+fn deep_folders_are_searched_in_full_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    let write = |name: &str, text: &str| {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("schema.json", "{ \"required\": [\"b\"] }\n");
+    write("package.json", "{ \"workspaces\": [\"**\"] }\n");
+    for number in 0..8 {
+        let mut folder = format!("d{number}");
+        for level in 0..14 {
+            folder = format!("{folder}/e{level}");
+        }
+        write(
+            &format!("{folder}/package.json"),
+            &format!("{{ \"name\": \"p{number}\" }}\n"),
+        );
+        let up = "../".repeat(15);
+        write(
+            &format!("{folder}/a.json"),
+            &format!("{{ \"$schema\": \"{up}schema.json\" }}\n"),
+        );
+        write(
+            &format!("words/{folder}/w{number}.json"),
+            &format!("{{ \"k{number}\": \"v\" }}\n"),
+        );
+        write(&format!("site/{folder}/a.html"), "<img src=\"gone.png\">\n");
+    }
+    let found = |output: &Output| {
+        let mut found = lines(output);
+        found.retain(|line| !line.contains(" in "));
+        found
+    };
+    for (args, code, shown) in [
+        ("schema validate", 1, "d7/"),
+        ("workspaces", 0, "p7"),
+        ("i18n merge --keep-prefix --dry-run words", 0, "k7"),
+        ("audit web --static-only site", 1, "8 static error"),
+    ] {
+        let expected = limited(root, 256, args).output().unwrap();
+        assert_eq!(expected.status.code(), Some(code), "{}", said(&expected));
+        assert!(said(&expected).contains(shown), "{}", said(&expected));
+        let output = limited(root, 9, args).output().unwrap();
+        assert_eq!(output.status, expected.status, "{args}: {}", said(&output));
+        assert_eq!(found(&output), found(&expected), "{args}");
+    }
+}
+
+#[test]
+fn no_config_is_lost_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(
+        dir.path().join("rasp.toml"),
+        "[rules]\nclang-tidy = \"off\"\nshellcheck = \"off\"\ndart = \"off\"\n",
+    )
+    .unwrap();
+    for number in 0..60 {
+        let folder = dir.path().join(format!("d{number}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, text) in [
+            (".gitignore", "ignored.py\n"),
+            ("ignored.py", "import os\n"),
+            (".clang-format", "IndentWidth: 8\n"),
+            ("a.c", "int main() {\n        return 0;\n}\n"),
+            (".swiftlint.yml", "disabled_rules:\n  - force_cast\n"),
+            ("a.swift", "let number = text as! String\n"),
+            (".rubocop.yml", "AllCops:\n  DisabledByDefault: true\n"),
+            ("a.rb", "a = 1\n"),
+            ("pubspec.yaml", "name: a\nenvironment:\n  sdk: ^3.5.0\n"),
+            ("analysis_options.yaml", "formatter:\n  page_width: 40\n"),
+            ("a.dart", "void main() {\n  print('a');\n}\n"),
+            (
+                ".tflint.hcl",
+                "rule \"terraform_unused_declarations\" {\n  enabled = false\n}\n",
+            ),
+            ("main.tf", "variable \"a\" {\n  type = string\n}\n"),
+            (
+                ".editorconfig",
+                "[*.js]\nindent_style = space\nindent_size = 4\n",
+            ),
+            ("a.js", "if (a) {\n    b();\n}\n"),
+            ("typos.toml", "[default.extend-words]\nteh = \"teh\"\n"),
+            ("a.txt", "teh\n"),
+            ("package.json", "{ \"name\": \"a\", \"main\": \"a.js\" }\n"),
+        ] {
+            std::fs::write(folder.join(name), text).unwrap();
+        }
+    }
+    for args in [
+        "lint --quiet",
+        "fmt --check --quiet",
+        "spell --quiet d1",
+        "deadcode --quiet",
+    ] {
+        let expected = limited(dir.path(), 256, args).output().unwrap();
+        for _ in 0..4 {
+            let output = limited(dir.path(), 9, args).output().unwrap();
+            let text = said(&output);
+            assert!(!text.contains("cannot read"), "{args}: {text}");
+            assert!(!text.contains("open files"), "{args}: {text}");
+            assert_eq!(output.status, expected.status, "{args}: {text}");
+            assert_eq!(lines(&output), lines(&expected), "{args}: {text}");
+        }
+    }
+}
+
+#[test]
+fn java_and_kotlin_lose_no_file_or_setting_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let rules = "root = true\n[*.{kt,java}]\nindent_size = 2\n";
+    for number in 0..200 {
+        let folder = dir.path().join(format!("d{number}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(".editorconfig"), rules).unwrap();
+        std::fs::write(folder.join("Main.kt"), "fun main() {\n  println(1)\n}\n").unwrap();
+        std::fs::write(folder.join("A.java"), "class A {int a;}\n").unwrap();
+    }
+    for args in ["lint", "fmt --check"] {
+        let expected = limited(dir.path(), 256, args).output().unwrap();
+        for name in ["d7/A.java", "d150/A.java"] {
+            assert!(said(&expected).contains(name), "{}", said(&expected));
+        }
+        for _ in 0..4 {
+            let output = limited(dir.path(), 9, args).output().unwrap();
+            let text = said(&output);
+            assert!(!text.contains("open files"), "{args}: {text}");
+            assert_eq!(output.status, expected.status, "{args}: {text}");
+            let without_time = |output: &Output| {
+                let mut lines = lines(output);
+                lines.retain(|line| !line.contains(" files in "));
+                lines
+            };
+            assert_eq!(
+                without_time(&output),
+                without_time(&expected),
+                "{args}: {text}"
+            );
         }
     }
 }

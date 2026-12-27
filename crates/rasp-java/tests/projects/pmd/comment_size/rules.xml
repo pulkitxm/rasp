@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Own rules</description>
+  <rule ref="category/java/documentation.xml/CommentSize"/>
+  <rule ref="category/java/bestpractices.xml/UnnecessaryWarningSuppression"/>
+</ruleset>

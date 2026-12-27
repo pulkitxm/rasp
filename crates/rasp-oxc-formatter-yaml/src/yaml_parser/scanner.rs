@@ -278,9 +278,34 @@ pub struct Scanner<'a> {
     /// Whether a document has started (`---` or content) and not yet ended (`...`).
     /// A BOM is only skipped outside a document; inside one it is content.
     in_document: bool,
+    /// Quoted scalars with a line left of the block they are in, when those are collected
+    /// instead of rejected.
+    outdented_quotes: Option<Vec<OutdentedQuote>>,
+}
+
+/// A quoted scalar that continues on a line left of the block it is in.
+#[derive(Clone, Copy, Debug)]
+pub struct OutdentedQuote {
+    pub span: Span,
+    /// Column of the block, which the lines left of it move to.
+    pub indent: usize,
 }
 
 impl<'a> Scanner<'a> {
+    /// Scan the whole `source` once and return every quoted scalar that has a line left of the
+    /// block it is in, or `None` when there is another error.
+    ///
+    /// The columns after such a scalar are the ones its closing line has once its lines moved.
+    pub fn outdented_quotes(
+        allocator: &'a oxc_allocator::Allocator,
+        source: &'a str,
+    ) -> Option<Vec<OutdentedQuote>> {
+        let mut scanner = Self::new(allocator, source);
+        scanner.outdented_quotes = Some(Vec::new());
+        while scanner.next_token().ok()?.is_some() {}
+        scanner.outdented_quotes
+    }
+
     pub fn new(allocator: &'a oxc_allocator::Allocator, source: &'a str) -> Self {
         Self {
             src: source.as_bytes(),
@@ -302,6 +327,7 @@ impl<'a> Scanner<'a> {
             leading_whitespace: true,
             implicit_flow_mapping_states: Vec::new(),
             in_document: false,
+            outdented_quotes: None,
         }
     }
 
@@ -1218,6 +1244,7 @@ impl<'a> Scanner<'a> {
     fn scan_flow_scalar(&mut self, single: bool) -> ScanResult<Token> {
         let start = self.pos;
         let start_line = self.line;
+        let mut outdented = false;
 
         // Eat the left quote.
         self.bump();
@@ -1230,7 +1257,10 @@ impl<'a> Scanner<'a> {
                 return Err(self.error(ErrorKind::UnterminatedFlowScalar, start));
             }
             if self.col.cast_signed() < self.indent {
-                return Err(self.error(ErrorKind::UnterminatedFlowScalar, start));
+                if self.outdented_quotes.is_none() {
+                    return Err(self.error(ErrorKind::UnterminatedFlowScalar, start));
+                }
+                outdented = true;
             }
 
             // Consume non-whitespace characters, in bulk up to the next
@@ -1277,7 +1307,10 @@ impl<'a> Scanner<'a> {
                         self.bump_space_run();
                     }
                     b'\t' => {
-                        if self.leading_whitespace && self.col.cast_signed() < self.indent {
+                        if self.leading_whitespace
+                            && self.col.cast_signed() < self.indent
+                            && !outdented
+                        {
                             return Err(self.error(ErrorKind::TabAsIndent, self.pos));
                         }
                         self.bump_blank();
@@ -1291,6 +1324,15 @@ impl<'a> Scanner<'a> {
         // Eat the right quote.
         self.bump();
         let token_end = self.pos;
+        if outdented && let Some(quotes) = &mut self.outdented_quotes {
+            let indent = self.indent.max(0).cast_unsigned();
+            quotes.push(OutdentedQuote { span: span(start, token_end), indent });
+            let scalar = &self.src[start..token_end];
+            let last_line = scalar.rsplit(|&b| is_break(b)).next().unwrap_or(scalar);
+            if leading_spaces(last_line) < indent {
+                self.col += indent;
+            }
+        }
         let multiline = self.line != start_line;
         // Ensure there is no invalid trailing content.
         self.skip_ws_to_eol(true)?;
@@ -1604,6 +1646,10 @@ impl<'a> Scanner<'a> {
 #[inline]
 fn span(start: usize, end: usize) -> Span {
     Span::new(start as u32, end as u32)
+}
+
+pub fn leading_spaces(line: impl AsRef<[u8]>) -> usize {
+    line.as_ref().iter().take_while(|&&b| b == b' ').count()
 }
 
 /// The number of characters in a byte slice (counting non-continuation bytes).

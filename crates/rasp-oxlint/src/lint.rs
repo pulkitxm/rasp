@@ -8,7 +8,7 @@ use std::{
 };
 
 use cow_utils::CowUtils;
-use ignore::{gitignore::Gitignore, overrides::OverrideBuilder};
+use rasp_grep::ignore::{gitignore::Gitignore, overrides::OverrideBuilder};
 
 use oxc_config::GitignoreChecker;
 use oxc_diagnostics::{

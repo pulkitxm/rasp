@@ -1,0 +1,8 @@
+23 46 23 53 UnusedPrivateField 3 Avoid unused private fields such as 'matcher'.
+24 31 24 53 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `LambdasNested::isGood`
+24 59 24 82 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `LambdasNested::isKnown`
+27 38 27 60 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `LambdasNested::only`
+42 5 42 34 LooseCoupling 3 Avoid using implementation types like 'HashMap'; use the interface instead
+44 62 44 89 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `LambdasNested::combine`
+48 9 48 38 LooseCoupling 3 Avoid using implementation types like 'HashMap'; use the interface instead
+49 62 49 89 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `LambdasNested::combine`

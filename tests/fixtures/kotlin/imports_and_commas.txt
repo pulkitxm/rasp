@@ -1,0 +1,2460 @@
+== 635 c1.kt
+val a = foo(1, 2,)
+val b = foo(
+    1,
+    2
+)
+val c = foo(
+    1,
+    2, // x
+)
+val d = foo(
+    1,
+    2 // x
+)
+val e = foo(1,
+    2)
+val f = foo(1, {
+})
+val g = foo(1, 2 /* a
+ */)
+val h = a[1,]
+val i = a[
+    1,
+    2
+]
+val j = a<Int, String,>()
+val k = a<
+    Int,
+    String
+    >()
+@A([1, 2,])
+val l = 1
+@A(
+    [
+        1,
+        2
+    ]
+)
+val m = foo(
+)
+val n = foo(
+    // x
+)
+val o = foo(
+    *a /* b */ // c
+)
+val q = foo(
+    {
+        a
+    }
+) { b }
+val r = foo(a, // b
+    c /** d */
+)
+val s = "😀".foo(
+    "😀"
+)
+val t: Map<
+    Int, Map<Int, Int,>
+    > = 1
+class X : Y(
+    1
+)
+val u = foo(a = 1
+    , b = 2
+)
+
+== 19 c1p0.kt
+val a = foo(1, 2,)
+
+== 28 c1p1.kt
+val b = foo(
+    1,
+    2
+)
+
+== 15 c1p12.kt
+val m = foo(
+)
+
+== 24 c1p13.kt
+val n = foo(
+    // x
+)
+
+== 35 c1p14.kt
+val o = foo(
+    *a /* b */ // c
+)
+
+== 43 c1p15.kt
+val q = foo(
+    {
+        a
+    }
+) { b }
+
+== 37 c1p16.kt
+val r = foo(a, // b
+    c /** d */
+)
+
+== 33 c1p17.kt
+val s = "😀".foo(
+    "😀"
+)
+
+== 46 c1p18.kt
+val t: Map<
+    Int, Map<Int, Int,>
+    > = 1
+
+== 21 c1p19.kt
+class X : Y(
+    1
+)
+
+== 34 c1p2.kt
+val c = foo(
+    1,
+    2, // x
+)
+
+== 33 c1p20.kt
+val u = foo(a = 1
+    , b = 2
+)
+
+
+== 21 c1p21.kt
+class X : Y(
+    1
+)
+
+== 33 c1p22.kt
+val u = foo(a = 1
+    , b = 2
+)
+
+
+== 33 c1p3.kt
+val d = foo(
+    1,
+    2 // x
+)
+
+== 22 c1p4.kt
+val e = foo(1,
+    2)
+
+== 20 c1p5.kt
+val f = foo(1, {
+})
+
+== 27 c1p6.kt
+val g = foo(1, 2 /* a
+ */)
+
+== 14 c1p7.kt
+val h = a[1,]
+
+== 26 c1p8.kt
+val i = a[
+    1,
+    2
+]
+
+== 26 c1p9.kt
+val j = a<Int, String,>()
+
+== 610 c2.kt
+val a = foo(1, 2,)
+val b = foo(
+	1,
+	2
+)
+val c = foo(
+	1,
+	2, // x
+)
+val d = foo(
+	1,
+	2 // x
+)
+val e = foo(1,
+	2)
+val f = foo(1, {
+})
+val g = foo(1, 2 /* a
+ */)
+val h = a[1,]
+val i = a[
+	1,
+	2
+]
+val j = a<Int, String,>()
+val k = a<
+	Int,
+	String
+	>()
+@A([1, 2,])
+val l = 1
+@A(
+	[
+		1,
+		2
+	]
+)
+val m = foo(
+)
+val n = foo(
+	// x
+)
+val o = foo(
+	*a /* b */ // c
+)
+val q = foo(
+	{
+		a
+	}
+) { b }
+val r = foo(a, // b
+	c /** d */
+)
+val s = "😀".foo(
+	"😀"
+)
+val t: Map<
+	Int, Map<Int, Int,>
+	> = 1
+class X : Y(
+	1
+)
+val u = foo(a = 1
+	, b = 2
+)
+
+== 159 e1.kt
+fun a() {
+    val f = suspend { ; }
+    if (a) { ; } else { ; }
+    foo(a.b(
+  1), c)
+    foo(
+        a = {
+        }, b = 1)
+    foo(fun() {
+ }, a.b {
+ })
+}
+
+== 187 e2.kt
+fun <T> a(b: (T,
+  T) -> T) where T : A, T : B = 1
+val <T> List<T>.x where T : A,
+   T : B get() = 1
+class Q<T>(a: T) : A, B<T,
+  T>() where T : C /* x */ , T : D // y
+   /* z */ , T : E
+
+== 276 e3.kt
+enum class A { X, Y;
+  ; fun x() {} }
+enum class B { X { ; }, Y ; }
+enum class C(val a: Int,) { X(1,), Y(2
+), ; }
+enum class D { X, Y
+}
+enum class E { X,
+ Y }
+ enum class F { X,
+ Y, }
+enum class G {
+ X, // a
+ Y // b
+ ; // c
+}
+enum class H {
+ X,
+ Y
+ /** d */
+ ;
+ fun a() = 1
+}
+
+== 276 i1.kt
+package z
+
+import b.C
+import a.B
+
+import a.B
+import java.util.*
+import javax.a.B
+import kotlin.a
+import a.b as c
+import a.`in`.b
+import a.b
+import a.B as Z
+import a.*
+import java.X
+import javaz.X
+import kotlinx.Y
+import Kotlin
+import a._b
+import a.`x y`
+import a.üb
+
+class A
+
+== 43 i10.kt
+import a . b
+import a.a
+import c.d /* x */
+
+== 36 i2.kt
+import b.C
+// foo
+import a.B
+class A
+== 40 i3.kt
+import b.C;import a.B;import c.D
+class A
+== 53 i4.kt
+import a.B
+
+
+import a.C
+  import a.D
+
+
+class A
+== 42 i5.kt
+import a.B // x
+import a.A /* y */
+class A
+== 29 i6.kt
+import a.B
+import a.B
+class A
+== 34 i7.kt
+import a.B
+ 
+import a.B
+import a.A
+== 199 i8.kt
+import java.util.*
+import java.util.concurrent.*
+import kotlinx.android.synthetic.*
+import kotlinx.android.synthetic.main.a.*
+import `java`.util.*
+import a.`in`.*
+import kotlinx.android.syntheticx.*
+
+== 105 i9.kt
+import a.b.C
+import a.b
+import a.bC
+import a.B
+import a.b as B
+import a.b as A
+import java.a as Q
+class A
+== 524 k1.kt
+/** ok */
+val a1 = 1
+/**bad*/
+val a2 = 1
+/**   bad   */
+val a3 = 1
+/***/
+val a4 = 1
+/** */
+val a5 = 1
+/****/
+val a6 = 1
+/*****/
+val a7 = 1
+/***Foo***/
+val a8 = 1
+/** Text *emph**/
+val a9 = 1
+/** Text *emph* or *b**/
+val b1 = 1
+/** Text **/
+val b2 = 1
+/** Text  **/
+val b3 = 1
+/** Text**/
+val b4 = 1
+/** Text ***/
+val b5 = 1
+/** [foo]*/
+val b7 = 1
+/** foo [bar] baz*/
+val b8 = 1
+/** foo `bar`*/
+val b9 = 1
+/** foo **bar****/
+val c1 = 1
+/**    */
+val c2 = 1
+/** @see**/
+val c4 = 1
+/** 😀*/
+val c5 = 1
+/**	 foo	*/
+val c6 = 1
+
+== 20 k2_0.kt
+/**[foo] */
+class A
+
+== 18 k2_1.kt
+/**@foo*/
+class A
+
+== 23 k2_10.kt
+/** [a][b]  */
+class A
+
+== 18 k2_11.kt
+/** \[a*/
+class A
+
+== 21 k2_12.kt
+/**a ``` b*/
+class A
+
+== 19 k2_2.kt
+/** @foo*/
+class A
+
+== 23 k2_3.kt
+/** @foo bar*/
+class A
+
+== 25 k2_4.kt
+/** @param x y*/
+class A
+
+== 25 k2_5.kt
+/** [foo] @bar*/
+class A
+
+== 28 k2_6.kt
+/** x [foo] @see**/
+class A
+
+== 17 k2_7.kt
+/**`x`*/
+class A
+
+== 20 k2_8.kt
+/** `x` y*/
+class A
+
+== 25 k2_9.kt
+/** [foo](bar)*/
+class A
+
+== 798 k3.kt
+/**
+ * ok
+ */
+class A
+/** foo
+ * bar */
+class B
+/**
+ *
+ * foo
+ *
+ */
+class C
+/**
+ *foo
+ *   bar
+ * 
+ *   
+ *
+
+ *
+ * @param x
+ *y
+ * [foo]
+ *[foo]
+ *`a`
+ *@see
+  * baz
+* baz
+ */
+class D
+/**
+   foo
+   * bar
+   baz
+     */
+class E
+/**
+ *
+ */
+class F
+/**
+ */
+class G
+/**
+
+ */
+class H
+/**
+ * foo
+ * */
+class I
+/**
+ * foo
+ **/
+class J
+/**
+ * foo
+ *
+ * */
+class K
+class L {
+    /**
+     * a
+    */
+    val a = 1
+
+	/**
+	 * a
+	   */
+    val b = 1
+    /**
+     * a
+     * ```
+     * code
+     *   code
+
+     code
+     * ```
+     * - x
+     *   * y
+     */
+    val c = 1; /**
+       * c
+       */ val d = 2 /** x */
+    fun x(/** a */ a: Int, /** b */
+        b: Int /** c */) {
+        /** inner */
+        val x = /** foo */ 1
+        /** foo */
+    }
+    /** end */
+}
+/** 😀
+ *😀
+   */
+/** dangling */
+
+== 895 k4.kt
+/**
+ * ok
+ */
+class A
+/** foo
+ * bar */
+class B
+/**
+ *
+ * foo
+ *
+ */
+class C
+/**
+ *foo
+ *   bar
+ * 
+ *   
+ *
+
+ *
+ * @param x
+ *y
+ * [foo]
+ *[foo]
+ *`a`
+ *@see
+  * baz
+* baz
+ */
+class D
+/**
+   foo
+   * bar
+   baz
+     */
+class E
+/**
+ *
+ */
+class F
+/**
+ */
+class G
+/**
+
+ */
+class H
+/**
+ * foo
+ * */
+class I
+/**
+ * foo
+ **/
+class J
+/**
+ * foo
+ *
+ * */
+class K
+class L {
+    /**
+     * a
+    */
+    val a = 1
+
+	/**
+	 * a
+	   */
+    val b = 1
+    /**
+     * a
+     * ```
+     * code
+     *   code
+
+     code
+     * ```
+     * - x
+     *   * y
+     */
+    val c = 1; /**
+       * c
+       */ val d = 2 /** x */
+    fun x(/** a */ a: Int, /** b */
+        b: Int /** c */) {
+        /** inner */
+        val x = /** foo */ 1
+        /** foo */
+    }
+    /** end */
+}
+/** 😀
+ *😀
+   */
+/** dangling */
+
+== 328 k5.kt
+/** f */
+package a
+/** g */
+import a.b
+/** h */ class A { /** x */ class B /** y */
+  /** z */ init {} /** q */ constructor() : this(1) /** r */ enum class C { /** s */ A, /** t */ B /** u */ }
+  private /** v */ fun x() {}
+  @A /** w */ val y = 1 /** z */
+    get() = 1
+}
+typealias /** t */ T = Int
+/** ü */ object O /** p */
+
+== 8 k6.kt
+/** a */
+== 100 k7.kt
+/**
+ * a
+ *
+ *
+ *
+ * b
+ *
+ *
+ */
+class A
+/**
+ *
+ *
+ * a
+ */
+class B
+/**
+ *	
+ * a
+ *b
+ * 
+ */
+class C
+== 1062 s1.kt
+package a;
+import b.C; import b.D;
+import b.E; // x
+val a = 1; val b = 2;
+val c = 3 ;
+val d = 4 ; // foo
+fun f() = 1; fun g() = 2;
+fun h() { ; a(); b(); /* c */ d() ; }
+fun i() {
+    ;
+    a()
+      ;
+    b();  
+    c(); {}
+    c(); { x -> y }
+    c(); @A { x }
+    c(); @A({}) { x };
+    while (true);
+    for (a in b);
+    if (a);
+    if (a) else;
+    if (a) b; else c;
+    a();b();c()
+    "${a;b}"
+    when (x) { 1 -> a; 2 -> b; else -> c; }
+}
+enum class A { ; fun a() = 1; }
+enum class B {
+    ;
+
+    companion object;
+    val x = 1; val y = 2
+}
+enum class C { A, B; val x = 1 }
+enum class D { A, B; }
+enum class G { /* x */ ; val a = 1 }
+class H { ; val a = 1 }
+class I { companion object; val x = 1 }
+class J { val x = 1; get() = 2; var y = 3; private set; }
+class K { val x: Int; get; constructor(); init { }; }
+class L {
+  val x = 1   ;   
+     ;  
+  val y = 2
+   
+  ;val z = 3
+};
+interface M; interface N
+object O; object P
+typealias Q = Int; typealias R = Int
+fun s() { val x = object : A {}; val y = 1; return; }
+fun t() { x; /** kdoc */ fun u() {} }
+
+== 52 s1p0.kt
+package a;
+import b.C; import b.D;
+import b.E; // x
+
+== 22 s1p1.kt
+val a = 1; val b = 2;
+
+== 23 s1p10.kt
+enum class D { A, B; }
+
+== 37 s1p11.kt
+enum class G { /* x */ ; val a = 1 }
+
+== 24 s1p12.kt
+class H { ; val a = 1 }
+
+== 40 s1p13.kt
+class I { companion object; val x = 1 }
+
+== 58 s1p14.kt
+class J { val x = 1; get() = 2; var y = 3; private set; }
+
+== 54 s1p15.kt
+class K { val x: Int; get; constructor(); init { }; }
+
+== 70 s1p16.kt
+class L {
+  val x = 1   ;   
+     ;  
+  val y = 2
+   
+  ;val z = 3
+};
+
+== 25 s1p17.kt
+interface M; interface N
+
+== 19 s1p18.kt
+object O; object P
+
+== 37 s1p19.kt
+typealias Q = Int; typealias R = Int
+
+== 12 s1p2.kt
+val c = 3 ;
+
+== 54 s1p20.kt
+fun s() { val x = object : A {}; val y = 1; return; }
+
+== 39 s1p21.kt
+fun t() { x; /** kdoc */ fun u() {} }
+
+
+== 39 s1p22.kt
+fun t() { x; /** kdoc */ fun u() {} }
+
+
+== 19 s1p3.kt
+val d = 4 ; // foo
+
+== 26 s1p4.kt
+fun f() = 1; fun g() = 2;
+
+== 38 s1p5.kt
+fun h() { ; a(); b(); /* c */ d() ; }
+
+== 278 s1p6.kt
+fun i() {
+    ;
+    a()
+      ;
+    b();  
+    c(); {}
+    c(); { x -> y }
+    c(); @A { x }
+    c(); @A({}) { x };
+    while (true);
+    for (a in b);
+    if (a);
+    if (a) else;
+    if (a) b; else c;
+    a();b();c()
+    "${a;b}"
+    when (x) { 1 -> a; 2 -> b; else -> c; }
+}
+
+== 32 s1p7.kt
+enum class A { ; fun a() = 1; }
+
+== 71 s1p8.kt
+enum class B {
+    ;
+
+    companion object;
+    val x = 1; val y = 2
+}
+
+== 33 s1p9.kt
+enum class C { A, B; val x = 1 }
+
+== 44 s2.kt
+val `😀` = 1; val b = "😀"; val c = 3;
+
+== 22 s3.kts
+a(); b()
+;c();
+{ x };
+
+== 20 s4.kt
+class A { val a = 1;
+== 11 s5.kt
+;
+val a = 1
+== 10 s6.kt
+val a = 1;
+== 15 s7.kt
+val a = 1;	
+	;
+
+== 1054 s8.kt
+package a;
+import b.C; import b.D;
+import b.E; // x
+val a = 1; val b = 2;
+val c = 3 ;
+val d = 4 ; // foo
+fun f() = 1; fun g() = 2;
+fun h() { ; a(); b(); /* c */ d() ; }
+fun i() {
+	;
+	a()
+	  ;
+	b();  
+	c(); {}
+	c(); { x -> y }
+	c(); @A { x }
+	c(); @A({}) { x };
+	while (true);
+	for (a in b);
+	if (a);
+	if (a) else;
+	if (a) b; else c;
+	a();b();c()
+	"${a;b}"
+	when (x) { 1 -> a; 2 -> b; else -> c; }
+}
+enum class A { ; fun a() = 1; }
+enum class B {
+	;
+
+	companion object;
+	val x = 1; val y = 2
+}
+enum class C { A, B; val x = 1 }
+enum class D { A, B; }
+enum class G { /* x */ ; val a = 1 }
+class H { ; val a = 1 }
+class I { companion object; val x = 1 }
+class J { val x = 1; get() = 2; var y = 3; private set; }
+class K { val x: Int; get; constructor(); init { }; }
+class L {
+  val x = 1   ;   
+	 ;  
+  val y = 2
+   
+  ;val z = 3
+};
+interface M; interface N
+object O; object P
+typealias Q = Int; typealias R = Int
+fun s() { val x = object : A {}; val y = 1; return; }
+fun t() { x; /** kdoc */ fun u() {} }
+
+== 2096 t1.kt
+fun a(a: Int, b: Int,) {}
+fun b(
+    a: Int,
+    b: Int
+) {}
+fun c(
+    a: Int, // x
+    b: Int // y
+) {}
+fun d() {}
+fun e(
+) {}
+fun f(
+    // x
+) {}
+fun <T, U,> g() {}
+fun <
+    T,
+    U
+    > h() {}
+class I(val a: Int
+)
+class J<
+    T // x
+>(
+    val a: Int,
+)
+enum class K { A, B }
+enum class L { A, B, }
+enum class M {
+    A,
+    B
+}
+enum class N {
+    A, B
+}
+enum class O {
+    A, B,
+}
+enum class P {
+    A,
+    B;
+}
+enum class Q {
+    A,
+    B;
+
+    fun x() = 1
+}
+enum class R {
+    A,
+    B,
+    ;
+
+    fun x() = 1
+}
+enum class S {
+    A,
+    B, ;
+}
+enum class T { A; fun x() {
+} }
+enum class U {
+    A { override fun x() = 1 },
+    B(1) // x
+    ;
+}
+enum class V {
+    A,
+
+    /** foo */
+    B /* b */
+}
+enum class W { ; fun x() {
+} }
+enum class X {
+}
+enum class Y {
+    A
+}
+enum class Z {
+    A,;
+}
+val f1: (a: Int, b: Int,) -> Unit = 1
+val f2: (
+    a: Int,
+    b: Int
+) -> Unit = 1
+fun z() {
+    val (a, b,) = x
+    val (
+        a,
+        b
+    ) = x
+    val (a,
+        b,) = x
+    val (
+        a, // x
+        b /* c */
+    ) = x
+    foo { a, b, -> c }
+    foo { a, b -> c }
+    foo {
+            a,
+            b
+        ->
+        c
+    }
+    foo { a,
+        b -> c }
+    foo { a, // x
+        b/* y */-> c }
+    foo { (a, b,), c -> d }
+    foo { (
+        a,
+        b
+    ) -> d }
+    foo { (a,
+       b), c -> d }
+    foo {
+        a: Int,
+        b: Int,
+        -> c }
+    foo { -> c }
+    foo {
+     -> c }
+    for ((a, b,) in c) {}
+    when (x) {
+        1, 2, -> a
+        1, 2 -> a
+        1,
+        2 -> a
+        1,
+        2, -> a
+        1,
+        2,
+        -> a
+        1,
+        2-> a
+        1, // x
+        2 /* y */ -> a
+        is A,
+        is B
+        -> a
+        is A if b &&
+          c -> d
+        else -> x
+    }
+    when {
+        a ||
+        b -> c
+    }
+    when (val x = 1) { 1,
+     2 -> { 1 } else -> 2 }
+}
+class AA(
+    val a: Int,
+    val b: (
+      Int
+    ) -> Unit
+) {
+    var x = 1
+        set(
+          value
+        ) {}
+    var y = 1
+        set(value,) {}
+    constructor(
+        a: Int
+    )
+}
+fun interface BB<in T,
+ out U>
+
+== 26 t1p0.kt
+fun a(a: Int, b: Int,) {}
+
+== 35 t1p1.kt
+fun b(
+    a: Int,
+    b: Int
+) {}
+
+== 22 t1p10.kt
+enum class K { A, B }
+
+== 23 t1p11.kt
+enum class L { A, B, }
+
+== 30 t1p12.kt
+enum class M {
+    A,
+    B
+}
+
+== 26 t1p13.kt
+enum class N {
+    A, B
+}
+
+== 27 t1p14.kt
+enum class O {
+    A, B,
+}
+
+== 31 t1p15.kt
+enum class P {
+    A,
+    B;
+}
+
+== 48 t1p16.kt
+enum class Q {
+    A,
+    B;
+
+    fun x() = 1
+}
+
+== 54 t1p17.kt
+enum class R {
+    A,
+    B,
+    ;
+
+    fun x() = 1
+}
+
+== 33 t1p18.kt
+enum class S {
+    A,
+    B, ;
+}
+
+== 32 t1p19.kt
+enum class T { A; fun x() {
+} }
+
+== 45 t1p2.kt
+fun c(
+    a: Int, // x
+    b: Int // y
+) {}
+
+== 69 t1p20.kt
+enum class U {
+    A { override fun x() = 1 },
+    B(1) // x
+    ;
+}
+
+== 54 t1p21.kt
+enum class V {
+    A,
+
+    /** foo */
+    B /* b */
+}
+
+== 31 t1p22.kt
+enum class W { ; fun x() {
+} }
+
+== 17 t1p23.kt
+enum class X {
+}
+
+== 23 t1p24.kt
+enum class Y {
+    A
+}
+
+== 25 t1p25.kt
+enum class Z {
+    A,;
+}
+
+== 38 t1p26.kt
+val f1: (a: Int, b: Int,) -> Unit = 1
+
+== 47 t1p27.kt
+val f2: (
+    a: Int,
+    b: Int
+) -> Unit = 1
+
+== 972 t1p28.kt
+fun z() {
+    val (a, b,) = x
+    val (
+        a,
+        b
+    ) = x
+    val (a,
+        b,) = x
+    val (
+        a, // x
+        b /* c */
+    ) = x
+    foo { a, b, -> c }
+    foo { a, b -> c }
+    foo {
+            a,
+            b
+        ->
+        c
+    }
+    foo { a,
+        b -> c }
+    foo { a, // x
+        b/* y */-> c }
+    foo { (a, b,), c -> d }
+    foo { (
+        a,
+        b
+    ) -> d }
+    foo { (a,
+       b), c -> d }
+    foo {
+        a: Int,
+        b: Int,
+        -> c }
+    foo { -> c }
+    foo {
+     -> c }
+    for ((a, b,) in c) {}
+    when (x) {
+        1, 2, -> a
+        1, 2 -> a
+        1,
+        2 -> a
+        1,
+        2, -> a
+        1,
+        2,
+        -> a
+        1,
+        2-> a
+        1, // x
+        2 /* y */ -> a
+        is A,
+        is B
+        -> a
+        is A if b &&
+          c -> d
+        else -> x
+    }
+    when {
+        a ||
+        b -> c
+    }
+    when (val x = 1) { 1,
+     2 -> { 1 } else -> 2 }
+}
+
+== 200 t1p29.kt
+class AA(
+    val a: Int,
+    val b: (
+      Int
+    ) -> Unit
+) {
+    var x = 1
+        set(
+          value
+        ) {}
+    var y = 1
+        set(value,) {}
+    constructor(
+        a: Int
+    )
+}
+
+== 11 t1p3.kt
+fun d() {}
+
+== 32 t1p30.kt
+fun interface BB<in T,
+ out U>
+
+
+== 12 t1p4.kt
+fun e(
+) {}
+
+== 21 t1p5.kt
+fun f(
+    // x
+) {}
+
+== 19 t1p6.kt
+fun <T, U,> g() {}
+
+== 32 t1p7.kt
+fun <
+    T,
+    U
+    > h() {}
+
+== 21 t1p8.kt
+class I(val a: Int
+)
+
+== 41 t1p9.kt
+class J<
+    T // x
+>(
+    val a: Int,
+)
+
+== 1798 t2.kt
+fun a(a: Int, b: Int,) {}
+fun b(
+	a: Int,
+	b: Int
+) {}
+fun c(
+	a: Int, // x
+	b: Int // y
+) {}
+fun d() {}
+fun e(
+) {}
+fun f(
+	// x
+) {}
+fun <T, U,> g() {}
+fun <
+	T,
+	U
+	> h() {}
+class I(val a: Int
+)
+class J<
+	T // x
+>(
+	val a: Int,
+)
+enum class K { A, B }
+enum class L { A, B, }
+enum class M {
+	A,
+	B
+}
+enum class N {
+	A, B
+}
+enum class O {
+	A, B,
+}
+enum class P {
+	A,
+	B;
+}
+enum class Q {
+	A,
+	B;
+
+	fun x() = 1
+}
+enum class R {
+	A,
+	B,
+	;
+
+	fun x() = 1
+}
+enum class S {
+	A,
+	B, ;
+}
+enum class T { A; fun x() {
+} }
+enum class U {
+	A { override fun x() = 1 },
+	B(1) // x
+	;
+}
+enum class V {
+	A,
+
+	/** foo */
+	B /* b */
+}
+enum class W { ; fun x() {
+} }
+enum class X {
+}
+enum class Y {
+	A
+}
+enum class Z {
+	A,;
+}
+val f1: (a: Int, b: Int,) -> Unit = 1
+val f2: (
+	a: Int,
+	b: Int
+) -> Unit = 1
+fun z() {
+	val (a, b,) = x
+	val (
+		a,
+		b
+	) = x
+	val (a,
+		b,) = x
+	val (
+		a, // x
+		b /* c */
+	) = x
+	foo { a, b, -> c }
+	foo { a, b -> c }
+	foo {
+			a,
+			b
+		->
+		c
+	}
+	foo { a,
+		b -> c }
+	foo { a, // x
+		b/* y */-> c }
+	foo { (a, b,), c -> d }
+	foo { (
+		a,
+		b
+	) -> d }
+	foo { (a,
+	   b), c -> d }
+	foo {
+		a: Int,
+		b: Int,
+		-> c }
+	foo { -> c }
+	foo {
+	 -> c }
+	for ((a, b,) in c) {}
+	when (x) {
+		1, 2, -> a
+		1, 2 -> a
+		1,
+		2 -> a
+		1,
+		2, -> a
+		1,
+		2,
+		-> a
+		1,
+		2-> a
+		1, // x
+		2 /* y */ -> a
+		is A,
+		is B
+		-> a
+		is A if b &&
+		  c -> d
+		else -> x
+	}
+	when {
+		a ||
+		b -> c
+	}
+	when (val x = 1) { 1,
+	 2 -> { 1 } else -> 2 }
+}
+class AA(
+	val a: Int,
+	val b: (
+	  Int
+	) -> Unit
+) {
+	var x = 1
+		set(
+		  value
+		) {}
+	var y = 1
+		set(value,) {}
+	constructor(
+		a: Int
+	)
+}
+fun interface BB<in T,
+ out U>
+
+== 668 u1.kt
+package p.q
+
+import a.One
+import a.Two
+import a.plus
+import a.component3
+import a.componentX
+import a.Three as Four
+import a.Five as `Six`
+import a.Doc
+import a.DocB
+import a.infixed
+import a.Foo
+import a.Foo.bar
+import a.Foo.Baz
+import p.q.Same
+import p.q.r.Sub
+import p.q.Same2 as S2
+import a.provideDelegate
+import a.`back tick`
+import a.Ünicode
+import a.star.*
+import a.lib
+import a.lib.func
+import a.One
+
+/** [Doc.x] and [z.DocB] */
+@One
+class A {
+    val x = 1 infixed 2
+    val y = Foo.bar(1).z
+    val z = Foo.Baz.w()
+    val w = `Six`()
+    val v = `back tick`
+    val t = q.Two
+    val s = q.Two()
+    val r = Foo.bar(Foo.bar("("))
+    val q = lib.func()
+}
+
+== 96 u2.kt
+import a.A
+import a.B
+
+import a.A
+import a.C
+
+
+@Suppress("ktlint")
+fun f() { A(); x::C }
+== 98 u3.kt
+import a.Foo
+import a.Foo.bar
+import b.Foo.bar
+import b.baz
+
+val a = Foo.bar(1)
+val b = Foo.bar()
+
+== 40 u4.kt
+import A
+import `a`.B as `C`
+val x by C
+
+== 57 ui1.kt
+package a
+
+import b.C
+import b.D
+import b.E
+
+class X : C
+
+== 20 ui10.kt
+package a
+import b.C
+== 21 ui11.kt
+package a
+import b.C
+
+== 31 ui12.kt
+package a
+import b.D
+import b.C
+== 46 ui13.kt
+package a
+import b.D
+import b.C
+  
+   
+// foo
+
+== 44 ui14.kt
+package a
+import b.D;
+import b.C;
+class X:C
+
+== 59 ui15.kt
+package a
+  import b.C
+  import b.D
+  import b.E
+class X:D
+
+== 69 ui16.kt
+package a
+import b.C /* x */ import b.D /* z */
+import b.E
+class X:D
+
+== 21 ui17.kt
+import b.C
+import b.E
+== 18 ui18.kt
+import b.C class X
+== 27 ui19.kt
+/** k */
+import b.C
+class X
+== 60 ui2.kt
+package a
+
+import b.C
+import b.D
+import b.E
+
+class X : E, D
+
+== 38 ui3.kt
+package a
+
+import b.C
+
+class X : E, D
+
+== 27 ui4.kt
+import b.C
+
+class X : E, D
+
+== 35 ui5.kt
+import b.C
+
+
+import b.E
+
+
+
+class X
+
+== 45 ui6.kt
+import b.C; import b.E; import b.F
+class X:F
+
+== 66 ui7.kt
+package a
+import b.C
+import b.C
+import b.D
+import b.D
+class X:C,D
+
+== 62 ui8.kt
+package a
+import b.C
+import b.C
+import b.D
+import b.D
+class X
+
+== 89 ui9.kt
+package a
+import b.C // x
+import b.D /* e */
+// foo
+import b.G
+import b.H // f
+class X:D
+
+== 39 uj1.kt
+import b.B
+import b.C/* x */
+class X: B
+== 29 uj10.kt
+import b.B;import b.C;class X
+== 41 uj11.kt
+import b.B // x
+import b.C // y
+class X:B
+== 39 uj12.kt
+import b.B /* x */ import b.C
+class X:B
+== 38 uj13.kt
+import b.B /* x */import b.C
+class X:B
+== 38 uj14.kt
+import b.B /* x */import b.C;class X:B
+== 25 uj15.kt
+import b.C/** x */class X
+== 38 uj16.kt
+import b.B
+import b.C/** x */class X:B
+== 49 uj17.kts
+#!/usr/bin/kotlin
+import b.B
+import b.C
+val x = 1
+== 29 uj18.kt
+@file:Foo
+import b.C
+
+class X
+== 102 uj19.kt
+package a
+import a.B
+import a.b.C
+import `a b`.`C`
+import a.D as E
+import `is`.X
+import `in`.*
+class X
+== 35 uj2.kt
+import b.B
+import b.C/* x */class X
+== 86 uj20.kt
+import b.Foo
+import b.Foo.bar
+import c.bar
+
+val x = Foo.bar(1)
+val y = Foo.bar.baz(2)
+
+== 93 uj21.kt
+import b.provideDelegate
+import b.getValue
+import b.component1
+import b.component
+val x by y
+
+== 31 uj3.kt
+import b.B
+import b.C class X:B
+== 33 uj4.kt
+package a
+
+
+
+import b.C
+class X:B
+== 33 uj5.kt
+package a
+import b.C
+
+
+
+class X:B
+== 42 uj6.kt
+package a /* */ import b.C /* */ class X:B
+== 30 uj7.kt
+package a;import b.C;class X:B
+== 41 uj8.kt
+package a;import b.C;import b.B;class X:B
+== 41 uj9.kt
+package a;import b.B;import b.C;class X:B
+== 31 uk1.kt
+import b.B
+import b.C;class X:B
+== 32 uk2.kt
+import b.B;
+import b.C;class X:B
+== 31 uk3.kt
+import b.B;import b.C;class X:B
+== 39 uk4.kt
+import b.B as F
+import b.C;@F class X:F
+== 29 uk5.kt
+import b.*
+import b.C;class X
+== 28 uk6.kt
+package a
+import b.C;class X
+== 25 uk7.kts
+import b.B
+import b.C;(1)
+== 31 uk8.kts
+import b.B
+import b.C;val B = 1
+== 3070 w1.kt
+class A : B, C,
+    D
+class A2 :
+    B, C, // x
+    D, /* y */ E,
+    F
+class A3 : B, C, D({
+})
+class A4(
+    a: Int
+) : B, C by x,
+  D
+class A5 : B(), C,
+  D
+fun a() { x()
+}
+fun b() {
+    x() }
+fun c() { // foo
+    x() }
+fun d() { /* foo */
+    x() }
+fun e() { // foo
+}
+fun f() { x() }
+val g = { x()
+}
+val h = { a -> x()
+}
+val i = { a ->
+    x() }
+val j = { a, b
+    -> x() }
+val k = foo(1, 2, bar(
+    1
+), 3)
+val l = foo(1, object : C {
+}, 2)
+val m = foo(object : C {
+})
+val n = foo({
+}, 1)
+val o = foo({
+})
+val p = foo(fun() {
+}, 1)
+val q = foo(1,
+    2)
+val r = foo(// x
+    1)
+val s = foo(/* x */
+    1)
+val t = foo(1 /* x
+*/)
+val u = foo(1, """
+    a
+""")
+fun v(a: Int, b: (
+    Int
+) -> Unit, c: Int) {}
+fun w(a: Int = bar(
+ 1), // x
+ b: Int) {}
+val x = a[1,
+ 2]
+val y = a[b[
+ 1]]
+fun <T, U> z() where T : A
+, U : B {}
+fun <T, U> z2()
+    where T : A, U : B // x
+    , T : C {}
+fun <T, U> z3()
+    where T : A,
+    U : B /* a */, T : D {}
+fun <T,
+    U> z4() {}
+fun <T, /* x */ U
+  > z5() {}
+val z6: Map<Int, Map<Int,
+    Int>> = 1
+fun z7() {
+    for (foo in listOf(
+        "1",
+        "2"
+    )) { a }
+    for (
+        a in b) { a }
+    for (a
+        in b
+    ) {}
+    if (foo(
+            1
+        )
+    ) {}
+    if (foo(
+        1)) { a } else { b
+    }
+    while (a &&
+        b) { x
+    }
+    do { x
+    } while (a
+    )
+    when (a) { 1 -> b
+        2 ->
+            c
+        3 -> { d
+        }
+        4 -> d(
+            1
+        )
+        5 -> d(
+            1
+        ).e(1,
+          2)
+        6 -> { a -> b
+        }
+        7 -> a +
+            b
+        8
+        -> a + b
+        9 -> d({ z ->
+        })
+        10 -> try { a } catch (e: E) { b
+        } finally { c
+        }
+    }
+    try { a
+    } catch (e: E) { b }
+    when { a -> { b } }
+    """
+        a
+        b""".trimIndent()
+    """
+        a
+       $b""".trimMargin()
+    """
+        a
+    """.trimIndent()
+    """a""".trimIndent()
+    """
+        a""".trimMargin("|")
+    """
+        ${a}""".trimIndent()
+    "${a { b
+    }}"
+    """${a { b
+    }}
+    """
+    @Suppress("ktlint:standard:max-line-length")
+    foo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+    foo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+    foo("😀aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { a -> "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+}
+class Z8 { val a = 1
+    val b = 1 }
+class Z9 { val a = 1 }
+@Suppress(
+    "a") class Z10
+fun z11(@A(
+  1) a: Int, b: Int) {}
+val z12 = foo { (a,
+  b), c -> d }
+val z13 = foo { a, (b,
+  c), d -> d }
+val z14 = foo { a, (b,
+  c) -> d }
+fun z15(a: Int): Int { return foo(a) { it
+  } }
+fun z16() { val a = 1; class B { fun x() { y()
+} } }
+val z17 = { /** x */ a
+}
+val z18 = {
+  }
+fun z19() {
+}
+val z20 = listOf(listOf(listOf(1,
+2), listOf(3)), 4)
+@A([1,
+ 2]) class Z21
+
+== 2841 w2.kt
+class A : B, C,
+	D
+class A2 :
+	B, C, // x
+	D, /* y */ E,
+	F
+class A3 : B, C, D({
+})
+class A4(
+	a: Int
+) : B, C by x,
+  D
+class A5 : B(), C,
+  D
+fun a() { x()
+}
+fun b() {
+	x() }
+fun c() { // foo
+	x() }
+fun d() { /* foo */
+	x() }
+fun e() { // foo
+}
+fun f() { x() }
+val g = { x()
+}
+val h = { a -> x()
+}
+val i = { a ->
+	x() }
+val j = { a, b
+	-> x() }
+val k = foo(1, 2, bar(
+	1
+), 3)
+val l = foo(1, object : C {
+}, 2)
+val m = foo(object : C {
+})
+val n = foo({
+}, 1)
+val o = foo({
+})
+val p = foo(fun() {
+}, 1)
+val q = foo(1,
+	2)
+val r = foo(// x
+	1)
+val s = foo(/* x */
+	1)
+val t = foo(1 /* x
+*/)
+val u = foo(1, """
+	a
+""")
+fun v(a: Int, b: (
+	Int
+) -> Unit, c: Int) {}
+fun w(a: Int = bar(
+ 1), // x
+ b: Int) {}
+val x = a[1,
+ 2]
+val y = a[b[
+ 1]]
+fun <T, U> z() where T : A
+, U : B {}
+fun <T, U> z2()
+	where T : A, U : B // x
+	, T : C {}
+fun <T, U> z3()
+	where T : A,
+	U : B /* a */, T : D {}
+fun <T,
+	U> z4() {}
+fun <T, /* x */ U
+  > z5() {}
+val z6: Map<Int, Map<Int,
+	Int>> = 1
+fun z7() {
+	for (foo in listOf(
+		"1",
+		"2"
+	)) { a }
+	for (
+		a in b) { a }
+	for (a
+		in b
+	) {}
+	if (foo(
+			1
+		)
+	) {}
+	if (foo(
+		1)) { a } else { b
+	}
+	while (a &&
+		b) { x
+	}
+	do { x
+	} while (a
+	)
+	when (a) { 1 -> b
+		2 ->
+			c
+		3 -> { d
+		}
+		4 -> d(
+			1
+		)
+		5 -> d(
+			1
+		).e(1,
+		  2)
+		6 -> { a -> b
+		}
+		7 -> a +
+			b
+		8
+		-> a + b
+		9 -> d({ z ->
+		})
+		10 -> try { a } catch (e: E) { b
+		} finally { c
+		}
+	}
+	try { a
+	} catch (e: E) { b }
+	when { a -> { b } }
+	"""
+		a
+		b""".trimIndent()
+	"""
+		a
+	   $b""".trimMargin()
+	"""
+		a
+	""".trimIndent()
+	"""a""".trimIndent()
+	"""
+		a""".trimMargin("|")
+	"""
+		${a}""".trimIndent()
+	"${a { b
+	}}"
+	"""${a { b
+	}}
+	"""
+	@Suppress("ktlint:standard:max-line-length")
+	foo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+	foo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+	foo("😀aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { a -> "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+}
+class Z8 { val a = 1
+	val b = 1 }
+class Z9 { val a = 1 }
+@Suppress(
+	"a") class Z10
+fun z11(@A(
+  1) a: Int, b: Int) {}
+val z12 = foo { (a,
+  b), c -> d }
+val z13 = foo { a, (b,
+  c), d -> d }
+val z14 = foo { a, (b,
+  c) -> d }
+fun z15(a: Int): Int { return foo(a) { it
+  } }
+fun z16() { val a = 1; class B { fun x() { y()
+} } }
+val z17 = { /** x */ a
+}
+val z18 = {
+  }
+fun z19() {
+}
+val z20 = listOf(listOf(listOf(1,
+2), listOf(3)), 4)
+@A([1,
+ 2]) class Z21
+
+== 22 wp0.kt
+class A : B, C,
+    D
+
+== 50 wp1.kt
+class A2 :
+    B, C, // x
+    D, /* y */ E,
+    F
+
+== 16 wp10.kt
+fun f() { x() }
+
+== 16 wp11.kt
+val g = { x()
+}
+
+== 21 wp12.kt
+val h = { a -> x()
+}
+
+== 25 wp13.kt
+val i = { a ->
+    x() }
+
+== 28 wp14.kt
+val j = { a, b
+    -> x() }
+
+== 35 wp15.kt
+val k = foo(1, 2, bar(
+    1
+), 3)
+
+== 34 wp16.kt
+val l = foo(1, object : C {
+}, 2)
+
+== 28 wp17.kt
+val m = foo(object : C {
+})
+
+== 20 wp18.kt
+val n = foo({
+}, 1)
+
+== 17 wp19.kt
+val o = foo({
+})
+
+== 24 wp2.kt
+class A3 : B, C, D({
+})
+
+== 26 wp20.kt
+val p = foo(fun() {
+}, 1)
+
+== 22 wp21.kt
+val q = foo(1,
+    2)
+
+== 24 wp22.kt
+val r = foo(// x
+    1)
+
+== 27 wp23.kt
+val s = foo(/* x */
+    1)
+
+== 23 wp24.kt
+val t = foo(1 /* x
+*/)
+
+== 30 wp25.kt
+val u = foo(1, """
+    a
+""")
+
+== 49 wp26.kt
+fun v(a: Int, b: (
+    Int
+) -> Unit, c: Int) {}
+
+== 42 wp27.kt
+fun w(a: Int = bar(
+ 1), // x
+ b: Int) {}
+
+== 17 wp28.kt
+val x = a[1,
+ 2]
+
+== 18 wp29.kt
+val y = a[b[
+ 1]]
+
+== 40 wp3.kt
+class A4(
+    a: Int
+) : B, C by x,
+  D
+
+== 38 wp30.kt
+fun <T, U> z() where T : A
+, U : B {}
+
+== 59 wp31.kt
+fun <T, U> z2()
+    where T : A, U : B // x
+    , T : C {}
+
+== 61 wp32.kt
+fun <T, U> z3()
+    where T : A,
+    U : B /* a */, T : D {}
+
+== 23 wp33.kt
+fun <T,
+    U> z4() {}
+
+== 30 wp34.kt
+fun <T, /* x */ U
+  > z5() {}
+
+== 40 wp35.kt
+val z6: Map<Int, Map<Int,
+    Int>> = 1
+
+== 1565 wp36.kt
+fun z7() {
+    for (foo in listOf(
+        "1",
+        "2"
+    )) { a }
+    for (
+        a in b) { a }
+    for (a
+        in b
+    ) {}
+    if (foo(
+            1
+        )
+    ) {}
+    if (foo(
+        1)) { a } else { b
+    }
+    while (a &&
+        b) { x
+    }
+    do { x
+    } while (a
+    )
+    when (a) { 1 -> b
+        2 ->
+            c
+        3 -> { d
+        }
+        4 -> d(
+            1
+        )
+        5 -> d(
+            1
+        ).e(1,
+          2)
+        6 -> { a -> b
+        }
+        7 -> a +
+            b
+        8
+        -> a + b
+        9 -> d({ z ->
+        })
+        10 -> try { a } catch (e: E) { b
+        } finally { c
+        }
+    }
+    try { a
+    } catch (e: E) { b }
+    when { a -> { b } }
+    """
+        a
+        b""".trimIndent()
+    """
+        a
+       $b""".trimMargin()
+    """
+        a
+    """.trimIndent()
+    """a""".trimIndent()
+    """
+        a""".trimMargin("|")
+    """
+        ${a}""".trimIndent()
+    "${a { b
+    }}"
+    """${a { b
+    }}
+    """
+    @Suppress("ktlint:standard:max-line-length")
+    foo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+    foo("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+    foo("😀aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { a -> "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+}
+
+== 37 wp37.kt
+class Z8 { val a = 1
+    val b = 1 }
+
+== 53 wp38.kt
+class Z9 { val a = 1 }
+@Suppress(
+    "a") class Z10
+
+== 36 wp39.kt
+fun z11(@A(
+  1) a: Int, b: Int) {}
+
+== 23 wp4.kt
+class A5 : B(), C,
+  D
+
+== 35 wp40.kt
+val z12 = foo { (a,
+  b), c -> d }
+
+== 38 wp41.kt
+val z13 = foo { a, (b,
+  c), d -> d }
+
+== 35 wp42.kt
+val z14 = foo { a, (b,
+  c) -> d }
+
+== 48 wp43.kt
+fun z15(a: Int): Int { return foo(a) { it
+  } }
+
+== 53 wp44.kt
+fun z16() { val a = 1; class B { fun x() { y()
+} } }
+
+== 25 wp45.kt
+val z17 = { /** x */ a
+}
+
+== 16 wp46.kt
+val z18 = {
+  }
+
+== 14 wp47.kt
+fun z19() {
+}
+
+== 76 wp48.kt
+val z20 = listOf(listOf(listOf(1,
+2), listOf(3)), 4)
+@A([1,
+ 2]) class Z21
+
+
+== 53 wp49.kt
+val z20 = listOf(listOf(listOf(1,
+2), listOf(3)), 4)
+
+== 16 wp5.kt
+fun a() { x()
+}
+
+== 23 wp50.kt
+@A([1,
+ 2]) class Z21
+
+
+== 20 wp6.kt
+fun b() {
+    x() }
+
+== 27 wp7.kt
+fun c() { // foo
+    x() }
+
+== 30 wp8.kt
+fun d() { /* foo */
+    x() }
+
+== 19 wp9.kt
+fun e() { // foo
+}
+

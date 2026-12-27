@@ -30,7 +30,7 @@ use twox_hash::XxHash3_64;
 
 use crate::args::ConfigArguments;
 use crate::discover::Resolver;
-use crate::recall::{Recalled, Surroundings};
+use crate::recall::{Recalled, SettingsKey, Surroundings};
 
 const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"), "-3");
 
@@ -227,7 +227,10 @@ impl Cache {
     fn open(package_root: PathBuf, settings: &Settings, surroundings: AllSurroundings) -> Self {
         debug_assert!(package_root.is_absolute(), "package root not canonicalized");
 
-        let key = format!("{}", cache_key(&package_root, settings));
+        let key = format!(
+            "{}",
+            cache_key(&package_root, surroundings[&address(settings)].settings)
+        );
         let path = PathBuf::from_iter([&settings.cache_dir, Path::new(OWN_CACHE), Path::new(&key)]);
 
         let serialized = match fs::read(&path) {
@@ -288,6 +291,13 @@ impl Cache {
             last_seen_cache: SystemTime::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64,
             surroundings,
         }
+    }
+
+    fn forget_linted(&mut self) {
+        self.changes
+            .get_mut()
+            .unwrap()
+            .retain(|change| !matches!(change.new_data, ChangeData::Linted(_)));
     }
 
     pub(crate) fn surroundings(&self, settings: &Settings) -> &Surroundings {
@@ -552,7 +562,7 @@ enum KnownFormatted {
 
 /// Returns a hash key based on the `package_root`, `settings` and the crate
 /// version.
-fn cache_key(package_root: &Path, settings: &Settings) -> u64 {
+fn cache_key(package_root: &Path, settings: u64) -> u64 {
     let mut hasher = CacheKeyHasher::new();
     package_root.cache_key(&mut hasher);
     settings.cache_key(&mut hasher);
@@ -563,7 +573,7 @@ fn cache_key(package_root: &Path, settings: &Settings) -> u64 {
 /// Initialize the cache at the specified `Path`.
 fn init(path: &Path) -> Result<()> {
     // Create the cache directories.
-    fs::create_dir_all(path.join(OWN_CACHE))?;
+    rasp_write::create_folders(&path.join(OWN_CACHE))?;
 
     // Add the CACHEDIR.TAG.
     cachedir::ensure_tag(path)?;
@@ -629,6 +639,7 @@ impl<'a> PackageCacheMap<'a> {
     pub(crate) fn init(
         package_roots: &FxHashMap<&'a Path, Option<PackageRoot<'a>>>,
         resolver: &Resolver,
+        key: SettingsKey,
         preview: PreviewMode,
     ) -> Self {
         fn init_cache(path: &Path) {
@@ -664,7 +675,7 @@ impl<'a> PackageCacheMap<'a> {
                 .map(|settings| {
                     (
                         address(settings),
-                        Surroundings::new(settings, preview, directory.as_ref()),
+                        Surroundings::new(settings, key, preview, directory.as_ref()),
                     )
                 })
                 .collect(),
@@ -704,7 +715,12 @@ impl PackageCaches for PackageCacheMap<'_> {
     }
 
     fn persist(self) {
-        self.caches.into_par_iter().for_each(|(_, cache)| {
+        rasp_write::pause_at("persisting");
+        let is_in_doubt = !self.surroundings.values().all(Surroundings::held);
+        self.caches.into_par_iter().for_each(|(_, mut cache)| {
+            if is_in_doubt {
+                cache.forget_linted();
+            }
             if let Err(err) = cache.persist() {
                 warn_user_once!("Failed to write the cache: {err:#}");
             }
@@ -752,7 +768,7 @@ mod keys {
         let path = folder.path().join("a.py");
         std::fs::write(&path, "x = 1\n").unwrap();
         let settings = Settings::default();
-        let surroundings = Surroundings::new(&settings, settings.linter.preview, None);
+        let surroundings = Surroundings::new(&settings, |_| 0, settings.linter.preview, None);
         let cache = Cache::empty(
             folder.path().join("cache"),
             folder.path().to_path_buf(),

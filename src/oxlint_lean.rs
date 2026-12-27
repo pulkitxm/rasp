@@ -28,7 +28,7 @@ impl Rejected {
     }
 }
 
-pub(crate) fn parse(_: &[OsString]) -> Result<Invocation, Rejected> {
+pub(crate) fn invocation(_: &[OsString]) -> Result<Invocation, Rejected> {
     Err(Rejected)
 }
 
@@ -46,6 +46,15 @@ impl Invocation {
 
     pub(crate) const fn standalone(&self) -> bool {
         false
+    }
+
+    #[expect(
+        clippy::unused_self,
+        clippy::unnecessary_wraps,
+        reason = "matches the signature of the oxlint-enabled method"
+    )]
+    pub(crate) const fn start_threads(&self) -> Result<()> {
+        Ok(())
     }
 
     pub(crate) fn replace_paths(&mut self, paths: Vec<PathBuf>) {
@@ -72,6 +81,10 @@ impl Invocation {
 
 pub(crate) const fn leave_out(_: bool) {}
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the signature of the oxlint-enabled function"
+)]
 pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {
     None
 }
@@ -110,6 +123,10 @@ pub(crate) fn plugin(_: &str) -> Option<&'static str> {
 
 pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((name.to_owned(), None))
+}
+
+pub(crate) const fn takes(_: &str, _: &[serde_json::Value]) -> Result<(), String> {
+    Ok(())
 }
 
 pub(crate) fn validate(_: &serde_json::Value) -> Result<()> {

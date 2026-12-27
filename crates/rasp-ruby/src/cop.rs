@@ -1,13 +1,12 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Deref;
 
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
 use crate::config::{Config, CopConfig};
-use crate::cops::is_extension_cop;
 use crate::cover::Cover;
-use crate::file::{Comment, SourceFile};
+use crate::file::SourceFile;
 use crate::kind::Kind;
 use crate::rewriter::{Corrector, Ranged};
 use crate::source::Range;
@@ -105,6 +104,7 @@ pub struct CopDef {
     pub min_ruby: u16,
     pub max_ruby: u16,
     pub autocorrect: bool,
+    pub may_change_code: bool,
     pub incompatible: &'static [&'static str],
     pub validate: fn(&CopConfig) -> Result<(), String>,
     pub make: for<'a> fn(&Cx<'a>) -> BoxCop<'a>,
@@ -129,6 +129,7 @@ impl CopDef {
             min_ruby: 0,
             max_ruby: u16::MAX,
             autocorrect: false,
+            may_change_code: false,
             incompatible: &[],
             validate: |_| Ok(()),
             make: make_nothing,
@@ -156,17 +157,6 @@ pub struct Options {
     pub stdin: bool,
     pub keep_code: bool,
 }
-
-const CHANGES_CODE: [&str; 8] = [
-    "Lint/LiteralInInterpolation",
-    "Lint/RedundantSplatExpansion",
-    "Lint/UselessAccessModifier",
-    "Lint/UselessAssignment",
-    "Lint/Void",
-    "Style/EvalWithLocation",
-    "Style/FormatString",
-    "Style/ParallelAssignment",
-];
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Failure {
@@ -273,25 +263,83 @@ impl<'a> Cx<'a> {
         )
     }
 
-    fn loses_comment(&self, corrector: &Corrector<'a>) -> bool {
-        if !self.keeps_code()
-            || self.comments.is_empty()
-            || (self.def.department() != "Layout" && !is_extension_cop(self.def.name))
-        {
+    fn loses_text(&self, range: Range<'a>, corrector: &Corrector<'a>) -> bool {
+        if !self.keeps_code() || self.is_in_comment(range) {
             return false;
         }
-        let edits = corrector.edits();
-        edits.iter().any(|(begin, end, _)| {
+        self.loses_code(&corrector.edits())
+    }
+
+    fn loses_code(&self, edits: &[(usize, usize, String)]) -> bool {
+        self.loses_comment(edits)
+            || (self.def.department() != "Layout" && self.loses_heredoc(edits))
+    }
+
+    fn is_in_comment(&self, range: Range<'a>) -> bool {
+        let next = self
+            .comments
+            .partition_point(|comment| comment.range.begin_pos() <= range.begin_pos());
+        self.comments[..next]
+            .last()
+            .is_some_and(|comment| range.begin_pos() < comment.range.end_pos())
+    }
+
+    fn loses_comment(&self, edits: &[(usize, usize, String)]) -> bool {
+        let mut removed: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+        for (begin, end, _) in edits {
             let first = self
                 .comments
                 .partition_point(|comment| comment.range.begin_pos() < *begin);
-            self.comments[first..]
+            for comment in self.comments[first..]
                 .iter()
                 .take_while(|comment| comment.range.begin_pos() < *end)
-                .copied()
-                .map(Comment::text)
-                .filter(|comment| !comment.trim_matches(['#', ' ']).is_empty())
-                .any(|comment| !edits.iter().any(|(_, _, text)| text.contains(comment)))
+            {
+                let text = comment.text().trim_end();
+                let begin = comment.range.begin_pos();
+                _ = removed.entry(text).or_default().insert(begin);
+            }
+        }
+        removed.iter().any(|(comment, places)| {
+            let inserted = edits.iter().map(|(_, _, text)| {
+                text.match_indices(comment)
+                    .map(|(at, _)| text[at + comment.len()..].trim_start_matches([' ', '\t']))
+                    .filter(|rest| rest.is_empty() || rest.starts_with(['\r', '\n', '#']))
+                    .count()
+            });
+            inserted.sum::<usize>() < places.len()
+        })
+    }
+
+    fn loses_heredoc(&self, edits: &[(usize, usize, String)]) -> bool {
+        let is_inserted = |part: &str| edits.iter().any(|(_, _, text)| text.contains(part));
+        let is_removed = |part: Range<'_>| {
+            edits
+                .iter()
+                .any(|(begin, end, _)| *begin <= part.begin_pos() && part.end_pos() <= *end)
+        };
+        edits.iter().any(|(begin, end, _)| {
+            if begin == end {
+                return false;
+            }
+            let heredocs = self.heredocs();
+            let first = heredocs.partition_point(|heredoc| heredoc.terminator.end_pos() <= *begin);
+            let leaves_its_text = heredocs[first..].iter().any(|heredoc| {
+                *begin <= heredoc.opening.begin_pos()
+                    && heredoc.opening.end_pos() <= *end
+                    && !is_removed(heredoc.terminator)
+                    && !is_inserted("<<")
+            });
+            if leaves_its_text {
+                return true;
+            }
+            heredocs[first..]
+                .iter()
+                .take_while(|heredoc| heredoc.terminator.begin_pos() < *end)
+                .any(|heredoc| {
+                    let opening = heredoc.opening.source();
+                    let is_gone = is_removed(heredoc.opening) && !is_inserted(opening);
+                    !is_gone && !is_inserted(heredoc.text.source())
+                })
         })
     }
 
@@ -368,7 +416,7 @@ impl<'a> Cx<'a> {
                 self.abort();
                 return false;
             }
-            if !corrector.is_empty() && !self.loses_comment(corrector) {
+            if !corrector.is_empty() && !self.loses_text(range, corrector) {
                 if self.correcting {
                     if self.corrector.borrow_mut().merge(corrector).is_err() {
                         self.abort();
@@ -413,8 +461,11 @@ impl<'a> Cx<'a> {
         }
         let mut corrector = Corrector::new(self.file.src);
         fix(&mut corrector);
-        if corrector.error().is_some()
-            || (self.correcting && self.corrector.borrow_mut().merge(&corrector).is_err())
+        let is_whole = corrector.error().is_none();
+        if is_whole && self.keeps_code() && self.loses_code(&corrector.edits()) {
+            return;
+        }
+        if !is_whole || (self.correcting && self.corrector.borrow_mut().merge(&corrector).is_err())
         {
             self.abort();
         }
@@ -484,8 +535,7 @@ pub fn is_correcting(def: &CopDef, config: &CopConfig, options: Options) -> bool
     let safe = config.bool("Safe") != Some(false) && config.bool("SafeAutoCorrect") != Some(false);
     let is_layout = def.department() == "Layout";
     let keeps_code = is_layout
-        || !(CHANGES_CODE.contains(&def.name)
-            || autocorrect_setting(config) == Autocorrect::Contextual);
+        || !(def.may_change_code || autocorrect_setting(config) == Autocorrect::Contextual);
     options.autocorrect
         && def.autocorrect
         && (keeps_code || !options.keep_code)

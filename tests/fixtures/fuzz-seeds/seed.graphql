@@ -1,0 +1,34 @@
+# The store
+schema @link(url: "https://example.com") {
+  query: Query
+  mutation: Mutation
+}
+
+"""
+Keeps values.
+"""
+type Store implements Node & Shape @key(fields: "id name") {
+  id: ID!
+  "The name"
+  name(first: Int = 10, after: String, filter: Filter = { size: 1, tags: ["a"] }): [String!]! @deprecated(reason: "old") # name
+  value: Value
+}
+
+union Value = | Text | Number
+scalar Time @specifiedBy(url: "https://example.com/time")
+directive @key(fields: String!) repeatable on OBJECT | INTERFACE
+enum Kind { PLAIN SIMPLE @deprecated }
+input Filter { size: Int = 3, tags: [String!] }
+extend type Query { stores: [Store] }
+interface Node { id: ID! }
+
+query Stores($first: Int! = 3, $kind: Kind = PLAIN) @cached {
+  stores: allStores(first: $first, kind: $kind) @include(if: true) {
+    ...Parts
+    ... on Store @skip(if: false) { id, name(first: -1, after: """a "b" c""") }
+  }
+}
+
+fragment Parts on Store { value { __typename } }
+mutation { save(input: { price: 1.5e3, on: true, none: null }) { id } }
+subscription Changes { changed }

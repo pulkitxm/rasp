@@ -13,7 +13,7 @@ use ruff_workspace::script::script;
 use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::commands::format::{
-    FormatCommandError, FormatMode, FormatResult, FormattedSource, format_source,
+    ENGINE, FormatCommandError, FormatMode, FormatResult, FormattedSource, format_source,
     warn_incompatible_formatter_settings, why_kept,
 };
 use crate::session::DepthLimit;
@@ -70,6 +70,17 @@ pub(crate) fn format_stdin(
             return Ok(ExitStatus::Error);
         }
     };
+    if crate::TOO_DEEP
+        .get()
+        .is_some_and(|is_too_deep| is_too_deep(&source_code))
+    {
+        let path = path.unwrap_or_else(|| Path::new("-"));
+        error!(
+            "Failed to format {}: nested too deeply to format",
+            path.display()
+        );
+        return Ok(ExitStatus::Error);
+    }
     let project = &root_project.project;
     let script = match script(
         project,
@@ -136,6 +147,7 @@ fn format_source_code(
     };
 
     // Format the source.
+    let _working = rasp_crash::reading(ENGINE, path.unwrap_or_else(|| Path::new("-")));
     let mut kept = None;
     let formatted = match format_source(&source_kind, path, settings, range, &DepthLimit::none())? {
         FormattedSource::Formatted(formatted) => {

@@ -1,3 +1,6 @@
+use std::cell::OnceCell;
+use std::collections::HashMap;
+
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::element_line_breaks::heredocs;
@@ -18,11 +21,32 @@ pub static COP: CopDef = CopDef {
         "Style/RedundantFilterChain",
         "Style/RedundantSort",
     ],
-    make: |_| Box::new(SingleLineBlockChain),
+    make: |_| Box::new(SingleLineBlockChain::default()),
     ..CopDef::new("Layout/SingleLineBlockChain")
 };
 
-struct SingleLineBlockChain;
+#[derive(Default)]
+struct SingleLineBlockChain {
+    openings: OnceCell<HashMap<usize, usize>>,
+}
+
+impl SingleLineBlockChain {
+    fn is_after_heredoc(&self, cx: &Cx<'_>, range: Range<'_>) -> bool {
+        let openings = self.openings.get_or_init(|| {
+            let mut openings = HashMap::new();
+            for heredoc in cx.heredocs() {
+                let end = heredoc.opening.end_pos();
+                let first = openings.entry(heredoc.opening.line()).or_insert(end);
+                *first = end.min(*first);
+            }
+            openings
+        });
+        cx.keeps_code()
+            && openings
+                .get(&range.line())
+                .is_some_and(|end| *end <= range.begin_pos())
+    }
+}
 
 fn chained_call<'a>(node: Node<'a>, block: Node<'a>) -> Option<Range<'a>> {
     let end_line = block.loc_end()?.line();
@@ -46,7 +70,11 @@ impl<'a> Cop<'a> for SingleLineBlockChain {
             cx.add(
                 range,
                 "Put method call on a separate line if chained to a single line block.",
-                |fix| fix.insert_before(range, "\n"),
+                |fix| {
+                    if !self.is_after_heredoc(cx, range) {
+                        fix.insert_before(range, "\n");
+                    }
+                },
             );
         }
     }

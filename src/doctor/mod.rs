@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
 use self::config::FailOn;
@@ -148,19 +148,16 @@ fn kloc(files: &[PathBuf]) -> f64 {
     let options = crate::loc::Options {
         doc_strings_as_comments: false,
     };
-    let code: usize = files
-        .iter()
-        .filter(|path| {
-            path.extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| CODE_EXTENSIONS.contains(&ext))
-        })
-        .filter_map(|path| {
-            let lang = crate::loc::Lang::from_path(path)?;
-            let bytes = std::fs::read(path).ok()?;
-            Some(crate::loc::parse(lang, &bytes, options).code)
-        })
-        .sum();
+    let counted = crate::engine::spread(files, |path| {
+        let extension = path.extension()?.to_str()?;
+        if !CODE_EXTENSIONS.contains(&extension) {
+            return None;
+        }
+        let lang = crate::loc::Lang::from_path(path)?;
+        let bytes = std::fs::read(path).ok()?;
+        Some(crate::loc::parse(lang, &bytes, options).code)
+    });
+    let code: usize = counted.into_iter().flatten().sum();
     #[expect(clippy::cast_precision_loss, reason = "line counts are far below 2^52")]
     let code = code as f64;
     code / 1000.0
@@ -180,6 +177,7 @@ fn gate(
     min_score: Option<u8>,
     score: u8,
     only_new: bool,
+    engines: &[engines::EngineRun],
 ) -> Gate {
     let mut reasons = Vec::new();
     let new = if only_new { "new " } else { "" };
@@ -208,6 +206,12 @@ fn gate(
     {
         reasons.push(format!("score {score} is below {min}"));
     }
+    reasons.extend(
+        engines
+            .iter()
+            .filter(|engine| engine.status == engines::Status::Failed)
+            .map(|engine| format!("{} failed", engine.name)),
+    );
     Gate {
         passed: reasons.is_empty(),
         reasons,
@@ -442,6 +446,9 @@ fn evaluate(
     effective: &Effective,
     excluded: &Excluded<'_>,
 ) -> Result<Evaluated> {
+    rasp_write::has_space_to_work("rasp doctor", 32)?;
+    rasp_write::expect(rasp_write::Work::Score);
+    rasp_write::start_workers(None)?;
     let project = excluded.tree.home(excluded.root)?;
     let ignored = engines::ignored(effective, &project.config);
     let mut files = engines::Files::collect(root, paths, ignored, excluded)?;
@@ -503,6 +510,15 @@ fn against_base(
         })
         .collect();
     let base = evaluate(&tree.root, &paths, scope.effective, scope.excluded)?;
+    if let Some(missing) = base.engines.iter().find(|engine| {
+        engine.status == engines::Status::Failed && ran(&head.engines).contains(engine.name)
+    }) {
+        bail!(
+            "{} failed on {}, so there is nothing to compare its findings with",
+            missing.name,
+            commit.name
+        );
+    }
     let fixed = base::compare(&mut head.all, &base.all);
     let comparable = ran(&head.engines) == ran(&base.engines);
     let note = (!comparable).then(|| {
@@ -572,6 +588,7 @@ fn build(
         args.min_score.or(doctor.min_score),
         head.scored.score,
         has_base,
+        &head.engines,
     );
     let shown: BTreeSet<Category> = args.category.iter().copied().collect();
     let visible: Vec<Finding> = head
@@ -629,7 +646,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
                 PacksCommand::Verify(verify) => inspect::verify(verify),
             };
         }
-        None => {}
+        None => rasp_write::has_space_to_work("rasp doctor", 32)?,
     }
     let started = Instant::now();
     let cwd = crate::canonical::working_folder()?;
@@ -701,6 +718,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
 
 fn exit(report: &Report) -> Result<ExitCode> {
     for note in crate::tools::take_notes() {
+        let note = crate::style::visible_but_colored(&note);
         writeln!(rasp_write::stderr().lock(), "rasp doctor: warning: {note}")?;
     }
     if report.partial {

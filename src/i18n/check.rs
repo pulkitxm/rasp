@@ -12,7 +12,8 @@ use serde::Serialize;
 use super::config::I18nConfig;
 use super::discover::{self, Bundle, Project, SOURCE_MARKER, TEMPLATE_MARKER};
 use super::formats::{self, Catalog, Entry, Kind, Message};
-use super::message::{self, Analysis};
+use super::locate::Line;
+use super::message::{self, Analysis, Syntax};
 use super::plural;
 use super::usage;
 use crate::diagnostic::{Diagnostic, Severity};
@@ -194,39 +195,6 @@ struct Sink<'a> {
     levels: &'a HashMap<&'static str, Severity>,
 }
 
-fn locate(line: &str, key: &str, separator: &str) -> Option<(usize, usize)> {
-    if key.is_empty() {
-        return None;
-    }
-    let leaf = key.rsplit(separator).next().unwrap_or(key);
-    let leaf = leaf.rsplit(':').next().unwrap_or(leaf);
-    for needle in [key, leaf] {
-        if needle.is_empty() {
-            continue;
-        }
-        for quote in ['"', '\'', '`'] {
-            let quoted = format!("{quote}{needle}{quote}");
-            if let Some(at) = line.find(&quoted) {
-                return Some((at + 1, needle.chars().count()));
-            }
-        }
-    }
-    for needle in [key, leaf] {
-        let mut from = 0;
-        while let Some(found) = line.get(from..).and_then(|r| r.find(needle)) {
-            let at = from + found;
-            let before = line.get(..at).and_then(|p| p.chars().next_back());
-            let after = line.get(at + needle.len()..).and_then(|r| r.chars().next());
-            let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
-            if !word(before) && !word(after) {
-                return Some((at, needle.chars().count()));
-            }
-            from = at + needle.len().max(1);
-        }
-    }
-    None
-}
-
 impl<'a> Sink<'a> {
     const fn new(levels: &'a HashMap<&'static str, Severity>) -> Self {
         Self {
@@ -275,17 +243,33 @@ impl<'a> Sink<'a> {
     }
 
     fn finish(self, root_files: &HashMap<String, String>, separator: &str) -> Vec<Diagnostic> {
-        let indexes: HashMap<&str, crate::diagnostic::LineIndex> = self
+        let files: HashMap<&str, (&str, crate::diagnostic::LineIndex)> = self
             .pending
             .iter()
             .map(|p| p.rel.as_str())
             .collect::<HashSet<_>>()
             .into_par_iter()
             .filter_map(|rel| {
-                root_files
-                    .get_key_value(rel)
-                    .map(|(rel, text)| (rel.as_str(), crate::diagnostic::LineIndex::new(text)))
+                let (rel, text) = root_files.get_key_value(rel)?;
+                let index = crate::diagnostic::LineIndex::new(text);
+                Some((rel.as_str(), (text.as_str(), index)))
             })
+            .collect();
+        let place = |pending: &Pending| {
+            let (rel, (text, index)) = files.get_key_value(pending.rel.as_str())?;
+            let line = pending.line.max(1);
+            let text = index.line_text(text, line);
+            (!text.is_empty()).then_some(((*rel, line), text))
+        };
+        let long: HashMap<(&str, usize), &str> = self
+            .pending
+            .iter()
+            .filter_map(place)
+            .filter(|(_, text)| Line::is_long(text))
+            .collect();
+        let long: HashMap<(&str, usize), Line<'_>> = long
+            .into_par_iter()
+            .map(|(place, text)| (place, Line::new(text)))
             .collect();
         let levels = self.levels;
         self.pending
@@ -293,24 +277,19 @@ impl<'a> Sink<'a> {
             .filter_map(|pending| {
                 let severity = levels.get(pending.rule).copied()?;
                 let line = pending.line.max(1);
-                let text = root_files.get(&pending.rel);
-                let source = text
-                    .zip(indexes.get(pending.rel.as_str()))
-                    .map(|(text, index)| index.line_text(text, line))
-                    .filter(|s| !s.is_empty());
+                let place = place(&pending);
+                let short = place
+                    .filter(|(_, text)| !Line::is_long(text))
+                    .map(|(_, text)| Line::new(text));
+                let source = short
+                    .as_ref()
+                    .or_else(|| long.get(&place.map(|(place, _)| place)?));
                 let (column, end_column) = pending.columns.unwrap_or_else(|| {
                     source
-                        .and_then(|source| {
-                            let (byte, width) =
-                                locate(source, &pending.key, separator).or_else(|| {
-                                    let indent = source.len() - source.trim_start().len();
-                                    (indent < source.len()).then_some((indent, 0))
-                                })?;
-                            let column = source.get(..byte).map_or(0, |p| p.chars().count()) + 1;
-                            Some((column, column + width))
-                        })
+                        .and_then(|source| source.columns(&pending.key, separator))
                         .unwrap_or((1, 1))
                 });
+                let source = source.map(Line::shown);
                 Some(Diagnostic {
                     rule: format!("i18n/{}", pending.rule),
                     severity,
@@ -320,7 +299,7 @@ impl<'a> Sink<'a> {
                     end_line: line,
                     end_column: end_column.max(column.max(1)),
                     message: pending.message,
-                    source: source.map(str::to_owned),
+                    source,
                     fixable: false,
                 })
             })
@@ -369,6 +348,7 @@ pub(crate) fn load(
             .files
             .par_iter()
             .map(|file| {
+                let _reading = rasp_crash::reading(super::ENGINE, &file.path);
                 let hint = file
                     .locale
                     .as_deref()
@@ -454,6 +434,21 @@ pub(crate) fn load(
             doc_source.as_deref(),
             &counts,
         );
+        if bundle.kind == Kind::Po {
+            for namespace in locales
+                .get_mut(&source)
+                .iter_mut()
+                .flat_map(|n| n.values_mut())
+            {
+                for located in namespace.entries.values_mut() {
+                    if let Some(reference) = &located.entry.reference
+                        && located.entry.message.is_empty()
+                    {
+                        located.entry.message = reference.clone();
+                    }
+                }
+            }
+        }
         loaded.push(LoadedBundle {
             bundle: bundle.clone(),
             source,
@@ -540,12 +535,77 @@ fn plural_suffix(key: &str) -> Option<(&str, &str)> {
     Some((base, category))
 }
 
-fn plural_groups(keys: &BTreeSet<&str>) -> BTreeSet<String> {
-    keys.iter()
-        .filter_map(|k| plural_suffix(k))
-        .filter(|(base, category)| *category == "other" && !base.is_empty())
-        .map(|(base, _)| base.to_owned())
-        .collect()
+#[derive(Debug, Default)]
+pub(crate) struct Plurals<'a> {
+    suffixed: BTreeSet<&'a str>,
+    nested: BTreeSet<&'a str>,
+    separator: &'a str,
+}
+
+pub(crate) struct Form<'a> {
+    pub(crate) category: &'a str,
+    is_nested: bool,
+}
+
+impl<'a> Plurals<'a> {
+    pub(crate) fn of(bundle: &Bundle, source: &'a Namespace, separator: &'a str) -> Self {
+        let keys = || source.entries.keys().map(String::as_str);
+        let other = |(base, category): &(&str, &str)| *category == "other" && !base.is_empty();
+        let mut nested: BTreeSet<&str> = BTreeSet::new();
+        if bundle.has_nested_plurals() {
+            nested = keys()
+                .filter_map(|key| key.rsplit_once(separator))
+                .filter(other)
+                .map(|(base, _)| base)
+                .collect();
+            for key in keys() {
+                let parents = key
+                    .match_indices(separator)
+                    .filter_map(|(at, _)| Some((key.get(..at)?, key.get(at + separator.len()..)?)));
+                for (base, name) in parents {
+                    if !plural::is_category(name) {
+                        _ = nested.remove(base);
+                    }
+                }
+            }
+        }
+        let suffixed = keys().filter_map(plural_suffix).filter(other);
+        Self {
+            suffixed: suffixed.map(|(base, _)| base).collect(),
+            nested,
+            separator,
+        }
+    }
+
+    pub(crate) fn form<'k>(&self, key: &'k str) -> Option<Form<'k>> {
+        let suffixed = plural_suffix(key).filter(|(base, _)| self.suffixed.contains(base));
+        let nested = || {
+            key.rsplit_once(self.separator)
+                .filter(|(base, name)| self.nested.contains(base) && plural::is_category(name))
+        };
+        let is_nested = suffixed.is_none();
+        let (_, category) = suffixed.or_else(nested)?;
+        Some(Form {
+            category,
+            is_nested,
+        })
+    }
+
+    pub(crate) fn required(&self, locale: &str) -> Vec<(String, String)> {
+        let suffixed = self.suffixed.iter().flat_map(|base| {
+            let names = plural::categories(locale).iter();
+            names.map(move |name| (format!("{base}_{name}"), format!("{base}_other")))
+        });
+        let separator = self.separator;
+        let nested = self.nested.iter().flat_map(|base| {
+            let names = plural::rails_categories(locale).into_iter();
+            names.map(move |name| {
+                let key = |name: &str| format!("{base}{separator}{name}");
+                (key(name), key("other"))
+            })
+        });
+        suffixed.chain(nested).collect()
+    }
 }
 
 struct Checker<'a> {
@@ -571,10 +631,8 @@ impl Checker<'_> {
         if key.trim() != key || key.is_empty() {
             return Some(format!("key `{key}` has surrounding whitespace"));
         }
-        if key.split(separator).any(str::is_empty)
-            && separator.len() == 1
-            && key.contains(separator)
-        {
+        let is_a_sentence = key.contains(char::is_whitespace) || key.ends_with(separator);
+        if !is_a_sentence && separator.len() == 1 && key.split(separator).any(str::is_empty) {
             return Some(format!("key `{key}` has an empty segment"));
         }
         if let Some(re) = &self.key_pattern
@@ -603,12 +661,30 @@ impl Checker<'_> {
     }
 }
 
-fn union(message: &Message) -> (Analysis, Vec<String>) {
+fn union(message: &Message, syntax: Syntax) -> (Analysis, Vec<String>) {
+    union_of(
+        &message.texts(),
+        matches!(message, Message::Plural(_)),
+        syntax,
+    )
+}
+
+fn union_of(texts: &[&str], is_plural: bool, syntax: Syntax) -> (Analysis, Vec<String>) {
+    if let ([text], false) = (texts, is_plural || syntax == Syntax::Vue) {
+        let mut only = message::analyze(text, syntax);
+        let errors = only.error.take().into_iter().collect();
+        return (only, errors);
+    }
     let mut merged = Analysis::default();
     let mut errors = Vec::new();
-    let texts = message.texts();
+    let mut texts = texts.to_vec();
+    let has_forms =
+        is_plural || syntax == Syntax::Vue && texts.iter().any(|text| text.contains('|'));
+    if has_forms && syntax == Syntax::Vue {
+        texts = texts.iter().flat_map(|text| text.split('|')).collect();
+    }
     for text in &texts {
-        let a = message::analyze(text);
+        let a = message::analyze(text, syntax);
         if let Some(e) = a.error {
             errors.push(e);
         }
@@ -621,8 +697,9 @@ fn union(message: &Message) -> (Analysis, Vec<String>) {
             *slot = (*slot).max(v);
         }
         merged.branchings.extend(a.branchings);
+        merged.optional.extend(a.optional);
     }
-    if matches!(message, Message::Plural(_)) {
+    if has_forms {
         for (k, v) in &mut merged.placeholders {
             if k.starts_with('%') || k.starts_with('{') {
                 *v = 1;
@@ -657,32 +734,46 @@ pub(crate) struct Finding {
     pub(crate) message: String,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Reading<'a> {
+    pub(crate) locale: &'a str,
+    pub(crate) nplurals: Option<usize>,
+    pub(crate) untranslated_ok: bool,
+    pub(crate) same_language: bool,
+    pub(crate) syntax: Syntax,
+    pub(crate) category: Option<&'a str>,
+}
+
+fn without_count(names: &mut Vec<String>) {
+    names.retain(|name| !matches!(name.as_str(), "`{count}`" | "`{{count}}`"));
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one block per comparison rule keeps every finding in source order"
 )]
-pub(crate) fn compare(
-    source: &Message,
-    target: &Message,
-    locale: &str,
-    nplurals: Option<usize>,
-    untranslated_ok: bool,
-    same_language: bool,
-) -> Vec<Finding> {
+pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>) -> Vec<Finding> {
+    let locale = reading.locale;
     let mut out = Vec::new();
-    if target.is_empty() {
+    if target.is_empty() && !source.is_empty() {
         out.push(Finding {
             rule: "empty-value",
             message: "translation is empty".to_owned(),
         });
+    }
+    if target.is_empty() || source.is_empty() {
         return out;
     }
     match (source, target) {
         (Message::Plural(src), Message::Plural(tgt)) => {
             let numeric = tgt.keys().all(|k| k.chars().all(|c| c.is_ascii_digit()));
             if numeric {
-                let expected = nplurals.unwrap_or_else(|| plural::categories(locale).len());
-                if tgt.len() != expected {
+                let categories = plural::categories(locale);
+                let expected = reading.nplurals.unwrap_or(categories.len());
+                let is_gettext_count = reading.nplurals.is_none()
+                    && categories.contains(&"many")
+                    && tgt.len() + 1 == expected;
+                if tgt.len() != expected && !is_gettext_count {
                     out.push(Finding {
                         rule: "plural-forms",
                         message: format!(
@@ -731,8 +822,8 @@ pub(crate) fn compare(
         }
         (Message::Text(_), Message::Text(_)) => {}
     }
-    let (src, _) = union(source);
-    let (tgt, errors) = union(target);
+    let (mut src, _) = union(source, reading.syntax);
+    let (mut tgt, errors) = union(target, reading.syntax);
     if let Some(error) = errors.first() {
         out.push(Finding {
             rule: "invalid-message",
@@ -740,7 +831,35 @@ pub(crate) fn compare(
         });
         return out;
     }
-    let (missing, extra) = diff(&src.placeholders, &tgt.placeholders);
+    let mut needed = None;
+    if !src.optional.is_empty() || !tgt.optional.is_empty() {
+        let texts = source.texts();
+        let kept = texts
+            .iter()
+            .map(|text| message::without_optional(text, reading.syntax));
+        let kept: Vec<String> = kept.collect();
+        let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
+        let (always, _) = union_of(&kept, matches!(source, Message::Plural(_)), reading.syntax);
+        let needed = needed.insert((always.placeholders, always.tags));
+        let counts = [&mut src.placeholders, &mut src.tags, &mut tgt.placeholders]
+            .into_iter()
+            .chain([&mut tgt.tags, &mut needed.0, &mut needed.1]);
+        for count in counts.flat_map(BTreeMap::values_mut) {
+            *count = 1;
+        }
+    }
+    let (mut missing, mut extra) = diff(&src.placeholders, &tgt.placeholders);
+    if let Some((placeholders, _)) = &needed {
+        missing = diff(placeholders, &tgt.placeholders).0;
+    }
+    if let Some(category) = reading.category {
+        without_count(&mut extra);
+        if matches!(category, "zero" | "two")
+            || category == "one" && plural::one_is_only_for_one(locale)
+        {
+            without_count(&mut missing);
+        }
+    }
     if !missing.is_empty() || !extra.is_empty() {
         let mut parts = Vec::new();
         if !missing.is_empty() {
@@ -823,7 +942,9 @@ pub(crate) fn compare(
             _ => {}
         }
     }
-    let (missing, extra) = diff(&src.tags, &tgt.tags);
+    let tags = needed.as_ref().map_or(&src.tags, |(_, tags)| tags);
+    let (missing, _) = diff(tags, &tgt.tags);
+    let (_, extra) = diff(&src.tags, &tgt.tags);
     if !missing.is_empty() || !extra.is_empty() {
         let mut parts = Vec::new();
         if !missing.is_empty() {
@@ -837,7 +958,7 @@ pub(crate) fn compare(
             message: format!("tags differ from the source: {}", parts.join("; ")),
         });
     }
-    if !same_language && !untranslated_ok && source == target {
+    if !reading.same_language && !reading.untranslated_ok && source == target {
         out.push(Finding {
             rule: "untranslated",
             message: "translation is identical to the source text".to_owned(),
@@ -869,7 +990,11 @@ fn named_locales(bundles: &[LoadedBundle]) -> BTreeSet<&str> {
 fn warn_once(text: &str) -> Result<()> {
     static SAID: AtomicBool = AtomicBool::new(false);
     if !SAID.swap(true, Ordering::Relaxed) {
-        writeln!(rasp_write::stderr().lock(), "warning: {text}")?;
+        writeln!(
+            rasp_write::stderr().lock(),
+            "warning: {}",
+            crate::style::visible_but_colored(text)
+        )?;
     }
     Ok(())
 }
@@ -954,6 +1079,9 @@ pub(crate) fn report(
     warns: bool,
 ) -> Result<Report> {
     let started = Instant::now();
+    rasp_write::has_space_to_work("rasp i18n", 96)?;
+    rasp_write::expect(rasp_write::Work::Lint);
+    rasp_write::start_workers(None)?;
     let i18n = &config.i18n;
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();
@@ -1065,13 +1193,19 @@ fn source_namespace(bundle: &LoadedBundle, namespace: &str) -> Option<Namespace>
     (!synthesized.entries.is_empty()).then_some(synthesized)
 }
 
-fn check_source_text(sink: &mut Sink<'_>, rel: &str, line: usize, key: &str, text: &str) {
-    let analysis = message::analyze(text);
+fn check_source_text(
+    sink: &mut Sink<'_>,
+    located: &Located,
+    key: &str,
+    text: &str,
+    syntax: Syntax,
+) {
+    let analysis = message::analyze(text, syntax);
     if let Some(error) = analysis.error {
         sink.emit(
             "invalid-message",
-            rel,
-            line,
+            &located.rel,
+            located.entry.line,
             key,
             format!("`{key}` is not valid ICU MessageFormat: {error}"),
         );
@@ -1100,8 +1234,7 @@ fn check_bundle(
             .locales
             .get(&bundle.source)
             .is_some_and(|n| n.contains_key(namespace));
-        let keys: BTreeSet<&str> = source.entries.keys().map(String::as_str).collect();
-        let groups = plural_groups(&keys);
+        let plurals = Plurals::of(&bundle.bundle, &source, config.separator());
         let levels = sink.levels;
         if has_source_file {
             let found: Vec<Vec<Pending>> = source
@@ -1128,7 +1261,7 @@ fn check_bundle(
                     &Scope {
                         namespace,
                         source: &source,
-                        groups: &groups,
+                        plurals: &plurals,
                         has_source_file,
                     },
                     target,
@@ -1173,7 +1306,7 @@ fn check_source_entry(
         );
     }
     for text in located.entry.message.texts() {
-        check_source_text(sink, rel, located.entry.line, key, text);
+        check_source_text(sink, located, key, text, bundle.bundle.syntax());
     }
     if bundle.bundle.kind.key_based()
         && let Some(problem) = checker.naming(key)
@@ -1185,7 +1318,7 @@ fn check_source_entry(
 struct Scope<'s> {
     namespace: &'s str,
     source: &'s Namespace,
-    groups: &'s BTreeSet<String>,
+    plurals: &'s Plurals<'s>,
     has_source_file: bool,
 }
 
@@ -1205,7 +1338,7 @@ fn check_target(
     let Scope {
         namespace,
         source,
-        groups,
+        plurals,
         has_source_file,
     } = *scope;
     let locale = LoadedBundle::plural_locale(target, config).to_owned();
@@ -1234,18 +1367,9 @@ fn check_target(
         return;
     };
     let target_rel = translated.files.first().map_or_default(|(r, _)| r.clone());
-    let required: BTreeSet<String> = groups
-        .iter()
-        .flat_map(|base| {
-            plural::categories(&locale)
-                .iter()
-                .map(move |c| format!("{base}_{c}"))
-        })
-        .collect();
-    let plural_member =
-        |key: &str| plural_suffix(key).is_some_and(|(base, _)| groups.contains(base));
+    let required: BTreeMap<String, String> = plurals.required(&locale).into_iter().collect();
     for (key, located) in &source.entries {
-        if plural_member(key) {
+        if plurals.form(key).is_some() {
             continue;
         }
         tally.0 += 1;
@@ -1282,20 +1406,19 @@ fn check_target(
                 if !t.entry.message.is_empty() {
                     tally.1 += 1;
                 }
-                compare_entry(
-                    bundle,
-                    checker,
-                    sink,
-                    key,
-                    located,
-                    t,
-                    &locale,
-                    translated.nplurals,
-                );
+                let reading = Reading {
+                    locale: &locale,
+                    nplurals: translated.nplurals,
+                    untranslated_ok: false,
+                    same_language: false,
+                    syntax: bundle.bundle.syntax(),
+                    category: None,
+                };
+                compare_entry(bundle, checker, sink, key, located, t, reading);
             }
         }
     }
-    for key in &required {
+    for (key, other) in &required {
         tally.0 += 1;
         match translated.entries.get(key) {
             None => {
@@ -1312,31 +1435,35 @@ fn check_target(
                 if !t.entry.message.is_empty() {
                     tally.1 += 1;
                 }
-                let base = plural_suffix(key).map_or(key.as_str(), |(b, _)| b);
                 let reference = source
                     .entries
                     .get(key)
-                    .or_else(|| source.entries.get(&format!("{base}_other")));
+                    .or_else(|| source.entries.get(other));
                 if let Some(reference) = reference {
-                    compare_entry(
-                        bundle,
-                        checker,
-                        sink,
-                        key,
-                        reference,
-                        t,
-                        &locale,
-                        translated.nplurals,
-                    );
+                    let reading = Reading {
+                        locale: &locale,
+                        nplurals: translated.nplurals,
+                        untranslated_ok: false,
+                        same_language: false,
+                        syntax: bundle.bundle.syntax(),
+                        category: plurals.form(key).map(|form| form.category),
+                    };
+                    compare_entry(bundle, checker, sink, key, reference, t, reading);
                 }
             }
         }
     }
     for (key, located) in &translated.entries {
-        if source.entries.contains_key(key) && !plural_member(key) || required.contains(key) {
+        let form = plurals.form(key);
+        if source.entries.contains_key(key) && form.is_none()
+            || required.contains_key(key)
+            || form
+                .as_ref()
+                .is_some_and(|form| form.is_nested || form.category == "zero")
+        {
             continue;
         }
-        if plural_member(key) {
+        if form.is_some() {
             sink.emit(
                 "plural-forms",
                 &located.rel,
@@ -1370,8 +1497,7 @@ fn compare_entry(
     key: &str,
     source: &Located,
     target: &Located,
-    locale: &str,
-    nplurals: Option<usize>,
+    reading: Reading<'_>,
 ) {
     let source_message = target
         .entry
@@ -1388,11 +1514,15 @@ fn compare_entry(
             format!("`{key}` is marked fuzzy or needs review"),
         );
     }
+    let locale = reading.locale;
     let same = plural::same_language(
         locale,
         LoadedBundle::plural_locale(&bundle.source, checker.config),
     ) || bundle.source == TEMPLATE_MARKER
         && plural::same_language(locale, checker.config.source.as_deref().unwrap_or("en"));
+    if same && bundle.bundle.kind == Kind::Po && target.entry.message.is_empty() {
+        return;
+    }
     let untranslated_ok = source_message
         .texts()
         .iter()
@@ -1400,10 +1530,11 @@ fn compare_entry(
     for finding in compare(
         source_message,
         &target.entry.message,
-        locale,
-        nplurals,
-        untranslated_ok,
-        same,
+        &Reading {
+            untranslated_ok,
+            same_language: same,
+            ..reading
+        },
     ) {
         sink.emit(
             finding.rule,
@@ -1462,14 +1593,16 @@ fn check_usage(
                 _ = defined.insert(format!("{ns}{separator}{key}"));
                 _ = defined.insert(format!("{ns}:{key}"));
             }
-            entries.push((namespace, key, located));
+            if !(bundle.bundle.framework == Some("rails") && is_read_by_rails(&key)) {
+                entries.push((namespace, key, located));
+            }
         }
     }
     let segments: HashSet<String> = distinct(
         defined
             .par_iter()
             .flat_map_iter(|k| {
-                let base = plural_suffix(k).map(|(b, _)| b);
+                let base = called_as(k);
                 k.split(separator)
                     .chain(base.into_iter().flat_map(|b| b.split(separator)))
                     .flat_map(|part| part.split(':'))
@@ -1499,12 +1632,7 @@ fn check_usage(
             .flat_map_iter(|k| k.match_indices(separator).filter_map(|(at, _)| k.get(..at)))
             .collect(),
     );
-    let bases = distinct(
-        defined
-            .par_iter()
-            .filter_map(|k| plural_suffix(k).map(|(b, _)| b))
-            .collect(),
-    );
+    let bases = distinct(defined.par_iter().filter_map(|k| called_as(k)).collect());
     let mut suffixes: Vec<(&str, &str)> = defined
         .par_iter()
         .flat_map_iter(|full| {
@@ -1536,7 +1664,9 @@ fn check_usage(
             let leaf_only = usage.soft && usage.unbound;
             for name in names {
                 let plain = name.split_once(':').map_or(name.as_str(), |(_, rest)| rest);
-                let hit = if leaf_only {
+                let hit = if name.ends_with(CONTEXT) {
+                    defined.iter().any(|key| key.starts_with(name.as_str()))
+                } else if leaf_only {
                     defined.contains(name.as_str()) || defined.contains(plain)
                 } else {
                     resolves(name)
@@ -1559,7 +1689,18 @@ fn check_usage(
                         .map(|(_, full)| *full),
                 );
             }
-            if !used.is_empty() || usage.soft {
+            let reads_a_bundle = || {
+                let mut kinds = keyed.iter().map(|b| b.bundle.kind);
+                kinds.any(|kind| usage::reads(&usage.rel, kind))
+            };
+            let is_provided = is_provided_by_rails(&usage.key)
+                && keyed.iter().any(|b| b.bundle.framework == Some("rails"));
+            if !used.is_empty()
+                || usage.soft
+                || is_provided
+                || !reads_a_bundle()
+                || is_a_test(&usage.rel)
+            {
                 Resolution::Used(used, !usage.soft)
             } else {
                 Resolution::Undefined(usage)
@@ -1618,7 +1759,7 @@ fn check_usage(
                 format!("{ns}{separator}{key}"),
                 format!("{ns}:{key}"),
             ];
-            let base = plural_suffix(key).map(|(b, _)| b);
+            let base = called_as(key);
             let is_used = names.iter().any(|n| {
                 used.contains(n.as_str())
                     || n.match_indices(separator)
@@ -1646,6 +1787,60 @@ fn check_usage(
     Ok(scanned)
 }
 
+const CONTEXT: char = '_';
+
+fn called_as(key: &str) -> Option<&str> {
+    if let Some((base, _)) = plural_suffix(key) {
+        return Some(base.strip_suffix("_ordinal").unwrap_or(base));
+    }
+    let (base, form) = key.rsplit_once('_')?;
+    (form == "plural" || form.bytes().all(|b| b.is_ascii_digit())).then_some(base)
+}
+
+fn is_read_by_rails(key: &str) -> bool {
+    const ROOTS: &[&str] = &[
+        "activemodel",
+        "activerecord",
+        "date",
+        "datetime",
+        "devise",
+        "doorkeeper",
+        "errors",
+        "helpers",
+        "i18n",
+        "number",
+        "simple_form",
+        "support",
+        "time",
+    ];
+    let root = key.split('.').next().unwrap_or(key);
+    ROOTS.contains(&root)
+}
+
+fn is_provided_by_rails(key: &str) -> bool {
+    const ROOTS: &[&str] = &[
+        "date.",
+        "datetime.",
+        "errors.format",
+        "errors.messages.",
+        "i18n.",
+        "number.",
+        "support.array.",
+        "time.",
+    ];
+    ROOTS.iter().any(|root| key.starts_with(root))
+}
+
+fn is_a_test(rel: &str) -> bool {
+    let (dirs, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    [".test.", ".spec.", ".stories."]
+        .iter()
+        .any(|part| name.contains(part))
+        || dirs
+            .split('/')
+            .any(|dir| matches!(dir, "__tests__" | "test" | "tests" | "spec" | "e2e"))
+}
+
 fn distinct(mut items: Vec<&str>) -> HashSet<&str> {
     items.par_sort_unstable();
     items.dedup();
@@ -1657,6 +1852,7 @@ fn looks_like_key(key: &str, separator: &str) -> bool {
         && !key.contains(char::is_whitespace)
         && !key.starts_with(['/', '#', '@', '.'])
         && !key.contains("://")
+        && !key.contains('%')
         && (key.contains(separator)
             || key.contains(':')
             || key.chars().all(|c| c.is_alphanumeric() || c == '_'))

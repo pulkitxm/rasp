@@ -43,16 +43,23 @@ fn fastest(config: &Config, cop: &str, text: &str) -> Duration {
         only: if cop == DIRECTIVES { &[] } else { &only },
         ..Request::default()
     };
+    let path = match cop.split('/').next() {
+        Some("Minitest") => Some("a_test.rb"),
+        Some("Rake") => Some("Rakefile"),
+        Some("RSpec") => Some("a_spec.rb"),
+        _ => None,
+    };
+    let needs_offenses = path.is_some() || cop == DIRECTIVES;
     (0..2)
         .map(|_| {
             let start = Instant::now();
-            let outcome = run("a.rb", text, config, request);
+            let outcome = run(path.unwrap_or("a.rb"), text, config, request);
             let elapsed = start.elapsed();
             if cop == "Lint/Syntax" {
                 assert!(outcome.is_err());
             } else {
                 let is_empty = outcome.unwrap().offenses.is_empty();
-                assert!(cop != DIRECTIVES || !is_empty);
+                assert!(!(needs_offenses && is_empty), "{cop}");
             }
             elapsed
         })
@@ -65,7 +72,7 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
     let config = config_of("scaling.yml");
     let core = config_of("directive_scaling.yml");
     let unit = |count: usize, unit: fn(usize) -> String| (0..count).map(unit).collect::<String>();
-    let cases: [Case; 22] = [
+    let cases: [Case; 27] = [
         (
             "Lint/DuplicateElsifCondition",
             |i| format!("elsif a == {i}\n  c{i}\n"),
@@ -177,6 +184,36 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
             "}\nd\n",
         ),
         ("Lint/Syntax", |i| format!("a{i} = )\n"), "", ""),
+        (
+            "Minitest/GlobalExpectations",
+            |i| format!("  a{i}.must_equal {i}\n"),
+            "it 'a' do\n",
+            "end\n",
+        ),
+        (
+            "Rake/Desc",
+            |i| format!("task :a do\n  b{i}\nend\n"),
+            "",
+            "",
+        ),
+        (
+            "RSpec/IteratedExpectation",
+            |i| format!("  a{i}.each {{ |b| expect(b).to eq({i}) }}\n"),
+            "it 'a' do\n",
+            "end\n",
+        ),
+        (
+            "RSpec/LeadingSubject",
+            |i| format!("  subject(:b{i}) {{ {i} }}\n"),
+            "describe 'a' do\n  let(:a) { 1 }\n",
+            "end\n",
+        ),
+        (
+            "Sorbet/SelectByIsA",
+            |i| format!("a{i}.select {{ |b| b.is_a?(C) }}\n"),
+            "",
+            "",
+        ),
         (
             "Layout/RedundantLineBreak",
             |i| format!("a(b,\n  {i})\n"),

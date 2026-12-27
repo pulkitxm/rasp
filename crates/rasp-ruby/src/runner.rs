@@ -88,10 +88,10 @@ pub fn relevant_cops(
         !names_cop(request.except, cop)
             && (request.only.is_empty() || names_cop(request.only, cop))
             && follows_style_guide(cop, config, request)
-            && config.cop_relevant_file(cop.name, Path::new(path))
             && (comments.opt_in.iter().any(|name| name == cop.name)
                 || ((request.only.contains(&cop.name) || config.status(cop.name).is_true())
                     && (cop.min_ruby..=cop.max_ruby).contains(&ruby)))
+            && config.cop_relevant_file(cop.name, Path::new(path))
     })
     .collect()
 }

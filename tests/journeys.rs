@@ -789,7 +789,7 @@ fn a_next_app_moves_from_eslint_and_prettier_and_gates_ci_on_doctor() {
     let migrated = app.rasp(&["config", "migrate"], 0);
     assert!(
         migrated.contains(
-            ".eslintrc.json -> .oxlintrc.json\n  imported rules no-debugger, react/jsx-key, plugins react\n"
+            ".eslintrc.json -> .oxlintrc.json\n  imported eslint:recommended as 55 rules, rules no-debugger, react/jsx-key, plugins react\n"
         ),
         "{migrated}"
     );
@@ -935,7 +935,8 @@ fn a_python_service_moves_from_black_isort_and_flake8_in_setup_cfg() {
         "[tool.black] in pyproject.toml -> pyproject.toml\n  imported line-length = 100\n",
         "[flake8] in setup.cfg -> pyproject.toml\n",
         "lint.ignore = [\"E203\"]",
-        "[isort] in setup.cfg -> pyproject.toml\n  left out profile = black: ruff sorts imports the way the black profile does\n",
+        "[isort] in setup.cfg -> pyproject.toml\n  imported lint.extend-select = [\"I\"]\n",
+        "  left out profile = black: ruff sorts imports the way the black profile does\n",
     ] {
         assert!(migrated.contains(line), "{migrated}");
     }

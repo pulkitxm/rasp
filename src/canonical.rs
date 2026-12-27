@@ -54,6 +54,25 @@ fn spelled_like(path: &Path, real: impl Fn(&Path) -> Option<PathBuf>) -> Cow<'_,
     }
 }
 
+pub(crate) fn without_parents(path: &Path) -> PathBuf {
+    let real = match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => dunce::canonicalize(folder).map(|folder| folder.join(name)),
+        _ => dunce::canonicalize(path),
+    };
+    real.unwrap_or_else(|_| {
+        let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let mut plain = PathBuf::new();
+        for part in full.components() {
+            if part == Component::ParentDir {
+                _ = plain.pop();
+            } else {
+                plain.push(part);
+            }
+        }
+        plain
+    })
+}
+
 pub(crate) fn as_written(root: &Path, path: &Path) -> anyhow::Result<PathBuf> {
     let full = working_folder()?.join(path);
     let below_root = full
@@ -118,7 +137,7 @@ impl Canonical {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Canonical, spelled_like};
+    use super::{Canonical, spelled_like, without_parents};
 
     #[test]
     fn a_path_in_another_case_gets_the_names_on_the_disk() {
@@ -147,6 +166,23 @@ mod tests {
             (".", "."),
         ] {
             assert_eq!(spelled_like(Path::new(typed), on_disk), Path::new(wanted));
+        }
+    }
+
+    #[test]
+    fn a_folder_above_is_the_real_one_and_a_missing_one_is_read_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        let resolved = |path: &str| without_parents(&dir.path().join(path));
+        assert_eq!(resolved("a/b/../c.js"), root.join("a/c.js"));
+        assert_eq!(resolved("a/b/.."), root.join("a"));
+        assert!(resolved("a/gone/../c.js").ends_with(Path::new("a").join("c.js")));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("a/b"), root.join("link")).unwrap();
+            assert_eq!(resolved("link/../c.js"), root.join("a/c.js"));
+            assert_eq!(resolved("a/../link"), root.join("link"));
         }
     }
 

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use anyhow::{Result, bail};
 use rayon::prelude::*;
@@ -10,9 +11,11 @@ use serde::Deserialize;
 use super::batches;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{Corrected, Crashed, FileFailure, Fixed, Found, run_tool};
+use super::{Corrected, Crashed, Fixed, Found, Ran, run_tool};
 use crate::diagnostic::Severity;
+use crate::fmt::LeftAlone;
 use crate::lang::Lang;
+use crate::skipped::Skipped;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -105,28 +108,44 @@ fn oldest_allowed(constraint: &str) -> Option<(u32, u32)> {
         .min()
 }
 
-fn project_php(dir: &Path) -> Option<String> {
-    dir.ancestors().find_map(|dir| {
-        let text = std::fs::read(dir.join("composer.json")).ok()?;
+fn project_php(dir: &Path) -> Result<Option<String>, LeftAlone> {
+    let mut unread = None;
+    let version = dir.ancestors().find_map(|dir| {
+        let path = dir.join("composer.json");
+        let Some(text) = rasp_write::own_file(&path) else {
+            if unread.is_none() && path.is_file() {
+                unread = Some(path);
+            }
+            return None;
+        };
         let manifest: serde_json::Value = serde_json::from_slice(&text).ok()?;
         let (major, minor) = oldest_allowed(manifest.pointer("/require/php")?.as_str()?)?;
         Some(format!("{major}.{minor}"))
+    });
+    unread.map_or(Ok(version), |path| {
+        Err(super::project_formatter::unread_config(&path))
     })
 }
 
-pub(super) fn project_version(dir: &Path, fallback: Option<&str>) -> Option<String> {
+pub(super) fn project_version(
+    dir: &Path,
+    fallback: Option<&str>,
+) -> Result<Option<String>, LeftAlone> {
     let configured = std::env::var_os("MAGO_PHP_VERSION").is_some()
-        || dir
-            .ancestors()
-            .any(|dir| CONFIG_NAMES.iter().any(|name| dir.join(name).is_file()));
+        || dir.ancestors().any(|dir| {
+            CONFIG_NAMES
+                .iter()
+                .any(|name| rasp_write::is_there(&dir.join(name)))
+        });
     if configured {
-        return None;
+        return Ok(None);
     }
-    project_php(dir).or_else(|| fallback.map(str::to_owned))
+    Ok(project_php(dir)?.or_else(|| fallback.map(str::to_owned)))
 }
 
 fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
-    project_version(dir, fallback).map_or_default(|version| {
+    let version = project_version(dir, fallback).unwrap_or_else(|_| fallback.map(str::to_owned));
+    version.map_or_default(|version| {
         vec![
             format!("--php-version={version}"),
             "--allow-unsupported-php-version".to_owned(),
@@ -139,7 +158,11 @@ fn workspace(root: &Path, folder: &Path) -> PathBuf {
         folder
             .ancestors()
             .take_while(|dir| dir.starts_with(root))
-            .find(|dir| names.iter().any(|name| dir.join(name).is_file()))
+            .find(|dir| {
+                names
+                    .iter()
+                    .any(|name| rasp_write::is_there(&dir.join(name)))
+            })
     };
     nearest(&CONFIG_NAMES)
         .or_else(|| nearest(&["composer.json"]))
@@ -147,6 +170,11 @@ fn workspace(root: &Path, folder: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+pub(crate) fn format_identity(files: &[PathBuf]) -> String {
+    super::project_formatter::identity(files, |path| {
+        format!("{:?}", super::other_setups::php_by_mago(path))
+    })
+}
 #[derive(Deserialize)]
 struct Report {
     issues: Vec<Issue>,
@@ -202,21 +230,15 @@ struct Position {
     column: usize,
 }
 
-fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
-    let mut groups: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    let mut groups: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     let mut workspaces: HashMap<&Path, PathBuf> = HashMap::new();
     for file in files {
         let folder = file.parent().unwrap_or(root);
         let dir = workspaces
             .entry(folder)
             .or_insert_with(|| workspace(root, folder));
-        let rel = crate::engine::relative(dir, file);
-        let rel = if rel.starts_with('-') {
-            format!("./{rel}")
-        } else {
-            rel
-        };
-        groups.entry(dir.clone()).or_default().push(rel);
+        groups.entry(dir.clone()).or_default().push(file.clone());
     }
     groups
 }
@@ -269,10 +291,43 @@ fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
         .collect())
 }
 
+fn run_mago(
+    mut args: Vec<String>,
+    settings: &[(&str, &Path)],
+    names: &[String],
+    dir: &Path,
+    limits: crate::child::Limits,
+) -> Result<Output> {
+    args.extend(names.iter().map(|name| super::argument(name)));
+    if dir.to_str().is_some() {
+        return super::run_tool_with(&MAGO, &args, settings, None, Some(dir), limits);
+    }
+    let copy = crate::child::private_temp_folder()?;
+    let copied = std::fs::canonicalize(copy.path())?;
+    for name in names
+        .iter()
+        .map(String::as_str)
+        .chain(CONFIG_NAMES)
+        .chain(["composer.json"])
+    {
+        let source = dir.join(name);
+        if source.is_file() {
+            let target = copied.join(name);
+            std::fs::create_dir_all(target.parent().unwrap_or(&copied))?;
+            _ = std::fs::copy(source, target)?;
+        }
+    }
+    let mut output = super::run_tool_with(&MAGO, &args, settings, None, Some(&copied), limits)?;
+    output.stdout = String::from_utf8_lossy(&output.stdout)
+        .replace(&format!("{}/", copied.display()), "")
+        .into_bytes();
+    Ok(output)
+}
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed = Fixed::default();
-    for (dir, paths) in grouped(root, files) {
-        if let Err(error) = fix_group(&dir, &paths, &mut fixed) {
+    for (dir, files) in grouped(root, files) {
+        if let Err(error) = fix_group(root, &dir, &files, &mut fixed) {
             fixed.fail(error);
         }
     }
@@ -281,53 +336,71 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 type Texts = BTreeMap<PathBuf, (PathBuf, Vec<u8>)>;
 
-fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
+fn fix_group(root: &Path, dir: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
     let version = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
     let rules = fixed_rules(dir, &version)?;
     if rules.is_empty() {
         return Ok(());
     }
-    for chunk in paths.chunks(256) {
-        let mut args = version.clone();
-        args.extend([
-            "lint".to_owned(),
-            "--reporting-format".to_owned(),
-            "json".to_owned(),
-            "--only".to_owned(),
-            rules.join(","),
-        ]);
-        args.extend(chunk.iter().cloned());
-        let texts: Texts = chunk
-            .iter()
-            .filter_map(|file| {
-                let path = dir.join(file);
-                let text = std::fs::read(&path).ok()?;
-                Some((std::fs::canonicalize(&path).ok()?, (path, text)))
-            })
-            .collect();
-        let limits = crate::child::Limits::per_file(chunk.len());
-        let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
-        if output.status.success() && output.stdout.trim_ascii().is_empty() {
-            continue;
-        }
-        let Ok(offered) = serde_json::from_slice(&output.stdout) else {
-            bail!("mago lint failed: {}", super::reason(&output));
-        };
-        let offers = corrected(offered, texts);
-        let broken = unparsed(&offers)?;
-        let mut sound = Vec::with_capacity(offers.len());
-        for (index, fix) in offers.into_iter().enumerate() {
-            if broken.contains(&index) {
-                let path = crate::engine::relative(dir, &fix.path);
-                fixed.fail(anyhow::anyhow!(
-                    "the fixes of mago would break {path}, so it was left alone"
-                ));
-            } else {
-                sound.push(fix);
-            }
-        }
-        fixed.save(sound);
+    for chunk in files.chunks(256) {
+        super::fix_or_split(
+            chunk,
+            &|file| crate::engine::relative(root, file),
+            &|files, fixed| fix_files(dir, &version, &rules, files, fixed),
+            fixed,
+        );
     }
+    Ok(())
+}
+
+fn fix_files(
+    dir: &Path,
+    version: &[String],
+    rules: &[String],
+    files: &[PathBuf],
+    fixed: &mut Fixed,
+) -> Result<()> {
+    let mut args = version.to_vec();
+    args.extend([
+        "lint".to_owned(),
+        "--reporting-format".to_owned(),
+        "json".to_owned(),
+        "--only".to_owned(),
+        rules.join(","),
+    ]);
+    let names: Vec<String> = files
+        .iter()
+        .map(|file| crate::engine::relative(dir, file))
+        .collect();
+    let texts: Texts = files
+        .iter()
+        .filter_map(|file| {
+            let text = rasp_write::own_file(file)?;
+            Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
+        })
+        .collect();
+    let limits = crate::child::Limits::per_file(files.len());
+    let output = run_mago(args, &[], &names, dir, limits)?;
+    if output.status.success() && output.stdout.trim_ascii().is_empty() {
+        return Ok(());
+    }
+    let Ok(offered) = serde_json::from_slice(&output.stdout) else {
+        bail!("mago lint failed: {}", super::reason(&output));
+    };
+    let offers = corrected(dir, offered, texts);
+    let broken = unparsed(&offers)?;
+    let mut sound = Vec::with_capacity(offers.len());
+    for (index, fix) in offers.into_iter().enumerate() {
+        if broken.contains(&index) {
+            let path = crate::engine::relative(dir, &fix.path);
+            fixed.fail(anyhow::anyhow!(
+                "the fixes of mago would break {path}, so it was left alone"
+            ));
+        } else {
+            sound.push(fix);
+        }
+    }
+    fixed.save(sound);
     Ok(())
 }
 
@@ -335,7 +408,7 @@ fn unparsed(offers: &[Corrected]) -> Result<BTreeSet<usize>> {
     if offers.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let dir = crate::child::private_temp_folder()?;
+    let dir = crate::crash::folder()?;
     for (index, fix) in offers.iter().enumerate() {
         std::fs::write(dir.path().join(format!("{index}.php")), &fix.after)?;
     }
@@ -458,13 +531,13 @@ fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
     is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))
 }
 
-fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
+fn corrected(dir: &Path, offered: Offered, texts: Texts) -> Vec<Corrected> {
     let unparsed: BTreeSet<PathBuf> = offered
         .issues
         .iter()
         .filter(|issue| UNREADABLE.contains(&issue.code.as_str()))
         .flat_map(|issue| &issue.annotations)
-        .filter_map(|found| std::fs::canonicalize(&found.span.file_id.path).ok())
+        .filter_map(|found| std::fs::canonicalize(dir.join(&found.span.file_id.path)).ok())
         .collect();
     let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
     let mut oldest: HashMap<PathBuf, Option<(u32, u32)>> = HashMap::new();
@@ -474,7 +547,7 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         issue.edits.into_iter().map(named)
     });
     for (code, source, edits) in edits {
-        let Ok(path) = std::fs::canonicalize(&source.path) else {
+        let Ok(path) = std::fs::canonicalize(dir.join(&source.path)) else {
             continue;
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
@@ -482,7 +555,9 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
             && let Some(folder) = path.parent()
             && oldest
                 .entry(folder.to_path_buf())
-                .or_insert_with(|| oldest_allowed(&project_php(folder)?))
+                .or_insert_with(|| {
+                    project_php(folder).map_or(Some((0, 0)), |version| oldest_allowed(&version?))
+                })
                 .is_none_or(|version| version >= first_php_that_reads(&code))
             && edits
                 .iter()
@@ -510,13 +585,14 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         .collect()
 }
 
-pub(super) const fn is_wide(bytes: &[u8]) -> bool {
+const fn is_wide(bytes: &[u8]) -> bool {
     matches!(bytes, [0xff, 0xfe, ..] | [0xfe, 0xff, ..])
 }
 
 fn starts_wide(path: &Path) -> bool {
     let mut mark = [0; 2];
-    std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut mark).is_ok())
+    rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
+        .is_ok_and(|mut file| file.read_exact(&mut mark).is_ok())
         && is_wide(&mark)
 }
 
@@ -526,62 +602,91 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     for file in files.iter().filter(|file| starts_wide(file)) {
         crate::skipped::unchecked(file, &"PHP cannot run UTF-16 text");
     }
-    let runs: Vec<(PathBuf, Result<Linted>)> = grouped(root, files)
+    let runs: Vec<Ran> = grouped(root, files)
         .into_par_iter()
-        .map(|(dir, names)| {
-            let linted = lint_folder(root, &dir, names);
-            (dir, linted)
+        .map(|(dir, files)| Ran {
+            name: crate::engine::relative(root, &dir),
+            rels: files
+                .iter()
+                .map(|file| crate::engine::relative(root, file))
+                .collect(),
+            linted: lint_folder(root, &dir, &files),
         })
         .collect();
-    let is_only_one = runs.len() == 1;
-    let mut linted = Linted::default();
-    for (dir, run) in runs {
-        match run {
-            Ok(run) => {
-                linted.found.extend(run.found);
-                linted.failed.extend(run.failed);
-            }
-            Err(error) if is_only_one => return Err(error),
-            Err(error) => {
-                let folder = crate::engine::relative(root, &dir);
-                linted.failed.push(FileFailure {
-                    tool: MAGO.name,
-                    path: if folder.is_empty() {
-                        "the project".to_owned()
-                    } else {
-                        folder
-                    },
-                    reason: error.to_string(),
-                });
-            }
-        }
+    let mut linted = super::gather(MAGO.name, runs)?;
+    let stopped: BTreeSet<String> = linted
+        .found
+        .iter()
+        .filter(|found| stops_at_a_nul(root, found))
+        .map(|found| found.path.clone())
+        .collect();
+    for path in stopped {
+        let reason = crate::engine::HAS_A_NUL;
+        crate::skipped::unchecked(&root.join(&path), &format!("it {reason}"));
+        linted.skipped.push(Skipped::new(&path, reason));
     }
     Ok(linted)
 }
 
-fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
+fn stops_at_a_nul(root: &Path, found: &Found) -> bool {
+    let is_unread = |code| UNREADABLE.contains(&code);
+    let byte = |text: Vec<u8>| {
+        let line = text
+            .split(|byte| *byte == b'\n')
+            .nth(found.line.checked_sub(1)?)?;
+        line.get(found.column.checked_sub(1)?).copied()
+    };
+    found.rule.strip_prefix("mago/").is_some_and(is_unread)
+        && rasp_write::read(&root.join(&found.path)).is_ok_and(|text| byte(text) == Some(0))
+}
+
+fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let names = files
+        .iter()
+        .map(|file| crate::engine::relative(dir, file))
+        .collect();
     let version = version_args(&std::path::absolute(dir)?, None);
     let chunks = batches::within_args(names, MOST_LINTED);
+    let left_out = std::sync::Mutex::new(Vec::new());
     let mut linted = super::lint_chunks(MAGO.name, 1, chunks, |names| {
-        check(root, dir, &version, names)
+        let found = check(root, dir, &version, names)?;
+        if found.is_none()
+            && let Ok(mut left_out) = left_out.lock()
+        {
+            left_out.extend(names.iter().map(|name| {
+                let path = crate::engine::relative(root, &dir.join(name));
+                Skipped::by_design(&path, "left out by mago.toml")
+            }));
+        }
+        Ok(found.unwrap_or_default())
     })?;
-    for failed in &mut linted.failed {
-        failed.path = crate::engine::relative(root, &dir.join(&failed.path));
+    linted.skipped = left_out.into_inner().unwrap_or_default();
+    let paths = linted.failed.iter_mut().map(|failed| &mut failed.path);
+    for path in paths.chain(&mut linted.unlinted) {
+        *path = crate::engine::relative(root, &dir.join(&*path));
     }
     Ok(linted)
 }
 
-fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {
+const NOTHING_TO_LINT: &str = "No files found to lint";
+
+fn check(
+    root: &Path,
+    dir: &Path,
+    version: &[String],
+    names: &[String],
+) -> Result<Option<Vec<Found>>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
-    args.extend(names.iter().cloned());
     let limits = crate::child::Limits::per_batch(names.len());
-    let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+    let settings = [("MAGO_LOG", Path::new("info"))];
+    let output = run_mago(args, &settings, names, dir, limits)?;
     if output.status.code().is_none() {
         return Err(Crashed(super::reason(&output)).into());
     }
-    if output.status.success() && output.stdout.trim_ascii().is_empty() {
-        return Ok(Vec::new());
+    let is_silent = output.status.success() && output.stdout.trim_ascii().is_empty();
+    if is_silent && String::from_utf8_lossy(&output.stderr).contains(NOTHING_TO_LINT) {
+        return Ok(None);
     }
     let report: Report = super::report("mago lint", &output)?;
     let mut found = Vec::new();
@@ -605,7 +710,12 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             } else {
                 Severity::Warn
             },
-            path: crate::engine::relative(root, &dir.join(&span.file_id.path)),
+            path: crate::engine::relative(
+                root,
+                &crate::engine::without_parents(&dir.join(&span.file_id.path))
+                    .components()
+                    .collect::<PathBuf>(),
+            ),
             line: span.start.line,
             column: span.start.column,
             end_line: span.end.line,
@@ -615,7 +725,7 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             fixes: Vec::new(),
         });
     }
-    Ok(found)
+    Ok(Some(found))
 }
 
 #[cfg(test)]

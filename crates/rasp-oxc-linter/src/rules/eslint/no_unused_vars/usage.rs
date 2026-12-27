@@ -1,6 +1,8 @@
 //! This module contains logic for checking if any [`Reference`]s to a
 //! [`Symbol`] are considered a usage.
 
+use std::{cell::OnceCell, iter};
+
 use itertools::Itertools;
 
 use oxc_ast::{AstKind, AstType, ast::*};
@@ -102,6 +104,8 @@ impl<'a> Symbol<'_, 'a> {
         let do_self_call_check = self.is_maybe_callable();
         let do_discarded_read_checks = self.is_definitely_reassignable_variable();
 
+        let own_functions = OnceCell::new();
+
         for reference in self.references() {
             // Resolved references should always contain the id of the symbol
             // they are referencing. By making this an assertion instead of a
@@ -175,7 +179,7 @@ impl<'a> Symbol<'_, 'a> {
             }
 
             // e.g. `function foo() { foo() }`
-            if do_self_call_check && self.is_self_call(reference) {
+            if do_self_call_check && self.is_self_call(reference, &own_functions) {
                 continue;
             }
 
@@ -907,7 +911,9 @@ impl<'a> Symbol<'_, 'a> {
     /// const a = () => () => { a() }
     /// class Foo { bar() { return new Foo() } }
     /// ```
-    fn is_self_call(&self, reference: &Reference) -> bool {
+    ///
+    /// `own_functions` keeps [`Self::own_function_spans`] between the references of a symbol.
+    fn is_self_call(&self, reference: &Reference, own_functions: &OnceCell<Vec<Span>>) -> bool {
         let Some(ref_node) = self.get_ref_relevant_node(reference) else {
             return false;
         };
@@ -920,12 +926,54 @@ impl<'a> Symbol<'_, 'a> {
             return self.is_self_call_simple(reference);
         }
 
+        // A reference outside of every function that this symbol is set to is
+        // not a self call. That needs no walk through all of its parents.
+        let own_functions = own_functions.get_or_init(|| self.own_function_spans());
+        let ref_span = self.get_ref_span(reference);
+        let after = own_functions.partition_point(|span| span.start <= ref_span.start);
+        if !own_functions[..after].last().is_some_and(|span| span.contains_inclusive(ref_span)) {
+            return false;
+        }
+
         // check for assignment/declaration of a function expression to a variable
         if self.is_self_function_expr_assignment(ref_node) {
             return true;
         }
 
         false
+    }
+
+    /// The function expressions that this symbol is declared with or assigned
+    /// to, in source order. A function inside another one is part of its span.
+    fn own_function_spans(&self) -> Vec<Span> {
+        let function_span = |expr: &Expression<'a>| match expr.get_inner_expression() {
+            Expression::FunctionExpression(f) => Some(f.span),
+            Expression::ArrowFunctionExpression(f) => Some(f.span),
+            _ => None,
+        };
+        let declared = iter::once(self.declaration())
+            .chain(
+                self.scoping()
+                    .symbol_redeclarations(self.id())
+                    .iter()
+                    .map(|redeclaration| self.nodes().get_node(redeclaration.declaration)),
+            )
+            .filter_map(|node| match node.kind() {
+                AstKind::VariableDeclarator(decl) => decl.init.as_ref().and_then(function_span),
+                _ => None,
+            });
+        let assigned =
+            self.references().filter(|reference| reference.is_write()).filter_map(|reference| {
+                match self.nodes().parent_kind(reference.node_id()) {
+                    AstKind::AssignmentExpression(assignment) => function_span(&assignment.right),
+                    _ => None,
+                }
+            });
+
+        let mut spans: Vec<Span> = declared.chain(assigned).collect();
+        spans.sort_unstable();
+        spans.dedup_by(|next, previous| previous.contains_inclusive(*next));
+        spans
     }
 
     fn is_self_function_expr_assignment(&self, ref_node: &AstNode<'a>) -> bool {

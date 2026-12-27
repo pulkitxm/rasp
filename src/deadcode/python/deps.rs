@@ -26,10 +26,7 @@ fn site_packages(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for env in envs {
         for lib in ["lib", "Lib", "lib64"] {
-            let Ok(read) = std::fs::read_dir(env.join(lib)) else {
-                continue;
-            };
-            for entry in read.flatten() {
+            for entry in rasp_write::own_folder(&env.join(lib)) {
                 let site = entry.path().join("site-packages");
                 if site.is_dir() {
                     out.push(site);
@@ -51,10 +48,7 @@ fn site_packages(root: &Path) -> Vec<PathBuf> {
 fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
     let mut map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for site in site_packages(root) {
-        let Ok(read) = std::fs::read_dir(&site) else {
-            continue;
-        };
-        for entry in read.flatten() {
+        for entry in rasp_write::own_folder(&site) {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             let Some(stem) = name
@@ -63,8 +57,8 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
             else {
                 continue;
             };
-            let metadata = std::fs::read_to_string(path.join("METADATA"))
-                .or_else(|_| std::fs::read_to_string(path.join("PKG-INFO")))
+            let metadata = rasp_write::own_text(&path.join("METADATA"))
+                .or_else(|| rasp_write::own_text(&path.join("PKG-INFO")))
                 .unwrap_or_default();
             let package = metadata
                 .lines()
@@ -73,7 +67,7 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
                     || stem.split('-').next().unwrap_or(stem).to_owned(),
                     |n| n.trim().to_owned(),
                 );
-            let mut modules: BTreeSet<String> = std::fs::read_to_string(path.join("top_level.txt"))
+            let mut modules: BTreeSet<String> = rasp_write::own_text(&path.join("top_level.txt"))
                 .unwrap_or_default()
                 .lines()
                 .map(str::trim)
@@ -81,7 +75,7 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
                 .map(str::to_owned)
                 .collect();
             if modules.is_empty() {
-                for line in std::fs::read_to_string(path.join("RECORD"))
+                for line in rasp_write::own_text(&path.join("RECORD"))
                     .unwrap_or_default()
                     .lines()
                 {
@@ -111,10 +105,7 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
 }
 
 fn has_python_files(dir: &Path, deep: bool) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
+    rasp_write::folder_if_allowed(dir).iter().any(|entry| {
         let path = entry.path();
         path.extension().is_some_and(|ext| ext == "py")
             || (deep && path.is_dir() && has_python_files(&path, deep))
@@ -125,10 +116,7 @@ fn first_party(root: &Path, project: &Project) -> BTreeSet<String> {
     let mut out = project.settings.known_first_party.clone();
     out.extend(project.name.clone());
     for source in [root.to_path_buf(), root.join("src")] {
-        let Ok(read) = std::fs::read_dir(&source) else {
-            continue;
-        };
-        for entry in read.flatten() {
+        for entry in rasp_write::own_folder(&source) {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             if path.is_dir() {
@@ -238,18 +226,10 @@ impl<'a> StatementVisitor<'a> for Imports {
     }
 }
 
-fn position(source: &str, offset: u32) -> (usize, usize) {
-    let before = source.get(..offset as usize).unwrap_or("");
-    let line = before.matches('\n').count() + 1;
-    let col = before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1;
-    (line, col)
-}
-
 static IGNORE: LazyLock<Option<regex::Regex>> =
     LazyLock::new(|| regex::Regex::new(r"#\s*deptry:\s*ignore(?:\[([A-Z0-9,\s]+)\])?").ok());
 
-fn ignored_rules(source: &str, line: usize) -> Vec<String> {
-    let text = source.lines().nth(line - 1).unwrap_or_default();
+fn ignored_rules(text: &str) -> Vec<String> {
     IGNORE
         .as_ref()
         .and_then(|pattern| pattern.captures(text))
@@ -321,14 +301,13 @@ fn notebook_code(raw: &str) -> Result<String, String> {
 }
 
 fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -> Vec<ImportSite> {
-    let walker = ignore::WalkBuilder::new(root)
-        .hidden(false)
-        .require_git(false)
-        .build();
-    let files: Vec<PathBuf> = walker
-        .filter_map(crate::skipped::or_walk_error)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+    _ = walk.hidden(false).require_git(false);
+    let files: Vec<PathBuf> = crate::skipped::walked(&walk)
+        .into_iter()
         .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
-        .map(ignore::DirEntry::into_path)
+        .filter(|e| !crate::engine::is_special(e))
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|p| {
             p.extension()
                 .is_some_and(|e| e == "py" || (notebooks && e == "ipynb"))
@@ -347,6 +326,7 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
     let mut sites: Vec<ImportSite> = files
         .par_iter()
         .flat_map_iter(|path| {
+            let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
             let is_left_out = left_out.is_unreported(path);
             let raw = super::read(path).unwrap_or_else(|error| {
                 left_out.unchecked(path, &error);
@@ -363,7 +343,9 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 raw
             };
             let mut visitor = Imports::default();
-            if is_notebook {
+            if let Some(reason) = crate::nesting::python_too_deep(&source) {
+                crate::deadcode::too_deep(path, &reason);
+            } else if is_notebook {
                 let parsed = parse_unchecked(&source, ParseOptions::from(PySourceType::Ipynb));
                 if let Some(error) = parsed.errors().first() {
                     left_out.unchecked(path, &format!("it does not parse: {}", error.error));
@@ -379,17 +361,28 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 .unwrap_or(path)
                 .to_string_lossy()
                 .replace('\\', "/");
+            let lines: Vec<&str> = source.split('\n').collect();
+            let starts: Vec<usize> = lines
+                .iter()
+                .scan(0, |start, line| {
+                    let this = *start;
+                    *start += line.len() + 1;
+                    Some(this)
+                })
+                .collect();
             visitor
                 .found
                 .into_iter()
                 .map(|(module, start)| {
-                    let (line, col) = position(&source, start);
+                    let start = start as usize;
+                    let line = starts.partition_point(|&line| line <= start);
+                    let col = start - starts.get(line - 1).unwrap_or(&0) + 1;
                     ImportSite {
                         module,
                         file: file.clone(),
                         line,
                         col,
-                        ignored: ignored_rules(&source, line),
+                        ignored: ignored_rules(lines.get(line - 1).unwrap_or(&"")),
                         is_left_out,
                     }
                 })

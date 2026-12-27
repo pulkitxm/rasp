@@ -12,8 +12,8 @@
 
 use std::borrow::Cow;
 
+use crate::parser::{Constructs, lexical};
 use oxc_formatter_core::{arena_cow_str, spec::cjk};
-use oxc_markdown_parser::{Constructs, lexical};
 
 use crate::options::ProseWrap;
 

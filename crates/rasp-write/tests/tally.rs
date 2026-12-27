@@ -1,7 +1,7 @@
 use std::path::Path;
 
 #[test]
-fn a_file_with_two_names_is_one_file_and_its_problems_count_for_each_name() {
+fn a_file_with_two_names_is_one_file_and_its_problems_count_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = |name: &str| dir.path().join(name);
     std::fs::write(path("one"), "1").unwrap();
@@ -17,8 +17,10 @@ fn a_file_with_two_names_is_one_file_and_its_problems_count_for_each_name() {
         std::os::unix::fs::symlink("other", path("link")).unwrap();
         rasp_write::note_fixed(&path("link"), 1);
     }
-    let problems = if cfg!(unix) { 11 } else { 10 };
-    let told = rasp_write::Tally { files: 3, problems };
+    let told = rasp_write::Tally {
+        files: 3,
+        problems: 8,
+    };
     assert_eq!(rasp_write::take_fixed(), told);
     let nothing = rasp_write::Tally {
         files: 0,

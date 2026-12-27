@@ -1,0 +1,25 @@
+3 14 3 21 MissingStaticMethodInNonInstantiatableClass 3 Class cannot be instantiated and does not provide any static methods or fields
+3 14 3 21 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+9 9 9 19 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+12 25 12 31 UnusedPrivateMethod 3 Avoid unused private methods such as 'hidden()'.
+23 7 23 14 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+39 7 39 14 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+48 5 48 12 UncommentedEmptyConstructor 3 Document empty constructor
+51 7 51 14 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+57 7 57 14 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+63 17 63 20 UncommentedEmptyMethodBody 3 Document empty method body
+67 7 67 14 MissingStaticMethodInNonInstantiatableClass 3 Class cannot be instantiated and does not provide any static methods or fields
+68 18 68 24 UnusedPrivateMethod 3 Avoid unused private methods such as 'hidden()'.
+68 27 68 30 UncommentedEmptyMethodBody 3 Document empty method body
+71 7 71 15 MissingStaticMethodInNonInstantiatableClass 3 Class cannot be instantiated and does not provide any static methods or fields
+71 7 71 15 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+74 26 74 33 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+81 7 81 15 MissingStaticMethodInNonInstantiatableClass 3 Class cannot be instantiated and does not provide any static methods or fields
+81 7 81 15 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+85 26 85 31 UnusedPrivateMethod 3 Avoid unused private methods such as 'build()'.
+91 24 91 29 UnusedLocalVariable 3 Avoid unused local variables such as 'other'.
+92 17 92 24 UnnecessaryReturn 3 Unnecessary return statement
+98 7 98 15 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+107 28 107 34 UselessParentheses 4 Useless parentheses around `null`.
+111 28 111 44 UselessParentheses 4 Useless parentheses around `new Closed12()`.
+121 5 121 13 UnnecessaryConstructor 3 Avoid unnecessary constructors - the compiler will generate these for you
