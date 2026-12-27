@@ -73,7 +73,8 @@ pub(crate) fn conclude_after(
             crate::skipped::by_reason(&unexpected)
         )?;
         for file in unexpected.iter().take(NAMED) {
-            writeln!(err, "  {}: {}", file.path, file.reason)?;
+            let line = format!("  {}: {}", file.path, file.reason);
+            writeln!(err, "{}", crate::style::visible_but_colored(&line))?;
         }
         if unexpected.len() > NAMED {
             writeln!(err, "  and {} more", unexpected.len() - NAMED)?;

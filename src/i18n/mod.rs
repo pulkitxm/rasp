@@ -25,7 +25,7 @@ use check::LoadedBundle;
 
 use crate::diagnostic::Severity;
 use crate::output::{self, Format};
-use crate::style::Style;
+use crate::style::{Style, visible};
 
 const ENGINE: &str = "the i18n check";
 
@@ -290,6 +290,11 @@ pub(crate) fn pick_locales(
     Ok(())
 }
 
+fn shown(root: &Path, path: &Path) -> String {
+    let below = path.strip_prefix(root).unwrap_or(path);
+    visible(&discover::normalize(below)).into_owned()
+}
+
 fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
     pick_locales(&ctx.root, &mut ctx.config, &args.locales)?;
@@ -323,7 +328,8 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     }
     report.outcome.failed = crate::skipped::failures("i18n");
     for failure in &report.outcome.failed {
-        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+        let message = crate::style::visible_but_colored(&failure.message);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
     if args.quiet {
         output::render_quiet(
@@ -545,7 +551,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     if !args.json {
         crate::footer::say(format!(
             "Found {}",
-            crate::style::plural(plan.findings.len(), "hardcoded string")
+            crate::style::plural(plan.findings.len() + plan.by_hand.len(), "hardcoded string")
         ));
     }
     if args.json {
@@ -558,7 +564,11 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         let mut last = "";
         for finding in &plan.findings {
             if finding.path != last {
-                writeln!(out, "{}", style.underline(&style.bold(&finding.path)))?;
+                writeln!(
+                    out,
+                    "{}",
+                    style.underline(&style.bold(&visible(&finding.path)))
+                )?;
                 last = &finding.path;
             }
             let position = format!("{}:{}", finding.line, finding.column);
@@ -570,9 +580,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 out,
                 "  {:>8}  {what}\"{}\"  {} {}{}",
                 style.dim(&position),
-                finding.text,
+                visible(&finding.text),
                 style.dim("->"),
-                finding.key,
+                visible(&finding.key),
                 if finding.reused {
                     style.dim(" (existing key)")
                 } else {
@@ -581,8 +591,14 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    for note in &plan.skipped {
-        writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+    let has_notes = !plan.by_hand.is_empty() || !plan.unread.is_empty();
+    for note in plan.by_hand.iter().chain(&plan.unread) {
+        let note = visible(note);
+        if args.json {
+            writeln!(rasp_write::stderr(), "! skipped {note}")?;
+        } else {
+            writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+        }
     }
     if args.write && !plan.findings.is_empty() {
         let Some((path, kind, locale)) = catalog else {
@@ -600,12 +616,14 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 style.green("✓"),
                 crate::style::plural(files, "file"),
                 crate::style::plural(plan.additions.len(), "key"),
-                discover::normalize(path.strip_prefix(&ctx.root).unwrap_or(&path))
+                shown(&ctx.root, &path)
             )?;
         }
     } else if !args.json && !plan.has_left {
         if plan.findings.is_empty() {
-            writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
+            if !has_notes {
+                writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
+            }
         } else {
             writeln!(
                 out,
@@ -616,7 +634,10 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    Ok(if args.check && !args.write && !plan.findings.is_empty() {
+    let has_strings = !plan.findings.is_empty() || !plan.by_hand.is_empty();
+    Ok(if args.check && !plan.unread.is_empty() {
+        ExitCode::from(2)
+    } else if args.check && !args.write && has_strings {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -731,13 +752,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
             }
         };
         let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir);
-        writeln!(
-            out,
-            "{}",
-            style.bold(&discover::normalize(
-                target.strip_prefix(&ctx.root).unwrap_or(target)
-            ))
-        )?;
+        writeln!(out, "{}", style.bold(&shown(&ctx.root, target)))?;
         for path in plan.outputs.keys() {
             let name = path
                 .file_stem()
@@ -750,7 +765,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
             writeln!(
                 out,
                 "  {}  {}",
-                discover::normalize(path.strip_prefix(&ctx.root).unwrap_or(path)),
+                shown(&ctx.root, path),
                 style.dim(&crate::style::plural(count, "key"))
             )?;
         }
@@ -817,7 +832,7 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
             out,
             "{} merged into {}",
             Style::stdout().green("✓"),
-            discover::normalize(out_path.strip_prefix(&ctx.root).unwrap_or(&out_path))
+            shown(&ctx.root, &out_path)
         )?;
     }
     Ok(ExitCode::SUCCESS)
@@ -1107,9 +1122,9 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                 out,
                 "  {} {} {}  {}",
                 style.red("rejected"),
-                r.locale,
-                r.key,
-                style.dim(&r.reason)
+                visible(&r.locale),
+                visible(&r.key),
+                style.dim(&visible(&r.reason))
             )?;
         }
         for r in &total.skipped {
@@ -1117,9 +1132,9 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                 out,
                 "  {} {} {}  {}",
                 style.yellow("skipped "),
-                r.locale,
-                r.key,
-                style.dim(&r.reason)
+                visible(&r.locale),
+                visible(&r.key),
+                style.dim(&visible(&r.reason))
             )?;
         }
         let verb = if args.dry_run { "validated" } else { "wrote" };

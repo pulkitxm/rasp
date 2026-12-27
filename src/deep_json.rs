@@ -29,9 +29,7 @@ fn is_too_deep(bytes: &[u8]) -> bool {
                 1
             }
             b'"' | b'\'' => string(rest, byte),
-            b'/' if next == Some(&b'/') => {
-                memchr::memchr2(b'\n', b'\r', rest).unwrap_or(rest.len())
-            }
+            b'/' if next == Some(&b'/') => line(rest),
             b'/' if next == Some(&b'*') => {
                 memchr::memmem::find(rest, b"*/").map_or(rest.len(), |end| end + 2)
             }
@@ -39,6 +37,21 @@ fn is_too_deep(bytes: &[u8]) -> bool {
         };
     }
     false
+}
+
+fn line(rest: &[u8]) -> usize {
+    let end = memchr::memchr2(b'\n', b'\r', rest).unwrap_or(rest.len());
+    let own = rest.get(..end).unwrap_or(rest);
+    memchr::memchr_iter(0xe2, own)
+        .find(|at| {
+            let sign = own.get(*at..*at + 3);
+            sign.is_some_and(|sign| {
+                [*b"\xe2\x80\xa8", *b"\xe2\x80\xa9"]
+                    .iter()
+                    .any(|end| sign == end)
+            })
+        })
+        .unwrap_or(end)
 }
 
 fn string(rest: &[u8], quote: u8) -> usize {
@@ -78,6 +91,19 @@ mod tests {
                 error.contains("nested more than 500 levels deep"),
                 "{error}"
             );
+        }
+    }
+
+    #[test]
+    fn every_sign_that_ends_a_line_ends_a_comment() {
+        for end in ["\n", "\r", "\u{2028}", "\u{2029}"] {
+            for start in ["// a", "// \u{2026} \u{e9}"] {
+                let [deep, ..] = nested(200_000);
+                let error = from_str::<Value>(&format!("{start}{end}{deep}")).unwrap_err();
+                assert!(error.to_string().contains("nested more than"), "{error}");
+                let read = from_str::<Value>(&format!("{start}{end}[1]"));
+                assert!(read.is_ok(), "{end:?}");
+            }
         }
     }
 

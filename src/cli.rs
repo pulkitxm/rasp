@@ -37,7 +37,7 @@ use crate::rules::{self, CATALOG};
 use crate::skipped::Skipped;
 use crate::spell;
 use crate::strict::{self, Gate};
-use crate::style::{Style, plural, thousands, visible_lines};
+use crate::style::{Style, plural, thousands, visible_but_colored, visible_lines};
 use crate::survey::{Follow, Languages, Survey, Surveys, Trail};
 use crate::tools;
 use crate::workspaces;
@@ -987,10 +987,10 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     spinner.finish();
     let mut err = rasp_write::stderr().lock();
     for note in &outcome.notes {
-        writeln!(err, "warning: {}", visible_lines(note))?;
+        writeln!(err, "warning: {}", visible_but_colored(note))?;
     }
     for failure in &outcome.failed {
-        writeln!(err, "rasp: {}", visible_lines(&failure.message))?;
+        writeln!(err, "rasp: {}", visible_but_colored(&failure.message))?;
     }
     drop(err);
     outcome.failed.extend(crash::failures());
@@ -2404,7 +2404,8 @@ fn lint_python(
                 (linted.code, linted.found)
             }
             Err(error) => {
-                crash::say_once(&format!("rasp: {error:#}"));
+                let said = visible_but_colored(&format!("{error:#}"));
+                crash::say_once(&format!("rasp: {said}"));
                 let failed = vec![engine::ToolFailure::new("ruff", &error)];
                 (2, Some((Vec::new(), failed)))
             }
@@ -2457,7 +2458,8 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
         }
         Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
     };
-    crash::say_once(&format!("rasp: {error:#}"));
+    let said = visible_but_colored(&format!("{error:#}"));
+    crash::say_once(&format!("rasp: {said}"));
     let mut failure = engine::ToolFailure::new("oxlint", &error);
     if is_partial {
         failure.problem = engine::Problem::RulesLeftOut;
@@ -2490,7 +2492,8 @@ fn note_unread_python(setup: &Setup, found: &[Diagnostic]) {
 fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
     let unread = crate::skipped::failures("lint");
     for failure in &unread {
-        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+        let message = visible_but_colored(&failure.message);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
     let code = if unread.is_empty() && !python::has_unread() {
         code
@@ -2787,7 +2790,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     }
     if files.is_empty() {
         for warning in tools::ruby::take_notes() {
-            crash::say_once(&format!("warning: {}", visible_lines(&warning)));
+            crash::say_once(&format!("warning: {}", visible_but_colored(&warning)));
         }
         return Ok(None);
     }
@@ -2811,12 +2814,12 @@ impl External {
         }
         let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {}", visible_lines(warning))?;
+            writeln!(err, "warning: {}", visible_but_colored(warning))?;
         }
         for (linter, failure) in &self.failures {
-            let said = visible_lines(&first_line(&format!("{failure:#}"))).into_owned();
+            let said = first_line(&format!("{failure:#}"));
             if is_only_a_warning(failure) {
-                writeln!(err, "warning: {said}")?;
+                writeln!(err, "warning: {}", visible_but_colored(&said))?;
                 continue;
             }
             let named = failure.is::<tools::FileFailure>()
@@ -2828,9 +2831,14 @@ impl External {
                 || tools::is_refused_fix(failure)
                 || said.starts_with(linter.tool());
             if named {
-                writeln!(err, "rasp: {said}")?;
+                writeln!(err, "rasp: {}", visible_but_colored(&said))?;
             } else {
-                writeln!(err, "rasp: {}: {said}", linter.runner())?;
+                writeln!(
+                    err,
+                    "rasp: {}: {}",
+                    linter.runner(),
+                    visible_but_colored(&said)
+                )?;
             }
         }
         if self
@@ -3235,7 +3243,7 @@ fn in_every_folder<T: Serialize + DeserializeOwned>(
             }
             Err(error) if crate::closed_stdout(&error) => return Err(error),
             Err(error) => {
-                let error = format!("rasp: {error:#}");
+                let error = format!("rasp: {}", visible_but_colored(&format!("{error:#}")));
                 if failed.insert(error.clone()) {
                     crash::say_once(&error);
                 }
@@ -3763,7 +3771,8 @@ fn report_python(
         Err(error) => {
             codes.push(2);
             if flags.level() >= LogLevel::Error {
-                crash::say_once(&format!("error: {error:#}"));
+                let said = visible_but_colored(&format!("{error:#}"));
+                crash::say_once(&format!("error: {said}"));
             }
             return Ok(summarized.then_some(Ruff::STOPPED));
         }
@@ -3969,11 +3978,8 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
                 files.len()
             };
             for Skipped { path, reason, .. } in files.iter().take(named) {
-                writeln!(
-                    err,
-                    "warning: {}",
-                    visible_lines(&fmt::left_unformatted(path, reason))
-                )?;
+                let note = fmt::left_unformatted(path, reason);
+                writeln!(err, "warning: {}", visible_but_colored(&note))?;
             }
             if files.len() > named {
                 writeln!(
@@ -4101,7 +4107,8 @@ fn web_code(
         }
         if level >= LogLevel::Error {
             for failed in &report.failed {
-                writeln!(err, "error: {}: {}", failed.path, failed.message)?;
+                let line = format!("{}: {}", failed.path, failed.message);
+                writeln!(err, "error: {}", visible_but_colored(&line))?;
             }
         }
     } else if report.has_summary() {
@@ -4353,7 +4360,7 @@ fn format_stdin(
             .filter(|note| !is_told_by_the_project(note))
             .chain(built)
         {
-            writeln!(err, "warning: {}", visible_lines(&note))?;
+            writeln!(err, "warning: {}", visible_but_colored(&note))?;
         }
     }
     let differs = kept.is_some() || formatted != text;

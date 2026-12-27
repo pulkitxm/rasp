@@ -570,22 +570,31 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
             &format!("{{ \"{title}\": 1,, }}\n"),
         ),
         (&format!("d{title}.sh"), &format!("echo   $a {title}\nfi\n")),
+        (&format!("e{title}.py"), "x   = 1\n"),
+        (&format!("g{title}.py"), "x = 1\n\0\n"),
+        (".prettierrc", "{ \"no\\u001b[2J\": 1 }\n"),
         (
             "tasks/rasp.toml",
-            "[tasks.\"t\\u001b[2J\"]\nrun = \"echo \\u001b[2J\"\n",
+            "[tasks.\"t\\u001b[2J\"]\nstep = \"check\"\n[hooks.pre-commit]\ncommands = [{ name = \"h\\u001b[2J\", run = \"true # \\u001b[2J\" }]\n",
         ),
+        (&format!("tasks/f{title}.js"), "const a = 1;   \n"),
     ]);
-    let tasks = project
-        .command(&["tasks"])
-        .current_dir(project.root.join("tasks"))
-        .output()
-        .unwrap();
-    let plan = project
-        .command(&["plan", "t\u{1b}[2J"])
-        .current_dir(project.root.join("tasks"))
-        .output()
-        .unwrap();
-    let mut outputs = vec![("tasks".to_owned(), tasks), ("plan".to_owned(), plan)];
+    let folder = project.root.join("tasks");
+    let mut repository = Command::new("git");
+    _ = repository.args(["init", "-q"]).arg(&folder);
+    assert!(repository.status().unwrap().success());
+    let mut outputs = Vec::new();
+    for args in [
+        &["tasks"][..],
+        &["plan", "t\u{1b}[2J"],
+        &["run", "t\u{1b}[2J"],
+        &["hooks", "list"],
+        &["hooks", "run", "pre-commit"],
+    ] {
+        let mut command = project.command(args);
+        let output = command.current_dir(&folder).output().unwrap();
+        outputs.push((args.join(" "), output));
+    }
     for args in [
         &["check"][..],
         &["check", "--format", "compact"],
@@ -597,7 +606,11 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
         &["doctor"],
         &["deadcode"],
         &["loc", "--files"],
+        &["loc", &format!("no{title}")],
+        &["fmt", "--check", &format!("e{title}.py")],
         &["check", &format!("no{title}")],
+        &["check", "--strict"],
+        &["spell", "--strict"],
     ] {
         outputs.push((args.join(" "), project.rasp(args)));
     }

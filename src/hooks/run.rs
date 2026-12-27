@@ -898,7 +898,12 @@ fn run_sequential(
 
 fn announce(style: Style, label: &str) -> Result<()> {
     let mut err = std::io::stderr().lock();
-    writeln!(err, "{} {}", style.cyan(">"), style.bold(label))?;
+    writeln!(
+        err,
+        "{} {}",
+        style.cyan(">"),
+        style.bold(&style::visible(label))
+    )?;
     Ok(())
 }
 
@@ -1366,7 +1371,8 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
     let mut err = std::io::stderr().lock();
     for outcome in outcomes {
         if !outcome.output.is_empty() {
-            writeln!(err, "{} {}", style.cyan(">"), style.bold(&outcome.label))?;
+            let label = style::visible(&outcome.label);
+            writeln!(err, "{} {}", style.cyan(">"), style.bold(&label))?;
             err.write_all(&outcome.output)?;
             if !outcome.output.ends_with(b"\n") {
                 writeln!(err)?;
@@ -1374,17 +1380,18 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
         }
     }
     for outcome in outcomes {
+        let label = style::visible(&outcome.label);
         let line = match &outcome.status {
             Status::Passed(took) => format!(
                 "  {} {} {}",
                 style.green("pass"),
-                outcome.label,
+                label,
                 style.dim(&style::duration(*took))
             ),
             Status::Failed(took, code) => format!(
                 "  {} {} {}",
                 style.red("fail"),
-                outcome.label,
+                label,
                 style.dim(&code.map_or_else(
                     || format!("killed, {}", style::duration(*took)),
                     |code| format!("exit {code}, {}", style::duration(*took)),
@@ -1393,13 +1400,13 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
             Status::Skipped(reason) => format!(
                 "  {} {} {}",
                 style.dim("skip"),
-                outcome.label,
+                label,
                 style.dim(&format!("({reason})"))
             ),
             Status::NotRun => format!(
                 "  {} {} {}",
                 style.dim("stop"),
-                outcome.label,
+                label,
                 style.dim("(not run after a failure)")
             ),
         };

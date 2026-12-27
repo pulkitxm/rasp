@@ -704,7 +704,7 @@ pub(crate) fn walk_error(error: &ignore::Error) {
         ignore::Error::Loop { child, .. } => walk_warning(child, &"it is a symlink loop"),
         other => {
             rasp_crash::wait_if_stopped();
-            crate::crash::say_once(&format!("warning: {other}"));
+            crate::crash::say_once(&format!("warning: {}", visible_lines(&other.to_string())));
         }
     }
 }

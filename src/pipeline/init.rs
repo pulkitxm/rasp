@@ -30,7 +30,13 @@ pub(crate) fn workflow(pipeline: &str, reusable: bool, branch: &str) -> String {
     let branch = if branch == "main" {
         branch.to_owned()
     } else {
-        format!("{branch:?}")
+        let name = branch.replace('+', "\\+");
+        let name = if name.starts_with('!') {
+            format!("\\{name}")
+        } else {
+            name
+        };
+        serde_json::json!(name).to_string()
     };
     let header = format!(
         "name: rasp\n\non:\n  pull_request:\n  push:\n    branches: [{branch}]\n\npermissions:\n  contents: read\n\n"

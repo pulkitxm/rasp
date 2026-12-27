@@ -195,3 +195,55 @@ fn a_yaml_list_of_maps_keeps_its_comments() {
         "# kept\nde:\n  steps:\n  - key: eins # one\n    title: \"Titel \\u00dc\"\n    note: Notiz eins\n  - title: |\n      Titel\n      - zwei: x\n    votes:\n      - who: Er\n        why: Darum\n    note: Notiz zwei\n  last: Ende\n"
     );
 }
+
+#[test]
+fn a_comment_behind_a_yaml_value_stays() {
+    let en = "en:\n  a: Text a\n  b: Text b\n  c:\n    d: Text d\n  e: Text e\n";
+    let de = "de: # Deutsch\n  a: \"\" # the \"title\"\n  b: '#'\n  c: # a menu\n  e:\t# last\n";
+    let reply = "{\"de\": {\"a\": \"A #1\", \"c.d\": \"D\", \"e\": \"E\"}}";
+    let gem = ("Gemfile", "gem \"rails\"\n");
+    let source = ("config/locales/en.yml", en);
+    let target = "config/locales/de.yml";
+    let found = written(&[gem, source, (target, de)], reply, target);
+    assert_eq!(
+        found,
+        "de: # Deutsch\n  a: \"A #1\" # the \"title\"\n  b: '#'\n  c: # a menu\n    d: D\n  e: E\t# last\n"
+    );
+    let reply = "{\"de\": {\"a\": \"A\"}}";
+    let found = written(&[gem, source, (target, "de: # Deutsch\n")], reply, target);
+    assert_eq!(found, "de: # Deutsch\n  a: A\n");
+}
+
+#[test]
+fn an_android_string_stays_valid_xml() {
+    let link = "See <a href=\"https://a.b/?c=1&amp;d=2\">this</a>";
+    for (source, text, wanted) in [
+        (
+            link,
+            "Siehe <a href=\"https://a.b/?c=1&d=2\">dies</a>",
+            "Siehe <a href=\"https://a.b/?c=1&amp;d=2\">dies</a>",
+        ),
+        ("Press &lt;5&gt;", "Taste <5>", "Taste &lt;5&gt;"),
+        ("Use &lt;b&gt; here", "Hier <b>", "Hier &lt;b&gt;"),
+        (
+            "One<br/> <b>two <i>three</i></b>",
+            "Eins<br/> <b>zwei <i>drei</i></b>",
+            "Eins<br/> <b>zwei <i>drei</i></b>",
+        ),
+    ] {
+        let en = format!("<resources>\n    <string name=\"a\">{source}</string>\n</resources>\n");
+        let reply = serde_json::json!({ "de": { "strings:a": text } }).to_string();
+        let found = written(
+            &[
+                ("res/values/strings.xml", &en),
+                ("res/values-de/strings.xml", "<resources>\n</resources>\n"),
+            ],
+            &reply,
+            "res/values-de/strings.xml",
+        );
+        assert!(
+            found.contains(&format!("<string name=\"a\">{wanted}</string>")),
+            "{found}"
+        );
+    }
+}
