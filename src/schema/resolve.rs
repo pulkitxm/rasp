@@ -36,11 +36,14 @@ impl Resolver for InTime {
             let found = DefaultResolver::default().resolve(&its_uri, &its_config, patient);
             drop(answer.send(found));
         });
-        if started.is_err() {
+        let Ok(thread) = started else {
             return DefaultResolver::default().resolve(uri, config, patient);
-        }
+        };
         match answered.recv_timeout(*timeout.after) {
-            Ok(found) => found,
+            Ok(found) => {
+                drop(thread.join());
+                found
+            }
             Err(RecvTimeoutError::Timeout) => Err(Error::Timeout(timeout.reason)),
             Err(RecvTimeoutError::Disconnected) => {
                 Err(io::Error::other("the lookup of the host ended without an answer").into())
