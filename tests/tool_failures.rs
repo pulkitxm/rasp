@@ -5,7 +5,7 @@ use serde_json::Value;
 
 const TOOL_ENV: [&str; 5] = [
     "RASP_SHELLCHECK",
-    "RASP_GOOGLE_JAVA_FORMAT",
+    "RASP_RUBOCOP",
     "RASP_OFFLINE",
     "GITHUB_ACTIONS",
     "GITHUB_STEP_SUMMARY",
