@@ -15,7 +15,12 @@ fn changes(args: &[&str]) -> bool {
         .output()
         .unwrap();
     let shown = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert!(output.status.code().is_some_and(|code| code < 2), "{shown}");
+    if args.contains(&"--diff") {
+        assert!(shown.contains("there is no diff of query.sql"), "{shown}");
+        assert_eq!(output.status.code(), Some(2), "{shown}");
+    } else {
+        assert!(output.status.code().is_some_and(|code| code < 2), "{shown}");
+    }
     std::fs::read_to_string(&file).unwrap() != QUERY
 }
 
