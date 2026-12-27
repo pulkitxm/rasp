@@ -6,7 +6,9 @@ use rasp_write::stack;
 
 use crate::fmt::depth::{self, Patterns};
 
-const MAX_NESTING: usize = 20_000;
+pub(crate) const MAX_NESTING: usize = 20_000;
+#[cfg(feature = "js")]
+const LONGEST_CHAIN: usize = 50_000;
 const MAX_PYTHON_NESTING: usize = 10_000;
 const HARMLESS_NESTING: usize = 1000;
 const STACK_OF_THE_REST: usize = 48 << 20;
@@ -43,6 +45,17 @@ pub(crate) fn overflows_the_formatter(script: &[u8], jsx: bool) -> bool {
 pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
     let stack = stack::smallest_in_use();
     is_script_too_deep(script, jsx, stack).then(|| reason(MAX_NESTING, stack))
+}
+
+#[cfg(feature = "js")]
+pub(crate) fn unparsable(script: &str, jsx: bool) -> Option<String> {
+    if script.trim_ascii_start().is_empty() {
+        return None;
+    }
+    script_too_deep(script.as_bytes(), jsx).or_else(|| {
+        depth::is_chain_longer_than(LONGEST_CHAIN, script)
+            .then(|| reason(LONGEST_CHAIN, stack::SMALLEST))
+    })
 }
 
 fn is_script_too_deep(script: &[u8], jsx: bool, stack: usize) -> bool {
