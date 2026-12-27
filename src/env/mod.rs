@@ -112,7 +112,10 @@ fn or_named(
     };
     let may_hold_one = match &error {
         ignore::Error::WithPath { path, .. } => {
-            let folder = format!("{}/", crate::engine::relative(root, path));
+            let mut folder = crate::engine::relative(root, path);
+            if !folder.is_empty() {
+                folder.push('/');
+            }
             patterns.iter().any(|pattern| {
                 let start = before_the_glob(pattern);
                 start.starts_with(&folder) || folder.starts_with(start)
