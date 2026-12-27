@@ -145,6 +145,12 @@ pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
     }
 }
 
+static TOO_DEEP: std::sync::OnceLock<fn(&str) -> bool> = std::sync::OnceLock::new();
+
+pub fn refuse_standard_input(is_too_deep: fn(&str) -> bool) {
+    _ = TOO_DEEP.set(is_too_deep);
+}
+
 pub fn set_up(args: &Args) -> Result<()> {
     static DONE: AtomicBool = AtomicBool::new(false);
     // Set color before so all outputs are properly colored
