@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/signals.rs"]
+mod signals;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -54,6 +57,7 @@ fn rasp(root: &Path) -> Command {
 }
 
 fn stop(git: bool, signal: Signal) {
+    signals::are_heard();
     let mut stopped = 0;
     for wait in [60, 120, 240, 480, 960] {
         let (dir, before) = project(git);

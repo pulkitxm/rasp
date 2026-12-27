@@ -53,3 +53,29 @@ fn code_in_a_docstring_with_tabs_settles_in_one_run() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), SETTLED);
     assert_eq!(fmt(dir.path(), &["--check", "a.py"]), Some(0));
 }
+
+#[test]
+fn code_in_a_docstring_of_a_notebook_settles_in_one_run() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(
+        dir.path().join("ruff.toml"),
+        "[format]\ndocstring-code-format = true\n",
+    )
+    .unwrap();
+    let notebook = serde_json::json!({
+        "cells": [{
+            "cell_type": "code", "execution_count": null, "id": "a",
+            "metadata": {}, "outputs": [], "source": SOURCE
+        }],
+        "metadata": { "language_info": { "name": "python" } },
+        "nbformat": 4,
+        "nbformat_minor": 5
+    });
+    let file = dir.path().join("a.ipynb");
+    std::fs::write(&file, notebook.to_string()).unwrap();
+    assert_eq!(fmt(dir.path(), &["a.ipynb"]), Some(0));
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.contains("first = second(\\n"), "{written}");
+    assert_eq!(fmt(dir.path(), &["--check", "a.ipynb"]), Some(0));
+}

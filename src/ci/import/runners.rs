@@ -1,9 +1,13 @@
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::risk::{self, Project};
 
 const DEEPEST: usize = 8;
+const MOST_FILLED: usize = 1_000_000;
+const MOST_NAMES: usize = 512;
+const MOST_IN_A_RANGE: usize = 100;
 
 fn after<'a>(rest: &'a [String], flags: &[&str]) -> Vec<&'a str> {
     let mut found = Vec::new();
@@ -61,14 +65,31 @@ fn spread(name: &str, depth: usize) -> Vec<String> {
     };
     inside
         .split(',')
-        .flat_map(|choice| spread(&format!("{before}{}{after}", choice.trim()), depth + 1))
+        .flat_map(|choice| in_range(choice.trim()))
+        .flat_map(|choice| spread(&format!("{before}{choice}{after}"), depth + 1))
+        .take(MOST_NAMES)
         .collect()
+}
+
+fn in_range(choice: &str) -> Vec<String> {
+    let ends = choice
+        .split_once('-')
+        .and_then(|(first, last)| {
+            let first: usize = first.parse().ok()?;
+            Some(first..=last.parse().ok()?)
+        })
+        .filter(|ends| !ends.is_empty() && ends.end() - ends.start() < MOST_IN_A_RANGE);
+    ends.map_or_else(
+        || vec![choice.to_owned()],
+        |ends| ends.map(|number| number.to_string()).collect(),
+    )
 }
 
 fn environments(text: &str) -> Vec<String> {
     split_outside_braces(text)
         .iter()
         .flat_map(|name| spread(name, 0))
+        .take(MOST_NAMES)
         .collect()
 }
 
@@ -113,8 +134,9 @@ fn sections(text: &str) -> BTreeMap<String, Section> {
     found
 }
 
-fn fill(text: &str, all: &BTreeMap<String, Section>, depth: usize) -> String {
+fn fill(text: &str, all: &BTreeMap<String, Section>, depth: usize, left: &Cell<usize>) -> String {
     let mut out = String::new();
+    left.set(left.get().saturating_sub(text.len() + 1));
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('{') {
         out.push_str(before);
@@ -129,9 +151,9 @@ fn fill(text: &str, all: &BTreeMap<String, Section>, depth: usize) -> String {
             .and_then(|inside| inside.split_once(']'))
             .and_then(|(section, key)| all.get(section)?.get(key));
         match inside {
-            _ if of_a_section.is_some() && depth < DEEPEST => {
+            _ if of_a_section.is_some() && depth < DEEPEST && left.get() > 0 => {
                 let value = of_a_section.map_or("", String::as_str);
-                out.push_str(&fill(value, all, depth + 1));
+                out.push_str(&fill(value, all, depth + 1, left));
             }
             "envpython" => out.push_str("python"),
             "/" | "\\" => out.push('/'),
@@ -142,6 +164,11 @@ fn fill(text: &str, all: &BTreeMap<String, Section>, depth: usize) -> String {
             _ if inside.starts_with("env:") => {
                 out.push_str(inside.splitn(3, ':').nth(2).unwrap_or_default());
             }
+            _ if inside.contains(',') || !in_range(inside).contains(&inside.to_owned()) => {
+                out.push('{');
+                out.push_str(inside);
+                out.push('}');
+            }
             _ => out.push_str(".tox/dir"),
         }
     }
@@ -149,9 +176,11 @@ fn fill(text: &str, all: &BTreeMap<String, Section>, depth: usize) -> String {
     out
 }
 
-fn is_for(factors: &str, environment: &str) -> bool {
+fn is_for(factors: &str, environment: &str, left: &Cell<usize>) -> bool {
     let own: Vec<&str> = environment.split('-').collect();
-    environments(factors).iter().any(|wanted| {
+    let named = environments(factors);
+    left.set(left.get().saturating_sub(named.len() + factors.len()));
+    named.iter().any(|wanted| {
         wanted.split('-').all(|factor| {
             factor
                 .strip_prefix('!')
@@ -160,7 +189,7 @@ fn is_for(factors: &str, environment: &str) -> bool {
     })
 }
 
-fn own_line<'a>(line: &'a str, environment: &str) -> Option<&'a str> {
+fn own_line<'a>(line: &'a str, environment: &str, left: &Cell<usize>) -> Option<&'a str> {
     let is_a_factor = |text: &str| {
         !text.is_empty()
             && text
@@ -171,7 +200,7 @@ fn own_line<'a>(line: &'a str, environment: &str) -> Option<&'a str> {
         Some((factors, command))
             if is_a_factor(factors) && (command.is_empty() || command.starts_with(' ')) =>
         {
-            is_for(factors, environment).then_some(command)
+            is_for(factors, environment, left).then_some(command)
         }
         _ => Some(line),
     }
@@ -179,7 +208,8 @@ fn own_line<'a>(line: &'a str, environment: &str) -> Option<&'a str> {
 
 const COMMANDS: &[&str] = &["commands_pre", "commands", "commands_post"];
 
-fn in_ini(text: &str, wanted: &[String]) -> Vec<String> {
+fn in_ini(text: &str, wanted: &[String]) -> Option<Vec<String>> {
+    let left = Cell::new(MOST_FILLED);
     let all = sections(text);
     let listed = all
         .get("tox")
@@ -187,31 +217,38 @@ fn in_ini(text: &str, wanted: &[String]) -> Vec<String> {
     let wanted: Vec<String> = if wanted.is_empty() {
         listed.map_or_else(
             || vec!["py".to_owned()],
-            |listed| environments(&fill(listed, &all, 0)),
+            |listed| environments(&fill(listed, &all, 0, &left)),
         )
     } else {
         wanted.to_vec()
     };
+    let named: Vec<(BTreeSet<String>, &Section)> = all
+        .iter()
+        .filter_map(|(name, section)| Some((name.strip_prefix("testenv:")?, section)))
+        .map(|(name, section)| (environments(name).into_iter().collect(), section))
+        .collect();
     let mut lines = Vec::new();
     for environment in &wanted {
-        let own = all.iter().find(|(name, _)| {
-            name.strip_prefix("testenv:")
-                .is_some_and(|name| environments(name).contains(environment))
-        });
+        let own = named.iter().find(|(names, _)| names.contains(environment));
         for key in COMMANDS {
+            if left.get() == 0 {
+                return None;
+            }
             let value = own
                 .and_then(|(_, section)| section.get(*key))
                 .or_else(|| all.get("testenv")?.get(*key));
-            let text = value.map_or_else(String::new, |value| fill(value, &all, 0));
+            let text = value.map_or_else(String::new, |value| fill(value, &all, 0, &left));
             lines.extend(
                 text.replace("\\\n", " ")
                     .lines()
-                    .filter_map(|line| own_line(line, environment))
+                    .filter_map(|line| own_line(line, environment, &left))
                     .map(|line| line.trim().trim_start_matches(['-', '!']).trim().to_owned()),
             );
         }
     }
-    lines
+    let mut known = BTreeSet::new();
+    lines.retain(|line| known.insert(line.clone()));
+    (left.get() > 0 && wanted.len() < MOST_NAMES).then_some(lines)
 }
 
 fn quoted(word: &str) -> String {
@@ -269,8 +306,14 @@ fn in_toml(tox: &toml::Value, wanted: &[String]) -> Vec<String> {
 }
 
 fn risk_of_tox(rest: &[String], project: &Project) -> Option<String> {
+    let from_outside = project
+        .values_of("TOXENV")
+        .iter()
+        .map(String::as_str)
+        .filter(|_| !is_given(rest, &["-e", "--env"]));
     let wanted: Vec<String> = after(rest, &["-e", "--env"])
         .into_iter()
+        .chain(from_outside)
         .flat_map(environments)
         .collect();
     let given = after(rest, &["-c", "--conf"]);
@@ -279,7 +322,7 @@ fn risk_of_tox(rest: &[String], project: &Project) -> Option<String> {
         let whole = table(&project.script(file)?)?;
         let tox = whole.get("tool")?.get("tox")?;
         Some(tox.get("legacy_tox_ini").map_or_else(
-            || in_toml(tox, &wanted),
+            || Some(in_toml(tox, &wanted)),
             |text| in_ini(text.as_str().unwrap_or_default(), &wanted),
         ))
     };
@@ -287,7 +330,7 @@ fn risk_of_tox(rest: &[String], project: &Project) -> Option<String> {
         if file.ends_with("pyproject.toml") {
             of_pyproject(file)
         } else if Path::new(file).extension().is_some_and(|end| end == "toml") {
-            Some(in_toml(&table(&project.script(file)?)?, &wanted))
+            Some(Some(in_toml(&table(&project.script(file)?)?, &wanted)))
         } else {
             Some(in_ini(&project.script(file)?, &wanted))
         }
@@ -300,9 +343,10 @@ fn risk_of_tox(rest: &[String], project: &Project) -> Option<String> {
         },
         |file| of_file(file),
     );
-    lines?
-        .iter()
-        .find_map(|line| risk::risk_in(line, &project.deeper()).filter(|why| risk::sends_away(why)))
+    let Some(lines) = lines? else {
+        return Some(risk::TOO_MANY.to_owned());
+    };
+    lines.iter().find_map(|line| risk::risk_in(line, project))
 }
 
 struct Block {
@@ -597,17 +641,17 @@ fn risk_of_alias(rest: &[String], project: &Project) -> Option<String> {
     let config: toml::Value = toml::from_str(&text).ok()?;
     let line = words_of(config.get("alias")?.get(verb)?);
     let is_itself = line.split_whitespace().next() == Some(verb.as_str());
-    (!is_itself).then(|| risk::risk_in(&format!("cargo {line}"), &project.deeper()))?
+    (!is_itself).then(|| risk::risk_in(&format!("cargo {line}"), project))?
 }
 
 pub(super) fn risk_of_runner(name: &str, rest: &[String], project: &Project) -> Option<String> {
-    let project = project.on_its_own();
-    let why = match name {
-        "tox" => risk_of_tox(rest, &project),
-        "nox" => risk_of_nox(rest, &project),
-        "rake" => risk_of_rake(rest, &project),
-        "cargo" => risk_of_alias(rest, &project),
-        _ => None,
+    let judge = match name {
+        "tox" => risk_of_tox,
+        "nox" => risk_of_nox,
+        "rake" => risk_of_rake,
+        "cargo" => risk_of_alias,
+        _ => return None,
     };
-    why.filter(|why| risk::sends_away(why))
+    let what = format!("{name} {}", rest.join("\0"));
+    project.publishes(what, |project| judge(rest, project))
 }

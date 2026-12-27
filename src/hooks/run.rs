@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 #[cfg(unix)]
@@ -498,20 +499,21 @@ fn quote_name(name: &Path) -> String {
     quote(&name.to_string_lossy())
 }
 
-fn fill(run: &str, files: &[(&str, Vec<String>)]) -> String {
-    files.iter().fold(run.to_owned(), |script, (name, files)| {
-        script.replace(name, &files.join(" "))
-    })
-}
-
-fn within_the_limit(run: &str, files: &[(&str, Vec<String>)]) -> Vec<String> {
-    let whole = fill(run, files);
+fn within_the_limit(
+    run: &str,
+    files: &BTreeMap<&str, Vec<String>>,
+    args: &[String],
+) -> Vec<String> {
+    let whole = filled(run, files, args);
     let length = |files: &[String]| files.iter().map(|file| file.len() + 1).sum::<usize>();
     let longest = files.iter().max_by_key(|(_, files)| length(files));
     let Some((name, names)) = longest.filter(|_| whole.len() > git::LONGEST_COMMAND) else {
         return vec![whole];
     };
-    let times = run.matches(name).count();
+    let times = placeholders(run)
+        .iter()
+        .filter(|(_, other)| other == name)
+        .count();
     let others = whole.len().saturating_sub(times * length(names));
     let room = git::LONGEST_COMMAND
         .saturating_sub(others)
@@ -521,11 +523,9 @@ fn within_the_limit(run: &str, files: &[(&str, Vec<String>)]) -> Vec<String> {
     }
     git::batches(names, room)
         .map(|part| {
-            let parts: Vec<(&str, Vec<String>)> = files
-                .iter()
-                .map(|(other, all)| (*other, if other == name { part } else { all }.to_vec()))
-                .collect();
-            fill(run, &parts)
+            let mut parts = files.clone();
+            drop(parts.insert(name, part.to_vec()));
+            filled(run, &parts, args)
         })
         .collect()
 }
@@ -544,10 +544,103 @@ struct Prepared {
     restage: Vec<PathBuf>,
 }
 
-const FILE_PLACEHOLDERS: &[&str] = &["{staged_files}", "{push_files}", "{all_files}", "{files}"];
+const FILE_PLACEHOLDERS: &[&str] = &["staged_files", "push_files", "all_files", "files"];
+
+fn placeholders(script: &str) -> Vec<(std::ops::Range<usize>, &str)> {
+    static NAME: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"\{((?:staged_|push_|all_)?files|[0-9])\}").ok());
+    NAME.as_ref()
+        .into_iter()
+        .flat_map(|regex| regex.captures_iter(script))
+        .filter_map(|found| Some((found.get(0)?.range(), found.get(1)?.as_str())))
+        .filter(|(range, _)| {
+            !script
+                .get(..range.start)
+                .is_some_and(|before| before.ends_with('$'))
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Quotes {
+    is_single: bool,
+    is_whole: bool,
+}
+
+fn quotes_around(
+    script: &str,
+    lexed: &crate::comments::Lexed,
+    range: &std::ops::Range<usize>,
+) -> Option<Quotes> {
+    let around = |&&(start, end): &&(usize, usize)| start < range.start && range.end <= end;
+    let &(start, end) = lexed.strings.iter().find(around)?;
+    let text = script.get(start..end)?;
+    Some(Quotes {
+        is_single: text.starts_with('\''),
+        is_whole: start + 1 == range.start
+            && range.end + 1 == end
+            && (text.ends_with('"') || text.ends_with('\'')),
+    })
+}
+
+fn inside(quotes: Quotes, word: &str) -> String {
+    let bare = word
+        .strip_prefix('\'')
+        .and_then(|word| word.strip_suffix('\''))
+        .filter(|word| quotes.is_whole && !word.contains(r"$(printf '\"))
+        .map(|word| word.replace(r"'\''", "'"));
+    let word = bare.as_deref().unwrap_or(word);
+    if quotes.is_single {
+        return word.replace('\'', r"'\''");
+    }
+    let mut out = String::with_capacity(word.len());
+    for char in word.chars() {
+        if matches!(char, '\\' | '$' | '`' | '"') {
+            out.push('\\');
+        }
+        out.push(char);
+    }
+    out
+}
+
+fn filled(script: &str, files: &BTreeMap<&str, Vec<String>>, args: &[String]) -> String {
+    let lexed = LazyCell::new(|| {
+        let lexed = crate::comments::lex(script, crate::lang::Lang::Shell);
+        (!lexed.is_doubtful && !script.contains("<<")).then_some(lexed)
+    });
+    let args: Vec<String> = args.iter().map(|arg| quote(arg)).collect();
+    let mut out = String::with_capacity(script.len());
+    let mut done = 0;
+    for (range, name) in placeholders(script) {
+        out.push_str(script.get(done..range.start).unwrap_or_default());
+        done = range.end;
+        let words = match (files.get(name), name.parse::<usize>()) {
+            (Some(files), _) => files.as_slice(),
+            (None, Ok(0)) => &args,
+            (None, Ok(number)) => args.get(number - 1..number).unwrap_or_default(),
+            (None, Err(_)) => &[],
+        };
+        let is_plain = |word: &String| !word.contains(['\'', '"']);
+        let quotes = (!words.iter().all(is_plain))
+            .then(|| quotes_around(script, lexed.as_ref()?, &range))
+            .flatten();
+        let words = quotes.map_or_else(
+            || words.join(" "),
+            |quotes| {
+                let words: Vec<String> = words.iter().map(|word| inside(quotes, word)).collect();
+                words.join(" ")
+            },
+        );
+        out.push_str(&words);
+    }
+    out.push_str(script.get(done..).unwrap_or_default());
+    out
+}
 
 pub(super) fn has_placeholder(run: &str) -> bool {
-    FILE_PLACEHOLDERS.iter().any(|name| run.contains(name))
+    placeholders(run)
+        .iter()
+        .any(|(_, name)| FILE_PLACEHOLDERS.contains(name))
         || (0..=9).any(|index| run.contains(&format!("{{{index}}}")))
 }
 
@@ -606,28 +699,20 @@ fn plan(
             return Ok(Plan::Skip(format!("there is no folder {root}")));
         }
     }
-    let mut script = command.run.replace(
-        "{0}",
-        &ctx.args
-            .iter()
-            .map(|arg| quote(arg))
-            .collect::<Vec<_>>()
-            .join(" "),
-    );
-    for index in 1..=9 {
-        let value = ctx.args.get(index - 1).map_or_default(|arg| quote(arg));
-        script = script.replace(&format!("{{{index}}}"), &value);
-    }
-    let mut filled: Vec<(&str, Vec<String>)> = Vec::new();
+    let wanted: BTreeSet<&str> = placeholders(&command.run)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
+    let mut lists_of_files: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut chosen: Vec<(PathBuf, PathBuf)> = Vec::new();
     for placeholder in FILE_PLACEHOLDERS {
-        if !script.contains(placeholder) {
+        if !wanted.contains(placeholder) {
             continue;
         }
         let source = match *placeholder {
-            "{staged_files}" => ctx.staged(lists)?,
-            "{push_files}" => ctx.push(lists)?,
-            "{all_files}" => ctx.all(lists)?,
+            "staged_files" => ctx.staged(lists)?,
+            "push_files" => ctx.push(lists)?,
+            "all_files" => ctx.all(lists)?,
             _ => ctx.natural(lists)?,
         };
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
@@ -636,10 +721,10 @@ fn plan(
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
         let names = files.iter().map(|(_, name)| quote_name(name)).collect();
-        filled.push((placeholder, names));
+        drop(lists_of_files.insert(placeholder, names));
         chosen.extend(files);
     }
-    let used_files = !filled.is_empty();
+    let used_files = !lists_of_files.is_empty();
     if !used_files && filter.active() {
         let source = ctx.natural(lists)?;
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
@@ -669,7 +754,7 @@ fn plan(
     let selected = used_files.then(|| (crate::skipped::IGNORE_UNKNOWN.to_owned(), "1".to_owned()));
     let set = command.env.iter().map(|(k, v)| (k.clone(), v.clone()));
     Ok(Plan::Run(Prepared {
-        scripts: within_the_limit(&script, &filled),
+        scripts: within_the_limit(&command.run, &lists_of_files, ctx.args),
         dir,
         env: selected.into_iter().chain(set).collect(),
         restage,
@@ -714,15 +799,26 @@ pub(crate) fn give_script(command: &mut Command, script: &str) {
     }
 }
 
-fn path_with_rasp() -> Option<std::ffi::OsString> {
+fn path_with_tools(top: &Path, folder: &Path) -> Option<std::ffi::OsString> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.to_path_buf();
     let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let mut entries: Vec<PathBuf> = std::env::split_paths(&inherited).collect();
+    let mut entries: Vec<PathBuf> = [folder, top]
+        .iter()
+        .map(|place| place.join("node_modules").join(".bin"))
+        .filter(|tools| tools.is_dir())
+        .collect();
+    entries.dedup();
+    let has_tools = !entries.is_empty();
+    entries.extend(std::env::split_paths(&inherited));
     if entries.contains(&dir) {
-        return None;
+        if !has_tools {
+            return None;
+        }
+    } else {
+        entries.push(dir);
     }
-    entries.push(dir);
+    entries.retain(|entry| std::env::join_paths([entry]).is_ok());
     std::env::join_paths(entries).ok()
 }
 
@@ -752,7 +848,7 @@ fn spawn(
     {
         _ = command.env(PUSH_REMOTE, remote);
     }
-    if let Some(path) = path_with_rasp() {
+    if let Some(path) = path_with_tools(ctx.top, &prepared.dir) {
         _ = command.env("PATH", path);
     }
     _ = command.envs(prepared.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
@@ -1133,6 +1229,9 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
         );
     }
     let problems = match options.args.first() {
+        None if options.hook == "commit-msg" && hook.conventional.is_some() => {
+            bail!("`rasp hooks run commit-msg` needs the file with the message, as git passes it");
+        }
         Some(file) if options.hook == "commit-msg" => {
             commit_msg::check(&top, &loaded.config, hook, &top.join(file), style)?
         }
@@ -1349,7 +1448,7 @@ mod tests {
     use std::io::Write as _;
     use std::time::Duration;
 
-    use super::{Piped, quote, within};
+    use super::{BTreeMap, Piped, git, quote, within, within_the_limit};
 
     #[test]
     fn stdin_is_read_when_something_arrives_in_time() {
@@ -1368,11 +1467,72 @@ mod tests {
         assert_eq!(closed.data(), b"", "a closed stdin");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_name_in_quotes_starts_no_program() {
+        let names = [
+            "$(id).ts",
+            "a`id`.ts",
+            "a\";id;\".ts",
+            "a';id;'.ts",
+            "a;id.ts",
+            "[a b].ts",
+            "a\\b.ts",
+        ];
+        let files: BTreeMap<&str, Vec<String>> =
+            [("files", names.iter().map(|name| quote(name)).collect())].into();
+        let shown = |script: &str| {
+            let filled = super::filled(
+                &script.replace('@', &["{", "files", "}"].concat()),
+                &files,
+                &[],
+            );
+            let shell = std::process::Command::new(super::shell())
+                .args(["-c", &filled])
+                .output()
+                .unwrap();
+            assert!(shell.status.success(), "{filled}: {shell:?}");
+            String::from_utf8_lossy(&shell.stdout).into_owned()
+        };
+        for script in ["printf %s \"@\"", "printf %s '@'"] {
+            assert_eq!(shown(script), names.join(" "), "{script}");
+        }
+        for script in [
+            "printf '%s\\n' @",
+            "sh -c \"printf '%s\\\\n' @\"",
+            "sh -c 'printf \"%s\\n\" @'",
+            "x=\"$(printf '%s\\n' @)\"; printf '%s\\n' \"$x\"",
+        ] {
+            assert_eq!(shown(script), names.join("\n") + "\n", "{script}");
+        }
+    }
+
     #[test]
     fn quotes_only_when_needed() {
         assert_eq!(quote("src/a.ts"), "src/a.ts", "plain");
         assert_eq!(quote("a b.ts"), "'a b.ts'", "space");
         assert_eq!(quote("it's"), r"'it'\''s'", "quote");
         assert_eq!(quote(""), "''", "empty");
+    }
+
+    #[test]
+    fn a_long_list_is_split_and_what_the_shell_or_a_file_name_says_stays() {
+        let names: Vec<String> = (0..12_000)
+            .map(|index| format!("'{{1}} {index:07}'"))
+            .collect();
+        let lists = BTreeMap::from([("staged_files", names.clone())]);
+        let args = ["{staged_files}".to_owned()];
+        let run = "tool ${files} ${staged_files} {1} {staged_files}";
+        let scripts = within_the_limit(run, &lists, &args);
+        assert!(scripts.len() > 1, "{}", scripts.len());
+        let start = "tool ${files} ${staged_files} '{staged_files}' ";
+        let given: Vec<&str> = scripts
+            .iter()
+            .map(|script| {
+                assert!(script.len() <= git::LONGEST_COMMAND, "{}", script.len());
+                script.strip_prefix(start).unwrap_or_default()
+            })
+            .collect();
+        assert_eq!(given.join(" "), names.join(" "), "each file once, in order");
     }
 }

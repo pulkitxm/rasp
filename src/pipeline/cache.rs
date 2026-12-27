@@ -77,6 +77,11 @@ fn plain_with_slashes(pattern: &str, has_shares: bool) -> String {
     }
 }
 
+fn with_brackets(pattern: &str) -> Option<String> {
+    let may_name_a_file = pattern.contains('[') && !pattern.contains('\\');
+    may_name_a_file.then(|| pattern.replace('[', "[[]"))
+}
+
 #[derive(Debug)]
 struct Patterns {
     include: GlobSet,
@@ -94,12 +99,17 @@ impl Patterns {
                     (&mut exclude, rest)
                 });
             let raw = plain(raw);
-            _ = target.add(
+            drop(
                 Glob::new(&raw)
                     .with_context(|| format!("bad glob `{pattern}` in task inputs or outputs"))?,
             );
-            if !raw.ends_with("**") {
-                _ = target.add(Glob::new(&format!("{raw}/**"))?);
+            let mut spellings = vec![raw];
+            spellings.extend(spellings.first().and_then(|raw| with_brackets(raw)));
+            for raw in spellings {
+                _ = target.add(Glob::new(&raw)?);
+                if !raw.ends_with("**") {
+                    _ = target.add(Glob::new(&format!("{raw}/**"))?);
+                }
             }
         }
         Ok(Self {
@@ -139,8 +149,8 @@ fn is_plain(kind: std::fs::FileType) -> bool {
     kind.is_file()
 }
 
-fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
-    let mut files: Vec<Entry> = ignore::WalkBuilder::new(dir)
+fn entries(dir: &Path, honor_ignore: bool) -> impl Iterator<Item = ignore::DirEntry> {
+    ignore::WalkBuilder::new(dir)
         .hidden(false)
         .standard_filters(honor_ignore)
         .ignore(false)
@@ -153,6 +163,19 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
         })
         .build()
         .filter_map(Result::ok)
+}
+
+pub(super) fn folders(dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = entries(dir, true)
+        .filter(|entry| entry.depth() > 0 && entry.file_type().is_some_and(|t| t.is_dir()))
+        .map(ignore::DirEntry::into_path)
+        .collect();
+    found.sort();
+    found
+}
+
+fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
+    let mut files: Vec<Entry> = entries(dir, honor_ignore)
         .filter_map(|entry| {
             let kind = match entry.file_type()? {
                 kind if kind.is_symlink() => Kind::Link,
@@ -288,7 +311,12 @@ fn named_inputs(
     let mut wanted = Vec::new();
     for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
         let pattern = plain(pattern);
-        let start = fixed_start(&pattern);
+        let has_the_name = pattern.contains('[') && dir.join(&pattern).exists();
+        let start = if has_the_name {
+            pattern.as_str()
+        } else {
+            fixed_start(&pattern)
+        };
         let is_whole = start == pattern;
         if !is_whole && !is_outside(start) {
             continue;
