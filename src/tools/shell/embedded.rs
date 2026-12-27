@@ -290,11 +290,7 @@ fn found(file: &File, issues: &[Vec<Placed>]) -> Vec<Found> {
         if step.is_unsure() && issues.iter().any(|issue| STOPPED.contains(&issue.code())) {
             continue;
         }
-        let may_be_true = |issue: &&Placed| {
-            !step.is_unsure()
-                || issue.issue.severity != Level::Error
-                || !SYNTAX.contains(&issue.code())
-        };
+        let may_be_true = |issue: &&Placed| !step.is_unsure() || !SYNTAX.contains(&issue.code());
         let lines = LineIndex::new(&step.text);
         for issue in issues.iter().filter(may_be_true) {
             let Some(finding) = Finding::new(step, &lines, issue) else {
