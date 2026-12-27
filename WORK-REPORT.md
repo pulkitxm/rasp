@@ -90,43 +90,43 @@ Merge with main 264a1e07d (#1056, the content of train-75), which land-63 had no
 
 ## Speed
 
-Instructions, counted by `scripts/bench.py count` as in CI, main 9266c924f against this branch. No command needs more than 3% more, the largest increase is 1.8%.
+Instructions, counted by `scripts/bench.py count` as in CI, main 264a1e07d against this branch. No command needs more than 3% more, the largest increase is 1.7%.
 
 | Command          | main        | this branch | change |
 | ---------------- | ----------- | ----------- | ------ |
-| start            | 2,152,199   | 2,153,230   | +0.0%  |
-| check cold       | 36,002,817  | 35,509,393  | -1.4%  |
-| check warm       | 16,725,960  | 16,881,555  | +0.9%  |
-| fmt cold         | 359,681,746 | 354,034,486 | -1.6%  |
-| fmt warm         | 32,372,993  | 27,644,790  | -14.6% |
-| fmt rust         | 33,516,310  | 34,065,500  | +1.6%  |
-| lint cold        | 173,377,788 | 171,305,102 | -1.2%  |
-| lint warm        | 57,361,018  | 57,993,806  | +1.1%  |
-| spell cold       | 309,382,712 | 309,573,038 | +0.1%  |
-| spell warm       | 209,055,275 | 209,190,429 | +0.1%  |
-| grep             | 12,149,605  | 12,150,557  | +0.0%  |
-| files            | 14,438,879  | 14,397,133  | -0.3%  |
-| loc              | 22,264,281  | 22,382,000  | +0.5%  |
-| lint             | 150,907,167 | 151,414,309 | +0.3%  |
-| lint one         | 4,347,923   | 4,426,183   | +1.8%  |
-| long line        | 158,676,919 | 158,562,794 | -0.1%  |
-| python lint cold | 574,534,453 | 557,046,466 | -3.0%  |
-| python lint warm | 20,327,915  | 20,406,989  | +0.4%  |
-| python fmt cold  | 705,732,878 | 697,718,497 | -1.1%  |
-| python fmt warm  | 15,558,946  | 15,469,482  | -0.6%  |
-| deadcode js      | 110,635,213 | 112,193,629 | +1.4%  |
-| deadcode python  | 112,274,092 | 112,229,624 | -0.0%  |
-| audit web        | 16,010,319  | 16,010,912  | +0.0%  |
-| i18n check       | 92,411,370  | 92,460,634  | +0.1%  |
-| schema check     | 31,327,959  | 31,293,769  | -0.1%  |
-| run warm         | 45,781,380  | 45,782,476  | +0.0%  |
-| plan             | 45,684,803  | 45,693,849  | +0.0%  |
-| ci import        | 58,394,355  | 58,465,100  | +0.1%  |
-| doctor           | 49,610,273  | 49,990,652  | +0.8%  |
-| watch            | 342,928,283 | 346,247,755 | +1.0%  |
-| binary bytes     | 164,262,040 | 174,548,904 | +6.3%  |
+| start            | 2,147,001   | 2,161,687   | +0.7%  |
+| check cold       | 42,335,132  | 41,844,325  | -1.2%  |
+| check warm       | 22,811,429  | 22,959,554  | +0.6%  |
+| fmt cold         | 370,210,022 | 364,580,428 | -1.5%  |
+| fmt warm         | 36,774,443  | 32,042,753  | -12.9% |
+| fmt rust         | 33,527,359  | 34,087,133  | +1.7%  |
+| lint cold        | 180,511,015 | 178,339,875 | -1.2%  |
+| lint warm        | 57,779,849  | 58,288,004  | +0.9%  |
+| spell cold       | 309,348,664 | 309,578,948 | +0.1%  |
+| spell warm       | 209,065,211 | 209,198,634 | +0.1%  |
+| grep             | 12,143,177  | 12,159,598  | +0.1%  |
+| files            | 14,430,495  | 14,427,449  | -0.0%  |
+| loc              | 22,257,151  | 22,392,161  | +0.6%  |
+| lint             | 158,002,948 | 158,223,875 | +0.1%  |
+| lint one         | 4,382,508   | 4,456,467   | +1.7%  |
+| long line        | 158,666,652 | 158,642,303 | -0.0%  |
+| python lint cold | 580,542,799 | 564,059,712 | -2.8%  |
+| python lint warm | 20,328,820  | 20,420,597  | +0.5%  |
+| python fmt cold  | 711,967,251 | 704,264,306 | -1.1%  |
+| python fmt warm  | 15,861,571  | 15,784,288  | -0.5%  |
+| deadcode js      | 110,620,195 | 110,567,227 | -0.0%  |
+| deadcode python  | 112,210,892 | 112,189,315 | -0.0%  |
+| audit web        | 16,003,106  | 16,018,131  | +0.1%  |
+| i18n check       | 92,434,195  | 92,497,330  | +0.1%  |
+| schema check     | 31,339,730  | 31,295,484  | -0.1%  |
+| run warm         | 45,849,267  | 45,863,234  | +0.0%  |
+| plan             | 45,758,220  | 45,781,209  | +0.1%  |
+| ci import        | 58,467,116  | 58,548,014  | +0.1%  |
+| doctor           | 49,943,891  | 50,078,246  | +0.3%  |
+| watch            | 385,488,301 | 387,241,223 | +0.5%  |
+| binary bytes     | 166,364,120 | 176,488,536 | +6.1%  |
 
-The program is 6.3% larger. Files that are hard to format (`tests/hard_inputs`, five growth tests with the release binary) stay within their limits.
+The program is 6.1% larger. Files that are hard to format (`tests/hard_inputs`, five growth tests with the release binary) stay within their limits.
 
 ## Tests that failed at some time
 
