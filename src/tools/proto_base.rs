@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rasp_grep::ignore::WalkBuilder;
 use rasp_infra::buf::{Entry, Files, Memory};
 use sha2::{Digest as _, Sha256};
 
@@ -13,7 +14,7 @@ use crate::child::Limits;
 use crate::engine::relative;
 use crate::hooks::git;
 
-const CONFIGS: [&str; 3] = ["buf.yaml", "buf.work.yaml", "buf.mod"];
+const CONFIGS: [&str; 4] = ["buf.yaml", "buf.work.yaml", "buf.work", "buf.mod"];
 const MAX_SUBMODULES: usize = 1000;
 const MAX_LINK: usize = 4096;
 const LINK: &str = "120000";
@@ -139,7 +140,15 @@ fn commit(top: &Path, reference: &str, repository: Repository) -> Result<String>
 
 pub(super) fn state(place: &Path, against: &str, repository: Repository) -> Result<String> {
     if !names_a_folder(against) {
-        return commit(&repository.top(place)?, against, repository);
+        let top = repository.top(place)?;
+        let mut state = commit(&top, against, repository)?;
+        let left_out = left_out(&top, "", repository)?;
+        let protos: BTreeSet<&String> = left_out.iter().filter(|path| is_proto(path)).collect();
+        for path in protos {
+            state.push('\n');
+            state.push_str(path);
+        }
+        return Ok(state);
     }
     let mut hasher = Sha256::new();
     for (path, file) in wanted_files(&place.join(against))? {
@@ -151,20 +160,29 @@ pub(super) fn state(place: &Path, against: &str, repository: Repository) -> Resu
 }
 
 fn content(file: &Path) -> Result<Vec<u8>> {
-    std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))
+    rasp_write::read(file).with_context(|| format!("cannot read {}", file.display()))
 }
 
-fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
+pub(super) fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     if !folder.is_dir() {
         bail!("there is no such folder");
     }
     let mut files = Vec::new();
-    for entry in ignore::WalkBuilder::new(folder)
+    let mut walk = WalkBuilder::new(folder);
+    _ = walk
         .standard_filters(false)
-        .filter_entry(|entry| entry.file_name() != ".git")
-        .build()
-    {
-        let entry = entry?;
+        .follow_links(true)
+        .filter_entry(|entry| entry.file_name() != ".git");
+    let mut failed = None;
+    let entries = crate::skipped::walked_with(&walk, |error| {
+        if failed.is_none() && !leads_nowhere(&error) {
+            failed = Some(error);
+        }
+    });
+    if let Some(error) = failed {
+        return Err(error.into());
+    }
+    for entry in entries {
         let path = relative(folder, entry.path());
         if is_wanted(&path) && entry.path().is_file() {
             files.push((path, entry.into_path()));
@@ -172,6 +190,21 @@ fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     }
     files.sort();
     Ok(files)
+}
+
+fn leads_nowhere(error: &ignore::Error) -> bool {
+    match error {
+        ignore::Error::Loop { .. } => true,
+        ignore::Error::WithDepth { err, .. } => leads_nowhere(err),
+        ignore::Error::WithPath { path, err } => {
+            path.is_symlink()
+                && err.io_error().is_some_and(|error| {
+                    error.kind() != io::ErrorKind::PermissionDenied
+                        && rasp_write::refusal(error).is_none()
+                })
+        }
+        _ => false,
+    }
 }
 
 fn is_wanted(path: &str) -> bool {
@@ -263,7 +296,13 @@ impl Base {
     pub(super) fn read(place: &Path, against: &str, repository: Repository) -> Result<Self> {
         let mut base = Self::default();
         if names_a_folder(against) {
-            for (path, file) in wanted_files(&place.join(against))? {
+            let folder = place.join(against);
+            if let Ok(folder) = folder.canonicalize()
+                && place.canonicalize().is_ok_and(|place| place == folder)
+            {
+                bail!("it is the folder itself. Name a commit or a folder with the older files");
+            }
+            for (path, file) in wanted_files(&folder)? {
                 base.add(path, content(&file)?);
             }
             base.compare(place, &HashSet::new());

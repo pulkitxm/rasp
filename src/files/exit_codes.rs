@@ -3,6 +3,7 @@ pub(crate) enum ExitCode {
     Success,
     HasResults(bool),
     GeneralError,
+    Refused,
     KilledBySigint,
 }
 
@@ -12,6 +13,7 @@ impl From<ExitCode> for i32 {
             ExitCode::Success => 0,
             ExitCode::HasResults(has_results) => Self::from(!has_results),
             ExitCode::GeneralError => 1,
+            ExitCode::Refused => 2,
             ExitCode::KilledBySigint => 130,
         }
     }
@@ -30,10 +32,13 @@ impl From<ExitCode> for std::process::ExitCode {
 }
 
 pub(crate) fn merge_exitcodes(results: impl IntoIterator<Item = ExitCode>) -> ExitCode {
-    if results.into_iter().any(ExitCode::is_error) {
-        return ExitCode::GeneralError;
-    }
-    ExitCode::Success
+    results
+        .into_iter()
+        .fold(ExitCode::Success, |all, code| match (all, code) {
+            (ExitCode::Refused, _) | (_, ExitCode::Refused) => ExitCode::Refused,
+            _ if all.is_error() || code.is_error() => ExitCode::GeneralError,
+            _ => ExitCode::Success,
+        })
 }
 
 #[cfg(test)]
@@ -67,6 +72,17 @@ mod tests {
             merge_exitcodes([ExitCode::GeneralError, ExitCode::KilledBySigint]),
             ExitCode::GeneralError
         );
+    }
+
+    #[test]
+    fn a_refused_command_stays_visible_beside_other_errors() {
+        for codes in [
+            [ExitCode::Refused, ExitCode::GeneralError],
+            [ExitCode::GeneralError, ExitCode::Refused],
+            [ExitCode::Success, ExitCode::Refused],
+        ] {
+            assert_eq!(merge_exitcodes(codes), ExitCode::Refused);
+        }
     }
 
     #[test]

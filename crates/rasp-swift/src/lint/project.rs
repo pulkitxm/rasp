@@ -45,7 +45,7 @@ struct Base {
 impl Project {
     pub fn open(root: &Path) -> Result<Self, String> {
         let root = std::path::absolute(root).map_err(|error| error.to_string())?;
-        let main = if root.join(CONFIG_FILE_NAME).is_file() {
+        let main = if rasp_write::is_there(&root.join(CONFIG_FILE_NAME)) {
             Folder::open(&root, Path::new(""))?
         } else {
             Folder::base(&root, Path::new(""), Configuration::default(), Vec::new())?
@@ -95,7 +95,7 @@ impl Project {
         folders.reverse();
         let base = folders
             .into_iter()
-            .find(|folder| self.root.join(folder).join(CONFIG_FILE_NAME).is_file())
+            .find(|folder| rasp_write::is_there(&self.root.join(folder).join(CONFIG_FILE_NAME)))
             .map_or_else(|| Ok(self.main.clone()), |folder| self.folder_at(folder));
         remember(&self.bases, directory, &base);
         base
@@ -159,7 +159,7 @@ impl Project {
 
     fn below(&self, parent: Folder, directory: &Path) -> Result<Folder, String> {
         let path = self.root.join(directory).join(CONFIG_FILE_NAME);
-        if !path.is_file() || parent.base.files.contains(&standardized(&path)) {
+        if !rasp_write::is_there(&path) || parent.base.files.contains(&standardized(&path)) {
             return Ok(parent);
         }
         if parent.base.files.is_empty() {

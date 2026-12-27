@@ -148,11 +148,15 @@ fn names_a_file_below(name: &str) -> bool {
 }
 
 pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<(Value, String)> {
-    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(dir)
-        .hidden(false)
-        .build()
-        .flatten()
-        .map(ignore::DirEntry::into_path)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
+    let (found, errors) = walk.hidden(false).found();
+    if let Some(error) = errors.into_iter().next() {
+        let error = crate::skipped::of_our_walk(error);
+        return Err(error).with_context(|| format!("cannot list {}", dir.display()));
+    }
+    let mut files: Vec<PathBuf> = found
+        .into_iter()
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|p| {
             p.is_file()
                 && p.extension().is_some_and(|e| e == "json")

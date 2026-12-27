@@ -21,7 +21,7 @@ use super::tidy_sources::{
 };
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
-use crate::cache::{Lookup, ResultCache};
+use crate::cache::{Later, Lookup, ResultCache};
 use crate::child::Stopped;
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -106,18 +106,18 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
         } else {
             path.parent().map(Path::to_path_buf).unwrap_or(path)
         };
-        if !dir.join(DATABASE).is_file() {
+        if !rasp_write::is_there(&dir.join(DATABASE)) {
             bail!("no compile_commands.json in {}", dir.display());
         }
         return Ok(Some(dir));
     }
-    if root.join(DATABASE).is_file() {
+    if rasp_write::is_there(&root.join(DATABASE)) {
         return Ok(Some(root.to_path_buf()));
     }
-    let mut builds: Vec<PathBuf> = std::fs::read_dir(root)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|dir| dir.join(DATABASE).is_file())
+    let mut builds: Vec<PathBuf> = rasp_write::list(root)?
+        .iter()
+        .map(std::fs::DirEntry::path)
+        .filter(|dir| rasp_write::is_there(&dir.join(DATABASE)) && !rasp_write::is_closed(dir))
         .collect();
     builds.sort();
     Ok(builds.into_iter().next())
@@ -166,17 +166,18 @@ pub(crate) fn missing_headers(
 }
 
 fn config_folder(folder: &Path) -> Option<&Path> {
-    folder
-        .ancestors()
-        .find(|dir| dir.join(".clang-tidy").is_file() || dir.join("_clang-tidy").is_file())
+    folder.ancestors().find(|dir| {
+        rasp_write::is_there(&dir.join(".clang-tidy"))
+            || rasp_write::is_there(&dir.join("_clang-tidy"))
+    })
 }
 
 fn config_without_removed_key(folder: &Path) -> Option<String> {
     let config = folder
         .ancestors()
         .map(|dir| dir.join(".clang-tidy"))
-        .find(|config| config.is_file())?;
-    let text = std::fs::read_to_string(config).ok()?;
+        .find(|config| rasp_write::is_there(config))?;
+    let text = rasp_write::own_text(&config)?;
     let kept: String = text
         .split_inclusive('\n')
         .filter(|line| !line.starts_with("AnalyzeTemporaryDtors:"))
@@ -236,10 +237,11 @@ pub(crate) fn lint(
     let database = compile_commands(root, options)?;
     let flags = flags_file(root);
     let given = Given::read(root, files, database.as_deref(), &flags);
-    let results = if cache {
+    let since = Later::from_now();
+    let opened = if cache {
         open_cache(root, files, database.as_deref(), &(&base, &flags), &given)
     } else {
-        ResultCache::off()
+        None
     };
     let tidy = Tidy {
         root,
@@ -248,15 +250,15 @@ pub(crate) fn lint(
         given,
         flags,
         database: Database::new(database),
-        watching: results.enabled(),
+        watching: opened.is_some(),
         searching: files.len() <= SEARCHED,
         views: Utf8Views::default(),
         includers: Includers::default(),
         whole: Mutex::default(),
     };
     let merged = Merged::default();
-    let failures = if results.enabled() {
-        lint_cached(&tidy, files, &results, &merged)?
+    let failures = if let Some((results, inputs)) = opened {
+        lint_cached(&tidy, files, (&results, &inputs, since), &merged)?
     } else {
         let mut all: Vec<(usize, &PathBuf)> = files.iter().enumerate().collect();
         all.sort_by_cached_key(|(_, file)| largest_first(file));
@@ -304,7 +306,7 @@ fn open_cache(
     database: Option<&Path>,
     settings: &(&Vec<String>, &Vec<String>),
     given: &Given,
-) -> ResultCache {
+) -> Option<(ResultCache, Inputs)> {
     let mut key = Key::new(format!(
         "{settings:?}{database:?}{DEFAULT_CHECKS}{:?}",
         sysroot()
@@ -315,7 +317,7 @@ fn open_cache(
             .ancestors(files, &[".clang-tidy", "_clang-tidy", FLAGS])
             .is_none()
     {
-        return ResultCache::off();
+        return None;
     }
     key.env(&[
         "CPATH",
@@ -330,10 +332,25 @@ fn open_cache(
             key.files([above.join(DATABASE), above.join(FLAGS)]);
         }
     }
-    key.finish("lint-clang-tidy", |_, _| false)
-        .map_or_else(ResultCache::off, |namespace| {
-            ResultCache::open(root, "lint-clang-tidy", namespace)
-        })
+    let namespace = key.finish(CACHE, |_, _| false)?;
+    let results = ResultCache::open(root, CACHE, namespace);
+    results
+        .enabled()
+        .then_some((results, Inputs { key, namespace }))
+}
+
+const CACHE: &str = "lint-clang-tidy";
+
+struct Inputs {
+    key: Key,
+    namespace: u128,
+}
+
+impl Inputs {
+    fn are_the_same(&self) -> bool {
+        self.key.has_the_same_tools()
+            && self.key.finish(CACHE, |_, _| false) == Some(self.namespace)
+    }
 }
 
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
@@ -417,6 +434,20 @@ impl Watched {
         Some(watched)
     }
 
+    fn held(&self, later: &mut Later) -> bool {
+        self.deps.iter().all(|dep| later.held(dep))
+            && self.run_in.iter().all(|folder| later.held(folder))
+            && self.bases.iter().all(|base| {
+                let mut inner = self.inner.iter().map(|inner| base.join(inner));
+                (!base.is_dir() && later.held(base) || later.holds_the_same_names(base))
+                    && inner.all(|folder| !folder.is_dir() || later.holds_the_same_names(&folder))
+                    && self
+                        .missing
+                        .iter()
+                        .all(|missing| later.held(&base.join(missing)))
+            })
+    }
+
     fn join(self, other: Self) -> Self {
         let mut all = self;
         all.deps.extend(other.deps);
@@ -472,7 +503,7 @@ struct Cached {
 fn lint_cached(
     tidy: &Tidy<'_>,
     files: &[PathBuf],
-    results: &ResultCache,
+    (results, inputs, mut later): (&ResultCache, &Inputs, Later),
     merged: &Merged,
 ) -> Result<Vec<Option<FileFailure>>> {
     let root = tidy.root;
@@ -513,6 +544,8 @@ fn lint_cached(
         }
     }
     misses.sort_by_cached_key(|(_, rel, _)| largest_first(&root.join(rel)));
+    let quiet = (!misses.is_empty()).then(|| inputs.key.quiet(files));
+    let fresh = Mutex::new(Vec::new());
     let failures = bounded(misses, |(at, rel, pending)| {
         let run = tidy.check(&rel)?;
         let failure = run.file_failure(&rel);
@@ -523,8 +556,8 @@ fn lint_cached(
         let found = match (pending, run.watched) {
             (Some(pending), Some(watched)) => {
                 let cached = Cached {
-                    digest: stamps.digest(&watched),
-                    found: run.found,
+                    digest: String::new(),
+                    found: run.found.clone(),
                     watched,
                     tree: (run.includers.is_some() || run.cpp.is_some() || !run.reach.is_empty())
                         .then(|| tidy.includers.tree(root).to_owned()),
@@ -535,14 +568,33 @@ fn lint_cached(
                     twin: twin(&root.join(&rel)),
                     incomplete: run.failure,
                 };
-                results.store(pending, &cached);
-                cached.found
+                fresh.lock().unwrap_or_else(PoisonError::into_inner).push((
+                    root.join(&rel),
+                    pending,
+                    cached,
+                ));
+                run.found
             }
             _ => run.found,
         };
         merged.add(at, found);
         Ok(failure)
     })?;
+    if quiet.is_some_and(|mut quiet| quiet.held()) && inputs.are_the_same() {
+        let fresh = fresh.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let same_tree = fresh.iter().all(|(.., cached)| cached.tree.is_none())
+            || Includers::held(root, &mut later);
+        for (file, pending, mut cached) in fresh {
+            if pending.still_holds(&file)
+                && cached.twin == twin(&file)
+                && cached.watched.held(&mut later)
+                && (cached.tree.is_none() || same_tree)
+            {
+                cached.digest = stamps.digest(&cached.watched);
+                results.store(pending, &cached);
+            }
+        }
+    }
     drop(results.save());
     known.extend(failures);
     Ok(known)
@@ -569,10 +621,12 @@ fn stamp(path: &Path) -> Option<u128> {
 fn folder_stamp(path: &Path) -> Option<u128> {
     let mut states = vec![format!("{:?}", stamp(path)?)];
     let mut names = 0_u128;
-    let links = std::fs::read_dir(path)
+    let entries = match rasp_write::list(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotADirectory => return None,
+        entries => entries.unwrap_or_default(),
+    };
+    let links = entries
         .into_iter()
-        .flatten()
-        .flatten()
         .inspect(|entry| {
             let name = entry.file_name();
             names = names.wrapping_add(XxHash3_128::oneshot(name.as_encoded_bytes()));
@@ -2001,6 +2055,26 @@ mod tests {
         assert_eq!(digest(&watched), before);
         std::fs::remove_file(bases[1].join("sub/Header1.h")).unwrap();
         assert_ne!(digest(&watched), before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_entered_is_not_the_build_folder() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        use super::{CppLint, DATABASE, compile_commands};
+
+        let dir = tempfile::tempdir().unwrap();
+        let [closed, build] = ["a", "b"].map(|name| dir.path().join(name));
+        for folder in [&closed, &build] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(build.join(DATABASE), "[]").unwrap();
+        let mode = std::fs::Permissions::from_mode;
+        std::fs::set_permissions(&closed, mode(0o000)).unwrap();
+        let found = compile_commands(dir.path(), &CppLint::default());
+        std::fs::set_permissions(&closed, mode(0o755)).unwrap();
+        assert_eq!(found.unwrap(), Some(build));
     }
 
     #[test]

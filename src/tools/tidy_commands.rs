@@ -173,8 +173,7 @@ impl Database {
 }
 
 fn read(database: &Path) -> Option<String> {
-    let bytes = std::fs::read(database).ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    rasp_write::own_text(database)
 }
 
 fn first<T: serde::de::DeserializeOwned>(text: &str) -> Option<Vec<T>> {
@@ -248,8 +247,7 @@ impl Given {
         let database = database.map(|dir| dir.join(DATABASE));
         let texts = configs
             .chain(database)
-            .filter_map(|file| std::fs::read(file).ok())
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            .filter_map(|file| rasp_write::own_text(&file));
         let own = std::iter::once(format!(" {}", flags.join(" ")));
         Self(texts.chain(own).collect::<Vec<String>>().join("\n"))
     }
@@ -288,7 +286,7 @@ impl Given {
 }
 
 pub(super) fn flags_file(root: &Path) -> Vec<String> {
-    std::fs::read_to_string(root.join(FLAGS)).map_or_default(|text| {
+    rasp_write::own_text(&root.join(FLAGS)).map_or_default(|text| {
         text.lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
@@ -374,7 +372,7 @@ impl Folders {
             .run_in
             .iter()
             .map(|folder| folder.join(printed))
-            .find(|path| path.is_file())
+            .find(|path| rasp_write::is_there(path))
             .unwrap_or_else(|| self.root.join(printed));
         self.inside(opened(&path))
     }

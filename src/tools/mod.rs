@@ -80,10 +80,9 @@ pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::proto_base::names_a_folder;
 pub(crate) use self::ruby_follow::RubySettings;
 pub(crate) use self::shell::ShellFormat;
-#[cfg(feature = "sql")]
-pub(crate) use self::sql_config::may_choose_sql_dialect;
 pub(crate) use self::sql_config::{
-    SqlConfig, configure_sql, forget_sql_folders, say_sql_dialects, signs_of_sql_dialects,
+    SqlConfig, configure_sql, forget_sql_folders, may_choose_sql_dialect, say_sql_dialects,
+    signs_of_sql_dialects,
 };
 pub(crate) use self::terraform::TerraformLint;
 
@@ -1583,9 +1582,10 @@ where
                 .push((index, result));
         }
     };
+    let may_start = rasp_write::other_threads_have_workers();
     let has_threads = std::thread::scope(|scope| {
         let start = |_| std::thread::Builder::new().spawn_scoped(scope, run).ok();
-        (0..workers).map_while(start).count() > 0
+        may_start && (0..workers).map_while(start).count() > 0
     });
     if !has_threads {
         run();
@@ -2058,7 +2058,7 @@ fn to_diagnostics(
             continue;
         }
         let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = rasp_write::read_to_string(&root.join(&item.path)).unwrap_or_default();
+            let text = rasp_write::own_utf8(&root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
             (text, index, BTreeMap::new())
         });
@@ -2126,6 +2126,7 @@ pub(crate) fn lint(
     options: LintOptions<'_>,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let (fix, started) = (options.fix, Instant::now());
+    rasp_write::expect(rasp_write::Work::Lint);
     rasp_write::start_workers(None)?;
     let plans = Plans::new(root, tree);
     #[cfg(feature = "sql")]
@@ -2352,9 +2353,9 @@ pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
-pub(crate) fn walk_builder(dirs: &[PathBuf]) -> Option<ignore::WalkBuilder> {
+fn walk_builder(dirs: &[PathBuf]) -> Option<rasp_grep::ignore::WalkBuilder> {
     let (first, rest) = dirs.split_first()?;
-    let mut builder = ignore::WalkBuilder::new(first);
+    let mut builder = rasp_grep::ignore::WalkBuilder::new(first);
     for dir in rest {
         _ = builder.add(dir);
     }
@@ -2378,24 +2379,18 @@ pub(crate) fn workflows(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
 
 pub(crate) fn paths(
     roots: &[PathBuf],
-    configure: impl FnOnce(&mut ignore::WalkBuilder),
+    configure: impl FnOnce(&mut rasp_grep::ignore::WalkBuilder),
 ) -> impl Iterator<Item = PathBuf> {
     let (files, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
         roots.iter().cloned().partition(|root| root.is_file());
-    let walked = walk_builder(&dirs).map(|mut builder| {
+    let walked = walk_builder(&dirs).map_or_default(|mut builder| {
         configure(&mut builder);
-        builder.build()
+        crate::skipped::walked(&builder)
     });
     files.into_iter().chain(
         walked
             .into_iter()
-            .flatten()
-            .filter_map(|entry| {
-                entry
-                    .map_err(|error| crate::skipped::walk_error(&error))
-                    .ok()
-            })
-            .map(ignore::DirEntry::into_path),
+            .map(rasp_grep::ignore::DirEntry::into_path),
     )
 }
 

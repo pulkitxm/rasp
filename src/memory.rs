@@ -9,7 +9,7 @@ use rayon::prelude::*;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::cache::{self, FileState, Seen, Stamp};
+use crate::cache::{self, FileState, Later, Seen, Stamp};
 use crate::config::Config;
 use crate::engine;
 use crate::python::Reach;
@@ -130,8 +130,13 @@ struct Evidence {
     environments: Vec<(PathBuf, bool)>,
 }
 
+const MANY: usize = 64;
+const AT_ONCE: usize = 32;
+
 impl Evidence {
     fn hold(&self) -> bool {
+        let is_same =
+            |folder: &Folder| cache::unchanged(&folder.path, &folder.stamp, &folder.names);
         self.around.iter().all(|(path, was)| match was {
             Seen::Names(_) => cache::names(path) == *was,
             _ => Seen::now(path) == *was,
@@ -143,17 +148,18 @@ impl Evidence {
                 .environments
                 .iter()
                 .all(|(dir, was)| engine::is_virtualenv(dir) == *was)
-            && self
-                .folders
-                .par_iter()
-                .with_min_len(32)
-                .all(|folder| cache::unchanged(&folder.path, &folder.stamp, &folder.names))
+            && if self.folders.len() >= MANY && rasp_write::has_workers() {
+                self.folders.par_iter().with_min_len(AT_ONCE).all(is_same)
+            } else {
+                self.folders.iter().all(is_same)
+            }
     }
 }
 
 #[derive(Debug)]
 struct Watched {
     since: SystemTime,
+    later: Later,
     around: Vec<(PathBuf, Seen)>,
     index: Option<(PathBuf, Seen)>,
 }
@@ -257,6 +263,7 @@ impl Memory {
     pub(crate) fn watch(&self) {
         engine::note_entered();
         _ = self.watched.get_or_init(|| Watched::now(&self.root));
+        rasp_write::pause_at("remembering");
     }
 
     pub(crate) fn record<T: Serialize>(
@@ -265,6 +272,7 @@ impl Memory {
         reach: &Reach,
         answer: &T,
     ) -> Option<Record> {
+        rasp_write::pause_at("remembered");
         let watched = self.watched.get()?.as_ref()?;
         if crate::skipped::any()
             || crate::keep::has_left()
@@ -276,6 +284,7 @@ impl Memory {
             || !holds_entered(&trail)
             || may_enter_vendored(&trail)
             || holds_a_config_beside(&self.root, &trail)
+            || !watched.held()
         {
             return None;
         }
@@ -389,7 +398,7 @@ impl Record {
     }
 
     pub(crate) fn keep(self) {
-        if crate::skipped::any() || std::fs::create_dir_all(&self.folder).is_err() {
+        if crate::skipped::any() || rasp_write::create_folders(&self.folder).is_err() {
             return;
         }
         if cache::write_checked(&self.folder, &self.file, self.bytes).is_ok() {
@@ -561,12 +570,21 @@ impl Watched {
     fn now(root: &Path) -> Option<Self> {
         Some(Self {
             since: SystemTime::now(),
+            later: Later::from_now(),
             around: look_around(root)?,
             index: engine::index_asked_for(&root.join("any")).map(|index| {
                 let seen = Seen::now(&index);
                 (index, seen)
             }),
         })
+    }
+
+    fn held(&self) -> bool {
+        let mut later = self.later.clone();
+        self.around
+            .iter()
+            .filter(|(_, seen)| matches!(seen, Seen::Nothing))
+            .all(|(path, _)| later.held(path))
     }
 }
 

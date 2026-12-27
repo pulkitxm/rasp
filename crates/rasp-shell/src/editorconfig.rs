@@ -156,14 +156,21 @@ struct Known {
 }
 
 fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
+    let failed = |error: std::io::Error| format!("{}: {error}", path.display());
+    match std::fs::metadata(path) {
+        Ok(found) if found.is_dir() => Ok(None),
+        Ok(found) if found.is_file() => rasp_write::read(path).map(Some).map_err(failed),
+        Ok(_) if is_null(path) => Ok(Some(Vec::new())),
+        Ok(_) => Err(format!("{}: it is not a regular file", path.display())),
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             Ok(None)
         }
-        Err(_) if path.is_dir() => Ok(None),
-        Err(error) => Err(format!("{}: {error}", path.display())),
+        Err(error) => Err(failed(error)),
     }
+}
+
+fn is_null(path: &Path) -> bool {
+    std::fs::canonicalize(path).is_ok_and(|real| real == Path::new("/dev/null"))
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, String> {

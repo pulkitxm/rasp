@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+use rasp_grep::ignore::{DirEntry, WalkBuilder};
 use url::Url;
 
 use super::config::{SitemapSource, WebConfig};
@@ -14,9 +15,10 @@ use super::markup::{self, Kind};
 use super::pages::{
     Choice, LeftOut, ListedPage, Page, Reason, choose, display_path, key, read_list,
 };
-use super::serve::{below, resolve};
+use super::serve::{below, places, resolve};
 use super::sitemap::{self, Crawl, Files, LIMITS, LONGEST_ADDRESS, Watch};
 use super::static_audit::excludes;
+use crate::cache::Later;
 
 pub(crate) const MISSING: &str = "sitemap-missing-page";
 pub(crate) const UNLISTED: &str = "sitemap-unlisted-page";
@@ -61,6 +63,15 @@ fn kind_of(file: &Path, shown: &str) -> Kind {
 impl Folder {
     pub(crate) fn file(&self, address: &str) -> Option<PathBuf> {
         below(&self.mount, address).and_then(|path| resolve(&self.dir, path))
+    }
+
+    pub(crate) fn held(&self, address: &str, later: &mut Later) -> bool {
+        let places = below(&self.mount, address).and_then(|path| places(&self.dir, path));
+        places
+            .into_iter()
+            .flatten()
+            .filter(|place| place.starts_with(&self.dir))
+            .all(|place| later.held(&place))
     }
 }
 
@@ -107,19 +118,28 @@ pub(crate) fn relative(path: &Path, root: &Path) -> String {
     crate::engine::relative(root, path)
 }
 
-pub(crate) fn is_served(entry: &ignore::DirEntry) -> bool {
+pub(crate) fn is_served(entry: &DirEntry) -> bool {
     entry.depth() == 0 || (entry.file_name() != ".git" && entry.file_name() != ".rasp")
 }
 
-pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(dir)
+fn named_unless(is_left_out: &dyn Fn(&Path) -> bool) -> impl FnMut(ignore::Error) {
+    move |error| {
+        if !crate::workspaces::failed_at(&error).is_some_and(is_left_out) {
+            crate::skipped::walk_error(&error);
+        }
+    }
+}
+
+pub(crate) fn html_files(dir: &Path, is_left_out: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut walk = WalkBuilder::new(dir);
+    _ = walk
         .standard_filters(false)
         .hidden(false)
-        .filter_entry(is_served)
-        .build()
-        .filter_map(std::result::Result::ok)
+        .filter_entry(is_served);
+    let mut files: Vec<PathBuf> = crate::skipped::walked_with(&walk, named_unless(is_left_out))
+        .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
-        .map(ignore::DirEntry::into_path)
+        .map(DirEntry::into_path)
         .filter(|path| {
             path.extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
@@ -130,15 +150,14 @@ pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn linked_folders(dir: &Path) -> Vec<PathBuf> {
-    let mut links: Vec<PathBuf> = ignore::WalkBuilder::new(dir)
-        .standard_filters(false)
-        .hidden(false)
-        .build()
-        .filter_map(std::result::Result::ok)
+fn linked_folders(dir: &Path, is_left_out: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut walk = WalkBuilder::new(dir);
+    _ = walk.standard_filters(false).hidden(false);
+    let mut links: Vec<PathBuf> = crate::skipped::walked_with(&walk, named_unless(is_left_out))
+        .into_iter()
         .filter(|entry| entry.depth() > 0 && entry.path_is_symlink())
-        .map(ignore::DirEntry::into_path)
-        .filter(|path| path.is_dir() && !html_files(&path.join("")).is_empty())
+        .map(DirEntry::into_path)
+        .filter(|path| path.is_dir() && !html_files(&path.join(""), is_left_out).is_empty())
         .collect();
     links.sort();
     links
@@ -406,7 +425,12 @@ impl Builder<'_> {
     fn folder(&mut self, dir: &Path) -> Result<()> {
         let web = self.request.web;
         let site = self.found.sites.len();
-        let html = html_files(dir);
+        let skip = excludes(&web.static_audit)?;
+        let is_left_out = |path: &Path| {
+            path.strip_prefix(dir)
+                .is_ok_and(|relative| skip.is_match(relative))
+        };
+        let html = html_files(dir, &is_left_out);
         let mut given: Vec<String> = self.request.only.to_vec();
         if given.is_empty() {
             given.clone_from(&web.pages);
@@ -472,7 +496,7 @@ impl Builder<'_> {
         if only_given {
             return Ok(());
         }
-        for link in linked_folders(dir) {
+        for link in linked_folders(dir, &is_left_out) {
             self.leave_out(Reason::Linked, format!("/{}/", relative(&link, dir)));
         }
         let unread = crawl.as_ref().map(|crawl| crawl.notes.clone());

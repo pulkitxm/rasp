@@ -164,6 +164,7 @@ pub(crate) enum Problem {
     Unread,
     RulesLeftOut,
     SetupUnused,
+    ScriptsUnread,
     Unformatted,
     FixFailed,
     Unsaved,
@@ -224,6 +225,8 @@ impl ToolFailure {
             } else if let Some(unusable) = error.downcast_ref::<crate::tools::Unusable>() {
                 if unusable.fatal {
                     Problem::FileFailed
+                } else if unusable.tool == crate::tools::shell::SHELLCHECK.name {
+                    Problem::ScriptsUnread
                 } else {
                     Problem::SetupUnused
                 }
@@ -242,7 +245,7 @@ impl ToolFailure {
 }
 
 impl Problem {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Missing,
         Self::NotInstalled,
         Self::Failed,
@@ -250,10 +253,15 @@ impl Problem {
         Self::Unread,
         Self::RulesLeftOut,
         Self::SetupUnused,
+        Self::ScriptsUnread,
         Self::Unformatted,
         Self::FixFailed,
         Self::Unsaved,
     ];
+
+    pub(crate) const fn is_only_a_warning(self) -> bool {
+        matches!(self, Self::ScriptsUnread)
+    }
 
     const fn phrase(self, tools: usize) -> &'static str {
         match self {
@@ -265,6 +273,7 @@ impl Problem {
             Self::Unread => "could not read every file",
             Self::RulesLeftOut => "left out some rules",
             Self::SetupUnused => "could not use its setup",
+            Self::ScriptsUnread => "could not check every script inside of other files",
             Self::Unformatted => "could not format every file",
             Self::FixFailed => "could not fix every file",
             Self::Unsaved => "could not save every fix",
@@ -921,7 +930,7 @@ fn is_ignored_below(top: &Path, file: &Path) -> bool {
         })
         .filter(|rules| rules.is_file())
         .any(|rules| {
-            ignore::gitignore::Gitignore::new(rules)
+            rasp_grep::ignore::gitignore::Gitignore::new(rules)
                 .0
                 .matched_path_or_any_parents(file, false)
                 .is_ignore()
@@ -931,14 +940,12 @@ fn is_ignored_below(top: &Path, file: &Path) -> bool {
 pub(crate) fn is_left_out(
     start: &Path,
     file: &Path,
-    configure: impl FnOnce(&mut ignore::WalkBuilder),
+    configure: impl FnOnce(&mut rasp_grep::ignore::WalkBuilder),
 ) -> bool {
-    let mut builder = ignore::WalkBuilder::new(start);
+    let mut builder = rasp_grep::ignore::WalkBuilder::new(start);
     configure(&mut builder);
-    let matcher = builder.build_matchers().pop();
-    matcher
-        .zip(file.strip_prefix(start).ok())
-        .is_some_and(|(mut matcher, inside)| matcher.matched(inside, false).is_ignore())
+    file.strip_prefix(start)
+        .is_ok_and(|inside| builder.leaves_out(start, inside, false))
 }
 
 pub(crate) fn is_excluded(root: &Path, file: &Path, home: &Home) -> bool {
@@ -989,7 +996,7 @@ fn holds_source(dir: &Path) -> bool {
         return true;
     }
     let mut loose = Vec::new();
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    for entry in rasp_write::folder_if_allowed(dir) {
         let name = entry.file_name().into_encoded_bytes();
         if entry.file_type().is_ok_and(|kind| kind.is_dir())
             && entry.path().join("Cargo.toml").is_file()
@@ -1454,6 +1461,7 @@ pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> D
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     let path = path.as_ref();
+    rasp_write::has_space_to_read(path)?;
     let mut text = rasp_write::once_a_file_is_free(|| std::fs::read_to_string(path))?;
     if text.starts_with('\u{feff}') {
         text.replace_range(..'\u{feff}'.len_utf8(), "");
@@ -1626,6 +1634,7 @@ pub(crate) fn read_known(path: &Path, len: u64) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn read_whole(file: &mut impl Read, len: u64) -> std::io::Result<Vec<u8>> {
+    rasp_write::has_space_for_a_file(len)?;
     let len = usize::try_from(len).unwrap_or(usize::MAX);
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(len.saturating_add(1))?;

@@ -4,7 +4,7 @@
     reason = "a failing test may panic"
 )]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rasp_ci::docker::{Config, analyse};
 use rasp_ci::{Finding, Severity};
@@ -1395,15 +1395,25 @@ fn check(cases: &[Case]) {
     assert!(different.is_empty(), "{}", different.join("\n"));
 }
 
+#[cfg(unix)]
+fn work_of(work: impl FnOnce()) -> Duration {
+    let clock = nix::time::ClockId::CLOCK_THREAD_CPUTIME_ID;
+    let start = clock.now().unwrap();
+    work();
+    Duration::from(clock.now().unwrap() - start)
+}
+
+#[cfg(not(unix))]
+fn work_of(work: impl FnOnce()) -> Duration {
+    let start = std::time::Instant::now();
+    work();
+    start.elapsed()
+}
+
 fn soon(source: &str) {
-    let start = Instant::now();
-    let _ = findings("", source);
+    let work = work_of(|| drop(findings("", source)));
     let shown: String = source.chars().take(40).collect();
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{shown:?} took {:?}",
-        start.elapsed()
-    );
+    assert!(work < Duration::from_secs(5), "{shown:?} took {work:?}");
 }
 
 fn quickly(count: usize, source: impl Fn(usize) -> String) {

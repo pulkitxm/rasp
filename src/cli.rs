@@ -332,6 +332,10 @@ impl Command {
             Self::Check(_) | Self::Lint { .. } | Self::Spell(_) | Self::Fmt { .. } => true,
             Self::Deadcode(args) => !args.no_exit_code,
             Self::I18n { command } => matches!(command, i18n::I18nCommand::Check(_)),
+            Self::Schema { command } => {
+                matches!(command, Some(crate::schema::SchemaCommand::Validate(_)))
+            }
+            Self::Audit { command } => matches!(command, crate::audit::AuditCommand::Web(_)),
             _ => false,
         }
     }
@@ -1423,6 +1427,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (to_file, raw) = target_of(raw)?;
     oxlint::register_barrier_before_threads();
     refuse_names_like_options(&raw)?;
+    rasp_write::has_space_to_work("rasp lint", 42)?;
     let raw = with_real_names(raw);
     let setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
@@ -2681,6 +2686,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     let compared = compared(setup, &files)?;
     if files.is_empty() && compared.is_none() {
         for warning in tools::ruby::take_notes() {
+            let warning = crate::style::visible(&warning);
             writeln!(rasp_write::stderr().lock(), "warning: {warning}")?;
         }
         return Ok(None);
@@ -3554,6 +3560,7 @@ fn format_apart(
 }
 
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    rasp_write::has_space_to_work("rasp fmt", 42)?;
     let command = raw.clone();
     let (flags, mut rest) = web_flags(raw)?;
     let has_dash = rest.iter().any(|arg| arg == "-");

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -8,7 +9,7 @@ use oxlint::js_config::{JsConfigLoaderCb, JsConfigResult, parse_js_config_respon
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::cache;
+use crate::cache::{self, Later};
 use crate::child::{self, Outcome};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -180,6 +181,7 @@ fn load(
 ) -> Result<Vec<JsConfigResult>, Vec<OxcDiagnostic>> {
     let root = std::env::current_dir().unwrap_or_default();
     let store = store(&root);
+    let later = Later::from_now();
     let identity = identity(runtimes);
     let mut loaded = Vec::new();
     let mut errors = Vec::new();
@@ -203,7 +205,10 @@ fn load(
                 if let (Some(slot), Some(read), true) =
                     (slot.as_deref(), &evaluated.loaded, installed)
                 {
-                    keep(slot, &identity, file, read, &evaluated.config);
+                    let mut later = later.clone();
+                    if runtimes.iter().all(|runtime| later.held(&runtime.path)) {
+                        keep(slot, &identity, file, (read, later), &evaluated.config);
+                    }
                 }
                 Ok(evaluated.config)
             },
@@ -279,7 +284,21 @@ fn hex(bytes: &[u8]) -> String {
     format!("{:032x}", cache::content(bytes))
 }
 
-fn keep(slot: &Path, identity: &str, file: &Path, loaded: &[PathBuf], config: &Value) {
+fn keep(
+    slot: &Path,
+    identity: &str,
+    file: &Path,
+    (loaded, mut later): (&[PathBuf], Later),
+    config: &Value,
+) {
+    let folders: BTreeSet<&Path> = loaded.iter().filter_map(|path| path.parent()).collect();
+    if !loaded.iter().all(|path| path.is_file())
+        || !folders
+            .into_iter()
+            .all(|folder| later.holds_the_same_names(folder))
+    {
+        return;
+    }
     let mut paths: Vec<PathBuf> = loaded.to_vec();
     paths.push(file.to_path_buf());
     for dir in file.ancestors().skip(1) {
@@ -290,6 +309,9 @@ fn keep(slot: &Path, identity: &str, file: &Path, loaded: &[PathBuf], config: &V
     }
     paths.sort();
     paths.dedup();
+    if !paths.iter().all(|path| later.held(path)) {
+        return;
+    }
     let read = paths
         .into_iter()
         .map(|path| {

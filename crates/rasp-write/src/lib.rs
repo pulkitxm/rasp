@@ -1,4 +1,5 @@
 mod address_space;
+mod filled;
 mod free;
 mod held;
 mod inside;
@@ -6,6 +7,7 @@ mod leftover;
 mod linked;
 mod names;
 mod output;
+mod own;
 mod pause;
 mod preview;
 mod room;
@@ -13,6 +15,7 @@ mod spare;
 mod swap;
 mod tally;
 mod turns;
+mod unread;
 mod workers;
 mod writers;
 
@@ -35,8 +38,15 @@ use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
 
-pub use crate::address_space::{claim_stack, has_space_for};
-pub use crate::free::{once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_walk};
+pub use crate::address_space::{
+    Stacks, Work, all_threads_fit, claim_stack, expect, has_space_for, has_space_for_a_file,
+    has_space_to_read, has_space_to_work, is_lack_of_space, is_short_of_space, take_lack_of_space,
+    threads_that_fit,
+};
+pub use crate::filled::{is_explained, is_our_own_change, kept_its_names, take_away};
+pub use crate::free::{
+    once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_text, refusal_in_walk,
+};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::inside::{
     note_followed, refuse_outside, refuse_to_read_outside, stay_in_the_project,
@@ -48,16 +58,22 @@ pub use crate::names::{
     update_unless_linked,
 };
 pub use crate::output::{Output, stderr, stdout};
+pub use crate::own::{Taken, changing, create_folders, note_own_changes, note_taken};
 use crate::pause::Point;
+pub use crate::pause::pause_at;
 use crate::platform::Seen;
 pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 use crate::room::Rooms;
-pub use crate::spare::can_start;
+pub use crate::spare::{both, can_start, is_refused};
 use crate::swap::{CHANGED, Swap, Swapped};
 pub use crate::tally::{Tally, note_fixed, take_fixed};
 use crate::turns::Turn;
 pub use crate::turns::updated_files;
-pub use crate::workers::start_workers;
+pub use crate::unread::{
+    folder_if_allowed, is_absent, is_closed, is_there, list, may_exist, name, named, on_unread,
+    own_file, own_folder, own_text, own_utf8,
+};
+pub use crate::workers::{has_workers, other_threads_have_workers, start_workers};
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 
 pub const HELD: &str = "another program is still writing it, so it was left alone";
@@ -216,7 +232,7 @@ pub fn put_while_blocked(
 pub fn replace_without_gap(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     held::leave_disk()?;
     create(path, contents.as_ref(), |mut staged, path| {
-        platform::patient(|| std::fs::rename(&staged, path))?;
+        platform::patient(|| changing(&[&staged, path], || std::fs::rename(&staged, path)))?;
         staged.disable_cleanup(true);
         Ok(())
     })
@@ -374,7 +390,7 @@ fn put_now(
             return match read {
                 Some(_) => Err(deleted()),
                 None => create(path, contents, |staged, path| {
-                    staged.persist(path).map_err(|error| error.error)
+                    changing(&[path], || staged.persist(path)).map_err(|error| error.error)
                 })
                 .map(|()| Put::Done),
             };
@@ -579,7 +595,7 @@ fn clear(folder: &Path) {
 }
 
 pub fn discard(path: &Path) -> io::Result<()> {
-    platform::discard(path)
+    changing(&[path], || platform::discard(path))
 }
 
 pub fn forget(staged: &Path) {
@@ -623,7 +639,7 @@ fn staged_in(
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
             prepare(&mut options);
-            options.open(path)
+            changing(&[path], || options.open(path))
         })
 }
 

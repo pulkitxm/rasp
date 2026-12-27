@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -68,6 +68,22 @@ fn is_beside(name: &str) -> bool {
         || ends(name, &[".tofu", ".tofu.json", ".hcl"])
 }
 
+fn is_script(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let ends_as = [
+        ".sh", ".bash", ".zsh", ".mk", ".ps1", ".py", ".rb", ".yml", ".yaml",
+    ];
+    ends(&name, &ends_as)
+        || !name.contains('.')
+        || ["makefile", "dockerfile"]
+            .iter()
+            .any(|start| name.starts_with(start))
+}
+
+fn asks_a_console(text: &str) -> bool {
+    text.contains("terraform") && text.contains("console") || text.contains("tofu console")
+}
+
 fn read_whole(path: &Path) -> Option<String> {
     let data = match path.metadata() {
         Ok(data) => data,
@@ -80,8 +96,23 @@ fn read_whole(path: &Path) -> Option<String> {
     if data.len() > MAX_FILE {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = rasp_write::own_file(path)?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn read_script(path: &Path) -> String {
+    let is_text = || {
+        let mut first = Vec::new();
+        let mut file = std::fs::File::open(path).ok()?.take(1024);
+        _ = file.read_to_end(&mut first).ok()?;
+        Some(!first.contains(&0))
+    };
+    let is_file = path.metadata().is_ok_and(|data| data.is_file());
+    if is_file && is_text() == Some(true) {
+        read(path)
+    } else {
+        String::new()
+    }
 }
 
 pub(super) fn read(path: &Path) -> String {
@@ -135,11 +166,11 @@ fn walk_all(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> Walked {
     let mut waiting = vec![PathBuf::new()];
     while let Some(dir) = waiting.pop() {
         limit::at(&crate::tflint::slashed(&dir));
-        let entries = std::fs::read_dir(root.join(&dir));
+        let entries = rasp_write::list(&root.join(&dir));
         if entries.is_err() {
             walked = Walked::Partly;
         }
-        for entry in entries.into_iter().flatten().flatten() {
+        for entry in entries.into_iter().flatten() {
             if limit::step() {
                 return Walked::Stopped;
             }
@@ -297,10 +328,21 @@ fn scan(root: &Path) -> Option<Facts> {
             return;
         }
         let is_module = is_module_file(name);
+        let path = root.join(dir).join(name);
         if !is_module && !is_beside(name) {
+            if is_script(name) {
+                let text = read_script(&path);
+                if asks_a_console(&text) {
+                    facts
+                        .named
+                        .extend(locals_in(&text).filter_map(|used| match used {
+                            Used::Name(name) => Some(name.to_owned()),
+                            Used::Unclear => None,
+                        }));
+                }
+            }
             return;
         }
-        let path = root.join(dir).join(name);
         if is_link
             && let Ok(real) = path.canonicalize()
             && let Some(folder) = real.parent()
@@ -357,7 +399,7 @@ pub fn called_outside(root: &Path, folders: &BTreeSet<PathBuf>) -> BTreeSet<Path
     let mut seen: HashSet<PathBuf> = waiting.iter().cloned().collect();
     let mut outside = BTreeSet::new();
     while let Some(dir) = waiting.pop() {
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        for entry in rasp_write::own_folder(&dir) {
             let name = entry.file_name();
             if !is_module_file(&name.to_string_lossy()) && !is_partial(&name.to_string_lossy()) {
                 continue;

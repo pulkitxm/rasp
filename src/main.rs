@@ -114,6 +114,7 @@ fn main() -> ExitCode {
     if let Some(code) = child::enter_own_session() {
         return code;
     }
+    child::reserve_no_space();
     child::end_with_parent();
     if std::process::id() == 1 {
         child::watch_signals();
@@ -123,6 +124,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     footer::start();
+    rasp_write::on_unread(skipped::unread_config);
     let mut args = std::env::args_os();
     let command = args.nth(1);
     if command.as_ref().is_some_and(|command| command == "grep") {
@@ -162,9 +164,12 @@ fn main() -> ExitCode {
             with_unread(code, true)
         }
         Err(error) => {
+            let reason = format!("{error:#}");
+            if rasp_write::is_lack_of_space(&reason) {
+                drop(rasp_write::take_lack_of_space());
+            }
             let mut err = rasp_write::stderr().lock();
-            let error = format!("{error:#}");
-            drop(writeln!(err, "rasp: {}", style::visible_lines(&error)));
+            drop(writeln!(err, "rasp: {}", style::visible_lines(&reason)));
             drop(err);
             with_unread(ExitCode::from(2), true)
         }
@@ -174,10 +179,14 @@ fn main() -> ExitCode {
 fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
     let code = keep::settle(&mut rasp_write::stderr().lock(), code);
     let unread = skipped::failures("rasp");
-    if unread.is_empty() && !(gate && python::has_unread()) {
+    let lack = rasp_write::take_lack_of_space();
+    if unread.is_empty() && lack.is_none() && !(gate && python::has_unread()) {
         return code;
     }
     let mut err = rasp_write::stderr().lock();
+    if let Some(lack) = &lack {
+        drop(writeln!(err, "rasp: {lack}"));
+    }
     for failure in &unread {
         drop(writeln!(
             err,
@@ -186,7 +195,8 @@ fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
             failure.message
         ));
     }
-    if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {
+    let is_answer = code == ExitCode::SUCCESS || code == ExitCode::from(1);
+    if is_answer && (gate || lack.is_some()) {
         ExitCode::from(2)
     } else {
         code

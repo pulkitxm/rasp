@@ -16,6 +16,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+rasp-grep = { version = "=0.1.6", path = "../rasp-grep", default-features = false }
 rasp-write = { version = "=0.1.6", path = "../rasp-write" }
 anyhow = { version = "1.0.80", default-features = false, features = ["std"] }
 bitflags = { version = "2.5.0", default-features = false }
@@ -28,7 +29,6 @@ fern = { version = "0.7.1", default-features = false }
 filetime = { version = "0.2.23", default-features = false }
 globwalk = { version = "0.9.1", default-features = false }
 globset = { version = "0.4.14", default-features = false }
-ignore = { version = "0.4.30", default-features = false }
 indexmap = { version = "2.6.0", default-features = false, features = ["std"] }
 is-macro = { version = "0.3.5", default-features = false }
 itertools = { version = "0.15.0", default-features = false, features = ["use_std"] }

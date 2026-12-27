@@ -309,34 +309,34 @@ fn an_editor_that_saves_all_the_time_never_loses_its_last_text() {
     let (folder, paths) = repository(1);
     let path = &paths[0];
     let other = folder.path().join("editor.tmp");
-    let mut fixed = 0;
     for round in 0..ROUNDS {
         let ended = AtomicBool::new(false);
         std::thread::scope(|scope| {
             let run = scope.spawn(|| {
-                let mut fixed = 0;
-                while !ended.load(Ordering::Relaxed) {
+                loop {
+                    let alone = ended.load(Ordering::Acquire);
                     let read = fs::read_to_string(path).unwrap();
                     if !read.ends_with("fixed") {
                         let fix = format!("{read} fixed");
-                        fixed += usize::from(rasp_write::update(path, read, fix).is_ok());
+                        let saved = rasp_write::update(path, read, fix);
+                        assert!(saved.is_ok() || !alone, "{saved:?}");
+                    }
+                    if alone {
+                        return;
                     }
                 }
-                fixed
             });
             for save in 0..SAVES {
                 fs::write(&other, format!("edit {round} {save}")).unwrap();
                 fs::rename(&other, path).unwrap();
                 std::thread::sleep(Duration::from_micros(97 * (save as u64 % 5)));
             }
-            ended.store(true, Ordering::Relaxed);
-            fixed += run.join().unwrap();
+            ended.store(true, Ordering::Release);
+            run.join().unwrap();
         });
         let text = fs::read_to_string(path).unwrap();
-        let last = format!("edit {round} {}", SAVES - 1);
-        assert_eq!(text.trim_end_matches(" fixed"), last);
+        assert_eq!(text, format!("edit {round} {} fixed", SAVES - 1));
     }
-    assert!(fixed > 0);
 }
 
 #[test]
