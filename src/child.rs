@@ -2346,9 +2346,11 @@ const ENDING_SIGNALS: [i32; 4] = [
 ];
 
 #[cfg(unix)]
+static HEEDED: OnceLock<Vec<i32>> = OnceLock::new();
+
+#[cfg(unix)]
 pub(crate) fn ending() -> &'static [i32] {
-    static HEEDED: std::sync::LazyLock<Vec<i32>> = std::sync::LazyLock::new(heeded);
-    &HEEDED
+    HEEDED.get_or_init(heeded)
 }
 
 #[cfg(target_os = "macos")]
@@ -2436,6 +2438,13 @@ pub(crate) fn end_by_noted_signal(folder: &Path) {
         std::fs::metadata(folder.join(signal.to_string())).is_ok_and(|note| note.len() > 0)
     });
     let noted = noted.copied();
+    let heeded: Vec<i32> = ENDING_SIGNALS
+        .into_iter()
+        .filter(|signal| folder.join(signal.to_string()).exists())
+        .collect();
+    if !heeded.is_empty() {
+        drop(HEEDED.set(heeded));
+    }
     for signal in ENDING_SIGNALS {
         drop(std::fs::remove_file(folder.join(signal.to_string())));
     }
