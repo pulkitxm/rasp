@@ -326,11 +326,13 @@ fn restart(blocked: impl Sized) -> Result<()> {
             crashes.push(crash);
         }
     }
-    crate::write::keep_what_was_written();
-    let earlier = Earlier {
-        crashes,
-        kept: rasp_crash::all_kept(),
+    let kept = if rasp_write::is_previewing() {
+        Vec::new()
+    } else {
+        crate::write::keep_what_was_written();
+        rasp_crash::all_kept()
     };
+    let earlier = Earlier { crashes, kept };
     let mut state = earlier.to_json();
     let mut left = temporary();
     left.extend(crate::child::scratch());

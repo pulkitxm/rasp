@@ -9,7 +9,7 @@ pub(crate) fn or_write(run: impl FnOnce() -> Result<ExitCode>) -> Result<ExitCod
     let Some(file) = std::env::var_os(DIFF_FILE) else {
         return run();
     };
-    crate::write::preview();
+    rasp_write::preview();
     let code = run()?;
     let here = std::env::current_dir()?;
     let here = here.canonicalize().unwrap_or(here);

@@ -1663,9 +1663,6 @@ fn fix_workspace(
         wanted.retain(|path| !left.contains_key(path));
         let mut edits = applied.done;
         if rasp_write::is_previewing() {
-            for path in edits.keys() {
-                crate::write::keep(&root.join(path));
-            }
             count(root, edits, fixed);
             return Ok(());
         }

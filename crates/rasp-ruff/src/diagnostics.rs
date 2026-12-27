@@ -173,6 +173,7 @@ const FIXES: &str = "ruff fixes";
 
 fn keeping_fixes(path: &Path, fixed: &FixTable) -> impl Fn() + Send + Sync + 'static {
     let path = path.to_path_buf();
+    let problems = fixed.counts().sum();
     let lines: Vec<String> = fixed
         .iter()
         .map(|(id, code, count)| {
@@ -187,6 +188,7 @@ fn keeping_fixes(path: &Path, fixed: &FixTable) -> impl Fn() + Send + Sync + 'st
         let mut lines = lines.clone();
         lines.extend(rasp_crash::kept(FIXES, &path).map(str::to_owned));
         rasp_crash::keep(FIXES, &path, lines.join("\n"));
+        rasp_write::note_fixed(&path, problems);
     }
 }
 

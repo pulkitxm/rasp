@@ -33,32 +33,6 @@ pub fn preview() {
     _ = CHANGES.get_or_init(Mutex::default);
 }
 
-pub fn preview_again(changed: Vec<Previewed>) {
-    let texts = changed.into_iter().map(|change| {
-        let Previewed {
-            path,
-            before,
-            after,
-        } = change;
-        (path, Texts { before, after })
-    });
-    lock(CHANGES.get_or_init(Mutex::default)).extend(texts);
-}
-
-pub fn previewed_so_far() -> Vec<Previewed> {
-    let changes = CHANGES.get().map(lock);
-    let changed = |(path, texts): (&PathBuf, &Texts)| Previewed {
-        path: path.clone(),
-        before: texts.before.clone(),
-        after: texts.after.clone(),
-    };
-    changes
-        .iter()
-        .flat_map(|all| all.iter())
-        .map(changed)
-        .collect()
-}
-
 pub fn is_previewing() -> bool {
     CHANGES.get().is_some()
 }

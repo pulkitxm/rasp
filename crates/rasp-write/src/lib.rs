@@ -52,9 +52,7 @@ pub use crate::names::{
 pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
 use crate::platform::Seen;
-pub use crate::preview::{
-    Previewed, is_previewing, preview, preview_again, previewed, previewed_so_far,
-};
+pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 use crate::room::Rooms;
 pub use crate::spare::can_start;
 use crate::swap::{CHANGED, Swap, Swapped};

@@ -551,6 +551,28 @@ fn files_fixed_before_the_crash_are_still_counted() {
 }
 
 #[test]
+fn problems_of_python_are_counted_once_after_a_crash_in_another_project() {
+    let settings = "[lint]\nselect = [\"F\"]\n";
+    let files = [
+        ("a/ruff.toml", settings),
+        ("a/a.py", "import os\nimport sys\n"),
+        ("b/ruff.toml", settings),
+        ("b/b.py", "import os\n"),
+        ("b/y.py", ""),
+        ("b/z.py", ""),
+    ];
+    let project = Project::new(&files);
+    let output = project.rasp(
+        &["lint", "--fix", "--output-format", "json", "."],
+        "ruff=b/z.py,ruff=b/y.py",
+    );
+    assert_left_out(&output, "ruff", "b/z.py");
+    let summary = &json(&output)["summary"];
+    assert_eq!(summary["filesFixed"], 2, "{}", text(&output));
+    assert_eq!(summary["fixesApplied"], 3, "{}", text(&output));
+}
+
+#[test]
 fn the_diff_of_a_dry_run_is_whole_after_a_crash() {
     let files = [
         ("rasp.toml", ""),
@@ -558,6 +580,8 @@ fn the_diff_of_a_dry_run_is_whole_after_a_crash() {
         ("b.py", "import os\nimport sys\n"),
         ("a.js", "const a = 1;\nexport { a as a };\n"),
         ("a.sql", "SELECT a from b\n"),
+        ("a.sh", "#!/bin/sh\nx=`date`\necho \"$x\"\n"),
+        ("a.rb", "# frozen_string_literal: true\n\nputs(\"a\")\n"),
     ];
     let twin = Project::new(&files);
     let project = Project::new(&files);
@@ -575,7 +599,7 @@ fn the_diff_of_a_dry_run_is_whole_after_a_crash() {
         assert_eq!(left[told], whole[told], "{told}");
     }
     let diff = left["diff"].as_str().unwrap();
-    for name in ["a.py", "b.py", "a.js", "a.sql"] {
+    for name in ["a.py", "b.py", "a.js", "a.sql", "a.sh", "a.rb"] {
         assert!(diff.contains(&format!("+++ b/{name}")), "{name}: {diff}");
     }
     for (name, text) in files {

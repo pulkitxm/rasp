@@ -5,7 +5,6 @@ use std::process::ExitCode;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use rasp_write::Previewed;
 pub(crate) use rasp_write::{Fix, Writers, changed, replace_without_gap};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -32,7 +31,6 @@ fn trials() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
 
 const UPDATED: &str = "updated files";
 const FIXED: &str = "fixed problems";
-const PREVIEWED: &str = "previewed changes";
 
 fn earlier<T: DeserializeOwned>(what: &str) -> Option<T> {
     serde_json::from_str(rasp_crash::kept(what, Path::new("."))?).ok()
@@ -53,17 +51,6 @@ pub(crate) fn take_fixed() -> rasp_write::Tally {
         rasp_write::note_fixed(&path, problems);
     }
     rasp_write::take_fixed()
-}
-
-pub(crate) fn preview() {
-    rasp_write::preview();
-    let changes: Vec<(PathBuf, Vec<u8>, Vec<u8>)> = earlier(PREVIEWED).unwrap_or_default();
-    let changes = changes.into_iter().map(|(path, before, after)| Previewed {
-        path,
-        before,
-        after,
-    });
-    rasp_write::preview_again(changes.collect());
 }
 
 pub(crate) fn count_updated_files() {
@@ -91,14 +78,6 @@ pub(crate) fn keep_what_was_written() {
     fixed.extend(rasp_write::fixed_so_far());
     fixed.retain(|(path, _)| path.to_str().is_some());
     keep_all(FIXED, &fixed);
-    if rasp_write::is_previewing() {
-        let changes = rasp_write::previewed_so_far();
-        let changes = changes
-            .into_iter()
-            .filter(|change| change.path.to_str().is_some())
-            .map(|change| (change.path, change.before, change.after));
-        keep_all(PREVIEWED, &changes.collect::<Vec<_>>());
-    }
 }
 
 pub(crate) fn try_out(path: &Path, before: &str, after: &str) -> io::Result<()> {
