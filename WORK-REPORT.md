@@ -50,7 +50,8 @@ ShellCheck itself does not know `mksh` and says so with SC1008. That is its own 
 - `check` and `spell`: the same exit code in all 54.
 - `lint`: 13 projects were green with 0.1.6, and all 13 stay green. One more is green now (go-chi, a link to the root of a website is a note and no longer an error).
 - The new checks of scripts in other files give 125 warnings and 2 errors. Both errors are in `package.json` of rxjs, `exit -1` in a script that npm runs with `sh`. That is a real fault: dash refuses that number.
-- Exit code 2 instead of 1 in four projects for `lint` or `deadcode` or both, and in two for `fmt`: they hold files on purpose that no tool can read (a picture called `fake.js`, `Cargo.toml` files with an error, Python 2), and rasp names them instead of passing over them. This comes from the base and from upgrade-path, not from the scripts in other files.
+- Exit code 2 instead of 1 in four projects for `lint` or `deadcode` or both, and in two for `fmt`: they hold files that no tool can read (a picture called `fake.js`, `Cargo.toml` files with an error, Python 2, HTML with the code of a template in caddy), or fzf asks RuboCop for the plugin `rubocop-minitest`, which is not installed. rasp names them instead of passing over them. This comes from the base and from upgrade-path, not from the scripts in other files.
+- Nothing is started for scripts that hold only simple commands or for a project without such files (`simple_commands_need_no_shellcheck`), and a machine without a network gives a warning and exit code 0 (`a_machine_without_a_network_gets_a_warning_and_no_failure`), both in `tests/lint_scripts_in_other_files.rs`.
 
 ## Tests that changed their tool
 
@@ -65,26 +66,52 @@ The tests about outside formatters (time, memory, a program that dies, a file th
 - `fmt_stable` (4 tests) and `few_open_files` (2 tests) after the change to RuboCop: the first printed text with another meaning, which rasp refuses for Ruby, so the fake prints text that is no program. The second was fault 7.
 - `the_configuration_page_shows_how_to_turn_every_tool_off` after infra-rest: the page did not name `terraform`. It does now.
 - `cancelling_a_format_ends_the_tool_it_started` in `tests/lsp.rs`, once in 10 rounds on busy cores: opening the file starts the lint too, which runs the same fake RuboCop. When it came second, the test waited for the wrong process. Only the call that formats writes its number now.
-- `daemon` as another user (32 tests): the folder `target/tmp` belonged to root. All pass once it is open.
+- `daemon` (32 tests) and `terraform_own` (30 tests) as another user: they write to `target/tmp`, and that folder or the one below it belonged to root from the runs before. All pass once it is open. The tests are not at fault.
+- One test file of the site, `tooling/audit.test.mjs`: it starts WebKit and Firefox, and this container has only Chromium. With its own switch `AUDIT_ENGINES=chromium` all 220 tests pass.
 
 ## Speed
 
-`scripts/bench.py count`, built as in the job "No command gets slower", train-69 against this branch with upgrade-path, embedded-scripts, shell-native and infra-rest (c490f8973):
+`scripts/bench.py count`, built as in the job "No command gets slower", train-68 at 0b0a212e4 against this branch at 574ad92cd. Later commits change only this report. The numbers are those without `GITHUB_ACTIONS`. Exit code 0 both times.
 
-| Command                   | without `GITHUB_ACTIONS` | with `GITHUB_ACTIONS=true` |
-| ------------------------- | ------------------------ | -------------------------- |
-| start                     | -0.2%                    | -0.2%                      |
-| check cold, warm          | 0.0%, 0.0%               | 0.0%, 0.0%                 |
-| fmt cold, warm, rust      | +0.1%, +0.8%, 0.0%       | +0.1%, +0.7%, 0.0%         |
-| lint cold, warm           | +0.5%, -0.7%             | +0.5%, +0.5%               |
-| spell cold, warm          | 0.0%, 0.0%               | 0.0%, 0.0%                 |
-| grep, files, loc          | 0.0%, +0.6%, 0.0%        | +0.1%, -0.1%, 0.0%         |
-| lint, lint one, long line | +0.5%, 0.0%, 0.0%        | +0.5%, 0.0%, 0.0%          |
-| python lint cold, warm    | +0.1%, 0.0%              | 0.0%, 0.0%                 |
-| python fmt cold, warm     | 0.0%, +0.6%              | 0.0%, +0.6%                |
-| binary bytes              | +1.1%                    | +1.1%                      |
+| Command          | Base        | This branch | without `GITHUB_ACTIONS` | with `GITHUB_ACTIONS=true` |
+| ---------------- | ----------- | ----------- | ------------------------ | -------------------------- |
+| start            | 2,149,619   | 2,144,495   | -0.2%                    | -0.2%                      |
+| check cold       | 36,847,295  | 36,844,043  | 0.0%                     | 0.0%                       |
+| check warm       | 17,568,721  | 17,559,131  | -0.1%                    | 0.0%                       |
+| fmt cold         | 361,108,650 | 361,376,735 | +0.1%                    | +0.1%                      |
+| fmt warm         | 32,913,820  | 33,205,557  | +0.9%                    | +0.8%                      |
+| fmt rust         | 33,518,000  | 33,517,408  | 0.0%                     | 0.0%                       |
+| lint cold        | 174,246,147 | 175,159,600 | +0.5%                    | +0.5%                      |
+| lint warm        | 57,379,638  | 58,384,320  | +1.8%                    | -0.7%                      |
+| spell cold       | 309,365,716 | 309,335,492 | 0.0%                     | 0.0%                       |
+| spell warm       | 209,046,711 | 209,029,667 | 0.0%                     | 0.0%                       |
+| grep             | 12,146,230  | 12,139,861  | -0.1%                    | -0.1%                      |
+| files            | 14,335,351  | 14,383,917  | +0.3%                    | +0.1%                      |
+| loc              | 22,262,136  | 22,264,493  | 0.0%                     | 0.0%                       |
+| lint             | 151,769,604 | 152,588,291 | +0.5%                    | +0.5%                      |
+| lint one         | 4,356,761   | 4,354,760   | 0.0%                     | 0.0%                       |
+| long line        | 158,705,591 | 158,705,952 | 0.0%                     | 0.0%                       |
+| python lint cold | 574,951,386 | 575,691,543 | +0.1%                    | +0.1%                      |
+| python lint warm | 20,318,528  | 20,317,322  | 0.0%                     | 0.0%                       |
+| python fmt cold  | 706,458,896 | 706,530,062 | 0.0%                     | 0.0%                       |
+| python fmt warm  | 15,554,599  | 15,652,007  | +0.6%                    | +0.6%                      |
+| deadcode js      | 110,649,213 | 110,668,811 | 0.0%                     | 0.0%                       |
+| deadcode python  | 112,305,575 | 112,299,570 | 0.0%                     | 0.0%                       |
+| audit web        | 16,001,797  | 15,997,290  | 0.0%                     | 0.0%                       |
+| i18n check       | 92,447,430  | 92,446,585  | 0.0%                     | 0.0%                       |
+| schema check     | 31,331,748  | 31,357,386  | +0.1%                    | +0.1%                      |
+| run warm         | 45,781,902  | 45,772,394  | 0.0%                     | 0.0%                       |
+| plan             | 45,682,217  | 45,680,554  | 0.0%                     | 0.0%                       |
+| ci import        | 58,468,227  | 58,465,999  | 0.0%                     | 0.0%                       |
+| doctor           | 49,615,794  | 49,627,873  | 0.0%                     | 0.0%                       |
+| watch            | 354,819,726 | 355,268,943 | +0.1%                    | +1.1%                      |
+| binary bytes     | 164,262,040 | 166,018,872 | +1.1%                    | +1.1%                      |
 
-Only the size of the program is above 1%. It grew by 1.75 MB. The port of shfmt, the Terraform rules, `buf breaking` and the readers of scripts in other files are new code in it, so there is nothing to repair.
+Three values reach 1%:
+
+- The size of the program, 1.76 MB more. The port of shfmt, the Terraform rules, `buf breaking` and the readers of scripts in other files are new code in it. Nothing to repair.
+- `lint warm` at +1.8%. The base alone moves between 57.4 and 58.1 million from one run to the next, this branch stood at 58.4 each time. Three more runs gave +0.5%, +0.5% and +1.8%, and the run with `GITHUB_ACTIONS=true` -0.7%. The change is +0.5%, the look for scripts in other files, and the rest is that jump of the base. deadcode-speed describes the same jump.
+- `watch` with `GITHUB_ACTIONS=true` at +1.1%. `watch` needs between 354 and 399 million for the same program, depending on how busy the machine is. Four more pairs gave +0.8%, +0.6%, +0.8% and +0.8%. It runs `lint` and `fmt`, which need 0.5% and 0.8% more.
 
 ## The other batches, merged on trial
 
