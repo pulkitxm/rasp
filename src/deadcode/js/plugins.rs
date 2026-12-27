@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 use serde_json::Value as Json;
 
+use super::super::glob::expression;
 use super::config::PluginSetting;
 
 const DATA: &str = include_str!("../../../data/knip-plugins.json");
@@ -18,8 +19,6 @@ pub(crate) struct Plugin {
     pub(crate) files: Vec<PathBuf>,
     #[serde(default)]
     enablers: Vec<String>,
-    #[serde(skip)]
-    enabling: Arc<[regex::Regex]>,
     #[serde(default)]
     custom: bool,
     #[serde(default)]
@@ -117,12 +116,6 @@ static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
     map.into_iter()
         .map(|(name, mut plugin)| {
             plugin.name = name;
-            plugin.enabling = plugin
-                .enablers
-                .iter()
-                .filter_map(|enabler| enabler.strip_prefix('/')?.strip_suffix('/'))
-                .filter_map(|body| regex::Regex::new(body).ok())
-                .collect();
             plugin
         })
         .collect()
@@ -139,12 +132,22 @@ pub(crate) fn is_known(name: &str) -> bool {
     PLUGINS.iter().any(|plugin| plugin.name == name)
 }
 
-fn enabled_by(plugin: &Plugin, deps: &BTreeSet<String>) -> bool {
-    plugin.enablers.iter().any(|name| deps.contains(name))
-        || plugin
-            .enabling
-            .iter()
-            .any(|regex| deps.iter().any(|name| regex.is_match(name)))
+fn enabled_by(enabler: &str, deps: &BTreeSet<String>) -> bool {
+    let Some(body) = enabler.strip_prefix('/').and_then(|e| e.strip_suffix('/')) else {
+        return deps.contains(enabler);
+    };
+    let plain = body.replace("\\/", "/");
+    let plain = plain.strip_suffix(".*").unwrap_or(&plain);
+    let (is_start, plain) = plain
+        .strip_prefix('^')
+        .map_or((false, plain), |plain| (true, plain));
+    if plain.contains(|c: char| c.is_ascii_punctuation() && !matches!(c, '@' | '/' | '-')) {
+        expression(body).is_some_and(|regex| deps.iter().any(|d| regex.is_match(d)))
+    } else if is_start {
+        deps.iter().any(|name| name.starts_with(plain))
+    } else {
+        deps.iter().any(|name| name.contains(plain))
+    }
 }
 
 fn custom_enabled(
@@ -220,7 +223,7 @@ pub(crate) fn enabled(
                 if plugin.custom {
                     custom_enabled(&plugin.name, ws_dir, root_dir, deps, is_root)
                 } else {
-                    enabled_by(plugin, deps)
+                    plugin.enablers.iter().any(|e| enabled_by(e, deps))
                         || (matches!(plugin.name.as_str(), "netlify" | "vercel")
                             && ["json", "toml"]
                                 .iter()
@@ -259,17 +262,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_enabler_reads_as_its_pattern() {
+        let names = [
+            "@babel/core",
+            "babel",
+            "babel-preset-env",
+            "@me/babel-preset",
+            "@nestjs/",
+            "@nestjs/core",
+            "@nestjsx/core",
+            "my-@nestjs/core",
+            "@playwright/experimental-ct-react",
+            "@playwright/test",
+            "@storybook/react",
+            "storybook",
+        ];
+        let known = PLUGINS.iter().flat_map(|plugin| &plugin.enablers);
+        let patterns: Vec<(&String, regex::Regex)> = known
+            .filter_map(|enabler| {
+                let body = enabler.strip_prefix('/')?.strip_suffix('/')?;
+                Some((enabler, regex::Regex::new(body).ok()?))
+            })
+            .collect();
+        assert!(patterns.len() > 10, "{patterns:?}");
+        for (enabler, regex) in patterns {
+            for name in names {
+                let deps = BTreeSet::from([name.to_owned()]);
+                let is_named = regex.is_match(name);
+                assert_eq!(enabled_by(enabler, &deps), is_named, "{enabler} {name}");
+            }
+        }
+        for (enabler, name, is_named) in [
+            ("/^a.c$/", "abc", true),
+            ("/^a.c$/", "abcd", false),
+            ("/a|b/", "b", true),
+            ("/(/", "(", false),
+        ] {
+            let deps = BTreeSet::from([name.to_owned()]);
+            assert_eq!(enabled_by(enabler, &deps), is_named, "{enabler} {name}");
+        }
+    }
+
+    #[test]
     fn plugins_share_the_expressions_that_enable_them() {
+        let known = PLUGINS.iter().flat_map(|plugin| &plugin.enablers);
+        let bodies = known.filter_map(|name| name.strip_prefix('/')?.strip_suffix('/'));
         let mut expressions = 0;
-        for plugin in PLUGINS.iter() {
-            let written = plugin
-                .enablers
-                .iter()
-                .filter(|name| name.starts_with('/') && name.ends_with('/'))
-                .count();
-            assert_eq!(plugin.enabling.len(), written, "{}", plugin.name);
-            assert!(Arc::ptr_eq(&plugin.enabling, &plugin.clone().enabling));
-            expressions += written;
+        for body in bodies {
+            let (first, second) = (expression(body), expression(body));
+            let texts = [&first, &second].map(|regex| regex.as_ref().map(regex::Regex::as_str));
+            assert_eq!(texts, [Some(body); 2]);
+            expressions += 1;
         }
         assert!(expressions > 0, "some plugins are enabled by an expression");
     }

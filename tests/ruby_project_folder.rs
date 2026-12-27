@@ -50,6 +50,7 @@ fn rasp_command(root: &Path, rubocop: &Path, args: &[&str], threads: &str) -> Co
         .args(args)
         .current_dir(root)
         .env("RASP_RUBOCOP", rubocop)
+        .env("RASP_RUNNING", "a task\n")
         .env("RAYON_NUM_THREADS", threads)
         .env("RASP_CACHE_DIR", root.parent().unwrap().join("cache"))
         .env("NO_COLOR", "1")

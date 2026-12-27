@@ -38,26 +38,21 @@ fn within(source: &str, range: Range) -> &str {
     source.get(range.0..range.1).unwrap_or("")
 }
 
-fn hide(out: &mut String, text: &str) {
-    for ch in text.chars() {
-        if ch == '\n' {
-            out.push(ch);
-        } else {
-            out.extend(std::iter::repeat_n(' ', ch.len_utf8()));
-        }
-    }
+fn hide(out: &mut Vec<u8>, text: &str) {
+    let blanks = text.bytes();
+    out.extend(blanks.map(|byte| if byte == b'\n' { byte } else { b' ' }));
 }
 
 pub(super) fn blank(source: &str, keep: &[Range]) -> String {
-    let mut out = String::with_capacity(source.len());
+    let mut out = Vec::with_capacity(source.len());
     let mut from = 0;
     for (start, end) in keep {
         hide(&mut out, within(source, (from, *start)));
-        out.push_str(within(source, (*start, *end)));
+        out.extend_from_slice(within(source, (*start, *end)).as_bytes());
         from = *end;
     }
     hide(&mut out, source.get(from..).unwrap_or(""));
-    out
+    String::from_utf8(out).unwrap_or_default()
 }
 
 fn apart(source: &str, keep: &[Range]) -> String {
@@ -460,6 +455,11 @@ pub(crate) fn is_too_deep(text: &str) -> bool {
         || is_chain_longer_than(LONGEST_CHAIN, text)
 }
 
+pub(super) fn chain_too_long(text: &str) -> Option<String> {
+    is_chain_longer_than(LONGEST_CHAIN, text)
+        .then(|| format!("nested more than {LONGEST_CHAIN} levels deep"))
+}
+
 pub(crate) fn with_room<T: Send>(text: &str, read: impl Fn() -> T + Sync) -> T {
     if needs_room(text) {
         crate::fmt::on_large_stack(&read).unwrap_or_else(|_| read())
@@ -681,8 +681,10 @@ impl Lists {
 fn holds_text(line: &str) -> bool {
     static TAG: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"</?[A-Za-z][\w.:-]*\s*/?>").ok());
-    let outside = TAG
-        .as_ref()
+    let outside = line
+        .contains('<')
+        .then(|| TAG.as_ref())
+        .flatten()
         .map_or(Cow::Borrowed(line), |tag| tag.replace_all(line, ""));
     !outside.trim().is_empty() && !outside.contains(['<', '>', '{', '}'])
 }

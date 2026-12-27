@@ -1910,6 +1910,6 @@ fn a_file_with_a_line_break_in_its_name_is_named_and_blames_no_other() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["diagnostics"], serde_json::json!([]), "{report}");
     let failed = report["failed"].to_string();
-    assert!(failed.contains(r"new\\x0Aline.c"), "{report}");
+    assert!(failed.contains("new\\\\x0Aline.c"), "{report}");
     assert_eq!(output.status.code(), Some(2), "{report}");
 }

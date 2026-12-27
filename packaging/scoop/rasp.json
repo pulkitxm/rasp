@@ -10,7 +10,9 @@
     }
   },
   "bin": "rasp.exe",
-  "checkver": "github",
+  "checkver": {
+    "github": "https://github.com/pulkitxm/rasp"
+  },
   "autoupdate": {
     "architecture": {
       "64bit": {
