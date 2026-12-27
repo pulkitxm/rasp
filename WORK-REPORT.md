@@ -59,7 +59,7 @@ The 40 names that main and train-75 hold and reviewed-74 does not were explained
 - `cargo test --locked -p rasp-java` after the five commits of `java-last-line`: all 20 test programs, no failure.
 - typos, `scripts/licenses.py --check`, `scripts/test_licenses.py`, `scripts/check-version.sh`, the 268 Python tests of `eval`, `test_test_parts.py`, `test_clippy_elsewhere.py`.
 - `git merge-tree` with main 4678f0d3a: no conflict.
-- The whole suite, `cargo nextest run --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --profile parts`, with CI=true, GITHUB_ACTIONS=true, the parity tools and the managed tools, 11,147 tests, as root, on the state before the last seven commits: it was still running when this was written; four failures so far, all named below.
+- The whole suite, `cargo nextest run --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --profile parts`, with CI=true, GITHUB_ACTIONS=true, the parity tools and the managed tools, 11,147 tests, as root, on the state before the last seven commits: 11,142 passed, 4 failed (named below), and `tflint runs_the_rules_that_each_preset_selects` of rasp-infra was stopped by hand after 191 s without a result, because the session had to end: CI has to show whether it passes.
 
 ### Failed at some time, and why
 
