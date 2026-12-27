@@ -208,6 +208,9 @@ These have no note:
 - Breaking changes in files that were not chosen are one note with the number of changes and the first place.
 - A file that git ignores now, or that a sparse checkout leaves out, is not a deleted file.
 - When the commit has no `.proto` files in the folder of the project, no change is reported, and a note says so. buf stops with an error.
+- A folder with older files is read with the folders and files that its links lead to. It cannot be the folder of the project itself.
+- The files of a `rasp.toml` in a folder of the project are compared with the configuration of buf that lies above that folder, as in lint.
+- When a file is gone because a dependency that is not downloaded brings it now, it is not a deleted file.
 - A folder outside of the current project, as in `rasp lint ../other`, is compared in its own git repository, with the `against` of its own `rasp.toml`.
 - A change or a deleted file is an error only when the file or a folder around it was chosen. `--staged`, `--changed` and `--affected` choose the files that git names as deleted.
 - To read the commit, git runs without a network connection and without the programs that a repository can name in its configuration, and does not read a bare repository inside another one. A clone that leaves out old files, such as one with `--filter`, fails with the command that gets them.
