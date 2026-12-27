@@ -355,6 +355,7 @@ impl<'i, 's> LayoutBuilder<'i, 's> {
         if found == token && self.next_token < self.input.tokens.len() {
             return true;
         }
+        let (token, found) = (start_of(token), start_of(found));
         self.fail(format!("expected `{token}` but found `{found}`"));
         false
     }
@@ -601,6 +602,15 @@ fn push_suppressing_spaces(event: Event, after_forced: bool, out: &mut Vec<Event
 pub fn index_of(tok: &Tok) -> i32 {
     tok.index
         .map_or(-1, |index| i32::try_from(index).unwrap_or(i32::MAX))
+}
+
+fn start_of(token: &str) -> String {
+    let line = token.lines().next().unwrap_or_default();
+    let mut shown: String = line.chars().filter(|c| !c.is_control()).take(40).collect();
+    if shown.len() < token.len() {
+        shown.push_str("...");
+    }
+    shown
 }
 
 fn to_i32(value: usize) -> i32 {
