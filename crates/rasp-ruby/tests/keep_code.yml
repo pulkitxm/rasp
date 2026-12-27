@@ -31,3 +31,23 @@ Style/ConditionalAssignment:
 
 Style/ClassMethodsDefinitions:
   Enabled: true
+
+RSpec/Dialect:
+  PreferredMethods:
+    context: describe
+
+RSpec/EmptyExampleGroup:
+  AutoCorrect: always
+
+Sorbet/EnforceSignatures:
+  Enabled: true
+
+Sorbet/ForbidTStruct:
+  Enabled: true
+
+Sorbet/ForbidTTypeAlias:
+  Enabled: true
+  AutocorrectToRBS: true
+
+Sorbet/BlockMethodDefinition:
+  Enabled: true

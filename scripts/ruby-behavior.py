@@ -142,7 +142,8 @@ t << "#{[1.50, 'a', :b]} #{%w[a b]} #{1..2}".to_s"""
 
 def options(text):
     entries = text.replace("\n", "|").split("|")
-    return [entry.replace("~", "|").replace("@@", "||") for entry in entries]
+    bars = [re.sub(r"(?<!=)~", "|", entry) for entry in entries]
+    return [entry.replace("@@", "||") for entry in bars]
 
 
 class Writer:

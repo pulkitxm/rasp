@@ -575,16 +575,8 @@ fn candidates(
                 && entry.file_type().is_some_and(|t| t.is_dir())
                 && (name == ".git" || name == ".rasp" || name == "node_modules"))
         });
-        let (entries, errors) = walk.found();
-        for error in errors {
-            let error = crate::skipped::of_our_walk(error);
-            let is_left_out = crate::workspaces::failed_at(&error)
-                .is_some_and(|place| exclude.is_match(crate::engine::relative(root, place)));
-            if !is_left_out {
-                crate::skipped::walk_error(&error);
-            }
-        }
-        for entry in entries {
+        let is_excluded = |place: &Path| exclude.is_match(crate::engine::relative(root, place));
+        for entry in crate::skipped::walked_but(&walk, is_excluded) {
             if entry.file_type().is_none_or(|t| t.is_dir()) {
                 continue;
             }

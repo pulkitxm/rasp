@@ -114,14 +114,26 @@ fn fitting(left: u64, most: usize, stacks: Stacks) -> Option<usize> {
     } else {
         BESIDE_THE_POOL
     };
-    let fit = |threads: &usize| {
+    let fit = |threads: usize| {
         let of_others = stacks.beside.saturating_mul(threads.saturating_add(beside));
-        let work = count(*threads).saturating_mul(FOR_THE_WORK_OF_A_THREAD);
+        let work = count(threads).saturating_mul(FOR_THE_WORK_OF_A_THREAD);
         let work = work.saturating_add(count(of_others));
         let work = work.saturating_add(FOR_EVERYTHING_ELSE);
-        fits(left, *threads, stacks.own, work)
+        fits(left, threads, stacks.own, work)
     };
-    (1..=most.max(1)).rev().find(fit)
+    let mut most_that_fit = None;
+    let mut threads = 1..=most.max(1);
+    while !threads.is_empty() {
+        let (least, most) = (*threads.start(), *threads.end());
+        let middle = least.midpoint(most);
+        if fit(middle) {
+            most_that_fit = Some(middle);
+            threads = middle.saturating_add(1)..=most;
+        } else {
+            threads = least..=middle - 1;
+        }
+    }
+    most_that_fit
 }
 
 pub fn has_space_to_read(path: &Path) -> io::Result<()> {
@@ -275,6 +287,10 @@ mod tests {
         assert_eq!(fit(297, large), Some(1));
         assert_eq!(fit(4096, large), Some(4));
         assert_eq!(fitting(u64::MAX - 1, 0, small), Some(1));
+        assert_eq!(fitting(4096 << 20, usize::MAX, small), Some(396));
+        for most in 1..9 {
+            assert_eq!(fitting(72 << 20, most, small), Some(most.min(3)));
+        }
     }
 
     #[test]

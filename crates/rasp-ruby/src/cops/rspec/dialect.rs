@@ -23,6 +23,10 @@ impl<'a> Cop<'a> for Dialect {
         };
         let message = format!("Prefer `{preferred}` over `{current}`.");
         cx.add(node, message, |fix| {
+            let is_a_name = !node.has_arguments() && node.block_node().is_none();
+            if cx.keeps_code() && is_a_name {
+                return;
+            }
             if let Some(selector) = node.loc_selector() {
                 fix.replace(selector, preferred);
             }

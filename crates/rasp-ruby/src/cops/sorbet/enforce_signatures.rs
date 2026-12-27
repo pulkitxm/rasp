@@ -42,6 +42,12 @@ fn is_replaceable_line(node: Node<'_>) -> bool {
     is_statement && target.range().begins_its_line()
 }
 
+fn is_before_condition(node: Node<'_>) -> bool {
+    let target = outermost_call(node);
+    let condition = target.parent().filter(|parent| parent.is(Kind::If));
+    condition.is_some_and(|condition| condition.begin_pos() == target.begin_pos())
+}
+
 fn first_and_last<'a>(signatures: &[Node<'a>]) -> Option<(Node<'a>, Node<'a>)> {
     Some((*signatures.first()?, *signatures.last()?))
 }
@@ -49,8 +55,9 @@ fn first_and_last<'a>(signatures: &[Node<'a>]) -> Option<(Node<'a>, Node<'a>)> {
 impl<'a> EnforceSignatures<'a> {
     fn suggest(&mut self, cx: &Cx<'a>, node: Node<'a>, message: &str, is_rbs: bool) {
         cx.add(node, message, |fix| {
-            if !is_replaceable_line(node) || (!is_rbs && !self.short_form.is_defined_for(cx, node))
-            {
+            let is_defined = is_rbs || self.short_form.is_defined_for(cx, node);
+            let is_misplaced = cx.keeps_code() && is_before_condition(node);
+            if !is_replaceable_line(node) || !is_defined || is_misplaced {
                 return;
             }
             if let Some(suggestion) = self.placeholders.suggestion(cx, node, is_rbs) {

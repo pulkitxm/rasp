@@ -251,23 +251,27 @@ fn trim(mut line: &[u8]) -> &[u8] {
     line
 }
 
-#[must_use]
-pub fn is_ignored(path: &Path) -> bool {
+pub fn is_ignored(path: &Path) -> Result<bool, String> {
     if !path.is_file() {
-        return false;
+        return Ok(false);
     }
     let Ok(absolute) = absolute_path(path) else {
-        return false;
+        return Ok(false);
     };
     let Some(directory) = absolute
         .ancestors()
         .skip(1)
         .find(|directory| rasp_write::is_there(&directory.join(".clang-format-ignore")))
     else {
-        return false;
+        return Ok(false);
     };
-    let Some(patterns) = rasp_write::own_file(&directory.join(".clang-format-ignore")) else {
-        return false;
+    let list = directory.join(".clang-format-ignore");
+    let Some(patterns) = rasp_write::own_file(&list) else {
+        return if rasp_write::is_there(&list) {
+            Err(format!("cannot read {}", list.display()))
+        } else {
+            Ok(false)
+        };
     };
     let directory = path_bytes(directory);
     let path_name = path_bytes(&absolute);
@@ -293,7 +297,7 @@ pub fn is_ignored(path: &Path) -> bool {
             ignored = !is_negated;
         }
     }
-    ignored
+    Ok(ignored)
 }
 
 #[cfg(test)]

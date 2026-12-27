@@ -29,6 +29,17 @@ const SCOPES: &[Kind] = &[
     Kind::Module,
     Kind::Sclass,
 ];
+const CLASS_BODIES: &[&str] = &[
+    "class_eval",
+    "class_exec",
+    "class_methods",
+    "context",
+    "describe",
+    "included",
+    "module_eval",
+    "module_exec",
+    "prepended",
+];
 const VARIABLES: &[Kind] = &[
     Kind::Arg,
     Kind::Blockarg,
@@ -62,6 +73,30 @@ fn is_forbidding(block: Node<'_>) -> bool {
         CLASS_METHODS.matches(block) && block.ancestor_of(&[Kind::Module]).is_some_and(is_concern)
     };
     !is_assigned && !is_concern_block()
+}
+
+fn is_class_body(block: Node<'_>) -> bool {
+    let Some(call) = block.send_node() else {
+        return false;
+    };
+    let is_new_class = |receiver: Node<'_>| {
+        let name = receiver.const_name();
+        let name = name.as_deref().unwrap_or_default();
+        match call.method_name() {
+            "new" => ["Class", "Module", "Struct"].contains(&name.trim_start_matches(':')),
+            "define" => name.trim_start_matches(':') == "Data",
+            _ => false,
+        }
+    };
+    call.is_method_in(CLASS_BODIES) || call.receiver().is_some_and(is_new_class)
+}
+
+fn defines_on_a_class(method: Node<'_>) -> bool {
+    let mut around = method.ancestors();
+    method.is(Kind::Defs)
+        || around
+            .find(|scope| scope.is_any_block())
+            .is_some_and(is_class_body)
 }
 
 fn collect_names<'a>(scope: Node<'a>, names: &mut HashSet<&'a str>) {
@@ -120,6 +155,7 @@ impl<'a> BlockMethodDefinition<'a> {
     fn is_movable(&mut self, cx: &Cx<'a>, method: Node<'a>) -> bool {
         let is_nested = method.ancestor_of(SCOPES).is_some_and(Node::is_any_def);
         !is_nested
+            && (defines_on_a_class(method) || !cx.keeps_code())
             && !method.is_endless()
             && !is_modifier_argument(method)
             && !method.each_node().any(is_bound_to_method)

@@ -288,6 +288,8 @@ fn with_limit(root: &Path, mebibytes: usize, args: &[&str]) -> Output {
         .arg((mebibytes << 10).to_string())
         .arg(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
         .env("RAYON_NUM_THREADS", "4")
         .env("RASP_NO_DAEMON", "1")
         .current_dir(root)
@@ -386,6 +388,8 @@ fn ruby_is_formatted_without_other_threads_when_rubocop_is_installed() {
     std::fs::set_permissions(&rubocop, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
         .env("RUST_MIN_STACK", LARGER_THAN_MEMORY)
         .env("PATH", programs.path())
         .current_dir(&root)

@@ -214,7 +214,7 @@ fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBu
         .dir
         .ancestors()
         .take_while(|dir| dir.starts_with(&loaded.root))
-        .flat_map(rasp_write::own_folder)
+        .flat_map(rasp_write::folder_if_allowed)
         .filter(|entry| entry.file_name().to_string_lossy().starts_with(".env"))
         .map(|entry| entry.path())
         .collect();
