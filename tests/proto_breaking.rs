@@ -835,3 +835,32 @@ fn deleted_files_of_a_module_that_cannot_be_compared_are_reported() {
     let count = run.found.iter().filter(|found| *found == gone).count();
     assert_eq!(count, 1, "{:?} {:?}", run.found, run.failed);
 }
+
+#[test]
+fn a_change_that_only_the_rules_of_another_module_forbid_is_reported() {
+    let project = committed(&[
+        ("rasp.toml", &against("HEAD")),
+        ("buf.work.yaml", "version: v1\ndirectories: [one, two]\n"),
+        ("one/buf.yaml", "version: v1\nbreaking:\n  use: [WIRE]\n"),
+        ("two/buf.yaml", "version: v1\nbreaking:\n  use: [FILE]\n"),
+        ("one/a/v1/user.proto", USERS),
+        (
+            "two/b/v1/q.proto",
+            "syntax = \"proto3\";\n\npackage b.v1;\n\nimport \"a/v1/user.proto\";\n\nmessage Q {\n  a.v1.User u = 1;\n}\n",
+        ),
+    ]);
+    let root = project.path();
+    let renamed = USERS.replace("string name", "string nick");
+    std::fs::write(root.join("one/a/v1/user.proto"), renamed).unwrap();
+    let run = compare(root, &["."]);
+    let want = [
+        "one/a/v1/user.proto:6 buf/FIELD_SAME_JSON_NAME",
+        "one/a/v1/user.proto:6 buf/FIELD_SAME_NAME",
+    ];
+    assert_eq!(run.found, want, "{:?} {}", run.failed, run.stderr);
+    std::fs::write(root.join("one/a/v1/user.proto"), SMALL_USERS).unwrap();
+    std::fs::write(root.join("one/buf.yaml"), "version: v1\n").unwrap();
+    let run = compare(root, &["."]);
+    let gone = format!("one/{AGE_IS_GONE}");
+    assert_eq!(run.found, [gone], "{:?} {}", run.failed, run.stderr);
+}
