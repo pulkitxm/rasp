@@ -60,6 +60,34 @@ Not finished: the checks below that are marked as open still run.
 | Tell the memory tests where the temporary folder is | b969f8c6e, in `level-71` already | `tests/whole_run_memory.rs` |
 | The reads of `src/ci/import`, `src/hooks/install.rs`, `src/tools/golang.rs` and `src/tools/rubocop/code.rs` that wait for a free file and name what cannot be read | in the merge c31b35771, **not** in `level-71` | see "Faults that the merges brought" |
 
+## Conflicts, and how both sides stay in force
+
+- `src/pipeline/step.rs`: `configs` lists every `rasp.toml` and `.raspignore` that a step follows (train-70) and goes through the walk that says when a folder is refused (level-71). It belongs to `files_beside` now, for steps with and without `inputs`, so these files are part of the key **and** are watched while the step runs. level-71 alone knew them only for a step with `inputs`, train-70 alone did not watch them.
+- `src/pipeline/cache.rs`: the walk of level-71, with the names in brackets of train-70 (`with_brackets`, `has_the_name`). The struct `Reads`, which decides what is watched, reads the same patterns, so a file such as `app/[id]/page.tsx` is watched as well.
+- `src/pipeline/mod.rs`: level-71. What train-70 changed there had moved to `step.rs`.
+- `src/audit/static_audit.rs`: the walk of level-71, and each folder that cannot be listed ends the audit with its name (train-70). A walk that the system refuses, for want of threads or open files, ends it too, also when the error names no place.
+- `src/schema/mod.rs`, `src/skipped.rs`: `walked_but` is new. It walks as `walked` does and leaves out the errors of places that the caller excludes, which is what train-70 wants for the files that `schema` leaves out.
+- `src/env/mod.rs`, `src/deadcode/mod.rs`, `src/deadcode/js/mod.rs`: the texts of train-70 (`style::visible`, the note about unread files, a template known by a whole word), in the walks and outputs of level-71.
+- `src/hooks/run.rs`: the second refusal of an unknown hook stays out, as in train-70; it could never run.
+- `src/rules.rs`: both sides had accepted the id `ktlint/`, each with its own constant. One is left.
+- `crates/rasp-write/src/workers.rs`: the number of threads that fit (level-71), and the large stacks only where four times their space is free (train-70).
+- `src/tools/shell.rs`, `tests/audit_fix.rs`, `tests/fmt_php.rs`, `tests/pipeline_around.rs`: both sides.
+- `site/src/pages/docs/pipelines.astro`: the text of train-70, which names `.raspignore` as well.
+- With `wip-land-65`: the join in `level-71` is kept in `src/cli.rs`, `src/ci/mod.rs`, `src/tools/rubocop.rs`, `src/workspaces`, `crates/rasp-oxc-linter/src/service/runtime.rs` and `tests/watch/main.rs`; both sides do the same there. `REPORT.md` is the file of `main`, byte for byte.
+
+## Where two sides disagreed
+
+- `src/workspaces` and the env files of a step: `wip-land-65` names a closed folder (`own_folder`), `level-71` passes over it (`folder_if_allowed`). `level-71` stays, because it is what `main` does: a package folder that is closed to the user stops no command.
+- `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it` is the only test name of all sides that is not here. land-65 made rasp format such a file after all, and its test is now `a_named_python_file_is_formatted_when_no_thread_can_look_for_it`, which asks for more.
+
+## Faults that the merges brought or showed, and their repair
+
+- `level-71` had lost what the merge commit c31b35771 of `wip-land-65` changed itself: reads in `src/ci/import` (6 files), `src/hooks/install.rs`, `src/tools/golang.rs` and `src/tools/rubocop/code.rs` that wait for a free file and name what cannot be read. All of it is in now (c5a973d6f). With it `rasp ci import` names a folder of workflows that it cannot list; without it the project looked as if it had no workflows. New test: `a_folder_of_workflows_that_cannot_be_listed_is_named` in `tests/ci_import.rs`.
+- From the same commit: an input of a task in a closed folder was passed over, so the task stayed cached whatever happened to that file; and an output folder that cannot be listed was kept as if it held nothing. Both are named now and nothing is kept. They had no test. New: `an_input_in_a_closed_folder_is_named_and_nothing_is_kept` and `an_output_folder_that_cannot_be_listed_is_named_and_nothing_is_kept` in `tests/pipeline_inputs.rs`.
+- `src/deadcode/js/named.rs` of train-70 read files with `std::fs::read`, which fails at once when no file is free; it uses `rasp_write::read` now, as every other place of level-71.
+- `tests/honest_options.rs` merged without a conflict and did not compile: git had written half a conflict into it. It is the file of train-70, which holds all that level-71 has.
+- `src/agents/mcp_server.rs` merged without a conflict and held one line twice.
+
 ## Checks
 
 Passed on 71e8ce068: `cargo check` and both clippy commands of ci.yml, `cargo fmt --all --check`, typos, the 1738 tests of the files with conflicts and their areas. The whole workspace, the build without the optional languages, clippy for Windows and macOS, the site, rasp on this repository and the instruction count still run.
