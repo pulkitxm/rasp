@@ -139,7 +139,15 @@ fn commit(top: &Path, reference: &str, repository: Repository) -> Result<String>
 
 pub(super) fn state(place: &Path, against: &str, repository: Repository) -> Result<String> {
     if !names_a_folder(against) {
-        return commit(&repository.top(place)?, against, repository);
+        let top = repository.top(place)?;
+        let mut state = commit(&top, against, repository)?;
+        let left_out = left_out(&top, "", repository)?;
+        let protos: BTreeSet<&String> = left_out.iter().filter(|path| is_proto(path)).collect();
+        for path in protos {
+            state.push('\n');
+            state.push_str(path);
+        }
+        return Ok(state);
     }
     let mut hasher = Sha256::new();
     for (path, file) in wanted_files(&place.join(against))? {
