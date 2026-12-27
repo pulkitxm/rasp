@@ -175,8 +175,7 @@ impl<'i> Output<'i> {
         } else {
             self.line_ends.push(self.text.len());
         }
-        self.ranges
-            .resize(self.line_ends.len().max(self.ranges.len()), EMPTY_RANGE);
+        self.ranges.resize(self.line_ends.len(), EMPTY_RANGE);
         let last = self.last_index();
         self.ranges.push((last, last + 1));
     }
