@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
 use scraper::{ElementRef, Html};
@@ -476,27 +476,52 @@ pub(crate) fn audit_dir(
     config: &StaticConfig,
 ) -> Result<(usize, Vec<Diagnostic>)> {
     let skip = excludes(config)?;
-    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(site)
+    let is_wanted = |path: &Path| {
+        path.strip_prefix(site)
+            .is_ok_and(|relative| !skip.is_match(relative))
+    };
+    let mut files = Vec::new();
+    for entry in ignore::WalkBuilder::new(site)
         .standard_filters(false)
         .hidden(false)
         .filter_entry(super::discover::is_served)
         .build()
-        .filter_map(std::result::Result::ok)
-        .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
-        .map(ignore::DirEntry::into_path)
-        .filter(|path| {
-            path.strip_prefix(site)
-                .is_ok_and(|relative| !skip.is_match(relative))
-        })
-        .filter(|path| path.is_file())
-        .collect();
+    {
+        match entry {
+            Ok(entry) => {
+                let is_folder = entry.file_type().is_none_or(|kind| kind.is_dir());
+                let path = entry.into_path();
+                if !is_folder && is_wanted(&path) && path.is_file() {
+                    files.push(path);
+                }
+            }
+            Err(error) => {
+                let place = crate::workspaces::failed_at(&error);
+                let place = place.map_or_default(Path::to_path_buf);
+                let error = error
+                    .into_io_error()
+                    .unwrap_or_else(|| std::io::Error::other("it cannot be listed"));
+                if is_wanted(&place) && !crate::skipped::was_removed(&place, &error) {
+                    return Err(error)
+                        .with_context(|| unread(&crate::engine::relative(display_root, &place)));
+                }
+            }
+        }
+    }
     files.sort();
     let found: Vec<Vec<Diagnostic>> = files
         .par_iter()
-        .map(|page| audit_file(site, mount, page, display_root, config))
+        .map(|page| {
+            audit_file(site, mount, page, display_root, config)
+                .with_context(|| unread(&crate::engine::relative(display_root, page)))
+        })
         .collect::<Result<_>>()?;
     let pages = files.iter().filter(|file| is_html(file)).count();
     Ok((pages, found.concat()))
+}
+
+fn unread(place: &str) -> String {
+    format!("cannot read {}", crate::style::visible(place))
 }
 
 fn is_html(path: &Path) -> bool {

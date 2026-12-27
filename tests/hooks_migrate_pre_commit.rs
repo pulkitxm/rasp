@@ -827,3 +827,109 @@ fn prettier_with_a_plugin_stays_with_pre_commit() {
         assert_eq!(run.starts_with("pre-commit run"), stays, "{text}");
     }
 }
+
+fn said(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr)
+}
+
+fn in_a_repository() -> (tempfile::TempDir, impl Fn(&[&str]) -> Output) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    let git = move |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {}", said(&output));
+        output
+    };
+    drop(git(&["init", "-q"]));
+    (dir, git)
+}
+
+fn rasp(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_CACHE_DIR", dir.join(".git/cache"))
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap()
+}
+
+const LARGE: usize = 3 << 20;
+
+#[test]
+fn the_check_for_large_files_stops_images_and_archives_after_the_move_too() {
+    let (commands, text) = migrated(&remote("id: check-added-large-files"));
+    let run = "rasp check --deny-warnings --rule max-file-size {files}";
+    assert_eq!(commands[0]["run"].as_str(), Some(run), "{text}");
+    for (name, byte) in [
+        ("a.png", 0),
+        ("a.zip", 0),
+        ("a.min.js", b' '),
+        ("package-lock.json", b' '),
+        ("a.scene", 0),
+        ("a.txt", b' '),
+    ] {
+        let (dir, git) = in_a_repository();
+        let config = remote("id: check-added-large-files");
+        std::fs::write(dir.path().join(".pre-commit-config.yaml"), config).unwrap();
+        let moved = rasp(dir.path(), &["hooks", "migrate"]);
+        assert!(moved.status.success(), "{}", said(&moved));
+        std::fs::write(dir.path().join(name), vec![byte; LARGE]).unwrap();
+        drop(git(&["add", "."]));
+        let output = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+        let told = said(&output);
+        assert_eq!(output.status.code(), Some(1), "{name}: {told}");
+        assert!(told.contains(name), "{name}: {told}");
+        assert!(told.contains("3145728 bytes, budget is 1048576"), "{told}");
+        std::fs::write(dir.path().join(name), vec![byte; 9]).unwrap();
+        drop(git(&["add", "."]));
+        let output = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+        assert_eq!(output.status.code(), Some(0), "{name}: {}", said(&output));
+    }
+}
+
+#[test]
+fn a_large_file_of_git_lfs_passes_the_check_for_large_files() {
+    let (dir, _) = in_a_repository();
+    let root = dir.path();
+    std::fs::write(
+        root.join(".gitattributes"),
+        "*.png filter=lfs -text\nb.txt filter=lfs\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    for name in ["sub/a.png", "b.txt", "c.zip"] {
+        std::fs::write(root.join(name), vec![0; LARGE]).unwrap();
+    }
+    let args = ["check", "--deny-warnings", "--rule", "max-file-size"];
+    let output = rasp(root, &[&args[..], &["sub/a.png", "b.txt"]].concat());
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let output = rasp(root, &args);
+    let told = said(&output);
+    assert_eq!(output.status.code(), Some(1), "{told}");
+    assert!(told.contains("c.zip") && !told.contains("a.png"), "{told}");
+}
+
+#[test]
+fn only_a_check_that_names_the_rule_measures_binary_files() {
+    let (dir, _) = in_a_repository();
+    std::fs::write(dir.path().join("a.png"), vec![0; LARGE]).unwrap();
+    let output = rasp(dir.path(), &["check", "--deny-warnings"]);
+    let told = said(&output);
+    assert_eq!(output.status.code(), Some(0), "{told}");
+    assert!(told.contains("Skipped 1 file: 1 binary"), "{told}");
+    let both = ["check", "--rule", "secrets", "--rule", "max-file-size"];
+    let told = said(&rasp(dir.path(), &both));
+    assert!(
+        told.contains("max-file-size") && told.contains("a.png"),
+        "{told}"
+    );
+    std::fs::write(dir.path().join("a.png"), [0; 9]).unwrap();
+    let told = said(&rasp(dir.path(), &both));
+    assert!(told.contains("Skipped 1 file: 1 binary"), "{told}");
+}

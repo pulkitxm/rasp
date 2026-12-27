@@ -472,7 +472,14 @@ fn text_that_a_linter_cannot_decode_is_counted() {
         ran.skipped(),
         [("a.md", "not UTF-8 text"), ("b.swift", "not UTF-8 text")]
     );
-    assert_eq!(ran.code, Some(0), "{}", ran.text);
+    assert_eq!(
+        ran.failed(),
+        [
+            "cannot check a.md: it is not UTF-8 text",
+            "cannot check b.swift: it is not UTF-8 text"
+        ]
+    );
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
 }
 
 #[cfg(feature = "sql")]

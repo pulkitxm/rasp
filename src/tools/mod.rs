@@ -834,12 +834,28 @@ fn named(config: &Config, key: &str) -> bool {
 impl Found {
     fn is_unparsed(&self) -> bool {
         match self.rule.as_str() {
-            "hadolint/DL1000" => true,
+            "hadolint/DL1000"
+            | "buf/COMPILE"
+            | "ktlint/"
+            | "mago/parse"
+            | "rubocop/Lint/Syntax"
+            | "shellcheck/SC1072"
+            | "shellcheck/SC1073"
+            | "swiftlint/syntax_error"
+            | "tflint/error"
+            | golang::COMPILE => true,
             "actionlint/syntax-check" => self.message.starts_with("could not parse as YAML: "),
             _ => false,
         }
     }
+
+    fn place(&self) -> Place {
+        let path = self.path.clone();
+        (self.rule.clone(), path, self.line, self.column)
+    }
 }
+
+pub(crate) type Place = (String, String, usize, usize);
 
 fn reported_rule(config: &Config, rule: String) -> String {
     let Some((family, names)) = rule
@@ -908,6 +924,7 @@ struct Collected {
     skipped: Vec<Skipped>,
     unlinted: BTreeSet<String>,
     behind: Vec<(Linter, Behind)>,
+    stopped: BTreeSet<Place>,
 }
 
 impl Collected {
@@ -1162,6 +1179,7 @@ impl Collected {
         self.found.extend(linted.found);
         self.skipped.extend(linted.skipped);
         self.unlinted.extend(linted.unlinted);
+        self.stopped.extend(linted.stopped);
         self.behind
             .extend(linted.behind.into_iter().map(|behind| (linter, behind)));
         self.unlinted.extend(
@@ -1327,7 +1345,10 @@ fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     };
     let reason = match is_text {
         Ok(true) => return None,
-        Ok(false) => "not UTF-8 text",
+        Ok(false) => {
+            crate::skipped::unchecked(file, &"it is not UTF-8 text");
+            "not UTF-8 text"
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             "removed while rasp was running"
         }
@@ -1958,11 +1979,16 @@ impl ShownLines {
     }
 }
 
-fn to_diagnostics(plans: &Plans<'_>, root: &Path, found: Vec<Found>) -> Result<Vec<Diagnostic>> {
+fn to_diagnostics(
+    plans: &Plans<'_>,
+    root: &Path,
+    found: Vec<Found>,
+    stopped: &BTreeSet<Place>,
+) -> Result<Vec<Diagnostic>> {
     let mut diagnostics = Vec::with_capacity(found.len());
     let mut shown = ShownLines::default();
     for mut item in found {
-        let is_unparsed = item.is_unparsed();
+        let is_unparsed = item.is_unparsed() || stopped.contains(&item.place());
         let (rule, severity) = plans.settle(item.rule, &item.path, item.severity)?;
         item.rule = rule;
         let severity = if is_unparsed { item.severity } else { severity };
@@ -2062,6 +2088,7 @@ pub(crate) fn lint(
         mut skipped,
         mut unlinted,
         behind,
+        stopped,
     } = collected;
     failures.extend(behind_hidden(&plans, behind)?);
     add_unfixed(unfixed, &mut failures);
@@ -2073,7 +2100,7 @@ pub(crate) fn lint(
         placed.plan.set_level(rule, &placed.rel)
     });
     crate::lsp::details::notes(&unchecked);
-    outcome.diagnostics = to_diagnostics(&plans, root, found)?;
+    outcome.diagnostics = to_diagnostics(&plans, root, found, &stopped)?;
     skipped.extend(lintable.turned_off);
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);
@@ -2441,7 +2468,8 @@ mod tests {
                 fixes: Vec::new(),
             })
             .collect();
-        let diagnostics = to_diagnostics(&Plans::new(&root, &tree), &root, found).unwrap();
+        let diagnostics =
+            to_diagnostics(&Plans::new(&root, &tree), &root, found, &BTreeSet::new()).unwrap();
         assert_eq!((diagnostics.len(), diagnostics.capacity()), (files, files));
         for told in &diagnostics {
             let number = told.path.trim_end_matches(".md");

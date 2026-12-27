@@ -206,7 +206,7 @@ pub(crate) fn take_away(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
     rasp_write::remove(path, read)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Seen {
     Text(u64),
     Link(PathBuf),

@@ -239,10 +239,11 @@ fn takes_many_values<'a>(call: &CallExpression<'a>, ctx: &LintContext<'a>) -> bo
     else {
         return false;
     };
-    matches!(
-        declarator.init.as_ref().map(Expression::get_inner_expression),
-        Some(Expression::ArrayExpression(_))
-    )
+    declarator.id.is_binding_identifier()
+        && matches!(
+            declarator.init.as_ref().map(Expression::get_inner_expression),
+            Some(Expression::ArrayExpression(_))
+        )
 }
 
 /// Whether the last token before the closing `)` of `call` is a `,`, skipping comments,
@@ -609,6 +610,10 @@ mod tests {
             ),
             ("a.b.push(1); a.b.push(2);", "a.b.push(1); a.b.push(2);"),
             ("router.push(1); router.push(2);", "router.push(1); router.push(2);"),
+            (
+                "const [foo] = [router]; foo.push(1); foo.push(2);",
+                "const [foo] = [router]; foo.push(1); foo.push(2);",
+            ),
             ("this.arr.push(1); this.arr.push(2);", "this.arr.push(1); this.arr.push(2);"),
             // Three calls: first fix merges calls 1+2; the third call is left for the next pass.
             (

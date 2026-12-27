@@ -58,6 +58,10 @@ impl<'de> Visitor<'de> for ReadsAsPsych {
         Ok(Psych(Yaml::Null))
     }
 
+    fn visit_none<E>(self) -> Result<Psych, E> {
+        Ok(Psych(Yaml::Null))
+    }
+
     fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Psych, A::Error> {
         let mut all = Vec::new();
         while let Some(Psych(item)) = items.next_element()? {

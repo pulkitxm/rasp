@@ -166,19 +166,42 @@ fn html_in_js_template(
     }
 }
 
-/// Whether the file imports `htm`, whose templates make properties of React or Preact, where `autoFocus` is not `autofocus`.
+/// Whether the file loads `htm`, whose templates make properties of React or Preact, where `autoFocus` is not `autofocus`.
 fn imports_htm(template: &AstNode<'_, '_, TemplateLiteral<'_>>) -> bool {
     template.ancestors().any(|ancestor| {
         let AstNodes::Program(program) = ancestor else { return false };
         program.body.iter().any(|statement| match statement {
-            Statement::ImportDeclaration(import) => import
-                .source
-                .value
-                .as_str()
-                .is_some_and(|source| source.split(['/', '@', '?']).any(|part| part == "htm")),
+            Statement::ImportDeclaration(import) => is_htm(&import.source),
+            Statement::VariableDeclaration(declaration) => {
+                let mut values = declaration.declarations.iter().filter_map(|it| it.init.as_ref());
+                values.any(loads_htm)
+            }
             _ => false,
         })
     })
+}
+
+fn loads_htm(value: &Expression<'_>) -> bool {
+    match value.get_inner_expression() {
+        Expression::CallExpression(call) => {
+            if call.callee.is_specific_id("require") {
+                let name = call.arguments.first();
+                return matches!(name, Some(Argument::StringLiteral(name)) if is_htm(name));
+            }
+            loads_htm(&call.callee)
+        }
+        Expression::StaticMemberExpression(member) => loads_htm(&member.object),
+        Expression::AwaitExpression(awaited) => loads_htm(&awaited.argument),
+        Expression::ImportExpression(import) => {
+            matches!(&import.source, Expression::StringLiteral(name) if is_htm(name))
+        }
+        _ => false,
+    }
+}
+
+fn is_htm(name: &StringLiteral<'_>) -> bool {
+    let name = name.value.as_str();
+    name.is_some_and(|name| name.split(['/', '@', '?']).any(|part| part == "htm"))
 }
 
 // ---
