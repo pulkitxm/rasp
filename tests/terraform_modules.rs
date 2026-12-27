@@ -66,6 +66,28 @@ fn module_calls_are_checked_by_rules_of_rasp() {
 }
 
 #[test]
+fn the_names_of_the_terraform_tools_turn_off_what_the_page_says() {
+    let own = "main.tf:6 terraform/unknown-argument";
+    let ported = "extra.tf:1 tflint/terraform_unused_declarations";
+    for (rules, wanted) in [
+        ("", &[ported, own][..]),
+        ("terraform = \"off\"\n", &[ported]),
+        ("tflint = \"off\"\n", &[]),
+        ("tflint = \"off\"\nterraform = \"error\"\n", &[own]),
+    ] {
+        let config = format!("[rules]\n{rules}");
+        let project = project(&[
+            ("main.tf", CALL),
+            ("extra.tf", "variable \"lost\" {\n  type = string\n}\n"),
+            ("modules/net/main.tf", NET),
+            ("rasp.toml", &config),
+        ]);
+        let run = lint(project.path(), &["."]);
+        assert_eq!(run.found, wanted, "{rules}: {}", run.stderr);
+    }
+}
+
+#[test]
 fn rules_of_rasp_for_terraform_can_be_silenced() {
     let above = CALL.replace(
         "  names",
