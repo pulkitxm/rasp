@@ -485,9 +485,6 @@ fn conditional_imports(text: &str) -> BTreeSet<(String, String)> {
 }
 
 fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &str) -> bool {
-    let Some(token) = reason_token(reason) else {
-        return false;
-    };
     let after = conditional_imports(after);
     reason_token(reason).is_some_and(|token| {
         conditional_imports(before)

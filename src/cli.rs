@@ -3703,6 +3703,23 @@ fn codes_of_unreadable(prepared: &Prepared, flags: &WebFlags, stdin: bool) -> Re
     Ok(vec![2])
 }
 
+fn forget_unreached(prepared: &mut Prepared) {
+    let Prepared {
+        ruff_args,
+        overrides,
+        unreadable,
+        ..
+    } = prepared;
+    unreadable.retain(|config| python::is_reached(config, ruff_args, overrides));
+}
+
+fn needs_one_file(paths: &[PathBuf]) -> Result<()> {
+    if matches!(paths, [only] if only.is_file()) {
+        return Ok(());
+    }
+    bail!("a range needs exactly one file or --stdin-filepath");
+}
+
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     crash::may_restart(true);
     let command = raw.clone();
@@ -3719,19 +3736,12 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let stdin = flags.stdin_filepath.is_some() || prepared.reads_stdin();
     if !stdin {
         stay_here(&mut prepared)?;
+        forget_unreached(&mut prepared);
     }
-    let Prepared {
-        ruff_args,
-        overrides,
-        unreadable,
-        ..
-    } = &mut prepared;
-    unreadable.retain(|config| stdin || python::is_reached(config, ruff_args, overrides));
     let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
-    let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
-    if range.is_some() && !stdin && !single_file {
-        bail!("a range needs exactly one file or --stdin-filepath");
+    if range.is_some() && !stdin {
+        needs_one_file(&prepared.paths)?;
     }
     drop(fmt::ignore_files(&prepared.root, &flags.ignore_path)?);
     crash::name_every_file(flags.level() < LogLevel::Error);
