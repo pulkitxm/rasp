@@ -1009,13 +1009,18 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         _ => home.config.check.strict,
     };
     let strict = strict::requested(args.strict, configured);
-    let unchecked = strict::conclude(&outcome.skipped, Gate::of(strict, false), args.quiet)?;
+    let gate = Gate::of(strict, false);
+    let has_findings = outcome.count(Severity::Error) > 0
+        || (args.deny_warnings && outcome.count(Severity::Warn) > 0);
+    let has_failed = has_findings || !outcome.failed.is_empty();
+    let unchecked = strict::conclude_after(&outcome.skipped, gate, args.quiet, has_failed)?;
+    if !args.quiet {
+        strict::name_left_out(outcome.skipped.iter(), &scope.root, &request.paths)?;
+    }
     if unchecked || !outcome.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
-    let failed = outcome.count(Severity::Error) > 0
-        || (args.deny_warnings && outcome.count(Severity::Warn) > 0);
-    Ok(if failed {
+    Ok(if has_findings {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -1162,11 +1167,17 @@ impl Setup {
         skipped.dedup_by(|left, right| left.path == right.path);
     }
 
-    fn refuses(&self, skipped: &[Skipped]) -> Result<bool> {
+    fn refuses(&self, skipped: &[Skipped], has_failed: bool) -> Result<bool> {
         let strict = strict::requested(self.extras.strict, self.home.config.lint.strict);
         let gate = Gate::of(strict, false);
         let quiet = self.extras.rest.iter().any(|arg| is_quiet(arg));
-        strict::conclude(skipped, gate, quiet)
+        if !quiet {
+            let is_untold =
+                |file: &&Skipped| !file.was_named && !file.reason.starts_with("left out by ");
+            let untold = skipped.iter().filter(is_untold);
+            strict::name_left_out(untold, &self.root, &named(&self.extras.rest, &self.cwd))?;
+        }
+        strict::conclude_after(skipped, gate, quiet, has_failed)
     }
 
     fn forgiven(&self, code: u8) -> u8 {
@@ -1585,7 +1596,7 @@ fn refuse_missing(given: &[PathBuf], cwd: &Path, left_to_oxlint: bool) -> Result
     Ok(())
 }
 
-fn refuse_special(paths: &[PathBuf]) -> Result<()> {
+pub(crate) fn refuse_special(paths: &[PathBuf]) -> Result<()> {
     for path in paths {
         if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file() && !meta.is_dir())
             && !engine::is_stream(path)
@@ -2552,7 +2563,8 @@ fn show_lint(
         _ => output::render(&mut out, format, &outcome, &root)?,
     }
     out.flush()?;
-    let code = if setup.refuses(&outcome.skipped)? {
+    let has_failed = code != 0 || !outcome.failed.is_empty();
+    let code = if setup.refuses(&outcome.skipped, has_failed)? {
         2
     } else {
         code
@@ -2655,7 +2667,8 @@ fn lint_to_file(
             Style::stdout(),
         )?;
     }
-    let code = if setup.refuses(&outcome.skipped)? {
+    let has_failed = code != 0 || !outcome.failed.is_empty();
+    let code = if setup.refuses(&outcome.skipped, has_failed)? {
         2
     } else {
         code
@@ -2711,7 +2724,7 @@ fn external_into(
     out: &mut dyn Write,
 ) -> Result<(u8, Option<String>)> {
     let Some(mut external) = run_external(setup, files)? else {
-        let fails = setup.refuses(&crate::skipped::reported(&setup.root))?;
+        let fails = setup.refuses(&crate::skipped::reported(&setup.root), false)?;
         return Ok((if fails { 2 } else { 0 }, None));
     };
     let unread = add_unread(&mut external.outcome.failed, 0)?;
@@ -2726,7 +2739,8 @@ fn external_into(
         && matches!(format, Format::Pretty | Format::Compact | Format::Github))
     .then(|| engine::describe(&outcome.failed));
     let code = external.settle(setup)?;
-    let strict = if setup.refuses(&external.outcome.skipped)? {
+    let has_failed = code != 0 || !outcome.failed.is_empty();
+    let strict = if setup.refuses(&outcome.skipped, has_failed)? {
         2
     } else {
         0
@@ -3023,7 +3037,7 @@ fn show_only_skipped(setup: &Setup, skipped: Vec<Skipped>) -> Result<ExitCode> {
         &outcome,
         &setup.root.to_string_lossy(),
     )?;
-    let fails = setup.refuses(&outcome.skipped)?;
+    let fails = setup.refuses(&outcome.skipped, false)?;
     Ok(ExitCode::from(if fails { 2 } else { 0 }))
 }
 
@@ -4090,7 +4104,8 @@ fn web_code(
 fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Result<bool> {
     let strict = strict::requested(flags.strict, prepared.home.config.fmt.strict);
     let gate = Gate::of(strict, flags.dry());
-    strict::conclude(&report.skipped, gate, flags.level() < LogLevel::Error)
+    let is_told = gate == Gate::Open || flags.level() < LogLevel::Error;
+    strict::conclude(&report.skipped, gate, is_told)
 }
 
 fn native_report(
@@ -4232,7 +4247,8 @@ fn format_stdin(
                 fmt::left_unformatted(&path.display().to_string(), reason)
             )?;
         }
-        let fails = strict::conclude(&[Skipped::new(&rel, reason)], gate, quiet)?;
+        let is_told = quiet || gate == Gate::Open;
+        let fails = strict::conclude(&[Skipped::new(&rel, reason)], gate, is_told)?;
         return Ok(if fails { 2 } else { 0 });
     }
     let text = String::from_utf8(bytes)?;

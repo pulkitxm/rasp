@@ -428,6 +428,7 @@ fn a_long_script_is_weighed_in_pieces_like_a_whole() {
     }
 }
 
+#[cfg(feature = "js")]
 #[test]
 fn a_script_is_never_deeper_than_its_estimate() {
     const TOKENS: [&str; 71] = [

@@ -634,7 +634,7 @@ fn candidates(root: &Path, paths: &[PathBuf], include_unknown: &GlobSet) -> Vec<
                 && (name == ".git" || name == ".rasp" || name == "node_modules"))
         });
         for entry in crate::skipped::walked(&walk) {
-            if entry.file_type().is_none_or(|t| t.is_dir()) {
+            if entry.file_type().is_none_or(|t| t.is_dir()) || crate::engine::is_special(&entry) {
                 continue;
             }
             let path = entry.into_path();
@@ -700,6 +700,7 @@ fn shapes(config: &SchemaConfig) -> Result<Vec<Value>> {
 pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let cwd = crate::canonical::working_folder()?;
+    crate::cli::refuse_special(&args.paths)?;
     let (settings, root) = crate::config::schema_settings(&cwd, args.config.as_deref())?;
     let root = root.canonicalize().unwrap_or(root);
     let (config, problem) = match settings {

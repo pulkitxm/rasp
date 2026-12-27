@@ -306,6 +306,7 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
     let files: Vec<PathBuf> = crate::skipped::walked(&walk)
         .into_iter()
         .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
+        .filter(|e| !crate::engine::is_special(e))
         .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|p| {
             p.extension()

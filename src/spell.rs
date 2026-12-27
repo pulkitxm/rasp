@@ -862,7 +862,9 @@ mod checker {
     ) -> (Option<&'static str>, Option<Source>) {
         let is_odd = is_odd_utf16(&bytes);
         let source = decode(bytes, resolved.explicit, &resolved.policy);
-        let reason = if crate::fmt::Kind::detect(rel).is_some() {
+        let is_source = crate::fmt::Kind::detect(rel).is_some()
+            || crate::lang::Lang::detect(rel) != crate::lang::Lang::Text;
+        let reason = if is_source {
             "contains a NUL byte"
         } else {
             "binary"

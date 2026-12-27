@@ -12,7 +12,7 @@ const SHORT_CHAIN: usize = 3000;
 #[cfg(feature = "js")]
 pub(crate) const MOST_NESTED: usize = 20_000;
 #[cfg(feature = "js")]
-const MOST_AROUND_A_CHAIN: usize = 50;
+const WEIGHT_OF_A_CALL: usize = 2;
 #[cfg(feature = "js")]
 const LONG_STRETCH: usize = 50_000;
 
@@ -120,7 +120,7 @@ pub(crate) fn is_chain_longer_than(most: usize, text: &str) -> bool {
 pub(crate) fn is_script_too_deep(path: &std::path::Path, text: &str) -> bool {
     let extension = super::extension(&path.to_string_lossy());
     let is_plain = ["vue", "svelte", "astro", "ts", "mts", "cts"].contains(&extension.as_str());
-    is_script_deeper_than(MOST_NESTED + MOST_AROUND_A_CHAIN, text, !is_plain)
+    is_script_deeper_than(MOST_NESTED + WEIGHT_OF_A_CALL, text, !is_plain)
 }
 
 #[cfg(feature = "js")]

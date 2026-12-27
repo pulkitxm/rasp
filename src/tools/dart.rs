@@ -708,7 +708,21 @@ fn analyzed(output: &Output) -> Result<String> {
         };
         bail!("dart analyze failed: {}{hint}", super::reason(output));
     }
+    let is_told = |line: &str| fields(line).len() == 8;
+    let printed = String::from_utf8_lossy(&output.stdout);
+    let mut lines = printed.lines().filter(|line| !line.trim().is_empty());
+    if lines.any(|line| starts_a_finding(line) && !is_told(line))
+        || !printed.trim().is_empty() && !printed.lines().any(is_told)
+    {
+        bail!("dart analyze failed: its report cannot be read");
+    }
     Ok(text)
+}
+
+fn starts_a_finding(line: &str) -> bool {
+    ["ERROR|", "WARNING|", "INFO|"]
+        .iter()
+        .any(|level| line.starts_with(level))
 }
 
 fn not_text(root: &Path, rel: &str) -> Option<super::FileFailure> {

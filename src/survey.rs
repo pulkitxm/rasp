@@ -235,6 +235,7 @@ struct Visitor<'a> {
 impl walking::ParallelVisitor for Visitor<'_> {
     fn visit(&mut self, entry: Result<DirEntry, walking::Error>) -> WalkState {
         match entry {
+            Ok(entry) if engine::is_special(&entry) => {}
             Ok(entry) => {
                 let kind = entry.file_type();
                 if let Some(trail) = &mut self.walked.trail {

@@ -15,6 +15,7 @@ use super::{Corrected, Crashed, Fixed, Found, Ran, run_tool};
 use crate::diagnostic::Severity;
 use crate::fmt::LeftAlone;
 use crate::lang::Lang;
+use crate::skipped::Skipped;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -292,13 +293,14 @@ fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
 
 fn run_mago(
     mut args: Vec<String>,
+    settings: &[(&str, &Path)],
     names: &[String],
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
     args.extend(names.iter().map(|name| super::argument(name)));
     if dir.to_str().is_some() {
-        return run_tool(&MAGO, &args, None, Some(dir), limits);
+        return super::run_tool_with(&MAGO, &args, settings, None, Some(dir), limits);
     }
     let copy = crate::child::private_temp_folder()?;
     let copied = std::fs::canonicalize(copy.path())?;
@@ -315,7 +317,7 @@ fn run_mago(
             _ = std::fs::copy(source, target)?;
         }
     }
-    let mut output = run_tool(&MAGO, &args, None, Some(&copied), limits)?;
+    let mut output = super::run_tool_with(&MAGO, &args, settings, None, Some(&copied), limits)?;
     output.stdout = String::from_utf8_lossy(&output.stdout)
         .replace(&format!("{}/", copied.display()), "")
         .into_bytes();
@@ -378,7 +380,7 @@ fn fix_files(
         })
         .collect();
     let limits = crate::child::Limits::per_file(files.len());
-    let output = run_mago(args, &names, dir, limits)?;
+    let output = run_mago(args, &[], &names, dir, limits)?;
     if output.status.success() && output.stdout.trim_ascii().is_empty() {
         return Ok(());
     }
@@ -621,9 +623,20 @@ fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
         .collect();
     let version = version_args(&std::path::absolute(dir)?, None);
     let chunks = batches::within_args(names, MOST_LINTED);
+    let left_out = std::sync::Mutex::new(Vec::new());
     let mut linted = super::lint_chunks(MAGO.name, 1, chunks, |names| {
-        check(root, dir, &version, names)
+        let found = check(root, dir, &version, names)?;
+        if found.is_none()
+            && let Ok(mut left_out) = left_out.lock()
+        {
+            left_out.extend(names.iter().map(|name| {
+                let path = crate::engine::relative(root, &dir.join(name));
+                Skipped::by_design(&path, "left out by mago.toml")
+            }));
+        }
+        Ok(found.unwrap_or_default())
     })?;
+    linted.skipped = left_out.into_inner().unwrap_or_default();
     let paths = linted.failed.iter_mut().map(|failed| &mut failed.path);
     for path in paths.chain(&mut linted.unlinted) {
         *path = crate::engine::relative(root, &dir.join(&*path));
@@ -631,16 +644,25 @@ fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {
+const NOTHING_TO_LINT: &str = "No files found to lint";
+
+fn check(
+    root: &Path,
+    dir: &Path,
+    version: &[String],
+    names: &[String],
+) -> Result<Option<Vec<Found>>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
     let limits = crate::child::Limits::per_batch(names.len());
-    let output = run_mago(args, names, dir, limits)?;
+    let settings = [("MAGO_LOG", Path::new("info"))];
+    let output = run_mago(args, &settings, names, dir, limits)?;
     if output.status.code().is_none() {
         return Err(Crashed(super::reason(&output)).into());
     }
-    if output.status.success() && output.stdout.trim_ascii().is_empty() {
-        return Ok(Vec::new());
+    let is_silent = output.status.success() && output.stdout.trim_ascii().is_empty();
+    if is_silent && String::from_utf8_lossy(&output.stderr).contains(NOTHING_TO_LINT) {
+        return Ok(None);
     }
     let report: Report = super::report("mago lint", &output)?;
     let mut found = Vec::new();
@@ -679,7 +701,7 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             fixes: Vec::new(),
         });
     }
-    Ok(found)
+    Ok(Some(found))
 }
 
 #[cfg(test)]
