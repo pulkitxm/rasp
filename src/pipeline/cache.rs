@@ -552,18 +552,14 @@ pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> 
         files.sort();
         files.dedup_by(|left, right| left.0 == right.0);
     }
-    let choosers = files
-        .iter()
-        .filter(|(relative, path)| {
-            !include.matches(relative) && crate::tools::may_choose_sql_dialect(path)
-        })
-        .map(|(_, path)| (path.clone(), look(path)))
-        .collect();
-    let files: Vec<(String, PathBuf)> = files
-        .into_iter()
-        .filter(|(relative, _)| include.matches(relative))
-        .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
-        .collect();
+    let mut choosers = Vec::new();
+    files.retain(|(relative, path)| {
+        let is_input = include.matches(relative);
+        if !is_input && crate::tools::may_choose_sql_dialect(path) {
+            choosers.push((path.clone(), look(path)));
+        }
+        is_input && (outputs.is_empty() || !produced.matches(relative))
+    });
     let looked = |(_, path): &(String, PathBuf)| look(path);
     let looks = if rasp_write::has_workers() {
         files.par_iter().map(looked).collect()
