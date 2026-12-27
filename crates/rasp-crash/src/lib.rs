@@ -484,10 +484,16 @@ mod planned {
             .collect()
     });
 
+    fn with_slashes(path: &str) -> String {
+        path.replace(std::path::MAIN_SEPARATOR, "/")
+    }
+
     pub(crate) fn crash(engine: &str, path: &Path) {
-        let planned = PLAN.iter().any(|(wanted, end)| {
-            wanted == engine && path.to_string_lossy().ends_with(end.as_str())
-        });
+        let path = with_slashes(&path.to_string_lossy());
+        let is_planned = |(wanted, end): &(String, String)| {
+            wanted == engine && path.ends_with(&with_slashes(end))
+        };
+        let planned = PLAN.iter().any(is_planned);
         assert!(!planned, "a planned crash\nwith a second line");
     }
 }
