@@ -5,9 +5,10 @@
 The finish line is reached for the commands, engines and reasons in the table at the end, with the limits listed under "What the table does not show".
 
 - `tests/never_falsely_clean.rs` goes through 12 commands (the 11 of the task; `audit web` has one row for the static part and one for the browser part), 277 rows of language and engine, and 27 reasons: 7479 cells. 4130 are tested, 3349 are marked as impossible with a reason.
-- On `origin/main` (`ca7944cbe`) 531 trials in 323 cells were wrong: exit code 0 without the name of the file or the tool, or no end at all (46 trials). One of the 323 was a mistake of the test itself (it did not accept "RuboCop" for "rubocop"), so 322 were faults. Now none is wrong.
-- 17 faults are repaired, one commit each, each with a small test. All 17 small tests fail on `origin/main` and pass on this branch.
-- The whole table takes 56 to 58 seconds alone on 4 cores. The limit was 60, so there is little room left.
+- On `origin/main` as it was at `ca7944cbe`, 531 trials in 323 cells were wrong: exit code 0 without the name of the file or the tool, or no end at all (46 trials). One of the 323 was a mistake of the test itself (it did not accept "RuboCop" for "rubocop"), so 322 were faults. Now none is wrong.
+- 17 faults are repaired, one commit each, each with a small test. All 17 small tests fail on `origin/main` (`6d9502287`) and pass on this branch.
+- The whole table takes 40 to 59 seconds alone on 4 cores. The limit was 60, so there is little room left.
+- `origin/main` moved to `6d9502287` at the end. It is merged, without conflicts, and all tests ran again on the result.
 
 ## Faults and fixes, in the order of the commits
 
@@ -36,7 +37,7 @@ The finish line is reached for the commands, engines and reasons in the table at
 - An exit code other than 0 counts as "not clean", even when the message is poor. That is the finish line of the task.
 - A formatter that changed the file has told of it.
 - `lint` stays silent about the name of a file that the project's own RuboCop config leaves out. `ruby_unfollowed.rs` asks for that, and the summary names RuboCop.
-- The first commit brings the helpers of the test file, and the last one uses all of them. `cargo clippy -D warnings` is clean on the whole branch; the commits between were not built one by one and have unused helpers.
+- The first commit brings the helpers of the test file, and a later one uses all of them. `cargo clippy -D warnings` is clean on the whole branch; the commits between were not built one by one and have unused helpers.
 - `audit web` needs Node.js and Chrome. The test uses `RASP_LIGHTHOUSE` with a stand-in, as `tests/audit.rs` does.
 - `google-java-format`, `clang-tidy` and `dart analyze` print nothing when all is well. No output with exit code 0 can not be told from a good run, so "prints nothing" is not tried for these three. Garbage and half a result are tried.
 
@@ -62,7 +63,7 @@ The exit code is right, but the message names neither file nor tool:
 
 ## Checks
 
-All on this branch, which starts at `origin/main` `ca7944cbe`, the newest commit when the last tests ran.
+All on this branch with `origin/main` `6d9502287` merged, the newest commit when the last tests ran.
 
 | Check | Result |
 |---|---|
@@ -70,20 +71,21 @@ All on this branch, which starts at `origin/main` `ca7944cbe`, the newest commit
 | `cargo clippy --all-targets -- -D warnings` | clean |
 | `scripts/clippy-elsewhere.py` for Windows and macOS | clean |
 | `cargo check --all-targets --target x86_64-pc-windows-msvc` | stops in the build script of `psm`, which needs a Microsoft compiler. The script above checks the same targets without one |
-| `cargo test --workspace --no-fail-fast` | 8967 passed, 97 failed, 13 ignored. The same 97 fail on `origin/main`, see below |
-| The new test file, 30 times next to that run (load 40 to 50 on 4 cores) | 30 of 30 passed, 67 to 109 seconds each |
-| As a user that is not root, in a copy of its own: the new test, `honest_files.rs`, the 30 other test files that take a permission away, and the tests of `rasp-infra` and `rasp-write` | all passed |
+| `cargo test --workspace --no-fail-fast` | 9227 passed, 97 failed, 13 ignored. The same 97 fail on `ca7944cbe`, see below |
+| The new test file, 30 times next to that run (load 36 to 69 on 4 cores) | 30 of 30 passed, 67 to 112 seconds each |
+| As a user that is not root, in a copy of its own: the new test, `honest_files.rs`, the other test files that take a permission away, and the tests of `rasp-infra` and `rasp-write` | all passed |
 | `scripts/bench.py count --limit 3` | between -0.1% and +0.2% for every command, size +0.03% |
 
-The instructions were counted before the last change to `src/cli.rs` (three lines that run only when a file was left out). They were not counted again.
+The instructions were counted against `ca7944cbe`, before the merge and before the last change to `src/cli.rs` (three lines that run only when a file was left out). They were not counted again. `cargo check` for Windows was tried before the merge.
 
 
 ## Every test that ever failed
 
-- 97 tests in 16 targets fail here and in the same way on plain `origin/main`, in a second worktree on this machine. `knip`, `vulture` and `oxlint` are not installed (`deadcode_*`, `deadcode_parity`, `oxlint_parity`). The ripgrep, ruff and Prettier on this machine print something else than `grep_parity`, `ruff_parity` and `fmt_js_unformatted` (`only_a_blank_line_after_a_node_stays_a_blank_line`) expect.
+- 97 tests in 16 targets fail here and in the same way on plain `ca7944cbe`, in a second worktree on this machine. `knip`, `vulture` and `oxlint` are not installed (`deadcode_*`, `deadcode_parity`, `oxlint_parity`). The ripgrep, ruff and Prettier on this machine print something else than `grep_parity`, `ruff_parity` and `fmt_js_unformatted` (`only_a_blank_line_after_a_node_stays_a_blank_line`) expect.
 - `ruby_unfollowed::ignoring_parents_counts_for_files_with_a_rubocop_config_only` failed because of my warning in `lint`. The warning was made smaller; the test was not touched.
 - `audit_fix`, `fmt_java_batches`, `fmt_stuck_file`, `dart_limits`, `dart_projects`, `tool_failures` and `rust_parity` failed because of first versions of the fixes. The fixes were changed, not the tests.
 - The new table failed once on `ci` with little memory. That was the last fault in the list, not chance.
+- The new table failed after the merge of `6d9502287`: rasp now reports a clippy that compiled nothing, and the stand-in of cargo did not list what it had built. The stand-in was repaired. The change on main is right.
 - The new table failed as a user that is not root, because the test wrote twice to a file that it had closed. The test was repaired.
 - Three of the new small tests passed on `origin/main` at first, so they proved nothing. They were rewritten and fail there now.
 
@@ -410,4 +412,4 @@ The instructions were counted before the last change to `src/cli.rs` (three line
 19. the static audit, which has a row of its own, reads the file before the browser loads it once
 20. rustfmt formats the whole file whatever version is asked for
 
-FIX READY acb80a5be7591cb256c828eeb4f1e1b079be4e16
+FIX READY 5a80f59144e5c6cc2d2d0a1d2e1e332a3bf7e824
