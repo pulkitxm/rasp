@@ -44,6 +44,11 @@ fn rasp(root: &Path, rubocop: &Path, args: &[&str], threads: &str) -> Output {
     rasp_command(root, rubocop, args, threads).output().unwrap()
 }
 
+fn trusted_fmt(root: &Path, rubocop: &Path) -> Output {
+    let mut command = rasp_command(root, rubocop, &["fmt", "."], "1");
+    command.env("RASP_HOOK", "pre-commit").output().unwrap()
+}
+
 fn rasp_command(root: &Path, rubocop: &Path, args: &[&str], threads: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
@@ -142,7 +147,7 @@ fn the_options_file_of_a_project_applies_and_a_change_to_it_is_seen() {
         write(&root, ".rubocop", options);
         write(&root, "lib/a.rb", source);
         let expected = official_layout(&root, &rubocop, "lib/a.rb");
-        let output = rasp(&root, &rubocop, &["fmt", "."], "1");
+        let output = trusted_fmt(&root, &rubocop);
         let shown = String::from_utf8_lossy(&output.stderr);
         assert_eq!(read(&root, "lib/a.rb"), expected, "{options}\n{shown}");
         printed.push(expected);
@@ -182,7 +187,7 @@ fn the_options_file_of_a_project_applies_and_a_change_to_it_is_seen() {
         write(&root, changed, &text);
         write(&root, "lib/a.rb", source);
         let expected = official_layout(&root, &rubocop, "lib/a.rb");
-        drop(rasp(&root, &rubocop, &["fmt", "."], "1"));
+        drop(trusted_fmt(&root, &rubocop));
         assert_eq!(read(&root, "lib/a.rb"), expected, "{width}");
         assert!(
             expected.contains(&format!("\n{:width$}1\n", "")),
@@ -260,6 +265,11 @@ fn a_config_named_in_the_options_file_replaces_the_config_of_the_folder() {
         ("lib/a.rb", UGLY),
     ]);
     let output = rasp(&root, &rubocop, &["fmt", "."], "1");
+    let shown = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(read(&root, "lib/a.rb"), UGLY, "{shown}");
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("which `rasp fmt` never does"), "{shown}");
+    let output = trusted_fmt(&root, &rubocop);
     let shown = String::from_utf8_lossy(&output.stderr);
     assert_eq!(read(&root, "lib/a.rb"), NEAT, "{shown}");
     assert!(output.status.success(), "{shown}");
