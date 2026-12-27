@@ -21,6 +21,7 @@ pub(crate) struct Excluded {
 }
 
 pub(crate) fn excluded(
+    homes: &config::Tree,
     root: &Path,
     config: &Config,
     targets: &[PathBuf],
@@ -31,7 +32,7 @@ pub(crate) fn excluded(
         return Ok(excluded);
     }
     let only_files = targets.iter().all(|target| target.is_file());
-    let (mut excluded, kept) = listed(root, config, targets, only_files, nested_configs)?;
+    let (mut excluded, kept) = listed(homes, root, config, targets, only_files, nested_configs)?;
     if !config.files.vendored && (targets.is_empty() || !only_files) {
         excluded.globs.extend(vendored(root, targets, &kept));
     }
@@ -129,6 +130,7 @@ fn vendored(root: &Path, targets: &[PathBuf], kept: &[WalkEntry]) -> Vec<String>
 }
 
 fn listed(
+    homes: &config::Tree,
     root: &Path,
     config: &Config,
     targets: &[PathBuf],
@@ -178,15 +180,18 @@ fn listed(
     };
     let tree = if raspignore { &all } else { &kept };
     let base = globset::escape(&dunce::simplified(root).to_string_lossy());
+    let apart = roots_of_their_own(homes, root, &kept);
     for pattern in &config.files.exclude {
         let globs = config::exclude_globs(pattern);
-        if !config::has_anchored_star(pattern) && passable(&globs, root, tree)? {
+        if apart.is_empty() && !config::has_anchored_star(pattern) && passable(&globs, root, tree)?
+        {
             out.extend(globs.iter().map(|glob| format!("{base}/{glob}")));
         } else {
             let matcher = config::globset(std::slice::from_ref(pattern))?;
             out.extend(
                 tree.iter()
                     .filter(|entry| !entry.is_dir && relevant(&entry.path))
+                    .filter(|entry| !apart.iter().any(|dir| entry.path.starts_with(dir)))
                     .filter(|entry| matcher.is_match(engine::relative(root, &entry.path)))
                     .map(|entry| literal(&entry.path)),
             );
@@ -201,6 +206,24 @@ fn listed(
         unreadable,
     };
     Ok((excluded, kept))
+}
+
+fn roots_of_their_own<'a>(
+    homes: &config::Tree,
+    root: &Path,
+    kept: &'a [WalkEntry],
+) -> Vec<&'a Path> {
+    kept.iter()
+        .filter(|entry| {
+            !entry.is_dir
+                && entry
+                    .path
+                    .file_name()
+                    .is_some_and(|name| config::FILE_NAMES.iter().any(|own| name == *own))
+        })
+        .filter_map(|entry| entry.path.parent())
+        .filter(|dir| *dir != root && homes.home(dir).is_ok_and(|home| home.base == *dir))
+        .collect()
 }
 
 #[derive(Debug, Clone)]

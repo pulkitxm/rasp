@@ -5,6 +5,10 @@ use std::time::{Duration, Instant};
 
 use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
+
 const QUIET: &str = "<!doctype html>\n<html lang=\"en\"><head><meta name=\"viewport\" content=\"width=device-width\"><title>x</title></head><body><main><h1>x</h1></main></body></html>\n";
 const GONE_WITHIN: Duration = Duration::from_secs(20);
 
@@ -219,6 +223,8 @@ fn prepared(root: &Path) {
 #[test]
 #[ignore = "needs Node.js and Chrome, and downloads Lighthouse; run with --ignored"]
 fn a_killed_audit_leaves_no_process_and_no_folder() {
+    #[cfg(unix)]
+    signals::are_heard();
     prepared(Project::new(QUIET).dir.path());
     let busy = QUIET.replace(
         "</main>",
@@ -271,6 +277,8 @@ fn a_killed_audit_leaves_no_process_and_no_folder() {
 #[test]
 #[ignore = "needs Node.js and Chrome, and downloads Lighthouse; run with --ignored"]
 fn an_audit_that_is_killed_while_it_starts_leaves_nothing() {
+    #[cfg(unix)]
+    signals::are_heard();
     prepared(Project::new(QUIET).dir.path());
     for delay in [0, 20, 50, 80, 120, 200, 350, 600, 1000] {
         let project = Project::new(QUIET);

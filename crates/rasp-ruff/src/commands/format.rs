@@ -640,8 +640,11 @@ pub(crate) fn format_source(
                 };
 
                 // Format the cell.
-                let formatted =
-                    format_module_source(unformatted, options.clone()).map_err(|err| {
+                let formatted = format_module_source(unformatted, options.clone())
+                    .and_then(|formatted| {
+                        settle_docstrings(unformatted, formatted.into_code(), &options)
+                    })
+                    .map_err(|err| {
                         if let FormatModuleError::ParseError(err) = err {
                             in_cell(err)
                         } else {
@@ -650,11 +653,10 @@ pub(crate) fn format_source(
                     })?;
 
                 // If the cell is unchanged, skip it.
-                let formatted = formatted.as_code();
-                if formatted.len() == unformatted.len() && formatted == unformatted {
+                if formatted == unformatted {
                     continue;
                 }
-                if let Some(err) = broken_layout(unformatted, formatted, PySourceType::Ipynb) {
+                if let Some(err) = broken_layout(unformatted, &formatted, PySourceType::Ipynb) {
                     return Err(in_cell(err));
                 }
 
@@ -671,7 +673,7 @@ pub(crate) fn format_source(
                 source_map.push_marker(*start, output.text_len());
 
                 // Add the cell itself.
-                output.push_str(formatted);
+                output.push_str(&formatted);
 
                 // Add the end source marker for the added cell.
                 source_map.push_marker(*end, output.text_len());

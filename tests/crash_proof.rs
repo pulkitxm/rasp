@@ -2,6 +2,10 @@ use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
+
 const LEFT_OUT: &str = "SELECT a  from c\n";
 
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
@@ -18,6 +22,8 @@ struct Project {
 
 impl Project {
     fn new(files: &[(&str, &str)]) -> Self {
+        #[cfg(unix)]
+        signals::are_heard();
         let project = Self {
             folder: tempfile::tempdir().unwrap(),
             scratch: tempfile::tempdir().unwrap(),

@@ -1090,6 +1090,7 @@ fn endless(stderr: &str) -> Vec<(&str, String)> {
 }
 
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
+const ONLY_ASKED: &str = include_str!("rubocop_only_asked.rb");
 
 pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(String, String)>> {
     let mut found = BTreeSet::new();
@@ -1098,7 +1099,7 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
             let dir = crate::crash::folder()?;
             let script = dir.path().join("corrections.rb");
             let report = dir.path().join("report.json");
-            std::fs::write(&script, CORRECTIONS)?;
+            std::fs::write(&script, [CORRECTIONS, ONLY_ASKED].concat())?;
             std::fs::create_dir_all(dir.path().join("corrected"))?;
             let mut args = vec![
                 "--require".to_owned(),
@@ -1112,8 +1113,10 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
             let limits = crate::child::Limits::per_file(chunk.len());
             let before: Vec<_> = chunk.iter().map(|path| std::fs::read(path).ok()).collect();
             let output = run_correction(&args, None, folder, None, limits, dir.path());
+            let hands_over = dir.path().join("asked").exists();
             for (path, before) in chunk.iter().zip(before) {
-                if let Some(before) = before
+                if !hands_over
+                    && let Some(before) = before
                     && !std::fs::read(path).is_ok_and(|now| now == before)
                 {
                     std::fs::write(path, before)?;

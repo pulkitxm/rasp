@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -504,6 +508,7 @@ fn stopped(parallel: bool, signal: rustix::process::Signal) {
 #[test]
 fn a_hook_that_is_stopped_fails_and_puts_unstaged_work_back() {
     use rustix::process::Signal;
+    signals::are_heard();
     for (name, signal) in [
         ("INT", Signal::INT),
         ("TERM", Signal::TERM),
@@ -523,6 +528,7 @@ fn a_hook_that_is_stopped_fails_and_puts_unstaged_work_back() {
 #[cfg(unix)]
 #[test]
 fn a_signal_while_unstaged_work_is_put_back_does_not_stop_that() {
+    signals::are_heard();
     let project = project("pre-commit", FIX);
     for file in ["a.txt", "b.txt"] {
         project.put(file, "bad\n2\n3\n4\n5\n");

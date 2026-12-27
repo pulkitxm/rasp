@@ -397,8 +397,12 @@ const sections: Section[] = [
               "`rasp check --fix --rule` with `trailing-whitespace`, `final-newline` or `no-crlf`",
             ],
             [
-              "pre-commit-hooks `check-merge-conflict`, `check-json`, `check-toml`, `detect-private-key`, `detect-aws-credentials`, `check-added-large-files`",
-              "`rasp check --rule` with `conflict-markers`, `json-syntax`, `toml-syntax`, `secrets` or `max-file-size`",
+              "pre-commit-hooks `check-merge-conflict`, `check-json`, `check-toml`, `detect-private-key`, `detect-aws-credentials`",
+              "`rasp check --rule` with `conflict-markers`, `json-syntax`, `toml-syntax` or `secrets`",
+            ],
+            [
+              "pre-commit-hooks `check-added-large-files`",
+              "`rasp check --deny-warnings --rule max-file-size`. It measures changed files too, not only new ones, and its budget is 1 MiB unless `max_bytes` says otherwise",
             ],
           ],
         },

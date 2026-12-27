@@ -465,6 +465,8 @@ const SETTINGS: &str = "overwrites settings that may be your own";
 const FROM_THE_NETWORK: &str = "runs a script from the network, install what it needs yourself";
 const TRACKED: &str = "changes files that are in git";
 const DEEPEST: usize = 40;
+const MOST_QUESTIONS: usize = 2000;
+pub(super) const TOO_MANY: &str = "calls too many scripts, one from the other, to follow";
 const MADE_AGAIN: &[&str] = &[
     "artifact",
     "bench",
@@ -523,6 +525,14 @@ struct Seen {
     functions: BTreeSet<String>,
     reads_more_than_files: bool,
     runs: Option<Vec<Run>>,
+}
+
+type Question = (PathBuf, Option<PathBuf>, Rc<Values>, String);
+
+#[derive(Debug, Default)]
+struct Asked {
+    answers: BTreeMap<Question, Option<String>>,
+    open: usize,
 }
 
 #[derive(Debug)]
@@ -600,6 +610,8 @@ pub(super) struct Project {
     before: Option<Place>,
     pushed: Vec<Place>,
     seen: Rc<RefCell<Seen>>,
+    asked: Rc<RefCell<Asked>>,
+    is_only_publishing: bool,
 }
 
 const ROOTS: &[&str] = &[
@@ -944,11 +956,50 @@ impl Project {
         }
     }
 
-    pub(super) fn on_its_own(&self) -> Self {
-        Self {
-            seen: Rc::default(),
-            ..self.clone()
+    pub(super) fn counts(&self, why: &str) -> bool {
+        !self.is_only_publishing || may_send_away(why)
+    }
+
+    pub(super) fn values_of(&self, name: &str) -> &[String] {
+        self.values.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn publishes(
+        &self,
+        what: String,
+        judge: impl FnOnce(&Self) -> Option<String>,
+    ) -> Option<String> {
+        let question = (
+            self.dir.clone(),
+            self.beside.clone(),
+            Rc::clone(&self.values),
+            what,
+        );
+        {
+            let mut asked = self.asked.borrow_mut();
+            if let Some(answer) = asked.answers.get(&question) {
+                return answer.clone();
+            }
+            if asked.answers.len() >= MOST_QUESTIONS {
+                return Some(TOO_MANY.to_owned());
+            }
+            drop(asked.answers.insert(question.clone(), None));
+            asked.open += 1;
         }
+        let on_its_own = Self {
+            seen: Rc::default(),
+            is_only_publishing: true,
+            ..self.deeper()
+        };
+        let why = judge(&on_its_own).filter(|why| may_send_away(why));
+        let mut asked = self.asked.borrow_mut();
+        asked.open -= 1;
+        if asked.open == 0 {
+            asked.answers.clear();
+        } else {
+            drop(asked.answers.insert(question, why.clone()));
+        }
+        why
     }
 
     fn following(&self, file: &str) -> Self {
@@ -1023,6 +1074,7 @@ impl Project {
                 None if line.contains("::") && !line.contains(' ') => None,
                 None => risk_in(&line, &self.deeper()),
             }
+            .filter(|why| self.counts(why))
         });
         Some(judged(why))
     }
@@ -2035,10 +2087,25 @@ const COMPOSER_HOOKS: &[&str] = &[
     "post-autoload-dump",
 ];
 
-pub(super) fn sends_away(why: &str) -> bool {
-    [PUBLISHES, "`git push"]
-        .iter()
-        .any(|part| why.contains(part))
+fn may_send_away(why: &str) -> bool {
+    [PUBLISHES, TOO_MANY].iter().any(|part| why.contains(part))
+}
+
+fn pushes(words: &[String]) -> bool {
+    let mut rest = words.iter().map(String::as_str);
+    let is_git = rest.next().is_some_and(|first| program(first) == "git");
+    let mut verb = None;
+    while let Some(word) = rest.next() {
+        match word {
+            "-C" | "-c" => _ = rest.next(),
+            _ if word.starts_with('-') => {}
+            _ => {
+                verb = Some(word);
+                break;
+            }
+        }
+    }
+    is_git && verb == Some("push")
 }
 
 fn risk_of_install_scripts(
@@ -2059,8 +2126,8 @@ fn risk_of_install_scripts(
         .iter()
         .flat_map(|place| hooks.iter().map(move |hook| (place, hook)))
         .find_map(|(place, hook)| {
-            let why = place.on_its_own().risk_of_hook(hook)?;
-            sends_away(&why).then(|| format!("runs the scripts of package.json, where {why}"))
+            let why = place.publishes(format!("npm {hook}"), |place| place.risk_of_hook(hook))?;
+            Some(format!("runs the scripts of package.json, where {why}"))
         })
 }
 
@@ -2138,10 +2205,15 @@ fn risk_in_a_container(name: &str, rest: &[String]) -> Option<&'static str> {
             let Err(Some(script)) = shell_script(words) else {
                 return None;
             };
+            let publishing = Project {
+                is_only_publishing: true,
+                ..Project::default()
+            };
+            if risk_in(script, &publishing).is_some() {
+                return Some(PUBLISHES);
+            }
             let why = risk_in(script, &Project::default())?;
-            return sends_away(&why)
-                .then_some(PUBLISHES)
-                .or_else(|| why.contains(DATABASE).then_some(DATABASE));
+            return why.contains(DATABASE).then_some(DATABASE);
         }
         if name == "git" && after.iter().any(|word| word == "push") {
             return Some(PUBLISHES);
@@ -2278,7 +2350,8 @@ fn publishes_in_an_option(words: &[String], project: &Project) -> bool {
             .chain(within)
             .filter(|value| value.contains(' '))
             .any(|value| {
-                risk_in(value, &project.on_its_own().deeper()).is_some_and(|why| sends_away(&why))
+                let why = project.publishes(value.to_owned(), |project| risk_in(value, project));
+                why.is_some()
             })
 }
 
@@ -2287,8 +2360,18 @@ fn risk_of_own_program(name: &str, project: &Project) -> Option<String> {
     FOLDERS.iter().find_map(|folder| {
         let file = format!("{folder}/{name}");
         let text = project.script(&file)?;
-        let why = risk_of_text(&file, &text, &project.on_its_own().deeper())?;
-        sends_away(&why).then(|| format!("may run {file} of the project, which {PUBLISHES}"))
+        let what = format!("script {file}");
+        let why = project.publishes(what, |project| risk_of_text(&file, &text, project));
+        why.map(|_| format!("may run {file} of the project, which {PUBLISHES}"))
+    })
+}
+
+fn risk_of_composer_hooks(project: &Project) -> Option<String> {
+    COMPOSER_HOOKS.iter().find_map(|hook| {
+        let why = project.publishes(format!("composer {hook}"), |project| {
+            project.composer_script(hook)?.err()
+        })?;
+        Some(format!("runs `{hook}` of composer.json, where {why}"))
     })
 }
 
@@ -2392,13 +2475,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
                 return judged.err();
             }
             let runs_hooks = script == "install" && !rest.iter().any(|word| word == "--no-scripts");
-            COMPOSER_HOOKS
-                .iter()
-                .filter(|_| runs_hooks)
-                .find_map(|hook| {
-                    let why = project.composer_script(hook)?.err()?;
-                    sends_away(&why).then(|| format!("runs `{hook}` of composer.json, where {why}"))
-                })
+            runs_hooks.then(|| risk_of_composer_hooks(project))?
         }
         _ => {
             if let Some(judged) = risk_of_script(words, project) {
@@ -2468,6 +2545,9 @@ fn risk_of_one(command: &Command, project: &Project) -> Option<String> {
         return Some(why.to_owned());
     }
     let words = command.words.as_slice();
+    if project.is_only_publishing && pushes(words) {
+        return Some(PUBLISHES.to_owned());
+    }
     if intent::reads_more_than_files(words) {
         project.seen.borrow_mut().reads_more_than_files = true;
     }
@@ -2720,7 +2800,7 @@ pub(super) fn reads_more_than_files(script: &str, project: &Project) -> bool {
 
 pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
     if project.depth > DEEPEST {
-        return Some("calls too many scripts, one from the other, to follow".to_owned());
+        return Some(TOO_MANY.to_owned());
     }
     let script = with_known_folders(script);
     let text = joined(&script);
@@ -2749,7 +2829,7 @@ pub(super) fn risk_in(script: &str, project: &Project) -> Option<String> {
     walk(&script, &project, |command, project| {
         let goes_on = project.seen.borrow().runs.is_some();
         if found.is_none() || goes_on {
-            let why = risk_of(command, project);
+            let why = risk_of(command, project).filter(|why| project.counts(why));
             if found.is_some() {
                 return;
             }

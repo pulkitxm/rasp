@@ -1,6 +1,9 @@
 #[cfg(unix)]
 #[path = "support/running.rs"]
 mod running;
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
 
 use std::path::Path;
 use std::process::Command;
@@ -413,6 +416,8 @@ fn an_interrupted_lint_leaves_no_copy_of_the_scripts() {
 #[cfg(target_os = "linux")]
 fn interrupt_a_lint_with(signal: nix::sys::signal::Signal) {
     use nix::sys::signal::kill;
+
+    signals::are_heard();
     let project = tempfile::tempdir().unwrap();
     let scratch = tempfile::tempdir().unwrap();
     let text = format!("#!/bin/sh\n. ./s1.sh\n{}", "echo $x\n".repeat(200));
@@ -926,6 +931,8 @@ fn an_interrupted_lint_leaves_no_shellcheck_running() {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
     use std::os::unix::fs::PermissionsExt as _;
+
+    signals::are_heard();
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
     let started = tools.path().join("started");
