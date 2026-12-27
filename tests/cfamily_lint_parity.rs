@@ -467,13 +467,16 @@ fn clang_tidy_and_oxlint_both_report_in_one_run() {
 }
 
 fn lint_json(root: &Path, tidy: &Path, cached: bool) -> serde_json::Value {
-    let cache = root.join(".rasp-test-cache");
+    lint_json_with(root, tidy, cached, &root.join(".rasp-test-cache"))
+}
+
+fn lint_json_with(root: &Path, tidy: &Path, cached: bool, cache: &Path) -> serde_json::Value {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
         .env("RASP_CLANG_TIDY", tidy)
-        .env("RASP_CACHE_DIR", &cache)
+        .env("RASP_CACHE_DIR", cache)
         .env_remove("RASP_NO_CACHE")
         .env_remove("GITHUB_ACTIONS");
     if !cached {
@@ -1761,6 +1764,22 @@ fn a_broken_header_keeps_the_errors_of_its_own_language() {
 }
 
 #[cfg(unix)]
+fn until_the_clock_of_the_files_is_past(file: &Path) {
+    const FAR_ENOUGH: std::time::Duration = std::time::Duration::from_millis(100);
+    let changed = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
+    let enough = changed(file) + FAR_ENOUGH;
+    let folder = tempfile::tempdir().unwrap();
+    let probe = folder.path().join("probe");
+    loop {
+        std::fs::write(&probe, "").unwrap();
+        if changed(&probe) > enough {
+            break;
+        }
+        std::thread::yield_now();
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn a_part_that_does_not_compile_alone_is_checked_once() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -1793,10 +1812,13 @@ fn a_part_that_does_not_compile_alone_is_checked_once() {
             .lines()
             .count()
     };
-    let first = lint_json(&root, &fake, true);
+    until_the_clock_of_the_files_is_past(&root.join("part.h++"));
+    let cache = tempfile::tempdir().unwrap();
+    let lint = || lint_json_with(&root, &fake, true, cache.path());
+    let first = lint();
     let cold = runs();
     assert!(cold > 0, "{first}");
-    let second = lint_json(&root, &fake, true);
+    let second = lint();
     assert_eq!(second["skipped"], first["skipped"]);
     assert_eq!(skipped_files(&second).len(), 1, "{second}");
     assert_eq!(runs(), cold, "the second run started clang-tidy again");
