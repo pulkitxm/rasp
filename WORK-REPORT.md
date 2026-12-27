@@ -1,6 +1,27 @@
 # land-74: the last batch before the next release
 
-Base: main at 6d9502287. That is train-69 (5ee8a9d10) as one commit, with the same files, and it holds train-67-2 (02b0571da), from which this batch began.
+**Unfinished. This session was stopped before its last tests, so there is no line LAND READY. Read "State when the session was stopped" first.**
+
+Base: main at 4678f0d3a, merged in dbd95126e. It holds train-67-2, train-68, train-69 and train-70.
+
+## State when the session was stopped
+
+Done on the last code (dbd95126e):
+
+- 1143 tests of the areas where main and this batch met pass, among them the table of never-falsely-clean, `hostile_project`, `honest_files`, `honest_options`, `daemon` and `nested_files`. They ran as root and without a separate run with CI=true.
+- The first two clippy calls end without a finding. The third, for rasp-oxlint, did not count: the command was put together wrongly and also built the tests of rasp-oxc-language-server, which CI leaves out and which do not compile that way. So the call of CI for rasp-oxlint is still to do; it was clean at 67d6ae4ab. `scripts/clippy-elsewhere.py` did not run on this code; it was clean before the walk with one thread and before the last merge of main.
+
+Not done on the last code:
+
+- **The whole workspace.** Run 6 (67d6ae4ab, before main 4678f0d3a) had 9563 of 9564 tests passing; the one failure is repaired, see `deep_configs_and_scripts_do_not_crash_deadcode` below. Run 7 was stopped by me after about 3,285 of 9,567 tests without a failure, because main had moved.
+- **30 runs on idle and 30 on busy cores.** On busy cores 30 of 30 runs of 156 tests passed, before the walk with one thread, its test and main 4678f0d3a came in. The table was not in that list. On idle cores there are only 3 runs, of older code. `a_config_whose_rubocop_never_ends_leaves_the_others_checked` passed 30 times on busy cores, never 30 times on idle ones.
+- **The instruction count.** Against main 9266c924f, before the walk with one thread: between -76.6% (`deadcode python`) and +1.0% (`spell warm`), binary +1.1%. Together with train-70: at most +1.5% (`python fmt warm`), whose cause was not looked for. Of 24 commands that the script does not count, `i18n extract` has +1.5% (the count of repeated keys in `flatten` of `src/i18n/formats.rs`) and `doctor --format json` +1.3%; neither was repaired. `can_walk_at_once` starts threads as a trial before `loc`, `deadcode` and `i18n` walk, and that cost was never measured.
+- **The runs without root and with CI=true.** All passed on 7b4391ec6, before never-falsely-clean went in, except one failure of `odd_folders` that is repaired. The table never ran without root.
+- **The build without optional languages:** 1148 tests passed before the walk with one thread and main 4678f0d3a.
+- The names of the tests were compared with every side before main 4678f0d3a (none missing); the comparison after it was cut off.
+- The site build, the documentation tests, `fuzz_fmt` with more cases and `cargo deny` did not run at the end. macOS and Windows cannot be run here, and `cargo check` for Windows stops in build scripts that need C headers of Windows.
+
+The branch review-74-fixes (newest state on wip-review-74-fixes) holds repairs from a review of this batch. Only two of them are here, for the spelling check and for the format of `i18n.astro`. It conflicts with this branch in `_typos.toml` only.
 
 ## What went in
 
@@ -13,6 +34,7 @@ Base: main at 6d9502287. That is train-69 (5ee8a9d10) as one commit, with the sa
 | fuzz-all | 3a2d1fe5a | WORK-REPORT.md on fuzz-all |
 | ci-minutes | 55660dece | WORK-REPORT.md on ci-minutes |
 | huge-projects | e6a99adaf | WORK-REPORT.md on huge-projects |
+| never-falsely-clean | acb80a5be | WORK-REPORT.md on never-falsely-clean |
 
 ## Conflicts, and how both sides stay in force
 
@@ -40,17 +62,26 @@ Base: main at 6d9502287. That is train-69 (5ee8a9d10) as one commit, with the sa
 - huge-projects lists a folder once instead of asking for 28 settings files by name, but it compared every entry with all 28 names: 2.5% more instructions for `python fmt warm`. The first letter decides now for nearly every entry, and a folder is listed only up to 64 entries: with more than about 45 it is cheaper to ask for each name (512 entries: 107 µs for the list, 9 µs for the questions). Test: `every_settings_file_starts_with_one_of_the_first_letters`.
 - `stop_does_not_wait_for_a_run_in_the_background` in `tests/daemon.rs` (came with train-69, in main now) failed once in a full run: four times "no run in the background". The daemon is right, the test looked too late. The run that it wanted to freeze starts 4 ms after the client and lives only about 55 ms, because it reuses what the client has just saved, while one `pgrep` takes 10 to 40 ms on busy cores. Now the test changes 40 files and freezes the run with which the daemon renews its answer by itself. Nothing is saved for that one, so it lives for seconds. Eight copies at once on busy cores all pass in the first of four rounds.
 
-## Not in, because they were not ready after four hours
+- `rasp i18n check` built a pattern for Ruby symbols in every project: 11.1% more instructions. It is built only for Ruby now, and the other patterns only for a text that may match.
+- `tests/odd_folders.rs` failed once with "Text file busy": a test copied the program and started it while another test's child still held it open for writing. `cp` copies it now, also in `tests/hooks.rs`.
+- The build without optional languages did not compile, because a test of the scripts had no `cfg(feature = "js")`.
+- never-falsely-clean: its stand-in for cargo names what it built now, because any-system calls a run of clippy without artifacts incomplete. The list of files that were not checked is printed only when nothing else makes the run fail; otherwise `files_that_are_not_built_here_are_checked_without_types` failed. Its conflicts were in `src/pipeline/exec.rs` and `src/tools/php.rs`, where `run_mago` gets the environment as an argument.
+- `deep_configs_and_scripts_do_not_crash_deadcode` failed in run 6: `chain` in `src/deadcode/js/tsconfig.rs` (from train-68) read a `tsconfig.json` without the limit for deep nesting and overflowed the stack. It uses `src/deep_json.rs` now.
+- `src/deep_json.rs` and `src/migrate/eslint.rs` took `/*/` for a whole comment. `/*/ " */` and 200,000 brackets in `biome.json` ended rasp with a stack overflow. Test: `a_comment_does_not_end_with_its_own_star`.
+- When only some threads of a walk can start, the walker waits for the missing ones for ever; the release build aborts. The table hung at its limit of 600,000 kB once the program had grown by 8 MB. `deadcode`, `i18n` and `loc` walk with one thread then (`can_walk_at_once` in `src/survey.rs`). Test: `a_walk_ends_when_only_some_of_its_threads_can_start`, which hangs without the repair. The pool of rayon still ends `deadcode` and `i18n check` with a panic when it cannot start; land-65 has a way to name that. `discover_configs_in_tree` of rasp-oxlint is not guarded.
 
-At 00:27 UTC the reports of **speed-parity** (last state seen: wip-speed-parity 83c9bce95) and **never-falsely-clean** (wip-never-falsely-clean acb80a5be) had no line FIX READY yet. Both were merged in a scratch worktree on top of this batch, and the joined code was built and tested. What the landing of these two has to know:
+## Not in
 
-- never-falsely-clean conflicts in `src/pipeline/exec.rs` and `src/tools/php.rs`, speed-parity in `src/cache.rs`, `src/cli.rs`, `src/spell.rs` and `src/fmt/mod.rs`. In `to_format` of `src/fmt/mod.rs` the sizes that huge-projects reads with every thread stay, and `python_file` gets the closure `|path| starts.contains(path)` of speed-parity. In `src/spell.rs` the `places` of huge-projects stay, one set of settings for each settings file, and speed-parity adds only its groups of folders.
-- The table of never-falsely-clean (`no_cell_of_the_table_is_falsely_clean`) failed on the joined code, because its stand-in for cargo never says what it built, and any-system calls a run of clippy without any artifact incomplete. That rule is right: a real cargo always names its artifacts, also those that were fresh. The stand-in has to print one line before its findings, in `describe_crate` of `tests/support/falsely_clean/tools.rs` made from the metadata: `{"reason":"compiler-artifact","package_id":<id of packages[0]>,"target":<targets[0] of packages[0]>,"profile":{"test":false},"features":[],"filenames":[".../rust/target/debug/deps/libpart.rmeta"]}`. With it all cells of the table passed on the joined code. That was checked with the state cdefdb670; acb80a5be was merged and built, but its table did not run to its end here.
-- never-falsely-clean broke `files_that_are_not_built_here_are_checked_without_types` in `tests/go_unchecked.rs`: `rasp lint` says on stderr that `gen2.go` was not checked, right after a finding in this very file. The list of names is needed only when nothing else makes the run fail. In `src/cli.rs` the function `refuses` should get `has_failed: bool`, and its callers should give `code != 0 || !outcome.failed.is_empty()`. With that the test passes, and so does the table.
-- Of the names of tests, speed-parity drops one on purpose: `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it` became `named_python_files_are_formatted_without_threads_that_look_for_them` and `python_files_stay_as_they_are_when_no_thread_can_look_for_them`. land-65 repaired the same fault with a third name, `a_named_python_file_is_formatted_when_no_thread_can_look_for_it`.
-- A full run of the joined code with an older state of both had 9393 of 9397 tests passing. The four others: the two above, `ignoring_parents_counts_for_files_with_a_rubocop_config_only` (repaired by never-falsely-clean in 5d0474ba0) and `marks_that_never_close_take_little_work` (a fault of this batch, see above).
+**speed-parity**: no line FIX READY was seen (last state looked at: wip-speed-parity 5fe05174c). It conflicts in `src/fmt/mod.rs` and `src/spell.rs`. In `to_format` the sizes that huge-projects reads with every thread stay, and `python_file` gets the closure `|path| starts.contains(path)`. In `src/spell.rs` the `places` of huge-projects stay, and speed-parity adds only its groups of folders. It drops the test `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it` on purpose, for two others.
 
 ## Trial merges with the other batches
+
+The table below was made before main held train-68 and train-70, so its states are old. The last look, at bc033bb96 against main 9266c924f, found these files in conflict because of this batch:
+
+- train-75 (4878ca8e9), merged in full and compiled: `twice.yml`, `init.ts`, `static_audit.rs`, `cli.rs`, `deadcode/js/mod.rs`, `engine.rs`, `migrate/eslint.rs`, `schema/mod.rs`, `strict.rs`, `tools/rust.rs`, `tests/config_migrate.rs`, `tests/env_files.rs`. Those of train-70 among them are settled here. For the rest: in `deadcode/js/mod.rs` the parallel loop stays and records `dev_only`; in `cli.rs` and `strict.rs` both `name_left_out` and `name_the_way_out` stay; `crates/rasp-shell/**` goes into both lists of `candidate.yml`. Its tests on the joined code did not finish: the table hung, which led to the repair above.
+- wip-land-65 (8cf91cc83): 27 files, now also `i18n/discover.rs`, `survey.rs` and `deadcode/js/mod.rs`. Its `survey::files_below` has the same name and purpose as the one here; keep that of land-65.
+- wip-land-72 (1b0196d0e): 17 files. wip-land-73 (80eab607b): `deadcode/rust.rs`. land-71 (4b4961e7f): the two `keep_code` files.
+
 
 land-67 and land-69 came into main with train-69, so they are part of this batch. Every other batch was merged with main and with this batch; conflicts that a batch already has with main alone are left out, because this batch does not cause them. WORK-REPORT.md conflicts with every batch and does not land.
 
@@ -89,7 +120,7 @@ How both sides stay in force:
 - **land-71, `keep_code.txt`**: different cases, keep all. `tools/rust.rs`: its statements stay, and `run.doubt_an_empty_answer(&output, packages);` goes below them (land-70 also changes these lines).
 - **land-72, `i18n/check.rs` and `usage.rs`**: `Reading` and `Matcher` of i18n-schema-env-far stay, `scan_regex` gets the original text of land-72 as one more argument.
 
-## Tested so far
+## Tested earlier
 
 - The 59 new or changed tests of the first three branches: 30 runs on idle and 30 runs on busy cores, no failure.
 - Whole workspace at f9a3d00f7: 9271 tests. 13 tests of `swift_parity` failed because the folder of SwiftLint in the container was empty; with the tool in place they pass. `a_temporary_folder_that_is_missing_does_not_stop_the_audit` failed because its site had no page; it has one now, passes, and fails without the repair in `src/child.rs`.
