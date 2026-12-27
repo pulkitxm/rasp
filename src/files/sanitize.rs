@@ -56,34 +56,9 @@ pub(crate) const fn sanitize_for_term(raw: &str, is_terminal: bool) -> Sanitized
     }
 }
 
-struct Visible<'a>(&'a str);
-
-impl Display for Visible<'_> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        for line in self.0.split_inclusive('\n') {
-            let text = line.strip_suffix('\n').unwrap_or(line);
-            write_sanitized(f, text)?;
-            f.write_str(line.get(text.len()..).unwrap_or_default())?;
-        }
-        Ok(())
-    }
-}
-
-pub(crate) const fn visible(text: &str) -> impl Display {
-    Visible(text)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_note_keeps_its_lines_and_shows_other_control_characters() {
-        assert_eq!(
-            visible("a\n  \u{1b}[31mb\u{7}\n").to_string(),
-            "a\n  \\x1B[31mb\\x07\n"
-        );
-    }
 
     fn sanitize_string(s: &str) -> String {
         SanitizedStr {
