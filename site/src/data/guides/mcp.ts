@@ -11,6 +11,7 @@ const guide: CommandGuide = {
         "Every call works on the project in the server's current directory. rasp finds the project root and `rasp.toml` the same way `rasp check` does, so the client should start the server in the repository. Paths in tool arguments are relative to the project root.",
         "Tool results come back twice: as a JSON string in `content` for clients that only read text, and as `structuredContent` for clients that read structured output. A tool refuses an argument that it does not know by its name, and does nothing then. Errors are returned as tool results with `isError: true` and a message that says how to fix the call, so the agent can retry.",
         "When it starts, the server tells the client: call `context` first for a repo summary, `format`, `check` and `lint` after editing files, `fix` to apply safe autofixes, `ci` before every commit, push and release, `spell`, `deadcode` and `audit` when they are needed, and `explain` for any rule id.",
+        "Linting can run code of the project, as ESLint, RuboCop and Cargo do on their own: a file that `.rubocop.yml` names under `require`, or a `build.rs` when clippy builds the crate. So give an agent the server only in projects you trust.",
       ],
     },
     {

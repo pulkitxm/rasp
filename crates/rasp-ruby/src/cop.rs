@@ -289,10 +289,6 @@ impl<'a> Cx<'a> {
             return false;
         }
         let edits = corrector.edits();
-        let is_kept = |comment: &Comment<'a>| {
-            let mut texts = edits.iter().map(|(_, _, text)| text);
-            texts.any(|text| text.contains(comment.text()))
-        };
         edits.iter().any(|(begin, end, _)| {
             let first = self
                 .comments
@@ -300,7 +296,10 @@ impl<'a> Cx<'a> {
             self.comments[first..]
                 .iter()
                 .take_while(|comment| comment.range.begin_pos() < *end)
-                .any(|comment| !is_kept(comment))
+                .copied()
+                .map(Comment::text)
+                .filter(|comment| !comment.trim_matches(['#', ' ']).is_empty())
+                .any(|comment| !edits.iter().any(|(_, _, text)| text.contains(comment)))
         })
     }
 

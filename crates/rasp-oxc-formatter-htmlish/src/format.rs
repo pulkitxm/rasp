@@ -165,6 +165,8 @@ pub struct HtmlishEmbeddedIn {
     /// a value holding one is no class list to sort,
     /// and a tag named by one is a component (`<${Tag} />`, `<${Tag}>…</${Tag}>`).
     pub placeholder: Option<ParentPlaceholder>,
+    /// The names Prettier knows print lowercase, as in a `.html` file (html-in-js).
+    pub names_ignore_case: bool,
 }
 
 /// A placeholder's prefix, and the parent's test for a whole one.
@@ -233,6 +235,7 @@ fn build_context<'a>(
         options.whitespace_sensitivity,
         options.variant,
         standalone,
+        standalone || embedded_in.is_some_and(|e| e.names_ignore_case),
         options.astro_compress_html,
         options.sort_tailwindcss.as_ref().map(|tw| tw.attributes.as_slice()),
     ));

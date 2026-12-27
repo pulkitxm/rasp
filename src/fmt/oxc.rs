@@ -691,12 +691,14 @@ fn dispatch<'a>(
                     .map(|c| HtmlishEmbeddedIn {
                         indent_multiple_roots: c.indent_multiple_roots,
                         placeholder: Some(HtmlInJsTemplate::PLACEHOLDER),
+                        names_ignore_case: c.names_ignore_case,
                     });
             let in_html = || {
                 request
                     .parent_context_as::<HtmlishEmbeddedIn>()
                     .map(|&c| HtmlishEmbeddedIn {
                         indent_multiple_roots: false,
+                        names_ignore_case: false,
                         ..c
                     })
             };
