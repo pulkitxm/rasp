@@ -991,3 +991,29 @@ fn a_file_name_in_a_warning_does_not_reach_the_terminal_raw() {
     );
     assert!(!run.stderr.contains("\n::error"), "{:?}", run.stderr);
 }
+
+#[test]
+fn a_cached_lint_step_sees_that_a_sparse_checkout_ended() {
+    let settings = against("HEAD") + "[tasks.lint]\nstep = \"lint\"\n";
+    let project = users_and_teams(&settings);
+    let root = project.path();
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["run", "lint"])
+            .env("RASP_OFFLINE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .current_dir(root)
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+        (output.status.code(), shown)
+    };
+    let team = "a/v1/team.proto";
+    git(root, &["update-index", "--skip-worktree", team]);
+    std::fs::remove_file(root.join(team)).unwrap();
+    assert_eq!(run().0, Some(0), "{}", run().1);
+    git(root, &["update-index", "--no-skip-worktree", team]);
+    let (code, shown) = run();
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("FILE_NO_DELETE"), "{shown}");
+}
