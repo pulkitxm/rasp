@@ -80,7 +80,7 @@ pub fn format_with_style(
 }
 
 pub fn resolve(path: &Path, code: &str) -> Result<Option<FormatStyle>, String> {
-    if is_ignored(path) {
+    if is_ignored(path)? {
         return Ok(None);
     }
     if let Some(mark) = invalid_byte_order_mark(code.as_bytes()) {

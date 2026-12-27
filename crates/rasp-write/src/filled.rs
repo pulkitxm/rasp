@@ -110,6 +110,19 @@ mod tests {
         kept_its_names(dir.path(), since)
     }
 
+    #[test]
+    fn a_folder_of_our_own_right_before_the_first_look_is_no_change() {
+        let kept_after = |create: fn(&Path)| {
+            let dir = tempfile::tempdir().unwrap();
+            later();
+            create(&dir.path().join("cache/deep"));
+            let modified = fs::metadata(dir.path()).unwrap().modified().unwrap();
+            kept_its_names(dir.path(), modified + Duration::from_millis(1))
+        };
+        assert!(kept_after(|folder| crate::create_folders(folder).unwrap()));
+        assert!(!kept_after(|folder| fs::create_dir_all(folder).unwrap()));
+    }
+
     fn come_and_go(top: &Path) {
         fs::write(top.join("new"), "").unwrap();
         fs::remove_file(top.join("new")).unwrap();
