@@ -188,6 +188,22 @@ fn a_package_that_a_tool_knows_by_a_short_name_is_used() {
 }
 
 #[test]
+fn a_preset_of_babel_is_used_by_its_short_name() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","scripts":{"a":"babel ."},"devDependencies":{"@babel/cli":"7","@babel/preset-env":"7","@babel/preset-idle":"7"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+        (
+            "babel.config.js",
+            "module.exports = { presets: [['@babel/env', {}]] };\n",
+        ),
+    ]);
+    assert_eq!(found, ["devDependencies @babel/preset-idle"]);
+}
+
+#[test]
 fn what_the_browser_or_a_type_argument_uses_is_not_reported() {
     let found = findings(&[
         (

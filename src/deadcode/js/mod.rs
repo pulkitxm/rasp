@@ -2447,6 +2447,7 @@ fn candidates(value: &str) -> Vec<String> {
             let rest = rest.split('/').next().unwrap_or(rest);
             for prefix in [
                 "plugin-",
+                "preset-",
                 "eslint-config-",
                 "eslint-plugin-",
                 "prettier-plugin-",
