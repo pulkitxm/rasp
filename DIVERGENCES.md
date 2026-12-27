@@ -2660,6 +2660,20 @@ mago 1.66.3 calls some fixes safe that change what a program does. rasp reports 
 
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
 
+## CSS: `<!--` and `-->` are not removed
+
+Old pages hide their styles from browsers without CSS:
+
+```html
+<style>
+  <!--
+  a { color: red }
+  -->
+</style>
+```
+
+A browser skips the two marks, but in an XHTML file they are a comment. rasp keeps such a style in a page as it is written, as Prettier 3.10.3 does. A stylesheet, or a Vue, Svelte or Astro file, that holds the marks outside comments and strings is reported and not changed. Prettier refuses `-->` behind a rule too, but formats `<!-- /* text */ -->` in front of one.
+
 ## CSS and Less: a value with a plus sign stays a value of its own
 
 In CSS and Less, Prettier 3.10.3 prints a space after the sign of a percentage that follows another value: `background-position: left +50%` becomes `left + 50%`, which is not valid CSS. rasp keeps the source. In SCSS the sign is an addition, and rasp prints `$a + 50%` like Prettier.
