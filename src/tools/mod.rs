@@ -2445,6 +2445,8 @@ pub(crate) fn init(root: &Path, home: &Home) -> Result<ExitCode> {
 mod tests {
     #[test]
     fn many_findings_take_no_more_room_than_they_need() {
+        use std::collections::BTreeSet;
+
         use super::{Found, Plans, Severity, ShownLines, TEXTS_KEPT, to_diagnostics};
 
         let dir = tempfile::tempdir().unwrap();
