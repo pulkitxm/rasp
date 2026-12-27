@@ -14,7 +14,7 @@ mod opts;
 mod output;
 mod patterns;
 mod regex_helper;
-pub(crate) mod sanitize;
+mod sanitize;
 mod walk;
 
 use std::env;
