@@ -824,6 +824,32 @@ fn a_folder_that_is_closed_fails_only_the_runs_that_need_it() {
     set(0o755);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_that_schema_cannot_list_is_not_called_valid() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let config = br#"{"$schema": "./s.json", "a": 1}"#;
+    let dir = project(&[
+        ("s.json", br#"{"properties": {"a": {"type": "string"}}}"#),
+        ("a.json", br#"{"$schema": "./s.json", "a": "x"}"#),
+        ("shut/b.json", config),
+    ]);
+    expect(dir.path(), &["schema", "validate"], 1, "b.json");
+    let shut = dir.path().join("shut");
+    let set = |mode| {
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set(0o000);
+    if std::fs::read_dir(&shut).is_err() {
+        expect(dir.path(), &["schema", "validate"], 2, "cannot read shut");
+        let excluded = "[schema]\nexclude = [\"shut\", \"shut/**\"]\n";
+        std::fs::write(dir.path().join("rasp.toml"), excluded).unwrap();
+        expect(dir.path(), &["schema", "validate"], 0, "");
+    }
+    set(0o755);
+}
+
 #[test]
 fn a_component_with_markup_that_is_no_script_is_read() {
     let page = "---\nimport { t } from \"./tpl\";\nconst name = t();\n---\n<!-- <script>{{{</script> -->\n<script type=\"application/ld+json\">{ \"@context\": \"https://schema.org\", \"@type\": \"WebSite\" }</script>\n<p>{name}</p>\n<script>import \"./side\"</script><script>console.log(1)</script>\n";

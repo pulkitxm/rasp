@@ -336,6 +336,12 @@ impl<'a> Places<'a> {
         self.lexed.comment_at(at)
     }
 
+    pub(crate) fn is_in_a_parsed_comment(&self, at: usize) -> bool {
+        self.outside == Place::Code
+            && self.comment(at).is_some()
+            && !is_within(&self.markup_text, at)
+    }
+
     pub(crate) const fn is_unknown(&self, at: usize) -> bool {
         at >= self.unknown_from
     }

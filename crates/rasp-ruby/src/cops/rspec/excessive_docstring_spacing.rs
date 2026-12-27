@@ -24,9 +24,10 @@ crate::regexes! {
 fn starts_with_text(description: Node<'_>) -> bool {
     description.is(Kind::Str)
         || (description.is(Kind::Dstr)
-            && description
-                .node(0)
-                .is_some_and(|first| first.is_any(&[Kind::Str, Kind::Dstr, Kind::Sym])))
+            && description.node(0).is_some_and(|first| {
+                first.is_any(&[Kind::Str, Kind::Dstr])
+                    || first.each_node().any(|inner| inner.is(Kind::Sym))
+            }))
 }
 
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {

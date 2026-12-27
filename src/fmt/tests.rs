@@ -661,6 +661,25 @@ fn biome_uses_the_editorconfig_beside_it_only_when_told_to() {
 
 #[test]
 #[cfg(feature = "js")]
+fn lines_that_end_with_a_carriage_return_add_no_text_to_a_page() {
+    let project = Project::new(&[
+        (
+            "biome.json",
+            r#"{ "formatter": { "useEditorconfig": true } }"#,
+        ),
+        (".editorconfig", "[*.jsx]\nend_of_line = cr\n"),
+    ]);
+    let resolver = project.resolver("");
+    let format = |text: &str| project.format(&resolver, "a.jsx", text).unwrap();
+    let once = format(
+        "const a = (\n<section className={first} {...everything}>\n{oneRatherLongName}{anotherRatherLongName}{third}</section>);\n",
+    );
+    assert!(!once.contains('\n') && !once.contains("{\" \"}"), "{once}");
+    assert_eq!(format(&once), once);
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn biome_spaces_delimiters_and_leaves_out_the_last_newline() {
     let project = Project::new(&[(
         "biome.json",

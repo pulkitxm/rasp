@@ -167,6 +167,25 @@ fn a_template_of_a_tsconfig_is_no_config() {
 }
 
 #[test]
+fn a_tsconfig_for_the_examples_is_a_config() {
+    for name in ["tsconfig.examples.json", "tsconfig.resample.json"] {
+        let project = Project::new(&[
+            (
+                "package.json",
+                b"{ \"main\": \"src/a.js\", \"devDependencies\": { \"@tsconfig/node20\": \"1\" } }\n",
+            ),
+            ("src/a.js", b"export {};\n"),
+            (
+                name,
+                b"{ \"extends\": \"@tsconfig/node20/tsconfig.json\" }\n",
+            ),
+        ]);
+        let (code, out, err) = project.deadcode(&[]);
+        assert_eq!(code, Some(0), "{name}: {out}{err}");
+    }
+}
+
+#[test]
 fn every_kind_of_mdx_export_is_read() {
     for export in [
         "export default wrap({\n  a: 1,\n\n  b: () => import(\"./used.js\"),\n});",

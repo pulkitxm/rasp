@@ -15,8 +15,9 @@ pub static COP: CopDef = CopDef {
 struct SingleArgumentMessageChain;
 
 fn has_dot(node: Node<'_>) -> bool {
-    if node.is_any(&[Kind::Irange, Kind::Erange]) {
-        return node.child_nodes().any(has_dot);
+    let mut children = node.child_nodes().peekable();
+    if children.peek().is_some() {
+        return children.any(has_dot);
     }
     node.source().contains('.')
 }

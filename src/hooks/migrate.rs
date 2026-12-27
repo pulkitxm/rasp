@@ -766,7 +766,11 @@ const LEFTHOOK_TOP: &[&str] = &[
 ];
 
 fn lefthook_run(migration: &mut Migration, run: &str) -> String {
-    if run.contains("<<") {
+    let goes_on = |line: &str| {
+        let is_odd = |quote: char| line.matches(quote).count() % 2 == 1;
+        line.trim_end().ends_with('\\') || ['"', '\'', '`'].into_iter().any(is_odd)
+    };
+    if run.contains("<<") || run.lines().any(goes_on) {
         return run.to_owned();
     }
     let lines: Vec<String> = run

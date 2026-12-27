@@ -672,7 +672,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     has_workspace |= analysis.has_workspace;
                     names.extend(analysis.names);
                     for note in &analysis.unread {
-                        let note = crate::audit::static_audit::printable(note.clone());
+                        let note = crate::style::visible(note);
                         writeln!(err, "warning: {note}")?;
                     }
                     let mut issues = analysis.issues;
@@ -771,7 +771,13 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 applied.kept
             )?;
         }
-        say_named(&mut err, args, &held, &cwd)?;
+        if held.by_unread {
+            writeln!(
+                err,
+                "rasp deadcode: removed nothing, because a file that rasp cannot read may name an unused file"
+            )?;
+        }
+        say_named(&mut err, args, &held.files, &cwd)?;
         unsaved.extend(applied.unsaved);
         left = applied.left;
     }

@@ -973,3 +973,30 @@ mod closed {
         assert_eq!(codes, [Some(0); 3]);
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_script_whose_name_is_not_utf8_is_linted() {
+    use std::os::unix::ffi::OsStrExt as _;
+    for ending in ["ts", "jsx", "vue"] {
+        let dir = tempfile::tempdir().unwrap();
+        let text = if ending == "vue" {
+            "<script>\ndebugger;\n</script>\n"
+        } else {
+            "debugger;\n"
+        };
+        let name = [b"n\xff.", ending.as_bytes()].concat();
+        let name = std::ffi::OsStr::from_bytes(&name);
+        std::fs::write(dir.path().join(name), text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--deny-warnings"])
+            .current_dir(dir.path())
+            .env("RASP_NO_DAEMON", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(said.contains("no-debugger"), "{ending}: {output:?}");
+        assert_eq!(output.status.code(), Some(1), "{ending}: {output:?}");
+    }
+}

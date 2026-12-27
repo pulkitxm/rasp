@@ -2371,9 +2371,9 @@ fn tsconfig_refs(dir: &Path, tsconfigs: &[PathBuf]) -> Vec<String> {
     let mut out = Vec::new();
     for path in tsconfigs {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let is_template = ["template", "sample", "example"]
-            .iter()
-            .any(|word| name.contains(word));
+        let is_template = name
+            .split(['.', '-', '_'])
+            .any(|word| ["template", "sample", "example"].contains(&word));
         if !is_template
             && path.parent() == Some(dir)
             && let Some(text) = crate::skipped::text(path)

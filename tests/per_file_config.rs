@@ -1713,3 +1713,55 @@ fn a_cached_step_runs_again_when_a_config_it_reads_changes() {
         assert_eq!(third.code, Some(1), "{dir} {changed}: {}", third.both());
     }
 }
+
+#[test]
+fn a_cached_step_runs_again_when_a_file_above_it_that_it_follows_changes() {
+    let task = "[tasks.chk]\nstep = \"check\"\ninputs = [\"**/*.js\"]\n";
+    let (off, error) = (
+        "[rules]\ndebug-leftovers = \"off\"\n",
+        "[rules]\ndebug-leftovers = \"error\"\n",
+    );
+    for (changed, before, after, has_repository) in [
+        ("rasp.toml", off, error, false),
+        (".raspignore", "a.js\n", "\n", false),
+        (".raspignore", "a.js\n", "\n", true),
+        ("own/.raspignore", "a.js\n", "\n", true),
+        ("own/pkg/.raspignore", "a.js\n", "\n", true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let own = if changed == "rasp.toml" { "" } else { error };
+        write("own/rasp.toml", &format!("{task}{own}"));
+        write("own/pkg/a.js", "debugger;\n");
+        write(changed, before);
+        if has_repository {
+            std::fs::create_dir_all(root.join("own/.git")).unwrap();
+        }
+        let run = || {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["run", "chk"])
+                .current_dir(root.join("own"))
+                .env("RASP_CACHE_DIR", root.join("cache"))
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap();
+            let said = [output.stdout, output.stderr].concat();
+            (
+                output.status.code(),
+                String::from_utf8_lossy(&said).into_owned(),
+            )
+        };
+        let (code, said) = run();
+        assert_eq!(code, Some(0), "{changed}: {said}");
+        let (_, said) = run();
+        assert!(said.contains("cached"), "{changed}: {said}");
+        write(changed, after);
+        let (code, said) = run();
+        assert_eq!(code, Some(1), "{changed} {has_repository}: {said}");
+    }
+}

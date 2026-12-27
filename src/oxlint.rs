@@ -15,7 +15,7 @@ use oxlint::cli::{
 use crate::diagnostic::Fix;
 use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
-use crate::style::plural;
+use crate::style::{Painted, plural};
 use oxc_linter::{FixKind, PossibleFixes};
 
 mod config;
@@ -228,8 +228,8 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
-    let mut stdout = BufWriter::new(rasp_write::stdout());
-    let mut stderr = BufWriter::new(rasp_write::stderr());
+    let mut stdout = Painted(BufWriter::new(rasp_write::stdout()));
+    let mut stderr = Painted(BufWriter::new(rasp_write::stderr()));
     let left_out = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stdout.flush()?;

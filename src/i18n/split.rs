@@ -94,7 +94,7 @@ pub(crate) fn plan(
     groups: &dyn Fn(&str) -> Option<String>,
     keep_prefix: bool,
     out_dir: &Path,
-) -> SplitPlan {
+) -> Result<SplitPlan> {
     let mut flat = Vec::new();
     flatten(value, "", separator, &mut flat);
     let mut buckets: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
@@ -103,6 +103,14 @@ pub(crate) fn plan(
     for (key, item) in flat {
         let group = groups(&key);
         let name = group.clone().unwrap_or_else(|| ROOT_FILE.to_owned());
+        if !names_a_file_below(&name) {
+            bail!(
+                "the key `{}` would be written to `{}.json`, which cannot be a file in {}; rename the key or split it by hand",
+                key.escape_debug(),
+                name.escape_debug(),
+                out_dir.display()
+            );
+        }
         let stored = match (&group, keep_prefix) {
             (Some(g), false) => {
                 let prefix = format!("{}{separator}", g.replace('/', separator));
@@ -123,12 +131,20 @@ pub(crate) fn plan(
         .into_iter()
         .map(|(name, map)| (out_dir.join(format!("{name}.json")), Value::Object(map)))
         .collect();
-    SplitPlan {
+    Ok(SplitPlan {
         outputs,
         counts,
         order,
         dir: out_dir.to_path_buf(),
-    }
+    })
+}
+
+fn names_a_file_below(name: &str) -> bool {
+    let is_kept_apart = !cfg!(windows) || !name.contains(['\\', ':']);
+    is_kept_apart
+        && !name.contains('\0')
+        && !name.starts_with('/')
+        && name.split('/').all(|part| !matches!(part, "." | ".."))
 }
 
 pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<(Value, String)> {
@@ -243,7 +259,8 @@ mod tests {
             &|k| prefix_group(k, ".", 1),
             false,
             Path::new("out"),
-        );
+        )
+        .unwrap();
         assert_eq!(
             p.outputs[Path::new("out/home.json")],
             json!({ "title": "T", "hero": { "cta": "Go" } }),

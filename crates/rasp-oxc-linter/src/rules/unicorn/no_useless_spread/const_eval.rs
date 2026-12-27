@@ -2,6 +2,7 @@ use oxc_ast::ast::{
     Argument, CallExpression, ConditionalExpression, Expression, NewExpression, match_expression,
 };
 
+use super::{changes_when_inlined, is_elision};
 use crate::ast_util::{is_method_call, is_new_expression};
 
 #[derive(Debug, Clone)]
@@ -64,14 +65,16 @@ impl std::ops::BitAnd for ValueHint {
 }
 pub(super) fn is_surely_new(expr: &Expression<'_>) -> bool {
     match expr.get_inner_expression() {
-        Expression::ArrayExpression(_) | Expression::ObjectExpression(_) => true,
+        Expression::ArrayExpression(array) => !array.elements.iter().any(is_elision),
+        Expression::ObjectExpression(object) => !object.properties.iter().any(changes_when_inlined),
         Expression::AwaitExpression(expr) => is_surely_new(&expr.argument),
         Expression::SequenceExpression(expr) => expr.expressions.last().is_some_and(is_surely_new),
         Expression::ConditionalExpression(cond) => {
             is_surely_new(&cond.consequent) && is_surely_new(&cond.alternate)
         }
         Expression::NewExpression(new) => {
-            is_new_array(new) || (is_new_object(new) && new.arguments.is_empty())
+            (is_new_array(new) && new.arguments.len() != 1)
+                || (is_new_object(new) && new.arguments.is_empty())
         }
         Expression::CallExpression(call) => {
             is_split_method(call)

@@ -756,3 +756,173 @@ a { # note
 @@ Layout/SpaceAfterNot
 x = ! # note
   a
+@@ RSpec/SubjectDeclaration
+let(:subject!) { 1 }
+@@ RSpec/ReceiveMessages
+allow(a).to receive(:b).and_return(nil)
+allow(a).to receive(:b).with(1).and_return(2)
+allow(a).to receive(:c).and_return(3)
+@@ RSpec/Dialect
+it { expect(context[:a]).to eq 1 }
+@@ RSpec/DescribedClass
+describe Foo do
+  context Bar do
+    it { Foo.new }
+  end
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  context 404 do
+    it { Foo.new }
+  end
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  it { x in Foo }
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  it { stub_const("Foo", 1); Foo }
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  it do
+    case x
+    in Foo then 1
+    end
+  end
+end
+@@ RSpec/PredicateMatcher
+expect(a.within?(b)).to be_truthy
+@@ RSpec/PredicateMatcher
+expect(a.a?).to be_truthy
+@@ RSpec/PredicateMatcher
+expect(a.truthy?).to be_truthy
+@@ RSpec/PredicateMatcher
+expect(a.has_attributes?(b)).to be_truthy
+@@ RSpec/ExpectChange
+expect { x }.to change { user.name }
+@@ RSpec/EmptyExampleGroup
+describe Foo do
+  begin; it { a }; end
+end
+@@ RSpec/EmptyExampleGroup
+describe Foo do
+  x && it { a }
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(b = 1, c); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(b: 1, c:); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def self.method_added(name); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(_, _); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(b); end unless method_defined?(:a)
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  attr_accessor :a if b
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  private
+
+  const :a, Integer
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  def self.d = 5
+  const :a, Integer, default: d
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  const :a, String, default: SecureRandom.uuid
+end
+@@ Sorbet/ForbidTTypeAlias
+Name = T.type_alias { T.any(String, Symbol) }
+@@ Sorbet/BlockMethodDefinition
+it "x" do
+  def build(a)
+    a
+  end
+end
+@@ Sorbet/BlockMethodDefinition
+A = 1
+foo.instance_eval do
+  def build
+    1
+  end
+end
+@@ Style/GuardClause
+def body3(user)
+  if user
+    log(user)
+  else
+    return <<~TEXT
+      Hello
+    TEXT
+  end
+  'x'
+end
+@@ Style/GuardClause
+def a(b)
+  if b
+    # why
+    raise <<~TEXT
+      Hello
+    TEXT
+  else
+    log(b)
+  end
+end
+@@ Style/IfInsideElse
+if a
+  x
+else
+  if b
+    # why
+    z
+    y(<<~T)
+      text
+    T
+  end
+end
+@@ Style/NegatedIfElseCondition
+a(x != 1 ? <<~T : <<~T)
+  one
+T
+  two
+T
+@@ Style/UnlessElse
+unless x then b(<<~T) else b(<<~T) end
+  one
+T
+  two
+T
+@@ Style/WhileUntilModifier
+while /(?<year>\d+)/ =~ s
+  s = s.sub(year, '')
+end
+@@ Style/UnlessElse
+unless s.nil?
+  /(?<year>\d+)/ =~ s
+else
+  puts year
+end

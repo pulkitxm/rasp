@@ -305,7 +305,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         writeln!(
             rasp_write::stderr().lock(),
             "warning: found no file for {} of [i18n] locales, so nothing was checked there{}",
-            unread.join(", "),
+            crate::style::visible(&unread.join(", ")),
             if ctx.config.i18n.source.is_none() {
                 "; set source when one of them is the language of the default files"
             } else {
@@ -546,7 +546,21 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
-    let mut out = rasp_write::stdout().lock();
+    let unread: Vec<(PathBuf, String)> = crate::skipped::take_unread()
+        .into_iter()
+        .filter(|(path, _)| {
+            roots
+                .iter()
+                .any(|root| path.starts_with(root) || root.starts_with(path))
+        })
+        .collect();
+    let is_judged = args.check && !args.write;
+    let level = if is_judged { "rasp" } else { "warning" };
+    for (path, reason) in &unread {
+        let message = crate::skipped::unread_message(path, reason);
+        writeln!(rasp_write::stderr().lock(), "{level}: {message}")?;
+    }
+    let mut out = crate::style::Painted(rasp_write::stdout().lock());
     let style = Style::stdout();
     if !args.json {
         crate::footer::say(format!(
@@ -557,7 +571,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     if args.json {
         serde_json::to_writer_pretty(
             &mut out,
-            &serde_json::json!({ "findings": plan.findings, "new_keys": plan.additions.len(), "written": args.write }),
+            &serde_json::json!({ "findings": plan.findings, "skipped": plan.by_hand.iter().chain(&plan.unread).collect::<Vec<_>>(), "new_keys": plan.additions.len(), "written": args.write }),
         )?;
         writeln!(out)?;
     } else {
@@ -620,11 +634,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     } else if !args.json && !plan.has_left {
-        if plan.findings.is_empty() {
-            if !has_notes {
-                writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
-            }
-        } else {
+        if plan.findings.is_empty() && !has_notes && unread.is_empty() {
+            writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
+        } else if !plan.findings.is_empty() {
             writeln!(
                 out,
                 "{} {} in {}, run with --write to extract",
@@ -634,10 +646,11 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    let has_strings = !plan.findings.is_empty() || !plan.by_hand.is_empty();
-    Ok(if args.check && !plan.unread.is_empty() {
+    let is_clean = plan.findings.is_empty() && plan.by_hand.is_empty();
+    let is_unread = !plan.unread.is_empty() || is_judged && !unread.is_empty();
+    Ok(if args.check && is_unread {
         ExitCode::from(2)
-    } else if args.check && !args.write && has_strings {
+    } else if is_judged && !is_clean {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -751,17 +764,12 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
                 ),
             }
         };
-        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir);
+        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir)?;
         writeln!(out, "{}", style.bold(&shown(&ctx.root, target)))?;
         for path in plan.outputs.keys() {
-            let name = path
-                .file_stem()
-                .map_or_default(|s| s.to_string_lossy().into_owned());
-            let count = plan
-                .counts
-                .iter()
-                .find(|(n, _)| n.rsplit('/').next() == Some(name.as_str()))
-                .map_or(0, |(_, c)| *c);
+            let file = discover::normalize(path.strip_prefix(&plan.dir).unwrap_or(path));
+            let name = file.strip_suffix(".json").unwrap_or(&file);
+            let count = plan.counts.get(name).copied().unwrap_or(0);
             writeln!(
                 out,
                 "  {}  {}",

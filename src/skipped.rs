@@ -612,7 +612,7 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
         .map(|(problem, message)| crate::engine::ToolFailure {
             tool: tool.to_owned(),
             problem,
-            message,
+            message: visible_lines(&message).into_owned(),
         })
         .collect()
 }
@@ -635,9 +635,18 @@ pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
 }
 
 pub(crate) fn walked(walk: &rasp_grep::ignore::WalkBuilder) -> Vec<rasp_grep::ignore::DirEntry> {
+    walked_but(walk, |_| false)
+}
+
+pub(crate) fn walked_but(
+    walk: &rasp_grep::ignore::WalkBuilder,
+    may_miss: impl Fn(&Path) -> bool,
+) -> Vec<rasp_grep::ignore::DirEntry> {
     let (found, errors) = walk.found();
-    for error in errors {
-        walk_error(&of_our_walk(error));
+    for error in errors.into_iter().map(of_our_walk) {
+        if !crate::workspaces::failed_at(&error).is_some_and(&may_miss) {
+            walk_error(&error);
+        }
     }
     found
 }

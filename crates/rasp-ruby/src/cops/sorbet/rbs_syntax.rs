@@ -191,8 +191,17 @@ impl<'t> Parser<'t> {
         self.parameters()?;
         self.bound_self()?;
         self.block()?;
+        self.result()
+    }
+
+    fn result(&mut self) -> Option<()> {
         self.expect("->")?;
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return None;
+        }
         self.optional(Void::Allowed)?;
+        self.depth -= 1;
         Some(())
     }
 
@@ -201,7 +210,9 @@ impl<'t> Parser<'t> {
             self.at += 1;
         }
         if self.take("{") {
-            self.function()?;
+            self.parameters()?;
+            self.bound_self()?;
+            self.result()?;
             self.expect("}")?;
         }
         Some(())

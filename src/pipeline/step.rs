@@ -238,16 +238,25 @@ fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBu
 }
 
 fn configs(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
-    let repository = node.dir.ancestors().position(|at| at.join(".git").exists());
-    let above = node
+    let repository = node
         .dir
         .ancestors()
-        .take(repository.map_or(0, |at| at + 1))
-        .map(Path::to_path_buf);
+        .position(|at| at.join(".git").exists())
+        .unwrap_or(usize::MAX);
+    let below = if node.spec.inputs.is_some() {
+        cache::folders(&node.dir)?
+    } else {
+        Vec::new()
+    };
+    let above = node.dir.ancestors().map(Path::to_path_buf).enumerate();
     Ok(above
-        .chain(cache::folders(&node.dir)?)
-        .filter(|folder| *folder != loaded.root)
-        .flat_map(|folder| crate::config::FILE_NAMES.map(|name| folder.join(name)))
+        .chain(below.into_iter().map(|folder| (0, folder)))
+        .flat_map(|(up, folder)| {
+            let has_config = up <= repository && folder != loaded.root;
+            let configs = crate::config::FILE_NAMES.iter().filter(move |_| has_config);
+            let names = configs.copied().chain([crate::engine::RASPIGNORE]);
+            names.map(|name| folder.join(name)).collect::<Vec<_>>()
+        })
         .filter(|path| path.is_file())
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
         .collect())
@@ -267,13 +276,12 @@ fn named_in_configs(loaded: &Loaded) -> Vec<(String, PathBuf)> {
 
 fn files_beside(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
     let mut files = at_home();
+    files.extend(configs(node, loaded)?);
     if node.spec.inputs.is_none() {
         files.extend(named_in_configs(loaded));
         if step == Step::Env {
             files.extend(environment_files(node, loaded)?);
         }
-    } else {
-        files.extend(configs(node, loaded)?);
     }
     Ok(files)
 }

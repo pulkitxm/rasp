@@ -106,7 +106,10 @@ fn before_the_glob(pattern: &str) -> &str {
 fn name_if_it_may_hide_one(error: &ignore::Error, root: &Path, patterns: &[String]) {
     let may_hold_one = match error {
         ignore::Error::WithPath { path, .. } => {
-            let folder = format!("{}/", crate::engine::relative(root, path));
+            let mut folder = crate::engine::relative(root, path);
+            if !folder.is_empty() {
+                folder.push('/');
+            }
             patterns.iter().any(|pattern| {
                 let start = before_the_glob(pattern);
                 start.starts_with(&folder) || folder.starts_with(start)
@@ -476,7 +479,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         if let Some(patterns) = config.files.as_ref().filter(|_| found.is_empty()) {
             warnings = vec![format!(
                 "no file matches `files` in [env]: {}",
-                crate::audit::static_audit::printable(patterns.join(", "))
+                patterns.join(", ")
             )];
         }
         found
@@ -491,7 +494,8 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
             .collect::<Result<Vec<_>>>()?
     };
     if !args.process {
-        for warning in &warnings {
+        for warning in warnings {
+            let warning = crate::style::visible(&warning);
             writeln!(rasp_write::stderr().lock(), "warning: {warning}")?;
         }
     }
@@ -558,7 +562,8 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         }
         writeln!(
             rasp_write::stderr().lock(),
-            "warning: the file of `example` in [env] does not exist yet: {name}"
+            "warning: the file of `example` in [env] does not exist yet: {}",
+            crate::style::visible(name)
         )?;
     }
     if is_there(&example_path) {
