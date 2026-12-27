@@ -111,6 +111,7 @@ impl Linted {
 
 pub(crate) trait Listing: std::fmt::Debug + Send + Sync {
     fn top(&self) -> Option<&Path>;
+    fn top_at_any_age(&self) -> Option<&Path>;
     fn folders(&self) -> Vec<&Path>;
     fn paths(&self) -> Vec<&Path>;
     fn unentered(&self) -> Vec<&Path>;
