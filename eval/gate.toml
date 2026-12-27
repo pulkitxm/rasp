@@ -443,3 +443,43 @@ rule = "buf/COMPILE"
 count = 3
 issue = 951
 reason = "False errors of 0.1.6 about an import that Bazel adds. rasp names the file as one that waits for its build"
+
+[[known]]
+repo = "typicode/json-server"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "A false finding of 0.1.6: oxfmt reads .oxfmtrc.json with comments and trailing commas, so the comma in it is no error"
+
+[[known]]
+repo = "impress/impress.js"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6: these console.log calls are only named in comments"
+
+[[known]]
+repo = "crossoverJie/JCSprout"
+class = "lost finding"
+command = "lint"
+rule = "checkstyle/CustomImportOrder"
+count = 29
+reason = "rasp has Checkstyle built in and reports one place once for each rule, with the first message. 0.1.6 printed two messages of the official tool for the same place. No place is lost"
+
+[[known]]
+repo = "crossoverJie/JCSprout"
+class = "lost finding"
+command = "lint"
+rule = "checkstyle/JavadocParagraph"
+count = 1
+reason = "rasp has Checkstyle built in and reports one place once for each rule, with the first message. 0.1.6 printed two messages of the official tool for the same place. No place is lost"
+
+[[known]]
+repo = "crossoverJie/JCSprout"
+class = "lost finding"
+command = "lint"
+rule = "checkstyle/WhitespaceAround"
+count = 18
+reason = "rasp has Checkstyle built in and reports one place once for each rule, with the first message. 0.1.6 printed two messages of the official tool for the same place. No place is lost"
