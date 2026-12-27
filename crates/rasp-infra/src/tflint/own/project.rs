@@ -68,6 +68,22 @@ fn is_beside(name: &str) -> bool {
         || ends(name, &[".tofu", ".tofu.json", ".hcl"])
 }
 
+fn is_script(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let ends_as = [
+        ".sh", ".bash", ".zsh", ".mk", ".ps1", ".py", ".rb", ".yml", ".yaml",
+    ];
+    ends(&name, &ends_as)
+        || !name.contains('.')
+        || ["makefile", "dockerfile"]
+            .iter()
+            .any(|start| name.starts_with(start))
+}
+
+fn asks_a_console(text: &str) -> bool {
+    text.contains("terraform") && text.contains("console") || text.contains("tofu console")
+}
+
 fn read_whole(path: &Path) -> Option<String> {
     let data = match path.metadata() {
         Ok(data) => data,
@@ -297,10 +313,21 @@ fn scan(root: &Path) -> Option<Facts> {
             return;
         }
         let is_module = is_module_file(name);
+        let path = root.join(dir).join(name);
         if !is_module && !is_beside(name) {
+            if is_script(name) {
+                let text = read(&path);
+                if asks_a_console(&text) {
+                    facts
+                        .named
+                        .extend(locals_in(&text).filter_map(|used| match used {
+                            Used::Name(name) => Some(name.to_owned()),
+                            Used::Unclear => None,
+                        }));
+                }
+            }
             return;
         }
-        let path = root.join(dir).join(name);
         if is_link
             && let Ok(real) = path.canonicalize()
             && let Some(folder) = real.parent()

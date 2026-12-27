@@ -619,8 +619,15 @@ fn listed(root: &Path, dir: &Path) -> Result<Vec<OsString>, Vec<Finding>> {
     Ok(names)
 }
 
+const BACKUPS: &[&str] = &[
+    "~", ".bak", ".old", ".orig", ".rej", ".save", ".swo", ".swp",
+];
+
 #[must_use]
 pub fn is_partial(name: &str) -> bool {
+    if name.starts_with('.') || BACKUPS.iter().any(|end| name.ends_with(end)) {
+        return false;
+    }
     let is_generated = name.contains(".tf.") && !name.ends_with(".tf.json");
     let is_tofu = [".tofu", ".tofu.json"]
         .iter()

@@ -2910,7 +2910,22 @@ eval "echo \$$(echo name)"
 cat << -END
 ```
 
-In a `<<-` text, shfmt also adds tabs to a line that continues the one above it, where they become part of the text. rasp leaves that line as written. `crates/rasp-shell/PARITY.md` lists every case.
+In a `<<-` text, shfmt also adds tabs to a line that continues the one above it, where they become part of the text. rasp leaves that line as written.
+
+In a script for `sh`, shfmt writes `((i++))` as `( (i++))`, and removes the inner parentheses with `simplify`. Where `sh` is bash, as on Fedora and Arch Linux, the first counts and the second looks for a command named `i++`. rasp keeps `((` and `))` together.
+
+shfmt also removes the carriage return at the end of a line inside of a string or a here-document, which a script needs to speak HTTP:
+
+```sh
+printf 'GET / HTTP/1.0\r\n\r\n'
+nc example.com 80 <<EOF
+GET / HTTP/1.0
+EOF
+```
+
+The first command keeps its line ends. When the lines of the second one end in a real carriage return, rasp leaves the file as it is and says that the script `holds a carriage return in a string or here-document, which formatting would remove`. A script whose first line ends in a carriage return has Windows line ends, which rasp replaces as shfmt does.
+
+`crates/rasp-shell/PARITY.md` lists every case.
 
 ## Shell: a script that reads its own lines stays as written
 
@@ -3455,9 +3470,9 @@ ShellCheck 0.12.0 reads shell files only. `rasp lint` also takes the scripts out
 
 Text that another program fills in first is unknown: `$(NAME)` in make, `${{ }}`, `$[[ ]]`, `<< parameters.name >>` and the tags of templates (`{{ }}`, `{% %}`, `<% %>`). A finding that touches such text is dropped, and so is one that such text could make wrong. rasp leaves a script alone when it cannot take it out safely:
 
-- scripts for PowerShell, cmd or another program than ash, bash, dash, ksh and sh, and jobs that run on Windows;
+- scripts for PowerShell, cmd or another program than ash, bash, dash, ksh and sh, scripts with a command of cmd such as `if exist` or `exit /b`, and jobs that run on Windows;
 - a recipe with `.ONESHELL` that has a conditional inside, a makefile with `.RECIPEPREFIX` or for nmake, and the lines of a `define`;
-- a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole;
+- a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole. Where it reads the whole script, only its syntax errors (SC1000 to SC1999) are dropped;
 - entries of `scripts` that are notes, such as `"//": "..."`;
 - a YAML file that is not valid or nested more than 100 levels deep. The run counts it as skipped. An invalid `package.json` or `action.yml` is passed over.
 
@@ -3465,6 +3480,8 @@ These findings make no sense for a part of a script and are never reported in th
 
 - SC1090, SC1091: a file named by `source` is searched from the folder of the script, and the folder that a CI job or make uses is not known.
 - SC1128: a `#!` line that is not the first line. rasp puts a line with the shell in front of a script.
+- SC1143 in a makefile: a backslash at the end of a comment. Without it, the recipe ends there.
+- SC2209: `NODE_ENV=test mocha` sets the word `test` and means no command.
 - SC2153, SC2154: a variable that nothing sets. Make, the CI service, npm or an earlier step sets it.
 - SC2034, SC2317, SC2329 in GitLab and CircleCI files: a variable or function that nothing uses. A later step, `after_script` or an included file can use it.
 - SC2164 for a `cd` at the end of a script: nothing runs after it.
@@ -3473,7 +3490,7 @@ These findings make no sense for a part of a script and are never reported in th
 
 A recipe in a `.mk` file, or in a makefile with `include`, runs in the shell that the other makefile sets. Without a `SHELL` of its own it is checked as `bash -e`, so nothing is reported that only another shell forbids.
 
-Only what ShellCheck calls an error is an error in these files. Its warnings are warnings of rasp and do not fail the run, although they do for a shell file, because most of them name a risk, such as a file name with a space in `go vet $(go list ./...)`. SC1035, SC2045 and SC2068 are warnings too: `!(cmd)`, `for f in $(ls)` and `$@` without quotes do what was meant for most values. To make a rule fail the run, set it: `"shellcheck/SC2046" = "error"` in `[rules]`.
+Only what ShellCheck calls an error is an error in these files. Its warnings are warnings of rasp and do not fail the run, although they do for a shell file, because most of them name a risk, such as a file name with a space in `go vet $(go list ./...)`. SC1035, SC1105, SC2045, SC2066, SC2068, SC2283, SC2284 and SC3426 are warnings too, because the script does what was meant for most values: `!(cmd)`, `((a) || b)`, `for f in $(ls)`, a loop over one quoted word, `$@` without quotes, `echo = a`, `echo === a ===` and `exit -1`. To make a rule fail the run, set it: `"shellcheck/SC2046" = "error"` in `[rules]`.
 
 `lint --fix` never changes these files. `# shellcheck disable=` works inside of a script, and `.shellcheckrc` and the `shellcheck` settings in `.editorconfig` count from the folder of the file; a mistake in them is reported for shell files only. When ShellCheck is missing, crashes or runs into a time limit, rasp prints a warning for these files and the exit code stays as it is.
 
