@@ -461,7 +461,16 @@ impl Place {
             || self.is_excluded_by_ruff(mode, &project.at_root, || self.is_ignored(by_git))
             || !Arc::ptr_eq(&project.at_root, &home)
                 && crate::python::sets_excludes(&home.config)
-                && self.is_excluded_by_ruff(mode, &home, || false)
+                && self.is_excluded_in_real_folder(mode, &home)
+    }
+
+    fn is_excluded_in_real_folder(&self, mode: Mode, home: &Home) -> bool {
+        let base = real(&self.base);
+        let file = self
+            .file
+            .strip_prefix(&self.base)
+            .map_or_else(|_| self.file.clone(), |below| base.join(below));
+        crate::python::is_left_out(mode, &base, &file, &home.config, || false)
     }
 
     fn has_blocks_excluded_by_ruff(&self) -> bool {
