@@ -122,7 +122,11 @@ fn summarize(
         } else {
             style.yellow("note ")
         };
-        writeln!(out, "{label} {}", failure.message)?;
+        writeln!(
+            out,
+            "{label} {}",
+            crate::style::visible_but_colored(&failure.message)
+        )?;
     }
     let unchecked = findings.unchecked().len();
     let errors = remaining

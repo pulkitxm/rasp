@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -125,6 +126,15 @@ fn a_comment_after_the_equals_sign_is_no_value() {
 }
 
 #[test]
+fn the_first_comment_behind_a_value_ends_it() {
+    let found = found_in(
+        "# @type=int\nA=\n# @type=int\nB=\nC=\n",
+        "A=1\t# one #two\nB=2 \t#x # y\nC=a#b\n",
+    );
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
 fn an_open_quote_hides_no_other_variable() {
     let schema = "# @required\nA=\n# @required\nB=\n# @required\nC=\n";
     let message = "1 A sets a quote";
@@ -164,4 +174,15 @@ fn a_reference_to_another_variable_has_its_value() {
         found,
         ["7 PLAIN must be an integer", "8 LOST must be an integer"]
     );
+}
+
+#[test]
+fn references_that_multiply_each_other_do_not_fill_the_memory() {
+    let mut env = "I=long\n".to_owned();
+    for (name, next) in "ABCDEFGH".chars().zip("BCDEFGHI".chars()) {
+        writeln!(env, "{name}={}", format!("${next}").repeat(30)).unwrap();
+    }
+    env.push_str("Z=${I}\n");
+    let schema = "# @type=int\nA=\nB=\nC=\nD=\nE=\nF=\nG=\nH=\nI=\nZ=\n";
+    assert_eq!(found_in(schema, &env), ["2 A must be an integer"]);
 }

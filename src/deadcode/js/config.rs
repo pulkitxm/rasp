@@ -110,10 +110,11 @@ fn issue_types(value: Option<&Json>) -> Vec<String> {
 
 pub(crate) const KNIP_ALONE: [&str; 3] = ["catalog", "catalogReferences", "subpaths"];
 
-const LISTS: [&str; 11] = [
+const LISTS: [&str; 12] = [
     "entry",
     "project",
     "ignore",
+    "ignoreFiles",
     "ignoreDependencies",
     "ignoreBinaries",
     "ignoreUnresolved",

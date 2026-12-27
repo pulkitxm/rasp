@@ -827,7 +827,7 @@ impl Report {
                     path: engine::relative(root, &path),
                     message: format!(
                         "cannot read it: {reason}; {}",
-                        crate::skipped::advice(&path)
+                        crate::skipped::advice(&path, &reason)
                     ),
                     missing: None,
                     unread: true,
@@ -1756,12 +1756,15 @@ fn cached(
             format!("{kind:?}{}{blocks}", described(&settings.options)).as_bytes()
         )
     );
-    let mut pending =
-        match results.lookup(path, (&key, 0), |verdict: &Verdict| verdict.is_enough(mode)) {
-            Lookup::Hit(Verdict::Clean) => return Some((clean(path, rel, mode), trace)),
-            Lookup::Hit(verdict) => return Some((verdict.outcome(rel), trace)),
-            Lookup::Miss(pending) => pending,
-        };
+    let is_enough = |verdict: &Verdict| {
+        let is_sure = matches!(verdict, Verdict::Clean) || !crate::skipped::may_be_listed(path);
+        is_sure && verdict.is_enough(mode)
+    };
+    let mut pending = match results.lookup(path, (&key, 0), is_enough) {
+        Lookup::Hit(Verdict::Clean) => return Some((clean(path, rel, mode), trace)),
+        Lookup::Hit(verdict) => return Some((verdict.outcome(rel), trace)),
+        Lookup::Miss(pending) => pending,
+    };
     let bytes = pending
         .as_mut()
         .map(Pending::take_bytes)

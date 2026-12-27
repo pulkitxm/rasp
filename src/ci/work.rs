@@ -303,8 +303,9 @@ fn quoted(text: &str) -> String {
 fn named(names: &[&str]) -> String {
     let shown = names.iter().take(MOST_NAMED).copied();
     let text = Vec::from_iter(shown).join(", ");
+    let text = crate::style::visible(&text);
     match names.len().saturating_sub(MOST_NAMED) {
-        0 => text,
+        0 => text.into_owned(),
         more => format!("{text} and {more} more"),
     }
 }
@@ -351,7 +352,8 @@ impl Work {
         for folder in &self.unreadable {
             writeln!(
                 out,
-                "note: git cannot read {folder}, so rasp keeps no copies of your files there"
+                "note: git cannot read {}, so rasp keeps no copies of your files there",
+                crate::style::visible(folder)
             )?;
         }
         let is_missing = |one: &&Kept| one.is_a_file && one.copied.is_none();
@@ -444,15 +446,14 @@ impl Work {
         }
         for kept in touched.iter().take(MOST_NAMED) {
             let before = kept.before(&self.folder);
-            writeln!(out, "  {} ({before})", kept.name)?;
+            let line = format!("  {} ({before})", kept.name);
+            writeln!(out, "{}", crate::style::visible(&line))?;
         }
         let here = std::env::current_dir().map_or_else(|_| self.top.clone(), |dir| git::real(&dir));
         for name in committed.iter().take(MOST_NAMED) {
             let back = self.way_back(name, &here);
-            writeln!(
-                out,
-                "  {name} (it was as committed; `{back}` brings it back)"
-            )?;
+            let line = format!("  {name} (it was as committed; `{back}` brings it back)");
+            writeln!(out, "{}", crate::style::visible(&line))?;
         }
         let shown = touched.len().min(MOST_NAMED) + committed.len().min(MOST_NAMED);
         let more = touched.len() + committed.len() - shown;

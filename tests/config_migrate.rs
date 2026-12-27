@@ -736,6 +736,38 @@ fn defaults_that_eslint_and_oxlint_do_not_share_are_written_out() {
 }
 
 #[test]
+fn the_codes_of_a_project_for_the_terminal_are_shown_and_not_sent() {
+    let red = "\u{1b}[31m";
+    let flake8 = format!(
+        "[flake8]\nmax-line-length = 88\nshop{red} = 1\nselect = E,{red}X\nper-file-ignores =\n    {red}a.py: X1\n"
+    );
+    let eslint = r#"{ "extends": ["\u001b[31mshop"], "plugins": ["\u001b[31mshop"], "rules": { "\u001b[31mshop": 2, "no-var": 2 } }"#;
+    let repo = Repo::new(&[
+        (".flake8", &flake8),
+        (".eslintrc.json", eslint),
+        ("README.md", "shop\n"),
+    ]);
+    for args in [
+        &["config", "migrate", "--dry-run"][..],
+        &["config", "migrate"],
+    ] {
+        let out = repo.rasp(args);
+        assert!(out.contains("not imported"), "{out}");
+        assert!(out.contains("\\x1B[31m"), "{out}");
+        assert!(!out.contains('\u{1b}'), "{out:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_name_of_an_unread_config_sends_no_code_to_the_terminal() {
+    let red = "\u{1b}[31mweb/.flake8";
+    let repo = Repo::new(&[(red, "[flake8]\n")]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(out.contains("not read \\x1B[31mweb/.flake8"), "{out:?}");
+}
+
+#[test]
 fn a_comment_of_an_eslintrc_does_not_end_with_its_own_star() {
     let text = "{\n  /*/ all of them */\n  rules: { \"no-var\": error }\n}\n";
     let repo = Repo::new(&[(".eslintrc", text)]);

@@ -835,7 +835,9 @@ impl Cache {
                 continue;
             }
             if entry.kind == Kind::Folder {
-                if rasp_write::list(&path)?.is_empty() {
+                let below = rasp_write::list(&path)
+                    .with_context(|| format!("cannot read output {}", path.display()))?;
+                if below.is_empty() {
                     record.empty_folders.push(relative);
                 }
                 continue;

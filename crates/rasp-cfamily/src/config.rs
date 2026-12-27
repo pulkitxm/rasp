@@ -430,7 +430,7 @@ pub fn folders_inherited_by(config: &Path) -> Vec<PathBuf> {
     let Some(directory) = config.parent() else {
         return Vec::new();
     };
-    let Some(text) = rasp_write::own_file(config) else {
+    let Ok(text) = rasp_write::read(config) else {
         return Vec::new();
     };
     read_styles(&text, "", &llvm_style(LanguageKind::Cpp), true)

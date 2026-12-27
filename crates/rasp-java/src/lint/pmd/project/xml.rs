@@ -121,11 +121,7 @@ impl Ruleset {
             ["ruleset", "include-pattern"] => self.includes.push(text.trim().to_owned()),
             ["ruleset", "exclude-pattern"] => self.excludes.push(text.trim().to_owned()),
             ["ruleset", "rule", "priority"] => {
-                let priority = text
-                    .trim()
-                    .parse()
-                    .ok()
-                    .filter(|value| (1..=5).contains(value));
+                let priority = text.parse().ok().filter(|value| (1..=5).contains(value));
                 self.references.last_mut()?.priority = Some(priority?);
             }
             ["ruleset", "rule", "properties", "property", "value"] => {
@@ -136,7 +132,10 @@ impl Ruleset {
             ["ruleset", "rule", "properties", "property"] => {
                 if let Some((name, value)) = property.take() {
                     let properties = &mut self.references.last_mut()?.properties;
-                    properties.push((name, value?));
+                    let value = value?;
+                    if properties.iter().all(|(known, _)| *known != name) {
+                        properties.push((name, value));
+                    }
                 }
             }
             _ => {}

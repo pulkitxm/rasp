@@ -938,7 +938,7 @@ impl<W: std::io::Write> Shown<W> {
     }
 }
 
-fn shown_diff(diff: &str) -> String {
+pub(crate) fn shown_diff(diff: &str) -> String {
     let lines: Vec<_> = diff.split("\r\n").map(visible_lines).collect();
     lines.join("\r\n")
 }

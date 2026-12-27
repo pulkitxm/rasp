@@ -10,7 +10,7 @@ fn main() {
         return;
     };
     let folder = Path::new(rules).parent().unwrap_or(Path::new(""));
-    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let read = |name: &str| std::fs::read_to_string(folder.join(name));
     let text = std::fs::read_to_string(rules).unwrap_or_default();
     let rules = match rules.as_str() {
         "sun" => Some(Module::sun()),

@@ -324,11 +324,11 @@ pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: St
         items.push(entry(root, "", "failed-to-format", &failure.message));
     }
     for failed in &report.failed {
+        let line = format!("{}: {}", failed.path, failed.message);
         writeln!(
             rasp_write::stderr(),
-            "error: {}: {}",
-            failed.path,
-            failed.message
+            "error: {}",
+            crate::style::visible_but_colored(&line)
         )?;
     }
     let mut out = rasp_write::stdout().lock();

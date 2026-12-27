@@ -362,7 +362,9 @@ static REFERENCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
         .ok()
 });
 
-fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>) -> String {
+const MOST_REPLACED: usize = 1 << 20;
+
+fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>, left: &mut usize) -> String {
     let mut value = entry.value.clone();
     if entry.is_literal || !value.contains('$') {
         return value;
@@ -378,11 +380,20 @@ fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>) -> String {
             if whole.starts_with('\\') || name == entry.key {
                 return whole.to_owned();
             }
-            let set = entries.get(name).map(|entry| entry.value.clone());
+            let set = entries.get(name).map(|entry| entry.value.as_str());
             let set = set.filter(|value| !value.is_empty() || found.get(2).is_none());
-            set.or_else(|| std::env::var(name).ok())
-                .or_else(|| found.get(2).map(|text| text.as_str().to_owned()))
-                .unwrap_or_else(|| whole.to_owned())
+            let set = set
+                .map(str::to_owned)
+                .or_else(|| std::env::var(name).ok())
+                .or_else(|| found.get(2).map(|text| text.as_str().to_owned()));
+            let Some((set, rest)) = set.and_then(|set| {
+                let rest = left.checked_sub(set.len())?;
+                Some((set, rest))
+            }) else {
+                return whole.to_owned();
+            };
+            *left = rest;
+            set
         });
         if next == value {
             break;
@@ -402,9 +413,13 @@ fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
     for file in parsed {
         entries.extend(file.keys());
     }
+    let mut left = MOST_REPLACED;
     entries
         .iter()
-        .map(|(key, entry)| ((*key).to_owned(), (expanded(entry, &entries), entry.line)))
+        .map(|(key, entry)| {
+            let value = expanded(entry, &entries, &mut left);
+            ((*key).to_owned(), (value, entry.line))
+        })
         .collect()
 }
 
@@ -645,7 +660,8 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         ..Outcome::default()
     };
     for failure in &outcome.failed {
-        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+        let message = crate::style::visible_but_colored(&failure.message);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
     finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
 }

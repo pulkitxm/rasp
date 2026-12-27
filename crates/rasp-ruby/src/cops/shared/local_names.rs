@@ -1,7 +1,17 @@
 use std::collections::HashSet;
 
-use crate::ast::Node;
+use crate::ast::{LocKey, Node};
+use crate::cops::shared::element_line_breaks::heredocs;
 use crate::kind::Kind;
+use crate::variables::capture_names;
+
+fn assigned_by(part: Node<'_>) -> Vec<&str> {
+    match part.kind() {
+        Kind::Lvasgn | Kind::MatchVar => part.sym(0).into_iter().collect(),
+        Kind::MatchWithLvasgn => part.node(0).map(capture_names).unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
 
 fn names<'a>(node: Node<'a>, is_used: impl Fn(Node<'a>) -> bool) -> HashSet<&'a str> {
     node.each_node()
@@ -14,7 +24,7 @@ fn names<'a>(node: Node<'a>, is_used: impl Fn(Node<'a>) -> bool) -> HashSet<&'a 
 }
 
 fn assigned(node: Node<'_>) -> HashSet<&str> {
-    names(node, |part| part.is_any(&[Kind::Lvasgn, Kind::MatchVar]))
+    node.each_node().flat_map(assigned_by).collect()
 }
 
 fn is_name(part: Node<'_>) -> bool {
@@ -41,11 +51,11 @@ fn is_assigned_before(node: Node<'_>, name: &str) -> bool {
     scope.is_some_and(|scope| {
         scope
             .descendants()
-            .filter(|part| part.end_pos() <= node.begin_pos() && part.sym(0) == Some(name))
+            .filter(|part| part.end_pos() <= node.begin_pos())
             .any(|part| {
-                let is_argument = part.parent().is_some_and(|parent| parent.is(Kind::Args));
-                (is_argument || part.is_any(&[Kind::Lvasgn, Kind::MatchVar]))
-                    && is_visible(part, node, scope)
+                let is_argument = part.parent().is_some_and(|parent| parent.is(Kind::Args))
+                    && part.sym(0) == Some(name);
+                (is_argument || assigned_by(part).contains(&name)) && is_visible(part, node, scope)
             })
     })
 }
@@ -59,11 +69,11 @@ fn is_declared_first<'a>(branch: Node<'a>, name: &str) -> bool {
     branch
         .each_node()
         .filter(|part| {
-            part.is_any(&[Kind::Lvar, Kind::Lvasgn, Kind::MatchVar]) && part.sym(0) == Some(name)
+            (part.is(Kind::Lvar) && part.sym(0) == Some(name)) || assigned_by(*part).contains(&name)
         })
         .min_by_key(|part| part.begin_pos())
         .is_none_or(|part| {
-            part.is(Kind::Lvasgn)
+            part.is_any(&[Kind::Lvasgn, Kind::MatchWithLvasgn])
                 && (part.same(branch)
                     || part
                         .ancestors()
@@ -76,11 +86,7 @@ fn is_declared_first<'a>(branch: Node<'a>, name: &str) -> bool {
 fn is_declared_in_condition(node: Node<'_>, name: &str) -> bool {
     node.condition().is_some_and(|condition| {
         let mut parts = condition.each_node();
-        parts.any(|part| {
-            part.is_any(&[Kind::Lvasgn, Kind::MatchVar])
-                && part.sym(0) == Some(name)
-                && is_visible(part, node, node)
-        })
+        parts.any(|part| assigned_by(part).contains(&name) && is_visible(part, node, node))
     })
 }
 
@@ -109,6 +115,15 @@ pub fn can_reorder(node: Node<'_>, first: Option<Node<'_>>, second: Option<Node<
 
 #[must_use]
 pub fn can_swap_branches(node: Node<'_>) -> bool {
+    let has_text_below = |branch: Option<Node<'_>>| {
+        branch.is_some_and(|branch| {
+            let mut texts = heredocs(branch).filter_map(|heredoc| heredoc.loc(LocKey::HeredocBody));
+            texts.any(|text| text.begin_pos() >= node.end_pos())
+        })
+    };
+    if has_text_below(node.if_branch()) && has_text_below(node.else_branch()) {
+        return false;
+    }
     keeps_names(node.if_branch(), node.else_branch(), |name| {
         is_assigned_before(node, name) || is_declared_in_condition(node, name)
     })

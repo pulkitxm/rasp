@@ -155,7 +155,7 @@ pub(super) fn missing(root: &Path) -> Option<String> {
     };
     let in_a_variable = || {
         gradle_files(root).into_iter().find_map(|path| {
-            let text = rasp_write::read_to_string(&path).ok()?;
+            let text = rasp_write::own_text(&path)?;
             let text = super::build_blocks::without_comments(&text);
             let blocks = super::build_blocks::parts(&text).into_iter();
             let mut blocks = blocks

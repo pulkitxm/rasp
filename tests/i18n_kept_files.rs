@@ -135,6 +135,55 @@ fn a_key_below_a_message_does_not_hang() {
 }
 
 #[test]
+fn a_text_that_is_left_by_hand_is_no_clean_file() {
+    let deep = format!("const a = {}1{};\n", "[".repeat(30_000), "]".repeat(30_000));
+    let below = "const a = <p>Hello there</p>;\n";
+    for (page, code, reason) in [
+        (below, 1, "does not fit below the message"),
+        (deep.as_str(), 2, "nested more than"),
+    ] {
+        let dir = project(&[
+            ("messages/en.json", "{\"a\": \"Hi\"}\n"),
+            ("src/a.jsx", page),
+        ]);
+        let output = rasp(dir.path(), &["i18n", "extract", "--check"], "");
+        let printed = said(&output);
+        assert_eq!(output.status.code(), Some(code), "{printed}");
+        assert!(printed.contains(reason), "{printed}");
+        assert!(!printed.contains("no hardcoded strings"), "{printed}");
+        let output = rasp(dir.path(), &["i18n", "extract", "--check", "--json"], "");
+        assert_eq!(output.status.code(), Some(code), "{}", said(&output));
+        let report: Result<serde_json::Value, _> = serde_json::from_slice(&output.stdout);
+        assert!(report.is_ok(), "{}", said(&output));
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains(reason), "{errors}");
+    }
+}
+
+#[test]
+fn the_codes_of_a_text_for_the_terminal_are_shown_and_not_sent() {
+    let page = "const a = <p>Hello \u{1b}[31mred there</p>;\n";
+    let english = "{\"a\\u001b[31m\": \"Hi\"}\n";
+    let dir = project(&[
+        ("messages/en.json", english),
+        ("messages/de.json", "{}\n"),
+        ("src/a.jsx", page),
+        ("src/b.jsx", page),
+        ("reply.json", "{\"de\": {}}"),
+    ]);
+    for args in [
+        &["i18n", "extract"][..],
+        &["i18n", "extract", "--check", "--json"],
+        &["i18n", "translate", "--apply", "reply.json"],
+    ] {
+        let output = rasp(dir.path(), args, "");
+        let printed = said(&output);
+        assert!(printed.contains("31m"), "{args:?} {printed}");
+        assert!(!printed.contains('\u{1b}'), "{args:?} {printed:?}");
+    }
+}
+
+#[test]
 fn a_refused_notebook_on_stdin_comes_back_as_it_was() {
     let notebook = "{\"cells\":[{\"cell_type\":\"code\",\"execution_count\":null,\"id\":\"a\",\"metadata\":{},\"outputs\":[],\"source\":[\"import os\\n\",\"x   = '\\u00e9'\"]}],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}\n";
     let sums = format!("{HEX}  a.ipynb\n");
@@ -165,4 +214,23 @@ fn a_catalog_that_raspignore_hides_is_not_read() {
     let output = rasp(dir.path(), &arguments, "");
     assert!(!said(&output).contains("legacy"), "{output:?}");
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn a_po_catalog_may_hold_any_blanks_between_a_keyword_and_its_text() {
+    let english = "msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\nmsgid \"Bye\"\nmsgstr \"Bye\"\n";
+    let german = "msgid  \"\"\nmsgstr\t\"\"\n\"Language: de\\n\"\nmsgid   \"Bye\"\nmsgstr\"\"\n";
+    let dir = project(&[("po/en.po", english), ("po/de.po", german)]);
+    let output = rasp(dir.path(), &["i18n", "check"], "");
+    let text = said(&output);
+    assert!(!text.contains("expected a keyword"), "{text}");
+    assert!(!text.contains("missing-key"), "{text}");
+    assert!(text.contains("empty-value"), "{text}");
+    let filled = german.replace("msgstr\"\"", "msgstr\"Tsch\u{fc}ss\"");
+    std::fs::write(dir.path().join("po/de.po"), filled).unwrap();
+    let output = rasp(dir.path(), &["i18n", "check"], "");
+    assert!(output.status.success(), "{}", said(&output));
+    std::fs::write(dir.path().join("po/de.po"), "msgid \"Bye\nmsgstr \"\"\n").unwrap();
+    let text = said(&rasp(dir.path(), &["i18n", "check"], ""));
+    assert!(text.contains("expected a keyword"), "{text}");
 }

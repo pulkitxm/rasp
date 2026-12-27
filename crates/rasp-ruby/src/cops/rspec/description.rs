@@ -75,12 +75,12 @@ pub fn keeps_code(node: Node<'_>, text: &str) -> bool {
     pieces(node)
         .into_iter()
         .flat_map(Node::child_nodes)
-        .filter(|inner| inner.is(Kind::Begin))
+        .filter(|inner| !inner.is_any(&[Kind::Str, Kind::Dstr]))
         .all(|code| match rest.split_once(code.source()) {
-            Some((_, after)) => {
+            Some((_, after)) if code.is(Kind::Begin) => {
                 rest = after;
                 true
             }
-            None => false,
+            _ => false,
         })
 }

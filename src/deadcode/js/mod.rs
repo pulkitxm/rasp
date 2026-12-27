@@ -3735,15 +3735,17 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 pos: pos as usize,
             })
         };
-        let in_file = |export: &parse::Export| {
-            let kind = match export.kind {
-                ExportKind::Variable if export.name != "default" => ExportKind::Unknown,
-                kind => kind,
-            };
+        let kind_in_file = |kind: ExportKind| {
             ws.scope
                 .ignore_exports_used_in_file
                 .as_ref()
                 .is_some_and(|counts| counts.counts(kind.label()))
+        };
+        let in_file = |export: &parse::Export| {
+            kind_in_file(match export.kind {
+                ExportKind::Variable if export.name != "default" => ExportKind::Unknown,
+                kind => kind,
+            })
         };
         let is_entry = entry_index.contains(&index)
             && !ws

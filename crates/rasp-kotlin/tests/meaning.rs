@@ -648,6 +648,12 @@ fn a_comment_before_an_import_stays_with_it() {
         assert_eq!(formatted(source), source);
     }
     assert_eq!(
+        formatted(
+            "// license\nimport a.b\n\nimport a.d\nimport a.c\nimport a.e\n\nval x = b + c + d + e\n"
+        ),
+        "// license\nimport a.b\nimport a.c\nimport a.d\nimport a.e\n\nval x = b + c + d + e\n"
+    );
+    assert_eq!(
         formatted("package a\nimport a.b // why b\n\nval x = b\n"),
         "package a\n\nimport a.b // why b\n\nval x = b\n"
     );
@@ -752,4 +758,22 @@ fn an_empty_line_at_the_end_of_a_raw_string_stays() {
         lint(source, "A.kt", &config).0,
         lint_once(source, "A.kt", &config).0
     );
+}
+
+#[test]
+fn a_function_without_a_type_keeps_its_body_and_the_others_change() {
+    let kept = "fun A.e(): Unit {\n    return f()\n}\n\nfun c() {\n    return d()\n}\n\nfun j(): Any {\n    return@j 1\n}\n";
+    let block = |name: &str, value: u8| format!("fun {name}(): Int {{\n    return {value}\n}}\n\n");
+    let source = format!("{}{}{kept}", block("a", 1), block("A.b", 2));
+    assert_eq!(
+        formatted(&source),
+        format!("fun a(): Int = 1\n\nfun A.b(): Int = 2\n\n{kept}")
+    );
+    let (findings, failure) = lint(&source, "A.kt", &config());
+    assert!(failure.is_none());
+    let bodies = findings
+        .iter()
+        .filter(|finding| finding.rule.ends_with("function-expression-body"));
+    let fixable: Vec<bool> = bodies.map(|finding| finding.fixable).collect();
+    assert_eq!(fixable, [true, true, false, false, false]);
 }

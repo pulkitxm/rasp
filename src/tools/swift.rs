@@ -78,7 +78,8 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 fn format_code(path: &Path, text: &str) -> Result<String> {
-    if is_ignored(path) {
+    let is_listed = is_ignored(path).map_err(|list| anyhow!("cannot read {}", list.display()))?;
+    if is_listed {
         return Err(crate::fmt::LeftAlone::new(crate::skipped::IGNORED_BY_SWIFT_FORMAT).into());
     }
     rasp_swift::format::format(text, &format_configuration(path)?)

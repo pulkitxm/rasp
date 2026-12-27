@@ -1670,9 +1670,11 @@ fn migrate_reads_or_names_every_lint_staged_config() {
         assert_eq!(said, case.notes, "{}", case.call);
         let runs: Vec<String> = if dir.path().join("rasp.toml").exists() {
             let hooks = hooks_of(dir.path());
-            let commands = hooks["pre-commit"]["commands"].as_array().unwrap();
+            let commands = hooks.get("pre-commit").map(|hook| &hook["commands"]);
+            let commands = commands.and_then(toml::Value::as_array);
             commands
-                .iter()
+                .into_iter()
+                .flatten()
                 .map(|command| command["run"].as_str().unwrap().to_owned())
                 .collect()
         } else {
@@ -2010,4 +2012,41 @@ fn lint_staged_without_a_config_keeps_running() {
         err.contains("note: lint-staged is called but no lint-staged config was found"),
         "{out}{err}"
     );
+}
+
+#[test]
+fn migrate_keeps_the_folder_that_a_husky_line_goes_to() {
+    let dir = repo("");
+    write(
+        dir.path(),
+        ".husky/pre-commit",
+        "cd packages/a && npm test && npx eslint --max-warnings 0\n",
+    );
+    drop(migrate(dir.path(), &[]));
+    let hooks = hooks_of(dir.path());
+    let commands = hooks["pre-commit"]["commands"].as_array().unwrap();
+    let runs: Vec<&str> = commands
+        .iter()
+        .map(|command| command["run"].as_str().unwrap())
+        .collect();
+    let expected = ["cd packages/a && npm test && npx eslint --max-warnings 0"];
+    assert_eq!(runs, expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_staged_file_named_like_an_option_is_only_a_file() {
+    let dir =
+        repo("[hooks.pre-commit]\ncommands = [{ run = \"echo {staged_files} > names.log\" }]\n");
+    install(dir.path());
+    for name in ["--output-file=a.py", "-n", "a.py"] {
+        write(dir.path(), name, "import os\n");
+    }
+    drop(git(dir.path(), &["add", "--", ".", "-n"]));
+    let out = commit(dir.path(), "feat: names");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let names = read(dir.path(), "names.log");
+    let mut names: Vec<&str> = names.split_whitespace().collect();
+    names.sort_unstable();
+    assert_eq!(names, ["./--output-file=a.py", "./-n", "a.py"]);
 }

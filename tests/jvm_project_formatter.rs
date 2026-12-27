@@ -156,6 +156,27 @@ fn java_is_left_alone_when_the_build_names_another_formatter() {
 }
 
 #[test]
+fn java_is_left_alone_when_a_step_of_spotless_formats_it() {
+    let file = "src/main/java/demo/App.java";
+    for (step, tool) in [
+        ("clangFormat('17.0.6')", "clang-format"),
+        ("idea()", "the formatter of IntelliJ IDEA"),
+        ("prettier()", "Prettier"),
+        ("princeOfSpace()", "prince-of-space"),
+    ] {
+        let build = spotless(step);
+        let (_dir, root) = project(&[("build.gradle", &build), (file, JAVA)]);
+        assert_left_alone(&root, file, tool, "build.gradle");
+        assert_eq!(read(&root, file), JAVA);
+    }
+    let both = spotless("clangFormat('17.0.6')\n googleJavaFormat()");
+    assert_eq!(
+        formatted(&[("build.gradle", &both)], OWN_ORDER),
+        GOOGLE_ORDER
+    );
+}
+
+#[test]
 fn java_is_left_alone_when_the_project_uses_prettier_for_it() {
     let plugin = "{\"devDependencies\": {\"prettier-plugin-java\": \"2.6.0\"}}\n";
     let file = "src/main/java/demo/App.java";
@@ -166,6 +187,7 @@ fn java_is_left_alone_when_the_project_uses_prettier_for_it() {
         for (rel, build) in [
             ("pom.xml", "<project/>\n"),
             ("build.gradle", "plugins { id 'java' }\n"),
+            ("BUILD.bazel", "java_library(name = \"demo\")\n"),
         ] {
             let (_dir, root) = project(&[(rel, build), (name, text), (file, JAVA)]);
             assert_left_alone(&root, file, "prettier-plugin-java", name);
@@ -551,6 +573,19 @@ fn spotless_for_another_language_leaves_the_java_plugin_alone() {
         formatted(&[("build.gradle", gradle)], LONG_STRING),
         LONG_STRING
     );
+}
+
+#[test]
+fn a_config_that_still_names_a_runtime_is_read() {
+    for runtime in ["native", "jvm"] {
+        let config = format!("[fmt.java]\nruntime = \"{runtime}\"\nstyle = \"aosp\"\n");
+        let java = "class App {\n  int x;\n}\n";
+        let (_dir, root) = project(&[("rasp.toml", &config), ("App.java", java)]);
+        let (code, stdout, stderr) = rasp(&root, &["."]);
+        assert_eq!(code, Some(0), "{stdout}{stderr}");
+        assert!(stderr.contains("`runtime` in `[fmt.java]`"), "{stderr}");
+        assert_eq!(read(&root, "App.java"), "class App {\n    int x;\n}\n");
+    }
 }
 
 #[test]

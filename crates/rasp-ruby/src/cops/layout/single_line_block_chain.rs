@@ -1,3 +1,6 @@
+use std::cell::OnceCell;
+use std::collections::HashMap;
+
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::element_line_breaks::heredocs;
@@ -18,11 +21,32 @@ pub static COP: CopDef = CopDef {
         "Style/RedundantFilterChain",
         "Style/RedundantSort",
     ],
-    make: |_| Box::new(SingleLineBlockChain),
+    make: |_| Box::new(SingleLineBlockChain::default()),
     ..CopDef::new("Layout/SingleLineBlockChain")
 };
 
-struct SingleLineBlockChain;
+#[derive(Default)]
+struct SingleLineBlockChain {
+    openings: OnceCell<HashMap<usize, usize>>,
+}
+
+impl SingleLineBlockChain {
+    fn is_after_heredoc(&self, cx: &Cx<'_>, range: Range<'_>) -> bool {
+        let openings = self.openings.get_or_init(|| {
+            let mut openings = HashMap::new();
+            for heredoc in cx.heredocs() {
+                let end = heredoc.opening.end_pos();
+                let first = openings.entry(heredoc.opening.line()).or_insert(end);
+                *first = end.min(*first);
+            }
+            openings
+        });
+        cx.keeps_code()
+            && openings
+                .get(&range.line())
+                .is_some_and(|end| *end <= range.begin_pos())
+    }
+}
 
 fn chained_call<'a>(node: Node<'a>, block: Node<'a>) -> Option<Range<'a>> {
     let end_line = block.loc_end()?.line();
@@ -42,19 +66,12 @@ impl<'a> Cop<'a> for SingleLineBlockChain {
         let Some(range) = chained_call(node, block) else {
             return;
         };
-        let is_after_heredoc = || {
-            cx.keeps_code()
-                && cx.heredocs().iter().any(|heredoc| {
-                    heredoc.opening.line() == range.line()
-                        && heredoc.opening.end_pos() <= range.begin_pos()
-                })
-        };
         if !heredocs(block).any(|heredoc| heredoc.first_line() == range.line()) {
             cx.add(
                 range,
                 "Put method call on a separate line if chained to a single line block.",
                 |fix| {
-                    if !is_after_heredoc() {
+                    if !self.is_after_heredoc(cx, range) {
                         fix.insert_before(range, "\n");
                     }
                 },

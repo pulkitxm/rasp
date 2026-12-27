@@ -37,7 +37,7 @@ use crate::rules::{self, CATALOG};
 use crate::skipped::Skipped;
 use crate::spell;
 use crate::strict::{self, Gate};
-use crate::style::{Style, plural, thousands};
+use crate::style::{Style, plural, thousands, visible_but_colored, visible_lines};
 use crate::survey::{Follow, Languages, Survey, Surveys, Trail};
 use crate::tools;
 use crate::tools::proto_breaking::Chosen as Compared;
@@ -988,10 +988,10 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     spinner.finish();
     let mut err = rasp_write::stderr().lock();
     for note in &outcome.notes {
-        writeln!(err, "warning: {note}")?;
+        writeln!(err, "warning: {}", visible_lines(note))?;
     }
     for failure in &outcome.failed {
-        writeln!(err, "rasp: {}", failure.message)?;
+        writeln!(err, "rasp: {}", visible_but_colored(&failure.message))?;
     }
     drop(err);
     outcome.failed.extend(crash::failures());
@@ -1134,6 +1134,14 @@ struct Opened {
 }
 
 impl Setup {
+    const fn start(&self) -> &PathBuf {
+        if self.extras.scoped() {
+            &self.root
+        } else {
+            &self.cwd
+        }
+    }
+
     fn survey(&self, targets: &[PathBuf]) -> Arc<Survey> {
         self.surveys.of(targets, self.home.config.files.vendored)
     }
@@ -1509,7 +1517,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     let (ruff, script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
-            let found = setup.languages(std::slice::from_ref(&setup.cwd));
+            let found = setup.languages(std::slice::from_ref(setup.start()));
             if found.scripts && !found.python {
                 return Ok(rejected.report());
             }
@@ -1563,7 +1571,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && script
             .as_ref()
             .is_some_and(|scripts| scripts.paths().is_empty())
-        && !setup.languages(std::slice::from_ref(&setup.cwd)).scripts
+        && !setup.languages(std::slice::from_ref(setup.start())).scripts
     {
         script = None;
     }
@@ -1573,7 +1581,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     if ruff_parsed && let Some(scripts) = &script {
         let targets: Vec<PathBuf> = if scripts.paths().is_empty() {
-            vec![setup.cwd.clone()]
+            vec![setup.start().clone()]
         } else {
             scripts.paths().iter().map(|p| setup.cwd.join(p)).collect()
         };
@@ -1673,6 +1681,7 @@ fn tell_unlintable(setup: &Setup) -> Result<()> {
         .map(|path| engine::relative(&setup.root, path))
         .collect();
     let names = names.join(", ");
+    let names = crate::style::visible(&names);
     let mut err = rasp_write::stderr().lock();
     match unlintable.len() {
         0 => {}
@@ -1775,6 +1784,9 @@ fn loses_its_name(path: &Path, root: &Path) -> bool {
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
+    if setup.extras.scoped() && names_and_options(&setup.extras.rest).0.is_empty() {
+        return vec![setup.start().clone()];
+    }
     targets(&setup.extras.rest, &setup.cwd)
 }
 
@@ -2403,7 +2415,8 @@ fn lint_python(
                 (linted.code, linted.found)
             }
             Err(error) => {
-                crash::say_once(&format!("rasp: {error:#}"));
+                let said = visible_but_colored(&format!("{error:#}"));
+                crash::say_once(&format!("rasp: {said}"));
                 let failed = vec![engine::ToolFailure::new("ruff", &error)];
                 (2, Some((Vec::new(), failed)))
             }
@@ -2456,7 +2469,8 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
         }
         Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
     };
-    crash::say_once(&format!("rasp: {error:#}"));
+    let said = visible_but_colored(&format!("{error:#}"));
+    crash::say_once(&format!("rasp: {said}"));
     let mut failure = engine::ToolFailure::new("oxlint", &error);
     if is_partial {
         failure.problem = engine::Problem::RulesLeftOut;
@@ -2489,7 +2503,8 @@ fn note_unread_python(setup: &Setup, found: &[Diagnostic]) {
 fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
     let unread = crate::skipped::failures("lint");
     for failure in &unread {
-        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+        let message = visible_but_colored(&failure.message);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
     let code = if unread.is_empty() && !python::has_unread() {
         code
@@ -2809,7 +2824,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     let compared = compared(setup, &files)?;
     if files.is_empty() && compared.is_none() {
         for warning in tools::ruby::take_notes() {
-            crash::say_once(&format!("warning: {warning}"));
+            crash::say_once(&format!("warning: {}", visible_lines(&warning)));
         }
         return Ok(None);
     }
@@ -2834,7 +2849,7 @@ impl External {
         }
         let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {}", crate::style::visible_lines(warning))?;
+            writeln!(err, "warning: {}", visible_lines(warning))?;
         }
         for (linter, failure) in &self.failures {
             let said = first_line(&format!("{failure:#}"));
@@ -3040,7 +3055,11 @@ impl UnreadSetups {
         };
         let code = code?;
         for unread in unread {
-            writeln!(rasp_write::stderr().lock(), "warning: {unread}")?;
+            writeln!(
+                rasp_write::stderr().lock(),
+                "warning: {}",
+                visible_lines(&unread)
+            )?;
         }
         Ok(code)
     }
@@ -3270,7 +3289,7 @@ fn in_every_folder<T: Serialize + DeserializeOwned>(
             }
             Err(error) if crate::closed_stdout(&error) => return Err(error),
             Err(error) => {
-                let error = format!("rasp: {error:#}");
+                let error = format!("rasp: {}", visible_but_colored(&format!("{error:#}")));
                 if failed.insert(error.clone()) {
                     crash::say_once(&error);
                 }
@@ -3798,7 +3817,8 @@ fn report_python(
         Err(error) => {
             codes.push(2);
             if flags.level() >= LogLevel::Error {
-                crash::say_once(&format!("error: {error:#}"));
+                let said = visible_but_colored(&format!("{error:#}"));
+                crash::say_once(&format!("error: {said}"));
             }
             return Ok(summarized.then_some(Ruff::STOPPED));
         }
@@ -3826,6 +3846,23 @@ fn codes_of_unreadable(prepared: &Prepared, flags: &WebFlags, stdin: bool) -> Re
     Ok(vec![2])
 }
 
+fn forget_unreached(prepared: &mut Prepared) {
+    let Prepared {
+        ruff_args,
+        overrides,
+        unreadable,
+        ..
+    } = prepared;
+    unreadable.retain(|config| python::is_reached(config, ruff_args, overrides));
+}
+
+fn needs_one_file(paths: &[PathBuf]) -> Result<()> {
+    if matches!(paths, [only] if only.is_file()) {
+        return Ok(());
+    }
+    bail!("a range needs exactly one file or --stdin-filepath");
+}
+
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     rasp_write::has_space_to_work("rasp fmt", 64)?;
     crash::may_restart(true);
@@ -3843,20 +3880,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let stdin = flags.stdin_filepath.is_some() || prepared.reads_stdin();
     if !stdin {
         stay_here(&mut prepared)?;
+        forget_unreached(&mut prepared);
     }
-    let Prepared {
-        ruff_args,
-        overrides,
-        unreadable,
-        ..
-    } = &mut prepared;
-    unreadable.retain(|config| stdin || python::is_reached(config, ruff_args, overrides));
     let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
     crash::name_every_file(flags.level() < LogLevel::Error);
-    let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
-    if range.is_some() && !stdin && !single_file {
-        bail!("a range needs exactly one file or --stdin-filepath");
+    if range.is_some() && !stdin {
+        needs_one_file(&prepared.paths)?;
     }
     drop(fmt::ignore_files(&prepared.root, &flags.ignore_path)?);
     let unreadable = prepared.unreadable.clone();
@@ -3977,7 +4007,7 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
     if level >= LogLevel::Warn {
         let mut err = rasp_write::stderr().lock();
         for note in &report.notes {
-            writeln!(err, "warning: {note}")?;
+            writeln!(err, "warning: {}", visible_lines(note))?;
         }
         let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
         let to_say = |file: &&Skipped| !file.said && !fmt::is_partly_formatted(file);
@@ -3994,7 +4024,8 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
                 files.len()
             };
             for Skipped { path, reason, .. } in files.iter().take(named) {
-                writeln!(err, "warning: {}", fmt::left_unformatted(path, reason))?;
+                let note = fmt::left_unformatted(path, reason);
+                writeln!(err, "warning: {}", visible_lines(&note))?;
             }
             if files.len() > named {
                 writeln!(
@@ -4122,7 +4153,8 @@ fn web_code(
         }
         if level >= LogLevel::Error {
             for failed in &report.failed {
-                writeln!(err, "error: {}: {}", failed.path, failed.message)?;
+                let line = format!("{}: {}", failed.path, failed.message);
+                writeln!(err, "error: {}", visible_but_colored(&line))?;
             }
         }
     } else if report.has_summary() {
@@ -4232,8 +4264,8 @@ fn piped_error(level: LogLevel, path: &Path, reason: &str) -> Result<()> {
     if level >= LogLevel::Error {
         writeln!(
             rasp_write::stderr().lock(),
-            "error: {}: {reason}",
-            path.display()
+            "error: {}",
+            visible_lines(&format!("{}: {reason}", path.display()))
         )?;
     }
     Ok(())
@@ -4303,7 +4335,7 @@ fn format_stdin(
             writeln!(
                 rasp_write::stderr().lock(),
                 "warning: {}",
-                fmt::left_unformatted(&path.display().to_string(), reason)
+                visible_lines(&fmt::left_unformatted(&path.display().to_string(), reason))
             )?;
         }
         let is_told = quiet || gate == Gate::Open;
@@ -4382,7 +4414,7 @@ fn format_stdin(
             .filter(|note| !is_told_by_the_project(note))
             .chain(built)
         {
-            writeln!(err, "warning: {note}")?;
+            writeln!(err, "warning: {}", visible_lines(&note))?;
         }
     }
     let differs = kept.is_some() || formatted != text;

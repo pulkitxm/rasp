@@ -93,8 +93,12 @@ fn check_group<'a>(cx: &Cx<'a>, stubs: &[Stub<'a>]) {
         .map(|node| node.first_line())
         .max()
         .unwrap_or(0);
+    let are_neighbors = nodes
+        .windows(2)
+        .all(|pair| matches!(pair, [first, next] if first.right_sibling().node().is_some_and(|node| node.same(*next))));
     let arguments: Option<Vec<_>> = stubs.iter().map(Stub::argument).collect();
     let arguments = arguments
+        .filter(|_| are_neighbors || !cx.keeps_code())
         .filter(|_| {
             nodes
                 .iter()

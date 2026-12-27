@@ -256,6 +256,25 @@ fn files_nested_too_deep_are_errors_and_the_rest_still_formats() {
 }
 
 #[test]
+fn python_that_is_too_deep_fails_on_stdin() {
+    let deep = format!("x = {}{}\n", "[".repeat(2000), "]".repeat(2000));
+    let (_dir, root) = project(&[("messy.py", "x=1\n".to_owned())]);
+    for args in [
+        &["fmt", "-"][..],
+        &["fmt", "--stdin-filename", "deep.py", "-"],
+        &["fmt", "--check", "--stdin-filename", "deep.py", "-"],
+        &["fmt", "--stdin-filepath", "deep.py"],
+    ] {
+        let output = run(&root, args, &[], Some(&deep));
+        let text = printed(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+        assert!(output.stdout.is_empty(), "{args:?}: {text}");
+        assert!(text.contains("nested"), "{args:?}: {text}");
+        assert!(!text.contains("overflowed"), "{args:?}: {text}");
+    }
+}
+
+#[test]
 fn too_deep_input_fails_on_stdin_with_a_range_and_when_listing_differences() {
     let deep = format!("{}{}\n", "[".repeat(5000), "]".repeat(5000));
     let (_dir, root) = project(&[

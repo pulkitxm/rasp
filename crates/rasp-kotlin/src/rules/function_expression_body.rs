@@ -2,8 +2,8 @@ use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
-    BLOCK, COLON, EQ, FUN, Kind, KindSet, LBRACE, RBRACE, RETURN, RETURN_KEYWORD, THROW,
-    TYPE_REFERENCE,
+    BLOCK, COLON, EQ, FUN, Kind, KindSet, LABEL_QUALIFIER, LBRACE, RBRACE, RETURN, RETURN_KEYWORD,
+    THROW, TYPE_REFERENCE,
 };
 use crate::tree::{Node, Tree};
 
@@ -12,6 +12,7 @@ const MESSAGE: &str = "Function body should be replaced with body expression";
 #[derive(Default)]
 pub struct FunctionExpressionBodyRule {
     disabled: bool,
+    careful: bool,
 }
 
 fn only_statement(tree: &Tree, block: Node, kind: Kind) -> Option<Node> {
@@ -36,6 +37,14 @@ fn returned_node(tree: &Tree, block: Node) -> Option<Node> {
     let keyword = tree.find_child(statement, RETURN_KEYWORD)?;
     tree.siblings(keyword)
         .find(|sibling| !tree.is_white_space(*sibling))
+}
+
+fn has_a_type(tree: &Tree, function: Node) -> bool {
+    tree.find_child(function, COLON).is_some_and(|colon| {
+        let mut after = tree.siblings(colon);
+        let declared = after.find(|sibling| tree.kind(*sibling) == TYPE_REFERENCE);
+        declared.is_some_and(|declared| !matches!(&*tree.text(declared), "Unit" | "kotlin.Unit"))
+    })
 }
 
 fn insert_leaf(tree: &mut Tree, block: Node, kind: Kind, text: &str) {
@@ -97,6 +106,7 @@ impl Rule for FunctionExpressionBodyRule {
 
     fn before_first_node(&mut self, config: &Config) {
         self.disabled = config.indent_config().disabled;
+        self.careful = config.careful;
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
@@ -111,7 +121,9 @@ impl Rule for FunctionExpressionBodyRule {
             return Ok(());
         };
         if let Some(expression) = returned_node(tree, node) {
-            if emitter.emit(tree.start(node), MESSAGE) {
+            let held = self.careful
+                && (tree.kind(expression) == LABEL_QUALIFIER || !has_a_type(tree, function));
+            if emitter.emit_unless(held, tree.start(node), MESSAGE) {
                 replace_return(tree, node, expression);
             }
         } else if let Some(expression) = only_statement(tree, node, THROW)

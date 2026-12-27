@@ -520,3 +520,68 @@ fn an_input_whose_name_holds_brackets_is_read() {
     write(dir, page, "3");
     assert!(is_cached(&run(dir, &["run", "without"]), "without"));
 }
+
+#[cfg(unix)]
+fn is_closed(folder: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+    std::fs::read_dir(folder).is_err()
+}
+
+#[cfg(unix)]
+fn open(folder: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn an_input_in_a_closed_folder_is_named_and_nothing_is_kept() {
+    let dir = repo();
+    let root = dir.path().join("project");
+    write(dir.path(), "shut/a.txt", "one\n");
+    write(
+        &root,
+        "rasp.toml",
+        "[tasks.t]\nrun = \"echo ran\"\ncache = true\ninputs = [\"../shut/a.txt\"]\n",
+    );
+    drop(run(&root, &["run", "t"]));
+    let kept = run(&root, &["run", "t"]);
+    assert!(is_cached(&kept, "t"), "{kept}");
+    let shut = dir.path().join("shut");
+    let runs = is_closed(&shut).then(|| [(); 2].map(|()| run(&root, &["run", "t"])));
+    open(&shut);
+    for shown in runs.iter().flatten() {
+        assert!(shown.contains("t is not cached: cannot read"), "{shown}");
+        assert!(!is_cached(shown, "t"), "{shown}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_output_folder_that_cannot_be_listed_is_named_and_nothing_is_kept() {
+    let dir = repo();
+    let root = dir.path();
+    let shut = root.join("probe");
+    std::fs::create_dir_all(&shut).unwrap();
+    let is_checked = is_closed(&shut);
+    open(&shut);
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.t]\nrun = \"mkdir -p out/shut && echo a > out/shut/a.txt && chmod 0 out/shut\"\ncache = true\ninputs = [\"x.txt\"]\noutputs = [\"out/**\"]\n",
+    );
+    write(root, "x.txt", "x\n");
+    for _ in 0..2 {
+        let shown = run(root, &["run", "t"]);
+        open(&root.join("out/shut"));
+        std::fs::remove_dir_all(root.join("out")).unwrap();
+        if is_checked {
+            assert!(
+                shown.contains("cannot cache t: cannot read output"),
+                "{shown}"
+            );
+            assert!(!is_cached(&shown, "t"), "{shown}");
+        }
+    }
+}
