@@ -72,7 +72,9 @@ official tool keeps. rasp keeps the same ones in all 574 cases.
 After formatting, the tokens, the values of the strings and the text of all comments are compared
 with the input. A file that fails this check is left as it is. No file of the corpus fails it.
 The two known cases: a character reference in a code fence of a `///` comment, which the official tool
-replaces, and a file that holds nothing but unused imports, which the official tool empties.
+replaces, and a file that holds nothing but unused imports, which the official tool empties. A list
+item of a `///` comment without text on its first line keeps its comment as written, because the
+official tool writes an empty line behind it, which takes that part away from the declaration.
 71,940 randomly changed files gave no crash, no output that a second run changes and no output that
 a second run rejects.
 
@@ -157,8 +159,8 @@ The official tool is wrong:
 rasp is not exact yet:
 
 - Indentation, on a few layouts that no formatter writes, such as an annotation with its qualified name
-  on three lines, the parentheses of a record pattern on their own line in a switch expression, or an
-  annotation argument on the line where the declaration goes on, such as `1) int f()`.
+  on three lines, a parenthesis of a record pattern on its own line, or an annotation argument on the
+  line where the declaration goes on, such as `1) int f()`.
 - CommentsIndentation, on a comment between two `->` rules that starts in the column of the whole
   `switch`, when misplaced comments also follow that `switch`. The official tool then sometimes
   accepts the first comment.
