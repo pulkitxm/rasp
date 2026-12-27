@@ -254,7 +254,7 @@ mod tests {
             for put in [" ", "\n", "\\\n", "/", "*", "a", "\"", "\n#", "//\n", ">"] {
                 out.push(format!("{before}{put}{after}"));
             }
-            let rest = &after[c.len_utf8()..];
+            let rest = after.strip_prefix(c).unwrap_or_default();
             out.push(format!("{before}{rest}"));
             if c.is_whitespace() {
                 out.push(format!("{before}\n{rest}"));

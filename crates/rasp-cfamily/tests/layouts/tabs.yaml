@@ -1,0 +1,7 @@
+BasedOnStyle: LLVM
+UseTab: Always
+TabWidth: 1
+IndentWidth: 3
+BreakBeforeTernaryOperators: false
+BreakBeforeBinaryOperators: All
+ColumnLimit: 60

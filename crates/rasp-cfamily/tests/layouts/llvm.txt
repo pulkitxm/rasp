@@ -1,0 +1,65 @@
+#include <linux/fs.h>
+#define SHORT(a, b) ((a) + (b))
+#define LONG(a, b)                                                             \
+  do {                                                                         \
+    if ((a) > (b))                                                             \
+      call_with_a_long_name(a, b);                                             \
+  } while (0)
+#define LINES(x)                                                               \
+  first(x);                                                                    \
+  second(x, "a	b")
+struct point {
+  int x, y; /* one */
+  unsigned int flags : 3;
+};
+static const char *names[] = {"a", "bb", "ccc", "ä ö ü", "日本語"};
+static int table[] = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11,
+                      12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+                      23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33};
+int f(int a, int b) { return a + b; }
+static inline int long_function_name(struct point *first, struct point *second,
+                                     unsigned long third) {
+  int total = first->x * second->x + first->y * second->y +
+              third * first->flags - second->flags + first->x;
+  if (a_condition(first) && another_condition(second) ||
+      third_condition(third) && !last_condition(first, second))
+    return -1;
+  total = first          ? second ? third : total
+          : first->flags ? second->flags
+                         : long_function_name(second, first, third);
+  total = first->x == 1 ? first->y : first->x == 2 ? second->y : 0;
+  x = y;         /* after */
+  call(a, b);    // trailing
+  other_call(a); // trailing too
+  for (i = 0; i < 10; i++) {
+    total += i;
+    total <<= 2;
+  }
+  switch (total) {
+  case 1:
+    return 1;
+  default:
+    break;
+  }
+  printk(KERN_ERR "a message that is long enough to need a break %d %d\n",
+         first->x, second->x);
+  value = (unsigned char)(first->flags | second->flags & 0xff) << 8 |
+          (first->x & 0xff) >> 2 | third;
+  ptr = &first->x;
+  val = *ptr;
+  neg = - -val;
+  not = !!val;
+  aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbb->cccccccccccccccccccccccc
+      .dddddddddddddddd = 1;
+  do_something(sizeof(struct point) * 2 + 1, (struct point){.x = 1, .y = 2},
+               first->x + second->x);
+#ifdef CONFIG_A
+  if (a) {
+#else
+  if (b) {
+#endif
+    call(a, b);
+  }
+label:
+  return total;
+}
