@@ -233,7 +233,7 @@ mod jsx {
     use oxc_semantic::ScopeFlags;
     use oxc_span::GetSpan;
 
-    use crate::i18n::ast::{factory_call, namespace_of};
+    use crate::i18n::ast::{factory_call, namespace_of, why_too_deep};
 
     use super::{Candidate, Piece, SKIPPED_ELEMENTS, finish_run, translatable};
 
@@ -384,9 +384,6 @@ mod jsx {
         source: &str,
         function: &str,
     ) -> Vec<super::Translator> {
-        if crate::deadcode::is_too_deep(source) {
-            return Vec::new();
-        }
         crate::deadcode::with_room(source, || translators_of(path, source, function))
     }
 
@@ -397,6 +394,9 @@ mod jsx {
     ) -> Vec<super::Translator> {
         let allocator = Allocator::default();
         let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        if why_too_deep(source, source_type).is_some() {
+            return Vec::new();
+        }
         let parsed = Parser::new(&allocator, source, source_type).parse();
         let mut bindings = Bindings {
             function,
@@ -413,11 +413,6 @@ mod jsx {
         attributes: &[String],
         ignore: &[regex::Regex],
     ) -> anyhow::Result<Vec<Candidate>> {
-        if crate::deadcode::is_too_deep(source) {
-            let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
-            let reason = crate::i18n::ast::why_too_deep(source, source_type);
-            anyhow::bail!("{} is {reason}", path.display());
-        }
         crate::deadcode::with_room(source, || candidates(path, source, attributes, ignore))
     }
 
@@ -429,9 +424,7 @@ mod jsx {
     ) -> anyhow::Result<Vec<Candidate>> {
         let allocator = Allocator::default();
         let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
-        if let Some(reason) =
-            crate::nesting::script_too_deep(source.as_bytes(), source_type.is_jsx())
-        {
+        if let Some(reason) = why_too_deep(source, source_type) {
             anyhow::bail!("{} is {reason}", path.display());
         }
         let parsed = Parser::new(&allocator, source, source_type).parse();

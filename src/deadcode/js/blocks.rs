@@ -455,7 +455,7 @@ pub(crate) fn is_too_deep(text: &str) -> bool {
         || is_chain_longer_than(LONGEST_CHAIN, text)
 }
 
-pub(super) fn chain_too_long(text: &str) -> Option<String> {
+pub(crate) fn chain_too_long(text: &str) -> Option<String> {
     is_chain_longer_than(LONGEST_CHAIN, text)
         .then(|| format!("nested more than {LONGEST_CHAIN} levels deep"))
 }

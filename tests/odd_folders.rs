@@ -74,18 +74,14 @@ fn findings_below_a_folder_that_is_not_text_keep_their_short_path() {
 fn java_is_formatted_below_a_folder_that_is_not_text() {
     let dir = tempfile::tempdir().unwrap();
     let folder = unreadable_folder(dir.path());
-    project(&folder, "A.java", "class a;\n");
-    let program = tool(
-        dir.path(),
-        "here=$(pwd -P)\n[ \"$(printf %s \"$here\" | LC_ALL=C tr -d '\\200-\\377')\" = \"$here\" ] || exit 1\nfor file in \"$@\"; do\n  case \"$file\" in\n    -*) ;;\n    *) sed -i 's/a;/a ;/' \"$file\" || exit 1 ;;\n  esac\ndone\n",
-    );
-    project(&folder.join("b"), "B.java", "class a;\n");
+    project(&folder, "A.java", "class A{}\n");
+    project(&folder.join("b"), "B.java", "class B{}\n");
     std::fs::remove_dir(folder.join("b/.git")).unwrap();
-    let (code, said) = rasp(&folder, &["fmt"], &[("RASP_GOOGLE_JAVA_FORMAT", program)]);
+    let (code, said) = rasp(&folder, &["fmt"], &[]);
     assert_eq!(code, Some(0), "{said}");
-    for name in ["A.java", "b/B.java"] {
+    for (name, expected) in [("A.java", "class A {}\n"), ("b/B.java", "class B {}\n")] {
         let formatted = std::fs::read_to_string(folder.join(name)).unwrap();
-        assert_eq!(formatted, "class a ;\n", "{name}: {said}");
+        assert_eq!(formatted, expected, "{name}: {said}");
     }
 }
 

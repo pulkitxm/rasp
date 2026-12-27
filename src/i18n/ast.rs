@@ -743,21 +743,14 @@ pub(crate) fn scan_blocks(
     functions: &HashSet<String>,
     segments: Option<&HashSet<String>>,
 ) -> Option<Vec<Usage>> {
-    let too_deep = blocks
-        .iter()
-        .find(|block| crate::deadcode::is_too_deep(block.source));
-    if let Some(block) = too_deep {
-        warn_of_depth(rel, &why_too_deep(block.source, block.source_type));
-        return None;
-    }
     crate::deadcode::with_room(text, || {
         usages(rel, text, blocks, separator, functions, segments)
     })
 }
 
-pub(super) fn why_too_deep(source: &str, source_type: SourceType) -> String {
+pub(super) fn why_too_deep(source: &str, source_type: SourceType) -> Option<String> {
     crate::nesting::script_too_deep(source.as_bytes(), source_type.is_jsx())
-        .unwrap_or_else(|| "nested too deeply".to_owned())
+        .or_else(|| crate::deadcode::chain_too_long(source))
 }
 
 fn warn_of_depth(rel: &str, reason: &str) {
@@ -779,8 +772,7 @@ fn usages(
     let shared: Arc<str> = Arc::from(rel);
     let mut found = Vec::new();
     for block in blocks {
-        let jsx = block.source_type.is_jsx();
-        if let Some(reason) = crate::nesting::script_too_deep(block.source.as_bytes(), jsx) {
+        if let Some(reason) = why_too_deep(block.source, block.source_type) {
             warn_of_depth(rel, &reason);
             return None;
         }
