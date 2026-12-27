@@ -1440,7 +1440,7 @@ const LINT_STAGED: &[LintStaged] = &[
     LintStaged {
         call: "cd packages/a && npx lint-staged",
         files: &[(".lintstagedrc", TASKS)],
-        runs: &["cd packages/a"],
+        runs: &[],
         notes: &[
             "note: lint-staged runs in packages/a, whose tasks rasp did not import; port them by hand",
         ],
@@ -1558,7 +1558,7 @@ const LINT_STAGED: &[LintStaged] = &[
             ),
             (".lintstagedrc", TASKS),
         ],
-        runs: &["cd packages/web"],
+        runs: &[],
         notes: &[
             "note: lint-staged runs in packages/web, whose tasks rasp did not import; port them by hand",
         ],
@@ -1617,7 +1617,7 @@ const LINT_STAGED: &[LintStaged] = &[
     LintStaged {
         call: "cd . && npx lint-staged\nsh .husky/check.sh",
         files: &[(".lintstagedrc", TASKS), (".husky/check.sh", "")],
-        runs: &["cd .", "rasp fmt {staged_files}", "sh .husky/check.sh"],
+        runs: &["rasp fmt {staged_files}", "sh .husky/check.sh"],
         notes: &["note: kept .husky, which also holds check.sh"],
         stays: true,
     },
@@ -1666,9 +1666,11 @@ fn migrate_reads_or_names_every_lint_staged_config() {
         assert_eq!(said, case.notes, "{}", case.call);
         let runs: Vec<String> = if dir.path().join("rasp.toml").exists() {
             let hooks = hooks_of(dir.path());
-            let commands = hooks["pre-commit"]["commands"].as_array().unwrap();
+            let commands = hooks.get("pre-commit").map(|hook| &hook["commands"]);
+            let commands = commands.and_then(toml::Value::as_array);
             commands
-                .iter()
+                .into_iter()
+                .flatten()
                 .map(|command| command["run"].as_str().unwrap().to_owned())
                 .collect()
         } else {
@@ -1997,3 +1999,24 @@ fn a_shebang_filter_passes_over_a_file_whose_folder_is_gone() {
     assert!(said.contains("no matching files"), "{said}");
     assert_eq!(read(dir.path(), "notes"), "precious\n");
 }
+
+#[test]
+fn migrate_keeps_the_folder_that_a_husky_line_goes_to() {
+    let dir = repo("");
+    write(
+        dir.path(),
+        ".husky/pre-commit",
+        "cd packages/a && npm test && npx eslint --max-warnings 0\n",
+    );
+    drop(migrate(dir.path(), &[]));
+    let hooks = hooks_of(dir.path());
+    let commands = hooks["pre-commit"]["commands"].as_array().unwrap();
+    let runs: Vec<&str> = commands
+        .iter()
+        .map(|command| command["run"].as_str().unwrap())
+        .collect();
+    let expected = ["cd packages/a && npm test", "cd packages/a && rasp lint"];
+    assert_eq!(runs, expected);
+}
+
+#[cfg(unix)]
