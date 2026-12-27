@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use oxc_markdown_parser::ast::{Block, Root};
+use oxc_markdown_parser::ast::{Block, MathBlock, Root};
 
 use crate::tag_lines::visit;
 
@@ -44,12 +44,21 @@ pub fn without_labels(source: &str, labels: &[Range<usize>]) -> String {
 pub fn close_math(root: &Root<'_>, source: &str, labels: &[Range<usize>]) -> bool {
     let mut closed = 0;
     visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
-        if let Block::MathBlock(math) = block {
+        if let Block::MathBlock(math) = block
+            && has_last_line(math, source)
+        {
             let end = math.span.start as usize + math.span.slice(source).trim_end().len();
             closed += usize::from(labels.binary_search_by_key(&end, |label| label.start).is_ok());
         }
     });
     closed == labels.len()
+}
+
+pub fn has_last_line(math: &MathBlock<'_>, source: &str) -> bool {
+    let text = math.span.slice(source).trim_end();
+    let Some(line) = text.rfind('\n') else { return false };
+    let line = math.span.start as usize + line;
+    math.lines.last().is_none_or(|last| last.span.end as usize <= line)
 }
 
 pub fn math_label(line: &str) -> Option<&str> {

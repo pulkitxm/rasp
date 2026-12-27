@@ -2711,7 +2711,9 @@ Some fixes rasp applies, but not everywhere:
 | `no-redundant-readonly`                            | when `readonly` stands alone, as in `__construct(readonly int $x)`: without it, the class loses the property `$x`           |
 | `combine-consecutive-issets`, `no-redundant-isset` | when a comment stands between the parts, which the fix would delete                                                         |
 | `no-redundant-use`                                 | in a Blade template: mago does not see that `@if ($user instanceof User)` in the page uses the import                       |
-| `array-style`                                      | when `require.php` in `composer.json` allows PHP 5.3, which cannot read `[1]`                                               |
+| `array-style`, `explicit-nullable-param`           | when the nearest `composer.json` allows a PHP that cannot read `[1]` (5.3) or `?A` (7.0), also with a mago config           |
+| `explicit-octal`, `readable-literal`               | likewise for `0o755` (PHP 8.0) and `1_000_000` (PHP 7.3)                                                                    |
+| `sensitive-parameter`                              | likewise for `#[\SensitiveParameter]` (PHP 7.4)                                                                             |
 
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
 

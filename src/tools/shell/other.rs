@@ -58,7 +58,13 @@ pub(super) fn is_other_language(text: &str) -> bool {
     let program =
         names.find(|word| *word != "env" && !word.starts_with('-') && !word.contains('='));
     program.is_some_and(|program| {
-        let name = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let is_version = |c: char| c.is_ascii_digit() || c == '.';
+        let version = program.strip_suffix('t').unwrap_or(program);
+        let name = if version.ends_with(is_version) {
+            version.trim_end_matches(is_version)
+        } else {
+            program
+        };
         LANGUAGES.contains(&name)
     })
 }
@@ -73,6 +79,7 @@ mod tests {
             "#!/usr/bin/perl",
             "#!/usr/bin/perl -w\r",
             "#! /usr/bin/env python3.14",
+            "#!/usr/bin/env python3.14t",
             "#!/usr/bin/env -S uv run --script",
             "#!/usr/bin/env -S A=1 node",
             "#!/usr/bin/expect -f",
@@ -94,6 +101,7 @@ mod tests {
             "#!/usr/bin/env zsh",
             "#!/bin/busybox sh",
             "#!/bin/ksh93",
+            "#!/bin/ksh93t",
             "#!/usr/bin/env nix-shell",
             "#!/usr/bin/with-contenv bash",
             "#!/sbin/openrc-run",
