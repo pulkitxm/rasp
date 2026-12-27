@@ -533,6 +533,18 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
+    let unread: Vec<(PathBuf, String)> = crate::skipped::take_unread()
+        .into_iter()
+        .filter(|(path, _)| {
+            roots
+                .iter()
+                .any(|root| path.starts_with(root) || root.starts_with(path))
+        })
+        .collect();
+    for (path, reason) in &unread {
+        let message = crate::skipped::unread_message(path, reason);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
+    }
     let mut out = crate::style::Painted(rasp_write::stdout().lock());
     let style = Style::stdout();
     if !args.json {
@@ -597,7 +609,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     } else if !args.json && !plan.has_left {
-        if plan.findings.is_empty() && plan.skipped.is_empty() {
+        if plan.findings.is_empty() && plan.skipped.is_empty() && unread.is_empty() {
             writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
         } else if !plan.findings.is_empty() {
             writeln!(
@@ -610,7 +622,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         }
     }
     let is_clean = plan.findings.is_empty() && plan.skipped.is_empty();
-    Ok(if args.check && !args.write && !is_clean {
+    Ok(if !unread.is_empty() {
+        ExitCode::from(2)
+    } else if args.check && !args.write && !is_clean {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

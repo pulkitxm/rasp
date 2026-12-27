@@ -1779,3 +1779,27 @@ fn a_string_that_extract_leaves_is_not_called_clean() {
     let found: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(found["skipped"].as_array().unwrap().len(), 1, "{found}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_extract_cannot_read_is_not_called_clean() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "rasp.toml", "[i18n]\nsource = \"en\"\n");
+    write(d, "locales/en.json", r#"{ "a": "x" }"#);
+    write(d, "src/a.tsx", "export const a = 1;\n");
+    write(d, "shut/b.tsx", "export const B = () => <p>Hello</p>;\n");
+    let shut = d.join("shut");
+    let set = |mode| {
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set(0o000);
+    if std::fs::read_dir(&shut).is_err() {
+        let out = code(d, &["i18n", "extract", "--check"], 2);
+        assert!(!out.contains("no hardcoded strings"), "{out}");
+        drop(code(d, &["i18n", "extract", "--check", "src"], 0));
+    }
+    set(0o755);
+}
