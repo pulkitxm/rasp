@@ -542,7 +542,7 @@ include = ["snapshots", "migrations"]`}</code></pre>
     processes. A pathological input can make one of them run for hours or grow
     without bound, so each one is watched and stopped when it passes a limit.{" "}
     <code>rasp fmt</code> then reports the file as failed, for example{" "}
-    <code>failed a.sh shfmt used more than 120s of processor time</code>,
+    <code>failed a.rb rubocop used more than 120s of processor time</code>,
     formats the others and exits <code>2</code>. The built-in C formatter and
     the Kotlin rules run inside of rasp and keep to <code>timeout</code> and{" "}
     <code>memory</code> for each file. In <code>rasp lint</code>, the file is
