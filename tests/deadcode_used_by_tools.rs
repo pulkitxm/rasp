@@ -188,6 +188,22 @@ fn a_package_that_a_tool_knows_by_a_short_name_is_used() {
 }
 
 #[test]
+fn a_preset_of_babel_is_used_by_its_short_name() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","scripts":{"a":"babel ."},"devDependencies":{"@babel/cli":"7","@babel/preset-env":"7","@babel/preset-idle":"7"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+        (
+            "babel.config.js",
+            "module.exports = { presets: [['@babel/env', {}]] };\n",
+        ),
+    ]);
+    assert_eq!(found, ["devDependencies @babel/preset-idle"]);
+}
+
+#[test]
 fn what_the_browser_or_a_type_argument_uses_is_not_reported() {
     let found = findings(&[
         (
@@ -521,4 +537,82 @@ fn a_folder_of_pages_or_components_that_a_plugin_reads_is_used() {
         ("client/Idle.vue", "<template><p /></template>\n"),
     ]);
     assert_eq!(found, ["files client/Idle.vue"]);
+}
+
+#[test]
+fn configurations_that_extend_each_other_end() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            (
+                "package.json",
+                r#"{"private":true,"main":"index.ts","devDependencies":{"tslib":"2","idle":"1"}}"#,
+            ),
+            ("index.ts", "console.log(1);\n"),
+            (
+                "tsconfig.json",
+                r#"{"extends":["./a/../tsconfig.json","./b/../tsconfig.json","./a/tsconfig.json"]}"#,
+            ),
+            (
+                "a/tsconfig.json",
+                r#"{"extends":"../tsconfig.json","compilerOptions":{"importHelpers":true}}"#,
+            ),
+            ("b/idle.txt", ""),
+        ],
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["deadcode", "--reporter", "json"])
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed().as_secs() > 60 {
+            child.kill().unwrap();
+            drop(child.wait());
+            panic!("the configurations are read again and again");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("\"idle\""), "{text}");
+    assert!(!text.contains("\"tslib\""), "{text}");
+}
+
+#[test]
+fn a_manifest_names_no_file_outside_of_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            (
+                "part/package.json",
+                r#"{"private":true,"main":"index.js",
+                "publishConfig":{"exports":"../out/one.js"},
+                "preconstruct":{"entrypoints":["../../out/two.js"]},
+                "msw":{"workerDirectory":["../out"]},
+                "build":{"afterSign":"../out/three.js"},
+                "devDependencies":{"electron-builder":"26"},
+                "scripts":{"dist":"electron-builder"}}"#,
+            ),
+            ("part/index.js", "console.log(1);\n"),
+            ("out/one.js", "not a script (\n"),
+            ("out/two.js", "not a script (\n"),
+            ("out/three.js", "not a script (\n"),
+            ("out/mockServiceWorker.js", "not a script (\n"),
+        ],
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["deadcode", "--reporter", "json"])
+        .current_dir(dir.path().join("part"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("out"),
+        "{output:?}"
+    );
 }
