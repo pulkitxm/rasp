@@ -249,6 +249,7 @@ fn these_commands_answer_the_same_without_other_threads() {
         &["i18n", "check"],
         &["loc"],
         &["plan", "ci"],
+        &["schema", "validate", "--schema", "schema.json", "data.json"],
         &["tasks"],
         &["workspaces"],
     ] {
@@ -278,7 +279,6 @@ fn every_other_command_names_the_threads_it_could_not_start() {
         &["run", "second"],
         &["hooks", "run", "pre-commit"],
         &["watch"],
-        &["schema", "validate", "--schema", "schema.json", "data.json"],
     ] {
         let output = without_threads(&root, args);
         let text = printed(&output);

@@ -58,9 +58,12 @@ fn patterns_that_are_too_deep_are_named_and_the_rest_is_linted() {
     ]);
     let output = rasp(dir.path(), &["lint", "--format", "json"], "");
     let text = printed(&output);
-    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
     let reason = "nested more than 20000 levels deep, too deep to lint";
-    assert_eq!(text.matches(reason).count(), 3, "{text}");
+    for name in ["literal.js", "text.js", "escaped.js"] {
+        let told = format!("cannot check {name}: {reason}");
+        assert!(text.contains(&told), "{name}: {text}");
+    }
     assert!(text.contains("no-debugger"), "{text}");
 }
 

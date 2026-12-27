@@ -66,7 +66,7 @@ fn a_file_that_waits_is_fixed_after_the_project_root_moved() {
     project.write("sub/a.js", "debugger;\nlet  a;\n");
     drop(watch.until(|summary| summary.names("a.js:1:1")));
     project.write("sub/rasp.toml", "root = true\n");
-    drop(watch.until(|summary| summary.names(" a.js:1:1")));
+    drop(watch.until(|summary| summary.left.iter().any(|line| line.starts_with("a.js:1:1"))));
     watch.until_said("the project root is now");
     std::fs::remove_file(lock).unwrap();
     until_it_reads(&project, &mut watch, "sub/a.js", "debugger;\nlet a;\n");

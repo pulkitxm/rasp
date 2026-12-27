@@ -454,7 +454,7 @@ fn markup_with_closing_tags_and_apostrophes_is_not_nested() {
 
 #[test]
 fn code_after_a_closing_tag_is_still_seen_as_nested() {
-    let (open, close) = ("(".repeat(20_000), ")".repeat(20_000));
+    let (open, close) = ("(".repeat(20_100), ")".repeat(20_100));
     for before in ["", "<b></b>", "<b c={d}/>", "don't"] {
         let source = format!("---\nconst a = <a>{before}{{{open}1{close}}}</a>;\n---\n");
         let module = read("a.astro", &source);
