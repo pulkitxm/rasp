@@ -413,11 +413,19 @@ fn is_in_raspignore(path: &Path) -> bool {
 }
 
 pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
-    format!("cannot read {}: {reason}; {}", shown(path), advice(path))
+    format!(
+        "cannot read {}: {reason}; {}",
+        shown(path),
+        advice(path, reason)
+    )
 }
 
-pub(crate) fn advice(path: &Path) -> &'static str {
-    if path.is_dir() {
+pub(crate) const NAME_NOT_UTF8: &str = "a path that is not valid UTF-8";
+
+pub(crate) fn advice(path: &Path, reason: &str) -> &'static str {
+    if reason.ends_with(NAME_NOT_UTF8) {
+        "rename it, or exclude it"
+    } else if path.is_dir() {
         "make the folder readable, or add it to .gitignore"
     } else {
         "make it readable, or exclude it"
