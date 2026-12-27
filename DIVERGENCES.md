@@ -172,7 +172,7 @@ the value of `b` is `x` and three line breaks. Prettier 3.10.3 drops the blank l
 
 With the source:
 
-```yaml
+```text
 a:
   # prettier-ignore
   - [b,   c]
