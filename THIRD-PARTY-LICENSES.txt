@@ -2632,7 +2632,7 @@ derived from these projects, which are licensed under the Apache License, Versio
 
 The code was changed: it was rewritten in Rust. `proto` keeps only the behaviour of
 `buf format` and refuses files whose code or comments would not survive. `buf`
-keeps only the behaviour of `buf lint` on local files.
+keeps only the behaviour of `buf lint` and `buf breaking` on local files.
 The files of these modules are distributed under the Apache License, Version 2.0,
 except these, which are under the BSD 3-Clause License (see LICENSE-BSD-3-CLAUSE):
 
