@@ -9,7 +9,7 @@ use crate::kind::Kind;
 use crate::meaning::fingerprint;
 use crate::parse::parse;
 use crate::rewriter::Corrector;
-use crate::source::Range;
+use crate::source::{Range, Source};
 
 pub(crate) const SCRIPT_PERMISSION: &str = "Lint/ScriptPermission";
 
@@ -340,11 +340,14 @@ fn corrected<'a>(
 ) -> Option<String> {
     let changed = |corrector: Corrector<'a>| (!corrector.is_empty()).then(|| corrector.process());
     let is_sound = |corrector: &Corrector<'a>, text: &str| {
-        let keeps_texts = !keep_code || keeps_heredocs(file, config, corrector, text);
-        keeps_texts && {
-            let source = file.src.read_alike(text.to_owned());
-            !keep_valid || parse(&source, config.target_ruby_version()).is_valid()
+        let checks_texts = keep_code && !file.heredocs().is_empty();
+        if !checks_texts && !keep_valid {
+            return true;
         }
+        let source = file.src.read_alike(text.to_owned());
+        let parsed = parse(&source, config.target_ruby_version());
+        (!keep_valid || parsed.is_valid())
+            && (!checks_texts || keeps_heredocs(file, corrector, parsed.tree.root()))
     };
     let sound = |results: &[&CopResult<'a>]| {
         let corrector = merged(file, results.iter().copied(), keep_code);
@@ -368,44 +371,37 @@ fn corrected<'a>(
     })
 }
 
-fn with_edits_inside(text: Range<'_>, edits: &[(usize, usize, String)]) -> String {
+fn with_edits_inside(src: &Source, text: Range<'_>, edits: &[(usize, usize, String)]) -> String {
     let mut out = String::new();
     let mut at = text.begin_pos();
-    let source = text.source();
     let first = edits.partition_point(|(begin, _, _)| *begin < at);
     let inside = edits[first..]
         .iter()
-        .take_while(|(begin, _, _)| *begin < text.end_pos());
+        .take_while(|(begin, _, _)| *begin < text.end_pos())
+        .filter(|(_, end, _)| *end > text.begin_pos());
     for (begin, end, inserted) in inside {
         if *begin < at || *end > text.end_pos() {
-            return source.to_owned();
+            return text.source().to_owned();
         }
-        out += &source[at - text.begin_pos()..begin - text.begin_pos()];
+        out += src.slice(at, *begin);
         out += inserted;
         at = *end;
     }
-    out + &source[at - text.begin_pos()..]
+    out + src.slice(at, text.end_pos())
 }
 
 fn keeps_heredocs<'a>(
     file: &'a SourceFile<'a>,
-    config: &Config,
     corrector: &Corrector<'a>,
-    text: &str,
+    root: Option<Node<'_>>,
 ) -> bool {
-    if file.heredocs().is_empty() {
-        return true;
-    }
-    let mut edits = corrector.edits();
-    edits.sort_by_key(|(begin, end, _)| (*begin, *end));
+    let edits = corrector.edits();
     let mut known: HashSet<String> = HashSet::new();
     for heredoc in file.heredocs() {
         known.insert(heredoc.body.source().to_owned());
-        known.insert(with_edits_inside(heredoc.body, &edits));
+        known.insert(with_edits_inside(file.src, heredoc.body, &edits));
     }
-    let source = file.src.read_alike(text.to_owned());
-    let parsed = parse(&source, config.target_ruby_version());
-    let nodes = parsed.tree.root().into_iter().flat_map(Node::each_node);
+    let nodes = root.into_iter().flat_map(Node::each_node);
     let mut texts = nodes.filter_map(|node| node.loc(LocKey::HeredocBody));
     texts.all(|text| known.contains(text.source()))
 }

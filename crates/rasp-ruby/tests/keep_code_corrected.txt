@@ -799,3 +799,17 @@ if a
 else
   /(?<year>\d+)/ =~ s
 end
+@@ Style/RedundantSelf
+def é(本)
+  self.b(<<~T, "日本")
+    é#{self.c}本 #{self.d(本)}
+    日本
+  T
+end
+==
+def é(本)
+  b(<<~T, "日本")
+    é#{c}本 #{d(本)}
+    日本
+  T
+end
