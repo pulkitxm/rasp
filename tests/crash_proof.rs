@@ -1091,11 +1091,11 @@ fn an_mcp_check_of_changed_files_in_a_folder_writes_nothing() {
         ("b.sh", "echo   \n"),
     ]);
     git(&project, &["init", "-q"]);
-    let result = check_through_mcp(
-        &project,
-        "",
-        &serde_json::json!({ "changed": true, "paths": ["src"], "fix": true }),
-    );
+    let mut arguments = serde_json::json!({ "changed": true, "paths": ["src"], "fix": true });
+    let refused = call_through_mcp(&project, "", "check", &arguments);
+    assert_eq!(refused["isError"], true, "{refused}");
+    drop(arguments.as_object_mut().unwrap().remove("fix"));
+    let result = check_through_mcp(&project, "", &arguments);
     assert_eq!(result["files_checked"], 1, "{result}");
     assert_eq!(project.read("src/a.sh"), "echo   \n");
 }
