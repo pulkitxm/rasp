@@ -2,11 +2,11 @@
 
 ## What went in
 
-| Branch                                     | Commit                                                                 | Result                                                                     |
-| ------------------------------------------ | ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| wip-land-63 (`land-63` does not exist yet) | dd8ae613e, later dbc3b9038, last e362d563a, which holds main 4678f0d3a | base; three files with 836f8f262, one with c34739b3c, three with 5c0d3a3a1 |
-| java-wide                                  | 95f51f048                                                              | no conflict                                                                |
-| kotlin-wide                                | fe878973a                                                              | one file, four places                                                      |
+| Branch                                     | Commit                                                                                 | Result                                                                     |
+| ------------------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| wip-land-63 (`land-63` does not exist yet) | dd8ae613e, later dbc3b9038, then e362d563a, last 958ad93f1, which holds main 4678f0d3a | base; three files with 836f8f262, one with c34739b3c, three with 5c0d3a3a1 |
+| java-wide                                  | 95f51f048                                                                              | no conflict                                                                |
+| kotlin-wide                                | fe878973a                                                                              | one file, four places                                                      |
 
 ## Conflicts and how both sides stay in force
 
@@ -58,6 +58,21 @@ Merge with main 4678f0d3a (#1051, the content of train-70) and with wip-land-63 
 - `rasp hooks migrate`: the tables of options, the globs and the broken links of main, the configs that land-63 reads. A hook whose lint-staged setup cannot be carried over whole keeps its call.
 - `src/tools/rubocop.rs`: `rubocop_only_asked.rb` of main runs in the chunks of land-63. `src/schema/mod.rs`: files that could not be read and files whose check crashed both count as failed.
 
+Merge with wip-land-63 958ad93f1: two commits that change tests alone, no conflict. Its next commit, 763f1eb8c, only adds a note.
+
+Merge with main 264a1e07d (#1056, the content of train-75), which land-63 had not merged when this branch was finished, so it was solved here. 23 files:
+
+- shfmt is a part of rasp now, as google-java-format and ktlint are here. So `rasp fmt` starts one program at most, an installed RuboCop. `BATCHED` in `src/tools/mod.rs` holds RuboCop alone; the batches for
+  shfmt, for the JVM and `src/tools/mirror.rs` with its three tests are gone, since nothing calls them.
+- Tests that ask how rasp downloads, starts, stops or blames a formatter had moved on main from shfmt to google-java-format and ktlint, and in land-63 from those to shfmt. Neither is started any more. They ask the same questions with
+  RuboCop, ShellCheck and Checkstyle now: `tool_downloads`, `shared_format_runs`, `fmt_second_run`, `fmt_stuck_file`, `child_killed_early`, `child_limits`, `honest_formatters`, `missing_tools`, `tool_failures`,
+  `unprepared_system`, one test of `lsp`. The wording is that of train-76, which joins the same two sides, so both merge without a conflict there.
+- `src/tools/mod.rs`: `add_fixed` and `Tally` of main with the count of files that a crashed run had written (`written_fixes`), then `remove_unused_locals`. `told_once` is a function of its own for the limit on lines.
+- `src/engine.rs`: `suppressed` of main with the map `Suppressions` of this side. `src/tools/proto.rs`: `rasp_crash::working`, then the files that main shows to buf. `src/tools/shell_scripts.rs`: `crash::folder`, then `copy_settings`.
+  `src/tools/rubocop.rs`: the chunks of this side with `keep_script` of main. `src/watch/depends.rs`: scripts of main and Java of this side.
+- `crates/rasp-oxc-formatter/src/formatter/context/mod.rs`: both new fields. `crates/rasp-oxc-formatter-yaml`: main opened the parser to the crate, the scanner stays inside.
+- The guides: both additions, merged word by word, and what they say about programs that `rasp fmt` starts follows train-76.
+
 ## Faults and fixes
 
 | Fault                                                                                                                                                                                                                                                                 | Fix                                                                                                                                                                                    | Test                                                                                  |
@@ -71,6 +86,7 @@ Merge with main 4678f0d3a (#1051, the content of train-70) and with wip-land-63 
 | hibernate-validator: Checkstyle rules among the resources of a module were not found, nor the suppressions beside them                                                                                                                                                | They are looked for in `src/main/resources` of the modules that the pom names, when exactly one module has the file                                                                    | `lint_finds_a_checkstyle_config_among_the_resources_of_a_module`                      |
 | nacos, shiro: three settings started the official Checkstyle for every Java file: `SummaryJavadoc.period` set to nothing, the old names of tags (`PARAM_LITERAL`), `Checker.basedir`                                                                                  | Built in. Only a plain text comment filter together with `basedir` still needs the official tool                                                                                       | `crates/rasp-java/tests/projects.rs`, with findings of the official 14.5.0 and 11.0.0 |
 | Seen here in the instruction count against main 9266c924f: `rasp deadcode` for JavaScript needed 11.4% more instructions and `rasp watch` 4.0%, because patterns of land-63 about build settings, task folders and coverage were compiled for projects that have none | Repaired here and, at the same time and in the same way, in land-63 (b21df47a4). Its version is in force, which compares every name with one star without an expression. Numbers below | `one_star_matches_like_its_expression`                                                |
+| Seen in the merge with 264a1e07d: main says `RASP_SHFMT has no effect` when a variable names a program that rasp replaced. `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR` and `RASP_KTLINT` were ignored in silence                                         | Named the same way, for `fmt` and for `lint`                                                                                                                                           | `a_variable_for_a_formatter_that_is_built_in_is_named`                                |
 
 ## Speed
 
@@ -131,6 +147,15 @@ After the later merges with main, repaired by land-63 and in force here:
 - `a_file_of_endless_nesting_ends_no_run`: the message about a Biome config, and a script that is nested too deep now counts as not checked, exit 2, as on main. Repaired in feda15106 and 04389ff30.
 - `a_config_named_in_the_options_file_replaces_the_config_of_the_folder` and `the_options_file_of_a_project_applies_and_a_change_to_it_is_seen`: options of RuboCop that load code are not
   followed without trust, and the test looked for a message on the wrong stream. Repaired in land-63.
+
+- `a_module_left_out_of_formatting_stays_left_out_under_every_limit`: with few open files allowed it wanted all files or none, but rasp had formatted one and named the other as failed, which is right. land-63 checks both
+  now, file by file (e2eec45a3).
+- `every_test_program_that_sends_a_signal_can_do_so_in_the_background`: a new check of main found three crash tests of land-63 that did not make sure that signals are heard. Repaired in 958ad93f1.
+
+After the merge with main 264a1e07d, ten tests, all for one reason: they used google-java-format or ktlint as a program that rasp downloads and starts, see the merge above. Nine are `a_wrong_download_is_tried_once_for_all_files`,
+`two_runs_at_once_download_a_tool_once`, `a_home_that_holds_tools_leaves_the_temporary_folder_empty`, `a_home_that_cannot_hold_tools_uses_the_temporary_folder`, `a_tool_without_its_loader_is_named_and_fails_the_run`,
+`an_empty_tools_folder_variable_counts_as_unset`, `the_first_process_of_a_container_stops_during_a_download`, `a_file_that_ends_its_formatter_costs_only_itself` and `a_comment_in_another_config_formats_the_files_again`,
+the tenth is `a_formatter_that_is_not_installed_is_named_as_missing`. `many_files_share_the_runs_of_a_formatter` had passed without checking anything, since no start is fewer than 60. All ask with programs that are still started.
 
 One of this batch:
 
@@ -231,8 +256,7 @@ Downloaded by rasp when a file needs them:
 | clang-tidy 23.1.7                                    | C and C++                                                                                                                                                       | `lint`, `lint --fix` | a C++ front end with templates and macros; not worth it, keep                                   |
 | lychee 0.24.2                                        | links in Markdown                                                                                                                                               | `lint`               | an HTTP client with retries, limits per host and fragments; small enough for a batch of its own |
 | mago 1.66.3                                          | PHP rules                                                                                                                                                       | `lint`, `lint --fix` | the linter crates of mago, as its formatter already is                                          |
-| shfmt 3.15.0                                         | shell                                                                                                                                                           | `fmt`, `lint --fix`  | a port of the printer and parser of mvdan/sh from Go                                            |
-| ShellCheck 0.12.0                                    | shell                                                                                                                                                           | `lint`, `lint --fix` | a port of about 400 checks from Haskell                                                         |
+| ShellCheck 0.12.0                                    | shell, and since #1056 scripts in Dockerfiles, makefiles, pipelines, `package.json` and other files                                                             | `lint`, `lint --fix` | a port of about 400 checks from Haskell                                                         |
 
 From the machine, never downloaded:
 
@@ -246,18 +270,32 @@ From the machine, never downloaded:
 | Lighthouse with a browser | pages                                     | `audit`              | a browser; not possible                               |
 | `git`, `xcrun` on macOS   | changed files and hooks; the SDK for C    | all                  | reading the index and packs of git; the SDK never     |
 
-Java and Kotlin need no download any more for `fmt`, and for `lint` only in the two cases above. In the survey rasp fetched lychee, ShellCheck,
-shfmt, clang-tidy and mago for other files of the projects, and no jar.
+Java and Kotlin need no download any more for `fmt`, and for `lint` only in the two cases above. For `fmt` in any language the only
+program left is an installed RuboCop, for a Ruby setup that needs more than rasp has. In the survey, which ran before #1056, rasp fetched lychee, ShellCheck, shfmt, clang-tidy and mago for other files of the projects, and no jar.
 
 ## The other batches, merged in a scratch worktree
 
-Each was merged into this branch alone, with git's own merge, and once more into wip-land-63 e362d563a. Files not named merge without help.
+Each was merged into this branch alone, with git's own merge. Files not named merge without help.
 
-**This batch adds no conflict of its own.** Every file that conflicts here conflicts between land-63 and the other batch already; only `WORK-REPORT.md`, which belongs to no merge, comes on top. Whoever has
-solved them for land-63 can add Java and Kotlin without another decision, apart from the notes about `src/tools/project_formatter.rs` and the new files that read, below at 65.
+| Branch         | Commit    | Holds main 264a1e07d | Files that conflict here | Conflict with land-63 (763f1eb8c) alone |
+| -------------- | --------- | -------------------- | ------------------------ | --------------------------------------- |
+| wip-joined     | d1508f0eb | yes                  | 10                       | 0, it holds land-63                     |
+| train-76       | ff023357a | yes                  | 22                       | 15                                      |
+| wip-land-73    | 545475c7e | yes                  | 13                       | 34                                      |
+| wip-land-65    | 1079fb669 | yes                  | 50                       | 67                                      |
+| stack-71       | c2ec75c95 | yes                  | 58                       | 70                                      |
+| land-71        | 4b4961e7f | no                   | 26                       | 23                                      |
+| wip-land-74    | 8f91e750d | no                   | 26                       | 19                                      |
+| java-last-line | 9d43e62d7 | no                   | 26                       | 15                                      |
 
-Main has 66 to 70 already, see the merges above. The branch `reviewed-74` holds a tested union of 63, 65, 70 to 74 and this batch up to 1b0196d0e, and `wip-review-72-fixes` holds repairs from
-a review of this batch on top of the same commit. Both have 1b0196d0e in their history, as this branch does, so they merge with it. Their repairs are not in here, since that review was still going on.
+`wip-joined` is the union that another session builds. **It holds this branch up to 9f45e44cb and main 264a1e07d.** What is new here since then is the merge with main and its tests, which that union had to solve as well: in its 10 files its
+own side can stay, as long as the variables of the Java and Kotlin formatters are still named (see the faults above). `train-76` holds this branch up to 1b0196d0e in the same way. For both the merge above was solved with their wording
+where they had one. 66 to 70 and 75 are in main; their branches are gone.
+
+`wip-review-72-fixes` holds repairs from a review of this batch, on top of 1b0196d0e. They are not in here, because that review was still going on. History before 9f45e44cb was not rewritten, so all of these merge with this branch.
+
+**This batch adds no conflict of its own.** At wip-land-63 e362d563a, where both sides held the same main, every file that conflicted here conflicted between land-63 and the other batch already. The notes below name what to do file by file; they were
+written with those commits, and the counts above are of the newest ones.
 
 **land-71 (4b4961e7f)**, 23 files. Its content was put on newer states since, in `reviewed-71`:
 
@@ -280,7 +318,7 @@ a review of this batch on top of the same commit. Both have 1b0196d0e in their h
 - `src/tools/project_formatter.rs`: `Build` gets `unread: Option<PathBuf>` of 65 beside the lanes, `read_scripts` fills it when a script exists and cannot be read, and `java_steps`, `kotlin_by_ktlint` ask it when a lane has no
   formatter. `BUILDS` moves out of `build_of` with the value `Arc<Build>`, for `forget_builds`.
 - `src/fmt/external_cache.rs`, `src/fmt/mod.rs`: `Known` of 65 carries the content, `Group::found` wraps the lookups; the settings of a Dart file (`settings_of`) and `still_hold` of this side stay as conditions before `keep`. Java and Kotlin are built in
-  here, so `takes_longer_than_its_key` names only shfmt.
+  here and shfmt on main, so `takes_longer_than_its_key` names nothing any more and goes.
 - `crates/rasp-write/src/workers.rs`: `threads_that_fit` of 65 chooses the number, `stack::start` of this side the size.
 - `src/main.rs`: `reserve_no_space` first, then `crash::watch()`. `src/tools/lint_cache.rs`: `inputs.quiet.later()` in the loop of this side.
 - `Cargo.toml` files: `rasp-crash` and `rasp-write` both; build `Cargo.lock` again with `cargo metadata`. `tests/few_open_files.rs`, `tests/daemon.rs`: both.
@@ -307,14 +345,3 @@ a review of this batch on top of the same commit. Both have 1b0196d0e in their h
 - `src/fmt/depth.rs`: 74 rewrites the walk; run `src/fmt/depth/tests.rs` of both sides. `tests/fuzz_fmt.rs`: the cases of both, Java among them.
 - `src/tools/php.rs`: the longer run of 74 inside `fix_or_split`. `src/doctor/engines.rs`: `by_target` and the folder for each run of 74, with `Linted.failed` and `crash::folder` of this side.
 - `src/deadcode/glob.rs`: the tests of both. `src/deadcode/js/named.rs`: main calls its module of that name `named`, land-63 calls it `held_back`; changes of 74 to the one of main go there. `src/tools/kotlin.rs`: this side. `src/i18n/*.rs`: both lists in `use`, `Syntax` of 74 in the calls.
-
-**train-75 (cf042c9e0)**, which is land-75 (cad5f03b2) on main 4678f0d3a. 23 files:
-
-- It builds shfmt in. `BATCHED` in `src/tools/mod.rs` then holds rubocop alone, and `format_groups` and the JVM batches go.
-- `tests/honest_formatters.rs`, `tests/missing_tools.rs`, `tests/child_limits.rs`: 75 moved the tests from shfmt to Java because shfmt is built in, this batch moved them from Java to shfmt because Java is
-  built in. After both only RuboCop is left as a program that formats files: the cases have to use `.rb` files.
-- `src/tools/java.rs`, `src/tools/missing.rs`: this side, with `Unusable` and `needed` of 75. The name of the module is `jvm`, not `kotlin`.
-- `src/tools/mod.rs`: `outcome.add_fixed` and the `Tally` of 75 together with the count of files that a crashed run had written (`written_fixes`); `remove_unused_locals` after `add_written_fixes`.
-- `src/engine.rs`: `suppressed` of 75 with `Suppressions` of this side as its map. `src/tools/shell_scripts.rs`: `crash::folder` and then `copy_settings`.
-  `src/tools/rubocop.rs`: `by_project` of 75. `src/watch/depends.rs`: both names in the pattern.
-- `src/tools/proto.rs`: `rasp_crash::working` first, then `visible`. The guides: both.
