@@ -581,6 +581,76 @@ fn files_fixed_before_the_crash_are_still_counted() {
     assert_eq!(project.read("n7.py"), "");
 }
 
+const FIXED_BY_EVERY_ENGINE: [(&str, &str); 8] = [
+    ("a.swift", "let a = 1;\nlet b = 2;\n"),
+    (
+        "a.rb",
+        "# frozen_string_literal: true\n\nputs \"a\"\nputs \"b\"\n",
+    ),
+    ("A.kt", "val a=1\nval b=2\n"),
+    ("a.js", "const total = 1;\nexport { total as total };\n"),
+    ("a.py", "import os\nimport sys\n"),
+    ("z.py", "import os\n"),
+    ("z.kt", "val a=1\n"),
+    ("z.swift", "let a = 1;\n"),
+];
+
+#[test]
+fn problems_fixed_before_a_crash_are_counted_once() {
+    let fixed = |crashes: &str| {
+        let project = Project::new(&FIXED_BY_EVERY_ENGINE);
+        let output = project.rasp(&["lint", "--fix", "--output-format", "json", "."], crashes);
+        let summary = json(&output)["summary"].clone();
+        let count = |name: &str| summary[name].as_u64().unwrap();
+        (count("filesFixed"), count("fixesApplied"), text(&output))
+    };
+    let (files, problems, all) = fixed("");
+    assert_eq!(files, 8, "{all}");
+    assert!(problems > files, "{all}");
+    for (crashes, engine, file) in [
+        ("ruff=z.py", "ruff", "z.py"),
+        ("ktlint=z.kt", "ktlint", "z.kt"),
+        ("swiftlint=z.swift", "swiftlint", "z.swift"),
+    ] {
+        let alone = Project::new(&[FIXED_BY_EVERY_ENGINE
+            .into_iter()
+            .find(|(name, _)| *name == file)
+            .unwrap()]);
+        let output = alone.rasp(&["lint", "--fix", "--output-format", "json", "."], "");
+        let of_one = json(&output)["summary"]["fixesApplied"].as_u64().unwrap();
+        let (others, solved, said) = fixed(crashes);
+        assert_eq!((others, solved), (7, problems - of_one), "{engine}: {said}");
+    }
+}
+
+#[test]
+fn a_preview_shows_every_fix_after_a_crash() {
+    for (crashes, left_out) in [
+        ("ruff=z.py", "z.py"),
+        ("ktlint=z.kt", "z.kt"),
+        ("swiftlint=z.swift", "z.swift"),
+    ] {
+        let project = Project::new(&FIXED_BY_EVERY_ENGINE);
+        let diff = project.path("changes.diff");
+        let output = project
+            .command(&["lint", "--fix", "--output-format", "json", "."])
+            .env("RASP_CRASH_ON", crashes)
+            .env("RASP_PREVIEW_DIFF", &diff)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+        assert_eq!(json(&output)["summary"]["filesFixed"], 7, "{crashes}");
+        let diff = std::fs::read_to_string(diff).unwrap();
+        for (name, before) in FIXED_BY_EVERY_ENGINE {
+            let shown =
+                diff.contains(&format!("+++ {name}")) || diff.contains(&format!("b/{name}"));
+            assert_eq!(shown, name != left_out, "{crashes}: {name} in {diff}");
+            assert_eq!(project.read(name), before, "{crashes}: {name}");
+        }
+    }
+}
+
 #[test]
 fn an_agent_hook_still_reports_the_other_files() {
     let project = Project::new(&[
@@ -1091,12 +1161,17 @@ fn an_mcp_check_of_changed_files_in_a_folder_writes_nothing() {
         ("b.sh", "echo   \n"),
     ]);
     git(&project, &["init", "-q"]);
-    let result = check_through_mcp(
+    let ask = |arguments| check_through_mcp(&project, "", &arguments);
+    let result = ask(serde_json::json!({ "changed": true, "paths": ["src"] }));
+    assert_eq!(result["files_checked"], 1, "{result}");
+    assert_eq!(project.read("src/a.sh"), "echo   \n");
+    let result = call_through_mcp(
         &project,
         "",
+        "check",
         &serde_json::json!({ "changed": true, "paths": ["src"], "fix": true }),
     );
-    assert_eq!(result["files_checked"], 1, "{result}");
+    assert_eq!(result["isError"], true, "{result}");
     assert_eq!(project.read("src/a.sh"), "echo   \n");
 }
 
