@@ -402,6 +402,7 @@ fn named_in(top: &Path, names: &Names, unused: &HashSet<&PathBuf>) -> (BTreeSet<
         if is_silent(path) || unused.contains(&path.to_path_buf()) {
             return;
         }
+        let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
         match text_of(path) {
             Ok(Some(text)) => {
                 let held: Vec<PathBuf> = names.paths(names.in_text(path, &text)).cloned().collect();
@@ -525,6 +526,7 @@ pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Held> {
         if !stays.insert(path.clone()) {
             continue;
         }
+        let _reading = rasp_crash::reading(crate::deadcode::ENGINE, &path);
         let Ok(Some(text)) = text_of(&path) else {
             continue;
         };

@@ -384,6 +384,7 @@ mod jsx {
         source: &str,
         function: &str,
     ) -> Vec<super::Translator> {
+        let _reading = rasp_crash::reading(crate::i18n::ENGINE, path);
         let allocator = Allocator::default();
         let source_type = SourceType::from_path(path).unwrap_or_default();
         let parsed = Parser::new(&allocator, source, source_type).parse();
@@ -402,6 +403,7 @@ mod jsx {
         attributes: &[String],
         ignore: &[regex::Regex],
     ) -> anyhow::Result<Vec<Candidate>> {
+        let _reading = rasp_crash::reading(crate::i18n::ENGINE, path);
         let allocator = Allocator::default();
         let source_type = SourceType::from_path(path).unwrap_or_default();
         let parsed = Parser::new(&allocator, source, source_type).parse();

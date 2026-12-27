@@ -341,9 +341,13 @@ pub(crate) fn is_in_lfs(file: &Path) -> bool {
     let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
         return false;
     };
-    let words = ["check-attr", "-z", "filter", "--"].map(OsStr::new);
-    output(folder, &[&words[..], &[name]].concat())
-        .is_ok_and(|told| told.split(|byte| *byte == 0).nth(2) == Some(b"lfs"))
+    let mut command = git(folder);
+    _ = command
+        .args(["--literal-pathspecs", "check-attr", "-z", "filter", "--"])
+        .arg(name);
+    crate::child::unlimited(&mut command).is_ok_and(|output| {
+        output.status.success() && output.stdout.split(|byte| *byte == 0).nth(2) == Some(b"lfs")
+    })
 }
 
 fn inside<'a>(top: &Path, file: &'a Path) -> &'a Path {

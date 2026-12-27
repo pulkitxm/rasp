@@ -435,6 +435,29 @@ fn an_analysis_of_a_whole_project_stops_and_names_the_file() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_crash_in_a_script_that_is_formatted_alone_leaves_the_others_formatted() {
+    let text = "if true;then\ncat << -EOF\na\n-EOF\nfi\n";
+    let twin = Project::new(&[("a.sh", text)]);
+    let whole = twin.rasp(&["fmt", "."], "");
+    assert_eq!(whole.status.code(), Some(0), "{}", self::text(&whole));
+    assert_ne!(twin.read("a.sh"), text);
+    for scripts in [&["bad.sh"][..], &["a.sh", "bad.sh", "c.sh"]] {
+        let project = Project::new(&[("a.css", "a{b:c;}")]);
+        for name in scripts {
+            std::fs::write(project.path(name), text).unwrap();
+        }
+        let output = project.rasp(&["fmt", "."], "inside shfmt=bad.sh");
+        assert_left_out(&output, "shfmt", "bad.sh");
+        assert_eq!(project.read("bad.sh"), text);
+        assert_ne!(project.read("a.css"), "a{b:c;}");
+        for name in scripts.iter().filter(|name| **name != "bad.sh") {
+            assert_eq!(project.read(name), twin.read("a.sh"), "{name}");
+        }
+    }
+}
+
 #[test]
 fn a_crash_while_unused_code_is_removed_changes_no_file() {
     let files = [

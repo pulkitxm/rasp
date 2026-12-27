@@ -218,8 +218,14 @@ pub(crate) fn format_all(files: &[Source<'_>], options: &ShellFormat) -> Results
         files,
         batches::share(files.len(), MOST_SCRIPTS),
         &|files| format_together(files, options),
-        &|path, text| format(path, text, options).map(Formatted::from),
+        &|path, text| format_one(path, text, options),
     )
+}
+
+fn format_one(path: &Path, text: &str, options: &ShellFormat) -> Result<Formatted> {
+    let _working = rasp_crash::working(SHFMT.name, path);
+    rasp_crash::rehearse("inside shfmt", path);
+    format(path, text, options).map(Formatted::from)
 }
 
 fn format_together(
@@ -228,10 +234,7 @@ fn format_together(
 ) -> Result<Option<Results<Formatted>>> {
     let alone = |(path, text): Source<'_>| {
         no_shell_script(text).map(LeftAlone::because).or_else(|| {
-            end_words::may_start_with_a_dash(text).then(|| {
-                let _working = rasp_crash::working(SHFMT.name, path);
-                format(path, text, options).map(Formatted::from)
-            })
+            end_words::may_start_with_a_dash(text).then(|| format_one(path, text, options))
         })
     };
     let scripts: Vec<Source<'_>> = files
@@ -299,7 +302,7 @@ fn format_together(
                         let formatted = mirror.read(target)?;
                         let is_same = formatted == *text;
                         if is_same && changes > 0 {
-                            return format(path, text, options).map(Formatted::from);
+                            return format_one(path, text, options);
                         }
                         Ok(Formatted {
                             settled: changes == usize::from(!is_same)
