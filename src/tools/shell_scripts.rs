@@ -300,7 +300,7 @@ impl Shellcheck<'_> {
         for (index, (file, task)) in scripts.enumerate() {
             uses.entry(task).or_default().push((index, file));
         }
-        let dir = crate::crash::folder().context("cannot create a directory for the scripts")?;
+        let dir = tempfile::tempdir().context("cannot create a directory for the scripts")?;
         copy_settings(files, dir.path())?;
         let write = |name: String, task: Task<'_>| {
             let path = dir.path().join(match task.settings {

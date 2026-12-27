@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use super::text::Text;
 use super::yaml::{Refused, TOO_REPEATED, Value, read, unquoted};
-use super::{IN_ANOTHER_JOB, Kind, Shell, Step, holds_a_batch_command, is_for_windows, masked};
+use super::{IN_ANOTHER_JOB, Kind, Shell, Step, is_for_windows, masked};
 
 const BASH: Shell = Shell::new("bash").that_stops();
 const FOR_LATER_STEPS: u32 = 2016;
@@ -236,7 +236,7 @@ impl<'a> Pipeline<'a> {
         for part in parts {
             self.gather(part, &mut text, 0)?;
         }
-        if !runs_elsewhere(&text.value) && !text.value.trim().is_empty() {
+        if !is_powershell(&text.value) && !text.value.trim().is_empty() {
             let step = gitlab_script(text);
             self.add(step)?;
         }
@@ -390,7 +390,7 @@ impl<'a> Pipeline<'a> {
             let Some(shell) = shell else {
                 continue;
             };
-            if !text.value.trim().is_empty() && !runs_elsewhere(&text.value) {
+            if !text.value.trim().is_empty() && !is_powershell(&text.value) {
                 self.add(circleci_script(text, shell))?;
             }
         }
@@ -410,17 +410,10 @@ fn is_windows(name: &Value) -> bool {
 
 fn names_windows(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    let mut parts = name.split(|c: char| !c.is_ascii_alphanumeric());
-    let is_version = |part: &str| {
-        part.strip_prefix("win")
-            .is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
-    };
+    let short = name.split(|c: char| !c.is_ascii_alphanumeric()).next();
     name.contains("windows")
         || name.contains("powershell")
-        || parts.next() == Some("win")
-        || name
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(is_version)
+        || matches!(short, Some("win" | "win32" | "win64"))
 }
 
 fn is_note(name: &str, script: &str) -> bool {
@@ -471,10 +464,6 @@ fn starts_with_a_verb(command: &str) -> bool {
             && noun.starts_with(|c: char| c.is_ascii_uppercase())
             && noun.chars().all(char::is_alphanumeric)
     })
-}
-
-fn runs_elsewhere(text: &str) -> bool {
-    is_powershell(text) || holds_a_batch_command(text)
 }
 
 fn is_powershell(text: &str) -> bool {

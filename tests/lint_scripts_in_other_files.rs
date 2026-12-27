@@ -398,11 +398,6 @@ fn only_an_error_of_shellcheck_is_an_error() {
         ("cat $$(which b)", &["SC2046"], 0),
         ("for a in $$(ls b); do c \"$$a\"; done", &["SC2045"], 0),
         ("[[ -n $$x ]]", &["SC3010"], 0),
-        ("echo === a ===", &["SC2284"], 0),
-        ("echo = a", &["SC2283"], 0),
-        ("((ls) || true) && ls", &["SC1105"], 0),
-        ("a || exit -1", &["SC3426"], 0),
-        ("for a in \"*.c\"; do ls $$a; done", &["SC2066"], 0),
     ] {
         let dir = repo(&[("Makefile", &format!("a:\n\t{line}\n"))]);
         let (found, output, exit) = lint(dir.path(), &["."]);
@@ -413,68 +408,6 @@ fn only_an_error_of_shellcheck_is_an_error() {
         assert!(codes.iter().all(|code| found.contains(code)), "{output}");
         assert_eq!(exit, Some(code), "{output}");
     }
-}
-
-#[test]
-fn a_comment_in_a_recipe_of_several_lines_needs_its_backslash() {
-    let make = "a:\n\t@if [ -d . ]; then \\\n\t  # why \\\n\t  ls $$x; \\\n\tfi\n";
-    let dir = repo(&[("Makefile", make)]);
-    let (found, output, code) = lint(dir.path(), &["."]);
-    assert_eq!(found, ["Makefile:4:7 SC2086"], "{output}");
-    assert_eq!(code, Some(0), "{output}");
-}
-
-#[test]
-fn a_note_about_the_syntax_hides_no_other_finding() {
-    let make = "a:\n\techo $(X); grep a\\-b $$x\nb:\n\techo $(X) ( ; ls $$x\n";
-    let dir = repo(&[("Makefile", make)]);
-    let (found, output, code) = lint(dir.path(), &["."]);
-    let of = |code: &str| found.iter().filter(|line| line.ends_with(code)).count();
-    assert_eq!(of("SC2086"), 1, "{output}");
-    assert!(
-        found.contains(&"Makefile:2:23 SC2086".to_owned()),
-        "{output}"
-    );
-    assert_eq!(code, Some(0), "{output}");
-}
-
-#[test]
-fn a_variable_that_is_set_to_test_is_no_finding() {
-    let package = "{\"scripts\": {\"a\": \"NODE_ENV=test mocha $x\"}}\n";
-    let dir = repo(&[("package.json", package)]);
-    let (found, output, _) = lint(dir.path(), &["."]);
-    assert_eq!(found, ["package.json:1:40 SC2086"], "{output}");
-}
-
-#[test]
-fn a_batch_command_after_another_one_is_left_alone() {
-    for script in [
-        "tsc && if not exist dist\\\\x mkdir dist\\\\x",
-        "npm run a && if exist dist (rmdir dist)",
-        "(if exist build rd /s /q build)",
-        "@if exist a del a",
-        "cd x && for /d %i in (*) do rd /s /q %i",
-        "npm run x || exit /b 0",
-    ] {
-        let package = format!("{{\"scripts\": {{\"a\": \"{script}\"}}}}\n");
-        let dir = repo(&[("package.json", &package)]);
-        let (found, output, code) = lint(dir.path(), &["."]);
-        assert_eq!(found, [""; 0], "{script}: {output}");
-        assert_eq!(code, Some(0), "{script}: {output}");
-    }
-    for job in [
-        "  tags: [win10]\n  script: ls $x\n",
-        "  tags: [vs2019]\n  script:\n    - msbuild a.sln\n    - if not exist out mkdir out\n",
-    ] {
-        let dir = repo(&[(".gitlab-ci.yml", &format!("a:\n{job}"))]);
-        let (found, output, code) = lint(dir.path(), &["."]);
-        assert_eq!(found, [""; 0], "{job}: {output}");
-        assert_eq!(code, Some(0), "{job}: {output}");
-    }
-    let sound = "a:\n  script: if [ -d exist ]; then ls $x; fi\n";
-    let dir = repo(&[(".gitlab-ci.yml", sound)]);
-    let (found, output, _) = lint(dir.path(), &["."]);
-    assert_eq!(found, [".gitlab-ci.yml:2:36 SC2086"], "{output}");
 }
 
 #[test]
@@ -639,53 +572,6 @@ mod starts {
             let error = String::from_utf8_lossy(&output.stderr);
             assert!(error.contains("shellcheck"), "{args:?} {output:?}");
             assert_eq!(output.status.code(), Some(0), "{args:?} {output:?}");
-        }
-    }
-
-    #[test]
-    fn a_pipeline_passes_without_shellcheck_and_asks_again_once_it_is_there() {
-        let dir = repo(&[
-            ("Makefile", "a:\n\tls $$x\n"),
-            ("rasp.toml", "[tasks.scripts]\nstep = \"lint\"\n"),
-        ]);
-        let tools = tempfile::tempdir().unwrap();
-        fake(tools.path());
-        let run = |args: &[&str], shellcheck: Option<&Path>| {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
-            _ = command
-                .args(args)
-                .current_dir(dir.path())
-                .env("RASP_OFFLINE", "1")
-                .env("RASP_TOOLS_DIR", tools.path().join("tools"))
-                .env("RASP_CACHE_DIR", tools.path().join("cache"))
-                .env_remove("RASP_SHELLCHECK")
-                .env_remove("RASP_STRICT")
-                .env_remove("GITHUB_ACTIONS");
-            if let Some(shellcheck) = shellcheck {
-                _ = command.env("RASP_SHELLCHECK", shellcheck);
-            }
-            let output = command.output().unwrap();
-            let text = [output.stdout, output.stderr].concat();
-            let text = String::from_utf8_lossy(&text).into_owned();
-            (text, output.status.code())
-        };
-        for args in [
-            &["run", "scripts"][..],
-            &["run", "lint"],
-            &["run", "scripts"],
-        ] {
-            let (text, code) = run(args, None);
-            assert_eq!(code, Some(0), "{args:?} {text}");
-            assert!(text.contains("could not check every script"), "{text}");
-            assert!(!text.contains("(1 cached)"), "{args:?} {text}");
-        }
-        let shellcheck = tools.path().join("shellcheck");
-        for at in 1..3 {
-            let (text, code) = run(&["run", "scripts"], Some(&shellcheck));
-            assert_eq!(code, Some(0), "{text}");
-            assert!(!text.contains("could not check"), "{text}");
-            assert_eq!(text.contains("(1 cached)"), at == 2, "{text}");
-            assert_eq!(runs(tools.path()), 1);
         }
     }
 

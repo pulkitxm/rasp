@@ -21,8 +21,7 @@ fn no_package_promises_a_type_checker() {
         "packaging/winget/Pulkitxm.Rasp.locale.en-US.yaml",
         "scripts/build-wheels.py",
     ] {
-        let words: Vec<String> = text(file).split_whitespace().map(str::to_owned).collect();
-        assert!(!words.join(" ").contains("type checker"), "{file}");
+        assert!(!text(file).contains("type checker"), "{file}");
     }
 }
 

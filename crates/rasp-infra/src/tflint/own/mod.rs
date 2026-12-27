@@ -28,14 +28,13 @@ pub const UNUSED_MODULE: &str = "terraform/unused-module";
 struct Report<'r, 'm, 'a> {
     module: &'r Module<'m, 'a>,
     findings: Vec<Finding>,
-    severity: Severity,
 }
 
 impl Report<'_, '_, '_> {
     fn add(&mut self, rule: &'static str, file: usize, span: Span, message: String) {
         if let Some(file) = self.module.files.get(file) {
             self.findings
-                .push(file.source.finding(rule, self.severity, span, message));
+                .push(file.source.finding(rule, Severity::Error, span, message));
         }
     }
 }
@@ -50,7 +49,6 @@ pub(super) fn run<'m, 'a>(
     let mut report = Report {
         module,
         findings: Vec::new(),
-        severity: Severity::Error,
     };
     let scope = module.open_scope();
     calls::check(&mut report, &calls, &scope);

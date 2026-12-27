@@ -194,13 +194,15 @@ const LINTERS: &[Lints] = &[
         off: "links",
     },
     Lints {
-        files: &[
-            ("A.java", "class A {}\n"),
-            (
-                "checkstyle.xml",
-                "<module name=\"Checker\"><module name=\"com.example.Own\"/></module>\n",
-            ),
-        ],
+        files: &[("a.kt", "val a = 1\n"), ("b.kts", "val b = (((\n")],
+        unchecked: &["a.kt", "b.kts"],
+        config: "",
+        program: "Java",
+        problem: FROM_THE_HOST,
+        off: "ktlint",
+    },
+    Lints {
+        files: &[("A.java", "class A {}\n")],
         unchecked: &["A.java"],
         config: "",
         program: "Java",
@@ -208,13 +210,7 @@ const LINTERS: &[Lints] = &[
         off: "checkstyle",
     },
     Lints {
-        files: &[
-            ("A.java", "class A {}\n"),
-            (
-                "pmd.xml",
-                "<ruleset name=\"own\"><rule name=\"Own\" language=\"java\" class=\"com.example.Own\" message=\"own\"/></ruleset>\n",
-            ),
-        ],
+        files: &[("A.java", "class A {}\n")],
         unchecked: &["A.java"],
         config: "[lint.java]\nengine = \"pmd\"\n",
         program: "Java",
@@ -360,12 +356,12 @@ fn a_linter_that_is_turned_off_may_be_missing() {
 #[test]
 fn only_the_files_of_the_missing_linter_count() {
     let project = Bare::new(&[
-        ("a.dart", "var a = 1;\n"),
-        ("old/b.dart", "var b = 2;\n"),
+        ("a.kt", "val a = 1\n"),
+        ("old/b.kt", "val b = 2\n"),
         ("app.py", "import os\n"),
         (
             "rasp.toml",
-            "[[overrides]]\nfiles = [\"old/**\"]\nrules = { dart = \"off\" }\n",
+            "[[overrides]]\nfiles = [\"old/**\"]\nrules = { ktlint = \"off\" }\n",
         ),
     ]);
     let ran = project.rasp(&["lint", "--output-format", "json"]);
@@ -374,11 +370,11 @@ fn only_the_files_of_the_missing_linter_count() {
     let report = ran.report();
     assert_eq!(report["filesChecked"], 1, "{both}");
     assert_eq!(report["diagnostics"][0]["rule"], "ruff/F401", "{both}");
-    assert_eq!(report["skipped"][0]["path"], "a.dart", "{both}");
+    assert_eq!(report["skipped"][0]["path"], "a.kt", "{both}");
     assert!(report["skipped"][0].get("byDesign").is_none(), "{both}");
-    assert_eq!(report["skipped"][1]["path"], "old/b.dart", "{both}");
+    assert_eq!(report["skipped"][1]["path"], "old/b.kt", "{both}");
     assert_eq!(report["skipped"][1]["byDesign"], true, "{both}");
-    assert!(both.contains("no types on 1 file;"), "{both}");
+    assert!(both.contains("did not lint 1 file;"), "{both}");
 }
 
 #[test]
@@ -506,7 +502,11 @@ fn a_file_from_stdin_does_not_need_the_tools_of_the_project() {
 
 #[test]
 fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
-    let files = [("a.dart", "var a=1;\n"), ("a.php", "<?php\n$a=1;\n")];
+    let files = [
+        ("a.kt", "val a=1\n"),
+        ("a.dart", "var a=1;\n"),
+        ("a.php", "<?php\n$a=1;\n"),
+    ];
     let project = Bare::new(&files);
     let ran = project.rasp(&["lint", "--fix", "--output-format", "json"]);
     let both = ran.both();
@@ -518,7 +518,7 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
         .map(|failure| failure["tool"].as_str().unwrap().to_owned())
         .collect();
     tools.sort();
-    assert_eq!(tools, ["mago", "the Dart SDK"], "{both}");
+    assert_eq!(tools, ["Java", "mago", "the Dart SDK"], "{both}");
     for (path, text) in files {
         assert_eq!(
             std::fs::read_to_string(project.root.join(path)).unwrap(),
@@ -527,50 +527,62 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
     }
 }
 
-const ASKS_FOR_RUBOCOP: (&str, &str) = (".rubocop.yml", "require: rubocop-unknown-gem\n");
-const INSTALL_RUBOCOP: &str = "Install RuboCop and what the configuration asks for";
+const FORMATTERS: &[(&str, &str, &str, &str)] = &[
+    (
+        "A.java",
+        "class  A{}\n",
+        "google-java-format",
+        "google-java-format",
+    ),
+    ("a b/a.kt", "val a=1\r\n", "Java", "ktlint"),
+];
 
 #[test]
 fn a_formatter_that_is_not_installed_fails_its_files() {
-    let (path, text) = ("a.rb", "x=1\n");
-    let project = Bare::new(&[(path, text), ASKS_FOR_RUBOCOP, ("good.json", "{}\n")]);
-    for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", path]] {
-        let ran = project.rasp(args);
-        let both = ran.both();
-        assert_eq!(ran.code, Some(2), "{args:?}: {both}");
-        assert!(
-            ran.stdout.contains("failed .rubocop.yml  "),
-            "{args:?}: {both}"
+    for (path, text, program, tool) in FORMATTERS {
+        let project = Bare::new(&[(path, text), ("good.json", "{}\n")]);
+        for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", path]] {
+            let ran = project.rasp(args);
+            let both = ran.both();
+            assert_eq!(ran.code, Some(2), "{args:?}: {both}");
+            assert!(
+                ran.stdout.contains(&format!("failed {path}  ")),
+                "{args:?}: {both}"
+            );
+            let summary = ran.stdout.lines().find(|line| line.contains("because "));
+            assert!(
+                summary.is_some_and(|line| line.contains(&format!("because {program}"))),
+                "{args:?}: {both}"
+            );
+            assert!(
+                both.contains(&format!("set `off = [\"{tool}\"]` under [fmt]")),
+                "{args:?}: {both}"
+            );
+        }
+        let ran = project.piped(&["fmt", "--stdin-filepath", path], text);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
+        assert_eq!(ran.stdout, "", "{}", ran.both());
+        assert!(ran.stderr.contains(program), "{}", ran.both());
+        assert_eq!(
+            std::fs::read_to_string(project.root.join(path)).unwrap(),
+            *text
         );
-        assert!(both.contains(INSTALL_RUBOCOP), "{args:?}: {both}");
-        assert!(
-            both.contains("1 file could not be formatted"),
-            "{args:?}: {both}"
-        );
+        project.write("rasp.toml", &format!("[fmt]\noff = [\"{tool}\"]\n"));
+        for args in [
+            &["fmt", "--check"][..],
+            &["fmt"],
+            &["fmt", "--check", "--strict", path],
+        ] {
+            let ran = project.rasp(args);
+            let both = ran.both();
+            assert_eq!(ran.code, Some(0), "{args:?}: {both}");
+            assert!(ran.stdout.contains("1 file skipped"), "{args:?}: {both}");
+            assert_eq!(ran.stderr, "", "{args:?}: {both}");
+        }
+        let ran = project.piped(&["fmt", "--stdin-filepath", path], text);
+        assert_eq!(ran.code, Some(0), "{}", ran.both());
+        assert_eq!(ran.stdout, *text, "{}", ran.both());
     }
-    let ran = project.piped(&["fmt", "--stdin-filepath", path], text);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert_eq!(ran.stdout, "", "{}", ran.both());
-    assert!(ran.stderr.contains(INSTALL_RUBOCOP), "{}", ran.both());
-    assert_eq!(
-        std::fs::read_to_string(project.root.join(path)).unwrap(),
-        text
-    );
-    project.write("rasp.toml", "[fmt]\noff = [\"rubocop\"]\n");
-    for args in [
-        &["fmt", "--check"][..],
-        &["fmt"],
-        &["fmt", "--check", "--strict", path],
-    ] {
-        let ran = project.rasp(args);
-        let both = ran.both();
-        assert_eq!(ran.code, Some(0), "{args:?}: {both}");
-        assert!(ran.stdout.contains("1 file skipped"), "{args:?}: {both}");
-        assert_eq!(ran.stderr, "", "{args:?}: {both}");
-    }
-    let ran = project.piped(&["fmt", "--stdin-filepath", path], text);
-    assert_eq!(ran.code, Some(0), "{}", ran.both());
-    assert_eq!(ran.stdout, text, "{}", ran.both());
 }
 
 #[test]
@@ -635,6 +647,12 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
             "kotlin/a.kt",
             "val a=1\n",
         ),
+        (
+            ".editorconfig",
+            "root = true\n\n[*.kt]\nktlint = disabled\n",
+            "a.kt",
+            "val a=1\n",
+        ),
     ] {
         let project = Bare::new(&[(config, setting), (file, text)]);
         for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--check", file]] {
@@ -658,25 +676,6 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
     }
 }
 
-const LEAVES_OUT_GEN: &str = "<project><build><plugins><plugin><artifactId>maven-checkstyle-plugin</artifactId><configuration><excludes>**/gen/**</excludes></configuration></plugin></plugins></build></project>\n";
-
-#[test]
-fn java_that_the_build_leaves_out_needs_no_java() {
-    let own = "<module name=\"Checker\"><module name=\"com.example.Own\"/></module>\n";
-    let project = Bare::new(&[
-        ("pom.xml", LEAVES_OUT_GEN),
-        ("checkstyle.xml", own),
-        ("src/main/java/gen/A.java", "class A {}\n"),
-        ("src/main/java/B.java", "class B {}\n"),
-    ]);
-    let ran = project.rasp(&["lint", "--output-format", "json", "src/main/java/gen"]);
-    assert_eq!(ran.code, Some(0), "{}", ran.both());
-    let report = ran.report();
-    assert_eq!(paths(&report), ["src/main/java/gen/A.java"], "{report}");
-    let ran = project.rasp(&["lint", "src/main/java"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-}
-
 #[test]
 fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
     for (config, setting, file) in [
@@ -685,7 +684,11 @@ fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
             "[package]\nname = \"{{name}}\"\n",
             "t/{{name}}/src/lib.rs",
         ),
-        ("pom.xml", LEAVES_OUT_GEN, "src/main/java/gen/A.java"),
+        (
+            ".editorconfig",
+            "root = true\n\n[*.kt]\nktlint = disabled\n",
+            "a.kt",
+        ),
     ] {
         let project = Bare::new(&[(config, setting), (file, "")]);
         let folder = file.split('/').next().unwrap();
@@ -716,11 +719,39 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
             "pub fn a() {}\n",
         ),
         (
+            "fmt",
+            ".editorconfig",
+            "root = true\n\n[**/gen/**]\nktlint = disabled\n",
+            "gen/a.kt",
+            "val a=1\n",
+        ),
+        (
+            "lint",
+            ".editorconfig",
+            "root = true\n\n[*.kt]\nktlint_standard = disabled\nktlint_standard_indent = enabled ; a\n",
+            "a.kt",
+            "val a=1\n",
+        ),
+        (
             "lint",
             "Cargo.toml",
             "[package] # {{a}}\nname = \n",
             "src/lib.rs",
             "pub fn a() {}\n",
+        ),
+        (
+            "lint",
+            ".editorconfig",
+            "root = true\n\n[*.kt]\nktlint = disabled\nktlint_standard_indent = enabled\n",
+            "a.kt",
+            "val a=1\n",
+        ),
+        (
+            "fmt",
+            ".editorconfig",
+            "root = true\n\n[b.kt]\nktlint = disabled\n",
+            "a.kt",
+            "val a=1\n",
         ),
     ] {
         let project = Bare::new(&[(config, setting), (file, text)]);
@@ -755,6 +786,7 @@ fn a_built_in_formatter_still_formats_files_that_only_look_left_out() {
 
 #[test]
 fn the_way_out_names_everything_that_keeps_the_tool_on() {
+    let ktlint = "[rules]\nktlint = \"off\"\n\"ktlint/standard/indent\" = \"warn\"\n";
     let rustc = "[rules]\nclippy = \"off\"\nrustc = \"off\"\n\"rustc/dead_code\" = \"warn\"\n";
     let folders =
         "[[overrides]]\nfiles = [\"a/**\"]\nrules = { clippy = \"off\", rustc = \"warn\" }\n";
@@ -762,8 +794,13 @@ fn the_way_out_names_everything_that_keeps_the_tool_on() {
     let manifest = "[package]\nname = \"a\"\n";
     for (config, files, hint) in [
         (
+            ktlint,
+            &[("a.kt", "val a=1\n")][..],
+            "turn it off with `\"ktlint/standard/indent\" = \"off\"` under [rules]\n",
+        ),
+        (
             rustc,
-            &[("Cargo.toml", manifest), ("src/lib.rs", "")][..],
+            &[("Cargo.toml", manifest), ("src/lib.rs", "")],
             "turn it off with `\"rustc/dead_code\" = \"off\"` under [rules]\n",
         ),
         (
@@ -791,63 +828,26 @@ fn the_way_out_names_everything_that_keeps_the_tool_on() {
 }
 
 #[test]
-fn java_and_kotlin_need_no_program() {
+fn google_java_format_on_the_jvm_names_java() {
     let project = Bare::new(&[
-        ("A.java", "class  A{}\n"),
-        ("App.kt", "val a=1\n"),
-        ("s/.editorconfig", "root: true\n"),
-        ("s/App.kt", "val a=1\n"),
-        (
-            "off/.editorconfig",
-            "root = true\n\n[*.kt]\nktlint = disabled\n",
-        ),
-        ("off/App.kt", "val a=1\n"),
-    ]);
-    for args in [&["lint"][..], &["fmt", "--check"], &["fmt"], &["init"]] {
-        let ran = project.rasp(args);
-        assert_ne!(ran.code, Some(2), "{args:?}: {}", ran.both());
-        assert!(
-            !ran.both().contains("installed"),
-            "{args:?}: {}",
-            ran.both()
-        );
-    }
-    for (path, text) in [
         ("A.java", "class A {}\n"),
-        ("App.kt", "val a = 1\n"),
-        ("off/App.kt", "val a=1\n"),
-    ] {
-        assert_eq!(
-            std::fs::read_to_string(project.root.join(path)).unwrap(),
-            text,
-            "{path}"
-        );
-    }
-}
-
-#[test]
-fn only_java_rules_that_rasp_lacks_name_java() {
-    let project = Bare::new(&[("A.java", "class A {}\n")]);
-    for args in [&["fmt", "--check"][..], &["lint"], &["init"]] {
-        let ran = project.rasp(args);
-        assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.both());
-        assert!(!ran.both().contains("not installed"), "{}", ran.both());
-    }
-    project.write(
-        "checkstyle.xml",
-        "<module name=\"Checker\"><module name=\"com.example.Own\"/></module>\n",
-    );
-    let ran = project.rasp(&["lint"]);
+        (
+            "rasp.toml",
+            "[rules]\ncheckstyle = \"off\"\n\n[fmt.java]\nruntime = \"jvm\"\n",
+        ),
+    ]);
+    let ran = project.rasp(&["fmt", "--check"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(
-        ran.both().contains("Java is not installed"),
-        "{}",
-        ran.both()
-    );
+    for part in [
+        "google-java-format needs Java, which is not installed",
+        "set `off = [\"google-java-format\"]` under [fmt]",
+        "because Java is not installed",
+    ] {
+        assert!(ran.both().contains(part), "{part}: {}", ran.both());
+    }
     let ran = project.rasp(&["init"]);
     assert!(
-        ran.both()
-            .contains("java: needs your Java to run Checkstyle or PMD; Java is not installed"),
+        ran.both().contains("java: needs your Java"),
         "{}",
         ran.both()
     );
@@ -871,7 +871,10 @@ fn init_does_not_download_what_is_turned_off() {
         "{}",
         ran.both()
     );
-    project.write("rasp.toml", "[rules]\ncheckstyle = \"off\"\n");
+    project.write(
+        "rasp.toml",
+        "[rules]\nshellcheck = \"off\"\ncheckstyle = \"off\"\n",
+    );
     let ran = project.rasp(&["init"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     let markdown = Bare::new(&[("a.md", "a\n"), ("rasp.toml", "[rules]\nlinks = \"off\"\n")]);
@@ -900,12 +903,32 @@ fn a_marker_is_read_from_the_text_on_stdin() {
 }
 
 #[test]
+fn an_editorconfig_that_cannot_be_read_turns_nothing_off() {
+    for inner in [
+        "root = true\n[*.kt]\nmax_line_length 100\n",
+        "root = true # stop\n",
+        "root: true\n",
+    ] {
+        let project = Bare::new(&[
+            (
+                ".editorconfig",
+                "root = true\n\n[*.kt]\nktlint = disabled\n",
+            ),
+            ("s/.editorconfig", inner),
+            ("s/a.kt", "val a=1\n"),
+        ]);
+        let ran = project.rasp(&["lint"]);
+        assert_eq!(ran.code, Some(2), "{inner}: {}", ran.both());
+    }
+}
+
+#[test]
 fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
-    let config = "[rules]\nmago = \"off\"\n\"mago/no-empty\" = \"warn\"\n\n[[overrides]]\nfiles = [\"a.php\"]\nrules = { \"mago/no-empty\" = \"off\" }\n";
-    let project = Bare::new(&[("a.php", "a = 1\n"), ("rasp.toml", config)]);
+    let config = "[rules]\nktlint = \"off\"\n\"ktlint/standard/indent\" = \"warn\"\n\n[[overrides]]\nfiles = [\"a.kt\"]\nrules = { \"ktlint/standard/indent\" = \"off\" }\n";
+    let project = Bare::new(&[("a.kt", "a = 1\n"), ("rasp.toml", config)]);
     let ran = project.rasp(&["lint"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
-    project.write("b.php", "a = 1\n");
+    project.write("b.kt", "a = 1\n");
     let ran = project.rasp(&["lint"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
 }
@@ -914,12 +937,16 @@ fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
 #[test]
 fn a_file_name_that_is_not_utf8_still_needs_the_formatter() {
     use std::os::unix::ffi::OsStrExt as _;
-    let project = Bare::new(&[ASKS_FOR_RUBOCOP, ("b.json", "{}\n")]);
-    let name = std::ffi::OsStr::from_bytes(b"a\xff.rb");
-    std::fs::write(project.root.join(name), "x=1\n").unwrap();
+    let project = Bare::new(&[("b.json", "{}\n")]);
+    let name = std::ffi::OsStr::from_bytes(b"a\xff.kt");
+    std::fs::write(project.root.join(name), "val a=1\n").unwrap();
     let ran = project.rasp(&["fmt", "--check"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(ran.both().contains(INSTALL_RUBOCOP), "{}", ran.both());
+    assert!(
+        ran.both().contains("Java, which is not installed"),
+        "{}",
+        ran.both()
+    );
 }
 
 #[test]
@@ -931,13 +958,15 @@ fn a_file_left_out_by_its_name_needs_no_formatter() {
 
 #[test]
 fn only_files_that_wait_for_a_program_are_blamed_on_it() {
-    let project = Bare::new(&[ASKS_FOR_RUBOCOP, ("a.rb", "x=1\n"), ("b.json", "{\n")]);
+    let project = Bare::new(&[("a.kt", "val a=1\n"), ("b.json", "{\n")]);
     let ran = project.rasp(&["fmt", "--check"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
-    let told = |name: &str| ran.stdout.lines().find(|line| line.contains(name));
-    let blamed = |name: &str| told(name).map(|line| line.contains(INSTALL_RUBOCOP));
-    assert_eq!(blamed("failed .rubocop.yml "), Some(true), "{}", ran.both());
-    assert_eq!(blamed("failed b.json "), Some(false), "{}", ran.both());
+    assert!(
+        ran.both()
+            .contains("2 files could not be formatted; Java is not installed"),
+        "{}",
+        ran.both()
+    );
 }
 
 #[test]

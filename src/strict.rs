@@ -1,6 +1,5 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
@@ -40,15 +39,6 @@ impl Gate {
 }
 
 pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<bool> {
-    conclude_after(skipped, gate, quiet, false)
-}
-
-pub(crate) fn conclude_after(
-    skipped: &[Skipped],
-    gate: Gate,
-    quiet: bool,
-    has_failed: bool,
-) -> Result<bool> {
     if skipped.is_empty() {
         return Ok(false);
     }
@@ -63,54 +53,23 @@ pub(crate) fn conclude_after(
         .cloned()
         .collect();
     let fails = gate != Gate::Open && !unexpected.is_empty();
-    let is_news = !has_failed && unexpected.iter().any(|file| !file.said);
-    if (fails || is_news) && !quiet {
+    if fails && !quiet {
         let mut err = rasp_write::stderr().lock();
         writeln!(
             err,
             "rasp: {}{} not checked: {}",
             if gate == Gate::Strict { REFUSED } else { "" },
             count_were(unexpected.len()),
-            crate::style::visible(&crate::skipped::by_reason(&unexpected))
+            crate::skipped::by_reason(&unexpected)
         )?;
         for file in unexpected.iter().take(NAMED) {
-            let path = crate::style::visible(&file.path);
-            let reason = crate::style::visible_but_colored(&file.reason);
-            writeln!(err, "  {path}: {reason}")?;
+            writeln!(err, "  {}: {}", file.path, file.reason)?;
         }
         if unexpected.len() > NAMED {
             writeln!(err, "  and {} more", unexpected.len() - NAMED)?;
         }
-        writeln!(err, "{WAY_OUT}")?;
     }
     Ok(fails)
-}
-
-pub(crate) fn name_left_out<'a>(
-    left_out: impl Iterator<Item = &'a Skipped>,
-    root: &Path,
-    named: &[PathBuf],
-) -> Result<()> {
-    let named: HashSet<String> = named
-        .iter()
-        .map(|path| crate::engine::relative(root, path))
-        .collect();
-    let left_out: Vec<&Skipped> = left_out
-        .filter(|file| file.by_design && named.contains(&file.path))
-        .collect();
-    let mut err = rasp_write::stderr().lock();
-    for file in left_out.iter().take(NAMED) {
-        writeln!(
-            err,
-            "warning: {}",
-            crate::style::visible(&format!("{} was not checked: {}", file.path, file.reason))
-        )?;
-    }
-    if left_out.len() > NAMED {
-        let more = plural(left_out.len() - NAMED, "more file");
-        writeln!(err, "warning: {more} were not checked")?;
-    }
-    Ok(())
 }
 
 pub(crate) fn name_the_way_out() -> Result<()> {
@@ -141,9 +100,7 @@ fn annotate(skipped: &[Skipped]) -> Result<()> {
     let mut reasons: Vec<_> = reasons.into_iter().collect();
     reasons.sort_by_key(|(_, files)| files.iter().all(|file| file.by_design));
     for (reason, files) in reasons {
-        let first = files
-            .first()
-            .map_or_else(Default::default, |file| crate::style::visible(&file.path));
+        let first = files.first().map_or("", |file| file.path.as_str());
         writeln!(
             err,
             "::warning title=rasp::{}",

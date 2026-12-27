@@ -1,5 +1,4 @@
 pub(crate) mod embedded;
-mod fixes;
 mod other;
 mod shader;
 
@@ -237,36 +236,38 @@ struct Replacement {
 }
 
 struct Indexed {
-    path: PathBuf,
     text: String,
     index: LineIndex,
-    script: OnceLock<fixes::Script>,
 }
 
 impl Indexed {
     fn read(path: &Path) -> Self {
-        let text = rasp_write::own_utf8(path).unwrap_or_default();
+        let text = std::fs::read_to_string(path).unwrap_or_default();
         let index = LineIndex::new(&text);
-        Self {
-            path: path.to_path_buf(),
-            text,
-            index,
-            script: OnceLock::new(),
-        }
+        Self { text, index }
     }
 
     fn offset(&self, line: usize, column: usize) -> usize {
         let start = self.index.start_of(line).unwrap_or(self.text.len());
         let rest = self.text.get(start..).unwrap_or("");
-        let before = column.saturating_sub(1);
-        if rest.get(..before).is_some_and(str::is_ascii) {
-            return start + before;
-        }
         start
             + rest
                 .char_indices()
-                .nth(before)
+                .nth(column.saturating_sub(1))
                 .map_or(rest.len(), |(at, _)| at)
+    }
+}
+
+fn keeps_meaning(code: u32, text: &str) -> bool {
+    match code {
+        2250 => true,
+        2006 => {
+            !text.starts_with("`(")
+                && !text.contains(['\\', '#'])
+                && !text.contains("case")
+                && !text.replace("<<<", "").contains("<<")
+        }
+        _ => false,
     }
 }
 
@@ -300,7 +301,7 @@ pub(super) enum Flow {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let (scripts, shaders): (Vec<Script>, Vec<Skipped>) = files.par_iter().partition_map(|file| {
-        let bytes = rasp_write::own_file(file).unwrap_or_default();
+        let bytes = rasp_write::read(file).unwrap_or_default();
         let text = String::from_utf8_lossy(&bytes);
         let rel = crate::engine::relative(root, file);
         if shader::is_shader(&text) {
@@ -822,9 +823,7 @@ fn comments(output: &std::process::Output) -> Result<Vec<Comment>> {
     }
     serde_json::from_slice(&output.stdout)
         .map(|report: Report| report.comments)
-        .ok()
-        .filter(|comments: &Vec<Comment>| output.status.success() || !comments.is_empty())
-        .ok_or_else(|| Crashed(super::reason(output)).into())
+        .map_err(|_| Crashed(super::reason(output)).into())
 }
 
 fn found(source: &Indexed, comment: Comment) -> Found {
@@ -834,14 +833,12 @@ fn found(source: &Indexed, comment: Comment) -> Found {
     };
     let start = source.offset(comment.line, comment.column);
     let end = source.offset(comment.end_line, comment.end_column);
-    let safe = |_: &_| {
-        let script = source
-            .script
-            .get_or_init(|| fixes::Script::new(&source.path, &source.text));
-        script.keeps_meaning(comment.code, &source.text, start, end)
-            && !other::is_other_language(&source.text)
-    };
-    let fixes = comment.fix.filter(safe).map_or_else(Vec::new, |fix| {
+    let safe = source
+        .text
+        .get(start..end)
+        .is_some_and(|text| keeps_meaning(comment.code, text))
+        && !other::is_other_language(&source.text);
+    let fixes = comment.fix.filter(|_| safe).map_or_else(Vec::new, |fix| {
         fix.replacements
             .into_iter()
             .map(|r| Fix {
@@ -867,41 +864,7 @@ fn found(source: &Indexed, comment: Comment) -> Found {
 
 #[cfg(test)]
 mod tests {
-    use std::hint::black_box;
-    use std::time::Instant;
-
-    use super::{Indexed, as_if_not_named};
-
-    fn counted(line: &str, column: usize) -> usize {
-        let mut places = line.char_indices().map(|(at, _)| at);
-        places.nth(column - 1).unwrap_or(line.len())
-    }
-
-    #[test]
-    fn many_places_on_one_long_line_are_found_without_counting_characters() {
-        let long = "x=$y; ".repeat(40_000);
-        let mixed = "\u{fc}x \u{1f600}y";
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.sh");
-        std::fs::write(&path, format!("{long}\n{mixed}")).unwrap();
-        let script = Indexed::read(&path);
-        for column in 1..9 {
-            let place = script.offset(2, column);
-            assert_eq!(place, long.len() + 1 + counted(mixed, column), "{column}");
-        }
-        assert_eq!(script.offset(3, 1), long.len() + 1 + mixed.len());
-        let columns = || (long.len() - 200..long.len()).map(|at| at + 1);
-        let start = Instant::now();
-        let found: Vec<usize> = columns().map(|column| script.offset(1, column)).collect();
-        let taken = start.elapsed();
-        let start = Instant::now();
-        let expected: Vec<usize> = columns()
-            .map(|column| counted(black_box(&long), column))
-            .collect();
-        let by_counting = start.elapsed();
-        assert_eq!(found, expected);
-        assert!(taken * 2 < by_counting, "{taken:?} {by_counting:?}");
-    }
+    use super::as_if_not_named;
 
     #[test]
     fn an_absent_source_reads_as_one_that_was_not_named() {

@@ -5,7 +5,6 @@ use super::text::Text;
 use super::{Shell, Step, is_for_windows, stops_on_errors};
 
 const CONDITIONS: [&str; 4] = ["ifeq", "ifneq", "ifdef", "ifndef"];
-const BACKSLASH_IN_A_COMMENT: u32 = 1143;
 const PREFIXES: [char; 3] = ['@', '-', '+'];
 const BSD_DIRECTIVES: [&str; 15] = [
     "if", "ifdef", "ifndef", "ifmake", "ifnmake", "elif", "elifdef", "elifndef", "else", "endif",
@@ -130,10 +129,6 @@ impl Reader {
         let text: String = lines.iter().map(|(_, line)| *line).collect();
         let (targets, name, value) = match split_at_sign(&text) {
             Some((name, value, '=')) => (None, name, value),
-            Some((_, rest, _)) if starts_with_an_operator(rest) => {
-                self.shell = None;
-                return;
-            }
             Some((targets, rest, _)) => {
                 let (needs, inline) = split_at_recipe(rest);
                 if let Some((name, value, '=')) = split_at_sign(needs) {
@@ -247,14 +242,6 @@ fn split_at_sign(text: &str) -> Option<(&str, &str, char)> {
     None
 }
 
-fn starts_with_an_operator(rest: &str) -> bool {
-    rest.split_once(':').is_some_and(|(name, after)| {
-        name.len() > 1
-            && name.bytes().all(|byte| byte.is_ascii_uppercase())
-            && (after.is_empty() || after.starts_with(char::is_whitespace))
-    })
-}
-
 fn split_at_recipe(text: &str) -> (&str, &str) {
     let mut depth = 0_usize;
     for (at, c) in text.char_indices() {
@@ -361,7 +348,7 @@ fn expanded(line: &Text, shell: Shell) -> Step {
         };
         at += len;
     }
-    Step::new(source, filled, Some(shell), vec![BACKSLASH_IN_A_COMMENT])
+    Step::new(source, filled, Some(shell), Vec::new())
 }
 
 fn starts_compound(text: &str) -> bool {
@@ -556,9 +543,6 @@ $(T): %.o: %.c
             ("SHELL = python3\n", None),
             (".RECIPEPREFIX = >\n", None),
             ("!IF 1\n", None),
-            ("package :MAKE: lib\n", None),
-            ("b: C:/d E: f\n", Some("sh")),
-            ("$(B): $(C:D=E): f\n", Some("sh")),
             ("test: SHELL := bash\n", Some("bash")),
             ("ifeq ($(OS),W)\nSHELL := cmd\nendif\n", Some("sh")),
             ("ifdef X\nendif\nSHELL := cmd\n", None),

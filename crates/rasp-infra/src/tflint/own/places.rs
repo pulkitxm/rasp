@@ -3,17 +3,15 @@ use std::collections::HashSet;
 use crate::hcl::ast::{Attribute, Block, Expr, ExprKind, Item, Part};
 use crate::limit;
 use crate::text::Span;
-use crate::tflint::Severity;
 use crate::tflint::expression::{Reference, Visitor, walk};
 use crate::tflint::module::{Module, Unit};
 
-type Meet<'v, 'm, 'a> = &'v mut dyn FnMut(usize, Reference<'m, 'a>, Severity);
+type Meet<'v, 'm, 'a> = &'v mut dyn FnMut(usize, Reference<'m, 'a>);
 
 struct Places<'v, 'm, 'a> {
     file: usize,
     bound: Vec<&'a str>,
     hidden: Vec<Span>,
-    severity: Severity,
     meet: Meet<'v, 'm, 'a>,
 }
 
@@ -33,7 +31,6 @@ pub(super) fn each<'m, 'a>(module: &Module<'m, 'a>, meet: Meet<'_, 'm, 'a>) {
         file: 0,
         bound: Vec::new(),
         hidden: Vec::new(),
-        severity: Severity::Error,
         meet,
     };
     let mut locals = HashSet::new();
@@ -135,11 +132,6 @@ impl<'m, 'a> Places<'_, 'm, 'a> {
         if let Some(collection) = attribute("for_each") {
             self.attribute(file, collection);
         }
-        let has_values = attribute("for_each").is_some_and(|all| match &all.value.kind {
-            ExprKind::Object(items) => !items.is_empty(),
-            ExprKind::Tuple(values) => !values.is_empty(),
-            _ => false,
-        });
         let name = match attribute("iterator").map(|attribute| &attribute.value.kind) {
             Some(ExprKind::Variable(name)) => Some(*name),
             Some(_) => None,
@@ -153,23 +145,17 @@ impl<'m, 'a> Places<'_, 'm, 'a> {
         if let Some(labels) = attribute("labels") {
             self.attribute(file, labels);
         }
-        let outside = self.severity;
-        if !has_values {
-            self.severity = Severity::Warning;
-        }
         for item in &block.body.items {
             if let Item::Block(inner) = item {
                 self.items(file, &inner.body.items);
             }
         }
-        self.severity = outside;
         self.bound.truncate(outer);
     }
 
     fn attribute(&mut self, file: usize, attribute: &'m Attribute<'a>) {
         self.file = file;
         let hidden = &self.hidden;
-        let severity = self.severity;
         let meet = &mut *self.meet;
         let is_address = attribute.name.text == "depends_on";
         let mut each = |mut found: Reference<'m, 'a>| {
@@ -185,7 +171,7 @@ impl<'m, 'a> Places<'_, 'm, 'a> {
             let next = hidden.partition_point(|span| span.start <= at);
             let before = next.checked_sub(1).and_then(|index| hidden.get(index));
             if before.is_none_or(|span| span.end <= at) {
-                meet(file, found, severity);
+                meet(file, found);
             }
         };
         let mut visitor = Visitor::new(&mut each);

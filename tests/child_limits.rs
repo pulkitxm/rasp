@@ -91,23 +91,29 @@ fn a_formatter_past_the_time_limit_fails_its_file_and_the_run_finishes() {
 
 #[test]
 fn a_batched_format_past_the_time_limit_fails_its_files() {
-    let dir = project("[limits]\ntimeout = 1\n");
-    for name in ["A", "B", "C"] {
-        std::fs::write(dir.path().join(format!("{name}.rb")), "a  = 1\n")
+    for (variable, ending, untidy) in [
+        ("RASP_GOOGLE_JAVA_FORMAT", "java", "class A { }\n"),
+        ("RASP_RUBOCOP", "rb", "a  = 1\n"),
+    ] {
+        let dir = project("[limits]\ntimeout = 1\n");
+        for name in ["A", "B", "C"] {
+            std::fs::write(dir.path().join(format!("{name}.{ending}")), untidy)
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        std::fs::remove_file(dir.path().join("deploy.rb"))
             .unwrap_or_else(|error| panic!("{error}"));
+        let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let slow = fake(tools.path(), "slow", slow_body());
+        let output = output_before_the_tool_ends(rasp(dir.path(), &slow).env(variable, &slow));
+        let text = text(&output);
+        for name in ["A", "B", "C"] {
+            assert!(
+                text.contains(&format!("failed {name}.{ending}  slow timed out after 1s")),
+                "{text}"
+            );
+        }
+        assert_eq!(output.status.code(), Some(2), "{text}");
     }
-    std::fs::remove_file(dir.path().join("deploy.rb")).unwrap_or_else(|error| panic!("{error}"));
-    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let slow = fake(tools.path(), "slow", slow_body());
-    let output = output_before_the_tool_ends(&mut rasp(dir.path(), &slow));
-    let text = text(&output);
-    for name in ["A", "B", "C"] {
-        assert!(
-            text.contains(&format!("failed {name}.rb  slow timed out after 1s")),
-            "{text}"
-        );
-    }
-    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[cfg(unix)]

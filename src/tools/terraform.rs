@@ -78,24 +78,12 @@ fn own_config(dir: &Path) -> Option<PathBuf> {
     [".tflint.hcl", ".tflint.json"]
         .map(|name| dir.join(name))
         .into_iter()
-        .find(|path| rasp_write::is_there(path))
+        .find(|path| path.is_file())
 }
 
 fn in_hidden_dir(file: &str) -> bool {
-    let is_project = |dir: &&Path| {
-        let mut names = crate::config::FILE_NAMES.iter().chain(&[".git"]);
-        names.any(|name| dir.join(name).exists())
-    };
-    let path = Path::new(file);
-    let folder = path.parent().unwrap_or(path);
-    let below = if path.is_absolute() {
-        let project = folder.ancestors().find(is_project).unwrap_or(folder);
-        folder.strip_prefix(project).unwrap_or(folder)
-    } else {
-        folder
-    };
-    let mut parts = below.components();
-    parts.any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+    file.rsplit_once('/')
+        .is_some_and(|(dir, _)| dir.split('/').any(|part| part.starts_with('.')))
 }
 
 fn is_downloaded(file: &str) -> bool {
@@ -142,7 +130,7 @@ fn open<'a>(
     options: &TerraformLint,
 ) -> (Project<'a>, Vec<String>, BTreeSet<String>) {
     let config = config_file(root, options)
-        .map(|path| match rasp_write::read_to_string(&path) {
+        .map(|path| match std::fs::read_to_string(&path) {
             Ok(text) => Ok((path, text)),
             Err(error) => Err(lost(
                 crate::engine::relative(root, &path),
@@ -160,7 +148,7 @@ fn open<'a>(
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .partition(|file| {
-            is_downloaded(file) || (in_hidden_dir(file) && !has_config(folder_of(file)))
+            in_hidden_dir(file) && (is_downloaded(file) || !has_config(folder_of(file)))
         });
     let folders: BTreeSet<String> = selected
         .iter()
@@ -215,9 +203,9 @@ pub(crate) fn fix(
             .filter(|item| !item.fixes.is_empty() && is_on(item))
             .collect();
         let mut outcome = Outcome::default();
-        let written = super::write_fixes(root, &mut found, &before, &mut outcome, unfixed);
+        super::write_fixes(root, &mut found, &before, &mut outcome, unfixed);
         places += outcome.fixes_applied;
-        if written == 0 {
+        if outcome.files_fixed == 0 {
             if is_fresh {
                 return (fixed.len(), places);
             }
@@ -230,11 +218,7 @@ pub(crate) fn fix(
         let changed: BTreeSet<String> = found.into_iter().map(|item| item.path).collect();
         let again: BTreeSet<&str> = changed.iter().map(|path| folder_of(path)).collect();
         left.retain(|file| folders.get(file).is_some_and(|dir| again.contains(&**dir)));
-        fixed.extend(
-            changed
-                .into_iter()
-                .filter(|path| !super::is_counted_already(&root.join(path))),
-        );
+        fixed.extend(changed);
     }
 }
 
@@ -342,15 +326,6 @@ impl Project<'_> {
             run.linted.failed.push(failure.clone());
             return run;
         }
-        let place = self.root.join(folder);
-        let Some(_working) = rasp_crash::working(NAME, &place) else {
-            rasp_crash::tell(NAME, &place);
-            run.broken = true;
-            run.linted.unlinted = self.files_in(folder);
-            let reason = rasp_crash::left_out(NAME, &place).unwrap_or_default();
-            run.linted.failed.push(lost(self.name_of(folder), reason));
-            return run;
-        };
         let config = self.config.as_ref().filter(|_| shared);
         let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let report = within(NAME, Limits::per_file(1), || {
@@ -416,7 +391,7 @@ impl Project<'_> {
                 return true;
             }
             let is_silent = silent.entry(item.path.clone()).or_insert_with(|| {
-                let text = rasp_write::read_to_string(&self.root.join(&item.path));
+                let text = std::fs::read_to_string(self.root.join(&item.path));
                 crate::engine::suppressed(&text.unwrap_or_default())
             });
             !is_silent(item.line, &item.rule)
@@ -465,8 +440,8 @@ impl Project<'_> {
         let is_code = |name: &str| [".tf", ".tf.json"].iter().any(|end| name.ends_with(end));
         let mut selected = self.selected.iter();
         selected.any(|file| folder_of(file) == folder && is_code(file))
-            || rasp_write::list(&self.root.join(folder)).map_or(true, |entries| {
-                entries.iter().any(|entry| {
+            || std::fs::read_dir(self.root.join(folder)).map_or(true, |entries| {
+                entries.flatten().any(|entry| {
                     let name = entry.file_name().to_string_lossy().into_owned();
                     is_code(&name)
                         && !name.starts_with('.')
@@ -612,8 +587,7 @@ impl Project<'_> {
             args.push(format!("--config={}", path.display()));
         }
         let files = self.selected.iter();
-        let limits = Limits::per_file(files.filter(|file| folder_of(file) == folder).count())
-            .leaves_nothing();
+        let limits = Limits::per_file(files.filter(|file| folder_of(file) == folder).count());
         let mut output = TFLINT.run(binary, &args, &[], &dir, limits)?;
         let mentions = |output: &std::process::Output| {
             String::from_utf8_lossy(&output.stdout).contains(&NOT_INSTALLED.replace('"', "\\\""))
@@ -626,7 +600,7 @@ impl Project<'_> {
                 &init,
                 &[],
                 &dir,
-                Limits::per_file(self.selected.len()).leaves_nothing(),
+                Limits::per_file(self.selected.len()),
             )?;
             if !installed.status.success() {
                 bail!("tflint --init failed: {}", super::reason(&installed));
@@ -651,6 +625,7 @@ impl Project<'_> {
 
 #[derive(Deserialize)]
 struct Report {
+    #[serde(default)]
     issues: Vec<Issue>,
     #[serde(default)]
     errors: Vec<Problem>,

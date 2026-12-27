@@ -77,8 +77,6 @@ Each one changes the code or is not stable. rasp-shell prints the correct form, 
 11. Not stable: some blank lines and comment indentation around `esac`, `for` loops in a `case` with `-mn`, `<<-` in a long `&&` chain with `-bn`, everything with `-kp`. rasp-shell repeats until the output is stable and prints that.
 12. Zsh: `a$((b` with a line `. c` below it, which nothing closes, becomes `a$((b))c`. rasp-shell reports the error.
 13. A `function name` with words but no body takes the lines below it into its own line, also a comment. A redirection before a function without a name moves behind it. The end word of a here-document that holds a quoted line break prints the text again. rasp-shell leaves these files. They came up only in damaged scripts.
-14. The carriage return at the end of a line is removed also inside of a string or a here-document. rasp-shell leaves a script whose first line has no carriage return and whose strings or here-documents have one. Seen in ksh `hurl.sh`, which sends HTTP requests, and `readcsv.sh`.
-15. `((i++))` in a script for `sh` becomes `( (i++))`, and `(i++)` with `-s`. Where `sh` is bash, that is no longer arithmetic. rasp-shell keeps `((` and `))` together when nothing stands between them.
 
 Pieces of these files with random damage, 62,000 in all, go through both tools as well. Every difference is one of the bugs above, and neither tool stops with a panic.
 

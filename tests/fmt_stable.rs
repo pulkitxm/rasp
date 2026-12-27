@@ -29,8 +29,6 @@ impl Project {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join("repo/.git")).unwrap();
-        std::fs::create_dir_all(root.join("cache")).unwrap();
-        std::fs::write(root.join("runs"), "").unwrap();
         let body = format!(
             "echo run >> '{}'\ntext=$(cat)\n{body}",
             root.join("runs").display()

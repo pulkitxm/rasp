@@ -151,10 +151,8 @@ impl<'a> Printer<'a> {
     fn subshell(&mut self, cmd: &'a Subshell) {
         self.byte(b'(');
         self.space = Space::NotRequired;
-        let may_be_arithmetic = cmd.may_be_arithmetic();
         if let Some(first) = cmd.stmts.first()
             && starts_with_lparen(first)
-            && !may_be_arithmetic
         {
             if cmd.lparen.line() == first.position.line() && cmd.stmts.len() == 1 {
                 self.space = Space::Required;
@@ -173,10 +171,6 @@ impl<'a> Printer<'a> {
         self.nested_stmts(&cmd.stmts, &cmd.last, cmd.rparen);
         if cmd.stmts.is_empty() && !self.right_paren_newline(cmd.rparen) {
             self.put_space();
-        }
-        if may_be_arithmetic && !self.right_paren_newline(cmd.rparen) {
-            self.end_reserved(")");
-            return;
         }
         self.closing_paren(&cmd.stmts, cmd.rparen);
     }

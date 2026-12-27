@@ -1,10 +1,18 @@
 #![cfg(unix)]
 
-#[path = "support/fake_formatter.rs"]
-mod fake_formatter;
-
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+const COUNTING: &str = r#"#!/bin/sh
+case "$*" in *-version*) exit 0 ;; esac
+echo run >> "$STARTS"
+for word; do
+  case "$word" in
+  --reporter=json,output=*) echo '[]' > "${word#--reporter=json,output=}" ;;
+  esac
+done
+"#;
 
 struct Project {
     dir: tempfile::TempDir,
@@ -20,7 +28,9 @@ impl Project {
         for (name, text) in files {
             std::fs::write(dir.path().join(name), text).unwrap();
         }
-        let formatter = fake_formatter::that_prints(outside.path(), "echo run >> \"$STARTS\"\ncat");
+        let formatter = outside.path().join("java");
+        std::fs::write(&formatter, COUNTING).unwrap();
+        std::fs::set_permissions(&formatter, std::fs::Permissions::from_mode(0o755)).unwrap();
         Self {
             dir,
             outside,
@@ -39,7 +49,8 @@ impl Project {
             .args(["fmt", "."])
             .current_dir(self.root())
             .env("RASP_CACHE_DIR", self.outside.path().join("cache"))
-            .env(fake_formatter::VARIABLE, &self.formatter)
+            .env("RASP_JAVA", &self.formatter)
+            .env("RASP_KTLINT", &self.formatter)
             .env("STARTS", &log)
             .env_remove("RASP_NO_CACHE")
             .output()
@@ -87,10 +98,10 @@ fn a_changed_value_in_a_config_formats_the_files_again() {
 
 #[test]
 fn a_comment_in_another_config_formats_the_files_again() {
-    let project = Project::new(&[("a.rb", "a = 1\n"), (".rubocop.yml", "")]);
+    let project = Project::new(&[("a.kt", "val a = 1\n"), (".editorconfig", "")]);
     assert!(project.starts() > 0);
     assert_eq!(project.starts(), 0);
-    let config = project.root().join(".rubocop.yml");
+    let config = project.root().join(".editorconfig");
     std::fs::write(config, "# for this folder\n").unwrap();
     assert!(project.starts() > 0);
 }
