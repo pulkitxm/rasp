@@ -580,9 +580,13 @@ mod tests {
             std::fs::write(&settings, own).unwrap();
             let run = prepared(root);
             assert_eq!(run.misses.len(), 1);
-            std::fs::write(&settings, used).unwrap();
+            if used != own {
+                std::fs::write(&settings, used).unwrap();
+            }
             let fresh = crate::tools::sql::lint(root, &run.misses);
-            std::fs::write(&settings, own).unwrap();
+            if used != own {
+                std::fs::write(&settings, own).unwrap();
+            }
             run.finish(&fresh);
             assert_eq!(prepared(root).misses.len(), unknown);
         }
