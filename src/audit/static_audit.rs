@@ -508,6 +508,7 @@ pub(crate) fn audit_dir(
     let found: Vec<Vec<Diagnostic>> = files
         .par_iter()
         .map(|page| {
+            let _reading = rasp_crash::reading("the site audit", page);
             audit_file(site, mount, page, display_root, config)
                 .with_context(|| unread(&crate::engine::relative(display_root, page)))
         })

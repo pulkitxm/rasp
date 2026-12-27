@@ -1,18 +1,20 @@
 use std::{borrow::Cow, cell::Cell};
 
+use crate::parser::{Segment, Span, ast::Root};
 use oxc_allocator::StringBuilder;
 use oxc_formatter_core::{
     Format, Formatter,
     builders::{FormatWith, Line, empty_line, exact_line_breaks, hard_line_break, text, token},
     write,
 };
-use oxc_markdown_parser::{Segment, Span, ast::Root};
 
 use crate::context::MarkdownFormatContext;
 
 mod block;
 mod blockquote;
 mod code;
+#[cfg(test)]
+mod differential;
 mod escape;
 mod inline;
 mod line_shape;

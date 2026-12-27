@@ -96,7 +96,7 @@ fn named_files(code: &str) -> Vec<String> {
     })
 }
 
-pub(crate) fn page(source: &str) -> Page {
+pub(crate) fn page(path: &Path, source: &str) -> Page {
     let source = without_comments(source);
     let mut page = Page::default();
     for script in blocks::scripts(&source, 0, Syntax::Page) {
@@ -105,7 +105,7 @@ pub(crate) fn page(source: &str) -> Page {
             page.scripts.push(src.to_owned());
         } else if attribute(tag, "type") == Some("module") {
             let body = source.get(script.body.0..script.body.1).unwrap_or("");
-            let module = parse::parse(Path::new("inline.tsx"), body, false);
+            let module = parse::parse(path, body, false);
             if module.broken.is_some() {
                 page.scripts.extend(named_files(body));
                 page.broken = module.broken;
@@ -124,12 +124,12 @@ pub(crate) fn page(source: &str) -> Page {
 
 #[cfg(test)]
 mod tests {
-    use super::page;
+    use super::{Path, page};
 
     #[test]
     fn finds_module_scripts() {
         let html = "<!-- <script src=\"/old.js\"></script> -->\n<script type=\"module\" data-src=x src='/src/app.tsx'></script>\n<script type=module>import './boot.js'; import('./lazy.js'); import.meta.glob(['./t/*.ts'])</script>\n<script src=https://cdn.example.com/x.js></script>\n<script src=/src/plain.js defer></script><script>var a</script>";
-        let page = page(html);
+        let page = page(Path::new("index.html"), html);
         assert_eq!(
             page.scripts,
             ["/src/app.tsx", "./boot.js", "./lazy.js", "/src/plain.js"]

@@ -1,11 +1,11 @@
 //! Blockquotes: `> ` before the first line, then before every line the body breaks into
 //! (`prefix_align`; a blank line inside prints as `>`).
 
+use crate::parser::ast::{Block, Blockquote};
 use oxc_formatter_core::{
     builders::{hard_line_break, mark_as_root, prefix_align, token},
     write,
 };
-use oxc_markdown_parser::ast::{Block, Blockquote};
 
 use crate::context::Container;
 

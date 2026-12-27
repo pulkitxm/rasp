@@ -8,8 +8,8 @@ use quick_xml::reader::Reader;
 use regex::bytes::Regex;
 
 use super::checkstyle_config::Prepared;
-use super::java::{CHECKSTYLE, Engine, JavaLint, PMD_RULES, pmd_tool};
-use super::kotlin::{JVM_OPTIONS, java_locale};
+use super::java::{CHECKSTYLE, Engine, Group, JavaLint, QUICKSTART, pmd_tool};
+use super::jvm::{JVM_OPTIONS, java_locale};
 use super::managed::Tool;
 use super::tool_key::{Key, stamp};
 
@@ -70,8 +70,9 @@ static PLAIN_FLAG: LazyLock<regex::Regex> = LazyLock::new(|| {
     .expect("the pattern of Java flags that name no input compiles")
 });
 
-pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<Key> {
-    if std::env::var_os("CLASSPATH").is_some() {
+pub(super) fn key(root: &Path, options: &JavaLint, groups: &[Group]) -> Option<Key> {
+    let is_official = !groups.is_empty() && groups.iter().all(Group::is_official);
+    if !is_official || std::env::var_os("CLASSPATH").is_some() {
         return None;
     }
     let mut key = Key::new(format!("{options:?}"));
@@ -90,11 +91,22 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
     if !cfg!(target_os = "linux") {
         key.part(java_locale())?;
     }
+    for group in groups {
+        key.part(Some(format!("{:?} {:?}", group.build, group.chosen.lowest)))?;
+        if groups.len() > 1 {
+            key.part(Some(format!("{:?}", group.files)))?;
+        }
+        add_rules(&mut key, root, options.engine, &group.chosen.prepared)?;
+    }
+    Some(key)
+}
+
+fn add_rules(key: &mut Key, root: &Path, engine: Engine, rules: &Prepared) -> Option<()> {
     key.part(Some(rules.source.display().to_string()))?;
     if Path::new(&rules.config) != rules.source {
         key.part(rasp_write::read_to_string(Path::new(&rules.config)).ok())?;
     }
-    match options.engine {
+    match engine {
         Engine::Checkstyle => {
             key.tool(&CHECKSTYLE)?;
             let reads = checkstyle_reads(root, rules)?;
@@ -104,7 +116,7 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
             }
         }
         Engine::Pmd => {
-            let tool = pmd_tool(rules);
+            let tool = pmd_tool(root, rules);
             key.tool(tool)?;
             key.part(Some(pmd_libraries(tool)?))?;
             for name in PMD_FOLDERS {
@@ -117,7 +129,7 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
         key.part(Some(property.clone()))?;
         key.files(property.split_once('=').map(|(_, path)| path.into()));
     }
-    Some(key)
+    Some(())
 }
 
 pub(super) fn reads_more(path: &Path, bytes: &[u8]) -> bool {
@@ -213,7 +225,7 @@ fn checkstyle_reads(root: &Path, rules: &Prepared) -> Option<Reads> {
                     if path.contains("${") || (known && is_url(&path)) {
                         return None;
                     }
-                    let paths = [root.join(&path), folder.join(&path)];
+                    let paths = super::checkstyle_config::places(root, folder, &path);
                     if known {
                         reads.files.extend(paths);
                     } else if paths.iter().any(|path| path.is_file()) {
@@ -248,8 +260,15 @@ fn is_unset(value: &str) -> bool {
         })
 }
 
+pub(crate) fn library(binary: &Path) -> Option<PathBuf> {
+    let folder = binary.parent()?;
+    let mut places = [Some(folder), folder.parent()].into_iter().flatten();
+    let found = places.find(|place| place.join("lib").is_dir());
+    Some(found.unwrap_or(folder).join("lib"))
+}
+
 fn pmd_libraries(tool: &Tool) -> Option<String> {
-    let folder = tool.binary().ok()?.parent()?.join("lib");
+    let folder = library(&tool.binary().ok()?)?;
     let mut jars: Vec<PathBuf> = rasp_write::list(&folder)
         .ok()?
         .iter()
@@ -270,7 +289,7 @@ fn pmd_reads(root: &Path, source: &Path) -> Option<Vec<PathBuf>> {
     if PMD_FOLDERS.iter().any(|name| root.join(name).exists()) {
         return None;
     }
-    if source == Path::new(PMD_RULES) {
+    if source == Path::new(QUICKSTART) {
         return Some(Vec::new());
     }
     let text = rasp_write::read_to_string(source).ok()?;
@@ -293,9 +312,22 @@ fn pmd_reads(root: &Path, source: &Path) -> Option<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{checkstyle_reads, expand, is_unset, is_url, reads_more};
+    use super::{checkstyle_reads, expand, is_unset, is_url, library, reads_more};
     use crate::tools::checkstyle_config::Prepared;
     use std::path::Path;
+
+    #[test]
+    fn the_libraries_of_pmd_are_beside_its_program_or_above_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        for program in ["LICENSE", "bin/pmd"] {
+            assert_eq!(library(&root.join(program)), Some(root.join("lib")));
+        }
+        let lost = root.join("bin/bin/pmd");
+        assert_eq!(library(&lost), Some(root.join("bin/bin/lib")));
+    }
 
     #[test]
     fn a_property_is_unset_only_when_no_jvm_can_set_it() {

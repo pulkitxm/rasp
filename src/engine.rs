@@ -128,6 +128,7 @@ pub(crate) struct Request<'a> {
     pub(crate) only: Option<HashSet<PathBuf>>,
     pub(crate) fix: bool,
     pub(crate) rule_filter: Vec<String>,
+    pub(crate) walked: Option<&'a Walked>,
 }
 
 impl Request<'_> {
@@ -833,10 +834,16 @@ fn file_paths(root: &Path, entries: Vec<WalkEntry>) -> Vec<PathBuf> {
     files
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct WalkEntry {
     pub(crate) path: PathBuf,
     pub(crate) is_dir: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Walked {
+    pub(crate) entries: Vec<WalkEntry>,
+    pub(crate) nested: bool,
 }
 
 const OUTPUT_DIRS: &[&str] = &["build", "dist", "out", "target", "coverage"];
@@ -1083,6 +1090,15 @@ pub(crate) fn walk_with(
         ..ALL_FILES
     };
     walk_by(starts, within, rules, raspignore, vendored)
+}
+
+pub(crate) fn walk_all(
+    starts: &[PathBuf],
+    within: &[PathBuf],
+    vendored: bool,
+    layout: &Layout<'_>,
+) -> Vec<WalkEntry> {
+    walk_noting(starts, within, ALL_FILES, true, vendored, Some(layout))
 }
 
 pub(crate) fn walk_by(
@@ -1394,6 +1410,22 @@ pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
     select_groups_past(request, &|_| false)
 }
 
+fn files_past(walked: &Walked, passes_by: PassesBy<'_>) -> Vec<WalkEntry> {
+    let passed: HashSet<&Path> = walked
+        .entries
+        .iter()
+        .filter(|entry| entry.is_dir && passes_by(&entry.path))
+        .map(|entry| entry.path.as_path())
+        .collect();
+    let is_below = |file: &Path| file.ancestors().skip(1).any(|dir| passed.contains(dir));
+    walked
+        .entries
+        .iter()
+        .filter(|entry| !entry.is_dir && (passed.is_empty() || !is_below(&entry.path)))
+        .cloned()
+        .collect()
+}
+
 pub(crate) fn select_groups_past(
     request: &Request<'_>,
     passes_by: PassesBy<'_>,
@@ -1401,6 +1433,13 @@ pub(crate) fn select_groups_past(
     let Some(within) = request.within() else {
         return Ok(Vec::new());
     };
+    let whole_tree = request.paths.iter().all(|path| path == request.root);
+    if request.only.is_none()
+        && whole_tree
+        && let Some(walked) = request.walked
+    {
+        return grouped(request, files_past(walked, passes_by), walked.nested);
+    }
     let vendored = request.tree.home(request.root)?.config.files.vendored;
     let root = [request.root.to_path_buf()];
     let starts = if request.paths.is_empty() {
@@ -1412,8 +1451,8 @@ pub(crate) fn select_groups_past(
         passes_by,
         ..Layout::of(request.root)
     };
-    let entries = walk_noting(starts, &within, ALL_FILES, true, vendored, Some(&layout));
-    grouped(request, entries, &layout)
+    let entries = walk_all(starts, &within, vendored, &layout);
+    grouped(request, entries, layout.is_nested())
 }
 
 #[cfg(unix)]
@@ -1433,7 +1472,7 @@ pub(crate) fn project_entries(root: &Path, vendored: bool) -> (Vec<WalkEntry>, L
 pub(crate) fn grouped(
     request: &Request<'_>,
     entries: Vec<WalkEntry>,
-    layout: &Layout<'_>,
+    nested: bool,
 ) -> Result<Vec<Group>> {
     if request.only.is_none() {
         name_excluded(request.tree, request.root, &request.paths)?;
@@ -1442,7 +1481,7 @@ pub(crate) fn grouped(
     if let Some(only) = &request.only {
         files.retain(|path| only.contains(path));
     }
-    if layout.is_nested() {
+    if nested {
         request.tree.groups(files)
     } else {
         request.tree.one_group(files)
@@ -1564,11 +1603,12 @@ pub(crate) fn overwrite_unless_linked(
     read: &str,
     updated: &str,
     change: Change,
+    written: impl FnOnce(),
 ) -> std::io::Result<bool> {
     if let Some(refusal) = refusal(path, read.as_bytes(), updated.as_bytes(), change) {
         return Err(refusal);
     }
-    crate::write::update_unless_linked(path, read, updated)
+    crate::write::update_unless_linked(path, read, updated, written)
 }
 
 pub(crate) fn overwrite_all<'a>(
@@ -1615,6 +1655,13 @@ pub(crate) fn refusal(
         ));
     }
     None
+}
+
+pub(crate) fn looked_at<'a>(engine: &str, groups: impl IntoIterator<Item = &'a Group>) -> usize {
+    groups
+        .into_iter()
+        .map(|group| rasp_crash::looked_at(engine, &group.files))
+        .sum()
 }
 
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
@@ -2023,7 +2070,8 @@ pub(crate) fn check_scopes(
     diagnostics.sort();
     progress(files);
     let mut skipped = skipped.into_inner().unwrap_or_else(PoisonError::into_inner);
-    let files_checked = files.saturating_sub(skipped.len() + unread.into_inner());
+    let files_checked = looked_at(ENGINE, scopes.iter().map(|scope| scope.group))
+        .saturating_sub(skipped.len() + unread.into_inner());
     skipped.extend(crate::skipped::reported(request.root));
     skipped.sort();
     let mut failed = failures
@@ -2061,10 +2109,13 @@ struct Held {
 impl Held {
     fn settled(self, path: &Path, written: std::io::Result<()>) -> FileResult {
         match written {
-            Ok(()) => self.fixed,
+            Ok(()) => {
+                rasp_crash::keep(ENGINE, path, self.fixed.fixes.to_string());
+                self.fixed
+            }
             Err(error) => FileResult {
                 diagnostics: self.left,
-                fixes: 0,
+                fixes: fixed_before(path),
                 failure: Some(ToolFailure::new("check", &Unsaved::new(path, error).into())),
             },
         }
@@ -2077,6 +2128,8 @@ struct FileResult {
     fixes: usize,
     failure: Option<ToolFailure>,
 }
+
+const ENGINE: &str = "check";
 
 enum Checked {
     File(FileResult),
@@ -2096,6 +2149,13 @@ fn cached_check(
     if let Some(reason) = skipped.filter(|_| !plan.measures_every_file()) {
         return Checked::Skipped(reason);
     }
+    let Some(_working) = rasp_crash::working(ENGINE, path) else {
+        return Checked::File(FileResult {
+            diagnostics: Vec::new(),
+            fixes: fixed_before(path),
+            failure: None,
+        });
+    };
     let state = match state {
         Ok(state) => state,
         Err(error) => return unreadable(path, &error),
@@ -2160,7 +2220,7 @@ fn cached_check(
     found.extend(oversized);
     Checked::File(FileResult {
         diagnostics: found,
-        fixes: 0,
+        fixes: fixed_before(path),
         failure: None,
     })
 }
@@ -2172,6 +2232,12 @@ pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) 
         diagnostic.message = format!("{} ({})", diagnostic.message, keep.note());
         crate::lsp::details::lose_repairs(&found, diagnostic);
     }
+}
+
+fn fixed_before(path: &Path) -> usize {
+    rasp_crash::kept(ENGINE, path)
+        .and_then(|fixes| fixes.parse().ok())
+        .unwrap_or(0)
 }
 
 fn unreadable(path: &Path, error: &std::io::Error) -> Checked {
@@ -2251,17 +2317,19 @@ impl FilePlan<'_> {
             });
         if let Some(Fixed {
             text: updated,
-            left,
-            fixes,
+            left: remaining,
+            fixes: made,
         }) = fixed
         {
-            match overwrite_unless_linked(path, &text, &updated, Change::Content) {
+            let made = made + fixed_before(path);
+            let written = || rasp_crash::keep(ENGINE, path, made.to_string());
+            match overwrite_unless_linked(path, &text, &updated, Change::Content, written) {
                 Ok(is_written) => {
-                    let mut diagnostics = to_diagnostics(rel, &updated, left);
+                    let mut diagnostics = to_diagnostics(rel, &updated, remaining);
                     diagnostics.extend(self.oversized(rel, updated.len() as u64));
                     let fixed = FileResult {
                         diagnostics,
-                        fixes,
+                        fixes: made,
                         failure,
                     };
                     if is_written {
@@ -2284,7 +2352,7 @@ impl FilePlan<'_> {
         diagnostics.extend(self.oversized(rel, text.len() as u64));
         Some(Checked::File(FileResult {
             diagnostics,
-            fixes: 0,
+            fixes: fixed_before(path),
             failure,
         }))
     }
@@ -2374,7 +2442,6 @@ fn wanted_and_covered(text: &str, found: &[Hit]) -> (Vec<Fix>, usize) {
     }
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
-    let names = names(&suppressed);
     let end = found
         .iter()
         .find(|(rule, _, _)| rule == "final-newline")
@@ -2385,7 +2452,7 @@ fn wanted_and_covered(text: &str, found: &[Hit]) -> (Vec<Fix>, usize) {
         .filter_map(|(rule, _, finding)| Some((rule, finding, finding.fix.as_ref()?)))
         .filter(|(rule, finding, fix)| {
             !is_suppressed(&suppressed, index.line_of(finding.start) + 1, rule)
-                && !changes_a_name(&names, fix)
+                && !changes_a_name(&suppressed.names, fix)
         })
         .partition(|(rule, finding, _)| finding.start < end || *rule == "final-newline");
     let wanted = wanted.into_iter().map(|(_, _, fix)| fix.clone()).collect();
@@ -2398,20 +2465,20 @@ pub(crate) fn to_diagnostics(rel: &str, text: &str, found: Vec<Hit>) -> Vec<Diag
     }
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
-    let names = names(&suppressed);
     let mut diagnostics = Vec::with_capacity(found.len());
     let mut shown = (0, String::new());
-    let mut positions = index.positions(text);
     for (rule, severity, finding) in found {
-        let (line, column) = positions.at(finding.start);
-        let (end_line, end_column) = positions.at(finding.end);
+        let (line, column) = index.position(text, finding.start);
+        let (end_line, end_column) = index.position(text, finding.end);
         if is_suppressed(&suppressed, line, &rule) {
             continue;
         }
         if shown.0 != line {
             shown = (line, rules::shown_line(index.line_text(text, line)));
         }
-        let fix = finding.fix.filter(|fix| !changes_a_name(&names, fix));
+        let fix = finding
+            .fix
+            .filter(|fix| !changes_a_name(&suppressed.names, fix));
         let diagnostic = Diagnostic {
             fixable: fix.is_some(),
             rule,
@@ -2563,6 +2630,7 @@ pub(crate) fn preview_fix(
     if len > file.options.max_bytes && crate::skipped::too_large(path, len) {
         return Ok(None);
     }
+    let _reading = rasp_crash::reading(ENGINE, path);
     let Some(bytes) = read_bytes(path) else {
         return Ok(None);
     };
@@ -2619,12 +2687,19 @@ fn apply_counted(text: &str, mut edits: Vec<Fix>) -> Option<(String, usize)> {
     (result != text).then_some((result, edits.len()))
 }
 
-#[derive(Debug)]
-struct Suppression {
-    line: usize,
-    is_everything: bool,
-    rules: Vec<String>,
+const IGNORE: &str = "rasp-ignore";
+const NEXT_LINE: &str = "-next-line";
+
+#[derive(Debug, Default)]
+struct Suppressions<'a> {
+    lines: HashMap<usize, Suppressed<'a>>,
     names: Vec<Range<usize>>,
+}
+
+#[derive(Debug, Default)]
+struct Suppressed<'a> {
+    every_rule: bool,
+    rules: HashSet<&'a str>,
 }
 
 const COMMENT_ENDS: [&str; 17] = [
@@ -2633,11 +2708,6 @@ const COMMENT_ENDS: [&str; 17] = [
 ];
 
 const ENCLOSING_ENDS: [char; 7] = ['"', '\'', '`', ')', ']', '}', '>'];
-
-fn before_the_comment_ends(word: &str) -> &str {
-    let end = COMMENT_ENDS.iter().filter_map(|end| word.find(end)).min();
-    end.and_then(|end| word.get(..end)).unwrap_or(word)
-}
 
 fn belongs_to_a_name(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -2648,83 +2718,163 @@ fn starts_a_reason(word: &str) -> bool {
         .is_some_and(|rest| !rest.starts_with(belongs_to_a_name))
 }
 
-struct Named<'t> {
-    words: Vec<(usize, &'t str)>,
+const fn separates(c: char) -> bool {
+    c.is_whitespace() || c == ','
+}
+
+const LONGEST_RULE: usize = 128;
+
+#[derive(Clone, Copy)]
+struct Ends {
+    enclosing: usize,
+    comment: usize,
+}
+
+impl Ends {
+    fn seen_from(self, text: &str, from: usize, to: usize) -> Self {
+        let part = text.get(from..to).unwrap_or("");
+        let comment = COMMENT_ENDS.iter().filter_map(|end| part.find(end)).min();
+        Self {
+            enclosing: part
+                .find(ENCLOSING_ENDS)
+                .map_or(self.enclosing, |at| from + at),
+            comment: comment.map_or(self.comment, |at| from + at),
+        }
+    }
+}
+
+struct Piece<'t> {
+    forms: [&'t str; 3],
     is_everything: bool,
+    is_last: bool,
 }
 
-fn named_rules(tail: &str, start: usize) -> Named<'_> {
-    let separates = |c: char| c.is_whitespace() || c == ',';
-    let after_colon = tail.strip_prefix(':').unwrap_or(tail);
-    let mut next = start + tail.len() - after_colon.len();
-    let mut words: Vec<(usize, &str)> = Vec::new();
-    let mut is_everything = true;
-    for piece in after_colon.split_inclusive(separates) {
-        let at = next;
-        next += piece.len();
-        let word = piece.trim_end_matches(separates);
-        if starts_a_reason(word) {
-            break;
-        }
-        let shown = before_the_comment_ends(word);
-        let name = shown.split(ENCLOSING_ENDS).next().unwrap_or(shown);
-        if name.is_empty() {
-            is_everything &= !shown.contains(belongs_to_a_name);
-        } else if name != "\\" {
-            is_everything = false;
-            for form in [name, shown, word] {
-                if words.last() != Some(&(at, form)) {
-                    words.push((at, form));
-                }
-            }
-        }
-        if shown != word || word.starts_with("--") {
-            break;
+impl<'t> Piece<'t> {
+    fn of(text: &'t str, start: usize, end: usize, ends: Ends) -> Self {
+        let up_to = |end: usize| text.get(start..end).unwrap_or("");
+        let (word, shown) = (up_to(end), up_to(ends.comment));
+        let name = up_to(ends.enclosing.min(ends.comment));
+        let is_reason = starts_a_reason(word);
+        let is_named = !is_reason && !name.is_empty() && name != "\\";
+        Self {
+            forms: if is_named {
+                [name, shown, word]
+            } else {
+                [""; 3]
+            },
+            is_everything: is_reason
+                || !is_named && (!name.is_empty() || !shown.contains(belongs_to_a_name)),
+            is_last: is_reason || ends.comment < end || word.starts_with("--"),
         }
     }
-    Named {
-        words,
-        is_everything,
+
+    fn words(&self, start: usize) -> impl Iterator<Item = (usize, &'t str)> {
+        let [name, shown, word] = self.forms;
+        let is_shown = shown.len() != name.len();
+        let is_word = word.len() != shown.len();
+        [(true, name), (is_shown, shown), (is_word, word)]
+            .into_iter()
+            .filter(|(is_new, form)| *is_new && !form.is_empty())
+            .map(move |(_, form)| (start, form))
     }
 }
 
-fn suppressions(text: &str, index: &LineIndex) -> Vec<Suppression> {
-    let mut found = Vec::new();
-    for at in memchr::memmem::find_iter(text.as_bytes(), b"rasp-ignore") {
-        let line = index.line_of(at) + 1;
-        let rest = text.get(at + "rasp-ignore".len()..).unwrap_or("");
-        let (next_line, rest) = rest
-            .strip_prefix("-next-line")
-            .map_or((false, rest), |r| (true, r));
-        let named = named_rules(rest.lines().next().unwrap_or(""), text.len() - rest.len());
-        found.push(Suppression {
-            line: if next_line { line + 1 } else { line },
-            is_everything: named.is_everything,
-            rules: named
-                .words
-                .iter()
-                .map(|(_, word)| (*word).to_owned())
-                .collect(),
-            names: named
-                .words
-                .iter()
-                .filter(|(_, word)| word.starts_with(CUSTOM) || rules::meta(word).is_some())
-                .map(|(start, word)| *start..start + word.len())
-                .collect(),
-        });
+fn suppressions<'a>(text: &'a str, index: &LineIndex) -> Suppressions<'a> {
+    let mut found = Suppressions::default();
+    let markers: Vec<usize> =
+        memchr::memmem::find_iter(text.as_bytes(), IGNORE.as_bytes()).collect();
+    for markers in markers.chunk_by(|one, other| index.line_of(*one) == index.line_of(*other)) {
+        if let Some(&first) = markers.first() {
+            let line = index.line_of(first) + 1;
+            let end = first + index.rest_of_line(text, line, first).len();
+            line_suppressions(text.get(..end).unwrap_or(text), markers, line, &mut found);
+        }
     }
-    found.sort_by_key(|suppression| suppression.line);
+    found
+        .names
+        .sort_unstable_by_key(|name| (name.start, name.end));
+    found.names.dedup();
     found
 }
 
-fn names(suppressions: &[Suppression]) -> Vec<Range<usize>> {
-    let mut names: Vec<Range<usize>> = suppressions
-        .iter()
-        .flat_map(|suppression| suppression.names.iter().cloned())
-        .collect();
-    names.sort_by_key(|name| name.start);
-    names.dedup();
-    names
+fn line_suppressions<'a>(
+    text: &'a str,
+    markers: &[usize],
+    line: usize,
+    found: &mut Suppressions<'a>,
+) {
+    let mut markers = markers.iter().rev().copied().peekable();
+    let mut later: Vec<(usize, &'a str)> = Vec::new();
+    let mut is_everything = true;
+    let mut added = [0; 2];
+    let mut named = 0;
+    let mut end = text.len();
+    while markers.peek().is_some() {
+        let before = text.get(..end).unwrap_or("");
+        let split = before.char_indices().rfind(|(_, c)| separates(*c));
+        let start = split.map_or(0, |(at, c)| at + c.len_utf8());
+        let mut ends = Ends {
+            enclosing: end,
+            comment: end,
+        };
+        let mut seen = end;
+        while let Some(marker) = markers.next_if(|marker| *marker >= start) {
+            let mut from = marker + IGNORE.len();
+            let after = |from: usize| text.get(from..end).unwrap_or("");
+            let is_next = after(from).starts_with(NEXT_LINE);
+            from += if is_next { NEXT_LINE.len() } else { 0 };
+            from += usize::from(after(from).starts_with(':'));
+            ends = ends.seen_from(text, from, seen);
+            seen = from;
+            let piece = Piece::of(text, from, end, ends);
+            let suppressed = found.lines.entry(line + usize::from(is_next)).or_default();
+            suppressed.every_rule |= piece.is_everything && (piece.is_last || is_everything);
+            for (at, word) in piece.words(from) {
+                if can_be_a_rule(word) {
+                    _ = suppressed.rules.insert(word);
+                }
+                if is_rule_name(word) {
+                    found.names.push(at..at + word.len());
+                }
+            }
+            if piece.is_last {
+                continue;
+            }
+            for added in added.iter_mut().skip(usize::from(is_next)).take(1) {
+                let new = later.iter().skip(*added).map(|(_, word)| *word);
+                let new = new.filter(|word| can_be_a_rule(word));
+                suppressed.rules.extend(new);
+                *added = later.len();
+            }
+            let new = later.iter().skip(named);
+            let new = new.filter(|(_, word)| is_rule_name(word));
+            found
+                .names
+                .extend(new.map(|(at, word)| *at..at + word.len()));
+            named = later.len();
+        }
+        if markers.peek().is_some() {
+            ends = ends.seen_from(text, start, seen);
+            let piece = Piece::of(text, start, end, ends);
+            if piece.is_last {
+                later.clear();
+                added = [0; 2];
+                named = 0;
+                is_everything = true;
+            }
+            is_everything &= piece.is_everything;
+            later.extend(piece.words(start));
+        }
+        end = split.map_or(0, |(at, _)| at);
+    }
+}
+
+fn can_be_a_rule(named: &str) -> bool {
+    named.len() <= LONGEST_RULE || named.starts_with(CUSTOM) && !named.contains(IGNORE)
+}
+
+fn is_rule_name(word: &str) -> bool {
+    word.starts_with(CUSTOM) || word.len() <= LONGEST_RULE && rules::meta(word).is_some()
 }
 
 fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
@@ -2732,18 +2882,16 @@ fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
     names.get(next).is_some_and(|name| name.start < fix.end)
 }
 
-pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool + use<> {
+pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool + use<'_> {
     let suppressions = suppressions(text, &LineIndex::new(text));
     move |line, rule| is_suppressed(&suppressions, line, rule)
 }
 
-fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool {
-    let first = suppressions.partition_point(|s| s.line < line);
+fn is_suppressed(suppressions: &Suppressions<'_>, line: usize, rule: &str) -> bool {
     suppressions
-        .iter()
-        .skip(first)
-        .take_while(|s| s.line == line)
-        .any(|s| s.is_everything || s.rules.iter().any(|r| r == rule))
+        .lines
+        .get(&line)
+        .is_some_and(|found| found.every_rule || found.rules.contains(rule))
 }
 
 pub(crate) const LOCKFILE_CONFLICT: &str = "lockfile-conflict";
@@ -2818,10 +2966,15 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use super::{FixFailure, Outcome, apply_fixes, collect_files, settled};
+    use super::{
+        FixFailure, Outcome, apply_fixes, collect_files, is_suppressed, settled, suppressions,
+    };
     use crate::diagnostic::{Finding, Severity};
 
     #[test]
@@ -3056,14 +3209,14 @@ mod tests {
                     z\n\
                     // rasp-ignore-next-line\n\
                     w\n";
-        let index = crate::diagnostic::LineIndex::new(text);
-        let suppressed = super::suppressions(text, &index);
+        let index = LineIndex::new(text);
+        let suppressed = suppressions(text, &index);
         let rules = ["rule-a", "rule-b", "rule-c", "rule-d"];
         let silenced: Vec<String> = (0..=7)
             .map(|line| {
                 rules
                     .iter()
-                    .filter(|rule| super::is_suppressed(&suppressed, line, rule))
+                    .filter(|rule| is_suppressed(&suppressed, line, rule))
                     .map(|rule| rule.trim_start_matches("rule-"))
                     .collect()
             })
@@ -3083,7 +3236,47 @@ mod tests {
         );
     }
     use crate::config::Config;
-    use crate::diagnostic::Fix;
+    use crate::diagnostic::{Fix, LineIndex};
+
+    #[test]
+    fn every_marker_on_a_line_names_the_rules_after_it() {
+        let all = ["one", "two", "three"].as_slice();
+        for (text, here, next) in [
+            ("rasp-ignore", all, [].as_slice()),
+            ("rasp-ignore one, two", &["one", "two"], &[]),
+            ("rasp-ignore: one", &["one"], &[]),
+            ("rasp-ignore one -- two", &["one"], &[]),
+            ("rasp-ignore -- one", all, &[]),
+            ("rasp-ignore-- one", all, &[]),
+            ("rasp-ignore one\u{a0}two", &["one", "two"], &[]),
+            ("rasp-ignore (one)", &[], &[]),
+            ("rasp-ignore-next-line one", &[], &["one"]),
+            ("rasp-ignore-next-line", &[], all),
+            (
+                "rasp-ignore one rasp-ignore-next-line two",
+                &["one", "two"],
+                &["two"],
+            ),
+            ("rasp-ignore one */ rasp-ignore two", &["one", "two"], &[]),
+            ("rasp-ignore */ rasp-ignore two", all, &[]),
+            ("rasp-ignore (rasp-ignore-old )", &[], &[]),
+            ("rasp-ignore one (rasp-ignore)", all, &[]),
+            ("rasp-ignorerasp-ignore one", &["one"], &[]),
+            ("rasp-ignore one\nrasp-ignore two", &["one"], &["two"]),
+            ("rasp-ignore\r\n", all, &[]),
+        ] {
+            let index = LineIndex::new(text);
+            let found = suppressions(text, &index);
+            for (line, want) in [(1, here), (2, next)] {
+                let silent: Vec<&str> = all
+                    .iter()
+                    .copied()
+                    .filter(|rule| is_suppressed(&found, line, rule))
+                    .collect();
+                assert_eq!(silent, want, "line {line} of {text:?}");
+            }
+        }
+    }
 
     #[test]
     fn virtualenvs_and_site_packages_are_skipped() {

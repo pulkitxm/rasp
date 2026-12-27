@@ -57,6 +57,7 @@ const WRITES: &[&str] = &[
     "--autocorrect-all",
     "--disable-uncorrectable",
     "--fix-layout",
+    "--init",
     "--regenerate-todo",
     "--safe-auto-correct",
     "--safe-autocorrect",

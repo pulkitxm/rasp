@@ -1,0 +1,17 @@
+7 7 7 31 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+8 5 8 17 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+11 14 11 38 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+12 5 12 17 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+15 26 15 38 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+16 5 16 17 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+19 15 19 32 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+20 5 20 17 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+23 7 23 54 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+23 71 23 83 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+23 105 23 117 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+24 5 24 17 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+27 8 27 38 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+28 5 28 17 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+31 7 31 41 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+31 7 31 41 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'ArrayList' is already in scope because it is imported in this file
+32 5 32 17 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.

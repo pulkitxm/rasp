@@ -19,7 +19,7 @@ mod import_declaration;
 mod intersection_type;
 mod jsx;
 mod mapped_type;
-mod member_expression;
+pub mod member_expression;
 mod object_like;
 mod object_pattern_like;
 mod parameters;

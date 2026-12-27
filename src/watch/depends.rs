@@ -62,18 +62,24 @@ const fn answers_at_once(language: Language) -> bool {
     is_built_in(language)
         || matches!(
             language,
-            Language::Other(Linter::Shellcheck | Linter::Scripts | Linter::Hadolint | Linter::Mago)
+            Language::Other(
+                Linter::Shellcheck
+                    | Linter::Scripts
+                    | Linter::Hadolint
+                    | Linter::Mago
+                    | Linter::Java
+            )
         )
 }
 
 #[cfg(feature = "sql")]
 const fn is_compiled_in(linter: Linter) -> bool {
-    matches!(linter, Linter::Sqruff)
+    matches!(linter, Linter::Sqruff | Linter::Ktlint)
 }
 
 #[cfg(not(feature = "sql"))]
-const fn is_compiled_in(_: Linter) -> bool {
-    false
+const fn is_compiled_in(linter: Linter) -> bool {
+    matches!(linter, Linter::Ktlint)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +88,7 @@ enum Governs {
     Lints,
     Only(Language),
     Shell,
+    Jvm,
 }
 
 impl Governs {
@@ -93,6 +100,7 @@ impl Governs {
                 language,
                 Language::Other(Linter::Shellcheck | Linter::Scripts | Linter::Actionlint)
             ),
+            Self::Jvm => matches!(language, Language::Other(Linter::Java | Linter::Ktlint)),
         }
     }
 }
@@ -139,7 +147,11 @@ fn governs(path: &Path) -> Option<Governs> {
         ".clang-tidy" | "compile_commands.json" | "compile_flags.txt" | "CMakeLists.txt" => {
             return other(Linter::ClangTidy);
         }
-        "pom.xml" | "build.gradle" | "build.gradle.kts" => return other(Linter::Java),
+        "pom.xml"
+        | "build.gradle"
+        | "build.gradle.kts"
+        | "settings.gradle"
+        | "settings.gradle.kts" => return Some(Governs::Jvm),
         ".tflint.hcl" | ".tflint.json" | ".terraform.lock.hcl" => return other(Linter::Tflint),
         "lychee.toml" | ".lycheeignore" => return other(Linter::Lychee),
         #[cfg(feature = "sql")]
@@ -191,6 +203,11 @@ fn extension_in(path: &Path, list: &[&str]) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| list.contains(&extension))
+}
+
+fn is_gradle(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    name.is_some_and(|name| name.ends_with(".gradle") || name.ends_with(".gradle.kts"))
 }
 
 fn may_be_included(path: &Path) -> bool {
@@ -482,6 +499,7 @@ impl Search<'_> {
             .filter(|path| !is_config(path) && may_be_included(path))
             .cloned()
             .collect();
+        found.extend(self.jvm_configs(delta));
         if included.is_empty() {
             return found;
         }
@@ -504,6 +522,33 @@ impl Search<'_> {
             found.extend(mentioning_in_turn(&files, &start));
         }
         found
+    }
+
+    fn jvm_configs(&self, delta: &Delta) -> BTreeSet<PathBuf> {
+        let is_jvm = |(_, language): &(&PathBuf, Language)| Governs::Jvm.holds(*language);
+        if !self.languages.iter().any(is_jvm) {
+            return BTreeSet::new();
+        }
+        let start: BTreeSet<PathBuf> = delta
+            .every()
+            .filter(|path| !is_config(path) && (is_gradle(path) || language(path).is_none()))
+            .cloned()
+            .collect();
+        if start.is_empty() {
+            return start;
+        }
+        let of_java = Governs::Only(Language::Other(Linter::Java));
+        let is_known = |file: &&PathBuf| {
+            is_gradle(file) || governs(file).is_some_and(|it| it == Governs::Jvm || it == of_java)
+        };
+        let known: Vec<&PathBuf> = self.files.iter().filter(is_known).collect();
+        in_turn(&known, &start, |path| {
+            let name = path.file_name().map(|name| name.to_string_lossy());
+            let name = name.unwrap_or_default().into_owned();
+            let plugin = name.strip_suffix(".kts").unwrap_or(&name);
+            let plugin = plugin.strip_suffix(".gradle").map(str::to_owned);
+            plugin.into_iter().chain([name]).collect()
+        })
     }
 
     fn follow_config(&mut self, config: &Path) {
@@ -813,6 +858,52 @@ mod tests {
         fn lint(&self, changed: &[&str], removed: &[&str]) -> Vec<String> {
             self.shown(&self.after(changed, removed).lint)
         }
+    }
+
+    #[test]
+    fn a_file_that_a_jvm_config_names_reaches_what_it_governs() {
+        let project = project(&[
+            ("checkstyle.xml", "<property value=\"etc/h.txt\"/>"),
+            ("build.gradle", "plugins { id 'own-java' }\n"),
+            (
+                "buildSrc/own-java.gradle",
+                "apply from: 'gradle/lint.gradle'\n",
+            ),
+            ("gradle/lint.gradle", "checkstyle {}\n"),
+            ("etc/h.txt", "// a\n"),
+            ("etc/other.txt", "// a\n"),
+            ("app/A.java", ""),
+            ("app/a.kt", ""),
+        ]);
+        assert_eq!(project.lint(&["etc/h.txt"], &[]), ["app/A.java"]);
+        assert_eq!(project.lint(&[], &["etc/h.txt"]), ["app/A.java"]);
+        assert_eq!(project.lint(&["etc/other.txt"], &[]), Vec::<String>::new());
+        for script in ["gradle/lint.gradle", "buildSrc/own-java.gradle"] {
+            assert_eq!(project.lint(&[script], &[]), ["app/A.java", "app/a.kt"]);
+        }
+    }
+
+    #[test]
+    fn a_build_file_reaches_java_and_kotlin() {
+        let project = project(&[
+            ("app/build.gradle.kts", ""),
+            ("app/A.java", ""),
+            ("app/a.kt", ""),
+            ("app/a.sh", ""),
+            ("b.kt", ""),
+        ]);
+        let found = project.lint(&["app/build.gradle.kts"], &[]);
+        assert_eq!(found, ["app/A.java", "app/a.kt", "app/build.gradle.kts"]);
+        let files = project.files.iter().cloned().collect();
+        let shown = |files| project.shown(&files);
+        let kotlin = ["app/a.kt", "app/build.gradle.kts", "b.kt"];
+        assert_eq!(shown(fixed_later(&files)), ["app/A.java", "app/a.sh"]);
+        assert_eq!(shown(linted_later(&files)), Vec::<String>::new());
+        assert!(
+            kotlin
+                .iter()
+                .all(|name| is_fixed_at_once(&project.root.join(name)))
+        );
     }
 
     #[test]

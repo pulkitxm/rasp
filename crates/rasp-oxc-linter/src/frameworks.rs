@@ -72,8 +72,10 @@ impl FrameworkFlags {
     }
 }
 
-fn file_stem_suffix(path: &Path) -> Option<&str> {
-    path.file_name().and_then(OsStr::to_str)?.split('.').rev().nth(1)
+fn has_stem_suffix(path: &Path, suffixes: [&str; 2]) -> bool {
+    path.file_name().is_some_and(|name| {
+        name.to_string_lossy().split('.').rev().nth(1).is_some_and(|part| suffixes.contains(&part))
+    })
 }
 
 /// <https://jestjs.io/docs/configuration#testmatch-arraystring>
@@ -85,12 +87,12 @@ pub fn is_jestlike_file(path: &Path) -> bool {
         return true;
     }
 
-    matches!(file_stem_suffix(path), Some("test" | "spec"))
+    has_stem_suffix(path, ["test", "spec"])
 }
 
 /// <https://vitest.dev/guide/testing-types.html>
 pub fn is_vitestlike_file(path: &Path) -> bool {
-    matches!(file_stem_suffix(path), Some("test-d" | "spec-d"))
+    has_stem_suffix(path, ["test-d", "spec-d"])
 }
 
 #[cfg(not(test))]

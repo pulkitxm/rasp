@@ -1,0 +1,12 @@
+guava
+commons-lang3
+commons-io
+gson
+jsoup
+slf4j-api
+jsr250-api
+error_prone_annotations
+checker-qual
+jspecify
+j2objc-annotations
+antlr4-runtime

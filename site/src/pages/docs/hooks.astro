@@ -360,7 +360,7 @@ const sections: Section[] = [
             ],
             [
               "lint-staged",
-              "The `lint-staged` key in package.json, or `.lintstagedrc`, `.lintstagedrc.json`, `.lintstagedrc.yaml` or `.lintstagedrc.yml`: one command per task, with the task's glob. JavaScript configs and extglob patterns are reported, since they cannot be converted.",
+              "The `lint-staged` key in package.json, package.yaml or package.yml, `.lintstagedrc`, `.lintstagedrc.json`, `.lintstagedrc.yaml` or `.lintstagedrc.yml`, or the file given with `--config`: one command per task, with the task's glob. When rasp cannot carry over all of it, for example because the config is JavaScript or TypeScript, a subfolder has a config of its own, or rasp cannot express a glob or a task, it says why and the hook still runs lint-staged. Flags such as `--diff` are reported. `--remove-sources` keeps a config that a hook still needs or that lies outside the repository.",
             ],
           ],
         },

@@ -345,6 +345,14 @@ fn php(text: &str) -> Lexed {
     found
 }
 
+pub(crate) fn is_joined(spans: &[(usize, usize)]) -> bool {
+    spans.is_sorted_by(|last, next| {
+        let (_, end) = *last;
+        let (start, _) = *next;
+        last <= next && end <= start
+    })
+}
+
 pub(crate) fn join(spans: &mut Vec<(usize, usize)>) {
     spans.sort_unstable();
     spans.dedup_by(|next, last| {

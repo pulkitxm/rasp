@@ -73,6 +73,7 @@ pub(crate) struct Lexed {
     pub(crate) strings: Vec<(usize, usize)>,
     pub(crate) is_doubtful: bool,
     pub(crate) has_doubtful_comments: bool,
+    pub(crate) needs_parser: bool,
 }
 
 pub(crate) fn is_within(spans: &[(usize, usize)], at: usize) -> bool {
@@ -119,6 +120,7 @@ impl Lexed {
                 .collect(),
             is_doubtful: self.is_doubtful,
             has_doubtful_comments: self.has_doubtful_comments,
+            needs_parser: self.needs_parser,
         }
     }
 }
@@ -303,12 +305,13 @@ fn scan(text: &str, syntax: Syntax) -> Lexed {
         text,
         bytes: text.as_bytes(),
         syntax,
-        depth: 0,
         found: Lexed::default(),
-        end: 0,
         last: None,
+        braces: Vec::new(),
     };
-    lexer.code(0, false);
+    lexer.code();
+    #[cfg(test)]
+    before::compare(text, syntax, &lexer.found);
     lexer.found
 }
 
@@ -317,24 +320,21 @@ struct Lexer<'a> {
     text: &'a str,
     bytes: &'a [u8],
     syntax: Syntax,
-    depth: usize,
     found: Lexed,
-    end: usize,
     last: Option<usize>,
+    braces: Vec<usize>,
 }
 
 impl Lexer<'_> {
-    fn code(&mut self, from: usize, until_brace: bool) {
+    fn code(&mut self) {
         let (bytes, syntax) = (self.bytes, self.syntax);
         let rust = syntax.literals == Literals::Rust;
-        let mut depth = 0_usize;
-        let mut i = from;
+        let mut i = 0;
         loop {
             i = self.marks.next(bytes, i, &mut self.last);
-            let Some(&byte) = bytes.get(i) else {
-                break;
-            };
+            let Some(&byte) = bytes.get(i) else { break };
             if syntax.escapes_outside_strings && byte == b'\\' {
+                self.found.needs_parser = true;
                 self.last = Some(i);
                 i += 2;
                 continue;
@@ -351,11 +351,12 @@ impl Lexer<'_> {
                 continue;
             }
             if syntax.javascript && byte == b'`' {
+                self.found.needs_parser = true;
                 i = self.template(i);
-                self.last = i.checked_sub(1);
                 continue;
             }
             if syntax.javascript && byte == b'/' && starts_regex(bytes, i, self.last) {
+                self.found.needs_parser = true;
                 i = self.string(i, skip_regex(bytes, i));
                 continue;
             }
@@ -380,14 +381,15 @@ impl Lexer<'_> {
                 i += 1;
                 continue;
             }
-            if until_brace {
+            if let Some(depth) = self.braces.last_mut() {
                 match byte {
-                    b'{' => depth += 1,
-                    b'}' if depth == 0 => {
-                        self.end = i + 1;
-                        return;
+                    b'{' => *depth += 1,
+                    b'}' if *depth == 0 => {
+                        _ = self.braces.pop();
+                        i = self.template(i);
+                        continue;
                     }
-                    b'}' => depth -= 1,
+                    b'}' => *depth -= 1,
                     _ => {}
                 }
             }
@@ -397,12 +399,16 @@ impl Lexer<'_> {
                 i = end;
                 continue;
             }
+            self.found.needs_parser |= byte == b'/';
             if !byte.is_ascii_whitespace() {
                 self.last = Some(i);
             }
             i += 1;
         }
-        self.end = bytes.len();
+        if !self.braces.is_empty() {
+            let end = bytes.len();
+            self.found.strings.push((end.saturating_sub(1), end));
+        }
     }
 
     fn string(&mut self, start: usize, end: usize) -> usize {
@@ -441,31 +447,20 @@ impl Lexer<'_> {
         }
     }
 
-    fn template(&mut self, open: usize) -> usize {
-        let bytes = self.bytes;
-        let mut segment = open;
-        let mut i = open + 1;
-        while let Some(&byte) = bytes.get(i) {
+    fn template(&mut self, segment: usize) -> usize {
+        let mut i = segment + 1;
+        while let Some(&byte) = self.bytes.get(i) {
             match byte {
                 b'\\' => i += 2,
-                b'`' => {
-                    self.found.strings.push((segment, i + 1));
-                    return i + 1;
-                }
-                b'$' if bytes.get(i + 1) == Some(&b'{') && self.depth < DEEPEST => {
-                    self.found.strings.push((segment, i + 2));
-                    self.last = Some(i + 1);
-                    self.depth += 1;
-                    self.code(i + 2, true);
-                    self.depth -= 1;
-                    i = self.end;
-                    segment = i.saturating_sub(1);
+                b'`' => return self.string(segment, i + 1),
+                b'$' if self.bytes.get(i + 1) == Some(&b'{') => {
+                    self.braces.push(0);
+                    return self.string(segment, i + 2);
                 }
                 _ => i += 1,
             }
         }
-        self.found.strings.push((segment, bytes.len()));
-        bytes.len()
+        self.string(segment, self.bytes.len())
     }
 
     fn comment(&self, i: usize) -> Option<usize> {
@@ -1047,11 +1042,18 @@ fn rust_literal(bytes: &[u8], i: usize) -> Option<usize> {
 fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> usize {
     let open = syntax.block_open.as_bytes();
     let close = syntax.block_close.as_bytes();
+    if !syntax.nested {
+        let body = start + open.len();
+        return bytes
+            .get(body..)
+            .and_then(|rest| memchr::memmem::find(rest, close))
+            .map_or(bytes.len(), |at| body + at + close.len());
+    }
     let mut depth = 0_usize;
     let mut i = start;
     while i < bytes.len() {
         let rest = bytes.get(i..).unwrap_or(&[]);
-        if rest.starts_with(open) && (syntax.nested || depth == 0) {
+        if rest.starts_with(open) {
             depth += 1;
             i += open.len();
         } else if rest.starts_with(close) {
@@ -1066,6 +1068,9 @@ fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> usize {
     }
     bytes.len()
 }
+
+#[cfg(test)]
+mod before;
 
 #[cfg(test)]
 mod tests {

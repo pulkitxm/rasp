@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -8,12 +7,14 @@ use rayon::prelude::*;
 use super::stable::Settled;
 use crate::cache::{Later, Lookup, Pending, Quiet, ResultCache};
 use crate::config::{FmtConfig, Home};
+use crate::engine::read_bytes;
 use crate::tools::tool_key::Key;
 use crate::tools::{self, Formatter, project_formatter};
 
 pub(super) struct Caches {
     open: Vec<Group>,
     files: HashMap<(Formatter, PathBuf), usize>,
+    settings: tools::SettingsKeys,
 }
 
 struct Group {
@@ -36,40 +37,17 @@ struct Inputs {
 }
 
 pub(super) enum Cached {
-    Known(Known),
+    Known(Settled),
     Miss(Option<Pending>),
 }
 
-pub(super) struct Known {
-    settled: Settled,
-    content: u128,
-}
-
-impl Known {
-    pub(super) const fn is_clean(&self) -> bool {
-        matches!(self.settled, Settled::Clean)
-    }
-
-    pub(super) fn of(self, text: &str) -> Option<Settled> {
-        (crate::cache::content(text.as_bytes()) == self.content).then_some(self.settled)
-    }
+pub(super) enum Found {
+    Clean,
+    Known(Settled, Vec<u8>),
+    New(Option<Pending>, Option<Vec<u8>>),
 }
 
 impl Group {
-    fn found(&self, found: Lookup<(Settled, u128)>) -> Cached {
-        match found {
-            Lookup::Hit((settled, content)) => Cached::Known(Known {
-                settled: settled.known_for(content),
-                content,
-            }),
-            Lookup::Miss(pending) => Cached::Miss(pending.map(|mut pending| {
-                self.begin();
-                pending.release_bytes();
-                pending
-            })),
-        }
-    }
-
     fn begin(&self) {
         _ = self.quiet.get_or_init(|| {
             let beside = beside(self.formatter, &self.paths, &self.inputs);
@@ -118,12 +96,12 @@ impl Group {
         }
     }
 }
-
 impl Caches {
     pub(super) fn none() -> Self {
         Self {
             open: Vec::new(),
             files: HashMap::new(),
+            settings: tools::SettingsKeys::default(),
         }
     }
 
@@ -191,11 +169,31 @@ impl Caches {
             .and_then(|index| self.open.get(*index))
     }
 
-    pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Cached {
-        let Some((group, key)) = self.get(tool, path).zip(entry(tool, path, rel)) else {
-            return Cached::Miss(None);
+    fn settings_of(&self, tool: Formatter, path: &Path) -> Option<u128> {
+        if tool == Formatter::Dart {
+            tools::dart::format_identity(path)
+        } else {
+            self.settings.of(path)
+        }
+    }
+
+    pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Found {
+        let Some((group, settings)) = self.get(tool, path).zip(self.settings_of(tool, path)) else {
+            return Found::New(None, read_bytes(path));
         };
-        group.found(group.results.lookup_covering(path, &key, &Settled::covers))
+        let results = &group.results;
+        match results.lookup_covering(path, (rel, settings), &Settled::covers) {
+            Lookup::Hit((settled, content)) => match settled.known_for(content) {
+                Settled::Clean => Found::Clean,
+                settled => known(settled, content, read_bytes(path)),
+            },
+            Lookup::Miss(Some(mut pending)) => {
+                group.begin();
+                let bytes = pending.take_bytes();
+                Found::New(Some(pending), Some(bytes))
+            }
+            Lookup::Miss(None) => Found::New(None, read_bytes(path)),
+        }
     }
 
     pub(super) fn lookup_text(
@@ -205,10 +203,19 @@ impl Caches {
         rel: &str,
         text: &str,
     ) -> Cached {
-        let Some((group, key)) = self.get(tool, path).zip(entry(tool, path, rel)) else {
+        let Some((group, settings)) = self.get(tool, path).zip(self.settings_of(tool, path)) else {
             return Cached::Miss(None);
         };
-        group.found(group.results.lookup_text(&key, text, &Settled::covers))
+        let results = &group.results;
+        match results.lookup_text((rel, settings), text, &Settled::covers) {
+            Lookup::Hit((settled, content)) => Cached::Known(settled.known_for(content)),
+            Lookup::Miss(pending) => {
+                if pending.is_some() {
+                    group.begin();
+                }
+                Cached::Miss(pending)
+            }
+        }
     }
 
     pub(super) fn keep(&self) {
@@ -216,12 +223,6 @@ impl Caches {
             self.open.par_iter().for_each(Group::keep);
         } else {
             self.open.iter().for_each(Group::keep);
-        }
-    }
-
-    pub(super) fn begin(&self, tool: Formatter, path: &Path) {
-        if let Some(group) = self.get(tool, path) {
-            group.begin();
         }
     }
 
@@ -244,6 +245,10 @@ impl Caches {
         }
         if let (Some(group), Some(pending)) = (self.get(tool, path), pending)
             && pending.is_of(text)
+            && !tools::asked_the_project(path)
+            && self
+                .settings
+                .still_hold(&tools::SettingsKeys::default(), path)
         {
             group
                 .waiting
@@ -252,10 +257,6 @@ impl Caches {
                 .push((pending, settled.clone()));
         }
     }
-}
-
-pub(super) const fn takes_longer_than_its_key(tool: Formatter) -> bool {
-    matches!(tool, Formatter::Ktlint | Formatter::GoogleJavaFormat)
 }
 
 fn beside(formatter: Formatter, files: &[PathBuf], inputs: &Inputs) -> Vec<PathBuf> {
@@ -268,14 +269,12 @@ fn beside(formatter: Formatter, files: &[PathBuf], inputs: &Inputs) -> Vec<PathB
     }
 }
 
-fn entry<'a>(tool: Formatter, path: &Path, rel: &'a str) -> Option<Cow<'a, str>> {
-    if tool != Formatter::Dart {
-        return Some(Cow::Borrowed(rel));
+fn known(settled: Settled, content: u128, bytes: Option<Vec<u8>>) -> Found {
+    match bytes {
+        Some(bytes) if crate::cache::content(&bytes) == content => Found::Known(settled, bytes),
+        bytes => Found::New(None, bytes),
     }
-    let settings = tools::dart::format_identity(path)?;
-    Some(Cow::Owned(format!("{rel}\n{settings:032x}")))
 }
-
 fn name(formatter: Formatter) -> String {
     format!("fmt-{formatter:?}").to_ascii_lowercase()
 }
@@ -312,7 +311,10 @@ fn inputs(
             key.ancestors(files, &[".editorconfig"])?;
             key.files(rasp_shell::user_file());
         }
-        Formatter::Gofmt | Formatter::Terraform | Formatter::Buf => return None,
+        Formatter::Gofmt | Formatter::Dart => {}
+        #[cfg(feature = "sql")]
+        Formatter::Sqruff => {}
+        Formatter::Terraform | Formatter::Buf => return None,
         Formatter::ClangFormat => {
             const CONFIGS: [&str; 2] = [".clang-format", "_clang-format"];
             key.ancestors(files, &CONFIGS)?;
@@ -323,22 +325,16 @@ fn inputs(
         Formatter::Mago => {
             tools::php_format::format_identity(&mut key, files)?;
             key.ancestors(files, &["composer.json"])?;
+            key.part(Some(tools::php::format_identity(files)))?;
         }
         Formatter::Ktlint => {
-            key.tool(&tools::kotlin::KTLINT)?;
-            key.java()?;
             key.ancestors(files, &[".editorconfig"])?;
             key.part(Some(project_formatter::identity(files, |path| {
-                format!("{:?}", project_formatter::kotlin_by_ktlint(path))
+                let setup = project_formatter::kotlin_setup(path);
+                format!("{:?} {setup}", project_formatter::kotlin_by_ktlint(path))
             })))?;
-            key.env(&[
-                "KTLINT_",
-                "JAVA_TOOL_OPTIONS",
-                "JDK_JAVA_OPTIONS",
-                "_JAVA_OPTIONS",
-            ]);
         }
-        Formatter::GoogleJavaFormat => {
+        Formatter::Java => {
             tools::java::format_identity(&mut key, files, &config.java)?;
         }
         Formatter::Rustfmt => {
@@ -380,16 +376,6 @@ fn inputs(
                 namespace,
             });
         }
-        Formatter::Dart => {
-            return Some(Inputs {
-                key,
-                gems,
-                rust: None,
-                namespace: crate::cache::namespace(&name(formatter), &[]),
-            });
-        }
-        #[cfg(feature = "sql")]
-        Formatter::Sqruff => return None,
     }
     let namespace = key.finish(&name(formatter), |_, _| false)?;
     Some(Inputs {
@@ -400,19 +386,27 @@ fn inputs(
     })
 }
 
-#[cfg(unix)]
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::path::Path;
+    #[cfg(unix)]
     use std::sync::Arc;
 
-    use super::{Cached, Caches, Settled};
+    #[cfg(unix)]
+    use super::Caches;
+    use super::{Found, Settled, known};
+    #[cfg(unix)]
     use crate::cache::ResultCache;
+    #[cfg(unix)]
     use crate::config::{Config, Home};
+    #[cfg(unix)]
     use crate::tools::Formatter;
 
+    #[cfg(unix)]
     const TEXT: &str = "text\n";
 
+    #[cfg(unix)]
     fn is_stored(formatter: Formatter, file: &str, during: &dyn Fn(&Path)) -> bool {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("above/project");
@@ -428,7 +422,7 @@ mod tests {
             })
         };
         let caches = open();
-        let Cached::Miss(pending) = caches.lookup(formatter, &path, file) else {
+        let Found::New(pending, _) = caches.lookup(formatter, &path, file) else {
             panic!("{file} is known");
         };
         assert!(pending.is_some());
@@ -438,9 +432,10 @@ mod tests {
         caches.keep();
         drop(caches);
         std::fs::write(&path, TEXT).unwrap();
-        matches!(open().lookup(formatter, &path, file), Cached::Known(_))
+        matches!(open().lookup(formatter, &path, file), Found::Clean)
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_config_that_came_and_went_is_noticed() {
         let mut cases = vec![(
@@ -489,9 +484,24 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_answer_for_another_text_is_not_stored() {
         let another = |root: &Path| std::fs::write(root.join("a.rs"), "TEXT\n").unwrap();
         assert!(!is_stored(Formatter::Rustfmt, "a.rs", &another));
+    }
+
+    #[test]
+    fn a_file_saved_after_its_lookup_is_formatted_as_it_is_now() {
+        let settled = |seen: &[u8]| {
+            let becomes = Settled::Becomes {
+                text: "new".to_owned(),
+                seen: vec![crate::cache::content(seen)],
+            };
+            let bytes = Some(b"old".to_vec());
+            known(becomes, crate::cache::content(seen), bytes)
+        };
+        assert!(matches!(settled(b"old"), Found::Known(_, bytes) if bytes == b"old"));
+        assert!(matches!(settled(b"other"), Found::New(None, Some(bytes)) if bytes == b"old"));
     }
 }

@@ -283,6 +283,24 @@ fn python_runs_through_ruff_with_report_only_codes_at_warn() {
     assert_eq!(finding(&report, "ruff/BLE001")["severity"], "warn");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_python_name_that_is_not_utf8_leaves_the_other_findings() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let (_dir, root) = project(&[("scripts/seed.py", "import os\n")]);
+    let raw = std::ffi::OsStr::from_bytes(b"n\xff.py");
+    std::fs::write(root.join(raw), "import sys\n").unwrap();
+    let report = report(&root, &[]);
+    assert_eq!(engine(&report, "ruff")["ran"], true);
+    let mut found = rules(&report);
+    found.retain(|rule| rule.ends_with(":ruff/F401"));
+    found.sort();
+    assert_eq!(
+        found,
+        ["n\u{fffd}.py:ruff/F401", "scripts/seed.py:ruff/F401"]
+    );
+}
+
 #[test]
 fn swift_files_are_linted_with_the_doctor_config() {
     let (_dir, root) = project(&[
@@ -668,4 +686,21 @@ fn ignore_patterns_from_every_pack_keep_files_out_of_every_engine() {
         false,
         "the only Python file is ignored"
     );
+}
+
+#[test]
+fn a_python_file_named_like_an_option_is_only_a_file() {
+    let source = "import os\n";
+    let (_dir, root) = project(&[
+        ("a.py", source),
+        ("--output-file=a.py", source),
+        ("--add-noqa=x.py", source),
+        ("-x.py", source),
+    ]);
+    let report = report(&root, &[]);
+    let found = rules(&report);
+    for name in ["a.py", "--output-file=a.py", "--add-noqa=x.py", "-x.py"] {
+        assert!(found.contains(&format!("{name}:ruff/F401")), "{found:?}");
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), source);
+    }
 }

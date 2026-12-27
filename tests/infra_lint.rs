@@ -202,6 +202,8 @@ fn a_variable_for_a_formatter_that_is_built_in_is_named() {
         ("a.rs", "fn  main() {}\n"),
         ("a.sh", "a  b\n"),
         ("a.swift", "let  a = 1\n"),
+        ("A.java", "class  A {}\n"),
+        ("a.kt", "val  a = 1\n"),
     ]);
     let run = |command: &[&str], name: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -215,9 +217,13 @@ fn a_variable_for_a_formatter_that_is_built_in_is_named() {
     let check = &["fmt", "--check"][..];
     for (command, name) in [
         (check, "RASP_CLANG_FORMAT"),
+        (check, "RASP_GOOGLE_JAVA_FORMAT"),
+        (check, "RASP_GOOGLE_JAVA_FORMAT_JAR"),
+        (check, "RASP_KTLINT"),
         (check, "RASP_RUSTFMT"),
         (check, "RASP_SHFMT"),
         (check, "RASP_SWIFT_FORMAT"),
+        (&["lint", "a.kt"], "RASP_KTLINT"),
         (&["lint", "a.swift"], "RASP_SWIFTLINT"),
     ] {
         for _ in 0..2 {

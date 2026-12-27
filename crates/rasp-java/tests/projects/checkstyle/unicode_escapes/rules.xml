@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+
+<module name="TreeWalker">
+<module name="AvoidEscapedUnicodeCharacters"><property name="id" value="E0"/></module>
+<module name="AvoidEscapedUnicodeCharacters"><property name="id" value="E1"/><property name="allowEscapesForControlCharacters" value="true"/></module>
+<module name="AvoidEscapedUnicodeCharacters"><property name="id" value="E4"/><property name="allowIfAllCharactersEscaped" value="true"/></module>
+<module name="AvoidEscapedUnicodeCharacters"><property name="id" value="E8"/><property name="allowNonPrintableEscapes" value="true"/></module>
+<module name="AvoidEscapedUnicodeCharacters"><property name="id" value="E9"/><property name="allowEscapesForControlCharacters" value="true"/><property name="allowNonPrintableEscapes" value="true"/></module>
+<module name="AvoidEscapedUnicodeCharacters"><property name="id" value="E12"/><property name="allowIfAllCharactersEscaped" value="true"/><property name="allowNonPrintableEscapes" value="true"/></module>
+</module></module>

@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<ruleset name="p" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+<description>x</description>
+<rule ref="category/java/bestpractices.xml/AssertStatementInTest"></rule>
+<rule ref="category/java/bestpractices.xml/ControlFlowInTest"></rule>
+<rule ref="category/java/bestpractices.xml/JUnit4SuitesShouldUseSuiteAnnotation"></rule>
+<rule ref="category/java/bestpractices.xml/JUnitJupiterTestShouldBePackagePrivate"></rule>
+<rule ref="category/java/bestpractices.xml/JUnitUseExpected"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestAssertionsShouldIncludeMessage"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestContainsTooManyAsserts"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestShouldIncludeAssert"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestShouldUseAfterAnnotation"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestShouldUseBeforeAnnotation"></rule>
+<rule ref="category/java/bestpractices.xml/UnitTestShouldUseTestAnnotation"></rule>
+</ruleset>

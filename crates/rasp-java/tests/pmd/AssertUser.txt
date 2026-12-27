@@ -1,0 +1,53 @@
+9 37 9 40 UncommentedEmptyMethodBody 3 Document empty method body
+10 47 10 50 UncommentedEmptyMethodBody 3 Document empty method body
+11 47 11 50 UncommentedEmptyMethodBody 3 Document empty method body
+12 45 12 48 UncommentedEmptyMethodBody 3 Document empty method body
+13 38 13 41 UncommentedEmptyMethodBody 3 Document empty method body
+14 48 14 51 UncommentedEmptyMethodBody 3 Document empty method body
+15 48 15 51 UncommentedEmptyMethodBody 3 Document empty method body
+16 50 16 53 UncommentedEmptyMethodBody 3 Document empty method body
+17 58 17 61 UncommentedEmptyMethodBody 3 Document empty method body
+18 58 18 61 UncommentedEmptyMethodBody 3 Document empty method body
+19 42 19 45 UncommentedEmptyMethodBody 3 Document empty method body
+20 48 20 51 UncommentedEmptyMethodBody 3 Document empty method body
+21 58 21 61 UncommentedEmptyMethodBody 3 Document empty method body
+22 68 22 71 UncommentedEmptyMethodBody 3 Document empty method body
+23 51 23 54 UncommentedEmptyMethodBody 3 Document empty method body
+24 61 24 64 UncommentedEmptyMethodBody 3 Document empty method body
+25 53 25 56 UncommentedEmptyMethodBody 3 Document empty method body
+26 38 26 41 UncommentedEmptyMethodBody 3 Document empty method body
+30 16 30 22 CompareObjectsWithEquals 3 Use equals() to compare object references.
+31 16 31 22 CompareObjectsWithEquals 3 Use equals() to compare object references.
+32 17 32 23 CompareObjectsWithEquals 3 Use equals() to compare object references.
+33 17 33 23 CompareObjectsWithEquals 3 Use equals() to compare object references.
+43 16 43 22 CompareObjectsWithEquals 3 Use equals() to compare object references.
+44 16 44 24 CompareObjectsWithEquals 3 Use equals() to compare object references.
+44 16 44 24 UselessParentheses 4 Useless parentheses around `o == p`.
+45 17 45 25 CompareObjectsWithEquals 3 Use equals() to compare object references.
+45 17 45 25 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+46 16 46 28 AvoidMultipleUnaryOperators 2 Using multiple unary operators may be a bug, and/or is confusing.
+46 17 46 28 UselessParentheses 4 Useless parentheses around `!(o == p)`.
+46 19 46 27 CompareObjectsWithEquals 3 Use equals() to compare object references.
+46 19 46 27 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+51 17 51 30 UselessParentheses 4 Useless parentheses around `o.equals(p)`.
+54 16 54 29 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+55 16 55 39 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+61 36 61 37 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+62 16 62 37 UselessParentheses 4 Useless parentheses around `o instanceof String`.
+68 21 68 27 CompareObjectsWithEquals 3 Use equals() to compare object references.
+73 16 73 22 CompareObjectsWithEquals 3 Use equals() to compare object references.
+75 22 75 28 CompareObjectsWithEquals 3 Use equals() to compare object references.
+77 21 77 27 CompareObjectsWithEquals 3 Use equals() to compare object references.
+97 18 97 24 UselessParentheses 4 Useless parentheses around `true`.
+125 5 125 11 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Assert': 'assertTrue' is already in scope
+125 23 125 29 CompareObjectsWithEquals 3 Use equals() to compare object references.
+126 21 126 27 CompareObjectsWithEquals 3 Use equals() to compare object references.
+127 29 127 35 CompareObjectsWithEquals 3 Use equals() to compare object references.
+128 26 128 32 CompareObjectsWithEquals 3 Use equals() to compare object references.
+129 22 129 28 CompareObjectsWithEquals 3 Use equals() to compare object references.
+130 29 130 35 CompareObjectsWithEquals 3 Use equals() to compare object references.
+132 24 132 30 CompareObjectsWithEquals 3 Use equals() to compare object references.
+137 74 137 77 UncommentedEmptyMethodBody 3 Document empty method body
+137 117 137 120 UncommentedEmptyMethodBody 3 Document empty method body
+138 16 138 21 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+138 58 138 61 UncommentedEmptyMethodBody 3 Document empty method body

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -476,6 +477,14 @@ pub(crate) fn quote(value: &str) -> String {
     }
 }
 
+fn never_an_option(name: &Path) -> Cow<'_, Path> {
+    if name.as_os_str().as_encoded_bytes().starts_with(b"-") {
+        Path::new(".").join(name).into()
+    } else {
+        name.into()
+    }
+}
+
 #[cfg(unix)]
 fn quote_name(name: &Path) -> String {
     use std::os::unix::ffi::OsStrExt as _;
@@ -720,7 +729,10 @@ fn plan(
         if files.is_empty() && !command.always_run {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
-        let names = files.iter().map(|(_, name)| quote_name(name)).collect();
+        let names = files
+            .iter()
+            .map(|(_, name)| quote_name(&never_an_option(name)))
+            .collect();
         drop(lists_of_files.insert(placeholder, names));
         chosen.extend(files);
     }
@@ -943,7 +955,12 @@ fn run_sequential(
 
 fn announce(style: Style, label: &str) -> Result<()> {
     let mut err = std::io::stderr().lock();
-    writeln!(err, "{} {}", style.cyan(">"), style.bold(label))?;
+    writeln!(
+        err,
+        "{} {}",
+        style.cyan(">"),
+        style.bold(&style::visible(label))
+    )?;
     Ok(())
 }
 
@@ -1282,15 +1299,11 @@ fn is_interrupted() -> bool {
 
 #[cfg(unix)]
 fn notice_interrupts() {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-    let ignored = crate::child::ignored_signals();
-    for signal in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
-        if ignored >> (signal - 1) & 1 == 0 {
-            drop(signal_hook::flag::register(
-                signal,
-                Arc::clone(&INTERRUPTED),
-            ));
-        }
+    for signal in crate::child::ending() {
+        drop(signal_hook::flag::register(
+            *signal,
+            Arc::clone(&INTERRUPTED),
+        ));
     }
 }
 
@@ -1409,7 +1422,8 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
     let mut err = std::io::stderr().lock();
     for outcome in outcomes {
         if !outcome.output.is_empty() {
-            writeln!(err, "{} {}", style.cyan(">"), style.bold(&outcome.label))?;
+            let label = style::visible(&outcome.label);
+            writeln!(err, "{} {}", style.cyan(">"), style.bold(&label))?;
             err.write_all(&outcome.output)?;
             if !outcome.output.ends_with(b"\n") {
                 writeln!(err)?;
@@ -1417,17 +1431,18 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
         }
     }
     for outcome in outcomes {
+        let label = style::visible(&outcome.label);
         let line = match &outcome.status {
             Status::Passed(took) => format!(
                 "  {} {} {}",
                 style.green("pass"),
-                outcome.label,
+                label,
                 style.dim(&style::duration(*took))
             ),
             Status::Failed(took, code) => format!(
                 "  {} {} {}",
                 style.red("fail"),
-                outcome.label,
+                label,
                 style.dim(&code.map_or_else(
                     || format!("killed, {}", style::duration(*took)),
                     |code| format!("exit {code}, {}", style::duration(*took)),
@@ -1436,13 +1451,13 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
             Status::Skipped(reason) => format!(
                 "  {} {} {}",
                 style.dim("skip"),
-                outcome.label,
+                label,
                 style.dim(&format!("({reason})"))
             ),
             Status::NotRun => format!(
                 "  {} {} {}",
                 style.dim("stop"),
-                outcome.label,
+                label,
                 style.dim("(not run after a failure)")
             ),
         };

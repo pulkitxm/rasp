@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+<property name="haltOnException" value="false"/>
+<module name="TreeWalker">
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_1"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_2"/><property name="max" value="0"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_3"/><property name="max" value="1"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_4"/><property name="max" value="2"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_5"/><property name="max" value="3"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_6"/><property name="max" value="5"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_7"/><property name="max" value="8"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_8"/><property name="max" value="0"/><property name="excludedPackages" value="a.b"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_9"/><property name="max" value="2"/><property name="excludedPackages" value="a.b"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_10"/><property name="max" value="0"/><property name="excludedPackages" value="a.b.C,java.util,p.q"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_11"/><property name="max" value="2"/><property name="excludedPackages" value="a.b.C,java.util,p.q"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_12"/><property name="max" value="0"/><property name="excludedClasses" value="X1,Foo,a.b.E,D"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_13"/><property name="max" value="2"/><property name="excludedClasses" value="X1,Foo,a.b.E,D"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_14"/><property name="max" value="0"/><property name="excludeClassesRegexps" value="^X\d,Foo,b"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_15"/><property name="max" value="2"/><property name="excludeClassesRegexps" value="^X\d,Foo,b"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_16"/><property name="max" value="0"/><property name="excludedClasses" value="Q"/></module>
+<module name="ClassFanOutComplexity"><property name="id" value="ClassFanOutComplexity_17"/><property name="max" value="2"/><property name="excludedClasses" value="Q"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_1"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_2"/><property name="max" value="0"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_3"/><property name="max" value="1"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_4"/><property name="max" value="2"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_5"/><property name="max" value="5"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_6"/><property name="max" value="8"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_7"/><property name="max" value="0"/><property name="excludedPackages" value="a.b"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_8"/><property name="max" value="2"/><property name="excludedPackages" value="a.b"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_9"/><property name="max" value="0"/><property name="excludedPackages" value="a.b.C,java.util,p.q"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_10"/><property name="max" value="2"/><property name="excludedPackages" value="a.b.C,java.util,p.q"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_11"/><property name="max" value="0"/><property name="excludedClasses" value="X1,Foo,a.b.E,D"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_12"/><property name="max" value="2"/><property name="excludedClasses" value="X1,Foo,a.b.E,D"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_13"/><property name="max" value="0"/><property name="excludeClassesRegexps" value="^X\d,Foo,b"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_14"/><property name="max" value="2"/><property name="excludeClassesRegexps" value="^X\d,Foo,b"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_15"/><property name="max" value="0"/><property name="excludedClasses" value="Q"/></module>
+<module name="ClassDataAbstractionCoupling"><property name="id" value="ClassDataAbstractionCoupling_16"/><property name="max" value="2"/><property name="excludedClasses" value="Q"/></module>
+</module></module>

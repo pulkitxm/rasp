@@ -1459,10 +1459,7 @@ fn shell_and_java_formatter_settings_reach_their_formatters() {
     ] {
         repo.write("rasp.toml", &format!("[fmt.java]\n{key} = false\n"));
         repo.write("A.java", JAVA);
-        let ran = repo.command(RASP, &["fmt", "A.java"]);
-        if unavailable(&ran.out) {
-            return;
-        }
+        drop(repo.rasp(&["fmt", "A.java"], 0));
         let want = official(&[flag]);
         assert_ne!(want, full, "{key} does not change this sample");
         assert_eq!(

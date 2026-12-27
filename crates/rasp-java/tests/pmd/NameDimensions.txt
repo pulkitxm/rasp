@@ -1,0 +1,18 @@
+5 28 5 33 UnusedPrivateField 3 Avoid unused private fields such as 'two'.
+6 15 6 20 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+6 15 6 22 UnusedPrivateField 3 Avoid unused private fields such as 'Three'.
+6 24 6 36 UnusedPrivateField 3 Avoid unused private fields such as 'fo_ur'.
+6 38 6 42 UnusedPrivateField 3 Avoid unused private fields such as 'five'.
+9 14 9 21 FormalParameterNamingConventions 1 The method parameter name 'Seven' doesn't match '[a-z][a-zA-Z0-9]*'
+10 9 10 15 UnusedLocalVariable 3 Avoid unused local variables such as 'nine'.
+11 9 11 12 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+11 9 11 14 LocalVariableNamingConventions 1 The local variable name 'Ten' doesn't match '[a-z][a-zA-Z0-9]*'
+11 9 11 14 UnusedLocalVariable 3 Avoid unused local variables such as 'Ten'.
+11 23 11 33 UnusedLocalVariable 3 Avoid unused local variables such as 'eleven'.
+12 12 12 20 UnusedLocalVariable 3 Avoid unused local variables such as 'twelve'.
+13 11 13 22 UnusedLocalVariable 3 Avoid unused local variables such as 'thirteen'.
+21 9 21 16 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'local'.
+25 15 25 16 UnusedPrivateMethod 3 Avoid unused private methods such as 'c()'.
+32 5 32 17 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+36 5 36 17 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+40 11 40 12 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'd'.

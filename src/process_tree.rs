@@ -122,7 +122,7 @@ fn status(seen: &WaitIdStatus) -> Option<ExitStatus> {
 }
 
 #[cfg(unix)]
-fn is_a_child(id: u32) -> bool {
+pub(crate) fn is_a_child(id: u32) -> bool {
     seen(id, WaitIdOptions::NOHANG).is_ok()
 }
 
@@ -173,12 +173,17 @@ pub(crate) fn kill_own_group() {
 }
 
 #[cfg(unix)]
-pub(crate) fn ask_to_end(child: u32) {
+pub(crate) fn signal(child: u32, signal: Signal) {
     if is_a_child(child)
         && let Ok(child) = number(child)
     {
-        _ = rustix::process::kill_process(child, Signal::TERM);
+        _ = rustix::process::kill_process(child, signal);
     }
+}
+
+#[cfg(unix)]
+pub(crate) fn ask_to_end(child: u32) {
+    signal(child, Signal::TERM);
 }
 
 #[cfg(windows)]

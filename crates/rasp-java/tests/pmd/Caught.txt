@@ -1,0 +1,29 @@
+14 38 15 10 UncommentedEmptyMethodBody 3 Document empty method body
+24 38 25 10 UncommentedEmptyMethodBody 3 Document empty method body
+32 21 32 22 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+32 38 32 57 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for IOException.
+33 21 33 22 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+33 38 33 57 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Failure.
+34 21 34 22 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+34 38 34 52 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Failure.
+34 38 34 44 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Policy.
+35 21 35 22 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+35 38 35 44 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Caught.
+35 38 35 48 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Own.
+36 21 36 22 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+36 38 36 53 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Failure.
+37 21 37 22 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+37 38 37 51 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Caught.
+37 38 37 55 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Own.
+37 38 37 55 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'caught.Caught': 'Own' is already in scope because it is declared in an enclosing type
+38 21 38 22 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+38 38 38 53 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Entry.
+38 38 38 41 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Map.
+39 21 39 22 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.
+39 38 39 64 AvoidInstanceofChecksInCatchClause 3 An instanceof check is being performed on the caught exception. Create a separate catch clause for Nested.
+48 11 50 10 IdenticalCatchBranches 3 'catch' branch identical to 'Own' branch
+50 11 52 10 IdenticalCatchBranches 3 'catch' branch identical to 'Own' branch
+70 11 72 10 IdenticalCatchBranches 3 'catch' branch identical to 'Own' branch
+82 11 84 10 IdenticalCatchBranches 3 'catch' branch identical to 'Failure' branch
+94 11 96 10 IdenticalCatchBranches 3 'catch' branch identical to 'Failure' branch
+104 11 106 10 IdenticalCatchBranches 3 'catch' branch identical to 'IllegalStateException' branch

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
 
@@ -22,7 +22,7 @@ pub(crate) enum Place {
 #[derive(Debug)]
 pub(crate) struct Places<'a> {
     text: &'a str,
-    lexed: Lexed,
+    lexed: Arc<Lexed>,
     markup_text: Vec<(usize, usize)>,
     prose_values: Vec<(usize, usize)>,
     yaml_blocks: Vec<YamlBlock<'a>>,
@@ -42,6 +42,8 @@ struct YamlBlock<'a> {
     chomping: &'a str,
 }
 
+type Script = (Arc<Lexed>, Vec<(usize, usize)>);
+
 const fn is_strict(lang: Lang) -> bool {
     lang.is_js_family()
         || matches!(
@@ -59,17 +61,58 @@ const fn is_strict(lang: Lang) -> bool {
 }
 
 #[cfg(feature = "js")]
-fn parsed(ctx: &FileCtx<'_>) -> Option<(Lexed, Vec<(usize, usize)>)> {
+fn parsed(ctx: &FileCtx<'_>) -> Option<Script> {
     matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
         .then(|| crate::js_tokens::lex(ctx.text, ctx.path))
         .flatten()
-        .map(|script| (script.lexed, script.markup_text))
+        .map(|script| (script.lexed.into(), script.markup_text))
 }
 
 #[cfg(not(feature = "js"))]
-const fn parsed(_ctx: &FileCtx<'_>) -> Option<(Lexed, Vec<(usize, usize)>)> {
+const fn parsed(_ctx: &FileCtx<'_>) -> Option<Script> {
     None
 }
+
+#[cfg(feature = "js")]
+fn reads_alike(text: &str, lexed: &Lexed) -> bool {
+    if lexed.is_doubtful || lexed.has_doubtful_comments || lexed.needs_parser {
+        return false;
+    }
+    let bytes = text.as_bytes();
+    let holds = |mark: &str| memchr::memmem::find(bytes, mark.as_bytes()).is_some();
+    let may_read_apart =
+        |byte: u8| u8::from(byte | 2 == b'>') | u8::from(byte == b'\r') | u8::from(byte == b'\xE2');
+    let mut apart = ["\r", "</", "/>", "<!--", "-->", "\u{2028}", "\u{2029}"].into_iter();
+    !(crate::prose::holds_byte(text, may_read_apart) && apart.any(holds))
+}
+
+#[cfg(feature = "js")]
+fn script(ctx: &FileCtx<'_>) -> Option<Script> {
+    if !matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
+        || !reads_alike(ctx.text, ctx.lexed())
+    {
+        return parsed(ctx);
+    }
+    let mut lexed = Arc::clone(ctx.lexed());
+    let is_trimmed = |comment: &Comment| comment.end - comment.start != comment.body.len();
+    if lexed.comments.iter().any(is_trimmed) {
+        for comment in &mut Arc::make_mut(&mut lexed).comments {
+            if is_trimmed(comment) {
+                let body = ctx.text.get(comment.start..comment.end).unwrap_or("");
+                body.clone_into(&mut comment.body);
+            }
+        }
+    }
+    #[cfg(test)]
+    if let Some((parsed, markup_text)) = parsed(ctx) {
+        assert_eq!(format!("{parsed:?}"), format!("{lexed:?}"), "{}", ctx.text);
+        assert!(markup_text.is_empty(), "{}", ctx.text);
+    }
+    Some((lexed, Vec::new()))
+}
+
+#[cfg(not(feature = "js"))]
+use parsed as script;
 
 impl<'a> Places<'a> {
     pub(crate) fn new(ctx: &FileCtx<'a>) -> Self {
@@ -111,10 +154,10 @@ impl<'a> Places<'a> {
             return Self::unknown(text);
         }
         Self {
-            lexed: Lexed {
+            lexed: Arc::new(Lexed {
                 comments,
                 ..Lexed::default()
-            },
+            }),
             unknown_from: certain,
             ..Self::empty(text, Place::Value)
         }
@@ -123,7 +166,7 @@ impl<'a> Places<'a> {
     fn empty(text: &'a str, outside: Place) -> Self {
         Self {
             text,
-            lexed: Lexed::default(),
+            lexed: Arc::default(),
             markup_text: Vec::new(),
             prose_values: Vec::new(),
             yaml_blocks: Vec::new(),
@@ -142,11 +185,11 @@ impl<'a> Places<'a> {
         strings.extend(markup.text);
         crate::quoting::join(&mut strings);
         Self {
-            lexed: Lexed {
+            lexed: Arc::new(Lexed {
                 comments: comments::lex(text, Lang::Html).comments,
                 strings,
                 ..Lexed::default()
-            },
+            }),
             ..Self::empty(text, Place::Value)
         }
     }
@@ -156,7 +199,7 @@ impl<'a> Places<'a> {
         match lang {
             Lang::Markdown => {
                 return Self {
-                    lexed: comments::lex(text, lang),
+                    lexed: comments::lex(text, lang).into(),
                     prose_values: crate::prose::markdown_values(
                         text,
                         has_extension(ctx.path, &["mdx"]),
@@ -174,7 +217,7 @@ impl<'a> Places<'a> {
                     return Self::unknown(text);
                 }
                 return Self {
-                    lexed,
+                    lexed: lexed.into(),
                     yaml_blocks: yaml_blocks(text),
                     folds_lines: true,
                     ..Self::empty(text, Place::Value)
@@ -182,7 +225,7 @@ impl<'a> Places<'a> {
             }
             _ => {}
         }
-        let parsed = parsed(ctx);
+        let parsed = script(ctx);
         let may_hold_markup =
             parsed.is_none() && lang.is_js_family() && (text.contains("</") || text.contains("/>"));
         let outside = if is_strict(lang) && !may_hold_markup {
@@ -190,9 +233,11 @@ impl<'a> Places<'a> {
         } else {
             Place::Value
         };
-        let (mut lexed, markup_text) = parsed.unwrap_or_else(|| (ctx.lexed().clone(), Vec::new()));
+        let (mut lexed, markup_text) =
+            parsed.unwrap_or_else(|| (Arc::clone(ctx.lexed()), Vec::new()));
         if lang == Lang::Php {
             let page = page_around_php(text);
+            let lexed = Arc::make_mut(&mut lexed);
             lexed.strings.extend(page.strings);
             lexed.is_doubtful |= page.is_doubtful;
         }
@@ -201,6 +246,7 @@ impl<'a> Places<'a> {
             return Self::unknown(text);
         }
         if lang == Lang::Makefile {
+            let lexed = Arc::make_mut(&mut lexed);
             if let Some(script) = shell_named_as_a_makefile(text) {
                 if script.is_doubtful {
                     return Self::unknown(text);
@@ -209,7 +255,9 @@ impl<'a> Places<'a> {
             }
             lexed.strings.extend(makefile_values(text));
         }
-        crate::quoting::join(&mut lexed.strings);
+        if !crate::quoting::is_joined(&lexed.strings) {
+            crate::quoting::join(&mut Arc::make_mut(&mut lexed).strings);
+        }
         Self {
             lexed,
             markup_text,
@@ -255,7 +303,7 @@ impl<'a> Places<'a> {
                 .is_none_or(|script| script.contains("</"))
         };
         Self {
-            lexed,
+            lexed: lexed.into(),
             is_preformatted: keeps_white_space(text),
             word_lists,
             scripts: if lang == Lang::Html {
@@ -754,4 +802,44 @@ pub(crate) fn keeps_blank_lines(ctx: &FileCtx<'_>) -> bool {
                 .places()
                 .lexed
                 .in_string(ctx.text.len().saturating_sub(1)))
+}
+
+#[cfg(all(test, feature = "js"))]
+mod tests {
+    use crate::lang::Lang;
+    use crate::rules::FileCtx;
+
+    fn is_read_without_the_parser(text: &str) -> bool {
+        let ctx = FileCtx::new("a.js", text, Lang::JavaScript);
+        drop(super::script(&ctx));
+        super::reads_alike(text, ctx.lexed())
+    }
+
+    #[test]
+    fn only_a_script_that_the_lexer_reads_alike_skips_the_parser() {
+        for text in [
+            "a = 'b'; // c\n",
+            "a = \"b / c\"; /* d ' e */\n",
+            "'use strict';\na = 'it\\'s \\\n d';\n",
+            "a = { 'b': \"https://c.d/e\" }; // it's\n",
+            "a = ;\n",
+            "a = 'b\nc = 1;\n",
+        ] {
+            assert!(is_read_without_the_parser(text), "{text}");
+        }
+        for text in [
+            "a = b / c / d;\n",
+            "a = /'/.test(b);\n",
+            "a = `b`;\n",
+            "a = <b>it's</b>;\n",
+            "a = <b/>;\n",
+            "#!/usr/bin/env node\na = 1;\n",
+            "// a\u{2028}b = 'c';\n",
+            "// a\rb = 'c';\n",
+            "<!-- it's\na = 'b';\n",
+            "a = 1; /* b\n",
+        ] {
+            assert!(!is_read_without_the_parser(text), "{text}");
+        }
+    }
 }

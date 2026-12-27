@@ -1,0 +1,10 @@
+1 1 1 20 UnnecessaryImport 4 Unused import 'java.util.*'
+5 1 5 19 UnnecessaryImport 4 Unused import 'java.net.*'
+6 1 6 19 UnnecessaryImport 4 Unused import 'java.nio.*'
+10 1 10 31 UnnecessaryImport 4 Unused static import 'java.util.Map.*'
+11 1 11 39 UnnecessaryImport 4 Unused static import 'java.util.AbstractMap.*'
+12 1 12 47 UnnecessaryImport 4 Unused static import 'java.util.concurrent.TimeUnit.*'
+13 1 13 47 UnnecessaryImport 4 Unused static import 'java.io.ObjectStreamConstants.*'
+19 7 19 20 NoPackage 3 All classes, interfaces, enums and annotations must belong to a named package
+30 16 30 17 UnusedLocalVariable 3 Avoid unused local variables such as 'o'.
+37 16 38 6 UncommentedEmptyMethodBody 3 Document empty method body

@@ -73,7 +73,7 @@ Measured the cache in 5ms`;
         <td>Rechecking files that did not change</td>
         <td>
           <code>rasp check</code>, <code>rasp spell</code>,{" "}
-          <code>rasp fmt</code>, eight linters of <code>rasp lint</code> and the
+          <code>rasp fmt</code>, nine linters of <code>rasp lint</code> and the
           i18n usage scan
         </td>
         <td>
@@ -119,24 +119,24 @@ Measured the cache in 5ms`;
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, PMD or ktlint, several at a time: a quarter of the CPU cores, at
-    least one and at most four. Set <code>RASP_LINT_JOBS</code> to change the
-    limit, for example <code>RASP_LINT_JOBS=1</code> on a busy laptop. A value
-    that is not a whole number above 0 prints one warning and the default is
-    used. The output is the same either way, and if one tool crashes, the others
-    still report their findings.
+    ShellCheck, mago or clang-tidy, several at a time: a quarter of the CPU
+    cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
+    change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
+    laptop. A value that is not a whole number above 0 prints one warning and
+    the default is used. The output is the same either way, and if one tool
+    crashes, the others still report their findings.
   </p>
   <p>
     Files are handed to the official tools many at a time, split over the CPU
-    cores: ktlint, mago and google-java-format start once for a batch of files,
-    not once for each. When a batch runs past a{" "}
+    cores: RuboCop, ShellCheck, mago, Checkstyle and PMD start once for a batch
+    of files, not once for each. When a batch runs past a{" "}
     <a href="/docs/configuration/#limits">limit</a>, its files are tried again
     alone or in smaller batches, so the others keep their result.
     <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts
-    with <code>-XX:+UseSerialGC</code>, <code>-Xss4m</code> and, except for
-    ktlint runs of more than 100 files, <code>-XX:TieredStopAtLevel=1</code>.
-    Options you set in <code>JAVA_TOOL_OPTIONS</code>,{" "}
-    <code>JDK_JAVA_OPTIONS</code> or <code>_JAVA_OPTIONS</code> win.
+    with <code>-XX:+UseSerialGC</code>, <code>-Xss4m</code> and{" "}
+    <code>-XX:TieredStopAtLevel=1</code>. Options you set in{" "}
+    <code>JAVA_TOOL_OPTIONS</code>, <code>JDK_JAVA_OPTIONS</code> or{" "}
+    <code>_JAVA_OPTIONS</code> win.
   </p>
   <p>
     ShellCheck reads every script that another one sources again, so rasp hands
@@ -199,20 +199,22 @@ rasp check src/payments`}</code></pre>
       <code>rasp spell</code>: the misspellings in each file.
     </li>
     <li>
-      <code>rasp fmt</code>: whether each file is already formatted, or how many
-      lines would change, for the languages rasp formats in process, and for
-      files formatted by a downloaded or toolchain tool such as ktlint, and for
-      Rust and shell, their formatted text too, keyed by the tool's version, its
-      config files and the environment variables it reads. Python, SQL, Go,
-      Terraform and Protocol Buffers files, Ruby files that the built-in cops
-      format and runs with <code>--range</code> are not cached yet.
+      <code>rasp fmt</code>: whether each file is already formatted and, if not,
+      how many lines would change, for the languages rasp formats in process, so
+      that a repeated <code>rasp fmt --check</code> formats only files that
+      changed. For Go, SQL, Dart, Rust, Swift, Java, Kotlin, shell, C, C++ and
+      PHP files and files that your RuboCop formats, their formatted text too,
+      keyed by the tool's version, its config files and the environment
+      variables it reads. Python, Terraform and Protocol Buffers files, Ruby
+      files that the built-in cops format and runs with <code>--range</code> are
+      not cached yet.
     </li>
     <li>
       <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
-      Checkstyle, PMD, clang-tidy, actionlint and lychee for each file, except
-      online link checks. See{" "}
-      <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a> for
-      what each result depends on.
+      clang-tidy, actionlint, lychee and sqruff for each file, and those of
+      Checkstyle and PMD when the official tools run, except online link checks.
+      See <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
+      for what each result depends on.
     </li>
     <li>
       <code>rasp i18n check</code>: the keys each source file uses, for the
@@ -394,8 +396,7 @@ rasp check src/payments`}</code></pre>
     more than finding its stored result. <code>rasp check</code> is already
     fast, so the cache mostly saves reading files. The <code>rasp fmt</code> and{" "}
     <code>rasp lint</code> numbers were measured before rasp cached the results
-    of external formatters such as ktlint and google-java-format and of linters
-    such as shellcheck and ktlint, as{" "}
+    of external formatters such as RuboCop and of linters such as shellcheck, as{" "}
     <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
     explains; a repeat run now skips those too. oxlint and clippy still run
     every time, and so does ruff, except on macOS and Linux when nothing

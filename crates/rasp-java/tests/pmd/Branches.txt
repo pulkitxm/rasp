@@ -1,0 +1,17 @@
+8 9 12 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition};`
+16 9 19 25 SimplifyBooleanReturns 3 This if statement can be replaced by `return !{condition};`
+17 13 17 26 ControlStatementBraces 3 This statement should have braces
+19 13 19 25 ControlStatementBraces 3 This statement should have braces
+23 9 25 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return true;`
+30 9 32 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return false;`
+37 9 39 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition} || {elseBranch};`
+58 9 60 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return !{condition} || {thenBranch};`
+72 9 76 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition} && {thenBranch};`
+87 13 87 18 AssignmentInOperand 3 Avoid assignment to x in operand
+95 20 95 27 UselessParentheses 4 Useless parentheses around `false`.
+97 16 97 29 UselessParentheses 4 Useless parentheses around `a == 1 || x`.
+115 9 117 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition};`
+122 9 124 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition};`
+145 17 147 18 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition};`
+186 9 188 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition} || {elseBranch};`
+200 9 202 10 SimplifyBooleanReturns 3 This if statement can be replaced by `return {condition} && {thenBranch};`

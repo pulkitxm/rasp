@@ -215,9 +215,9 @@ pub(crate) fn fix(
             .filter(|item| !item.fixes.is_empty() && is_on(item))
             .collect();
         let mut outcome = Outcome::default();
-        super::write_fixes(root, &mut found, &before, &mut outcome, unfixed);
+        let written = super::write_fixes(root, &mut found, &before, &mut outcome, unfixed);
         places += outcome.fixes_applied;
-        if outcome.files_fixed == 0 {
+        if written == 0 {
             if is_fresh {
                 return (fixed.len(), places);
             }
@@ -230,7 +230,11 @@ pub(crate) fn fix(
         let changed: BTreeSet<String> = found.into_iter().map(|item| item.path).collect();
         let again: BTreeSet<&str> = changed.iter().map(|path| folder_of(path)).collect();
         left.retain(|file| folders.get(file).is_some_and(|dir| again.contains(&**dir)));
-        fixed.extend(changed);
+        fixed.extend(
+            changed
+                .into_iter()
+                .filter(|path| !super::is_counted_already(&root.join(path))),
+        );
     }
 }
 
@@ -338,6 +342,15 @@ impl Project<'_> {
             run.linted.failed.push(failure.clone());
             return run;
         }
+        let place = self.root.join(folder);
+        let Some(_working) = rasp_crash::working(NAME, &place) else {
+            rasp_crash::tell(NAME, &place);
+            run.broken = true;
+            run.linted.unlinted = self.files_in(folder);
+            let reason = rasp_crash::left_out(NAME, &place).unwrap_or_default();
+            run.linted.failed.push(lost(self.name_of(folder), reason));
+            return run;
+        };
         let config = self.config.as_ref().filter(|_| shared);
         let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let report = within(NAME, Limits::per_file(1), || {
@@ -397,16 +410,22 @@ impl Project<'_> {
     }
 
     fn silence(&self, found: &mut Vec<Found>) {
-        let mut silent = HashMap::new();
+        let own = found.iter().filter(|item| item.rule.starts_with(OWN));
+        let paths: BTreeSet<String> = own.map(|item| item.path.clone()).collect();
+        let texts: Vec<(String, String)> = paths
+            .into_iter()
+            .map(|path| {
+                let text = rasp_write::own_utf8(&self.root.join(&path));
+                (path, text.unwrap_or_default())
+            })
+            .collect();
+        let silent: HashMap<&str, _> = texts
+            .iter()
+            .map(|(path, text)| (path.as_str(), crate::engine::suppressed(text)))
+            .collect();
         found.retain(|item| {
-            if !item.rule.starts_with(OWN) {
-                return true;
-            }
-            let is_silent = silent.entry(item.path.clone()).or_insert_with(|| {
-                let text = rasp_write::own_utf8(&self.root.join(&item.path));
-                crate::engine::suppressed(&text.unwrap_or_default())
-            });
-            !is_silent(item.line, &item.rule)
+            let is_silent = silent.get(item.path.as_str());
+            !item.rule.starts_with(OWN) || !is_silent.is_some_and(|at| at(item.line, &item.rule))
         });
     }
 
@@ -692,5 +711,34 @@ impl Issue {
             has_fix: false,
             fixes: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_chain_of_locals_goes_when_an_earlier_process_wrote_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("main.tf");
+        let head = "terraform {\n  required_version = \">= 1.2\"\n}\n";
+        let chain = "  a = local.b\n  b = local.c\n  c = 1\n";
+        std::fs::write(&file, format!("{head}locals {{\n{chain}}}\n")).unwrap();
+        rasp_crash::recall(rasp_crash::Earlier {
+            crashes: Vec::new(),
+            kept: vec![rasp_crash::Kept {
+                what: super::super::WRITTEN_FIXES.to_owned(),
+                path: file.clone(),
+                value: "1".to_owned(),
+            }],
+        });
+        let options = super::TerraformLint::default();
+        let mut unfixed = Vec::new();
+        let files = [file.clone()];
+        let (files, places) = super::fix(&root, &files, &options, |_| true, &mut unfixed);
+        assert!(unfixed.is_empty(), "{unfixed:?}");
+        assert_eq!((files, places), (0, 3));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, format!("{head}locals {{\n}}\n"));
     }
 }

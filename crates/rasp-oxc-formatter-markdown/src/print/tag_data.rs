@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use oxc_markdown_parser::ast::Block;
+use crate::parser::ast::Block;
 
 use crate::context::MarkdownFormatContext;
 

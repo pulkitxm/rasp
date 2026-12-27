@@ -1,0 +1,5 @@
+package p;
+class Same { int a(boolean b, int x) { if (b) x++; else x++; if (b) { x++; } else x++; if (b) { x++; } else { { x ++ /* c */; } } if (b) ; else { } if (b) { } else { ; } if (b) { x++; x--; } else { x++; x--; } if (b) x = 1; else x = 2; if (b) { ; ; } else { } if (b) { int a, c; } else { int a, c; } if (b) { x++; ; } else { x++; } if (b) x++; if (b) { { x++; x--; } } else { x++; x--; } int y = b ? 1 : 1; y = b ? (1) : 1; y = b ? (1) : (1); y = b ? x + 1 : x+1; y = (b ? x : y); y = (b ? x : x); if (b) x++; else if (!b) x++; else x++; if (b) return "a" == "a" ? 1 : 2; else return "a" == "\u0061" ? 1 : 2; } void d(boolean b) { if (b) { x("""
+      a"""); } else { x("""
+        a"""); } if (b) x(1L); else x(1l); if (b) for (;;) ; else for (;;) { } if (b) { int a = 1; } else int2 = 1; if (b) { x(1); /* c */ } else // d
+ x( 1 ); if (b) { a: for (;;) { } } else a: for (;;) { } } void c(boolean b) { if (b) { class L {} } else { class L {} } if (b) { int a = 1; } else { int a = 1; } if (b) { int a = 1; int c = 2; } else { int a = 1; int c = 2; } } }

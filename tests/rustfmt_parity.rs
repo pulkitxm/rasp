@@ -485,20 +485,19 @@ fn conditional_imports(text: &str) -> BTreeSet<(String, String)> {
 }
 
 fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &str) -> bool {
+    let Some(token) = reason_token(reason) else {
+        return false;
+    };
     let after = conditional_imports(after);
-    reason_token(reason).is_some_and(|token| {
-        conditional_imports(before)
-            .iter()
-            .filter(|import| !after.contains(import))
-            .filter(|(condition, path)| {
-                matches!(token, "pub" | "use")
-                    || words(condition).any(|word| word == token)
-                    || path
-                        .split_once("::")
-                        .is_some_and(|(first, _)| first == token)
-            })
-            .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
-    })
+    conditional_imports(before)
+        .iter()
+        .filter(|import| !after.contains(import))
+        .filter(|(condition, path)| {
+            ["pub", "use"].contains(&token)
+                || words(condition).any(|word| word == token)
+                || path.split("::").next() == Some(token)
+        })
+        .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
 }
 
 fn loses_a_configured_import(before: &str, after: &str, reason: &str) -> bool {
@@ -834,6 +833,32 @@ fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> boo
         })
 }
 
+fn differs_only_in_a_kept_empty_comment(source: &str, got: &str, expected: &str) -> bool {
+    let got: Vec<&str> = got.lines().collect();
+    let expected: Vec<&str> = expected.lines().collect();
+    let source: Vec<&str> = source.lines().collect();
+    let is_empty = |line: &&str| line.trim() == "//";
+    let code = |lines: &[&str]| -> String {
+        let lines = lines.iter().filter(|line| !is_empty(line));
+        let words = lines.flat_map(|line| line.split_whitespace());
+        words.collect()
+    };
+    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &got, &expected);
+    diff.iter()
+        .filter(|op| !matches!(op.tag(), similar::DiffTag::Equal))
+        .all(|op| {
+            let got = got.get(op.old_range()).unwrap_or_default();
+            let expected = expected.get(op.new_range()).unwrap_or_default();
+            got.iter().any(is_empty)
+                && !expected.iter().any(is_empty)
+                && code(got) == code(expected)
+                && source.windows(got.len()).any(|window| {
+                    let window = window.iter().map(|line| line.trim());
+                    window.eq(got.iter().map(|line| line.trim()))
+                })
+        })
+}
+
 fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bool {
     let got: Vec<&str> = got.lines().collect();
     let expected: Vec<&str> = expected.lines().collect();
@@ -1128,6 +1153,20 @@ fn a_kept_line_break_in_a_block_comment_may_differ() {
 }
 
 #[test]
+fn a_kept_empty_comment_may_hold_a_chain_open() {
+    let is_fine = differs_only_in_a_kept_empty_comment;
+    let source = "fn f() {\n  a()\n    //\n    .b(1)\n}\n";
+    let kept = "fn f() {\n\ta()\n\t\t//\n\t\t.b(1)\n}\n";
+    let joined = "fn f() {\n\ta().b(1)\n}\n";
+    assert!(is_fine(source, kept, joined));
+    assert!(!is_fine(source, joined, kept));
+    assert!(!is_fine(joined, kept, joined));
+    assert!(!is_fine(source, kept, "fn f() {\n\ta().b(2)\n}\n"));
+    let named = "fn f() {\n\ta()\n\t\t// c\n\t\t.b(1)\n}\n";
+    assert!(!is_fine(named, named, joined));
+}
+
+#[test]
 fn only_kept_comments_may_differ_from_rustfmt() {
     let source = "/// a\n///\n/// b\nfn f() {}\n/// c\nfn g() {}\n";
     let joined = "/// a\n/// b\nfn f() {}\n/// c\nfn g() {}\n";
@@ -1349,6 +1388,9 @@ fn only_a_lost_import_that_another_condition_keeps_is_a_reason_to_refuse() {
     assert!(is_fine(before, split, &at("a")));
     assert!(is_fine(before, split, &at("b")));
     assert!(!is_fine(before, &whole, &at("a")));
+    let other = "#[cfg(not(a))]\npub use b::D;\n";
+    assert!(!is_fine(before, &whole, &at("b")));
+    assert!(!is_fine(before, other, &at("b")));
 }
 
 #[test]
@@ -1484,6 +1526,7 @@ impl Found {
                     || differs_only_in_kept_docs(text, got, expected)
                     || differs_only_in_joined_docs(text, got, expected)
                     || differs_only_in_the_comment_of_an_import(text, got, expected)
+                    || differs_only_in_a_kept_empty_comment(text, got, expected)
                     || is_a_run_of_rustfmt(got, expected, runs) =>
             {
                 self.comments.push(name);

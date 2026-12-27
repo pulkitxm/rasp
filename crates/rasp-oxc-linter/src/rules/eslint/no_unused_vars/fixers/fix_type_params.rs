@@ -53,7 +53,7 @@ impl NoUnusedVars {
         }
 
         let params = &decl.params;
-        let Some(position) = params.iter().position(|param| symbol == &param.name) else {
+        let Some(position) = symbol.own_position(params, |param| symbol == &param.name) else {
             return fixer.noop();
         };
 

@@ -147,7 +147,11 @@ fn check_one(script: &PythonScript) -> Result<Vec<PythonIssue>, String> {
     if script.text.len() > MAX_LENGTH {
         return Err("it is too large".to_owned());
     }
-    if depth::is_too_deep(&script.text, depth::Syntax::Python) {
+    if depth::is_too_deep(
+        &script.text,
+        depth::Syntax::Python,
+        crate::nesting::fmt_levels(),
+    ) {
         return Err("it is nested too deeply".to_owned());
     }
     Ok(issues(script))
@@ -162,7 +166,7 @@ pub(super) fn check(scripts: &[&PythonScript]) -> Vec<Result<Vec<PythonIssue>, S
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK + STACK_PER_BYTE * longest.min(MAX_LENGTH))
-            .spawn_scoped(scope, work)
+            .spawn_scoped(scope, rasp_crash::carried(work))
             .map_err(|error| error.to_string())
             .and_then(|thread| thread.join().map_err(|_| "the check panicked".to_owned()))
             .unwrap_or_else(|reason| vec![Err(reason); scripts.len()])

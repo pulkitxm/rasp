@@ -211,7 +211,7 @@ fn marks_that_never_close_take_little_work() {
             });
         }
         line("a page", mark, 10_000, &|text| {
-            drop(super::super::html::page(text));
+            drop(super::super::html::page(Path::new("a.html"), text));
         });
     }
     let prose = "import it (see below) in the entry file.\n\n";

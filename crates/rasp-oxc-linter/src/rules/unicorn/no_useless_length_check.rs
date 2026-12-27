@@ -192,12 +192,8 @@ impl Rule for NoUselessLengthCheck {
                 if ![LogicalOperator::And, LogicalOperator::Or].contains(&log_expr.operator) {
                     return;
                 }
-                let mut flat_exprs = Vec::new();
-                make_flat_logical_expression(log_expr, &mut flat_exprs);
-                for window in flat_exprs.windows(2) {
-                    if let Some(diag) = is_useless_check(window[0], window[1], log_expr.operator) {
-                        ctx.diagnostic(diag);
-                    }
+                for diagnostic in useless_checks(log_expr, ctx) {
+                    ctx.diagnostic(diagnostic);
                 }
             }
             AstKind::ForOfStatement(for_of_stmt) => {
@@ -520,31 +516,65 @@ fn has_multiline_token<'a>(for_of: &ForOfStatement<'a>, ctx: &LintContext<'a>) -
     visitor.found
 }
 
+/// A logical expression with the range of operands that it covers in its chain.
+type Link<'a> = (&'a LogicalExpression<'a>, usize, usize);
+
+/// The useless checks in `log_expr`.
+///
+/// The outermost expression of a chain is visited first. It also finds the
+/// checks of the expressions inside it, which cover a part of its operands.
+fn useless_checks<'a>(
+    log_expr: &'a LogicalExpression<'a>,
+    ctx: &LintContext<'a>,
+) -> Vec<OxcDiagnostic> {
+    const RULE: &str = "no-useless-length-check";
+    if let Some(diagnostics) = ctx.host().take_chain_diagnostics(RULE, log_expr.node_id()) {
+        return diagnostics;
+    }
+
+    let mut flat_exprs = Vec::new();
+    let mut links = Vec::new();
+    make_flat_logical_expression(log_expr, &mut flat_exprs, &mut links);
+    let useless: Vec<_> = flat_exprs
+        .windows(2)
+        .enumerate()
+        .filter_map(|(index, window)| {
+            is_useless_check(window[0], window[1], log_expr.operator).map(|diag| (index, diag))
+        })
+        .collect();
+
+    let mut own = Vec::new();
+    for (link, start, end) in links {
+        let first = useless.partition_point(|(index, _)| *index < start);
+        let diagnostics = useless[first..]
+            .iter()
+            .take_while(|(index, _)| index + 1 < end)
+            .map(|(_, diagnostic)| diagnostic.clone())
+            .collect();
+        if link.node_id() == log_expr.node_id() {
+            own = diagnostics;
+        } else {
+            ctx.host().set_chain_diagnostics(RULE, link.node_id(), diagnostics);
+        }
+    }
+    own
+}
+
 fn make_flat_logical_expression<'a>(
     node: &'a LogicalExpression<'a>,
     result: &mut Vec<&'a Expression<'a>>,
+    links: &mut Vec<Link<'a>>,
 ) {
-    match &node.left.without_parentheses() {
-        Expression::LogicalExpression(le) => {
-            if le.operator == node.operator {
-                make_flat_logical_expression(le, result);
-            } else {
-                result.push(&node.left);
+    let start = result.len();
+    for operand in [&node.left, &node.right] {
+        match operand.without_parentheses() {
+            Expression::LogicalExpression(le) if le.operator == node.operator => {
+                make_flat_logical_expression(le, result, links);
             }
+            _ => result.push(operand),
         }
-        _ => result.push(&node.left),
     }
-
-    match &node.right.without_parentheses() {
-        Expression::LogicalExpression(le) => {
-            if le.operator == node.operator {
-                make_flat_logical_expression(le, result);
-            } else {
-                result.push(&node.right);
-            }
-        }
-        _ => result.push(&node.right),
-    }
+    links.push((node, start, result.len()));
 }
 
 #[test]

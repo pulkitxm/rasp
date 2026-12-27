@@ -8,7 +8,7 @@ use oxc_formatter_core::{
 use crate::{
     comments::{
         flush_leading_comments, is_suppressed_last_before, suppression_flush_bound,
-        write_leading_comments, write_suppressed_node,
+        write_leading_comments,
     },
     context::YamlFormatContext,
 };
@@ -109,7 +109,8 @@ pub fn write_node_or_suppressed<'a>(node: &'a Node<'a>, f: &mut YamlFormatter<'_
     let start = node.span.start;
     let is_block_collection = matches!(node.content, Content::Mapping(_) | Content::Sequence(_));
     if !is_block_collection && is_suppressed_last_before(f, start) {
-        write_suppressed_node(to_span(node.span), f);
+        let block = block::last_descendant_block_scalar(node);
+        block::write_suppressed_with_block(to_span(node.span), block, f);
         return true;
     }
     flush_leading_comments(suppression_flush_bound(is_block_collection, start, f), f);

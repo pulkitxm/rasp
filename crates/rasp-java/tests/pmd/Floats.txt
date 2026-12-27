@@ -1,0 +1,44 @@
+4 1 4 39 UnnecessaryImport 4 Unused import 'org.apache.commons.logging.Log'
+5 1 5 46 UnnecessaryImport 4 Unused import 'org.apache.commons.logging.LogFactory'
+10 5 10 43 DontUseFloatTypeForLoopIndices 3 Dont use floating point for loop indices. If you must use floating point, use double.
+10 5 10 43 EmptyControlStatement 3 Empty for statement
+11 5 11 43 EmptyControlStatement 3 Empty for statement
+12 5 12 36 EmptyControlStatement 3 Empty for statement
+13 5 13 36 DontUseFloatTypeForLoopIndices 3 Dont use floating point for loop indices. If you must use floating point, use double.
+13 5 13 36 EmptyControlStatement 3 Empty for statement
+13 14 13 15 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.
+14 5 14 36 EmptyControlStatement 3 Empty for statement
+15 5 15 37 DontUseFloatTypeForLoopIndices 3 Dont use floating point for loop indices. If you must use floating point, use double.
+15 5 15 37 EmptyControlStatement 3 Empty for statement
+15 16 15 17 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+15 23 15 24 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+16 5 16 29 EmptyControlStatement 3 Empty for statement
+17 5 17 35 DontUseFloatTypeForLoopIndices 3 Dont use floating point for loop indices. If you must use floating point, use double.
+17 5 17 35 EmptyControlStatement 3 Empty for statement
+18 5 18 26 DontUseFloatTypeForLoopIndices 3 Dont use floating point for loop indices. If you must use floating point, use double.
+18 5 18 26 EmptyControlStatement 3 Empty for statement
+19 5 19 31 EmptyControlStatement 3 Empty for statement
+20 5 20 25 EmptyControlStatement 3 Empty for statement
+21 5 21 22 EmptyControlStatement 3 Empty for statement
+22 5 22 31 EmptyControlStatement 3 Empty for statement
+22 16 22 17 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+23 5 23 32 EmptyControlStatement 3 Empty for statement
+23 18 23 19 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+24 5 24 32 EmptyControlStatement 3 Empty for statement
+24 16 24 19 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+25 5 25 26 EmptyControlStatement 3 Empty foreach statement
+25 16 25 17 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+26 5 26 29 DontUseFloatTypeForLoopIndices 3 Dont use floating point for loop indices. If you must use floating point, use double.
+26 5 26 29 EmptyControlStatement 3 Empty for statement
+26 14 26 15 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+27 5 27 43 DontUseFloatTypeForLoopIndices 3 Dont use floating point for loop indices. If you must use floating point, use double.
+27 5 27 43 EmptyControlStatement 3 Empty for statement
+28 5 28 74 DontUseFloatTypeForLoopIndices 3 Dont use floating point for loop indices. If you must use floating point, use double.
+28 5 28 74 EmptyControlStatement 3 Empty for statement
+28 17 28 18 UnusedLocalVariable 3 Avoid unused local variables such as 'o'.
+28 53 28 58 UnusedLocalVariable 3 Avoid unused local variables such as 'inner'.
+29 5 29 71 DontUseFloatTypeForLoopIndices 3 Dont use floating point for loop indices. If you must use floating point, use double.
+29 5 29 71 EmptyControlStatement 3 Empty for statement
+29 17 29 18 UnusedLocalVariable 3 Avoid unused local variables such as 'o'.
+29 58 29 59 UnusedLocalVariable 3 Avoid unused local variables such as 'y'.
+30 5 30 29 EmptyControlStatement 3 Empty for statement
