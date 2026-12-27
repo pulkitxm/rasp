@@ -187,3 +187,38 @@ fn a_lint_step_over_scripts_sees_every_file_of_the_project() {
         passes(root, "fmt", true);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_step_in_a_folder_waits_for_no_pipe_beside_it() {
+    let project = project(&[
+        ("rasp.toml", TASKS),
+        ("pk/a/x.sh", "echo a\n"),
+        ("pk/b/y.sh", "echo a\n"),
+    ]);
+    let root = project.path();
+    nix::unistd::mkfifo(&root.join("pk/b/z.sh"), nix::sys::stat::Mode::S_IRWXU)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "lint"])
+        .current_dir(root)
+        .env("RASP_OFFLINE", "1")
+        .env_remove("RASP_CACHE_DIR")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let started = std::time::Instant::now();
+    while child
+        .try_wait()
+        .unwrap_or_else(|error| panic!("{error}"))
+        .is_none()
+    {
+        if started.elapsed() > std::time::Duration::from_secs(60) {
+            drop(child.kill());
+            drop(child.wait());
+            panic!("the run waits for a pipe");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}

@@ -48,46 +48,63 @@ struct Weight {
 }
 
 #[cfg(feature = "js")]
-fn weight_of(byte: u8) -> Weight {
+fn weights() -> [Weight; 256] {
     const TWO_LEVELS: [u8; 2] = *b"([";
     const ONE_LEVEL: [u8; 18] = *b"{`?=.<+-!~:*/%^&|>";
     const STARTS_OF_KEYWORDS: [[u8; 2]; 13] = [
         *b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do", *b"in", *b"as", *b"sa", *b"ex",
         *b"of", *b"cl",
     ];
-    let of_pairs = |at: usize| {
-        let pairs = STARTS_OF_KEYWORDS.iter().enumerate();
-        pairs.fold(0, |all, (number, pair)| {
-            all | u16::from(pair.get(at) == Some(&byte)) << number
-        })
-    };
-    Weight {
-        levels: 2 * u8::from(TWO_LEVELS.contains(&byte)) + u8::from(ONE_LEVEL.contains(&byte)),
-        begins: of_pairs(0),
-        ends: of_pairs(1),
+    let mut weights = [Weight::default(); 256];
+    let two = TWO_LEVELS.iter().map(|byte| (byte, 2));
+    let one = ONE_LEVEL.iter().map(|byte| (byte, 1));
+    for (byte, levels) in two.chain(one) {
+        if let Some(weight) = weights.get_mut(usize::from(*byte)) {
+            weight.levels = levels;
+        }
     }
+    for (number, [first, second]) in STARTS_OF_KEYWORDS.iter().enumerate() {
+        if let Some(weight) = weights.get_mut(usize::from(*first)) {
+            weight.begins |= 1 << number;
+        }
+        if let Some(weight) = weights.get_mut(usize::from(*second)) {
+            weight.ends |= 1 << number;
+        }
+    }
+    weights
 }
 
 #[cfg(feature = "js")]
-fn most_levels(bytes: &[u8]) -> usize {
-    static WEIGHTS: LazyLock<[Weight; 256]> =
-        LazyLock::new(|| std::array::from_fn(|byte| weight_of(u8::try_from(byte).unwrap_or(0))));
+fn weigh(found: (usize, u16), bytes: &[u8]) -> (usize, u16) {
+    static WEIGHTS: LazyLock<[Weight; 256]> = LazyLock::new(weights);
     let weights = &*WEIGHTS;
-    let add = |(all, begun): (usize, u16), byte: &u8| {
+    bytes.iter().fold(found, |(all, begun), byte| {
         let weight = weights.get(usize::from(*byte)).copied().unwrap_or_default();
         let is_keyword = weight.ends & begun != 0;
         let levels = usize::from(weight.levels) + usize::from(is_keyword);
         (all + levels, weight.begins)
-    };
-    bytes.iter().fold((0, 0), add).0
+    })
+}
+
+#[cfg(feature = "js")]
+fn may_be_deeper_than(most: usize, bytes: &[u8]) -> bool {
+    const PIECE: usize = 1024;
+    let mut found = (0, 0);
+    let mut left = bytes.len();
+    for piece in bytes.chunks(PIECE) {
+        if found.0 > most || found.0 + 2 * left <= most {
+            break;
+        }
+        found = weigh(found, piece);
+        left -= piece.len();
+    }
+    found.0 > most
 }
 
 #[cfg(feature = "js")]
 pub(crate) fn is_chain_longer_than(most: usize, text: &str) -> bool {
     let is_deeper = |jsx| levels(most, text, jsx) > most;
-    text.len() > most
-        && most_levels(text.as_bytes()) > most
-        && [true, false].into_iter().all(is_deeper)
+    may_be_deeper_than(most, text.as_bytes()) && [true, false].into_iter().all(is_deeper)
 }
 
 #[cfg(feature = "js")]
@@ -96,7 +113,7 @@ pub(crate) fn needs_room(text: &str) -> bool {
     nests_deeply(bytes)
         || links_many(bytes)
         || has_stretch(bytes, |_| true)
-        || bytes.len() > SHORT_CHAIN && most_levels(bytes) > SHORT_CHAIN
+        || may_be_deeper_than(SHORT_CHAIN, bytes)
 }
 
 #[cfg(feature = "js")]

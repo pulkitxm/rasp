@@ -418,6 +418,17 @@ fn hidden_depth_is_still_counted() {
 
 #[cfg(feature = "js")]
 #[test]
+fn a_long_script_is_weighed_in_pieces_like_a_whole() {
+    let text = "typeof (a) in b, c + d; ".repeat(300);
+    for shift in 0..24 {
+        let bytes = &text.as_bytes()[shift..];
+        let (most, _) = super::weigh((0, 0), bytes);
+        assert!(super::may_be_deeper_than(most - 1, bytes), "{shift}");
+        assert!(!super::may_be_deeper_than(most, bytes), "{shift}");
+    }
+}
+
+#[test]
 fn a_script_is_never_deeper_than_its_estimate() {
     const TOKENS: [&str; 71] = [
         "class",
@@ -507,10 +518,16 @@ fn a_script_is_never_deeper_than_its_estimate() {
             format!("{}{space}", chosen[next(few)])
         });
         for syntax in [JS, TS] {
-            let (deep, most) = (nesting(&text, syntax), super::most_levels(text.as_bytes()));
+            let (most, _) = super::weigh((0, 0), text.as_bytes());
+            let deep = nesting(&text, syntax);
             assert!(deep <= most, "{round}: {deep} over {most} in {text:?}");
             let deep = super::levels(usize::MAX, &text, syntax == JS);
             assert!(deep <= most, "{round}: {deep} over {most} in {text:?}");
+            let is_found = |limit| super::may_be_deeper_than(limit, text.as_bytes());
+            assert!(
+                !is_found(most) && (most == 0 || is_found(most - 1)),
+                "{round}: {most} in {text:?}"
+            );
         }
     }
 }
