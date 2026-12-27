@@ -2273,9 +2273,10 @@ const WRITTEN_FIXES: &str = "lint fixes";
 fn fixes_so_far(file: &Path, more: usize) -> usize {
     static COUNTS: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
     let mut counts = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
-    let count = counts.entry(file.to_path_buf()).or_default();
-    *count += more;
-    *count
+    let count = counts.get(file).copied().unwrap_or(0) + more;
+    _ = counts.insert(file.to_path_buf(), count);
+    drop(counts);
+    count
 }
 
 fn is_counted_already(file: &Path) -> bool {
@@ -2611,6 +2612,35 @@ fn remove_unused_locals(
     }
 }
 
+impl Outcome {
+    fn count_files(
+        &mut self,
+        root: &Path,
+        files: &[PathBuf],
+        mut skipped: Vec<Skipped>,
+        mut unlinted: BTreeSet<String>,
+    ) {
+        skipped.sort();
+        skipped.dedup_by(|left, right| left.path == right.path);
+        for file in &skipped {
+            _ = unlinted.remove(&file.path);
+        }
+        let selected: BTreeSet<String> = files
+            .iter()
+            .filter(|file| linter(file).is_some())
+            .map(|file| engine::relative(root, file))
+            .collect();
+        self.files_failed = unlinted.intersection(&selected).count();
+        self.files_checked = selected.len().saturating_sub(
+            skipped.len() + self.files_failed + crate::skipped::unread_files(root, &skipped),
+        );
+        skipped.extend(crate::skipped::reported(root));
+        skipped.sort();
+        skipped.dedup_by(|left, right| left.path == right.path);
+        self.skipped = skipped;
+    }
+}
+
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -2688,7 +2718,7 @@ pub(crate) fn lint(
         mut found,
         mut failures,
         mut skipped,
-        mut unlinted,
+        unlinted,
         behind,
         stopped,
     } = collected;
@@ -2704,24 +2734,7 @@ pub(crate) fn lint(
     crate::lsp::details::notes(&unchecked);
     outcome.diagnostics = to_diagnostics(&plans, root, found, &stopped)?;
     skipped.extend(lintable.turned_off);
-    skipped.sort();
-    skipped.dedup_by(|left, right| left.path == right.path);
-    for file in &skipped {
-        _ = unlinted.remove(&file.path);
-    }
-    let selected: BTreeSet<String> = files
-        .iter()
-        .filter(|file| linter(file).is_some())
-        .map(|file| engine::relative(root, file))
-        .collect();
-    outcome.files_failed = unlinted.intersection(&selected).count();
-    outcome.files_checked = selected.len().saturating_sub(
-        skipped.len() + outcome.files_failed + crate::skipped::unread_files(root, &skipped),
-    );
-    skipped.extend(crate::skipped::reported(root));
-    skipped.sort();
-    skipped.dedup_by(|left, right| left.path == right.path);
-    outcome.skipped = skipped;
+    outcome.count_files(root, files, skipped, unlinted);
     outcome.duration = started.elapsed();
     outcome.failed = told_once(&mut failures);
     if outcome.skipped.iter().any(Skipped::waits) {
