@@ -225,6 +225,27 @@ fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBu
         .collect())
 }
 
+fn configs(node: &Node, loaded: &Loaded) -> Vec<(String, PathBuf)> {
+    let repository = node.dir.ancestors().position(|at| at.join(".git").exists());
+    let above = node
+        .dir
+        .ancestors()
+        .take(repository.map_or(0, |at| at + 1))
+        .map(Path::to_path_buf);
+    let below = if node.spec.inputs.is_some() {
+        cache::folders(&node.dir)
+    } else {
+        Vec::new()
+    };
+    above
+        .chain(below)
+        .filter(|folder| *folder != loaded.root)
+        .flat_map(|folder| crate::config::FILE_NAMES.map(|name| folder.join(name)))
+        .filter(|path| path.is_file())
+        .map(|path| (crate::engine::relative(&loaded.root, &path), path))
+        .collect()
+}
+
 pub(super) const fn reads_the_project(step: Step) -> bool {
     matches!(step, Step::Check | Step::Lint | Step::Schema)
 }
@@ -243,6 +264,7 @@ pub(super) fn surroundings(node: &Node, step: Step, loaded: &Loaded) -> Result<V
                 }),
         );
     }
+    parts.push(cache::hash_files(&configs(node, loaded))?);
     if node.spec.inputs.is_none() {
         parts.push(cache::hash_files(&above(node, step, loaded))?);
         if step == Step::Env {

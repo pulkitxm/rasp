@@ -149,8 +149,8 @@ fn is_plain(kind: std::fs::FileType) -> bool {
     kind.is_file()
 }
 
-fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
-    let mut files: Vec<Entry> = ignore::WalkBuilder::new(dir)
+fn entries(dir: &Path, honor_ignore: bool) -> impl Iterator<Item = ignore::DirEntry> {
+    ignore::WalkBuilder::new(dir)
         .hidden(false)
         .standard_filters(honor_ignore)
         .ignore(false)
@@ -163,6 +163,19 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
         })
         .build()
         .filter_map(Result::ok)
+}
+
+pub(super) fn folders(dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = entries(dir, true)
+        .filter(|entry| entry.depth() > 0 && entry.file_type().is_some_and(|t| t.is_dir()))
+        .map(ignore::DirEntry::into_path)
+        .collect();
+    found.sort();
+    found
+}
+
+fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
+    let mut files: Vec<Entry> = entries(dir, honor_ignore)
         .filter_map(|entry| {
             let kind = match entry.file_type()? {
                 kind if kind.is_symlink() => Kind::Link,
