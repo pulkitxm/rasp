@@ -260,8 +260,15 @@ fn is_unset(value: &str) -> bool {
         })
 }
 
+pub(crate) fn library(binary: &Path) -> Option<PathBuf> {
+    let folder = binary.parent()?;
+    let mut places = [Some(folder), folder.parent()].into_iter().flatten();
+    let found = places.find(|place| place.join("lib").is_dir());
+    Some(found.unwrap_or(folder).join("lib"))
+}
+
 fn pmd_libraries(tool: &Tool) -> Option<String> {
-    let folder = tool.binary().ok()?.parent()?.join("lib");
+    let folder = library(&tool.binary().ok()?)?;
     let mut jars: Vec<PathBuf> = rasp_write::once_a_file_is_free(|| std::fs::read_dir(&folder))
         .ok()?
         .map(|entry| entry.map(|entry| entry.path()))
@@ -305,9 +312,22 @@ fn pmd_reads(root: &Path, source: &Path) -> Option<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{checkstyle_reads, expand, is_unset, is_url, reads_more};
+    use super::{checkstyle_reads, expand, is_unset, is_url, library, reads_more};
     use crate::tools::checkstyle_config::Prepared;
     use std::path::Path;
+
+    #[test]
+    fn the_libraries_of_pmd_are_beside_its_program_or_above_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        for program in ["LICENSE", "bin/pmd"] {
+            assert_eq!(library(&root.join(program)), Some(root.join("lib")));
+        }
+        let lost = root.join("bin/bin/pmd");
+        assert_eq!(library(&lost), Some(root.join("bin/bin/lib")));
+    }
 
     #[test]
     fn a_property_is_unset_only_when_no_jvm_can_set_it() {
