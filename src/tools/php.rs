@@ -281,19 +281,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 type Texts = BTreeMap<PathBuf, (PathBuf, Vec<u8>)>;
 
-fn reads_short_arrays(dir: &Path) -> bool {
-    project_version(dir, None)
-        .and_then(|version| oldest_allowed(&version))
-        .is_none_or(|version| version >= (5, 4))
-}
-
 fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
-    let place = std::path::absolute(dir)?;
-    let version = version_args(&place, Some(OLDEST_PHP));
-    let mut rules = fixed_rules(dir, &version)?;
-    if !reads_short_arrays(&place) {
-        rules.retain(|rule| rule != "array-style");
-    }
+    let version = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
+    let rules = fixed_rules(dir, &version)?;
     if rules.is_empty() {
         return Ok(());
     }
@@ -438,6 +428,17 @@ fn has_visibility(before: &[u8], after: &[u8]) -> bool {
     is_visibility(before.rsplit(ends_word).next()) || is_visibility(after.split(ends_word).next())
 }
 
+fn first_php_that_reads(rule: &str) -> (u32, u32) {
+    match rule {
+        "array-style" => (5, 4),
+        "explicit-nullable-param" => (7, 1),
+        "readable-literal" => (7, 4),
+        "sensitive-parameter" => (8, 0),
+        "explicit-octal" => (8, 1),
+        _ => (0, 0),
+    }
+}
+
 fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
     let (Some(before), Some(removed), Some(after)) = (
         text.get(..edit.range.start),
@@ -466,6 +467,7 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         .filter_map(|found| std::fs::canonicalize(&found.span.file_id.path).ok())
         .collect();
     let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
+    let mut oldest: HashMap<PathBuf, Option<(u32, u32)>> = HashMap::new();
     let edits = offered.issues.into_iter().flat_map(|issue| {
         let code = issue.code;
         let named = move |(source, edits)| (code.clone(), source, edits);
@@ -477,6 +479,11 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
             && text.len() == source.size
+            && let Some(folder) = path.parent()
+            && oldest
+                .entry(folder.to_path_buf())
+                .or_insert_with(|| oldest_allowed(&project_php(folder)?))
+                .is_none_or(|version| version >= first_php_that_reads(&code))
             && edits
                 .iter()
                 .all(|edit| keeps_the_rest(&code, &path, text, edit))
