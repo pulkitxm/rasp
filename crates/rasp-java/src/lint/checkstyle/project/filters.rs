@@ -2,6 +2,7 @@ mod queries;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::io;
 
 use quick_xml::events::Event;
 use quick_xml::reader::Reader;
@@ -18,7 +19,11 @@ use crate::token::SyntaxError;
 pub(super) use queries::quotes_name;
 use queries::{Cached, Queried};
 
-pub type Files<'c> = &'c dyn Fn(&str) -> Option<String>;
+pub type Files<'c> = &'c dyn Fn(&str) -> io::Result<String>;
+
+pub fn no_files(_: &str) -> io::Result<String> {
+    Err(io::ErrorKind::NotFound.into())
+}
 
 type Place = (u32, u32);
 type Aliases = Vec<(String, String)>;
@@ -325,12 +330,16 @@ fn entries(options: &mut Options<'_>, files: Files<'_>, only_tree: bool) -> Filt
     let Some(name) = options.given("file") else {
         return Filter::Nothing;
     };
-    let text = files(name);
-    if name.is_empty() || text.is_none() && !is_optional {
-        options.refuse("file");
-    }
-    let Some(text) = text else {
-        return Filter::Nothing;
+    let is_missing = |error: &io::Error| error.kind() == io::ErrorKind::NotFound;
+    let text = match files(name) {
+        Ok(text) if !name.is_empty() => text,
+        Err(error) if !name.is_empty() && is_optional && is_missing(&error) => {
+            return Filter::Nothing;
+        }
+        _ => {
+            options.refuse("file");
+            return Filter::Nothing;
+        }
     };
     let entries = read_entries(options, &text, only_tree).unwrap_or_else(|| {
         options.refuse("file");

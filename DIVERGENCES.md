@@ -168,6 +168,19 @@ c: 1
 
 the value of `b` is `x` and three line breaks. Prettier 3.10.3 drops the blank lines, which leaves one line break. rasp writes the ignored entry with them. The same holds for spaces at the end of the last line and for a block at the end of the file.
 
+## YAML: a comment that ignores the first entry ignores that entry only
+
+With the source:
+
+```text
+a:
+  # prettier-ignore
+  - [b,   c]
+  - [d,   e]
+```
+
+Prettier 3.10.3 leaves the whole list as written. rasp leaves the first entry and writes the second as `- [d, e]`, as both do when the comment is above a later entry. The same holds for the keys of a mapping.
+
 ## YAML: a question mark without a key stays
 
 An entry can have a question mark and no key. With the source:

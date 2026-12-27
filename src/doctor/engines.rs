@@ -421,7 +421,7 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Linted>
             .args(
                 chunk
                     .iter()
-                    .map(|path| path.strip_prefix(root).unwrap_or(path)),
+                    .map(|path| Path::new(".").join(path.strip_prefix(root).unwrap_or(path))),
             )
             .current_dir(root)
             .stdin(std::process::Stdio::null())

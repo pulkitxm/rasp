@@ -67,6 +67,7 @@ pub(super) fn illegal_type(options: &mut Options<'_>) -> Check {
         let imported: BTreeSet<String> = source
             .all(Kind::Import)
             .filter_map(|import| source.child(import, Kind::Dot))
+            .filter(|name| !source.has(*name, Kind::Star))
             .map(|name| source.dotted(name))
             .filter(|name| rule.names.contains(name))
             .filter_map(|name| name.rsplit('.').next().map(str::to_owned))

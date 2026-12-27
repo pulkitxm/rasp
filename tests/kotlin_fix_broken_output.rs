@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-const BAD: &str = "fun bad() {\n    if (a)\n        //\n    else {\n        b()\n    }\n}\n";
+const BAD: &str = "fun bad() {\n    if (a) b() else;\n    c()\n}\n";
 
 #[test]
 fn a_fix_that_would_change_the_code_is_not_written() {

@@ -81,7 +81,9 @@ fn is_script(name: &str) -> bool {
 }
 
 fn asks_a_console(text: &str) -> bool {
-    text.contains("terraform") && text.contains("console") || text.contains("tofu console")
+    let asks =
+        text.contains("terraform") && text.contains("console") || text.contains("tofu console");
+    asks && !text.contains('\0')
 }
 
 fn read_whole(path: &Path) -> Option<String> {
