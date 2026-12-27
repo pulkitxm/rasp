@@ -268,7 +268,8 @@ fn a_config_named_in_the_options_file_replaces_the_config_of_the_folder() {
     let shown = String::from_utf8_lossy(&output.stderr);
     assert_eq!(read(&root, "lib/a.rb"), UGLY, "{shown}");
     assert_eq!(output.status.code(), Some(2), "{shown}");
-    assert!(shown.contains("which `rasp fmt` never does"), "{shown}");
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(said.contains("which `rasp fmt` never does"), "{said}");
     let output = trusted_fmt(&root, &rubocop);
     let shown = String::from_utf8_lossy(&output.stderr);
     assert_eq!(read(&root, "lib/a.rb"), NEAT, "{shown}");
