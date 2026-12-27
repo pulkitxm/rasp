@@ -1,3 +1,4 @@
+mod end_words;
 mod other;
 mod shader;
 
@@ -225,18 +226,21 @@ fn format_together(
     files: &[Source<'_>],
     options: &ShellFormat,
 ) -> Result<Option<Results<Formatted>>> {
+    let alone = |(path, text): Source<'_>| {
+        no_shell_script(text).map(LeftAlone::because).or_else(|| {
+            end_words::may_start_with_a_dash(text)
+                .then(|| format(path, text, options).map(Formatted::from))
+        })
+    };
     let scripts: Vec<Source<'_>> = files
         .iter()
         .copied()
-        .filter(|(_, text)| no_shell_script(text).is_none())
+        .filter(|(_, text)| {
+            no_shell_script(text).is_none() && !end_words::may_start_with_a_dash(text)
+        })
         .collect();
     if scripts.is_empty() {
-        return Ok(Some(
-            files
-                .iter()
-                .filter_map(|(_, text)| no_shell_script(text).map(LeftAlone::because))
-                .collect(),
-        ));
+        return Ok(files.iter().map(|file| alone(*file)).collect());
     }
     if scripts.iter().any(|(path, _)| path.to_str().is_none()) {
         return Ok(None);
@@ -311,12 +315,7 @@ fn format_together(
             });
     Ok(files
         .iter()
-        .map(|(_, text)| {
-            no_shell_script(text).map_or_else(
-                || formatted.next(),
-                |reason| Some(LeftAlone::because(reason)),
-            )
-        })
+        .map(|file| alone(*file).or_else(|| formatted.next()))
         .collect())
 }
 
@@ -388,9 +387,25 @@ fn shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> 
         args.push("--apply-ignore".to_owned());
     }
     args.push(format!("--filename={}", path.display()));
+    if !end_words::may_start_with_a_dash(text) {
+        return call_shfmt(path, text, &args);
+    }
+    let as_tree = [&args[..], &["--to-json".to_owned()]].concat();
+    let tree = call_shfmt(path, text, &as_tree);
+    match tree.and_then(|tree| end_words::mark(text, &tree)) {
+        Ok(None) => call_shfmt(path, text, &args),
+        Ok(Some(marked)) => marked.unmark(&call_shfmt(path, &marked.text, &args)?),
+        Err(error) => match call_shfmt(path, text, &args)? {
+            formatted if formatted.is_empty() => Ok(formatted),
+            _ => Err(error),
+        },
+    }
+}
+
+fn call_shfmt(path: &Path, text: &str, args: &[String]) -> Result<String> {
     let output = run_tool(
         &SHFMT,
-        &args,
+        args,
         Some(text),
         path.parent(),
         crate::child::Limits::per_file(1),

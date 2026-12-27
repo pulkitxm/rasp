@@ -770,3 +770,25 @@ fn a_constant_named_self_keeps_its_name() {
         assert!(written.contains(kept), "{kept}\n{written}");
     }
 }
+
+#[test]
+fn a_variable_behind_a_backslash_stays_in_its_string_too() {
+    let source = "<?php\n$é  =  1;\necho \"\\\"$é\\\"\";\n";
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a.php", source);
+    write(
+        dir.path(),
+        "b.php",
+        "<?php\n$é  =  1;\necho \"\\$é\", \"\\\\$é\";\n",
+    );
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("failed a.php"), "{shown}");
+    assert_eq!(read(dir.path(), "a.php"), source, "{shown}");
+    assert_eq!(
+        read(dir.path(), "b.php"),
+        "<?php\n\n$é = 1;\necho \"\\$é\", \"\\\\$é\";\n",
+        "{shown}"
+    );
+}

@@ -1207,6 +1207,53 @@ fn an_outer_exclude_applies_to_nested_packages() {
     }
 }
 
+#[test]
+fn an_outer_exclude_ends_at_a_package_with_its_own_packages_and_options() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let rules = "linter:\n  rules:\n    - unnecessary_new\n";
+    let excluding = format!("analyzer:\n  exclude:\n    - parts/**/*.dart\n    - gone/**\n{rules}");
+    for (folder, options, is_resolved) in [
+        ("", Some(excluding.as_str()), true),
+        ("parts/own", Some(rules), true),
+        ("parts/bare", None, true),
+        ("parts/unresolved", Some(rules), false),
+        ("gone/own", Some(rules), true),
+    ] {
+        let folder = root.join(folder);
+        let write = |name: &str, text: &str| {
+            let path = folder.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("pubspec.yaml", "name: a\nenvironment:\n  sdk: ^3.10.0\n");
+        write("lib/main.dart", "Object made() => new Object();\n");
+        if let Some(options) = options {
+            write("analysis_options.yaml", options);
+        }
+        if is_resolved {
+            write(
+                ".dart_tool/package_config.json",
+                r#"{"configVersion":2,"packages":[{"name":"a","rootUri":"../","packageUri":"lib/","languageVersion":"3.10"}]}"#,
+            );
+        }
+    }
+    let want = analyze_findings(&dart, &root);
+    assert!(
+        want.iter()
+            .map(|key| key.0.as_str())
+            .eq(["lib/main.dart", "parts/own/lib/main.dart"]),
+        "{want:?}"
+    );
+    assert_eq!(rasp_findings(&root, Some(&dart)), want);
+    assert_eq!(rasp_findings(&root, None), want);
+    drop(rasp(&root, Some(&dart), &["lint", "--fix", "."]));
+    assert_eq!(rasp_findings(&root, None), BTreeSet::new());
+}
+
 #[cfg(unix)]
 #[test]
 fn packages_that_share_analyzer_plugins_have_a_run_of_their_own() {
@@ -1362,6 +1409,28 @@ fn lint_fix_leaves_the_pubspec_alone() {
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
     assert_eq!(read("pubspec.yaml"), PUBSPEC);
     assert!(!read("lib/main.dart").contains("new "));
+}
+
+#[test]
+fn lint_fix_reaches_files_outside_a_package() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let untidy = "Object made() => new Object();\n";
+    let (_dir, root) = demo(&[
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - unnecessary_new\n",
+        ),
+        ("tips/map + set/main.dart", untidy),
+        ("app/pubspec.yaml", PUBSPEC),
+        ("app/lib/main.dart", untidy),
+    ]);
+    let output = rasp(&root, Some(&dart), &["lint", "--fix", "."]);
+    for rel in ["tips/map + set/main.dart", "app/lib/main.dart"] {
+        let text = std::fs::read_to_string(root.join(rel)).unwrap();
+        assert_eq!(text, "Object made() => Object();\n", "{output:?}");
+    }
 }
 
 #[test]
@@ -1682,6 +1751,83 @@ fn rules_of_a_package_that_is_not_installed_give_a_warning_and_no_error() {
         let output = rasp(&root, Some(&dart), &["lint", "--no-cache", "."]);
         assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
         std::fs::write(root.join("rasp.toml"), "").unwrap();
+    }
+}
+
+#[test]
+fn lint_fix_keeps_the_fixes_in_files_that_import_a_file_it_takes_back() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let common = "export 'package:old/old.dart';\n";
+    let (_dir, root) = demo(&[
+        ("old/pubspec.yaml", PUBSPEC),
+        (
+            "old/lib/old.dart",
+            "@Deprecated('Use fresh')\nlibrary;\n\nclass Made {}\n",
+        ),
+        (
+            "old/lib/fix_data.yaml",
+            "version: 1\ntransforms:\n  - title: 'Move'\n    date: 2026-01-01\n    library: 'package:old/old.dart'\n    changes:\n      - kind: 'replacedBy'\n        newLibrary: 'package:fresh/fresh.dart'\n",
+        ),
+        ("app/pubspec.yaml", PUBSPEC),
+        (
+            "app/analysis_options.yaml",
+            "linter:\n  rules:\n    - unnecessary_new\n",
+        ),
+        (
+            "app/.dart_tool/package_config.json",
+            r#"{"configVersion":2,"packages":[{"name":"old","rootUri":"../../old","packageUri":"lib/","languageVersion":"3.10"}]}"#,
+        ),
+        ("app/lib/common.dart", common),
+        (
+            "app/lib/user.dart",
+            "import 'common.dart';\n\nMade made() => new Made();\n",
+        ),
+    ]);
+    let output = rasp(&root, Some(&dart), &["lint", "--fix", "app"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    let text = |name: &str| std::fs::read_to_string(root.join("app/lib").join(name)).unwrap();
+    assert_eq!(text("common.dart"), common, "{said}");
+    assert_eq!(
+        text("user.dart"),
+        "import 'common.dart';\n\nMade made() => Made();\n",
+        "{said}"
+    );
+    assert!(said.contains("app/lib/common.dart was not fixed"), "{said}");
+    assert!(!said.contains("app/lib/user.dart"), "{said}");
+}
+
+#[test]
+fn rules_that_every_package_finds_give_no_warning_above_the_packages() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = demo(&[
+        (
+            "analysis_options.yaml",
+            "include: package:house/rules.yaml\n",
+        ),
+        (
+            "house/lib/rules.yaml",
+            "linter:\n  rules:\n    - avoid_print\n",
+        ),
+        ("one/pubspec.yaml", PUBSPEC),
+        ("one/lib/a.dart", "void main() => print(1);\n"),
+        ("two/pubspec.yaml", PUBSPEC),
+        ("two/lib/b.dart", "void main() => print(1);\n"),
+    ]);
+    let config = r#"{"configVersion":2,"packages":[{"name":"house","rootUri":"../../house","packageUri":"lib/","languageVersion":"3.0"}]}"#;
+    for (package, is_whole) in [("one", false), ("two", true)] {
+        let tool = root.join(package).join(".dart_tool");
+        std::fs::create_dir_all(&tool).unwrap();
+        std::fs::write(tool.join("package_config.json"), config).unwrap();
+        let output = rasp(&root, Some(&dart), &["lint", "--no-cache", "."]);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stdout.contains("two/lib/b.dart"), is_whole, "{stdout}");
+        assert!(stdout.contains("one/lib/a.dart"), "{stdout}");
+        assert_eq!(!stderr.contains("not installed"), is_whole, "{stderr}");
     }
 }
 

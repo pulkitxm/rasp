@@ -377,7 +377,7 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
     Ok(Some(within_reach(files)))
 }
 
-fn failed_at(error: &ignore::Error) -> Option<&Path> {
+pub(crate) fn failed_at(error: &ignore::Error) -> Option<&Path> {
     match error {
         ignore::Error::WithPath { path, .. } => Some(path),
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {

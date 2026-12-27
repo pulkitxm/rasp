@@ -4,6 +4,7 @@ mod locate;
 pub(crate) mod zod;
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, LazyLock};
@@ -22,7 +23,7 @@ use self::document::{DocumentJson, DocumentNode};
 use self::fetch::{Fetcher, file_uri, is_remote};
 use self::zod::Field;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::Outcome;
+use crate::engine::{Outcome, ToolFailure};
 use crate::output::Format;
 
 pub(crate) const SCHEMASTORE_CATALOG: &str = "https://www.schemastore.org/api/json/catalog.json";
@@ -549,7 +550,12 @@ impl Loader {
     }
 }
 
-fn candidates(root: &Path, paths: &[PathBuf], include_unknown: &GlobSet) -> Vec<PathBuf> {
+fn candidates(
+    root: &Path,
+    paths: &[PathBuf],
+    include_unknown: &GlobSet,
+    exclude: &GlobSet,
+) -> Vec<PathBuf> {
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
@@ -570,8 +576,19 @@ fn candidates(root: &Path, paths: &[PathBuf], include_unknown: &GlobSet) -> Vec<
                     && (name == ".git" || name == ".rasp" || name == "node_modules"))
             })
             .build()
-            .filter_map(Result::ok)
         {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    let place = crate::workspaces::failed_at(&error);
+                    if !place
+                        .is_some_and(|place| exclude.is_match(crate::engine::relative(root, place)))
+                    {
+                        crate::skipped::walk_error(&error);
+                    }
+                    continue;
+                }
+            };
             if entry.file_type().is_none_or(|t| t.is_dir()) {
                 continue;
             }
@@ -700,7 +717,7 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let files = if args.staged {
         staged(&root, &cwd, &include_unknown)?
     } else {
-        candidates(&root, &paths, &include_unknown)
+        candidates(&root, &paths, &include_unknown, &matchers.exclude)
     };
     let discover = config.discover.unwrap_or(true);
     let forced = args.schema.as_ref().map(|s| resolve_reference(s, &cwd));
@@ -746,11 +763,20 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let outcome = Outcome {
         diagnostics,
         files_checked,
+        failed: failures()?,
         duration: started.elapsed(),
-        failed: crate::crash::failures().collect(),
         ..Outcome::default()
     };
     crate::env::finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
+}
+
+fn failures() -> Result<Vec<ToolFailure>> {
+    let mut failed = crate::skipped::failures("schema");
+    for failure in &failed {
+        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+    }
+    failed.extend(crate::crash::failures());
+    Ok(failed)
 }
 
 #[expect(

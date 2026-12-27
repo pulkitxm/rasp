@@ -4,7 +4,9 @@ use anyhow::{Context as _, Result};
 use serde_json::Value as Json;
 
 use super::config::HookCommand;
-use super::migrate::{Mapped, Migration, Source, map_tool, package_json, read};
+use super::migrate::{
+    Mapped, Migration, Source, map_tool, note_dropped, package_json, plain_globs, read,
+};
 
 const MANIFESTS: &[&str] = &["package.json", "package.yaml", "package.yml"];
 
@@ -41,8 +43,6 @@ const NOT_NEEDED: &[&str] = &[
     "--verbose",
 ];
 
-const EXTGLOB: [&str; 5] = ["!(", "+(", "@(", "?(", "*("];
-
 const KEY: &str = "lint-staged";
 
 struct Found {
@@ -60,9 +60,10 @@ struct Call {
 pub(super) fn import_without_a_call(top: &Path, migration: &mut Migration) -> Result<()> {
     let mut found = Migration::default();
     if find(top, None, &mut found)?.is_some() || !found.notes.is_empty() {
-        return import(top, migration, "pre-commit", "", None);
+        _ = import(top, migration, "pre-commit", "")?;
+        return Ok(());
     }
-    name_nested(top, migration);
+    _ = names_nested(top, migration);
     Ok(())
 }
 
@@ -71,64 +72,30 @@ pub(super) fn call(
     migration: &mut Migration,
     hook: &str,
     line: &str,
-    folder: Option<&str>,
-) -> Result<()> {
-    let operators = line.match_indices([';', '|', '&']);
-    let end = operators
-        .map(|(at, _)| at)
-        .find(|at| !line.get(..*at).unwrap_or_default().ends_with('>'))
-        .unwrap_or(line.len());
-    let (line, rest) = line.split_at(end);
-    let args = match map_tool(line, "") {
-        Mapped::LintStaged(args) => args,
-        _ => String::new(),
-    };
-    let is_elsewhere = folder.is_some_and(|folder| !matches!(folder, "." | "./"));
-    let script = script_of(top, line)?.filter(|_| !is_elsewhere);
-    if let Some(script) = script {
-        let own = match map_tool(&script, "") {
-            Mapped::LintStaged(own) if !script.contains(OPERATORS) && !runs_a_script(&script) => {
-                Some(own)
-            }
-            _ => None,
+    args: &str,
+) -> Result<bool> {
+    migration.calls_lint_staged = true;
+    let args = if let Some(script) = script_of(top, line)? {
+        let Mapped::LintStaged(own) = map_tool(&script, "") else {
+            return Ok(false);
         };
-        if let Some(own) = own {
-            let args = args.split_whitespace();
-            let args: Vec<_> = args.filter(|arg| !OF_NPM.contains(arg)).collect();
-            import(
-                top,
-                migration,
-                hook,
-                &format!("{own} {}", args.join(" ")),
-                folder,
-            )?;
-        } else {
-            migration.command(
-                hook,
-                HookCommand {
-                    run: line.trim().to_owned(),
-                    ..HookCommand::default()
-                },
-            );
+        if script.contains(OPERATORS) || runs_a_script(&script) {
+            return Ok(false);
         }
+        let args = args.split_whitespace();
+        let args: Vec<_> = args.filter(|arg| !OF_NPM.contains(arg)).collect();
+        format!("{own} {}", args.join(" "))
     } else {
-        import(top, migration, hook, &args, folder)?;
+        args.to_owned()
+    };
+    let is_imported = import(top, migration, hook, &args)?;
+    if !is_imported {
+        migration.note(
+            "rasp cannot do all that lint-staged does here, so the hook still runs lint-staged"
+                .to_owned(),
+        );
     }
-    let mut rest = rest.trim();
-    if rest.starts_with("|| exit") && !rest.starts_with("|| exit 0") {
-        rest = rest.find(';').map_or("", |at| rest.split_at(at).1);
-    }
-    if let Some(next) = rest.strip_prefix(';').map(str::trim) {
-        if !next.is_empty() {
-            super::migrate::shell_line(top, migration, hook, next)?;
-        }
-    } else if !rest.is_empty() {
-        migration.note(format!(
-            "`{rest}` after lint-staged in the {hook} hook was not imported; port it by hand"
-        ));
-        migration.keep_hook(top, hook);
-    }
-    Ok(())
+    Ok(is_imported)
 }
 
 const OPERATORS: [char; 9] = ['&', '|', ';', '"', '\'', '$', '`', '(', '\n'];
@@ -176,79 +143,86 @@ pub(super) fn still_calls(top: &Path, run: &str) -> Result<bool> {
         .any(|part| part.contains("lint-staged") || of_a_script(part)))
 }
 
-fn import(
-    top: &Path,
-    migration: &mut Migration,
-    hook: &str,
-    args: &str,
-    folder: Option<&str>,
-) -> Result<()> {
-    migration.calls_lint_staged = true;
-    let call = read_flags(args, migration);
-    let folder = folder.or(call.folder.as_deref());
+fn import(top: &Path, migration: &mut Migration, hook: &str, args: &str) -> Result<bool> {
+    let mut flags = Migration::default();
+    let call = read_flags(args, &mut flags);
+    let folder = call.folder.as_deref();
     if let Some(folder) = folder.filter(|folder| !matches!(*folder, "." | "./")) {
         migration.note(format!(
             "lint-staged runs in {folder}, whose tasks rasp did not import; port them by hand"
         ));
-        migration.keep_hook(top, hook);
-        return Ok(());
+        return Ok(false);
     }
     let found = find(top, call.config.as_deref(), migration)?;
-    if call.config.is_none() {
-        name_nested(top, migration);
-    }
-    let Some(found) = found else {
-        return Ok(());
+    let is_nested = call.config.is_none() && names_nested(top, migration);
+    let Some(found) = found.filter(|_| !is_nested) else {
+        return Ok(false);
     };
     let Some(map) = found.tasks.as_object() else {
         migration.note("the lint-staged config is not an object of glob to commands".to_owned());
-        return Ok(());
+        return Ok(false);
     };
+    let mut commands = Vec::new();
     let mut is_complete = true;
-    for (glob, tasks) in map {
+    for (pattern, tasks) in map {
+        let globs = plain_globs(pattern);
+        if globs.is_none() {
+            is_complete = false;
+            migration.note(format!(
+                "lint-staged glob `{pattern}` is one that rasp cannot express; port its tasks by hand"
+            ));
+        }
         let tasks = match tasks {
             Json::Array(items) => items.iter().collect(),
             task => vec![task],
         };
-        if EXTGLOB.iter().any(|open| glob.contains(open)) {
-            migration.note(format!(
-                "lint-staged glob `{glob}` uses extglob syntax, which rasp globs do not support"
-            ));
-        }
         for task in tasks {
-            let Some(task) = task.as_str() else {
+            if let Some(task) = task.as_str() {
+                commands.push((globs.clone().unwrap_or_default(), task));
+            } else {
                 is_complete = false;
                 migration.note(format!(
-                    "a lint-staged task for `{glob}` is not a command string; port it by hand"
+                    "a lint-staged task for `{pattern}` is not a command string; port it by hand"
                 ));
-                continue;
-            };
-            let run = match map_tool(task, "{staged_files}") {
-                Mapped::Command(run) => run,
-                _ => format!("{task} {{staged_files}}"),
-            };
-            migration.command(
-                hook,
-                HookCommand {
-                    run,
-                    glob: vec![glob.clone()],
-                    ..HookCommand::default()
-                },
-            );
+            }
         }
     }
+    if !is_complete {
+        return Ok(false);
+    }
+    for (glob, task) in commands {
+        let run = match map_tool(task, "{staged_files}") {
+            Mapped::Command(run) => {
+                note_dropped(migration, task);
+                run
+            }
+            _ => format!("{task} {{staged_files}}"),
+        };
+        migration.command(
+            hook,
+            HookCommand {
+                run,
+                glob,
+                ..HookCommand::default()
+            },
+        );
+    }
+    flags
+        .notes
+        .into_iter()
+        .for_each(|note| migration.note(note));
     migration.hook(hook).stage_fixed = Some(true);
     if !migration.imported.iter().any(|name| name == KEY) {
         migration.imported.push(KEY.to_owned());
     }
-    match found.source.filter(|_| is_complete) {
+    match found.source {
         Some(source) => migration.lint_staged.push(source),
         None => migration.note(format!(
             "the lint-staged tasks in {} are kept; remove them by hand after the migration",
             found.name
         )),
     }
-    Ok(())
+    Ok(true)
 }
 
 fn read_flags(args: &str, migration: &mut Migration) -> Call {
@@ -340,7 +314,6 @@ fn find(top: &Path, config: Option<&str>, migration: &mut Migration) -> Result<O
         }
         if is_script(&path) {
             migration.note(cannot_be_read(name));
-            migration.kept.push(path);
             return Ok(None);
         }
         if is_manifest(&path) {
@@ -385,7 +358,7 @@ fn find(top: &Path, config: Option<&str>, migration: &mut Migration) -> Result<O
     Ok(None)
 }
 
-fn name_nested(top: &Path, migration: &mut Migration) {
+fn names_nested(top: &Path, migration: &mut Migration) -> bool {
     let is_config = |path: &PathBuf| {
         let name = path.file_name().and_then(|name| name.to_str());
         let Some(name) = name.filter(|_| path.parent() != Some(top)) else {
@@ -403,9 +376,11 @@ fn name_nested(top: &Path, migration: &mut Migration) {
         .map(|path| crate::engine::relative(top, &path))
         .collect();
     nested.sort_unstable();
+    let is_nested = !nested.is_empty();
     for name in nested {
         migration.note(format!(
             "{name} sets lint-staged tasks for one folder, which rasp did not import; port them by hand"
         ));
     }
+    is_nested
 }

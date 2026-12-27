@@ -22,6 +22,7 @@ pub(crate) struct Excluded {
 }
 
 pub(crate) fn excluded(
+    homes: &config::Tree,
     root: &Path,
     config: &Config,
     targets: &[PathBuf],
@@ -35,7 +36,14 @@ pub(crate) fn excluded(
     let layout = Layout::of(root);
     let is_whole = targets.is_empty() || targets.iter().any(|target| target == root);
     let whole = is_whole.then_some(&layout);
-    let (mut excluded, kept) = listed(root, config, targets, only_files, nested_configs, whole)?;
+    let (mut excluded, kept) = listed(
+        homes,
+        root,
+        config,
+        (targets, only_files),
+        nested_configs,
+        whole,
+    )?;
     if !config.files.vendored && (targets.is_empty() || !only_files) {
         excluded.globs.extend(vendored(root, targets, &kept));
     }
@@ -140,10 +148,10 @@ fn vendored(root: &Path, targets: &[PathBuf], kept: &[WalkEntry]) -> Vec<String>
 }
 
 fn listed(
+    homes: &config::Tree,
     root: &Path,
     config: &Config,
-    targets: &[PathBuf],
-    only_files: bool,
+    (targets, only_files): (&[PathBuf], bool),
     nested_configs: bool,
     whole: Option<&Layout<'_>>,
 ) -> Result<(Excluded, Vec<WalkEntry>)> {
@@ -194,15 +202,18 @@ fn listed(
     };
     let tree = if raspignore { &all } else { &kept };
     let base = globset::escape(&dunce::simplified(root).to_string_lossy());
+    let apart = roots_of_their_own(homes, root, &kept);
     for pattern in &config.files.exclude {
         let globs = config::exclude_globs(pattern);
-        if !config::has_anchored_star(pattern) && passable(&globs, root, tree)? {
+        if apart.is_empty() && !config::has_anchored_star(pattern) && passable(&globs, root, tree)?
+        {
             out.extend(globs.iter().map(|glob| format!("{base}/{glob}")));
         } else {
             let matcher = config::globset(std::slice::from_ref(pattern))?;
             out.extend(
                 tree.iter()
                     .filter(|entry| !entry.is_dir && relevant(&entry.path))
+                    .filter(|entry| !apart.iter().any(|dir| entry.path.starts_with(dir)))
                     .filter(|entry| matcher.is_match(engine::relative(root, &entry.path)))
                     .map(|entry| literal(&entry.path)),
             );
@@ -218,6 +229,24 @@ fn listed(
         walked: None,
     };
     Ok((excluded, kept))
+}
+
+fn roots_of_their_own<'a>(
+    homes: &config::Tree,
+    root: &Path,
+    kept: &'a [WalkEntry],
+) -> Vec<&'a Path> {
+    kept.iter()
+        .filter(|entry| {
+            !entry.is_dir
+                && entry
+                    .path
+                    .file_name()
+                    .is_some_and(|name| config::FILE_NAMES.iter().any(|own| name == *own))
+        })
+        .filter_map(|entry| entry.path.parent())
+        .filter(|dir| *dir != root && homes.home(dir).is_ok_and(|home| home.base == *dir))
+        .collect()
 }
 
 #[derive(Debug, Clone)]
@@ -439,7 +468,9 @@ mod tests {
         }
         let mut config = Config::default();
         config.files.exclude = vec!["b.py".to_owned()];
+        let homes = Tree::single(&root, config.clone()).unwrap();
         let whole = excluded(
+            &homes,
             &root,
             &config,
             std::slice::from_ref(&root),
@@ -448,6 +479,7 @@ mod tests {
         )
         .unwrap();
         let part = excluded(
+            &homes,
             &root,
             &config,
             &[root.join("sub")],
@@ -489,7 +521,9 @@ mod tests {
         std::fs::write(root.join("sub/rasp.toml"), nested).unwrap();
         let mut config = Config::default();
         config.files.exclude = vec!["gone.py".to_owned()];
+        let homes = Tree::new(&root, None).unwrap();
         let whole = excluded(
+            &homes,
             &root,
             &config,
             std::slice::from_ref(&root),
@@ -497,10 +531,9 @@ mod tests {
             &Surveys::default(),
         )
         .unwrap();
-        let tree = Tree::new(&root, None).unwrap();
         let request = Request {
             root: &root,
-            tree: &tree,
+            tree: &homes,
             paths: Vec::new(),
             only: None,
             fix: false,

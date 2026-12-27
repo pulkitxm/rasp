@@ -488,6 +488,14 @@ impl Plan {
         self.for_file(path).level(rule)
     }
 
+    fn measures_every_file(&self) -> bool {
+        self.rule_filter.iter().any(|rule| rule == "max-file-size")
+    }
+
+    fn only_measures(&self) -> bool {
+        self.measures_every_file() && self.rule_filter.len() == 1
+    }
+
     fn for_file(&self, path: &str) -> FilePlan<'_> {
         let overrides: Vec<_> = self
             .overrides
@@ -816,7 +824,7 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
 pub(crate) use entered::{entered, note_entered};
 pub(crate) use path_order::{is_plain, sort as sort_by_path};
 pub(crate) use tracked::index_asked_for;
-pub(crate) use walk::{VIRTUALENV, is_virtualenv};
+pub(crate) use walk::{RASPIGNORE, VIRTUALENV, is_virtualenv};
 
 pub(crate) fn asks_git(folder: &Path) -> bool {
     folder
@@ -1687,7 +1695,7 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
 
 enum Contents {
     Text(String),
-    Damaged(String),
+    Damaged(String, Option<usize>),
     Binary,
 }
 
@@ -1695,7 +1703,7 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
     if memchr::memchr(0, probe).is_some() {
         let wide = utf16(&bytes).filter(|text| !text.contains('\0'));
-        return wide.map_or(Contents::Binary, Contents::Damaged);
+        return wide.map_or(Contents::Binary, |text| Contents::Damaged(text, None));
     }
     if is_pdf(&bytes) && Lang::detect(rel) == Lang::Text {
         return Contents::Binary;
@@ -1703,6 +1711,7 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
     match String::from_utf8(bytes) {
         Ok(text) => Contents::Text(text),
         Err(error) => {
+            let valid = error.utf8_error().valid_up_to();
             let bytes = error.into_bytes();
             let is_binary = if Lang::detect(rel) == Lang::Text {
                 looks_like_data(&bytes) && !is_named_as_text(rel)
@@ -1717,7 +1726,7 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
                 text.push_str(chunk.valid());
                 text.extend(std::iter::repeat_n('?', chunk.invalid().len()));
             }
-            Contents::Damaged(text)
+            Contents::Damaged(text, Some(valid))
         }
     }
 }
@@ -2087,7 +2096,8 @@ fn cached_check(
     plan: &Plan,
     fix: bool,
 ) -> Checked {
-    if let Some(reason) = name_skip(rel) {
+    let skipped = name_skip(rel);
+    if let Some(reason) = skipped.filter(|_| !plan.measures_every_file()) {
         return Checked::Skipped(reason);
     }
     let Some(_working) = rasp_crash::working(ENGINE, path) else {
@@ -2104,7 +2114,19 @@ fn cached_check(
     let file = plan.for_file(rel);
     let mut analyzed = None;
     let len = rasp_write::held(path).map_or(state.len, |held| held.len() as u64);
-    let oversized = file.oversized(rel, len);
+    let oversized = file
+        .oversized(rel, len)
+        .filter(|_| !plan.measures_every_file() || !crate::hooks::git::is_in_lfs(path));
+    if plan.only_measures() || (skipped.is_some() && oversized.is_some()) {
+        return Checked::File(FileResult {
+            diagnostics: oversized.into_iter().collect(),
+            fixes: 0,
+            failure: None,
+        });
+    }
+    if let Some(reason) = skipped {
+        return Checked::Skipped(reason);
+    }
     if len > crate::skipped::MAX_BYTES.max(file.options.max_bytes) {
         return oversized.map_or(Checked::Skipped("over the size limit"), |found| {
             Checked::File(FileResult {
@@ -2117,7 +2139,7 @@ fn cached_check(
     let read = results.get_or_compute_known(path, slot, &state, |bytes| {
         let text = match contents(rel, bytes?) {
             Contents::Text(text) => text,
-            Contents::Damaged(text) => return Some(Ok(file.report(rel, &text))),
+            Contents::Damaged(text, at) => return Some(Ok(file.report(rel, &text, at))),
             Contents::Binary => return Some(Err(())),
         };
         let found = file.analyze(rel, &text);
@@ -2202,8 +2224,17 @@ impl FilePlan<'_> {
         })
     }
 
-    fn report(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
+    fn report(&self, rel: &str, text: &str, first_other_byte: Option<usize>) -> Vec<Diagnostic> {
         let mut found = self.analyze(rel, text);
+        if let Some(at) = first_other_byte
+            && let Some((rule, format)) = rules::syntax_rule(rel)
+            && self.level(rule) != Severity::Off
+            && found.iter().all(|(known, _, _)| known != rule)
+        {
+            let message = format!("invalid {format}: a byte that is not UTF-8");
+            let finding = Finding::new(at, at, message);
+            found.push((rule.to_owned(), self.level(rule), finding));
+        }
         for (rule, _, finding) in &mut found {
             finding.lose_fix(crate::keep::Keep::Foreign.note());
             if matches!(rule.as_str(), "json-syntax" | "toml-syntax") {
@@ -2556,7 +2587,7 @@ pub(crate) fn preview_fix(
     };
     let text = match contents(rel, bytes) {
         Contents::Text(text) => text,
-        Contents::Damaged(text) => {
+        Contents::Damaged(text, _) => {
             let found = file.analyze(rel, &text);
             if found.iter().any(|(_, _, finding)| finding.fix.is_some()) {
                 crate::keep::note_left(path, crate::keep::Keep::Foreign);

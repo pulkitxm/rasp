@@ -310,11 +310,11 @@ fn a_syntax_error_does_not_hide_that_the_other_packages_were_not_vetted() {
         "echo 'b/b.go:3:2: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
     );
     let env = [("RASP_GO", go.as_path())];
-    for (level, found) in [("error", 1), ("off", 0)] {
+    for level in ["error", "off"] {
         let rules = format!("[rules]\n\"govet/compile\" = \"{level}\"\n");
         std::fs::write(root.join("rasp.toml"), rules).unwrap();
         let (code, stdout, stderr) = lint(&root, &["--output-format", "json", "."], &env);
-        assert_eq!(code, Some(i32::from(found == 1)), "{stdout}{stderr}");
+        assert_eq!(code, Some(1), "{stdout}{stderr}");
         let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
         let paths: Vec<_> = report["diagnostics"]
             .as_array()
@@ -322,7 +322,7 @@ fn a_syntax_error_does_not_hide_that_the_other_packages_were_not_vetted() {
             .iter()
             .map(|item| item["path"].as_str().unwrap())
             .collect();
-        assert_eq!(paths, vec!["a/a.go"; found], "{report}");
+        assert_eq!(paths, ["a/a.go"], "{report}");
         let skipped = report["skipped"].as_array().unwrap();
         let is_named = |path: &str| {
             skipped.iter().any(|file| {

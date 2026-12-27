@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "../../tests/support/signals.rs"]
+mod signals;
+
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -90,6 +94,7 @@ fn a_group_is_killed_again_only_until_rasp_lets_go_of_its_number() {
 #[cfg(unix)]
 #[test]
 fn a_tree_ends_as_soon_as_its_last_process_does() {
+    signals::are_heard();
     let mut tree = Command::new("sh");
     let mut tree = ProcessTree::spawn(tree.args(["-c", "sleep 60 & exit 3"])).unwrap();
     wait_for_the_end(&mut tree);

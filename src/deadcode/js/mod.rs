@@ -15,6 +15,7 @@ mod exports;
 pub(crate) mod fix;
 mod html;
 mod named;
+pub(crate) mod named_files;
 mod pages;
 mod parse;
 pub(crate) mod plugins;
@@ -2373,7 +2374,12 @@ fn is_tsconfig(name: &str) -> bool {
 fn tsconfig_refs(dir: &Path, tsconfigs: &[PathBuf]) -> Vec<String> {
     let mut out = Vec::new();
     for path in tsconfigs {
-        if path.parent() == Some(dir)
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let is_template = name
+            .split(['.', '-', '_'])
+            .any(|word| ["template", "sample", "example"].contains(&word));
+        if !is_template
+            && path.parent() == Some(dir)
             && let Some(text) = crate::skipped::text(path)
         {
             drop(tsconfig::parsed(path, &text));

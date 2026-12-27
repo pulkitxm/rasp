@@ -193,3 +193,52 @@ fn every_key_refuses_a_value_of_another_type_and_every_table_an_unknown_key() {
     let accepted = accepted(&configs);
     assert!(accepted.is_empty(), "{}", accepted.join("\n"));
 }
+
+#[test]
+fn a_value_that_may_have_two_shapes_is_refused_with_both() {
+    for (config, place, said) in [
+        (
+            "[rules]\ntrailing-whitespace = \"loud\"",
+            "[rules.trailing-whitespace]",
+            "expected `off`, `warn` or `error`",
+        ),
+        (
+            "[[overrides]]\nfiles = [\"a\"]\nrules = { trailing-whitespace = 3 }",
+            "[overrides.rules.trailing-whitespace]",
+            "expected `off`, `warn` or `error`",
+        ),
+        (
+            "[tasks.a]\nrun = \"x\"\nworkspaces = 1",
+            "[tasks.a.workspaces]",
+            "a list of package names",
+        ),
+        (
+            "[tasks.a]\nrun = \"x\"\ninputs = [1]",
+            "[tasks.a.inputs]",
+            "expected a string",
+        ),
+        (
+            "[doctor]\npacks = [1]",
+            "[doctor.packs]",
+            "the name of a pack",
+        ),
+        (
+            "[doctor.rules]\nno-debugger = [\"warn\"]",
+            "[doctor.rules.no-debugger]",
+            "expected one of the names",
+        ),
+        (
+            "[hooks.commit-msg]\nconventional = 1",
+            "[hooks.commit-msg.conventional]",
+            "a table with the rules",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+        let (code, text) = rasp(dir.path(), &["check"]);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains(place) && text.contains(said), "{text}");
+        assert!(!text.contains("untagged"), "{text}");
+        assert!(!text.contains("unit variant"), "{text}");
+    }
+}

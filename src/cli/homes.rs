@@ -355,7 +355,7 @@ fn typed_folders(
                 if force {
                     force_excludes(&mut args);
                 }
-                args.push(folder.as_os_str().to_owned());
+                args.push(dunce::simplified(folder).as_os_str().to_owned());
                 python::resolved(mode, &parse_for(mode, &args, &overrides, &run.home)?)
             };
             if !run.files.iter().any(|file| below(folder, file)) || !resolve(true)?.is_empty() {

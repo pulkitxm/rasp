@@ -166,7 +166,10 @@ impl Rule for PreferQuerySelector {
                             // (`.foo.bar`), not a descendant selector (`.foo .bar`).
                             format!(
                                 ".{}",
-                                literal_value.split_whitespace().collect::<Vec<_>>().join(".")
+                                literal_value
+                                    .split_ascii_whitespace()
+                                    .collect::<Vec<_>>()
+                                    .join(".")
                             )
                         }
                         "getElementsByName" => {
@@ -200,7 +203,9 @@ fn makes_the_same_selector(property_name: &str, value: &str) -> bool {
             let mut names = value.split_ascii_whitespace().peekable();
             names.peek().is_some() && names.all(is_name)
         }
-        "getElementsByName" => !value.contains(['"', '\'', '\\', '\n']),
+        "getElementsByName" => {
+            !value.contains(['"', '\'', '\\', '\n', '`']) && !value.contains("${")
+        }
         "getElementsByTagName" => value == "*" || is_name(value),
         _ => is_name(value),
     }
@@ -399,6 +404,8 @@ fn test() {
         (r#"document.getElementsByName("foo");"#, r#"document.querySelectorAll("[name='foo']");"#),
         ("document.getElementsByName('foo');", r#"document.querySelectorAll('[name="foo"]');"#),
         ("document.getElementsByName(`foo`);", "document.querySelectorAll(`[name='foo']`);"),
+        ("document.getElementsByName(`a\\${b}`);", "document.getElementsByName(`a\\${b}`);"),
+        ("document.getElementsByClassName('a\u{a0}b');", "document.querySelectorAll('.a\u{a0}b');"),
         ("document.getElementsByName(null);", "document.querySelectorAll(null);"),
         (r#"document.getElementsByName("");"#, r#"document.querySelectorAll("[name='']");"#),
         (
