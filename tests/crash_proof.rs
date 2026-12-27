@@ -1047,12 +1047,14 @@ fn a_crash_in_any_tool_does_not_end_the_mcp_server() {
     ]);
     let none = serde_json::json!({});
     let site = serde_json::json!({ "target": "dist", "static_only": true });
+    let apply = serde_json::json!({ "translations": { "fr": { "a": "c" } }, "dry_run": true });
     for (tool, arguments, crashes, file) in [
         ("fix", &none, "check=b.sh", "b.sh"),
         ("deadcode", &none, "deadcode=b.js", "b.js"),
         ("audit", &site, "the site audit=index.html", "index.html"),
         ("i18n_check", &none, "the i18n check=fr.json", "fr.json"),
         ("i18n_missing", &none, "the i18n check=fr.json", "fr.json"),
+        ("i18n_apply", &apply, "the i18n check=fr.json", "fr.json"),
     ] {
         let result = call_through_mcp(&project, crashes, tool, arguments);
         assert_eq!(result["isError"], true, "{tool}: {result}");

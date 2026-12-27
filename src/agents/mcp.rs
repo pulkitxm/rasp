@@ -357,10 +357,8 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
     if matches!(name, "fix" | "i18n_check" | "i18n_missing" | "i18n_apply")
         && std::env::var_os(commands::ALONE).is_none()
     {
-        let writes = match name {
-            "fix" => !bool_arg(&args, "dry_run").unwrap_or_default(),
-            name => name == "i18n_apply",
-        };
+        let writes =
+            matches!(name, "fix" | "i18n_apply") && !bool_arg(&args, "dry_run").unwrap_or_default();
         return Ok(commands::apart("tools/call", params, writes, cancelled)
             .unwrap_or_else(|ToolError(message)| failed(&message)));
     }
