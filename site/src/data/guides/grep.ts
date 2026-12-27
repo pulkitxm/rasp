@@ -3,7 +3,7 @@ import { version } from "../site";
 
 const guide: CommandGuide = {
   group: "Search and count",
-  lead: "`rasp grep` searches file contents with a regular expression. It is ripgrep 16 compiled into rasp, with ripgrep's own engine and flag parser, so every `rg` flag works and the output is the same. The only differences are that `.raspignore` files are honored, so a search skips what the rest of rasp skips, and that paths print with `/` on Windows too, as in every rasp command; `--path-separator` still overrides it.",
+  lead: "`rasp grep` searches file contents with a regular expression. It is ripgrep 16 compiled into rasp, with ripgrep's own engine and flag parser, so every `rg` flag works and the output is the same. The only differences are that `.raspignore` files are honored, that a terminal gets a last line with the totals, and that paths print with `/` on Windows too, as in every rasp command; `--path-separator` still overrides it.",
   sections: [
     {
       title: "How it works",
@@ -79,7 +79,7 @@ const guide: CommandGuide = {
             {
               flag: "PATH...",
               text: "Files or directories to search.",
-              default: "the current directory",
+              default: "the current directory, or stdin when text is piped in",
             },
             {
               flag: "-g, --glob=GLOB",
@@ -205,7 +205,7 @@ const guide: CommandGuide = {
         {
           list: [
             "Put default flags in a file, one per line, and point `RIPGREP_CONFIG_PATH` at it. An existing ripgrep config works unchanged.",
-            "Add paths to `.raspignore` to hide them from `rasp grep` and from the rest of rasp. Use `.rgignore` for paths only searches should skip.",
+            "Add paths to `.raspignore` to hide them from `rasp grep` and from the other commands that [read it](/docs/raspignore/). Use `.rgignore` for paths only searches should skip.",
           ],
         },
         { code: "--smart-case\n--glob=!*.min.js\n--max-columns=200" },
@@ -303,7 +303,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp grep` replaces `rg`. It runs ripgrep 16.0.0's search engine and flag parser, and CI runs a parity suite that executes the real ripgrep 16.0.0 release on the same fixtures and compares the output byte for byte. The fixtures cover ignore files at every level, hidden and binary files, Unicode, CRLF and NUL data, multiline, context, replacement, sorting, JSON output and file size filters.",
-        "The single intended difference is `.raspignore`. Where ripgrep reads `.rgignore`, `rasp grep` reads both `.rgignore` and `.raspignore`. If you need ripgrep's exact file set, pass `--no-ignore-dot` and add your own ignore files back, as in `--no-ignore-dot --ignore-file .ignore`, or remove the `.raspignore` entries you do not want.",
+        "The intended difference in what is searched is `.raspignore`. Where ripgrep reads `.rgignore`, `rasp grep` reads both `.rgignore` and `.raspignore`. If you need ripgrep's exact file set, pass `--no-ignore-dot` and add your own ignore files back, as in `--no-ignore-dot --ignore-file .ignore`, or remove the `.raspignore` entries you do not want.",
       ],
     },
     {

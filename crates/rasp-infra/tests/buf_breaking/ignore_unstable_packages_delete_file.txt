@@ -1,0 +1,31 @@
+-- both/a/v1beta1/a.proto --
+syntax = "proto3";
+
+package a.v1beta1;
+
+message A {}
+
+enum AEnum {
+  A_ENUM_UNSPECIFIED = 0;
+}
+
+service AService{}
+-- old/a/v1beta1/b.proto --
+syntax = "proto3";
+
+package a.v1beta1;
+
+message B {}
+
+enum BEnum {
+  B_ENUM_UNSPECIFIED = 0;
+}
+
+service BService{}
+-- new/buf.yaml --
+version: v1beta1
+breaking:
+  use:
+    - PACKAGE
+  ignore_unstable_packages: true
+-- want --

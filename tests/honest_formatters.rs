@@ -6,10 +6,7 @@ use std::sync::Mutex;
 
 type Files = &'static [(&'static str, &'static str)];
 
-const FORMATTERS: [(&str, &str, Files); 2] = [
-    ("SHFMT", "shfmt", &[("a.sh", "#!/bin/sh\necho   hi\n")]),
-    ("RUBOCOP", "rubocop", &[("a.rb", "puts   1\n")]),
-];
+const FORMATTERS: [(&str, &str, Files); 1] = [("RUBOCOP", "rubocop", &[("a.rb", "puts   1\n")])];
 
 const FAILURES: [(&str, &str); 7] = [
     ("a crash", "echo boom >&2\nexit 1"),

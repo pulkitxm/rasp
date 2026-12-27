@@ -13,10 +13,7 @@ fn project(config: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
-    for (rel, text) in [
-        ("rasp.toml", config),
-        ("deploy.sh", "if [ -n \"$1\" ]; then\necho   \"hi\"\nfi\n"),
-    ] {
+    for (rel, text) in [("rasp.toml", config), ("deploy.rb", "a  = 1\n")] {
         std::fs::write(root.join(rel), text).unwrap_or_else(|error| panic!("{error}"));
     }
     dir
@@ -40,18 +37,14 @@ fn fake(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
-fn rasp(root: &Path, shfmt: &Path) -> Command {
-    rasp_with(root, "RASP_SHFMT", shfmt)
-}
-
-fn rasp_with(root: &Path, tool_env: &str, tool: &Path) -> Command {
+fn rasp(root: &Path, tool: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(["fmt", "--check", "."])
         .current_dir(root)
         .env("NO_COLOR", "1")
         .env("RASP_NO_CACHE", "1")
-        .env(tool_env, tool)
+        .env("RASP_RUBOCOP", tool)
         .env_remove("GITHUB_ACTIONS");
     command
 }
@@ -90,7 +83,7 @@ fn a_formatter_past_the_time_limit_fails_its_file_and_the_run_finishes() {
     let output = output_before_the_tool_ends(&mut rasp(dir.path(), &slow));
     let text = text(&output);
     assert!(
-        text.contains("failed deploy.sh  slow timed out after 1s"),
+        text.contains("failed deploy.rb  slow timed out after 1s"),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(2), "{text}");
@@ -100,17 +93,17 @@ fn a_formatter_past_the_time_limit_fails_its_file_and_the_run_finishes() {
 fn a_batched_format_past_the_time_limit_fails_its_files() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
-        std::fs::write(dir.path().join(format!("{name}.sh")), "a() {\necho 1\n}\n")
+        std::fs::write(dir.path().join(format!("{name}.rb")), "a  = 1\n")
             .unwrap_or_else(|error| panic!("{error}"));
     }
-    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::remove_file(dir.path().join("deploy.rb")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
-    let output = output_before_the_tool_ends(&mut rasp(dir.path(), &slow));
+    let output = output_before_the_tool_ends(rasp(dir.path(), &slow).env("RASP_RUBOCOP", &slow));
     let text = text(&output);
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!("failed {name}.sh  slow timed out after 1s")),
+            text.contains(&format!("failed {name}.rb  slow timed out after 1s")),
             "{text}"
         );
     }
@@ -133,7 +126,7 @@ fn a_formatter_past_the_memory_limit_fails_its_file() {
     let output = output_before_the_tool_ends(&mut rasp(dir.path(), &hungry));
     let text = text(&output);
     assert!(
-        text.contains("failed deploy.sh  hungry used more than 100 MiB of memory"),
+        text.contains("failed deploy.rb  hungry used more than 100 MiB of memory"),
         "{text}"
     );
     assert_eq!(output.status.code(), Some(2), "{text}");
@@ -163,7 +156,7 @@ fn a_terminated_rasp_takes_its_formatter_and_its_children_down() {
         .arg(env!("CARGO_BIN_EXE_rasp"))
         .current_dir(dir.path())
         .env("RASP_NO_CACHE", "1")
-        .env("RASP_SHFMT", &slow)
+        .env("RASP_RUBOCOP", &slow)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
@@ -288,7 +281,7 @@ fn a_pipeline_report_names_the_file_that_was_not_formatted() {
         .current_dir(dir.path())
         .env("NO_COLOR", "1")
         .env("RASP_NO_CACHE", "1")
-        .env("RASP_SHFMT", &slow)
+        .env("RASP_RUBOCOP", &slow)
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
@@ -303,14 +296,14 @@ fn a_pipeline_report_names_the_file_that_was_not_formatted() {
     let named = invocation["toolExecutionNotifications"][0]["message"]["text"]
         .as_str()
         .unwrap_or_default();
-    assert!(named.contains("deploy.sh"), "{sarif}");
-    assert!(read("out.md").contains("deploy.sh"), "{}", read("out.md"));
+    assert!(named.contains("deploy.rb"), "{sarif}");
+    assert!(read("out.md").contains("deploy.rb"), "{}", read("out.md"));
 }
 
 #[test]
 fn a_line_of_a_diff_is_not_a_file_that_was_not_formatted() {
     let dir = project("[tasks.style]\nstep = \"fmt\"\nargs = [\"--diff\"]\n");
-    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::remove_file(dir.path().join("deploy.rb")).unwrap_or_else(|error| panic!("{error}"));
     let yaml = "a:   1\nb: |\n  failed to open the file\n";
     std::fs::write(dir.path().join("a.yaml"), yaml).unwrap_or_else(|error| panic!("{error}"));
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -340,7 +333,7 @@ fn a_folder_that_its_own_tflint_config_leaves_unchecked_fails_the_run() {
     ] {
         std::fs::write(module.join(name), text).unwrap_or_else(|error| panic!("{error}"));
     }
-    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::remove_file(dir.path().join("deploy.rb")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "tflint", slow_body());
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))

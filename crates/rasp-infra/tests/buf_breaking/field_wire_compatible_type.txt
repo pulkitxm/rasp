@@ -1,0 +1,265 @@
+-- old/1.proto --
+syntax = "proto3";
+package a;
+import "google/protobuf/descriptor.proto";
+
+message CompatiblePrimitives {
+  int32 int32_field_1 = 1;
+  uint32 uint32_field_1 = 2;
+  int64 int64_field_1 = 3;
+  uint64 uint64_field_1 = 4;
+  bool bool_field_1 = 5;
+
+  sint32 sint32_field_1 = 6;
+  sint64 sint64_field_1 = 7;
+
+  fixed32 fixed32_field_1 = 8;
+  sfixed32 sfixed32_field_1 = 9;
+
+  fixed64 fixed64_field_1 = 10;
+  sfixed64 sfixed64_field_1 = 11;
+
+  string string_field_1 = 12;
+
+  bytes bytes_field_1 = 14;
+
+  float float_field_1 = 15;
+
+  double double_field_1 = 16;
+}
+
+message IncompatiblePrimitives {
+  int32 int32_field_1 = 1;
+  uint32 uint32_field_1 = 2;
+  int64 int64_field_1 = 3;
+  uint64 uint64_field_1 = 4;
+  bool bool_field_1 = 5;
+  sint32 sint32_field_1 = 6;
+  sint64 sint64_field_1 = 7;
+  fixed32 fixed32_field_1 = 8;
+  sfixed32 sfixed32_field_1 = 9;
+  fixed64 fixed64_field_1 = 10;
+  sfixed64 sfixed64_field_1 = 11;
+  string string_field_1 = 12;
+  bytes bytes_field_1 = 14;
+  float float_field_1 = 15;
+  double double_field_1 = 16;
+}
+
+
+enum Foo {
+  FOO_UNSPECIFIED = 0;
+  FOO_ONE = 1;
+}
+
+message WithCompatibleEnums {
+  enum Baz {
+    BAZ_UNSPECIFIED = 0;
+    BAZ_ONE = 1;
+  }
+  Foo foo = 1;
+  Baz baz = 2;
+}
+
+enum Bar {
+  BAR_UNSPECIFIED = 0;
+  BAR_ONE = 1;
+}
+
+message WithIncompatibleEnums {
+  enum Bat {
+    BAT_UNSPECIFIED = 0;
+    BAT_ONE = 1;
+  }
+  enum Bam {
+    BAM_UNSPECIFIED = 0;
+    BAM_ONE = 1;
+  }
+  Bar bar = 1;
+  Bat bat = 2;
+  Bam bam = 3;
+}
+
+message StringBytes {
+  string string_field_1 = 1;
+  bytes bytes_field_1 = 2;
+}
+
+extend google.protobuf.FieldOptions {
+  repeated Bar bar_option = 10101;
+  string str_option = 10102;
+  bytes byt_option = 10103;
+}
+-- new/2.proto --
+syntax = "proto3";
+package a;
+import "google/protobuf/descriptor.proto";
+
+message CompatiblePrimitives {
+  bool bool_field_1 = 1;
+  int32 int32_field_1 = 2;
+  uint32 uint32_field_1 = 3;
+  int64 int64_field_1 = 4;
+  uint64 uint64_field_1 = 5;
+
+  sint64 sint64_field_1 = 6;
+  sint32 sint32_field_1 = 7;
+
+  sfixed32 sfixed32_field_1 = 8;
+  fixed32 fixed32_field_1 = 9;
+
+  sfixed64 sfixed64_field_1 = 10;
+  fixed64 fixed64_field_1 = 11;
+
+  string string_field_1 = 12;
+
+  bytes bytes_field_1 = 14;
+
+  float float_field_1 = 15;
+
+  double double_field_1 = 16;
+}
+
+message IncompatiblePrimitives {
+  sfixed64 sfixed64_field_1 = 1;
+  string string_field_1 = 2;
+  bytes bytes_field_1 = 3;
+  float float_field_1 = 4;
+  double double_field_1 = 5;
+  fixed32 fixed32_field_1 = 6;
+  sfixed32 sfixed32_field_1 = 7;
+  sint32 sint32_field_1 = 8;
+  sint64 sint64_field_1 = 9;
+  string fixed64_field_1 = 10;
+  int32 int32_field_1 = 11;
+  uint32 uint32_field_1 = 12;
+  int64 int64_field_1 = 14;
+  uint64 uint64_field_1 = 15;
+  bool bool_field_1 = 16;
+}
+
+enum Baz {
+  BAZ_UNSPECIFIED = 0;
+  BAZ_ONE = 1;
+  BAZ_TWO = 2;
+}
+
+message WithCompatibleEnums {
+  enum Foo {
+    FOO_UNSPECIFIED = 0;
+    FOO_ONE = 1;
+    FOO_TWO = 2;
+  }
+  Foo foo = 1;
+  Baz baz = 2;
+}
+
+enum Bat {
+  BAT_UNSPECIFIED = 0;
+  BAT_TWO = 1;
+}
+
+message WithIncompatibleEnums {
+  enum Bar {
+    BAR_UNSPECIFIED = 0;
+    BAR_TWO = 1;
+  }
+  enum Ban {
+    BAN_UNSPECIFIED = 0;
+    BAN_ONE = 1;
+  }
+  Bar bar = 1;
+  Bat bat = 2;
+  Ban ban = 3;
+}
+
+message StringBytes {
+  bytes string_field_1 = 1;
+  string bytes_field_1 = 2;
+}
+
+extend google.protobuf.FieldOptions {
+  repeated Bat bat_option = 10101;
+  bytes str_option = 10102;
+  bytes byt_option = 10103;
+}
+-- old/2.proto --
+edition = "2023";
+
+package a;
+
+message Message {
+  Message normal = 1;
+  Message delimited = 2 [features.message_encoding=DELIMITED];
+  Message normal_b = 3;
+  Message delimited_b = 4 [features.message_encoding=DELIMITED];
+
+  extensions 100 to 1000;
+
+  extend Message {
+    string str = 100;
+    Message msg = 101;
+    uint32 uint32 = 102;
+  }
+}
+
+extend Message {
+  string str = 200;
+  Message msg = 201;
+  uint32 uint32 = 202;
+}
+-- new/3.proto --
+edition = "2023";
+
+package a;
+
+message Message {
+  Message normal = 1 [features.message_encoding=DELIMITED];
+  Message delimited = 2;
+  Message normal_b = 3;
+  Message delimited_b = 4 [features.message_encoding=DELIMITED];
+
+  extensions 100 to 1000;
+
+  extend Message {
+    bytes str = 100;
+    Message msg = 101 [features.message_encoding=DELIMITED];
+    uint64 uint64 = 102;
+  }
+}
+
+extend Message {
+  string str = 200;
+  Message msg = 201;
+  sint32 sint32 = 202;
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - FIELD_WIRE_COMPATIBLE_TYPE
+-- want --
+2.proto:31:3-31:11: FIELD_WIRE_COMPATIBLE_TYPE: Field "1" with name "sfixed64_field_1" on message "IncompatiblePrimitives" changed type from "int32" to "sfixed64". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:32:3-32:9: FIELD_WIRE_COMPATIBLE_TYPE: Field "2" with name "string_field_1" on message "IncompatiblePrimitives" changed type from "uint32" to "string". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:33:3-33:8: FIELD_WIRE_COMPATIBLE_TYPE: Field "3" with name "bytes_field_1" on message "IncompatiblePrimitives" changed type from "int64" to "bytes". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:34:3-34:8: FIELD_WIRE_COMPATIBLE_TYPE: Field "4" with name "float_field_1" on message "IncompatiblePrimitives" changed type from "uint64" to "float". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:35:3-35:9: FIELD_WIRE_COMPATIBLE_TYPE: Field "5" with name "double_field_1" on message "IncompatiblePrimitives" changed type from "bool" to "double". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:36:3-36:10: FIELD_WIRE_COMPATIBLE_TYPE: Field "6" with name "fixed32_field_1" on message "IncompatiblePrimitives" changed type from "sint32" to "fixed32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:37:3-37:11: FIELD_WIRE_COMPATIBLE_TYPE: Field "7" with name "sfixed32_field_1" on message "IncompatiblePrimitives" changed type from "sint64" to "sfixed32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:38:3-38:9: FIELD_WIRE_COMPATIBLE_TYPE: Field "8" with name "sint32_field_1" on message "IncompatiblePrimitives" changed type from "fixed32" to "sint32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:39:3-39:9: FIELD_WIRE_COMPATIBLE_TYPE: Field "9" with name "sint64_field_1" on message "IncompatiblePrimitives" changed type from "sfixed32" to "sint64". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:40:3-40:9: FIELD_WIRE_COMPATIBLE_TYPE: Field "10" with name "fixed64_field_1" on message "IncompatiblePrimitives" changed type from "fixed64" to "string". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:41:3-41:8: FIELD_WIRE_COMPATIBLE_TYPE: Field "11" with name "int32_field_1" on message "IncompatiblePrimitives" changed type from "sfixed64" to "int32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:42:3-42:9: FIELD_WIRE_COMPATIBLE_TYPE: Field "12" with name "uint32_field_1" on message "IncompatiblePrimitives" changed type from "string" to "uint32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:43:3-43:8: FIELD_WIRE_COMPATIBLE_TYPE: Field "14" with name "int64_field_1" on message "IncompatiblePrimitives" changed type from "bytes" to "int64". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:44:3-44:9: FIELD_WIRE_COMPATIBLE_TYPE: Field "15" with name "uint64_field_1" on message "IncompatiblePrimitives" changed type from "float" to "uint64". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:45:3-45:7: FIELD_WIRE_COMPATIBLE_TYPE: Field "16" with name "bool_field_1" on message "IncompatiblePrimitives" changed type from "double" to "bool". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+2.proto:78:3-78:6: FIELD_WIRE_COMPATIBLE_TYPE: Field "1" with name "bar" on message "WithIncompatibleEnums" changed type from "a.Bar" to "a.WithIncompatibleEnums.Bar".
+2.proto:79:3-79:6: FIELD_WIRE_COMPATIBLE_TYPE: Field "2" with name "bat" on message "WithIncompatibleEnums" changed type from "a.WithIncompatibleEnums.Bat" to "a.Bat".
+2.proto:80:3-80:6: FIELD_WIRE_COMPATIBLE_TYPE: Field "3" with name "ban" on message "WithIncompatibleEnums" changed type from "a.WithIncompatibleEnums.Bam" to "a.WithIncompatibleEnums.Ban".
+2.proto:85:3-85:9: FIELD_WIRE_COMPATIBLE_TYPE: Field "2" with name "bytes_field_1" on message "StringBytes" changed type from "bytes" to "string". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules. Note that while string and bytes are compatible if the data is valid UTF-8, there is no way to enforce that a bytes field is UTF-8, so these fields may be incompatible.
+2.proto:89:12-89:15: FIELD_WIRE_COMPATIBLE_TYPE: Extension "10101" with name "a.bat_option" on message "google.protobuf.FieldOptions" changed type from "a.Bar" to "a.Bat".
+3.proto:6:3-6:10: FIELD_WIRE_COMPATIBLE_TYPE: Field "1" with name "normal" on message "Message" changed type from "message" to "message (delimited encoding)". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+3.proto:7:3-7:10: FIELD_WIRE_COMPATIBLE_TYPE: Field "2" with name "delimited" on message "Message" changed type from "message (delimited encoding)" to "message". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+3.proto:15:5-15:12: FIELD_WIRE_COMPATIBLE_TYPE: Extension "101" with name "a.Message.msg" on message "a.Message" changed type from "message" to "message (delimited encoding)". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+3.proto:23:3-23:9: FIELD_WIRE_COMPATIBLE_TYPE: Extension "202" with name "a.sint32" on message "a.Message" changed type from "uint32" to "sint32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.

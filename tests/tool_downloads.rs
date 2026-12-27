@@ -121,11 +121,10 @@ impl Project {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for name in [
-            "RASP_SHFMT",
             "RASP_SHELLCHECK",
             "RASP_BUF",
             "RASP_CLANG_TIDY",
-            "RASP_GOOGLE_JAVA_FORMAT",
+            "RASP_CHECKSTYLE",
             "RASP_MAGO",
             "RASP_OFFLINE",
             "GITHUB_ACTIONS",
@@ -152,12 +151,25 @@ fn all(output: &Output) -> String {
     )
 }
 
-const SCRIPT: &str = "if true; then\necho   hi\nfi\n";
+const SCRIPT: &str = "#!/bin/sh\nrm $1\n";
 
 fn scripts(count: usize) -> Project {
     let names: Vec<String> = (0..count).map(|at| format!("run{at}.sh")).collect();
     let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), SCRIPT)).collect();
     Project::new(&files)
+}
+
+fn classes(names: &[&str]) -> Option<(Project, Mirror, PathBuf)> {
+    let checkstyle = official("RASP_PARITY_CHECKSTYLE")?;
+    let java = official("RASP_PARITY_JAVA")?;
+    let mut files = vec![("checkstyle.xml", ONLY_OFFICIAL)];
+    files.extend(
+        names
+            .iter()
+            .map(|name| (*name, "class A {\n  int Bad;\n}\n")),
+    );
+    let mirror = Mirror::of(vec![("checkstyle", checkstyle)]);
+    Some((Project::new(&files), mirror, java))
 }
 
 fn official(name: &str) -> Option<PathBuf> {
@@ -178,16 +190,18 @@ fn leftovers(tools: &Path) -> Vec<String> {
 
 #[test]
 fn a_wrong_download_is_tried_once_for_all_files() {
-    let project = scripts(40);
+    let project = scripts(200);
     let mirror = Mirror::start(|stream, _, from, to| send(stream, b"not a program", from, to));
-    let output = project.run(&mirror, &["fmt", "--check", "."]);
+    let output = project.run(&mirror, &["lint", "."]);
     let text = all(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(text.contains("checksum mismatch for "), "{text}");
     let asked = mirror.asked();
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(
-        asked[0].0.starts_with("/tools/github.com/mvdan/sh/"),
+        asked[0]
+            .0
+            .starts_with("/tools/github.com/koalaman/shellcheck/"),
         "{asked:?}"
     );
     assert_eq!(leftovers(&project.tools()), Vec::<String>::new());
@@ -196,7 +210,7 @@ fn a_wrong_download_is_tried_once_for_all_files() {
 #[test]
 fn the_tools_of_a_project_are_asked_for_together() {
     let project = Project::new(&[
-        ("run.sh", SCRIPT),
+        ("run.sh", "echo hi\n"),
         ("main.cpp", "int main() { return 0; }\n"),
         ("app.php", "<?php\n\necho 1;\n"),
     ]);
@@ -233,14 +247,13 @@ fn the_tools_of_a_project_are_asked_for_together() {
 
 #[test]
 fn two_runs_at_once_download_a_tool_once() {
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
+    let Some((project, mirror, java)) = classes(&["A.java", "B.java", "C.java"]) else {
         return;
     };
-    let project = scripts(3);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
     let start = || {
         project
-            .command(&mirror, &["fmt", "--check", "."])
+            .command(&mirror, &["lint", "."])
+            .env("RASP_JAVA", &java)
             .spawn()
             .unwrap()
     };
@@ -252,7 +265,10 @@ fn two_runs_at_once_download_a_tool_once() {
     let first = asked.iter().filter(|(_, from)| *from == 0).count();
     assert_eq!(first, 1, "{asked:?}");
     let kept = leftovers(&project.tools());
-    assert!(kept.len() == 1 && kept[0].starts_with("shfmt-"), "{kept:?}");
+    assert!(
+        kept.len() == 1 && kept[0].starts_with("checkstyle-"),
+        "{kept:?}"
+    );
 }
 
 #[test]
@@ -263,7 +279,7 @@ fn a_home_that_holds_tools_leaves_the_temporary_folder_empty() {
     let home = project.dir.path().join("home");
     std::fs::create_dir_all(&temporary).unwrap();
     std::fs::create_dir_all(&home).unwrap();
-    let mut command = project.command(&mirror, &["fmt", "--check", "."]);
+    let mut command = project.command(&mirror, &["lint", "."]);
     let output = command
         .env_remove("RASP_TOOLS_DIR")
         .env_remove("XDG_CACHE_HOME")
@@ -389,11 +405,9 @@ exit 100
 fn a_home_that_cannot_hold_tools_uses_the_temporary_folder() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
+    let Some((project, mirror, java)) = classes(&["A.java", "B.java"]) else {
         return;
     };
-    let project = scripts(2);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
     let temporary = project.dir.path().join("tmp");
     let home = project.dir.path().join("home");
     std::fs::create_dir_all(&temporary).unwrap();
@@ -401,7 +415,8 @@ fn a_home_that_cannot_hold_tools_uses_the_temporary_folder() {
     std::fs::write(home.join(".cache"), "a file, not a folder").unwrap();
     let run = || {
         project
-            .command(&mirror, &["fmt", "--check", "."])
+            .command(&mirror, &["lint", "."])
+            .env("RASP_JAVA", &java)
             .env_remove("RASP_TOOLS_DIR")
             .env_remove("XDG_CACHE_HOME")
             .env("HOME", &home)
@@ -448,66 +463,59 @@ fn a_home_that_cannot_hold_tools_uses_the_temporary_folder() {
 fn a_tool_without_its_loader_is_named_and_fails_the_run() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
-        return;
-    };
-    let project = Project::new(&[("Dockerfile", "FROM alpine:3.20\n"), ("run.sh", SCRIPT)]);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
-    assert_eq!(
-        project.run(&mirror, &["fmt", "--check", "."]).status.code(),
-        Some(1)
-    );
-    let tools = project.tools();
-    let folder = leftovers(&tools).pop().unwrap();
-    let binary = tools.join(folder).join("shfmt");
+    let project = scripts(1);
+    let mirror = Mirror::start(|stream, _, _, _| refuse(stream));
+    let binary = project.tools().join("shellcheck-0.12.0/shellcheck");
+    std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
     std::fs::write(&binary, "#!/no/such/loader\n").unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let output = project.run(&mirror, &["fmt", "--check", "."]);
+    let output = project.run(&mirror, &["lint", "."]);
     let text = all(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(
         text.contains("this system does not have /no/such/loader"),
         "{text}"
     );
-    assert!(text.contains("RASP_SHFMT"), "{text}");
+    assert!(text.contains("RASP_SHELLCHECK"), "{text}");
 }
 
 #[cfg(unix)]
 #[test]
 fn an_empty_tools_folder_variable_counts_as_unset() {
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
+    let Some((project, mirror, java)) = classes(&["A.java"]) else {
         return;
     };
-    let project = scripts(1);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
     let home = project.dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let output = project
-        .command(&mirror, &["fmt", "--check", "."])
+        .command(&mirror, &["lint", "."])
+        .env("RASP_JAVA", &java)
         .env("RASP_TOOLS_DIR", "")
         .env("HOME", &home)
         .env_remove("XDG_CACHE_HOME")
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{}", all(&output));
-    assert_eq!(leftovers(&home.join(".cache/rasp/tools")), ["shfmt-3.15.0"]);
+    assert_eq!(
+        leftovers(&home.join(".cache/rasp/tools")),
+        ["checkstyle-14.5.0"]
+    );
 }
 
 #[test]
 fn a_relative_tools_folder_works_for_files_in_subfolders() {
-    let Some(shfmt) = official("RASP_PARITY_SHFMT") else {
+    let Some((project, mirror, java)) = classes(&["sub/A.java"]) else {
         return;
     };
-    let project = Project::new(&[("sub/a.sh", SCRIPT)]);
-    let mirror = Mirror::of(vec![("shfmt", shfmt)]);
     let output = project
-        .command(&mirror, &["fmt", "--check", "."])
+        .command(&mirror, &["lint", "."])
+        .env("RASP_JAVA", &java)
         .env("RASP_TOOLS_DIR", "../tools")
         .output()
         .unwrap();
     let text = all(&output);
     assert_eq!(output.status.code(), Some(1), "{text}");
-    assert!(!text.contains("does not have"), "{text}");
+    assert!(!text.contains("this system does not have"), "{text}");
 }
 
 #[cfg(target_os = "linux")]
@@ -532,7 +540,7 @@ fn the_first_process_of_a_container_stops_during_a_download() {
     }
     let project = scripts(1);
     let mirror = Mirror::start(|_, _, _, _| std::thread::sleep(Duration::from_secs(60)));
-    let rasp = project.command(&mirror, &["fmt", "--check", "."]);
+    let rasp = project.command(&mirror, &["lint", "."]);
     let script = r#""$0" "$@" & for i in $(seq 100); do sleep 0.1; p=$(pgrep -x rasp -P $!) && break; done; sleep 1; kill -TERM $p; wait $!; echo ended $?"#;
     let mut inside = Command::new("bash");
     _ = inside

@@ -40,7 +40,7 @@ const guide: CommandGuide = {
             "rasp runs in a sandbox that sets `no_new_privs`, as many tools for coding agents do on Linux. The daemon could see files that the sandbox hides.",
             "The project is in a folder that the repository ignores, such as one in `node_modules`.",
             "The repository is your home folder, or it has a folder that rasp cannot read.",
-            "The full run prints a warning, for example about a file it cannot read, or has more than 32 MB of findings.",
+            "The full run prints a warning, for example about a file it cannot read.",
             "`--config` names a file with other settings than the project has on its own.",
             "The daemon does not answer within a quarter of a second.",
             "`CI` or `GITHUB_ACTIONS` is set. rasp then starts no daemon, unless `RASP_DAEMON_AFTER_MS` is set.",

@@ -39,7 +39,7 @@ const guide: CommandGuide = {
               [
                 "`py`",
                 "`pyproject.toml`, `src/<module>/__init__.py`, `src/<module>/py.typed`",
-                "A hatchling project with the root's `requires-python`, or `>=3.10` when the root has none. The module name is the package name with dashes turned into underscores.",
+                "A hatchling project with the root's `requires-python`, or `>=3.10` when the root has none. The module name is the package name in lowercase, with dashes and dots turned into underscores.",
               ],
             ],
           },

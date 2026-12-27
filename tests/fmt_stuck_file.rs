@@ -8,25 +8,19 @@ use std::process::Command;
 mod time_limit;
 
 const FORMATTER: &str = r#"#!/bin/sh
-echo "$*" >> "$LOG"
-case "$*" in *Slow.*) sleep 600 ;; esac
 case "$*" in
-  *--filename=*)
-    cat > /dev/null
-    echo formatted
-    ;;
-  *)
-    for file in "$@"; do
-      case "$file" in
-        *.sh)
-          if [ "$(cat "$file")" != formatted ]; then
-            echo formatted > "$file"
-            echo "$file"
-          fi
-          ;;
-      esac
-    done
-    ;;
+*--stdin*)
+  echo "$*" >> "$LOG"
+  case "$*" in *Slow.*) sleep 600 ;; esac
+  cat > /dev/null
+  echo ==================== >&2
+  echo "x = 1"
+  ;;
+*batch.rb*)
+  asked=$(cat)
+  echo "$asked" >> "$LOG"
+  case "$asked" in *Slow.*) sleep 600 ;; esac
+  ;;
 esac
 "#;
 
@@ -45,7 +39,7 @@ fn fmt(files: &[(&str, &str)]) -> (u64, Run) {
             files
                 .iter()
                 .zip(&run.texts)
-                .any(|((rel, _), text)| !rel.starts_with("Slow.") && text != "formatted\n")
+                .any(|((rel, _), text)| !rel.starts_with("Slow.") && text != "x = 1\n")
         },
     )
 }
@@ -62,14 +56,14 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
         write(&dir.path().join(rel), text);
     }
     let tools = tempfile::tempdir().unwrap();
-    let formatter = tools.path().join("shfmt");
+    let formatter = tools.path().join("rubocop");
     write(&formatter, FORMATTER);
     std::fs::set_permissions(&formatter, std::fs::Permissions::from_mode(0o755)).unwrap();
     let log = tools.path().join("runs.log");
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(dir.path())
-        .env("RASP_SHFMT", &formatter)
+        .env("RASP_RUBOCOP", &formatter)
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
         .env("LOG", &log)
         .output()
@@ -89,25 +83,22 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
 fn a_file_that_the_formatter_never_finishes_fails_alone() {
     let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
         .iter()
-        .map(|name| format!("{name}.sh"))
+        .map(|name| format!("{name}.rb"))
         .collect();
-    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "x\n")).collect();
+    let files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "x  = 1\n"))
+        .collect();
     let (limit, run) = fmt(&files);
     assert_eq!(
         run.texts,
-        [
-            "formatted\n",
-            "formatted\n",
-            "x\n",
-            "formatted\n",
-            "formatted\n"
-        ],
+        ["x = 1\n", "x = 1\n", "x  = 1\n", "x = 1\n", "x = 1\n"],
         "{}",
         run.report
     );
     assert!(
         run.report
-            .contains(&format!("failed Slow.sh  shfmt timed out after {limit}s")),
+            .contains(&format!("failed Slow.rb  rubocop timed out after {limit}s")),
         "{}",
         run.report
     );

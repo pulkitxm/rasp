@@ -115,7 +115,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[files] exclude`",
-              "Globs that every rasp command skips, spell included. See [Configuration](/docs/configuration/).",
+              "Globs that `rasp check`, `rasp fmt` and `rasp spell` skip. See [Configuration](/docs/configuration/).",
             ],
           ],
         },

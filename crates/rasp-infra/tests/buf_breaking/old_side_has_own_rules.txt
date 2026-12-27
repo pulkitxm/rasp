@@ -1,0 +1,26 @@
+-- new/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+-- old/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+message B {
+  int32 v = 1;
+}
+-- new/buf.yaml --
+version: v2
+breaking:
+  use: [PACKAGE]
+-- old/buf.yaml --
+version: v2
+breaking:
+  use: [WIRE]
+  ignore: [a.proto]
+-- want --
+a.proto:1:1-1:1: PACKAGE_MESSAGE_NO_DELETE: Previously present message "B" was deleted from package "a".

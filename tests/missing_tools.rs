@@ -35,7 +35,7 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 28] = [
+const OVERRIDES: [&str; 27] = [
     "CI",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -56,7 +56,6 @@ const OVERRIDES: [&str; 28] = [
     "RASP_RUBOCOP",
     "RASP_RUSTUP",
     "RASP_SHELLCHECK",
-    "RASP_SHFMT",
     "RASP_STRICT",
     "RUBOCOP_OPTS",
     "XDG_CONFIG_HOME",
@@ -528,55 +527,57 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
     }
 }
 
-const FORMATTERS: &[(&str, &str, &str, &str)] =
-    &[("a.sh", "#!/bin/sh\necho  1\n", "shfmt", "shfmt")];
-
 #[test]
 fn a_formatter_that_is_not_installed_fails_its_files() {
-    for (path, text, program, tool) in FORMATTERS {
-        let project = Bare::new(&[(path, text), ("good.json", "{}\n")]);
-        for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", path]] {
-            let ran = project.rasp(args);
-            let both = ran.both();
-            assert_eq!(ran.code, Some(2), "{args:?}: {both}");
-            assert!(
-                ran.stdout.contains(&format!("failed {path}  ")),
-                "{args:?}: {both}"
-            );
-            let summary = ran.stdout.lines().find(|line| line.contains("because "));
-            assert!(
-                summary.is_some_and(|line| line.contains(&format!("because {program}"))),
-                "{args:?}: {both}"
-            );
-            assert!(
-                both.contains(&format!("set `off = [\"{tool}\"]` under [fmt]")),
-                "{args:?}: {both}"
-            );
-        }
-        let ran = project.piped(&["fmt", "--stdin-filepath", path], text);
-        assert_eq!(ran.code, Some(2), "{}", ran.both());
-        assert_eq!(ran.stdout, "", "{}", ran.both());
-        assert!(ran.stderr.contains(program), "{}", ran.both());
-        assert_eq!(
-            std::fs::read_to_string(project.root.join(path)).unwrap(),
-            *text
+    let (path, text) = ("a.rb", "a  = 1\n");
+    let config = (".rubocop.yml", "require: ./own_cops.rb\n");
+    let project = Bare::new(&[(path, text), config, ("good.json", "{}\n")]);
+    for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", path]] {
+        let ran = project.rasp(args);
+        let both = ran.both();
+        assert_eq!(ran.code, Some(2), "{args:?}: {both}");
+        let failed = ran
+            .stdout
+            .lines()
+            .find(|line| line.starts_with("failed .rubocop.yml  "));
+        assert!(
+            failed
+                .is_some_and(|line| line.contains("./own_cops.rb")
+                    && line.contains("Only RuboCop follows that")),
+            "{args:?}: {both}"
         );
-        project.write("rasp.toml", &format!("[fmt]\noff = [\"{tool}\"]\n"));
-        for args in [
-            &["fmt", "--check"][..],
-            &["fmt"],
-            &["fmt", "--check", "--strict", path],
-        ] {
-            let ran = project.rasp(args);
-            let both = ran.both();
-            assert_eq!(ran.code, Some(0), "{args:?}: {both}");
-            assert!(ran.stdout.contains("1 file skipped"), "{args:?}: {both}");
-            assert_eq!(ran.stderr, "", "{args:?}: {both}");
-        }
-        let ran = project.piped(&["fmt", "--stdin-filepath", path], text);
-        assert_eq!(ran.code, Some(0), "{}", ran.both());
-        assert_eq!(ran.stdout, *text, "{}", ran.both());
+        assert!(
+            both.contains("1 file could not be formatted"),
+            "{args:?}: {both}"
+        );
     }
+    let ran = project.piped(&["fmt", "--stdin-filepath", path], text);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(ran.stdout, "", "{}", ran.both());
+    assert!(
+        ran.stderr.contains("Only RuboCop follows that"),
+        "{}",
+        ran.both()
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.root.join(path)).unwrap(),
+        text
+    );
+    project.write("rasp.toml", "[fmt]\noff = [\"rubocop\"]\n");
+    for args in [
+        &["fmt", "--check"][..],
+        &["fmt"],
+        &["fmt", "--check", "--strict", path],
+    ] {
+        let ran = project.rasp(args);
+        let both = ran.both();
+        assert_eq!(ran.code, Some(0), "{args:?}: {both}");
+        assert!(ran.stdout.contains("1 file skipped"), "{args:?}: {both}");
+        assert_eq!(ran.stderr, "", "{args:?}: {both}");
+    }
+    let ran = project.piped(&["fmt", "--stdin-filepath", path], text);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert_eq!(ran.stdout, text, "{}", ran.both());
 }
 
 #[test]
@@ -863,10 +864,11 @@ fn only_java_rules_that_rasp_lacks_name_java() {
 fn init_does_not_download_what_is_turned_off() {
     let project = Bare::new(&[
         ("a.sh", "echo a\n"),
+        ("A.java", "class A {}\n"),
         ("a.rb", "puts 1\n"),
         (
             "rasp.toml",
-            "[rules]\nshellcheck = \"off\"\nrubocop = \"off\"\n\n[fmt]\noff = [\"shfmt\", \"rubocop\"]\n",
+            "[rules]\nshellcheck = \"off\"\ncheckstyle = \"off\"\nrubocop = \"off\"\n\n[fmt]\noff = [\"google-java-format\", \"rubocop\"]\n",
         ),
     ]);
     let ran = project.rasp(&["init"]);
@@ -876,9 +878,13 @@ fn init_does_not_download_what_is_turned_off() {
         "{}",
         ran.both()
     );
-    project.write("rasp.toml", "[rules]\nshellcheck = \"off\"\n");
+    project.write(
+        "rasp.toml",
+        "[rules]\ncheckstyle = \"off\"\nrubocop = \"off\"\n",
+    );
     let ran = project.rasp(&["init"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(ran.both().contains("shell: shellcheck "), "{}", ran.both());
     let markdown = Bare::new(&[("a.md", "a\n"), ("rasp.toml", "[rules]\nlinks = \"off\"\n")]);
     let ran = markdown.rasp(&["init"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
@@ -919,16 +925,18 @@ fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
 #[test]
 fn a_file_name_that_is_not_utf8_still_needs_the_formatter() {
     use std::os::unix::ffi::OsStrExt as _;
-    let project = Bare::new(&[("b.json", "{}\n")]);
-    let name = std::ffi::OsStr::from_bytes(b"a\xff.sh");
-    std::fs::write(project.root.join(name), "echo  1\n").unwrap();
-    let ran = project.rasp(&["fmt", "--check"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(
-        ran.both().contains("shfmt could not be installed"),
-        "{}",
-        ran.both()
-    );
+    let config = (".rubocop.yml", "require: ./own_cops.rb\n");
+    for (name, text, code, said) in [
+        (&b"a\xff.sh"[..], "echo  1\n", 1, "1 file needs formatting"),
+        (b"a\xff.rb", "a  = 1\n", 2, "failed .rubocop.yml  "),
+    ] {
+        let project = Bare::new(&[("b.json", "{}\n"), config]);
+        let path = project.root.join(std::ffi::OsStr::from_bytes(name));
+        std::fs::write(path, text).unwrap();
+        let ran = project.rasp(&["fmt", "--check"]);
+        assert_eq!(ran.code, Some(code), "{}", ran.both());
+        assert!(ran.both().contains(said), "{}", ran.both());
+    }
 }
 
 #[test]
@@ -940,15 +948,22 @@ fn a_file_left_out_by_its_name_needs_no_formatter() {
 
 #[test]
 fn only_files_that_wait_for_a_program_are_blamed_on_it() {
-    let project = Bare::new(&[("a.sh", "echo  1\n"), ("b.json", "{\n")]);
+    let project = Bare::new(&[
+        ("a.rb", "a  = 1\n"),
+        (".rubocop.yml", "require: ./own_cops.rb\n"),
+        ("b.json", "{\n"),
+    ]);
     let ran = project.rasp(&["fmt", "--check"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(
-        ran.both()
-            .contains("2 files could not be formatted; shfmt could not be installed"),
-        "{}",
-        ran.both()
-    );
+    let both = ran.both();
+    assert_eq!(ran.code, Some(2), "{both}");
+    assert!(both.contains("2 files could not be formatted"), "{both}");
+    let blamed: Vec<&str> = both
+        .lines()
+        .filter(|line| line.contains("RuboCop"))
+        .collect();
+    assert_eq!(blamed.len(), 1, "{both}");
+    assert!(blamed[0].starts_with("failed .rubocop.yml  "), "{both}");
+    assert!(both.contains("failed b.json  "), "{both}");
 }
 
 #[test]

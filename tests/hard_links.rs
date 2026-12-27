@@ -821,19 +821,22 @@ mod unix {
 
     #[test]
     fn a_file_with_links_saved_while_it_was_being_formatted_is_left_alone() {
-        let project = Project::new(&[("a.sh", "echo   a\n")]);
-        project.link("a.sh", Path::new("link"));
-        let shfmt = project.dir.path().join("shfmt");
+        let project = Project::new(&[("a.rb", "a  = 1\n")]);
+        project.link("a.rb", Path::new("link"));
+        let formatter = project.dir.path().join("rubocop");
         fs::write(
-            &shfmt,
-            "#!/bin/sh\ncat > /dev/null\nprintf 'echo   a\\necho saved\\n' > link\nprintf 'echo a\\n'\n",
+            &formatter,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in *--version*) exit ;; esac\nprintf 'a  = 1\\nsaved = 1\\n' > '{}'\necho '====================' >&2\necho 'a = 1'\n",
+                project.root().join("link").display()
+            ),
         )
         .unwrap();
-        fs::set_permissions(&shfmt, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&formatter, fs::Permissions::from_mode(0o755)).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
             .arg("fmt")
             .current_dir(project.root())
-            .env("RASP_SHFMT", shfmt)
+            .env("RASP_RUBOCOP", formatter)
             .env("RASP_NO_CACHE", "1")
             .env("NO_COLOR", "1")
             .env_remove("GITHUB_ACTIONS")
@@ -842,13 +845,13 @@ mod unix {
         let said =
             String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{said}");
-        assert!(said.contains("a.sh"), "{said}");
+        assert!(said.contains("a.rb"), "{said}");
         assert!(
             said.contains("the file changed while rasp was running"),
             "{said}"
         );
-        for name in ["a.sh", "link"] {
-            assert_eq!(project.read(name), "echo   a\necho saved\n");
+        for name in ["a.rb", "link"] {
+            assert_eq!(project.read(name), "a  = 1\nsaved = 1\n");
         }
     }
 }

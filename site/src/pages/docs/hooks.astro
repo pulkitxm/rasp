@@ -261,7 +261,7 @@ const sections: Section[] = [
       },
       "`rasp hooks list` summarizes what is configured:",
       {
-        code: "commit-msg (installed, sequential)\n  conventional commits (feat, fix, docs, chore)\npre-commit (installed, parallel)\n  format: rasp fmt {files}\n  python: rasp lint --fix {files} [glob *.py]\n  api types: npx tsc --noEmit [glob *.ts] [root packages/api]\npre-push (installed, sequential)\n  test: echo testing in $PWD with $MODE [root src]",
+        code: "commit-msg (installed, sequential)\n  conventional commits (feat, fix, docs, chore)\npre-commit (installed, parallel)\n  format: rasp fmt {files}\n  python: rasp lint --fix {files} [glob *.py]\n  api types: npx tsc --noEmit [glob *.ts] [root packages/api]\npre-push (installed, sequential)\n  test: echo testing in $PWD with $MODE [root src]\nListed 3 hooks in 40ms",
       },
     ],
   },
@@ -315,7 +315,7 @@ const sections: Section[] = [
       },
       "With `--remove-sources` rasp also reports what it cleaned up:",
       {
-        code: "imported lint-staged, .husky into rasp.toml\n  commit-msg: conventional commits\n  pre-commit: 3 commands\n  pre-push: 1 command\nremoved .husky\nunset core.hooksPath\nremoved `lint-staged` from package.json\nremoved the husky `prepare` script from package.json\nnext: run `rasp hooks install --force`",
+        code: "imported lint-staged, .husky into rasp.toml\n  commit-msg: conventional commits\n  pre-commit: 3 commands\n  pre-push: 1 command\nremoved .husky\nunset core.hooksPath\nremoved `lint-staged` from package.json\nremoved the husky `prepare` script from package.json\nnext: run `rasp hooks install --force`\nMigrated 3 hooks in 85ms",
       },
       { h3: "lefthook" },
       "Before, `lefthook.yml`:",
@@ -393,7 +393,7 @@ const sections: Section[] = [
               "`conventional = true` on commit-msg",
             ],
             [
-              "pre-commit-hooks `trailing-whitespace`, `end-of-file-fixer`, `mixed-line-ending`",
+              "pre-commit-hooks `trailing-whitespace`, `end-of-file-fixer`, `mixed-line-ending` with `--fix=lf`",
               "`rasp check --fix --rule` with `trailing-whitespace`, `final-newline` or `no-crlf`",
             ],
             [

@@ -10,10 +10,10 @@ struct Tool {
     ending: &'static str,
 }
 
-const SHFMT: Tool = Tool {
-    variable: "RASP_SHFMT",
-    official: "RASP_PARITY_SHFMT",
-    ending: "sh",
+const RUBOCOP: Tool = Tool {
+    variable: "RASP_RUBOCOP",
+    official: "RASP_PARITY_RUBOCOP",
+    ending: "rb",
 };
 
 const MAGO: Tool = Tool {
@@ -64,15 +64,21 @@ fn starts(log: &Path) -> usize {
 }
 
 fn rasp(root: &Path, tool: &Tool, program: &Path, home: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--no-cache"])
-        .current_dir(root)
+    fmt(root, home)
         .env(tool.variable, program)
-        .env("HOME", home)
-        .env_remove("XDG_CONFIG_HOME")
-        .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap()
+}
+
+fn fmt(root: &Path, home: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .args(["fmt", "--no-cache"])
+        .current_dir(root)
+        .env("HOME", home)
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("GITHUB_ACTIONS");
+    command
 }
 
 fn shown(output: &Output) -> String {
@@ -89,10 +95,7 @@ fn failures(text: &str) -> Vec<String> {
     lines
 }
 
-fn formats_like_alone(tool: &Tool, settings: &[(&str, &str)], sources: &[(&str, &[u8])]) {
-    let Some(program) = official(tool) else {
-        return;
-    };
+fn formats_like_alone(settings: &[(&str, &str)], sources: &[(&str, &[u8])]) {
     let home = tempfile::tempdir().unwrap();
     let project = |chosen: &[(&str, &[u8])]| {
         let dir = tempfile::tempdir().unwrap();
@@ -106,12 +109,12 @@ fn formats_like_alone(tool: &Tool, settings: &[(&str, &str)], sources: &[(&str, 
         dir
     };
     let together = project(sources);
-    let told = failures(&shown(&rasp(together.path(), tool, &program, home.path())));
+    let told = failures(&shown(&fmt(together.path(), home.path()).output().unwrap()));
     let mut alone_told = Vec::new();
     let mut changed = 0;
     for (name, text) in sources {
         let alone = project(&[(name, text)]);
-        let output = shown(&rasp(alone.path(), tool, &program, home.path()));
+        let output = shown(&fmt(alone.path(), home.path()).output().unwrap());
         let here = alone.path().canonicalize().unwrap().display().to_string();
         let there = together.path().canonicalize().unwrap();
         let there = there.display().to_string();
@@ -131,14 +134,13 @@ fn formats_like_alone(tool: &Tool, settings: &[(&str, &str)], sources: &[(&str, 
     assert_eq!(told, alone_told);
     assert!(!told.is_empty(), "no file failed");
     assert!(changed > 2, "only {changed} files changed");
-    let again = shown(&rasp(together.path(), tool, &program, home.path()));
+    let again = shown(&fmt(together.path(), home.path()).output().unwrap());
     assert!(again.contains("formatted 0 files"), "{again}");
 }
 
 #[test]
 fn scripts_formatted_together_come_out_as_they_do_alone() {
     formats_like_alone(
-        &SHFMT,
         &[
             (
                 ".editorconfig",
@@ -185,7 +187,6 @@ fn scripts_formatted_together_come_out_as_they_do_alone() {
 fn php_files_formatted_together_come_out_as_they_do_alone() {
     let ugly = b"<?php\nfunction  f( $aaaaaa,$bbbbbbb ){ return   $aaaaaa+$bbbbbbb; }\n";
     formats_like_alone(
-        &MAGO,
         &[
             ("composer.json", "{\"require\": {\"php\": \"^8.1\"}}"),
             ("old/composer.json", "{\"require\": {\"php\": \"^7.4\"}}"),
@@ -232,7 +233,6 @@ fn php_files_formatted_together_come_out_as_they_do_alone() {
 fn excluded_php_files_stay_as_they_are_in_every_form() {
     let ugly = b"<?php\necho   1;\n";
     formats_like_alone(
-        &MAGO,
         &[
             (
                 "slash/mago.toml",
@@ -332,7 +332,7 @@ fn starts_for(tool: &Tool, broken: &str, source: &str) -> usize {
         write(&root, &format!("{folder}/{n}.{}", tool.ending), source);
     }
     write(&root, &format!("part3/broken.{}", tool.ending), broken);
-    write(&root, "rasp.toml", "[fmt.shell]\nkeep_padding = true\n");
+    write(&root, "rasp.toml", "[limits]\ntimeout = 600\n");
     let output = rasp(&root, tool, &script, dir.path());
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
@@ -347,13 +347,13 @@ fn starts_for(tool: &Tool, broken: &str, source: &str) -> usize {
 
 #[test]
 fn many_files_share_the_runs_of_a_formatter() {
-    let shell = starts_for(&SHFMT, "foo( }\n", "if  a\nthen echo a\nfi\n");
-    assert!(shell <= 60, "shfmt was started {shell} times");
+    let ruby = starts_for(&RUBOCOP, "class\n", "a  = 1\n");
+    assert!(ruby <= 60, "RuboCop was started {ruby} times");
 }
 
 #[test]
 fn a_file_that_ends_its_formatter_costs_only_itself() {
-    let (tool, source) = (&SHFMT, "echo   a\n");
+    let (tool, source) = (&RUBOCOP, "a  = 1\n");
     let Some(program) = official(tool) else {
         return;
     };
@@ -362,9 +362,9 @@ fn a_file_that_ends_its_formatter_costs_only_itself() {
     let script = wrapper(
         dir.path(),
         &format!(
-            "echo start >> '{}'\ncase \"$*\" in *deadly*) kill -9 $$ ;; esac\nexec '{}' \"$@\"",
-            log.display(),
-            program.display()
+            "echo start >> '{log}'\ninput=$(cat)\ncase \"$input\" in *deadly*) kill -9 $$ ;; esac\nprintf '%s' \"$input\" | '{program}' \"$@\"",
+            log = log.display(),
+            program = program.display()
         ),
     );
     let root = dir.path().join("project");
@@ -372,13 +372,14 @@ fn a_file_that_ends_its_formatter_costs_only_itself() {
     for n in 0..200 {
         write(&root, &format!("{n}.{}", tool.ending), source);
     }
-    write(&root, &format!("deadly.{}", tool.ending), source);
+    let deadly = "deadly  = 1\n";
+    write(&root, &format!("deadly.{}", tool.ending), deadly);
     let output = rasp(&root, tool, &script, dir.path());
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert_eq!(failures(&text).len(), 1, "{text}");
     assert!(text.contains("killed by signal 9"), "{text}");
-    assert_eq!(read(&root, &format!("deadly.{}", tool.ending)), source);
+    assert_eq!(read(&root, &format!("deadly.{}", tool.ending)), deadly);
     for n in 0..200 {
         let name = format!("{n}.{}", tool.ending);
         assert_ne!(read(&root, &name), source, "{name}");

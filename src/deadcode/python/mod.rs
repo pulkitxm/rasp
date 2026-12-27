@@ -1013,7 +1013,9 @@ impl<'a> LeftOut<'a> {
 
     fn unchecked(&self, path: &Path, error: &dyn std::fmt::Display) {
         if walked(self.paths, Some(path)).any(|walked| walked == path) {
-            crate::skipped::unchecked(path, error);
+            const WAY_OUT: &str =
+                "to leave it out, add it to `exclude` under [tool.vulture] in pyproject.toml";
+            crate::skipped::unchecked(path, &format!("{error}; {WAY_OUT}"));
         }
     }
 }
