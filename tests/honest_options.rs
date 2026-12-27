@@ -251,18 +251,17 @@ fn check_takes_both_spellings_of_a_custom_rule_and_no_unknown_one() {
 #[test]
 fn check_names_each_rule_that_only_lint_runs() {
     let dir = project(&[("a.txt", "a\n")]);
-    for rules in [
-        &["shellcheck/SC2086"][..],
-        &["ruff/F401"],
-        &["oxlint/no-debugger"],
-        &["secrets", "ruff"],
-        &["shellcheck", "secrets"],
-    ] {
-        let mut args = vec!["check"];
-        args.extend(rules.iter().flat_map(|rule| ["--rule", rule]));
-        let of_lint = rules.iter().find(|rule| **rule != "secrets").unwrap();
-        let said = format!("`rasp check` does not run rule `{of_lint}`; `rasp lint` reports it");
-        refused(dir.path(), &args, &said);
+    let said =
+        |rule: &str| format!("`rasp check` does not run rule `{rule}`; `rasp lint` reports it");
+    for rule in ["shellcheck/SC2086", "ruff/F401", "oxlint/no-debugger"] {
+        refused(dir.path(), &["check", "--rule", rule], &said(rule));
+        for rules in [[rule, "secrets"], ["secrets", rule]] {
+            let args = ["check", "--rule", rules[0], "--rule", rules[1]];
+            let output = rasp(dir.path(), &args);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+            assert!(text(&output).contains(&said(rule)), "{}", text(&output));
+            assert!(!text(&output).contains("`secrets`"), "{}", text(&output));
+        }
     }
 }
 
