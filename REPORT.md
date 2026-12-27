@@ -103,6 +103,7 @@ The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resource
 - `a_folder_is_formatted_without_other_threads` (from refused-resources): once in the busy rounds. A real fault of rasp, number 13.
 - `tests/whole_run_memory.rs`, 9 to 15 of its 30 tests, only with a `TMPDIR` of its own that has no sticky bit: `cache-honest` keeps no answer when a folder above the project got other names during the run, unless that is the shared temporary folder. The tests clear the environment and so hid `TMPDIR` from rasp. That rule is right (with `TMPDIR` set, rasp remembers 8 of 8 runs there, without it none), so the tests pass `TMPDIR` on now. 30 of 30 tests as root and as a normal user.
 - 39 tests of `crates/rasp-infra` as a normal user: their folders in `target/tmp` belonged to root from the run before. 39 of 39 once the folders belonged to that user.
+- `tests/fmt_mdx.rs::jsx_that_reads_differently_once_formatted_stays_as_written` (from main): once in a run of the whole workspace next to a build. A real fault of rasp, number 16, older than this batch. The kernel named the instruction: `pthread_detach` in glibc, on another thread than the one it was about. 960,000 answers of a small program with the same order did not show it again, so it is very rare; the new test does not depend on luck.
 - A run of the rounds was broken off once because a build removed the test program under it ("No such file"); its 17 complete rounds count.
 
 ## Checks
