@@ -14860,7 +14860,7 @@ repo = "HandBrake/HandBrake"
 class = "lost finding"
 command = "check"
 rule = "final-newline"
-count = 3
+count = 2
 issue = 964
 reason = "The finding is at the end of the last line with text now, because the blank line below it goes too"
 
@@ -24311,6 +24311,44 @@ tools = ["clippy"]
 files = ["test/e2e/swc-plugins-env/plugin/Cargo.toml"]
 message = "failed to run `rustc` to learn about target-specific information"
 reason = ".cargo/config.toml of the project sets flags of the nightly compiler, and this plugin of a test pins the stable one"
+
+[[known]]
+repo = "filamentphp/filament"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["laravel-rust/filament/Cargo.toml"]
+message = "cannot find function `pattern_witness` in crate `jsonschema_regex`"
+reason = "The crate jsonschema 0.66.0 does not compile with jsonschema-regex 0.66.1, and the project has no Cargo.lock that keeps the older one"
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["desktop/src-tauri/Cargo.toml"]
+message = "failed to run custom build command for `ragflow-desktop"
+reason = "The build script of Tauri asks for icons and files that desktop/build.sh makes first and that are not in the repository"
+
+[[known]]
+repo = "ente/ente"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = [
+  "rust/apps/ensu/src-tauri/Cargo.toml",
+  "rust/bindings/uniffi/ensu/Cargo.toml",
+  "rust/crates/ensu/Cargo.toml",
+]
+message = "failed to run custom build command for `llama-cpp-sys-2"
+reason = "The crate builds llama.cpp with Vulkan, which needs the Vulkan SDK on the machine; cargo fails without rasp too"
+
+[[known]]
+repo = "TykTechnologies/tyk"
+class = "high memory"
+command = "lint"
+message = "/pkg/tool/linux_amd64/compile "
+reason = "The Go compiler needs about 4 GB for one package of a dependency; go vet compiles what it checks"
 
 [[known]]
 repo = "traefik/traefik"
