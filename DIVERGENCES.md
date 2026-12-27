@@ -3377,14 +3377,14 @@ hadolint 2.16.1 gives a `RUN` heredoc to shellcheck when it has no `#!` line or 
 
 ShellCheck 0.12.0 reads shell files only. `rasp lint` also takes the scripts out of the files below, gives them to ShellCheck and reports each finding on the line and column of the file:
 
-| File | What is one script | Shell |
-| --- | --- | --- |
-| `Makefile`, `makefile`, `GNUmakefile`, `*.mk` | one line of a recipe, or the whole recipe with `.ONESHELL` | `SHELL`, else `sh` |
-| `.gitlab-ci.yml`, `*.gitlab-ci.yml`, YAML files in `.gitlab-ci`, `.gitlab-ci.d` or `.gitlab/ci` | `before_script` and `script` of a job together, `after_script` on its own, with `extends`, `default`, `inherit`, anchors and `!reference` | `bash -e` |
-| YAML files in `.circleci` | each `run` step | `shell` of the step, job or executor, else `bash -e` |
-| `action.yml`, `action.yaml` | each `run` step of a composite action | `shell` of the step |
-| `package.json` | each entry of `scripts` | `script-shell` in `.npmrc` or `scriptShell` in `pnpm-workspace.yaml`, else `sh` |
-| Markdown | each fenced block that starts with a `#!` line | the shell in that line |
+| File                                                                                            | What is one script                                                                                                                        | Shell                                                                           |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `Makefile`, `makefile`, `GNUmakefile`, `*.mk`                                                   | one line of a recipe, or the whole recipe with `.ONESHELL`                                                                                | `SHELL`, else `sh`                                                              |
+| `.gitlab-ci.yml`, `*.gitlab-ci.yml`, YAML files in `.gitlab-ci`, `.gitlab-ci.d` or `.gitlab/ci` | `before_script` and `script` of a job together, `after_script` on its own, with `extends`, `default`, `inherit`, anchors and `!reference` | `bash -e`                                                                       |
+| YAML files in `.circleci`                                                                       | each `run` step                                                                                                                           | `shell` of the step, job or executor, else `bash -e`                            |
+| `action.yml`, `action.yaml`                                                                     | each `run` step of a composite action                                                                                                     | `shell` of the step                                                             |
+| `package.json`                                                                                  | each entry of `scripts`                                                                                                                   | `script-shell` in `.npmrc` or `scriptShell` in `pnpm-workspace.yaml`, else `sh` |
+| Markdown                                                                                        | each fenced block that starts with a `#!` line                                                                                            | the shell in that line                                                          |
 
 Text that another program fills in first is unknown: `$(NAME)` in make, `${{ }}`, `$[[ ]]`, `<< parameters.name >>` and the tags of templates (`{{ }}`, `{% %}`, `<% %>`). A finding that touches such text is dropped, and so is one that such text could make wrong. rasp leaves a script alone when it cannot take it out safely:
 
