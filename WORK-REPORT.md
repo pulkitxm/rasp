@@ -73,7 +73,7 @@ The tests about outside formatters (time, memory, a program that dies, a file th
 
 On the final code unless a line says otherwise. It holds train-68 at f3e0a3d1d.
 
-- New and changed tests against train-68: 224. 30 rounds on busy cores (release builds, clippy and the instruction count beside them, load 11 to 24), all passed. IDLE_ROUNDS
+- New and changed tests against train-68: 224. 30 rounds on busy cores (release builds, clippy and the instruction count beside them, load 11 to 24), and 30 rounds on idle cores, two tests at a time. No test failed in any of the 60.
 - The whole workspace with the parity tools: WORKSPACE
 - `cargo nextest run --locked --no-default-features --bin rasp`: NODEFAULT
 - `tests/hostile_project.rs`, `honest_files.rs` and `honest_options.rs`: 71 passed without `CI`, 71 passed with `CI=true` and `GITHUB_ACTIONS=true`.
