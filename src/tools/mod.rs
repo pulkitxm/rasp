@@ -2261,8 +2261,8 @@ pub(crate) fn takes_a_name(file: &Path) -> Option<Linter> {
 pub(crate) fn readable(root: &Path, file: &Path, tool: impl std::fmt::Display) -> bool {
     let readable = file.strip_prefix(root).unwrap_or(file).to_str().is_some();
     if !readable {
-        let reason = format!("{tool} cannot be given a path that is not valid UTF-8");
-        crate::skipped::report(file, &reason);
+        let reason = format!("{tool} cannot be given {}", crate::skipped::NAME_NOT_UTF8);
+        crate::skipped::unread(file, &std::io::Error::other(reason));
     }
     readable
 }
