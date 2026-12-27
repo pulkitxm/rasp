@@ -54,7 +54,7 @@ pub use crate::inside::{
 pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
 pub use crate::names::{
-    Fix, disputes, is_linked, names_of_linked, refuse, update_all, update_linked,
+    Fix, Twins, disputes, is_linked, names_of_linked, refuse, update_all, update_linked,
     update_unless_linked,
 };
 pub use crate::output::{Output, stderr, stdout};

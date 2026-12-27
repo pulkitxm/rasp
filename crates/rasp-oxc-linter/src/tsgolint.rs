@@ -396,6 +396,8 @@ impl TsGoLintRun {
 
                 let mut fixes = Vec::new();
                 let mut held = Vec::new();
+                let twins = messages_requiring_fixes.iter().map(|(path, ..)| path.as_path());
+                let twins = rasp_write::Twins::among(twins);
                 for (path, source_text, mut messages) in messages_requiring_fixes {
                     let _ = may_fix(&path, &source_text, &mut messages);
                     let source_type = SourceType::from_path(&path)
@@ -408,7 +410,12 @@ impl TsGoLintRun {
                         continue;
                     }
                     let fixed_code = &*fix_result.fixed_code;
-                    match file_system.write_unless_linked(&path, &source_text, fixed_code) {
+                    let written = if twins.has(&path) {
+                        Ok(false)
+                    } else {
+                        file_system.write_unless_linked(&path, &source_text, fixed_code)
+                    };
+                    match written {
                         Ok(true) => {
                             note_fixed(&path, &unfixed, &fix_result.messages);
                             report(&path, fixed_code, fix_result.messages);

@@ -4,11 +4,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use rasp_write::Fix;
+use rasp_write::{Fix, Twins};
 use ruff_workspace::Settings;
 use ruff_workspace::resolver::{ResolvedFile, match_exclusion};
 
-pub(crate) type Unwritten = OnceLock<Fix>;
+#[derive(Default)]
+pub(crate) struct Unwritten {
+    waits: bool,
+    fix: OnceLock<Fix>,
+}
 
 #[derive(Default)]
 struct Rehearsal {
@@ -70,24 +74,44 @@ pub(crate) fn update(
     unwritten: &Unwritten,
 ) -> io::Result<()> {
     let contents = contents.into();
-    if !rasp_write::update_unless_linked(path, read, &contents)? {
-        _ = unwritten.set(Fix::new(path, read, contents));
+    if unwritten.waits || !rasp_write::update_unless_linked(path, read, &contents)? {
+        _ = unwritten.fix.set(Fix::new(path, read, contents));
     }
     Ok(())
 }
 
-pub(crate) struct Linked<T>(Mutex<Vec<(Fix, T)>>);
+impl Unwritten {
+    pub(crate) fn is_written(&self) -> bool {
+        self.fix.get().is_none()
+    }
+}
+
+pub(crate) struct Linked<T> {
+    waiting: Mutex<Vec<(Fix, T)>>,
+    twins: Twins,
+}
 
 impl<T> Linked<T> {
-    pub(crate) const fn new() -> Self {
-        Self(Mutex::new(Vec::new()))
+    pub(crate) fn new<E>(files: &[Result<ResolvedFile, E>], may_write: bool) -> Self {
+        let files = files.iter().flatten().map(ResolvedFile::path);
+        Self {
+            waiting: Mutex::new(Vec::new()),
+            twins: Twins::among(files.filter(|_| may_write)),
+        }
+    }
+
+    pub(crate) fn unwritten(&self, path: &Path) -> Unwritten {
+        Unwritten {
+            waits: self.twins.has(path),
+            fix: OnceLock::new(),
+        }
     }
 
     pub(crate) fn hold(&self, unwritten: Unwritten, outcome: T) -> Option<T> {
-        let Some(fix) = unwritten.into_inner() else {
+        let Some(fix) = unwritten.fix.into_inner() else {
             return Some(outcome);
         };
-        lock(&self.0).push((fix, outcome));
+        lock(&self.waiting).push((fix, outcome));
         None
     }
 
@@ -95,7 +119,10 @@ impl<T> Linked<T> {
         self,
         checked: impl IntoIterator<Item = &'a ResolvedFile>,
     ) -> impl Iterator<Item = (Fix, T, io::Result<()>)> {
-        let waiting = self.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let waiting = self
+            .waiting
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
         let checked = checked.into_iter().map(ResolvedFile::path);
         let refused = std::mem::take(&mut *lock(&REFUSED));
         let (left, waiting): (Vec<_>, Vec<_>) = waiting

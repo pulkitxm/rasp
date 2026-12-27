@@ -85,6 +85,8 @@ Both `unread-configs` and `refused-resources` had their own answer for the same 
 
 20. **`rasp audit web` named a closed folder that `[audit.web.static] exclude` leaves out**, and ended with 2 (merge of #1051 with `unread-configs`; seen only as a normal user). The search for the pages of a folder asks the same patterns now before it names one. `tests/audit.rs::a_page_or_a_folder_that_cannot_be_read_is_named`.
 
+21. **With a file and a symlink to it, the number of fixes depended on the moment** (the same on `main`). `rasp lint --fix` counts the problems of a file for each of its names, as `fixable` does before. If the file was written before its other name was read, that name had nothing left to fix: 1 instead of 2, in 8 of 200 runs for Python and 1 of 200 for JavaScript on a busy machine, always with one thread. `rasp fmt` of Python files said "1 file reformatted, 1 file left unchanged" in the same way. The text of the file was always right. Hard links already waited until every name was read. Files that a run sees under several names wait too now (`rasp_write::Twins`), and are written one after the other, by the same code that joins two fixes of one file. `a_link_is_read_before_its_file_is_fixed_even_when_one_thread_does_both` (fails without the fix each time), `a_file_and_a_symlink_to_it_wait_for_each_other_and_are_written_in_turn`. 300 of 300 on a busy machine for each language.
+
 Tests for 11 and 12: `deep_folders_are_searched_in_full_when_few_files_may_be_open`, `a_closed_folder_is_named_by_the_schema_check_and_the_audit_of_a_folder` and `translations_are_not_merged_while_one_of_their_folders_is_closed` (they fail without the fixes).
 
 ## Guarantees of the reports, and how each was checked again
@@ -122,6 +124,8 @@ The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resource
 - `fmt_stable::later_passes_over_text_on_stdin_are_cached` (from main): 15 of 40 after the merge of #1056, which made its stand-in for a formatter an `rubocop`. Two causes. Fault 18 is one. The other is the test: its stand-in made its list of runs beside the project during the first run, a new name that rasp rightly does not trust. The list is there from the start now. 0 of 60 idle and 0 of 420 with twelve copies at a time after that.
 - Four tests of `tests/cache_honest/formatters.rs` and `refused_threads::a_tool_that_must_be_downloaded_is_named_when_no_thread_can_look_for_its_host`: they used `shfmt`, which #1056 replaced by code of rasp. They ask the same of `ktlint` now, which is still a program.
 - `lint_scripts_in_other_files::starts::a_pipe_in_the_place_of_the_npm_settings_holds_nothing_up` (from main): a mistake of this merge, which read an `.npmrc` without asking first whether it is a file. It asks again.
+- `lint_fix_report::a_fixed_file_with_a_link_to_it_counts_once` (from main): once in 21 busy rounds. Fault 21, in code that is the same on `main`.
+- `audit::a_page_or_a_folder_that_cannot_be_read_is_named` (from main), only as a normal user: fault 20.
 - A run of the rounds was broken off once because a build removed the test program under it ("No such file"); its 17 complete rounds count.
 
 ## Checks

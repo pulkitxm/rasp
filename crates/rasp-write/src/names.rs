@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -42,6 +42,30 @@ pub fn names_of_linked<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<Vec
         }
     }
     files.into_values().collect()
+}
+
+fn has_one_name(path: &Path) -> bool {
+    Seen::behind(path).is_ok_and(|seen| seen.metadata().is_file() && !seen.has_other_names())
+}
+
+#[derive(Debug, Default)]
+pub struct Twins(HashSet<PathBuf>);
+
+impl Twins {
+    pub fn among<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Self {
+        let mut files: BTreeMap<Identity, Vec<&Path>> = BTreeMap::new();
+        for path in paths {
+            if let Ok(identity) = identity(path) {
+                files.entry(identity).or_default().push(path);
+            }
+        }
+        let twins = files.into_values().filter(|names| names.len() > 1);
+        Self(twins.flatten().map(Path::to_path_buf).collect())
+    }
+
+    pub fn has(&self, path: &Path) -> bool {
+        self.0.contains(path)
+    }
 }
 
 pub fn update_unless_linked(
@@ -103,6 +127,40 @@ pub fn update_linked<'a>(
 }
 
 pub(crate) fn together<'a>(
+    rooms: &Rooms,
+    fixes: &[&Fix],
+    checked: impl IntoIterator<Item = &'a Path>,
+    merges: bool,
+) -> Vec<io::Result<()>> {
+    let (alone, linked): (Vec<_>, Vec<_>) = (0..)
+        .zip(fixes.iter().copied())
+        .partition(|(_, fix)| has_one_name(&fix.path));
+    let (places, linked): (Vec<usize>, Vec<_>) = linked.into_iter().unzip();
+    let written = of_every_name(rooms, &linked, checked, merges);
+    let mut outcomes: Vec<_> = places.into_iter().zip(written).collect();
+    outcomes.extend(in_turn(rooms, alone, merges));
+    outcomes.sort_by_key(|(place, _)| *place);
+    outcomes.into_iter().map(|(_, outcome)| outcome).collect()
+}
+
+fn in_turn(
+    rooms: &Rooms,
+    mut fixes: Vec<(usize, &Fix)>,
+    merges: bool,
+) -> impl Iterator<Item = (usize, io::Result<()>)> {
+    fixes.sort_by(|(_, one), (_, other)| one.path.cmp(&other.path));
+    let manner = Manner {
+        merges,
+        ..EVERY_NAME
+    };
+    fixes.into_iter().map(move |(place, fix)| {
+        let write = || put(rooms, &fix.path, Some(&fix.read), &fix.contents, manner);
+        let written = once_a_file_is_free(write).map(drop);
+        (place, written.inspect_err(|_| note_unsaved(&fix.path)))
+    })
+}
+
+fn of_every_name<'a>(
     rooms: &Rooms,
     fixes: &[&Fix],
     checked: impl IntoIterator<Item = &'a Path>,

@@ -1021,6 +1021,9 @@ impl Runtime {
         self.modules_by_path.pin().reserve(paths.len());
         let paths_set: IndexSet<Arc<OsStr>, FxBuildHasher> = paths.into_iter().collect();
         let linked = &std::sync::Mutex::new(Vec::new());
+        let may_write = self.linter.options().fix.is_some();
+        let twins = paths_set.iter().map(|path| Path::new(path.as_ref()));
+        let twins = &rasp_write::Twins::among(twins.filter(|_| may_write));
         let report = &|path: &Path, source_text: &str, mut messages: Vec<Message>| {
             if !diff_manager.skip() {
                 messages = diff_manager.collect_file(path, &self.cwd, messages);
@@ -1139,11 +1142,16 @@ impl Runtime {
                         // If the new source text is owned, that means it was modified,
                         // so we write the new source text to the file.
                         if let Cow::Owned(new_source_text) = &new_source_text {
-                            match file_system.write_unless_linked(
-                                path,
-                                dep.source_text,
-                                new_source_text,
-                            ) {
+                            let written = if twins.has(path) {
+                                Ok(false)
+                            } else {
+                                file_system.write_unless_linked(
+                                    path,
+                                    dep.source_text,
+                                    new_source_text,
+                                )
+                            };
+                            match written {
                                 Ok(true) => note_fixed(path, &unfixed, &messages),
                                 Ok(false) => {
                                     let fix = rasp_write::Fix::new(

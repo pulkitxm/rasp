@@ -129,7 +129,7 @@ pub(crate) fn format(
     };
 
     let start = Instant::now();
-    let linked = Linked::new();
+    let linked = Linked::new(&paths, mode.is_write());
     let mut formatted = spread::over_files(&paths, |entry| {
         match entry {
             Ok(resolved_file) => {
@@ -157,7 +157,7 @@ pub(crate) fn format(
                     .unwrap_or_else(|| path.parent().unwrap_or(path));
                 let cache = caches.get(cache_root);
 
-                let unwritten = Unwritten::new();
+                let unwritten = linked.unwritten(path);
                 let formatted = match catch_unwind(|| {
                     format_path(
                         path,
@@ -378,7 +378,7 @@ pub(crate) fn format_path(
                 let reads_the_same = matches!(script_mode, ScriptCacheMode::MetadataDisabled)
                     || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none());
                 if let Some((cache, relative_path, _)) =
-                    caching.filter(|_| reads_the_same && unwritten.get().is_none())
+                    caching.filter(|_| reads_the_same && unwritten.is_written())
                     && let Some(key) =
                         FileCacheKey::of_text(path, &text, script_mode, &project.settings, cache)
                 {
