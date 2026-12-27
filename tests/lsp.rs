@@ -1305,7 +1305,7 @@ fn cancelling_a_format_ends_the_tool_it_started() {
     std::fs::write(
         &tool,
         format!(
-            "#!/bin/sh\necho $$ > '{}'\nexec sleep 600\n",
+            "#!/bin/sh\ncase \"$*\" in *--fix-layout*) ;; *) exit ;; esac\necho $$ > '{}'\nexec sleep 600\n",
             started.display()
         ),
     )
