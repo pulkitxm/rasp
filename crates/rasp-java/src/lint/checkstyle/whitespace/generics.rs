@@ -73,7 +73,7 @@ fn must_touch_next(sheet: &Sheet<'_, '_>, index: usize, nested: bool) -> bool {
     };
     match next.kind {
         TokenKind::LeftParen => true,
-        TokenKind::Comma => nested,
+        TokenKind::Comma | TokenKind::At => nested,
         TokenKind::LeftBracket => nested || tight,
         TokenKind::DoubleColon => tight,
         TokenKind::Identifier | TokenKind::Keyword(Keyword::New) => {
