@@ -222,3 +222,44 @@ fn doc_comments_and_strings_that_repeat_take_little_time() {
     assert!(wrapped.lines().all(|line| line.len() <= 100));
     assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }
+
+#[test]
+fn a_form_feed_on_the_last_line_keeps_the_file() {
+    for (source, wanted) in [
+        ("enum A{}\n\u{c}", "enum A {}\n"),
+        ("enum A{}\n\u{c}\n", "enum A {}\n"),
+        ("enum A{}\n\n \u{c}\n\u{c}", "enum A {}\n"),
+        ("/*\n * About it.\n */\n\u{c}", "/*\n * About it.\n */\n"),
+        (
+            "class A{int  a;}\n// end\n\u{c}\n",
+            "class A {\n  int a;\n}\n// end\n",
+        ),
+    ] {
+        assert_eq!(
+            format(source, &Options::default()).as_deref(),
+            Ok(wanted),
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn a_comment_after_a_markdown_comment_keeps_its_angle_brackets() {
+    for source in [
+        "package a; /// md *x*\nimport b.Unused; // from A < B > to C\n",
+        "package a; /// md *x*\nimport b.Unused; // from A < B > to C\nclass D {}\n",
+        "import b.Used; /// x > y\nimport a.Other; // p > q\nclass D { Used a; Other b; }\n",
+        "class D {\n  /// about\n  ;\n  // from A < B > to C\n  int  a;\n}\n",
+    ] {
+        for style in [Style::Google, Style::Aosp] {
+            let options = Options {
+                style,
+                ..Options::default()
+            };
+            let formatted = format(source, &options).unwrap();
+            let count = |text: &str| text.matches('>').count();
+            assert_eq!(count(&formatted), count(source), "{formatted}");
+            assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
+        }
+    }
+}
