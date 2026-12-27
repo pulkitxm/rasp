@@ -316,13 +316,10 @@ pub(crate) fn is_of_another_tool(id: &str) -> bool {
     meta(id).is_none() && (matches!(family, "ruff" | "oxlint") || ENGINE_FAMILIES.contains(&family))
 }
 
-const SYNTAX_OF_KTLINT: &str = "ktlint/";
-
 fn is_known(id: &str, custom: &[&str]) -> bool {
-    let is_of_an_engine = id == SYNTAX_OF_KTLINT
-        || id
-            .split_once('/')
-            .is_some_and(|(family, rule)| !rule.is_empty() && ENGINE_FAMILIES.contains(&family));
+    let is_of_an_engine = id.split_once('/').is_some_and(|(family, rule)| {
+        !rule.is_empty() && ENGINE_FAMILIES.contains(&family) || id == OF_A_KOTLIN_FILE
+    });
     is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
 }
 
