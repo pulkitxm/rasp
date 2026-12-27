@@ -1613,6 +1613,7 @@ fn tell_unlintable(setup: &Setup) -> Result<()> {
         .map(|path| engine::relative(&setup.root, path))
         .collect();
     let names = names.join(", ");
+    let names = crate::style::visible(&names);
     let mut err = rasp_write::stderr().lock();
     match unlintable.len() {
         0 => {}
