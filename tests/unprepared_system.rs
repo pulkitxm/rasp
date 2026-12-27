@@ -101,22 +101,22 @@ fn a_temporary_folder_that_cannot_be_used_stops_nothing() {
     fs::create_dir_all(project.join(".git")).unwrap();
     script(
         &root.join("formatter"),
-        "#!/bin/sh\nfor file in \"$@\"; do\n  case \"$file\" in\n    -*) ;;\n    *) echo 'class a ;' > \"$file\" || exit 1 ;;\n  esac\ndone\n",
+        "#!/bin/sh\ncase \"$*\" in *--version*) exit ;; esac\ncat > /dev/null\necho 'a = 1'\necho '====================' >&2\n",
     );
     let closed = root.join("closed");
     fs::create_dir_all(&closed).unwrap();
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o500)).unwrap();
     for temp in [root.join("missing"), root.join("formatter"), closed] {
-        fs::write(project.join("A.java"), "class a;\n").unwrap();
+        fs::write(project.join("a.rb"), "a  =  1\n").unwrap();
         let env = [
-            ("RASP_GOOGLE_JAVA_FORMAT", root.join("formatter")),
+            ("RASP_RUBOCOP", root.join("formatter")),
             ("RASP_NO_CACHE", PathBuf::from("1")),
             ("TMPDIR", temp.clone()),
         ];
         let (output, said) = rasp(root, &["fmt"], &env);
         assert_eq!(output.status.code(), Some(0), "{temp:?}: {said}");
-        let formatted = fs::read_to_string(project.join("A.java")).unwrap();
-        assert_eq!(formatted, "class a ;\n", "{temp:?}: {said}");
+        let formatted = fs::read_to_string(project.join("a.rb")).unwrap();
+        assert_eq!(formatted, "a = 1\n", "{temp:?}: {said}");
     }
 }
 
