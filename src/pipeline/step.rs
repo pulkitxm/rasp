@@ -209,6 +209,7 @@ fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBu
     if !globs.is_empty() {
         found.extend(
             cache::every_file(&loaded.root)?
+                .into_iter()
                 .filter(|(name, _)| globs.is_match(name))
                 .map(|(_, path)| path),
         );
@@ -259,13 +260,12 @@ pub(super) fn files_around(
     loaded: &Loaded,
 ) -> Result<Vec<(String, PathBuf)>> {
     let mut found = at_home();
+    found.extend(configs(node, loaded)?);
     if node.spec.inputs.is_none() {
         found.extend(above(node, step, loaded)?);
         if step == Step::Env {
             found.extend(environment_files(node, loaded)?);
         }
-    } else {
-        found.extend(configs(node, loaded)?);
     }
     Ok(found)
 }
