@@ -14,6 +14,8 @@ use oxc_markdown_parser::{
 use crate::{
     attribute_lines::{as_liquid, attribute_lines, keep_blocks_whole, liquid_starts},
     context::MarkdownFormatContext,
+    directive_indents::without_directive_indents,
+    math_labels::{close_math, math_labels, without_labels},
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
     python_blocks::{nests_python_block, part_python_blocks},
@@ -168,6 +170,18 @@ pub fn format_to_ir<'a>(
 
 const MASKED_PASSES: usize = 8;
 
+fn parse_source<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
+    let labels = math_labels(source);
+    if !labels.is_empty() {
+        let masked: &'a str = allocator.alloc_str(&without_labels(source, &labels));
+        let ret = parse_with_attributes(allocator, masked);
+        if close_math(&ret.root, masked, &labels) {
+            return ret;
+        }
+    }
+    parse_with_attributes(allocator, source)
+}
+
 fn parse_with_attributes<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
     let mut attributes = attribute_lines(source);
     let plain = Parser::new(allocator, source).parse();
@@ -253,21 +267,25 @@ fn parse_root<'a>(
         None => unblanked,
     };
 
-    let mut ret = parse_with_attributes(allocator, source);
+    let mut ret = parse_source(allocator, source);
     if !directives_fit(&ret.root.children) {
         return Err(OxcDiagnostic::error(format!(
             "Directives are nested more than {MAX_NESTED_DIRECTIVES} levels deep, too deep to format"
         )));
     }
+    if let Some(moved) = without_directive_indents(&ret.root, source) {
+        source = allocator.alloc_str(&moved);
+        ret = parse_source(allocator, source);
+    }
     if parts_python_blocks && let Some(parted) = part_python_blocks(&ret.root, source) {
         source = allocator.alloc_str(&parted);
-        ret = parse_with_attributes(allocator, source);
+        ret = parse_source(allocator, source);
     }
     let mut outside_tags = Vec::new();
     while let Some((joined, tags)) = join_tag_lines(&ret.root, source, &outside_tags) {
         outside_tags = tags;
         source = allocator.alloc_str(&joined);
-        ret = parse_with_attributes(allocator, source);
+        ret = parse_source(allocator, source);
     }
     if let Some(diagnostic) = ret.diagnostics.first() {
         return Err(OxcDiagnostic::error(format!("Syntax error: {diagnostic}"))

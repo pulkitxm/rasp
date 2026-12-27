@@ -12,6 +12,10 @@ pub fn is_python_block(paragraph: &Paragraph<'_>, f: &MarkdownFormatter<'_, '_>)
         .any(|[(outer, title), (inner, _)]| opens_block(title) && *inner >= outer + CONTENT_INDENT)
 }
 
+fn ends_in_title(paragraph: &Paragraph<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    lines(paragraph, f).last().is_some_and(|(indent, line)| *indent == 0 && opens_block(line))
+}
+
 pub fn write_python_block<'a>(paragraph: &'a Paragraph<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     let lines: Vec<&'a str> = lines(paragraph, f)
         .into_iter()
@@ -27,7 +31,8 @@ pub fn inner_code<'a>(
 ) -> Option<&'a CodeBlock<'a>> {
     match (&siblings[index - 1], &siblings[index]) {
         (Block::Paragraph(title), Block::CodeBlock(code))
-            if matches!(code.kind, CodeBlockKind::Indented) && is_python_block(title, f) =>
+            if matches!(code.kind, CodeBlockKind::Indented)
+                && (is_python_block(title, f) || ends_in_title(title, f)) =>
         {
             Some(code)
         }

@@ -399,6 +399,7 @@ pub struct WalkBuilder {
     min_depth: Option<usize>,
     max_filesize: Option<u64>,
     follow_links: bool,
+    follow_links_to_parents: bool,
     same_file_system: bool,
     sorter: Option<Sorter>,
     threads: usize,
@@ -420,6 +421,7 @@ impl std::fmt::Debug for WalkBuilder {
             .field("min_depth", &self.min_depth)
             .field("max_filesize", &self.max_filesize)
             .field("follow_links", &self.follow_links)
+            .field("follow_links_to_parents", &self.follow_links_to_parents)
             .field("same_file_system", &self.same_file_system)
             .field("sorter", &"<...>")
             .field("threads", &self.threads)
@@ -446,6 +448,7 @@ impl WalkBuilder {
             min_depth: None,
             max_filesize: None,
             follow_links: false,
+            follow_links_to_parents: false,
             same_file_system: false,
             sorter: None,
             threads: 0,
@@ -513,6 +516,7 @@ impl WalkBuilder {
             min_depth: self.min_depth,
             max_filesize: self.max_filesize,
             follow_links: self.follow_links,
+            follow_links_to_parents: self.follow_links_to_parents,
             same_file_system: self.same_file_system,
             threads: self.threads,
             skip: self.skip.clone(),
@@ -543,6 +547,11 @@ impl WalkBuilder {
     pub fn follow_links(&mut self, yes: bool) -> &mut WalkBuilder {
         self.follow_links = yes;
         self.ig_builder.follow_links(yes);
+        self
+    }
+
+    pub fn follow_links_to_parents(&mut self, yes: bool) -> &mut WalkBuilder {
+        self.follow_links_to_parents = yes;
         self
     }
 
@@ -943,6 +952,7 @@ pub struct WalkParallel {
     max_depth: Option<usize>,
     min_depth: Option<usize>,
     follow_links: bool,
+    follow_links_to_parents: bool,
     same_file_system: bool,
     threads: usize,
     skip: Option<Arc<Handle>>,
@@ -1011,6 +1021,7 @@ impl WalkParallel {
                 min_depth: self.min_depth,
                 max_filesize: self.max_filesize,
                 follow_links: self.follow_links,
+                follow_links_to_parents: self.follow_links_to_parents,
                 skip: self.skip.clone(),
             })
             .rev()
@@ -1232,6 +1243,7 @@ struct Worker<'s> {
     min_depth: Option<usize>,
     max_filesize: Option<u64>,
     follow_links: bool,
+    follow_links_to_parents: bool,
     skip: Option<Arc<Handle>>,
 }
 
@@ -1386,7 +1398,8 @@ impl<'s> Worker<'s> {
                 }
             };
             if dent.is_dir()
-                && let Err(err) = check_symlink_loop(ig, dent.path(), depth)
+                && let Err(err) =
+                    check_symlink_loop(ig, dent.path(), depth, self.follow_links_to_parents)
             {
                 return self.visitor.visit(Err(err));
             }
@@ -1480,13 +1493,17 @@ fn check_symlink_loop(
     ig_parent: &Ignore,
     child_path: &Path,
     child_depth: usize,
+    follow_links_to_parents: bool,
 ) -> Result<(), Error> {
     let hchild = Handle::from_path(child_path).map_err(|err| {
         Error::from(err)
             .with_path(child_path)
             .with_depth(child_depth)
     })?;
-    for ig in ig_parent.parents().take_while(|ig| !ig.is_root()) {
+    for ig in ig_parent
+        .parents()
+        .take_while(|ig| !ig.is_root() && !(follow_links_to_parents && ig.is_absolute_parent()))
+    {
         let h = Handle::from_path(ig.path()).map_err(|err| {
             Error::from(err)
                 .with_path(child_path)

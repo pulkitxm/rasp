@@ -19,6 +19,14 @@ if [ "$mode" = --dry-run ]; then
   dry=(--dry-run)
 fi
 
+commit() {
+  if git diff --cached --quiet; then
+    echo "submit-winget: $fork $1 already has the files of $version"
+  else
+    pukbot commit create --repo "$fork" --branch "$1" --message "$title" --json ${dry[@]+"${dry[@]}"}
+  fi
+}
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 gh release download "$tag" --repo "$source_repo" --dir "$work" --pattern SHA256SUMS --pattern rasp-winget-manifests.zip
@@ -52,11 +60,11 @@ if [ -n "$pending" ]; then
   fi
   git fetch --quiet --depth=1 "https://github.com/$fork.git" "$head"
   git switch --quiet -c "$head" FETCH_HEAD
-  git rm -rq "manifests/p/Pulkitxm/Rasp/$previous"
+  git rm -rq --ignore-unmatch "manifests/p/Pulkitxm/Rasp/$previous"
   mkdir -p "$manifest_path"
   cp "$work"/manifests/*.yaml "$manifest_path/"
   git add "$manifest_path"
-  pukbot commit create --repo "$fork" --branch "$head" --message "$title" --json ${dry[@]+"${dry[@]}"}
+  commit "$head"
   pukbot pr edit "$number" --repo "$upstream" --title "$title" --body "$body" --json ${dry[@]+"${dry[@]}"}
   echo "submit-winget: moved https://github.com/$upstream/pull/$number from $previous to $version"
   exit 0
@@ -65,12 +73,15 @@ fi
 if [ "$mode" != --dry-run ]; then
   gh api -X POST "repos/$fork/merge-upstream" -f branch=master --jq .message
 fi
-if ! git ls-remote --exit-code "https://github.com/$fork.git" "refs/heads/$branch" >/dev/null; then
+if git ls-remote --exit-code "https://github.com/$fork.git" "refs/heads/$branch" >/dev/null; then
+  git fetch --quiet --depth=1 "https://github.com/$fork.git" "$branch"
+  git switch --quiet -c "$branch" FETCH_HEAD
+else
   pukbot ref create "refs/heads/$branch" --repo "$fork" --sha "$(git rev-parse HEAD)" --json ${dry[@]+"${dry[@]}"}
+  git switch --quiet -c "$branch"
 fi
-git switch --quiet -c "$branch"
 mkdir -p "$manifest_path"
 cp "$work"/manifests/*.yaml "$manifest_path/"
 git add "$manifest_path"
-pukbot commit create --repo "$fork" --branch "$branch" --message "$title" --json ${dry[@]+"${dry[@]}"}
+commit "$branch"
 pukbot pr create --repo "$upstream" --head "pulkitxm:$branch" --base master --title "$title" --body "$body" --json ${dry[@]+"${dry[@]}"}

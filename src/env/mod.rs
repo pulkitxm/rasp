@@ -395,7 +395,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
             writeln!(
                 rasp_write::stderr().lock(),
                 "warning: no file matches `files` in [env]: {}",
-                patterns.join(", ")
+                crate::audit::static_audit::printable(patterns.join(", "))
             )?;
         }
         found
