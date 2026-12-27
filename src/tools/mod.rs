@@ -1634,11 +1634,14 @@ pub(crate) fn note_replaced(formatters: &HashSet<Formatter>) {
             "RASP_CLANG_FORMAT",
             "C and C++ files",
         ),
+        (Formatter::Java, "RASP_GOOGLE_JAVA_FORMAT", "Java files"),
+        (Formatter::Java, "RASP_GOOGLE_JAVA_FORMAT_JAR", "Java files"),
+        (Formatter::Ktlint, "RASP_KTLINT", "Kotlin files"),
         (Formatter::Rustfmt, "RASP_RUSTFMT", "Rust files"),
         (Formatter::Shfmt, "RASP_SHFMT", "shell scripts"),
         (Formatter::SwiftFormat, "RASP_SWIFT_FORMAT", "Swift files"),
     ] {
-        if formatters.contains(&formatter) && std::env::var_os(variable).is_some() {
+        if formatters.contains(&formatter) && crate::variables::given(variable).is_some() {
             note(format!(
                 "{variable} has no effect: rasp formats {what} itself"
             ));
@@ -1650,6 +1653,7 @@ fn replaced_tools(files: &[PathBuf]) -> impl Iterator<Item = String> {
     [
         ("RASP_ACTIONLINT", Linter::Actionlint, "workflows"),
         ("RASP_HADOLINT", Linter::Hadolint, "Dockerfiles"),
+        ("RASP_KTLINT", Linter::Ktlint, "Kotlin files"),
         ("RASP_SWIFTLINT", Linter::Swiftlint, "Swift files"),
     ]
     .into_iter()
