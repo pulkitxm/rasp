@@ -13,7 +13,7 @@ use crate::child::Limits;
 use crate::engine::relative;
 use crate::hooks::git;
 
-const CONFIGS: [&str; 3] = ["buf.yaml", "buf.work.yaml", "buf.mod"];
+const CONFIGS: [&str; 4] = ["buf.yaml", "buf.work.yaml", "buf.work", "buf.mod"];
 const MAX_SUBMODULES: usize = 1000;
 const MAX_LINK: usize = 4096;
 const LINK: &str = "120000";
