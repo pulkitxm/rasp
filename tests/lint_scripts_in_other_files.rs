@@ -576,6 +576,53 @@ mod starts {
     }
 
     #[test]
+    fn a_pipeline_passes_without_shellcheck_and_asks_again_once_it_is_there() {
+        let dir = repo(&[
+            ("Makefile", "a:\n\tls $$x\n"),
+            ("rasp.toml", "[tasks.scripts]\nstep = \"lint\"\n"),
+        ]);
+        let tools = tempfile::tempdir().unwrap();
+        fake(tools.path());
+        let run = |args: &[&str], shellcheck: Option<&Path>| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+            _ = command
+                .args(args)
+                .current_dir(dir.path())
+                .env("RASP_OFFLINE", "1")
+                .env("RASP_TOOLS_DIR", tools.path().join("tools"))
+                .env("RASP_CACHE_DIR", tools.path().join("cache"))
+                .env_remove("RASP_SHELLCHECK")
+                .env_remove("RASP_STRICT")
+                .env_remove("GITHUB_ACTIONS");
+            if let Some(shellcheck) = shellcheck {
+                _ = command.env("RASP_SHELLCHECK", shellcheck);
+            }
+            let output = command.output().unwrap();
+            let text = [output.stdout, output.stderr].concat();
+            let text = String::from_utf8_lossy(&text).into_owned();
+            (text, output.status.code())
+        };
+        for args in [
+            &["run", "scripts"][..],
+            &["run", "lint"],
+            &["run", "scripts"],
+        ] {
+            let (text, code) = run(args, None);
+            assert_eq!(code, Some(0), "{args:?} {text}");
+            assert!(text.contains("could not check every script"), "{text}");
+            assert!(!text.contains("(1 cached)"), "{args:?} {text}");
+        }
+        let shellcheck = tools.path().join("shellcheck");
+        for at in 1..3 {
+            let (text, code) = run(&["run", "scripts"], Some(&shellcheck));
+            assert_eq!(code, Some(0), "{text}");
+            assert!(!text.contains("could not check"), "{text}");
+            assert_eq!(text.contains("(1 cached)"), at == 2, "{text}");
+            assert_eq!(runs(tools.path()), 1);
+        }
+    }
+
+    #[test]
     fn a_pipe_in_the_place_of_the_npm_settings_holds_nothing_up() {
         let dir = repo(&[("package.json", "{\"scripts\": {\"a\": \"ls $x\"}}\n")]);
         let made = Command::new("mkfifo")

@@ -296,8 +296,10 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     if skipped {
         crate::strict::tell_the_pipeline(1);
     }
+    let failed = &step.failed;
+    let is_checked = failed.iter().all(|item| item.problem.is_only_a_warning());
     Ok(Finished {
-        success: step.code == Some(0) && !errors && step.failed.is_empty(),
+        success: step.code == Some(0) && !errors && is_checked,
         code: step.code,
         log: step.log,
         diagnostics: step.diagnostics,
