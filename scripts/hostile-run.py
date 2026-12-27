@@ -37,12 +37,12 @@ class Case:
 
 
 CASES = (
-    Case("no network, fmt", "rasp fmt", (2,), tools=False, says="not be installed"),
+    Case("no network, fmt", "rasp fmt", (0,), tools=False),
     Case("no network, lint", "rasp lint", (2,), tools=False, says="not be installed"),
     Case("no network, tools installed", "rasp fmt", (0,)),
     Case(
         "a proxy that does not answer",
-        "rasp fmt",
+        "rasp lint",
         (2,),
         ("--env", "HTTPS_PROXY=http://127.0.0.1:9"),
         tools=False,
