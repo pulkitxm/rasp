@@ -871,10 +871,7 @@ fn init_does_not_download_what_is_turned_off() {
         "{}",
         ran.both()
     );
-    project.write(
-        "rasp.toml",
-        "[rules]\nshellcheck = \"off\"\ncheckstyle = \"off\"\n",
-    );
+    project.write("rasp.toml", "[rules]\ncheckstyle = \"off\"\n");
     let ran = project.rasp(&["init"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     let markdown = Bare::new(&[("a.md", "a\n"), ("rasp.toml", "[rules]\nlinks = \"off\"\n")]);
