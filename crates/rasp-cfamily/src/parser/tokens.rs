@@ -85,10 +85,13 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     }
 
     fn take_line(&mut self) -> UnwrappedLine<'a> {
-        let tokens = if self.line.tokens.len() > MOST_COPIED_TOKENS {
+        let count = self.line.tokens.len();
+        let tokens = if count > MOST_COPIED_TOKENS {
             mem::take(&mut self.line.tokens)
         } else {
-            self.line.tokens.drain(..).collect()
+            let mut tokens = Vec::with_capacity(count);
+            tokens.append(&mut self.line.tokens);
+            tokens
         };
         let mut line = self.line.clone();
         line.tokens = tokens;

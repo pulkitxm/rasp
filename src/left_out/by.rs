@@ -51,8 +51,7 @@ impl Nothing {
         let shown = named.get(..named.len().min(SHOWN)).unwrap_or(&named);
         let message = match (shown, named.len().saturating_sub(SHOWN)) {
             ([], _) => "no file was checked".to_owned(),
-            (shown, 0) => {
-                let (last, before) = shown.split_last().unwrap_or((&named[0], &[]));
+            ([before @ .., last], 0) => {
                 let before = before.join(", ");
                 let and = if before.is_empty() { "" } else { " and " };
                 format!("no file was checked: left out by {before}{and}{last}")
@@ -123,6 +122,7 @@ impl Place<'_> {
             if !causes.contains(&by) && self.holds_wanted(reader, path, is_dir, left) {
                 _ = causes.insert(by);
             }
+            drop(found);
         };
         let file = |path: &Path| Cause::IgnoreFile(engine::relative(self.root, path));
         let ignored = |path: &Path, is_dir: bool, by: &Path| blame(path, is_dir, file(by));

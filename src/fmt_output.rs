@@ -334,10 +334,16 @@ pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: St
     }
     let mut out = rasp_write::stdout().lock();
     if style == Style::Array {
-        let mut whole = json!({ "diagnostics": items, "skipped": report.skipped });
-        if let Some(nothing) = by::nothing() {
-            whole["noFileChecked"] = json!(nothing);
-        }
+        let whole = by::nothing().map_or_else(
+            || json!({ "diagnostics": items, "skipped": report.skipped }),
+            |nothing| {
+                json!({
+                    "diagnostics": items,
+                    "skipped": report.skipped,
+                    "noFileChecked": nothing,
+                })
+            },
+        );
         serde_json::to_writer_pretty(&mut out, &whole)?;
         writeln!(out)?;
     } else if style == Style::Lines {

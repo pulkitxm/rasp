@@ -12,7 +12,7 @@ const OXLINT_IGNORE_FILE: &str = ".eslintignore";
 const NO_SCRIPT: &[u8] = b"\"number_of_files\": 0,";
 const TAIL: usize = 512;
 
-fn not_listed(_: &Path, _: bool) -> Option<PathBuf> {
+const fn not_listed(_: &Path, _: bool) -> Option<PathBuf> {
     None
 }
 
