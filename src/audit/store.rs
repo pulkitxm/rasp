@@ -189,7 +189,7 @@ impl Store {
 
     pub(crate) fn save(&self, key: &str, mut record: Record) -> Result<()> {
         record.saved = now();
-        std::fs::create_dir_all(&self.dir)
+        rasp_write::create_folders(&self.dir)
             .with_context(|| format!("cannot create {}", self.dir.display()))?;
         let ignore = self.dir.join(".gitignore");
         if !ignore.exists() {
