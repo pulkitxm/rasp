@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::LazyLock;
 
 use anyhow::Result;
+use rayon::prelude::*;
 use regex::Regex;
 
 use super::fix::Plan;
@@ -349,34 +350,37 @@ fn without_silent_fields(path: &Path, text: String) -> Option<String> {
     Some(text)
 }
 
-fn tracked_but_ignored(top: &Path) -> Vec<PathBuf> {
+fn tracked_but_ignored(top: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
     if !top.join(".git").exists() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    crate::hooks::git::git(top)
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--ignored",
-            "--exclude-standard",
-        ])
-        .output()
-        .ok()
-        .filter(|listed| listed.status.success())
-        .map_or_default(|listed| {
-            String::from_utf8_lossy(&listed.stdout)
-                .split('\0')
-                .filter(|name| !name.is_empty())
-                .map(|name| top.join(name))
-                .filter(|path| {
-                    !path
-                        .ancestors()
-                        .take_while(|dir| *dir != top)
-                        .any(|dir| dir.is_dir() && crate::engine::is_excluded_dir(top, dir))
-                })
-                .collect()
-        })
+    let args = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--ignored",
+        "--exclude-standard",
+    ];
+    let listed = match crate::hooks::git::look(top, &args) {
+        Ok(listed) => listed.stdout,
+        Err(error) => {
+            let refused = error.downcast::<std::io::Error>().ok();
+            return refused
+                .filter(|error| !rasp_write::is_absent(error))
+                .map_or_else(|| Ok(Vec::new()), Err);
+        }
+    };
+    let is_searched = |path: &PathBuf| {
+        !path
+            .ancestors()
+            .take_while(|dir| *dir != top)
+            .any(|dir| dir.is_dir() && crate::engine::is_excluded_dir(top, dir))
+    };
+    Ok(crate::hooks::git::listed(&listed)
+        .into_iter()
+        .map(|name| top.join(name))
+        .filter(is_searched)
+        .collect())
 }
 
 fn failed(error: ignore::Error) -> Option<(PathBuf, std::io::Error)> {
@@ -389,62 +393,46 @@ fn failed(error: ignore::Error) -> Option<(PathBuf, std::io::Error)> {
 
 type Unread = Vec<(PathBuf, std::io::Error)>;
 
-fn named_in(top: &Path, names: &Names, unused: &HashSet<&PathBuf>) -> (BTreeSet<PathBuf>, Unread) {
-    let found = Mutex::new(BTreeSet::new());
-    let unread = Mutex::new(Vec::new());
-    let miss = |path: &Path, error: std::io::Error| {
-        if error.kind() != std::io::ErrorKind::NotFound {
-            let mut unread = unread.lock().unwrap_or_else(PoisonError::into_inner);
-            unread.push((path.to_path_buf(), error));
-        }
-    };
-    let look = |path: &Path| {
-        if is_silent(path) || unused.contains(&path.to_path_buf()) {
-            return;
-        }
-        match text_of(path) {
-            Ok(Some(text)) => {
-                let held: Vec<PathBuf> = names.paths(names.in_text(path, &text)).cloned().collect();
-                found
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .extend(held);
-            }
-            Ok(None) => {}
-            Err(error) => miss(path, error),
-        }
-    };
+fn searched(top: &Path) -> (Vec<PathBuf>, Unread) {
     let start = top.to_path_buf();
-    ignore::WalkBuilder::new(top)
-        .hidden(false)
-        .filter_entry(move |entry| {
-            !entry.file_type().is_some_and(|kind| kind.is_dir())
-                || entry.depth() == 0
-                || (entry.file_name() != ".git"
-                    && !crate::engine::is_excluded_dir(&start, entry.path()))
-        })
-        .build_parallel()
-        .run(|| {
-            Box::new(|entry| {
-                match entry {
-                    Ok(entry) if entry.file_type().is_some_and(|kind| kind.is_dir()) => {}
-                    Ok(entry) => look(entry.path()),
-                    Err(error) => {
-                        if let Some((path, error)) = failed(error) {
-                            miss(&path, error);
-                        }
-                    }
-                }
-                ignore::WalkState::Continue
-            })
-        });
-    for path in tracked_but_ignored(top) {
-        look(&path);
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(top);
+    _ = walk.hidden(false).filter_entry(move |entry| {
+        !entry.file_type().is_some_and(|kind| kind.is_dir())
+            || entry.depth() == 0
+            || (entry.file_name() != ".git"
+                && !crate::engine::is_excluded_dir(&start, entry.path()))
+    });
+    let mut unread = Vec::new();
+    let mut paths =
+        crate::survey::files_below_with(&walk, |_| true, |error| unread.extend(failed(error)));
+    match tracked_but_ignored(top) {
+        Ok(more) => paths.extend(more),
+        Err(error) => unread.push((top.to_path_buf(), error)),
     }
-    (
-        found.into_inner().unwrap_or_else(PoisonError::into_inner),
-        unread.into_inner().unwrap_or_else(PoisonError::into_inner),
-    )
+    (paths, unread)
+}
+
+fn named_in(top: &Path, names: &Names, unused: &HashSet<&PathBuf>) -> (BTreeSet<PathBuf>, Unread) {
+    let (mut paths, mut unread) = searched(top);
+    paths.retain(|path| !is_silent(path) && !unused.contains(path));
+    let look = |path: &PathBuf| -> Result<Vec<PathBuf>, (PathBuf, std::io::Error)> {
+        let text = text_of(path).map_err(|error| (path.clone(), error))?;
+        Ok(text.map_or_default(|text| names.paths(names.in_text(path, &text)).cloned().collect()))
+    };
+    let looked: Vec<_> = if rasp_write::has_workers() {
+        paths.par_iter().map(look).collect()
+    } else {
+        paths.iter().map(look).collect()
+    };
+    let mut found = BTreeSet::new();
+    for held in looked {
+        match held {
+            Ok(held) => found.extend(held),
+            Err(error) => unread.push(error),
+        }
+    }
+    unread.retain(|(_, error)| error.kind() != std::io::ErrorKind::NotFound);
+    (found, unread)
 }
 
 fn imports(text: &str, name: &str) -> bool {

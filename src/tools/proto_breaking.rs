@@ -9,7 +9,7 @@ use super::infra::{note, within};
 use super::lint_cache::Linted;
 use super::proto::{Module, NAME, found, has_build_file, is_proto, modules, shown, shown_folder};
 use super::proto::{unread as lost, visible};
-use super::proto_base::{Base, Repository, names_a_folder, state};
+use super::proto_base::{Base, Repository, names_a_folder, state, wanted_files};
 use super::proto_roots::Roots;
 use super::{Found, Plans};
 use crate::child::Limits;
@@ -85,7 +85,7 @@ fn place_of(root: &Path, home: &Home, against: &str) -> PathBuf {
     if is_part_of_root { root } else { base }.to_path_buf()
 }
 
-pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<String>> {
+fn compared(root: &Path, dir: &Path, files: &[String]) -> Result<Homes> {
     let tree = Tree::new(root, None)?;
     let files: Vec<PathBuf> = files
         .iter()
@@ -93,7 +93,21 @@ pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<St
         .filter(|file| is_a_config(file))
         .map(|file| file.with_file_name(".proto"))
         .collect();
-    let homes = homes(&tree, &[dir.to_path_buf()], &files)?;
+    homes(&tree, &[dir.to_path_buf()], &files)
+}
+
+pub(crate) fn compared_files(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<PathBuf>> {
+    let homes = compared(root, dir, files)?.into_values();
+    let folders = homes.filter_map(|(home, _)| {
+        let against = home.config.lint.protobuf.against()?;
+        names_a_folder(against).then(|| place_of(root, &home, against).join(against))
+    });
+    let files = folders.flat_map(|folder| wanted_files(&folder).unwrap_or_default());
+    Ok(files.map(|(_, file)| file).collect())
+}
+
+pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<String>> {
+    let homes = compared(root, dir, files)?;
     let states = homes.into_values().filter_map(|(home, _)| {
         let against = home.config.lint.protobuf.against()?;
         let place = place_of(root, &home, against);
@@ -181,7 +195,10 @@ impl Group<'_> {
     fn lint(&self, plans: &Plans<'_>, files: &BTreeSet<PathBuf>) -> Result<Linted> {
         let mut linted = Linted::default();
         let repository = Repository::of(self.place, self.root);
-        let mut base = match Base::read(self.place, self.against, repository) {
+        rasp_write::pause_at("comparing");
+        let base = Base::read(self.place, self.against, repository);
+        rasp_write::pause_at("compared");
+        let mut base = match base {
             Ok(base) => base,
             Err(error) => {
                 linted

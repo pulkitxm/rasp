@@ -864,10 +864,7 @@ fn names_in(folder: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-pub(super) fn may_be_read(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        return false;
-    };
+pub(super) fn may_be_read(path: &Path, name: &str) -> bool {
     let ends = |endings: &[&str]| endings.iter().any(|ending| name.ends_with(ending));
     let is_in = |folder: &str| path.parent().is_some_and(|parent| parent.ends_with(folder));
     matches!(
