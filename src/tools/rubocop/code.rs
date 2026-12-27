@@ -26,8 +26,8 @@ fn is_in_the_configs_of(dir: &Path, seen: &mut HashSet<PathBuf>) -> bool {
         if !seen.insert(config.clone()) {
             continue;
         }
-        let text = config.is_file().then(|| std::fs::read_to_string(&config));
-        let Some(parents) = text.and_then(Result::ok).and_then(|text| parents(&text)) else {
+        let text = config.is_file().then(|| rasp_write::own_text(&config));
+        let Some(parents) = text.flatten().and_then(|text| parents(&text)) else {
             return true;
         };
         let dir = config.parent().unwrap_or(dir);

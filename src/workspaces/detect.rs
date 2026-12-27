@@ -176,7 +176,7 @@ fn hidden_starts(root: &Path, pattern: &str) -> Vec<String> {
         return Vec::new();
     };
     let names = names.compile_matcher();
-    rasp_write::folder_if_allowed(&root.join(fixed.join("/")))
+    rasp_write::own_folder(&root.join(fixed.join("/")))
         .into_iter()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| names.is_match(name) && name != ".git")

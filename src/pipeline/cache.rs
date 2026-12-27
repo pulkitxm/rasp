@@ -130,7 +130,7 @@ impl Reads {
             .map(|pattern| {
                 let raw = plain(pattern);
                 raw.find(['*', '?', '[', '{', '\\']).map_or_else(
-                    || format!("{raw}/"),
+                    || format!("{}/", raw.trim_end_matches('/')),
                     |special| raw.get(..special).unwrap_or_default().to_owned(),
                 )
             })
@@ -178,46 +178,9 @@ struct Entry {
 }
 
 #[derive(Debug, Default)]
-struct Walked {
-    entries: Vec<Entry>,
+struct Walked<T = (String, PathBuf)> {
+    files: Vec<T>,
     folders: Vec<(String, Mark)>,
-}
-
-#[derive(Debug, Default)]
-struct Found {
-    files: Vec<(String, PathBuf)>,
-    folders: Vec<(String, Mark)>,
-    apart: Vec<String>,
-}
-
-impl Found {
-    fn take(&mut self, name: &str, below: Self) {
-        let join = |rest: String| match rest.as_str() {
-            "" => name.to_owned(),
-            _ => format!("{name}/{rest}"),
-        };
-        let files = below.files.into_iter();
-        self.files
-            .extend(files.map(|(rest, path)| (join(rest), path)));
-        let folders = below.folders.into_iter();
-        self.folders
-            .extend(folders.map(|(rest, mark)| (join(rest), mark)));
-        self.apart.push(name.to_owned());
-    }
-}
-
-impl From<Walked> for Found {
-    fn from(walked: Walked) -> Self {
-        Self {
-            files: files_of(walked.entries),
-            folders: walked.folders,
-            apart: Vec::new(),
-        }
-    }
-}
-
-fn is_empty(folder: &Path) -> bool {
-    rasp_write::list(folder).is_ok_and(|entries| entries.is_empty())
 }
 
 #[expect(
@@ -226,13 +189,6 @@ fn is_empty(folder: &Path) -> bool {
 )]
 fn is_plain(kind: std::fs::FileType) -> bool {
     kind.is_file()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Wanted {
-    Tracked,
-    Ignored,
-    Outputs,
 }
 
 fn name_below(path: &Path, dir: &Path) -> Option<String> {
@@ -249,9 +205,11 @@ fn name_below(path: &Path, dir: &Path) -> Option<String> {
     Some(name.replace('\\', "/"))
 }
 
-fn walk(dir: &Path, wanted: Wanted) -> Result<Walked> {
-    let mut walked = Walked::default();
-    let honor_ignore = wanted == Wanted::Tracked;
+fn walk(dir: &Path, honor_ignore: bool) -> Result<Walked<Entry>> {
+    let mut walked = Walked {
+        files: Vec::new(),
+        folders: Vec::new(),
+    };
     let mut every = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = every
         .hidden(false)
@@ -268,23 +226,20 @@ fn walk(dir: &Path, wanted: Wanted) -> Result<Walked> {
         let Some((name, kind)) = name_below(entry.path(), dir).zip(entry.file_type()) else {
             continue;
         };
-        let kind = if kind.is_symlink() {
-            Kind::Link
-        } else if is_plain(kind) {
-            Kind::File
-        } else if kind.is_dir() {
-            Kind::Folder
-        } else {
-            continue;
+        let kind = match kind {
+            kind if kind.is_symlink() => Kind::Link,
+            kind if is_plain(kind) => Kind::File,
+            kind if kind.is_dir() => Kind::Folder,
+            _ => continue,
         };
-        if kind == Kind::Folder && wanted != Wanted::Outputs {
+        if kind == Kind::Folder && honor_ignore {
             walked.folders.push((name, mark(entry.path())));
-            continue;
+        } else {
+            let path = entry.into_path();
+            walked.files.push(Entry { name, path, kind });
         }
-        let path = entry.into_path();
-        walked.entries.push(Entry { name, path, kind });
     }
-    walked.entries.sort();
+    walked.files.sort();
     Ok(walked)
 }
 
@@ -315,12 +270,11 @@ fn link(_target: &str, _path: &Path) -> std::io::Result<()> {
     Err(ErrorKind::Unsupported.into())
 }
 
-fn files_of(entries: Vec<Entry>) -> Vec<(String, PathBuf)> {
+fn named(entries: Vec<Entry>) -> impl Iterator<Item = (String, PathBuf)> {
     entries
         .into_iter()
         .filter(|entry| entry.kind != Kind::Folder)
         .map(|entry| (entry.name, entry.path))
-        .collect()
 }
 
 fn tracked_but_ignored(dir: &Path) -> Vec<String> {
@@ -397,8 +351,33 @@ pub(crate) fn why_never(task: &Task) -> Option<String> {
     })
 }
 
-fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> Result<Found> {
-    let mut wanted = Found::default();
+impl Walked {
+    fn add(&mut self, below: &str, more: Self) {
+        let at = |name: String| {
+            if name.is_empty() {
+                below.to_owned()
+            } else {
+                format!("{below}/{name}")
+            }
+        };
+        let files = more.files.into_iter();
+        self.files
+            .extend(files.map(|(name, path)| (at(name), path)));
+        let folders = more.folders.into_iter();
+        self.folders
+            .extend(folders.map(|(name, mark)| (at(name), mark)));
+    }
+}
+
+fn from_a_walk(walked: Walked<Entry>) -> Walked {
+    Walked {
+        files: named(walked.files).collect(),
+        folders: walked.folders,
+    }
+}
+
+fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> Result<Walked> {
+    let mut wanted = Walked::default();
     for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
         let pattern = plain(pattern);
         let start = fixed_start(&pattern);
@@ -407,8 +386,12 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
             continue;
         }
         let path = dir.join(start);
-        let Ok(meta) = path.metadata() else {
-            continue;
+        let meta = match path.metadata() {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                return Err(error).with_context(|| format!("cannot read {}", path.display()));
+            }
+            Err(_) => continue,
         };
         if !meta.is_dir() {
             if meta.is_file() {
@@ -423,9 +406,9 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
         let folder = dunce::canonicalize(&path).unwrap_or(path);
         let mut found = all_inputs(&folder)?;
         if found.files.is_empty() && is_whole {
-            found = walk(&folder, Wanted::Ignored)?.into();
+            found.files = every_file(&folder)?.collect();
         }
-        wanted.take(start, found);
+        wanted.add(start, found);
     }
     Ok(wanted)
 }
@@ -433,52 +416,48 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
 pub(super) fn files_in(folder: &Path) -> Result<Vec<PathBuf>> {
     let mut walk = rasp_grep::ignore::WalkBuilder::new(folder);
     _ = walk.hidden(false).ignore(false).max_depth(Some(1));
-    Ok(crate::skipped::every(&walk)?
+    let found = crate::skipped::every(&walk)?;
+    Ok(found
         .into_iter()
         .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|path| path.is_file())
         .collect())
 }
 
-pub(super) fn every_file(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
-    Ok(files_of(walk(folder, Wanted::Outputs)?.entries))
+pub(super) fn every_file(folder: &Path) -> Result<impl Iterator<Item = (String, PathBuf)>> {
+    Ok(named(walk(folder, false)?.files))
 }
 
-fn below_links(entries: &[Entry]) -> Result<Found> {
-    let mut found = Found::default();
+fn below_links(entries: &[Entry]) -> Result<Walked> {
+    let mut below = Walked::default();
     let links = entries
         .iter()
         .filter(|entry| entry.kind == Kind::Link && entry.path.is_dir())
         .filter_map(|entry| Some((entry, dunce::canonicalize(&entry.path).ok()?)))
         .filter(|(entry, target)| !entry.path.starts_with(target));
     for (entry, target) in links {
-        found.take(&entry.name, walk(&target, Wanted::Tracked)?.into());
+        below.add(&entry.name, from_a_walk(walk(&target, true)?));
     }
-    Ok(found)
+    Ok(below)
 }
 
-fn own_inputs(dir: &Path, walked: Walked, mut more: Found) -> Found {
+fn all_inputs(dir: &Path) -> Result<Walked> {
+    let walked = walk(dir, true)?;
+    let mut more = below_links(&walked.files)?;
     more.files.extend(
         tracked_but_ignored(dir)
             .into_iter()
             .map(|relative| (relative.clone(), dir.join(relative)))
             .filter(|(_, path)| path.symlink_metadata().is_ok_and(|meta| !meta.is_dir())),
     );
-    let mut found = Found::from(walked);
+    let mut found = from_a_walk(walked);
+    found.folders.extend(more.folders);
     if !more.files.is_empty() {
         found.files.extend(more.files);
         found.files.sort();
         found.files.dedup();
     }
-    found.folders.extend(more.folders);
-    found.apart.extend(more.apart);
-    found
-}
-
-fn all_inputs(dir: &Path) -> Result<Found> {
-    let walked = walk(dir, Wanted::Tracked)?;
-    let below = below_links(&walked.entries)?;
-    Ok(own_inputs(dir, walked, below))
+    Ok(found)
 }
 
 #[cfg(unix)]
@@ -556,13 +535,11 @@ pub(crate) struct Content {
     pub(super) looks: Vec<Look>,
     pub(super) folders: Vec<(String, Mark)>,
     pub(super) choosers: Vec<(PathBuf, Look)>,
-    pub(super) apart: Vec<String>,
 }
 
 impl Content {
     pub(crate) fn unread(dir: &Path) -> Result<Self> {
-        let walked = walk(dir, Wanted::Tracked)?;
-        let Found { files, folders, .. } = own_inputs(dir, walked, Found::default());
+        let Walked { files, folders } = all_inputs(dir)?;
         let seen = |(_, path): &(String, PathBuf)| look(path);
         let looks = crate::fmt::on_large_stacks(|| files.par_iter().map(seen).collect());
         Ok(Self {
@@ -577,17 +554,18 @@ impl Content {
 pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> Result<Content> {
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
-    let mut found = all_inputs(dir)?;
-    let in_full = named_inputs(dir, inputs, &found.files)?;
+    let Walked {
+        mut files,
+        mut folders,
+    } = all_inputs(dir)?;
+    let in_full = named_inputs(dir, inputs, &files)?;
+    folders.extend(in_full.folders);
     if !in_full.files.is_empty() {
-        found.files.extend(in_full.files);
-        found.files.sort();
-        found.files.dedup_by(|left, right| left.0 == right.0);
+        files.extend(in_full.files);
+        files.sort();
+        files.dedup_by(|left, right| left.0 == right.0);
     }
-    found.folders.extend(in_full.folders);
-    found.apart.extend(in_full.apart);
-    let (files, others): (Vec<_>, Vec<_>) = found
-        .files
+    let (files, others): (Vec<_>, Vec<_>) = files
         .into_iter()
         .partition(|(relative, _)| include.matches(relative));
     let choosers = others
@@ -612,9 +590,8 @@ pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> 
         hash: hash_files(&files)?,
         files: files.into_iter().map(|(relative, _)| relative).collect(),
         looks,
-        folders: found.folders,
+        folders,
         choosers,
-        apart: found.apart,
     })
 }
 
@@ -790,13 +767,13 @@ impl Cache {
         std::fs::create_dir_all(&all)?;
         let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;
         let cache = dunce::canonicalize(&self.dir)?;
-        for entry in walk(&dunce::canonicalize(&node.dir)?, Wanted::Outputs)?.entries {
+        for entry in walk(&dunce::canonicalize(&node.dir)?, false)?.files {
             let (relative, path) = (entry.name, entry.path);
             if !produced.matches(&relative) || path.starts_with(&cache) {
                 continue;
             }
             if entry.kind == Kind::Folder {
-                if is_empty(&path) {
+                if rasp_write::list(&path)?.is_empty() {
                     record.empty_folders.push(relative);
                 }
                 continue;

@@ -33,11 +33,7 @@ fn start_shared(threads: Option<usize>) -> io::Result<()> {
         };
         let mut pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
         let is_asked = std::env::var_os("RUST_MIN_STACK").is_some();
-        let large = crate::Stacks {
-            own: LARGE_STACK,
-            beside: 0,
-        };
-        if !is_asked && crate::all_threads_fit(most, large).is_ok() {
+        if !is_asked && crate::has_space_for(most, LARGE_STACK).is_ok() {
             pool = pool.stack_size(LARGE_STACK);
         }
         match pool.build_global() {

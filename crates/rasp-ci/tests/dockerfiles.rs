@@ -5,8 +5,6 @@
 )]
 
 use std::time::Duration;
-#[cfg(not(unix))]
-use std::time::Instant;
 
 use rasp_ci::docker::{Config, analyse};
 use rasp_ci::{Finding, Severity};
@@ -1407,7 +1405,7 @@ fn work_of(work: impl FnOnce()) -> Duration {
 
 #[cfg(not(unix))]
 fn work_of(work: impl FnOnce()) -> Duration {
-    let start = Instant::now();
+    let start = std::time::Instant::now();
     work();
     start.elapsed()
 }

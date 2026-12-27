@@ -156,9 +156,8 @@ fn run(
 fn options(dir: &Path) -> String {
     let set = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
     let file = Some(dir.join(".rubocop")).filter(|file| rasp_write::is_there(file));
-    let written = file
-        .and_then(|file| rasp_write::own_text(&file))
-        .unwrap_or_default();
+    let written = file.and_then(|file| rasp_write::own_text(&file));
+    let written = written.unwrap_or_default();
     format!("{set}\n{written}")
 }
 
@@ -1162,6 +1161,16 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
     Ok(found)
 }
 
+fn if_there(path: &Path) -> Result<Option<Vec<u8>>> {
+    match rasp_write::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => {
+            Err(error).with_context(|| format!("cannot read {}", crate::skipped::shown(path)))
+        }
+    }
+}
+
 fn solved(folder: &Path, report: &Path) -> HashMap<PathBuf, usize> {
     let report = rasp_write::read(report).unwrap_or_default();
     let files =
@@ -1172,16 +1181,6 @@ fn solved(folder: &Path, report: &Path) -> HashMap<PathBuf, usize> {
         Some((path, made.count()))
     };
     files.into_iter().filter_map(count).collect()
-}
-
-fn if_there(path: &Path) -> Result<Option<Vec<u8>>> {
-    match rasp_write::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => {
-            Err(error).with_context(|| format!("cannot read {}", crate::skipped::shown(path)))
-        }
-    }
 }
 
 fn autocorrect(

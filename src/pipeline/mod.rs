@@ -169,9 +169,9 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let names = up_to_repository(&root)
-        .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)))
-        .chain(config.map(|path| cwd.join(path)));
-    let configs = scene::looks(names);
+        .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)));
+    let given = config.map(|path| cwd.join(path));
+    let configs = scene::looks(names.chain(given));
     let config_text = configs
         .iter()
         .filter_map(|(path, _)| rasp_write::own_text(path))
@@ -289,7 +289,7 @@ type Hashes = HashMap<Hashed, Arc<Content>>;
 impl Hashed {
     fn of(node: &Node) -> Option<Self> {
         let mut inputs = inputs_for(node)?;
-        if !inputs.is_empty() && step_of(node).is_some() {
+        if !inputs.is_empty() && own_step(node).is_some() {
             inputs.extend(step::named(node));
         }
         Some(Self {
@@ -299,9 +299,9 @@ impl Hashed {
         })
     }
 
-    fn around(node: &Node, loaded: &Loaded) -> Option<Self> {
-        let step = step_of(node).filter(|step| step::reads_the_project(*step))?;
-        if node.dir == loaded.root || node.spec.inputs.is_some() {
+    fn around(node: &Node, root: &Path) -> Option<Self> {
+        let step = own_step(node).filter(|step| step::reads_the_project(*step))?;
+        if node.dir == root || node.spec.inputs.is_some() {
             return None;
         }
         let mut inputs = vec!["**".to_owned()];
@@ -309,24 +309,19 @@ impl Hashed {
             inputs.push(format!("!**/{}*", step::SIGN));
         }
         Some(Self {
-            dir: loaded.root.clone(),
+            dir: root.to_path_buf(),
             inputs,
             outputs: node.spec.outputs.clone(),
         })
     }
 }
 
-fn step_of(node: &Node) -> Option<Step> {
+fn own_step(node: &Node) -> Option<Step> {
     node.spec.step.filter(|_| node.spec.run.is_none())
 }
 
 fn reads_sql(node: &Node) -> bool {
     node.spec.step.is_some_and(step::has_signs)
-}
-
-fn global_files(graph: &Graph, node: &Node) -> Vec<(String, PathBuf)> {
-    let root = node.package.as_ref().and(graph.workspace.as_deref());
-    root.map_or_default(crate::workspaces::global_files)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -348,11 +343,11 @@ fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result
     if let Some(known) = hashes.get(&shared) {
         return Ok(Some(known.hash.clone()));
     }
+    let hash = cache::hash_files(&crate::workspaces::global_files(root))?;
     let content = Content {
-        hash: cache::hash_files(&global_files(graph, node))?,
+        hash: hash.clone(),
         ..Content::default()
     };
-    let hash = content.hash.clone();
     drop(hashes.insert(shared, Arc::new(content)));
     Ok(Some(hash))
 }
@@ -374,7 +369,7 @@ fn around_step(
     hashes: &mut Hashes,
 ) -> Result<Vec<String>> {
     let mut parts = step::surroundings(node, step, loaded)?;
-    if let Some(project) = Hashed::around(node, loaded) {
+    if let Some(project) = Hashed::around(node, &loaded.root) {
         parts.push(hashed(project, hashes)?.hash.clone());
     }
     Ok(parts)
@@ -392,7 +387,7 @@ fn node_key(
     let Some(wanted) = Hashed::of(node) else {
         return Ok(None);
     };
-    let step = step_of(node);
+    let step = own_step(node);
     if step.is_some() && step::is_outside_the_files(node) {
         return Ok(None);
     }
@@ -873,23 +868,23 @@ impl Scheduler<'_> {
         without_unreadable(key).map(|(key, _)| key)
     }
 
-    fn content(&self, wanted: &Hashed) -> Option<Arc<Content>> {
+    fn content(&self, node: &Node) -> Option<Arc<Content>> {
+        let wanted = Hashed::of(node)?;
         if wanted.inputs.is_empty() {
             return Some(Arc::default());
         }
-        self.hashes.get(wanted).map(Arc::clone)
+        self.hashes.get(&wanted).map(Arc::clone)
     }
 
     fn watch(&mut self, index: usize, node: &Node) -> Result<()> {
         if self.running == 0 {
             self.witness.rest();
         }
-        let Some((wanted, content)) =
-            self.keys.get(index).and_then(Option::as_ref).and_then(|_| {
-                let wanted = Hashed::of(node)?;
-                let content = self.content(&wanted)?;
-                Some((wanted, content))
-            })
+        let Some((wanted, content)) = self
+            .keys
+            .get(index)
+            .and_then(Option::as_ref)
+            .and_then(|_| Hashed::of(node).zip(self.content(node)))
         else {
             return Ok(());
         };
@@ -910,18 +905,14 @@ impl Scheduler<'_> {
                 !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        let around = step_of(node).map(|step| step::files_around(node, step, self.loaded));
-        let Ok(around) = around.transpose() else {
+        let Ok(around) = self.around(node) else {
             self.remember(index, None);
             return Ok(());
         };
-        let beside = global_files(self.graph, node)
-            .into_iter()
-            .chain(around.into_iter().flatten());
-        others.extend(scene::looks(beside.map(|(_, path)| path)));
+        others.extend(scene::looks(around));
         let mut scenes = vec![self.witness.begin(&node.dir, content, reads, others)];
-        if let Some(project) = Hashed::around(node, self.loaded)
-            && let Some(content) = self.content(&project)
+        if let Some(project) = Hashed::around(node, &self.loaded.root)
+            && let Some(content) = self.hashes.get(&project).map(Arc::clone)
         {
             let reads = Reads::new(&project.inputs, &project.outputs, false)?;
             let scene = self.witness.begin(&project.dir, content, reads, Vec::new());
@@ -931,14 +922,27 @@ impl Scheduler<'_> {
         Ok(())
     }
 
+    fn around(&self, node: &Node) -> Result<Vec<PathBuf>> {
+        let workspace = node.package.as_ref().and(self.graph.workspace.as_deref());
+        let shared = workspace.map_or_default(crate::workspaces::global_files);
+        let step = own_step(node).map(|step| step::files_around(node, step, self.loaded));
+        let around = step.transpose()?.unwrap_or_default();
+        Ok(shared
+            .into_iter()
+            .chain(around)
+            .map(|(_, path)| path)
+            .collect())
+    }
+
     fn doubt(&mut self, index: usize, node: &Node, passing: &[PathBuf]) -> Option<String> {
         let scenes = self.scenes.remove(&index)?;
-        let read = [Hashed::of(node), Hashed::around(node, self.loaded)];
-        let mut pairs = scenes.iter().zip(read.into_iter().flatten());
-        pairs.find_map(|(scene, wanted)| {
-            let now = self.content(&wanted)?;
-            self.witness.doubt(scene, &now, passing)
-        })
+        let project = Hashed::around(node, &self.loaded.root)
+            .and_then(|project| self.hashes.get(&project).map(Arc::clone));
+        let now = std::iter::once(self.content(node)?).chain(project);
+        scenes
+            .iter()
+            .zip(now)
+            .find_map(|(scene, now)| self.witness.doubt(scene, &now, passing))
     }
 
     fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {

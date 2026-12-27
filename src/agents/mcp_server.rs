@@ -89,8 +89,8 @@ fn read_all<'scope>(
             ("notifications/cancelled", None) => cancel(running, &message),
             ("tools/call", Some(id)) => {
                 let cancelled = Arc::new(AtomicBool::new(false));
-                let listed = Listed::new(running, id, &cancelled);
                 let asked = message.get("id").cloned().unwrap_or_default();
+                let listed = Listed::new(running, id, &cancelled);
                 let call = std::thread::Builder::new()
                     .stack_size(TOOL_STACK)
                     .spawn_scoped(scope, move || {

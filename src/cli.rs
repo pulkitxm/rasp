@@ -1423,8 +1423,8 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (to_file, raw) = target_of(raw)?;
     oxlint::register_barrier_before_threads();
     refuse_names_like_options(&raw)?;
-    let raw = with_real_names(raw);
     rasp_write::has_space_to_work("rasp lint", 42)?;
+    let raw = with_real_names(raw);
     let setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,

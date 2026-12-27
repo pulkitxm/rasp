@@ -298,22 +298,10 @@ fn came_and_went(
         })
         .map(|(name, story)| (name, story.is_folder))
         .collect();
-    first_that_counts(scene, &suspects)
+    first_that_counts(&scene.dir, &suspects)
 }
 
-fn is_apart(name: &str, apart: &[String]) -> bool {
-    apart.iter().any(|folder| {
-        name.strip_prefix(folder.as_str())
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    })
-}
-
-fn first_that_counts(scene: &Scene, suspects: &[(&String, bool)]) -> Option<String> {
-    let apart = &scene.content.apart;
-    let beyond_git = suspects.iter().find(|(name, _)| is_apart(name, apart));
-    if let Some((name, _)) = beyond_git {
-        return Some((*name).clone());
-    }
+fn first_that_counts(dir: &Path, suspects: &[(&String, bool)]) -> Option<String> {
     if suspects.is_empty() {
         return None;
     }
@@ -323,7 +311,7 @@ fn first_that_counts(scene: &Scene, suspects: &[(&String, bool)]) -> Option<Stri
         .map(|name| name.trim_end_matches('/').to_owned())
         .collect();
     let names: Vec<&str> = asked.iter().map(String::as_str).collect();
-    let ignored: BTreeSet<String> = crate::hooks::git::ignored(&scene.dir, &names)
+    let ignored: BTreeSet<String> = crate::hooks::git::ignored(dir, &names)
         .unwrap_or_default()
         .into_iter()
         .collect();
