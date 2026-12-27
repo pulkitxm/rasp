@@ -709,6 +709,7 @@ impl Pass<'_> {
             web,
             headers,
             root,
+            static_only: args.static_only,
         })
         .map_err(|error| anyhow!(headers.redact(&format!("{error:#}"))))?;
         for page in &mut found.pages {
