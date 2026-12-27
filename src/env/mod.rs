@@ -550,7 +550,9 @@ pub(crate) fn finish(
     }
     let failed =
         outcome.count(Severity::Error) > 0 || (deny_warnings && outcome.count(Severity::Warn) > 0);
-    Ok(if failed {
+    Ok(if !outcome.failed.is_empty() {
+        ExitCode::from(2)
+    } else if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
