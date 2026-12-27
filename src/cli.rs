@@ -4130,8 +4130,8 @@ fn piped_error(level: LogLevel, path: &Path, reason: &str) -> Result<()> {
     if level >= LogLevel::Error {
         writeln!(
             rasp_write::stderr().lock(),
-            "error: {}: {reason}",
-            path.display()
+            "error: {}",
+            visible(&format!("{}: {reason}", path.display()))
         )?;
     }
     Ok(())
