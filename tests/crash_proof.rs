@@ -594,6 +594,18 @@ fn a_crash_in_a_deep_script_leaves_the_others_formatted() {
 }
 
 #[test]
+fn a_crash_in_a_folder_with_two_protobuf_modules_is_told_once() {
+    let project = Project::new(&[
+        ("a/pom.xml", "<project/>\n"),
+        ("a/x.proto", "syntax = \"proto3\";\nmessage A {}\n"),
+        ("b/y.proto", "syntax = \"proto3\";\nmessage B {}\n"),
+    ]);
+    let output = project.rasp(&["lint", "."], &format!("buf lint={}", project.name()));
+    assert_left_out(&output, "buf lint", "the project");
+    assert_eq!(times(&output, "buf lint crashed"), 1, "{}", text(&output));
+}
+
+#[test]
 fn a_crash_while_protobuf_files_are_compared_leaves_the_other_findings() {
     let old = "syntax = \"proto3\";\n\npackage a.v1;\n\nmessage A {\n  string a = 1;\n}\n";
     let project = Project::new(&[
