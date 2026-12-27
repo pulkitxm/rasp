@@ -260,6 +260,20 @@ pub(crate) struct Subshell {
     pub(crate) last: Vec<Comment>,
 }
 
+impl Subshell {
+    pub(crate) fn may_be_arithmetic(&self) -> bool {
+        let [stmt] = self.stmts.as_slice() else {
+            return false;
+        };
+        let Some(Command::Subshell(inner)) = &stmt.cmd else {
+            return false;
+        };
+        stmt.redirs.is_empty()
+            && inner.lparen.offset() == self.lparen.offset() + 1
+            && self.rparen.offset() == inner.rparen.offset() + 1
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Block {
     pub(crate) lbrace: Pos,

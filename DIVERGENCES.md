@@ -2879,6 +2879,8 @@ cat << -END
 
 In a `<<-` text, shfmt also adds tabs to a line that continues the one above it, where they become part of the text. rasp leaves that line as written.
 
+In a script for `sh`, shfmt writes `((i++))` as `( (i++))`, and removes the inner parentheses with `simplify`. Where `sh` is bash, as on Fedora and Arch Linux, the first counts and the second looks for a command named `i++`. rasp keeps `((` and `))` together.
+
 shfmt also removes the carriage return at the end of a line inside of a string or a here-document, which a script needs to speak HTTP:
 
 ```sh
