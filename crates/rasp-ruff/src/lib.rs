@@ -62,6 +62,12 @@ mod version;
 
 pub use commands::check::{folders_read, linted_files, named_read};
 
+pub fn place_panic_hook() {
+    if !rasp_crash::panics_are_final() {
+        drop(ruff_db::panic::catch_unwind(|| ()));
+    }
+}
+
 #[derive(Copy, Clone, Debug)]
 pub enum ExitStatus {
     /// Linting was successful and there were no linting errors.
@@ -118,10 +124,6 @@ fn resolve_default_files(files: Vec<PathBuf>, is_stdin: bool) -> Vec<PathBuf> {
 pub fn warm_up() {
     std::sync::LazyLock::force(&ruff_linter::settings::DUMMY_VARIABLE_RGX);
     std::sync::LazyLock::force(&ruff_linter::rules::flake8_copyright::settings::COPYRIGHT);
-}
-
-pub fn listen_for_panics() {
-    drop(ruff_db::panic::catch_unwind(|| {}));
 }
 
 pub fn run(args: Args) -> Result<ExitStatus> {

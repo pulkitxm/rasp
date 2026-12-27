@@ -26,6 +26,7 @@ const RESTARTED: &str = "RASP_CRASH_RESTARTED";
 const DETAILS: &str = "RASP_CRASH_DETAILS";
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 const UPDATED: &str = "updated";
+const FIXED: &str = "fixed problems";
 const OF_TOOLS: &str = "updated by a tool";
 const LONGEST_REASON: usize = 200;
 const LONGEST_PRINT: Duration = Duration::from_secs(5);
@@ -45,7 +46,12 @@ static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 pub(crate) fn watch() {
     if started_again() {
         match std::env::var_os(STATE).and_then(|path| earlier(Path::new(&path))) {
-            Some(earlier) => rasp_crash::recall(earlier),
+            Some(earlier) => {
+                for kept in earlier.kept.iter().filter(|kept| kept.what == FIXED) {
+                    rasp_write::note_fixed(&kept.path, kept.value.parse().unwrap_or_default());
+                }
+                rasp_crash::recall(earlier);
+            }
             None => STUCK.store(true, Ordering::Release),
         }
         crate::child::watch_signals();
@@ -55,6 +61,10 @@ pub(crate) fn watch() {
         rasp_crash::end_on_a_panic();
     }
     std::panic::set_hook(Box::new(crashed));
+    #[cfg(feature = "python")]
+    ruff::place_panic_hook();
+    #[cfg(feature = "js")]
+    crate::fmt::place_panic_hook();
 }
 
 pub(crate) fn forget_restarts(command: &mut Command) {
@@ -312,12 +322,11 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
             crashes.push(crash);
         }
     }
-    let mut kept = rasp_crash::all_kept();
-    kept.extend(rasp_write::updated_files().into_iter().map(|path| Kept {
-        what: UPDATED.to_owned(),
-        path,
-        value: String::new(),
-    }));
+    let kept = if rasp_write::is_previewing() {
+        Vec::new()
+    } else {
+        everything_done()
+    };
     let earlier = Earlier { crashes, kept };
     let mut state = earlier.to_json();
     let mut left = temporary();
@@ -341,6 +350,21 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
     let error = replace_with(&mut command, folder.path());
     crate::child::let_signals_through();
     Err(error.into())
+}
+
+fn everything_done() -> Vec<Kept> {
+    let mut kept = rasp_crash::all_kept();
+    kept.retain(|kept| kept.what != FIXED);
+    let keep = |what: &str, path, value| Kept {
+        what: what.to_owned(),
+        path,
+        value,
+    };
+    let updated = rasp_write::updated_files().into_iter();
+    kept.extend(updated.map(|path| keep(UPDATED, path, String::new())));
+    let fixed = rasp_write::fixed_so_far().into_iter();
+    kept.extend(fixed.map(|(path, problems)| keep(FIXED, path, problems.to_string())));
+    kept
 }
 
 fn save(state: &[u8]) -> std::io::Result<tempfile::TempDir> {
