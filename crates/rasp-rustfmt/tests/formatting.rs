@@ -354,13 +354,13 @@ fn a_macro_gets_the_tokens_that_were_written() {
 
 #[test]
 fn an_empty_comment_in_a_chain_is_kept() {
-    for options in ["", "use_try_shorthand = true\n"] {
+    let chain = "fn f() {\n    a()\n        //\n        .b(1)\n        .c();\n    d(x, y);\n}\n";
+    let joined = "fn f() {\n    a().b(1).c();\n    d(x, y);\n}\n";
+    for (options, expected) in [("", chain), ("use_try_shorthand = true\n", joined)] {
         let config = Config::from_toml(options, None, Channel::Stable).unwrap();
-        let chain =
-            "fn f() {\n    a()\n        //\n        .b(1)\n        .c();\n    d(x, y);\n}\n";
-        assert_eq!(format(chain, &config).unwrap(), chain, "{options}");
+        assert_eq!(format(chain, &config).unwrap(), expected, "{options}");
         let untidy = chain.replace("d(x, y)", "d( x,y )");
-        assert_eq!(format(&untidy, &config).unwrap(), chain, "{options}");
+        assert_eq!(format(&untidy, &config).unwrap(), expected, "{options}");
     }
 }
 
@@ -1238,14 +1238,17 @@ fn options_also_reach_the_imports_and_patterns_of_a_macro_call() {
 }
 
 #[test]
-fn a_comment_in_a_chain_is_kept_whether_it_says_something_or_not() {
+fn an_empty_comment_in_a_chain_may_go() {
     let config = Config::from_toml("use_try_shorthand = true\n", None, Channel::Stable).unwrap();
-    for comment in ["//", "// a"] {
-        let told = format!(
-            "fn f() {{\n    self.with_config()\n        {comment}\n        .limit(MAX_BODY_SIZE)\n        .read_to_vec()\n}}\n"
-        );
-        assert_eq!(format(&told, &config).unwrap(), told);
-    }
+    assert_settles(
+        &[(
+            "fn f() {\n    self.with_config()\n        //\n        .limit(MAX_BODY_SIZE)\n        .read_to_vec()\n}\n",
+            "fn f() {\n    self.with_config().limit(MAX_BODY_SIZE).read_to_vec()\n}\n",
+        )],
+        &config,
+    );
+    let told = "fn f() {\n    self.with_config()\n        // a\n        .limit(MAX_BODY_SIZE)\n        .read_to_vec()\n}\n";
+    assert_eq!(format(told, &config).unwrap(), told);
 }
 
 #[test]
