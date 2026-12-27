@@ -145,7 +145,9 @@ fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Op
                 return previous(info);
             };
             report();
-            stop_thread();
+            if cfg!(panic = "abort") {
+                stop_thread();
+            }
         }));
     });
     let (sender, receiver) = channel();
