@@ -531,10 +531,16 @@ fn check_with(
             {
                 diagnostics::mark_unread();
                 if is_unreported && config_arguments.log_level > LogLevel::Silent {
+                    let range = span.as_ref().and_then(ruff_db::diagnostic::Span::range);
+                    let place = file
+                        .zip(range)
+                        .filter(|_| !name.ends_with(".ipynb"))
+                        .map(|(file, range)| file.to_source_code().line_column(range.start()))
+                        .map(|start| format!(":{}:{}", start.line, start.column));
                     writeln!(
                         rasp_write::stderr().lock(),
-                        "error: Failed to lint {}: {}",
-                        name,
+                        "error: Failed to lint {name}{}: {}",
+                        place.unwrap_or_default(),
                         diagnostic.concise_message()
                     )?;
                 }
