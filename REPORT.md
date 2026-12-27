@@ -123,9 +123,9 @@ On the state with `main` ca7944cbe, on Linux with 4 cores:
 | 4,000 random scripts for the explorer of the wake-ups, 20,000 random schedules of late events | no work left behind |
 | `cargo fmt --all --check`, both clippy commands of CI, `cargo clippy --all-targets -- -D warnings` | clean |
 | `scripts/clippy-elsewhere.py` (Windows and macOS), `cargo check --all-targets --target x86_64-pc-windows-msvc` | clean |
-| `cargo nextest run --locked --no-default-features --bin rasp` | @NDF@ |
+| `cargo nextest run --locked --no-default-features --bin rasp` | 1,166 of 1,166 |
 | Names of the tests against all sides | none missing |
-| Site build | @SITE@ |
+| Site build | done, 262 pages |
 
 Instructions against `main` 6d9502287, `scripts/bench.py count --limit 3`, both built in the same way:
 
