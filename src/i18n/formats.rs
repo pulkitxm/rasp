@@ -784,11 +784,9 @@ pub(crate) fn po_blocks(text: &str) -> Vec<PoBlock> {
             target = None;
             continue;
         }
-        let starts_new = (trimmed.starts_with("msgid ")
-            || trimmed.starts_with("msgctxt ")
-            || trimmed.starts_with('#'))
-            && !block.strs.is_empty()
-            && !trimmed.starts_with("msgid_plural");
+        let starts_new = (trimmed.starts_with('#')
+            || matches!(po_line(trimmed), Some(("msgid" | "msgctxt", _))))
+            && !block.strs.is_empty();
         if starts_new {
             flush(&mut block, &mut blocks, line_start);
             has_content = false;
@@ -817,29 +815,33 @@ pub(crate) fn po_blocks(text: &str) -> Vec<PoBlock> {
                 .and_then(|s| s.strip_suffix('"'))
                 .map(po_unescape)
         };
-        if !content.is_empty() && !is_po_line(content) {
-            _ = block.unread.get_or_insert(index + 1);
-        }
-        if let Some(rest) = content.strip_prefix("msgctxt ") {
-            block.context = quoted(rest);
+        let Some((keyword, text)) = po_line(content) else {
+            if !content.is_empty() {
+                _ = block.unread.get_or_insert(index + 1);
+                target = None;
+            }
+            continue;
+        };
+        if keyword == "msgctxt" {
+            block.context = quoted(text);
             target = Some((0, 0));
-        } else if let Some(rest) = content.strip_prefix("msgid_plural ") {
-            block.plural_id = quoted(rest);
+        } else if keyword == "msgid_plural" {
+            block.plural_id = quoted(text);
             target = Some((2, 0));
-        } else if let Some(rest) = content.strip_prefix("msgid ") {
-            block.id = quoted(rest);
+        } else if keyword == "msgid" {
+            block.id = quoted(text);
             block.line = index + 1;
             target = Some((1, 0));
-        } else if let Some(rest) = content.strip_prefix("msgstr[") {
-            let (n, rest) = rest.split_once(']').unwrap_or(("0", rest));
-            let n = n.parse().unwrap_or(0);
-            drop(block.strs.insert(n, quoted(rest).unwrap_or_default()));
+        } else if let Some(number) = keyword.strip_prefix("msgstr[") {
+            let number = number.strip_suffix(']').unwrap_or("0");
+            let n = number.trim().parse().unwrap_or(0);
+            drop(block.strs.insert(n, quoted(text).unwrap_or_default()));
             target = Some((3, n));
-        } else if let Some(rest) = content.strip_prefix("msgstr ") {
-            drop(block.strs.insert(0, quoted(rest).unwrap_or_default()));
+        } else if keyword == "msgstr" {
+            drop(block.strs.insert(0, quoted(text).unwrap_or_default()));
             target = Some((3, 0));
-        } else if content.starts_with('"') {
-            let piece = quoted(content).unwrap_or_default();
+        } else if keyword.is_empty() {
+            let piece = quoted(text).unwrap_or_default();
             match target {
                 Some((0, _)) => block.context.get_or_insert_default().push_str(&piece),
                 Some((1, _)) => block.id.get_or_insert_default().push_str(&piece),
@@ -856,19 +858,12 @@ pub(crate) fn po_blocks(text: &str) -> Vec<PoBlock> {
     blocks
 }
 
-fn is_po_line(line: &str) -> bool {
-    line.split_once('"').is_some_and(|(keyword, text)| {
-        let is_plural = keyword.starts_with("msgstr[");
-        let known = [
-            "",
-            "msgctxt ",
-            "msgid ",
-            "msgid_plural ",
-            "msgstr ",
-            "domain ",
-        ];
-        (is_plural || known.contains(&keyword)) && text.ends_with('"')
-    })
+fn po_line(line: &str) -> Option<(&str, &str)> {
+    let (keyword, text) = line.split_at(line.find('"')?);
+    let keyword = keyword.trim_end();
+    let known = ["", "msgctxt", "msgid", "msgid_plural", "msgstr", "domain"];
+    let is_known = keyword.starts_with("msgstr[") || known.contains(&keyword);
+    (is_known && text.len() > 1 && text.ends_with('"')).then_some((keyword, text))
 }
 
 fn po(text: &str) -> Catalog {
