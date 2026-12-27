@@ -89,6 +89,25 @@ fn a_deep_config_or_page_is_named() {
 }
 
 #[test]
+fn a_deep_tsconfig_that_another_one_extends_ends_no_run() {
+    let deep = format!("{{\"a\":{}1{}}}\n", "[".repeat(DEPTH), "]".repeat(DEPTH));
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            ("package.json", "{\"name\":\"a\",\"main\":\"index.ts\"}\n"),
+            ("tsconfig.json", "{\"extends\":\"./deep.json\"}\n"),
+            ("deep.json", &deep),
+            ("index.ts", "console.log(1);\n"),
+            ("idle.ts", "export const idle = 1;\n"),
+        ],
+    );
+    let (code, text) = deadcode(dir.path(), &[]);
+    assert!(code.is_some(), "{text}");
+    assert!(text.contains("idle.ts"), "{text}");
+}
+
+#[test]
 fn python_that_is_too_deep_stops_the_analysis() {
     for deep in [
         format!("x = {}1{}\n", "[".repeat(DEPTH), "]".repeat(DEPTH)),
