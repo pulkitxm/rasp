@@ -869,6 +869,10 @@ impl Meaning {
             BLOCK => self.block(tree, node),
             FILE => self.file(tree, node),
             IMPORT_LIST | SCRIPT => self.children(tree, node),
+            THEN if tree.is_empty(node) => {
+                self.bodies.number(tree, node);
+                self.composite(tree, node);
+            }
             THEN | ELSE | BODY | WHEN_ENTRY => {
                 self.bodies.number(tree, node);
                 self.code(tree, node);
