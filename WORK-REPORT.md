@@ -2,11 +2,11 @@
 
 ## What went in
 
-| Branch                                     | Commit                                                                                 | Result                                                                     |
-| ------------------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| wip-land-63 (`land-63` does not exist yet) | dd8ae613e, later dbc3b9038, then e362d563a, last 958ad93f1, which holds main 4678f0d3a | base; three files with 836f8f262, one with c34739b3c, three with 5c0d3a3a1 |
-| java-wide                                  | 95f51f048                                                                              | no conflict                                                                |
-| kotlin-wide                                | fe878973a                                                                              | one file, four places                                                      |
+| Branch                           | Commit                                                                                                               | Result                                                                     |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| land-63, before that wip-land-63 | dd8ae613e, later dbc3b9038, then e362d563a and 958ad93f1, last land-63 itself, d4f6b4dd1, which holds main 264a1e07d | base; three files with 836f8f262, one with c34739b3c, three with 5c0d3a3a1 |
+| java-wide                        | 95f51f048                                                                                                            | no conflict                                                                |
+| kotlin-wide                      | fe878973a                                                                                                            | one file, four places                                                      |
 
 ## Conflicts and how both sides stay in force
 
@@ -60,18 +60,26 @@ Merge with main 4678f0d3a (#1051, the content of train-70) and with wip-land-63 
 
 Merge with wip-land-63 958ad93f1: two commits that change tests alone, no conflict. Its next commit, 763f1eb8c, only adds a note.
 
-Merge with main 264a1e07d (#1056, the content of train-75), which land-63 had not merged when this branch was finished, so it was solved here. 23 files:
+Merge with main 264a1e07d (#1056, the content of train-75), solved here first, 23 files. land-63 did the same afterwards, see below:
 
 - shfmt is a part of rasp now, as google-java-format and ktlint are here. So `rasp fmt` starts one program at most, an installed RuboCop. `BATCHED` in `src/tools/mod.rs` holds RuboCop alone; the batches for
   shfmt, for the JVM and `src/tools/mirror.rs` with its three tests are gone, since nothing calls them.
 - Tests that ask how rasp downloads, starts, stops or blames a formatter had moved on main from shfmt to google-java-format and ktlint, and in land-63 from those to shfmt. Neither is started any more. They ask the same questions with
   RuboCop, ShellCheck and Checkstyle now: `tool_downloads`, `shared_format_runs`, `fmt_second_run`, `fmt_stuck_file`, `child_killed_early`, `child_limits`, `honest_formatters`, `missing_tools`, `tool_failures`,
-  `unprepared_system`, one test of `lsp`. The wording is that of train-76, which joins the same two sides, so both merge without a conflict there.
+  `unprepared_system`, one test of `lsp`.
 - `src/tools/mod.rs`: `add_fixed` and `Tally` of main with the count of files that a crashed run had written (`written_fixes`), then `remove_unused_locals`. `told_once` is a function of its own for the limit on lines.
 - `src/engine.rs`: `suppressed` of main with the map `Suppressions` of this side. `src/tools/proto.rs`: `rasp_crash::working`, then the files that main shows to buf. `src/tools/shell_scripts.rs`: `crash::folder`, then `copy_settings`.
   `src/tools/rubocop.rs`: the chunks of this side with `keep_script` of main. `src/watch/depends.rs`: scripts of main and Java of this side.
 - `crates/rasp-oxc-formatter/src/formatter/context/mod.rs`: both new fields. `crates/rasp-oxc-formatter-yaml`: main opened the parser to the crate, the scanner stays inside.
 - The guides: both additions, merged word by word, and what they say about programs that `rasp fmt` starts follows train-76.
+
+Merge with land-63 d4f6b4dd1, its last state, which had merged the same main 264a1e07d. 18 files, land-63 in 14 of them, so that the difference between the two branches is Java and Kotlin again. This side stays in:
+
+- `tests/tool_failures.rs`: both, the new test of land-63 that three files are formatted without any tool, and the one that names a missing RuboCop.
+- `tests/infra_lint.rs` and `note_replaced` in `src/tools/mod.rs`: `RASP_GOOGLE_JAVA_FORMAT_JAR` is named too, and a variable that is set to nothing counts as not set, as everywhere else.
+- `THIRD-PARTY.md`: land-63 lost the column with the notices in this merge. Main has it, and it is in here.
+- `site/src/data/guides/fmt.ts` and `site/src/pages/docs/performance.astro`: one sentence each still said that shfmt and others are downloaded programs. Everything else is worded as in land-63.
+- `crates/rasp-oxc-formatter-yaml/src/yaml_parser/mod.rs`: main made the module public for its reader of scripts, which made the scanner public as well, and clippy then asks for an `# Errors` section. The scanner stays inside the crate here.
 
 ## Faults and fixes
 
@@ -90,41 +98,41 @@ Merge with main 264a1e07d (#1056, the content of train-75), which land-63 had no
 
 ## Speed
 
-Instructions, counted by `scripts/bench.py count` as in CI, main 264a1e07d against this branch. No command needs more than 3% more, the largest increase is 1.7%.
+Instructions, counted by `scripts/bench.py count` as in CI, main 264a1e07d against this branch. No command needs more than 3% more, the largest increase is 1.8%.
 
 | Command          | main        | this branch | change |
 | ---------------- | ----------- | ----------- | ------ |
-| start            | 2,147,001   | 2,161,687   | +0.7%  |
-| check cold       | 42,335,132  | 41,844,325  | -1.2%  |
-| check warm       | 22,811,429  | 22,959,554  | +0.6%  |
-| fmt cold         | 370,210,022 | 364,580,428 | -1.5%  |
-| fmt warm         | 36,774,443  | 32,042,753  | -12.9% |
-| fmt rust         | 33,527,359  | 34,087,133  | +1.7%  |
-| lint cold        | 180,511,015 | 178,339,875 | -1.2%  |
-| lint warm        | 57,779,849  | 58,288,004  | +0.9%  |
-| spell cold       | 309,348,664 | 309,578,948 | +0.1%  |
-| spell warm       | 209,065,211 | 209,198,634 | +0.1%  |
-| grep             | 12,143,177  | 12,159,598  | +0.1%  |
-| files            | 14,430,495  | 14,427,449  | -0.0%  |
-| loc              | 22,257,151  | 22,392,161  | +0.6%  |
-| lint             | 158,002,948 | 158,223,875 | +0.1%  |
-| lint one         | 4,382,508   | 4,456,467   | +1.7%  |
-| long line        | 158,666,652 | 158,642,303 | -0.0%  |
-| python lint cold | 580,542,799 | 564,059,712 | -2.8%  |
-| python lint warm | 20,328,820  | 20,420,597  | +0.5%  |
-| python fmt cold  | 711,967,251 | 704,264,306 | -1.1%  |
-| python fmt warm  | 15,861,571  | 15,784,288  | -0.5%  |
-| deadcode js      | 110,620,195 | 110,567,227 | -0.0%  |
-| deadcode python  | 112,210,892 | 112,189,315 | -0.0%  |
-| audit web        | 16,003,106  | 16,018,131  | +0.1%  |
-| i18n check       | 92,434,195  | 92,497,330  | +0.1%  |
-| schema check     | 31,339,730  | 31,295,484  | -0.1%  |
-| run warm         | 45,849,267  | 45,863,234  | +0.0%  |
-| plan             | 45,758,220  | 45,781,209  | +0.1%  |
-| ci import        | 58,467,116  | 58,548,014  | +0.1%  |
-| doctor           | 49,943,891  | 50,078,246  | +0.3%  |
-| watch            | 385,488,301 | 387,241,223 | +0.5%  |
-| binary bytes     | 166,364,120 | 176,488,536 | +6.1%  |
+| start            | 2,147,001   | 2,161,717   | +0.7%  |
+| check cold       | 48,425,916  | 47,943,292  | -1.0%  |
+| check warm       | 28,890,289  | 29,046,071  | +0.5%  |
+| fmt cold         | 380,440,946 | 374,807,080 | -1.5%  |
+| fmt warm         | 40,884,095  | 36,153,692  | -11.6% |
+| fmt rust         | 33,531,866  | 34,100,089  | +1.7%  |
+| lint cold        | 186,609,175 | 184,415,996 | -1.2%  |
+| lint warm        | 57,795,333  | 57,596,979  | -0.3%  |
+| spell cold       | 309,345,816 | 309,575,375 | +0.1%  |
+| spell warm       | 209,039,960 | 209,185,563 | +0.1%  |
+| grep             | 12,144,375  | 12,161,141  | +0.1%  |
+| files            | 14,432,596  | 14,437,189  | +0.0%  |
+| loc              | 22,257,151  | 22,392,641  | +0.6%  |
+| lint             | 164,097,712 | 164,346,576 | +0.2%  |
+| lint one         | 4,383,957   | 4,461,260   | +1.8%  |
+| long line        | 158,683,504 | 158,641,923 | -0.0%  |
+| python lint cold | 586,562,604 | 569,599,137 | -2.9%  |
+| python lint warm | 20,329,643  | 20,420,077  | +0.4%  |
+| python fmt cold  | 717,985,176 | 710,036,011 | -1.1%  |
+| python fmt warm  | 15,861,795  | 15,783,492  | -0.5%  |
+| deadcode js      | 110,629,116 | 110,584,786 | -0.0%  |
+| deadcode python  | 112,247,909 | 112,195,944 | -0.0%  |
+| audit web        | 16,003,309  | 16,018,684  | +0.1%  |
+| i18n check       | 92,451,688  | 92,452,281  | +0.0%  |
+| schema check     | 31,320,101  | 31,295,607  | -0.1%  |
+| run warm         | 45,851,705  | 45,863,623  | +0.0%  |
+| plan             | 45,759,566  | 45,783,789  | +0.1%  |
+| ci import        | 58,467,967  | 58,575,796  | +0.2%  |
+| doctor           | 49,940,549  | 50,076,453  | +0.3%  |
+| watch            | 424,443,856 | 426,674,620 | +0.5%  |
+| binary bytes     | 166,364,120 | 176,495,288 | +6.1%  |
 
 The program is 6.1% larger. Files that are hard to format (`tests/hard_inputs`, five growth tests with the release binary) stay within their limits.
 
@@ -177,22 +185,21 @@ In this container, through the container and not through the code, repaired ther
 
 ## What was tested
 
-- **The whole workspace** with the parity tools as in CI (`cargo nextest run --workspace --locked`, without the vendored oxc crates, as CI does): all
-  9,860 tests pass, in two runs, see above.
-- **Test names.** Nothing is missing from wip-land-63 (11,700 names), java-wide and kotlin-wide. Of main ca7944cbe 42 are missing, all
-  taken out by 769de22ea inside land-63: they tested how rasp starts the ktlint and google-java-format jars, which it no longer does.
-- **New and changed tests**, 34, and all of `tests/audit_pages.rs`, 68 together: 30 runs on idle and 30 on busy cores (a release build and three busy
-  loops beside them), no failure in any.
-- **As a user that is not root**, 30 test binaries that take a permission away, among them `honest_files` (26 passed), `refused_threads`, `daemon`,
-  `watch`, `unchecked_files`, `kotlin_files`, `java_closed_files`, `jvm_left_files`: pass, the
-  nine that concern refused threads, closed files and Cargo once more after the last merge. Two tests cannot run as another user in this
-  container: `a_disk_with_little_room_leaves_the_old_or_the_new_text` mounts a small disk, and
-  `rustup_installs_no_toolchain_unless_asked` runs the Cargo it was built with, which lies in root's home. Both pass as root. On the first
-  try more tests failed for want of the set-up: the user could not reach Cargo, `target/tmp` or the certificates. With these in reach
-  they pass, and no code was changed for them.
+- **The whole workspace** with the parity tools as in CI (`cargo nextest run --workspace --locked`, without the vendored oxc crates, as CI does), in three parts, on the commit before this
+  report: 3,598 + 3,464 + 3,547 = 10,609 tests, all pass.
+- **Test names.** Nothing is missing from land-63 (11,630 names here). Of java-wide and kotlin-wide six are missing, all through #1056: two about batches of shfmt, which main took out, three of `mirror.rs`, which nothing uses
+  any more, and `fmt_names_the_formatter_that_could_not_be_installed`, which asks for RuboCop now and is called `fmt_names_the_formatter_that_is_not_installed`. Of main 42 are missing, the same 42 as in land-63: they tested how rasp
+  starts the ktlint and google-java-format jars, which it no longer does, or have another name there.
+- **New and changed tests**, 154 with those that the last merges changed, among them all of `tests/audit_pages.rs`: 30 runs on idle and 30 on busy cores (two release builds beside them), no failure in any. The merge
+  with land-63 then reworded some of them; @REP@
+- **As a user that is not root**, 38 test binaries that take a permission away, among them `honest_files` (27 passed), `refused_threads`, `daemon`, `watch`, `unchecked_files`, `kotlin_files`, `java_closed_files`,
+  `jvm_left_files`: 1,167 tests pass. Two more passed as soon as that user could read the certificates of this container, which lie in root's home. Two cannot run as another user here:
+  `a_disk_with_little_room_leaves_the_old_or_the_new_text` mounts a small disk, and `rustup_installs_no_toolchain_unless_asked` runs the Cargo it was built with, which lies in root's home. Both pass as root.
+- **Fuzzing and other versions**: `tests/fuzz_fmt.rs` with 400 cases for each of its 24 tests, 344 tests of Ruby with the older RuboCop, and `tests/crash_proof.rs` with a build that ends at a panic (56): pass.
+- **The survey once more with the release binary after #1056**: `rasp fmt` twice on all 71 projects. The second run changed nothing, nothing crashed and not one program was downloaded.
 
 - **CI steps on this branch, all without a finding**: `cargo fmt --all --check`, all four clippy runs, `scripts/clippy-elsewhere.py` for Windows and macOS,
-  `cargo check --all-targets --target x86_64-pc-windows-msvc` (with the stand-in for the C compiler that `clippy-elsewhere.py` uses, because this container has no MSVC), the 1,169 tests of
+  `cargo check --all-targets --target x86_64-pc-windows-msvc` (with the stand-in for the C compiler that `clippy-elsewhere.py` uses, because this container has no MSVC), the 1,206 tests of
   `--no-default-features --bin rasp`, the CSS parser (8), the Markdown formatter (74), documentation tests, `eval` tests, the scripts for test parts, licenses and versions, spelling with typos 1.53.0,
   `cargo package --workspace --no-verify`, `rasp --deny-warnings` and `rasp fmt --check` on this repository, the site build (262 pages).
 
@@ -277,25 +284,26 @@ program left is an installed RuboCop, for a Ruby setup that needs more than rasp
 
 Each was merged into this branch alone, with git's own merge. Files not named merge without help.
 
-| Branch         | Commit    | Holds main 264a1e07d | Files that conflict here | Conflict with land-63 (763f1eb8c) alone |
-| -------------- | --------- | -------------------- | ------------------------ | --------------------------------------- |
-| wip-joined     | d1508f0eb | yes                  | 10                       | 0, it holds land-63                     |
-| train-76       | ff023357a | yes                  | 22                       | 15                                      |
-| wip-land-73    | 545475c7e | yes                  | 13                       | 34                                      |
-| wip-land-65    | 1079fb669 | yes                  | 50                       | 67                                      |
-| stack-71       | c2ec75c95 | yes                  | 58                       | 70                                      |
-| land-71        | 4b4961e7f | no                   | 26                       | 23                                      |
-| wip-land-74    | 8f91e750d | no                   | 26                       | 19                                      |
-| java-last-line | 9d43e62d7 | no                   | 26                       | 15                                      |
+| Branch         | Commit    | Holds main 264a1e07d | Files that conflict here | with land-63 d4f6b4dd1 alone | Only here        |
+| -------------- | --------- | -------------------- | ------------------------ | ---------------------------- | ---------------- |
+| wip-joined     | 410d862cb | yes                  | 11                       | 22                           | `WORK-REPORT.md` |
+| train-76       | ff023357a | yes                  | 33                       | 37                           | `WORK-REPORT.md` |
+| wip-land-73    | aa6e51598 | yes                  | 13                       | 12                           | `WORK-REPORT.md` |
+| wip-land-65    | 9915a71e2 | yes                  | 53                       | 53                           | none             |
+| stack-71       | fda3783c7 | yes                  | 61                       | 61                           | none             |
+| land-71        | 4b4961e7f | no                   | 26                       | 25                           | `WORK-REPORT.md` |
+| wip-land-74    | 8f91e750d | no                   | 26                       | 25                           | `WORK-REPORT.md` |
+| java-last-line | 9d43e62d7 | no                   | 26                       | 29                           | `WORK-REPORT.md` |
 
-`wip-joined` is the union that another session builds. **It holds this branch up to 9f45e44cb and main 264a1e07d.** What is new here since then is the merge with main and its tests, which that union had to solve as well: in its 10 files its
-own side can stay, as long as the variables of the Java and Kotlin formatters are still named (see the faults above). `train-76` holds this branch up to 1b0196d0e in the same way. For both the merge above was solved with their wording
-where they had one. 66 to 70 and 75 are in main; their branches are gone.
+**This batch adds no conflict of its own.** The last column holds `WORK-REPORT.md` at most, which belongs to no merge: every other file conflicts between land-63 and the other batch already. Whoever has solved them for land-63 can add Java
+and Kotlin without another decision, apart from the notes about `src/tools/project_formatter.rs` and the new files that read, below at 65.
 
-`wip-review-72-fixes` holds repairs from a review of this batch, on top of 1b0196d0e. They are not in here, because that review was still going on. History before 9f45e44cb was not rewritten, so all of these merge with this branch.
+`wip-joined` is the union that another session builds. **It holds this branch up to b9c80f748, the merge with main included.** What is new here since then is the merge with land-63 d4f6b4dd1, which that union had to solve as well: in its files
+its own side can stay, as long as the variables of the Java and Kotlin formatters are still named (see the faults above). `train-76` holds this branch up to 1b0196d0e in the same way. 66 to 70 and 75 are in main; their branches are gone.
 
-**This batch adds no conflict of its own.** At wip-land-63 e362d563a, where both sides held the same main, every file that conflicted here conflicted between land-63 and the other batch already. The notes below name what to do file by file; they were
-written with those commits, and the counts above are of the newest ones.
+`wip-review-72-fixes` holds repairs from a review of this batch, on top of 1b0196d0e. They are not in here, because that review was still going on; `wip-joined` has them. No commit of this branch was rewritten, so all of these merge with it.
+
+The notes below name what to do file by file. They were written with the commits they name; the counts above are of the newest ones.
 
 **land-71 (4b4961e7f)**, 23 files. Its content was put on newer states since, in `reviewed-71`:
 
