@@ -11,7 +11,7 @@ case "$*" in *--version*) exit ;; esac
 print() (
 {body}
 )
-print || exit
+print "$@" || exit
 echo '====================' >&2
 "#
     );
