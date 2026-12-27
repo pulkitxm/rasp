@@ -89,9 +89,11 @@ pub fn analyze(
     }
 }
 
-fn read_named(path: &Path) -> std::io::Result<Vec<u8>> {
+fn read_named(root: &Path, path: &Path) -> std::io::Result<Vec<u8>> {
     read(path).inspect_err(|error| {
-        if std::fs::metadata(path).map_or(true, |data| data.is_file()) {
+        if path.starts_with(project::clean(root))
+            && std::fs::metadata(path).map_or(true, |data| data.is_file())
+        {
             rasp_write::name(path, error);
         }
     })

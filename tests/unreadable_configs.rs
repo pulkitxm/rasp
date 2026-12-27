@@ -793,6 +793,27 @@ fn nothing_is_changed_while_the_config_of_git_cannot_be_read() {
 }
 
 #[test]
+fn a_workflow_outside_of_the_project_is_not_asked_to_be_readable() {
+    let away = tempfile::tempdir().unwrap();
+    let outside = away.path().canonicalize().unwrap().join("out.yml");
+    std::fs::write(&outside, "on: workflow_call\n").unwrap();
+    if !close(&outside) {
+        return;
+    }
+    let project = Project::new(&[(".github/workflows/x", "")]);
+    let folder = outside.parent().unwrap().file_name().unwrap();
+    let text = format!(
+        "on: push\njobs:\n  a:\n    uses: ./../{}/out.yml\n",
+        folder.to_str().unwrap()
+    );
+    std::fs::write(project.root().join(".github/workflows/a.yml"), text).unwrap();
+    let ran = project.run(&[], LINT);
+    open(&outside);
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+    assert!(!ran.text.contains("make it readable"), "{}", ran.text);
+}
+
+#[test]
 fn a_closed_folder_on_the_path_holds_no_program() {
     let project = Project::new(&[
         ("go.mod", "module a\n\ngo 1.21\n"),
