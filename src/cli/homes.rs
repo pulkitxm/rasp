@@ -162,6 +162,7 @@ fn ruff_homes(
     let at_root = python::settings(&tree.home(root)?.config);
     let mut keyed: BTreeMap<(Vec<String>, bool), RuffHome> = BTreeMap::new();
     let mut kept = 0;
+    let mut is_respelled = false;
     for group in tree.partition(given.keys().cloned().collect())? {
         let settings = python::settings(&group.home.config);
         let guarded = python::sets_excludes(&group.home.config);
@@ -178,12 +179,18 @@ fn ruff_homes(
                     typed,
                     files: Vec::new(),
                 });
-            let paths = given.get(path).map_or(&[][..], Vec::as_slice);
-            run.files.extend_from_slice(paths);
-            kept += paths.len();
+            for file in given.get(path).into_iter().flatten() {
+                let below_root = guarded.then(|| spelled_below(root, file)).flatten();
+                is_respelled |= below_root.is_some();
+                run.files.push(below_root.unwrap_or_else(|| file.clone()));
+                kept += 1;
+            }
         }
     }
-    if kept == files.len() && keyed.keys().all(|(settings, _)| *settings == at_root) {
+    if !is_respelled
+        && kept == files.len()
+        && keyed.keys().all(|(settings, _)| *settings == at_root)
+    {
         let folders: BTreeSet<&Path> = given.keys().filter_map(|path| path.parent()).collect();
         return Ok(Homes::Alike(
             folders.into_iter().map(Path::to_path_buf).collect(),
@@ -193,6 +200,15 @@ fn ruff_homes(
         run.files.sort();
     }
     Ok(Homes::Several(keyed.into_values().collect()))
+}
+
+fn spelled_below(root: &Path, file: &Path) -> Option<PathBuf> {
+    if file.starts_with(dunce::simplified(root)) {
+        return None;
+    }
+    let below = crate::canonical::inside(root, file.to_path_buf());
+    let below = dunce::simplified(&below);
+    (below != file).then(|| below.to_path_buf())
 }
 
 pub(super) fn ruff_runs(
