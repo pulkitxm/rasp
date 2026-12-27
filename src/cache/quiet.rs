@@ -462,7 +462,7 @@ mod folder_tests {
     fn a_new_neighbour_of_a_folder_is_no_change() {
         assert!(held(|_| {}));
         assert!(held(|top| fs::write(top.join("new"), "a").unwrap()));
-        assert!(held(|top| fs::create_dir(top.join("new")).unwrap()));
+        assert!(held(|top| fs::create_dir_all(top.join("new")).unwrap()));
         assert!(held(|top| {
             fs::write(top.join("new"), "a").unwrap();
             fs::remove_file(top.join("new")).unwrap();
