@@ -16,6 +16,7 @@ regex = "1.13"
 
 [dev-dependencies]
 sha1 = "0.11"
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 tempfile = "3.20"
 
 [lints.rust]

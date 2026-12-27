@@ -17,13 +17,13 @@ const OF_A_TOOL: &[&str] = &[".", "jsconfig", "package", "tsconfig"];
 static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
     let name = r#"["'](\.[^"'\n]+?)["']"#;
     Regex::new(&format!(
-        r#"\brequire\(\s*{name}\s*\)|\bimport\s+([^\s"'(){{}},;*]+)\s+from\s*{name}(?:\s*(?:with|assert)\s*\{{[^}}]*\}})?"#
+        r"\brequire\(\s*{name}\s*\)|\bimport\s+([\w$]+)\s+from\s*{name}(?:\s*(?:with|assert)\s*\{{[^}}]*\}})?"
     ))
     .expect("the pattern is valid")
 });
 
 pub(super) fn inlined(script: &Path, source: String) -> String {
-    if !["\".", "'."].iter().any(|start| source.contains(start)) {
+    if !["'.", "\"."].iter().any(|start| source.contains(start)) {
         return source;
     }
     let dir = script.parent().unwrap_or_else(|| Path::new("."));
