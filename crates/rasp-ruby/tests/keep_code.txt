@@ -798,3 +798,63 @@ end
 describe Foo do
   x && it { a }
 end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(b = 1, c); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(b: 1, c:); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def self.method_added(name); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(_, _); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(b); end unless method_defined?(:a)
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  attr_accessor :a if b
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  private
+
+  const :a, Integer
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  def self.d = 5
+  const :a, Integer, default: d
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  const :a, String, default: SecureRandom.uuid
+end
+@@ Sorbet/ForbidTTypeAlias
+Name = T.type_alias { T.any(String, Symbol) }
+@@ Sorbet/BlockMethodDefinition
+it "x" do
+  def build(a)
+    a
+  end
+end
+@@ Sorbet/BlockMethodDefinition
+A = 1
+foo.instance_eval do
+  def build
+    1
+  end
+end

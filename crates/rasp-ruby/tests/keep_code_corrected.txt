@@ -695,3 +695,55 @@ end
 describe Foo do
   it { a }
 end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  attr_accessor :name
+  def a(b, c = 1, *d, e:, f: 1, &g); end
+end
+==
+class A
+  extend T::Sig
+  sig { returns(T.untyped) }
+  attr_accessor :name
+  sig { params(b: T.untyped, c: T.untyped, d: T.untyped, e: T.untyped, f: T.untyped, g: T.untyped).returns(T.untyped) }
+  def a(b, c = 1, *d, e:, f: 1, &g); end
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  const :a, T::Array[String], factory: -> { [] }
+  prop :b, ::T.nilable(String)
+  const :c, T.proc.params(x: ::Integer).void, default: 1
+end
+==
+class A
+  extend T::Sig
+
+  sig { returns(T::Array[String]) }
+  attr_reader :a
+
+  sig { returns(::T.nilable(String)) }
+  attr_accessor :b
+
+  sig { returns(T.proc.params(x: ::Integer).void) }
+  attr_reader :c
+
+  sig { params(a: T::Array[String], b: ::T.nilable(String), c: T.proc.params(x: ::Integer).void).void }
+  def initialize(a: (-> { [] }).call, b: nil, c: 1)
+    @a = a
+    @b = b
+    @c = c
+  end
+end
+@@ Sorbet/BlockMethodDefinition
+a = Class.new do
+  def build(a)
+    a
+  end
+end
+==
+a = Class.new do
+  define_method(:build) do |a|
+    a
+  end
+end
