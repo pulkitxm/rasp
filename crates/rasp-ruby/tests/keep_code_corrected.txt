@@ -787,3 +787,15 @@ else
     one
   T
 end
+@@ Style/UnlessElse
+unless a
+  /(?<year>\d+)/ =~ s
+else
+  puts b
+end
+==
+if a
+  puts b
+else
+  /(?<year>\d+)/ =~ s
+end

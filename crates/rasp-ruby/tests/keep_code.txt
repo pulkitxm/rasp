@@ -904,3 +904,13 @@ unless x then b(<<~T) else b(<<~T) end
 T
   two
 T
+@@ Style/WhileUntilModifier
+while /(?<year>\d+)/ =~ s
+  s = s.sub(year, '')
+end
+@@ Style/UnlessElse
+unless s.nil?
+  /(?<year>\d+)/ =~ s
+else
+  puts year
+end
