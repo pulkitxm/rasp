@@ -44,6 +44,7 @@ struct Walked {
     files: Vec<PathBuf>,
     unentered: Vec<PathBuf>,
     is_used: AtomicBool,
+    is_old: bool,
 }
 
 impl Walked {
@@ -54,6 +55,7 @@ impl Walked {
             files: Vec::new(),
             unentered: Vec::new(),
             is_used: AtomicBool::new(false),
+            is_old: false,
         };
         let skips = |path: &Path| unentered.iter().any(|name| path.ends_with(name));
         let mut skipped: Vec<PathBuf> = Vec::new();
@@ -79,6 +81,10 @@ impl Walked {
 
 impl Listing for Walked {
     fn top(&self) -> Option<&Path> {
+        (!self.is_old).then_some(&*self.top)
+    }
+
+    fn top_at_any_age(&self) -> Option<&Path> {
         Some(&self.top)
     }
 
@@ -410,4 +416,53 @@ fn random_trees_give_the_files_of_ruff_with_every_listing() {
         }
     }
     assert!((100..600).contains(&used), "{used}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_old_listing_is_used_when_no_thread_can_look_for_files() {
+    const NAME: &str = "discover::tests::an_old_listing_is_used_when_no_thread_can_look_for_files";
+    const LARGER_THAN_MEMORY: &str = "281474976710656";
+    let is_refused =
+        std::env::var_os("RUST_MIN_STACK").is_some_and(|size| size == LARGER_THAN_MEMORY);
+    let folder = nested();
+    let config = folder.path().join("pyproject.toml");
+    let root = project(&config, PyprojectDiscoveryStrategy::Hierarchical);
+    let arguments = ConfigArguments::default();
+    let top = normalize_path(folder.path());
+    let find = |listing: Option<&dyn Listing>| {
+        let found = files_below(
+            vec![top.clone()],
+            &root,
+            &arguments,
+            Some(top.clone()),
+            1,
+            listing,
+        );
+        found.map(|(files, _)| files.len())
+    };
+    let mut listing = Walked::of(&top, &[".git"]);
+    listing.is_old = true;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .stack_size(16 << 20)
+        .build()
+        .unwrap();
+    let (alone, listed) = pool.install(|| (find(None), find(Some(&listing))));
+    assert!(listed.unwrap() > 1);
+    assert_eq!(listing.is_used.into_inner(), is_refused);
+    assert_eq!(alone.is_err(), is_refused);
+    if !is_refused {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--test-threads=1", "--nocapture"])
+            .env("RUST_MIN_STACK", LARGER_THAN_MEMORY)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && text.contains("1 passed"),
+            "{text}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
