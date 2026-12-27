@@ -277,6 +277,7 @@ fn runner(command: LintCommand) -> CliRunner {
         oxc_linter::see_messages_with(see);
     }
     oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
+    oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
     CliRunner::new(command, None)
 }
 

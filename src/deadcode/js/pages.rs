@@ -60,10 +60,11 @@ impl Pages {
             .flatten()
             .map(ignore::DirEntry::into_path)
             .filter(|path| {
-                has_extension(path, TEMPLATES)
+                let is_page = has_extension(path, TEMPLATES)
                     || path
                         .file_name()
-                        .is_some_and(|name| MANIFESTS.iter().any(|manifest| name == *manifest))
+                        .is_some_and(|name| MANIFESTS.iter().any(|manifest| name == *manifest));
+                is_page && !path.is_dir()
             })
             .collect();
         Self {
