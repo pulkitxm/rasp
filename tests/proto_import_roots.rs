@@ -471,6 +471,23 @@ fn an_import_that_leaves_its_root_writes_nothing_outside() {
     assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn an_import_that_leaves_its_root_is_not_opened() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let away = tempfile::tempdir().unwrap();
+    let outside = away.path().canonicalize().unwrap().join("types.proto");
+    std::fs::write(&outside, "mine").unwrap();
+    std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let text = format!("syntax = \"proto3\";\nimport \"{}\";\n", outside.display());
+    let (_dir, root) = project(&[("a.proto", &text)]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(code, Some(1));
+    assert_eq!(named(&found, "COMPILE").len(), 1, "{found:?}");
+}
+
 #[test]
 fn a_name_declared_twice_in_one_folder_stays_an_error() {
     let twice = "syntax = \"proto3\";\npackage shop.v1;\nmessage Cart { int64 size = 1; }\n";
