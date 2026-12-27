@@ -121,7 +121,7 @@ fn a_temporary_folder_that_cannot_be_used_stops_nothing() {
     script(
         &root.join("java"),
         &format!(
-            "#!/bin/sh\ncase \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0 ;; esac\nfound=\nfor file in \"$@\"; do\n  case \"$file\" in\n    /*/checkstyle.xml) grep -q TreeWalker \"$file\" || {{ echo \"$file\" > '{}'; found=\"<file name=\\\"$PWD/A.java\\\"></file>\"; }} ;;\n  esac\ndone\necho '<?xml version=\"1.0\"?>'\necho \"<checkstyle version=\\\"14.5.0\\\">$found</checkstyle>\"\n",
+            "#!/bin/sh\ncase \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0 ;; esac\nfound=\nfor file in \"$@\"; do\n  case \"$file\" in\n    /*/checkstyle.xml) grep -q TreeWalker \"$file\" || {{ echo \"$file\" > '{}'; found=\"<file name=\\\"$PWD/A.java\\\">\n</file>\n\"; }} ;;\n  esac\ndone\necho '<?xml version=\"1.0\"?>'\necho \"<checkstyle version=\\\"14.5.0\\\">\n$found</checkstyle>\"\n",
             used.display()
         ),
     );
