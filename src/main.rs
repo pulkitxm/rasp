@@ -121,10 +121,6 @@ fn main() -> ExitCode {
     }
     child::reserve_no_space();
     crash::watch();
-    #[cfg(feature = "python")]
-    ruff::listen_for_panics();
-    #[cfg(feature = "js")]
-    fmt::listen_for_panics();
     crash::settle(run())
 }
 

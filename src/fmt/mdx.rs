@@ -138,7 +138,7 @@ fn stop_thread() -> ! {
     }
 }
 
-pub(crate) fn listen_for_panics() {
+pub(crate) fn place_panic_hook() {
     HOOK.call_once(|| {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -152,7 +152,7 @@ pub(crate) fn listen_for_panics() {
 }
 
 fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    listen_for_panics();
+    place_panic_hook();
     let (sender, receiver) = channel();
     let stack = stack::smallest_in_use().min(stack::SMALLEST);
     let spawned = std::thread::Builder::new()
