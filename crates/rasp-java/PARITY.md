@@ -50,6 +50,8 @@ On those files the output of rasp differs from one run of the official tool. Cau
 - In three files the official tool adds one more `<p>` to a doc comment on every run and never
   settles. rasp formats these files and leaves their doc comments as they are. An example is in
   `DIVERGENCES.md`.
+- Some long lines change between two layouts for ever, in most cases in AOSP style. rasp takes the one
+  whose longest line is shorter, and its own output stays as it is.
 
 ### Settled output
 
@@ -99,7 +101,8 @@ rasp formats every file twice in that time, to prove that a second run changes n
 
 The lexer and the parser give the same tokens, comments, tree and positions as the parser of
 JDK 25 on 47,715 files. Input that is refused, so the file is left as it is: unicode escapes
-outside strings, characters and comments, a byte order mark, and invisible characters in names.
+outside strings, characters and comments, a byte order mark, invisible characters in names, and a
+member of an integer such as `4 .size`, which no compiler takes and which reads as `4.` without its space.
 
 ## State in rasp
 

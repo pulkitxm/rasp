@@ -440,6 +440,9 @@ impl<'s> Parser<'s, '_> {
         let mut links = 0;
         loop {
             expr = match self.tag() {
+                Tag::Dot if self.follows_integer() => {
+                    return self.fail("an integer has no members");
+                }
                 Tag::Dot => self.selector(expr)?,
                 Tag::LeftParen if self.is_callable(expr) => self.call(Vec::new(), expr)?,
                 Tag::LeftBracket if self.peek(1) == Tag::RightBracket => {
@@ -464,6 +467,11 @@ impl<'s> Parser<'s, '_> {
                 _ => return Ok(expr),
             };
         }
+    }
+
+    fn follows_integer(&self) -> bool {
+        let before = self.at.checked_sub(1);
+        before.is_some_and(|before| self.tag_at(before) == Tag::Int)
     }
 
     fn is_callable(&self, expr: Id) -> bool {

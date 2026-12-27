@@ -293,3 +293,39 @@ fn imports_change_places_above_a_doc_comment_that_breaks_at_a_tag() {
         assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
     }
 }
+
+#[test]
+fn a_layout_that_goes_in_a_circle_settles_on_one_of_its_forms() {
+    let long = "name_that_pushes_the_line_over_the_limit_of_the_style_by_a_few_more_letters";
+    for source in [
+        format!("class A{{{{{{if(trace(z).isOne{long}()){{}}}}}}{{}}}}"),
+        "class DSTU4145PointEncoder{{{if(trace(z).isOnea_very_long_identifier_that_pushes_the_line_over_the_limit_of_the_style()){}}}{}}".to_owned(),
+        "class DESParameters{DESParameters(byte[]key){super();{bytesbytes[i]=(byte)((0xfe)|((((b>>1)^(b>>2)^(b>>3)^/*\n*/(b>>4)^(b>>5)^(b>>6)^(b>>7))^0x01)));}}}".to_owned(),
+    ] {
+        for style in [Style::Google, Style::Aosp] {
+            let options = Options {
+                style,
+                ..Options::default()
+            };
+            let formatted = format(&source, &options).unwrap();
+            assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
+            let mut other = formatted.clone();
+            for _ in 0..3 {
+                other = format_once(&other, &options).unwrap();
+                assert_eq!(format(&other, &options).as_ref(), Ok(&formatted));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_member_of_an_integer_is_named_as_an_error() {
+    assert_eq!(
+        message("class A { int a = 4 .SIZE; }"),
+        (20, "an integer has no members".to_owned())
+    );
+    for fine in ["4L.b", "4f.b", "(4).b", "a[4].b", "4. + b", ".4 + b"] {
+        let source = format!("class A {{ int a = {fine}; }}");
+        assert!(format(&source, &Options::default()).is_ok(), "{fine}");
+    }
+}
