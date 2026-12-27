@@ -2469,7 +2469,8 @@ fn heeded_when_raised() -> Option<Vec<i32>> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn heeded() -> Vec<i32> {
-    let ignored = ignored_signals();
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let ignored = ignored(&status);
     ENDING_SIGNALS
         .into_iter()
         .filter(|signal| !holds(ignored, *signal))
@@ -2500,18 +2501,13 @@ pub(crate) fn let_signals_through() {
     _ = signals().thread_unblock();
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, any(test, not(target_os = "macos"))))]
 fn ignored(status: &str) -> u64 {
     status
         .split_once("\nSigIgn:")
         .and_then(|(_, rest)| rest.lines().next())
         .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
         .unwrap_or_default()
-}
-
-#[cfg(unix)]
-pub(crate) fn ignored_signals() -> u64 {
-    ignored(&std::fs::read_to_string("/proc/self/status").unwrap_or_default())
 }
 
 #[cfg(all(unix, any(test, not(target_os = "macos"))))]
