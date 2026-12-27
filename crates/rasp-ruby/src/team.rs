@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::ast::{LocKey, Node};
@@ -402,6 +403,14 @@ fn keeps_heredocs<'a>(
         known.insert(with_edits_inside(file.src, heredoc.body, &edits));
     }
     let nodes = root.into_iter().flat_map(Node::each_node);
-    let mut texts = nodes.filter_map(|node| node.loc(LocKey::HeredocBody));
-    texts.all(|text| known.contains(text.source()))
+    let mut texts: Vec<_> = nodes
+        .filter_map(|node| node.loc(LocKey::HeredocBody))
+        .collect();
+    texts.sort_by_key(|text| (text.begin_pos(), Reverse(text.end_pos())));
+    let mut end_of_outer = 0;
+    texts.iter().all(|text| {
+        let is_inside_another = text.end_pos() <= end_of_outer;
+        end_of_outer = end_of_outer.max(text.end_pos());
+        is_inside_another || known.contains(text.source())
+    })
 }

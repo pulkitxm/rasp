@@ -813,3 +813,19 @@ def é(本)
     日本
   T
 end
+@@ Layout/HeredocIndentation,Layout/ClosingHeredocIndentation
+def a
+  b(<<~A)
+  #{c(<<~B)}
+    d
+  B
+  A
+end
+==
+def a
+  b(<<~A)
+    #{c(<<~B)}
+      d
+    B
+  A
+end
