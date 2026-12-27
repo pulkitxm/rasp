@@ -3,8 +3,10 @@
     reason = "AST, glob and graph walks mirror nested node shapes"
 )]
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use fancy_regex::Regex;
 use regex::escape;
@@ -23,8 +25,8 @@ impl Glob {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Patterns {
-    include: Vec<Glob>,
-    exclude: Vec<Glob>,
+    include: Vec<Arc<Glob>>,
+    exclude: Vec<Arc<Glob>>,
 }
 
 impl Patterns {
@@ -61,7 +63,20 @@ impl Patterns {
     }
 }
 
-pub(crate) fn compile(pattern: &str) -> Option<Glob> {
+type Known = Mutex<HashMap<String, Option<Arc<Glob>>>>;
+
+pub(crate) fn compile(pattern: &str) -> Option<Arc<Glob>> {
+    static KNOWN: LazyLock<Known> = LazyLock::new(Known::default);
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(glob) = known.get(pattern) {
+        return glob.clone();
+    }
+    let glob = built(pattern).map(Arc::new);
+    drop(known.insert(pattern.to_owned(), glob.clone()));
+    glob
+}
+
+fn built(pattern: &str) -> Option<Glob> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut index = 0;
     let body = translate(&chars, &mut index, &[]);
@@ -265,6 +280,18 @@ mod tests {
 
     fn is(pattern: &str, path: &str) -> bool {
         compile(pattern).is_some_and(|r| r.is_match(path))
+    }
+
+    #[test]
+    fn a_pattern_is_built_once() {
+        for pattern in ["once/**/*.ts", "once/[", "once/{a,b}"] {
+            let (first, second) = (compile(pattern), compile(pattern));
+            assert_eq!(first.is_some(), second.is_some(), "{pattern}");
+            assert!(
+                first.iter().zip(&second).all(|(a, b)| Arc::ptr_eq(a, b)),
+                "{pattern}"
+            );
+        }
     }
 
     #[test]

@@ -554,20 +554,20 @@ fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
 mod tests {
     use std::path::Path;
 
-    use super::{Inputs, Key, Prepared, ResultCache, add_inputs, look_up, name, policy, rejects};
+    use super::{Prepared, ResultCache, look_up};
     use crate::tools::Linter;
 
     fn prepared(root: &Path) -> Prepared {
-        let linter = Linter::Sqruff;
+        let results = ResultCache::at(root.join("cache"), 1);
         let files = vec![root.join("a.sql")];
-        let mut key = Key::new(String::new());
-        let policy = policy(linter).unwrap();
-        add_inputs(&mut key, root, linter, &policy, &files).unwrap();
-        let namespace = key.finish(&name(linter), rejects(linter)).unwrap();
-        let results = ResultCache::at(root.join("cache"), namespace);
-        let mut run = look_up(root, linter.tool(), files, results, false);
-        run.inputs = Some(Inputs::of(key, linter, namespace, &run.misses));
-        run
+        let mut ready = look_up(root, Linter::Sqruff.tool(), files, results, false);
+        let key = super::Key::new(String::new());
+        let linter = Linter::Sqruff;
+        ready.inputs = key
+            .finish(&super::name(linter), super::rejects(linter))
+            .map(|namespace| super::Inputs::of(key, linter, namespace, &ready.misses));
+        assert!(ready.inputs.is_some(), "the settings can be read");
+        ready
     }
 
     #[test]
@@ -580,16 +580,11 @@ mod tests {
         std::fs::write(root.join("a.sql"), "SELECT a FROM b;\n").unwrap();
         for (used, unknown) in [(other, 1), (own, 0)] {
             std::fs::write(&settings, own).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(100));
             let run = prepared(root);
             assert_eq!(run.misses.len(), 1);
-            if used != own {
-                std::fs::write(&settings, used).unwrap();
-            }
+            std::fs::write(&settings, used).unwrap();
             let fresh = crate::tools::sql::lint(root, &run.misses);
-            if used != own {
-                std::fs::write(&settings, own).unwrap();
-            }
+            std::fs::write(&settings, own).unwrap();
             run.finish(&fresh);
             assert_eq!(prepared(root).misses.len(), unknown);
         }

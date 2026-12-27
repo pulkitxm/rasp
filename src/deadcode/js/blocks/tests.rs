@@ -204,14 +204,13 @@ fn marks_that_never_close_take_little_work() {
         "{@html \"<script>a b\"}\n",
         "\n<a",
     ] {
-        let count = 40_000_usize.div_euclid(mark.len());
         for name in ["a.vue", "a.astro"] {
-            line(name, mark, count, &|text| drop(read(name, text)));
-            line(name, mark, count, &|text| {
+            line(name, mark, 10_000, &|text| drop(read(name, text)));
+            line(name, mark, 10_000, &|text| {
                 drop(read(name, &format!("<script {text}")));
             });
         }
-        line("a page", mark, count, &|text| {
+        line("a page", mark, 10_000, &|text| {
             drop(super::super::html::page(Path::new("a.html"), text));
         });
     }
@@ -391,8 +390,8 @@ fn text_in_strings_and_comments_is_not_nested() {
     assert_eq!(imports("a.vue", &page), ["./side"]);
     let nested = format!(
         "---\nconst a = {}1{};\n---\n",
-        "(".repeat(20_100),
-        ")".repeat(20_100)
+        "(".repeat(5000),
+        ")".repeat(5000)
     );
     assert!(read("a.astro", &nested).broken.is_some());
 }
@@ -455,12 +454,12 @@ fn markup_with_closing_tags_and_apostrophes_is_not_nested() {
 
 #[test]
 fn code_after_a_closing_tag_is_still_seen_as_nested() {
-    let (open, close) = ("(".repeat(20_100), ")".repeat(20_100));
+    let (open, close) = ("(".repeat(20_000), ")".repeat(20_000));
     for before in ["", "<b></b>", "<b c={d}/>", "don't"] {
         let source = format!("---\nconst a = <a>{before}{{{open}1{close}}}</a>;\n---\n");
         let module = read("a.astro", &source);
         let told = module.broken.unwrap_or_default();
-        assert_eq!(told, "it is nested more than 20000 levels deep", "{before}");
+        assert_eq!(told, "it is nested too deeply", "{before}");
     }
 }
 

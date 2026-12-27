@@ -7,14 +7,21 @@ use super::{
 use crate::diagnostic::{Fix, LineIndex};
 use crate::generate::Random;
 
-fn before_the_comment_ends(word: &str) -> &str {
-    let end = COMMENT_ENDS.iter().filter_map(|end| word.find(end)).min();
-    end.and_then(|end| word.get(..end)).unwrap_or(word)
+struct OldSuppression {
+    line: usize,
+    is_everything: bool,
+    rules: Vec<String>,
+    names: Vec<Range<usize>>,
 }
 
 struct Named<'t> {
     words: Vec<(usize, &'t str)>,
     is_everything: bool,
+}
+
+fn before_the_comment_ends(word: &str) -> &str {
+    let end = COMMENT_ENDS.iter().filter_map(|end| word.find(end)).min();
+    end.and_then(|end| word.get(..end)).unwrap_or(word)
 }
 
 fn named_rules(tail: &str, start: usize) -> Named<'_> {
@@ -49,13 +56,6 @@ fn named_rules(tail: &str, start: usize) -> Named<'_> {
         words,
         is_everything,
     }
-}
-
-struct OldSuppression {
-    line: usize,
-    is_everything: bool,
-    rules: Vec<String>,
-    names: Vec<Range<usize>>,
 }
 
 fn old_suppressions(text: &str, index: &LineIndex) -> Vec<OldSuppression> {
@@ -127,7 +127,7 @@ fn old_apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
 const LONG_NAME: &str = "custom/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\
     yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy";
 
-const MARKERS: [&str; 35] = [
+const MARKERS: [&str; 41] = [
     LONG_NAME,
     "rasp-ignore",
     "rasp-ignore",
@@ -163,6 +163,12 @@ const MARKERS: [&str; 35] = [
     "\u{a0}",
     "\u{e9}",
     "\u{2028}",
+    ")",
+    "(",
+    "\"",
+    "\\",
+    "%}",
+    "-",
 ];
 
 #[test]

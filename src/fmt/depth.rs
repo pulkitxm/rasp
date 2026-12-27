@@ -1,3 +1,4 @@
+#[cfg(feature = "js")]
 use std::sync::LazyLock;
 
 #[cfg(feature = "js")]
@@ -39,39 +40,46 @@ fn levels(limit: usize, text: &str, jsx: bool) -> usize {
 }
 
 #[cfg(feature = "js")]
-fn most_levels(bytes: &[u8]) -> usize {
+#[derive(Clone, Copy, Default)]
+struct Weight {
+    levels: u8,
+    begins: u16,
+    ends: u16,
+}
+
+#[cfg(feature = "js")]
+fn weight_of(byte: u8) -> Weight {
     const TWO_LEVELS: [u8; 2] = *b"([";
     const ONE_LEVEL: [u8; 18] = *b"{`?=.<+-!~:*/%^&|>";
     const STARTS_OF_KEYWORDS: [[u8; 2]; 13] = [
         *b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do", *b"in", *b"as", *b"sa", *b"ex",
         *b"of", *b"cl",
     ];
-    let of_byte = |byte: u8| {
-        let two = TWO_LEVELS.map(|one| u8::from(byte == one) * 2);
-        let one = ONE_LEVEL.map(|one| u8::from(byte == one));
-        two.iter().chain(&one).sum::<u8>()
-    };
-    let of_pair = |before: u8, byte: u8| {
-        let starts = STARTS_OF_KEYWORDS.map(|[a, b]| u8::from(before == a) & u8::from(byte == b));
-        starts.iter().fold(of_byte(byte), |all, one| all + one)
-    };
-    let Some((first, after)) = bytes.split_first() else {
-        return 0;
-    };
-    let (before, _) = bytes.split_at(after.len());
-    let (chunks, rest) = after.as_chunks::<64>();
-    let (chunks_before, rest_before) = before.as_chunks::<64>();
-    let whole: usize = chunks_before
-        .iter()
-        .zip(chunks)
-        .map(|(before, chunk)| {
-            let pairs = before.iter().zip(chunk);
-            usize::from(pairs.fold(0_u8, |all, (a, b)| all + of_pair(*a, *b)))
+    let of_pairs = |at: usize| {
+        let pairs = STARTS_OF_KEYWORDS.iter().enumerate();
+        pairs.fold(0, |all, (number, pair)| {
+            all | u16::from(pair.get(at) == Some(&byte)) << number
         })
-        .sum();
-    let left = rest_before.iter().zip(rest);
-    let left: usize = left.map(|(a, b)| usize::from(of_pair(*a, *b))).sum();
-    usize::from(of_byte(*first)) + whole + left
+    };
+    Weight {
+        levels: 2 * u8::from(TWO_LEVELS.contains(&byte)) + u8::from(ONE_LEVEL.contains(&byte)),
+        begins: of_pairs(0),
+        ends: of_pairs(1),
+    }
+}
+
+#[cfg(feature = "js")]
+fn most_levels(bytes: &[u8]) -> usize {
+    static WEIGHTS: LazyLock<[Weight; 256]> =
+        LazyLock::new(|| std::array::from_fn(|byte| weight_of(u8::try_from(byte).unwrap_or(0))));
+    let weights = &*WEIGHTS;
+    let add = |(all, begun): (usize, u16), byte: &u8| {
+        let weight = weights.get(usize::from(*byte)).copied().unwrap_or_default();
+        let is_keyword = weight.ends & begun != 0;
+        let levels = usize::from(weight.levels) + usize::from(is_keyword);
+        (all + levels, weight.begins)
+    };
+    bytes.iter().fold((0, 0), add).0
 }
 
 #[cfg(feature = "js")]

@@ -110,7 +110,8 @@ impl Stage {
         folders: BTreeSet<&Path>,
         names: &HashSet<String>,
     ) -> Option<()> {
-        let most = MOST_FOLDERS.min(folders.len().saturating_mul(4) + 1_000);
+        let scripts = library.scripts.iter().map(|script| script.size).sum();
+        let most = most_folders(folders.len(), scripts);
         let mut links = Vec::new();
         let mut outside = Outside {
             project,
@@ -182,6 +183,18 @@ impl Stage {
 }
 
 const MOST_FOLDERS: usize = 20_000;
+
+const BYTES_PER_FOLDER: usize = 256;
+
+fn most_folders(with_scripts: usize, script_bytes: usize) -> usize {
+    let worth = script_bytes.div_euclid(BYTES_PER_FOLDER);
+    MOST_FOLDERS.min(
+        with_scripts
+            .saturating_mul(4)
+            .saturating_add(worth)
+            .saturating_add(1_000),
+    )
+}
 
 const MOST_FOLDERS_OUTSIDE: usize = 2_000;
 
@@ -431,7 +444,15 @@ fn copy_configs(from: &Path, to: &Path) -> std::io::Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
 
-    use super::{Here, names_in, unquoted};
+    use super::{Here, MOST_FOLDERS, most_folders, names_in, unquoted};
+
+    #[test]
+    fn many_long_scripts_are_worth_a_copy_of_more_folders() {
+        assert_eq!(most_folders(10, 100), 1_040);
+        assert!(most_folders(100, 1_900_000) > 6_200);
+        assert_eq!(most_folders(1, usize::MAX), MOST_FOLDERS);
+        assert_eq!(most_folders(usize::MAX, 1), MOST_FOLDERS);
+    }
 
     #[test]
     fn every_folder_a_script_names_is_known() {

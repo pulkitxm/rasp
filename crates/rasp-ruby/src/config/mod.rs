@@ -223,6 +223,7 @@ struct Cop {
     own: OnceLock<CopConfig>,
     merged: OnceLock<CopConfig>,
     files: OnceLock<Files>,
+    status: OnceLock<Enabled>,
 }
 
 #[derive(Debug, Default)]
@@ -554,6 +555,13 @@ impl Config {
     }
 
     pub fn status(&self, name: &str) -> Enabled {
+        match self.cops.get(name) {
+            Some(cop) => *cop.status.get_or_init(|| self.own_status(name)),
+            None => self.own_status(name),
+        }
+    }
+
+    fn own_status(&self, name: &str) -> Enabled {
         let config = self.for_cop(name);
         let safe = !self.options.safe || config.get("Safe").is_none_or(Value::truthy);
         let state = |on: bool| {

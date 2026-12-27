@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -53,7 +54,7 @@ enum Binding {
 }
 
 struct Scanner<'s> {
-    rel: &'s str,
+    rel: Arc<str>,
     text: &'s str,
     base: usize,
     index: &'s LineIndex,
@@ -328,7 +329,7 @@ impl Scanner<'_> {
             soft: false,
             unbound: false,
             alternatives: Vec::new(),
-            rel: self.rel.to_owned(),
+            rel: Arc::clone(&self.rel),
             line,
             column,
         }
@@ -763,6 +764,7 @@ fn usages(
     segments: Option<&HashSet<String>>,
 ) -> Option<Vec<Usage>> {
     let index = LineIndex::new(text);
+    let shared: Arc<str> = Arc::from(rel);
     let mut found = Vec::new();
     for block in blocks {
         let jsx = block.source_type.is_jsx();
@@ -776,7 +778,7 @@ fn usages(
             return None;
         }
         let mut scanner = Scanner {
-            rel,
+            rel: Arc::clone(&shared),
             text,
             base: block.offset,
             index: &index,

@@ -608,27 +608,21 @@ fn files_fixed_before_the_crash_are_still_counted() {
         .iter()
         .map(|name| (name.as_str(), "import os\n"))
         .collect();
-    files.push(("a.js", "debugger;\n"));
-    files.push(("b.css", "a {\n  color: RED;\n  color: RED;\n}\n"));
+    let script = "const total = 1;\nexport { total as total };\n";
+    files.push(("a.js", script));
+    files.push(("B.kt", "val a=1\n"));
     let project = Project::new(&files);
-    let args = [
-        "lint",
-        "--fix",
-        "--fix-suggestions",
-        "--output-format",
-        "json",
-        ".",
-    ];
+    let args = ["lint", "--fix", "--output-format", "json", "."];
     let fixed = |project: &Project, crashes: &str| {
         let output = project.rasp(&args, crashes);
         let count = json(&output)["summary"]["filesFixed"].as_u64().unwrap();
         (count, output)
     };
     let (all, _) = fixed(&Project::new(&files), "");
+    assert_eq!(all, 33);
     let (others, output) = fixed(&project, "ruff=z.py");
     assert_left_out(&output, "ruff", "z.py");
-    assert!(all > 31, "{all}");
-    assert_eq!(others, all - 1, "{}", text(&output));
+    assert_eq!(others, 32, "{}", text(&output));
     assert_eq!(project.read("z.py"), "import os\n");
     assert_eq!(project.read("n7.py"), "");
 }
@@ -1143,7 +1137,10 @@ fn an_mcp_check_of_changed_files_in_a_folder_writes_nothing() {
         ("b.sh", "echo   \n"),
     ]);
     git(&project, &["init", "-q"]);
-    let mut arguments = serde_json::json!({ "changed": true, "paths": ["src"] });
+    let mut arguments = serde_json::json!({ "changed": true, "paths": ["src"], "fix": true });
+    let refused = call_through_mcp(&project, "", "check", &arguments);
+    assert_eq!(refused["isError"], true, "{refused}");
+    drop(arguments.as_object_mut().unwrap().remove("fix"));
     let result = check_through_mcp(&project, "", &arguments);
     assert_eq!(result["files_checked"], 1, "{result}");
     arguments["fix"] = true.into();

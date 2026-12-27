@@ -583,9 +583,7 @@ impl Fixed {
                 continue;
             }
             let count = file.problems.max(1);
-            if !saved_before(&file.path) {
-                self.files += 1;
-            }
+            self.files += usize::from(!saved_before(&file.path));
             self.problems += count;
             _ = problems.insert(file.path.clone(), count);
             let saved = file.path.clone();
@@ -2697,6 +2695,50 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
             .hidden(false)
             .filter_entry(|entry| entry.file_name() != ".git");
     })
+}
+
+pub(crate) fn every_file(folders: &[PathBuf]) -> Vec<PathBuf> {
+    const MOST_WALKERS: usize = 12;
+    let one_by_one = || {
+        let mut files: Vec<PathBuf> = walk(folders).collect();
+        files.sort_unstable();
+        files
+    };
+    if rasp_write::can_start(MOST_WALKERS).is_err() {
+        return one_by_one();
+    }
+    let Some(mut builder) = walk_builder(folders) else {
+        return Vec::new();
+    };
+    _ = builder
+        .hidden(false)
+        .filter_entry(|entry| entry.file_name() != ".git");
+    let (sender, entries) = std::sync::mpsc::channel();
+    builder.build_parallel().run(|| {
+        let sender = sender.clone();
+        Box::new(move |entry| {
+            drop(sender.send(entry.map(rasp_grep::ignore::DirEntry::into_path)));
+            rasp_grep::ignore::WalkState::Continue
+        })
+    });
+    drop(sender);
+    let mut files = Vec::new();
+    let mut errors = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(file) => files.push(file),
+            Err(error) => errors.push(error),
+        }
+    }
+    if errors.iter().any(|error| error.refusal().is_some()) {
+        return one_by_one();
+    }
+    errors.sort_by_cached_key(ToString::to_string);
+    for error in errors {
+        crate::skipped::walk_error(&crate::skipped::of_our_walk(error));
+    }
+    files.sort_unstable();
+    files
 }
 
 pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
