@@ -864,3 +864,30 @@ fn a_change_that_only_the_rules_of_another_module_forbid_is_reported() {
     let gone = format!("one/{AGE_IS_GONE}");
     assert_eq!(run.found, [gone], "{:?} {}", run.failed, run.stderr);
 }
+
+#[cfg(unix)]
+#[test]
+fn an_older_version_behind_a_link_is_compared() {
+    use std::os::unix::fs::symlink;
+    let project = project(&[
+        ("now/rasp.toml", &against("../before")),
+        ("now/a/v1/user.proto", SMALL_USERS),
+        ("shared/a/v1/user.proto", USERS),
+        ("before/a/v1/team.proto", TEAMS),
+        ("now/a/v1/team.proto", TEAMS),
+    ]);
+    let root = project.path();
+    std::fs::rename(
+        root.join("before/a/v1/team.proto"),
+        root.join("shared/a/v1/team.proto"),
+    )
+    .unwrap();
+    std::fs::remove_dir_all(root.join("before/a")).unwrap();
+    symlink("../shared/a", root.join("before/a")).unwrap();
+    symlink("nowhere", root.join("before/broken")).unwrap();
+    symlink("ring", root.join("before/ring")).unwrap();
+    symlink("../before", root.join("before/again")).unwrap();
+    let run = compare(&root.join("now"), &["."]);
+    assert_eq!(run.found, [AGE_IS_GONE], "{:?} {}", run.failed, run.stderr);
+    assert_eq!(run.code, Some(1));
+}
