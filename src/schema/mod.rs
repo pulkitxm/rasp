@@ -704,6 +704,16 @@ fn shapes(config: &SchemaConfig) -> Result<Vec<Value>> {
     config.rules.iter().enumerate().map(shape).collect()
 }
 
+fn failures() -> Result<Vec<crate::engine::ToolFailure>> {
+    let mut failed = crate::skipped::failures("schema");
+    for failure in &failed {
+        let message = crate::style::visible_but_colored(&failure.message);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
+    }
+    failed.extend(crate::crash::failures());
+    Ok(failed)
+}
+
 pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let cwd = crate::canonical::working_folder()?;
@@ -814,16 +824,10 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         return Err(problem);
     }
     diagnostics.sort();
-    let mut failed = crate::skipped::failures("schema");
-    for failure in &failed {
-        let message = crate::style::visible_but_colored(&failure.message);
-        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
-    }
-    failed.extend(crate::crash::failures());
     let outcome = Outcome {
         diagnostics,
         files_checked,
-        failed,
+        failed: failures()?,
         duration: started.elapsed(),
         ..Outcome::default()
     };
