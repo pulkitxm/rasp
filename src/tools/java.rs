@@ -1900,12 +1900,8 @@ fn run_pmd(
     rules: &PmdRules<'_>,
     level: Level,
 ) -> Result<PmdReport> {
-    let lib = rules
-        .tool
-        .binary()?
-        .parent()
-        .context("pmd has no install directory")?
-        .join("lib");
+    let lib = super::java_inputs::library(&rules.tool.binary()?)
+        .context("pmd has no install directory")?;
     let separator = if cfg!(windows) { ";" } else { ":" };
     let classpath = format!("{}{separator}{}", lib.join("*").display(), lib.display());
     let mut args = vec![
