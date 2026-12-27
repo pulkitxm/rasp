@@ -90,6 +90,17 @@ In this container, through the container and not through the code, repaired ther
   try more tests failed for want of the set-up: the user could not reach Cargo, `target/tmp` or the certificates. With these in reach
   they pass, and no code was changed for them.
 
+- **CI steps on this branch, all without a finding**: `cargo fmt --all --check`, all four clippy runs, `scripts/clippy-elsewhere.py` for Windows and macOS,
+  `cargo check --all-targets --target x86_64-pc-windows-msvc` (with the stand-in for the C compiler that `clippy-elsewhere.py` uses, because this container has no MSVC), the 1,169 tests of
+  `--no-default-features --bin rasp`, the CSS parser (8), the Markdown formatter (74), documentation tests, `eval` tests, the scripts for test parts, licenses and versions, spelling with typos 1.53.0,
+  `cargo package --workspace --no-verify`, `rasp --deny-warnings` and `rasp fmt --check` on this repository, the site build (262 pages).
+
+## What could not be tested
+
+- macOS and Windows: only clippy and the type check ran for them. The repair of the panic hook on macOS follows from the code.
+- The packages are built but not compiled again from their archives (`cargo package` without `--no-verify` as in CI).
+- `cargo deny`, the coverage job, the Docker images and the installers: CI runs them.
+
 ## Survey of public projects
 
 71 public projects with Java or Kotlin code, none of them named in either report, among them iceberg, caffeine, nacos, Sentinel, zuul,
