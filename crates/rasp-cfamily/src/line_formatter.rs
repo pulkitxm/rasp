@@ -259,6 +259,14 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
                 0
             }
             LineStrategy::SingleLine => {
+                if !dry_run
+                    && !self.needs_penalty
+                    && self
+                        .indenter
+                        .put_on_one_line(line, first_indent, first_start_column)
+                {
+                    return 0;
+                }
                 let mut penalty = 0;
                 let mut state = self.indenter.get_initial_state(
                     first_indent,

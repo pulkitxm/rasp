@@ -23,15 +23,26 @@ pub(crate) struct ExpressionParser<'a, 's> {
     line: Line<'a>,
     current: Option<Tok<'a>>,
     precedence: Option<i32>,
+    joins_operators: bool,
+}
+
+struct Level<'a> {
+    precedence: i32,
+    start: Tok<'a>,
+    latest_operator: Option<Tok<'a>>,
+    operator_index: u32,
 }
 
 impl<'a, 's> ExpressionParser<'a, 's> {
-    pub(crate) const fn new(style: &'s FormatStyle, line: Line<'a>) -> Self {
+    pub(crate) fn new(style: &'s FormatStyle, line: Line<'a>) -> Self {
+        let operations = &style.break_binary_operations;
         Self {
             style,
             line,
             current: Some(line.first),
             precedence: None,
+            joins_operators: operations.per_operator.is_empty()
+                && operations.default == BreakBinaryOperationsStyle::OnePerLine,
         }
     }
 
@@ -40,13 +51,7 @@ impl<'a, 's> ExpressionParser<'a, 's> {
             self.current = None;
             return;
         }
-        while let Some(current) = self.current
-            && (current.is(Kind::KwReturn)
-                || (current.is(Kind::Colon)
-                    && current.is_one_of((TT::ObjCMethodExpr, TT::DictLiteral))))
-        {
-            self.next(true);
-        }
+        self.skip_returns();
         let Some(mut start) = self.current else {
             return;
         };
@@ -61,23 +66,27 @@ impl<'a, 's> ExpressionParser<'a, 's> {
             self.parse_unary_operator();
             return;
         }
+        if precedence > CONDITIONAL && precedence < UNARY_OPERATOR && !self.joins_operators {
+            self.parse_binary_operators(precedence);
+            return;
+        }
 
         let mut latest_operator: Option<Tok<'a>> = None;
         let mut operator_index = 0_u32;
         while self.current.is_some() {
-            self.parse(precedence + 1);
+            if precedence == ARROW_AND_PERIOD {
+                self.skip_returns();
+            } else {
+                self.parse(precedence + 1);
+            }
             let Some(current) = self.current else {
                 break;
             };
 
-            let known = self.precedence;
-            let mut current_precedence = known.unwrap_or_else(|| self.precedence_of(current));
-            self.precedence = Some(current_precedence);
+            let mut current_precedence = self.current_precedence(current);
             if current_precedence > CONDITIONAL
                 && current_precedence < POINTER_TO_MEMBER
-                && self.style.break_binary_operations.per_operator.is_empty()
-                && self.style.break_binary_operations.default
-                    == BreakBinaryOperationsStyle::OnePerLine
+                && self.joins_operators
             {
                 current_precedence = ADDITIVE;
             }
@@ -102,13 +111,7 @@ impl<'a, 's> ExpressionParser<'a, 's> {
             if current.opens_scope()
                 || current.is_one_of((TT::RequiresClause, TT::RequiresClauseInARequiresExpression))
             {
-                while let Some(inner) = self.current
-                    && (!inner.closes_scope() || inner.opens_scope())
-                {
-                    self.next(true);
-                    self.parse(0);
-                }
-                self.next(true);
+                self.parse_scope();
             } else {
                 if current_precedence == precedence {
                     if let Some(latest) = latest_operator {
@@ -123,12 +126,110 @@ impl<'a, 's> ExpressionParser<'a, 's> {
         }
 
         if latest_operator.is_some() && (self.current.is_some() || precedence > 0) {
-            let end = start
-                .prev()
-                .is((TT::RequiresClause, TT::RequiresClauseInARequiresExpression))
-                .then(|| self.requires_clause_end());
-            self.add_fake_parenthesis(start, Prec::from_level(precedence), end);
+            self.enclose(start, precedence);
         }
+    }
+
+    fn parse_binary_operators(&mut self, lowest: i32) {
+        let mut open: Vec<Level<'a>> = Vec::new();
+        loop {
+            self.skip_returns();
+            let Some(mut start) = self.current else {
+                break;
+            };
+            self.parse_unary_operator();
+            let Some(current) = self.current else {
+                break;
+            };
+            let found = self.current_precedence(current);
+            if (current.closes_scope()
+                && (current.matching().is_some() || current.is(TT::TemplateString)))
+                || (found != -1 && found < lowest)
+            {
+                break;
+            }
+            let precedence = if found == -1 {
+                POINTER_TO_MEMBER
+            } else {
+                found.min(POINTER_TO_MEMBER)
+            };
+            while let Some(level) = open.pop_if(|level| level.precedence > precedence) {
+                start = level.start;
+                self.close(&level);
+            }
+            if open
+                .last()
+                .is_none_or(|level| level.precedence < precedence)
+            {
+                open.push(Level {
+                    precedence,
+                    start,
+                    latest_operator: None,
+                    operator_index: 0,
+                });
+            }
+            if current.opens_scope()
+                || current.is_one_of((TT::RequiresClause, TT::RequiresClauseInARequiresExpression))
+            {
+                self.parse_scope();
+                continue;
+            }
+            if found == precedence
+                && let Some(level) = open.last_mut()
+            {
+                if let Some(latest) = level.latest_operator.replace(current) {
+                    latest.next_operator.set(Some(current));
+                }
+                current.operator_index.set(level.operator_index);
+                level.operator_index += 1;
+            }
+            self.next(true);
+        }
+        for level in open.iter().rev() {
+            self.close(level);
+        }
+    }
+
+    fn close(&self, level: &Level<'a>) {
+        if level.latest_operator.is_some() {
+            self.enclose(level.start, level.precedence);
+        }
+    }
+
+    fn enclose(&self, start: Tok<'a>, precedence: i32) {
+        let end = start
+            .prev()
+            .is((TT::RequiresClause, TT::RequiresClauseInARequiresExpression))
+            .then(|| self.requires_clause_end());
+        self.add_fake_parenthesis(start, Prec::from_level(precedence), end);
+    }
+
+    fn parse_scope(&mut self) {
+        while let Some(inner) = self.current
+            && (!inner.closes_scope() || inner.opens_scope())
+        {
+            self.next(true);
+            self.parse(0);
+        }
+        self.next(true);
+    }
+
+    fn skip_returns(&mut self) {
+        while let Some(current) = self.current
+            && (current.is(Kind::KwReturn)
+                || (current.is(Kind::Colon)
+                    && current.is_one_of((TT::ObjCMethodExpr, TT::DictLiteral))))
+        {
+            self.next(true);
+        }
+    }
+
+    fn current_precedence(&mut self, current: Tok<'a>) -> i32 {
+        let precedence = self
+            .precedence
+            .unwrap_or_else(|| self.precedence_of(current));
+        self.precedence = Some(precedence);
+        precedence
     }
 
     fn requires_clause_end(&self) -> Tok<'a> {

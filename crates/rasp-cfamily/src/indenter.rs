@@ -220,6 +220,10 @@ impl RawStringStyles {
     }
 }
 
+fn is_plain_ascii(text: &str) -> bool {
+    text.bytes().all(|byte| matches!(byte, b' '..=b'~'))
+}
+
 fn spelling_column(code: &str, offset: u32) -> u32 {
     let Some(before) = code.as_bytes().get(..offset as usize) else {
         return 1;
@@ -401,6 +405,92 @@ impl<'a, 's> ContinuationIndenter<'a, 's> {
         };
         self.move_state_to_next_token(&mut state, dry_run, false);
         state
+    }
+
+    pub fn put_on_one_line(
+        &self,
+        line: Line<'a>,
+        first_indent: u32,
+        first_start_column: u32,
+    ) -> bool {
+        let start = if first_start_column != 0 && line.first.newlines_before.get() == 0 {
+            first_start_column
+        } else {
+            first_indent
+        };
+        if !self.is_plain_on_one_line(line, start) {
+            return false;
+        }
+        let continues_pp_directive = line.in_macro_body.get();
+        let mut column = start.wrapping_add(line.first.column_width.get());
+        let mut tok = line.first.nxt();
+        while let Some(current) = tok {
+            let spaces = current.spaces_required_before.get();
+            column = column.wrapping_add(spaces);
+            self.whitespaces.replace_whitespace(
+                current,
+                0,
+                spaces,
+                column,
+                None,
+                continues_pp_directive,
+                0,
+            );
+            column = column.wrapping_add(current.column_width.get());
+            tok = current.nxt();
+        }
+        true
+    }
+
+    fn is_plain_on_one_line(&self, line: Line<'a>, start: u32) -> bool {
+        let style = self.style;
+        let is_directive = matches!(
+            line.line_type.get(),
+            LineType::PreprocessorDirective | LineType::ImportStatement
+        );
+        if is_directive
+            && matches!(
+                style.indent_pp_directives,
+                PPDirectiveIndentStyle::AfterHash | PPDirectiveIndentStyle::Leave
+            )
+        {
+            return false;
+        }
+        let limit = style
+            .column_limit
+            .wrapping_sub(if line.in_pp_directive.get() { 2 } else { 0 });
+        let mut column = start;
+        let mut tok = Some(line.first);
+        while let Some(current) = tok {
+            if !current.same(line.first) {
+                if current.must_break_before.get() {
+                    return false;
+                }
+                column = column.wrapping_add(current.spaces_required_before.get());
+            }
+            column = column.wrapping_add(current.column_width.get());
+            if current.is(Kind::Comment)
+                || current.is(TT::ImplicitStringLiteral)
+                || current.is_multiline.get()
+                || !current.children.borrow().is_empty()
+                || current
+                    .role
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|role| role.formats.borrow().len() > 1)
+            {
+                return false;
+            }
+            if current.is_string_literal()
+                && (column.wrapping_add(current.unbreakable_tail_length.get()) > limit
+                    || !style.raw_string_formats.is_empty()
+                    || !is_plain_ascii(current.text.get()))
+            {
+                return false;
+            }
+            tok = current.nxt();
+        }
+        true
     }
 
     pub fn can_break(&self, state: &LineState<'a>) -> bool {
