@@ -38,7 +38,10 @@ const fn renamed(_: &Metadata) -> Option<SystemTime> {
 #[must_use]
 pub fn kept_its_names(folder: &Path, since: SystemTime) -> bool {
     let modified = std::fs::metadata(folder).and_then(|meta| meta.modified());
-    modified.is_ok_and(|modified| !is_after(modified, since) || is_explained(folder, since, since))
+    modified.is_ok_and(|modified| {
+        let from = since.checked_sub(TICK).unwrap_or(since);
+        !is_after(modified, since) || is_explained(folder, from, since)
+    })
 }
 
 pub fn take_away(path: &Path, take: impl FnOnce()) -> Option<Taken> {
@@ -73,6 +76,11 @@ fn names(folder: &Path) -> Option<impl Iterator<Item = SystemTime>> {
             .flat_map(|meta| [meta.created().ok(), renamed(&meta)])
             .flatten(),
     )
+}
+
+#[must_use]
+pub fn is_our_own_change(folder: &Path, from: SystemTime) -> bool {
+    Spans::of(folder).is_some_and(|own| own.reach(from))
 }
 
 #[must_use]
@@ -159,6 +167,29 @@ mod tests {
         let since = SystemTime::now();
         come_and_go(dir.path());
         assert!(!kept_its_names(dir.path(), since));
+    }
+
+    #[test]
+    fn a_folder_that_we_made_right_before_the_look_explains_a_change() {
+        let own = |top: &Path| crate::create_folders(&top.join("cache/own")).unwrap();
+        let other = |top: &Path| fs::create_dir(top.join("other")).unwrap();
+        for (is_ours, first, then) in [
+            (
+                true,
+                &own as &dyn Fn(&Path),
+                &(|_: &Path| {}) as &dyn Fn(&Path),
+            ),
+            (false, &other, &|_| {}),
+            (false, &other, &own),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            later();
+            first(dir.path());
+            let changed = fs::metadata(dir.path()).unwrap().modified().unwrap();
+            then(dir.path());
+            let looked = changed + Duration::from_millis(5);
+            assert_eq!(kept_its_names(dir.path(), looked), is_ours);
+        }
     }
 
     #[test]
