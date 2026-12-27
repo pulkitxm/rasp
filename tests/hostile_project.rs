@@ -793,13 +793,17 @@ fn the_notes_of_a_command_send_nothing_to_the_terminal() {
         ),
         (
             "rasp.toml",
-            "[env]\nexample = \"e\\u001b[2J.local\"\n[env.vars.A]\nrequired = false\n",
+            "[env]\nexample = \"e\\u001b[2J.example\"\n[env.vars.A]\nrequired = false\n",
         ),
         (".env", "A=1\n"),
         (&format!("k{title}.txt"), "a\n"),
         (
             ".github/workflows/ci.yml",
-            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: for f in k*; do echo b >> \"$f\"; done\n",
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 change.py\n",
+        ),
+        (
+            "change.py",
+            "import glob\nfor name in glob.glob('k*'):\n    open(name, 'w').write('b')\n",
         ),
     ]);
     project.git(&["add", "-A"]);
