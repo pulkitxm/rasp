@@ -344,9 +344,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let go = go_binary();
     let platform: Platform<'_> = LazyLock::new(Box::new(|| platform(go.as_deref(), root)));
     vet_without_types(&platform, root, &outside, &mut linted);
-    linted
-        .skipped
-        .extend(outside.iter().map(|file| skip(root, file, OUTSIDE)));
+    linted.skipped.extend(
+        outside
+            .iter()
+            .filter(|file| !is_lost(file))
+            .map(|file| skip(root, file, OUTSIDE)),
+    );
     let mut without_go = Vec::new();
     for (dir, sources) in modules {
         let manifest = dir.join("go.mod");
@@ -406,6 +409,11 @@ fn left_out(root: &Path, dir: &Path) -> Option<FileFailure> {
             .unwrap_or_else(|| ".".to_owned()),
         reason,
     })
+}
+
+fn is_lost(file: &Path) -> bool {
+    file.parent()
+        .is_some_and(|dir| rasp_crash::left_out(VET, dir).is_some())
 }
 
 fn vet_without_types(

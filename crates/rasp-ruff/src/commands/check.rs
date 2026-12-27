@@ -163,12 +163,12 @@ pub(crate) fn check(
                     && (resolved_file.is_root()
                         || matches!(SourceType::from(path), SourceType::Python(_)))
                 {
+                    remember(path, resolved_file.is_root());
                     if !rasp_crash::crashed(path)
                         && rasp_crash::left_out(crate::diagnostics::ENGINE, path).is_none()
                     {
                         LINTED.fetch_add(1, Ordering::Relaxed);
                     }
-                    remember(path, resolved_file.is_root());
                 }
 
                 let cache_root = package
@@ -229,6 +229,7 @@ pub(crate) fn check(
         let settings = resolver.resolve(file.path());
         !is_excluded(file, settings, &settings.linter.exclude)
     });
+    let linted = linted_files();
     for (fix, (resolved_file, fixed), written) in linked.write(checked) {
         checked_files += 1;
         all_diagnostics += match written {
@@ -240,6 +241,7 @@ pub(crate) fn check(
             }
         };
     }
+    LINTED.store(linted, Ordering::Relaxed);
 
     let context = RenderContext::new(&all_diagnostics.notebook_indexes);
     all_diagnostics.inner.sort_by(|a, b| {

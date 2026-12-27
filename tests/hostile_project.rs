@@ -871,6 +871,29 @@ fn the_name_of_a_file_that_is_left_alone_sends_nothing_to_the_terminal() {
 }
 
 #[test]
+fn the_name_of_a_file_that_is_not_checked_sends_nothing_to_the_terminal() {
+    let project = Project::new(&[("spaces\u{1b}[2J.zig", "a \n")]);
+    let latin = project.root.join("latin\u{1b}[2J.js");
+    fs::write(latin, b"const a = \"\xff\";\n").unwrap();
+    for (args, name) in [
+        (&["fmt", "--check"][..], "\n  latin\\x1B[2J.js: "),
+        (&["ci"], "\n  spaces\\x1B[2J.zig:1:2: "),
+    ] {
+        let text = said(&project.rasp(args));
+        assert!(text.contains(name), "{args:?}: {text}");
+        assert!(!text.contains('\u{1b}'), "{args:?}: {text:?}");
+    }
+    let output = project
+        .command(&["fmt", "--check"])
+        .env("GITHUB_ACTIONS", "true")
+        .output()
+        .unwrap();
+    let text = said(&output);
+    assert!(text.contains("(for example latin\\x1B[2J.js)"), "{text}");
+    assert!(!text.contains('\u{1b}'), "{text:?}");
+}
+
+#[test]
 fn a_name_gives_no_command_to_a_workflow() {
     let project = Project::new(&[
         ("a\n::error::planted.ts", "const a = 1; \n"),

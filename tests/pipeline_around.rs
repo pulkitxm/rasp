@@ -134,6 +134,35 @@ fn a_lint_step_in_a_folder_sees_the_files_that_its_own_belong_to() {
 }
 
 #[test]
+fn a_lint_step_of_a_project_in_a_repository_sees_the_files_outside_of_the_project() {
+    let call = "terraform {\n  required_version = \">= 1.0\"\n}\n\nmodule \"net\" {\n  source = \"../net\"\n  name   = \"a\"\n}\n";
+    let project = project(&[
+        ("env/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        ("env/main.tf", call),
+        ("net/main.tf", "variable \"name\" {\n  type = string\n}\n"),
+        ("net/other.txt", "one\n"),
+        ("sh/rasp.toml", "[tasks.lint]\nstep = \"lint\"\n"),
+        ("sh/run.sh", "#!/bin/sh\necho a\n"),
+        ("lib/names.sh", "echo a\n"),
+    ]);
+    let (env, sh) = (project.path().join("env"), project.path().join("sh"));
+    for folder in [&env, &sh] {
+        passes(folder, "lint", false);
+        passes(folder, "lint", true);
+    }
+    write(project.path(), "net/other.txt", "two\n");
+    passes(&env, "lint", true);
+    passes(&sh, "lint", true);
+    write(project.path(), "net/main.tf", "variable \"name\" {\n");
+    let (code, shown) = run(&env, "lint");
+    assert_ne!(code, Some(0), "{shown}");
+    passes(&sh, "lint", true);
+    write(project.path(), "lib/names.sh", "echo b\n");
+    passes(&sh, "lint", false);
+    passes(&sh, "lint", true);
+}
+
+#[test]
 fn a_lint_step_over_scripts_sees_every_file_of_the_project() {
     let project = project(&[
         ("rasp.toml", TASKS),

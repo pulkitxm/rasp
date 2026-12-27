@@ -222,3 +222,110 @@ fn doc_comments_and_strings_that_repeat_take_little_time() {
     assert!(wrapped.lines().all(|line| line.len() <= 100));
     assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
 }
+
+#[test]
+fn a_form_feed_on_the_last_line_keeps_the_file() {
+    for (source, wanted) in [
+        ("enum A{}\n\u{c}", "enum A {}\n"),
+        ("enum A{}\n\u{c}\n", "enum A {}\n"),
+        ("enum A{}\n\n \u{c}\n\u{c}", "enum A {}\n"),
+        ("/*\n * About it.\n */\n\u{c}", "/*\n * About it.\n */\n"),
+        (
+            "class A{int  a;}\n// end\n\u{c}\n",
+            "class A {\n  int a;\n}\n// end\n",
+        ),
+    ] {
+        assert_eq!(
+            format(source, &Options::default()).as_deref(),
+            Ok(wanted),
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
+fn a_comment_after_a_markdown_comment_keeps_its_angle_brackets() {
+    for source in [
+        "package a; /// md *x*\nimport b.Unused; // from A < B > to C\n",
+        "package a; /// md *x*\nimport b.Unused; // from A < B > to C\nclass D {}\n",
+        "import b.Used; /// x > y\nimport a.Other; // p > q\nclass D { Used a; Other b; }\n",
+        "class D {\n  /// about\n  ;\n  // from A < B > to C\n  int  a;\n}\n",
+    ] {
+        for style in [Style::Google, Style::Aosp] {
+            let options = Options {
+                style,
+                ..Options::default()
+            };
+            let formatted = format(source, &options).unwrap();
+            let count = |text: &str| text.matches('>').count();
+            assert_eq!(count(&formatted), count(source), "{formatted}");
+            assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
+        }
+    }
+}
+
+#[test]
+fn imports_change_places_above_a_doc_comment_that_breaks_at_a_tag() {
+    let doc = "/**\n * Allow a set of {@link Dialect} to be supported by any statement of the query in\n * <code>org.acme.checker.DialectChecker</code> from the checker module.\n */\n";
+    let source = format!(
+        "import static java.a.RUNTIME; // ...\nimport static org.b.CUBRID; // ...non-sealed\n\n{doc}@A(RUNTIME)\ninterface Allow {{\n  D value() default CUBRID;\n}}\n"
+    );
+    for (style, first, second) in [
+        (
+            Style::Google,
+            "RUNTIME; // ...\n",
+            "CUBRID; // ...non-sealed\n",
+        ),
+        (
+            Style::Aosp,
+            "CUBRID; // ...non-sealed\n",
+            "RUNTIME; // ...\n",
+        ),
+    ] {
+        let options = Options {
+            style,
+            ..Options::default()
+        };
+        let formatted = format(&source, &options).unwrap();
+        assert!(formatted.contains("<code>\n"), "{formatted}");
+        let (first, second) = (formatted.find(first), formatted.find(second));
+        assert!(first.is_some() && first < second, "{formatted}");
+        assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
+    }
+}
+
+#[test]
+fn a_layout_that_goes_in_a_circle_settles_on_one_of_its_forms() {
+    let long = "name_that_pushes_the_line_over_the_limit_of_the_style_by_a_few_more_letters";
+    for source in [
+        format!("class A{{{{{{if(trace(z).isOne{long}()){{}}}}}}{{}}}}"),
+        "class DSTU4145PointEncoder{{{if(trace(z).isOnea_very_long_identifier_that_pushes_the_line_over_the_limit_of_the_style()){}}}{}}".to_owned(),
+        "class DESParameters{DESParameters(byte[]key){super();{bytesbytes[i]=(byte)((0xfe)|((((b>>1)^(b>>2)^(b>>3)^/*\n*/(b>>4)^(b>>5)^(b>>6)^(b>>7))^0x01)));}}}".to_owned(),
+    ] {
+        for style in [Style::Google, Style::Aosp] {
+            let options = Options {
+                style,
+                ..Options::default()
+            };
+            let formatted = format(&source, &options).unwrap();
+            assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
+            let mut other = formatted.clone();
+            for _ in 0..3 {
+                other = format_once(&other, &options).unwrap();
+                assert_eq!(format(&other, &options).as_ref(), Ok(&formatted));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_member_of_an_integer_is_named_as_an_error() {
+    assert_eq!(
+        message("class A { int a = 4 .SIZE; }"),
+        (20, "an integer has no members".to_owned())
+    );
+    for fine in ["4L.b", "4f.b", "(4).b", "a[4].b", "4. + b", ".4 + b"] {
+        let source = format!("class A {{ int a = {fine}; }}");
+        assert!(format(&source, &Options::default()).is_ok(), "{fine}");
+    }
+}

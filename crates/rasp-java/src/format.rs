@@ -6,10 +6,11 @@ use crate::edit::{Replacement, apply};
 use crate::input::{Input, TokKind};
 use crate::layout::TokRange;
 
-use crate::text::{is_guava_whitespace, line_separator};
-use crate::token::{Lexed, SyntaxError};
+use crate::text::{is_guava_whitespace, line_separator, lines, width};
+use crate::token::{Lexed, SyntaxError, TokenKind};
 use crate::visit::Visitor;
 use crate::{Options, Style, check, cleanup, imports, lexer, modifiers, parser, unused, wrap};
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::ops::Range;
 
@@ -45,6 +46,16 @@ impl<'s> Parsed<'s> {
         options: &Options,
         wanted: &[Range<usize>],
     ) -> Result<Vec<Replacement>, SyntaxError> {
+        let tokens = self.lexed.tokens.iter();
+        let member = tokens.clone().zip(tokens.skip(1)).find(|(number, dot)| {
+            number.kind == TokenKind::IntLiteral && dot.kind == TokenKind::Dot
+        });
+        if let Some((_, dot)) = member {
+            return Err(SyntaxError {
+                offset: dot.start,
+                message: "an integer has no members".to_owned(),
+            });
+        }
         let input = &self.input;
         let mut visitor = Visitor::new(&self.ast, input, options.multiplier());
         visitor.scan(self.root);
@@ -188,12 +199,26 @@ pub fn format_once(source: &str, options: &Options) -> Result<String, SyntaxErro
     Ok(formatted)
 }
 
-fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError> {
+enum Runs {
+    Settle(String),
+    Circle(String),
+    GoOn,
+}
+
+fn calmest(circle: Vec<String>) -> Option<String> {
+    let widest = |text: &str| lines(text).map(width).max();
+    circle
+        .into_iter()
+        .min_by(|left, right| (widest(left), left).cmp(&(widest(right), right)))
+}
+
+fn settle(source: &str, options: &Options) -> Result<Runs, SyntaxError> {
     let mut formatted = run(source, options)?;
     if formatted == source {
-        return Ok(Some(formatted));
+        return Ok(Runs::Settle(formatted));
     }
     check::same_meaning(source, &formatted)?;
+    let mut seen: Vec<String> = Vec::new();
     for _ in 0..MAX_RUNS {
         let unstable = |error: SyntaxError| SyntaxError {
             offset: 0,
@@ -204,21 +229,20 @@ fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError
         };
         let again = run(&formatted, options).map_err(unstable)?;
         if again == formatted {
-            return Ok(Some(formatted));
+            return Ok(Runs::Settle(formatted));
         }
         check::same_meaning(&formatted, &again).map_err(unstable)?;
-        formatted = again;
+        let known = seen.iter().position(|old| *old == again);
+        seen.push(std::mem::replace(&mut formatted, again));
+        if let Some(at) = known {
+            return Ok(calmest(seen.split_off(at)).map_or(Runs::GoOn, Runs::Circle));
+        }
     }
-    Ok(None)
+    Ok(Runs::GoOn)
 }
 
-/// # Errors
-///
-/// Returns the first syntax error, or the reason why the file cannot be formatted safely.
-pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
-    if source.is_empty() {
-        return Ok(String::new());
-    }
+fn settle_somehow(source: &str, options: &Options) -> Result<Runs, SyntaxError> {
+    let mut circle = Runs::GoOn;
     for (format_javadoc, reflow_long_strings) in
         [(true, true), (false, true), (true, false), (false, false)]
     {
@@ -231,10 +255,31 @@ pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
             wrap_import_comments: false,
             ..options
         };
-        let settled = settle(source, &options)
+        let runs = settle(source, &options)
             .or_else(|error| settle(source, &on_one_line).map_err(|_| error))?;
-        if let Some(formatted) = settled {
-            return Ok(formatted);
+        match (&runs, &circle) {
+            (Runs::Settle(_), _) => return Ok(runs),
+            (Runs::Circle(_), Runs::GoOn) => circle = runs,
+            _ => {}
+        }
+    }
+    Ok(circle)
+}
+
+/// # Errors
+///
+/// Returns the first syntax error, or the reason why the file cannot be formatted safely.
+pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
+    if source.is_empty() {
+        return Ok(String::new());
+    }
+    let mut source = Cow::Borrowed(source);
+    for _ in 0..MAX_RUNS {
+        match settle_somehow(&source, options)? {
+            Runs::Settle(formatted) => return Ok(formatted),
+            Runs::Circle(formatted) if formatted == source => return Ok(formatted),
+            Runs::Circle(formatted) => source = formatted.into(),
+            Runs::GoOn => break,
         }
     }
     Err(SyntaxError {

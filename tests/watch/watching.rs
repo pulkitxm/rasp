@@ -106,6 +106,7 @@ impl Project {
             .env("NO_COLOR", "1")
             .env("RASP_CACHE_DIR", self.cache.path())
             .env("RASP_OFFLINE", "1")
+            .env_remove("CARGO_TARGET_DIR")
             .env_remove("GITHUB_ACTIONS")
             .env_remove("CI");
         command

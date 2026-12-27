@@ -200,23 +200,6 @@ fn a_refused_notebook_on_stdin_comes_back_as_it_was() {
 }
 
 #[test]
-fn a_catalog_that_raspignore_hides_is_not_read() {
-    let dir = project(&[
-        ("locales/en.json", ENGLISH),
-        ("locales/fr.json", ENGLISH),
-        ("legacy/en.json", ENGLISH),
-        ("legacy/fr.json", FRENCH),
-    ]);
-    let arguments = ["i18n", "check", "--no-usage"];
-    let output = rasp(dir.path(), &arguments, "");
-    assert!(said(&output).contains("legacy/fr.json"), "{output:?}");
-    std::fs::write(dir.path().join(".raspignore"), "legacy/\n").unwrap();
-    let output = rasp(dir.path(), &arguments, "");
-    assert!(!said(&output).contains("legacy"), "{output:?}");
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-}
-
-#[test]
 fn a_po_catalog_may_hold_any_blanks_between_a_keyword_and_its_text() {
     let english = "msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\nmsgid \"Bye\"\nmsgstr \"Bye\"\n";
     let german = "msgid  \"\"\nmsgstr\t\"\"\n\"Language: de\\n\"\nmsgid   \"Bye\"\nmsgstr\"\"\n";
@@ -233,4 +216,21 @@ fn a_po_catalog_may_hold_any_blanks_between_a_keyword_and_its_text() {
     std::fs::write(dir.path().join("po/de.po"), "msgid \"Bye\nmsgstr \"\"\n").unwrap();
     let text = said(&rasp(dir.path(), &["i18n", "check"], ""));
     assert!(text.contains("expected a keyword"), "{text}");
+}
+
+#[test]
+fn a_catalog_that_raspignore_hides_is_not_read() {
+    let dir = project(&[
+        ("locales/en.json", ENGLISH),
+        ("locales/fr.json", ENGLISH),
+        ("legacy/en.json", ENGLISH),
+        ("legacy/fr.json", FRENCH),
+    ]);
+    let arguments = ["i18n", "check", "--no-usage"];
+    let output = rasp(dir.path(), &arguments, "");
+    assert!(said(&output).contains("legacy/fr.json"), "{output:?}");
+    std::fs::write(dir.path().join(".raspignore"), "legacy/\n").unwrap();
+    let output = rasp(dir.path(), &arguments, "");
+    assert!(!said(&output).contains("legacy"), "{output:?}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }

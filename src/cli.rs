@@ -819,11 +819,10 @@ fn staged_on_disk(
     }
     let entries = hooks::git::index(&top)?;
     if hooks::git::is_elsewhere(&top, &entries) {
-        writeln!(
-            rasp_write::stderr().lock(),
+        crash::say_once(&format!(
             "warning: {}: files that git lists are not here, so GIT_DIR belongs to another folder and staged files may be unchecked",
             crate::skipped::shown(&top)
-        )?;
+        ));
         return Ok(());
     }
     let mut missed = None;
@@ -1493,8 +1492,8 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         details::want();
     }
     refuse_names_like_options(&raw)?;
-    rasp_write::has_space_to_work("rasp lint", 42)?;
     let raw = with_real_names(raw);
+    rasp_write::has_space_to_work("rasp lint", 42)?;
     let setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
@@ -2829,7 +2828,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         return Ok(None);
     }
     let options = tools::LintOptions {
-        fix: writes_fixes(&setup.extras.rest),
+        fix: writes_fixes(&setup.extras.rest) && !setup.flag(DIFF),
         diff: setup.flag(DIFF),
         online: setup.extras.online,
         compared: compared.as_ref(),
@@ -2849,7 +2848,7 @@ impl External {
         }
         let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {}", visible_lines(warning))?;
+            writeln!(err, "warning: {}", crate::style::visible(warning))?;
         }
         for (linter, failure) in &self.failures {
             let said = first_line(&format!("{failure:#}"));
@@ -4188,7 +4187,7 @@ fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Resul
     let strict = strict::requested(flags.strict, prepared.home.config.fmt.strict);
     let gate = Gate::of(strict, flags.dry());
     let quiet = flags.level() < LogLevel::Error;
-    let unchecked = strict::conclude(&report.skipped, gate, quiet || gate == Gate::Open)?;
+    let unchecked = strict::conclude(&report.skipped, gate, gate == Gate::Open || quiet)?;
     let left = |failed: &fmt::Failed| failed.missing.is_none() && !failed.unread;
     let stops = flags.dry()
         && report.failed.iter().filter(|failed| left(failed)).count() > report.broken_configs;

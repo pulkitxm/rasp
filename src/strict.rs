@@ -74,8 +74,9 @@ pub(crate) fn conclude_after(
             crate::style::visible(&crate::skipped::by_reason(&unexpected))
         )?;
         for file in unexpected.iter().take(NAMED) {
-            let line = format!("  {}: {}", file.path, file.reason);
-            writeln!(err, "{}", crate::style::visible_but_colored(&line))?;
+            let path = crate::style::visible(&file.path);
+            let reason = crate::style::visible_but_colored(&file.reason);
+            writeln!(err, "  {path}: {reason}")?;
         }
         if unexpected.len() > NAMED {
             writeln!(err, "  and {} more", unexpected.len() - NAMED)?;
@@ -83,11 +84,6 @@ pub(crate) fn conclude_after(
         writeln!(err, "{WAY_OUT}")?;
     }
     Ok(fails)
-}
-
-pub(crate) fn name_the_way_out() -> Result<()> {
-    writeln!(rasp_write::stderr().lock(), "{WAY_OUT}")?;
-    Ok(())
 }
 
 pub(crate) fn name_left_out<'a>(
@@ -114,6 +110,11 @@ pub(crate) fn name_left_out<'a>(
         let more = plural(left_out.len() - NAMED, "more file");
         writeln!(err, "warning: {more} were not checked")?;
     }
+    Ok(())
+}
+
+pub(crate) fn name_the_way_out() -> Result<()> {
+    writeln!(rasp_write::stderr().lock(), "{WAY_OUT}")?;
     Ok(())
 }
 

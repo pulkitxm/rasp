@@ -33,6 +33,8 @@ struct Reader<'s, 'l> {
     at: usize,
     next_comment: usize,
     header_end: u32,
+    has_markdown_header: bool,
+    markdown_place: Option<usize>,
     outline: Outline<'s>,
 }
 
@@ -70,19 +72,25 @@ impl<'s, 'l> Reader<'s, 'l> {
 
     fn take_comments(&mut self, end: u32) {
         let lexed = self.lexed;
-        let mut is_markdown = false;
         while let Some(comment) = lexed.comments.get(self.next_comment)
             && comment.start < end
         {
             self.next_comment += 1;
             let text = &self.source[comment.start as usize..comment.end as usize];
-            is_markdown = text.starts_with("///") || (is_markdown && text.starts_with("//"));
+            let place = self.outline.items.len();
+            let is_header = comment.start < self.header_end;
+            let goes_on = if is_header {
+                self.has_markdown_header
+            } else {
+                self.markdown_place == Some(place)
+            };
+            let is_markdown = text.starts_with("///") || (goes_on && text.starts_with("//"));
+            self.markdown_place = is_markdown.then_some(place);
             let text = words(text, is_markdown);
-            if comment.start < self.header_end {
+            if is_header {
                 self.outline.header.push_str(&text);
                 continue;
             }
-            let place = self.outline.items.len();
             match self.outline.comments.last_mut() {
                 Some(known) if known.place == place => known.text.extend(text.split(' ')),
                 _ => {
@@ -235,12 +243,20 @@ impl<'s, 'l> Reader<'s, 'l> {
 }
 
 fn outline<'s>(source: &'s str, lexed: &Lexed) -> Outline<'s> {
+    let header_end = header_end(lexed);
+    let has_markdown_header = lexed
+        .comments
+        .iter()
+        .take_while(|comment| comment.start < header_end)
+        .any(|comment| source[comment.start as usize..].starts_with("///"));
     Reader {
         source,
         lexed,
         at: 0,
         next_comment: 0,
-        header_end: header_end(lexed),
+        header_end,
+        has_markdown_header,
+        markdown_place: None,
         outline: Outline::default(),
     }
     .read()
@@ -267,7 +283,11 @@ fn header_end(lexed: &Lexed) -> u32 {
 fn same_header(old: &str, new: &str) -> bool {
     old.split(' ').eq(new.split(' '))
         || closes_fences(&old.replace(' ', ""), &new.replace(' ', ""))
-        || sorted_words(old) == sorted_words(new)
+        || sorted_words(&with_tags_apart(old)) == sorted_words(&with_tags_apart(new))
+}
+
+fn with_tags_apart(text: &str) -> String {
+    text.replace('<', " <").replace('>', "> ")
 }
 
 fn sorted_words(text: &str) -> Vec<&str> {

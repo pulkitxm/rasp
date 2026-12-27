@@ -108,10 +108,10 @@ pub struct JsFormatContext<'ast> {
     /// The first type of a template literal type that has no braces of its own: the parser accepts `${A B}`.
     type_outside_braces: Option<Span>,
 
-    chain_answers: ChainAnswers,
-
     /// The first `?` that stands for a whole type: only documentation comments have it, but the parser accepts it in `{ a: ?, b: B }`.
     unknown_type: Option<Span>,
+
+    chain_answers: ChainAnswers,
 }
 
 impl std::fmt::Debug for JsFormatContext<'_> {
@@ -158,8 +158,8 @@ impl<'ast> JsFormatContext<'ast> {
             tailwind_context_stack: Vec::new(),
             embedding: embedding::Embedding::default(),
             type_outside_braces: None,
-            chain_answers: ChainAnswers::default(),
             unknown_type: None,
+            chain_answers: ChainAnswers::default(),
         }
     }
 

@@ -126,7 +126,13 @@ fn a_file_that_a_linter_cannot_parse_is_told_whatever_the_rules_say() {
             continue;
         }
         let dir = project(&[(name, text)]);
-        for level in ["off", "warn"] {
+        let levels: &[&str] = if rule.ends_with('/') {
+            &[]
+        } else {
+            &["off", "warn"]
+        };
+        expect(dir.path(), "", 1, rule);
+        for level in levels {
             let rules = format!("[rules]\n\"{rule}\" = \"{level}\"\n");
             expect(dir.path(), &rules, 1, rule);
         }

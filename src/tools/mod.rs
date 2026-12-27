@@ -1635,11 +1635,14 @@ pub(crate) fn note_replaced(formatters: &HashSet<Formatter>) {
             "RASP_CLANG_FORMAT",
             "C and C++ files",
         ),
+        (Formatter::Java, "RASP_GOOGLE_JAVA_FORMAT", "Java files"),
+        (Formatter::Java, "RASP_GOOGLE_JAVA_FORMAT_JAR", "Java files"),
+        (Formatter::Ktlint, "RASP_KTLINT", "Kotlin files"),
         (Formatter::Rustfmt, "RASP_RUSTFMT", "Rust files"),
         (Formatter::Shfmt, "RASP_SHFMT", "shell scripts"),
         (Formatter::SwiftFormat, "RASP_SWIFT_FORMAT", "Swift files"),
     ] {
-        if formatters.contains(&formatter) && std::env::var_os(variable).is_some() {
+        if formatters.contains(&formatter) && crate::variables::given(variable).is_some() {
             note(format!(
                 "{variable} has no effect: rasp formats {what} itself"
             ));
@@ -1651,6 +1654,7 @@ fn replaced_tools(files: &[PathBuf]) -> impl Iterator<Item = String> {
     [
         ("RASP_ACTIONLINT", Linter::Actionlint, "workflows"),
         ("RASP_HADOLINT", Linter::Hadolint, "Dockerfiles"),
+        ("RASP_KTLINT", Linter::Ktlint, "Kotlin files"),
         ("RASP_SWIFTLINT", Linter::Swiftlint, "Swift files"),
     ]
     .into_iter()
@@ -2262,6 +2266,19 @@ fn digests<'a>(files: impl ParallelIterator<Item = &'a PathBuf>) -> HashMap<Path
 
 const WRITTEN_FIXES: &str = "lint fixes";
 
+fn fixes_so_far(file: &Path, more: usize) -> usize {
+    static COUNTS: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
+    let mut counts = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let count = counts.get(file).copied().unwrap_or(0) + more;
+    _ = counts.insert(file.to_path_buf(), count);
+    drop(counts);
+    count
+}
+
+fn is_counted_already(file: &Path) -> bool {
+    written_fixes(file).is_some()
+}
+
 fn written_fixes(file: &Path) -> Option<usize> {
     rasp_crash::kept(WRITTEN_FIXES, file)?.parse().ok()
 }
@@ -2272,7 +2289,7 @@ fn write_fixes(
     before: &HashMap<PathBuf, u128>,
     outcome: &mut Outcome,
     unfixed: &mut Vec<EngineFailure>,
-) {
+) -> usize {
     let mut edits: BTreeMap<String, (usize, Vec<Fix>)> = BTreeMap::new();
     for item in found.iter_mut().filter(|item| !item.fixes.is_empty()) {
         let (problems, fixes) = edits.entry(item.path.clone()).or_default();
@@ -2315,7 +2332,7 @@ fn write_fixes(
     }
     let writers = crate::write::writers();
     for (path, text, updated, count) in updates {
-        let fixes = written_fixes(&path).unwrap_or(0) + count;
+        let fixes = written_fixes(&path).unwrap_or(0) + fixes_so_far(&path, count);
         let saved = path.clone();
         writers.update_and(&path, text, updated, move || {
             rasp_crash::keep(WRITTEN_FIXES, &saved, fixes.to_string());
@@ -2330,10 +2347,11 @@ fn write_fixes(
     }
     let files = counts
         .keys()
-        .filter(|path| written_fixes(path).is_none())
+        .filter(|path| !is_counted_already(path))
         .count();
     let problems = counts.values().sum();
     outcome.add_fixed(files, rasp_write::Tally { files, problems });
+    counts.len()
 }
 
 fn run_fixers(
@@ -2549,6 +2567,25 @@ fn lenient_ruby(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<BTreeSet<
     Ok(lenient)
 }
 
+fn add_written_fixes(files: &[PathBuf], outcome: &mut Outcome) {
+    for count in files.iter().filter_map(|file| written_fixes(file)) {
+        outcome.files_fixed += 1;
+        outcome.fixes_applied += count;
+    }
+}
+
+fn told_once(failures: &mut Vec<EngineFailure>) -> Vec<ToolFailure> {
+    let mut reported = BTreeSet::new();
+    failures.retain(|(_, error)| {
+        error.downcast_ref::<managed::NotInstalled>().is_none()
+            || reported.insert(format!("{error:#}"))
+    });
+    failures
+        .iter()
+        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
+        .collect()
+}
+
 fn keep_locals_of_a_rule_that_is_off(found: &mut [Found], is_on: impl Fn(&Found) -> bool) {
     for item in found {
         if !item.fixes.is_empty() && item.rule.starts_with("tflint/") && !is_on(item) {
@@ -2571,42 +2608,33 @@ fn remove_unused_locals(
     }
 }
 
-fn add_written_fixes(files: &[PathBuf], outcome: &mut Outcome) {
-    for count in files.iter().filter_map(|file| written_fixes(file)) {
-        outcome.files_fixed += 1;
-        outcome.fixes_applied += count;
+impl Outcome {
+    fn count_files(
+        &mut self,
+        root: &Path,
+        files: &[PathBuf],
+        mut skipped: Vec<Skipped>,
+        mut unlinted: BTreeSet<String>,
+    ) {
+        skipped.sort();
+        skipped.dedup_by(|left, right| left.path == right.path);
+        for file in &skipped {
+            _ = unlinted.remove(&file.path);
+        }
+        let selected: BTreeSet<String> = files
+            .iter()
+            .filter(|file| linter(file).is_some())
+            .map(|file| engine::relative(root, file))
+            .collect();
+        self.files_failed = unlinted.intersection(&selected).count();
+        self.files_checked = selected.len().saturating_sub(
+            skipped.len() + self.files_failed + crate::skipped::unread_files(root, &skipped),
+        );
+        skipped.extend(crate::skipped::reported(root));
+        skipped.sort();
+        skipped.dedup_by(|left, right| left.path == right.path);
+        self.skipped = skipped;
     }
-}
-
-fn told_once(failures: &mut Vec<EngineFailure>) -> Vec<ToolFailure> {
-    let mut reported = BTreeSet::new();
-    failures.retain(|(_, error)| {
-        error.downcast_ref::<managed::NotInstalled>().is_none()
-            || reported.insert(format!("{error:#}"))
-    });
-    failures
-        .iter()
-        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
-        .collect()
-}
-
-fn counted(
-    root: &Path,
-    files: &[PathBuf],
-    skipped: &[Skipped],
-    unlinted: &BTreeSet<String>,
-) -> (usize, usize) {
-    let selected: BTreeSet<String> = files
-        .iter()
-        .filter(|file| linter(file).is_some())
-        .map(|file| engine::relative(root, file))
-        .collect();
-    let failed = unlinted.intersection(&selected).count();
-    let unread = crate::skipped::unread_files(root, skipped);
-    let checked = selected
-        .len()
-        .saturating_sub(skipped.len() + failed + unread);
-    (checked, failed)
 }
 
 pub(crate) fn lint(
@@ -2648,8 +2676,8 @@ pub(crate) fn lint(
     if fix {
         (files_of_fixers, problems_of_fixers, warnings) =
             run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
-        remove_unused_locals(root, &wanted, is_on, &mut outcome, &mut unfixed);
         add_written_fixes(files, &mut outcome);
+        remove_unused_locals(root, &wanted, is_on, &mut outcome, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -2660,7 +2688,7 @@ pub(crate) fn lint(
     keep_found(root, &mut collected.found, fix, &lenient_ruby);
     if fix {
         keep_locals_of_a_rule_that_is_off(&mut collected.found, is_on);
-        write_fixes(
+        _ = write_fixes(
             root,
             &mut collected.found,
             &before,
@@ -2677,16 +2705,16 @@ pub(crate) fn lint(
             keep_found(root, &mut collected.found, fix, &lenient_ruby);
         }
     }
-    collected.compare(&plans, files, options)?;
     if options.diff {
         let undiffed = without_diff(root, &mut collected.found, &lenient_ruby);
         collected.failures.extend(undiffed);
     }
+    collected.compare(&plans, files, options)?;
     let Collected {
         mut found,
         mut failures,
         mut skipped,
-        mut unlinted,
+        unlinted,
         behind,
         stopped,
     } = collected;
@@ -2702,16 +2730,7 @@ pub(crate) fn lint(
     crate::lsp::details::notes(&unchecked);
     outcome.diagnostics = to_diagnostics(&plans, root, found, &stopped)?;
     skipped.extend(lintable.turned_off);
-    skipped.sort();
-    skipped.dedup_by(|left, right| left.path == right.path);
-    for file in &skipped {
-        _ = unlinted.remove(&file.path);
-    }
-    (outcome.files_checked, outcome.files_failed) = counted(root, files, &skipped, &unlinted);
-    skipped.extend(crate::skipped::reported(root));
-    skipped.sort();
-    skipped.dedup_by(|left, right| left.path == right.path);
-    outcome.skipped = skipped;
+    outcome.count_files(root, files, skipped, unlinted);
     outcome.duration = started.elapsed();
     outcome.failed = told_once(&mut failures);
     if outcome.skipped.iter().any(Skipped::waits) {

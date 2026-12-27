@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use rasp_infra::buf::{self, Absent, Memory};
 use rayon::prelude::*;
 
-use super::proto::is_proto;
+use super::proto::{LINTER, is_proto};
 use super::proto_names::{self, Import, Source, stays_inside};
 
 const OWN: &str = "own";
@@ -310,7 +310,13 @@ impl Roots {
 
     fn sources(&self) -> Sources {
         let files: Vec<&PathBuf> = self.every().collect();
-        let read: Vec<Arc<Source>> = files.par_iter().map(|file| self.read(file)).collect();
+        let read: Vec<Arc<Source>> = files
+            .par_iter()
+            .map(|file| {
+                let _reading = rasp_crash::reading(LINTER, file);
+                self.read(file)
+            })
+            .collect();
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for import in read.iter().flat_map(|source| &source.imports) {
             *counts.entry(import.name.clone()).or_default() += 1;

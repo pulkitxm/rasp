@@ -128,8 +128,8 @@ Measured the cache in 5ms`;
   </p>
   <p>
     Files are handed to the official tools many at a time, split over the CPU
-    cores: RuboCop, ShellCheck, mago, Checkstyle and PMD start once for a batch of
-    files, not once for each. When a batch runs past a{" "}
+    cores: ShellCheck, mago, Checkstyle and PMD start once for a batch of files,
+    not once for each. When a batch runs past a{" "}
     <a href="/docs/configuration/#limits">limit</a>, its files are tried again
     alone or in smaller batches, so the others keep their result.
     <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts
@@ -202,12 +202,12 @@ rasp check src/payments`}</code></pre>
       <code>rasp fmt</code>: whether each file is already formatted and, if not,
       how many lines would change, for the languages rasp formats in process, so
       that a repeated <code>rasp fmt --check</code> formats only files that
-      changed. For Go, SQL, Dart, Rust, Swift, Java, Kotlin, shell, C, C++ and
-      PHP files and files that your RuboCop formats, their formatted text too,
-      keyed by the tool's version, its config files and the environment
-      variables it reads. Python, Terraform and Protocol Buffers files, Ruby
-      files that the built-in cops format and runs with <code>--range</code> are
-      not cached yet.
+      changed. For Go, SQL, Dart, Rust, shell, Swift, Java, Kotlin, C, C++ and
+      PHP files and files that an installed RuboCop formats, their formatted
+      text too, keyed by the version, the config files and the environment
+      variables. Python, Terraform and Protocol Buffers files, Ruby files that
+      the built-in cops format and runs with <code>--range</code> are not cached
+      yet.
     </li>
     <li>
       <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
@@ -396,7 +396,8 @@ rasp check src/payments`}</code></pre>
     more than finding its stored result. <code>rasp check</code> is already
     fast, so the cache mostly saves reading files. The <code>rasp fmt</code> and{" "}
     <code>rasp lint</code> numbers were measured before rasp cached the results
-    of external formatters such as RuboCop and of linters such as shellcheck, as{" "}
+    of external formatters such as ktlint and google-java-format and of linters
+    such as shellcheck and ktlint, as{" "}
     <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
     explains; a repeat run now skips those too. oxlint and clippy still run
     every time, and so does ruff, except on macOS and Linux when nothing

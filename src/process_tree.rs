@@ -122,6 +122,12 @@ fn status(seen: &WaitIdStatus) -> Option<ExitStatus> {
 }
 
 #[cfg(unix)]
+pub(crate) fn forget_the_ended() {
+    let how = WaitIdOptions::EXITED | WaitIdOptions::NOHANG;
+    while matches!(rustix::process::waitid(WaitId::All, how), Ok(Some(_))) {}
+}
+
+#[cfg(unix)]
 pub(crate) fn is_a_child(id: u32) -> bool {
     seen(id, WaitIdOptions::NOHANG).is_ok()
 }
