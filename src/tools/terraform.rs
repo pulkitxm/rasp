@@ -713,3 +713,32 @@ impl Issue {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_chain_of_locals_goes_when_an_earlier_process_wrote_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("main.tf");
+        let head = "terraform {\n  required_version = \">= 1.2\"\n}\n";
+        let chain = "  a = local.b\n  b = local.c\n  c = 1\n";
+        std::fs::write(&file, format!("{head}locals {{\n{chain}}}\n")).unwrap();
+        rasp_crash::recall(rasp_crash::Earlier {
+            crashes: Vec::new(),
+            kept: vec![rasp_crash::Kept {
+                what: super::super::WRITTEN_FIXES.to_owned(),
+                path: file.clone(),
+                value: "1".to_owned(),
+            }],
+        });
+        let options = super::TerraformLint::default();
+        let mut unfixed = Vec::new();
+        let files = [file.clone()];
+        let (files, places) = super::fix(&root, &files, &options, |_| true, &mut unfixed);
+        assert!(unfixed.is_empty(), "{unfixed:?}");
+        assert_eq!((files, places), (0, 3));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, format!("{head}locals {{\n}}\n"));
+    }
+}
