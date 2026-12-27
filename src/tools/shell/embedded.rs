@@ -28,7 +28,8 @@ const IN_ANOTHER_JOB: [u32; 3] = [2034, 2317, 2329];
 const MAY_BE_MEANT: [u32; 8] = [1035, 1105, 2045, 2066, 2068, 2283, 2284, 3426];
 const CHANGE_OF_FOLDER: u32 = 2164;
 const WITH_UNKNOWN_TEXT: [u32; 10] = [2034, 2043, 2050, 2078, 2157, 2162, 2170, 2193, 2194, 2195];
-const NOT_READ: Range<u32> = 1000..2000;
+const SYNTAX: Range<u32> = 1000..2000;
+const STOPPED: [u32; 3] = [1072, 1088, 1089];
 const IN_SINGLE_QUOTES: u32 = 2016;
 const SHELLS: [&str; 5] = ["sh", "bash", "dash", "ash", "ksh"];
 const SHELL_FLAGS: &str = "abcefhiklmnoprstuvxBCDEHPT";
@@ -286,11 +287,12 @@ fn found(file: &File, issues: &[Vec<Placed>]) -> Vec<Found> {
     let index = LineIndex::new(&file.text);
     let mut all = Vec::new();
     for (step, issues) in file.steps.iter().zip(issues) {
-        if step.is_unsure() && issues.iter().any(|issue| NOT_READ.contains(&issue.code())) {
+        if step.is_unsure() && issues.iter().any(|issue| STOPPED.contains(&issue.code())) {
             continue;
         }
+        let may_be_true = |issue: &&Placed| !step.is_unsure() || !SYNTAX.contains(&issue.code());
         let lines = LineIndex::new(&step.text);
-        for issue in issues {
+        for issue in issues.iter().filter(may_be_true) {
             let Some(finding) = Finding::new(step, &lines, issue) else {
                 continue;
             };

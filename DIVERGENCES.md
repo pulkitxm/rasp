@@ -3405,7 +3405,7 @@ Text that another program fills in first is unknown: `$(NAME)` in make, `${{ }}`
 
 - scripts for PowerShell, cmd or another program than ash, bash, dash, ksh and sh, scripts with a command of cmd such as `if exist` or `exit /b`, and jobs that run on Windows;
 - a recipe with `.ONESHELL` that has a conditional inside, a makefile with `.RECIPEPREFIX` or for nmake, and the lines of a `define`;
-- a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole;
+- a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole. Where it reads the whole script, only its remarks on the syntax (SC1000 to SC1999) are dropped;
 - entries of `scripts` that are notes, such as `"//": "..."`;
 - a YAML file that is not valid or nested more than 100 levels deep. The run counts it as skipped. An invalid `package.json` or `action.yml` is passed over.
 
