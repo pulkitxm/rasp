@@ -1,14 +1,12 @@
 # Java and Kotlin (tag L72)
 
-Work in progress. This file is kept current until the branch is ready.
-
 ## What went in
 
-| Branch                                     | Commit                     | Result                               |
-| ------------------------------------------ | -------------------------- | ------------------------------------ |
-| wip-land-63 (`land-63` does not exist yet) | dd8ae613e, later c3f1cda25 | base; three files with 836f8f262 |
-| java-wide                                  | 95f51f048                  | no conflict                          |
-| kotlin-wide                                | fe878973a                  | one file, four places                |
+| Branch                                     | Commit                                                 | Result                                                                     |
+| ------------------------------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------- |
+| wip-land-63 (`land-63` does not exist yet) | dd8ae613e, later 5c0d3a3a1, which holds main 6d9502287 | base; three files with 836f8f262, one with c34739b3c, three with 5c0d3a3a1 |
+| java-wide                                  | 95f51f048                                              | no conflict                                                                |
+| kotlin-wide                                | fe878973a                                              | one file, four places                                                      |
 
 ## Conflicts and how both sides stay in force
 
@@ -34,11 +32,27 @@ Merge with wip-land-63 836f8f262, which had moved on, three files:
 - `src/quoting.rs`, `src/kept_spaces.rs`: land-63. Both sides had repaired the same findings of clippy.
 - `tests/crash_proof.rs`: land-63, which expects an exact count. `tests/refused_threads.rs` and `tests/daemon.rs`: land-63 too, see below.
 
+Merge with wip-land-63 c34739b3c, which brings main 6d9502287 (#1034, the content of 67, 68 and 69):
+
+- land-63 and this branch had both merged main 6d9502287, file by file the same way. The merge of land-63 was taken, so that both branches hold one
+  wording. `src/fmt/mod.rs` was the only conflict left.
+- `src/tools/jvm.rs`: main repairs the search for Java in the old `kotlin.rs`: a `RASP_JAVA` that does not run as Java is named, and rasp does not
+  silently take another Java. That repair is in force here.
+- Main counts problems and not files after `--fix`. For Kotlin the count is what rasp's own ktlint rules can correct in the files it wrote.
+- Engine: the markers of a line are read once, with the rules of main for the end of a comment, and
+  `ignore_comments_are_read_like_the_old_parser_did` compares 40,000 texts with the plain reader of main.
+
+Merge with wip-land-63 5c0d3a3a1, three files, land-63 in all of them:
+
+- `src/fmt/mdx.rs`, `src/fmt/mod.rs`: land-63 now sets both panic hooks itself, in `crash::watch()` before any other thread starts. This batch had
+  done the same with a function named `listen_for_panics`, which is out again, as the task asks for when land-63 has the repair.
+- `tests/lint_fix_counts.rs`: both sides had rewritten `a_fix_of_ktlint_counts_what_it_corrected`, whose stand-in for the ktlint jar nothing starts any more.
+
 ## Faults and fixes
 
 | Fault                                                                                                                                                                                | Fix                                                                                                                 | Test                                                                                  |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| macOS: the panic hook of ruff was set while other threads ran                                                                                                                        | `listen_for_panics` in rasp-ruff and in `src/fmt/mdx.rs`, called right after `crash::watch()`                       | `tests/audit_pages.rs`, which waits 50 ms where a file must be newer than a run       |
+| macOS: the panic hook of ruff was set while other threads ran                                                                                                                        | In land-63 since 5c0d3a3a1 (`place_panic_hook`). From this batch: the waits in the test                             | `tests/audit_pages.rs`, which waits 50 ms where a file must be newer than a run       |
 | The ktlint step of a parent in the local Maven repository was missed, and a parent that is not there was named for Java only                                                         | `.pom` files are read as Maven files, and the missing parent is named for Kotlin too                                | `a_spotless_step_of_a_parent_in_the_local_maven_repository_is_followed`               |
 | From kotlin-wide: the notes about settings that rasp does not follow were shown on the first run only, a second run that used the cache was silent                                   | The cache key asks for the notes again                                                                              | `what_is_not_followed_is_told_on_every_run`                                           |
 | compose-rules: a build that adds its own step to Spotless (`addStep`, `diktat`, `prettier`) had its Kotlin files formatted with ktlint                                               | The files stay as they are and a note names the step                                                                | `another_formatter_that_spotless_runs_keeps_the_kotlin_files`                         |
@@ -176,16 +190,16 @@ shfmt, clang-tidy and mago for other files of the projects, and no jar.
 ## The other batches, merged in a scratch worktree
 
 Each was merged into this branch alone, with git's own merge. Files not named merge without help. The batches moved on while this one was
-built. They were merged once more at the commits named here: the same files conflict as at the commits first described, only that wip-land-67 adds `site/src/data/guides/check.ts` (both sides) and drops seven that train-67-2 had. `WORK-REPORT.md` conflicts everywhere and belongs to no merge.
+built. The commits named here are those of the last trial. `WORK-REPORT.md` conflicts everywhere and belongs to no merge.
 Where a batch holds main as a merge of its own, `src/process_tree.rs` and `src/child/numbers_tests.rs` conflict only because git finds
 two common ancestors: this branch has `is_a_child` visible to the crate and `ask_to_end` with the signal as an argument; keep both, they contain what the other side has.
 
-**wip-land-71 (3b8ada48b)**
+**land-71 (4b4961e7f)**
 
 - `src/tools/java.rs`, `src/tools/kotlin.rs`, `tests/fmt_java_batches.rs`: 71 repairs how paths are passed to google-java-format and ktlint on
   the JVM. That code is gone here; take this side and drop the test file, whose tests ask for a jar. The fault it covers was tried on this branch:
   a broken `b:3.java`, a broken file with a line break in its name and a broken `k:2.kt` are each named, and the files beside them are formatted.
-- `src/tools/mod.rs`: `format_each` of 71 with its `Crashed`; `format_groups` goes, nothing calls it. In `lint` keep `files_of_fixers` and ask
+- `src/tools/mod.rs`: `format_each` of 71 with its `Crashed`; `format_groups` goes, nothing calls it. In `lint` ask
   `if fix || options.diff`.
 - `src/cli.rs`: `start_threads` first, then `oxlint::invocation`; the run of oxlint is
   `let code = crash::once("oxlint", || Ok(setup.settle(oxlint::run(script)?)))?;` followed by the question of 71 about `--diff`. `src/cli/again.rs`: `oxlint::invocation(&script_args(..))`.
@@ -193,7 +207,7 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
 - `src/fmt/mod.rs`: `resolve_file` with the closing bracket of this side.
 - `tests/fmt_cache.rs`: both blocks. `rasp.toml`, `fmt.ts`, `lint.ts`, `languages.astro`: long lines, both additions.
 
-**wip-land-70 (c80fe5d3f)**
+**land-70 (a85c83a0a)**
 
 - `crates/rasp-write/src/workers.rs`: the pool of this side, started through `stack::start`, already chooses the stack; of 70 keep only the larger stack as the first size to try.
 - `src/python.rs`, `src/cli.rs`: `overrides` takes `&tree, &own` of 70 and returns the third value `walked` of this side; `refuse_sources_with` stands before `Hooks` with `shown`.
@@ -203,35 +217,18 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
   chained commands, the broken link, `stands_alone` and `migration.note`.
 - `src/ruff_excludes.rs`, `src/tools/lint_cache.rs`, `src/tools/rubocop.rs`: additions side by side; `lint.ts`: both sentences.
 
-**land-69 (cbbf51764)**
-
-- `crates/rasp-oxc-linter/src/{lib,service/mod}.rs`, `src/oxlint.rs`: two ways to leave a deeply nested script out, `refuse_scripts_with` here and `leave_files_with` there. Keep both exports; the
-  guard of this side runs first and stops a script earlier when the stack is small.
-- `src/fmt/depth.rs`: `Script` gets the fields of both sides, and `most` replaces `MAX_NESTING` where the walk ends.
-- `crates/rasp-write/src/names.rs`: the list of names in `use` from both. `workers.rs`: as with 70.
-- `src/cli.rs`: `names_first` around the arguments, then `project_code::refuse()` for `fmt`. `src/tools/golang.rs`: `stay_with_this_go(&mut command)` before the arguments.
-- `src/fmt/mod.rs`, `lint.ts`, `languages.astro`: both.
-
-**land-68 (99254c32d)**
+**train-68 (0b0a212e4)**, which holds land-68 on top of main 6d9502287. Eight files:
 
 - `crates/rasp-oxc-formatter-markdown`: `parse_source` of 68 (labels of formulas) calls `parse_with_attributes` of this side, and
   `settle_tag_lines` has to call `parse_source`; `mod generate` and `mod math_labels`; `content_column` of this side with `usize::from(padding.max(1))`.
-- `src/deadcode/js/{config,mod,parse}.rs`, `src/deadcode/mod.rs`: both sides name settings of Knip that are not followed, `unread` here and `notes` there. Keep one list: `notes` of 68
-  with the names that `unread` and `depcheck::left_unread` add, or a setting is told twice.
-- `src/engine.rs`: the map of suppressions by line of this side, filled with the rule of 68 for the end of a comment and its `is_everything` as `every_rule`.
-- `src/cli.rs`: `name_every_file`, then the question whether a range has one file. `src/tools/kotlin.rs`: this side. `src/tools/php.rs`, `languages.astro`: both.
+- `src/deadcode/js/mod.rs`: `let _reading` of this side stays before `read_module(path, .., self.tells)` of 68; the block about `.d.ts` files goes, 68 decides it by the role of a file.
+- `src/deadcode/js/parse.rs`: `is_outside` of this side with `entry` and `role` of 68. `src/deadcode/mod.rs`: 68 calls the list `notes` and prints each through `printable`; keep the name `unread` or rename
+  it everywhere, `depcheck.rs` included.
+- `src/tools/php.rs`: `grouped` of 68, whose names start with `./` before a dash, and `fix_or_split` of this side around it.
 
-**wip-land-67 (bcba41189), before that train-67-2 (0b970b23c)**
+land-67 and land-69 are in main now, see the merge above.
 
-- All of 68 and 69 above, since it contains the same work, and besides:
-- `src/tools/kotlin.rs`: the search for Java by `RASP_JAVA` is taken with `variables::path`; the code of the ktlint jar goes. `fix(root, files)` counts problems: `correctable` has to ask
-  `rasp_kotlin::lint` of this side for the findings that can be fixed.
-- `src/tools/mod.rs`: the counts of problems from the train go into `save_among` of this side, beside `saved_before`; `files_of_fixers` keeps the files and `problems` the fixes.
-- `src/agents/{commands,mcp,mcp_server}.rs`: `apart` starts `fix` in a process of its own, with `dry_run` and `unknown_argument` of the train checked before it; the answer has `diff` of the train and the short `failed` list for `check`.
-- `src/child.rs`: sessions carry their time (`end_sessions(&ids, time)`), leftovers are read with `held_within` and removed with `remove`, which also takes folders.
-- `src/main.rs`, `src/hooks/mod.rs`, `src/python.rs`, `Cargo.toml` (`pthread` for nix, `event` for rustix), `_typos.toml`: both. `tests/rustfmt_parity.rs`: the condition by words from the train with the comparison of paths of this side.
-
-**wip-land-65 (9661a00fe)**, the largest: it changes how every file is read.
+**wip-land-65 (211a944d5)**, the largest: it changes how every file is read. 44 files, no new kind of conflict since 9661a00fe.
 
 - The rule for all of `src/tools/{checkstyle_compat,checkstyle_config,docker,java,java_inputs,project_formatter,php,rubocop,rustfmt,rust_scope,sql*}.rs`, `src/jvm_package.rs`, `src/loc/mod.rs`:
   keep the code of this side and replace its reads by `rasp_write::own_text`, `own_utf8`, `own_folder`, `is_there` and `list` of 65. New files of this batch, `src/tools/spotless_ktlint.rs` and `src/tools/plugin_pom.rs`,
@@ -241,16 +238,14 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
 - `src/fmt/external_cache.rs`, `src/fmt/mod.rs`: `Known` of 65 carries the content, `Group::found` wraps the lookups; the settings of a Dart file (`settings_of`) and `still_hold` of this side stay as conditions before `keep`. Java and Kotlin are built in
   here, so `takes_longer_than_its_key` names only shfmt.
 - `crates/rasp-write/src/workers.rs`: `threads_that_fit` of 65 chooses the number, `stack::start` of this side the size.
-- `src/main.rs`: `reserve_no_space` first, then `crash::watch()` and the two `listen_for_panics`. `src/tools/lint_cache.rs`: `inputs.quiet.later()` in the loop of this side.
+- `src/main.rs`: `reserve_no_space` first, then `crash::watch()`. `src/tools/lint_cache.rs`: `inputs.quiet.later()` in the loop of this side.
 - `Cargo.toml` files: `rasp-crash` and `rasp-write` both; build `Cargo.lock` again with `cargo metadata`. `tests/few_open_files.rs`, `tests/daemon.rs`: both.
 - Smaller places: `crates/rasp-ruff/src/recall.rs`, `src/cache.rs`, `src/skipped.rs`: the functions of 65, and `warn` of this side stays. `crates/rasp-write/src/lib.rs`: the exports of both.
   `src/doctor/engines.rs`: this side reads the failures that ruff prints, keep it. `src/lsp/worker.rs`: the read of 65, with `is_external(job)` of this side.
   `src/oxlint.rs`: `may_restart(false)`, then `can_start`; `too_deep` and the two functions of 65. `src/tools/cfamily.rs`: 65 stores all results at the end; it has to go through
   `store_unchanged` there, or a file that changed meanwhile is stored with the wrong findings. `src/tools/threads.rs`: the count of 65. `src/tools/tool_key.rs`: both lists in `use`.
 
-**land-66 (6929a38bb)**: main holds it as ca7944cbe. The five files are those of the merge with main above, solved in the same way.
-
-**wip-land-73 (adc7ec307)**, not on the list of the task, but on its way:
+**wip-land-73 (e0d062cb0)**, not on the list of the task, but on its way:
 
 - `src/tools/kotlin.rs`, `tests/ktlint_internal_error.rs`: they explain a failure inside the ktlint jar and look for Java. This side; no jar runs here any more. If `rasp doctor` or another part of 73
   asks `java_version`, move it to a file of its own.
@@ -259,5 +254,23 @@ two common ancestors: this branch has `is_a_child` visible to the crate and `ask
 - `src/fmt/server_tags.rs`, `src/fmt/template.rs`: both sides change how tags in scripts are found; the expression of 73 also covers comments. Run the tests of both after the merge.
 - `src/oxlint.rs`, `crates/rasp-oxc-linter`: as with 69.
 
-wip-land-74 (6e9da22d8) and wip-land-75 (7d904b946) hold the batches above and conflict in the same files, and besides in `src/tools/java.rs` and
-`tests/fmt_java_batches.rs`, where the rule of 71 applies. They were compared by their list of files only.
+**wip-land-74 (672d0e876)**, 16 files:
+
+- `.github/actions/parity-tools/action.yml`: 74 moves the steps into `scripts/install-parity-tools.sh`. That script has to install what the action of this side does:
+  ktlint, google-java-format 2.0.0, Checkstyle 14.5.0 and PMD 7.30.0, which the tests of the built-in formatters compare with, and the older RuboCop.
+- `src/tools/java.rs`: 74 still holds the table of google-java-format 2.0.0 that rasp downloads. It goes, nothing starts it any more. `.github/workflows/ci.yml`: the two builds in separate folders of 74.
+- `src/fmt/mod.rs`, `src/fmt/discover.rs`: both sides ask the disk less often. Take `Weighed` and `listed` of 74; `blocks` of this side stays in the key, and `BIOME_FILES` stays visible to the crate.
+- `src/fmt/depth.rs`: 74 rewrites the walk; run `src/fmt/depth/tests.rs` of both sides. `tests/fuzz_fmt.rs`: the cases of both, Java among them.
+- `src/tools/php.rs`: the longer run of 74 inside `fix_or_split`. `src/doctor/engines.rs`: `by_target` and the folder for each run of 74, with `Linted.failed` and `crash::folder` of this side.
+- `src/deadcode/js/plugins.rs`: 74. `src/i18n/*.rs`: both lists in `use`, `Syntax` of 74 in the calls.
+
+**wip-land-75 (5725547ed)**, 33 files, those of train-68 among them:
+
+- It builds shfmt in. `BATCHED` in `src/tools/mod.rs` then holds rubocop alone, and `format_groups` and the JVM batches go.
+- `tests/honest_formatters.rs`, `tests/missing_tools.rs`, `tests/child_limits.rs`: 75 moved the tests from shfmt to Java because shfmt is built in, this batch moved them from Java to shfmt because Java is
+  built in. After both only RuboCop is left as a program that formats files: the cases have to use `.rb` files.
+- `src/tools/java.rs`, `src/tools/missing.rs`: this side, with `Unusable` and `needed` of 75. The name of the module is `jvm`, not `kotlin`.
+- `src/tools/mod.rs`: `outcome.add_fixed` and the `Tally` of 75 together with the count of files that a crashed run had written (`written_fixes`); `remove_unused_locals` after `add_written_fixes`.
+- `src/engine.rs`: `suppressed` of 75 with `Suppressions` of this side as its map. `src/tools/shell_scripts.rs`: `crash::folder` and then `copy_settings`.
+  `src/tools/rubocop.rs`: `by_project` of 75. `src/watch/depends.rs`: both names in the pattern.
+- `src/tools/proto.rs`: `rasp_crash::working` first, then `visible`. The guides: both.
