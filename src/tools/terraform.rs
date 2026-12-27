@@ -215,9 +215,9 @@ pub(crate) fn fix(
             .filter(|item| !item.fixes.is_empty() && is_on(item))
             .collect();
         let mut outcome = Outcome::default();
-        super::write_fixes(root, &mut found, &before, &mut outcome, unfixed);
+        let written = super::write_fixes(root, &mut found, &before, &mut outcome, unfixed);
         places += outcome.fixes_applied;
-        if outcome.files_fixed == 0 {
+        if written == 0 {
             if is_fresh {
                 return (fixed.len(), places);
             }
@@ -230,7 +230,11 @@ pub(crate) fn fix(
         let changed: BTreeSet<String> = found.into_iter().map(|item| item.path).collect();
         let again: BTreeSet<&str> = changed.iter().map(|path| folder_of(path)).collect();
         left.retain(|file| folders.get(file).is_some_and(|dir| again.contains(&**dir)));
-        fixed.extend(changed);
+        fixed.extend(
+            changed
+                .into_iter()
+                .filter(|path| !super::is_counted_already(&root.join(path))),
+        );
     }
 }
 
