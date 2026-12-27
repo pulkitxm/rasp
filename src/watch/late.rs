@@ -1361,6 +1361,23 @@ fn a_new_file_that_is_found_before_its_event_comes_is_fixed() {
 }
 
 #[test]
+fn what_a_later_look_found_in_a_new_file_outlives_the_answer_of_the_first() {
+    let start = || Script::new(Engine::Check, &[("a.js", "one"), ("b.js", "two")]);
+    start()
+        .at("check", vec![save("c.js", "two")])
+        .at("after check", vec![save("c.js", "three")])
+        .then(vec![tell(&["c.js"])]);
+    start()
+        .fixing()
+        .at("check", vec![save("c.js", "fixme1")])
+        .then(vec![tell(&["c.js"])]);
+    start()
+        .at("check", vec![save("c.js", "two"), save("b.js", "three")])
+        .at("after check", vec![save("b.js", "four  spaced")])
+        .then(vec![tell(&["c.js"]), tell(&["b.js"])]);
+}
+
+#[test]
 fn a_run_that_saw_other_ignore_rules_is_repeated() {
     Script::new(Engine::Lint, &[("a.js", "one"), ("b.js", "two")])
         .at("lint", vec![save(".gitignore", "a.js\n")])
