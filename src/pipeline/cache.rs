@@ -235,6 +235,20 @@ enum Wanted {
     Outputs,
 }
 
+fn name_below(path: &Path, dir: &Path) -> Option<String> {
+    let separator = std::path::MAIN_SEPARATOR;
+    let plainly = path
+        .to_str()
+        .zip(dir.to_str())
+        .filter(|(_, dir)| !dir.is_empty())
+        .and_then(|(path, dir)| path.strip_prefix(dir)?.strip_prefix(separator))
+        .filter(|name| name.starts_with(|first| first != '.' && !std::path::is_separator(first)));
+    let name = plainly
+        .map(Cow::Borrowed)
+        .or_else(|| Some(path.strip_prefix(dir).ok()?.to_string_lossy()))?;
+    Some(name.replace('\\', "/"))
+}
+
 fn walk(dir: &Path, wanted: Wanted) -> Result<Walked> {
     let mut walked = Walked::default();
     let honor_ignore = wanted == Wanted::Tracked;
@@ -251,10 +265,9 @@ fn walk(dir: &Path, wanted: Wanted) -> Result<Walked> {
                 && (name == ".git" || name == ".rasp"))
         });
     for entry in crate::skipped::every(&every)? {
-        let Some((name, kind)) = entry.path().strip_prefix(dir).ok().zip(entry.file_type()) else {
+        let Some((name, kind)) = name_below(entry.path(), dir).zip(entry.file_type()) else {
             continue;
         };
-        let name = name.to_string_lossy().replace('\\', "/");
         let kind = if kind.is_symlink() {
             Kind::Link
         } else if is_plain(kind) {
@@ -597,18 +610,20 @@ pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> 
     }
     found.folders.extend(in_full.folders);
     found.apart.extend(in_full.apart);
-    let choosers = found
-        .files
-        .iter()
-        .filter(|(relative, path)| {
-            !include.matches(relative) && crate::tools::may_choose_sql_dialect(path)
-        })
-        .map(|(_, path)| (path.clone(), look(path)))
-        .collect();
-    let files: Vec<(String, PathBuf)> = found
+    let (files, others): (Vec<_>, Vec<_>) = found
         .files
         .into_iter()
-        .filter(|(relative, _)| include.matches(relative))
+        .partition(|(relative, _)| include.matches(relative));
+    let choosers = others
+        .into_iter()
+        .filter(|(_, path)| crate::tools::may_choose_sql_dialect(path))
+        .map(|(_, path)| {
+            let seen = look(&path);
+            (path, seen)
+        })
+        .collect();
+    let files: Vec<(String, PathBuf)> = files
+        .into_iter()
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
         .collect();
     let looked = |(_, path): &(String, PathBuf)| look(path);
@@ -930,7 +945,28 @@ impl Cache {
 
 #[cfg(test)]
 mod tests {
-    use super::{fixed_start, plain_with_slashes};
+    use std::path::Path;
+
+    use super::{fixed_start, name_below, plain_with_slashes};
+
+    #[test]
+    fn the_name_below_a_folder_is_the_one_of_the_standard_library() {
+        let folders = [
+            "", ".", "./", "/", "/a", "/a/", "/a/b", "a", "a/b", "/a b/é",
+        ];
+        let ends = ["", "c", "c/d", "/c", ".c", "é/c d", "c\\d", "ab"];
+        for folder in folders.map(Path::new) {
+            for end in ends {
+                let joined = folder.join(end);
+                let glued = format!("{}{end}", folder.display());
+                for path in [joined.as_path(), Path::new(&glued), Path::new(end)] {
+                    let slow = path.strip_prefix(folder).ok();
+                    let slow = slow.map(|name| name.to_string_lossy().replace('\\', "/"));
+                    assert_eq!(name_below(path, folder), slow, "{path:?} below {folder:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_pattern_keeps_the_place_where_its_folder_begins() {
