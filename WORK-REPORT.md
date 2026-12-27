@@ -14,7 +14,7 @@ Work in progress. Base: main 6d9502287. It is train-69 as one commit, and its fi
 | docs-match         | decd2ce957b853f9bae6d1de68be020c27e42660 | 45183ce17, eight conflicts |
 | deadcode-speed     | 8bf4feebdd9823590158c297c15c71ac7773d0c9 | 64261570a, one conflict    |
 
-channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, first as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts), then its landing form `train-68` at 6cda195f1 (merge 6c2b9cf0e). That merge took only what train-68 has beyond 6c1f76806 and had no conflict. train-68 took deadcode-speed in as well, so its newer state 0b0a212e4 (merge 574ad92cd) changed no file here. train-68 lands before this batch anyway.
+channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, first as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts), then its landing form `train-68` at 6cda195f1 (merge 6c2b9cf0e). That merge took only what train-68 has beyond 6c1f76806 and had no conflict. train-68 took deadcode-speed in as well, so its newer state 0b0a212e4 (merge 574ad92cd) changed no file here. The last one, f3e0a3d1d, brings `scripts/coverage-files.sh` for the coverage job, without a conflict. train-68 lands before this batch anyway.
 
 ## Conflicts and how both sides stay in force
 
@@ -71,7 +71,7 @@ The tests about outside formatters (time, memory, a program that dies, a file th
 
 ## What was tested
 
-On the final code unless a line says otherwise. It holds train-68 at 0b0a212e4.
+On the final code unless a line says otherwise. It holds train-68 at f3e0a3d1d.
 
 - New and changed tests against train-68: 224. 30 rounds on busy cores (release builds, clippy and the instruction count beside them, load 11 to 24), all passed. IDLE_ROUNDS
 - The whole workspace with the parity tools: WORKSPACE
