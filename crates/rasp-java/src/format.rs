@@ -7,7 +7,7 @@ use crate::input::{Input, TokKind};
 use crate::layout::TokRange;
 
 use crate::text::{is_guava_whitespace, line_separator, lines, width};
-use crate::token::{Lexed, SyntaxError};
+use crate::token::{Lexed, SyntaxError, TokenKind};
 use crate::visit::Visitor;
 use crate::{Options, Style, check, cleanup, imports, lexer, modifiers, parser, unused, wrap};
 use std::borrow::Cow;
@@ -46,6 +46,16 @@ impl<'s> Parsed<'s> {
         options: &Options,
         wanted: &[Range<usize>],
     ) -> Result<Vec<Replacement>, SyntaxError> {
+        let tokens = self.lexed.tokens.iter();
+        let member = tokens.clone().zip(tokens.skip(1)).find(|(number, dot)| {
+            number.kind == TokenKind::IntLiteral && dot.kind == TokenKind::Dot
+        });
+        if let Some((_, dot)) = member {
+            return Err(SyntaxError {
+                offset: dot.start,
+                message: "an integer has no members".to_owned(),
+            });
+        }
         let input = &self.input;
         let mut visitor = Visitor::new(&self.ast, input, options.multiplier());
         visitor.scan(self.root);
