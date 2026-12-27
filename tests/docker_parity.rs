@@ -74,10 +74,15 @@ fn inline_files() -> Vec<String> {
 }
 
 fn rasp_report(root: &Path, no_cache: &str) -> serde_json::Value {
+    rasp_report_with(root, no_cache, "")
+}
+
+fn rasp_report_with(root: &Path, no_cache: &str, shellcheck_options: &str) -> serde_json::Value {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
         .env("RASP_NO_CACHE", no_cache)
+        .env("SHELLCHECK_OPTS", shellcheck_options)
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -120,6 +125,24 @@ fn lint_matches_hadolint() {
     let want = hadolint_findings(&hadolint, &root, &inline_files());
     assert!(want.len() > 5, "the corpus triggers hadolint");
     assert_eq!(rasp_findings(&root), want);
+}
+
+#[test]
+fn options_for_shellcheck_in_the_environment_change_nothing() {
+    let Some(hadolint) = official() else {
+        return;
+    };
+    let (_dir, root) = project();
+    let want = hadolint_findings(&hadolint, &root, &inline_files());
+    assert!(
+        want.iter().any(|key| key.3 == "hadolint/SC2164"),
+        "{want:?}"
+    );
+    for options in ["-S error", "-e SC2164", "-f gcc"] {
+        let report = rasp_report_with(&root, "1", options);
+        assert_eq!(findings(&report), want, "{options}");
+        assert_eq!(report["summary"]["complete"], true, "{options}: {report}");
+    }
 }
 
 #[test]

@@ -6977,6 +6977,32 @@ Hash.new
 Array.new
 String.new
 
+@@ Style/MethodCallWithoutArgsParentheses
+# -*- coding: binary -*-
+def a
+  b()
+  "\xff"
+end
+
+def c
+  d()
+  "\u00ff"
+end
+
+== offenses
+8:3 Do not use parentheses for method calls with no arguments.
+== corrected
+# -*- coding: binary -*-
+def a
+  b()
+  "\xff"
+end
+
+def c
+  d
+  "\u00ff"
+end
+
 @@ Style/MethodCalledOnDoEndBlock
 a do
 end.c

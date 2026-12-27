@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Search and count",
-  lead: "`rasp files` finds files and directories by name. It is a port of fd 10.5.2 built into rasp, with every fd flag and the same results, so you can search by regex, glob, extension, type, size or age and run a command on each match. On Windows, paths print with `/`, as in every rasp command; `--path-separator` still overrides it.",
+  lead: "`rasp files` finds files and directories by name. It is a port of fd 10.5.2 built into rasp, with the same results and every fd flag except `--gen-completions`, so you can search by regex, glob, extension, type, size or age and run a command on each match. On Windows, paths print with `/`, as in every rasp command; `--path-separator` still overrides it.",
   sections: [
     {
       title: "How it works",
@@ -318,7 +318,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp files` replaces fd. It is a port of fd 10.5.2 with every flag, and CI runs a parity suite that executes the real fd 10.5.2 on the same fixture for each flag and compares the sorted results and exit codes. A separate test checks that `.raspignore` is honored.",
+        "`rasp files` replaces fd. It is a port of fd 10.5.2, and CI runs a parity suite that executes the real fd 10.5.2 on the same fixture for each flag and compares the sorted results and exit codes. A separate test checks that `.raspignore` is honored.",
         "The differences from fd are intended: `.raspignore` is read next to `.fdignore`, `rasp/ignore` is read next to `fd/ignore`, and help and errors name `rasp files`.",
       ],
     },
@@ -338,6 +338,10 @@ const guide: CommandGuide = {
             [
               "`[rasp error]: regex parse error`",
               "The pattern is not a valid regex. Use `-F` or `--exact` for literal text, or `-g` for a glob.",
+            ],
+            [
+              "Flags of fd that are missing",
+              "`--gen-completions`. rasp has no shell completions.",
             ],
             [
               "There is no `--json` flag",

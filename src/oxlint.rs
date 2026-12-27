@@ -279,12 +279,12 @@ fn guard() {
     if details::wanted() {
         oxc_linter::see_messages_with(see);
     }
-    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     oxc_linter::refuse_scripts_with(too_deep);
 }
 
 fn runner(command: LintCommand) -> CliRunner {
     guard();
+    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     CliRunner::new(command, None)
 }
 

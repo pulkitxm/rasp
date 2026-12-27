@@ -16,9 +16,11 @@
 
 mod attribute_lines;
 mod context;
+mod directive_indents;
 mod format;
 #[cfg(test)]
 mod generate;
+mod math_labels;
 pub mod mdx;
 mod options;
 mod parser;

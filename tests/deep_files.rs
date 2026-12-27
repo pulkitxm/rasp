@@ -58,9 +58,14 @@ fn patterns_that_are_too_deep_are_named_and_the_rest_is_linted() {
     ]);
     let output = rasp(dir.path(), &["lint", "--format", "json"], "");
     let text = printed(&output);
-    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
     let reason = "nested more than 20000 levels deep, too deep to lint";
-    assert_eq!(text.matches(reason).count(), 3, "{text}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    for list in ["diagnostics", "failed"] {
+        let named = report[list].as_array().unwrap().iter();
+        let named = named.filter(|one| one["message"].as_str().unwrap().contains(reason));
+        assert_eq!(named.count(), 3, "{list}: {text}");
+    }
     assert!(text.contains("no-debugger"), "{text}");
 }
 

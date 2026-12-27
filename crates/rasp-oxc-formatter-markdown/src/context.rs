@@ -1,9 +1,12 @@
-use std::cell::{Cell, OnceCell, RefCell};
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    collections::BTreeMap,
+};
 
 use crate::parser::Span;
 use oxc_formatter_core::{FormatContext, SourceText};
 
-use crate::options::MarkdownFormatOptions;
+use crate::{options::MarkdownFormatOptions, print::liquid_ends};
 
 /// What a line that ends one of the directives around a block looks like.
 #[derive(Clone, Copy, Debug)]
@@ -64,6 +67,7 @@ pub struct MarkdownFormatContext<'a> {
     in_directive: Cell<Option<DirectiveAround>>,
     in_tight_item: Cell<bool>,
     directive_ends: OnceCell<Vec<u32>>,
+    liquid_ends: OnceCell<BTreeMap<&'a str, Vec<usize>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -126,6 +130,7 @@ impl<'a> MarkdownFormatContext<'a> {
             in_directive: Cell::new(None),
             in_tight_item: Cell::new(false),
             directive_ends: OnceCell::new(),
+            liquid_ends: OnceCell::new(),
         }
     }
 
@@ -297,6 +302,10 @@ impl<'a> MarkdownFormatContext<'a> {
     pub fn quotes(&self) -> usize {
         let containers = self.containers.borrow();
         containers.iter().filter(|(_, container)| matches!(container, Container::Quote)).count()
+    }
+
+    pub fn liquid_ends(&self) -> &BTreeMap<&'a str, Vec<usize>> {
+        self.liquid_ends.get_or_init(|| liquid_ends(self.source_text.as_str()))
     }
 
     /// Where the source holds a line of only `:::` behind spaces and quote markers, sorted.

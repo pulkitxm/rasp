@@ -460,6 +460,24 @@ fn a_config_that_rubocop_refuses_is_reported_once_with_exit_code_2() {
 }
 
 #[test]
+fn an_old_setting_is_reported_with_the_file_that_holds_it() {
+    let project = Project::new(&[
+        (".rubocop.yml", "inherit_from: old.yml\n"),
+        (
+            "old.yml",
+            "Lint/EndAlignment:\n  Enabled: false\nMetrics/LineLength:\n  Max: 90\n",
+        ),
+        ("a.rb", UGLY),
+    ]);
+    let told = "The `Lint/EndAlignment` cop has been moved to `Layout/EndAlignment`. (obsolete configuration found in old.yml, please update it)";
+    for args in [["lint", "."], ["fmt", "."]] {
+        let output = project.rasp(&args);
+        assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
+        assert!(shown(&output).contains(told), "{}", shown(&output));
+    }
+}
+
+#[test]
 fn a_refused_nested_config_stops_only_its_own_files() {
     let project = Project::new(&[
         ("Gemfile", ""),
@@ -616,6 +634,23 @@ fn the_cops_of_rubocop_performance_are_built_in() {
     assert_eq!(
         count(&output, "rubocop/Lint/RedundantCopDisableDirective"),
         0
+    );
+}
+
+#[test]
+fn the_department_of_a_plugin_that_is_not_installed_is_no_cop_without_a_department() {
+    let source = "# rubocop:disable Rails\nputs 1\n# rubocop:enable Rails\nputs 2 # rubocop:disable LineLength\n";
+    let project = Project::new(&[
+        (".rubocop.yml", "plugins: [rubocop-rails]\n"),
+        ("a.rb", source),
+    ]);
+    let output = project.rasp(&JSON);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_eq!(
+        count(&output, "rubocop/Migration/DepartmentName"),
+        1,
+        "{text}"
     );
 }
 
@@ -1031,6 +1066,80 @@ fn the_root_config_decides_which_files_are_left_out() {
     assert_eq!(project.read("gen/a.rb"), UGLY, "{shown}");
     assert!(shown.contains("sub/bad.rb"), "{shown}");
     assert_eq!(output.status.code(), Some(1), "{shown}");
+}
+
+#[test]
+fn the_paths_of_a_cop_count_from_the_folder_of_a_project_below() {
+    let naming = "Naming/AccessorMethodName";
+    let source = "def get_a\n  1\nend\n";
+    let config = format!(
+        "{PLAIN}  DisabledByDefault: true\n{naming}:\n  Exclude:\n    - lib/left_out.rb\nStyle/IfUnlessModifier:\n  Include:\n    - lib/only.rb\n"
+    );
+    let long = "if a\n  b\nend\n";
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        ("part/.rubocop.yml", &config),
+        ("part/Gemfile", "source 'https://rubygems.org'\n"),
+        ("part/lib/left_out.rb", source),
+        ("part/lib/checked.rb", source),
+        ("part/lib/only.rb", long),
+        ("part/lib/other.rb", long),
+    ]);
+    for folder in ["", "part", "part/lib"] {
+        let mut command = project.command(&JSON);
+        let output = command.current_dir(project.root.join(folder));
+        let output = output.output().unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found = value["diagnostics"].as_array().unwrap().iter();
+        let found = found.map(|found| {
+            let part = |name: &str| found[name].as_str().unwrap().to_owned();
+            (part("path"), part("rule"))
+        });
+        let mut found: Vec<_> = found.collect();
+        found.sort();
+        let expected = [
+            ("part/lib/checked.rb", "rubocop/Naming/AccessorMethodName"),
+            ("part/lib/only.rb", "rubocop/Style/IfUnlessModifier"),
+        ];
+        assert_eq!(
+            found,
+            expected.map(|(path, rule)| (path.to_owned(), rule.to_owned())),
+            "{folder} {}",
+            shown(&output)
+        );
+    }
+    drop(project.rasp(&["lint", "--fix", "."]));
+    assert_eq!(project.read("part/lib/only.rb"), "b if a\n");
+    assert_eq!(project.read("part/lib/other.rb"), long);
+}
+
+#[test]
+fn a_list_of_names_that_is_written_as_one_text_allows_each_name_in_it() {
+    let config = format!(
+        "{PLAIN}  DisabledByDefault: true\nNaming/MethodParameterName:\n  AllowedNames: e, ip\n"
+    );
+    let project = Project::new(&[
+        (".rubocop.yml", &config),
+        ("a.rb", "def a(e, ip, xy)\n  e || ip || xy\nend\n"),
+    ]);
+    let output = project.rasp(&JSON);
+    let rule = "rubocop/Naming/MethodParameterName";
+    assert_eq!(count(&output, rule), 1, "{}", shown(&output));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_script_that_cannot_be_executed_is_reported_in_every_folder() {
+    let rule = "rubocop/Lint/ScriptPermission";
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        ("tools/run.rb", "#!/usr/bin/env ruby\nputs 1\n"),
+    ]);
+    for folder in ["", "tools"] {
+        let mut command = project.command(&JSON);
+        let output = command.current_dir(project.root.join(folder));
+        assert_eq!(count(&output.output().unwrap(), rule), 1, "{folder}");
+    }
 }
 
 #[test]
