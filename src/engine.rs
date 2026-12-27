@@ -249,7 +249,7 @@ impl ToolFailure {
 }
 
 impl Problem {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Missing,
         Self::NotInstalled,
         Self::Failed,
