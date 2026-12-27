@@ -387,6 +387,7 @@ def environment(cache: Path) -> dict[str, str]:
     }
     if "GITHUB_STEP_SUMMARY" in kept:
         kept["GITHUB_STEP_SUMMARY"] = str(cache / "summary.md")
+    kept.pop("NODE_PATH", None)
     return kept | {
         "RASP_CACHE_DIR": str(cache),
         "RAYON_NUM_THREADS": "1",

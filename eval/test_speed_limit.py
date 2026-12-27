@@ -99,6 +99,10 @@ print({said!r}, flush=True)
 
 
 class Application(unittest.TestCase):
+    def test_packages_of_the_machine_are_not_looked_for(self):
+        with mock.patch.dict("os.environ", {"NODE_PATH": "/elsewhere"}):
+            self.assertNotIn("NODE_PATH", speed.environment(Path("cache")))
+
     def test_a_watch_is_stopped_after_its_first_look(self):
         for said, after, expected in [
             ("0 remaining, checked the whole project", "signal.pause()", 0),
