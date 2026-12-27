@@ -123,6 +123,19 @@ pub(crate) fn settle(
     }
 }
 
+pub(crate) fn settle_once(
+    text: &str,
+    format: impl FnMut(&str) -> Result<String>,
+) -> Result<Settled> {
+    let first = match first(text, format)? {
+        Ok(first) => first,
+        Err(settled) => return Ok(settled),
+    };
+    let mut passes = Passes::new(text);
+    drop(passes.record(first.clone()));
+    Ok(passes.record(first).unwrap_or(Settled::Never))
+}
+
 pub(crate) fn first(
     text: &str,
     mut format: impl FnMut(&str) -> Result<String>,
@@ -165,7 +178,7 @@ pub(crate) fn never() -> String {
 mod tests {
     use anyhow::bail;
 
-    use super::{Left, MAX_PASSES, Passes, Settled, settle};
+    use super::{Left, MAX_PASSES, Passes, Settled, settle, settle_once};
     use crate::tools::batches::Formatted;
 
     fn by(table: &[(&str, &str)], text: &str) -> (Option<String>, usize) {
@@ -258,6 +271,25 @@ mod tests {
             Err(Left("is odd".to_owned()).into())
         });
         assert!(failed.is_err(), "{failed:?}");
+    }
+
+    #[test]
+    fn a_formatter_that_settles_by_itself_runs_once() {
+        for (text, becomes) in [("a", Some("b")), ("b", None)] {
+            let mut runs = 0;
+            let settled = settle_once(text, |_| {
+                runs += 1;
+                Ok("b".to_owned())
+            });
+            let output = match settled.unwrap() {
+                Settled::Becomes { text, .. } => Some(text),
+                other => {
+                    assert_eq!(other, Settled::Clean);
+                    None
+                }
+            };
+            assert_eq!((output.as_deref(), runs), (becomes, 1));
+        }
     }
 
     #[test]

@@ -35,7 +35,7 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 28] = [
+const OVERRIDES: [&str; 27] = [
     "CI",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -56,7 +56,6 @@ const OVERRIDES: [&str; 28] = [
     "RASP_RUBOCOP",
     "RASP_RUSTUP",
     "RASP_SHELLCHECK",
-    "RASP_SHFMT",
     "RASP_STRICT",
     "RUBOCOP_OPTS",
     "XDG_CONFIG_HOME",
@@ -529,7 +528,6 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
 }
 
 const FORMATTERS: &[(&str, &str, &str, &str)] = &[
-    ("a.sh", "#!/bin/sh\necho  1\n", "shfmt", "shfmt"),
     (
         "A.java",
         "class  A{}\n",
@@ -859,10 +857,11 @@ fn google_java_format_on_the_jvm_names_java() {
 fn init_does_not_download_what_is_turned_off() {
     let project = Bare::new(&[
         ("a.sh", "echo a\n"),
+        ("A.java", "class A {}\n"),
         ("a.rb", "puts 1\n"),
         (
             "rasp.toml",
-            "[rules]\nshellcheck = \"off\"\nrubocop = \"off\"\n\n[fmt]\noff = [\"shfmt\", \"rubocop\"]\n",
+            "[rules]\nshellcheck = \"off\"\ncheckstyle = \"off\"\nrubocop = \"off\"\n\n[fmt]\noff = [\"google-java-format\", \"rubocop\"]\n",
         ),
     ]);
     let ran = project.rasp(&["init"]);
@@ -872,7 +871,10 @@ fn init_does_not_download_what_is_turned_off() {
         "{}",
         ran.both()
     );
-    project.write("rasp.toml", "[rules]\nshellcheck = \"off\"\n");
+    project.write(
+        "rasp.toml",
+        "[rules]\nshellcheck = \"off\"\ncheckstyle = \"off\"\n",
+    );
     let ran = project.rasp(&["init"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     let markdown = Bare::new(&[("a.md", "a\n"), ("rasp.toml", "[rules]\nlinks = \"off\"\n")]);

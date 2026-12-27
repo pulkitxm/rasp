@@ -250,6 +250,47 @@ fn a_config_inside_an_excluded_directory_is_never_read() {
 }
 
 #[test]
+fn a_config_that_cannot_be_used_names_the_way_to_leave_its_folder_out() {
+    let repo = monorepo(&[
+        ("fixtures/broken/rasp.toml", "autofx = true\n"),
+        ("fixtures/broken/cart.ts", TODO),
+    ]);
+    for command in [&["check"][..], &["fmt", "--check"], &["spell"]] {
+        let run = repo.rasp("", command);
+        assert_eq!(run.code, Some(2), "{}", run.both());
+        assert!(
+            run.stderr
+                .contains("add `fixtures/broken/**` to `exclude` under [files]"),
+            "{}",
+            run.both()
+        );
+    }
+    let config = repo.root.join("rasp.toml");
+    let own = std::fs::read_to_string(&config).unwrap_or_default();
+    let exclude = "[files]\nexclude = [\"fixtures/broken/**\"]\n";
+    std::fs::write(config, format!("{own}\n{exclude}")).unwrap();
+    let run = repo.rasp("", &["spell"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let run = repo.rasp("fixtures/broken", &["spell"]);
+    assert!(!run.stderr.contains("to `exclude`"), "{}", run.both());
+}
+
+#[test]
+fn the_way_to_leave_a_folder_out_works_for_a_name_with_brackets() {
+    let repo = monorepo(&[("app/[slug]/rasp.toml", "autofx = true\n")]);
+    let run = repo.rasp("", &["spell"]);
+    assert_eq!(run.code, Some(2), "{}", run.both());
+    let advice = run.stderr.split("add `").nth(1).unwrap_or_default();
+    let glob = advice.split('`').next().unwrap_or_default();
+    let config = repo.root.join("rasp.toml");
+    let own = std::fs::read_to_string(&config).unwrap_or_default();
+    let exclude = format!("{own}\n[files]\nexclude = [\"{glob}\"]\n");
+    std::fs::write(config, exclude).unwrap();
+    let run = repo.rasp("", &["spell"]);
+    assert_eq!(run.code, Some(0), "{glob}: {}", run.both());
+}
+
+#[test]
 fn an_invalid_package_config_fails_a_root_run() {
     let repo = monorepo(&[("packages/web/rasp.toml", "[agents]\nautofx = true\n")]);
     let run = repo.rasp("", &["check"]);
@@ -1092,6 +1133,41 @@ fn a_typed_path_below_an_excluded_folder_is_checked() {
     ] {
         let run = repo.rasp("", args);
         assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_through_a_link_leaves_out_what_the_real_one_does() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[lint.python]\nexclude = [\"old\"]\n"),
+        ("old/a.py", "import  os\n"),
+        ("b.py", "b = 1\n"),
+        ("p/rasp.toml", "[lint.python]\nextend-exclude = [\"gen\"]\n"),
+        ("p/gen/a.py", "import  os\n"),
+        ("p/ok.py", "a = 1\n"),
+    ]);
+    let beside = tempfile::tempdir().unwrap();
+    let link = beside.path().join("link");
+    std::os::unix::fs::symlink(&repo.root, &link).unwrap();
+    for (args, path, code) in [
+        (&["lint"][..], "p", 0),
+        (&["lint"], "p/gen", 1),
+        (&["lint"], "p/gen/a.py", 1),
+        (&["lint", "--force-exclude"], "p/gen/a.py", 0),
+        (&["lint", "--force-exclude"], "old/a.py", 0),
+        (&["lint"], "", 0),
+        (&["fmt", "--check"], "p", 0),
+        (&["fmt", "--check"], "p/gen", 1),
+        (&["fmt", "--check", "--force-exclude"], "p/gen/a.py", 0),
+        (&["fmt", "--check", "--force-exclude"], "old/a.py", 0),
+    ] {
+        for folder in [&repo.root, &link] {
+            let path = folder.join(path);
+            let args = [args, &[path.to_str().unwrap()]].concat();
+            let run = repo.rasp("", &args);
+            assert_eq!(run.code, Some(code), "{args:?}: {}", run.both());
+        }
     }
 }
 

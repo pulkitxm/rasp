@@ -1,0 +1,17 @@
+-- new/a.proto --
+syntax = "proto3";
+package a;
+option cc_generic_services = false;
+message A {}
+-- old/a.proto --
+syntax = "proto2";
+package a;
+option cc_generic_services = true;
+message A {}
+-- both/buf.yaml --
+version: v1
+breaking:
+  use: [FILE, FIELD_SAME_LABEL]
+-- want --
+a.proto:1:1-1:19: FILE_SAME_SYNTAX: File syntax changed from "proto2" to "proto3".
+a.proto:3:1-3:36: FILE_SAME_CC_GENERIC_SERVICES: File option "cc_generic_services" changed from "true" to "false".

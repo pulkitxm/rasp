@@ -1,10 +1,11 @@
 #![cfg(unix)]
 
+#[path = "support/fake_formatter.rs"]
+mod fake_formatter;
 #[cfg(target_os = "linux")]
 #[path = "support/signals.rs"]
 mod signals;
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -76,14 +77,12 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
 fn every_program_starts_when_few_files_may_be_open() {
     let dir = tempfile::tempdir().unwrap();
     for number in 0..60 {
-        std::fs::write(dir.path().join(format!("{number}.sh")), "echo 1\n").unwrap();
+        std::fs::write(dir.path().join(format!("{number}.rb")), "a = 1\n").unwrap();
     }
     let tools = tempfile::tempdir().unwrap();
-    let shfmt = tools.path().join("shfmt");
-    std::fs::write(&shfmt, "#!/bin/sh\nexec cat\n").unwrap();
-    std::fs::set_permissions(&shfmt, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let formatter = fake_formatter::that_prints(tools.path(), "cat");
     let output = limited(dir.path(), 16, "fmt --check")
-        .env("RASP_SHFMT", &shfmt)
+        .env(fake_formatter::VARIABLE, &formatter)
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", said(&output));
@@ -105,6 +104,24 @@ fn every_python_file_is_saved_when_few_files_may_be_open() {
     }
 }
 
+#[test]
+fn long_files_are_copied_for_a_formatter_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = format!("a = 1\n# {}\n", "x".repeat(400_000));
+    for number in 0..60 {
+        std::fs::write(dir.path().join(format!("{number}.rb")), &text).unwrap();
+    }
+    let tools = tempfile::tempdir().unwrap();
+    let formatter = fake_formatter::that_prints(tools.path(), "cat");
+    for _ in 0..10 {
+        let output = limited(dir.path(), 16, "fmt --check")
+            .env(fake_formatter::VARIABLE, &formatter)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", said(&output));
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn an_interrupt_ends_the_wait_for_a_program_that_cannot_start() {
@@ -114,9 +131,9 @@ fn an_interrupt_ends_the_wait_for_a_program_that_cannot_start() {
     signals::are_heard();
 
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.sh"), "echo 1\n").unwrap();
+    std::fs::write(dir.path().join("a.rb"), "a = 1\n").unwrap();
     let mut run = limited(dir.path(), 8, "fmt --check")
-        .env("RASP_SHFMT", "/bin/cat")
+        .env(fake_formatter::VARIABLE, "/bin/cat")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

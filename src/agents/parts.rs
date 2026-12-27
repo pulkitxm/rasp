@@ -2,6 +2,7 @@ use anyhow::{Context as _, Result, bail};
 use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstArray, CstInputValue, CstNode, CstObject, CstRootNode};
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 
 use super::setup::Target;
 
@@ -17,6 +18,14 @@ const SKILLS: [(&str, &str); 3] = [
         include_str!("../../plugin/skills/rasp-setup/SKILL.md"),
     ),
 ];
+
+const RELEASED: [&str; 1] = ["8269e029c05364bff0ddc6a748766e023722a204724bc1cda328873aed13e4ce"];
+
+pub(super) fn is_of_an_older_release(text: &str) -> bool {
+    let text = text.replace("\r\n", "\n");
+    let digest = crate::output::hex(&Sha256::digest(text.as_bytes()));
+    RELEASED.contains(&digest.as_str())
+}
 
 pub(super) const SHARED: &str = "AGENTS.md";
 
