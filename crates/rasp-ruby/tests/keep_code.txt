@@ -744,3 +744,57 @@ unless a.each { name = 1 }
 else
   c(name)
 end
+@@ RSpec/SubjectDeclaration
+let(:subject!) { 1 }
+@@ RSpec/ReceiveMessages
+allow(a).to receive(:b).and_return(nil)
+allow(a).to receive(:b).with(1).and_return(2)
+allow(a).to receive(:c).and_return(3)
+@@ RSpec/Dialect
+it { expect(context[:a]).to eq 1 }
+@@ RSpec/DescribedClass
+describe Foo do
+  context Bar do
+    it { Foo.new }
+  end
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  context 404 do
+    it { Foo.new }
+  end
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  it { x in Foo }
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  it { stub_const("Foo", 1); Foo }
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  it do
+    case x
+    in Foo then 1
+    end
+  end
+end
+@@ RSpec/PredicateMatcher
+expect(a.within?(b)).to be_truthy
+@@ RSpec/PredicateMatcher
+expect(a.a?).to be_truthy
+@@ RSpec/PredicateMatcher
+expect(a.truthy?).to be_truthy
+@@ RSpec/PredicateMatcher
+expect(a.has_attributes?(b)).to be_truthy
+@@ RSpec/ExpectChange
+expect { x }.to change { user.name }
+@@ RSpec/EmptyExampleGroup
+describe Foo do
+  begin; it { a }; end
+end
+@@ RSpec/EmptyExampleGroup
+describe Foo do
+  x && it { a }
+end

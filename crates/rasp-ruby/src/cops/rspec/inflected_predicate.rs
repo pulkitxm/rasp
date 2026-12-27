@@ -37,6 +37,17 @@ fn matcher_name(predicate: &str) -> String {
     }
 }
 
+const WITH_ANOTHER_MATCHER: &[&str] = &[
+    "a?",
+    "an?",
+    "falsey?",
+    "falsy?",
+    "has_attributes?",
+    "has_received?",
+    "truthy?",
+    "within?",
+];
+
 fn predicate_of(expect: Node<'_>) -> Option<Node<'_>> {
     let actual = only_argument(expect)?;
     let call = actual
@@ -84,7 +95,8 @@ pub fn check_inflected<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         let block_source = block.map_or("", Range::source);
         let is_far_from_heredoc =
             has_heredoc(expect) && expect.first_line() != matcher.first_line();
-        if is_far_from_heredoc || takes_message_as_argument(node, predicate) {
+        let is_another = cx.keeps_code() && predicate.is_method_in(WITH_ANOTHER_MATCHER);
+        if is_another || is_far_from_heredoc || takes_message_as_argument(node, predicate) {
             return;
         }
         fix.remove(called);

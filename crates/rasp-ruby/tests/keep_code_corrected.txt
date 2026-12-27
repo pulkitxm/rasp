@@ -632,3 +632,66 @@ else
   name = 1
   b(name)
 end
+@@ RSpec/SubjectDeclaration
+let(:subject) { 1 }
+subject!('subject') { 2 }
+==
+subject { 1 }
+subject! { 2 }
+@@ RSpec/ReceiveMessages
+allow(a).to receive(:b).and_return(nil)
+allow(a).to receive(:c).and_return(3)
+foo
+==
+allow(a).to receive_messages(b: nil, c: 3)
+foo
+@@ RSpec/ExcessiveDocstringSpacing
+it "adds #{@x}  things" do
+end
+==
+it "adds #{@x} things" do
+end
+@@ RSpec/Dialect
+context 'x' do
+  it { a }
+end
+==
+describe 'x' do
+  it { a }
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  context 'x' do
+    it { Foo.new }
+  end
+  describe Bar do
+    it { Bar.new }
+  end
+end
+==
+describe Foo do
+  context 'x' do
+    it { described_class.new }
+  end
+  describe Bar do
+    it { described_class.new }
+  end
+end
+@@ RSpec/PredicateMatcher
+expect(a.empty?).to be_truthy
+==
+expect(a).to be_empty
+@@ RSpec/ExpectChange
+expect { x }.to change { User.count }
+==
+expect { x }.to change(User, :count)
+@@ RSpec/EmptyExampleGroup
+describe Foo do
+  describe "x" do
+  end
+  it { a }
+end
+==
+describe Foo do
+  it { a }
+end

@@ -31,3 +31,10 @@ Style/ConditionalAssignment:
 
 Style/ClassMethodsDefinitions:
   Enabled: true
+
+RSpec/Dialect:
+  PreferredMethods:
+    context: describe
+
+RSpec/EmptyExampleGroup:
+  AutoCorrect: always
