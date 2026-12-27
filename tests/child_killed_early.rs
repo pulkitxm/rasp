@@ -30,7 +30,7 @@ fn kill_after(root: &Path, tool: &Path, marker: &str, pause: Duration) {
         .args(["fmt", "--check", "."])
         .current_dir(root)
         .env("RASP_NO_CACHE", "1")
-        .env("RASP_SHFMT", tool)
+        .env("RASP_GOOGLE_JAVA_FORMAT", tool)
         .env_remove("GITHUB_ACTIONS")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -62,10 +62,10 @@ fn a_rasp_that_is_killed_while_it_starts_a_tool_leaves_no_process() {
         .tempdir()
         .unwrap();
     for number in 0..FILES {
-        let path = project.path().join(format!("{number}.sh"));
-        std::fs::write(path, "echo   a\n").unwrap();
+        let path = project.path().join(format!("{number}.rb"));
+        std::fs::write(path, "a  = 1\n").unwrap();
     }
-    let tool = tools.path().join("shfmt.cmd");
+    let tool = tools.path().join("rubocop.cmd");
     std::fs::write(&tool, "@echo off\r\nexit /b 1\r\n").unwrap();
     let marker = tools.path().file_name().unwrap().to_string_lossy();
     for pause in 0..60 {

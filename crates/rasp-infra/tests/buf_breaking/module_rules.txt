@@ -1,0 +1,42 @@
+-- both/buf.yaml --
+version: v2
+modules:
+  - path: x
+    breaking:
+      use: [WIRE]
+  - path: y
+breaking:
+  use: [PACKAGE]
+  except: [MESSAGE_NO_DELETE]
+-- new/x/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+-- old/x/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+message C {
+  int32 v = 1;
+}
+-- new/y/b.proto --
+syntax = "proto3";
+package a;
+message B {
+  int32 v = 1;
+}
+-- old/y/b.proto --
+syntax = "proto3";
+package a;
+message B {
+  int32 v = 1;
+}
+message D {
+  int32 v = 1;
+}
+-- want --
+y/b.proto:1:1-1:1: PACKAGE_MESSAGE_NO_DELETE: Previously present message "D" was deleted from package "a".

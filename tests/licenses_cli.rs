@@ -18,6 +18,8 @@ fn licenses_prints_every_notice() {
 fn the_notices_name_the_ported_code() {
     for line in [
         "Go go1.27.5 (https://github.com/golang/go)",
+        "shfmt v3.15.0 (https://github.com/mvdan/sh)",
+        "mvdan/editorconfig v0.3.0 (https://github.com/mvdan/editorconfig)",
         "dart_style 3.1.14 (https://github.com/dart-lang/dart_style)",
         "ripgrep 16.0.0 (https://github.com/BurntSushi/ripgrep)",
         "prettier-plugin-svelte 4.2.0 (https://github.com/sveltejs/prettier-plugin-svelte)",
@@ -47,6 +49,7 @@ fn the_notices_name_the_ported_code() {
         "University of Cambridge",
         "Zoltan Herczeg",
         "Copyright 2009 The Go Authors",
+        "Copyright (c) 2016, Daniel Mart\u{ed}. All rights reserved.",
         "2014, the Dart project authors",
         "Additional IP Rights Grant (Patents)",
         "2015-2016 Brian Smith",

@@ -1,0 +1,30 @@
+-- both/buf.yaml --
+version: v2
+modules:
+  - path: x
+  - path: y
+-- both/x/a.proto --
+syntax = "proto3";
+package a;
+import "b.proto";
+message A {
+  B b = 1;
+}
+-- new/y/b.proto --
+syntax = "proto3";
+package a;
+message B {
+  int64 v = 1;
+}
+-- old/y/b.proto --
+syntax = "proto3";
+package a;
+message B {
+  int32 v = 1;
+}
+message C {
+  int32 v = 1;
+}
+-- want --
+y/b.proto:1:1-1:1: MESSAGE_NO_DELETE: Previously present message "C" was deleted from file.
+y/b.proto:4:3-4:8: FIELD_SAME_TYPE: Field "1" with name "v" on message "B" changed type from "int32" to "int64".

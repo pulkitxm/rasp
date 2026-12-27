@@ -448,7 +448,7 @@ fn a_crash_in_a_script_that_is_formatted_alone_leaves_the_others_formatted() {
         for name in scripts {
             std::fs::write(project.path(name), text).unwrap();
         }
-        let output = project.rasp(&["fmt", "."], "inside shfmt=bad.sh");
+        let output = project.rasp(&["fmt", "."], "shfmt=bad.sh");
         assert_left_out(&output, "shfmt", "bad.sh");
         assert_eq!(project.read("bad.sh"), text);
         assert_ne!(project.read("a.css"), "a{b:c;}");

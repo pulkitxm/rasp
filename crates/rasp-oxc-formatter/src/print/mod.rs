@@ -2632,6 +2632,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSDocNonNullableType<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSDocUnknownType> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        f.context_mut().refuse_unknown_type(self.span);
         write!(f, "?");
     }
 }

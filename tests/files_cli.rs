@@ -92,3 +92,16 @@ fn the_short_help_names_the_ignore_files_that_are_read() {
         "{help}"
     );
 }
+
+#[test]
+fn the_help_names_the_ignore_files_that_are_read() {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["files", "-h"])
+        .output()
+        .unwrap();
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        help.contains("Do not respect .(git|fd|rasp)ignore files"),
+        "{help}"
+    );
+}

@@ -1,0 +1,229 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+message Two {
+  int64 one = 1 [jstype = JS_NUMBER];
+  int64 two = 2;
+}
+
+message Three {
+  message Four {
+    message Five {
+      int64 one = 1 [jstype = JS_NUMBER];
+      int64 two = 2;
+    }
+    message Six {
+      int64 one = 1;
+      int64 two = 2;
+    }
+  }
+  message Seven {
+    int64 one = 1 [jstype = JS_NUMBER];
+    int64 two = 2 [jstype = JS_NORMAL];
+  }
+  message Eight {
+    int64 one = 1;
+    int64 two = 2;
+  }
+  int64 one = 1;
+  int64 two = 2;
+}
+-- old/1.proto --
+syntax = "proto3";
+package a;
+import "google/protobuf/descriptor.proto";
+
+message One {
+  int64 one = 1 [jstype = JS_NORMAL];
+  int64 two = 2 [jstype = JS_STRING];
+}
+
+message Two {
+  int64 one = 1 [jstype = JS_NORMAL];
+  int64 two = 2 [jstype = JS_STRING];
+}
+
+message Three {
+  message Four {
+    message Five {
+      int64 one = 1 [jstype = JS_NORMAL];
+      int64 two = 2 [jstype = JS_STRING];
+    }
+    message Six {
+      int64 one = 1;
+      int64 two = 2;
+    }
+  }
+  message Seven {
+    int64 one = 1;
+    int64 two = 2;
+  }
+  message Eight {
+    int64 one = 1;
+    int64 two = 2;
+  }
+  int64 one = 1;
+  int64 two = 2;
+}
+
+message Nine {
+  int64 one = 1 [jstype = JS_NORMAL];
+  int64 two = 2 [jstype = JS_STRING];
+
+  extend google.protobuf.FileOptions {
+    uint64 f1 = 10001;
+    sint64 f2 = 10002 [jstype = JS_STRING];
+    int64 f3 = 10003 [jstype = JS_NUMBER];
+    fixed64 f4 = 10004 [jstype = JS_NORMAL];
+    sfixed64 f5 = 10005 [jstype = JS_STRING];
+  }
+}
+-- new/2.proto --
+syntax = "proto2";
+package a;
+import "google/protobuf/descriptor.proto";
+
+message One {
+  optional int64 one = 1;
+  optional int64 two = 2 [jstype = JS_STRING];
+}
+
+message One2 {
+  optional int64 one = 1 [jstype = JS_NUMBER];
+  required int64 two = 2 [jstype = JS_STRING];
+}
+
+message Two2 {
+  optional int64 one = 1 [jstype = JS_NUMBER];
+  required int64 two = 2 [jstype = JS_STRING];
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      optional int64 one = 1 [jstype = JS_NUMBER];
+      required int64 two = 2 [jstype = JS_STRING];
+    }
+    message Six2 {
+      optional int64 one = 1;
+      required int64 two = 2;
+    }
+  }
+  message Seven2 {
+    optional int64 one = 1;
+    required int64 two = 2;
+  }
+  message Eight2 {
+    optional int64 one = 1;
+    required int64 two = 2;
+  }
+  optional int64 one = 1;
+  required int64 two = 2;
+}
+
+message Nine2 {
+  optional int64 one = 1 [jstype = JS_NUMBER];
+  required int64 two = 2 [jstype = JS_STRING];
+
+  extensions 100 to 1000;
+}
+
+message Nine {
+  optional int64 one = 1 [jstype = JS_NUMBER];
+  optional int64 two = 2;
+
+  extend google.protobuf.FileOptions {
+    optional uint64 f1 = 10001 [jstype = JS_NORMAL];
+    optional sint64 f2 = 10002 [jstype = JS_STRING];
+    optional int64 f3 = 10003 [jstype = JS_STRING];
+    optional fixed64 f4 = 10004 [jstype = JS_NUMBER];
+    optional sfixed64 f5 = 10005;
+  }
+}
+
+extend Nine2 {
+  optional sint64 s1 = 101 [jstype = JS_NORMAL];
+  optional sint64 s2 = 102 [jstype = JS_NUMBER];
+  optional sint64 s3 = 103 [jstype = JS_STRING];
+  optional sint64 s4 = 104;
+  optional sint64 s5 = 105 [jstype = JS_STRING];
+  optional sint64 s6 = 106 [jstype = JS_NUMBER];
+  optional sint64 s7 = 107;
+  optional sint64 s8 = 108;
+}
+-- old/2.proto --
+syntax = "proto2";
+
+package a;
+
+message One2 {
+  optional int64 one = 1 [jstype = JS_NUMBER];
+  required int64 two = 2 [jstype = JS_STRING];
+}
+
+message Two2 {
+  optional int64 one = 1 [jstype = JS_NUMBER];
+  required int64 two = 2 [jstype = JS_STRING];
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      optional int64 one = 1 [jstype = JS_NUMBER];
+      required int64 two = 2 [jstype = JS_STRING];
+    }
+    message Six2 {
+      optional int64 one = 1;
+      required int64 two = 2;
+    }
+  }
+  message Seven2 {
+    optional int64 one = 1;
+    required int64 two = 2;
+  }
+  message Eight2 {
+    optional int64 one = 1;
+    required int64 two = 2;
+  }
+  optional int64 one = 1;
+  required int64 two = 2;
+}
+
+message Nine2 {
+  optional int64 one = 1 [jstype = JS_NUMBER];
+  required int64 two = 2 [jstype = JS_STRING];
+
+  extensions 100 to 1000;
+}
+
+extend Nine2 {
+  optional sint64 s1 = 101 [jstype = JS_NORMAL];
+  optional sint64 s2 = 102 [jstype = JS_NUMBER];
+  optional sint64 s3 = 103 [jstype = JS_STRING];
+  optional sint64 s4 = 104;
+  optional sint64 s5 = 105;
+  optional sint64 s6 = 106 [jstype = JS_STRING];
+  optional sint64 s7 = 107 [jstype = JS_NUMBER];
+  optional sint64 s8 = 108 [jstype = JS_NORMAL];
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - FIELD_SAME_JSTYPE
+-- want --
+1.proto:6:18-6:36: FIELD_SAME_JSTYPE: Field "1" with name "one" on message "Two" changed option "jstype" from "JS_NORMAL" to "JS_NUMBER".
+1.proto:7:3-7:17: FIELD_SAME_JSTYPE: Field "2" with name "two" on message "Two" changed option "jstype" from "JS_STRING" to "JS_NORMAL".
+1.proto:13:22-13:40: FIELD_SAME_JSTYPE: Field "1" with name "one" on message "Five" changed option "jstype" from "JS_NORMAL" to "JS_NUMBER".
+1.proto:14:7-14:21: FIELD_SAME_JSTYPE: Field "2" with name "two" on message "Five" changed option "jstype" from "JS_STRING" to "JS_NORMAL".
+1.proto:22:20-22:38: FIELD_SAME_JSTYPE: Field "1" with name "one" on message "Seven" changed option "jstype" from "JS_NORMAL" to "JS_NUMBER".
+2.proto:51:27-51:45: FIELD_SAME_JSTYPE: Field "1" with name "one" on message "Nine" changed option "jstype" from "JS_NORMAL" to "JS_NUMBER".
+2.proto:52:3-52:26: FIELD_SAME_JSTYPE: Field "2" with name "two" on message "Nine" changed option "jstype" from "JS_STRING" to "JS_NORMAL".
+2.proto:57:32-57:50: FIELD_SAME_JSTYPE: Extension "10003" with name "a.Nine.f3" on message "google.protobuf.FileOptions" changed option "jstype" from "JS_NUMBER" to "JS_STRING".
+2.proto:58:34-58:52: FIELD_SAME_JSTYPE: Extension "10004" with name "a.Nine.f4" on message "google.protobuf.FileOptions" changed option "jstype" from "JS_NORMAL" to "JS_NUMBER".
+2.proto:59:5-59:34: FIELD_SAME_JSTYPE: Extension "10005" with name "a.Nine.f5" on message "google.protobuf.FileOptions" changed option "jstype" from "JS_STRING" to "JS_NORMAL".
+2.proto:68:29-68:47: FIELD_SAME_JSTYPE: Extension "105" with name "a.s5" on message "a.Nine2" changed option "jstype" from "JS_NORMAL" to "JS_STRING".
+2.proto:69:29-69:47: FIELD_SAME_JSTYPE: Extension "106" with name "a.s6" on message "a.Nine2" changed option "jstype" from "JS_STRING" to "JS_NUMBER".
+2.proto:70:3-70:28: FIELD_SAME_JSTYPE: Extension "107" with name "a.s7" on message "a.Nine2" changed option "jstype" from "JS_NUMBER" to "JS_NORMAL".
