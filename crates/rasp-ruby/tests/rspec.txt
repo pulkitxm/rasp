@@ -3955,3 +3955,91 @@ end
 before do
   allow(foo).to receive_messages('é': 1, b: 2)
 end
+
+@@ RSpec/PendingWithoutReason
+RSpec.describe Foo, :skip, type: :model do
+  it 'é', :skip, :js do
+  end
+  it 'a', :pending, js: true, skip: true do
+  end
+  it :skip, 'a' do
+  end
+  it 'a', :js, :pending, &foo
+  it 'a', :js, :pending do
+  end
+end
+
+== offenses
+4:2 Give the reason for skip.
+9:2 Give the reason for pending.
+
+@@ RSpec/SingleArgumentMessageChain
+allow(a).to receive_message_chain("é#{b.c}")
+allow(a).to receive_message_chain("a.#{b}")
+allow(a).to receive_message_chain("#{b('c.d')}")
+allow(a).to receive_message_chain("#{1.5}")
+
+== offenses
+1:12 Use `receive` instead of calling `receive_message_chain` with a single argument.
+== corrected
+allow(a).to receive("é#{b.c}")
+allow(a).to receive_message_chain("a.#{b}")
+allow(a).to receive_message_chain("#{b('c.d')}")
+allow(a).to receive_message_chain("#{1.5}")
+
+@@ RSpec/DescribedClass
+describe Foo do
+  describe Foo do
+  end
+  describe Foo do
+    it { Foo }
+  end
+  context 'é' do
+    describe Bar do
+    end
+    Bar
+    Foo
+  end
+end
+
+== offenses
+5:9 Use `described_class` instead of `Foo`.
+11:4 Use `described_class` instead of `Foo`.
+== corrected
+describe Foo do
+  describe Foo do
+  end
+  describe Foo do
+    it { described_class }
+  end
+  context 'é' do
+    describe Bar do
+    end
+    Bar
+    described_class
+  end
+end
+
+@@ RSpec/ExcessiveDocstringSpacing
+it "#{t(:x)}  a" do
+end
+it "#{x[:é]}  a" do
+end
+it "#{x.map(&:y)}  a" do
+end
+it "#{x}  a" do
+end
+
+== offenses
+1:4 Excessive whitespace.
+3:4 Excessive whitespace.
+5:4 Excessive whitespace.
+== corrected
+it "#{t(:x)} a" do
+end
+it "#{x[:é]} a" do
+end
+it "#{x.map(&:y)} a" do
+end
+it "#{x}  a" do
+end

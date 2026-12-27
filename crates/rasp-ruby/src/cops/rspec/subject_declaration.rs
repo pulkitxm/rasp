@@ -13,6 +13,10 @@ pub static COP: CopDef = CopDef {
 
 struct SubjectDeclaration;
 
+fn defines_subject(method: &str, name: &str) -> bool {
+    name == "subject" && matches!(method, "let" | "let!" | "subject" | "subject!")
+}
+
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let language = Language::of(cx);
     if !language.is_own_call(node, SUBJECTS.or(HELPERS)) {
@@ -21,7 +25,8 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let name = node
         .first_argument()
         .filter(|name| name.is_any(&[Kind::Sym, Kind::Str]))?;
-    if !language.has(&description_text(name), SUBJECTS) {
+    let defined = description_text(name);
+    if !language.has(&defined, SUBJECTS) {
         return None;
     }
     let method = node.method_name();
@@ -39,6 +44,9 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
             .map(|(begin, end)| begin.with_end(end.end_pos())),
     };
     cx.add(node, message, |fix| {
+        if cx.keeps_code() && !defines_subject(method, &defined) {
+            return;
+        }
         if let Some(removed) = removed {
             fix.replace(selector, method.replacen("let", "subject", 1));
             fix.remove(removed);

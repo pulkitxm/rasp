@@ -63,6 +63,14 @@ fn is_operand(node: Node<'_>) -> bool {
     })
 }
 
+fn is_right_of_operator(node: Node<'_>) -> bool {
+    node.parent().is_some_and(|parent| {
+        let is_operator =
+            parent.is_call() && parent.is_operator_method() && !parent.is_method_in(&["[]", "[]="]);
+        is_operator || parent.is_any(&[Kind::Irange, Kind::Erange])
+    })
+}
+
 fn is_branch(node: Node<'_>) -> bool {
     node.parent().is_some_and(|parent| {
         let condition = parent.condition();
@@ -81,10 +89,12 @@ fn is_separable(node: Node<'_>, value: Node<'_>) -> bool {
     let is_in_list = node
         .parent()
         .is_some_and(|parent| parent.is_any(ARGUMENT_LISTS));
+    let is_open_block = value.is_any_block() && value.is_keywords();
     !is_open_hash
         && !value.is_any(&[Kind::Splat, Kind::BlockPass])
         && !is_operand(node)
-        && !(is_in_list && is_command)
+        && !is_right_of_operator(node)
+        && !(is_in_list && (is_command || is_open_block))
 }
 
 fn try_fix<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, change: impl Fn(&mut Corrector<'a>)) {

@@ -2347,6 +2347,48 @@ fn a_rust_fix_keeps_the_imports_of_a_file_with_a_conditional_module_in_another()
     assert_eq!(report.rules, ["src/lib.rs:1 rustc/unused_imports"]);
 }
 
+#[test]
+fn a_rust_fix_keeps_a_trait_whose_methods_only_conditional_code_calls() {
+    let source = "use std::collections::HashMap;\nuse std::fmt::Write;\nuse std::io::Read as _;\n#[cfg(feature = \"x\")]\npub fn a(s: &mut String, mut f: std::fs::File) {\n    s.write_str(\"a\").unwrap();\n    f.read_to_string(s).unwrap();\n}\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "[features]\nx = []\n")),
+        ("src/lib.rs", source.to_owned()),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    let wanted = source.replace("use std::collections::HashMap;\n", "");
+    assert_eq!(left, wanted, "{}", report.stderr);
+    assert_eq!(
+        report.rules,
+        [
+            "src/lib.rs:1 rustc/unused_imports",
+            "src/lib.rs:2 rustc/unused_imports"
+        ]
+    );
+}
+
+#[test]
+fn a_rust_fix_keeps_an_import_that_a_file_for_another_system_reaches() {
+    let source = "mod os;\npub(crate) use std::collections::HashMap;\nuse std::collections::HashSet;\npub use os::k;\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "[features]\nx = []\n")),
+        ("src/lib.rs", source.to_owned()),
+        (
+            "src/os/mod.rs",
+            "#[cfg(feature = \"x\")]\npub mod far;\npub fn k() {}\n".to_owned(),
+        ),
+        (
+            "src/os/far.rs",
+            "pub fn a(_: crate::HashMap<u8, u8>) {}\n".to_owned(),
+        ),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    let wanted = source.replace("use std::collections::HashSet;\n", "");
+    assert_eq!(left, wanted, "{}", report.stderr);
+    assert_eq!(report.rules, ["src/lib.rs:2 rustc/unused_imports"]);
+}
+
 const RETURNS_ONE: &str = "pub fn one() -> u8 {\n    return 1;\n}\n";
 const RETURNED_ONE: &str = "pub fn one() -> u8 {\n    1\n}\n";
 
