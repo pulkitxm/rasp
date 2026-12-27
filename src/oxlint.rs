@@ -13,6 +13,7 @@ use oxlint::cli::{
 };
 
 use crate::diagnostic::Fix;
+use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
 use crate::style::plural;
 use oxc_linter::{FixKind, PossibleFixes};
@@ -334,10 +335,15 @@ fn guard() {
     oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
     oxc_linter::leave_files_with(|path, text| {
-        let jsx = path
-            .extension()
-            .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
-        crate::nesting::unparsable(text, jsx).map(|reason| format!("{reason}, too deep to lint"))
+        depth::is_script_too_deep(path, text).then(|| {
+            let jsx = path
+                .extension()
+                .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
+            too_deep(text.as_bytes(), jsx).unwrap_or_else(|| {
+                let most = depth::MAX_NESTING;
+                format!("it is nested too deeply, more than {most} levels deep, too deep to lint")
+            })
+        })
     });
     oxc_linter::refuse_scripts_with(too_deep);
 }

@@ -460,6 +460,11 @@ pub(crate) fn is_too_deep(text: &str) -> bool {
         || is_chain_longer_than(LONGEST_CHAIN, text)
 }
 
+pub(super) fn chain_too_long(text: &str) -> Option<String> {
+    is_chain_longer_than(LONGEST_CHAIN, text)
+        .then(|| format!("nested more than {LONGEST_CHAIN} levels deep"))
+}
+
 pub(crate) fn with_room<T: Send>(text: &str, read: impl Fn() -> T + Sync) -> T {
     if needs_room(text) {
         crate::fmt::on_large_stack(&read).unwrap_or_else(|_| read())
