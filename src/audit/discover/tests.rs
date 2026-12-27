@@ -33,6 +33,7 @@ fn look(root: &Path, targets: &[Target], only: &[&str], toml: &str) -> anyhow::R
         web: &web(toml),
         headers: &Headers::default(),
         root,
+        static_only: false,
     })
 }
 
