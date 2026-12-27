@@ -224,6 +224,8 @@ fn these_commands_answer_the_same_without_other_threads() {
         &["grep", "--files"],
         &["grep", "used"],
         &["loc"],
+        &["deadcode"],
+        &["i18n", "check"],
         &["plan", "ci"],
         &["tasks"],
         &["workspaces"],
@@ -249,12 +251,10 @@ fn every_other_command_names_the_threads_it_could_not_start() {
     let (_dir, root) = large_project();
     for args in [
         &["lsp"][..],
-        &["deadcode"],
         &["doctor"],
         &["ci"],
         &["run", "second"],
         &["hooks", "run", "pre-commit"],
-        &["i18n", "check"],
         &["watch"],
         &["schema", "validate", "--schema", "schema.json", "data.json"],
     ] {
@@ -262,7 +262,8 @@ fn every_other_command_names_the_threads_it_could_not_start() {
         let text = printed(&output);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
         let errors = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(errors.matches(REFUSED).count(), 1, "{args:?}: {text}");
+        let engines = if args == ["doctor"] { 2 } else { 1 };
+        assert_eq!(errors.matches(REFUSED).count(), engines, "{args:?}: {text}");
         assert!(!text.contains("panicked"), "{args:?}: {text}");
     }
 }
@@ -346,7 +347,7 @@ fn the_linter_for_editors_names_the_threads_it_could_not_start() {
     let output = without_threads(&root, &["lint", "--lsp"]);
     let text = printed(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
-    let cause = "cannot start the threads of the server: ";
+    let cause = "cannot start the threads that check files: ";
     assert_eq!(text.matches(cause).count(), 1, "{text}");
 }
 

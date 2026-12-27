@@ -3759,7 +3759,7 @@ fn codes_of_unreadable(prepared: &Prepared, flags: &WebFlags, stdin: bool) -> Re
 }
 
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
-    rasp_write::has_space_to_work("rasp fmt", 42)?;
+    rasp_write::has_space_to_work("rasp fmt", 64)?;
     crash::may_restart(true);
     let command = raw.clone();
     let (flags, mut rest) = web_flags(raw)?;
