@@ -909,6 +909,27 @@ fn the_old_name_of_a_workspace_is_read_at_the_commit() {
     assert_eq!(run.found, [gone], "{:?} {}", run.failed, run.stderr);
 }
 
+#[test]
+fn a_file_that_a_dependency_brings_now_is_not_deleted() {
+    let date =
+        "syntax = \"proto3\";\n\npackage google.type;\n\nmessage Date {\n  int32 year = 1;\n}\n";
+    let user = "syntax = \"proto3\";\n\npackage a.v1;\n\nimport \"google/type/date.proto\";\n\nmessage User {\n  google.type.Date born = 1;\n}\n";
+    let project = committed(&[
+        ("rasp.toml", &against("HEAD")),
+        ("buf.yaml", "version: v2\n"),
+        ("google/type/date.proto", date),
+        ("google/type/time.proto", &date.replace("Date", "Time")),
+        ("a/v1/user.proto", user),
+    ]);
+    let root = project.path();
+    std::fs::remove_dir_all(root.join("google")).unwrap();
+    let settings = "version: v2\ndeps: [buf.build/googleapis/googleapis]\n";
+    std::fs::write(root.join("buf.yaml"), settings).unwrap();
+    let run = compare(root, &["."]);
+    let want = ["google/type/time.proto:1 buf/FILE_NO_DELETE"];
+    assert_eq!(run.found, want, "{:?} {}", run.failed, run.stderr);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_older_version_behind_a_link_is_compared() {
