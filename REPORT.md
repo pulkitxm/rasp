@@ -103,7 +103,7 @@ What the sweeps show besides right answers and named refusals: with 112 MiB no c
 
 ## Test names
 
-The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resources`, `watch-wake-ups`, `watch-late-events`, `cache-honest` and `rare-failures` were compared with this branch: none is missing, none is newly ignored (11,841 here, 11,705 on `main`; `test_only_fmt_rust_counts_the_programs_that_rasp_starts` of the branches got another name on `main` itself with #1046). One has another name, because it demands more now: `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it` of `refused-resources` expected exit 2 and an untouched file; as `a_named_python_file_is_formatted_when_no_thread_can_look_for_it` it expects exit 0 and the formatted file (fault 13). The bodies were compared as well. The ones that differ from every side were changed because a function got another name or signature in the merge, and check at least what they checked before.
+The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resources`, `watch-wake-ups`, `watch-late-events`, `cache-honest`, `rare-failures` and `steady-tests` were compared with this branch: none is missing, none is newly ignored (12,014 here, 11,875 on `main`; `test_only_fmt_rust_counts_the_programs_that_rasp_starts` of the branches got another name on `main` itself with #1046). One has another name, because it demands more now: `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it` of `refused-resources` expected exit 2 and an untouched file; as `a_named_python_file_is_formatted_when_no_thread_can_look_for_it` it expects exit 0 and the formatted file (fault 13). The bodies were compared as well. The ones that differ from every side were changed because a function got another name or signature in the merge, and check at least what they checked before.
 
 ## Every test that ever failed, and why
 
@@ -126,48 +126,57 @@ The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resource
 
 ## Checks
 
-On the state with `main` ca7944cbe, on Linux with 4 cores:
+On the final code, with `main` 264a1e07d, on Linux with 4 cores:
 
 | Check | Result |
 |---|---|
-| `cargo nextest run --workspace` as CI runs it, as root | 9,172 of 9,172 |
-| the same as a normal user, on busy cores | 9,124 of 9,172, and the other 48 after the repair that the list above names; no fault of rasp |
-| new and changed tests, 30 rounds on idle cores | 30 of 30 rounds, 185 tests each |
-| the same on busy cores (8 loops on 4 cores) | 31 rounds before `main` was merged, then 30 rounds of every file whose tests or code changed since, next to the whole workspace |
-| the speed tests of the Dockerfile rules, whose helper changed | 30 idle, 30 busy |
-| `tests/refused_threads.rs` and the Python side after fault 13 | 30 idle, 30 busy |
-| `tests/whole_run_memory.rs` after its repair | @WRM@ |
-| 4,000 random scripts for the explorer of the wake-ups, 20,000 random schedules of late events | no work left behind |
+| `cargo nextest run --workspace` as CI runs it, as root | 9,928 of 9,928 (fault 20 was repaired after it; `src/audit/discover.rs` is the only difference) |
+| the same as a normal user, in two parts, with the tests of `honest_files` and all others that take a permission away | 9,928 of 9,928; the first part, 4,488 tests, showed fault 20, the test of which passes since |
+| new and changed tests, and all that ever failed here, 30 rounds on idle cores | 30 of 30 clean, 235 tests each |
+| the same on busy cores (8 loops on 4 cores) | @BUSY@ |
+| 4,000 random scripts for the explorer of the wake-ups, 20,000 random schedules of late events (`src/watch` has not changed since) | no work left behind |
 | `cargo fmt --all --check`, both clippy commands of CI, `cargo clippy --all-targets -- -D warnings` | clean |
 | `scripts/clippy-elsewhere.py` (Windows and macOS), `cargo check --all-targets --target x86_64-pc-windows-msvc` | clean |
-| `cargo nextest run --locked --no-default-features --bin rasp` | 1,166 of 1,166 |
+| `cargo nextest run --locked --no-default-features --bin rasp` | 1,188 of 1,188 |
 | Names of the tests against all sides | none missing |
 | Site build | done, 262 pages |
 
-Instructions against `main` 6d9502287, `scripts/bench.py count --limit 3`, both built in the same way:
+Earlier states of this branch, with `main` ca7944cbe, 6d9502287, 9266c924f and 4678f0d3a, went through the same checks. The faults that they showed are above.
+
+Instructions against `main` 264a1e07d, `scripts/bench.py count --limit 3`, both built in the same way:
 
     command                     base            head   change
-    start                    2154124         2156994    +0.1%
-    check cold              37460230        37503353    +0.1%
-    check warm              18174786        18184987    +0.1%
-    fmt cold               361118738       362113194    +0.3%
-    fmt warm                33257281        33612344    +1.1%
-    fmt rust                33523432        34175744    +1.9%
-    lint cold              174834223       176576809    +1.0%
-    lint warm               58100758        57694848    -0.7%
-    spell cold             309446228       309442794    -0.0%
-    spell warm             209066059       209105216    +0.0%
-    grep                    12133402        12137891    +0.0%
-    files                   14434075        14420357    -0.1%
-    loc                     22280773        22393567    +0.5%
-    lint                   152368147       151522668    -0.6%
-    lint one                 4364626         4383435    +0.4%
-    long line              158724780       158726020    +0.0%
-    python lint cold       575550014       577480611    +0.3%
-    python lint warm        20328351        20342109    +0.1%
-    python fmt cold        707122588       707996398    +0.1%
-    python fmt warm         15561070        15577323    +0.1%
-    binary bytes           164003424       164549944    +0.3%
+    start                    2145469         2147478    +0.1%
+    check cold              38923668        38956140    +0.1%
+    check warm              19381822        19388416    +0.0%
+    fmt cold               364252095       365384098    +0.3%
+    fmt warm                34248727        34728739    +1.4%
+    fmt rust                33526810        33738669    +0.6%
+    lint cold              177086237       178752264    +0.9%
+    lint warm               58519976        58731680    +0.4%
+    spell cold             309336246       309433664    +0.0%
+    spell warm             209040109       209105373    +0.0%
+    grep                    12142080        12144080    +0.0%
+    files                   14456802        14458181    +0.0%
+    loc                     22255481        22402382    +0.7%
+    lint                   154558326       153552065    -0.7%
+    lint one                 4386598         4397855    +0.3%
+    long line              158671052       158662331    -0.0%
+    python lint cold       577524317       578824357    +0.2%
+    python lint warm        20326772        20338007    +0.1%
+    python fmt cold        708684506       709803156    +0.2%
+    python fmt warm         15858364        15877117    +0.1%
+    deadcode js            110602845       109967045    -0.6%
+    deadcode python        112243985       111329703    -0.8%
+    audit web               16002205        16027800    +0.2%
+    i18n check              92452154        91611789    -0.9%
+    schema check            31317907        30345883    -3.1%
+    run warm                45859157        46913246    +2.3%
+    plan                    45756029        46820194    +2.3%
+    ci import               58467862        58583750    +0.2%
+    doctor                  49954986        49901621    -0.1%
+    watch                  365010946       368012363    +0.8%
+    binary bytes           166347928       166809056    +0.3%
 
 ## Limits that stay
 
