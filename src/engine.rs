@@ -2787,8 +2787,8 @@ mod tests {
         for bytes in [wide(text, u16::to_le_bytes), wide(text, u16::to_be_bytes)] {
             assert_eq!(super::why_no_text(&bytes), Some("not UTF-8 text"));
         }
-        assert_eq!(super::why_no_text(b"caf\xe9\n"), Some("not UTF-8 text"));
-        assert_eq!(super::why_no_text(b"caf\xc3\xa9\n"), None);
+        assert_eq!(super::why_no_text(b"\xe9\n"), Some("not UTF-8 text"));
+        assert_eq!(super::why_no_text(b"\xc3\xa9\n"), None);
         for bytes in [&b"SELECT 1;\0\n"[..], b"a\0b\n", b"a\0\0b", b"# a\0\n"] {
             assert_eq!(super::why_no_text(bytes), Some(super::HAS_A_NUL));
         }
