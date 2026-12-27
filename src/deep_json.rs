@@ -33,7 +33,8 @@ fn is_too_deep(bytes: &[u8]) -> bool {
                 memchr::memchr2(b'\n', b'\r', rest).unwrap_or(rest.len())
             }
             b'/' if next == Some(&b'*') => {
-                memchr::memmem::find(rest, b"*/").map_or(rest.len(), |end| end + 2)
+                let inner = rest.get(2..).unwrap_or_default();
+                memchr::memmem::find(inner, b"*/").map_or(rest.len(), |end| end + 4)
             }
             _ => 1,
         };
@@ -79,6 +80,17 @@ mod tests {
                 "{error}"
             );
         }
+    }
+
+    #[test]
+    fn a_comment_does_not_end_with_its_own_star() {
+        let [deep, ..] = nested(DEEPEST + 1);
+        for quote in ['"', '\''] {
+            let error = from_str::<Value>(&format!("/*/ {quote} */{deep}")).unwrap_err();
+            assert!(error.to_string().contains("nested more than"), "{error}");
+        }
+        let brackets = "[".repeat(DEEPEST * 3);
+        assert!(from_str::<Value>(&format!("/*/{brackets}*/[1]")).is_ok());
     }
 
     #[test]

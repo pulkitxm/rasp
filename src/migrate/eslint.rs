@@ -613,7 +613,9 @@ fn without_comments(text: &str) -> String {
     while let Some(next) = rest.chars().next() {
         let skipped = match rest.as_bytes() {
             [b'/', b'/', ..] if !in_string => rest.find('\n').unwrap_or(rest.len()),
-            [b'/', b'*', ..] if !in_string => rest.find("*/").map_or(rest.len(), |at| at + 2),
+            [b'/', b'*', inner @ ..] if !in_string => {
+                memchr::memmem::find(inner, b"*/").map_or(rest.len(), |at| at + 4)
+            }
             _ => 0,
         };
         if skipped > 0 {

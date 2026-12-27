@@ -724,3 +724,12 @@ fn defaults_that_eslint_and_oxlint_do_not_share_are_written_out() {
     );
     drop(repo.rasp(&["lint", "src"]));
 }
+
+#[test]
+fn a_comment_of_an_eslintrc_does_not_end_with_its_own_star() {
+    let text = "{\n  /*/ all of them */\n  rules: { \"no-var\": error }\n}\n";
+    let repo = Repo::new(&[(".eslintrc", text)]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(written["rules"]["no-var"], "error", "{written}");
+}
