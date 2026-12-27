@@ -2,7 +2,6 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::process::Command;
 
 use crate::run::{Project, Ran, names, run};
-use crate::samples;
 
 fn project(files: &[(&str, &[u8])]) -> Project {
     let project = Project::new();
@@ -175,8 +174,7 @@ fn a_file_that_checkstyle_leaves_out_is_named() {
 fn a_report_of_pmd_without_files_is_told() {
     let project = project(&[
         ("Main.java", b"class Main {}\n"),
-        ("rasp.toml", samples::ASKS_FOR_PMD.as_bytes()),
-        ("rules.xml", samples::ONLY_PMD_READS.as_bytes()),
+        ("rasp.toml", b"[lint.java]\nengine = \"pmd\"\n"),
     ]);
     stand_in(&project, "java", "echo '{\"formatVersion\":0}'");
     assert_refused(&rasp(&project, &["lint"]), "pmd");
