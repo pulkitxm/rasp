@@ -118,6 +118,35 @@ fn handles_empty_text_missing_final_newlines_and_carriage_returns() {
 }
 
 #[test]
+fn keeps_a_carriage_return_that_a_script_sends() {
+    let lost =
+        "holds a carriage return in a string or here-document, which formatting would remove";
+    for text in [
+        "nc  host 80 <<EOF\nGET / HTTP/1.0\r\n\r\nEOF\n",
+        "nc  host 80 <<-'EOF'\n\tGET / HTTP/1.0\r\n\tEOF\n",
+        "cat  <<EOF\nEOF\r\nEOF\n",
+        "cat  <<EOF\na\r\n",
+        "echo  \"GET / HTTP/1.0\r\n$host\r\n\"\n",
+        "x='\r\n'\n",
+        "x=$(echo  $'a\r\n')\n",
+        "x=${y:-\"a\r\n\"}\n",
+    ] {
+        let text = format!("#!/bin/bash\n{text}");
+        let refused = format("a.sh", &text, Options::default());
+        assert_eq!(refused.unwrap_err(), lost, "{text:?}");
+    }
+    for (text, formatted) in [
+        ("a  b\r\nc\n", "a b\nc\n"),
+        ("a\n# x\r\nb  \"c\"\n", "a\n# x\nb \"c\"\n"),
+        ("a  \"b\r\nc\"\r\n", "a \"b\nc\"\n"),
+        ("a\n\"b\rc\"  d\n", "a\n\"b\rc\" d\n"),
+    ] {
+        let output = format("a.sh", text, Options::default());
+        assert_eq!(output.as_deref(), Ok(formatted), "{text:?}");
+    }
+}
+
+#[test]
 fn reports_the_position_and_dialect_of_a_syntax_error() {
     let error = format("a.sh", "a\nif b; then\n", Options::default()).unwrap_err();
     assert_eq!(error, "2:7: `then` must be followed by a statement list");

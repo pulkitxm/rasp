@@ -3069,7 +3069,20 @@ eval "echo \$$(echo name)"
 cat << -END
 ```
 
-In a `<<-` text, shfmt also adds tabs to a line that continues the one above it, where they become part of the text. rasp leaves that line as written. `crates/rasp-shell/PARITY.md` lists every case.
+In a `<<-` text, shfmt also adds tabs to a line that continues the one above it, where they become part of the text. rasp leaves that line as written.
+
+shfmt also removes the carriage return at the end of a line inside of a string or a here-document, which a script needs to speak HTTP:
+
+```sh
+printf 'GET / HTTP/1.0\r\n\r\n'
+nc example.com 80 <<EOF
+GET / HTTP/1.0
+EOF
+```
+
+The first command keeps its line ends. When the lines of the second one end in a real carriage return, rasp leaves the file as it is and says that the script `holds a carriage return in a string or here-document, which formatting would remove`. A script whose first line ends in a carriage return has Windows line ends, which rasp replaces as shfmt does.
+
+`crates/rasp-shell/PARITY.md` lists every case.
 
 ## Shell: a script that reads its own lines stays as written
 
