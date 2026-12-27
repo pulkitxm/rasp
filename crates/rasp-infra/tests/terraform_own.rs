@@ -1088,3 +1088,24 @@ output "x" {
     );
     Ok(())
 }
+
+#[test]
+fn a_backup_beside_a_module_does_not_turn_the_rules_off() -> Outcome {
+    let main = "variable \"a\" {}\noutput \"x\" {\n  value = var.zz\n}\n";
+    let expected = ["main.tf:3:11 unknown-reference: the variable `zz` is not declared"];
+    for (at, other) in [".main.tf.swp", "main.tf.bak", "main.tf.orig", "main.tf~"]
+        .iter()
+        .enumerate()
+    {
+        let found = check(&format!("backup-{at}"), &[("main.tf", main), (other, "")])?;
+        assert_eq!(found, expected, "{other}");
+    }
+    for (at, other) in ["more.tf.tpl", "more.tf.j2", "more.tofu"]
+        .iter()
+        .enumerate()
+    {
+        let found = check(&format!("part-{at}"), &[("main.tf", main), (other, "")])?;
+        assert_eq!(found, none(), "{other}");
+    }
+    Ok(())
+}
