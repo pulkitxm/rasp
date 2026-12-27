@@ -1545,7 +1545,7 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if migration.hooks.is_empty() {
         let mut err = std::io::stderr().lock();
         for note in &migration.notes {
-            writeln!(err, "note: {note}")?;
+            writeln!(err, "note: {}", crate::style::visible_lines(note))?;
         }
         if migration.imported.is_empty() {
             writeln!(
@@ -1608,12 +1608,12 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             if hook.parallel {
                 line.push_str(", parallel");
             }
-            writeln!(out, "{line}")?;
+            writeln!(out, "{}", crate::style::visible(&line))?;
         }
     }
     let mut notes = String::new();
     for note in &migration.notes {
-        writeln!(notes, "note: {note}")?;
+        writeln!(notes, "note: {}", crate::style::visible_lines(note))?;
     }
     if dry_run {
         std::io::stderr().lock().write_all(notes.as_bytes())?;

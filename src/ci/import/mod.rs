@@ -1051,7 +1051,8 @@ fn report<W: std::io::Write>(found: &Found, out: &mut Shown<W>) -> Result<()> {
         };
         writeln!(
             out,
-            "note: uses {tool} from your machine; hosted CI sets up {set_up}"
+            "note: uses {tool} from your machine; hosted CI sets up {}",
+            crate::style::visible(&set_up)
         )?;
     }
     for note in &found.notes {

@@ -698,6 +698,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
 
 fn exit(report: &Report) -> Result<ExitCode> {
     for note in crate::tools::take_notes() {
+        let note = crate::style::visible_but_colored(&note);
         writeln!(rasp_write::stderr().lock(), "rasp doctor: warning: {note}")?;
     }
     if report.partial {
