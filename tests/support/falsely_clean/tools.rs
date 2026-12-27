@@ -265,7 +265,11 @@ clippy)
 "
     fi
   done
-  say "$found{\"reason\":\"build-finished\",\"success\":true}";;
+  crate=${home%/*}/project/rust
+  built="{\"reason\":\"compiler-artifact\",\"package_id\":\"path+file://$crate#part@0.1.0\",\"manifest_path\":\"$crate/Cargo.toml\",\"target\":{\"kind\":[\"bin\"],\"crate_types\":[\"bin\"],\"name\":\"part\",\"src_path\":\"$crate/src/main.rs\",\"edition\":\"2024\",\"doc\":true,\"doctest\":false,\"test\":true},\"profile\":{\"opt_level\":\"0\",\"debuginfo\":2,\"debug_assertions\":true,\"overflow_checks\":true,\"test\":false},\"features\":[],\"filenames\":[\"$crate/target/debug/libpart.rmeta\"],\"executable\":null,\"fresh\":false}
+"
+  kept || { found=; built=; }
+  say "$found$built{\"reason\":\"build-finished\",\"success\":true}";;
 esac"#,
     },
     Tool {
