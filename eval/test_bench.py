@@ -109,7 +109,7 @@ class LimitTest(unittest.TestCase):
 
 
 class RustTest(unittest.TestCase):
-    def test_only_fmt_rust_counts_the_programs_that_rasp_starts(self):
+    def test_only_fmt_rust_and_watch_count_the_programs_that_rasp_starts(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             for name in bench.COMMANDS:
@@ -120,7 +120,9 @@ class RustTest(unittest.TestCase):
                     mock.patch.object(bench, "instructions", return_value=1) as counted,
                 ):
                     bench.measure(Path("rasp"), name, root, 1, cpus)
-                self.assertEqual(counted.call_args.args[4], name == "fmt rust", name)
+                children, looks = counted.call_args.args[4:]
+                self.assertEqual(children, name in ("fmt rust", "watch"), name)
+                self.assertEqual(looks, name == "watch", name)
 
     def test_the_work_of_every_program_is_added_up(self):
         def run(command, root, cache):

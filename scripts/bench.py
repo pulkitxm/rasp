@@ -307,7 +307,10 @@ def app(root: Path) -> None:
             )
         files[f"{folder}/src/index.ts"] = (
             f'export * from "./module{MODULES - 2}";\nexport {{ helper1, spare1 }} from "./module1";\n'
-            + (f'export {{ helper2 }} from "@app/part{number - 1}/more";\n' * bool(number))
+            + (
+                f'export {{ helper2 }} from "@app/part{number - 1}/more";\n'
+                * bool(number)
+            )
         )
         files[f"{folder}/src/shims.d.ts"] = (
             f'declare module "*.part{number}" {{\n  const text: string;\n  export default text;\n}}\n'
@@ -425,17 +428,22 @@ def first_look(command: list, root: Path, cache: Path) -> subprocess.CompletedPr
 
 
 def instructions(
-    command: list, root: Path, cache: Path, cpu: int, name: str
+    command: list,
+    root: Path,
+    cache: Path,
+    cpu: int,
+    children: bool,
+    looks: bool = False,
 ) -> int | None:
     counter = (
         "valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null"
     )
     with tempfile.TemporaryDirectory() as reports:
         watch = [
-            f"--trace-children={'yes' if name in CHILDREN else 'no'}",
+            f"--trace-children={'yes' if children else 'no'}",
             f"--log-file={reports}/%p",
         ]
-        start = first_look if name == "watch" else run
+        start = first_look if looks else run
         done = start(
             ["taskset", "-c", str(cpu), *counter.split(), *watch, *command],
             root,
@@ -465,7 +473,10 @@ def measure(
             if name.endswith("warm"):
                 for _ in range(2):
                     run(command, root, Path(cache))
-            counts.append(instructions(command, root, Path(cache), cpu, name))
+            children, looks = name in CHILDREN, name == "watch"
+            counts.append(
+                instructions(command, root, Path(cache), cpu, children, looks)
+            )
     cpus.put(cpu)
     return None if None in counts else min(counts)
 
