@@ -32,6 +32,17 @@ fn a_repetition_with_reversed_bounds_is_refused() {
 }
 
 #[test]
+fn an_indentation_without_width_is_refused() {
+    for (width, is_fine) in [("0", false), ("1", true), ("4", true)] {
+        let rules = format!(
+            "<module name=\"TreeWalker\"><module name=\"Indentation\"><property name=\"basicOffset\" value=\"{width}\"/></module></module>"
+        );
+        let config = Config::new(&module(&rules, "").expect("the rules"));
+        assert_eq!(config.is_ok(), is_fine, "{width}");
+    }
+}
+
+#[test]
 fn a_pattern_that_takes_too_long_is_an_error_and_no_silence() {
     let config = Config::new(&module(&todo("(a|aa)+b(?!x)|TODO"), "").expect("the rules"));
     let config = config.expect("every rule is supported");
