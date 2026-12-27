@@ -18,3 +18,4 @@ NOT SAFE (work in progress: the review is not finished; every changed line was r
 12. A setting that takes one of a few names was answered with "unit variant, expected string only" when it held a number or a list.
 13. `rasp audit web` left a folder out that it cannot list and called the rest clean with exit 0; a page that it cannot read ended the run with "Permission denied" and no name. Both are named now, with exit 2.
 14. `rasp schema validate` called a project valid (exit 0) though it could not list one of its folders. It names the folder and ends with 2.
+15. `rasp i18n extract --check` said "no hardcoded strings" with exit 0 beside a folder it could not read. It ends with 2 now.
