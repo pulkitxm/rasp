@@ -74,13 +74,15 @@ pub(crate) fn is_on(tree: &Tree, targets: &[PathBuf], files: &[PathBuf]) -> Resu
     Ok(!homes(tree, targets, files)?.is_empty())
 }
 
-fn place_of(home: &Home, against: &str) -> PathBuf {
-    let place = if names_a_folder(against) {
-        home.sets_in_lint("protobuf", "against")
-    } else {
-        &home.base
-    };
-    place.to_path_buf()
+fn place_of(root: &Path, home: &Home, against: &str) -> PathBuf {
+    if names_a_folder(against) {
+        return home.sets_in_lint("protobuf", "against").to_path_buf();
+    }
+    let base = &home.base;
+    let mut below_root = base.ancestors().take_while(|dir| *dir != root);
+    let is_part_of_root =
+        base.starts_with(root) && !below_root.any(|dir| dir.join(".git").exists());
+    if is_part_of_root { root } else { base }.to_path_buf()
 }
 
 pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<String>> {
@@ -94,7 +96,7 @@ pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<St
     let homes = homes(&tree, &[dir.to_path_buf()], &files)?;
     let states = homes.into_values().filter_map(|(home, _)| {
         let against = home.config.lint.protobuf.against()?;
-        let place = place_of(&home, against);
+        let place = place_of(root, &home, against);
         let state = state(&place, against, Repository::of(&place, root));
         Some(state.unwrap_or_else(|error| format!("{error:#}")))
     });
@@ -117,7 +119,7 @@ pub(super) fn lint(plans: &Plans<'_>, files: &[PathBuf], chosen: &Chosen) -> Res
         {
             continue;
         }
-        let place = place_of(&home, against);
+        let place = place_of(plans.root, &home, against);
         let group = groups.entry((place, against.to_owned())).or_default();
         group.extend(files);
     }
