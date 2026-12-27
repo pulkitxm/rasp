@@ -116,6 +116,7 @@ fn once_an_address_space_is_enough_every_larger_one_is_too() {
 #[test]
 fn a_module_left_out_of_formatting_stays_left_out_under_every_limit() {
     const LEFT_OUT: &str = "fn  b( ) { }\n";
+    const FORMATTED: &str = "fn c() {\n    let c = (1);\n}\n";
     let project = tempfile::tempdir().unwrap();
     let deep = format!(
         "fn c() {{ let c = {}1{}; }}\n",
@@ -141,14 +142,18 @@ fn a_module_left_out_of_formatting_stays_left_out_under_every_limit() {
         let (code, text) = under_a_limit(project.path(), cache.path(), Some(limit), "fmt");
         let left_out = std::fs::read_to_string(project.path().join("src/b.rs")).unwrap();
         assert_eq!(left_out, LEFT_OUT, "ulimit -v {limit}: {text}");
-        let was_formatted = std::fs::read_to_string(project.path().join("src/bin/c.rs")).unwrap();
+        let formatted = std::fs::read_to_string(project.path().join("src/bin/c.rs")).unwrap();
+        let says_so = text.contains("formatted src/bin/c.rs");
+        let expected = if says_so { FORMATTED } else { &deep };
+        assert_eq!(formatted, expected, "ulimit -v {limit}: {text}");
         if code == Some(0) {
-            assert_ne!(was_formatted, deep, "ulimit -v {limit}: {text}");
+            assert!(says_so, "ulimit -v {limit}: {text}");
             passed += 1;
-            std::fs::write(project.path().join("src/bin/c.rs"), &deep).unwrap();
         } else {
-            assert_eq!(was_formatted, deep, "ulimit -v {limit}: {text}");
+            let names_the_other = text.contains("failed src/main.rs");
+            assert!(!says_so || names_the_other, "ulimit -v {limit}: {text}");
         }
+        std::fs::write(project.path().join("src/bin/c.rs"), &deep).unwrap();
     }
     assert!(passed > 0, "no limit was enough");
 }
