@@ -1727,6 +1727,13 @@
         "skip_plugins": {
           "type": "boolean",
           "default": false
+        },
+        "against": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       }
     },

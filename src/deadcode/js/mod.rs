@@ -104,6 +104,7 @@ struct Ws {
     has_types: BTreeSet<String>,
     optional: BTreeSet<String>,
     entry: Vec<Patterns>,
+    dev_only: Patterns,
     project: Patterns,
     ignore: Patterns,
 }
@@ -1172,6 +1173,25 @@ fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
         .collect()
 }
 
+fn is_ignored(config: &KnipConfig, workspace: &str) -> bool {
+    config
+        .ignore_workspaces
+        .iter()
+        .any(|p| super::glob::compile(p).is_some_and(|r| r.is_match(workspace)))
+}
+
+fn ignored_workspaces(root: &Path, config: &KnipConfig) -> Vec<PathBuf> {
+    if config.ignore_workspaces.is_empty() {
+        return Vec::new();
+    }
+    config_matches(root, &workspace_patterns(root, config))
+        .iter()
+        .filter_map(|manifest| manifest.parent())
+        .filter(|dir| *dir != root && is_ignored(config, &rel_path(root, dir)))
+        .map(Path::to_path_buf)
+        .collect()
+}
+
 fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     let mut dirs: Vec<(String, PathBuf)> = vec![(".".to_owned(), root.to_path_buf())];
     let patterns = workspace_patterns(root, config);
@@ -1189,11 +1209,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
         }
     }
     dirs.retain(|(rel, dir)| {
-        rasp_write::is_there(&dir.join("package.json"))
-            && !config
-                .ignore_workspaces
-                .iter()
-                .any(|p| super::glob::compile(p).is_some_and(|r| r.is_match(rel)))
+        rasp_write::is_there(&dir.join("package.json")) && !is_ignored(config, rel)
     });
     dirs.sort();
     dirs.dedup();
@@ -2966,7 +2982,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             let sources = site_roots(&ws.manifest);
             for plugin in &ws.plugins {
                 let mut patterns = Patterns::new(&plugin.production);
-                if !production {
+                if production {
+                    for pattern in &plugin.entry {
+                        ws.dev_only.add(pattern);
+                    }
+                } else {
                     for pattern in &plugin.entry {
                         patterns.add(pattern);
                     }
@@ -3000,11 +3020,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
             let node = ws.plugins.iter().any(|plugin| plugin.name == "node");
-            if !production
-                && (node && (root_tests || runs_tests(&ws.manifest, &["node"], "--test"))
-                    || runs_tests(&ws.manifest, &["tsx"], "--test"))
+            if node && (root_tests || runs_tests(&ws.manifest, &["node"], "--test"))
+                || runs_tests(&ws.manifest, &["tsx"], "--test")
             {
-                ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
+                if production {
+                    for pattern in NODE_TESTS {
+                        ws.dev_only.add(pattern);
+                    }
+                } else {
+                    ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
+                }
             }
             ws.project = Patterns::new(&project);
             ws.ignore = Patterns::new(&ws.scope.ignore);
@@ -3026,9 +3051,13 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         tsconfigs: all_tsconfigs,
     } = project_files(root, &owned_dirs);
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
+    let ignored = ignored_workspaces(root, &config);
     for file in all_files {
         if let Some(ws) = folders.owner(&file)
             && let (Some(ws), Some(list)) = (workspaces.get(ws), owned.get_mut(ws))
+            && !ignored
+                .iter()
+                .any(|gone| file.starts_with(gone) && !ws.dir.starts_with(gone))
         {
             let rel = rel_path(&ws.dir, &file);
             list.push((file, rel));
@@ -3094,7 +3123,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             {
                 _ = entries.insert(path.clone());
             }
-            if ws.project.matches(rel) {
+            if ws.project.matches(rel) && (!ws.dev_only.matches(rel) || entries.contains(path)) {
                 _ = project.insert(path.clone());
             }
         }

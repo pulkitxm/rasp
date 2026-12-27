@@ -8,6 +8,25 @@ on:
         description: The calling workflow has already built the binaries
         type: boolean
         default: false
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/twice.yml"
+      - "eval/twice*"
+      - "eval/test_twice.py"
+      - "eval/repos.toml"
+      - "eval/gate.toml"
+      - "src/engine.rs"
+      - "src/fmt/**"
+      - "src/python.rs"
+      - "src/tools/**"
+      - "crates/rasp-dart/**"
+      - "crates/rasp-go/**"
+      - "crates/rasp-shell/**"
+      - "crates/rasp-svelte-fmt/**"
+      - "crates/rasp-oxc-formatter*/**"
+      - "crates/rasp-ruff/**"
+      - "Cargo.lock"
 
 permissions:
   contents: read

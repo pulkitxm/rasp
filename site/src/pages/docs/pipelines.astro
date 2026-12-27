@@ -227,6 +227,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     because rasp cannot know what it reads. Add <code>inputs</code>, or{" "}
     <code>cache = true</code> to hash every file in the task's directory.
   </p>
+  <p>
+    With <code>against</code> under <code>[lint.protobuf]</code>, a{" "}
+    <code>lint</code> step also depends on the commit or the folder that this
+    names, so it runs again when a branch moves. A <code>run</code> command does
+    not know that commit.
+  </p>
 
   <h2>Connect tasks into a pipeline</h2>
   <p>
@@ -661,10 +667,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     above its directory and in your home directory, and the variables and
     installed tools that change its result. <code>audit</code> looks at a built
     site, which git ignores, so it runs every time unless you set{" "}
-    <code>cache = true</code>. So does a step with <code>--staged</code>,{" "}
-    <code>--process</code> or <code>--online</code>. A run in which{" "}
-    <code>rasp lint</code> waited for something outside the files, such as a
-    runtime, a download or a built file, is never cached.
+    <code>inputs</code> or <code>cache = true</code>. So does a step with{" "}
+    <code>--staged</code>, <code>--process</code> or <code>--online</code>. A
+    run in which <code>rasp lint</code> waited for something outside the files,
+    such as a runtime, a download or a built file, is never cached.
   </p>
 
   <h2 id="caching">Caching</h2>
@@ -715,7 +721,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>the keys of every dependency;</li>
     <li>
-      with <code>--affected</code>, the commit the base ref points to.
+      with <code>--affected</code>, for the built-in steps that receive it, the
+      commit the base ref points to.
     </li>
   </ul>
   <p>
@@ -893,7 +900,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       Run <code>rasp plan</code>. <code>uncached</code> means the task, or one
       of its dependencies, sets <code>cache = false</code>, or is a{" "}
       <code>run</code> task with no <code>inputs</code> and no{" "}
-      <code>cache = true</code>.
+      <code>cache = true</code>. <a href="/docs/commands/plan/">rasp plan</a>{" "}
+      lists the other reasons.
     </dd>
     <dt>A task hits the cache when it should not</dt>
     <dd>

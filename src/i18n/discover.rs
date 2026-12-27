@@ -339,6 +339,7 @@ fn walk(root: &Path, excluded: &globset::GlobSet) -> Vec<(PathBuf, String)> {
     _ = walk
         .hidden(false)
         .git_ignore(true)
+        .add_custom_ignore_filename(".raspignore")
         .require_git(false)
         .filter_entry(|entry| {
             let name = entry.file_name().to_string_lossy();

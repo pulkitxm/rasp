@@ -68,7 +68,7 @@ export const prettierOptions: { option: string; support: string }[] = [
   {
     option: "astroCompressHTML",
     support:
-      "Astro, as prettier-plugin-astro: jsx, html (or true) or none (or false). The default follows the project: compressHTML of astro.config, else the astro version in package.json (jsx from 7, html from 3, none before)",
+      "Astro, as prettier-plugin-astro: jsx, html or none; a Prettier config may also say true for html and false for none. The default follows the project: compressHTML of astro.config, else the astro version in package.json (jsx from 7, html from 3, none before)",
   },
   {
     option: "astroAllowShorthand",
@@ -118,7 +118,7 @@ export const prettierOptions: { option: string; support: string }[] = [
   {
     option: "parser",
     support:
-      "picks the formatter for files of its own language, and in overrides for any file (json-stringify for lerna.json, scss for a .css file); mdx formats a file as MDX; a file set to lwc or glimmer, or to svelte when it is not a .svelte file, is left as written with a warning",
+      "picks the formatter for files of its own language, and in overrides for any file that one of the web engines formats (json-stringify for lerna.json, scss for a .css file); mdx formats a file as MDX; a file set to lwc or glimmer, or to svelte when it is not a .svelte file, is left as written with a warning",
   },
   { option: "plugins", support: "not supported, reported and ignored" },
 ];

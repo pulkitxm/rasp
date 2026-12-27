@@ -186,7 +186,8 @@ const S = {
       Lab numbers vary, which is why rasp keeps the median of several runs. Keep{" "}
       <code>runs</code> at 3 or more for a baseline you gate on. Changes under
       50 ms, 0.01 CLS or 1 KB never count as regressions. A run in which a page
-      could not be audited never writes a baseline.
+      could not be audited never writes a baseline, and with{" "}
+      <code>--update-baseline</code> it exits with code <code>2</code>.
     </p>
   </Alert>
 
@@ -1020,8 +1021,8 @@ const S = {
       <code>pages</code>
     </dt>
     <dd>
-      Only these pages of the folder, or these on top of the sitemap when{" "}
-      <code>sitemap</code> is set. Default: every page. <code>--page</code>{" "}
+      Only these pages of the folder. When <code>sitemap</code> is set, or for a
+      URL, these on top of the others. Default: every page. <code>--page</code>{" "}
       wins.
     </dd>
     <dt>

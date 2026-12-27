@@ -11,7 +11,8 @@ pub(crate) const VARIABLE: &str = "RASP_STRICT";
 pub(crate) const SKIPPED_FILE: &str = "RASP_SKIPPED_FILE";
 pub(crate) const REFUSED: &str = "strict mode: ";
 const NAMED: usize = 20;
-const LEAVE_OUT: &str = "to leave a file out, list it in `exclude` under [files] in rasp.toml";
+const WAY_OUT: &str =
+    "to leave a file out on purpose, add it to `exclude` under [files] in rasp.toml";
 
 pub(crate) fn requested(flag: bool, configured: bool) -> bool {
     flag || configured || environment()
@@ -79,7 +80,7 @@ pub(crate) fn conclude_after(
         if unexpected.len() > NAMED {
             writeln!(err, "  and {} more", unexpected.len() - NAMED)?;
         }
-        writeln!(err, "{LEAVE_OUT}")?;
+        writeln!(err, "{WAY_OUT}")?;
     }
     Ok(fails)
 }
@@ -108,6 +109,11 @@ pub(crate) fn name_left_out<'a>(
         let more = plural(left_out.len() - NAMED, "more file");
         writeln!(err, "warning: {more} were not checked")?;
     }
+    Ok(())
+}
+
+pub(crate) fn name_the_way_out() -> Result<()> {
+    writeln!(rasp_write::stderr().lock(), "{WAY_OUT}")?;
     Ok(())
 }
 

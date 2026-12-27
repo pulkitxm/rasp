@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/fake_formatter.rs"]
+mod fake_formatter;
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -233,10 +237,10 @@ fn check_of_piped_text_fails_when_it_was_not_checked() {
 fn check_of_piped_text_fails_when_its_formatter_never_settles() {
     let dir = project();
     let tools = tempfile::tempdir().unwrap();
-    let shfmt = tool(tools.path(), "cat; echo 'echo more'");
-    let mut run = command(dir.path(), &["fmt", "--check", "--stdin-filepath", "a.sh"]);
+    let formatter = fake_formatter::that_prints(tools.path(), "cat; echo '# more'");
+    let mut run = command(dir.path(), &["fmt", "--check", "--stdin-filepath", "a.rb"]);
     _ = run
-        .env("RASP_SHFMT", shfmt)
+        .env(fake_formatter::VARIABLE, formatter)
         .stdin(std::process::Stdio::null());
     let (code, text) = code_and_text(run);
     assert_eq!(code, Some(2), "{text}");
@@ -246,22 +250,20 @@ fn check_of_piped_text_fails_when_its_formatter_never_settles() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_file_that_its_own_formatter_leaves_out_does_not_fail_the_check() {
-    let body = "case \"$*\" in *-version*) exit 0 ;; *skipped*) cat ;; *) tr -s ' ' ;; esac";
     let dir = project();
-    let tools = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        ".editorconfig",
+        b"[skipped.sh]\nignore = true\n",
+    );
     write(dir.path(), "skipped.sh", b"echo  '\xe9'\n");
-    let mut run = command(dir.path(), &["fmt", "--check"]);
-    _ = run.env("RASP_SHFMT", tool(tools.path(), body));
-    let (code, text) = code_and_text(run);
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
     assert_eq!(code, Some(0), "{text}");
 
     write(dir.path(), "checked.sh", b"echo  '\xe9'\n");
-    let mut run = command(dir.path(), &["fmt", "--check"]);
-    _ = run.env("RASP_SHFMT", tool(tools.path(), body));
-    let (code, text) = code_and_text(run);
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
     assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("  checked.sh: "), "{text}");
     assert!(!text.contains("skipped.sh"), "{text}");
@@ -270,18 +272,20 @@ fn a_file_that_its_own_formatter_leaves_out_does_not_fail_the_check() {
 #[cfg(unix)]
 #[test]
 fn a_formatter_that_keeps_the_layout_does_not_count_as_leaving_the_file_out() {
-    let body = "case \"$*\" in *-version*) exit 0 ;; esac\n\
-        input=$(cat)\n\
+    let body = "input=$(cat)\n\
         case $input in *')))'*) exit 1 ;; esac\n\
         printf '%s\\n' \"$input\"";
     let dir = project();
     let tools = tempfile::tempdir().unwrap();
-    write(dir.path(), "latin.sh", b"echo  '\xe9'\n");
+    write(dir.path(), "latin.rb", b"a  = 1 # \xe9\n");
     let mut run = command(dir.path(), &["fmt", "--check"]);
-    _ = run.env("RASP_SHFMT", tool(tools.path(), body));
+    _ = run.env(
+        fake_formatter::VARIABLE,
+        fake_formatter::that_prints(tools.path(), body),
+    );
     let (code, text) = code_and_text(run);
     assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("  latin.sh: "), "{text}");
+    assert!(text.contains("  latin.rb: "), "{text}");
 }
 
 #[cfg(unix)]
@@ -384,46 +388,40 @@ fn check_fails_for_a_folder_and_a_file_that_cannot_be_read() {
 }
 
 #[cfg(unix)]
-fn tool(dir: &Path, body: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-    let path = dir.join("shfmt");
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
-}
-
-#[cfg(unix)]
 fn with_tool(body: &str, config: &str, args: &[&str]) -> (Option<i32>, String, String) {
     let dir = project();
     let tools = tempfile::tempdir().unwrap();
     write(dir.path(), "rasp.toml", config.as_bytes());
-    write(dir.path(), "deploy.sh", b"echo hi\n");
+    write(dir.path(), "deploy.rb", b"a = 1\n");
     let mut command = command(dir.path(), args);
-    _ = command.env("RASP_SHFMT", tool(tools.path(), body));
+    _ = command.env(
+        fake_formatter::VARIABLE,
+        fake_formatter::that_prints(tools.path(), body),
+    );
     let (code, text) = code_and_text(command);
-    let script = std::fs::read_to_string(dir.path().join("deploy.sh")).unwrap();
+    let script = std::fs::read_to_string(dir.path().join("deploy.rb")).unwrap();
     (code, text, script)
 }
 
 #[cfg(unix)]
 #[test]
 fn check_fails_for_a_file_whose_formatter_never_settles() {
-    let body = "cat; echo 'echo more'";
+    let body = "cat; echo '# more'";
     let (code, text, script) = with_tool(body, "", &["fmt", "--check"]);
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("failed deploy.sh  the file still changes after 16 runs of its formatter"),
+        text.contains("failed deploy.rb  the file still changes after 16 runs of its formatter"),
         "{text}"
     );
-    assert_eq!(script, "echo hi\n");
+    assert_eq!(script, "a = 1\n");
 
     let (code, text, script) = with_tool(body, "", &["fmt"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(
-        text.contains("deploy.sh still changes after 16 runs"),
+        text.contains("deploy.rb still changes after 16 runs"),
         "{text}"
     );
-    assert_eq!(script, "echo hi\n");
+    assert_eq!(script, "a = 1\n");
 }
 
 #[cfg(unix)]
@@ -436,10 +434,10 @@ fn a_formatter_that_spins_is_stopped_at_its_processor_time() {
     );
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("failed deploy.sh  shfmt used more than 1s of processor time"),
+        text.contains("failed deploy.rb  rubocop used more than 1s of processor time"),
         "{text}"
     );
-    assert_eq!(script, "echo hi\n");
+    assert_eq!(script, "a = 1\n");
 }
 
 #[cfg(unix)]
@@ -486,7 +484,7 @@ fn a_file_that_the_formatter_config_leaves_out_does_not_fail_the_check() {
 fn a_check_that_could_not_read_a_file_tells_how_to_leave_it_out() {
     let dir = project();
     write(dir.path(), "latin.ts", b"const a = '\xe9';\n");
-    let advice = "to leave a file out, list it in `exclude` under [files] in rasp.toml";
+    let advice = "to leave a file out on purpose, add it to `exclude` under [files] in rasp.toml";
     let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
     assert_eq!(code, Some(2), "{text}");
     assert_eq!(text.matches(advice).count(), 1, "{text}");

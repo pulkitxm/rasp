@@ -7,7 +7,11 @@ use std::sync::Mutex;
 type Files = &'static [(&'static str, &'static str)];
 
 const FORMATTERS: [(&str, &str, Files); 2] = [
-    ("SHFMT", "shfmt", &[("a.sh", "#!/bin/sh\necho   hi\n")]),
+    (
+        "RUBOCOP",
+        "rubocop with two files",
+        &[("a.rb", "puts   1\n"), ("b.rake", "task   :b\n")],
+    ),
     ("RUBOCOP", "rubocop", &[("a.rb", "puts   1\n")]),
 ];
 

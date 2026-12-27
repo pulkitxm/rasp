@@ -18,7 +18,6 @@ fn rasp(dir: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(dir)
-        .env_remove("RASP_SHFMT")
         .env_remove("RASP_SHELLCHECK")
         .env_remove("GITHUB_ACTIONS")
         .output()
@@ -220,31 +219,6 @@ fn an_ignored_script_that_shfmt_cannot_parse_stays_as_it_is() {
     assert_eq!(rasp(&root, &["fmt", "half.sh"]).status.code(), Some(2));
 }
 
-#[cfg(unix)]
-#[test]
-fn a_shfmt_that_stops_on_the_second_try_is_a_failure() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let dir = tempfile::tempdir().unwrap();
-    let shfmt = dir.path().join("shfmt");
-    for end in ["kill -SEGV $$", "echo boom >&2; exit 3", "printf '\\377'"] {
-        std::fs::write(
-            &shfmt,
-            format!("#!/bin/sh\ncase \"$*\" in *--apply-ignore*) exit 0;; esac\n{end}\n"),
-        )
-        .unwrap();
-        std::fs::set_permissions(&shfmt, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::write(dir.path().join("a.sh"), "echo   a\n").unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["fmt", "--no-cache", "a.sh"])
-            .current_dir(dir.path())
-            .env("RASP_SHFMT", &shfmt)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{end}: {output:?}");
-    }
-}
-
 type Key = (String, u64, u64, u64, u64, String);
 
 fn shellcheck_findings(shellcheck: &Path, root: &Path) -> BTreeSet<Key> {
@@ -306,6 +280,50 @@ fn rasp_findings(root: &Path) -> BTreeSet<Key> {
             )
         })
         .collect()
+}
+
+#[test]
+fn a_script_that_shellcheck_can_read_can_be_formatted() {
+    let Some(shellcheck) = official("RASP_PARITY_SHELLCHECK", "shellcheck") else {
+        return;
+    };
+    let names = ["a.sh", "a.bash", "a.ksh", "a.mksh", "a.bats"];
+    let firsts = [
+        "",
+        "#!/bin/sh\n",
+        "#!/bin/bash\n",
+        "#!/bin/dash\n",
+        "#!/bin/ksh\n",
+        "#!/usr/bin/env ksh93\n",
+        "#!/bin/busybox sh\n",
+        "#!/bin/sh\n# shellcheck shell=ksh\n",
+        "#!/bin/sh\n# shellcheck shell=bash\n",
+    ];
+    let bodies = [
+        "a=(1   2)\necho \"${a[@]}\"\n",
+        "echo   \"${ date; }\"\n",
+        "f() { local   x; x=1; echo \"$x\"; }\nf\n",
+    ];
+    let dir = project();
+    let root = dir.path();
+    let mut read = 0;
+    for (name, first) in names
+        .iter()
+        .flat_map(|name| firsts.iter().map(move |first| (name, first)))
+    {
+        for (at, body) in bodies.iter().enumerate() {
+            std::fs::write(root.join(name), format!("{first}{body}")).unwrap();
+            let findings = shellcheck_findings_in(&shellcheck, root, &[name]);
+            if !findings.is_empty() {
+                continue;
+            }
+            read += 1;
+            let output = rasp(root, &["fmt", "--no-cache", name]);
+            assert!(output.status.success(), "{name} {first} {at}: {output:?}");
+        }
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+    assert!(read > 60, "{read}");
 }
 
 fn lint_project() -> tempfile::TempDir {

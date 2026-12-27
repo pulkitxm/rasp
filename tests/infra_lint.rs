@@ -196,6 +196,45 @@ fn a_variable_for_a_tool_that_is_not_used_is_named() {
 }
 
 #[test]
+fn a_variable_for_a_formatter_that_is_built_in_is_named() {
+    let project = project(&[
+        ("a.c", "int  main(void) { return 0; }\n"),
+        ("a.rs", "fn  main() {}\n"),
+        ("a.sh", "a  b\n"),
+        ("a.swift", "let  a = 1\n"),
+        ("A.java", "class  A {}\n"),
+        ("a.kt", "val  a = 1\n"),
+    ]);
+    let run = |command: &[&str], name: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(command)
+            .env(name, "/nowhere/tool")
+            .current_dir(project.path())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    let check = &["fmt", "--check"][..];
+    for (command, name) in [
+        (check, "RASP_CLANG_FORMAT"),
+        (check, "RASP_GOOGLE_JAVA_FORMAT"),
+        (check, "RASP_GOOGLE_JAVA_FORMAT_JAR"),
+        (check, "RASP_KTLINT"),
+        (check, "RASP_RUSTFMT"),
+        (check, "RASP_SHFMT"),
+        (check, "RASP_SWIFT_FORMAT"),
+        (&["lint", "a.kt"], "RASP_KTLINT"),
+        (&["lint", "a.swift"], "RASP_SWIFTLINT"),
+    ] {
+        for _ in 0..2 {
+            let stderr = run(command, name);
+            let said = stderr.matches(&format!("{name} has no effect")).count();
+            assert_eq!(said, 1, "{name}: {stderr}");
+        }
+    }
+}
+
+#[test]
 fn plugins_of_buf_that_cannot_run_fail_the_run() {
     let config = "version: v2\nplugins:\n  - plugin: buf-plugin-mine\n";
     let files = [

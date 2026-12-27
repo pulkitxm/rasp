@@ -318,12 +318,8 @@ fn inputs(
     let mut key = Key::new(format!("{formatter:?}\n{config:?}"));
     match formatter {
         Formatter::Shfmt => {
-            key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
-            key.home(&[
-                ".config/shfmt/editorconfig",
-                "Library/Application Support/shfmt/editorconfig",
-            ]);
+            key.files(rasp_shell::user_file());
         }
         Formatter::Gofmt | Formatter::Dart => {}
         #[cfg(feature = "sql")]

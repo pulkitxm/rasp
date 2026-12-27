@@ -619,6 +619,28 @@ workspaces = ["ui", "core"]
 }
 
 #[test]
+fn a_step_that_chooses_its_files_ignores_the_affected_base() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "app.js", "export const a = 1;\n");
+    let config: Vec<String> = [
+        ("changed", r#""--changed", "HEAD""#),
+        ("since", r#""--changed=HEAD""#),
+        ("staged", r#""--staged""#),
+    ]
+    .iter()
+    .map(|(name, args)| format!("[tasks.{name}]\nstep = \"check\"\nargs = [{args}]\n"))
+    .collect();
+    write(root, "rasp.toml", &config.concat());
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "base"]);
+    for name in ["changed", "since", "staged"] {
+        let run = ok(root, &["run", name, "--affected=HEAD"]);
+        assert!(run.contains("1 passed"), "{name}: {run}");
+    }
+}
+
+#[test]
 fn an_unknown_base_is_refused_also_when_the_task_is_cached() {
     let dir = repo();
     let root = dir.path();

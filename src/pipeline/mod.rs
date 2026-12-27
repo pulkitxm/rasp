@@ -437,6 +437,10 @@ fn node_key(
     let around = step
         .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
         .transpose()?;
+    let is_lint = node.spec.run.is_none() && node.spec.step == Some(Step::Lint);
+    let compared = is_lint
+        .then(|| crate::tools::proto_breaking::states(&ring.loaded.root, &node.dir, files))
+        .transpose()?;
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
@@ -448,6 +452,7 @@ fn node_key(
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
             .chain(around.into_iter().flatten())
+            .chain(compared.into_iter().flatten())
             .collect(),
     })?))
 }

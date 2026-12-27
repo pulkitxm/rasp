@@ -108,6 +108,9 @@ pub struct JsFormatContext<'ast> {
     /// The first type of a template literal type that has no braces of its own: the parser accepts `${A B}`.
     type_outside_braces: Option<Span>,
 
+    /// The first `?` that stands for a whole type: only documentation comments have it, but the parser accepts it in `{ a: ?, b: B }`.
+    unknown_type: Option<Span>,
+
     chain_answers: ChainAnswers,
 }
 
@@ -155,6 +158,7 @@ impl<'ast> JsFormatContext<'ast> {
             tailwind_context_stack: Vec::new(),
             embedding: embedding::Embedding::default(),
             type_outside_braces: None,
+            unknown_type: None,
             chain_answers: ChainAnswers::default(),
         }
     }
@@ -164,9 +168,17 @@ impl<'ast> JsFormatContext<'ast> {
         self.type_outside_braces.get_or_insert(span);
     }
 
+    /// See the [`Self::unknown_type`] field.
+    pub(crate) fn refuse_unknown_type(&mut self, span: Span) {
+        self.unknown_type.get_or_insert(span);
+    }
+
     /// The syntax error that the parser missed. The caller must not use the output then.
     pub(crate) fn syntax_error(&self) -> Option<OxcDiagnostic> {
-        self.type_outside_braces.map(|span| OxcDiagnostic::error("Expected `}`").with_label(span))
+        let error = |message, span: Span| OxcDiagnostic::error(message).with_label(span);
+        self.type_outside_braces
+            .map(|span| error("Expected `}`", span))
+            .or_else(|| self.unknown_type.map(|span| error("Expected a type but found `?`", span)))
     }
 
     pub(crate) fn chain_answers(&self) -> &ChainAnswers {

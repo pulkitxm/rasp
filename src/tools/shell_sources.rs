@@ -598,6 +598,14 @@ fn configured_settings(folder: &Path) -> Settings {
     all
 }
 
+pub(super) fn sets_shellcheck(config: &Path) -> bool {
+    config.is_file()
+        && (!config.ends_with(EDITOR_CONFIG)
+            || std::fs::read(config).is_ok_and(|bytes| {
+                !settings_for_editors(&String::from_utf8_lossy(&bytes)).is_empty()
+            }))
+}
+
 fn settings_for_editors(text: &str) -> String {
     let settings: Vec<String> = text
         .lines()

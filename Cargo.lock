@@ -4852,6 +4852,7 @@ dependencies = [
  "rasp-ruby",
  "rasp-ruff",
  "rasp-rustfmt",
+ "rasp-shell",
  "rasp-svelte-fmt",
  "rasp-swift",
  "rasp-write",
@@ -4987,6 +4988,7 @@ dependencies = [
  "regex",
  "serde_json",
  "serde_yaml_ng",
+ "strsim",
  "unicode-ident",
  "unicode-segmentation",
  "unicode-width 0.2.3",
@@ -5389,6 +5391,15 @@ dependencies = [
  "unicode-properties",
  "unicode-segmentation",
  "unicode-width 0.1.14",
+]
+
+[[package]]
+name = "rasp-shell"
+version = "0.1.6"
+dependencies = [
+ "compact_str",
+ "regex",
+ "tempfile",
 ]
 
 [[package]]
