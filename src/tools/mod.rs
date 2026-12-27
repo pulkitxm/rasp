@@ -99,7 +99,7 @@ use self::batches::{Formatted, Results};
 use crate::config::{Config, FmtConfig, Home, Tree};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
-use crate::fmt::stable::Settled;
+use crate::fmt::stable::{Passes, Settled};
 use crate::lsp::details::Detail;
 use crate::skipped::Skipped;
 
@@ -610,6 +610,25 @@ pub(crate) fn settle(_: &Path, _: &str) -> Result<Settled> {
     Ok(Settled::Clean)
 }
 
+pub(crate) fn settle_cfamily(path: &Path, text: &str) -> Result<Settled> {
+    if docker::is_image(path, text) {
+        return Ok(Settled::LeftAlone(crate::skipped::DOCKERFILE.to_owned()));
+    }
+    let mut passes = Passes::new(text);
+    loop {
+        let before = passes.latest();
+        let output = cfamily::format(path, before).and_then(|formatted| {
+            Ok(Formatted {
+                text: not_emptied(before, formatted.text)?,
+                ..formatted
+            })
+        });
+        if let Some(settled) = passes.step_with(output)? {
+            return Ok(settled);
+        }
+    }
+}
+
 pub(crate) fn format(
     formatter: Formatter,
     path: &Path,
@@ -627,7 +646,7 @@ pub(crate) fn format(
         Formatter::Dart => dart::format(path, text),
         Formatter::Terraform => terraform::format(text),
         Formatter::Rustfmt => rustfmt::format(path, text),
-        Formatter::ClangFormat => cfamily::format(path, text),
+        Formatter::ClangFormat => cfamily::format(path, text).map(|formatted| formatted.text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(text),
         #[cfg(feature = "php")]

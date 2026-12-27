@@ -1978,6 +1978,8 @@ fn external(
     };
     let settled = if tool.is_sqruff() {
         crate::tools::settle(path, &text)
+    } else if tool == crate::tools::Formatter::ClangFormat {
+        crate::tools::settle_cfamily(path, &text)
     } else {
         stable::settle(&text, &printer.format).or_else(LeftAlone::settled)
     };

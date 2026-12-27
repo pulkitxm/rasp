@@ -10,6 +10,7 @@ use rasp_cfamily::tool::Outcome;
 
 use twox_hash::XxHash3_128;
 
+use super::batches::Formatted;
 use super::managed::{Archive, Asset, Tool};
 use super::tidy_commands::{
     DATABASE, Database, FLAGS, Flags, Folders, Given, Refusal, flags_file, system_folders,
@@ -1906,9 +1907,9 @@ pub(crate) fn is_c_family(name: &str) -> bool {
     })
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+pub(crate) fn format(path: &Path, text: &str) -> Result<Formatted> {
     let limits = crate::child::Limits::per_file(1);
-    let formatted = rasp_cfamily::safe::format(
+    let formatted = rasp_cfamily::safe::format_and_tell(
         path,
         text,
         rasp_cfamily::budget::Limits {
@@ -1918,8 +1919,14 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         },
     );
     match formatted {
-        Ok(Outcome::Formatted(output)) => Ok(output),
-        Ok(Outcome::Ignored) => Ok(text.to_owned()),
+        Ok(formatted) => Ok(Formatted {
+            text: match formatted.outcome {
+                Outcome::Formatted(output) => output,
+                Outcome::Ignored => text.to_owned(),
+            },
+            settled: formatted.comes_back,
+            passes: 1,
+        }),
         Err(Failure::Spent(spent)) => {
             const NAME: &str = "the C formatter";
             Err(Stopped::new(NAME, spent)
