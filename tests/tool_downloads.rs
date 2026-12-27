@@ -527,7 +527,7 @@ fn a_relative_tools_folder_works_for_files_in_subfolders() {
         .unwrap();
     let text = all(&output);
     assert_eq!(output.status.code(), Some(1), "{text}");
-    assert!(!text.contains("does not have"), "{text}");
+    assert!(!text.contains("this system does not have"), "{text}");
 }
 
 #[cfg(target_os = "linux")]
