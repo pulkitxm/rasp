@@ -126,9 +126,30 @@ On the state with `main` ca7944cbe, on Linux with 4 cores:
 | Names of the tests against all sides | none missing |
 | Site build | @SITE@ |
 
-Instructions against `main` ca7944cbe, `scripts/bench.py count --limit 3`, both built in the same way:
+Instructions against `main` 6d9502287, `scripts/bench.py count --limit 3`, both built in the same way:
 
-@COUNT@
+    command                     base            head   change
+    start                    2154124         2156994    +0.1%
+    check cold              37460230        37503353    +0.1%
+    check warm              18174786        18184987    +0.1%
+    fmt cold               361118738       362113194    +0.3%
+    fmt warm                33257281        33612344    +1.1%
+    fmt rust                33523432        34175744    +1.9%
+    lint cold              174834223       176576809    +1.0%
+    lint warm               58100758        57694848    -0.7%
+    spell cold             309446228       309442794    -0.0%
+    spell warm             209066059       209105216    +0.0%
+    grep                    12133402        12137891    +0.0%
+    files                   14434075        14420357    -0.1%
+    loc                     22280773        22393567    +0.5%
+    lint                   152368147       151522668    -0.6%
+    lint one                 4364626         4383435    +0.4%
+    long line              158724780       158726020    +0.0%
+    python lint cold       575550014       577480611    +0.3%
+    python lint warm        20328351        20342109    +0.1%
+    python fmt cold        707122588       707996398    +0.1%
+    python fmt warm         15561070        15577323    +0.1%
+    binary bytes           164003424       164549944    +0.3%
 
 ## Limits that stay
 
