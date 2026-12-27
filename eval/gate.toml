@@ -450,6 +450,7 @@ class = "lost finding"
 command = "check"
 rule = "json-syntax"
 count = 1
+issue = 1067
 reason = "A false finding of 0.1.6: oxfmt reads .oxfmtrc.json with comments and trailing commas, so the comma in it is no error"
 
 [[known]]
@@ -458,6 +459,7 @@ class = "lost finding"
 command = "check"
 rule = "debug-leftovers"
 count = 4
+issue = 1067
 reason = "False findings of 0.1.6: these console.log calls are only named in comments"
 
 [[known]]
@@ -466,6 +468,7 @@ class = "lost finding"
 command = "lint"
 rule = "checkstyle/CustomImportOrder"
 count = 29
+issue = 1067
 reason = "rasp has Checkstyle built in and reports one place once for each rule, with the first message. 0.1.6 printed two messages of the official tool for the same place. No place is lost"
 
 [[known]]
@@ -474,6 +477,7 @@ class = "lost finding"
 command = "lint"
 rule = "checkstyle/JavadocParagraph"
 count = 1
+issue = 1067
 reason = "rasp has Checkstyle built in and reports one place once for each rule, with the first message. 0.1.6 printed two messages of the official tool for the same place. No place is lost"
 
 [[known]]
@@ -482,4 +486,5 @@ class = "lost finding"
 command = "lint"
 rule = "checkstyle/WhitespaceAround"
 count = 18
+issue = 1067
 reason = "rasp has Checkstyle built in and reports one place once for each rule, with the first message. 0.1.6 printed two messages of the official tool for the same place. No place is lost"

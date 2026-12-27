@@ -600,6 +600,7 @@ mod tests {
         std::fs::write(root.join("a.sql"), "SELECT a FROM b;\n").unwrap();
         for (used, unknown) in [(other, 1), (own, 0)] {
             std::fs::write(&settings, own).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(40));
             let run = prepared(root);
             assert_eq!(run.misses.len(), 1);
             std::fs::write(&settings, used).unwrap();
