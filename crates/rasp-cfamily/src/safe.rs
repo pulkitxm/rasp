@@ -3,9 +3,9 @@ use crate::style::FormatStyle;
 use crate::tool::{Outcome, format_with_style, resolve};
 use crate::verify::{first_difference, touches_only_comment_space};
 use std::fmt;
-use std::panic::resume_unwind;
 use std::path::Path;
-use std::thread;
+
+mod helper;
 
 const PASSES: usize = 128;
 const DRIFTING_PASSES: usize = 16;
@@ -35,28 +35,16 @@ pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failur
 }
 
 pub fn format_and_tell(path: &Path, code: &str, limits: Limits) -> Result<Text, Failure> {
-    on_a_large_stack(limits.stack.unwrap_or(budget::STACK), || {
-        budget::start(limits);
-        let result = settle(path, code);
-        budget::spent().map_or_else(
-            || result.map_err(Failure::Refused),
-            |spent| Err(Failure::Spent(spent)),
-        )
-    })
+    helper::run(path, code, limits)
 }
 
-fn on_a_large_stack<T: Send>(
-    stack: usize,
-    work: impl FnOnce() -> Result<T, Failure> + Send,
-) -> Result<T, Failure> {
-    thread::scope(|scope| {
-        thread::Builder::new()
-            .stack_size(stack)
-            .spawn_scoped(scope, work)
-            .map_err(|error| Failure::Refused(error.to_string()))?
-            .join()
-            .unwrap_or_else(|crash| resume_unwind(crash))
-    })
+fn format_here(path: &Path, code: &str, limits: Limits) -> Result<Text, Failure> {
+    budget::start(limits);
+    let result = settle(path, code);
+    budget::spent().map_or_else(
+        || result.map_err(Failure::Refused),
+        |spent| Err(Failure::Spent(spent)),
+    )
 }
 
 fn settle(path: &Path, code: &str) -> Result<Text, String> {
@@ -134,18 +122,5 @@ fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<(String, bool
             }
             _ => {}
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::on_a_large_stack;
-
-    #[test]
-    #[should_panic(expected = "a mistake in the formatter")]
-    fn a_crash_is_not_hidden() {
-        drop(on_a_large_stack::<()>(1 << 20, || {
-            panic!("a mistake in the formatter")
-        }));
     }
 }
