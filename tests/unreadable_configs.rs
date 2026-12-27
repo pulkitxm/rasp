@@ -313,6 +313,27 @@ const CASES: &[Case] = &[
         ],
     ),
     case(
+        ".editorconfig",
+        FMT,
+        &[
+            (".editorconfig", "[*.sh]\nindent_style = space\n"),
+            ("a.sh", "if a; then\n        b\nfi\n"),
+        ],
+    ),
+    case(
+        "Makefile",
+        LINT,
+        &[("a.py", "print(1)\n"), ("Makefile", "a:\n\techo $$(b)\n")],
+    ),
+    case(
+        "variables.tf",
+        LINT,
+        &[
+            ("main.tf", "locals {\n  a = 1\n}\n"),
+            ("variables.tf", "output \"a\" {\n  value = local.a\n}\n"),
+        ],
+    ),
+    case(
         ".prettierrc",
         FMT,
         &[
