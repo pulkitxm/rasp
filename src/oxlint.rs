@@ -337,7 +337,6 @@ fn guard() {
     if details::wanted() {
         oxc_linter::see_messages_with(see);
     }
-    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
     oxc_linter::leave_files_with(|path, text| {
         depth::is_script_too_deep(path, text).then(|| {
@@ -350,6 +349,7 @@ fn guard() {
 
 fn runner(command: LintCommand) -> CliRunner {
     guard();
+    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     CliRunner::new(command, None)
 }
 

@@ -136,11 +136,11 @@ fn a_key_below_a_message_does_not_hang() {
 
 #[test]
 fn a_text_that_is_left_by_hand_is_no_clean_file() {
-    let deep = format!("const a = {}1{};\n", "[".repeat(3000), "]".repeat(3000));
+    let deep = format!("const a = {}1{};\n", "[".repeat(30_000), "]".repeat(30_000));
     let below = "const a = <p>Hello there</p>;\n";
     for (page, code, reason) in [
         (below, 1, "does not fit below the message"),
-        (deep.as_str(), 2, "nested too deeply"),
+        (deep.as_str(), 2, "nested more than"),
     ] {
         let dir = project(&[
             ("messages/en.json", "{\"a\": \"Hi\"}\n"),

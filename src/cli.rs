@@ -987,7 +987,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     spinner.finish();
     let mut err = rasp_write::stderr().lock();
     for note in &outcome.notes {
-        writeln!(err, "warning: {}", visible_but_colored(note))?;
+        writeln!(err, "warning: {}", visible_lines(note))?;
     }
     for failure in &outcome.failed {
         writeln!(err, "rasp: {}", visible_but_colored(&failure.message))?;
@@ -2791,7 +2791,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     }
     if files.is_empty() {
         for warning in tools::ruby::take_notes() {
-            crash::say_once(&format!("warning: {}", visible_but_colored(&warning)));
+            crash::say_once(&format!("warning: {}", visible_lines(&warning)));
         }
         return Ok(None);
     }
@@ -2815,7 +2815,7 @@ impl External {
         }
         let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {}", visible_but_colored(warning))?;
+            writeln!(err, "warning: {}", visible_lines(warning))?;
         }
         for (linter, failure) in &self.failures {
             let said = first_line(&format!("{failure:#}"));
@@ -3976,7 +3976,7 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
             };
             for Skipped { path, reason, .. } in files.iter().take(named) {
                 let note = fmt::left_unformatted(path, reason);
-                writeln!(err, "warning: {}", visible_but_colored(&note))?;
+                writeln!(err, "warning: {}", visible_lines(&note))?;
             }
             if files.len() > named {
                 writeln!(
@@ -4358,7 +4358,7 @@ fn format_stdin(
             .filter(|note| !is_told_by_the_project(note))
             .chain(built)
         {
-            writeln!(err, "warning: {}", visible_but_colored(&note))?;
+            writeln!(err, "warning: {}", visible_lines(&note))?;
         }
     }
     let differs = kept.is_some() || formatted != text;
