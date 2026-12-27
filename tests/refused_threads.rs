@@ -47,6 +47,8 @@ fn assert_files(root: &Path, formatted: &[&str]) {
 fn without_threads(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
         .env("RUST_MIN_STACK", LARGER_THAN_MEMORY)
         .current_dir(root)
         .output()
@@ -203,6 +205,8 @@ fn sorted(output: &Output) -> Vec<String> {
 fn with_threads(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
         .current_dir(root)
         .output()
         .unwrap()
