@@ -1864,7 +1864,7 @@ fn fix_workspace(
             crate::write::keep(&root.join(path));
         }
         for edit in edits.values() {
-            if let Some(name) = edit.names.iter().next() {
+            if let Some(name) = edit.names.first() {
                 let before = fixed.get(name).copied().unwrap_or_default();
                 super::keep_saved(&root.join(name), before + edit.problems);
             }
