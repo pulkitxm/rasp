@@ -74,6 +74,8 @@ const OXFMT_FILES: &[&str] = &[
 
 const MOST_LISTED: usize = 512;
 
+const FIRST_LETTERS: [u8; 4] = *b".bop";
+
 const BIOME_FILES: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
 pub(crate) fn is_formatter_config(path: &Path) -> bool {
@@ -819,11 +821,13 @@ fn listed(dir: &Path, names: &[&[&str]]) -> Option<Vec<OsString>> {
             return None;
         }
         let name = entry.ok()?.file_name();
-        if names
-            .iter()
-            .copied()
-            .flatten()
-            .any(|known| name.eq_ignore_ascii_case(known))
+        let first = name.as_encoded_bytes().first();
+        if first.is_some_and(|first| FIRST_LETTERS.contains(&first.to_ascii_lowercase()))
+            && names
+                .iter()
+                .copied()
+                .flatten()
+                .any(|known| name.eq_ignore_ascii_case(known))
         {
             found.push(name);
         }
@@ -833,6 +837,9 @@ fn listed(dir: &Path, names: &[&[&str]]) -> Option<Vec<OsString>> {
 
 fn present(dir: &Path, names: &[&[&str]]) -> Vec<PathBuf> {
     let listed = listed(dir, names);
+    if listed.as_ref().is_some_and(Vec::is_empty) {
+        return Vec::new();
+    }
     names
         .iter()
         .copied()
@@ -1609,13 +1616,23 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
 mod tests {
     use std::path::Path;
 
-    use super::{BIOME_FILES, MOST_LISTED, PRETTIER_FILES, present};
+    use super::{BIOME_FILES, FIRST_LETTERS, MOST_LISTED, OXFMT_FILES, PRETTIER_FILES, present};
 
     fn named(dir: &Path) -> Vec<String> {
         present(dir, &[PRETTIER_FILES, BIOME_FILES])
             .iter()
             .map(|path| crate::engine::relative(dir, path))
             .collect()
+    }
+
+    #[test]
+    fn every_settings_file_starts_with_one_of_the_first_letters() {
+        for name in [OXFMT_FILES, PRETTIER_FILES, BIOME_FILES]
+            .into_iter()
+            .flatten()
+        {
+            assert!(FIRST_LETTERS.contains(&name.as_bytes()[0]), "{name}");
+        }
     }
 
     #[test]
