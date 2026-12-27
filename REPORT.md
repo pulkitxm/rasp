@@ -21,9 +21,9 @@ In the order of the merges, each as one merge commit:
     - `.raspignore` and `rasp.toml` below or above a task with a built-in step are in its key since #1051; they are watched while it runs now (`settings_below_a_task_with_inputs_that_were_others_during_a_step_are_forgotten`).
     - `rasp deadcode --fix` took a git that could not be started for "nothing is tracked" and removed files that a tracked script may name (`nothing_is_removed_while_git_cannot_tell_what_it_tracks`).
     - `rasp hooks migrate --remove-sources` removed the helpers of a script that it could not read (`hooks_migrate_keeps_every_helper_while_one_cannot_be_read`, checks something only as a normal user).
-13. The fixes of this session, named under "Faults".
-
-Not in it, because it was not finished (only a `wip-` branch): `steady-tests`.
+13. `main` 264a1e07d (#1056). Three files conflicted: `src/deadcode/js/mod.rs`, `src/fmt/mod.rs`, `src/tools/mirror.rs`. What it reads in addition follows the rules below: the new crate `rasp-shell` waits for a free file when it reads `.editorconfig`, the search for Terraform modules and unused locals, the shell scripts in Makefiles, Markdown and `package.json`, and the older `.proto` files that `against` names read, list and walk through the common functions. New cases in `tests/unreadable_configs.rs`: `.editorconfig` for a shell script, `Makefile`, `variables.tf`. Found on the way: fault 19.
+14. `steady-tests` 1755eb7d7 (only tests, no conflict)
+15. The fixes of this session, named under "Faults".
 
 ## One rule and one place for each kind of waiting
 
@@ -79,13 +79,17 @@ Both `unread-configs` and `refused-resources` had their own answer for the same 
 
 17. **`rasp run` and `rasp plan` needed 9.5% more instructions than `main`**, shown by the lines that #1046 added to `scripts/bench.py count`. Since `cache-honest`, every file of the project was matched against the inputs of a task twice, once for the files that may choose an SQL dialect and once for the inputs, and the name of the file was taken out of its path twice more. Both happen once now; the key and the watched files are the same.
 
+18. **On the first run in a project, rasp could take the folder that it makes for its own cache for a change by somebody else**, and then kept no answer of the Python linter or of a formatter for text on stdin. No answer was wrong, but the next run did the work again. The rule of `cache-honest` is right: an answer counts only if no name came or went where a config may lie, and since file times are coarse, up to 16 ms before the start count too. It did not know rasp's own folder. rasp notes the folders that it makes for its caches (`rasp_write::create_folders`) and asks for them in the one place that judges such changes. A change by somebody else before, after or in the same moment still counts: `a_folder_that_we_made_right_before_the_look_explains_a_change`, `a_folder_that_we_made_beside_a_missing_config_is_no_doubt`.
+
+19. **A `lint` step of a pipeline did not watch the older `.proto` files that `[lint.protobuf] against = "../old"` names** (merge of #1056 with `cache-honest`). They are in the key of the task, but if they were others only while the step ran, "passed" was stored and given again for files that fail. `the_files_that_a_lint_step_compares_with_are_watched` (fails without the fix).
+
 Tests for 11 and 12: `deep_folders_are_searched_in_full_when_few_files_may_be_open`, `a_closed_folder_is_named_by_the_schema_check_and_the_audit_of_a_folder` and `translations_are_not_merged_while_one_of_their_folders_is_closed` (they fail without the fixes).
 
 ## Guarantees of the reports, and how each was checked again
 
 | Report | Guarantee | Checked with |
 |---|---|---|
-| UNREAD.md | a config without permission, with an I/O error or missing: named, exit 2, or an answer; no file is rewritten meanwhile; the wait for a free file | `tests/unreadable_configs.rs` (43 configs) as root and as a normal user, `tests/few_open_files.rs`; a sweep of 28 commands with 8 to 80 open files |
+| UNREAD.md | a config without permission, with an I/O error or missing: named, exit 2, or an answer; no file is rewritten meanwhile; the wait for a free file | `tests/unreadable_configs.rs` (48 configs) as root and as a normal user, `tests/few_open_files.rs`; a sweep of 28 commands with 8 to 80 open files |
 | UNREAD.md with CACHE.md | an answer given while a config was closed is never stored and repeated | 13 configs closed for `lint`, `fmt --check`, `spell` and `check` as a normal user, then opened and run with the same cache: 52 of 52 equal to a run with an empty cache |
 | REFUSED.md | no abort, panic, hang or silent wrong answer without threads or memory | `tests/refused_threads.rs`; sweeps with the release build over 28 commands: `ulimit -v` 112 to 352 MiB, `ulimit -u` 3 to 29 as a normal user, a stack that no thread can get, `ulimit -n` |
 | WATCH.md (both) | no work stays behind when the loop sleeps; late, merged and lost events end in what fresh runs find | `tests/watch`, the explorer and the simulator, see "Checks" |
@@ -112,7 +116,10 @@ The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resource
 - 39 tests of `crates/rasp-infra` as a normal user: their folders in `target/tmp` belonged to root from the run before. 39 of 39 once the folders belonged to that user.
 - `tests/fmt_mdx.rs::jsx_that_reads_differently_once_formatted_stays_as_written` (from main): once in a run of the whole workspace next to a build. A real fault of rasp, number 16, older than this batch. The kernel named the instruction: `pthread_detach` in glibc, on another thread than the one it was about. 960,000 answers of a small program with the same order did not show it again, so it is very rare; the new test does not depend on luck.
 - `fmt::mdx::tests::an_answer_comes_once_its_thread_has_ended` (new here) never ended in the first complete run: its second half let the thread panic. That thread stays parked inside the panic hook on purpose, and the test harness waits for the hook at its end. That half is gone; `a_file_that_crashes_the_mdx_parser_is_left_alone` checks the same case on the program. The program itself cannot wait like this: the Python side, the only other one with a hook, sets it before a file is formatted (72 runs of `check`, `fmt` and `lint` over such a file and a Python file, none hung).
-- `lint_python_recall::an_unchanged_file_is_checked_only_once` (from main): once in a complete run, then 3 of 420 times with twelve copies at a time. `cache-honest` keeps no answer of the Python linter when the names in the project folder may have changed since the linter started, and a change up to 16 ms earlier counts too, because file times are that coarse. The first run makes the folder for its cache inside this project; when the linter started within 16 ms after that, rasp took its own folder for a change by somebody else and kept nothing. No wrong answer, but the next run did the work again. rasp notes this folder as its own change now (`rasp_write::create_folders`), and somebody else's change right before still counts: `a_folder_that_we_made_right_before_the_look_explains_a_change`. @LPR@
+- `lint_python_recall::an_unchanged_file_is_checked_only_once` (from main): once in a complete run, then 3 of 420 times with twelve copies at a time. Fault 18. 0 of 420 after the fix.
+- `fmt_stable::later_passes_over_text_on_stdin_are_cached` (from main): 15 of 40 after the merge of #1056, which made its stand-in for a formatter an `rubocop`. Two causes. Fault 18 is one. The other is the test: its stand-in made its list of runs beside the project during the first run, a new name that rasp rightly does not trust. The list is there from the start now. 0 of 60 idle and 0 of 420 with twelve copies at a time after that.
+- Four tests of `tests/cache_honest/formatters.rs` and `refused_threads::a_tool_that_must_be_downloaded_is_named_when_no_thread_can_look_for_its_host`: they used `shfmt`, which #1056 replaced by code of rasp. They ask the same of `ktlint` now, which is still a program.
+- `lint_scripts_in_other_files::starts::a_pipe_in_the_place_of_the_npm_settings_holds_nothing_up` (from main): a mistake of this merge, which read an `.npmrc` without asking first whether it is a file. It asks again.
 - A run of the rounds was broken off once because a build removed the test program under it ("No such file"); its 17 complete rounds count.
 
 ## Checks
