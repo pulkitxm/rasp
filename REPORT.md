@@ -95,7 +95,33 @@ The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resource
 - `a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it` (from refused-resources): once in the busy rounds. When the daemon first looks at files that are younger than 200 ms, it names them as "maybe changed" to every caller until it looks again, and the caller checks them itself. That is right, but this test forbids the caller its threads. With files made young on purpose it failed 2 of 112 times. The test waited 2.2 s after the daemon's first look, now it waits before it: 80 of 80 on busy cores. No check was changed.
 - Known on main, not from here: `startup.rs::the_fast_commands_do_not_load_the_formatters_and_the_linters` can fail right after a build on a busy machine.
 - `a_folder_is_formatted_without_other_threads` (from refused-resources): once in the busy rounds. A real fault of rasp, number 13.
+- `tests/whole_run_memory.rs`, 9 to 15 of its 30 tests, only with a `TMPDIR` of its own that has no sticky bit: `cache-honest` keeps no answer when a folder above the project got other names during the run, unless that is the shared temporary folder. The tests clear the environment and so hid `TMPDIR` from rasp. That rule is right (with `TMPDIR` set, rasp remembers 8 of 8 runs there, without it none), so the tests pass `TMPDIR` on now. 30 of 30 tests as root and as a normal user.
+- 39 tests of `crates/rasp-infra` as a normal user: their folders in `target/tmp` belonged to root from the run before. 39 of 39 once the folders belonged to that user.
 - A run of the rounds was broken off once because a build removed the test program under it ("No such file"); its 17 complete rounds count.
+
+## Checks
+
+On the state with `main` ca7944cbe, on Linux with 4 cores:
+
+| Check | Result |
+|---|---|
+| `cargo nextest run --workspace` as CI runs it, as root | 9,172 of 9,172 |
+| the same as a normal user, on busy cores | 9,124 of 9,172, and the other 48 after the repair that the list above names; no fault of rasp |
+| new and changed tests, 30 rounds on idle cores | 30 of 30 rounds, 185 tests each |
+| the same on busy cores (8 loops on 4 cores) | 31 rounds before `main` was merged, then 30 rounds of every file whose tests or code changed since, next to the whole workspace |
+| the speed tests of the Dockerfile rules, whose helper changed | 30 idle, 30 busy |
+| `tests/refused_threads.rs` and the Python side after fault 13 | 30 idle, 30 busy |
+| `tests/whole_run_memory.rs` after its repair | @WRM@ |
+| 4,000 random scripts for the explorer of the wake-ups, 20,000 random schedules of late events | no work left behind |
+| `cargo fmt --all --check`, both clippy commands of CI, `cargo clippy --all-targets -- -D warnings` | clean |
+| `scripts/clippy-elsewhere.py` (Windows and macOS), `cargo check --all-targets --target x86_64-pc-windows-msvc` | clean |
+| `cargo nextest run --locked --no-default-features --bin rasp` | @NDF@ |
+| Names of the tests against all sides | none missing |
+| Site build | @SITE@ |
+
+Instructions against `main` ca7944cbe, `scripts/bench.py count --limit 3`, both built in the same way:
+
+@COUNT@
 
 ## Limits that stay
 
