@@ -1,4 +1,7 @@
 #[cfg(unix)]
+#[path = "support/ended.rs"]
+mod ended;
+#[cfg(unix)]
 #[path = "support/running.rs"]
 mod running;
 #[cfg(unix)]
@@ -860,14 +863,14 @@ fn what_an_imported_job_leaves_running_is_stopped() {
         "{shown}"
     );
     assert!(started.elapsed().as_secs() < 500, "{shown}");
-    assert!(!running::runs(&read(root, "server.id"), &["sleep 600"]));
+    assert!(ended::ends(&read(root, "server.id"), &["sleep 600"]));
 
     let apart = "timeout 600 sleep 600 > /dev/null 2>&1 & until pgrep -P $! > server.id; do sleep 0.1; done";
     write(root, "rasp.toml", &task(apart, "source = \"ci.yml#e2e\"\n"));
     if on_path("timeout") && on_path("pgrep") {
         drop(exits(root, &["ci"], 0));
         assert!(
-            !running::runs(&read(root, "server.id"), &["sleep 600"]),
+            ended::ends(&read(root, "server.id"), &["sleep 600"]),
             "in a group of its own"
         );
     }
@@ -884,7 +887,7 @@ fn stopping_rasp_stops_an_imported_job_and_all_it_started() {
     signals::are_heard();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let run = "sleep 60 & echo $! > server.id; sleep 60";
+    let run = "sleep 600 & echo $! > server.id; sleep 600";
     write(
         root,
         "rasp.toml",
@@ -914,7 +917,7 @@ fn stopping_rasp_stops_an_imported_job_and_all_it_started() {
         .unwrap();
     assert!(stopped.success());
     assert!(!rasp.wait().unwrap().success());
-    assert!(!running::runs(&id, &["sleep 60"]));
+    assert!(ended::ends(&id, &["sleep 600"]));
 }
 
 #[test]
