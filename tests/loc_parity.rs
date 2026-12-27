@@ -157,13 +157,9 @@ fn filters_match_tokei() {
         assert_same_json(&tokei, args, dir.path());
     }
     for name in ["NotALanguage", "Rust,NotALanguage"] {
-        let args = ["-t", name];
-        let counted = text(&run(&tokei, &args, dir.path()));
-        assert!(!counted.contains("NotALanguage"), "{counted}");
-        let refused = rasp(&args, dir.path());
-        assert_eq!(refused.status.code(), Some(2), "{name}");
-        assert!(refused.stdout.is_empty(), "{name}");
-        let told = String::from_utf8_lossy(&refused.stderr);
+        assert_same_json(&tokei, &["-t", name], dir.path());
+        let told = rasp(&["-t", name], dir.path());
+        let told = String::from_utf8_lossy(&told.stderr);
         assert!(told.contains("unknown language `NotALanguage`"), "{told}");
     }
 }
