@@ -16,6 +16,7 @@ use crate::token::Decision;
 
 const MAX_STATES: usize = 25_000_000;
 const MAX_EXACT_STATES: usize = 50_000;
+const MOST_KEPT_STATES: usize = 1024;
 const NONE: u32 = u32::MAX;
 
 const NEW_LINE: u32 = 1 << 31;
@@ -135,7 +136,9 @@ fn same_stack<'a>(left: &ParenStack<'a>, right: &ParenStack<'a>) -> bool {
             .all(|(left, right)| left.equivalent(right))
 }
 
-struct Search<'a> {
+#[derive(Default)]
+pub(super) struct Search<'a> {
+    examined: Examined,
     trace: Vec<u32>,
     nodes: Vec<StateNode<'a>>,
     free: Vec<u32>,
@@ -169,8 +172,22 @@ impl<'a> Search<'a> {
         self.queue.push(Reverse((penalty, index, slot)));
     }
 
+    fn start(&mut self) {
+        if self.trace.capacity() > MOST_KEPT_STATES {
+            *self = Self::default();
+        }
+        self.examined.exact.clear();
+        self.examined.positions.clear();
+        self.examined.ignores_stack = false;
+        self.trace.clear();
+        self.nodes.clear();
+        self.free.clear();
+        self.queue.clear();
+        self.reserved = BYTES_PER_SEARCH;
+    }
+
     fn path(&self, best: u32) -> Vec<bool> {
-        let mut path = Vec::new();
+        let mut path = Vec::with_capacity(64);
         let mut current = best;
         while current != 0
             && let Some(step) = self.trace.get(current as usize)
@@ -195,16 +212,10 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
         mut initial_state: LineState<'a>,
         dry_run: bool,
     ) -> u32 {
-        let mut search = Search {
-            trace: Vec::new(),
-            nodes: Vec::new(),
-            free: Vec::new(),
-            queue: BinaryHeap::new(),
-            reserved: BYTES_PER_SEARCH,
-        };
+        let mut search = std::mem::take(&mut self.search);
+        search.start();
         budget::reserve(BYTES_PER_SEARCH);
         search.push(self.copy_state(&initial_state), 0, 0, false);
-        let mut examined = Examined::default();
 
         let solution = loop {
             if search.trace.len() > MAX_STATES || budget::is_spent() {
@@ -223,8 +234,8 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             if count > MAX_EXACT_STATES {
                 node.state.ignore_stack_for_comparison = true;
             }
-            let ignored_stacks = examined.ignores_stack;
-            if examined.insert(&mut search.nodes, slot) {
+            let ignored_stacks = search.examined.ignores_stack;
+            if search.examined.insert(&mut search.nodes, slot) {
                 let decision = next_token.decision.get();
                 if decision != Decision::Break {
                     self.add_next_state(&mut search, penalty, index, slot, false);
@@ -232,11 +243,11 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
                 if decision != Decision::Continue {
                     self.add_next_state(&mut search, penalty, index, slot, true);
                 }
-                if !examined.ignores_stack {
+                if !search.examined.ignores_stack {
                     continue;
                 }
             }
-            if examined.ignores_stack && !ignored_stacks {
+            if search.examined.ignores_stack && !ignored_stacks {
                 for (at, node) in (0..).zip(&mut search.nodes) {
                     if node.is_examined {
                         node.is_examined = false;
@@ -262,7 +273,8 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             }
         }
         self.spare_stacks
-            .extend(search.nodes.into_iter().map(|node| node.state.stack.outer));
+            .extend(search.nodes.drain(..).map(|node| node.state.stack.outer));
+        self.search = search;
         let kept = self.spare_stacks.len().min(MAX_EXACT_STATES);
         for stack in self.spare_stacks.drain(kept..) {
             budget::release(bytes_of(&stack));

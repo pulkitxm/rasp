@@ -163,6 +163,10 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
         }
     }
 
+    pub fn expect(&self, changes: usize) {
+        self.changes.borrow_mut().reserve_exact(changes);
+    }
+
     pub fn use_crlf(&self) -> bool {
         self.use_crlf
     }

@@ -67,6 +67,8 @@ pub(super) struct CommentColumn<'a> {
     is_settled: bool,
 }
 
+const MOST_COPIED_TOKENS: usize = 256;
+
 #[derive(Clone, Copy)]
 struct Place {
     position: usize,
@@ -83,7 +85,11 @@ impl<'a> UnwrappedLineParser<'a, '_> {
     }
 
     fn take_line(&mut self) -> UnwrappedLine<'a> {
-        let tokens = mem::take(&mut self.line.tokens);
+        let tokens = if self.line.tokens.len() > MOST_COPIED_TOKENS {
+            mem::take(&mut self.line.tokens)
+        } else {
+            self.line.tokens.drain(..).collect()
+        };
         let mut line = self.line.clone();
         line.tokens = tokens;
         line
