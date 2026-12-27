@@ -12,7 +12,10 @@ const SHORT_CHAIN: usize = 3000;
 #[cfg(feature = "js")]
 const MOST_NESTED: usize = 20_000;
 #[cfg(feature = "js")]
-const _: () = assert!(LONGEST_CHAIN < MOST_NESTED);
+const _: () = assert!(
+    LONGEST_CHAIN < MOST_NESTED,
+    "a chain is refused before the levels are"
+);
 #[cfg(feature = "js")]
 const LONG_STRETCH: usize = 50_000;
 
