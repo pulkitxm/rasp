@@ -14,7 +14,7 @@ Work in progress. Base: main 6d9502287. It is train-69 as one commit, and its fi
 | docs-match         | decd2ce957b853f9bae6d1de68be020c27e42660 | 45183ce17, eight conflicts |
 | deadcode-speed     | 8bf4feebdd9823590158c297c15c71ac7773d0c9 | 64261570a, one conflict    |
 
-channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, first as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts), then its landing form train-68 at 6cda195f1 (merge 6c2b9cf0e). That merge took only what train-68 has beyond 6c1f76806 and had no conflict. train-68 took deadcode-speed in as well, so its newer state 0b0a212e4 (merge 574ad92cd) changed no file here. train-68 lands before this batch anyway.
+channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, first as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts), then its landing form `train-68` at 6cda195f1 (merge 6c2b9cf0e). That merge took only what train-68 has beyond 6c1f76806 and had no conflict. train-68 took deadcode-speed in as well, so its newer state 0b0a212e4 (merge 574ad92cd) changed no file here. train-68 lands before this batch anyway.
 
 ## Conflicts and how both sides stay in force
 
@@ -85,3 +85,69 @@ The tests about outside formatters (time, memory, a program that dies, a file th
 | binary bytes              | +1.1%                    | +1.1%                      |
 
 Only the size of the program is above 1%. It grew by 1.75 MB. The port of shfmt, the Terraform rules, `buf breaking` and the readers of scripts in other files are new code in it, so there is nothing to repair.
+
+## The other batches, merged on trial
+
+Each was merged into this branch in a scratch tree on 2026-12-27. `WORK-REPORT.md` conflicts everywhere and is left out below. A file that is not named merges by itself.
+
+### land-68 (train-68)
+
+It is part of this branch, with deadcode-speed. No conflict is left.
+
+### land-65 (wip-land-65 at c31b35771)
+
+- `crates/rasp-oxlint/src/walk.rs`, `src/engine/walk.rs`, `src/survey.rs`, `src/deadcode/js/mod.rs` (walks), `src/deadcode/js/fix.rs`, `src/tools/php.rs`: land-65 replaces the crate `ignore` by the one in rasp-grep and reads files through `rasp_write`, which names what cannot be read. Take its readers everywhere. From this side keep what is done with the files: the list of tsconfig files, `is_ignored` for workspaces, the refusal of a walk that lacks memory or files.
+- `crates/rasp-write/src/{lib,spare,workers}.rs`, `crates/rasp-ruff/src/discover.rs`, `src/child.rs`, `tests/refused_threads.rs`: land-65 starts fewer threads where memory is short. Take its side, and the exports of both.
+- `src/fmt/mod.rs`: keep `settle_once` for tools that settle by themselves and `note_replaced`, and run `external_caches` within `on_large_stacks`. `takes_longer_than_its_key` and `Caches::begin` served shfmt only and go.
+- `src/tools/mirror.rs`: `Probe` served shfmt only and goes. `read` becomes `rasp_write::read_to_string` inside `once_a_file_is_free`.
+- `src/tools/mod.rs`: `outcome.add_fixed` from this side, because the count goes into the tally of the run.
+- `src/ci/import/mod.rs`, guides for cache, i18n, init and lint, `local-ci.astro`, `performance.astro`: the sentences of docs-match from this side, those about ShellCheck fixes from land-65, and shfmt is no longer a downloaded tool.
+
+### land-70 (land-70 at a85c83a0a)
+
+- `src/tools/shell.rs`: land-70 repairs how rasp calls shfmt. That call is gone here, and with it `format_all`, `run_shfmt`, `shfmt` and the module `end_words`, which works around a fault of shfmt: it writes `<< -EOF` as `<<-EOF`. The port does not have that fault. Both tests of `tests/fmt_here_document.rs` of land-70 were run against this branch and pass, so the file stays as it is. The advice to add a first line for bash is in the built in path.
+- `src/tools/rubocop.rs`: both. The script that is written with `keep_script` holds `CORRECTIONS` and `ONLY_ASKED`.
+- `src/tools/mod.rs`: `why_no_text` from this side, which gives the reason (a NUL byte or no UTF-8), with the call `skipped::unchecked` of land-70 for that reason.
+- `src/pipeline/{mod,cache}.rs`: this side adds the state of `buf breaking` to the key of a lint task, land-70 the config files around the folder of the task. The key holds both.
+- `crates/rasp-write/src/workers.rs`: the factor `SHARE_FOR_STACKS` of land-70.
+- `src/audit/mod.rs`, `src/env/mod.rs`, `src/migrate/eslint.rs`, `src/deadcode/js/mod.rs`: the checks of both sides follow each other. Neither replaces the other.
+- `tests/{audit_fix,few_open_files,ruby_fix_keeps_programs}.rs`, guides, `pipelines.astro`, `DIVERGENCES.md`: the tests, helper modules and rows of both.
+
+### land-71 (land-71 at 4b4961e7f)
+
+- `src/tools/shell.rs`: `keeps_meaning` is the module `fixes` in land-71, which knows more codes. Take it, and keep the condition that the script is in no other language (`other::is_other_language`) and the modules `embedded` and `other`.
+- `src/tools/mod.rs`, `src/cli.rs`: land-71 adds `--diff` to `rasp lint`. This side adds the comparison with the last state. Both run. A run with `--diff` writes nothing, so `fix` is `writes_fixes(..) && !diff`.
+- `src/fmt/external_cache.rs`: `key.files(rasp_shell::user_file())` from this side. land-71 names the same files of the user by hand for shfmt.
+- `src/pipeline/{mod,cache}.rs`: `around::of` from land-71 with the state of `buf breaking` and `why_never` from this side.
+- `src/tools/{proto,rust}.rs`, `src/canonical.rs`: the functions of both. `shown_folder` stays visible for `proto_breaking`.
+- `crates/rasp-ruby/src/{cop,config/mod,config/tests}.rs`: `loses_code` of land-71 covers `loses_comment` and strings that go on in later lines. The tests of both stay.
+- `languages.astro`, `pipelines.astro`, `DIVERGENCES.md`: the plugins that land-71 builds in, and the shell and Terraform sentences of this side.
+
+### land-72 (wip-land-72 at e1e7844ef)
+
+It brings the ports of ktlint and google-java-format, and this branch the port of shfmt. After both, only RuboCop is started for formatting.
+
+- `src/fmt/mod.rs`, `src/tools/{mod,shell,shell_scripts,missing,java,kotlin,golang,proto,php,rubocop}.rs`, `src/watch/depends.rs`: no side may bring the call of an outside formatter back that the other replaced. The list of formatters that work in batches is RuboCop alone. `note_replaced` also names `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR` and `RASP_KTLINT`.
+- `src/fmt/depth.rs`, `src/engine.rs`, `src/cli.rs`, `src/child.rs`, `src/hooks/mod.rs`, `src/main.rs`, `src/python.rs`, `src/oxlint.rs`, `src/agents/{commands,mcp,mcp_server}.rs`, `crates/rasp-oxc-linter`, `crates/rasp-write/src/{names,workers}.rs`: the process of its own for each call, the limits for nesting and the report of a crash come from land-72. The checks of arguments, the reasons for refused files and the way out in strict mode come from this side.
+- `src/deadcode/js/{config,mod,parse,blocks/tests}.rs`, `src/deadcode/mod.rs`: docs-match names settings of knip that rasp does not read (`notes`), land-72 does the same (`unread`). Keep one list. The one of docs-match also stops at a value of a wrong type.
+- `crates/rasp-oxc-formatter-markdown`: math labels from this side inside `parse_lines` of land-72.
+- `Cargo.toml`, `THIRD-PARTY.md`, `_typos.toml`: the union, with the features of both for `nix` and `rustix`.
+- `tests/{child_limits,honest_formatters,missing_tools,rustfmt_parity}.rs` and the pages: tests that need an outside formatter use RuboCop. More tests use ktlint or google-java-format for that and merge without a conflict, but fail afterwards: `odd_folders`, `unprepared_system`, `tool_downloads`, `tool_failures`, `shared_format_runs`, `fmt_second_run`, `cache_honest`, `fmt_cache`, `ktlint_internal_error`, `lint_fix_counts`, `infra_lint`.
+
+### land-73 (wip-land-73 at d10aeacdd)
+
+- `src/strict.rs`: `LEAVE_OUT` of land-73 and `WAY_OUT` of this side are one sentence in two wordings. Keep one constant. The text of this side is what `tests/kept_files_checked.rs` and `tests/honest_strict.rs` expect.
+- `src/tools/mod.rs`: `why_no_text` from this side, as above.
+- `src/oxlint.rs`, `crates/rasp-oxc-linter`: both merge by themselves since the newer state.
+
+### land-74 (wip-land-74 at c4d46bea9)
+
+- `src/deadcode/{glob.rs,js/mod.rs,js/plugins.rs}`: land-74 and deadcode-speed solve the same slowness. `Folders` and `Dirs` both find the workspace of a file, `Glob::known` and the shared `Known` both keep compiled patterns. Take the way of deadcode-speed, which compiles a pattern only when it is asked, and run the loop over the workspaces in parallel as land-74 does. In that loop the patterns that are only for development (`dev_only`) and the projects of vitest must stay. Keep both tests of the owner, written for the type that remains. The line `deadcode js` of `scripts/bench.py count` shows whether the result is as fast as either.
+- `src/tools/php.rs`: `corrected` takes the folder from land-74 and joins it to the path. The conditions for a PHP version and for comments stay from this side.
+- `install.sh`: the folder of land-74 with its message, and the trap of this side, which also removes `$new`.
+- `.github/workflows/twice.yml`: both triggers, `workflow_call` and `pull_request`. `crates/rasp-shell/**` belongs into the paths.
+- `tests/honest_options.rs`, guide for init: both.
+
+### The session joined (wip-joined at c6524dd57)
+
+It holds land-65 to land-74 and conflicts in 38 files. All of them are named above. Its branch `stack-68` is train-68 and is part of this branch.
