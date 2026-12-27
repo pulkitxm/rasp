@@ -563,9 +563,10 @@ mod tests {
         let mut ready = look_up(root, Linter::Sqruff.tool(), files, results, false);
         let key = super::Key::new(String::new());
         let linter = Linter::Sqruff;
-        let namespace = key.finish(&super::name(linter), super::rejects(linter));
-        let inputs = super::Inputs::of(key, linter, namespace.unwrap(), &ready.misses);
-        ready.inputs = Some(inputs);
+        ready.inputs = key
+            .finish(&super::name(linter), super::rejects(linter))
+            .map(|namespace| super::Inputs::of(key, linter, namespace, &ready.misses));
+        assert!(ready.inputs.is_some());
         ready
     }
 
