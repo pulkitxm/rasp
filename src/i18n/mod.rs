@@ -541,9 +541,11 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 .any(|root| path.starts_with(root) || root.starts_with(path))
         })
         .collect();
+    let is_judged = args.check && !args.write;
+    let level = if is_judged { "rasp" } else { "warning" };
     for (path, reason) in &unread {
         let message = crate::skipped::unread_message(path, reason);
-        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
+        writeln!(rasp_write::stderr().lock(), "{level}: {message}")?;
     }
     let mut out = crate::style::Painted(rasp_write::stdout().lock());
     let style = Style::stdout();
@@ -622,9 +624,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         }
     }
     let is_clean = plan.findings.is_empty() && plan.skipped.is_empty();
-    Ok(if !unread.is_empty() {
+    Ok(if is_judged && !unread.is_empty() {
         ExitCode::from(2)
-    } else if args.check && !args.write && !is_clean {
+    } else if is_judged && !is_clean {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

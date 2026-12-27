@@ -1800,6 +1800,8 @@ fn a_folder_that_extract_cannot_read_is_not_called_clean() {
         let out = code(d, &["i18n", "extract", "--check"], 2);
         assert!(!out.contains("no hardcoded strings"), "{out}");
         drop(code(d, &["i18n", "extract", "--check", "src"], 0));
+        let out = code(d, &["i18n", "extract"], 0);
+        assert!(!out.contains("no hardcoded strings"), "{out}");
     }
     set(0o755);
 }
