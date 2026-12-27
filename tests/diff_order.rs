@@ -48,6 +48,22 @@ fn a_diff_names_the_files_in_the_same_order_every_time() {
     }
 }
 
+#[test]
+fn every_error_of_a_file_that_is_no_python_has_its_place() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    std::fs::write(project.path().join("a.py"), "x = 1 2 3\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--diff", "--no-cache"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    for place in ["a.py:1:7: ", "a.py:1:9: "] {
+        assert_eq!(said.matches(place).count(), 1, "{place}: {said}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_reader_that_stops_early_is_no_error() {
