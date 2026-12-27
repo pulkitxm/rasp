@@ -42,7 +42,7 @@ fn a_file_that_was_gone_while_unused_code_was_looked_for_keeps_its_finding() {
     }
 }
 
-mod steps {
+pub(crate) mod steps {
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
