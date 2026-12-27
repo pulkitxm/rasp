@@ -480,34 +480,30 @@ pub(crate) fn audit_dir(
         path.strip_prefix(site)
             .is_ok_and(|relative| !skip.is_match(relative))
     };
-    let mut files = Vec::new();
-    for entry in ignore::WalkBuilder::new(site)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(site);
+    _ = walk
         .standard_filters(false)
         .hidden(false)
-        .filter_entry(super::discover::is_served)
-        .build()
-    {
-        match entry {
-            Ok(entry) => {
-                let is_folder = entry.file_type().is_none_or(|kind| kind.is_dir());
-                let path = entry.into_path();
-                if !is_folder && is_wanted(&path) && path.is_file() {
-                    files.push(path);
-                }
-            }
-            Err(error) => {
-                let place = crate::workspaces::failed_at(&error);
-                let place = place.map_or_default(Path::to_path_buf);
-                let error = error
-                    .into_io_error()
-                    .unwrap_or_else(|| std::io::Error::other("it cannot be listed"));
-                if is_wanted(&place) && !crate::skipped::was_removed(&place, &error) {
-                    return Err(error)
-                        .with_context(|| unread(&crate::engine::relative(display_root, &place)));
-                }
-            }
+        .filter_entry(super::discover::is_served);
+    let (entries, errors) = walk.found();
+    for error in errors.into_iter().map(crate::skipped::of_our_walk) {
+        let place = crate::workspaces::failed_at(&error);
+        let place = place.map_or_default(Path::to_path_buf);
+        let error = error
+            .into_io_error()
+            .unwrap_or_else(|| std::io::Error::other("it cannot be listed"));
+        let is_refused = rasp_write::refusal(&error).is_some();
+        if is_refused || is_wanted(&place) && !crate::skipped::was_removed(&place, &error) {
+            return Err(error)
+                .with_context(|| unread(&crate::engine::relative(display_root, &place)));
         }
     }
+    let mut files: Vec<PathBuf> = entries
+        .into_iter()
+        .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
+        .map(rasp_grep::ignore::DirEntry::into_path)
+        .filter(|path| is_wanted(path) && path.is_file())
+        .collect();
     files.sort();
     let found: Vec<Vec<Diagnostic>> = files
         .par_iter()

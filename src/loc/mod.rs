@@ -220,7 +220,7 @@ impl Visitor<'_> {
             return;
         }
         let _ = self.found.inaccurate.entry(lang).or_default();
-        match rasp_write::once_a_file_is_free(|| std::fs::read(path)) {
+        match rasp_write::read(path) {
             Ok(bytes) => {
                 let text = syntax::decode(bytes);
                 let report = Report {
@@ -249,7 +249,7 @@ impl ParallelVisitor for Visitor<'_> {
     ) -> WalkState {
         match entry {
             Ok(entry) => self.visit_entry(&entry),
-            Err(error) => crate::skipped::walk_error(&reported(error)),
+            Err(error) => crate::skipped::walk_error(&crate::skipped::of_our_walk(error)),
         }
         WalkState::Continue
     }
@@ -275,34 +275,6 @@ impl<'s> ParallelVisitorBuilder<'s> for Spawner<'s> {
             found: Found::default(),
             sink: self.sink,
         })
-    }
-}
-
-fn reported(error: rasp_grep::ignore::Error) -> ignore::Error {
-    use rasp_grep::ignore::Error;
-
-    let boxed = |error: Box<Error>| Box::new(reported(*error));
-    match error {
-        Error::Partial(errors) => {
-            ignore::Error::Partial(errors.into_iter().map(reported).collect())
-        }
-        Error::WithLineNumber { line, err } => ignore::Error::WithLineNumber {
-            line,
-            err: boxed(err),
-        },
-        Error::WithPath { path, err } => ignore::Error::WithPath {
-            path,
-            err: boxed(err),
-        },
-        Error::WithDepth { depth, err } => ignore::Error::WithDepth {
-            depth,
-            err: boxed(err),
-        },
-        Error::Loop { ancestor, child } => ignore::Error::Loop { ancestor, child },
-        Error::Io(error) => ignore::Error::Io(error),
-        Error::Glob { glob, err } => ignore::Error::Glob { glob, err },
-        Error::UnrecognizedFileType(name) => ignore::Error::UnrecognizedFileType(name),
-        Error::InvalidDefinition => ignore::Error::InvalidDefinition,
     }
 }
 
@@ -491,6 +463,7 @@ fn terminal_width() -> Option<usize> {
 }
 
 pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
+    rasp_write::has_space_to_work("rasp loc", 32)?;
     let mut out = std::io::BufWriter::new(std::io::stdout());
     if args.languages {
         print::languages_table(&mut out, terminal_width(), Style::stdout())?;

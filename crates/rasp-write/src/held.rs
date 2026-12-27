@@ -5,6 +5,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use crate::free::once_a_file_is_free;
 use crate::preview;
 use crate::turns::Turn;
+use crate::unread::although_replaced;
 
 struct Held {
     names: Vec<PathBuf>,
@@ -76,15 +77,20 @@ pub fn held(path: &Path) -> Option<Vec<u8>> {
         .or_else(|| preview::text(path))
 }
 
+fn from_disk<T>(path: &Path, read: impl Fn(&Path) -> io::Result<T>) -> io::Result<T> {
+    crate::has_space_to_read(path)?;
+    although_replaced(|| once_a_file_is_free(|| read(path)))
+}
+
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    held(path).map_or_else(|| once_a_file_is_free(|| std::fs::read(path)), Ok)
+    held(path).map_or_else(|| from_disk(path, |path| std::fs::read(path)), Ok)
 }
 
 pub fn read_to_string(path: &Path) -> io::Result<String> {
     match held(path) {
         Some(contents) => String::from_utf8(contents)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
-        None => once_a_file_is_free(|| std::fs::read_to_string(path)),
+        None => from_disk(path, |path| std::fs::read_to_string(path)),
     }
 }
 

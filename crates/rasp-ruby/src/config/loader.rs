@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use super::defaults::{DEFAULTS, PLUGINS};
+use super::defaults::{DEFAULTS, plugin};
 use super::environment::Environment;
 use super::erb::{self, Scope};
 use super::gems::{GemDirs, Lockfile, parse_lockfile};
@@ -63,7 +63,7 @@ impl Context {
         given.map(ToOwned::to_owned).or_else(|| {
             parents(&self.cwd)
                 .flat_map(|dir| ["gems.rb", "Gemfile"].map(|name| join(dir, name)))
-                .find(|file| Path::new(file).is_file())
+                .find(|file| rasp_write::is_there(Path::new(file)))
         })
     }
 
@@ -427,11 +427,11 @@ impl<'a> Loader<'a> {
     }
 
     fn plugin(&self, name: &str) -> Option<Map> {
-        if let Some(known) = PLUGINS.get(name) {
+        if let Some(known) = plugin(name) {
             return known.as_map().cloned();
         }
         let file = join(&self.gem_dir(name).ok()?, "config/default.yml");
-        let text = std::fs::read_to_string(file).ok()?;
+        let text = rasp_write::own_utf8(Path::new(&file))?;
         let Value::Map(mut plugin) = yaml::parse(&text).ok()?.value else {
             return None;
         };
@@ -451,7 +451,7 @@ impl<'a> Loader<'a> {
 
     pub(super) fn read(&mut self, path: &str) -> Result<Map, ConfigError> {
         let preset = presets::text(path).map(|text| Ok(text.as_bytes().to_vec()));
-        let bytes = preset.unwrap_or_else(|| std::fs::read(path));
+        let bytes = preset.unwrap_or_else(|| rasp_write::read(Path::new(path)));
         let bytes = bytes.map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 ConfigError::NotFound(format!("Configuration file not found: {path}"))
@@ -545,7 +545,7 @@ impl<'a> Loader<'a> {
         } else {
             format!("{gemfile}.lock")
         };
-        parse_lockfile(&std::fs::read_to_string(lockfile).ok()?)
+        parse_lockfile(&rasp_write::own_utf8(Path::new(&lockfile))?)
     }
 
     fn gem_dir(&self, gem: &str) -> Result<String, ConfigError> {

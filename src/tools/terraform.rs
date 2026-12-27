@@ -78,12 +78,24 @@ fn own_config(dir: &Path) -> Option<PathBuf> {
     [".tflint.hcl", ".tflint.json"]
         .map(|name| dir.join(name))
         .into_iter()
-        .find(|path| path.is_file())
+        .find(|path| rasp_write::is_there(path))
 }
 
 fn in_hidden_dir(file: &str) -> bool {
-    file.rsplit_once('/')
-        .is_some_and(|(dir, _)| dir.split('/').any(|part| part.starts_with('.')))
+    let is_project = |dir: &&Path| {
+        let mut names = crate::config::FILE_NAMES.iter().chain(&[".git"]);
+        names.any(|name| dir.join(name).exists())
+    };
+    let path = Path::new(file);
+    let folder = path.parent().unwrap_or(path);
+    let below = if path.is_absolute() {
+        let project = folder.ancestors().find(is_project).unwrap_or(folder);
+        folder.strip_prefix(project).unwrap_or(folder)
+    } else {
+        folder
+    };
+    let mut parts = below.components();
+    parts.any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
 }
 
 fn is_downloaded(file: &str) -> bool {
@@ -130,7 +142,7 @@ fn open<'a>(
     options: &TerraformLint,
 ) -> (Project<'a>, Vec<String>, BTreeSet<String>) {
     let config = config_file(root, options)
-        .map(|path| match std::fs::read_to_string(&path) {
+        .map(|path| match rasp_write::read_to_string(&path) {
             Ok(text) => Ok((path, text)),
             Err(error) => Err(lost(
                 crate::engine::relative(root, &path),
@@ -148,7 +160,7 @@ fn open<'a>(
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .partition(|file| {
-            in_hidden_dir(file) && (is_downloaded(file) || !has_config(folder_of(file)))
+            is_downloaded(file) || (in_hidden_dir(file) && !has_config(folder_of(file)))
         });
     let folders: BTreeSet<String> = selected
         .iter()
@@ -440,8 +452,8 @@ impl Project<'_> {
         let is_code = |name: &str| [".tf", ".tf.json"].iter().any(|end| name.ends_with(end));
         let mut selected = self.selected.iter();
         selected.any(|file| folder_of(file) == folder && is_code(file))
-            || std::fs::read_dir(self.root.join(folder)).map_or(true, |entries| {
-                entries.flatten().any(|entry| {
+            || rasp_write::list(&self.root.join(folder)).map_or(true, |entries| {
+                entries.iter().any(|entry| {
                     let name = entry.file_name().to_string_lossy().into_owned();
                     is_code(&name)
                         && !name.starts_with('.')

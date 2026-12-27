@@ -495,7 +495,7 @@ impl Reader<'_> {
 }
 
 fn read(path: &Path) -> Option<Unit> {
-    let source = std::fs::read_to_string(path).ok()?;
+    let source = rasp_write::own_utf8(path)?;
     let features = Features::new(Version::LATEST, &[]);
     let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(&source);
     let scanned = scanner::scan(text, &features).ok()?;
@@ -767,12 +767,13 @@ impl Libraries {
 
     fn owners_in(&self, folder: &Path, settings: &Settings) -> Owners {
         let mut owners = Owners::new();
-        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        let entries = rasp_write::own_folder(folder).into_iter();
         let mut files: Vec<PathBuf> = entries
             .map(|entry| entry.path())
             .filter(|file| {
                 file.extension()
-                    .is_some_and(|extension| extension == "dart")
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(crate::is_dart_extension)
             })
             .collect();
         files.sort();

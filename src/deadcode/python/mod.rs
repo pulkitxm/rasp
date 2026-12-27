@@ -1032,7 +1032,7 @@ fn walked(paths: &[PathBuf], only: Option<&Path>) -> impl Iterator<Item = PathBu
     paths.iter().flat_map(move |path| {
         let start = path.clone();
         let only = only.map(Path::to_path_buf);
-        ignore::WalkBuilder::new(path)
+        rasp_grep::ignore::WalkBuilder::new(path)
             .standard_filters(false)
             .parents(true)
             .git_ignore(by_git)
@@ -1050,30 +1050,23 @@ fn walked(paths: &[PathBuf], only: Option<&Path>) -> impl Iterator<Item = PathBu
             .add_custom_ignore_filename(".raspignore")
             .build()
             .flatten()
-            .map(ignore::DirEntry::into_path)
+            .map(rasp_grep::ignore::DirEntry::into_path)
     })
 }
 
-fn or_named(
-    entry: Result<ignore::DirEntry, ignore::Error>,
-    paths: &[PathBuf],
-) -> Option<ignore::DirEntry> {
-    entry
-        .map_err(|error| {
-            let mut inner = &error;
-            while let ignore::Error::WithDepth { err, .. } = inner {
-                inner = err;
-            }
-            if let ignore::Error::WithPath { path, .. } = inner
-                && walked(paths, Some(path)).any(|walked| walked == *path)
-            {
-                crate::skipped::walk_error(&error);
-            }
-        })
-        .ok()
+fn name(error: rasp_grep::ignore::Error, paths: &[PathBuf]) {
+    let mut inner = &error;
+    while let rasp_grep::ignore::Error::WithDepth { err, .. } = inner {
+        inner = err;
+    }
+    if let rasp_grep::ignore::Error::WithPath { path, .. } = inner
+        && walked(paths, Some(path)).any(|walked| walked == *path)
+    {
+        crate::skipped::walk_error(&crate::skipped::of_our_walk(error));
+    }
 }
 
-fn holds_installed_packages(entry: &ignore::DirEntry) -> bool {
+fn holds_installed_packages(entry: &rasp_grep::ignore::DirEntry) -> bool {
     entry.file_type().is_some_and(|kind| kind.is_dir())
         && (entry.file_name() == "node_modules" || crate::engine::is_virtualenv(entry.path()))
 }
@@ -1084,14 +1077,18 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
         if path.is_file() {
             out.push(path.clone());
         } else if path.is_dir() {
-            let walker = ignore::WalkBuilder::new(path)
+            let mut walk = rasp_grep::ignore::WalkBuilder::new(path);
+            let (entries, errors) = walk
                 .standard_filters(false)
                 .filter_entry(|entry| entry.depth() == 0 || !holds_installed_packages(entry))
-                .build();
-            let mut found: Vec<PathBuf> = walker
-                .filter_map(|entry| or_named(entry, paths))
+                .found();
+            for error in errors {
+                name(error, paths);
+            }
+            let mut found: Vec<PathBuf> = entries
+                .into_iter()
                 .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
-                .map(ignore::DirEntry::into_path)
+                .map(rasp_grep::ignore::DirEntry::into_path)
                 .filter(|p| p.extension().is_some_and(|e| e == "py"))
                 .collect();
             found.sort();

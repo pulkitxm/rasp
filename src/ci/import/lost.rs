@@ -273,7 +273,7 @@ fn kind_of(run: &str) -> Kind {
 
 fn package_scripts(run: &str, folder: &Path, seen: &mut BTreeSet<String>) -> String {
     const CALLS: &[&str] = &["run", "run-script", "exec"];
-    let package = std::fs::read_to_string(folder.join("package.json")).unwrap_or_default();
+    let package = rasp_write::own_text(&folder.join("package.json")).unwrap_or_default();
     let package: serde_json::Value = serde_json::from_str(&package).unwrap_or_default();
     let mut whole = run.to_owned();
     for command in commands(run) {

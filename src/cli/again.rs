@@ -103,7 +103,7 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
     oxlint::leave_out(setup.home.config.files.vendored);
     let script = if answer.scripts {
         let args = json_for(&engine_args(&setup.extras.rest).1, "--format");
-        match oxlint::parse(&args) {
+        match oxlint::invocation(&args) {
             Ok(script) => Some(script),
             Err(rejected) => return Ok(rejected.report()),
         }

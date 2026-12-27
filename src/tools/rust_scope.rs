@@ -14,7 +14,7 @@ const TARGET_FOLDERS: &[(&str, &str)] = &[
 ];
 
 fn entries(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
-    std::fs::read_dir(dir).into_iter().flatten().flatten()
+    rasp_write::folder_if_allowed(dir).into_iter()
 }
 
 fn holds_sources(folder: &Path) -> bool {
@@ -195,24 +195,32 @@ impl Scope {
             .collect();
         let mut files = sources(package);
         files.extend(roots.iter().map(|root| root.file.clone()));
-        let may_skip = files.par_iter().any(|file| {
+        let skips = |file: &PathBuf| {
             read(file).is_some_and(|text| {
                 may_skip_modules(&text) && {
                     let modules = declared_modules(&text);
                     modules.opts_out || !modules.skipped.is_empty()
                 }
             })
-        });
+        };
+        let has_workers = rasp_write::has_workers();
+        let may_skip = if has_workers {
+            files.par_iter().any(skips)
+        } else {
+            files.iter().any(skips)
+        };
         if !may_skip {
             return;
         }
-        let mut known: BTreeMap<PathBuf, Modules> = files
-            .into_par_iter()
-            .filter_map(|file| {
-                let modules = declared_modules(&read(&file)?);
-                Some((file, modules))
-            })
-            .collect();
+        let declared = |file: PathBuf| {
+            let modules = declared_modules(&read(&file)?);
+            Some((file, modules))
+        };
+        let mut known: BTreeMap<PathBuf, Modules> = if has_workers {
+            files.into_par_iter().filter_map(declared).collect()
+        } else {
+            files.into_iter().filter_map(declared).collect()
+        };
         let mut skipped = Vec::new();
         let mut waiting: Vec<Source> = roots.iter().cloned().collect();
         let mut seen = HashSet::new();
@@ -251,7 +259,7 @@ impl Scope {
 }
 
 fn read(file: &Path) -> Option<String> {
-    crate::engine::read_text(file).ok()
+    rasp_write::own_text(file)
 }
 
 fn declared_in(file: &Path, known: &mut BTreeMap<PathBuf, Modules>) -> Option<Modules> {

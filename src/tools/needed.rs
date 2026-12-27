@@ -34,7 +34,7 @@ pub(super) fn to_lint(
             let needed = dart::in_scope(root, &files);
             let in_scope: HashSet<&PathBuf> = needed.iter().collect();
             files.retain(|file| !in_scope.contains(file));
-            leave_out(files, "left out by analysis_options.yaml");
+            leave_out(files, dart::EXCLUDED);
             needed
         }
         Linter::Ktlint => {

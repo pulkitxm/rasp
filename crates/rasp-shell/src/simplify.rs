@@ -116,7 +116,9 @@ fn command(cmd: &mut Command) {
             stmts(&mut cmd.always.stmts);
         }
         Command::Subshell(cmd) => {
-            inline_subshell(&mut cmd.stmts);
+            if !cmd.may_be_arithmetic() {
+                inline_subshell(&mut cmd.stmts);
+            }
             stmts(&mut cmd.stmts);
         }
         Command::Binary(cmd) => {
@@ -173,7 +175,7 @@ fn inline_subshell(list: &mut Vec<Stmt>) {
         let Some(Command::Subshell(sub)) = &mut inner.cmd else {
             return;
         };
-        if !inner.comments.is_empty() || !sub.last.is_empty() {
+        if sub.may_be_arithmetic() || !inner.comments.is_empty() || !sub.last.is_empty() {
             return;
         }
         let nested = std::mem::take(&mut sub.stmts);

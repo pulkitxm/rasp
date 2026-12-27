@@ -97,12 +97,13 @@ fn needles(place: &Place) -> Vec<String> {
 
 fn project_files(root: &Path, skip: &[PathBuf]) -> Vec<PathBuf> {
     let skip = skip.to_vec();
-    let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(root)
-        .filter_entry(move |entry| {
-            entry.file_name() != "node_modules" && !skip.iter().any(|folder| entry.path() == folder)
-        })
-        .build()
-        .filter_map(Result::ok)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+    _ = walk.filter_entry(move |entry| {
+        entry.file_name() != "node_modules" && !skip.iter().any(|folder| entry.path() == folder)
+    });
+    let (found, _) = walk.found();
+    let mut files: Vec<PathBuf> = found
+        .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
         .filter(|entry| {
             entry
@@ -111,7 +112,7 @@ fn project_files(root: &Path, skip: &[PathBuf]) -> Vec<PathBuf> {
                 .is_some_and(|kind| KINDS.iter().any(|known| kind.eq_ignore_ascii_case(known)))
         })
         .filter(|entry| entry.metadata().is_ok_and(|meta| meta.len() <= LARGEST))
-        .map(ignore::DirEntry::into_path)
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .collect();
     files.sort();
     files

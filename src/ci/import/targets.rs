@@ -486,12 +486,10 @@ pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> O
 }
 
 fn first_file(root: &Path, names: &[&str]) -> Result<Option<(String, String)>> {
-    let listed: BTreeSet<String> = std::fs::read_dir(root).map_or_default(|entries| {
-        entries
-            .filter_map(Result::ok)
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect()
-    });
+    let listed: BTreeSet<String> = rasp_write::own_folder(root)
+        .into_iter()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
     for name in names.iter().filter(|name| listed.contains(**name)) {
         if let Some(text) = yaml::read(root, name)? {
             return Ok(Some(((*name).to_owned(), text)));

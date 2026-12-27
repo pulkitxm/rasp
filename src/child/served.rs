@@ -123,8 +123,9 @@ impl Served {
         command: &mut Command,
         tool: &'static str,
     ) -> std::io::Result<(Self, BufReader<ChildStdout>)> {
-        if !keep_watch() {
-            return Err(std::io::Error::other("rasp could not watch its limits"));
+        if let Err(reason) = keep_watch() {
+            let reason = format!("rasp cannot watch its limits: {reason}");
+            return Err(std::io::Error::other(reason));
         }
         let profile = Profile::of(command);
         _ = command
@@ -193,14 +194,14 @@ impl Served {
     }
 }
 
-fn keep_watch() -> bool {
-    static WATCHING: OnceLock<bool> = OnceLock::new();
-    *WATCHING.get_or_init(|| {
-        thread::Builder::new()
-            .name("rasp-limits".to_owned())
-            .spawn(|| watch())
-            .is_ok()
-    })
+fn keep_watch() -> Result<(), String> {
+    static WATCHING: OnceLock<Result<(), String>> = OnceLock::new();
+    let start = || {
+        let thread = thread::Builder::new().name("rasp-limits".to_owned());
+        let started = thread.spawn(|| watch());
+        started.map(drop).map_err(|error| error.to_string())
+    };
+    WATCHING.get_or_init(start).clone()
 }
 
 fn watch() -> ! {

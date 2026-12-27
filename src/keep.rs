@@ -66,10 +66,11 @@ pub(crate) enum Keep {
     Minified,
     Mapped,
     Foreign,
+    Unsure,
 }
 
 impl Keep {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 20] = [
         Self::Encrypted,
         Self::Signed,
         Self::Listed,
@@ -89,6 +90,7 @@ impl Keep {
         Self::Minified,
         Self::Mapped,
         Self::Foreign,
+        Self::Unsure,
     ];
 
     const fn names(self) -> (&'static str, &'static str) {
@@ -126,6 +128,10 @@ impl Keep {
             Self::Foreign => (
                 "in another encoding than UTF-8",
                 "not fixed: a file in another encoding than UTF-8",
+            ),
+            Self::Unsure => (
+                "below an ignore file that cannot be read",
+                "not fixed: a file that an ignore file may list, which cannot be read",
             ),
         }
     }
@@ -202,6 +208,9 @@ fn by_itself(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
 }
 
 fn whole(scope: &Scope, path: &Path, rel: &str, text: &str) -> Option<Keep> {
+    if crate::skipped::may_be_listed(path) {
+        return Some(Keep::Unsure);
+    }
     match by_itself(scope, rel, text) {
         Some(keep) if !keep.allows_layout() => Some(keep),
         other => beside(path).or(other),
@@ -367,10 +376,9 @@ fn other_names(path: &Path) -> Vec<PathBuf> {
     if !rasp_write::is_linked(path) {
         return Vec::new();
     }
-    let beside = path.parent().and_then(|dir| std::fs::read_dir(dir).ok());
+    let beside = path.parent().map(rasp_write::own_folder);
     let beside: Vec<PathBuf> = beside
         .into_iter()
-        .flatten()
         .flatten()
         .map(|entry| entry.path())
         .collect();
@@ -953,7 +961,7 @@ const LONGEST_POINTER: u64 = 1024;
 pub(crate) fn is_pointer(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|found| found.is_file() && found.len() < LONGEST_POINTER)
-        && std::fs::read(path).is_ok_and(|bytes| bytes.starts_with(POINTER.as_bytes()))
+        && rasp_write::read(path).is_ok_and(|bytes| bytes.starts_with(POINTER.as_bytes()))
 }
 
 fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {

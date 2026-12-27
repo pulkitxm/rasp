@@ -1,0 +1,1658 @@
+@@ Sorbet/AllowIncompatibleOverride
+class A
+  sig.override(allow_incompatible: true)
+  sig { override(allow_incompatible: true).void }
+  sig(:final) { override(allow_incompatible: true).params(größe: B).returns(C) }
+  sig { override(allow_incompatible: :visibility).void }
+  sig { override(allow_incompatible: false).void }
+  # @override(allow_incompatible: true)
+  #: -> void
+  def a; end
+  # @override(allow_incompatible: :visibility)
+  def b; end
+end
+
+== offenses
+2:15 Usage of `allow_incompatible` suggests a violation of the Liskov Substitution Principle. Instead, strive to write interfaces which respect subtyping principles and remove `allow_incompatible`
+3:17 Usage of `allow_incompatible` suggests a violation of the Liskov Substitution Principle. Instead, strive to write interfaces which respect subtyping principles and remove `allow_incompatible`
+4:25 Usage of `allow_incompatible` suggests a violation of the Liskov Substitution Principle. Instead, strive to write interfaces which respect subtyping principles and remove `allow_incompatible`
+7:14 Usage of `allow_incompatible` suggests a violation of the Liskov Substitution Principle. Instead, strive to write interfaces which respect subtyping principles and remove `allow_incompatible`
+
+@@ Sorbet/BindingConstantWithoutTypeAlias
+A = T.any(B, C)
+D = T.nilable(String)
+E = T.proc.params(a: B).void
+F = ::T.class_of(G)
+H = T.type_alias(B)
+J = T.type_alias { T.any(B, C) }
+K = T.let(1, Integer)
+M, N = T.any(B, C)
+O = other.any(B, C)
+
+== offenses
+1:4 It looks like you're trying to bind a type to a constant. To do this, you must alias the type using `T.type_alias`.
+2:4 It looks like you're trying to bind a type to a constant. To do this, you must alias the type using `T.type_alias`.
+3:4 It looks like you're trying to bind a type to a constant. To do this, you must alias the type using `T.type_alias`.
+4:4 It looks like you're trying to bind a type to a constant. To do this, you must alias the type using `T.type_alias`.
+5:4 It looks like you're using the old `T.type_alias` syntax. `T.type_alias` now expects a block.Run Sorbet with the options "--autocorrect --error-white-list=5043" to automatically upgrade to the new syntax.
+== corrected
+A = T.type_alias { T.any(B, C) }
+D = T.type_alias { T.nilable(String) }
+E = T.type_alias { T.proc.params(a: B).void }
+F = T.type_alias { ::T.class_of(G) }
+H = T.type_alias { B }
+J = T.type_alias { T.any(B, C) }
+K = T.let(1, Integer)
+M, N = T.any(B, C)
+O = other.any(B, C)
+
+@@ Sorbet/BlockMethodDefinition
+yielding_method do
+  def bad(größe, b = 1, *c, d:, &e)
+    puts größe
+  end
+
+  def self.also_bad
+    1
+  end
+
+  def without_body; end
+end
+
+Class.new do
+  def good; end
+end
+
+A = Struct.new(:a) do
+  def good; end
+end
+
+module B
+  extend ActiveSupport::Concern
+
+  class_methods do
+    def good; end
+  end
+end
+
+== offenses
+2:2 Do not define methods in blocks (use `define_method` as a workaround).
+6:2 Do not define methods in blocks (use `define_method` as a workaround).
+10:2 Do not define methods in blocks (use `define_method` as a workaround).
+14:2 Do not define methods in blocks (use `define_method` as a workaround).
+== corrected
+yielding_method do
+  define_method(:bad) do |größe, b = 1, *c, d:, &e|
+    puts größe
+  end
+
+  self.define_singleton_method(:also_bad) do
+    1
+  end
+
+  define_method(:without_body) do
+  end
+end
+
+Class.new do
+  define_method(:good) do
+  end
+end
+
+A = Struct.new(:a) do
+  def good; end
+end
+
+module B
+  extend ActiveSupport::Concern
+
+  class_methods do
+    def good; end
+  end
+end
+
+@@ Sorbet/CallbackConditionalsBinding
+class Post < ApplicationRecord
+  before_create :do_it, if: -> { should_do_it? }
+  validates :name, unless: -> {
+    skip?
+    größe
+  }
+  validate :a, if: proc { b }
+  validate :a, if: -> do
+    b
+    c
+  end
+  after_save :a, if: -> { T.bind(self, Post).b? }
+  after_save :a, if: :b?
+  after_save :a, if: ->(x) { x.b? }
+end
+
+before_create :do_it, if: -> { should_do_it? }
+
+== offenses
+2:24 Callback conditionals should be bound to the right type. Use T.bind(self, Post)
+3:19 Callback conditionals should be bound to the right type. Use T.bind(self, Post)
+7:15 Callback conditionals should be bound to the right type. Use T.bind(self, Post)
+8:15 Callback conditionals should be bound to the right type. Use T.bind(self, Post)
+== corrected
+class Post < ApplicationRecord
+  before_create :do_it, if: -> {
+    T.bind(self, Post)
+    should_do_it?
+  }
+  validates :name, unless: -> {
+    T.bind(self, Post)
+    skip?
+    größe
+  }
+  validate :a, if: proc {
+    T.bind(self, Post)
+    b
+  }
+  validate :a, if: -> do
+    T.bind(self, Post)
+    b
+    c
+  end
+  after_save :a, if: -> { T.bind(self, Post).b? }
+  after_save :a, if: :b?
+  after_save :a, if: ->(x) { x.b? }
+end
+
+before_create :do_it, if: -> { should_do_it? }
+
+@@ Sorbet/CapitalizedTypeParameters
+sig { type_parameters(:x).params(a: T.type_parameter(:x)).void }
+def foo(a); end
+
+sig { type_parameters(:Größe, :value).returns(T.type_parameter(:value)) }
+def bar; end
+
+sig { type_parameters(:X).params(a: T.type_parameter(:X)).void }
+def good(a); end
+
+== offenses
+1:22 Type parameters must be capitalized.
+1:53 Type parameters must be capitalized.
+4:30 Type parameters must be capitalized.
+4:63 Type parameters must be capitalized.
+== corrected
+sig { type_parameters(:X).params(a: T.type_parameter(:X)).void }
+def foo(a); end
+
+sig { type_parameters(:Größe, :Value).returns(T.type_parameter(:Value)) }
+def bar; end
+
+sig { type_parameters(:X).params(a: T.type_parameter(:X)).void }
+def good(a); end
+
+@@ Sorbet/CheckedTrueInSignature
+sig { params(a: Integer).void.checked(true) }
+def foo(a); end
+
+sig { checked(false).void }
+def bar; end
+
+== offenses
+1:30 Using `checked(true)` in a method signature definition is not allowed. `checked(true)` is the default behavior for modules/classes with runtime checks enabled. To enable typechecking at runtime for this module, regardless of global settings, `include(WaffleCone::RuntimeChecks)` to this module and set other methods to `checked(false)`.
+
+@@ Sorbet/ConstantsFromStrings
+"Größe".constantize
+name&.safe_constantize
+Object.const_get(name)
+Object.constants
+Foo.const_set(:A, 1)
+
+== offenses
+1:8 Don't use `constantize`, it makes the code harder to understand, less editor-friendly, and impossible to analyze. Replace `constantize` with a case/when or a hash.
+2:6 Don't use `safe_constantize`, it makes the code harder to understand, less editor-friendly, and impossible to analyze. Replace `safe_constantize` with a case/when or a hash.
+3:7 Don't use `const_get`, it makes the code harder to understand, less editor-friendly, and impossible to analyze. Replace `const_get` with a case/when or a hash.
+4:7 Don't use `constants`, it makes the code harder to understand, less editor-friendly, and impossible to analyze. Replace `constants` with a case/when or a hash.
+
+@@ Sorbet/EmptyLineAfterSig
+class A
+  sig { void }
+
+  def foo; end
+
+  sig { void }
+  # größe
+  def bar; end
+
+  sig { void }
+  # rubocop:disable Style/Foo
+  def baz; end
+
+  sig { void }
+  # rubocop:disable Style/Foo
+
+  # Session: private
+  attr_reader :a
+
+  sig { void }
+  def good; end
+end
+
+== offenses
+3:0 Extra empty line or comment detected
+7:0 Extra empty line or comment detected
+15:0 Extra empty line or comment detected
+== corrected
+class A
+  sig { void }
+  def foo; end
+
+  # größe
+  sig { void }
+  def bar; end
+
+  sig { void }
+  # rubocop:disable Style/Foo
+  def baz; end
+
+  # Session: private
+  sig { void }
+  # rubocop:disable Style/Foo
+  attr_reader :a
+
+  sig { void }
+  def good; end
+end
+
+@@ Sorbet/EnforceSigilOrder
+# frozen_string_literal: true
+# encoding: utf-8
+# größe
+
+# typed: true
+class A; end
+
+== offenses
+1:0 Magic comments should be in the following order: encoding, typed, warn_indent, frozen_string_literal.
+2:0 Magic comments should be in the following order: encoding, typed, warn_indent, frozen_string_literal.
+5:0 Magic comments should be in the following order: encoding, typed, warn_indent, frozen_string_literal.
+== corrected
+# encoding: utf-8
+# typed: true
+# größe
+# frozen_string_literal: true
+class A; end
+
+@@ Sorbet/EnforceSingleSigil
+# typed: true
+# typed: false
+# frozen_string_literal: true
+#typed: strict
+class Größe; end
+
+== offenses
+2:0 Files must only contain one sigil
+== corrected
+# typed: true
+# frozen_string_literal: true
+#typed: strict
+class Größe; end
+
+@@ Sorbet/EnforceSignatures
+class B
+  extend T::Sig
+
+  def initialize(a, *b, größe: 1); end
+
+  def self.foo(a, b = 1, *c, d:, e: 2, **f, &g); end
+
+  sig { void }
+  def signed; end
+
+  private def bar(x, y); end
+
+  attr_reader :a
+  attr_writer :b
+  attr_accessor :c
+
+  #: -> void
+  sig { void }
+  def both; end
+end
+
+== offenses
+4:2 Each method is required to have a sig block signature.
+6:2 Each method is required to have a sig block signature.
+11:10 Each method is required to have a sig block signature.
+13:2 Each method is required to have a sig block signature.
+14:2 Each method is required to have a sig block signature.
+15:2 Each method is required to have a sig block signature.
+17:2 Use sig block signatures rather than RBS signature comments.
+== corrected
+class B
+  extend T::Sig
+
+  sig { params(a: T.untyped, b: T.untyped, größe: T.untyped).void }
+  def initialize(a, *b, größe: 1); end
+
+  sig { params(a: T.untyped, b: T.untyped, c: T.untyped, d: T.untyped, e: T.untyped, f: T.untyped, g: T.untyped).returns(T.untyped) }
+  def self.foo(a, b = 1, *c, d:, e: 2, **f, &g); end
+
+  sig { void }
+  def signed; end
+
+  sig { params(x: T.untyped, y: T.untyped).returns(T.untyped) }
+  private def bar(x, y); end
+
+  sig { returns(T.untyped) }
+  attr_reader :a
+  sig { params(b: T.untyped).void }
+  attr_writer :b
+  sig { params(c: T.untyped).returns(T.untyped) }
+  attr_accessor :c
+
+  sig { void }
+  def both; end
+end
+
+@@ Sorbet/FalseSigil
+# typed: ignore
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 Sorbet sigil should be at least `false` got `ignore`.
+
+@@ Sorbet/TrueSigil
+# typed: false
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 Sorbet sigil should be at least `true` got `false`.
+
+@@ Sorbet/StrictSigil
+# typed: true
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 Sorbet sigil should be at least `strict` got `true`.
+
+@@ Sorbet/StrongSigil
+# typed: strict
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 Sorbet sigil should be at least `strong` got `strict`.
+
+@@ Sorbet/IgnoreSigil
+# typed: false
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+
+@@ Sorbet/HasSigil
+# typed: wrong
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 Invalid Sorbet sigil `wrong`.
+
+@@ Sorbet/ValidSigil
+# typed: yes
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 Invalid Sorbet sigil `yes`.
+
+@@ Sorbet/HasSigil
+# typed: true
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+
+@@ Sorbet/FalseSigil
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 No Sorbet sigil found in file. Try a `typed: false` to start (you can also use `rubocop -a` to automatically add this).
+== corrected
+#!/usr/bin/env ruby
+# typed: false
+# frozen_string_literal: true
+
+class Größe; end
+
+@@ Sorbet/TrueSigil
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 No Sorbet sigil found in file. Try a `typed: true` to start (you can also use `rubocop -a` to automatically add this).
+== corrected
+#!/usr/bin/env ruby
+# typed: true
+# frozen_string_literal: true
+
+class Größe; end
+
+@@ Sorbet/StrictSigil
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 No Sorbet sigil found in file. Try a `typed: strict` to start (you can also use `rubocop -a` to automatically add this).
+== corrected
+#!/usr/bin/env ruby
+# typed: strict
+# frozen_string_literal: true
+
+class Größe; end
+
+@@ Sorbet/StrongSigil
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 No Sorbet sigil found in file. Try a `typed: strong` to start (you can also use `rubocop -a` to automatically add this).
+== corrected
+#!/usr/bin/env ruby
+# typed: strong
+# frozen_string_literal: true
+
+class Größe; end
+
+@@ Sorbet/IgnoreSigil
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 No Sorbet sigil found in file. Try a `typed: ignore` to start (you can also use `rubocop -a` to automatically add this).
+== corrected
+#!/usr/bin/env ruby
+# typed: ignore
+# frozen_string_literal: true
+
+class Größe; end
+
+@@ Sorbet/HasSigil
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+1:0 No Sorbet sigil found in file. Try a `typed: false` to start (you can also use `rubocop -a` to automatically add this).
+== corrected
+#!/usr/bin/env ruby
+# typed: false
+# frozen_string_literal: true
+
+class Größe; end
+
+@@ Sorbet/ValidSigil
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+class Größe; end
+
+== offenses
+
+@@ Sorbet/ValidSigil
+# typed:
+class A; end
+
+== offenses
+1:0 Sorbet sigil should not be empty.
+
+@@ Sorbet/ForbidComparableTEnum
+class Suit < T::Enum
+  include Comparable
+  extend Comparable
+
+  enums do
+    Größe = new
+  end
+end
+
+class Other
+  include Comparable
+end
+
+== offenses
+2:2 Do not use `T::Enum` as a comparable object because of significant performance overhead.
+
+@@ Sorbet/RedundantExtendTSig
+module A
+  extend T::Sig
+  extend ::T::Helpers
+  extend T::Generic
+
+  include T::Helpers
+end
+extend T::Sig
+
+== offenses
+2:2 Do not redundantly `extend T::Sig` when it is already included in all modules.
+8:0 Do not redundantly `extend T::Sig` when it is already included in all modules.
+== corrected
+module A
+  extend ::T::Helpers
+  extend T::Generic
+
+  include T::Helpers
+end
+
+@@ Sorbet/ForbidExtendTSigHelpersInShims
+module A
+  extend T::Sig
+  extend ::T::Helpers
+  extend T::Generic
+
+  include T::Helpers
+end
+extend T::Sig
+
+== offenses
+2:2 Extending T::Sig or T::Helpers in a shim is unnecessary
+8:0 Extending T::Sig or T::Helpers in a shim is unnecessary
+== corrected
+module A
+  extend ::T::Helpers
+  extend T::Generic
+
+  include T::Helpers
+end
+
+@@ Sorbet/ForbidTSig
+module A
+  extend T::Sig
+  extend ::T::Helpers
+  extend T::Generic
+
+  include T::Helpers
+end
+extend T::Sig
+
+== offenses
+2:2 Do not use `extend T::Sig`.
+8:0 Do not use `extend T::Sig`.
+
+@@ Sorbet/ForbidTHelpers
+module A
+  extend T::Sig
+  extend ::T::Helpers
+  extend T::Generic
+
+  include T::Helpers
+end
+extend T::Sig
+
+== offenses
+3:2 Do not use `extend T::Helpers`.
+6:2 Do not use `include T::Helpers`.
+
+@@ Sorbet/ForbidIncludeConstLiteral
+class A
+  include Größe
+  include größe
+  extend(a.b)
+  prepend A::B, c
+  include a ? B : C
+  extend T::Sig
+  include self
+end
+
+module B
+  prepend a # comment
+end
+
+foo.include bar
+
+== offenses
+3:2 `include` must only be used with constant literals as arguments
+4:2 `extend` must only be used with constant literals as arguments
+6:2 `include` must only be used with constant literals as arguments
+12:2 `prepend` must only be used with constant literals as arguments
+== corrected
+class A
+  include Größe
+  T.unsafe(self).include größe
+  T.unsafe(self).extend a.b
+  prepend A::B, c
+  T.unsafe(self).include a ? B : C
+  extend T::Sig
+  include self
+end
+
+module B
+  T.unsafe(self).prepend a # comment
+end
+
+foo.include bar
+
+@@ Sorbet/ForbidMixesInClassMethods
+module A
+  mixes_in_class_methods(Größe)
+  self.mixes_in_class_methods B
+  foo.mixes_in_class_methods(B)
+end
+
+== offenses
+2:2 Do not use `mixes_in_class_methods`, use `extend ActiveSupport::Concern` instead.
+3:2 Do not use `mixes_in_class_methods`, use `extend ActiveSupport::Concern` instead.
+
+@@ Sorbet/ForbidRBIOutsideOfAllowedPaths
+class A; end
+
+== offenses
+1:0 RBI file path should match one of: rbi/**, sorbet/rbi/**
+
+@@ Sorbet/ForbidSig
+module A
+  extend T::Sig
+
+  sig { params(größe: Integer).void }
+  def a(größe); end
+
+  sig(:final) { void }
+  def b; end
+
+  T::Sig.sig { void }
+  def c; end
+
+  T::Sig::WithoutRuntime.sig { params(größe: Integer).void }
+  def d(größe); end
+
+  ::T::Sig::WithoutRuntime.sig(:final) { void }
+  def e; end
+
+  other.sig { void }
+end
+
+module B
+  T::Sig::WithoutRuntime.sig { void }
+  def f; end
+end
+
+== offenses
+4:2 Do not use `T::Sig`.
+7:2 Do not use `T::Sig`.
+
+@@ Sorbet/ForbidSigWithRuntime
+module A
+  extend T::Sig
+
+  sig { params(größe: Integer).void }
+  def a(größe); end
+
+  sig(:final) { void }
+  def b; end
+
+  T::Sig.sig { void }
+  def c; end
+
+  T::Sig::WithoutRuntime.sig { params(größe: Integer).void }
+  def d(größe); end
+
+  ::T::Sig::WithoutRuntime.sig(:final) { void }
+  def e; end
+
+  other.sig { void }
+end
+
+module B
+  T::Sig::WithoutRuntime.sig { void }
+  def f; end
+end
+
+== offenses
+10:2 Do not use `T::Sig.sig`.
+
+@@ Sorbet/ForbidSigWithoutRuntime
+module A
+  extend T::Sig
+
+  sig { params(größe: Integer).void }
+  def a(größe); end
+
+  sig(:final) { void }
+  def b; end
+
+  T::Sig.sig { void }
+  def c; end
+
+  T::Sig::WithoutRuntime.sig { params(größe: Integer).void }
+  def d(größe); end
+
+end
+
+== offenses
+13:2 Do not use `T::Sig::WithoutRuntime.sig`.
+== corrected
+module A
+  extend T::Sig
+
+  sig { params(größe: Integer).void }
+  def a(größe); end
+
+  sig(:final) { void }
+  def b; end
+
+  T::Sig.sig { void }
+  def c; end
+
+  sig { params(größe: Integer).void }
+  def d(größe); end
+
+end
+
+@@ Sorbet/ForbidSuperclassConstLiteral
+class A < Größe; end
+class B < größe; end
+class C < Struct.new(:a)
+end
+class D < E[1]; end
+class F; end
+
+== offenses
+2:10 Superclasses must only contain constant literals
+3:10 Superclasses must only contain constant literals
+5:10 Superclasses must only contain constant literals
+
+@@ Sorbet/ForbidTLet
+a = T.let(größe, T.nilable(Größe))
+a = T.let(b, T.nilable(Größe)) # why
+foo(T.let(b, T.nilable(Größe)))
+foo(1, T.let(b, T.nilable(Größe)), c: 2)
+foo(a: T.let(b, T.nilable(Größe)))
+T.let(b, T.nilable(Größe)).c
+@a ||= ::T.let(
+  b.c, T.nilable(Größe)
+)
+def a
+  T.let([1, 2], T.nilable(Größe))
+end
+T.let(b || c, T.nilable(Größe))
+a = [T.let(b, T.nilable(Größe)), 1]
+T.other(b)
+other.let(b, T.nilable(Größe))
+
+== offenses
+1:4 Do not use `T.let`.
+2:4 Do not use `T.let`.
+3:4 Do not use `T.let`.
+4:7 Do not use `T.let`.
+5:7 Do not use `T.let`.
+6:0 Do not use `T.let`.
+11:2 Do not use `T.let`.
+13:0 Do not use `T.let`.
+14:5 Do not use `T.let`.
+
+@@ Sorbet/ForbidTCast
+a = T.cast(größe, T.any(A, T::Array[B]))
+a = T.cast(b, T.any(A, T::Array[B])) # why
+foo(T.cast(b, T.any(A, T::Array[B])))
+foo(1, T.cast(b, T.any(A, T::Array[B])), c: 2)
+foo(a: T.cast(b, T.any(A, T::Array[B])))
+T.cast(b, T.any(A, T::Array[B])).c
+@a ||= ::T.cast(
+  b.c, T.any(A, T::Array[B])
+)
+def a
+  T.cast([1, 2], T.any(A, T::Array[B]))
+end
+T.cast(b || c, T.any(A, T::Array[B]))
+a = [T.cast(b, T.any(A, T::Array[B])), 1]
+T.other(b)
+other.cast(b, T.any(A, T::Array[B]))
+
+== offenses
+1:4 Do not use `T.cast`.
+2:4 Do not use `T.cast`.
+3:4 Do not use `T.cast`.
+4:7 Do not use `T.cast`.
+5:7 Do not use `T.cast`.
+6:0 Do not use `T.cast`.
+11:2 Do not use `T.cast`.
+13:0 Do not use `T.cast`.
+14:5 Do not use `T.cast`.
+
+@@ Sorbet/ForbidTMust
+a = T.must(größe)
+a = T.must(b) # why
+foo(T.must(b))
+foo(1, T.must(b), c: 2)
+foo(a: T.must(b))
+T.must(b).c
+@a ||= ::T.must(
+  b.c
+)
+def a
+  T.must([1, 2])
+end
+T.must(b || c)
+a = [T.must(b), 1]
+T.other(b)
+other.must(b)
+
+== offenses
+1:4 Do not use `T.must`.
+2:4 Do not use `T.must`.
+3:4 Do not use `T.must`.
+4:7 Do not use `T.must`.
+5:7 Do not use `T.must`.
+6:0 Do not use `T.must`.
+11:2 Do not use `T.must`.
+13:0 Do not use `T.must`.
+14:5 Do not use `T.must`.
+
+@@ Sorbet/ForbidTUnsafe
+a = T.unsafe(größe)
+a = T.unsafe(b) # why
+foo(T.unsafe(b))
+foo(1, T.unsafe(b), c: 2)
+foo(a: T.unsafe(b))
+T.unsafe(b).c
+@a ||= ::T.unsafe(
+  b.c
+)
+def a
+  T.unsafe([1, 2])
+end
+T.unsafe(b || c)
+a = [T.unsafe(b), 1]
+T.other(b)
+other.unsafe(b)
+
+== offenses
+1:4 Do not use `T.unsafe`.
+2:4 Do not use `T.unsafe`.
+3:4 Do not use `T.unsafe`.
+4:7 Do not use `T.unsafe`.
+5:7 Do not use `T.unsafe`.
+6:0 Do not use `T.unsafe`.
+11:2 Do not use `T.unsafe`.
+13:0 Do not use `T.unsafe`.
+14:5 Do not use `T.unsafe`.
+
+@@ Sorbet/ForbidTAbsurd
+case a
+when A then 1
+else T.absurd(größe)
+end
+
+case a
+when A
+  1
+else
+  T.absurd(a)
+end
+
+foo(T.absurd(a))
+T.must(a)
+
+== offenses
+3:5 Do not use `T.absurd`.
+10:2 Do not use `T.absurd`.
+13:4 Do not use `T.absurd`.
+
+@@ Sorbet/ForbidTAnyWithNil
+T.any(Größe, NilClass)
+T.any(NilClass, A, B)
+T.any(A, ::NilClass, T.any(B, NilClass))
+T.any(NilClass)
+T.any(A, B)
+T.nilable(A)
+
+== offenses
+1:0 Use `T.nilable` instead of `T.any(..., NilClass, ...)`.
+2:0 Use `T.nilable` instead of `T.any(..., NilClass, ...)`.
+3:21 Use `T.nilable` instead of `T.any(..., NilClass, ...)`.
+== corrected
+T.nilable(Größe)
+T.nilable(T.any(A, B))
+T.any(A, ::NilClass, T.nilable(B))
+T.any(NilClass)
+T.any(A, B)
+T.nilable(A)
+
+@@ Sorbet/ForbidTAssertType
+T.assert_type!(größe, Integer)
+::T.assert_type! a, B
+T.let(a, B)
+
+== offenses
+1:0 Do not use `T.assert_type!`.
+2:0 Do not use `T.assert_type!`.
+
+@@ Sorbet/ForbidTBind
+foo do
+  T.bind(self, T.all(Größe, A::B))
+  bar
+end
+T.bind(self, T.class_of(A)).foo
+x = T.bind(self, A)
+T.bind(other, A)
+
+== offenses
+2:2 Do not use `T.bind`.
+5:0 Do not use `T.bind`.
+6:4 Do not use `T.bind`.
+7:0 Do not use `T.bind`.
+
+@@ Sorbet/ForbidTBindInAssignment
+größe = T.bind(self, A)
+@a = ::T.bind(self, A)
+a ||= T.bind(self, A)
+T.bind(self, A)
+a = T.let(self, A)
+
+== offenses
+1:8 Do not assign the result of `T.bind`; it also changes the type of its first argument.
+3:6 Do not assign the result of `T.bind`; it also changes the type of its first argument.
+== corrected
+größe = T.cast(self, A)
+@a = ::T.bind(self, A)
+a ||= T.cast(self, A)
+T.bind(self, A)
+a = T.let(self, A)
+
+@@ Sorbet/ForbidTCollectionInstantiation
+a = T::Array[Größe].new
+b = T::Hash[Symbol, T.untyped].new
+c = T::Set[A].new([1])
+d = T::Hash[A, B].new { |hash, key| hash[key] = 1 }
+foo(T::Array[Integer].new, 1)
+foo T::Hash.new
+T::Range[Integer].new(1, 2)
+a = T::Array[A]
+T::Other[A].new
+
+== offenses
+1:4 Instantiate Ruby collections directly instead of Sorbet collection types.
+2:4 Instantiate Ruby collections directly instead of Sorbet collection types.
+3:4 Instantiate Ruby collections directly instead of Sorbet collection types.
+4:4 Instantiate Ruby collections directly instead of Sorbet collection types.
+5:4 Instantiate Ruby collections directly instead of Sorbet collection types.
+6:4 Instantiate Ruby collections directly instead of Sorbet collection types.
+7:0 Instantiate Ruby collections directly instead of Sorbet collection types.
+
+@@ Sorbet/ForbidIncludeConstLiteral
+class A
+  include größe do
+    c
+  end
+  include(b) do
+    c
+  end
+end
+
+== offenses
+2:2 `include` must only be used with constant literals as arguments
+5:2 `include` must only be used with constant literals as arguments
+== corrected
+class A
+  T.unsafe(self).include größe do
+    c
+  end
+  T.unsafe(self).include b do
+    c
+  end
+end
+
+@@ Sorbet/ForbidTEnum
+class Größe < T::Enum
+end
+class A < ::T::Enum; end
+class B < Enum; end
+
+== offenses
+1:0 Using `T::Enum` is deprecated in this codebase.
+3:0 Using `T::Enum` is deprecated in this codebase.
+
+@@ Sorbet/ForbidTStruct
+class Other
+  include T::Props
+end
+
+class Größe < T::Struct
+  const :a, Integer
+  prop :b, T.nilable(String)
+  const :c, T::Array[Integer], default: [1, 2]
+  prop :d, T::Hash[Symbol, String], factory: -> { {} }
+
+  sig { void }
+  def foo; end
+end
+
+class Special < T::ImmutableStruct
+  const :a, Integer
+end
+
+== offenses
+2:2 Using `T::Props` or its variants is deprecated in this codebase.
+5:0 Using `T::Struct` or its variants is deprecated in this codebase.
+15:0 Using `T::Struct` or its variants is deprecated in this codebase.
+== corrected
+class Other
+  include T::Props
+end
+
+class Größe
+  extend T::Sig
+
+  sig { returns(Integer) }
+  attr_reader :a
+
+  sig { returns(T.nilable(String)) }
+  attr_accessor :b
+
+  sig { returns(T::Array[Integer]) }
+  attr_reader :c
+
+  sig { returns(T::Hash[Symbol, String]) }
+  attr_accessor :d
+
+  sig { params(a: Integer, b: T.nilable(String), c: T::Array[Integer], d: T::Hash[Symbol, String]).void }
+  def initialize(a:, b: nil, c: [1, 2], d: -> { {} })
+    @a = a
+    @b = b
+    @c = c
+    @d = d.call
+  end
+
+  sig { void }
+  def foo; end
+end
+
+class Special
+  extend T::Sig
+
+  sig { returns(Integer) }
+  attr_reader :a
+
+  sig { params(a: Integer).void }
+  def initialize(a:)
+    @a = a
+  end
+end
+
+@@ Sorbet/ForbidTTypeAlias
+class A
+  FooBar = T.type_alias { T.any(Größe, String) }
+  HTTPServer = T.type_alias do
+    T::Hash[Symbol, T.proc.params(a: Integer).returns(T::Boolean)]
+  end
+  Shape = T.type_alias { { a: Integer, "b" => [String, NilClass] } }
+  Commented = T.type_alias do
+    # why
+    Integer
+  end
+  Other = T.let(1, Integer)
+end
+
+== offenses
+2:11 Do not use `T.type_alias`.
+3:15 Do not use `T.type_alias`.
+6:10 Do not use `T.type_alias`.
+7:14 Do not use `T.type_alias`.
+
+@@ Sorbet/ForbidTUntyped
+sig { params(größe: T.untyped).returns(T::Array[::T.untyped]) }
+def a(größe); end
+other.untyped
+
+== offenses
+1:20 Do not use `T.untyped`.
+
+@@ Sorbet/ForbidTypeAliasedShapes
+A = T.type_alias { { größe: Integer } }
+B = T.type_alias { T.nilable({ a: Integer }) }
+C = T.type_alias { T::Hash[Symbol, Integer] }
+
+== offenses
+1:4 Type aliases shouldn't contain shapes because of significant performance overhead
+2:4 Type aliases shouldn't contain shapes because of significant performance overhead
+
+@@ Sorbet/ForbidUntypedStructProps
+class A < T::Struct
+  const :größe, T.untyped
+  prop :b, T.nilable(T.untyped)
+  const :c, T::Array[T.untyped]
+  const :d, Integer
+end
+
+class B
+  const :a, T.untyped
+end
+
+== offenses
+2:16 Struct props cannot be T.untyped
+3:11 Struct props cannot be T.untyped
+
+@@ Sorbet/ImplicitConversionMethod
+class Größe
+  def to_ary; end
+  def to_str; end
+  def self.to_hash = {}
+  def to_int(base); end
+  alias to_str to_s
+  alias_method :to_hash, :to_h
+  def to_s; end
+end
+
+== offenses
+2:2 Avoid implicit conversion methods, as Sorbet does not support them. Explicity convert to the desired type instead.
+3:2 Avoid implicit conversion methods, as Sorbet does not support them. Explicity convert to the desired type instead.
+4:2 Avoid implicit conversion methods, as Sorbet does not support them. Explicity convert to the desired type instead.
+6:8 Avoid implicit conversion methods, as Sorbet does not support them. Explicity convert to the desired type instead.
+7:15 Avoid implicit conversion methods, as Sorbet does not support them. Explicity convert to the desired type instead.
+
+@@ Sorbet/KeywordArgumentOrdering
+sig { params(a: Integer, größe: Integer).void }
+def foo(größe: 1, a:); end
+
+sig { void }
+def bar(a, b:, c: 1, **d, &e); end
+
+def unsigned(a: 1, b:); end
+
+== offenses
+2:8 Optional keyword arguments must be at the end of the parameter list.
+
+@@ Sorbet/MultipleTEnumValues
+class Größe < T::Enum
+  enums do
+    A = new
+  end
+end
+
+class Empty < T::Enum
+  enums do
+  end
+end
+
+class Good < T::Enum
+  enums do
+    A = new
+    B = new
+  end
+end
+
+== offenses
+1:0 `T::Enum` should have at least two values.
+7:0 `T::Enum` should have at least two values.
+
+@@ Sorbet/RedundantTLet
+class A
+  sig { params(größe: T.nilable( Integer ), b: String, c: Symbol).void }
+  def initialize(größe, b, *c)
+    @größe = T.let(größe, T.nilable(Integer))
+    @b = T.let(b, T.nilable(String))
+    @c = T.let(c, T::Array[Symbol])
+    @d = T.let(größe + 1, Integer)
+  end
+
+  LOGGER = T.let(Logger.new("größe"), Logger)
+  OTHER = T.let(Logger.new, T.nilable(Logger))
+  FROZEN = T.let(A::B.new(1), A::B)
+end
+
+== offenses
+4:13 Unnecessary T.let. The instance variable type is inferred from the signature.
+6:9 Unnecessary T.let. The instance variable type is inferred from the signature.
+== corrected
+class A
+  sig { params(größe: T.nilable( Integer ), b: String, c: Symbol).void }
+  def initialize(größe, b, *c)
+    @größe = größe
+    @b = T.let(b, T.nilable(String))
+    @c = c
+    @d = T.let(größe + 1, Integer)
+  end
+
+  LOGGER = T.let(Logger.new("größe"), Logger)
+  OTHER = T.let(Logger.new, T.nilable(Logger))
+  FROZEN = T.let(A::B.new(1), A::B)
+end
+
+@@ Sorbet/RedundantTLetForLiteral
+A = T.let(1, Integer)
+B = T.let("größe", String)
+C = T.let(:a, Symbol) # why
+D = T.let([1, 2].freeze, T::Array[Integer])
+E = T.let(/a/, ::Regexp)
+F = 1 #: Integer
+G = "größe" #: String
+H = T.let(1, T.nilable(Integer))
+I = T.let(foo, Integer)
+J = 1 #: Integer?
+
+== offenses
+1:4 Redundant `T.let` for Integer literal. Sorbet can infer this type automatically.
+2:4 Redundant `T.let` for String literal. Sorbet can infer this type automatically.
+3:4 Redundant `T.let` for Symbol literal. Sorbet can infer this type automatically.
+6:6 Redundant RBS annotation for Integer literal. Sorbet can infer this type automatically.
+7:12 Redundant RBS annotation for String literal. Sorbet can infer this type automatically.
+== corrected
+A = 1
+B = "größe"
+C = :a # why
+D = T.let([1, 2].freeze, T::Array[Integer])
+E = T.let(/a/, ::Regexp)
+F = 1
+G = "größe"
+H = T.let(1, T.nilable(Integer))
+I = T.let(foo, Integer)
+J = 1 #: Integer?
+
+@@ Sorbet/Refinement
+module Größe
+  using A
+  refine(String) do
+    def a; end
+  end
+end
+refining.using B
+
+== offenses
+2:2 Do not use Ruby Refinements library as it is not supported by Sorbet.
+
+@@ Sorbet/RuntimeOnFailureDependsOnChecked
+sig { params(größe: Integer).void.on_failure(:raise) }
+def a(größe); end
+sig { void.checked(:tests).on_failure(:raise) }
+def b; end
+
+== offenses
+1:0 To use .on_failure you must additionally call .checked(:tests) or .checked(:always), otherwise, the .on_failure has no effect.
+
+@@ Sorbet/SelectByIsA
+größen.select { |größe| größe.is_a?(Integer) }
+a.filter { |x| x.kind_of?(A::B) }.map(&:c)
+a.select { _1.is_a?(B) }
+a&.select { |x| x.is_a?(B) }
+a.select do |x|
+  x.is_a?(B)
+end
+a.select { |x| x.is_a?(B) && c }
+a.reject { |x| x.is_a?(B) }
+a.select { |x| y.is_a?(B) }
+
+== offenses
+1:0 Use `grep` instead of `select` when using it only for type narrowing.
+3:0 Use `grep` instead of `select` when using it only for type narrowing.
+4:0 Use `grep` instead of `select` when using it only for type narrowing.
+5:0 Use `grep` instead of `select` when using it only for type narrowing.
+== corrected
+größen.grep(Integer)
+a.filter { |x| x.kind_of?(A::B) }.map(&:c)
+a.grep(B)
+a&.grep(B)
+a.grep(B)
+a.select { |x| x.is_a?(B) && c }
+a.reject { |x| x.is_a?(B) }
+a.select { |x| y.is_a?(B) }
+
+@@ Sorbet/SetterReturnType
+class Größe
+  sig { params(a: String).returns(String) }
+  def a=(a); end
+
+  sig { params(a: String).void }
+  def b=(a); end
+
+  #: (String größe) -> Array[String]
+  def c=(größe); end
+
+  #: (
+  #|   String a
+  #| ) -> String?
+  private def d=(a); end
+
+  #: (String) -> void
+  def e=(a); end
+
+  #: (String) -> (String | Integer)
+  def f=(a); end
+
+  sig { params(a: A).returns(T::Boolean) }
+  def ==(a); end
+
+  sig { params(a: Integer, b: String).returns(String).checked(:never) }
+  def []=(a, b); end
+end
+
+== offenses
+2:26 Setter methods must declare a `void` return type.
+8:23 Setter methods must declare a `void` return type.
+13:10 Setter methods must declare a `void` return type.
+19:18 Setter methods must declare a `void` return type.
+25:38 Setter methods must declare a `void` return type.
+== corrected
+class Größe
+  sig { params(a: String).void }
+  def a=(a); end
+
+  sig { params(a: String).void }
+  def b=(a); end
+
+  #: (String größe) -> void
+  def c=(größe); end
+
+  #: (
+  #|   String a
+  #| ) -> void
+  private def d=(a); end
+
+  #: (String) -> void
+  def e=(a); end
+
+  #: (String) -> (void)
+  def f=(a); end
+
+  sig { params(a: A).returns(T::Boolean) }
+  def ==(a); end
+
+  sig { params(a: Integer, b: String).void.checked(:never) }
+  def []=(a, b); end
+end
+
+@@ Sorbet/SignatureBuildOrder
+sig { params(größe: Integer).override.void }
+def a(größe); end
+sig(:final) { returns(A).abstract }
+def b; end
+sig { override.params(a: Integer).returns(A).checked(:tests) }
+def c(a); end
+sig { params(a: A).type_parameters(:U).void }
+def d(a); end
+
+== offenses
+1:6 Sig builders must be invoked in the following order: override, params, void.
+3:14 Sig builders must be invoked in the following order: abstract, returns.
+7:6 Sig builders must be invoked in the following order: type_parameters, params, void.
+== corrected
+sig { override.params(größe: Integer).void }
+def a(größe); end
+sig(:final) { abstract.returns(A) }
+def b; end
+sig { override.params(a: Integer).returns(A).checked(:tests) }
+def c(a); end
+sig { type_parameters(:U).params(a: A).void }
+def d(a); end
+
+@@ Sorbet/SingleLineRbiClassModuleDefinitions
+class Größe
+end
+module B; end
+class C < D
+
+end
+class E
+  def a; end
+end
+
+== offenses
+1:0 Empty class/module definitions in RBI files should be on a single line.
+4:0 Empty class/module definitions in RBI files should be on a single line.
+== corrected
+class Größe; end
+module B; end
+class C < D; end
+class E
+  def a; end
+end
+
+@@ Sorbet/StructPropName
+class A < T::Struct
+  const :fooBar, Integer
+  prop :Größe, String
+  const :foo_bar, Integer
+  const :id, Integer, default: 1
+end
+class B
+  const :fooBar, Integer
+end
+
+== offenses
+2:8 Use snake_case for T::Struct property names.
+3:7 Use snake_case for T::Struct property names.
+
+@@ Sorbet/TypeAliasName
+Foo_Bar = T.type_alias { Größe }
+FOO = T.type_alias { A }
+FooBar = T.type_alias { A }
+FOO_BAR = 1
+
+== offenses
+1:0 Type alias constant name should be in CamelCase
+
+@@ Sorbet/VoidCheckedTests
+class A
+  sig { params(größe: Integer).void.checked(:tests) }
+  def foo(größe); end
+
+  sig { void.checked(:tests) }
+  def initialize; end
+
+  sig { void.checked(:never) }
+  def bar; end
+end
+
+== offenses
+2:31 Returning `.void` from a sig marked `.checked(:tests)` means that the method will return a different value in non-test environments (possibly with different truthiness). Either use `.returns(T.anything).checked(:tests)` to keep checking in tests, or `.void.checked(:never)` to leave it untouched.
+== corrected
+class A
+  sig { params(größe: Integer).returns(T.anything).checked(:tests) }
+  def foo(größe); end
+
+  sig { void.checked(:tests) }
+  def initialize; end
+
+  sig { void.checked(:never) }
+  def bar; end
+end
+
+@@ Sorbet/ValidGemVersionAnnotations
+# @version = 1.0
+# @version >= 1.0, < 2.0
+# @version größe
+# @version 1.0
+# @version
+class Größe; end
+
+== offenses
+3:0 Invalid gem version(s) detected: größe
+4:0 Invalid gem version(s) detected: 1.0
+5:0 Invalid gem version(s) detected: empty version
+
+@@ Sorbet/ForbidTLet
+a = T.let(größe, B)
+foo(T.let(a, B), 1)
+
+== offenses
+1:4 Do not use `T.let`.
+2:4 Do not use `T.let`.
+
+@@ Sorbet/RedundantExtendTSig
+class Größe
+  extend T::Sig
+
+  foo
+end
+
+== offenses
+2:2 Do not redundantly `extend T::Sig` when it is already included in all modules.
+== corrected
+class Größe
+
+  foo
+end
+
+@@ Sorbet/EmptyLineAfterSig
+sig { void }
+
+# größe
+def a; end
+
+== offenses
+2:0 Extra empty line or comment detected
+== corrected
+# größe
+sig { void }
+def a; end
+
+@@ Sorbet/ForbidTStruct
+class Größe < T::Struct
+  const :a, Integer
+end
+
+== offenses
+1:0 Using `T::Struct` or its variants is deprecated in this codebase.
+== corrected
+class Größe
+  extend T::Sig
+
+  sig { returns(Integer) }
+  attr_reader :a
+
+  sig { params(a: Integer).void }
+  def initialize(a:)
+    @a = a
+  end
+end
+
+@@ Sorbet/TrueSigil
+# frozen_string_literal: true
+foo
+
+== offenses
+1:0 No Sorbet sigil found in file. Try a `typed: true` to start (you can also use `rubocop -a` to automatically add this).
+== corrected
+# typed: true
+# frozen_string_literal: true
+foo
+
+@@ Sorbet/SetterReturnType
+#: (A) -> B
+def a=(größe); end
+
+== offenses
+1:10 Setter methods must declare a `void` return type.
+== corrected
+#: (A) -> void
+def a=(größe); end
+
+@@ Style/MutableConstant
+A = T.let([1, 2], T::Array[Integer])
+B = T.let({ größe: 1 }.freeze, T::Hash[Symbol, Integer])
+C = ::T.let("a", String)
+D = T.cast([1], T::Array[Integer])
+E = T.let(%w[a b], T::Array[String])
+F = [1]
+
+== offenses
+1:10 Freeze mutable objects assigned to constants.
+5:10 Freeze mutable objects assigned to constants.
+6:4 Freeze mutable objects assigned to constants.
+== corrected
+A = T.let([1, 2].freeze, T::Array[Integer])
+B = T.let({ größe: 1 }.freeze, T::Hash[Symbol, Integer])
+C = ::T.let("a", String)
+D = T.cast([1], T::Array[Integer])
+E = T.let(%w[a b].freeze, T::Array[String])
+F = [1].freeze
+
+@@ Lint/Void
+def foo(größe)
+  case größe
+  when 1 then 2
+  else T.absurd(größe)
+  end
+  größe #: as Integer
+  größe #: absurd
+  größe
+  T.absurd(größe)
+  1
+end
+
+== offenses
+3:14 Literal `2` used in void context.
+6:2 Variable `größe` used in void context.
+8:2 Variable `größe` used in void context.
+== corrected
+def foo(größe)
+  case größe
+  when 1 then 2
+  else T.absurd(größe)
+  end #: as Integer
+  größe #: absurd
+  T.absurd(größe)
+  1
+end
+
+@@ Layout/LeadingCommentSpace
+#: (Integer) -> void
+def foo(größe); end
+#| bar
+#größe
+
+== offenses
+4:0 Missing space after `#`.
+== corrected
+#: (Integer) -> void
+def foo(größe); end
+#| bar
+# größe
+
+@@ Sorbet/ForbidIncludeConstLiteral
+class A
+  include größe do
+    c
+  end
+  include(b) do
+    c
+  end
+end
+
+== offenses
+2:2 `include` must only be used with constant literals as arguments
+5:2 `include` must only be used with constant literals as arguments
+== corrected
+class A
+  T.unsafe(self).include größe do
+    c
+  end
+  T.unsafe(self).include b do
+    c
+  end
+end
+
+@@ Sorbet/ForbidTEnum
+class Größe < T::Enum; end
+
+== offenses
+1:0 Using `T::Enum` is deprecated in this codebase.

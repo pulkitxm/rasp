@@ -541,7 +541,7 @@ fn searched_by_options(options: &str) -> Vec<String> {
 
 fn settings_in(folder: &Path) -> Vec<Settings> {
     let is_there = |name: &str| folder.join(name).symlink_metadata().is_ok();
-    let read = |name: &str| std::fs::read(folder.join(name));
+    let read = |name: &str| rasp_write::own_file(&folder.join(name));
     let own = CONFIGS
         .into_iter()
         .filter(|name| *name != EDITOR_CONFIG && is_there(name))
@@ -550,7 +550,7 @@ fn settings_in(folder: &Path) -> Vec<Settings> {
         .into_iter()
         .filter(|name| is_there(name))
         .map(|name| read(name).map(|bytes| settings_for_editors(&String::from_utf8_lossy(&bytes))))
-        .filter(|text| !text.as_ref().is_ok_and(String::is_empty))
+        .filter(|text| !text.as_ref().is_some_and(String::is_empty))
         .map(|text| Settings::of(&text.unwrap_or_default()));
     own.chain(for_editors).collect()
 }
@@ -572,10 +572,18 @@ fn search_paths(text: &str) -> Vec<String> {
 fn configured_settings(folder: &Path) -> Settings {
     let mut all = Settings::default();
     let places = folder.ancestors();
+    let mut has_nearer = false;
     for config in places.flat_map(|dir| CONFIGS.map(|name| dir.join(name))) {
-        let Ok(bytes) = std::fs::read(&config) else {
+        let is_own = !config.ends_with(EDITOR_CONFIG);
+        let read = if is_own && has_nearer {
+            rasp_write::read(&config).ok()
+        } else {
+            rasp_write::own_file(&config)
+        };
+        let Some(bytes) = read else {
             continue;
         };
+        has_nearer |= is_own;
         let text = String::from_utf8_lossy(&bytes);
         let text = if config.ends_with(EDITOR_CONFIG) {
             settings_for_editors(&text)
@@ -593,7 +601,7 @@ fn configured_settings(folder: &Path) -> Settings {
 pub(super) fn sets_shellcheck(config: &Path) -> bool {
     config.is_file()
         && (!config.ends_with(EDITOR_CONFIG)
-            || std::fs::read(config).is_ok_and(|bytes| {
+            || rasp_write::own_file(config).is_some_and(|bytes| {
                 !settings_for_editors(&String::from_utf8_lossy(&bytes)).is_empty()
             }))
 }

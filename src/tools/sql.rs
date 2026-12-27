@@ -295,6 +295,7 @@ fn ask_for_verdicts(
 }
 
 fn read_ignore_file(root: &Path) -> Result<IgnoreFile> {
+    drop(rasp_write::own_file(&root.join(".sqruffignore")));
     IgnoreFile::new_from_root(root).map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))
 }
 
@@ -340,7 +341,7 @@ fn check_ignore_files(root: &Path, file: &Path, readable: &mut HashSet<PathBuf>)
         }
         let path = directory.join(".sqlfluffignore");
         if path.is_file()
-            && let (_, Some(error)) = ignore::gitignore::Gitignore::new(&path)
+            && let (_, Some(error)) = rasp_grep::ignore::gitignore::Gitignore::new(&path)
         {
             return Err(error)
                 .with_context(|| format!("cannot read {}", crate::skipped::shown(&path)));
@@ -359,7 +360,7 @@ fn in_ignore_files(root: &Path, file: &Path) -> bool {
         .map(|directory| directory.join(".sqlfluffignore"))
         .filter(|path| path.is_file())
         .any(|path| {
-            ignore::gitignore::Gitignore::new(path)
+            rasp_grep::ignore::gitignore::Gitignore::new(path)
                 .0
                 .matched_path_or_any_parents(file, false)
                 .is_ignore()
@@ -388,7 +389,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 fn fix_and_save(root: &Path, file: &Path) -> Fixed {
     let mut fixed = Fixed::default();
-    let Ok(text) = rasp_write::read_to_string(file) else {
+    let Some(text) = rasp_write::own_utf8(file) else {
         return fixed;
     };
     let refused = |reason| RefusedFix {

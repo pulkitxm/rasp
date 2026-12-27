@@ -266,14 +266,15 @@ impl Roots {
         if let Some(source) = held().get(file) {
             return Arc::clone(source);
         }
-        let text = std::fs::read(file).unwrap_or_default();
+        let text = rasp_write::own_file(file).unwrap_or_default();
         let source = Arc::new(proto_names::read(&String::from_utf8_lossy(&text)));
         Arc::clone(held().entry(file.to_path_buf()).or_insert(source))
     }
 
     pub(super) fn holds(&self, folder: &Path, import: &str) -> bool {
         let imported = folder.join(import);
-        imported.is_file()
+        stays_inside(import)
+            && imported.is_file()
             && (!self.read(&imported).imports_itself_as(import)
                 || self.named(import).contains(&&imported))
     }
@@ -378,8 +379,9 @@ impl Roots {
         let Some((first, others)) = best.split_first() else {
             return Err(Missing::Nowhere);
         };
-        let text = std::fs::read(first).ok();
-        if others.iter().all(|other| std::fs::read(other).ok() == text) {
+        let text = rasp_write::own_file(first);
+        let is_same = |other: &&PathBuf| text.is_some() && rasp_write::own_file(other) == text;
+        if others.iter().all(is_same) {
             return Ok((*first).clone());
         }
         Err(Missing::Several(

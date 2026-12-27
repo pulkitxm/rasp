@@ -290,6 +290,13 @@ impl Cache {
         }
     }
 
+    fn forget_linted(&mut self) {
+        self.changes
+            .get_mut()
+            .unwrap()
+            .retain(|change| !matches!(change.new_data, ChangeData::Linted(_)));
+    }
+
     pub(crate) fn surroundings(&self, settings: &Settings) -> &Surroundings {
         &self.surroundings[&address(settings)]
     }
@@ -563,7 +570,7 @@ fn cache_key(package_root: &Path, settings: &Settings) -> u64 {
 /// Initialize the cache at the specified `Path`.
 fn init(path: &Path) -> Result<()> {
     // Create the cache directories.
-    fs::create_dir_all(path.join(OWN_CACHE))?;
+    rasp_write::create_folders(&path.join(OWN_CACHE))?;
 
     // Add the CACHEDIR.TAG.
     cachedir::ensure_tag(path)?;
@@ -704,7 +711,12 @@ impl PackageCaches for PackageCacheMap<'_> {
     }
 
     fn persist(self) {
-        self.caches.into_par_iter().for_each(|(_, cache)| {
+        rasp_write::pause_at("persisting");
+        let is_in_doubt = !self.surroundings.values().all(Surroundings::held);
+        self.caches.into_par_iter().for_each(|(_, mut cache)| {
+            if is_in_doubt {
+                cache.forget_linted();
+            }
             if let Err(err) = cache.persist() {
                 warn_user_once!("Failed to write the cache: {err:#}");
             }

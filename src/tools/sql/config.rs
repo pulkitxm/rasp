@@ -49,9 +49,13 @@ const MISFIRES: &[Misfire] = &[
 ];
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
-    let mut settings = ConfigLoader
-        .try_load_config_up_to_path(dunce::simplified(path), None, false)
-        .map_err(|error| anyhow!("{}", error.value))?;
+    let loaded = rasp_write::once_a_file_is_free(|| {
+        let loaded = ConfigLoader.try_load_config_up_to_path(dunce::simplified(path), None, false);
+        let refused = loaded.as_ref().err();
+        let refused = refused.and_then(|error| rasp_write::refusal_in_text(&error.value));
+        refused.map_or(Ok(loaded), Err)
+    })?;
+    let mut settings = loaded.map_err(|error| anyhow!("{}", error.value))?;
     check(&settings)?;
     if !sets_dialect(&settings) {
         let configured = dialect::configured(path)?;

@@ -1495,10 +1495,47 @@ result.should
   - `flatten!` of `Performance/FlatMap` and `gsub!` of `Performance/Squeeze` where the result is used, and `map` with `break` in its block.
   - `Performance/DoubleStartEndWith` for a receiver that is a call, such as `io.gets`, and `Performance/RedundantMatch` for `value.match(/a/)`, which raises an error without a value, and for a pattern with named groups, which would assign local variables.
 - A correction of a Layout cop or a plugin cop that would delete a comment is left out as well, in `rasp fmt` too. `Layout/MultilineBlockLayout` does that with a comment between `do` and the parameters of the block.
+- Corrections of rubocop-rspec 3.11.0, rubocop-minitest 0.41.0 and rubocop-sorbet 0.17.2 can change what a test checks or what a program does. rasp reports these findings and keeps the code. It never applies the corrections of these cops:
+  - `RSpec/ExpectActual` and `Minitest/LiteralAsActualArgument` swap the two sides of a comparison, but `IPAddr.new("1.2.3.4") == "1.2.3.4"` is true and the reverse is false.
+  - `RSpec/ChangeByZero`: a value that goes from `1` to `1.0` changes by 0, but it does change. `RSpec/BeEmpty`: `be_empty` also passes for an empty text, `match_array([])` does not. `RSpec/RedundantPredicateMatcher`: `not_to be_start_with("a")` fails for `nil`, `not_to start_with("a")` passes.
+  - `RSpec/IteratedExpectation` evaluates the matcher once for all elements. `RSpec/Yield`: `and_yield` evaluates its arguments when the stub is made and refuses a block with another number of parameters.
+  - `RSpec/SharedExamples` and `Minitest/TestMethodName` change a name that another file may use.
+  - `RSpec/ScatteredSetup`, `RSpec/ScatteredLet`, `RSpec/HooksBeforeExamples` and `RSpec/LetBeforeExamples`, also with `AutoCorrect: always`, `RSpec/LeadingSubject` and `RSpec/MultipleSubjects`: hooks and definitions would run in another order or replace each other.
+  - `RSpec/ReturnFromStub`: every call would get the same object, and RSpec refuses `and_return` after `not_to`. `RSpec/SortMetadata` runs the values in another order. `RSpec/ImplicitSubject`: `subject` can be a local variable.
+  - `Minitest/LifecycleHooksOrder`: a call such as `focus` in front of a test would apply to `setup`.
+  - `Minitest/GlobalExpectations` wraps a value that may be wrapped already, as in `result = _(5)`, and then compares the wrapper. In a method of another class `_` does not exist.
+  - `Minitest/AssertInDelta` and `Minitest/RefuteInDelta` compare with a tolerance of 0.001, so `assert_equal 0.0005, rate` would also pass for 0. `Minitest/AssertEmptyLiteral`: `assert_equal [], list` fails for `{}`, `assert_empty` passes.
+  - `Minitest/AssertMatch` runs the two sides in another order and does not set `$1`. `Minitest/RefuteMatch`: `refute value.match?(/a/)` raises an error for `nil`, `refute_match` passes. `Minitest/ReturnInTestMethod` turns a passed test into a skipped one.
+  - `Sorbet/SelectByIsA`: `grep` finds nothing in a hash. `Sorbet/BindingConstantWithoutTypeAlias` turns the constant into another object. `Sorbet/ObsoleteStrictMemoization` and `Sorbet/ForbidSigWithoutRuntime` add checks when the program runs. `Sorbet/VoidCheckedTests` changes the value that the method returns. `Sorbet/BuggyObsoleteStrictMemoization` starts to keep a value that was computed again before. `Sorbet/ForbidTTypeAlias` removes a constant that a `sig` in this or another file may name.
+- rasp applies the corrections of these cops only where the result stays the same:
+  - `RSpec/RedundantAround` for a hook in a group that runs its example and nothing else. `RSpec/EmptyHook`, with `AutoCorrect: always`, for every hook but `around`, which would not run the example. `RSpec/SingleArgumentMessageChain` for a plain name without a dot and a call without a block. `RSpec/ReceiveNever` for a stub without a count or another answer, such as `once` or `and_raise`.
+  - `RSpec/MetadataStyle` for names that occur once. `RSpec/ImplicitExpect` for an expectation that stands directly in an example, since `should` can be a method of another block. `RSpec/DuplicatedMetadata` for a tag that is repeated at the end of the arguments, but not for `describe :slow, :slow` or `it 'x', :a, name, :a`, where the first one belongs to the description.
+  - `Minitest/AssertEqual` where one side is a literal, since `assert_equal nil, nil` fails in Minitest 6. `Minitest/AssertPredicate` and `Minitest/RefutePredicate` for common methods of Ruby, such as `empty?`, since newer versions of Minitest ask the object with `respond_to?` first. `Minitest/AssertEmpty`, `Minitest/AssertIncludes` and their opposites for a call with a receiver, but not for `member?`, since a class can have it without `include?`.
+  - `Minitest/AssertInstanceOf`, `Minitest/AssertKindOf` and their opposites for variables and constants, since the two sides change places. `Minitest/AssertOperator` and `Minitest/RefuteOperator` for all operators but `=~`, `!~` and `===`, which can set `$1`. `assert a == b` is only reported while `Minitest/AssertEqual` is on, since `assert_operator a, :==, b` would be reported again. `Minitest/AssertPathExists` and `Minitest/RefutePathExists` for `::File`, since `File` can be a class of the project.
+  - `RSpec/SubjectDeclaration` for the name `subject` in `let` and `subject`, but not for names that `RSpec: Language` adds: `let_it_be(:subject)` would become `subject_it_be`. `RSpec/Dialect` for calls with arguments or a block, since a word such as `context` can be a `let`.
+  - `RSpec/DescribedClass` where `described_class` is the same constant: not below a group such as `context Bar`, in a pattern such as `in Foo`, or in a group that calls `stub_const`. `RSpec/ExpectChange` for `change { User.count }`, but not for `change { user.name }`, since `change(user, :name)` asks for `user` once.
+  - `RSpec/PredicateMatcher` for all predicates but those whose matcher is another one in RSpec, such as `within?` and `truthy?`. `RSpec/ReceiveMessages` for stubs that directly follow each other. `RSpec/EmptyExampleGroup`, with `AutoCorrect: always`, for a group without a body.
+  - `Sorbet/EnforceSignatures` writes `sig { returns(T.untyped) }` above an `attr_accessor`, which sorbet-runtime wants without parameters. It adds no signature to a definition with `if` or `unless` after it, to `method_added`, or where sorbet-runtime refuses the parameters, as in `def a(b = 1, c)`.
+  - `Sorbet/ForbidTStruct` calls the `factory:` in the parameter list, since `@a = a.call` fails for a caller that passes the value. It leaves a struct with properties below `private`, or with a `default:` that calls a method, as it is.
+  - `Sorbet/BlockMethodDefinition` in blocks that are the body of a class, such as `Class.new do`, `included do` and `describe do`. Elsewhere `define_method` does not exist.
+- `crates/rasp-ruby/PARITY.md` lists the corrections of these plugins that delete code or break it whatever the values are.
+- `Style/BisectedAttrAccessor` removes the whole line of an `attr_writer`, with a comment or other code on it, and leaves a `sig` above it without a method, so the file no longer loads. rasp reports such a pair and leaves it.
 - `Standard/BlockSingleLineBraces` writes a block with `do` and `end` on one line with braces. A block with its own `rescue` or `ensure` cannot have braces, so the result of standard-custom 1.0.2 does not parse. rasp reports such a block and leaves it.
 - RuboCop reads some heredocs in another way than Ruby does. For a target below Ruby 3.3 it ends `<<A` at an indented `A`, and it takes the marker `' B'` for `B`. `fmt` and `lint --fix` read a heredoc like Ruby, and keep the text of one that two versions of Ruby read differently, such as a `<<~` with white space in an empty line that is wider than the rest. An installed RuboCop leaves alone a file with a heredoc that it misreads. `rasp lint` still reports what RuboCop reports.
 - A comment such as `# encoding: iso-8859-1` that becomes active because an empty line above it would go away leaves the file as it is. The line ends after `__END__` stay as they are, since the program can read them.
-- When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
+- RuboCop merges the corrections of all cops in one pass, also where two of them change the same text in the same way. `Style/UnlessElse` and `Style/NegatedIfElseCondition` then turn `unless !ready` with an `else` into `if ready` with the branches exchanged, so the wrong one runs. Outside the Layout department, rasp applies only one of two cops that change the same text. The other one works on the result in the next pass.
+- `Style/EvenOdd` turns `x % 2 == 0` into `x.even?`, which raises an error for `2.0`. rasp only reports it. `Style/OrAssignment` turns `x = 5 unless x` into `x ||= 5`, which has another value when `x` is set. rasp keeps it where the value is used, such as at the end of a method.
+- `Style/SoleNestedConditional` joins conditions without parentheses, so `if a` around `if b ? c : d` becomes `if a && b ? c : d`. rasp writes `if a && (b ? c : d)`, also for `and`, `in`, a range, an assignment, `=~` with a regular expression on the left, and a condition that ends in `defined? b` or `!b? c`. `Style/OneLineConditional` gets the same parentheses.
+- `Style/RedundantParentheses` turns `-((1).succ)` into `-1.succ`, and together with `Style/OperatorMethodCall` it turns `2 * (x.+(1))` into `2 * x + 1`. rasp keeps the parentheses of a number after a sign and writes `2 * x.+(1)`.
+- `Style/ConditionalAssignment` with `assign_inside_condition` only moves an assignment that is a statement of its own, and only into branches that bind tighter than the assignment. RuboCop turns `x = if a` with the branch `b and c` into `x = b and c`, and `a && t << (b ? c : d)` into a condition that runs without `a`.
+- A correction that moves code past other code can change which names are local variables. After `unless a; name = 1; else; puts name; end`, RuboCop writes `puts name` first, where `name` is a method call. The cops that exchange branches, or write a modifier instead of a block or the other way round, leave such code as it is. So does `Style/ConditionalAssignment`.
+- `Style/EmptyCaseCondition` turns `when 1..2` into `if 1..2`, which is not a range any more. rasp leaves ranges and regular expressions in such a `case` as they are.
+- `Style/RedundantParentheses` judges each pair of parentheses alone and removes all of them together, so `(a && (b && defined? c)) && d` becomes `a && b && defined? c && d`. rasp keeps the inner pair until the outer one is gone. It also applies `Style/RedundantParentheses`, `Style/RedundantBegin`, `Style/TernaryParentheses` and `Layout/SpaceInsideParens` one after the other.
+- `Style/RedundantCondition` turns `b ? a = b : a = c` into `b || a = c`. rasp writes `a = b || c`.
+- `Layout/SingleLineBlockChain` does not move a call into the text of a heredoc that opens on the same line.
+- No correction deletes a comment, unless the finding is about the comment itself. `Style/IfInsideElse`, for example, deletes a comment after the inner `end`. Outside the Layout department, no correction takes the text of a heredoc away from its opening. Corrections that would put code or a comment into the text of a heredoc, as `Style/GuardClause` does with the other branch of `return <<~TEXT`, or that would exchange or indent it, are left out as well.
+- `Style/IfWithSemicolon` turns `unless a; b else if c then d else e end end` into an `if a` that runs `b`. rasp exchanges the branches as well. `Style/UnlessElse` and `Style/NegatedIfElseCondition` can join a branch with the text in front of it. `unless a?` with `else c` and a second line becomes `if a? c`, which calls `a?` with `c`, and `unless a;b;else c end` becomes `if a; c elseb;end`. rasp corrects an `if` on one line with a space in front of the first branch, and one on several lines when the `else` branch starts on its own line.
+- When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp leaves out all corrections of each cop that breaks the syntax by itself. When the rest still breaks it, rasp applies none.
 
 ## HTML: the ends of a conditional comment stay in one piece
 
@@ -2877,7 +2914,22 @@ eval "echo \$$(echo name)"
 cat << -END
 ```
 
-In a `<<-` text, shfmt also adds tabs to a line that continues the one above it, where they become part of the text. rasp leaves that line as written. `crates/rasp-shell/PARITY.md` lists every case.
+In a `<<-` text, shfmt also adds tabs to a line that continues the one above it, where they become part of the text. rasp leaves that line as written.
+
+In a script for `sh`, shfmt writes `((i++))` as `( (i++))`, and removes the inner parentheses with `simplify`. Where `sh` is bash, as on Fedora and Arch Linux, the first counts and the second looks for a command named `i++`. rasp keeps `((` and `))` together.
+
+shfmt also removes the carriage return at the end of a line inside of a string or a here-document, which a script needs to speak HTTP:
+
+```sh
+printf 'GET / HTTP/1.0\r\n\r\n'
+nc example.com 80 <<EOF
+GET / HTTP/1.0
+EOF
+```
+
+The first command keeps its line ends. When the lines of the second one end in a real carriage return, rasp leaves the file as it is and says that the script `holds a carriage return in a string or here-document, which formatting would remove`. A script whose first line ends in a carriage return has Windows line ends, which rasp replaces as shfmt does.
+
+`crates/rasp-shell/PARITY.md` lists every case.
 
 ## Shell: a script that reads its own lines stays as written
 
@@ -2904,7 +2956,18 @@ rm -f $files
 rm -f "$files"
 ```
 
-`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#`, no `case` and no here-document and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands, and dash refuses a script in which the last line of a here-document is `EOF)`. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
+`lint --fix` applies two fixes, and only where they keep the meaning:
+
+- `` `date` `` becomes `$(date)` (SC2006). A shell reads the text in `$(...)` together with the script, and the text between backticks when the line runs, so some commands stay as they are: one with a backslash, a `#`, a parenthesis other than in `$(`, `|&`, `<<`, `! !`, a file name of digits before another redirection, or the words `case`, `esac`, `select`, `function`, `coproc` and `time`. Outside of bash the same is true for `[[`, a lone `{` and braces or brackets that do not match, which ksh refuses. A script stays as it is when an alias can come in: one that names `alias`, one for ksh or mksh, and one for another shell than bash that reads a file with `.` or `source`.
+- `$name` becomes `${name}` (SC2250) when the project turns that rule on. bash reads `$x{a,b}` as `$xa $xb` and `{$a,$b}c` as `$ac $bc`, so a variable in or before such a list keeps its form. The same is true before a letter outside ASCII, before a continued line and before more text inside of `${1:-...}`.
+
+Neither is applied in these places:
+
+- right after a dollar sign: in `"$` + a continued line + `` `date`" `` the result would start with `$$`, the process number
+- in a script with a translated string such as `$"Starting $name"`, because its text is the key of the translation
+- in a script that reads its own file, because it can keep a text or an archive there: `$0` or `$BASH_SOURCE` is the whole value of a variable, the file of a `<`, or an argument of a program other than a shell and commands such as `echo`, `dirname` and `test`
+
+A script that prints its own source in another way, for example with `declare -f`, or that opens its file by its plain name, sees the new text.
 
 ## Markdown: the label of a link stays as written
 
@@ -3411,9 +3474,9 @@ ShellCheck 0.12.0 reads shell files only. `rasp lint` also takes the scripts out
 
 Text that another program fills in first is unknown: `$(NAME)` in make, `${{ }}`, `$[[ ]]`, `<< parameters.name >>` and the tags of templates (`{{ }}`, `{% %}`, `<% %>`). A finding that touches such text is dropped, and so is one that such text could make wrong. rasp leaves a script alone when it cannot take it out safely:
 
-- scripts for PowerShell, cmd or another program than ash, bash, dash, ksh and sh, and jobs that run on Windows;
+- scripts for PowerShell, cmd or another program than ash, bash, dash, ksh and sh, scripts with a command of cmd such as `if exist` or `exit /b`, and jobs that run on Windows;
 - a recipe with `.ONESHELL` that has a conditional inside, a makefile with `.RECIPEPREFIX` or for nmake, and the lines of a `define`;
-- a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole;
+- a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole. Where it reads the whole script, only its remarks on the syntax (SC1000 to SC1999) are dropped;
 - entries of `scripts` that are notes, such as `"//": "..."`;
 - a YAML file that is not valid or nested more than 100 levels deep. The run counts it as skipped. An invalid `package.json` or `action.yml` is passed over.
 
@@ -3421,6 +3484,8 @@ These findings make no sense for a part of a script and are never reported in th
 
 - SC1090, SC1091: a file named by `source` is searched from the folder of the script, and the folder that a CI job or make uses is not known.
 - SC1128: a `#!` line that is not the first line. rasp puts a line with the shell in front of a script.
+- SC1143 in a makefile: a backslash at the end of a comment. Without it, the recipe ends there.
+- SC2209: `NODE_ENV=test mocha` sets the word `test` and means no command.
 - SC2153, SC2154: a variable that nothing sets. Make, the CI service, npm or an earlier step sets it.
 - SC2034, SC2317, SC2329 in GitLab and CircleCI files: a variable or function that nothing uses. A later step, `after_script` or an included file can use it.
 - SC2164 for a `cd` at the end of a script: nothing runs after it.
@@ -3429,7 +3494,7 @@ These findings make no sense for a part of a script and are never reported in th
 
 A recipe in a `.mk` file, or in a makefile with `include`, runs in the shell that the other makefile sets. Without a `SHELL` of its own it is checked as `bash -e`, so nothing is reported that only another shell forbids.
 
-Only what ShellCheck calls an error is an error in these files. Its warnings are warnings of rasp and do not fail the run, although they do for a shell file, because most of them name a risk, such as a file name with a space in `go vet $(go list ./...)`. SC1035, SC2045 and SC2068 are warnings too: `!(cmd)`, `for f in $(ls)` and `$@` without quotes do what was meant for most values. To make a rule fail the run, set it: `"shellcheck/SC2046" = "error"` in `[rules]`.
+Only what ShellCheck calls an error is an error in these files. Its warnings are warnings of rasp and do not fail the run, although they do for a shell file, because most of them name a risk, such as a file name with a space in `go vet $(go list ./...)`. SC1035, SC1105, SC2045, SC2066, SC2068, SC2283, SC2284 and SC3426 are warnings too, because the script does what was meant for most values: `!(cmd)`, `((a) || b)`, `for f in $(ls)`, a loop over one quoted word, `$@` without quotes, `echo = a`, `echo === a ===` and `exit -1`. To make a rule fail the run, set it: `"shellcheck/SC2046" = "error"` in `[rules]`.
 
 `lint --fix` never changes these files. `# shellcheck disable=` works inside of a script, and `.shellcheckrc` and the `shellcheck` settings in `.editorconfig` count from the folder of the file; a mistake in them is reported for shell files only. When ShellCheck is missing, crashes or runs into a time limit, rasp prints a warning for these files and the exit code stays as it is.
 

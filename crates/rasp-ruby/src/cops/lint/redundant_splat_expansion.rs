@@ -6,6 +6,7 @@ use crate::source::Range;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Splat],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(RedundantSplatExpansion),
     ..CopDef::new("Lint/RedundantSplatExpansion")
 };

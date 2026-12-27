@@ -125,6 +125,7 @@ fn governs(path: &Path) -> Option<Governs> {
         | "rust-toolchain.toml" => return other(Linter::Clippy),
         "pubspec.yaml" | "pubspec.lock" | "analysis_options.yaml" => return other(Linter::Dart),
         ".shellcheckrc" | "shellcheckrc" => return Some(Governs::Shell),
+        ".npmrc" | "pnpm-workspace.yaml" => return other(Linter::Scripts),
         "action.yml" | "action.yaml" => return other(Linter::Actionlint),
         "Gemfile" | "Gemfile.lock" | "gems.rb" | "gems.locked" | ".ruby-version"
         | ".tool-versions" | "mise.toml" | ".mise.toml" => return other(Linter::Rubocop),
@@ -221,7 +222,7 @@ fn mentioning<'a>(files: &[&'a PathBuf], names: &[String]) -> Vec<&'a PathBuf> {
     files
         .par_iter()
         .copied()
-        .filter(|file| std::fs::read(file).is_ok_and(|bytes| search.is_match(&bytes)))
+        .filter(|file| rasp_write::read(file).is_ok_and(|bytes| search.is_match(&bytes)))
         .collect()
 }
 
@@ -266,7 +267,7 @@ fn in_turn(
 }
 
 fn sourced_names(script: &Path) -> String {
-    let text = std::fs::read(script).unwrap_or_default();
+    let text = rasp_write::read(script).unwrap_or_default();
     String::from_utf8_lossy(&text)
         .lines()
         .filter(|line| line.contains("source") || line.contains(". "))
@@ -636,7 +637,7 @@ impl Search<'_> {
                     })
                 })
                 .filter_map(|file| {
-                    let text = std::fs::read_to_string(file).ok()?;
+                    let text = rasp_write::read_to_string(file).ok()?;
                     Some((unit(self.root, *language, file), text))
                 })
                 .collect();
@@ -825,6 +826,16 @@ mod tests {
         ]);
         assert_eq!(project.lint(&["api/ruff.toml"], &[]), ["api/a.py"]);
         assert_eq!(project.lint(&["api/a.py"], &[]), [""; 0]);
+    }
+
+    #[test]
+    #[cfg(feature = "js")]
+    fn the_settings_that_name_the_shell_of_packages_are_followed() {
+        let scripts = r#"{"scripts":{"a":"ls $x"}}"#;
+        let project = project(&[("web/package.json", scripts), ("web/a.md", "")]);
+        for name in [".npmrc", "pnpm-workspace.yaml"] {
+            assert_eq!(project.lint(&[name], &[]), ["web/package.json"], "{name}");
+        }
     }
 
     #[test]

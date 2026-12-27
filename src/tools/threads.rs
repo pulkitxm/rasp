@@ -29,8 +29,12 @@ pub(crate) fn largest_first<T: Sync, R: Send>(
         }
     };
     std::thread::scope(|scope| {
-        let most = crate::fmt::worker_threads() * OPEN_FOR_EACH_WORKER;
-        for _ in 1..most.min(items.len()) {
+        let most = match items.len() {
+            0 | 1 => 1,
+            _ if !rasp_write::other_threads_have_workers() => 1,
+            count => count.min(crate::fmt::worker_threads() * OPEN_FOR_EACH_WORKER),
+        };
+        for _ in 1..most {
             if std::thread::Builder::new()
                 .spawn_scoped(scope, run)
                 .is_err()

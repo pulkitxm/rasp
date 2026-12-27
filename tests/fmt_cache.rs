@@ -247,3 +247,36 @@ fn files_a_built_in_formatter_would_change_are_remembered() {
         "after writing"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_changed_global_shfmt_config_formats_every_script_again() {
+    let dir = repo();
+    write(dir.path(), "a.sh", "if a; then\n\tb\nfi\n");
+    let outside = tempfile::tempdir().unwrap();
+    let path = |rel: &str| outside.path().join(rel);
+    let code = |home: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check", "."])
+            .current_dir(dir.path())
+            .env("HOME", path(home))
+            .env("XDG_CONFIG_HOME", path(home).join(".config"))
+            .env("RASP_CACHE_DIR", path("cache"))
+            .env_remove("RASP_NO_CACHE")
+            .output()
+            .unwrap();
+        output.status.code()
+    };
+    let configure = |text: &str| {
+        for place in [".config", "Library/Application Support"] {
+            let config = format!("home/{place}/shfmt/editorconfig");
+            write(outside.path(), &config, text);
+        }
+    };
+    assert_eq!([code("home"), code("home")], [Some(0); 2]);
+    configure("root = true\n");
+    assert_eq!([code("home"), code("home")], [Some(0); 2]);
+    configure("root = true\n[*]\nindent_style = space\nindent_size = 3\n");
+    assert_eq!([code("home"), code("home")], [Some(1); 2]);
+    assert_eq!([code("other"), code("other")], [Some(0); 2]);
+}

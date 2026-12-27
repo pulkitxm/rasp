@@ -36,29 +36,36 @@ pub(crate) fn is_image(path: &Path, text: &str) -> bool {
 }
 
 pub(crate) fn holds_image(path: &Path) -> bool {
-    path.is_file()
+    rasp_write::is_there(path)
         && rasp_write::read(path).map_or_else(
             |error| error.kind() != ErrorKind::NotFound,
             |bytes| is_image(path, &String::from_utf8_lossy(&bytes)),
         )
 }
 
-pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
+fn locations() -> Locations {
     let config_home = if cfg!(windows) {
         "LOCALAPPDATA"
     } else {
         "XDG_CONFIG_HOME"
     };
-    let locations = Locations {
+    Locations {
         config_home: std::env::var_os(config_home).map(PathBuf::from),
         home: std::env::home_dir(),
-    };
-    Config::find(root, &locations)
+    }
+}
+
+pub(crate) fn config_places(root: &Path) -> Vec<PathBuf> {
+    Config::places(root, &locations())
+}
+
+pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
+    Config::find(root, &locations())
 }
 
 fn config(root: &Path) -> Result<Config> {
     let config = match config_file(root) {
-        Some(path) => std::fs::read_to_string(&path)
+        Some(path) => rasp_write::read_to_string(&path)
             .map_err(|error| error.to_string())
             .and_then(|text| Config::parse(&text))
             .map_err(|reason| anyhow::anyhow!("hadolint failed: {}: {reason}", path.display()))?,

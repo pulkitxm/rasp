@@ -234,6 +234,7 @@ pub(crate) struct WebArgs {
 }
 
 pub(crate) fn command(command: AuditCommand) -> Result<ExitCode> {
+    rasp_write::start_workers(None)?;
     match command {
         AuditCommand::Web(args) => web(&args),
         AuditCommand::Merge(args) => merged(&args),
@@ -702,6 +703,7 @@ impl Pass<'_> {
             web,
             headers,
             root,
+            static_only: args.static_only,
         })
         .map_err(|error| anyhow!(headers.redact(&format!("{error:#}"))))?;
         for page in &mut found.pages {

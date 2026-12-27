@@ -64,7 +64,10 @@ impl Mirror {
     }
 
     pub(crate) fn copy(&self, file: &Path) -> Result<()> {
-        write(&self.dir.path().join(mirrored(file)), &std::fs::read(file)?)
+        write(
+            &self.dir.path().join(mirrored(file)),
+            &rasp_write::read(file)?,
+        )
     }
 
     pub(crate) fn editorconfigs(&self, files: &[(&Path, &str)]) -> Result<()> {
@@ -75,7 +78,7 @@ impl Mirror {
                 continue;
             }
             if mirrored(&config) == Path::new(EDITORCONFIG) {
-                top.extend(std::fs::read(&config)?);
+                top.extend(rasp_write::read(&config)?);
             } else {
                 self.copy(&config)?;
             }
@@ -96,10 +99,7 @@ impl Mirror {
     }
 
     pub(crate) fn read(&self, target: &Path) -> Result<String> {
-        let path = self.dir.path().join(target);
-        Ok(rasp_write::once_a_file_is_free(|| {
-            std::fs::read_to_string(&path)
-        })?)
+        Ok(rasp_write::read_to_string(&self.dir.path().join(target))?)
     }
 }
 

@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_64;
 
+pub(super) const CLOCK_TICK: i64 = 16_000_000;
 const RACY_WINDOW: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +43,14 @@ impl Stamp {
         self.known() && has_settled(self.modified.max(self.changed), since)
     }
 
+    const fn last_change(self) -> i64 {
+        if cfg!(unix) || self.changed > self.modified {
+            self.changed
+        } else {
+            self.modified
+        }
+    }
+
     pub(crate) const fn size(self) -> u64 {
         self.size
     }
@@ -73,12 +82,72 @@ impl FileState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Mark(Option<Stamp>);
 
+impl Mark {
+    pub(super) const fn is_known(self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(crate) fn modified(self) -> Option<SystemTime> {
+        let nanos = u64::try_from(self.0?.modified).ok()?;
+        UNIX_EPOCH.checked_add(Duration::from_nanos(nanos))
+    }
+
+    pub(super) fn is_of_the_same_file(self, other: Self) -> bool {
+        self.0
+            .zip(other.0)
+            .is_some_and(|(one, other)| one.file == other.file)
+    }
+}
+
 pub(crate) fn mark(path: &Path) -> Mark {
     Mark(
         std::fs::metadata(path)
             .ok()
             .and_then(|meta| stamp(path, &meta)),
     )
+}
+
+pub(crate) fn link_mark(path: &Path) -> Mark {
+    Mark(
+        path.symlink_metadata()
+            .ok()
+            .and_then(|meta| stamp(path, &meta)),
+    )
+}
+
+pub(super) fn was_after(mark: Mark, time: i64) -> bool {
+    mark.0.is_some_and(|stamp| {
+        let changed = stamp.last_change();
+        let tick = if changed % 1_000_000_000 == 0 {
+            2_000_000_000
+        } else {
+            0
+        };
+        changed.saturating_add(tick) >= time
+    })
+}
+
+pub(super) fn was_moved_after(folder: Mark, time: i64) -> bool {
+    cfg!(unix)
+        && was_after(folder, time)
+        && folder
+            .0
+            .is_some_and(|stamp| stamp.changed != stamp.modified)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn earliest_change_from_now() -> i64 {
+    use nix::time::{ClockId, clock_gettime};
+    clock_gettime(ClockId::CLOCK_REALTIME_COARSE).map_or(i64::MIN, |now| {
+        now.tv_sec()
+            .saturating_mul(1_000_000_000)
+            .saturating_add(now.tv_nsec())
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn earliest_change_from_now() -> i64 {
+    nanos(SystemTime::now()).saturating_sub(CLOCK_TICK)
 }
 
 pub(crate) fn changed_since(path: &Path, time: SystemTime) -> bool {

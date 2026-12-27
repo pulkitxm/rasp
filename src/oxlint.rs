@@ -1,10 +1,12 @@
-use std::ffi::OsString;
+use std::borrow::Cow;
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{ExitCode, Termination};
 use std::sync::{Arc, OnceLock};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use oxlint::cli::{
     CliRunResult, CliRunner, LeftOut, LintCommand, init_tracing, lint_command, skip_files_with,
     skip_folders_with,
@@ -42,7 +44,51 @@ impl Rejected {
     }
 }
 
-pub(crate) fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
+fn mark(at: usize) -> OsString {
+    format!("\0above{at}").into()
+}
+
+fn without_folders_above(args: &[OsString]) -> Cow<'_, [OsString]> {
+    let goes_up = |arg: &OsString| {
+        let mut parts = Path::new(arg).components();
+        parts.any(|part| part == Component::ParentDir)
+    };
+    let end = args.iter().position(|arg| arg == "--");
+    let is_option = |at: usize, arg: &OsString| {
+        end.is_none_or(|end| at < end) && arg.as_encoded_bytes().starts_with(b"-")
+    };
+    let mut marked = args.to_vec();
+    let mut has_one = false;
+    for (at, arg) in marked.iter_mut().enumerate() {
+        if goes_up(arg) && !is_option(at, arg) {
+            *arg = mark(at);
+            has_one = true;
+        }
+    }
+    if !has_one {
+        return Cow::Borrowed(args);
+    }
+    let Some(command) = parse_shortened(&marked).or_else(|| parse_whole(&marked).ok()) else {
+        return Cow::Borrowed(args);
+    };
+    let paths: HashSet<&OsStr> = command.paths.iter().map(|path| path.as_os_str()).collect();
+    args.iter()
+        .enumerate()
+        .map(|(at, arg)| {
+            if paths.contains(&*mark(at)) {
+                crate::canonical::without_parents(Path::new(arg)).into_os_string()
+            } else {
+                arg.clone()
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn invocation(args: &[OsString]) -> Result<Invocation, Rejected> {
+    parse(&without_folders_above(args))
+}
+
+fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
     let command = match parse_shortened(args) {
         Some(command) => command,
         None => parse_whole(args).map_err(Rejected)?,
@@ -136,7 +182,7 @@ impl Invocation {
     }
 
     pub(crate) fn as_json(&self, args: &[OsString]) -> Result<Self> {
-        let mut json = parse(args).map_err(|rejected| {
+        let mut json = invocation(args).map_err(|rejected| {
             anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0)
         })?;
         json.command.paths.clone_from(&self.command.paths);
@@ -168,6 +214,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let command = invocation.command;
     init_tracing();
     if command.lsp {
+        rasp_write::can_start(cores()).context("cannot start the threads of the server")?;
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
@@ -266,8 +313,12 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     })
 }
 
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
 fn start_workers(command: &LintCommand) -> std::io::Result<()> {
-    let cores = || std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    rasp_write::expect(rasp_write::Work::Lint);
     let asked = command.misc_options.threads.filter(|threads| *threads > 0);
     rasp_write::start_workers(Some(asked.unwrap_or_else(cores)))
 }
@@ -375,15 +426,16 @@ pub(crate) fn validate(config: &serde_json::Value) -> Result<()> {
 }
 
 pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
-    let command = parse(args)
+    let command = invocation(args)
         .map_err(|rejected| anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0))?;
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    _ = runner(command.command)
+    let result = runner(command.command)
         .with_cwd(root.to_path_buf())
         .run(&mut stdout, &mut stderr);
-    if stdout.is_empty() && !stderr.is_empty() {
-        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stderr).trim());
+    if could_not_run(&result) || stdout.is_empty() && !stderr.is_empty() {
+        let said = [stdout, stderr].concat();
+        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&said).trim());
     }
     Ok(stdout)
 }
@@ -452,6 +504,29 @@ mod tests {
             assert!(super::parse_shortened(&args).is_none(), "{given:?}");
             let rejected = super::parse(&args).unwrap_err();
             assert_eq!(format!("{:?}", rejected.0), format!("{expected:?}"));
+        }
+    }
+
+    #[test]
+    fn a_path_above_the_folder_is_named_in_full_and_an_option_keeps_its_value() {
+        for count in [1, 30] {
+            let mut given = vec!["--config".into(), "../ox.json".into(), "src/a.js".into()];
+            given.extend((0..count).map(|at| format!("../{at}.js").into()));
+            given.extend(["--".into(), "../-x.js".into()]);
+            let invocation = super::invocation(&given).unwrap();
+            let config = invocation.command.basic_options.config.clone();
+            assert_eq!(config, Some("../ox.json".into()));
+            let paths = invocation.paths();
+            assert_eq!(paths.len(), count + 2);
+            assert_eq!(paths[0], Path::new("src/a.js"));
+            let is_plain = |path: &std::path::PathBuf| {
+                let mut parts = path.components();
+                parts.all(|part| part != std::path::Component::ParentDir)
+            };
+            assert!(paths.iter().all(is_plain), "{paths:?}");
+            let last = paths.last().unwrap();
+            assert_eq!(last.file_name(), Some("-x.js".as_ref()));
+            assert!(last.is_absolute());
         }
     }
 
