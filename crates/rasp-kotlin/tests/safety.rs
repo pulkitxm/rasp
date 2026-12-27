@@ -300,3 +300,26 @@ fn a_block_comment_with_a_directive_is_reported_but_not_rewritten() {
     assert!(!formatted.contains("// ktlint-"), "{formatted}");
     assert!(formatted.contains("// why"), "{formatted}");
 }
+
+#[test]
+fn a_rule_that_crashes_as_in_ktlint_is_named_and_the_others_still_run() {
+    let experimental = config(&[("ktlint_experimental", "enabled")]);
+    let message = |rule: &str| format!("Internal Error (rule 'standard:{rule}')");
+    for source in [
+        "@file:A@file:[Y]\n\nval  a = 1\n",
+        "class A {\n    @set:[B] @get:A var  a = 1\n}\n",
+    ] {
+        let (findings, failure) = lint(source, "A.kt", &experimental);
+        assert!(!findings.is_empty(), "{source}");
+        let rule = message("annotation-ordering");
+        assert!(failure.unwrap().message.starts_with(&rule), "{source}");
+        let failure = format(source, "A.kt", &experimental).unwrap_err();
+        assert!(failure.message.starts_with(&rule), "{source}");
+    }
+    let source = "class Options(/**/size:Size=Size.ORIGINAL./***/val diskCacheKey:String)";
+    let (findings, failure) = lint(source, "A.kt", &config(&[]));
+    assert!(!findings.is_empty() && failure.is_none(), "{failure:?}");
+    let failure = format(source, "A.kt", &config(&[])).unwrap_err();
+    let rule = message("chain-method-continuation");
+    assert!(failure.message.starts_with(&rule), "{}", failure.message);
+}
