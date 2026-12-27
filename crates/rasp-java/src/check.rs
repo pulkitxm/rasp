@@ -283,7 +283,11 @@ fn header_end(lexed: &Lexed) -> u32 {
 fn same_header(old: &str, new: &str) -> bool {
     old.split(' ').eq(new.split(' '))
         || closes_fences(&old.replace(' ', ""), &new.replace(' ', ""))
-        || sorted_words(old) == sorted_words(new)
+        || sorted_words(&with_tags_apart(old)) == sorted_words(&with_tags_apart(new))
+}
+
+fn with_tags_apart(text: &str) -> String {
+    text.replace('<', " <").replace('>', "> ")
 }
 
 fn sorted_words(text: &str) -> Vec<&str> {

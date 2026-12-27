@@ -263,3 +263,33 @@ fn a_comment_after_a_markdown_comment_keeps_its_angle_brackets() {
         }
     }
 }
+
+#[test]
+fn imports_change_places_above_a_doc_comment_that_breaks_at_a_tag() {
+    let doc = "/**\n * Allow a set of {@link Dialect} to be supported by any statement of the query in\n * <code>org.acme.checker.DialectChecker</code> from the checker module.\n */\n";
+    let source = format!(
+        "import static java.a.RUNTIME; // ...\nimport static org.b.CUBRID; // ...non-sealed\n\n{doc}@A(RUNTIME)\ninterface Allow {{\n  D value() default CUBRID;\n}}\n"
+    );
+    for (style, first, second) in [
+        (
+            Style::Google,
+            "RUNTIME; // ...\n",
+            "CUBRID; // ...non-sealed\n",
+        ),
+        (
+            Style::Aosp,
+            "CUBRID; // ...non-sealed\n",
+            "RUNTIME; // ...\n",
+        ),
+    ] {
+        let options = Options {
+            style,
+            ..Options::default()
+        };
+        let formatted = format(&source, &options).unwrap();
+        assert!(formatted.contains("<code>\n"), "{formatted}");
+        let (first, second) = (formatted.find(first), formatted.find(second));
+        assert!(first.is_some() && first < second, "{formatted}");
+        assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
+    }
+}
