@@ -59,8 +59,8 @@ impl Glob {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Patterns {
-    include: Vec<Arc<Glob>>,
-    exclude: Vec<Arc<Glob>>,
+    include: Vec<Glob>,
+    exclude: Vec<Glob>,
 }
 
 impl Patterns {
