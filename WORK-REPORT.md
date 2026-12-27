@@ -69,6 +69,30 @@ The tests about outside formatters (time, memory, a program that dies, a file th
 - `daemon` (32 tests) and `terraform_own` (30 tests) as another user: they write to `target/tmp`, and that folder or the one below it belonged to root from the runs before. All pass once it is open. The tests are not at fault.
 - One test file of the site, `tooling/audit.test.mjs`: it starts WebKit and Firefox, and this container has only Chromium. With its own switch `AUDIT_ENGINES=chromium` all 220 tests pass.
 
+## What was tested
+
+On the final code unless a line says otherwise. It holds train-68 at 0b0a212e4.
+
+- New and changed tests against train-68: 224. 30 rounds on busy cores (release builds, clippy and the instruction count beside them, load 11 to 24), all passed. IDLE_ROUNDS
+- The whole workspace with the parity tools: WORKSPACE
+- `cargo nextest run --locked --no-default-features --bin rasp`: NODEFAULT
+- `tests/hostile_project.rs`, `honest_files.rs` and `honest_options.rs`: 71 passed without `CI`, 71 passed with `CI=true` and `GITHUB_ACTIONS=true`.
+- As a user that is not root: 106 test programs, among them every one whose tests take a permission away (`honest_files`, `hostile_trees`, `hard_links`, `audit_fix`, `daemon`, `hooks`, `buf_folders`, `linked`, `replace`, `writers`, `proto_breaking`, `terraform_unused_locals`, `terraform_own` and the unit tests of rasp). All passed.
+- `cargo fmt --all --check`, the three clippy calls of CI and `cargo clippy --all-targets`, `scripts/clippy-elsewhere.py` for Windows and macOS, `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean. The last one needs a compiler for C that this container has not, so it ran with the stand in that `clippy-elsewhere.py` uses.
+- `rasp --deny-warnings` and `rasp fmt --check` on the repository, typos 1.53.0, `scripts/licenses.py --check`, `scripts/check-version.sh`, the tests of `eval` and of the scripts: clean. `rasp fmt --check` had found three pages of this branch, and typos the `-ot` of the shell port and a cut off word in a test. All are repaired.
+- `cargo package --workspace` without the build of each package: every crate is packed, and no file is missing that the code includes.
+- The site: `npm run build` passes, `npm test` passes with Chromium (220 tests).
+- The guarantee about programs of a hostile repository: without the line `runs_nothing` in `src/tools/proto_base.rs`, `a_program_that_git_cannot_be_kept_from_stops_the_comparison` fails and the other 27 tests of that file pass.
+- The shell port with 34 files that are nested up to 100,000 levels deep or hold a million words, lines or signs: no crash, none took longer than 0.5 seconds, and what is too deep is refused with the reason.
+- Names of tests: none of main, train-68 and the branches that went in is missing, but for the four above.
+
+What could not be tested: macOS and Windows (only compiled and linted), WebKit and Firefox for the site, the build of every package from its archive.
+
+## What did not go in
+
+- fmt-settled: its report was at FMTSTATE of 1195 projects when the four hours were over, without a line FIX READY. A trial merge of 55e580066 conflicts in `src/strict.rs` alone (see land-73: one sentence for the way out, in one constant). Its test `a_check_that_could_not_read_a_file_tells_how_to_leave_it_out` in `tests/fmt_unchecked.rs` must then expect that sentence. It also changes `REPORT.md`, which should stay as the base has it.
+- open-pr-proof: it stands on the session joined and holds its commits, so it can only land after or with that stack. Its report has no line FIX READY.
+
 ## Speed
 
 `scripts/bench.py count`, built as in the job "No command gets slower", train-68 at 0b0a212e4 against this branch at 574ad92cd. Later commits change only this report. The numbers are those without `GITHUB_ACTIONS`. Exit code 0 both times.
