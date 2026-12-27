@@ -247,6 +247,8 @@ jobs:
       - uses: ./.github/actions/managed-tools
         with:
           binary: target/llvm-cov-target/debug/rasp
+      - name: Write each file for the counts once, so that a killed run leaves none half written
+        run: scripts/coverage-files.sh
       - name: Run the tests of this part
         timeout-minutes: 65
         env:
