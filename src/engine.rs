@@ -33,7 +33,7 @@ use crate::tools::FixFailure;
 use crate::write::Linked;
 #[cfg(unix)]
 pub(crate) use tracked::{forget as forget_index, index_file};
-use walk::{PassesBy, Walk};
+use walk::{Ignored, PassesBy, Walk};
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
     "node_modules",
@@ -1111,6 +1111,7 @@ pub(crate) fn walk_noting(
                     layout.configured(dir);
                 }
             },
+            ignored: None,
         };
         let mut inside = walk.run();
         entered::enter(start, &inside);
@@ -1120,6 +1121,39 @@ pub(crate) fn walk_noting(
         crate::left_out::were_named(starts);
     }
     found
+}
+
+pub(crate) fn walk_again(
+    starts: &[PathBuf],
+    within: &[PathBuf],
+    raspignore: bool,
+    vendored: bool,
+    passes_by: PassesBy<'_>,
+    ignored: Ignored<'_>,
+) -> Vec<PathBuf> {
+    let scope = Scope::new(within);
+    let mut kept = Vec::new();
+    for start in starts {
+        if !start.is_dir() {
+            kept.push(start.clone());
+            continue;
+        }
+        let walk = Walk {
+            start,
+            rules: ALL_FILES,
+            is_whole: false,
+            looks_at: walk::Entries::Files,
+            raspignore,
+            wants: &|path| scope.holds(path),
+            enters: &|dir| !is_pruned_name(start, dir, vendored),
+            passes_by,
+            configured: &|_| {},
+            ignored: Some(ignored),
+        };
+        let files = walk.run().into_iter().filter(|entry| !entry.is_dir);
+        kept.extend(files.map(|entry| entry.path));
+    }
+    kept
 }
 
 pub(crate) fn walk_quietly(start: &Path) {
@@ -1138,6 +1172,7 @@ pub(crate) fn walk_quietly(start: &Path) {
         enters: &|dir| !is_pruned_name(start, dir, false),
         passes_by: &|_| false,
         configured: &|_| {},
+        ignored: None,
     };
     drop(walk.run());
 }

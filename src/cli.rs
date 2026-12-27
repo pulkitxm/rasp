@@ -44,6 +44,7 @@ mod alone;
 mod choice;
 mod homes;
 mod later;
+mod nothing;
 
 use again::Python;
 use choice::{Choice, Chosen, beside, remembering};
@@ -952,6 +953,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         writeln!(err, "rasp: {}", failure.message)?;
     }
     drop(err);
+    nothing::checked(&request, args.config.as_deref(), &outcome);
     if args.fix {
         crate::keep::note_findings(&scope.root, &outcome.diagnostics, !args.quiet);
     }
@@ -1792,7 +1794,13 @@ pub(crate) struct Scan {
 }
 
 impl Scan {
-    fn checked(&self, root: &Path, found: &engine::Outcome, python: usize) -> usize {
+    fn checked(
+        &self,
+        root: &Path,
+        found: &engine::Outcome,
+        python: usize,
+        passed_over: usize,
+    ) -> usize {
         let scripts_did_not_run = found
             .failed
             .iter()
@@ -1800,7 +1808,13 @@ impl Scan {
         let not_read = crate::skipped::of_linted(&found.skipped)
             + found.files_failed
             + crate::skipped::unread_files(root, &found.skipped)
-            + if scripts_did_not_run { self.scripts } else { 0 };
+            + if scripts_did_not_run {
+                self.scripts
+            } else if found.skipped.is_empty() {
+                passed_over
+            } else {
+                0
+            };
         (self.beside_python + python).saturating_sub(not_read)
     }
 }
@@ -2122,10 +2136,6 @@ struct Reports {
 }
 
 impl Reports {
-    const fn is_empty(&self) -> bool {
-        self.external.is_none() && self.python.is_none() && self.json.is_empty()
-    }
-
     fn outcome(self, setup: &Setup) -> Result<engine::Outcome, Box<Self>> {
         let parsed = if self.json.trim().is_empty() {
             Some((Vec::new(), Vec::new()))
@@ -2397,10 +2407,8 @@ fn show_lint(
 ) -> Result<ExitCode> {
     let code = reports.code;
     let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
-    if reports.is_empty() && crate::skipped::reported(&setup.root).is_empty() {
-        return Ok(ExitCode::from(code));
-    }
     let python_checked = reports.python_checked;
+    let passed_over = reports.scripts_passed_over(scan);
     let mut found = match reports.outcome(setup) {
         Ok(found) => found,
         Err(unread) => {
@@ -2412,7 +2420,7 @@ fn show_lint(
     found.failed.extend(unreadable);
     note_unread_python(setup, &found.diagnostics);
     setup.add_reported(&mut found.skipped);
-    let files_checked = scan.checked(&setup.root, &found, python_checked);
+    let files_checked = scan.checked(&setup.root, &found, python_checked, passed_over);
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
@@ -2424,6 +2432,7 @@ fn show_lint(
         fixes_applied: found.fixes_applied,
         ..engine::Outcome::default()
     };
+    nothing::linted(setup, &outcome)?;
     let format = lint_format(&setup.extras.rest);
     let quiet = setup
         .extras
@@ -2504,6 +2513,7 @@ fn lint_to_file(
     let reports = engine_reports(setup, &scan, ruff.into(), script)?;
     let code = reports.code;
     let python_checked = reports.python_checked;
+    let passed_over = reports.scripts_passed_over(&scan);
     let mut found = match reports.outcome(setup) {
         Ok(found) => found,
         Err(unread) => {
@@ -2514,7 +2524,7 @@ fn lint_to_file(
     found.failed.extend(unreadable);
     note_unread_python(setup, &found.diagnostics);
     setup.add_reported(&mut found.skipped);
-    let files_checked = scan.checked(&setup.root, &found, python_checked);
+    let files_checked = scan.checked(&setup.root, &found, python_checked, passed_over);
     let code = add_unread(&mut found.failed, code)?;
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
@@ -2526,6 +2536,7 @@ fn lint_to_file(
         fixes_applied: found.fixes_applied,
         ..engine::Outcome::default()
     };
+    nothing::linted(setup, &outcome)?;
     let root = setup.root.to_string_lossy();
     let mut report = Vec::new();
     if matches!(format, Format::Pretty) {
@@ -2825,6 +2836,7 @@ fn show_only_skipped(setup: &Setup, skipped: Vec<Skipped>) -> Result<ExitCode> {
         skipped,
         ..engine::Outcome::default()
     };
+    nothing::linted(setup, &outcome)?;
     let render = if setup.flag("--quiet") || setup.flag("-q") {
         output::render_quiet
     } else {
@@ -3751,6 +3763,10 @@ fn web_code(
         }
         native => native,
     });
+    if let Ok(Native::Report(report)) = &native {
+        let python_ran = captured.is_some() || ruff.is_some_and(|ruff| ruff.others.is_some());
+        nothing::formatted(prepared, flags, report, python_ran)?;
+    }
     if let Some(style) =
         fmt_output::style(&prepared.ruff_args).filter(|_| flags.dry() && !flags.diff)
     {
@@ -3840,6 +3856,7 @@ fn web_code(
             Style::stdout(),
         )?;
     } else if !flags.diff {
+        output::nothing(&mut out, Style::stdout())?;
         output::left_out(&mut out, &prepared.root.to_string_lossy(), Style::stdout())?;
     }
     let unchecked = refuses(prepared, flags, &report)?;

@@ -1,3 +1,5 @@
+pub(crate) mod by;
+
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -113,6 +115,16 @@ pub(crate) fn was_read(file: &Path) -> bool {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .contains(dunce::simplified(file))
+}
+
+pub(crate) fn any_was_read() -> bool {
+    let read = read();
+    let any = !(read.folders.is_empty() && read.unresolved.is_empty());
+    drop(read);
+    any || !NAMED_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_empty()
 }
 
 pub(crate) fn holds_read(folder: &Path) -> bool {
@@ -249,6 +261,7 @@ pub(crate) fn of_lint(mut folders: BTreeSet<PathBuf>, targets: &[PathBuf]) {
 }
 
 pub(crate) fn start_afresh() {
+    by::start_afresh();
     *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = None;
     PYTHON
         .lock()

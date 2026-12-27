@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use ignore::{Match, gitignore};
 use rayon::prelude::*;
 
 use super::{IgnoreRules, WalkEntry, is_regular_file};
@@ -76,6 +77,14 @@ struct Listed {
 }
 
 pub(crate) type PassesBy<'a> = &'a (dyn Fn(&Path) -> bool + Sync);
+pub(crate) type Ignored<'a> = &'a (dyn Fn(&Path, bool, &Path) + Sync);
+
+#[derive(Clone, Copy)]
+enum Verdict<'a> {
+    Kept,
+    Hidden,
+    Ignored(&'a gitignore::Glob),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Entries {
@@ -94,6 +103,7 @@ pub(super) struct Walk<'a> {
     pub(super) passes_by: PassesBy<'a>,
     pub(super) wants: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(super) configured: &'a (dyn Fn(&Path) + Sync),
+    pub(super) ignored: Option<Ignored<'a>>,
 }
 
 impl Walk<'_> {
@@ -101,8 +111,12 @@ impl Walk<'_> {
         self.looks_at == Entries::Folders
     }
 
+    fn is_told_again(&self) -> bool {
+        self.ignored.is_some()
+    }
+
     fn report(&self, path: &Path, error: &std::io::Error) {
-        if !self.is_quiet() {
+        if !self.is_quiet() && !self.is_told_again() {
             crate::skipped::read_error(path, error);
         }
     }
@@ -133,7 +147,8 @@ impl Walk<'_> {
         folders.reverse();
         folders.into_iter().fold(None, |up, folder| {
             let (layer, errors) = self.layer(folder, |_| true, up, true);
-            for error in errors.iter().filter(|_| !self.is_quiet()) {
+            let is_new = !self.is_quiet() && !self.is_told_again();
+            for error in errors.iter().filter(|_| is_new) {
                 crate::skipped::walk_error(error);
             }
             layer
@@ -283,14 +298,36 @@ impl Inside<'_> {
                 .collect();
             levels.push(listing.into_iter());
         }
-        crate::keep::walked(crate::keep::Walked {
-            folders: walked,
-            is_whole: self.walk.is_whole,
-        });
+        if !self.walk.is_told_again() {
+            crate::keep::walked(crate::keep::Walked {
+                folders: walked,
+                is_whole: self.walk.is_whole,
+            });
+        }
         in_order(levels)
     }
 
-    fn ignored(&self, layer: Option<&Arc<Layer>>, path: &Path, found: &Found) -> bool {
+    fn leaves_out(&self, layer: Option<&Arc<Layer>>, path: &Path, found: &Found) -> bool {
+        match self.verdict(layer, path, found) {
+            Verdict::Kept => false,
+            Verdict::Hidden => true,
+            Verdict::Ignored(rule) => {
+                if let Some(tell) = self.walk.ignored
+                    && let Some(file) = rule.from()
+                {
+                    tell(path, found.kind.is_dir(), file);
+                }
+                true
+            }
+        }
+    }
+
+    fn verdict<'l>(
+        &self,
+        layer: Option<&'l Arc<Layer>>,
+        path: &Path,
+        found: &Found,
+    ) -> Verdict<'l> {
         let is_dir = found.kind.is_dir();
         let path = path.strip_prefix("./").unwrap_or(path);
         let mut outside = None;
@@ -310,12 +347,18 @@ impl Inside<'_> {
                 } else {
                     rules.matched(path, is_dir)
                 };
-                if !matched.is_none() {
-                    return matched.is_ignore();
+                match matched {
+                    Match::None => {}
+                    Match::Ignore(rule) => return Verdict::Ignored(rule),
+                    Match::Whitelist(_) => return Verdict::Kept,
                 }
             }
         }
-        found.hidden
+        if found.hidden {
+            Verdict::Hidden
+        } else {
+            Verdict::Kept
+        }
     }
 
     fn list(&self, folder: &Folder, is_start: bool) -> Option<Listed> {
@@ -364,7 +407,7 @@ impl Inside<'_> {
             .map(|found| (dir.join(&found.name), found))
             .filter(|(path, found)| {
                 (self.walk.wants)(path)
-                    && !self.ignored(layer.as_ref(), path, found)
+                    && !self.leaves_out(layer.as_ref(), path, found)
                     && (!found.kind.is_dir() || (!(self.walk.passes_by)(path) && self.enters(path)))
             })
             .map(|(path, found)| WalkEntry {
@@ -756,6 +799,7 @@ mod tests {
             passes_by: &|_| false,
             wants: &|_| true,
             configured: &|_| {},
+            ignored: None,
         };
         let found: Vec<PathBuf> = walk.run().into_iter().map(|entry| entry.path).collect();
         let wanted = ["kept", "kept/a.py"].map(|path| dir.path().join(path));

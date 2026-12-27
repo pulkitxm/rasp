@@ -193,8 +193,20 @@ fn listed(
         }
     }
     if raspignore {
-        let paths: HashSet<&Path> = kept.iter().map(|entry| entry.path.as_path()).collect();
-        out.extend(dropped(root, &all, &paths).iter().map(|path| literal(path)));
+        let folders: Vec<PathBuf> = targets
+            .iter()
+            .filter(|target| *target != root && target.is_dir())
+            .cloned()
+            .collect();
+        let vendored = config.files.vendored;
+        let below = engine::walk_with(&folders, &[], true, true, vendored);
+        let paths: HashSet<&Path> = kept
+            .iter()
+            .chain(&below)
+            .map(|entry| entry.path.as_path())
+            .collect();
+        let gone = dropped(root, &folders, &all, &paths);
+        out.extend(gone.iter().map(|path| literal(path)));
     }
     let excluded = Excluded {
         globs: out,
@@ -352,7 +364,12 @@ fn single(glob: &str) -> Result<GlobSet> {
     Ok(builder.build()?)
 }
 
-fn dropped(root: &Path, all: &[WalkEntry], kept: &HashSet<&Path>) -> Vec<PathBuf> {
+fn dropped(
+    root: &Path,
+    named: &[PathBuf],
+    all: &[WalkEntry],
+    kept: &HashSet<&Path>,
+) -> Vec<PathBuf> {
     let mut kept_below: HashMap<&Path, usize> = HashMap::new();
     let mut dropped_below: HashMap<&Path, usize> = HashMap::new();
     let files: Vec<&Path> = all
@@ -370,7 +387,11 @@ fn dropped(root: &Path, all: &[WalkEntry], kept: &HashSet<&Path>) -> Vec<PathBuf
             *counts.entry(dir).or_default() += 1;
         }
     }
-    let gone = |dir: &Path| dropped_below.contains_key(dir) && !kept_below.contains_key(dir);
+    let gone = |dir: &Path| {
+        dropped_below.contains_key(dir)
+            && !kept_below.contains_key(dir)
+            && !named.iter().any(|folder| folder.starts_with(dir))
+    };
     let mut out: Vec<PathBuf> = files
         .iter()
         .filter(|file| !kept.contains(*file))
