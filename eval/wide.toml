@@ -3898,9 +3898,9 @@ repo = "hoppscotch/hoppscotch"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 6
+count = 9
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "honojs/hono"
@@ -4213,9 +4213,9 @@ repo = "square/okhttp"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 2
+count = 3
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "coil-kt/coil"
@@ -4501,9 +4501,9 @@ repo = "bitwarden/server"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 7
+count = 11
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "bitwarden/server"
@@ -4735,9 +4735,9 @@ repo = "rclone/rclone"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 3
+count = 9
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "rclone/rclone"
@@ -4816,9 +4816,9 @@ repo = "mudler/LocalAI"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 12
+count = 15
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "mudler/LocalAI"
@@ -5086,9 +5086,9 @@ repo = "lissy93/dashy"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 1
+count = 2
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "lissy93/dashy"
@@ -5302,9 +5302,9 @@ repo = "lysine-dev/okhttp"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 2
+count = 3
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "gkd-kit/gkd"
@@ -5383,9 +5383,9 @@ repo = "coollabsio/coolify"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 23
+count = 28
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "monicahq/monica"
@@ -5464,9 +5464,9 @@ repo = "Significant-Gravitas/AutoGPT"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 3
+count = 7
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "Significant-Gravitas/AutoGPT"
@@ -5536,9 +5536,9 @@ repo = "discourse/discourse"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 2
+count = 7
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "discourse/discourse"
@@ -5572,9 +5572,9 @@ repo = "rapid7/metasploit-framework"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 19
+count = 25
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "hashicorp/vagrant"
@@ -5635,9 +5635,9 @@ repo = "Homebrew/homebrew-core"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 7
+count = 9
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "basecamp/kamal"
@@ -5977,9 +5977,9 @@ repo = "steipete/CodexBar"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 1
+count = 3
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "CodeEditApp/CodeEdit"
@@ -8749,18 +8749,18 @@ repo = "Chocobozzz/PeerTube"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 2
+count = 7
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "tuist/tuist"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 62
+count = 99
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "buildbuddy-io/buildbuddy"
@@ -8776,9 +8776,9 @@ repo = "Fincept-Corporation/FinceptTerminal"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 4
+count = 7
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "SerenityOS/serenity"
@@ -8848,18 +8848,18 @@ repo = "mage-ai/mage-ai"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 5
+count = 6
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "lightdash/lightdash"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 22
+count = 23
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "SQLMesh/sqlmesh"
@@ -8893,18 +8893,18 @@ repo = "gofr-dev/gofr"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 2
+count = 3
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "apache/apisix"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 20
+count = 43
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "siderolabs/talos"
@@ -8983,9 +8983,9 @@ repo = "n8n-io/n8n"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 62
+count = 118
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "earendil-works/pi"
@@ -9001,9 +9001,9 @@ repo = "usebruno/bruno"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 7
+count = 11
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "mamoe/mirai"
@@ -9028,18 +9028,18 @@ repo = "elie222/inbox-zero"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 4
+count = 10
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "formbricks/formbricks"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 1
+count = 3
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "mailcow/mailcow-dockerized"
@@ -9064,18 +9064,18 @@ repo = "ubicloud/ubicloud"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 1
+count = 2
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "aaif-goose/goose"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 8
+count = 9
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "juspay/hyperswitch"
@@ -9127,9 +9127,9 @@ repo = "semgrep/semgrep-rules"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 6
+count = 12
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 repo = "zopdev/opentofu-modules"
@@ -9163,9 +9163,9 @@ repo = "hashicorp/terraform-provider-google"
 class = "lost finding"
 command = "check"
 rule = "secrets"
-count = 3
+count = 7
 issue = 731
-reason = "False findings of 0.1.6, which took the header of a private key for a key. No key stands below these headers"
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
 
 [[known]]
 class = "lost finding"
@@ -15561,8 +15561,8 @@ repo = "ardalis/CleanArchitecture"
 class = "lost finding"
 command = "check"
 rule = "json-syntax"
-count = 8
-reason = "False findings of 0.1.6, which called a byte order mark at the start of a JSON file invalid"
+count = 11
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
 
 [[known]]
 repo = "arendst/Tasmota"
@@ -15891,8 +15891,8 @@ repo = "bitwarden/server"
 class = "lost finding"
 command = "check"
 rule = "json-syntax"
-count = 34
-reason = "False findings of 0.1.6, which called a byte order mark at the start of a JSON file invalid"
+count = 35
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
 
 [[known]]
 repo = "brikis98/terraform-up-and-running-code"
@@ -16318,8 +16318,8 @@ repo = "dotnet/AspNetCore.Docs"
 class = "lost finding"
 command = "check"
 rule = "json-syntax"
-count = 41
-reason = "False findings of 0.1.6, which called a byte order mark at the start of a JSON file invalid"
+count = 46
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
 
 [[known]]
 repo = "dotnet/aspnetcore"
@@ -16335,8 +16335,8 @@ repo = "dotnet/aspnetcore"
 class = "lost finding"
 command = "check"
 rule = "json-syntax"
-count = 52
-reason = "False findings of 0.1.6, which called a byte order mark at the start of a JSON file invalid"
+count = 65
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
 
 [[known]]
 repo = "dotnet/docs"
@@ -16352,8 +16352,8 @@ repo = "dotnet/docs"
 class = "lost finding"
 command = "check"
 rule = "json-syntax"
-count = 19
-reason = "False findings of 0.1.6, which called a byte order mark at the start of a JSON file invalid"
+count = 20
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
 
 [[known]]
 repo = "dotnet/docs"
@@ -17368,8 +17368,8 @@ repo = "microsoft/semantic-kernel"
 class = "lost finding"
 command = "check"
 rule = "json-syntax"
-count = 29
-reason = "False findings of 0.1.6, which called a byte order mark at the start of a JSON file invalid"
+count = 32
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
 
 [[known]]
 repo = "microsoft/sql-server-samples"
@@ -17385,8 +17385,8 @@ repo = "microsoft/sql-server-samples"
 class = "lost finding"
 command = "check"
 rule = "json-syntax"
-count = 17
-reason = "False findings of 0.1.6, which called a byte order mark at the start of a JSON file invalid"
+count = 19
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
 
 [[known]]
 repo = "microsoft/sql-server-samples"
@@ -18257,8 +18257,8 @@ repo = "rubocop/rubocop"
 class = "lost finding"
 command = "check"
 rule = "debug-leftovers"
-count = 22
-reason = "0.1.6 took the examples in here-documents of the tests for calls"
+count = 26
+reason = "0.1.6 took the examples in here-documents of the tests, and calls in comments, for calls"
 
 [[known]]
 repo = "ruby/ruby"
@@ -24511,3 +24511,2344 @@ command = "lint"
 message = "no readable report"
 count = 0
 reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "Acode-Foundation/Acode"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 9
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "Anxcye/anx-reader"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 24
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "BookStackApp/BookStack"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "BuilderIO/mitosis"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 6
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "Chuyu-Team/Dism-Multi-language"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "Comfy-Org/ComfyUI"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "CoreELEC/CoreELEC"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 26
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "CuteLeaf/Firefly"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "DevToys-app/DevToys"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "ElemeFE/element"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 50
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "ElemeFE/mint-ui"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "Figma-Linux/figma-linux"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "FreeCodeCampChina/freecodecamp.cn"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "FreeTubeApp/FreeTube"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "FuelLabs/sway"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "GoogleCloudPlatform/cloud-foundation-fabric"
+class = "lost finding"
+command = "lint"
+rule = "links/missing-fragment"
+count = 1
+reason = "False findings of 0.1.6, which looked for the heading in a folder. The link opens the README.md of the folder, which has it"
+
+[[known]]
+repo = "GoogleCloudPlatform/kubernetes-engine-samples"
+class = "lost finding"
+command = "lint"
+rule = "links/missing-fragment"
+count = 5
+reason = "False findings of 0.1.6, which looked for the heading in a folder. The link opens the README.md of the folder, which has it"
+
+[[known]]
+repo = "Hunlongyu/ZY-Player"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "JamesWoolfenden/pike"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "JetBrains/compose-multiplatform"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "LibreELEC/LibreELEC.tv"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 26
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "MHSanaei/3x-ui"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "Mintplex-Labs/anything-llm"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "Mintplex-Labs/anything-llm"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "NativeScript/NativeScript"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 163
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "NativeScript/NativeScript"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "Niek/obs-web"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "NixOS/hydra"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 10
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "OtterMind/Chat2DB"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 16
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "PanJiaChen/vue-element-admin"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "Polymer/polymer"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "Qloapps/QloApps"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 14
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "Qloapps/QloApps"
+class = "lost finding"
+command = "check"
+rule = "final-newline"
+count = 2
+reason = "The finding is at the end of the last line with text now, because the blank line below it goes too"
+
+[[known]]
+repo = "QuantConnect/Lean"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "QuantumNous/new-api"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "Semantic-Org/Semantic-UI"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "SikandarJODD/svelte-animations"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 18
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "SynoCommunity/spksrc"
+class = "lost finding"
+command = "check"
+rule = "toml-syntax"
+count = 1
+reason = "False findings of 0.1.6, which read templates that a test fills in first as TOML"
+
+[[known]]
+repo = "TalkingData/iview-weapp"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "TanStack/query"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 25
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "WordPress/WordPress"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "XRPLF/xrpl-dev-portal"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 9
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "a2ui-project/a2ui"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "aaif-goose/goose"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 9
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "ageron/handson-ml"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "airyland/vux"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 8
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "alibaba/canal"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "alibaba/flutter-go"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "alibaba/nacos"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "angular/angular"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 105
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "angular/angular"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 8
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "angular/angular-cli"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 6
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "angular/angular-cli"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 2
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "angular/components"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 192
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 5
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "anuraghazra/github-readme-stats"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "apache/openwhisk"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "apache/spark"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 8
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "apolloconfig/apollo"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "apollographql/apollo-client"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 40
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "apollographql/apollo-client"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "astral-sh/ruff"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "axios/axios"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "bailicangdu/vue2-elm"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "bailicangdu/vue2-manage"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "bigskysoftware/htmx"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 7
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "bluesky-social/social-app"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "bridgecrewio/terragoat"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "browser-use/browser-use"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "buefy/buefy"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "buildbuddy-io/buildbuddy"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "calcom/cal.com"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "callstack/react-native-paper"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 8
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "carbon-language/carbon-lang"
+class = "lost finding"
+command = "lint"
+rule = "links/missing-fragment"
+count = 2
+reason = "False findings of 0.1.6, which looked for the heading in a folder. The link opens the README.md of the folder, which has it"
+
+[[known]]
+repo = "chaitin/xray"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "chartjs/Chart.js"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "chatwoot/chatwoot"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "cocktailpeanut/dalai"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 23
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "colinhacks/zod"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 21
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "conductor-oss/conductor"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "curl/curl"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "dani-garcia/vaultwarden"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "danielmiessler/Fabric"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "dataplat/dbatools"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "date-fns/date-fns"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 6
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "denoland/deno"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1229
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "digital-asset/daml"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "discourse/discourse"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "docker/docs"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "docmirror/dev-sidecar"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "dotnet/runtime"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 66
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "drizzle-team/drizzle-orm"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 15
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "earendil-works/pi"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "elie222/inbox-zero"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "ethereum/go-ethereum"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "event-catalog/eventcatalog"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "excalidraw/excalidraw"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "expressjs/express"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "facebook/docusaurus"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "facebook/docusaurus"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "facebook/react"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "facebook/react-native"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 11
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "facebookresearch/faiss"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "facebookresearch/faiss"
+class = "lost finding"
+command = "lint"
+rule = "links/missing-fragment"
+count = 1
+reason = "False findings of 0.1.6, which looked for the heading in a folder. The link opens the README.md of the folder, which has it"
+
+[[known]]
+repo = "farion1231/cc-switch"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "firecrawl/firecrawl"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "firefly-iii/firefly-iii"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 364
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "formbricks/formbricks"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "freeCodeCamp/devdocs"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "gatsbyjs/gatsby"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 36
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 24
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "gitbucket/gitbucket"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 9
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "google-ai-edge/mediapipe"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "google-research/google-research"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 30
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "gorhill/uBlock"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "graphql/graphiql"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "grokability/snipe-it"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 14
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "guidance-ai/guidance"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 12
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "hakimel/reveal.js"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "halo-dev/halo"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 11
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "honojs/hono"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 6
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "hop-protocol/hop"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 36
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "hoppscotch/hoppscotch"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "hrshadhin/school-management-system"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 37
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "huggingface/transformers"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "iamgio/quarkdown"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "immich-app/immich"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 6
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "infinitered/ignite"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "iview/iview"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 9
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "iview/iview-admin"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "jeecgboot/JeecgBoot"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 77
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "jeromeetienne/AR.js"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 18
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "jgraph/drawio-desktop"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "jgthms/bulma"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "jhipster/generator-jhipster"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "jquery/jquery"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "juliangarnier/anime"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 23
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "langgenius/dify"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 7
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "langgenius/dify"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 11
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "lencx/ChatGPT"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "leonardomso/33-js-concepts"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 8
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "libretro/Lakka-LibreELEC"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 26
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "lichess-org/lila"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 7
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "lodash/lodash"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 51
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "louislam/uptime-kuma"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "lvgl/lvgl"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "mage-ai/mage-ai"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 19
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "mastodon/mastodon"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "material-components/material-web"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "matomo-org/matomo"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 225
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "matt8707/ha-fusion"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "mbadolato/iTerm2-Color-Schemes"
+class = "lost finding"
+command = "check"
+rule = "toml-syntax"
+count = 3
+reason = "False findings of 0.1.6, which read templates that a test fills in first as TOML"
+
+[[known]]
+repo = "mdn/content"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "mermaid-js/mermaid"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "microsoft/monaco-editor"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "microsoft/react-native-windows"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 8
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "microsoft/react-native-windows"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "microsoft/rnx-kit"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 23
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "microsoft/rushstack"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 51
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "microsoft/rushstack"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 13
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "milliHQ/terraform-aws-next-js"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "milvus-io/milvus"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "moment/moment"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "mozilla-mobile/firefox-ios"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "mui/material-ui"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "n8n-io/n8n"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 132
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "ndom91/briefkasten"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "ndom91/briefkasten"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "nestjs/nest"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 7
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "nrwl/nx"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 25
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "nuxt/nuxt"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "open-source-labs/Svelvet"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 29
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "open-webui/open-webui"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "openai/codex"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "openinterpreter/openinterpreter"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "opentiny/tiny-vue"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 10
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "outline/outline"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "patchy631/ai-engineering-hub"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "patchy631/ai-engineering-hub"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "payloadcms/payload"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 29
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "pipipi-pikachu/PPTist"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "pmndrs/zustand"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "polarsource/polar"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "polarsource/polar"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 26
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "polarsource/polar"
+class = "lost finding"
+command = "check"
+rule = "toml-syntax"
+count = 1
+reason = "False findings of 0.1.6, which read templates that a test fills in first as TOML"
+
+[[known]]
+repo = "prettier/prettier"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "primefaces/primereact"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 12
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "prometheus/prometheus"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "pubkey/rxdb"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 57
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "pure-admin/vue-pure-admin"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "pydantic/pydantic"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "pypa/pip"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "radareorg/radare2"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 12
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "rapid7/metasploit-framework"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "rasbt/LLMs-from-scratch"
+class = "lost finding"
+command = "lint"
+rule = "links/missing-fragment"
+count = 3
+reason = "False findings of 0.1.6, which looked for the heading in a folder. The link opens the README.md of the folder, which has it"
+
+[[known]]
+repo = "react-native-elements/react-native-elements"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 6
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "react/react"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "react/react-native"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 11
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "reactjs/react.dev"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "reduxjs/redux-toolkit"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 15
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "reduxjs/redux-toolkit"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 4
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "redwoodjs/graphql"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 25
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "remix-run/react-router"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 15
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "rogchap/wombat"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "ruby/ruby"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 7
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 64
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "saicaca/fuwari"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "serverless/serverless"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "serverless/serverless"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 8
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "shap/shap"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "slopus/happy"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 8
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "socketio/socket.io"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 74
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "socketio/socket.io"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "sparrowapp-dev/sparrow-app"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 32
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "spree/spree"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "starship/starship"
+class = "lost finding"
+command = "lint"
+rule = "links/missing-fragment"
+count = 302
+reason = "False findings of 0.1.6, which looked for the heading in a folder. The link opens the README.md of the folder, which has it"
+
+[[known]]
+repo = "storybookjs/storybook"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 20
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "storytold/artcraft"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 13
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "streamlit/streamlit"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 11
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "sveltejs/svelte"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 16
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "svelteuidev/svelteui"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "t3-oss/create-t3-app"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "tauri-apps/tauri"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 29
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "threlte/threlte"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 32
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "tiny-craft/tiny-rdm"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "touchstonejs/touchstonejs"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "traefik/traefik"
+class = "lost finding"
+command = "check"
+rule = "toml-syntax"
+count = 11
+reason = "False findings of 0.1.6, which read templates that a test fills in first as TOML"
+
+[[known]]
+repo = "trpc/trpc"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 11
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "twitter/twemoji"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "typeorm/typeorm"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 123
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "typeorm/typeorm"
+class = "lost finding"
+command = "check"
+rule = "json-syntax"
+count = 1
+reason = "False findings of 0.1.6, which refused a comment in a JSON file that its tool reads with comments, and a byte order mark at its start"
+
+[[known]]
+repo = "unionlabs/union"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 44
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "usebruno/bruno"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 24
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vbenjs/vue-vben-admin"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vercel/next.js"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 23
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vercel/swr"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 3
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vimagick/dockerfiles"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vimagick/dockerfiles"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "vitejs/vite"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vueComponent/ant-design-vue"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vueComponent/ant-design-vue-pro"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vuejs/core"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 12
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vuejs/vue"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 4
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "wanghongenpin/proxypin"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 2
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 35
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 30
+reason = "False findings of 0.1.6, which took examples and placeholders, such as AKIAIOSFODNN7EXAMPLE, and headers of keys without a key below them for secrets"
+
+[[known]]
+repo = "webpack/webpack"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 13
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "wet-boew/wet-boew"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "withastro/astro"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "wobsoriano/svelte-sonner"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "xxnuo/open-coreui"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 5
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "zxwk1998/vue-admin-better"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 1
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "zyronon/TypeWords"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 57
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "zyronon/douyin"
+class = "lost finding"
+command = "check"
+rule = "debug-leftovers"
+count = 100
+reason = "False findings of 0.1.6, which took calls in comments for calls"
+
+[[known]]
+repo = "BVLC/caffe"
+class = "error exit"
+command = "deadcode"
+files = [
+  "examples/pycaffe/layers/pascal_multilabel_datalayers.py",
+  "src/caffe/test/test_data/generate_sample_data.py",
+  "tools/extra/parse_log.py",
+  "tools/extra/resize_and_crop_images.py",
+  "tools/extra/summarize.py",
+]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "CamDavidsonPilon/Probabilistic-Programming-and-Bayesian-Methods-for-Hackers"
+class = "error exit"
+command = "deadcode"
+files = ["Chapter7_BayesianMachineLearning/DontOverfit.ipynb"]
+message = "it does not parse: Simple statements must be separated by newlines or semicolons"
+reason = "Cells of the notebook are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "NARKOZ/hacker-scripts"
+class = "error exit"
+command = "deadcode"
+files = ["python/hangover.py", "python/smack_my_bitch_up.py"]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "error exit"
+command = "deadcode"
+files = [
+  "Ghidra/Extensions/Jython/ghidra_scripts/AskScriptPy.py",
+  "Ghidra/Extensions/Jython/ghidra_scripts/ChooseDataTypeScriptPy.py",
+  "Ghidra/Extensions/Jython/ghidra_scripts/ExampleColorScriptPy.py",
+  "Ghidra/Extensions/Jython/ghidra_scripts/FormatExampleScriptPy.py",
+  "Ghidra/Extensions/Jython/ghidra_scripts/PrintNonZeroPurge.py",
+  "Ghidra/Extensions/Jython/ghidra_scripts/external_module_callee.py",
+  "Ghidra/Extensions/Jython/ghidra_scripts/ghidra_basics.py",
+  "Ghidra/Extensions/Jython/ghidra_scripts/jython_basics.py",
+  "Ghidra/Extensions/Jython/ghidra_scripts/python_basics.py",
+  "Ghidra/Extensions/Jython/jython-src/ghidradoc.py",
+  "Ghidra/Extensions/Jython/jython-src/introspect.py",
+  "Ghidra/Features/BSim/ghidra_scripts/DumpBSimDebugSignaturesScript.py",
+  "Ghidra/Features/BSim/ghidra_scripts/DumpBSimSignaturesScript.py",
+  "Ghidra/Features/BSim/ghidra_scripts/ExampleOverviewQueryScript.py",
+  "Ghidra/Features/BSim/ghidra_scripts/QueryFunction.py",
+  "Ghidra/Features/Base/ghidra_scripts/RecursiveStringFinder.py",
+  "Ghidra/Features/Base/ghidra_scripts/mark_in_out.py",
+  "GhidraBuild/IDAPro/Python/6xx/loaders/xmlldr.py",
+  "GhidraBuild/IDAPro/Python/6xx/plugins/xmlexp.py",
+]
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "apache/openwhisk"
+class = "error exit"
+command = "deadcode"
+files = ["tests/dat/actions/malformed.py"]
+message = "Expected a statement"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "aquametalabs/aquameta"
+class = "error exit"
+command = "deadcode"
+files = ["experimental/pgfs/pgfs.py"]
+message = "Expected `:`, found identifier"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "astral-sh/ruff"
+class = "error exit"
+command = "deadcode"
+files = [
+  "crates/ruff_notebook/resources/test/fixtures/jupyter/invalid_extension.ipynb",
+  "crates/ruff_notebook/resources/test/fixtures/jupyter/kernelspec_language.ipynb",
+  "crates/ruff_notebook/resources/test/fixtures/jupyter/not_json.ipynb",
+  "crates/ruff_notebook/resources/test/fixtures/jupyter/vscode_language_id.ipynb",
+  "crates/ruff_notebook/resources/test/fixtures/jupyter/vscode_language_id_expected.ipynb",
+]
+message = "it does not parse: "
+reason = "Cells of the notebooks are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "fastai/fastai"
+class = "error exit"
+command = "deadcode"
+files = ["ship/dev/dev-setup.ipynb"]
+message = "it does not parse: Simple statements must be separated by newlines or semicolons"
+reason = "Cells of the notebook are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "google-research/google-research"
+class = "error exit"
+command = "deadcode"
+files = [
+  "aav/model_and_dataset_analysis/200609_figure3_and_tables_shared.ipynb",
+  "aav/model_and_dataset_analysis/200609_figure4_shared.ipynb",
+  "bnn_hmc/notebooks/synthetic_regression_data.ipynb",
+  "group_agnostic_fairness/data_utils/CreateUCISyntheticDataset.ipynb",
+  "m_layer/M_Layer_Robustness.ipynb",
+  "offline_online_bandits/MAB/BAI_fixed_confidence.ipynb",
+  "representation_clustering/Analyze_clusters.ipynb",
+  "representation_clustering/Compute_purity_ami.ipynb",
+  "scrna_benchmark/Generate Cell Lines.ipynb",
+  "scrna_benchmark/Generate Tabula Muris.ipynb",
+  "seeds/SEEDS_Demo.ipynb",
+  "simulation_research/next_day_wildfire_spread/data_export/dataset_demo.ipynb",
+  "single_view_mpi/example.ipynb",
+  "sobolev/examples/plot_sobolev.ipynb",
+  "vae_ood/results.ipynb",
+  "value_function_polytope/polytope.ipynb",
+]
+message = "it does not parse: "
+reason = "Cells of the notebooks are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "guidance-ai/guidance"
+class = "error exit"
+command = "deadcode"
+files = ["notebooks/chatgpt_vs_open_source_on_harder_tasks.ipynb"]
+message = "it does not parse: Unexpected indentation"
+reason = "Cells of the notebook are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "hak5/bashbunny-payloads"
+class = "error exit"
+command = "deadcode"
+files = [
+  "payloads/library/credentials/SMBruteBunny/mmcbrute/mmcbrute.py",
+  "payloads/library/credentials/bushingsBlueTurtle/shell.py",
+  "payloads/library/general/ALTCODE-TRANSCODER/art2bunny.py",
+]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "kaldi-asr/kaldi"
+class = "error exit"
+command = "deadcode"
+files = [
+  "egs/bentham/v1/local/gen_topo.py",
+  "egs/callhome_egyptian/s5/local/decode_report.py",
+  "egs/hi_mia/w1/local/kws_draw_roc.py",
+  "egs/tunisian_msa/s5/local/buckwalter2unicode.py",
+]
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "microsoft/react-native-windows"
+class = "error exit"
+command = "deadcode"
+files = [
+  "packages/@office-iss/react-native-win32/src-win/Libraries/Components/View/ViewWin32.js",
+  "packages/@office-iss/react-native-win32/src-win/Libraries/StyleSheet/PlatformColorValueTypesWin32.js",
+  "packages/@office-iss/react-native-win32/src-win/Libraries/Utilities/FocusManager.win32.js",
+  "packages/@office-iss/react-native-win32/src-win/index.win32.js",
+  "vnext/src-win/Libraries/AppTheme/AppTheme.js",
+  "vnext/src-win/Libraries/Components/TextInput/TextInput.flow.js",
+  "vnext/src-win/Libraries/Components/TextInput/WindowsTextInputNativeComponent.js",
+  "vnext/src-win/Libraries/Pressability/HoverState.js",
+  "vnext/src-win/Libraries/Text/Text.js",
+  "vnext/src-win/Libraries/Text/TextProps.js",
+  "vnext/src-win/Libraries/Utilities/PlatformTypes.js",
+  "vnext/src-win/jest/mocks/TextInput.js",
+  "vnext/src-win/src/private/specs_DEPRECATED/modules/NativeAppTheme.js",
+  "vnext/src-win/src/private/specs_DEPRECATED/modules/NativeDialogManagerWindows.js",
+  "vnext/src-win/src/private/specs_DEPRECATED/modules/NativePlatformConstantsWindows.js",
+]
+message = "it does not parse: Flow is not supported"
+reason = "deadcode cannot read the files, which do not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "radareorg/radare2"
+class = "error exit"
+command = "deadcode"
+files = [
+  "libr/bin/d/dll/convert_dumpbin_exports_to_sdb_txt.py",
+  "libr/bin/format/xnu/scripts/build_mig_index.py",
+  "libr/bin/format/xnu/scripts/machtraps.py",
+]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "shap/shap"
+class = "error exit"
+command = "deadcode"
+files = [
+  "docs/user_studies/sickness_scores/Analyse Results.ipynb",
+  "notebooks/tabular_examples/tree_based_models/tree_shap_paper/Figures 8-11 NHANES I Survival Model-Copy1.ipynb",
+  "notebooks/tabular_examples/tree_based_models/tree_shap_paper/Performance comparison copy.ipynb",
+  "notebooks/tabular_examples/tree_based_models/tree_shap_paper/Performance comparison.ipynb",
+]
+message = "it does not parse: "
+reason = "Cells of the notebooks are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "vimagick/dockerfiles"
+class = "error exit"
+command = "deadcode"
+files = ["mysql-proxy/code.py"]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "vulhub/vulhub"
+class = "error exit"
+command = "deadcode"
+files = [
+  "cmsms/CVE-2019-9053/poc.py",
+  "jenkins/CVE-2018-1000861/poc.py",
+  "php/inclusion/exp.py",
+]
+message = "Simple statements must be separated by newlines or semicolons"
+reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
