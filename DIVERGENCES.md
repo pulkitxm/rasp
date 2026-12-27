@@ -3413,6 +3413,8 @@ These findings make no sense for a part of a script and are never reported in th
 
 - SC1090, SC1091: a file named by `source` is searched from the folder of the script, and the folder that a CI job or make uses is not known.
 - SC1128: a `#!` line that is not the first line. rasp puts a line with the shell in front of a script.
+- SC1143 in a makefile: a backslash at the end of a comment. Without it, the recipe ends there.
+- SC2209: `NODE_ENV=test mocha` sets the word `test` and means no command.
 - SC2153, SC2154: a variable that nothing sets. Make, the CI service, npm or an earlier step sets it.
 - SC2034, SC2317, SC2329 in GitLab and CircleCI files: a variable or function that nothing uses. A later step, `after_script` or an included file can use it.
 - SC2164 for a `cd` at the end of a script: nothing runs after it.
@@ -3421,7 +3423,7 @@ These findings make no sense for a part of a script and are never reported in th
 
 A recipe in a `.mk` file, or in a makefile with `include`, runs in the shell that the other makefile sets. Without a `SHELL` of its own it is checked as `bash -e`, so nothing is reported that only another shell forbids.
 
-Only what ShellCheck calls an error is an error in these files. Its warnings are warnings of rasp and do not fail the run, although they do for a shell file, because most of them name a risk, such as a file name with a space in `go vet $(go list ./...)`. SC1035, SC2045 and SC2068 are warnings too: `!(cmd)`, `for f in $(ls)` and `$@` without quotes do what was meant for most values. To make a rule fail the run, set it: `"shellcheck/SC2046" = "error"` in `[rules]`.
+Only what ShellCheck calls an error is an error in these files. Its warnings are warnings of rasp and do not fail the run, although they do for a shell file, because most of them name a risk, such as a file name with a space in `go vet $(go list ./...)`. SC1035, SC1105, SC2045, SC2066, SC2068, SC2283, SC2284 and SC3426 are warnings too, because the script does what was meant for most values: `!(cmd)`, `((a) || b)`, `for f in $(ls)`, a loop over one quoted word, `$@` without quotes, `echo = a`, `echo === a ===` and `exit -1`. To make a rule fail the run, set it: `"shellcheck/SC2046" = "error"` in `[rules]`.
 
 `lint --fix` never changes these files. `# shellcheck disable=` works inside of a script, and `.shellcheckrc` and the `shellcheck` settings in `.editorconfig` count from the folder of the file; a mistake in them is reported for shell files only. When ShellCheck is missing, crashes or runs into a time limit, rasp prints a warning for these files and the exit code stays as it is.
 
