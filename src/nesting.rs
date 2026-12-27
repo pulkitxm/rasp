@@ -184,20 +184,23 @@ fn start_of_the_rest(script: &[u8], available: usize) -> usize {
     start
 }
 
+fn levels_at(before: u8, byte: u8) -> u8 {
+    let is = |sign: u8| u8::from(byte == sign);
+    let starts = |first: u8, second: u8| u8::from(before == first) & u8::from(byte == second);
+    let brackets = is(b'(') + is(b'[');
+    let signs = is(b'{') + is(b'`') + is(b'?') + is(b'=') + is(b'.') + is(b'<');
+    let operators = is(b'+') + is(b'-') + is(b'!') + is(b'~') + is(b':');
+    let keywords = starts(b't', b'y')
+        + starts(b'v', b'o')
+        + starts(b'd', b'e')
+        + starts(b'a', b'w')
+        + starts(b'n', b'e')
+        + starts(b'y', b'i')
+        + starts(b'd', b'o');
+    2 * brackets + signs + operators + keywords
+}
+
 fn most_levels(bytes: &[u8]) -> usize {
-    const TWO_LEVELS: [u8; 2] = *b"([";
-    const ONE_LEVEL: [u8; 11] = *b"{`?=.<+-!~:";
-    const STARTS_OF_KEYWORDS: [[u8; 2]; 7] =
-        [*b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do"];
-    let of_byte = |byte: u8| {
-        let two = TWO_LEVELS.map(|one| u8::from(byte == one) * 2);
-        let one = ONE_LEVEL.map(|one| u8::from(byte == one));
-        two.iter().chain(&one).sum::<u8>()
-    };
-    let of_pair = |before: u8, byte: u8| {
-        let starts = STARTS_OF_KEYWORDS.map(|[a, b]| u8::from(before == a) & u8::from(byte == b));
-        starts.iter().fold(of_byte(byte), |all, one| all + one)
-    };
     let Some((first, after)) = bytes.split_first() else {
         return 0;
     };
@@ -209,12 +212,12 @@ fn most_levels(bytes: &[u8]) -> usize {
         .zip(chunks)
         .map(|(before, chunk)| {
             let pairs = before.iter().zip(chunk);
-            usize::from(pairs.fold(0_u8, |all, (a, b)| all + of_pair(*a, *b)))
+            usize::from(pairs.fold(0_u8, |all, (a, b)| all + levels_at(*a, *b)))
         })
         .sum();
     let left = rest_before.iter().zip(rest);
-    let left: usize = left.map(|(a, b)| usize::from(of_pair(*a, *b))).sum();
-    usize::from(of_byte(*first)) + whole + left
+    let left: usize = left.map(|(a, b)| usize::from(levels_at(*a, *b))).sum();
+    usize::from(levels_at(0, *first)) + whole + left
 }
 
 fn most_stack(part: &[u8], letter: usize) -> usize {

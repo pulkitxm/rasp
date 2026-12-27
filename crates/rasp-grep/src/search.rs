@@ -117,12 +117,17 @@ impl SearchWorkerBuilder {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SearchResult {
     has_match: bool,
+    left_as_binary: bool,
     stats: Option<grep::printer::Stats>,
 }
 
 impl SearchResult {
     pub(crate) fn has_match(&self) -> bool {
         self.has_match
+    }
+
+    pub(crate) fn lists_path(&self) -> bool {
+        self.has_match && !self.left_as_binary
     }
 
     pub(crate) fn stats(&self) -> Option<&grep::printer::Stats> {
@@ -312,6 +317,7 @@ fn search_path<M: Matcher, W: WriteColor>(
             searcher.search_path(&matcher, path, &mut sink)?;
             Ok(SearchResult {
                 has_match: sink.has_match(),
+                left_as_binary: false,
                 stats: sink.stats().cloned(),
             })
         }
@@ -320,6 +326,8 @@ fn search_path<M: Matcher, W: WriteColor>(
             searcher.search_path(&matcher, path, &mut sink)?;
             Ok(SearchResult {
                 has_match: sink.has_match(),
+                left_as_binary: sink.binary_byte_offset().is_some()
+                    && searcher.binary_detection().quit_byte().is_some(),
                 stats: sink.stats().cloned(),
             })
         }
@@ -328,6 +336,7 @@ fn search_path<M: Matcher, W: WriteColor>(
             searcher.search_path(&matcher, path, &mut sink)?;
             Ok(SearchResult {
                 has_match: sink.has_match(),
+                left_as_binary: false,
                 stats: Some(sink.stats().clone()),
             })
         }
@@ -347,6 +356,7 @@ fn search_reader<M: Matcher, R: io::Read, W: WriteColor>(
             searcher.search_reader(&matcher, &mut rdr, &mut sink)?;
             Ok(SearchResult {
                 has_match: sink.has_match(),
+                left_as_binary: false,
                 stats: sink.stats().cloned(),
             })
         }
@@ -355,6 +365,8 @@ fn search_reader<M: Matcher, R: io::Read, W: WriteColor>(
             searcher.search_reader(&matcher, &mut rdr, &mut sink)?;
             Ok(SearchResult {
                 has_match: sink.has_match(),
+                left_as_binary: sink.binary_byte_offset().is_some()
+                    && searcher.binary_detection().quit_byte().is_some(),
                 stats: sink.stats().cloned(),
             })
         }
@@ -363,6 +375,7 @@ fn search_reader<M: Matcher, R: io::Read, W: WriteColor>(
             searcher.search_reader(&matcher, &mut rdr, &mut sink)?;
             Ok(SearchResult {
                 has_match: sink.has_match(),
+                left_as_binary: false,
                 stats: Some(sink.stats().clone()),
             })
         }

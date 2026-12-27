@@ -172,3 +172,9 @@ fn many_markdown_tags_on_one_line_format_in_linear_time() {
     assert_formats_in_time("tags.md", &format!("{opened}\n{closed}\n"));
     assert_formats_in_time("items.md", &format!("- {opened}\n- {closed}\n"));
 }
+
+#[test]
+fn many_markdown_tags_above_one_end_format_in_linear_time() {
+    let tags = "{% a %}\nx: y\n\n".repeat(40_000);
+    assert_formats_in_time("data.md", &format!("{tags}{{% enda %}}\n\nb\n"));
+}

@@ -309,6 +309,11 @@ pub(crate) fn is_built_in(id: &str) -> bool {
     meta(id).is_some() || ENGINE_FAMILIES.contains(&id)
 }
 
+pub(crate) fn is_of_another_tool(id: &str) -> bool {
+    let family = id.split('/').next().unwrap_or(id);
+    meta(id).is_none() && (matches!(family, "ruff" | "oxlint") || ENGINE_FAMILIES.contains(&family))
+}
+
 fn is_known(id: &str, custom: &[&str]) -> bool {
     let is_of_an_engine = id
         .split_once('/')
@@ -336,6 +341,9 @@ pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<
         _ => None,
     };
     if let Some(own_settings) = own_settings {
+        if place.is_empty() {
+            return None;
+        }
         return Some(format!(
             "rule `{id}`{place} is not set by rasp.toml; use {own_settings} for it"
         ));

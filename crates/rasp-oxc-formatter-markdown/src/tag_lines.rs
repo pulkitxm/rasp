@@ -3,7 +3,7 @@ use std::ops::Range;
 use oxc_allocator::Allocator;
 
 use crate::{
-    format::{parse_lines, parse_with_attributes},
+    format::{parse_lines, parse_source},
     parser::{
         ParserReturn, Span,
         ast::{Block, Root},
@@ -66,7 +66,7 @@ pub fn settle_tag_lines<'a>(
         source = allocator.alloc_str(&joined.text);
         outside = joined.outside;
         read += source.len();
-        ret = parse_with_attributes(allocator, source);
+        ret = parse_source(allocator, source);
     }
     (source, outside, ret)
 }
@@ -80,7 +80,7 @@ fn fold_tag_lines<'a>(
     let found = parse_lines(&folding, source, true).tag_lines;
     let joined = join_tag_lines(&found, source, outside)?;
     let source = allocator.alloc_str(&joined.text);
-    let ret = parse_with_attributes(allocator, source);
+    let ret = parse_source(allocator, source);
     continue_their_blocks(&ret.root, source, &joined.lines).then_some((source, joined.outside, ret))
 }
 
@@ -197,7 +197,7 @@ pub fn containers_reached(
 
 pub fn content_column(marker: Span, padding: u8, source: &str) -> usize {
     let line = line_start(source, marker.start as usize);
-    marker.end as usize - line + usize::from(padding)
+    marker.end as usize - line + usize::from(padding.max(1))
 }
 
 pub fn visit<'b, 'a>(

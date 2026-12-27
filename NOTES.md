@@ -66,3 +66,10 @@ Main made rasp safe against hostile projects, repaired Windows paths and counts 
 - **Scripts that are nested too deep for `rasp lint`.** Main added a check of its own with the same limit and the same words. The check of this branch stays, because it looks at each script of a file and follows a memory limit. It used to pass over the end of a file, and let more than 20,000 levels of short words like `await` through there. The estimate of main now decides how long that end may be, so the limit is exact. Such a file has a finding, so every report shows it, and it now also counts as unchecked, so the exit code is 2 as on main. The same now holds for a script with too many cases in `switch` statements. A script that is only imported by a linted file, and not linted itself, changes nothing.
 - **JSON5 files that are nested too deep.** The check of main stays, with the limit that this branch lowers together with the stack.
 - **Stacks of the shared threads.** Main raised them to 64 MiB. This branch already starts them with that much or more, and with less only when a memory limit is tight, where its nesting limits go down too.
+
+## The tenth merge
+
+Main says what the environment, schema, translation, audit and unused code checks could not read, and repairs Markdown. Four files of the Markdown formatter conflicted.
+
+- **Labels behind `$$`.** The parse of main that hides them now also runs when this branch folds many tag lines at once, so both ways read the same text.
+- **Data between tags.** Main looks for nested data from each `{% tag %}` to its end, which takes quadratic time when many tags share one end. This branch finds all nested lines of a file once and looks them up. A test compares both on random texts.
