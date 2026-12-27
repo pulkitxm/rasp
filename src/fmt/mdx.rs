@@ -146,7 +146,9 @@ pub(crate) fn place_panic_hook() {
                 return previous(info);
             };
             report();
-            stop_thread();
+            if cfg!(panic = "abort") {
+                stop_thread();
+            }
         }));
     });
 }
