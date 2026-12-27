@@ -1,4 +1,8 @@
 use std::io::{Read as _, Write as _};
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
+
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -1166,6 +1170,7 @@ fn send(child: &std::process::Child, signal: nix::sys::signal::Signal) {
 #[test]
 fn a_signal_during_a_restart_ends_the_run_and_leaves_nothing_behind() {
     use std::os::unix::process::ExitStatusExt as _;
+    signals::are_heard();
     let files = many_files();
     let mut sent = 0;
     let mut ended = 0;
@@ -1220,6 +1225,7 @@ fn a_signal_during_a_restart_ends_the_run_and_leaves_nothing_behind() {
 fn a_signal_at_the_start_of_a_crash_ends_the_run_soon() {
     use std::os::unix::process::ExitStatusExt as _;
     use std::time::{Duration, Instant};
+    signals::are_heard();
     let files = many_files();
     let mut ended = 0;
     for round in 0..12 {
@@ -1290,6 +1296,7 @@ fn a_signal_that_rasp_was_told_to_ignore_stays_ignored_after_a_crash() {
 fn a_signal_that_rasp_heeds_ends_a_run_that_is_not_crashing() {
     use nix::sys::signal::Signal;
     use std::os::unix::process::ExitStatusExt as _;
+    signals::are_heard();
     let project = Project::new(&[("a.py", "a = 1\n")]);
     for signal in [Signal::SIGHUP, Signal::SIGINT, Signal::SIGTERM] {
         let mut child = project

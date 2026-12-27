@@ -164,7 +164,12 @@ fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Op
             drop(ON_PANIC.take());
             drop(sender.send(Some(done)));
         });
-    spawned.ok().and_then(|_| receiver.recv().ok().flatten())
+    let thread = spawned.ok()?;
+    let answer = receiver.recv().ok().flatten();
+    if answer.is_some() {
+        drop(thread.join());
+    }
+    answer
 }
 
 fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool {
@@ -1071,6 +1076,37 @@ impl Outline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_comes_once_its_thread_has_ended() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        struct Last(Arc<AtomicBool>);
+
+        impl Drop for Last {
+            fn drop(&mut self) {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                self.0.store(true, Ordering::Release);
+            }
+        }
+
+        thread_local! {
+            static LAST: Cell<Option<Last>> = const { Cell::new(None) };
+        }
+
+        let has_ended = Arc::new(AtomicBool::new(false));
+        let last = Last(Arc::clone(&has_ended));
+        assert_eq!(
+            contained(move || {
+                LAST.set(Some(last));
+                7
+            }),
+            Some(7)
+        );
+        assert!(has_ended.load(Ordering::Acquire));
+        assert_eq!(contained(|| -> u8 { panic!("a mistake") }), None);
+    }
 
     #[test]
     fn only_the_tabs_in_the_text_of_a_template_count() {
