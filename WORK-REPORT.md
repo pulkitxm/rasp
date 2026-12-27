@@ -29,7 +29,7 @@ channels-rehearsal and deadcode-speed start from land-68. So land-68 went in bef
 - land-68, `src/tools/shell.rs` and `languages.astro`: a file that starts another language is left out by the lint and by the built in layout, and the page says both.
 - docs-match: shfmt, Terraform and the tests of `rasp files`. The pages say both that shell is formatted by the built in port and what docs-match corrected: the last line with the count in a terminal, mago without `--fix` in the list of shared limits, the text of a task that is incomplete. The sample with the official Terraform tools turns `terraform` off as well and needs no `skip_plugins`, because a tool that is off reads no settings. This was tried with a `buf.yaml` and a `.tflint.hcl` that do not parse. Both tests about the help of `rasp files` stay.
 - docs-match, `THIRD-PARTY-LICENSES.txt` and clippy: the notice about buf names `buf breaking` too, and two places in tests and code are written as clippy asks.
-- docs-match and deadcode-speed, `src/deadcode/js/mod.rs`: deadcode-speed looks up the workspace of a file by its folders, docs-match leaves out the files of a workspace that `ignoreWorkspaces` names. The loop does both. Tests: `a_file_belongs_to_the_deepest_package_around_it` and the one of docs-match in `tests/docs_match.rs`.
+- docs-match and deadcode-speed, `src/deadcode/js/mod.rs`: deadcode-speed looks up the workspace of a file by its folders, docs-match leaves out the files of a workspace that `ignoreWorkspaces` names. The loop does both. Tests: `a_file_belongs_to_the_deepest_package_around_it` and `deadcode_leaves_out_the_files_of_an_ignored_workspace` in `tests/flag_effects.rs`.
 
 ## Faults found and repaired
 
