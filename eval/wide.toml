@@ -1315,7 +1315,7 @@ repo = "flutter/flutter"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 704
+count = 709
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -3304,7 +3304,7 @@ repo = "tensorflow/tensorflow"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 2279
+count = 2281
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -3628,7 +3628,7 @@ repo = "xiaojieonly/Ehviewer_CN_SXJ"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 5
+count = 166
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -27060,3 +27060,94 @@ files = [
 ]
 message = "it is not UTF-8 text"
 reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "go-kratos/kratos"
+class = "tool failure"
+command = "lint"
+tools = ["go vet"]
+files = [
+  "contrib/config/etcd/go.mod",
+  "contrib/config/polaris/go.mod",
+  "contrib/errortracker/sentry/go.mod",
+  "contrib/middleware/oauth2/go.mod",
+  "contrib/opensergo/go.mod",
+  "contrib/otel/go.mod",
+  "contrib/polaris/go.mod",
+  "contrib/registry/etcd/go.mod",
+  "contrib/registry/nacos/go.mod",
+  "contrib/registry/polaris/go.mod",
+  "go.mod",
+]
+message = "google.golang.org/grpc@v1.81.0"
+reason = "The version of grpc that the project pins does not build with the pinned golang.org/x/net and Go 1.27"
+
+[[known]]
+repo = "go-kratos/kratos"
+class = "tool failure"
+command = "lint"
+tools = ["go vet"]
+files = [
+  "contrib/config/kubernetes/go.mod",
+  "contrib/registry/kubernetes/go.mod",
+]
+message = "k8s.io/kube-openapi@"
+reason = "The version of kube-openapi that the project pins does not build with Go 1.27"
+
+[[known]]
+repo = "hashicorp/terraform-provider-azurerm"
+class = "lost finding"
+command = "lint"
+rule = "tflint/terraform_required_providers"
+count = 1
+reason = "tflint in 0.1.6 names one of the two files of a folder by chance, and rasp always names the same one"
+
+[[known]]
+repo = "xiaojieonly/Ehviewer_CN_SXJ"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 2
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "rustdesk/rustdesk"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["docs/CONTRIBUTING-IT.md"]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "ruby/ruby"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["sample/trick2013/yhara/remarks.en.markdown"]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "swiftlang/swift"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = [
+  "test/Parse/invalid-utf8.swift",
+  "test/Parse/utf16_bom.swift",
+  "validation-test/crashers_fixed/IDE/033-swift-identifier-isoperatorslow.swift",
+  "validation-test/crashers_fixed/Sema/28668-activediagnostic-already-have-an-active-diagnostic.swift",
+]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "swiftlang/swift"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["test/Parse/strange-characters.swift"]
+message = "it contains a NUL byte"
+reason = "These files of the project hold a NUL byte, and rasp names each file that it could not check"
