@@ -430,6 +430,28 @@ fn an_analysis_of_a_whole_project_stops_and_names_the_file() {
 }
 
 #[test]
+fn a_crash_while_unused_code_is_removed_changes_no_file() {
+    let files = [
+        ("package.json", "{\"name\":\"a\",\"main\":\"a.js\"}"),
+        ("a.js", "import { used } from './b.js';\nused();\n"),
+        (
+            "b.js",
+            "import './c.js';\nexport const used = () => 1;\nexport const unused = 1;\n",
+        ),
+        ("c.js", "export const other = 1;\n"),
+    ];
+    let arguments = ["deadcode", "--lang", "js", "--fix", "."];
+    let project = Project::new(&files);
+    let output = project.rasp(&arguments, "deadcode=c.js");
+    assert_left_out(&output, "deadcode", "c.js");
+    for (name, before) in files {
+        assert_eq!(project.read(name), before, "{name}");
+    }
+    let output = project.rasp(&arguments, "");
+    assert_ne!(project.read("b.js"), files[2].1, "{}", text(&output));
+}
+
+#[test]
 fn a_crash_in_loc_and_schema_leaves_out_one_file() {
     let project = Project::new(&[
         ("schema.json", "{\"type\":\"object\"}"),
