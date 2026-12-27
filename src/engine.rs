@@ -1660,8 +1660,8 @@ fn is_utf16_without_a_mark(bytes: &[u8]) -> bool {
     let (pairs, []) = bytes.as_chunks::<2>() else {
         return false;
     };
-    let count = |side: usize| pairs.iter().filter(|pair| pair[side] == 0).count();
-    let (high, low) = (count(0), count(1));
+    let high = pairs.iter().filter(|[first, _]| *first == 0).count();
+    let low = pairs.iter().filter(|[_, second]| *second == 0).count();
     high.min(low) == 0 && high.max(low) * 4 > pairs.len() * 3
 }
 

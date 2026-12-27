@@ -840,7 +840,7 @@ fn large_inputs_are_read_to_the_end() -> Outcome {
             let project = Project::new(&root);
             let linted = project.lint(&[PathBuf::new()], None);
             let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-            for finding in linted.map(|report| report.findings).unwrap_or_default() {
+            for finding in linted.map_or_default(|report| report.findings) {
                 *counts.entry(finding.rule.to_string()).or_default() += 1;
             }
             let outlines: Vec<_> = project
