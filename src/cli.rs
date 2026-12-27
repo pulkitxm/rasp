@@ -1247,7 +1247,7 @@ fn set_up(opened: Opened, gone: Gone, memory: Option<Memory>) -> Result<Setup> {
         .and_then(|path| homes::folder_of(&path))
         .map_or_else(|| Ok(Arc::clone(&home)), |folder| tree.home(&folder))?;
     let (overrides, mut unreadable, walked) =
-        python::overrides(&own.config, &own.base, &scope, &extras.rest, &surveys)?;
+        python::overrides(&tree, &own, &scope, &extras.rest, &surveys)?;
     let walked = walked.filter(|_| own.base == root);
     if !unreadable.is_empty()
         && let Some(selected) = selection(
@@ -2741,10 +2741,11 @@ impl External {
         }
         let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {warning}")?;
+            writeln!(err, "warning: {}", crate::style::visible_lines(warning))?;
         }
         for (linter, failure) in &self.failures {
             let said = first_line(&format!("{failure:#}"));
+            let said = crate::style::visible(&said);
             if is_only_a_warning(failure) {
                 writeln!(err, "warning: {said}")?;
                 continue;
@@ -4011,7 +4012,7 @@ fn web_code(
     if flags.list_different || level < LogLevel::Log {
         if flags.list_different {
             for changed in &report.changed {
-                writeln!(out, "{}", changed.path)?;
+                writeln!(out, "{}", crate::style::exact_in_a_pipe(&changed.path))?;
             }
         }
         if level >= LogLevel::Error {
@@ -4023,7 +4024,7 @@ fn web_code(
         if flags.diff {
             for changed in &report.changed {
                 if let Some(diff) = &changed.diff {
-                    write!(out, "{diff}")?;
+                    write!(out, "{}", crate::style::painted_or_patch(diff))?;
                 }
             }
         }
@@ -4138,7 +4139,8 @@ fn show_piped(
             writeln!(out, "{}", path.display())?;
         }
     } else if flags.diff {
-        write!(out, "{}", fmt::unified_diff(rel, text, formatted))?;
+        let diff = fmt::unified_diff(rel, text, formatted);
+        write!(out, "{}", crate::style::painted_or_patch(&diff))?;
     } else if flags.check {
         if differs && flags.level() >= LogLevel::Log {
             writeln!(out, "{} is not formatted", path.display())?;

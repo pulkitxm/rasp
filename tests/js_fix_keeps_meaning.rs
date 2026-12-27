@@ -249,3 +249,138 @@ it('a', async () => { expect(await b, 'a reason').toBe(1); });
 ";
     assert_eq!(fixed_file("a.test.js", config, source), source);
 }
+
+#[test]
+fn a_repair_keeps_the_word_before_it_apart() {
+    let rule = "unicorn/no-useless-spread";
+    for (source, expected) in [
+        (
+            "export function a(x) { return[...Object.keys(x)]; }\n",
+            "export function a(x) { return Object.keys(x); }\n",
+        ),
+        (
+            "export async function a(x) { return await[...Object.keys(x)]; }\n",
+            "export async function a(x) { return await Object.keys(x); }\n",
+        ),
+        (
+            "export function a(x) { return{...Object.fromEntries(x)}; }\n",
+            "export function a(x) { return Object.fromEntries(x); }\n",
+        ),
+    ] {
+        assert_eq!(fixed_by(rule, "a.js", source), expected);
+    }
+}
+
+#[test]
+fn a_copy_that_fills_holes_or_reads_getters_stays() {
+    let source = "export const a = (f) => [...new Array(3).map(f)];
+export const b = (c) => [...(c ? new Array(3) : [])];
+export const c = (f) => [...[1, , 2].map(f)];
+export const d = (c, f) => ({ ...(c ? { get a() { return f(); } } : {}) });
+";
+    let rule = "unicorn/no-useless-spread";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+}
+
+#[test]
+fn calls_of_push_on_a_part_of_an_array_stay_apart() {
+    let source = "const [router] = [useRouter()];\nrouter.push('/a');\nrouter.push('/b');\n";
+    assert_eq!(
+        fixed_by("unicorn/prefer-single-call", "a.js", source),
+        source
+    );
+}
+
+#[test]
+fn a_private_field_and_a_public_one_of_the_same_name_are_two() {
+    let rule = "unicorn/prefer-class-fields";
+    assert_eq!(
+        fixed_by(
+            rule,
+            "a.js",
+            "export class A {\n  bar;\n  #bar;\n  constructor() {\n    this.#bar = 1;\n  }\n}\n"
+        ),
+        "export class A {\n  bar;\n  #bar = 1;\n  constructor() {\n    \n  }\n}\n"
+    );
+    let source =
+        "export class A {\n  accessor bar;\n  constructor() {\n    this.bar = 1;\n  }\n}\n";
+    assert_eq!(fixed_by(rule, "a.ts", source), source);
+}
+
+#[test]
+fn a_dash_before_a_digit_or_a_dash_stays_in_the_name() {
+    let rule = "unicorn/prefer-dom-node-dataset";
+    let source = "node.setAttribute('data-a-1', x);
+node.setAttribute('data-a--b', x);
+node.setAttribute('data-a-b', x);
+";
+    let expected = "node.dataset[\"a-1\"] = x;
+node.dataset[\"a-B\"] = x;
+node.dataset.aB = x;
+";
+    assert_eq!(fixed_by(rule, "a.js", source), expected);
+}
+
+#[test]
+fn a_name_is_put_in_a_selector_as_it_is() {
+    let rule = "unicorn/prefer-query-selector";
+    let source = "document.getElementsByName(`a\\${b}`);\n";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+    assert_eq!(
+        fixed_by(
+            rule,
+            "a.js",
+            "document.getElementsByClassName('a\u{a0}b');\n"
+        ),
+        "document.querySelectorAll('.a\u{a0}b');\n"
+    );
+}
+
+#[test]
+fn the_end_of_the_statement_before_an_empty_export_stays() {
+    let rule = "unicorn/require-module-specifiers";
+    assert_eq!(
+        fixed_by(rule, "a.js", "import a from 'a'\nexport {};(b || a)()\n"),
+        "import a from 'a'\n;(b || a)()\n"
+    );
+}
+
+#[test]
+fn at_is_not_written_where_it_does_another_thing() {
+    let rule = "unicorn/prefer-at";
+    let source = "export const a = new all[all.length - 1]();
+export const b = new all[all.length - 1].Part();
+export const c = text.charAt(text.length - 1);
+";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+    assert_eq!(
+        fixed_by(
+            rule,
+            "a.js",
+            "export const a = new A(all[all.length - 1]);\n"
+        ),
+        "export const a = new A(all.at(-1));\n"
+    );
+}
+
+#[test]
+fn a_comment_that_only_moves_to_another_column_does_not_stop_a_repair() {
+    let source = "if (all.length > 0) {
+  for (const one of all) {
+    /*
+     * A reason.
+     */
+    use(one);
+  }
+}
+";
+    let expected = "for (const one of all) {
+  /*
+   * A reason.
+   */
+  use(one);
+}
+";
+    let rule = "unicorn/no-useless-length-check";
+    assert_eq!(fixed_by(rule, "a.js", source), expected);
+}

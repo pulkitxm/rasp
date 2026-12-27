@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 use rasp_ci::actions::{Project, lint};
 use rasp_ci::shell::NoShellLinter;
 
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
+
 const WORKFLOW: &str = r"name: 'CI'
 on:
   push: {branches: [main, 'v*']}
@@ -189,7 +192,6 @@ fn an_incomplete_check_is_always_reported() {
         ("", 1_000, &matrices as &dyn Fn(usize) -> String),
         ("paths: {'**': {ignore: ['.*']}}\n", 1_000, &matrices),
         ("self-hosted-runner: {labels: ['l*']}\n", 20_000, &labels),
-        ("", 20_000, &arguments),
     ] {
         let (small, full) = (source(large / 4), source(large));
         let time = |source| {
@@ -213,6 +215,14 @@ fn an_incomplete_check_is_always_reported() {
         });
         assert!(is_bounded, "{config} {large}: {before:?}, then {after:?}");
     }
+    assert!(
+        messages("", &arguments(20_000))
+            .iter()
+            .any(|message| message.contains("too large to check completely"))
+    );
+    growth::in_a_straight_line("many arguments", 20_000, arguments, |source| {
+        drop(messages("", source));
+    });
 }
 
 #[test]

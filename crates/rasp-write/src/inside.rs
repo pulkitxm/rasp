@@ -82,11 +82,7 @@ fn place_of(path: &Path) -> PathBuf {
             place = end_of(&place);
         }
     }
-    let real = place.ancestors().find_map(|dir| {
-        let real = std::fs::canonicalize(dir).ok()?;
-        Some(real.join(place.strip_prefix(dir).ok()?))
-    });
-    real.unwrap_or(place)
+    settled(&place)
 }
 
 fn followed_to(path: &Path) -> Option<WayOut> {
@@ -98,8 +94,25 @@ fn followed_to(path: &Path) -> Option<WayOut> {
             .collect()
     });
     let followed = FOLLOWED.lock().unwrap_or_else(PoisonError::into_inner);
+    if named.is_empty() && followed.is_empty() {
+        return None;
+    }
+    let path = settled(path);
     let mut outs = named.iter().chain(followed.iter());
     outs.find(|out| path.starts_with(&out.target)).cloned()
+}
+
+fn settled(path: &Path) -> PathBuf {
+    let found = path
+        .ancestors()
+        .find_map(|above| Some((above, std::fs::canonicalize(above).ok()?)));
+    let Some((above, mut real)) = found else {
+        return path.to_path_buf();
+    };
+    if let Ok(below) = path.strip_prefix(above) {
+        real.extend(below);
+    }
+    real
 }
 
 fn way_out(path: &Path) -> Option<WayOut> {
@@ -141,7 +154,7 @@ fn end_of(link: &Path) -> PathBuf {
         };
         end = whole(&parent(&end).join(next));
     }
-    end
+    settled(&end)
 }
 
 fn project_of(folder: &Path) -> Option<PathBuf> {

@@ -360,7 +360,7 @@ const sections: Section[] = [
             ],
             [
               "lint-staged",
-              "The `lint-staged` key in package.json, package.yaml or package.yml, `.lintstagedrc`, `.lintstagedrc.json`, `.lintstagedrc.yaml` or `.lintstagedrc.yml`, or the file given with `--config`: one command per task, with the task's glob. JavaScript and TypeScript configs, extglob patterns, configs in subfolders, a call in another folder and flags such as `--diff` are reported, since they cannot be converted. `--remove-sources` keeps a config that holds a task rasp could not import, or that lies outside the repository.",
+              "The `lint-staged` key in package.json, package.yaml or package.yml, `.lintstagedrc`, `.lintstagedrc.json`, `.lintstagedrc.yaml` or `.lintstagedrc.yml`, or the file given with `--config`: one command per task, with the task's glob. When rasp cannot carry over all of it, for example because the config is JavaScript or TypeScript, a subfolder has a config of its own, or rasp cannot express a glob or a task, it says why and the hook still runs lint-staged. Flags such as `--diff` are reported. `--remove-sources` keeps a config that a hook still needs or that lies outside the repository.",
             ],
           ],
         },
@@ -397,8 +397,12 @@ const sections: Section[] = [
               "`rasp check --fix --rule` with `trailing-whitespace`, `final-newline` or `no-crlf`",
             ],
             [
-              "pre-commit-hooks `check-merge-conflict`, `check-json`, `check-toml`, `detect-private-key`, `detect-aws-credentials`, `check-added-large-files`",
-              "`rasp check --rule` with `conflict-markers`, `json-syntax`, `toml-syntax`, `secrets` or `max-file-size`",
+              "pre-commit-hooks `check-merge-conflict`, `check-json`, `check-toml`, `detect-private-key`, `detect-aws-credentials`",
+              "`rasp check --rule` with `conflict-markers`, `json-syntax`, `toml-syntax` or `secrets`",
+            ],
+            [
+              "pre-commit-hooks `check-added-large-files`",
+              "`rasp check --deny-warnings --rule max-file-size`. It measures changed files too, not only new ones, and its budget is 1 MiB unless `max_bytes` says otherwise",
             ],
           ],
         },

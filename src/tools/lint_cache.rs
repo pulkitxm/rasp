@@ -212,6 +212,7 @@ pub(crate) struct Linted {
     pub(crate) lasting: BTreeSet<String>,
     pub(crate) behind: Vec<super::Behind>,
     pub(crate) settings: BTreeMap<String, u128>,
+    pub(crate) stopped: BTreeSet<super::Place>,
     pub(crate) refused: Vec<crate::fmt::discover::ConfigError>,
     pub(crate) uncacheable: BTreeSet<String>,
     pub(crate) unchecked: Option<anyhow::Error>,
