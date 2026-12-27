@@ -185,6 +185,24 @@ fn arrays_stay_long_where_php_reads_no_short_ones() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn no_fix_needs_a_newer_php_while_the_manifest_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    if !mago() {
+        return;
+    }
+    let source = "<?php\n$list = array(1);\n$a = $a;\n";
+    let manifest = "{\"require\": {\"php\": \"^5.3.2\"}}";
+    let (_dir, root) = project(&[("composer.json", manifest), ("a.php", source)]);
+    let path = root.join("composer.json");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let output = run_fix(&root);
+    let text = std::fs::read_to_string(root.join("a.php")).unwrap();
+    assert!(text.contains("array(1)"), "{output:?}{text}");
+}
+
 #[test]
 fn a_fix_writes_no_syntax_that_the_php_of_a_package_below_a_mago_config_refuses() {
     if !mago() {
