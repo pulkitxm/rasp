@@ -969,6 +969,17 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "runtime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Retired"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "deprecated": true
+        },
         "style": {
           "anyOf": [
             {
@@ -1008,6 +1019,13 @@
           "default": null
         }
       }
+    },
+    "Retired": {
+      "type": "string",
+      "enum": [
+        "native",
+        "jvm"
+      ]
     },
     "Style": {
       "type": "string",
