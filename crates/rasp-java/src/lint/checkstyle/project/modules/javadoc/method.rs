@@ -120,30 +120,25 @@ fn missing_throws(source: &Source<'_, '_>, at: Ref, doc: &Doc<'_>, found: &mut F
     let blocks = blocks.filter(|(_, node)| {
         node.kind == Part::Block && matches!(doc.tag(node), "throws" | "exception")
     });
-    let mut known: HashSet<String> = blocks
-        .filter_map(|(index, _)| argument(doc, index))
-        .map(|name| simple(name).to_owned())
-        .collect();
     let clause = source.child(at, Kind::LiteralThrows);
     let named = clause
         .into_iter()
         .flat_map(|clause| source.children(clause));
     let named = named.filter(|name| matches!(source.kind(*name), Kind::Ident | Kind::Dot));
-    let named: Vec<(Ref, String)> = named.map(|name| (name, source.dotted(name))).collect();
-    let mut report = |place: Ref, name: &str| {
-        let message = format!("Describe `{name}` with `@throws`");
-        found.token(source.leftmost(place), message);
-    };
-    for (place, name) in &named {
-        if !known.contains(simple(name)) {
-            report(*place, name);
-        }
-    }
-    known.extend(named.iter().map(|(_, name)| simple(name).to_owned()));
+    let mut named: Vec<(Ref, String)> = named.map(|name| (name, source.dotted(name))).collect();
+    let mut known: HashSet<String> = named.iter().map(|(_, name)| simple(name).into()).collect();
     let body = source.child(at, Kind::Slist);
-    for (place, name) in body.into_iter().flat_map(|body| thrown(source, body)) {
-        if known.insert(simple(&name).to_owned()) {
-            report(place, &name);
+    let thrown = body.into_iter().flat_map(|body| thrown(source, body));
+    named.extend(thrown.filter(|(_, name)| known.insert(simple(name).to_owned())));
+    let tags: HashSet<&str> = blocks
+        .filter_map(|(index, _)| argument(doc, index))
+        .map(simple)
+        .collect();
+    let mut described: HashSet<&str> = HashSet::new();
+    for (place, name) in &named {
+        if !tags.contains(simple(name)) || !described.insert(simple(name)) {
+            let message = format!("Describe `{name}` with `@throws`");
+            found.token(source.leftmost(*place), message);
         }
     }
 }
