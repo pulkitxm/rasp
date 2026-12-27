@@ -122,25 +122,58 @@ fn has(args: &[&str], flags: &[&str]) -> bool {
     args.iter().any(|arg| flags.contains(arg))
 }
 
-fn positional<'a>(args: &[&'a str]) -> Vec<&'a str> {
-    args.iter()
-        .copied()
-        .filter(|arg| !arg.starts_with('-'))
-        .collect()
+const SWITCHES: &[&str] = &[
+    "--",
+    "--apply",
+    "--apply-unsafe",
+    "--cache",
+    "--check",
+    "--check-only",
+    "--diff",
+    "--fix",
+    "--ignore-unknown",
+    "--list-different",
+    "--no-cache",
+    "--no-error-on-unmatched-pattern",
+    "--no-warn-ignored",
+    "--quiet",
+    "--staged",
+    "--unsafe",
+    "--unsafe-fixes",
+    "--write",
+    "-c",
+    "-l",
+    "-q",
+    "-u",
+    "-w",
+];
+
+fn positional<'a>(tool: &str, args: &[&'a str]) -> Vec<&'a str> {
+    let mut paths = Vec::new();
+    let mut after = None;
+    for arg in args.iter().copied() {
+        let is_value = |option: &str| {
+            let is_switch = SWITCHES.contains(&option) && !(option == "-c" && tool == "eslint");
+            !option.contains('=') && !is_switch
+        };
+        if after != Some("--") && arg.starts_with('-') {
+            after = Some(arg);
+        } else if after.is_none_or(|option| !is_value(option)) {
+            paths.push(arg);
+        } else {
+            after = None;
+        }
+    }
+    paths
 }
 
-fn with_files(base: &str, args: &[&str], files: &str) -> String {
-    let paths = positional(args);
-    let target = if paths.is_empty() {
-        files.to_owned()
-    } else {
-        paths.join(" ")
-    };
-    if target.is_empty() {
-        base.to_owned()
-    } else {
-        format!("{base} {target}")
+fn with_files(tool: &str, base: &str, args: &[&str], files: &str) -> String {
+    let mut words = vec![base];
+    words.extend(positional(tool, args));
+    if !files.is_empty() && !words.iter().any(|word| word.contains('{')) {
+        words.push(files);
     }
+    words.join(" ")
 }
 
 pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
@@ -160,7 +193,7 @@ pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
             } else {
                 "rasp fmt"
             };
-            Mapped::Command(with_files(base, args, files))
+            Mapped::Command(with_files(tool, base, args, files))
         }
         "eslint" | "oxlint" => {
             let base = if has(args, &["--fix"]) {
@@ -168,7 +201,7 @@ pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
             } else {
                 "rasp lint"
             };
-            Mapped::Command(with_files(base, args, files))
+            Mapped::Command(with_files(tool, base, args, files))
         }
         "biome" => {
             let (sub, rest) = args
@@ -186,12 +219,12 @@ pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
                 "rasp fmt --check"
             };
             Mapped::Command(match sub {
-                "format" => with_files(fmt_cmd, rest, files),
-                "lint" => with_files(lint_cmd, rest, files),
+                "format" => with_files(tool, fmt_cmd, rest, files),
+                "lint" => with_files(tool, lint_cmd, rest, files),
                 _ => format!(
                     "{} && {}",
-                    with_files(lint_cmd, rest, files),
-                    with_files(fmt_cmd, rest, files)
+                    with_files(tool, lint_cmd, rest, files),
+                    with_files(tool, fmt_cmd, rest, files)
                 ),
             })
         }
@@ -202,13 +235,14 @@ pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
             };
             let check = has(rest, &["--check", "--diff"]);
             Mapped::Command(match sub {
-                "format" if check => with_files("rasp fmt --check", rest, files),
-                "format" => with_files("rasp fmt", rest, files),
-                _ if has(rest, &["--fix"]) => with_files("rasp lint --fix", rest, files),
-                _ => with_files("rasp lint", rest, files),
+                "format" if check => with_files(tool, "rasp fmt --check", rest, files),
+                "format" => with_files(tool, "rasp fmt", rest, files),
+                _ if has(rest, &["--fix"]) => with_files(tool, "rasp lint --fix", rest, files),
+                _ => with_files(tool, "rasp lint", rest, files),
             })
         }
         "black" => Mapped::Command(with_files(
+            tool,
             if has(args, &["--check"]) {
                 "rasp fmt --check"
             } else {
@@ -218,6 +252,7 @@ pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
             files,
         )),
         "isort" => Mapped::Command(with_files(
+            tool,
             if has(args, &["--check-only", "--check", "-c", "--diff"]) {
                 "rasp lint --select I"
             } else {
@@ -227,9 +262,11 @@ pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
             files,
         )),
         "flake8" | "pylint" | "shellcheck" | "hadolint" | "actionlint" => {
-            Mapped::Command(with_files("rasp lint", args, files))
+            Mapped::Command(with_files(tool, "rasp lint", args, files))
         }
-        "typos" | "codespell" | "cspell" => Mapped::Command(with_files("rasp spell", args, files)),
+        "typos" | "codespell" | "cspell" => {
+            Mapped::Command(with_files(tool, "rasp spell", args, files))
+        }
         _ => Mapped::Unknown,
     }
 }
@@ -255,8 +292,16 @@ pub(super) fn shell_line(
     line: &str,
 ) -> Result<()> {
     let mut folder = None;
+    let mut moves = String::new();
+    let mut runs_there = false;
     for part in line.split("&&").map(str::trim).filter(|p| !p.is_empty()) {
-        folder = part.strip_prefix("cd ").map(str::trim).or(folder);
+        if let Some(name) = part.strip_prefix("cd ") {
+            folder = Some(name.trim());
+            moves.push_str(part);
+            moves.push_str(" && ");
+            continue;
+        }
+        runs_there = true;
         match map_tool(part, "") {
             Mapped::LintStaged(_) => {
                 super::lint_staged::call(top, migration, hook, part, folder)?;
@@ -265,18 +310,27 @@ pub(super) fn shell_line(
             Mapped::Command(run) => migration.command(
                 hook,
                 HookCommand {
-                    run,
+                    run: format!("{moves}{run}"),
                     ..HookCommand::default()
                 },
             ),
             Mapped::Unknown => migration.command(
                 hook,
                 HookCommand {
-                    run: part.to_owned(),
+                    run: format!("{moves}{part}"),
                     ..HookCommand::default()
                 },
             ),
         }
+    }
+    if !runs_there && let Some(moves) = moves.strip_suffix(" && ") {
+        migration.command(
+            hook,
+            HookCommand {
+                run: moves.to_owned(),
+                ..HookCommand::default()
+            },
+        );
     }
     Ok(())
 }
@@ -1678,7 +1732,7 @@ mod tests {
         );
         assert_eq!(
             cmd("isort src"),
-            Mapped::Command("rasp lint --fix --select I src".to_owned()),
+            Mapped::Command("rasp lint --fix --select I src {staged_files}".to_owned()),
             "isort"
         );
         assert_eq!(
@@ -1690,6 +1744,21 @@ mod tests {
             cmd("shellcheck {staged_files}"),
             Mapped::Command("rasp lint {staged_files}".to_owned()),
             "shellcheck"
+        );
+        for (line, mapped) in [
+            ("eslint --fix --max-warnings 0", "rasp lint --fix"),
+            ("eslint --rule x:2 --fix", "rasp lint --fix"),
+            ("eslint -c own.js --fix", "rasp lint --fix"),
+            ("prettier --write --config .prettierrc", "rasp fmt"),
+            ("prettier --tab-width 8 --write", "rasp fmt"),
+        ] {
+            let mapped = Mapped::Command(format!("{mapped} {{staged_files}}"));
+            assert_eq!(cmd(line), mapped, "{line}");
+        }
+        assert_eq!(
+            map_tool("npx eslint --max-warnings 0 --ext .js,.ts src", ""),
+            Mapped::Command("rasp lint src".to_owned()),
+            "a value and a path"
         );
         assert_eq!(cmd("cargo test"), Mapped::Unknown, "other");
         assert_eq!(
