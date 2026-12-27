@@ -2264,6 +2264,19 @@ fn digests<'a>(files: impl ParallelIterator<Item = &'a PathBuf>) -> HashMap<Path
 
 const WRITTEN_FIXES: &str = "lint fixes";
 
+fn fixes_so_far(file: &Path, more: usize) -> usize {
+    static COUNTS: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
+    let mut counts = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let count = counts.get(file).copied().unwrap_or(0) + more;
+    _ = counts.insert(file.to_path_buf(), count);
+    drop(counts);
+    count
+}
+
+fn is_counted_already(file: &Path) -> bool {
+    written_fixes(file).is_some()
+}
+
 fn written_fixes(file: &Path) -> Option<usize> {
     rasp_crash::kept(WRITTEN_FIXES, file)?.parse().ok()
 }
@@ -2274,7 +2287,7 @@ fn write_fixes(
     before: &HashMap<PathBuf, u128>,
     outcome: &mut Outcome,
     unfixed: &mut Vec<EngineFailure>,
-) {
+) -> usize {
     let mut edits: BTreeMap<String, (usize, Vec<Fix>)> = BTreeMap::new();
     for item in found.iter_mut().filter(|item| !item.fixes.is_empty()) {
         let (problems, fixes) = edits.entry(item.path.clone()).or_default();
@@ -2317,7 +2330,7 @@ fn write_fixes(
     }
     let writers = crate::write::writers();
     for (path, text, updated, count) in updates {
-        let fixes = written_fixes(&path).unwrap_or(0) + count;
+        let fixes = written_fixes(&path).unwrap_or(0) + fixes_so_far(&path, count);
         let saved = path.clone();
         writers.update_and(&path, text, updated, move || {
             rasp_crash::keep(WRITTEN_FIXES, &saved, fixes.to_string());
@@ -2332,10 +2345,11 @@ fn write_fixes(
     }
     let files = counts
         .keys()
-        .filter(|path| written_fixes(path).is_none())
+        .filter(|path| !is_counted_already(path))
         .count();
     let problems = counts.values().sum();
     outcome.add_fixed(files, rasp_write::Tally { files, problems });
+    counts.len()
 }
 
 fn run_fixers(
@@ -2637,8 +2651,8 @@ pub(crate) fn lint(
     if fix {
         (files_of_fixers, problems_of_fixers, warnings) =
             run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
-        remove_unused_locals(root, &wanted, is_on, &mut outcome, &mut unfixed);
         add_written_fixes(files, &mut outcome);
+        remove_unused_locals(root, &wanted, is_on, &mut outcome, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -2649,7 +2663,7 @@ pub(crate) fn lint(
     keep_found(root, &mut collected.found, fix, &lenient_ruby);
     if fix {
         keep_locals_of_a_rule_that_is_off(&mut collected.found, is_on);
-        write_fixes(
+        _ = write_fixes(
             root,
             &mut collected.found,
             &before,
