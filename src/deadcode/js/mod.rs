@@ -35,7 +35,7 @@ use rasp_grep::ignore::gitignore::Gitignore;
 use rayon::prelude::*;
 use serde_json::Value as Json;
 
-pub(crate) use self::blocks::{is_too_deep, with_room};
+pub(crate) use self::blocks::{chain_too_long, is_too_deep, with_room};
 use self::config::{KnipConfig, Scope, matches_name};
 use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind, Role};
 use self::plugins::Plugin;

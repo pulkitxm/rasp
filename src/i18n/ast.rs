@@ -735,13 +735,6 @@ pub(crate) fn source_type(ext: &str) -> Option<SourceType> {
     SourceType::from_extension(ext).ok()
 }
 
-fn searched_as_text(rel: &str, reason: &str) {
-    crate::skipped::warn(
-        std::path::Path::new(rel),
-        &format!("{rel} is {reason}, so its keys are searched as plain text"),
-    );
-}
-
 pub(crate) fn scan_blocks(
     rel: &str,
     text: &str,
@@ -753,6 +746,18 @@ pub(crate) fn scan_blocks(
     crate::deadcode::with_room(text, || {
         usages(rel, text, blocks, separator, functions, segments)
     })
+}
+
+pub(super) fn why_too_deep(source: &str, source_type: SourceType) -> Option<String> {
+    crate::nesting::script_too_deep(source.as_bytes(), source_type.is_jsx())
+        .or_else(|| crate::deadcode::chain_too_long(source))
+}
+
+fn warn_of_depth(rel: &str, reason: &str) {
+    crate::skipped::warn(
+        std::path::Path::new(rel),
+        &format!("{rel} is {reason}, so its keys are searched as plain text"),
+    );
 }
 
 fn usages(
@@ -767,9 +772,8 @@ fn usages(
     let shared: Arc<str> = Arc::from(rel);
     let mut found = Vec::new();
     for block in blocks {
-        let jsx = block.source_type.is_jsx();
-        if let Some(reason) = crate::nesting::unparsable(block.source, jsx) {
-            searched_as_text(rel, &reason);
+        if let Some(reason) = why_too_deep(block.source, block.source_type) {
+            warn_of_depth(rel, &reason);
             return None;
         }
         let allocator = Allocator::default();

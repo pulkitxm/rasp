@@ -166,12 +166,12 @@ fn a_fix_of_shellcheck_with_two_edits_is_one_problem() {
 
 #[test]
 fn a_fix_of_ktlint_counts_what_it_corrected() {
-    let bad = "import a.*\n\nfun b()=c\n";
-    let dir = project(&[("A.kt", bad), ("B.kt", "val d = 1\n")]);
+    let wrong = "val a=1\nval b=2\n\nfun Left() = 3\n";
+    let dir = project(&[("A.kt", wrong), ("B.kt", "val c = 1\n")]);
     let count = fixed(dir.path(), &[]);
     let after = std::fs::read_to_string(dir.path().join("A.kt")).unwrap();
-    assert_eq!(after, "import a.*\n\nfun b() = c\n");
-    assert_eq!(count, 3);
+    assert_eq!(after, wrong.replace('=', " = ").replace("  =  ", " = "));
+    assert_eq!(count, 2);
 }
 
 fn official(env: &str) -> Option<std::path::PathBuf> {

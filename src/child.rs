@@ -1177,12 +1177,9 @@ fn leftovers() -> MutexGuard<'static, BTreeSet<PathBuf>> {
 }
 
 fn remove_leftovers() {
-    if let Some(mut left) = held_within(&LEFTOVERS, LONGEST_END) {
-        left.retain(|path| {
-            let is_folder = path.is_dir();
-            remove(path);
-            is_folder
-        });
+    let left = held_within(&LEFTOVERS, LONGEST_END).map(|left| left.clone());
+    for path in &left.unwrap_or_default() {
+        remove(path);
     }
 }
 
