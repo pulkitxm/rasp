@@ -95,7 +95,7 @@ impl Around {
 
     fn digest(&self, path: &Path, name: &str) -> std::io::Result<String> {
         let meta = path.symlink_metadata()?;
-        let is_kept = self.results.enabled() && !meta.is_symlink();
+        let is_kept = self.results.enabled() && meta.is_file();
         let known = is_kept.then(|| {
             self.results
                 .get_or_compute_known(path, name, &FileState::of(path, &meta), |bytes| {
