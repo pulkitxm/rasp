@@ -46,11 +46,11 @@ fn said(output: &Output) -> String {
 }
 
 const ONLY_READ_AS_TEXT: [(&str, &str, &str); 5] = [
-    ("a.sql", "-- caf~\nSELECT 1\n", "sqruff"),
-    ("a.swift", "// caf~\nlet x = 1\n", "swiftlint"),
-    ("a.dart", "// caf~\nint x = 1;\n", "dart"),
-    ("a.md", "# caf~\n\n[a](missing.md)\n", "links"),
-    ("a.mdx", "# caf~\n\n[a](missing.md)\n", "links"),
+    ("a.sql", "-- cafe~\nSELECT 1\n", "sqruff"),
+    ("a.swift", "// cafe~\nlet x = 1\n", "swiftlint"),
+    ("a.dart", "// cafe~\nint x = 1;\n", "dart"),
+    ("a.md", "# cafe~\n\n[a](missing.md)\n", "links"),
+    ("a.mdx", "# cafe~\n\n[a](missing.md)\n", "links"),
 ];
 
 #[test]
@@ -87,7 +87,7 @@ fn lint_fails_for_a_file_that_no_linter_could_read_as_text() {
 #[test]
 fn a_file_that_nobody_could_read_does_not_hide_the_findings_in_the_others() {
     let dir = project(&[
-        ("a.md", &latin("# caf~\n")),
+        ("a.md", &latin("# cafe~\n")),
         ("b.md", b"# b\n\n[a](missing.md)\n"),
     ]);
     let output = rasp(dir.path(), &["lint"]);
@@ -100,32 +100,36 @@ fn a_file_that_nobody_could_read_does_not_hide_the_findings_in_the_others() {
 #[test]
 fn a_linter_that_reads_other_encodings_finds_what_it_finds_elsewhere() {
     for (name, text, found) in [
-        ("a.py", "# caf~\nx = 1\n", "a.py"),
-        ("a.js", "// caf~\ndebugger;\n", "a.js"),
+        ("a.py", "# cafe~\nx = 1\n", "a.py"),
+        ("a.js", "// cafe~\ndebugger;\n", "a.js"),
         (
             "a.vue",
-            "<!-- caf~ --><template><p>x</p></template>\n",
+            "<!-- cafe~ --><template><p>x</p></template>\n",
             "a.vue",
         ),
-        ("a.svelte", "<!-- caf~ --><p>x</p>\n", "a.svelte"),
-        ("a.astro", "<!-- caf~ --><p>x</p>\n", "a.astro"),
-        ("a.go", "// caf~\npackage a\n", "govet/compile"),
-        ("a.rb", "# caf~\nx = 1\n", "rubocop/Lint/Syntax"),
-        ("a.proto", "// caf~\nsyntax = \"proto3\";\n", "buf/COMPILE"),
-        ("a.tf", "# caf~\nlocals {\n  a = 1\n}\n", "tflint/error"),
+        ("a.svelte", "<!-- cafe~ --><p>x</p>\n", "a.svelte"),
+        ("a.astro", "<!-- cafe~ --><p>x</p>\n", "a.astro"),
+        ("a.go", "// cafe~\npackage a\n", "govet/compile"),
+        ("a.rb", "# cafe~\nx = 1\n", "rubocop/Lint/Syntax"),
+        ("a.proto", "// cafe~\nsyntax = \"proto3\";\n", "buf/COMPILE"),
+        ("a.tf", "# cafe~\nlocals {\n  a = 1\n}\n", "tflint/error"),
         (
             "Dockerfile",
-            "# caf~\nFROM a\nRUN cd /b\n",
+            "# cafe~\nFROM a\nRUN cd /b\n",
             "hadolint/DL3003",
         ),
         (
             ".github/workflows/a.yml",
-            "# caf~\non: push\njobs: {}\n",
+            "# cafe~\non: push\njobs: {}\n",
             "actionlint/",
         ),
-        ("a.sh", "#!/bin/sh\n# caf~\necho $1\n", "shellcheck/SC2086"),
-        ("a.php", "<?php\n# caf~\n$a = 1;\n", "mago/no-hash-comment"),
-        ("a.c", "// caf~\nint a(void) { return b; }\n", "clang-tidy/"),
+        ("a.sh", "#!/bin/sh\n# cafe~\necho $1\n", "shellcheck/SC2086"),
+        ("a.php", "<?php\n# cafe~\n$a = 1;\n", "mago/no-hash-comment"),
+        (
+            "a.c",
+            "// cafe~\nint a(void) { return b; }\n",
+            "clang-tidy/",
+        ),
     ] {
         let is_left_out = match name {
             "a.php" => !cfg!(feature = "php"),
@@ -184,7 +188,7 @@ const NAMES: [&str; 34] = [
 
 #[test]
 fn check_runs_its_rules_on_files_in_another_encoding() {
-    let conflict = latin("caf~\n<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n");
+    let conflict = latin("cafe~\n<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n");
     for name in NAMES {
         let dir = project(&[(name, &conflict)]);
         let output = rasp(dir.path(), &["check", name]);
@@ -197,8 +201,8 @@ fn check_runs_its_rules_on_files_in_another_encoding() {
 #[test]
 fn check_reports_json_and_toml_with_bytes_that_are_not_utf8() {
     for (name, text, rule) in [
-        ("a.json", "{\n  \"a\": \"caf~\"\n}\n", "json-syntax"),
-        ("a.toml", "# b\na = \"caf~\"\n", "toml-syntax"),
+        ("a.json", "{\n  \"a\": \"cafe~\"\n}\n", "json-syntax"),
+        ("a.toml", "# b\na = \"cafe~\"\n", "toml-syntax"),
     ] {
         let dir = project(&[(name, &latin(text))]);
         for _ in 1..=2 {
@@ -219,8 +223,8 @@ fn check_reports_json_and_toml_with_bytes_that_are_not_utf8() {
         assert_eq!(output.status.code(), Some(0), "{name}: {}", said(&output));
     }
     for (name, bytes) in [
-        ("a.jsonl", latin("{\"a\": \"caf~\"}\n")),
-        ("a.css", latin("/* caf~ */\n")),
+        ("a.jsonl", latin("{\"a\": \"cafe~\"}\n")),
+        ("a.css", latin("/* cafe~ */\n")),
         (
             "wide.json",
             "\u{feff}{\"a\": 1}\n"
