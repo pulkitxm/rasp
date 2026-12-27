@@ -836,6 +836,49 @@ fn a_workflow_outside_of_the_project_is_not_asked_to_be_readable() {
 }
 
 #[test]
+fn a_closed_config_behind_a_nearer_one_changes_nothing() {
+    for (config, text, file, args) in [
+        (
+            ".clang-format",
+            "BasedOnStyle: LLVM\n",
+            ("a.c", "int a;\n"),
+            FMT,
+        ),
+        (
+            ".swift-format",
+            "{ \"version\": 1 }\n",
+            ("a.swift", "let a = 1\n"),
+            FMT,
+        ),
+        (
+            ".shellcheckrc",
+            "disable=SC1000\n",
+            ("a.sh", "#!/bin/sh\necho 1\n"),
+            LINT,
+        ),
+    ] {
+        let project = Project::new(&[]);
+        let folder = project.root().join("in");
+        std::fs::create_dir_all(&folder).unwrap();
+        for path in [project.root().join(config), folder.join(config)] {
+            std::fs::write(path, text).unwrap();
+        }
+        std::fs::write(folder.join(file.0), file.1).unwrap();
+        let outer = project.root().join(config);
+        if !close(&outer) {
+            return;
+        }
+        for cache in ["1", ""] {
+            let mut command = project.command(&[], args);
+            let command = command.arg("in").env("RASP_NO_CACHE", cache);
+            let ran = Ran::of(&command.output().unwrap());
+            assert_eq!(ran.code, Some(0), "{config} {cache:?}: {}", ran.text);
+        }
+        open(&outer);
+    }
+}
+
+#[test]
 fn a_closed_folder_on_the_path_holds_no_program() {
     let project = Project::new(&[
         ("go.mod", "module a\n\ngo 1.21\n"),
