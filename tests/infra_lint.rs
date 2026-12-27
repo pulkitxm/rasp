@@ -198,7 +198,9 @@ fn a_variable_for_a_tool_that_is_not_used_is_named() {
 #[test]
 fn a_variable_for_a_formatter_that_is_built_in_is_named() {
     let project = project(&[
+        ("A.java", "class  A {}\n"),
         ("a.c", "int  main(void) { return 0; }\n"),
+        ("a.kt", "val a=1\n"),
         ("a.rs", "fn  main() {}\n"),
         ("a.sh", "a  b\n"),
         ("a.swift", "let  a = 1\n"),
@@ -215,9 +217,12 @@ fn a_variable_for_a_formatter_that_is_built_in_is_named() {
     let check = &["fmt", "--check"][..];
     for (command, name) in [
         (check, "RASP_CLANG_FORMAT"),
+        (check, "RASP_GOOGLE_JAVA_FORMAT"),
+        (check, "RASP_KTLINT"),
         (check, "RASP_RUSTFMT"),
         (check, "RASP_SHFMT"),
         (check, "RASP_SWIFT_FORMAT"),
+        (&["lint", "a.kt"], "RASP_KTLINT"),
         (&["lint", "a.swift"], "RASP_SWIFTLINT"),
     ] {
         for _ in 0..2 {
