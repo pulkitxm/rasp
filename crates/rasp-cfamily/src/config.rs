@@ -6,9 +6,9 @@ Translated to Rust and changed for rasp. */
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf, is_separator};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub use crate::match_path::is_ignored;
 use crate::match_path::{absolute_path, remove_dots};
@@ -388,20 +388,64 @@ fn io_error_message(error: &std::io::Error) -> String {
     }
 }
 
+struct Parsed {
+    text: Arc<Vec<u8>>,
+    context: FormatStyle,
+    style: FormatStyle,
+}
+
+type Place = (String, LanguageKind, bool);
+
+const MOST_PARSED: usize = 256;
+
+static PARSED: LazyLock<Mutex<FxHashMap<Place, Arc<Parsed>>>> = LazyLock::new(Mutex::default);
+
+fn parsed() -> MutexGuard<'static, FxHashMap<Place, Arc<Parsed>>> {
+    PARSED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn parse_once(
+    text: Vec<u8>,
+    file: &str,
+    style: &mut FormatStyle,
+    is_dot_h_file: bool,
+) -> Result<Arc<Vec<u8>>, ConfigError> {
+    let place = (file.to_owned(), style.language, is_dot_h_file);
+    let known = parsed().get(&place).cloned();
+    if let Some(known) = known.filter(|known| *known.text == text && known.context == *style) {
+        style.clone_from(&known.style);
+        return Ok(Arc::clone(&known.text));
+    }
+    let context = style.clone();
+    parse_configuration(&text, file, style, false, is_dot_h_file)?;
+    let text = Arc::new(text);
+    let new = Arc::new(Parsed {
+        text: Arc::clone(&text),
+        context,
+        style: style.clone(),
+    });
+    let mut parsed = parsed();
+    if parsed.len() >= MOST_PARSED {
+        parsed.clear();
+    }
+    parsed.insert(place, new);
+    Ok(text)
+}
+
 fn load_config(
     file: &str,
     path: &Path,
     style: &mut FormatStyle,
     is_dot_h_file: bool,
-) -> Result<Vec<u8>, Option<String>> {
+) -> Result<Arc<Vec<u8>>, Option<String>> {
     let text = std::fs::read(path).map_err(|error| {
         Some(format!(
             "Error reading {file}: {}",
             io_error_message(&error)
         ))
     })?;
-    match parse_configuration(&text, file, style, false, is_dot_h_file) {
-        Ok(()) => Ok(text),
+    match parse_once(text, file, style, is_dot_h_file) {
+        Ok(text) => Ok(text),
         Err(error) if error.kind == ParseError::Unsuitable => Err(None),
         Err(error) => Err(Some(format!(
             "{}Error reading {file}: {}",
@@ -441,7 +485,7 @@ pub fn folders_inherited_by(config: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn apply_child_configurations(style: &mut FormatStyle, children: &[Vec<u8>]) {
+fn apply_child_configurations(style: &mut FormatStyle, children: &[Arc<Vec<u8>>]) {
     for child in children.iter().rev() {
         let _ = parse_configuration(child, "", style, false, false);
     }
@@ -450,7 +494,7 @@ fn apply_child_configurations(style: &mut FormatStyle, children: &[Vec<u8>]) {
 struct Search {
     style: FormatStyle,
     fallback: FormatStyle,
-    children: Vec<Vec<u8>>,
+    children: Vec<Arc<Vec<u8>>>,
     is_dot_h_file: bool,
 }
 
@@ -563,7 +607,7 @@ pub fn style_from_name(
         if style.inherit_config.is_empty() {
             return Ok(style);
         }
-        children.push(text.to_vec());
+        children.push(Arc::new(text.to_vec()));
     } else if let Some(file) = style_name
         .get(..5)
         .filter(|prefix| prefix.eq_ignore_ascii_case("file:"))
