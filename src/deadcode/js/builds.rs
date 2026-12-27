@@ -54,6 +54,8 @@ const TASK_RUNNERS: &[&str] = &["grunt", "gulp"];
 
 const MOST_CONFIGS: usize = 50;
 
+const LOADERS_OF_TASKS: [&str; 3] = ["requireDir", "loadTasks", "require-dir"];
+
 static TASK_FOLDER: LazyLock<Regex> = LazyLock::new(|| {
     #[expect(clippy::expect_used, reason = "the pattern is a literal")]
     Regex::new(
@@ -161,7 +163,9 @@ fn configs_after(config: &Path, first: Named) -> Configs {
         configs.is_complete &= named.is_whole();
         let dir = file.parent().unwrap_or_else(|| Path::new("."));
         let text = std::mem::take(&mut named.source);
-        for call in TASK_FOLDER.captures_iter(&text) {
+        let names_a_folder = LOADERS_OF_TASKS.iter().any(|loader| text.contains(loader));
+        let calls = names_a_folder.then(|| TASK_FOLDER.captures_iter(&text));
+        for call in calls.into_iter().flatten() {
             let start = call.get(0).map_or(0, |all| all.start());
             let before = text.get(..start).unwrap_or_default();
             let line = before.rsplit('\n').next().unwrap_or_default();
