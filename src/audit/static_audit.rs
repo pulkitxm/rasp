@@ -497,7 +497,7 @@ pub(crate) fn audit_dir(
             }
             Err(error) => {
                 let place = crate::workspaces::failed_at(&error);
-                let place = place.map(Path::to_path_buf).unwrap_or_default();
+                let place = place.map_or_default(Path::to_path_buf);
                 let error = error
                     .into_io_error()
                     .unwrap_or_else(|| std::io::Error::other("it cannot be listed"));
