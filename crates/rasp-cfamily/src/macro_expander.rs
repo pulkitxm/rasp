@@ -185,7 +185,7 @@ impl<'a> MacroExpander<'a> {
                 for arg in args.get(*index).into_iter().flatten() {
                     arg.macro_ctx
                         .borrow_mut()
-                        .get_or_insert_with(|| new_expansion(MacroRole::ExpandedArg))
+                        .get_or_insert_with(|| Box::new(new_expansion(MacroRole::ExpandedArg)))
                         .expanded_from
                         .push(id);
                     result.push(arg);
@@ -196,7 +196,7 @@ impl<'a> MacroExpander<'a> {
             new.copy_from(tok);
             let mut expansion = new_expansion(MacroRole::Hidden);
             expansion.expanded_from.push(id);
-            *new.macro_ctx.borrow_mut() = Some(expansion);
+            *new.macro_ctx.borrow_mut() = Some(Box::new(expansion));
             result.push(new);
         }
         if let [.., last, _] = result.as_slice() {
