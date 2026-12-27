@@ -1,6 +1,6 @@
 # land-75: the last old branches and the way from 0.1.6
 
-Work in progress. Base: main 6d9502287. It is train-69 as one commit, and its files are those of train-69 at 5ee8a9d10, on which the work began.
+Base: main 9266c924f, which holds train-68 as one commit, with the files of train-68 at f3e0a3d1d. The work began on train-69 at 5ee8a9d10, which main holds since 6d9502287.
 
 ## What went in
 
@@ -14,7 +14,7 @@ Work in progress. Base: main 6d9502287. It is train-69 as one commit, and its fi
 | docs-match         | decd2ce957b853f9bae6d1de68be020c27e42660 | 45183ce17, eight conflicts |
 | deadcode-speed     | 8bf4feebdd9823590158c297c15c71ac7773d0c9 | 64261570a, one conflict    |
 
-channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, first as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts), then its landing form `train-68` at 6cda195f1 (merge 6c2b9cf0e). That merge took only what train-68 has beyond 6c1f76806 and had no conflict. train-68 took deadcode-speed in as well, so its newer state 0b0a212e4 (merge 574ad92cd) changed no file here. The last one, f3e0a3d1d, brings `scripts/coverage-files.sh` for the coverage job, without a conflict. train-68 lands before this batch anyway.
+channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, first as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts), then its landing form `train-68` at 6cda195f1 (merge 6c2b9cf0e). That merge took only what train-68 has beyond 6c1f76806 and had no conflict. train-68 took deadcode-speed in as well, so its newer state 0b0a212e4 (merge 574ad92cd) changed no file here. The last one, f3e0a3d1d, brings `scripts/coverage-files.sh` for the coverage job, without a conflict. Main holds all of train-68 since 9266c924f.
 
 ## Conflicts and how both sides stay in force
 
@@ -201,4 +201,4 @@ It brings the ports of ktlint and google-java-format, and this branch the port o
 
 ### The session joined (wip-joined at c6524dd57)
 
-It holds land-65 to land-74 and conflicts in 38 files, which are named above. Merge the stack straight into this branch, or this branch into the stack. Its branch `stack-68` is train-68 and is part of this branch.
+It holds land-65 to land-74 and conflicts in 38 files, which are named above. Merge the stack straight into this branch, or this branch into the stack. Its only finished branch, `stack-68`, is train-68 and is part of this branch.
