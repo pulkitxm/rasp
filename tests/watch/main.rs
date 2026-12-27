@@ -252,11 +252,15 @@ fn fixes_and_formatting_do_not_start_another_run() {
     project.write("a.js", "var a   = 'x'  \r\nexport {a}   \n\n\n\n");
     project.write("b.py", "import os\nx   =  1   \n");
     let formatted = "var a = \"x\";\nexport { a };\n";
-    until_it_reads(&project, &mut watch, "a.js", formatted);
-    until_it_reads(&project, &mut watch, "b.py", "x = 1\n");
+    let files = [("a.js", formatted), ("b.py", "x = 1\n")];
+    for (name, wanted) in files {
+        until_it_reads(&project, &mut watch, name, wanted);
+    }
     watch.pass_over_what_came();
-    let a_job_and_two_for_each_file = 1 + 2 * 2;
-    let is_over = watch.is_quiet_after(a_job_and_two_for_each_file, SILENCE * 2);
+    let already_at_work = ["a run", "a job"].len();
+    let caused_by_the_last_writes = files.len() * ["a run", "a job"].len();
+    let most = already_at_work + caused_by_the_last_writes;
+    let is_over = watch.is_quiet_after(most, SILENCE * 2);
     assert!(is_over, "{}", watch.seen.join("\n"));
     let last = watch.seen.last().unwrap();
     assert!(
