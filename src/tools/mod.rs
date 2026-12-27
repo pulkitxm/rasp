@@ -2703,10 +2703,13 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
 
 pub(crate) fn every_file(folders: &[PathBuf]) -> Vec<PathBuf> {
     const MOST_WALKERS: usize = 12;
-    if rasp_write::can_start(MOST_WALKERS).is_err() {
+    let one_by_one = || {
         let mut files: Vec<PathBuf> = walk(folders).collect();
         files.sort_unstable();
-        return files;
+        files
+    };
+    if rasp_write::can_start(MOST_WALKERS).is_err() {
+        return one_by_one();
     }
     let Some(mut builder) = walk_builder(folders) else {
         return Vec::new();
@@ -2730,6 +2733,9 @@ pub(crate) fn every_file(folders: &[PathBuf]) -> Vec<PathBuf> {
             Ok(file) => files.push(file),
             Err(error) => errors.push(error),
         }
+    }
+    if errors.iter().any(|error| error.refusal().is_some()) {
+        return one_by_one();
     }
     errors.sort_by_cached_key(ToString::to_string);
     for error in errors {
