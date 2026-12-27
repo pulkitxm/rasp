@@ -87,6 +87,8 @@ Both `unread-configs` and `refused-resources` had their own answer for the same 
 
 21. **With a file and a symlink to it, the number of fixes depended on the moment** (the same on `main`). `rasp lint --fix` counts the problems of a file for each of its names, as `fixable` does before. If the file was written before its other name was read, that name had nothing left to fix: 1 instead of 2, in 8 of 200 runs for Python and 1 of 200 for JavaScript on a busy machine, always with one thread. `rasp fmt` of Python files said "1 file reformatted, 1 file left unchanged" in the same way. The text of the file was always right. Hard links already waited until every name was read. Files that a run sees under several names wait too now (`rasp_write::Twins`), and are written one after the other, by the same code that joins two fixes of one file. `a_link_is_read_before_its_file_is_fixed_even_when_one_thread_does_both` (fails without the fix each time), `a_file_and_a_symlink_to_it_wait_for_each_other_and_are_written_in_turn`. 300 of 300 on a busy machine for each language.
 
+22. **`rasp watch` could keep findings that were already out of date from its first look** (the same on `main` since #1034, found when the schedules of `watch-late-events` ran again on the merged code: 6 of 5,000). A file that is made during the first check is checked, and with `--fix` fixed, before the first summary, so that the summary is complete. But the answer of the first check was put down after that and won over the newer one: a finding stayed although the file was fixed, or a new one was missing, until the next save. The older answer is put down first now. `what_a_later_look_found_in_a_new_file_outlives_the_answer_of_the_first` (fails without the fix), the same 5,000 schedules and 20,000 others: none fails. (Run at most a few thousand in one process: the test makes a project for each, `rasp::keep` remembers every project root of a process, and that slows down only this test.)
+
 Tests for 11 and 12: `deep_folders_are_searched_in_full_when_few_files_may_be_open`, `a_closed_folder_is_named_by_the_schema_check_and_the_audit_of_a_folder` and `translations_are_not_merged_while_one_of_their_folders_is_closed` (they fail without the fixes).
 
 ## Guarantees of the reports, and how each was checked again
@@ -138,7 +140,7 @@ On the final code, with `main` 264a1e07d, on Linux with 4 cores:
 | the same as a normal user, in two parts, with the tests of `honest_files` and all others that take a permission away | 9,928 of 9,928; the first part, 4,488 tests, showed fault 20, the test of which passes since |
 | new and changed tests, and all that ever failed here, 30 rounds on idle cores | 30 of 30 clean, 235 tests each |
 | the same on busy cores (8 loops on 4 cores) | @BUSY@ |
-| 4,000 random scripts for the explorer of the wake-ups, 20,000 random schedules of late events (`src/watch` has not changed since) | no work left behind |
+| 4,000 random scripts for the explorer of the wake-ups, 25,000 random schedules of late events | no work left behind, no finding out of date (fault 22 repaired first) |
 | `cargo fmt --all --check`, both clippy commands of CI, `cargo clippy --all-targets -- -D warnings` | clean |
 | `scripts/clippy-elsewhere.py` (Windows and macOS), `cargo check --all-targets --target x86_64-pc-windows-msvc` | clean |
 | `cargo nextest run --locked --no-default-features --bin rasp` | 1,188 of 1,188 |
