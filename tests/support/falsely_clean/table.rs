@@ -110,15 +110,11 @@ const LINTERS: [&str; 10] = [
     "lychee",
     "pmd",
 ];
-const FORMATTERS: [&str; 1] = ["shfmt"];
 
 pub(crate) fn is_a_tool(command: Command, engine: &str) -> bool {
     match command {
         Command::Lint => LINTERS.contains(&engine),
-        Command::Fmt | Command::FmtCheck => FORMATTERS.contains(&engine),
-        Command::Ci => {
-            LINTERS.contains(&engine) && engine != "mago" || FORMATTERS.contains(&engine)
-        }
+        Command::Ci => LINTERS.contains(&engine) && engine != "mago",
         Command::Browser => true,
         _ => false,
     }
@@ -150,7 +146,6 @@ pub(crate) fn impossible(
         });
     }
     let is_hidden = subject.file.starts_with('.');
-    let is_formatter = FORMATTERS.contains(&subject.engine) && command != Command::Lint;
     let is_audit = command == Command::Audit;
     let is_shear = subject.engine == "shear";
     if is_shear
@@ -176,9 +171,6 @@ pub(crate) fn impossible(
             Some("a folder of this name is no source of the tool")
         }
         Reason::Folder if command == Command::I18n => Some("a folder of this name is no catalog"),
-        Reason::LeavesOut if is_formatter => {
-            Some("a formatter says nothing of a file that it leaves as it is")
-        }
         Reason::Changes if command == Command::FmtCheck => Some(ONCE),
         Reason::TooLarge if !has_a_limit(command, subject.engine) => {
             Some("the engine reads files of every size")

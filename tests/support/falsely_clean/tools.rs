@@ -117,37 +117,6 @@ esac
 [ -z "$list" ]"#,
     },
     Tool {
-        name: "shfmt",
-        variable: "RASP_SHFMT",
-        questions: "",
-        body: r#"changed=
-files=
-for arg in "$@"; do
-  case "$arg" in
-  --filename=*) change "${arg#*=}";;
-  -*) ;;
-  *)
-    files=yes
-    change "$arg"
-    sed 's/^ *//; s/   */ /g' "$arg" > "$arg.new"
-    if ! cmp -s "$arg" "$arg.new"; then
-      case "$fault" in
-      Garbage | Nothing | Half) ;;
-      *) cat "$arg.new" > "$arg";;
-      esac
-      changed="$changed${changed:+
-}$arg"
-    fi
-    rm "$arg.new";;
-  esac
-done
-if [ -z "$files" ]; then
-  say "$(sed 's/^ *//; s/   */ /g')"
-else
-  say "$changed"
-fi"#,
-    },
-    Tool {
         name: "go",
         variable: "RASP_GO",
         questions: "version|env|mod",
