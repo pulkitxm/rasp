@@ -15,6 +15,7 @@ use regex::escape;
 struct Translated {
     base: String,
     pattern: String,
+    ending: Option<String>,
     regex: OnceLock<Option<Regex>>,
 }
 
@@ -31,6 +32,7 @@ impl Glob {
         let glob = Self(Arc::new(Translated {
             base: beginning(pattern).to_owned(),
             pattern: pattern.to_owned(),
+            ending: ending(pattern).map(str::to_owned),
             regex: OnceLock::new(),
         }));
         drop(known.insert(pattern.to_owned(), glob.clone()));
@@ -50,10 +52,19 @@ impl Glob {
         if self.0.base == self.0.pattern {
             return path == self.0.base;
         }
-        path.starts_with(&self.0.base)
-            && self
-                .regex()
-                .is_some_and(|regex| regex.is_match(path).unwrap_or(false))
+        let Some(rest) = path.strip_prefix(&self.0.base) else {
+            return false;
+        };
+        if let Some(ending) = &self.0.ending {
+            let middle = rest.strip_suffix(ending.as_str());
+            return middle.is_some_and(|middle| !middle.contains('/'));
+        }
+        self.is_match_by_regex(path)
+    }
+
+    fn is_match_by_regex(&self, path: &str) -> bool {
+        self.regex()
+            .is_some_and(|regex| regex.is_match(path).unwrap_or(false))
     }
 }
 
@@ -96,7 +107,7 @@ impl Patterns {
 
 pub(crate) fn compile(pattern: &str) -> Option<Glob> {
     let glob = Glob::known(pattern);
-    glob.regex().is_some().then_some(glob)
+    (glob.0.ending.is_some() || glob.regex().is_some()).then_some(glob)
 }
 
 pub(crate) fn expression(pattern: &str) -> Option<regex::Regex> {
@@ -278,9 +289,17 @@ fn extglob_end(chars: &[char], index: usize, alternatives: &[String]) -> String 
     }
 }
 
+const SPECIAL: [char; 9] = ['*', '?', '{', '[', '(', '!', '+', '@', '\\'];
+
+fn ending(pattern: &str) -> Option<&str> {
+    let (_, ending) = pattern.split_once(SPECIAL)?;
+    let is_star = pattern.get(beginning(pattern).len()..)?.starts_with('*');
+    (is_star && !ending.contains(SPECIAL)).then_some(ending)
+}
+
 fn beginning(pattern: &str) -> &str {
     let (plain, rest) = pattern
-        .find(['*', '?', '{', '[', '(', '!', '+', '@', '\\'])
+        .find(SPECIAL)
         .map_or((pattern, ""), |end| pattern.split_at(end));
     if rest.starts_with("**") {
         plain.trim_end_matches('/')
@@ -311,6 +330,36 @@ mod tests {
 
     fn is(pattern: &str, path: &str) -> bool {
         compile(pattern).is_some_and(|r| r.is_match(path))
+    }
+
+    #[test]
+    fn one_star_matches_like_its_expression() {
+        let mut seed = 7_u64;
+        let mut text = |letters: &[char], most: u64| {
+            let mut next = |below: u64| {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                (seed >> 33) % below
+            };
+            let length = next(most + 1);
+            (0..length)
+                .map(|_| letters[usize::try_from(next(letters.len() as u64)).unwrap()])
+                .collect::<String>()
+        };
+        let (mut short, mut same) = (0, 0);
+        for _ in 0..3000 {
+            let pattern = text(&['a', 'b', '/', '.', '*', '*', '\n', '|', '}', 'é'], 6);
+            let Some(glob) = compile(&pattern) else {
+                continue;
+            };
+            short += usize::from(glob.0.ending.is_some());
+            for _ in 0..20 {
+                let path = text(&['a', 'b', '/', '.', '\n', '|', '}', 'é'], 6);
+                let expected = glob.is_match_by_regex(&path);
+                assert_eq!(glob.is_match(&path), expected, "{pattern:?} {path:?}");
+                same += usize::from(expected);
+            }
+        }
+        assert!(short > 500 && same > 500, "{short} {same}");
     }
 
     #[test]

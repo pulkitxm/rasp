@@ -23,6 +23,9 @@ static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub(super) fn inlined(script: &Path, source: String) -> String {
+    if !["'.", "\"."].iter().any(|start| source.contains(start)) {
+        return source;
+    }
     let dir = script.parent().unwrap_or_else(|| Path::new("."));
     let mut known: HashMap<&str, Option<String>> = HashMap::new();
     let mut line = Line::default();

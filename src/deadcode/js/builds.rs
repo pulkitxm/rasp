@@ -62,6 +62,8 @@ static TASK_FOLDER: LazyLock<Regex> = LazyLock::new(|| {
     .expect("the pattern is valid")
 });
 
+const NAMES_TASK_FOLDER: [&str; 3] = ["requireDir", "loadTasks", "require-dir"];
+
 const LONGEST_CONFIG: u64 = 200_000;
 
 pub(super) fn is_bundler(binary: &str) -> bool {
@@ -161,7 +163,9 @@ fn configs_after(config: &Path, first: Named) -> Configs {
         configs.is_complete &= named.is_whole();
         let dir = file.parent().unwrap_or_else(|| Path::new("."));
         let text = std::mem::take(&mut named.source);
-        for call in TASK_FOLDER.captures_iter(&text) {
+        let names_folder = NAMES_TASK_FOLDER.iter().any(|name| text.contains(name));
+        let calls = names_folder.then(|| TASK_FOLDER.captures_iter(&text));
+        for call in calls.into_iter().flatten() {
             let start = call.get(0).map_or(0, |all| all.start());
             let before = text.get(..start).unwrap_or_default();
             let line = before.rsplit('\n').next().unwrap_or_default();
