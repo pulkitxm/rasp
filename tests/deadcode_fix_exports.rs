@@ -196,3 +196,24 @@ fn an_export_that_another_file_still_names_stays() {
         lib.replace("export const idle", "const idle")
     );
 }
+
+#[test]
+fn a_list_that_ends_the_statement_above_it_leaves_a_semicolon() {
+    let index = "import { u } from './lib';\nconsole.log(u);\n";
+    for next in [
+        "(() => u)()",
+        "[u].map(String)",
+        "`t`.trim()",
+        "/t/.test('t')",
+    ] {
+        for list in ["export { a }", "export { a };"] {
+            for between in ["\n", "\n// why (\n", " /* why */\n"] {
+                let lib = format!("export const u = 1\nconst a = u\n{list}{between}{next}\n");
+                let kept = lib.replace(list, ";");
+                assert_eq!(fixed(index, &lib), kept, "{lib}");
+            }
+        }
+    }
+    let lib = "export const u = 1\nconst a = u;\nexport { a }\n[u].map(String)\n";
+    assert_eq!(fixed(index, lib), lib.replace("export { a }\n", ""));
+}

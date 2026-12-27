@@ -73,6 +73,96 @@ fn a_file_that_was_there_only_during_a_task_is_forgotten() {
 }
 
 #[test]
+fn a_file_behind_a_link_or_above_the_folder_that_was_another_during_a_task_is_forgotten() {
+    for (inputs, change, back, path) in [
+        (
+            "[\"src/**\"]",
+            "echo good > ../shared/a.txt",
+            "echo bad > ../shared/a.txt",
+            "src/linked/a.txt",
+        ),
+        (
+            "[\"src/**\"]",
+            "echo good > ../shared/b.txt",
+            "rm ../shared/b.txt",
+            "src/linked",
+        ),
+        (
+            "[\"../shared/**\"]",
+            "echo good > ../shared/a.txt",
+            "echo bad > ../shared/a.txt",
+            "../shared/a.txt",
+        ),
+        (
+            "[\"../shared\"]",
+            "echo good > ../shared/b.txt",
+            "rm ../shared/b.txt",
+            "../shared/b.txt",
+        ),
+        (
+            "[\"../shared/a.txt\"]",
+            "echo good > ../shared/a.txt",
+            "echo bad > ../shared/a.txt",
+            "../shared/a.txt",
+        ),
+    ] {
+        let stage = stage(
+            &[("../shared/a.txt", "bad\n"), ("src/own.txt", "")],
+            &config(inputs),
+            "grep -rq good ../shared || exit 1",
+        );
+        stage.sh("ln -s ../../shared src/linked");
+        is_forgotten(&stage, change, back, path);
+    }
+}
+
+#[test]
+fn a_task_may_write_a_file_once_that_has_two_names() {
+    let stage = stage(
+        &[("src/a.txt", "one\n")],
+        &config("[\"**\"]"),
+        "echo one > src/a.txt",
+    );
+    stage.sh("ln -s src linked");
+    for expected in [1, 0] {
+        let told = stage.run(&CI);
+        assert_eq!(stage.runs(), expected, "{told}");
+    }
+}
+
+#[test]
+fn a_config_above_a_package_that_was_another_during_a_step_is_forgotten() {
+    let config =
+        "[tasks.lint]\nstep = \"lint\"\nworkspaces = true\n\n[pipelines.ci]\ntasks = [\"lint\"]\n";
+    for (change, back) in [
+        ("echo good > .shellcheckrc", "echo bad > .shellcheckrc"),
+        ("echo good > b/file.sh", "echo bad > b/file.sh"),
+        ("echo good > b/new.sh", "rm b/new.sh"),
+    ] {
+        let stage = Stage::new(&[
+            ("package.json", "{\"workspaces\": [\"a\", \"b\"]}"),
+            ("a/package.json", "{\"name\": \"a\"}"),
+            ("a/run.sh", "echo\n"),
+            ("b/package.json", "{\"name\": \"b\"}"),
+            ("b/file.sh", "bad\n"),
+            (".shellcheckrc", "bad\n"),
+            ("rasp.toml", config),
+        ])
+        .tool(
+            "RASP_SHELLCHECK",
+            "*--version*) echo 'version: 0.11.0';",
+            "echo '{\"comments\":[]}'",
+        );
+        let during = stage.while_it_runs(&["run", "lint#a"], change, back);
+        assert!(during.contains("1 passed"), "{change}: {during}");
+        assert!(
+            during.contains("lint#a is not cached: files it reads changed during the run"),
+            "{change}: {during}"
+        );
+    }
+}
+
+#[test]
 fn a_file_that_was_gone_during_a_task_is_forgotten() {
     let stage = stage(
         &[("src/a.txt", "")],

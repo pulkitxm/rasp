@@ -249,6 +249,23 @@ fn check_takes_both_spellings_of_a_custom_rule_and_no_unknown_one() {
 }
 
 #[test]
+fn check_names_each_rule_that_only_lint_runs() {
+    let dir = project(&[("a.txt", "a\n")]);
+    let said =
+        |rule: &str| format!("`rasp check` does not run rule `{rule}`; `rasp lint` reports it");
+    for rule in ["shellcheck/SC2086", "ruff/F401", "oxlint/no-debugger"] {
+        refused(dir.path(), &["check", "--rule", rule], &said(rule));
+        for rules in [[rule, "secrets"], ["secrets", rule]] {
+            let args = ["check", "--rule", rules[0], "--rule", rules[1]];
+            let output = rasp(dir.path(), &args);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+            assert!(text(&output).contains(&said(rule)), "{}", text(&output));
+            assert!(!text(&output).contains("`secrets`"), "{}", text(&output));
+        }
+    }
+}
+
+#[test]
 fn both_spellings_of_a_custom_rule_set_its_level() {
     for spelling in ["my_rule", "custom/my_rule"] {
         for place in [
@@ -686,6 +703,12 @@ fn a_variable_that_names_no_program_is_said() {
         .output()
         .unwrap();
     assert_ne!(output.status.code(), Some(0), "{}", text(&output));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_setting_of_the_daemon_that_is_no_number_is_said() {
+    let dir = project(&[("dist/index.html", PAGE)]);
     for name in [
         "RASP_DAEMON_AFTER_MS",
         "RASP_DAEMON_WAIT_MS",
@@ -976,5 +999,21 @@ fn a_refused_value_is_named_with_its_key_and_what_is_allowed() {
     ] {
         let dir = project(&[("rasp.toml", config), ("a.txt", "a\n")]);
         refused(dir.path(), &["check"], said);
+    }
+}
+
+#[test]
+fn a_text_of_the_config_in_a_warning_sends_nothing_to_the_terminal() {
+    let dir = project(&[
+        ("rasp.toml", "[env]\nfiles = [\".env.\\u001bcred\"]\n"),
+        ("package.json", "{\"main\": \"index.js\"}"),
+        ("index.js", "console.log(1);\n"),
+        ("knip.json", "{\"\\u001bcred\": true}"),
+    ]);
+    for args in [["env", "check"], ["deadcode", "."]] {
+        let output = rasp(dir.path(), &args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+        assert!(text(&output).contains("cred"), "{}", text(&output));
+        assert!(!text(&output).contains('\u{1b}'), "{:?}", text(&output));
     }
 }

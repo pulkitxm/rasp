@@ -418,7 +418,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         if let Some(patterns) = config.files.as_ref().filter(|_| found.is_empty()) {
             warnings = vec![format!(
                 "no file matches `files` in [env]: {}",
-                patterns.join(", ")
+                crate::audit::static_audit::printable(patterns.join(", "))
             )];
         }
         found

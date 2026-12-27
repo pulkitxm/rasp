@@ -39,7 +39,7 @@ pub(crate) struct Applied {
     pub(crate) kept: usize,
 }
 
-fn comma_after(text: &str, end: usize) -> Option<usize> {
+fn word_after(text: &str, end: usize) -> Option<usize> {
     let mut at = end;
     loop {
         let rest = text.get(at..)?;
@@ -50,10 +50,22 @@ fn comma_after(text: &str, end: usize) -> Option<usize> {
         } else if word.starts_with("/*") {
             word.find("*/")? + "*/".len()
         } else {
-            return word.starts_with(',').then_some(at);
+            return Some(at);
         };
         at += comment;
     }
+}
+
+fn comma_after(text: &str, end: usize) -> Option<usize> {
+    word_after(text, end).filter(|at| text.get(*at..).is_some_and(|rest| rest.starts_with(',')))
+}
+
+fn separates_statements(source: &str, (start, end): (usize, usize)) -> bool {
+    let before = source.get(..start).unwrap_or("").trim_end();
+    let after = word_after(source, end).and_then(|at| source.get(at..));
+    !before.is_empty()
+        && !before.ends_with(';')
+        && after.is_some_and(|after| after.starts_with(['(', '[', '`', '+', '-', '/', '<']))
 }
 
 fn without_names(source: &str, list: (usize, usize), names: &[(usize, usize)]) -> Option<String> {
@@ -126,10 +138,12 @@ fn without_exports(source: &str, removals: &[&Removal]) -> Option<String> {
         names.sort_unstable();
         names.dedup();
         let text = without_names(source, list, &names)?;
-        edits.push(if names_nothing(&text) {
-            (whole_lines(source, list.0, list.1), String::new())
-        } else {
+        edits.push(if !names_nothing(&text) {
             (list, text)
+        } else if separates_statements(source, list) {
+            (list, ";".to_owned())
+        } else {
+            (whole_lines(source, list.0, list.1), String::new())
         });
     }
     edits.sort_unstable();
