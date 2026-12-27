@@ -434,6 +434,8 @@ impl<'f, 's> Builder<'f, 's> {
                 let start = token.start;
                 self.at = start + 10;
                 self.new_node(Kind::LiteralNonSealed, start, start + 10)
+            } else if self.file.token_text(token) == "sealed" {
+                self.leaf(Kind::LiteralSealed)
             } else {
                 self.token()
             };
@@ -1735,7 +1737,6 @@ fn kind_of(token: Token, text: &str) -> Kind {
         TokenKind::Arrow => Kind::Lambda,
         TokenKind::Assign => Kind::Assign,
         TokenKind::Operator => operator_kind(text),
-        TokenKind::Identifier if text == "sealed" => Kind::LiteralSealed,
         _ => Kind::Ident,
     }
 }
