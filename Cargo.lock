@@ -4928,6 +4928,7 @@ name = "rasp-dart"
 version = "0.1.6"
 dependencies = [
  "dunce",
+ "rasp-crash",
  "rasp-write",
  "regex",
  "serde",

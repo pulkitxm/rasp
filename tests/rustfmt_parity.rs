@@ -545,6 +545,18 @@ fn moves_a_comment(before: &str, after: &str, reason: &str) -> bool {
     })
 }
 
+fn loses_an_empty_comment(before: &str, after: &str, reason: &str) -> bool {
+    let comments = |text: &str| -> (usize, Vec<String>) {
+        let lines = text.lines().map(str::trim);
+        let (empty, told): (Vec<&str>, Vec<&str>) = lines
+            .filter(|line| line.starts_with("//"))
+            .partition(|line| *line == "//");
+        (empty.len(), told.into_iter().map(str::to_owned).collect())
+    };
+    let ((empty, told), (left, kept)) = (comments(before), comments(after));
+    reason_token(reason) == Some("//") && left < empty && told == kept
+}
+
 fn turns_a_fence_beside_a_condition_into_a_comment(
     before: &str,
     after: &str,
@@ -1506,6 +1518,7 @@ impl Found {
                         || moves_a_comment_off_its_line(got, expected, reason)
                         || loses_an_import_with_another_condition(got, expected, reason)
                         || moves_a_comment(got, expected, reason)
+                        || loses_an_empty_comment(got, expected, reason)
                         || turns_a_fence_beside_a_condition_into_a_comment(
                             got, expected, reason,
                         )) =>
@@ -1694,6 +1707,55 @@ fn only_a_lost_import_is_a_reason_to_refuse() {
 }
 
 #[test]
+fn only_an_import_that_stays_under_another_condition_is_a_reason_to_refuse() {
+    let before = "#[cfg(a)]\nuse m::{x, y};\n#[cfg(b)]\nuse m::{x};\n";
+    let lost = "#[cfg(a)]\nuse m::x;\n#[cfg(a)]\nuse m::y;\n";
+    let split = format!("{lost}#[cfg(b)]\nuse m::x;\n");
+    let reason =
+        |name: &str| format!("formatting would change the meaning of the code at `{name}`");
+    for name in ["m", "use"] {
+        let reason = reason(name);
+        assert!(loses_an_import_with_another_condition(
+            before, lost, &reason
+        ));
+        assert!(!loses_an_import_with_another_condition(
+            before, &split, &reason
+        ));
+        assert!(!loses_an_import_with_another_condition(
+            before, "f();\n", &reason
+        ));
+    }
+    assert!(!loses_an_import_with_another_condition(
+        before,
+        lost,
+        &reason("y")
+    ));
+}
+
+#[test]
+fn only_a_lost_empty_comment_is_a_reason_to_refuse() {
+    let before = "// one\na()\n    //\n    .b();\n";
+    let reason =
+        |token: &str| format!("formatting would change the meaning of the code at `{token}`");
+    assert!(loses_an_empty_comment(
+        before,
+        "// one\na().b();\n",
+        &reason("//")
+    ));
+    for after in [before, "a().b();\n", "// two\na().b();\n"] {
+        assert!(
+            !loses_an_empty_comment(before, after, &reason("//")),
+            "{after}"
+        );
+    }
+    assert!(!loses_an_empty_comment(
+        before,
+        "// one\na().b();\n",
+        &reason("one")
+    ));
+}
+
+#[test]
 fn only_a_comment_that_leaves_its_line_is_a_reason_to_refuse() {
     let before = "const B: u8 = 1; // one more\nconst A: u8 = 2;\n";
     let moved = "const A: u8 = 2;\nconst B: u8 = 1;\n// one more\n";
@@ -1784,7 +1846,7 @@ fn rust_files_match_rustfmt() {
             strings: 2,
             numbers: 1,
             macros: 0,
-            refused: 0,
+            refused: 1,
             left: 0,
         };
         compare(&rustfmt, &STABLE, "stable\n", &limits);

@@ -78,6 +78,10 @@ impl Around {
         look(&mut self.seen.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
+    pub(super) fn starts_at(&self, folder: &Path) -> bool {
+        self.top == folder
+    }
+
     pub(super) fn forget(&self) {
         self.seen(|seen| *seen = Seen::default());
     }
@@ -253,6 +257,12 @@ pub(super) fn kinds_beside(files: &[String]) -> Option<Vec<Kind>> {
             .filter(|kind| files.iter().any(|file| is_of(file, kind)))
             .collect(),
     )
+}
+
+pub(super) fn kinds_read_together(files: &[String]) -> Vec<Kind> {
+    let mut kinds = READ_TOGETHER.to_vec();
+    kinds.retain(|kind| files.iter().any(|file| is_of(file, kind)));
+    kinds
 }
 
 pub(super) fn named_in(config: &Path) -> Vec<PathBuf> {

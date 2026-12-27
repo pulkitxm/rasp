@@ -15,6 +15,7 @@ pub(crate) const NOT_TAKEN_BACK: &str = "its fix could not be taken out";
 
 const BETWEEN_TRIES: Duration = Duration::from_millis(50);
 const PATIENCE: Duration = Duration::from_secs(10);
+const LONGEST_TRIAL: Duration = Duration::from_secs(20);
 const PATIENCE_AT_THE_END: Duration = Duration::from_secs(1);
 
 static TRIALS: Mutex<BTreeMap<PathBuf, Trial>> = Mutex::new(BTreeMap::new());
@@ -86,7 +87,7 @@ fn undo(path: &Path, trial: &Trial, written: Option<&Blocked>) -> io::Result<()>
 }
 
 pub(crate) fn end_trials(stop_the_tools: impl FnOnce(), written: Option<&Blocked>) {
-    let trials = held_within(&TRIALS, PATIENCE);
+    let trials = held_within(&TRIALS, LONGEST_TRIAL);
     stop_the_tools();
     let started = Instant::now();
     for (path, trial) in trials.iter().flat_map(|trials| trials.iter()) {

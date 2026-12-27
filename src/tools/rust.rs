@@ -1666,7 +1666,8 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
         }
     }
     fixed.retain(|path, _| !left.contains_key(path));
-    result.files = fixed.len();
+    let saved_now = |path: &&String| !super::saved_before(&root.join(path));
+    result.files = fixed.keys().filter(saved_now).count();
     result.problems = fixed.values().sum();
     for note in notes {
         result.note(note);
@@ -1900,6 +1901,12 @@ fn fix_workspace(
         journal.close();
         for path in edits.keys() {
             crate::write::keep(&root.join(path));
+        }
+        for edit in edits.values() {
+            if let Some(name) = edit.names.first() {
+                let before = fixed.get(name).copied().unwrap_or_default();
+                super::keep_saved(&root.join(name), before + edit.problems);
+            }
         }
         count(edits, fixed);
     }

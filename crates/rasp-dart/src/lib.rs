@@ -109,7 +109,7 @@ fn on_large_stack<T: Send>(work: impl FnOnce() -> Result<T> + Send) -> Result<T>
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, work)
+            .spawn_scoped(scope, rasp_crash::carried(work))
             .map_err(|error| Error::Unexpected(format!("cannot start a thread: {error}")))?
             .join()
             .unwrap_or_else(|_| Err(Error::Unexpected("the formatter stopped early".into())))

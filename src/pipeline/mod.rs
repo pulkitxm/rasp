@@ -302,13 +302,20 @@ impl Hashed {
         })
     }
 
-    fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Option<Self> {
+    fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<Self> {
+        let kinds = kinds_outside(node, loaded, files);
+        let outside = loaded.around.wanted(&kinds).map(|(wanted, _)| wanted);
+        let project = Self::project(node, loaded, files);
+        outside.into_iter().chain(project).collect()
+    }
+
+    fn project(node: &Node, loaded: &Loaded, files: &[String]) -> Option<Self> {
         let step = step_of(node).filter(|step| step::reads_the_project(*step))?;
-        if node.dir == loaded.root || node.spec.inputs.is_some() {
+        if node.dir == loaded.root
+            || node.spec.inputs.is_some()
+            || kinds_beside(step, files).is_some()
+        {
             return None;
-        }
-        if let Some(kinds) = kinds_beside(step, files) {
-            return loaded.around.wanted(&kinds).map(|(wanted, _)| wanted);
         }
         let mut inputs = vec!["**".to_owned()];
         if step::has_signs(step) {
@@ -326,6 +333,20 @@ fn kinds_beside(step: Step, files: &[String]) -> Option<Vec<around::Kind>> {
     (step == Step::Lint)
         .then(|| around::kinds_beside(files))
         .flatten()
+}
+
+fn kinds_outside(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<around::Kind> {
+    if step_of(node) != Some(Step::Lint) || node.spec.inputs.is_some() {
+        return Vec::new();
+    }
+    let (kinds, inner) = around::kinds_beside(files).map_or_else(
+        || (around::kinds_read_together(files), &loaded.root),
+        |kinds| (kinds, &node.dir),
+    );
+    if loaded.around.starts_at(inner) {
+        return Vec::new();
+    }
+    kinds
 }
 
 fn step_of(node: &Node) -> Option<Step> {
@@ -387,10 +408,9 @@ fn around_step(
     hashes: &mut Hashes,
 ) -> Result<Vec<String>> {
     let mut parts = step::surroundings(node, step, loaded, files)?;
-    let is_alone = node.dir == loaded.root || node.spec.inputs.is_some();
-    if let Some(kinds) = kinds_beside(step, files).filter(|_| !is_alone) {
-        parts.extend(loaded.around.beside(&kinds, hashes)?);
-    } else if let Some(project) = Hashed::around(node, loaded, files) {
+    let kinds = kinds_outside(node, loaded, files);
+    parts.extend(loaded.around.beside(&kinds, hashes)?);
+    if let Some(project) = Hashed::project(node, loaded, files) {
         parts.push(hashed(project, hashes)?.hash.clone());
     }
     Ok(parts)
@@ -950,12 +970,13 @@ impl Scheduler<'_> {
             .into_iter()
             .chain(around.into_iter().flatten());
         others.extend(scene::looks(beside.map(|(_, path)| path)));
-        let project = Hashed::around(node, self.loaded, &content.files);
+        let around = Hashed::around(node, self.loaded, &content.files);
         let scene = self.witness.begin(&node.dir, content, reads, others);
         let mut scenes = vec![(wanted, scene)];
-        if let Some(project) = project
-            && let Some(content) = self.content(&project)
-        {
+        for project in around {
+            let Some(content) = self.content(&project) else {
+                continue;
+            };
             let reads = Reads::new(&project.inputs, &project.outputs, false)?;
             let scene = self.witness.begin(&project.dir, content, reads, Vec::new());
             scenes.push((project, scene));

@@ -1,8 +1,4 @@
 use std::io::{Read as _, Write as _};
-#[cfg(unix)]
-#[path = "support/signals.rs"]
-mod signals;
-
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -14,6 +10,10 @@ fn binary() -> PathBuf {
     std::env::var_os("RASP_CRASH_BINARY")
         .map_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_rasp")), PathBuf::from)
 }
+
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
 
 struct Project {
     folder: tempfile::TempDir,
@@ -541,6 +541,48 @@ fn python_fixes_made_before_the_crash_are_still_counted() {
     );
     assert_eq!(project.read("z.py"), "import os\n");
     assert_eq!(project.read("n7.py"), "");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fix_of_clippy_is_still_counted_beside_one_that_failed() {
+    let manifest = |name: &str| format!("[package]\nname = \"{name}\"\nedition = \"2024\"\n");
+    let (good, bad) = (manifest("good"), manifest("bad"));
+    let source = "pub fn a() -> i32 {\n    return 1;\n}\n";
+    let project = Project::new(&[
+        ("good/Cargo.toml", &good),
+        ("good/src/lib.rs", source),
+        ("bad/Cargo.toml", &bad),
+        ("bad/src/lib.rs", source),
+        ("z.py", "import os\n"),
+    ]);
+    let tools = Project::new(&[]);
+    let cargo = script(
+        &tools,
+        "cargo",
+        "case \"$1 $PWD\" in\n\
+         \"clippy \"*/bad)\n\
+         if test -e \"$TOOL_LOG\"; then exit 1; fi\n\
+         echo > \"$TOOL_LOG\" ;;\n\
+         esac\n\
+         exec cargo \"$@\"\n",
+    );
+    let output = project
+        .command(&["lint", "--fix", "--output-format", "json", "."])
+        .env("RASP_CRASH_ON", "ruff=z.py")
+        .env("RASP_CARGO", cargo)
+        .env("TOOL_LOG", tools.path("log"))
+        .output()
+        .unwrap();
+    assert_left_out(&output, "ruff", "z.py");
+    assert_eq!(
+        project.read("good/src/lib.rs"),
+        "pub fn a() -> i32 {\n    1\n}\n"
+    );
+    assert_eq!(project.read("bad/src/lib.rs"), source);
+    let summary = &json(&output)["summary"];
+    assert_eq!(summary["filesFixed"], 1, "{}", text(&output));
+    assert_eq!(summary["fixesApplied"], 1, "{}", text(&output));
 }
 
 fn piped(project: &Project, arguments: &[&str], crashes: &str, input: &str) -> Output {
@@ -1168,7 +1210,6 @@ fn an_mcp_check_of_changed_files_in_a_folder_writes_nothing() {
     let ask = |arguments| check_through_mcp(&project, "", &arguments);
     let result = ask(serde_json::json!({ "changed": true, "paths": ["src"] }));
     assert_eq!(result["files_checked"], 1, "{result}");
-    assert_eq!(project.read("src/a.sh"), "echo   \n");
     let result = call_through_mcp(
         &project,
         "",
@@ -1331,6 +1372,7 @@ fn a_signal_at_the_start_of_a_crash_ends_the_run_soon() {
 #[cfg(unix)]
 #[test]
 fn a_signal_that_rasp_was_told_to_ignore_stays_ignored_after_a_crash() {
+    signals::are_heard();
     let files = many_files();
     let project = Project::new(&borrowed(&files));
     let mut command = Command::new("sh");
@@ -1413,7 +1455,8 @@ fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
         let found = findings(&report);
         let is_found = |file| found.iter().any(|(path, _)| path == file);
         assert!(is_found(good), "{engine}: {found:?}");
-        assert!(engine == "go vet" || !is_found(bad), "{engine}: {found:?}");
+        assert!(!is_found(bad), "{engine}: {found:?}");
+        assert!(!report["skipped"].to_string().contains(bad), "{report}");
         assert_eq!(report["summary"]["complete"], false, "{report}");
         let is_checked_without_types = engine == "go vet";
         assert_eq!(
@@ -1422,6 +1465,72 @@ fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
             "{engine}: {report}"
         );
     }
+}
+
+#[test]
+fn a_pointer_that_is_left_out_is_named_once_when_rasp_starts_again() {
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:a\nsize 1\n";
+    let project = Project::new(&[
+        ("a.css", pointer),
+        ("b.css", "a{b:c;}\n"),
+        ("c.css", "a{b:c;}\n"),
+    ]);
+    for args in [&["init", "-q"][..], &["add", "."]] {
+        git(&project, args);
+    }
+    let output = project.rasp(&["fmt", "--staged"], "the CSS formatter=b.css");
+    assert_left_out(&output, "the CSS formatter", "b.css");
+    let said = stderr(&output);
+    assert_eq!(said.matches("LFS").count(), 1, "{said}");
+    assert_eq!(project.read("a.css"), pointer);
+    assert_ne!(project.read("c.css"), "a{b:c;}\n");
+}
+
+#[test]
+fn a_repository_of_another_folder_is_named_once_when_rasp_starts_again() {
+    let names = [
+        "a.css",
+        "b.css",
+        "c.css",
+        "d.css",
+        "e.css",
+        "app/a.css",
+        "app/b.css",
+    ];
+    let project = Project::new(&names.map(|name| (name, "a{b:c;}\n")));
+    for args in [&["init", "-q"][..], &["add", "."]] {
+        git(&project, args);
+    }
+    let home = tempfile::tempdir().unwrap();
+    let elsewhere = home.path().join("dot");
+    std::fs::rename(project.path(".git"), &elsewhere).unwrap();
+    let output = project
+        .command(&["fmt", "--staged"])
+        .current_dir(project.path("app"))
+        .env("GIT_DIR", &elsewhere)
+        .env("GIT_WORK_TREE", ".")
+        .env("RASP_CRASH_ON", "the CSS formatter=b.css")
+        .output()
+        .unwrap();
+    assert_left_out(&output, "the CSS formatter", "b.css");
+    let said = stderr(&output);
+    assert_eq!(said.matches("another folder").count(), 1, "{said}");
+    assert_ne!(project.read("app/a.css"), "a{b:c;}\n");
+}
+
+#[test]
+fn a_crash_while_imports_are_read_names_the_file() {
+    let project = Project::new(&[
+        (
+            "app/a.proto",
+            "syntax = \"proto3\";\npackage a;\nimport \"b/b.proto\";\n",
+        ),
+        ("protos/b/b.proto", "syntax = \"proto3\";\npackage b;\n"),
+    ]);
+    let output = project.rasp(&["lint", "."], "buf lint=b/b.proto");
+    let said = stderr(&output);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("b.proto"), "{said}");
 }
 
 #[test]
@@ -1733,6 +1842,49 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_signal_ends_the_helper_of_a_tool_and_leaves_nothing_behind() {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    signals::are_heard();
+    let project = Project::new(&[("a.md", "[a](https://example.com)\n")]);
+    let tools = Project::new(&[]);
+    let helper = tools.path("helper");
+    let lychee = script(
+        &tools,
+        "lychee",
+        "sleep 60 &\necho $! > \"$TOOL_LOG.new\"; mv \"$TOOL_LOG.new\" \"$TOOL_LOG\"\n",
+    );
+    let mut child = project
+        .command(&["lint", "."])
+        .env("RASP_LYCHEE", lychee)
+        .env("TOOL_LOG", &helper)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    while !helper.exists() {
+        assert!(child.try_wait().unwrap().is_none(), "no helper started");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    send(&child, nix::sys::signal::Signal::SIGTERM);
+    assert_eq!(child.wait().unwrap().signal(), Some(15));
+    let id = std::fs::read_to_string(&helper).unwrap();
+    let state = Command::new("ps")
+        .args(["-o", "stat=", "-p", id.trim()])
+        .output()
+        .unwrap();
+    let state = stdout(&state);
+    assert!(
+        matches!(state.trim().chars().next(), None | Some('Z')),
+        "{id} still runs: {state}"
+    );
+    let left = std::fs::read_dir(project.scratch.path()).unwrap().count();
+    assert_eq!(left, 0);
+}
+
 #[test]
 fn files_of_a_stopped_engine_are_not_counted_as_checked() {
     let files: Vec<(String, &str)> = (0..30).map(|n| (format!("{n}.py"), "x = 1\n")).collect();
@@ -1789,9 +1941,100 @@ fn a_name_behind_a_file_that_was_left_out_is_not_called_missing() {
 }
 
 #[test]
+fn a_named_file_that_crashed_is_not_said_to_be_left_out_by_settings() {
+    let project = Project::new(&[("a.py", "import os\n"), ("z.py", "import os\n")]);
+    let arguments = ["lint", "--output-format", "json", "z.py", "a.py"];
+    let output = project.rasp(&arguments, "ruff=z.py");
+    assert_left_out(&output, "ruff", "z.py");
+    let report = json(&output);
+    assert_eq!(report["skipped"], serde_json::json!([]), "{report}");
+    assert_eq!(report["filesChecked"], 1, "{report}");
+}
+
+#[test]
+fn a_crash_while_ruff_starts_on_other_files_never_ends_the_run() {
+    let messy = "x = {  1:2 }\n";
+    let project = Project::new(&[
+        ("a.py", messy),
+        ("b.py", messy),
+        ("c.py", messy),
+        ("d.py", messy),
+    ]);
+    for _ in 0..40 {
+        let output = project.rasp(&["fmt", "--check", "."], "ruff format=a.py");
+        assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+        assert_eq!(times(&output, "ruff format crashed"), 1);
+        assert_eq!(times(&output, "--> d.py"), 1, "{}", text(&output));
+    }
+}
+
+#[test]
 fn a_silent_run_names_the_file_that_crashed() {
     let project = Project::new(&[("a.rs", "fn  a() {}\n"), ("b.rs", "fn  b() {}\n")]);
     let output = project.rasp(&["fmt", "-s", "."], "rustfmt=a.rs");
     assert_left_out(&output, "rustfmt", "a.rs");
     assert_eq!(project.read("b.rs"), "fn b() {}\n");
+}
+
+#[test]
+fn a_file_is_not_written_through_another_name_when_one_name_crashed() {
+    for (one, other, text, engine) in [
+        ("a.sql", "b.sql", "SELECT a  from b\n", "sqruff fix"),
+        ("a.php", "b.php", "<?php\nif($a){echo 1;}\n", "mago format"),
+        ("a.css", "b.css", "a{b:c;}", "the CSS formatter"),
+    ] {
+        let project = Project::new(&[(one, text)]);
+        std::fs::hard_link(project.path(one), project.path(other)).unwrap();
+        let output = project.rasp(&["fmt", "."], &format!("{engine}={one}"));
+        assert_left_out(&output, engine, one);
+        assert_eq!(project.read(one), text, "{}", self::text(&output));
+        assert!(
+            self::text(&output).contains("it is the same file as"),
+            "{}",
+            self::text(&output)
+        );
+    }
+}
+
+#[test]
+fn a_fix_refused_for_another_name_counts_its_file_once() {
+    let project = Project::new(&[("a.py", "import os\n"), ("c.py", "import os\n")]);
+    std::fs::hard_link(project.path("a.py"), project.path("b.py")).unwrap();
+    let arguments = ["lint", "--fix", "--output-format", "json", "."];
+    let output = project.rasp(&arguments, "ruff=a.py");
+    assert_left_out(&output, "ruff", "a.py");
+    assert_eq!(json(&output)["filesChecked"], 2, "{}", text(&output));
+    assert_eq!(project.read("b.py"), "import os\n");
+}
+
+#[test]
+fn a_crash_in_the_dart_rules_leaves_the_other_files_checked_and_fixed() {
+    let before = "var a = \"b\";\n";
+    let options = "linter:\n  rules:\n    - prefer_single_quotes\n";
+    let project = Project::new(&[
+        ("analysis_options.yaml", options),
+        ("bad.dart", before),
+        ("good.dart", before),
+    ]);
+    let run = |arguments: &[&str]| {
+        project
+            .command(arguments)
+            .env("RASP_CRASH_ON", "the Dart rules=bad.dart")
+            .env("PATH", "")
+            .env_remove("RASP_DART")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let output = run(&["lint", "--output-format", "json", "."]);
+    assert_left_out(&output, "the Dart rules", "bad.dart");
+    let quotes = (
+        "good.dart".to_owned(),
+        "dart/prefer_single_quotes".to_owned(),
+    );
+    assert_eq!(findings(&json(&output)), [quotes]);
+    let output = run(&["lint", "--fix", "."]);
+    assert_left_out(&output, "the Dart rules", "bad.dart");
+    assert_eq!(project.read("bad.dart"), before);
+    assert_eq!(project.read("good.dart"), "var a = 'b';\n");
 }

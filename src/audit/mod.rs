@@ -411,7 +411,10 @@ fn static_page(
     {
         bail!(reason);
     }
-    let mut found = static_audit::audit_html(&page.url, &source, &web.static_audit, &|_| None);
+    let mut found = {
+        let _reading = rasp_crash::reading("the site audit", Path::new(&page.url));
+        static_audit::audit_html(&page.url, &source, &web.static_audit, &|_| None)
+    };
     for diagnostic in &mut found {
         diagnostic.message = headers.redact(&diagnostic.message);
     }

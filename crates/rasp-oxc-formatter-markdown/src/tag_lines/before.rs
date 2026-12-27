@@ -88,7 +88,7 @@ fn without_prefixes(source: &str) -> Vec<&str> {
 }
 
 fn without_blanks(source: &str) -> String {
-    source.replace([' ', '\t'], "")
+    source.chars().filter(|c| !matches!(c, ' ' | '\t')).collect()
 }
 
 fn new_joins(source: &str, exact_bytes: usize) -> OldJoined {
@@ -182,7 +182,7 @@ fn document(rng: &mut Rng) -> String {
         source.push_str("> b\n");
         source.push_str(&"<br>\n".repeat(16 + rng.below(24)));
     }
-    for _ in 0..1 + rng.below(14) {
+    for _ in 0..=rng.below(14) {
         source.push_str(rng.pick(prefixes));
         source.push_str(rng.pick(texts));
         source.push('\n');
