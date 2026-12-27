@@ -721,3 +721,25 @@ fn a_config_that_sorts_attributes_may_sort_those_of_constants() {
     let written = read(dir.path(), "a.php");
     assert!(written.find("#[A]") < written.find("#[Cc]"), "{written}");
 }
+
+#[test]
+fn a_variable_that_starts_with_another_letter_than_a_to_z_stays_in_its_string() {
+    let source = "<?php\n$é  =  1;\necho \"a $é\";\n";
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a.php", source);
+    write(
+        dir.path(),
+        "b.php",
+        "<?php\n$é  =  1;\necho \"a é $\", \"$größe {$é}\", 'a $é';\n",
+    );
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("failed a.php"), "{shown}");
+    assert_eq!(read(dir.path(), "a.php"), source, "{shown}");
+    assert_eq!(
+        read(dir.path(), "b.php"),
+        "<?php\n\n$é = 1;\necho 'a é $', \"$größe {$é}\", 'a $é';\n",
+        "{shown}"
+    );
+}

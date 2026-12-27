@@ -58,10 +58,46 @@ fn patterns_that_are_too_deep_are_named_and_the_rest_is_linted() {
     ]);
     let output = rasp(dir.path(), &["lint", "--format", "json"], "");
     let text = printed(&output);
-    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
     let reason = "nested more than 20000 levels deep, too deep to lint";
-    assert_eq!(text.matches(reason).count(), 3, "{text}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut refused: Vec<&str> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|one| one["message"] == reason)
+        .map(|one| one["path"].as_str().unwrap())
+        .collect();
+    refused.sort_unstable();
+    assert_eq!(refused, ["escaped.js", "literal.js", "text.js"], "{text}");
     assert!(text.contains("no-debugger"), "{text}");
+}
+
+#[test]
+fn a_refused_script_that_is_only_imported_changes_no_exit_code() {
+    let deep = format!(
+        "export default {}1{};\n",
+        "[".repeat(LEVELS),
+        "]".repeat(LEVELS)
+    );
+    let cases = "case c: b();\n".repeat(100_000);
+    let large = format!("export default 1;\nswitch (a) {{\n{cases}}}\n");
+    let page = "import deep from \"./deep.js\";\nimport large from \"./large.js\";\n\
+                console.log(deep, large);\n";
+    let config = "{ \"plugins\": [\"import\"], \"rules\": { \"import/default\": \"error\" } }\n";
+    let dir = project(&[
+        ("a.js", page),
+        ("deep.js", &deep),
+        ("large.js", &large),
+        (".oxlintrc.json", config),
+    ]);
+    for (args, code) in [(["lint", "a.js"], 0), (["lint", "."], 2)] {
+        let output = rasp(dir.path(), &args, "");
+        let text = printed(&output);
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {text}");
+        assert_eq!(text.contains("too deep to lint"), code == 2, "{text}");
+        assert_eq!(text.contains("too large to lint"), code == 2, "{text}");
+    }
 }
 
 #[test]

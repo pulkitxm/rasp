@@ -9,6 +9,7 @@ use crate::fmt::depth::{self, Patterns};
 const MAX_NESTING: usize = 20_000;
 const MAX_PYTHON_NESTING: usize = 10_000;
 const HARMLESS_NESTING: usize = 1000;
+const LEVELS_OF_THE_REST: usize = MAX_NESTING - 2 * HARMLESS_NESTING;
 const STACK_OF_THE_REST: usize = 48 << 20;
 const STACK_OF_A_BRACKET: usize = 2400;
 const STACK_OF_AN_OPERATOR: usize = 1100;
@@ -157,10 +158,8 @@ fn patterns(script: &[u8], most: usize) -> Patterns {
 }
 
 fn start_of_the_rest(script: &[u8], available: usize) -> usize {
-    let rest = levels_on(STACK_OF_THE_REST, available);
-    if script.len().saturating_mul(STACK_OF_A_BRACKET) <= rest {
-        return 0;
-    }
+    let most_stack_left = levels_on(STACK_OF_THE_REST, available);
+    let most_levels_left = levels_on(LEVELS_OF_THE_REST, available);
     let letter = if available > stack::SMALLEST {
         STACK_OF_A_LETTER_IF_LARGE
     } else {
@@ -168,14 +167,54 @@ fn start_of_the_rest(script: &[u8], available: usize) -> usize {
     };
     let mut start = script.len();
     let mut stack = 0;
+    let mut levels = 0;
     for part in script.rchunks(AT_ONCE) {
+        let part_start = start - part.len();
         stack += most_stack(part, letter);
-        if stack > rest {
+        levels += most_levels(
+            script
+                .get(part_start.saturating_sub(1)..start)
+                .unwrap_or(part),
+        );
+        if stack > most_stack_left || levels > most_levels_left {
             break;
         }
-        start -= part.len();
+        start = part_start;
     }
     start
+}
+
+fn most_levels(bytes: &[u8]) -> usize {
+    const TWO_LEVELS: [u8; 2] = *b"([";
+    const ONE_LEVEL: [u8; 11] = *b"{`?=.<+-!~:";
+    const STARTS_OF_KEYWORDS: [[u8; 2]; 7] =
+        [*b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do"];
+    let of_byte = |byte: u8| {
+        let two = TWO_LEVELS.map(|one| u8::from(byte == one) * 2);
+        let one = ONE_LEVEL.map(|one| u8::from(byte == one));
+        two.iter().chain(&one).sum::<u8>()
+    };
+    let of_pair = |before: u8, byte: u8| {
+        let starts = STARTS_OF_KEYWORDS.map(|[a, b]| u8::from(before == a) & u8::from(byte == b));
+        starts.iter().fold(of_byte(byte), |all, one| all + one)
+    };
+    let Some((first, after)) = bytes.split_first() else {
+        return 0;
+    };
+    let (before, _) = bytes.split_at(after.len());
+    let (chunks, rest) = after.as_chunks::<64>();
+    let (chunks_before, rest_before) = before.as_chunks::<64>();
+    let whole: usize = chunks_before
+        .iter()
+        .zip(chunks)
+        .map(|(before, chunk)| {
+            let pairs = before.iter().zip(chunk);
+            usize::from(pairs.fold(0_u8, |all, (a, b)| all + of_pair(*a, *b)))
+        })
+        .sum();
+    let left = rest_before.iter().zip(rest);
+    let left: usize = left.map(|(a, b)| usize::from(of_pair(*a, *b))).sum();
+    usize::from(of_byte(*first)) + whole + left
 }
 
 fn most_stack(part: &[u8], letter: usize) -> usize {

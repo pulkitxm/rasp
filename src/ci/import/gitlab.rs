@@ -42,7 +42,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     let Some(text) = yaml::read(root, FILE)? else {
         return Ok(found);
     };
-    let mut config = yaml::parse(&text, FILE)?;
+    let mut config = yaml::parse_as_gitlab(&text, FILE)?;
     found.files.push(FILE.to_owned());
     include(root, &mut config, &mut found, 0)?;
     let reader = Reader {
@@ -165,7 +165,7 @@ fn include(root: &Path, config: &mut Yaml, found: &mut Found, depth: usize) -> R
             continue;
         }
         for (file, text) in files {
-            let mut other = yaml::parse(&text, &file)?;
+            let mut other = yaml::parse_as_gitlab(&text, &file)?;
             include(root, &mut other, found, depth + 1)?;
             merge(&mut base, &other);
         }
@@ -685,7 +685,7 @@ impl Reader<'_> {
                     .map(|name| format!("needs the secret {name}"))
                 });
             if let Some(why) = why {
-                lost.add(&step.label(), &step.run, &why);
+                lost.add(&step.label(), &step.run, &why, self.root);
                 found.leave_out(name, step.label(), why);
             } else if !step.run.trim().is_empty() {
                 outside = outside.or_else(|| lost.needed_by(&step, self.root));

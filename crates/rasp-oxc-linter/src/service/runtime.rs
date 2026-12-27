@@ -26,6 +26,7 @@ use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{SourceType, Span, VALID_EXTENSIONS};
 use oxc_str::CompactStr;
 
+use crate::fixer::note_fixed;
 use crate::{
     DirectivesStore, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
     context::{ContextSubHost, ContextSubHostOptions},
@@ -1137,7 +1138,7 @@ impl Runtime {
                                 dep.source_text,
                                 new_source_text,
                             ) {
-                                Ok(true) => {}
+                                Ok(true) => note_fixed(path, &unfixed, &messages),
                                 Ok(false) => {
                                     let fix = rasp_write::Fix::new(
                                         path,
@@ -1165,7 +1166,10 @@ impl Runtime {
         let written = rasp_write::update_linked(&fixes, checked);
         for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
             let messages = match written {
-                Ok(()) => left,
+                Ok(()) => {
+                    note_fixed(&fix.path, &unfixed, &left);
+                    left
+                }
                 Err(error) => {
                     tx_error.send(vec![not_written(&fix.path, &error)]).unwrap();
                     unfixed
@@ -1544,7 +1548,14 @@ impl Runtime {
         // Sections must be parsed in the order they appear in the file, and must not overlap.
         // `Source::parse_section` panics otherwise. Partial loaders return them in that order.
         for section_source in section_sources {
-            match self.process_source_section(path, source, section_source, check_syntax_errors) {
+            let is_linted = out_sections.is_some();
+            match self.process_source_section(
+                path,
+                source,
+                section_source,
+                check_syntax_errors,
+                is_linted,
+            ) {
                 Ok((record, semantic, parser_tokens)) => {
                     section_module_records.push(Ok(record));
                     if let Some(sections) = &mut out_sections {
@@ -1592,14 +1603,21 @@ impl Runtime {
         source: &mut Source<'a>,
         section_source: JavaScriptSource,
         check_syntax_errors: bool,
+        is_linted: bool,
     ) -> Result<(ResolvedModuleRecord, Semantic<'a>, ArenaBox<'a, [Token]>), Vec<OxcDiagnostic>>
     {
+        let refused = |diagnostic: OxcDiagnostic| {
+            if is_linted {
+                tell_of_unread_file(path, &diagnostic.message);
+            }
+            vec![diagnostic]
+        };
         let section = section_source.start as usize..section_source.end as usize;
         if let Some(refuse) = REFUSE_SCRIPT.get()
             && let Some(reason) =
                 refuse(&source.as_bytes()[section.clone()], section_source.source_type.is_jsx())
         {
-            return Err(vec![OxcDiagnostic::error(reason).with_label(Span::empty(0))]);
+            return Err(refused(OxcDiagnostic::error(reason).with_label(Span::empty(0))));
         }
 
         let collect_tokens = self.linter.has_external_linter();
@@ -1620,7 +1638,7 @@ impl Runtime {
         }
 
         if let Some(diagnostic) = too_many_cases(&source.as_bytes()[section], &ret.program) {
-            return Err(vec![diagnostic]);
+            return Err(refused(diagnostic));
         }
 
         let semantic_ret = SemanticBuilder::new_linter()

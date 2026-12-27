@@ -23,6 +23,17 @@ pub(crate) fn is_too_deep(text: &str, syntax: Syntax, most: usize) -> bool {
     text.len() > most && nesting(text, syntax) > most
 }
 
+pub(crate) fn json5<T: serde::de::DeserializeOwned>(text: &str) -> anyhow::Result<T> {
+    if is_too_deep(
+        text,
+        Syntax::Script { jsx: false },
+        crate::nesting::fmt_levels(),
+    ) {
+        anyhow::bail!("{}, too deep to read", crate::nesting::fmt_reason());
+    }
+    Ok(json5::from_str(text)?)
+}
+
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
     let bytes = text.as_bytes();
     match syntax {
@@ -610,6 +621,9 @@ fn markdown(text: &str) -> usize {
         if body.is_empty() {
             tags.open.clear();
             html_block = false;
+            if markers > 0 {
+                deepest = deepest.max(indents.level(width) + markers);
+            }
             deepest = deepest.max(paragraph + emphasis.finish());
             paragraph = 0;
             continue;

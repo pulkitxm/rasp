@@ -229,8 +229,8 @@ fn a_kotlin_file_with_such_a_name_is_reported_by_fmt() {
         .args(["fmt", "--check"])
         .current_dir(dir.path())
         .env("HOME", cache.path())
-        .env("RASP_JAVA", "/bin/false")
-        .env("RASP_KTLINT", "/bin/false")
+        .env("RASP_JAVA", "/bin/true")
+        .env("RASP_KTLINT", "/bin/true")
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);

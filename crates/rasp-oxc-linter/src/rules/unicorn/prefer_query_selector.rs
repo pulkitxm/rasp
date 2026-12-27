@@ -141,17 +141,10 @@ impl Rule for PreferQuerySelector {
             }
 
             let literal_value = match argument_expr {
-                Expression::StringLiteral(literal) => literal.value.as_str().map(str::trim),
+                Expression::StringLiteral(literal) => literal.value.as_str(),
                 Expression::TemplateLiteral(literal) => {
                     if literal.expressions.is_empty() {
-                        literal
-                            .quasis
-                            .first()
-                            .unwrap()
-                            .value
-                            .cooked
-                            .and_then(JSStr::as_str)
-                            .map(str::trim)
+                        literal.quasis.first().unwrap().value.cooked.and_then(JSStr::as_str)
                     } else {
                         None
                     }
@@ -159,12 +152,10 @@ impl Rule for PreferQuerySelector {
                 _ => None,
             };
 
-            if let Some(literal_value) = literal_value {
+            if let Some(literal_value) =
+                literal_value.filter(|value| makes_the_same_selector(property_name, value))
+            {
                 return ctx.diagnostic_with_fix(diagnostic, |fixer| {
-                    if literal_value.is_empty() {
-                        return fixer.replace(property_span, preferred_selector);
-                    }
-
                     let source_text = fixer.source_range(argument_expr.span());
                     let quotes_symbol = source_text.chars().next().unwrap();
                     let argument = match property_name {
@@ -192,21 +183,26 @@ impl Rule for PreferQuerySelector {
                 });
             }
 
-            // For non-literal arguments, we can still auto-fix `getElementById(id)` -> `querySelector(`#${id}`)
-            // Only apply this fix for simple identifiers so we avoid nested template literals
-            // and complex expressions like member/call expressions or template literals
-            if property_name == "getElementById"
-                && matches!(argument_expr, Expression::Identifier(_))
-            {
-                return ctx.diagnostic_with_fix(diagnostic, |fixer| {
-                    let source_text = fixer.source_range(argument_expr.span());
-                    let span = property_span.merge(argument_expr.span());
-                    fixer.replace(span, format!("{preferred_selector}(`#${{{source_text}}}`"))
-                });
-            }
-
             ctx.diagnostic(diagnostic);
         }
+    }
+}
+
+fn makes_the_same_selector(property_name: &str, value: &str) -> bool {
+    let is_name = |name: &str| {
+        name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || !c.is_ascii())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-') || !c.is_ascii())
+    };
+    match property_name {
+        "getElementsByClassName" => {
+            let mut names = value.split_ascii_whitespace().peekable();
+            names.peek().is_some() && names.all(is_name)
+        }
+        "getElementsByName" => !value.contains(['"', '\'', '\\', '\n']),
+        "getElementsByTagName" => value == "*" || is_name(value),
+        _ => is_name(value),
     }
 }
 
@@ -391,18 +387,20 @@ fn test() {
         ("document.getElementsByTagName('foo');", "document.querySelectorAll('foo');"),
         ("document.getElementsByClassName(`foo bar`);", "document.querySelectorAll(`.foo.bar`);"),
         ("document.getElementsByClassName(null);", "document.querySelectorAll(null);"),
-        ("document.getElementsByTagName(`   `);", "document.querySelectorAll(`   `);"),
+        ("document.getElementsByTagName(`   `);", "document.getElementsByTagName(`   `);"),
         ("document.getElementById(123);", "document.getElementById(123);"),
         ("document.getElementById(`id`);", "document.querySelector(`#id`);"),
         ("document.getElementById(obj.id);", "document.getElementById(obj.id);"),
         ("document.getElementById(getId());", "document.getElementById(getId());"),
         ("document.getElementById(`${foo}`);", "document.getElementById(`${foo}`);"),
-        ("document.getElementById(searchInputId);", "document.querySelector(`#${searchInputId}`);"),
+        ("document.getElementById(searchInputId);", "document.getElementById(searchInputId);"),
+        ("document.getElementById('a.b');", "document.getElementById('a.b');"),
+        ("document.getElementById('1a');", "document.getElementById('1a');"),
         (r#"document.getElementsByName("foo");"#, r#"document.querySelectorAll("[name='foo']");"#),
         ("document.getElementsByName('foo');", r#"document.querySelectorAll('[name="foo"]');"#),
         ("document.getElementsByName(`foo`);", "document.querySelectorAll(`[name='foo']`);"),
         ("document.getElementsByName(null);", "document.querySelectorAll(null);"),
-        (r#"document.getElementsByName("");"#, r#"document.querySelectorAll("");"#),
+        (r#"document.getElementsByName("");"#, r#"document.querySelectorAll("[name='']");"#),
         (
             r#"document.getElementsByName("multiple name should be fixable");"#,
             r#"document.querySelectorAll("[name='multiple name should be fixable']");"#,

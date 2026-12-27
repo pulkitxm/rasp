@@ -192,7 +192,7 @@ impl Memory {
     ) -> Option<Self> {
         if !cfg!(all(unix, feature = "python"))
             || cache::disabled()
-            || std::env::var_os("RUFF_NO_CACHE").is_some()
+            || crate::variables::is_on("RUFF_NO_CACHE")
             || !command.knows(args)
         {
             return None;

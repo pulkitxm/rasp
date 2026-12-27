@@ -1,14 +1,74 @@
 use std::ops::Range;
 
-use super::{LONGEST_RULE, apply_fixes, is_suppressed, suppressions};
+use super::{
+    LONGEST_RULE, apply_fixes, belongs_to_a_name, changes_a_name, is_suppressed, starts_a_reason,
+    suppressions,
+};
 use crate::diagnostic::{Fix, LineIndex};
 use crate::generate::Random;
-use crate::rules;
+use crate::rules::{self, CUSTOM};
 
+#[derive(Debug)]
 struct OldSuppression {
     line: usize,
+    is_everything: bool,
     rules: Vec<String>,
     names: Vec<Range<usize>>,
+}
+
+const OLD_COMMENT_ENDS: [&str; 17] = [
+    "*/", "-->", "--%>", "%>", "%}", "#}", "}}", "--]]", "]]", "*)", "-}", "|#", "#>", "=#", "*@",
+    "*#", "*}",
+];
+
+const OLD_ENCLOSING_ENDS: [char; 7] = ['"', '\'', '`', ')', ']', '}', '>'];
+
+fn before_the_comment_ends(word: &str) -> &str {
+    let end = OLD_COMMENT_ENDS
+        .iter()
+        .filter_map(|end| word.find(end))
+        .min();
+    end.and_then(|end| word.get(..end)).unwrap_or(word)
+}
+
+struct OldNamed<'t> {
+    words: Vec<(usize, &'t str)>,
+    is_everything: bool,
+}
+
+fn named_rules(tail: &str, start: usize) -> OldNamed<'_> {
+    let separates = |c: char| c.is_whitespace() || c == ',';
+    let after_colon = tail.strip_prefix(':').unwrap_or(tail);
+    let mut next = start + tail.len() - after_colon.len();
+    let mut words: Vec<(usize, &str)> = Vec::new();
+    let mut is_everything = true;
+    for piece in after_colon.split_inclusive(separates) {
+        let at = next;
+        next += piece.len();
+        let word = piece.trim_end_matches(separates);
+        if starts_a_reason(word) {
+            break;
+        }
+        let shown = before_the_comment_ends(word);
+        let name = shown.split(OLD_ENCLOSING_ENDS).next().unwrap_or(shown);
+        if name.is_empty() {
+            is_everything &= !shown.contains(belongs_to_a_name);
+        } else if name != "\\" {
+            is_everything = false;
+            for form in [name, shown, word] {
+                if words.last() != Some(&(at, form)) {
+                    words.push((at, form));
+                }
+            }
+        }
+        if shown != word || word.starts_with("--") {
+            break;
+        }
+    }
+    OldNamed {
+        words,
+        is_everything,
+    }
 }
 
 fn old_suppressions(text: &str, index: &LineIndex) -> Vec<OldSuppression> {
@@ -19,32 +79,19 @@ fn old_suppressions(text: &str, index: &LineIndex) -> Vec<OldSuppression> {
         let (next_line, rest) = rest
             .strip_prefix("-next-line")
             .map_or((false, rest), |r| (true, r));
-        let tail = rest.lines().next().unwrap_or("");
-        let separates = |c: char| c.is_whitespace() || c == ',';
-        let mut next = text.len() - rest.len();
-        let words: Vec<(usize, &str)> = tail
-            .split_inclusive(separates)
-            .map(|piece| {
-                let start = next;
-                next += piece.len();
-                (start, piece.trim_end_matches(separates))
-            })
-            .take_while(|(_, word)| {
-                !word.starts_with("--") && !word.starts_with("*/") && !word.starts_with("-->")
-            })
-            .filter(|(_, word)| {
-                !word.is_empty()
-                    && word
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '/')
-            })
-            .collect();
+        let named = named_rules(rest.lines().next().unwrap_or(""), text.len() - rest.len());
         found.push(OldSuppression {
             line: if next_line { line + 1 } else { line },
-            rules: words.iter().map(|(_, word)| (*word).to_owned()).collect(),
-            names: words
+            is_everything: named.is_everything,
+            rules: named
+                .words
                 .iter()
-                .filter(|(_, word)| word.starts_with("custom/") || rules::meta(word).is_some())
+                .map(|(_, word)| (*word).to_owned())
+                .collect(),
+            names: named
+                .words
+                .iter()
+                .filter(|(_, word)| word.starts_with(CUSTOM) || rules::meta(word).is_some())
                 .map(|(start, word)| *start..start + word.len())
                 .collect(),
         });
@@ -58,8 +105,7 @@ fn old_names(suppressions: &[OldSuppression]) -> Vec<Range<usize>> {
         .iter()
         .flat_map(|suppression| suppression.names.iter().cloned())
         .collect();
-    names.sort_by_key(|name| name.start);
-    names.dedup();
+    names.sort_by_key(|name| (name.start, name.end));
     names
 }
 
@@ -69,7 +115,7 @@ fn old_is_suppressed(suppressions: &[OldSuppression], line: usize, rule: &str) -
         .iter()
         .skip(first)
         .take_while(|s| s.line == line)
-        .any(|s| s.rules.is_empty() || s.rules.iter().any(|r| r == rule))
+        .any(|s| s.is_everything || s.rules.iter().any(|r| r == rule))
 }
 
 fn old_apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
@@ -93,7 +139,7 @@ fn old_apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
 const LONG_NAME: &str = "custom/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\
     yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy";
 
-const MARKERS: [&str; 35] = [
+const MARKERS: [&str; 62] = [
     LONG_NAME,
     "rasp-ignore",
     "rasp-ignore",
@@ -129,6 +175,33 @@ const MARKERS: [&str; 35] = [
     "\u{a0}",
     "\u{e9}",
     "\u{2028}",
+    ": ",
+    ":custom/one",
+    "custom/one)",
+    "%>",
+    "--%>",
+    "%}",
+    "#}",
+    "}}",
+    "}",
+    "--]]",
+    "]]",
+    "]",
+    "*)",
+    ")",
+    "(",
+    "\"",
+    "'",
+    "`",
+    "|#",
+    "#>",
+    ">",
+    "=#",
+    "*@",
+    "\\",
+    "_",
+    "-",
+    "*",
 ];
 
 #[test]
@@ -139,6 +212,8 @@ fn ignore_comments_are_read_like_the_old_parser_did() {
         "secrets",
         "custom/one",
         "custom/",
+        "custom/one)",
+        "todo-comments",
         LONG_NAME,
         "other",
         "rasp-ignore",
@@ -149,8 +224,23 @@ fn ignore_comments_are_read_like_the_old_parser_did() {
         let index = LineIndex::new(&text);
         let new = suppressions(&text, &index);
         let old = old_suppressions(&text, &index);
-        assert_eq!(new.names, old_names(&old), "seed {seed}: {text:?}");
-        named += new.names.len();
+        let ranges = old_names(&old);
+        named += ranges.len();
+        for start in 0..=text.len() {
+            for end in [start, start + 1, start + 4] {
+                let fix = Fix {
+                    start,
+                    end,
+                    replacement: String::new(),
+                };
+                let changes = |name: &Range<usize>| name.start < end && name.end > start;
+                assert_eq!(
+                    changes_a_name(&new.names, &fix),
+                    ranges.iter().any(changes),
+                    "seed {seed}: {start}..{end} of {text:?}"
+                );
+            }
+        }
         for line in 0..text.lines().count() + 3 {
             for rule in asked {
                 let hidden = old_is_suppressed(&old, line, rule);

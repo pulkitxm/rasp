@@ -31,7 +31,7 @@ fn a_switch_too_large_to_lint_is_an_error_and_the_rest_is_linted() {
         .current_dir(root)
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let found: Vec<_> = report["diagnostics"]
         .as_array()

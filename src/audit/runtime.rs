@@ -73,8 +73,8 @@ impl Runtime {
 }
 
 pub(crate) fn cache_root() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("RASP_AUDIT_CACHE") {
-        return Ok(PathBuf::from(dir));
+    if let Some(dir) = crate::variables::path("RASP_AUDIT_CACHE") {
+        return Ok(dir);
     }
     let base = etcetera::choose_base_strategy()
         .map_err(|e| anyhow!("cannot find the user cache directory: {e}"))?;
@@ -105,7 +105,7 @@ fn chrome(source: &ChromeSource, root: &Path) -> Result<(PathBuf, String)> {
             }
             Ok((path.clone(), path.display().to_string()))
         }
-        ChromeSource::System => system_chrome()
+        ChromeSource::System => system_chrome()?
             .map(|path| (path.clone(), path.display().to_string()))
             .ok_or_else(|| {
                 anyhow!(
@@ -113,7 +113,7 @@ fn chrome(source: &ChromeSource, root: &Path) -> Result<(PathBuf, String)> {
                 )
             }),
         ChromeSource::Managed => managed_chrome(),
-        ChromeSource::Auto => system_chrome().map_or_else(managed_chrome, |path| {
+        ChromeSource::Auto => system_chrome()?.map_or_else(managed_chrome, |path| {
             let label = path.display().to_string();
             Ok((path, label))
         }),
@@ -132,11 +132,12 @@ fn executable_in_path(name: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-pub(crate) fn system_chrome() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("CHROME_PATH").map(PathBuf::from)
-        && path.is_file()
-    {
-        return Some(path);
+pub(crate) fn system_chrome() -> Result<Option<PathBuf>> {
+    if let Some(path) = crate::variables::path("CHROME_PATH") {
+        if !path.is_file() {
+            bail!("CHROME_PATH is {}, which is not a file", path.display());
+        }
+        return Ok(Some(path));
     }
     let named = [
         "google-chrome-stable",
@@ -148,7 +149,7 @@ pub(crate) fn system_chrome() -> Option<PathBuf> {
     .into_iter()
     .find_map(executable_in_path);
     if named.is_some() {
-        return named;
+        return Ok(named);
     }
     let mut fixed = vec![
         PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
@@ -165,7 +166,7 @@ pub(crate) fn system_chrome() -> Option<PathBuf> {
             );
         }
     }
-    fixed.into_iter().find(|path| path.is_file())
+    Ok(fixed.into_iter().find(|path| path.is_file()))
 }
 
 fn notice(text: &str) {
@@ -267,8 +268,7 @@ const fn npm() -> &'static str {
 }
 
 fn lighthouse() -> Result<(Engine, String)> {
-    if let Some(custom) = std::env::var_os("RASP_LIGHTHOUSE") {
-        let program = PathBuf::from(custom);
+    if let Some(program) = crate::variables::path("RASP_LIGHTHOUSE") {
         let label = format!("Lighthouse from {}", program.display());
         return Ok((Engine::Program(program), label));
     }

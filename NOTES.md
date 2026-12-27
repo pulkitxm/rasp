@@ -57,3 +57,12 @@ Main brought honest counts of fixes, safe recovery of a killed Rust fix, and set
 ## The eighth merge
 
 Main repaired faults it found on public projects. Two places conflicted. In `rasp deadcode`, a notebook is now read as main reads it, with the lines of IPython, after the check of this branch for code that is nested too deep. In templates, the comments in a script that main follows are counted next to the backslashes that this branch counts, one character at a time.
+
+## The ninth merge
+
+Main made rasp safe against hostile projects, repaired Windows paths and counts fixes truthfully. Eleven files conflicted.
+
+- **`rasp-ignore` comments.** What main now accepts stays: a colon after the marker, the end of a comment or a closing quote next to a rule, and reasons after `--`. Main reads the rest of the line again for every marker on it, which takes quadratic time. This branch reads each line once. `src/engine/before.rs` compares it with the code of main on random texts. One difference stays: the name of a `custom/` rule of more than 128 bytes that has `rasp-ignore` in it is not read when it touches the marker.
+- **Scripts that are nested too deep for `rasp lint`.** Main added a check of its own with the same limit and the same words. The check of this branch stays, because it looks at each script of a file and follows a memory limit. It used to pass over the end of a file, and let more than 20,000 levels of short words like `await` through there. The estimate of main now decides how long that end may be, so the limit is exact. Such a file has a finding, so every report shows it, and it now also counts as unchecked, so the exit code is 2 as on main. The same now holds for a script with too many cases in `switch` statements. A script that is only imported by a linted file, and not linted itself, changes nothing.
+- **JSON5 files that are nested too deep.** The check of main stays, with the limit that this branch lowers together with the stack.
+- **Stacks of the shared threads.** Main raised them to 64 MiB. This branch already starts them with that much or more, and with less only when a memory limit is tight, where its nesting limits go down too.

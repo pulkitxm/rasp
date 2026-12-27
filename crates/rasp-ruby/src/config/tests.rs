@@ -988,3 +988,14 @@ fn the_folders_above_a_path_end_at_its_root() {
         assert_eq!(found, folders, "{path}");
     }
 }
+
+#[test]
+fn aliases_that_grow_without_end_are_an_error() {
+    let mut text = String::from("a0: &a0 [x, x, x, x, x, x, x, x, x, x]\n");
+    for level in 1..12 {
+        let aliases = vec![format!("*a{}", level - 1); 10].join(", ");
+        text.push_str(&format!("a{level}: &a{level} [{aliases}]\n"));
+    }
+    let error = yaml::parse(&text).err().unwrap().to_string();
+    assert!(error.contains("repeats too much text"), "{error}");
+}

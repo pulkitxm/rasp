@@ -13,7 +13,7 @@ const FUNCTION: &str =
 fn the_end_of_an_ordinary_file_is_not_read_again() {
     for functions in [1, 200, 2000, 20_000] {
         let text = FUNCTION.repeat(functions);
-        for (stack, unread) in [(SMALLEST, 60_000), (LARGE, 100_000)] {
+        for (stack, unread) in [(SMALLEST, 50_000), (LARGE, 50_000)] {
             let start = start_of_the_rest(text.as_bytes(), stack);
             assert!(text.len() - start >= text.len().min(unread), "{functions}");
             assert!(
@@ -80,6 +80,59 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
 fn short_words_are_read_when_the_stack_is_small() {
     let script = format!("{}x;", "do ".repeat(83_000));
     assert!(is_script_too_deep(script.as_bytes(), false, SMALLEST));
+}
+
+#[test]
+fn the_limit_is_the_same_for_every_kind_of_level() {
+    for part in [
+        "[", "{", "`${", "typeof ", "void ", "delete ", "await ", "new ", "do ", "a=>", "!", "~",
+        "if(1)", "a?b:",
+    ] {
+        for before in ["", FUNCTION, &FUNCTION.repeat(5000)] {
+            for stack in [SMALLEST, LARGE] {
+                let is_refused = |times: usize| {
+                    let text = format!("{before}{}", part.repeat(times));
+                    is_script_too_deep(text.as_bytes(), false, stack)
+                };
+                assert!(is_refused(MAX_NESTING + 10), "{part}");
+                assert!(!is_refused(5000), "{part}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_script_is_never_deeper_than_its_estimate() {
+    const TOKENS: [&str; 58] = [
+        "typeof", "void", "delete", "await", "new", "yield", "do", "else", "if", "for", "while",
+        "return", "case", "default", "x", "1", "1.", ".5", "é", "#p", "$", "@", "\\", "`", "${",
+        "(", ")", "[", "]", "{", "}", "<", ">", "</a>", "<a", "/>", "=", "==", "=>", "+", "++",
+        "-", "!", "~", "?", "?.", "??", ":", ";", ",", ".", "...", "/", "//", "/*", "*/", "'",
+        "\"",
+    ];
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        usize::try_from(state >> 33).unwrap() % below
+    };
+    for round in 0..20_000 {
+        let few = 1 + next(6);
+        let chosen: Vec<&str> = (0..few).map(|_| TOKENS[next(TOKENS.len())]).collect();
+        let mut text = String::new();
+        for _ in 0..next(200) {
+            text.push_str(chosen[next(few)]);
+            text.push_str(["", " ", "\n"][next(3)]);
+        }
+        for jsx in [true, false] {
+            let (deep, most) = (
+                super::depth::nesting(&text, super::depth::Syntax::Script { jsx }),
+                super::most_levels(text.as_bytes()),
+            );
+            assert!(deep <= most, "{round}: {deep} over {most} in {text:?}");
+        }
+    }
 }
 
 #[test]

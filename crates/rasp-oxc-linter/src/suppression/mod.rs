@@ -148,6 +148,7 @@ impl SuppressionManager {
         diff_manager: Arc<DiffManager>,
         tx_error: &DiagnosticSender,
         cwd: &Path,
+        rules_left_out: bool,
     ) -> Result<(), OxcDiagnostic> {
         if let OxlintSuppressionFileAction::Malformed(error) = &self.file_action
             && self.is_updating_file()
@@ -177,7 +178,8 @@ impl SuppressionManager {
             self.write()
         } else {
             // Read-only mode: report diagnostics for any differences
-            let (errors, has_unused) = Self::compute_diagnostics(&static_map, &runtime_map);
+            let (errors, has_unused) =
+                Self::compute_diagnostics(&static_map, &runtime_map, rules_left_out);
             if !errors.is_empty() {
                 let diagnostics =
                     DiagnosticService::wrap_diagnostics(cwd, Path::new(""), "", errors);
@@ -256,6 +258,7 @@ impl SuppressionManager {
     fn compute_diagnostics(
         static_map: &StaticSuppressionMap,
         runtime_map: &FxHashMap<Filename, FileSuppressionsMap>,
+        rules_left_out: bool,
     ) -> (Vec<OxcDiagnostic>, bool) {
         let mut has_unused = false;
         let mut has_new = false;
@@ -305,6 +308,7 @@ impl SuppressionManager {
         }
 
         let mut errors = vec![];
+        let has_unused = has_unused && !rules_left_out;
 
         if has_unused {
             errors.push(
