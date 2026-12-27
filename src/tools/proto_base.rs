@@ -161,10 +161,14 @@ fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     let mut files = Vec::new();
     for entry in ignore::WalkBuilder::new(folder)
         .standard_filters(false)
+        .follow_links(true)
         .filter_entry(|entry| entry.file_name() != ".git")
         .build()
     {
-        let entry = entry?;
+        let entry = match entry {
+            Err(error) if leads_nowhere(&error) => continue,
+            entry => entry?,
+        };
         let path = relative(folder, entry.path());
         if is_wanted(&path) && entry.path().is_file() {
             files.push((path, entry.into_path()));
@@ -172,6 +176,20 @@ fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     }
     files.sort();
     Ok(files)
+}
+
+fn leads_nowhere(error: &ignore::Error) -> bool {
+    match error {
+        ignore::Error::Loop { .. } => true,
+        ignore::Error::WithDepth { err, .. } => leads_nowhere(err),
+        ignore::Error::WithPath { path, err } => {
+            path.is_symlink()
+                && err
+                    .io_error()
+                    .is_some_and(|error| error.kind() != io::ErrorKind::PermissionDenied)
+        }
+        _ => false,
+    }
 }
 
 fn is_wanted(path: &str) -> bool {
