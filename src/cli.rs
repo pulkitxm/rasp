@@ -1124,6 +1124,14 @@ struct Opened {
 }
 
 impl Setup {
+    const fn start(&self) -> &PathBuf {
+        if self.extras.scoped() {
+            &self.root
+        } else {
+            &self.cwd
+        }
+    }
+
     fn survey(&self, targets: &[PathBuf]) -> Arc<Survey> {
         self.surveys.of(targets, self.home.config.files.vendored)
     }
@@ -1487,7 +1495,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     let (ruff, script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
-            let found = setup.languages(std::slice::from_ref(&setup.cwd));
+            let found = setup.languages(std::slice::from_ref(setup.start()));
             if found.scripts && !found.python {
                 return Ok(rejected.report());
             }
@@ -1541,7 +1549,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && script
             .as_ref()
             .is_some_and(|scripts| scripts.paths().is_empty())
-        && !setup.languages(std::slice::from_ref(&setup.cwd)).scripts
+        && !setup.languages(std::slice::from_ref(setup.start())).scripts
     {
         script = None;
     }
@@ -1551,7 +1559,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     if ruff_parsed && let Some(scripts) = &script {
         let targets: Vec<PathBuf> = if scripts.paths().is_empty() {
-            vec![setup.cwd.clone()]
+            vec![setup.start().clone()]
         } else {
             scripts.paths().iter().map(|p| setup.cwd.join(p)).collect()
         };
@@ -1753,6 +1761,9 @@ fn loses_its_name(path: &Path, root: &Path) -> bool {
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {
+    if setup.extras.scoped() && names_and_options(&setup.extras.rest).0.is_empty() {
+        return vec![setup.start().clone()];
+    }
     targets(&setup.extras.rest, &setup.cwd)
 }
 

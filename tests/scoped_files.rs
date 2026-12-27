@@ -223,3 +223,32 @@ fn every_selected_file_is_checked_whatever_its_name() {
         assert_eq!(found, names.len(), "{scope:?}: {report}");
     }
 }
+
+#[test]
+fn a_lint_of_staged_files_in_a_subfolder_sees_the_whole_repository() {
+    let dir = repository(&[("sub/keep.txt", "a\n")]);
+    let root = dir.path();
+    let sub = root.join("sub");
+    write(root, &[("b.js", "debugger;\n")]);
+    git(root, &["add", "."]);
+    let (found, said) = rasp(&sub, &["lint", "--staged"]);
+    assert!(found.contains("debugger"), "{found}{said}");
+    write(
+        root,
+        &[
+            ("b.py", "import os\n"),
+            ("s.sh", "echo $1\n"),
+            ("sub/c.js", "debugger;\n"),
+        ],
+    );
+    git(root, &["add", "."]);
+    for args in [["lint", "--staged"], ["lint", "--changed=HEAD"]] {
+        let (found, said) = rasp(&sub, &args);
+        for name in ["b.js", "b.py", "s.sh", "c.js"] {
+            assert!(found.contains(name), "{args:?} {name}: {found}{said}");
+        }
+        let (found, said) = rasp(&sub, &[args[0], args[1], "."]);
+        assert!(found.contains("c.js"), "{args:?} {found}{said}");
+        assert!(!found.contains("s.sh"), "{args:?} {found}{said}");
+    }
+}
