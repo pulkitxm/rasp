@@ -2020,3 +2020,19 @@ fn migrate_keeps_the_folder_that_a_husky_line_goes_to() {
 }
 
 #[cfg(unix)]
+#[test]
+fn a_staged_file_named_like_an_option_is_only_a_file() {
+    let dir =
+        repo("[hooks.pre-commit]\ncommands = [{ run = \"echo {staged_files} > names.log\" }]\n");
+    install(dir.path());
+    for name in ["--output-file=a.py", "-n", "a.py"] {
+        write(dir.path(), name, "import os\n");
+    }
+    drop(git(dir.path(), &["add", "--", ".", "-n"]));
+    let out = commit(dir.path(), "feat: names");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let names = read(dir.path(), "names.log");
+    let mut names: Vec<&str> = names.split_whitespace().collect();
+    names.sort_unstable();
+    assert_eq!(names, ["./--output-file=a.py", "./-n", "a.py"]);
+}
