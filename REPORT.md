@@ -107,7 +107,7 @@ What the sweeps show besides right answers and named refusals: with 112 MiB no c
 
 ## Test names
 
-The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resources`, `watch-wake-ups`, `watch-late-events`, `cache-honest`, `rare-failures` and `steady-tests` were compared with this branch: none is missing, none is newly ignored (12,014 here, 11,875 on `main`; `test_only_fmt_rust_counts_the_programs_that_rasp_starts` of the branches got another name on `main` itself with #1046, and `main` itself took out these with #1056, which made formatting of shell scripts a part of rasp: `a_batch_that_fails_is_split_until_the_file_is_found`, `a_batched_java_format_past_the_time_limit_fails_its_files`, `a_shfmt_that_stops_on_the_second_try_is_a_failure`, `shell_and_java_formatter_settings_reach_shfmt_and_google_java_format`). One has another name, because it demands more now: `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it` of `refused-resources` expected exit 2 and an untouched file; as `a_named_python_file_is_formatted_when_no_thread_can_look_for_it` it expects exit 0 and the formatted file (fault 13). The bodies were compared as well. The ones that differ from every side were changed because a function got another name or signature in the merge, and check at least what they checked before.
+The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resources`, `watch-wake-ups`, `watch-late-events`, `cache-honest`, `rare-failures` and `steady-tests` were compared with this branch: none is missing, none is newly ignored (12,017 here, 11,875 on `main`; `test_only_fmt_rust_counts_the_programs_that_rasp_starts` of the branches got another name on `main` itself with #1046, and `main` itself took out these with #1056, which made formatting of shell scripts a part of rasp: `a_batch_that_fails_is_split_until_the_file_is_found`, `a_batched_java_format_past_the_time_limit_fails_its_files`, `a_shfmt_that_stops_on_the_second_try_is_a_failure`, `shell_and_java_formatter_settings_reach_shfmt_and_google_java_format`). One has another name, because it demands more now: `a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it` of `refused-resources` expected exit 2 and an untouched file; as `a_named_python_file_is_formatted_when_no_thread_can_look_for_it` it expects exit 0 and the formatted file (fault 13). The bodies were compared as well. The ones that differ from every side were changed because a function got another name or signature in the merge, and check at least what they checked before.
 
 ## Every test that ever failed, and why
 
@@ -136,15 +136,15 @@ On the final code, with `main` 264a1e07d, on Linux with 4 cores:
 
 | Check | Result |
 |---|---|
-| `cargo nextest run --workspace` as CI runs it, as root | 9,928 of 9,928 (fault 20 was repaired after it; `src/audit/discover.rs` is the only difference) |
-| the same as a normal user, in two parts, with the tests of `honest_files` and all others that take a permission away | 9,928 of 9,928; the first part, 4,488 tests, showed fault 20, the test of which passes since |
-| new and changed tests, and all that ever failed here, 30 rounds on idle cores | 30 of 30 clean, 235 tests each |
-| the same on busy cores (8 loops on 4 cores) | @BUSY@ |
+| `cargo nextest run --workspace` as CI runs it, as a normal user, so that `honest_files` and all other tests that take a permission away check something | 9,931 of 9,931 on the final code |
+| the same as root | 9,930 of 9,930 before fault 22 was repaired; `src/watch/mod.rs` and its test are the only difference |
+| new and changed tests, and all that ever failed here, 30 rounds on idle cores | 30 of 30 clean, 235 tests each. After the faults 21 and 22 were repaired, the tests of what they touch once more: 30 of 30 clean, 61 tests each |
+| the same on busy cores (8 loops on 4 cores) | 21 rounds of the 235 tests, of which one showed fault 21, then @LB@ |
 | 4,000 random scripts for the explorer of the wake-ups, 25,000 random schedules of late events | no work left behind, no finding out of date (fault 22 repaired first) |
 | `cargo fmt --all --check`, both clippy commands of CI, `cargo clippy --all-targets -- -D warnings` | clean |
 | `scripts/clippy-elsewhere.py` (Windows and macOS), `cargo check --all-targets --target x86_64-pc-windows-msvc` | clean |
 | `cargo nextest run --locked --no-default-features --bin rasp` | 1,188 of 1,188 |
-| Names of the tests against all sides | none missing |
+| Names of the tests against all sides | none missing but those that `main` itself took out or renamed, see "Test names" |
 | Site build | done, 262 pages |
 
 Earlier states of this branch, with `main` ca7944cbe, 6d9502287, 9266c924f and 4678f0d3a, went through the same checks. The faults that they showed are above.
