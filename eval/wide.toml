@@ -20932,6 +20932,22 @@ message = "Simple statements must be separated by newlines or semicolons"
 reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
 
 [[known]]
+repo = "taosdata/TDengine"
+class = "error exit"
+command = "deadcode"
+files = ["docs/examples/perspective/perspective_server.py"]
+message = "Expected a statement"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "taosdata/TDengine"
+class = "error exit"
+command = "deadcode"
+files = ["test/new_test_framework/taostest/components/kvm.py"]
+message = "Expected an indented block after `if` statement"
+reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
 repo = "thedaviddias/Front-End-Checklist"
 class = "exit 1"
 command = "fmt"
@@ -23935,22 +23951,6 @@ message = "Expected a statement"
 reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
 
 [[known]]
-repo = "taosdata/TDengine"
-class = "error exit"
-command = "deadcode"
-files = ["docs/examples/perspective/perspective_server.py"]
-message = "Expected a statement"
-reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
-
-[[known]]
-repo = "taosdata/TDengine"
-class = "error exit"
-command = "deadcode"
-files = ["test/new_test_framework/taostest/components/kvm.py"]
-message = "Expected an indented block after `if` statement"
-reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
-
-[[known]]
 repo = "webpack/webpack"
 class = "error exit"
 command = "deadcode"
@@ -24331,6 +24331,81 @@ message = "failed to run custom build command for `ragflow-desktop"
 reason = "The build script of Tauri asks for icons and files that desktop/build.sh makes first and that are not in the repository"
 
 [[known]]
+repo = "clash-verge-rev/clash-verge-rev"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["src-tauri/Cargo.toml"]
+message = "failed to run custom build command for `clash-verge v"
+reason = "The build script of Tauri asks for the programs and files that `npm run prebuild` downloads first and that are not in the repository"
+
+[[known]]
+repo = "taosdata/TDengine"
+class = "tool failure"
+command = "lint"
+tools = ["sqruff"]
+files = [
+  "source/libs/tmqtt/example/prep.sql",
+  "test/cases/06-DataIngestion/01-SQL/*.sql",
+  "test/cases/09-DataQuerying/15-Explain/*.sql",
+  "test/cases/10-Operators/04-Set/*.sql",
+  "test/cases/11-Functions/02-Aggregate/*.sql",
+  "test/cases/11-Functions/03-Selection/*.sql",
+  "test/cases/18-StreamProcessing/20-UseCase/*.sql",
+  "test/cases/81-Tools/02-Taos/*.sql",
+  "test/cases/81-Tools/04-Taosdump/*.sql",
+  "test/cases/81-Tools/06-TaosBackup/*.sql",
+  "test/cases/uncatalog/system-test/*.sql",
+  "tools/taosdump/test/prepare_data.sql",
+  "tools/tsbs-tdengine/resource/config/alarm.sql",
+  "tools/tsbs-tdengine/resource/config/diagnostics.sql",
+  "tools/tsbs-tdengine/resource/config/readings.sql",
+  "tools/tsbs-tdengine/resource/config/stbd1.sql",
+  "tools/tsbs-tdengine/resource/config/stbd2.sql",
+]
+message = "it could not be parsed as"
+reason = "SQL of TDengine, such as CREATE STABLE, TAGS and INTERVAL, for which sqruff has no dialect, a few client commands, and rows of CSV named .sql"
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "clippy/needless_borrows_for_generic_args"
+count = 1
+reason = "0.1.6 gave the finding twice, for the library and for its tests, and rasp gives it once; the finding itself is still there"
+
+[[known]]
+repo = "farion1231/cc-switch"
+class = "high memory"
+command = "lint"
+message = "-unknown-linux-gnu/bin/"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on src-tauri/src/lib.rs needs 5.4 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "xxnuo/open-coreui"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["depreacted/src-tauri/Cargo.toml"]
+message = "failed to run custom build command for `open-coreui-desktop"
+reason = "externalBin of its Tauri config names ../bin/open-coreui, a program that is built first and is not in the repository"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "timeout"
+command = "lint"
+reason = "go vet compiles the dependencies of 7,532 Go files, which can take more than the 600 seconds of the gate; rasp needs 58 s here for the rest and names go vet after 5 minutes"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["backend/rust/kokoros/Cargo.toml"]
+message = "no matching package named `kokoros` found"
+reason = "The crate is a git submodule, sources/Kokoros, which is not cloned"
+
+[[known]]
 repo = "ente/ente"
 class = "tool failure"
 command = "lint"
@@ -24423,6 +24498,14 @@ reason = "lint can pass the 600 seconds of the gate here, see the entry for the 
 
 [[known]]
 repo = "rust-lang/rust"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "mudler/LocalAI"
 class = "lost finding"
 command = "lint"
 message = "no readable report"
