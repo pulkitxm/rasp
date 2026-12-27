@@ -13,7 +13,7 @@ pub(crate) fn note(text: String) {
     _ = NOTES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(text);
+        .insert(crate::style::visible(&text).into_owned());
 }
 
 pub(crate) fn take_notes() -> BTreeSet<String> {

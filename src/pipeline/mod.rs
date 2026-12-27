@@ -689,7 +689,9 @@ impl Printer {
     fn print(self, out: &mut dyn std::io::Write, outcome: &Outcome) -> Result<()> {
         let style = self.style;
         let mark = match outcome.status {
-            Status::Passed | Status::Cached => style.passed(outcome.skipped_files),
+            Status::Passed | Status::Cached => {
+                style.passed(outcome.skipped_files || !outcome.failed.is_empty())
+            }
             Status::Failed => style.red("✗"),
             Status::Skipped => style.dim("-"),
         };
@@ -707,11 +709,20 @@ impl Printer {
                     |code| format!("{verdict}, exit {code}, {}", duration(outcome.duration)),
                 ))
             }
+            Status::Passed if !outcome.failed.is_empty() => style.yellow(&format!(
+                "incomplete: {}, {}",
+                crate::engine::describe(&outcome.failed),
+                duration(outcome.duration)
+            )),
             Status::Passed => style.dim(&duration(outcome.duration)),
         };
         let wanted = match self.detail {
             Detail::Everything => outcome.status != Status::Skipped,
-            Detail::Failures => outcome.status == Status::Failed || !outcome.diagnostics.is_empty(),
+            Detail::Failures => {
+                outcome.status == Status::Failed
+                    || !outcome.diagnostics.is_empty()
+                    || !outcome.failed.is_empty()
+            }
             Detail::Nothing => false,
         };
         let body = wanted && (!outcome.log.trim().is_empty() || !outcome.diagnostics.is_empty());
@@ -1269,6 +1280,7 @@ impl Scheduler<'_> {
         }
         if finished.success
             && !finished.waits
+            && finished.failed.is_empty()
             && after == before
             && let Some(key) = after
         {
@@ -1443,7 +1455,9 @@ impl Done {
     }
 
     pub(crate) fn has_skipped_files(&self) -> bool {
-        self.outcomes.iter().any(|outcome| outcome.skipped_files)
+        self.outcomes
+            .iter()
+            .any(|outcome| outcome.skipped_files || !outcome.failed.is_empty())
     }
 
     pub(crate) fn exit_code(&self) -> ExitCode {

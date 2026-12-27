@@ -74,13 +74,15 @@ pub(crate) fn is_on(tree: &Tree, targets: &[PathBuf], files: &[PathBuf]) -> Resu
     Ok(!homes(tree, targets, files)?.is_empty())
 }
 
-fn place_of(home: &Home, against: &str) -> PathBuf {
-    let place = if names_a_folder(against) {
-        home.sets_in_lint("protobuf", "against")
-    } else {
-        &home.base
-    };
-    place.to_path_buf()
+fn place_of(root: &Path, home: &Home, against: &str) -> PathBuf {
+    if names_a_folder(against) {
+        return home.sets_in_lint("protobuf", "against").to_path_buf();
+    }
+    let base = &home.base;
+    let mut below_root = base.ancestors().take_while(|dir| *dir != root);
+    let is_part_of_root =
+        base.starts_with(root) && !below_root.any(|dir| dir.join(".git").exists());
+    if is_part_of_root { root } else { base }.to_path_buf()
 }
 
 pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<String>> {
@@ -94,7 +96,7 @@ pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<St
     let homes = homes(&tree, &[dir.to_path_buf()], &files)?;
     let states = homes.into_values().filter_map(|(home, _)| {
         let against = home.config.lint.protobuf.against()?;
-        let place = place_of(&home, against);
+        let place = place_of(root, &home, against);
         let state = state(&place, against, Repository::of(&place, root));
         Some(state.unwrap_or_else(|error| format!("{error:#}")))
     });
@@ -117,7 +119,7 @@ pub(super) fn lint(plans: &Plans<'_>, files: &[PathBuf], chosen: &Chosen) -> Res
         {
             continue;
         }
-        let place = place_of(&home, against);
+        let place = place_of(plans.root, &home, against);
         let group = groups.entry((place, against.to_owned())).or_default();
         group.extend(files);
     }
@@ -136,7 +138,12 @@ pub(super) fn lint(plans: &Plans<'_>, files: &[PathBuf], chosen: &Chosen) -> Res
 
 fn shown_against(root: &Path, against: &str) -> String {
     if names_a_folder(against) {
-        relative(root, Path::new(against))
+        let shown = relative(root, Path::new(against));
+        if shown.is_empty() {
+            ".".to_owned()
+        } else {
+            shown
+        }
     } else {
         against.to_owned()
     }
@@ -226,7 +233,7 @@ impl Group<'_> {
                 buf::changes(&disk, &base.files(&shown), &input)
             })
         });
-        let (mut reports, mut stopped) = (Vec::new(), BTreeSet::new());
+        let mut reports = Vec::new();
         for (module, run) in modules.keys().zip(runs) {
             let failure = match run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))? {
                 Ok(Ok(report)) => {
@@ -243,22 +250,25 @@ impl Group<'_> {
                 }
                 Err(over) => self.lost(&self.place.join(over.path), &over.reason),
             };
-            _ = stopped.insert(module);
             linted.failed.push(failure);
         }
-        let mut seen = HashSet::new();
+        let key = |found: &Found| {
+            let place = (found.path.clone(), found.line, found.column);
+            (place, found.rule.clone(), found.message.clone())
+        };
+        let mut from_users = Vec::new();
         for (module, report) in reports {
             for (found, owner) in self.changes(&owners, report) {
-                let is_own = owner == module;
-                let key = || {
-                    let place = (found.path.clone(), found.line, found.column);
-                    (place, found.rule.clone(), found.message.clone())
-                };
-                if is_own || (stopped.contains(owner) && seen.insert(key())) {
+                if owner == module {
                     linted.found.push(found);
+                } else {
+                    from_users.push(found);
                 }
             }
         }
+        let mut seen: HashSet<_> = linted.found.iter().map(key).collect();
+        from_users.retain(|found| seen.insert(key(found)));
+        linted.found.append(&mut from_users);
         Ok(linted)
     }
 

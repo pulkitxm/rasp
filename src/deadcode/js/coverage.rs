@@ -23,6 +23,21 @@ static OPEN: LazyLock<Regex> =
 static ELSEWHERE: LazyLock<Regex> =
     LazyLock::new(|| compile(r"(?:^|\s)(?:cd|pushd|--root|--dir|--prefix|--cwd|-r|-C)(?:[=\s]|$)"));
 
+const OPTIONS_OF_A_FOLDER: [&str; 8] = [
+    "cd", "pushd", "--root", "--dir", "--prefix", "--cwd", "-r", "-C",
+];
+
+fn runs_elsewhere(script: &str) -> bool {
+    OPTIONS_OF_A_FOLDER
+        .iter()
+        .any(|option| script.contains(option))
+        && ELSEWHERE.is_match(script)
+}
+
+fn is_open(text: &str) -> bool {
+    ["provider", "..."].iter().any(|part| text.contains(part)) && OPEN.is_match(text)
+}
+
 const KNOWN: &[&str] = &[
     "@tailwindcss/vite",
     "fs",
@@ -68,7 +83,7 @@ pub(super) fn providers(dir: &Path, script: &str) -> Vec<String> {
     } else {
         named
     };
-    let mut unsure = script.contains('$') || ELSEWHERE.is_match(script);
+    let mut unsure = script.contains('$') || runs_elsewhere(script);
     let mut texts = vec![script.to_owned()];
     for config in &configs {
         let found = builds::configs_from(config);
@@ -82,10 +97,11 @@ pub(super) fn providers(dir: &Path, script: &str) -> Vec<String> {
     }
     let chosen: Vec<&str> = texts
         .iter()
+        .filter(|text| text.contains("provider"))
         .flat_map(|text| NAMED.captures_iter(text))
         .filter_map(|found| Some(found.get(1)?.as_str()))
         .collect();
-    unsure |= texts.iter().any(|text| OPEN.is_match(text));
+    unsure |= texts.iter().any(|text| is_open(text));
     PROVIDERS
         .iter()
         .filter(|name| {
