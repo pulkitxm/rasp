@@ -19780,6 +19780,14 @@ message = "Simple statements must be separated by newlines or semicolons"
 reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
 
 [[known]]
+repo = "discourse/discourse"
+class = "error exit"
+command = "deadcode"
+files = ["frontend/discourse/tests/unit/utils/decorators-test.js"]
+message = "it does not parse: Unexpected token"
+reason = "deadcode cannot read the file, which does not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
 repo = "django/django"
 class = "error exit"
 command = "deadcode"
@@ -19840,6 +19848,268 @@ message = "it does not parse: Expected a semicolon or an implicit semicolon afte
 reason = "deadcode cannot read the file, which does not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
 
 [[known]]
+repo = "facebook/react"
+class = "error exit"
+command = "deadcode"
+files = [
+    "packages/dom-event-testing-library/domEnvironment.js",
+    "packages/internal-test-utils/ReactInternalTestUtils.js",
+    "packages/react-cache/src/ReactCacheOld.js",
+    "packages/react-client/src/ReactClientConsoleConfigPlain.js",
+    "packages/react-debug-tools/src/ReactDebugHooks.js",
+    "packages/react-devtools-cdt-mcp/e2e/run.flow.js",
+    "packages/react-devtools-cdt-mcp/src/DevToolsCdtMcp.js",
+    "packages/react-devtools-core/src/backend.js",
+    "packages/react-devtools-core/src/standalone.js",
+    "packages/react-devtools-extensions/src/backend.js",
+    "packages/react-devtools-extensions/src/background/index.js",
+    "packages/react-devtools-extensions/src/contentScripts/backendManager.js",
+    "packages/react-devtools-extensions/src/contentScripts/hookSettingsInjector.js",
+    "packages/react-devtools-extensions/src/contentScripts/installHook.js",
+    "packages/react-devtools-extensions/src/contentScripts/proxy.js",
+    "packages/react-devtools-extensions/src/evalScripts.js",
+    "packages/react-devtools-extensions/src/main/index.js",
+    "packages/react-devtools-facade/src/DevToolsFacade.js",
+    "packages/react-devtools-fusebox/src/frontend.js",
+    "packages/react-devtools-inline/src/backend.js",
+    "packages/react-devtools-inline/src/frontend.js",
+    "packages/react-devtools-shared/src/Logger.js",
+    "packages/react-devtools-shared/src/__tests__/backend-test.js",
+    "packages/react-devtools-shared/src/__tests__/bridge-test.js",
+    "packages/react-devtools-shared/src/__tests__/editing-test.js",
+    "packages/react-devtools-shared/src/__tests__/highlighter-test.js",
+    "packages/react-devtools-shared/src/__tests__/inspectedElement-test.js",
+    "packages/react-devtools-shared/src/__tests__/legacy/editing-test.js",
+    "packages/react-devtools-shared/src/__tests__/legacy/inspectElement-test.js",
+    "packages/react-devtools-shared/src/__tests__/legacy/storeLegacy-v15-test.js",
+    "packages/react-devtools-shared/src/__tests__/optimisticKeyDevToolsIntegration.js",
+    "packages/react-devtools-shared/src/__tests__/ownersListContext-test.js",
+    "packages/react-devtools-shared/src/__tests__/profilerContext-test.js",
+    "packages/react-devtools-shared/src/__tests__/profilerStore-test.js",
+    "packages/react-devtools-shared/src/__tests__/profilingCache-test.js",
+    "packages/react-devtools-shared/src/__tests__/profilingCharts-test.js",
+    "packages/react-devtools-shared/src/__tests__/profilingCommitTreeBuilder-test.js",
+    "packages/react-devtools-shared/src/__tests__/profilingUtils-test.js",
+    "packages/react-devtools-shared/src/__tests__/setupTests.js",
+    "packages/react-devtools-shared/src/__tests__/store-test.js",
+    "packages/react-devtools-shared/src/__tests__/storeComponentFilters-test.js",
+    "packages/react-devtools-shared/src/__tests__/storeForceError-test.js",
+    "packages/react-devtools-shared/src/__tests__/treeContext-test.js",
+    "packages/react-devtools-shared/src/__tests__/utils-test.js",
+    "packages/react-devtools-shared/src/__tests__/utils.js",
+    "packages/react-devtools-shared/src/backend/StyleX/utils.js",
+    "packages/react-devtools-shared/src/backend/utils/index.js",
+    "packages/react-devtools-shared/src/backend/views/TraceUpdates/canvas.js",
+    "packages/react-devtools-shared/src/backend/views/utils.js",
+    "packages/react-devtools-shared/src/devtools/store.js",
+    "packages/react-devtools-shared/src/devtools/storeErrorLogger.js",
+    "packages/react-devtools-shared/src/devtools/utils.js",
+    "packages/react-devtools-shared/src/devtools/views/ErrorBoundary/ErrorBoundary.js",
+    "packages/react-devtools-shared/src/devtools/views/hooks.js",
+    "packages/react-devtools-shared/src/events.js",
+    "packages/react-devtools-shared/src/hook.js",
+    "packages/react-devtools-shared/src/hooks/generateHookMap.js",
+    "packages/react-devtools-shared/src/hooks/getHookNameForLocation.js",
+    "packages/react-devtools-shared/src/hooks/parseHookNames/index.js",
+    "packages/react-devtools-shared/src/hooks/parseHookNames/loadSourceAndMetadata.js",
+    "packages/react-devtools-shared/src/hooks/parseHookNames/parseSourceAndMetadata.js",
+    "packages/react-devtools-shared/src/hydration.js",
+    "packages/react-devtools-shared/src/registerDevToolsEventLogger.js",
+    "packages/react-dom-bindings/src/client/getNodeForCharacterOffset.js",
+    "packages/react-dom-bindings/src/events/ReactDOMEventListener.js",
+    "packages/react-dom-bindings/src/server/ReactDOMServerExternalRuntime.js",
+    "packages/react-dom/src/ReactDOMSharedInternals.js",
+    "packages/react-dom/src/ReactDOMSharedInternalsFB.js",
+    "packages/react-dom/src/__tests__/ReactCompositeComponent-test.js",
+    "packages/react-dom/src/__tests__/ReactDOMFizzServer-test.js",
+    "packages/react-dom/src/__tests__/ReactDOMFizzShellHydration-test.js",
+    "packages/react-dom/src/__tests__/ReactDOMInput-test.js",
+    "packages/react-dom/src/__tests__/ReactDOMSingletonComponents-test.js",
+    "packages/react-dom/src/client/ReactDOMClient.js",
+    "packages/react-dom/src/client/ReactDOMClientFB.js",
+    "packages/react-dom/src/client/ReactDOMDefaultTransitionIndicator.js",
+    "packages/react-dom/src/client/ReactDOMRoot.js",
+    "packages/react-dom/src/client/ReactDOMRootFB.js",
+    "packages/react-dom/src/client/__mocks__/ReactFiberErrorDialog.js",
+    "packages/react-dom/src/server/ReactDOMFizzServerBrowser.js",
+    "packages/react-dom/src/server/ReactDOMFizzServerBun.js",
+    "packages/react-dom/src/server/ReactDOMFizzServerEdge.js",
+    "packages/react-dom/src/server/ReactDOMFizzServerNode.js",
+    "packages/react-dom/src/server/ReactDOMFizzStaticBrowser.js",
+    "packages/react-dom/src/server/ReactDOMFizzStaticEdge.js",
+    "packages/react-dom/src/server/ReactDOMFizzStaticNode.js",
+    "packages/react-dom/src/server/ReactDOMLegacyServerBrowser.js",
+    "packages/react-dom/src/server/ReactDOMLegacyServerImpl.js",
+    "packages/react-dom/src/server/ReactDOMLegacyServerNode.js",
+    "packages/react-dom/src/shared/ReactDOM.js",
+    "packages/react-dom/src/shared/ReactDOMBrowser.js",
+    "packages/react-dom/src/shared/ReactDOMFloat.js",
+    "packages/react-dom/src/shared/ReactDOMFlushSync.js",
+    "packages/react-dom/src/shared/ReactDOMTypes.js",
+    "packages/react-dom/src/test-utils/FizzTestUtils.js",
+    "packages/react-flight-server-fb/src/ReactFlightFBReferences.js",
+    "packages/react-flight-server-fb/src/ReactServerStreamConfigFB.js",
+    "packages/react-flight-server-fb/src/client/ReactFlightClientConfigBundlerFB.js",
+    "packages/react-flight-server-fb/src/client/ReactFlightClientConfigDOMFB.js",
+    "packages/react-flight-server-fb/src/client/ReactFlightClientConfigTargetFBBrowser.js",
+    "packages/react-flight-server-fb/src/client/ReactFlightDOMClientBrowser.js",
+    "packages/react-flight-server-fb/src/server/ReactFlightDOMServerNode.js",
+    "packages/react-flight-server-fb/src/server/ReactFlightServerConfigDOMFB.js",
+    "packages/react-flight-server-fb/src/server/ReactFlightServerConfigFBBundler.js",
+    "packages/react-is/src/ReactIs.js",
+    "packages/react-markup/src/ReactFizzConfigMarkup.js",
+    "packages/react-markup/src/ReactMarkupClient.js",
+    "packages/react-markup/src/ReactMarkupLegacyClientStreamConfig.js",
+    "packages/react-markup/src/ReactMarkupServer.js",
+    "packages/react-native-renderer/fabric.js",
+    "packages/react-native-renderer/src/ReactNativeTypes.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/ReactNativeFeatureFlags.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/ReactNativeViewConfigRegistry.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/createAttributePayload.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/createPublicInstance.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/createPublicRootInstance.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/createPublicTextInstance.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/deepDiffer.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/diffAttributePayloads.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/getNativeTagFromPublicInstance.js",
+    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/getNodeFromPublicInstance.js",
+    "packages/react-noop-renderer/flight-modules.js",
+    "packages/react-noop-renderer/src/ReactNoopFlightClient.js",
+    "packages/react-noop-renderer/src/ReactNoopFlightServer.js",
+    "packages/react-noop-renderer/src/ReactNoopServer.js",
+    "packages/react-noop-renderer/src/createReactNoop.js",
+    "packages/react-reconciler/index.js",
+    "packages/react-reconciler/src/ReactEventPriorities.js",
+    "packages/react-reconciler/src/ReactFiberReconciler.js",
+    "packages/react-reconciler/src/ReactRootTags.js",
+    "packages/react-reconciler/src/ReactWorkTags.js",
+    "packages/react-reconciler/src/__tests__/ReactFiberHostContext-test.internal.js",
+    "packages/react-reconciler/src/__tests__/ReactFlushSync-test.js",
+    "packages/react-reconciler/src/__tests__/ReactFlushSyncNoAggregateError-test.js",
+    "packages/react-refresh/src/ReactFreshRuntime.js",
+    "packages/react-server-dom-esm/src/ReactFlightESMNodeLoader.js",
+    "packages/react-server-dom-esm/src/ReactFlightESMReferences.js",
+    "packages/react-server-dom-esm/src/client/ReactFlightClientConfigBundlerESM.js",
+    "packages/react-server-dom-esm/src/client/ReactFlightClientConfigTargetESMBrowser.js",
+    "packages/react-server-dom-esm/src/client/ReactFlightClientConfigTargetESMServer.js",
+    "packages/react-server-dom-esm/src/client/ReactFlightDOMClientBrowser.js",
+    "packages/react-server-dom-esm/src/client/ReactFlightDOMClientNode.js",
+    "packages/react-server-dom-esm/src/server/ReactFlightDOMServerNode.js",
+    "packages/react-server-dom-esm/src/server/ReactFlightServerConfigESMBundler.js",
+    "packages/react-server-dom-fb/src/ReactDOMServerFB.js",
+    "packages/react-server-dom-parcel/src/ReactFlightParcelReferences.js",
+    "packages/react-server-dom-parcel/src/client/ReactFlightClientConfigBundlerParcel.js",
+    "packages/react-server-dom-parcel/src/client/ReactFlightClientConfigTargetParcelBrowser.js",
+    "packages/react-server-dom-parcel/src/client/ReactFlightClientConfigTargetParcelServer.js",
+    "packages/react-server-dom-parcel/src/client/ReactFlightDOMClientBrowser.js",
+    "packages/react-server-dom-parcel/src/client/ReactFlightDOMClientEdge.js",
+    "packages/react-server-dom-parcel/src/client/ReactFlightDOMClientNode.js",
+    "packages/react-server-dom-parcel/src/server/ReactFlightDOMServerBrowser.js",
+    "packages/react-server-dom-parcel/src/server/ReactFlightDOMServerEdge.js",
+    "packages/react-server-dom-parcel/src/server/ReactFlightDOMServerNode.js",
+    "packages/react-server-dom-parcel/src/server/ReactFlightServerConfigParcelBundler.js",
+    "packages/react-server-dom-parcel/src/shared/ReactFlightImportMetadata.js",
+    "packages/react-server-dom-turbopack/src/ReactFlightTurbopackReferences.js",
+    "packages/react-server-dom-turbopack/src/__tests__/ReactFlightTurbopackDOMBrowser-test.js",
+    "packages/react-server-dom-turbopack/src/__tests__/ReactFlightTurbopackDOMEdge-test.js",
+    "packages/react-server-dom-turbopack/src/__tests__/utils/TurbopackMock.js",
+    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigBundlerTurbopack.js",
+    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigBundlerTurbopackBrowser.js",
+    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigBundlerTurbopackServer.js",
+    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigTargetTurbopackBrowser.js",
+    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigTargetTurbopackServer.js",
+    "packages/react-server-dom-turbopack/src/client/ReactFlightDOMClientBrowser.js",
+    "packages/react-server-dom-turbopack/src/client/ReactFlightDOMClientEdge.js",
+    "packages/react-server-dom-turbopack/src/client/ReactFlightDOMClientNode.js",
+    "packages/react-server-dom-turbopack/src/server/ReactFlightDOMServerBrowser.js",
+    "packages/react-server-dom-turbopack/src/server/ReactFlightDOMServerEdge.js",
+    "packages/react-server-dom-turbopack/src/server/ReactFlightDOMServerNode.js",
+    "packages/react-server-dom-turbopack/src/server/ReactFlightServerConfigTurbopackBundler.js",
+    "packages/react-server-dom-turbopack/src/shared/ReactFlightImportMetadata.js",
+    "packages/react-server-dom-unbundled/src/ReactFlightUnbundledNodeLoader.js",
+    "packages/react-server-dom-unbundled/src/ReactFlightUnbundledNodeRegister.js",
+    "packages/react-server-dom-unbundled/src/ReactFlightUnbundledReferences.js",
+    "packages/react-server-dom-unbundled/src/client/ReactFlightClientConfigBundlerNode.js",
+    "packages/react-server-dom-unbundled/src/client/ReactFlightClientConfigTargetNodeServer.js",
+    "packages/react-server-dom-unbundled/src/client/ReactFlightDOMClientEdge.js",
+    "packages/react-server-dom-unbundled/src/client/ReactFlightDOMClientNode.js",
+    "packages/react-server-dom-unbundled/src/server/ReactFlightDOMServerNode.js",
+    "packages/react-server-dom-unbundled/src/server/ReactFlightServerConfigUnbundledBundler.js",
+    "packages/react-server-dom-unbundled/src/shared/ReactFlightImportMetadata.js",
+    "packages/react-server-dom-webpack/src/ReactFlightWebpackNodeLoader.js",
+    "packages/react-server-dom-webpack/src/ReactFlightWebpackNodeRegister.js",
+    "packages/react-server-dom-webpack/src/ReactFlightWebpackPlugin.js",
+    "packages/react-server-dom-webpack/src/ReactFlightWebpackReferences.js",
+    "packages/react-server-dom-webpack/src/__tests__/ReactFlightDOM-test.js",
+    "packages/react-server-dom-webpack/src/__tests__/ReactFlightDOMBrowser-test.js",
+    "packages/react-server-dom-webpack/src/__tests__/ReactFlightDOMEdge-test.js",
+    "packages/react-server-dom-webpack/src/__tests__/ReactFlightDOMNode-test.js",
+    "packages/react-server-dom-webpack/src/__tests__/utils/WebpackMock.js",
+    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigBundlerWebpack.js",
+    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigBundlerWebpackBrowser.js",
+    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigBundlerWebpackServer.js",
+    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigTargetWebpackBrowser.js",
+    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigTargetWebpackServer.js",
+    "packages/react-server-dom-webpack/src/client/ReactFlightDOMClientBrowser.js",
+    "packages/react-server-dom-webpack/src/client/ReactFlightDOMClientEdge.js",
+    "packages/react-server-dom-webpack/src/client/ReactFlightDOMClientNode.js",
+    "packages/react-server-dom-webpack/src/server/ReactFlightDOMServerBrowser.js",
+    "packages/react-server-dom-webpack/src/server/ReactFlightDOMServerEdge.js",
+    "packages/react-server-dom-webpack/src/server/ReactFlightDOMServerNode.js",
+    "packages/react-server-dom-webpack/src/server/ReactFlightServerConfigWebpackBundler.js",
+    "packages/react-server-dom-webpack/src/shared/ReactFlightImportMetadata.js",
+    "packages/react-server/index.js",
+    "packages/react-server/src/ReactFlightServer.js",
+    "packages/react-server/src/ReactFlightStackConfigV8.js",
+    "packages/react-suspense-test-utils/src/ReactSuspenseTestUtils.js",
+    "packages/react-test-renderer/src/ReactFiberConfigTestHost.js",
+    "packages/react-test-renderer/src/ReactTestRenderer.js",
+    "packages/react/index.js",
+    "packages/react/src/BadMapPolyfill.js",
+    "packages/react/src/ReactAct.js",
+    "packages/react/src/ReactCacheClient.js",
+    "packages/react/src/ReactCacheServer.js",
+    "packages/react/src/ReactChildren.js",
+    "packages/react/src/ReactContext.js",
+    "packages/react/src/ReactCreateRef.js",
+    "packages/react/src/ReactForwardRef.js",
+    "packages/react/src/ReactHooks.js",
+    "packages/react/src/ReactLazy.js",
+    "packages/react/src/ReactLedgers.js",
+    "packages/react/src/ReactMemo.js",
+    "packages/react/src/ReactOwnerStack.js",
+    "packages/react/src/ReactServer.fb.js",
+    "packages/react/src/ReactSharedInternalsClient.js",
+    "packages/react/src/ReactSharedInternalsServer.js",
+    "packages/react/src/ReactStartTransition.js",
+    "packages/react/src/ReactTaint.js",
+    "packages/react/src/ReactTaintRegistry.js",
+    "packages/react/src/ReactTransitionType.js",
+    "packages/react/src/jsx/ReactJSX.js",
+    "packages/react/src/jsx/ReactJSXServer.js",
+    "packages/scheduler/src/forks/Scheduler.js",
+    "packages/scheduler/src/forks/SchedulerMock.js",
+    "packages/scheduler/src/forks/SchedulerPostTask.js",
+    "packages/shared/CheckStringCoercion.js",
+    "packages/shared/ExecutionEnvironment.js",
+    "packages/shared/ReactFeatureFlags.js",
+    "packages/shared/ReactSymbols.js",
+    "packages/shared/forks/ReactFeatureFlags.native-fb.js",
+    "packages/shared/forks/ReactFeatureFlags.www-dynamic.js",
+    "packages/shared/forks/ReactFeatureFlags.www.js",
+    "packages/shared/getComponentNameFromType.js",
+    "packages/shared/isArray.js",
+    "packages/shared/normalizeConsoleFormat.js",
+    "packages/use-subscription/src/useSubscription.js",
+    "packages/use-sync-external-store/src/useSyncExternalStoreShim.js",
+    "packages/use-sync-external-store/src/useSyncExternalStoreShimClient.js",
+    "packages/use-sync-external-store/src/useSyncExternalStoreShimServer.js",
+    "packages/use-sync-external-store/src/useSyncExternalStoreWithSelector.js",
+]
+message = "it does not parse: "
+reason = "deadcode cannot read the files, which do not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
 repo = "firebase/flutterfire"
 class = "error exit"
 command = "fmt --check"
@@ -19858,6 +20128,24 @@ files = [
 ]
 message = "holds only comments"
 reason = "The file holds only comments, which Prettier refuses too, so rasp names it, and a check that did not read every file ends with exit 2"
+
+[[known]]
+repo = "gatsbyjs/gatsby"
+class = "error exit"
+command = "deadcode"
+files = [
+    "packages/gatsby-transformer-documentationjs/src/__tests__/fixtures/jsdoc-and-flow.js",
+    "packages/gatsby-transformer-react-docgen/src/__tests__/fixtures/flow.js",
+    "packages/gatsby-transformer-react-docgen/src/displayname-handler.js",
+    "packages/gatsby/src/query/file-parser.js",
+    "packages/gatsby/src/query/query-compiler.js",
+    "packages/gatsby/src/redux/actions/public.js",
+    "packages/gatsby/src/schema/extensions/index.js",
+    "packages/gatsby/src/schema/node-model.js",
+    "packages/gatsby/src/utils/parcel/__tests__/fixtures/error-in-code-ts/gatsby-node.ts",
+]
+message = "it does not parse: "
+reason = "deadcode cannot read the files, which do not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
 
 [[known]]
 repo = "gohugoio/hugo"
@@ -21331,14 +21619,6 @@ message = "unindent does not match any outer indentation level"
 reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
 
 [[known]]
-repo = "discourse/discourse"
-class = "error exit"
-command = "deadcode"
-files = ["frontend/discourse/tests/unit/utils/decorators-test.js"]
-message = "it does not parse: Unexpected token"
-reason = "deadcode cannot read the file, which does not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
-
-[[known]]
 repo = "facebook/react-native"
 class = "error exit"
 command = "deadcode"
@@ -22251,292 +22531,12 @@ message = "it does not parse: Flow is not supported"
 reason = "deadcode cannot read the files, which do not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
 
 [[known]]
-repo = "facebook/react"
-class = "error exit"
-command = "deadcode"
-files = [
-    "packages/dom-event-testing-library/domEnvironment.js",
-    "packages/internal-test-utils/ReactInternalTestUtils.js",
-    "packages/react-cache/src/ReactCacheOld.js",
-    "packages/react-client/src/ReactClientConsoleConfigPlain.js",
-    "packages/react-debug-tools/src/ReactDebugHooks.js",
-    "packages/react-devtools-cdt-mcp/e2e/run.flow.js",
-    "packages/react-devtools-cdt-mcp/src/DevToolsCdtMcp.js",
-    "packages/react-devtools-core/src/backend.js",
-    "packages/react-devtools-core/src/standalone.js",
-    "packages/react-devtools-extensions/src/backend.js",
-    "packages/react-devtools-extensions/src/background/index.js",
-    "packages/react-devtools-extensions/src/contentScripts/backendManager.js",
-    "packages/react-devtools-extensions/src/contentScripts/hookSettingsInjector.js",
-    "packages/react-devtools-extensions/src/contentScripts/installHook.js",
-    "packages/react-devtools-extensions/src/contentScripts/proxy.js",
-    "packages/react-devtools-extensions/src/evalScripts.js",
-    "packages/react-devtools-extensions/src/main/index.js",
-    "packages/react-devtools-facade/src/DevToolsFacade.js",
-    "packages/react-devtools-fusebox/src/frontend.js",
-    "packages/react-devtools-inline/src/backend.js",
-    "packages/react-devtools-inline/src/frontend.js",
-    "packages/react-devtools-shared/src/Logger.js",
-    "packages/react-devtools-shared/src/__tests__/backend-test.js",
-    "packages/react-devtools-shared/src/__tests__/bridge-test.js",
-    "packages/react-devtools-shared/src/__tests__/editing-test.js",
-    "packages/react-devtools-shared/src/__tests__/highlighter-test.js",
-    "packages/react-devtools-shared/src/__tests__/inspectedElement-test.js",
-    "packages/react-devtools-shared/src/__tests__/legacy/editing-test.js",
-    "packages/react-devtools-shared/src/__tests__/legacy/inspectElement-test.js",
-    "packages/react-devtools-shared/src/__tests__/legacy/storeLegacy-v15-test.js",
-    "packages/react-devtools-shared/src/__tests__/optimisticKeyDevToolsIntegration.js",
-    "packages/react-devtools-shared/src/__tests__/ownersListContext-test.js",
-    "packages/react-devtools-shared/src/__tests__/profilerContext-test.js",
-    "packages/react-devtools-shared/src/__tests__/profilerStore-test.js",
-    "packages/react-devtools-shared/src/__tests__/profilingCache-test.js",
-    "packages/react-devtools-shared/src/__tests__/profilingCharts-test.js",
-    "packages/react-devtools-shared/src/__tests__/profilingCommitTreeBuilder-test.js",
-    "packages/react-devtools-shared/src/__tests__/profilingUtils-test.js",
-    "packages/react-devtools-shared/src/__tests__/setupTests.js",
-    "packages/react-devtools-shared/src/__tests__/store-test.js",
-    "packages/react-devtools-shared/src/__tests__/storeComponentFilters-test.js",
-    "packages/react-devtools-shared/src/__tests__/storeForceError-test.js",
-    "packages/react-devtools-shared/src/__tests__/treeContext-test.js",
-    "packages/react-devtools-shared/src/__tests__/utils-test.js",
-    "packages/react-devtools-shared/src/__tests__/utils.js",
-    "packages/react-devtools-shared/src/backend/StyleX/utils.js",
-    "packages/react-devtools-shared/src/backend/utils/index.js",
-    "packages/react-devtools-shared/src/backend/views/TraceUpdates/canvas.js",
-    "packages/react-devtools-shared/src/backend/views/utils.js",
-    "packages/react-devtools-shared/src/devtools/store.js",
-    "packages/react-devtools-shared/src/devtools/storeErrorLogger.js",
-    "packages/react-devtools-shared/src/devtools/utils.js",
-    "packages/react-devtools-shared/src/devtools/views/ErrorBoundary/ErrorBoundary.js",
-    "packages/react-devtools-shared/src/devtools/views/hooks.js",
-    "packages/react-devtools-shared/src/events.js",
-    "packages/react-devtools-shared/src/hook.js",
-    "packages/react-devtools-shared/src/hooks/generateHookMap.js",
-    "packages/react-devtools-shared/src/hooks/getHookNameForLocation.js",
-    "packages/react-devtools-shared/src/hooks/parseHookNames/index.js",
-    "packages/react-devtools-shared/src/hooks/parseHookNames/loadSourceAndMetadata.js",
-    "packages/react-devtools-shared/src/hooks/parseHookNames/parseSourceAndMetadata.js",
-    "packages/react-devtools-shared/src/hydration.js",
-    "packages/react-devtools-shared/src/registerDevToolsEventLogger.js",
-    "packages/react-dom-bindings/src/client/getNodeForCharacterOffset.js",
-    "packages/react-dom-bindings/src/events/ReactDOMEventListener.js",
-    "packages/react-dom-bindings/src/server/ReactDOMServerExternalRuntime.js",
-    "packages/react-dom/src/ReactDOMSharedInternals.js",
-    "packages/react-dom/src/ReactDOMSharedInternalsFB.js",
-    "packages/react-dom/src/__tests__/ReactCompositeComponent-test.js",
-    "packages/react-dom/src/__tests__/ReactDOMFizzServer-test.js",
-    "packages/react-dom/src/__tests__/ReactDOMFizzShellHydration-test.js",
-    "packages/react-dom/src/__tests__/ReactDOMInput-test.js",
-    "packages/react-dom/src/__tests__/ReactDOMSingletonComponents-test.js",
-    "packages/react-dom/src/client/ReactDOMClient.js",
-    "packages/react-dom/src/client/ReactDOMClientFB.js",
-    "packages/react-dom/src/client/ReactDOMDefaultTransitionIndicator.js",
-    "packages/react-dom/src/client/ReactDOMRoot.js",
-    "packages/react-dom/src/client/ReactDOMRootFB.js",
-    "packages/react-dom/src/client/__mocks__/ReactFiberErrorDialog.js",
-    "packages/react-dom/src/server/ReactDOMFizzServerBrowser.js",
-    "packages/react-dom/src/server/ReactDOMFizzServerBun.js",
-    "packages/react-dom/src/server/ReactDOMFizzServerEdge.js",
-    "packages/react-dom/src/server/ReactDOMFizzServerNode.js",
-    "packages/react-dom/src/server/ReactDOMFizzStaticBrowser.js",
-    "packages/react-dom/src/server/ReactDOMFizzStaticEdge.js",
-    "packages/react-dom/src/server/ReactDOMFizzStaticNode.js",
-    "packages/react-dom/src/server/ReactDOMLegacyServerBrowser.js",
-    "packages/react-dom/src/server/ReactDOMLegacyServerImpl.js",
-    "packages/react-dom/src/server/ReactDOMLegacyServerNode.js",
-    "packages/react-dom/src/shared/ReactDOM.js",
-    "packages/react-dom/src/shared/ReactDOMBrowser.js",
-    "packages/react-dom/src/shared/ReactDOMFloat.js",
-    "packages/react-dom/src/shared/ReactDOMFlushSync.js",
-    "packages/react-dom/src/shared/ReactDOMTypes.js",
-    "packages/react-dom/src/test-utils/FizzTestUtils.js",
-    "packages/react-flight-server-fb/src/ReactFlightFBReferences.js",
-    "packages/react-flight-server-fb/src/ReactServerStreamConfigFB.js",
-    "packages/react-flight-server-fb/src/client/ReactFlightClientConfigBundlerFB.js",
-    "packages/react-flight-server-fb/src/client/ReactFlightClientConfigDOMFB.js",
-    "packages/react-flight-server-fb/src/client/ReactFlightClientConfigTargetFBBrowser.js",
-    "packages/react-flight-server-fb/src/client/ReactFlightDOMClientBrowser.js",
-    "packages/react-flight-server-fb/src/server/ReactFlightDOMServerNode.js",
-    "packages/react-flight-server-fb/src/server/ReactFlightServerConfigDOMFB.js",
-    "packages/react-flight-server-fb/src/server/ReactFlightServerConfigFBBundler.js",
-    "packages/react-is/src/ReactIs.js",
-    "packages/react-markup/src/ReactFizzConfigMarkup.js",
-    "packages/react-markup/src/ReactMarkupClient.js",
-    "packages/react-markup/src/ReactMarkupLegacyClientStreamConfig.js",
-    "packages/react-markup/src/ReactMarkupServer.js",
-    "packages/react-native-renderer/fabric.js",
-    "packages/react-native-renderer/src/ReactNativeTypes.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/ReactNativeFeatureFlags.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/ReactNativeViewConfigRegistry.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/createAttributePayload.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/createPublicInstance.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/createPublicRootInstance.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/createPublicTextInstance.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/deepDiffer.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/diffAttributePayloads.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/getNativeTagFromPublicInstance.js",
-    "packages/react-native-renderer/src/__mocks__/react-native/Libraries/ReactPrivate/getNodeFromPublicInstance.js",
-    "packages/react-noop-renderer/flight-modules.js",
-    "packages/react-noop-renderer/src/ReactNoopFlightClient.js",
-    "packages/react-noop-renderer/src/ReactNoopFlightServer.js",
-    "packages/react-noop-renderer/src/ReactNoopServer.js",
-    "packages/react-noop-renderer/src/createReactNoop.js",
-    "packages/react-reconciler/index.js",
-    "packages/react-reconciler/src/ReactEventPriorities.js",
-    "packages/react-reconciler/src/ReactFiberReconciler.js",
-    "packages/react-reconciler/src/ReactRootTags.js",
-    "packages/react-reconciler/src/ReactWorkTags.js",
-    "packages/react-reconciler/src/__tests__/ReactFiberHostContext-test.internal.js",
-    "packages/react-reconciler/src/__tests__/ReactFlushSync-test.js",
-    "packages/react-reconciler/src/__tests__/ReactFlushSyncNoAggregateError-test.js",
-    "packages/react-refresh/src/ReactFreshRuntime.js",
-    "packages/react-server-dom-esm/src/ReactFlightESMNodeLoader.js",
-    "packages/react-server-dom-esm/src/ReactFlightESMReferences.js",
-    "packages/react-server-dom-esm/src/client/ReactFlightClientConfigBundlerESM.js",
-    "packages/react-server-dom-esm/src/client/ReactFlightClientConfigTargetESMBrowser.js",
-    "packages/react-server-dom-esm/src/client/ReactFlightClientConfigTargetESMServer.js",
-    "packages/react-server-dom-esm/src/client/ReactFlightDOMClientBrowser.js",
-    "packages/react-server-dom-esm/src/client/ReactFlightDOMClientNode.js",
-    "packages/react-server-dom-esm/src/server/ReactFlightDOMServerNode.js",
-    "packages/react-server-dom-esm/src/server/ReactFlightServerConfigESMBundler.js",
-    "packages/react-server-dom-fb/src/ReactDOMServerFB.js",
-    "packages/react-server-dom-parcel/src/ReactFlightParcelReferences.js",
-    "packages/react-server-dom-parcel/src/client/ReactFlightClientConfigBundlerParcel.js",
-    "packages/react-server-dom-parcel/src/client/ReactFlightClientConfigTargetParcelBrowser.js",
-    "packages/react-server-dom-parcel/src/client/ReactFlightClientConfigTargetParcelServer.js",
-    "packages/react-server-dom-parcel/src/client/ReactFlightDOMClientBrowser.js",
-    "packages/react-server-dom-parcel/src/client/ReactFlightDOMClientEdge.js",
-    "packages/react-server-dom-parcel/src/client/ReactFlightDOMClientNode.js",
-    "packages/react-server-dom-parcel/src/server/ReactFlightDOMServerBrowser.js",
-    "packages/react-server-dom-parcel/src/server/ReactFlightDOMServerEdge.js",
-    "packages/react-server-dom-parcel/src/server/ReactFlightDOMServerNode.js",
-    "packages/react-server-dom-parcel/src/server/ReactFlightServerConfigParcelBundler.js",
-    "packages/react-server-dom-parcel/src/shared/ReactFlightImportMetadata.js",
-    "packages/react-server-dom-turbopack/src/ReactFlightTurbopackReferences.js",
-    "packages/react-server-dom-turbopack/src/__tests__/ReactFlightTurbopackDOMBrowser-test.js",
-    "packages/react-server-dom-turbopack/src/__tests__/ReactFlightTurbopackDOMEdge-test.js",
-    "packages/react-server-dom-turbopack/src/__tests__/utils/TurbopackMock.js",
-    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigBundlerTurbopack.js",
-    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigBundlerTurbopackBrowser.js",
-    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigBundlerTurbopackServer.js",
-    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigTargetTurbopackBrowser.js",
-    "packages/react-server-dom-turbopack/src/client/ReactFlightClientConfigTargetTurbopackServer.js",
-    "packages/react-server-dom-turbopack/src/client/ReactFlightDOMClientBrowser.js",
-    "packages/react-server-dom-turbopack/src/client/ReactFlightDOMClientEdge.js",
-    "packages/react-server-dom-turbopack/src/client/ReactFlightDOMClientNode.js",
-    "packages/react-server-dom-turbopack/src/server/ReactFlightDOMServerBrowser.js",
-    "packages/react-server-dom-turbopack/src/server/ReactFlightDOMServerEdge.js",
-    "packages/react-server-dom-turbopack/src/server/ReactFlightDOMServerNode.js",
-    "packages/react-server-dom-turbopack/src/server/ReactFlightServerConfigTurbopackBundler.js",
-    "packages/react-server-dom-turbopack/src/shared/ReactFlightImportMetadata.js",
-    "packages/react-server-dom-unbundled/src/ReactFlightUnbundledNodeLoader.js",
-    "packages/react-server-dom-unbundled/src/ReactFlightUnbundledNodeRegister.js",
-    "packages/react-server-dom-unbundled/src/ReactFlightUnbundledReferences.js",
-    "packages/react-server-dom-unbundled/src/client/ReactFlightClientConfigBundlerNode.js",
-    "packages/react-server-dom-unbundled/src/client/ReactFlightClientConfigTargetNodeServer.js",
-    "packages/react-server-dom-unbundled/src/client/ReactFlightDOMClientEdge.js",
-    "packages/react-server-dom-unbundled/src/client/ReactFlightDOMClientNode.js",
-    "packages/react-server-dom-unbundled/src/server/ReactFlightDOMServerNode.js",
-    "packages/react-server-dom-unbundled/src/server/ReactFlightServerConfigUnbundledBundler.js",
-    "packages/react-server-dom-unbundled/src/shared/ReactFlightImportMetadata.js",
-    "packages/react-server-dom-webpack/src/ReactFlightWebpackNodeLoader.js",
-    "packages/react-server-dom-webpack/src/ReactFlightWebpackNodeRegister.js",
-    "packages/react-server-dom-webpack/src/ReactFlightWebpackPlugin.js",
-    "packages/react-server-dom-webpack/src/ReactFlightWebpackReferences.js",
-    "packages/react-server-dom-webpack/src/__tests__/ReactFlightDOM-test.js",
-    "packages/react-server-dom-webpack/src/__tests__/ReactFlightDOMBrowser-test.js",
-    "packages/react-server-dom-webpack/src/__tests__/ReactFlightDOMEdge-test.js",
-    "packages/react-server-dom-webpack/src/__tests__/ReactFlightDOMNode-test.js",
-    "packages/react-server-dom-webpack/src/__tests__/utils/WebpackMock.js",
-    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigBundlerWebpack.js",
-    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigBundlerWebpackBrowser.js",
-    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigBundlerWebpackServer.js",
-    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigTargetWebpackBrowser.js",
-    "packages/react-server-dom-webpack/src/client/ReactFlightClientConfigTargetWebpackServer.js",
-    "packages/react-server-dom-webpack/src/client/ReactFlightDOMClientBrowser.js",
-    "packages/react-server-dom-webpack/src/client/ReactFlightDOMClientEdge.js",
-    "packages/react-server-dom-webpack/src/client/ReactFlightDOMClientNode.js",
-    "packages/react-server-dom-webpack/src/server/ReactFlightDOMServerBrowser.js",
-    "packages/react-server-dom-webpack/src/server/ReactFlightDOMServerEdge.js",
-    "packages/react-server-dom-webpack/src/server/ReactFlightDOMServerNode.js",
-    "packages/react-server-dom-webpack/src/server/ReactFlightServerConfigWebpackBundler.js",
-    "packages/react-server-dom-webpack/src/shared/ReactFlightImportMetadata.js",
-    "packages/react-server/index.js",
-    "packages/react-server/src/ReactFlightServer.js",
-    "packages/react-server/src/ReactFlightStackConfigV8.js",
-    "packages/react-suspense-test-utils/src/ReactSuspenseTestUtils.js",
-    "packages/react-test-renderer/src/ReactFiberConfigTestHost.js",
-    "packages/react-test-renderer/src/ReactTestRenderer.js",
-    "packages/react/index.js",
-    "packages/react/src/BadMapPolyfill.js",
-    "packages/react/src/ReactAct.js",
-    "packages/react/src/ReactCacheClient.js",
-    "packages/react/src/ReactCacheServer.js",
-    "packages/react/src/ReactChildren.js",
-    "packages/react/src/ReactContext.js",
-    "packages/react/src/ReactCreateRef.js",
-    "packages/react/src/ReactForwardRef.js",
-    "packages/react/src/ReactHooks.js",
-    "packages/react/src/ReactLazy.js",
-    "packages/react/src/ReactLedgers.js",
-    "packages/react/src/ReactMemo.js",
-    "packages/react/src/ReactOwnerStack.js",
-    "packages/react/src/ReactServer.fb.js",
-    "packages/react/src/ReactSharedInternalsClient.js",
-    "packages/react/src/ReactSharedInternalsServer.js",
-    "packages/react/src/ReactStartTransition.js",
-    "packages/react/src/ReactTaint.js",
-    "packages/react/src/ReactTaintRegistry.js",
-    "packages/react/src/ReactTransitionType.js",
-    "packages/react/src/jsx/ReactJSX.js",
-    "packages/react/src/jsx/ReactJSXServer.js",
-    "packages/scheduler/src/forks/Scheduler.js",
-    "packages/scheduler/src/forks/SchedulerMock.js",
-    "packages/scheduler/src/forks/SchedulerPostTask.js",
-    "packages/shared/CheckStringCoercion.js",
-    "packages/shared/ExecutionEnvironment.js",
-    "packages/shared/ReactFeatureFlags.js",
-    "packages/shared/ReactSymbols.js",
-    "packages/shared/forks/ReactFeatureFlags.native-fb.js",
-    "packages/shared/forks/ReactFeatureFlags.www-dynamic.js",
-    "packages/shared/forks/ReactFeatureFlags.www.js",
-    "packages/shared/getComponentNameFromType.js",
-    "packages/shared/isArray.js",
-    "packages/shared/normalizeConsoleFormat.js",
-    "packages/use-subscription/src/useSubscription.js",
-    "packages/use-sync-external-store/src/useSyncExternalStoreShim.js",
-    "packages/use-sync-external-store/src/useSyncExternalStoreShimClient.js",
-    "packages/use-sync-external-store/src/useSyncExternalStoreShimServer.js",
-    "packages/use-sync-external-store/src/useSyncExternalStoreWithSelector.js",
-]
-message = "it does not parse: "
-reason = "deadcode cannot read the files, which do not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
-
-[[known]]
 repo = "facebookresearch/faiss"
 class = "error exit"
 command = "deadcode"
 files = ["demos/index_pq_flat_separate_codes_from_codebook.py"]
 message = "Expected a statement"
 reason = "The file is no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
-
-[[known]]
-repo = "gatsbyjs/gatsby"
-class = "error exit"
-command = "deadcode"
-files = [
-    "packages/gatsby-transformer-documentationjs/src/__tests__/fixtures/jsdoc-and-flow.js",
-    "packages/gatsby-transformer-react-docgen/src/__tests__/fixtures/flow.js",
-    "packages/gatsby-transformer-react-docgen/src/displayname-handler.js",
-    "packages/gatsby/src/query/file-parser.js",
-    "packages/gatsby/src/query/query-compiler.js",
-    "packages/gatsby/src/redux/actions/public.js",
-    "packages/gatsby/src/schema/extensions/index.js",
-    "packages/gatsby/src/schema/node-model.js",
-    "packages/gatsby/src/utils/parcel/__tests__/fixtures/error-in-code-ts/gatsby-node.ts",
-]
-message = "it does not parse: "
-reason = "deadcode cannot read the files, which do not parse as JavaScript or TypeScript, and a deadcode run that did not read every file ends with exit 2"
 
 [[known]]
 repo = "gnachman/iTerm2"
@@ -24199,7 +24199,7 @@ reason = "The three .ts files in shared/src/desktopTest/resources/ffmpeg/ are vi
 repo = "open-ani/animeko"
 class = "tool failure"
 command = "lint"
-tools = ["oxlint"]
+tools = ["lint"]
 files = [
     "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg000.ts",
     "app/shared/app-data/src/androidDeviceTest/assets/hls/aes/seg001.ts",
@@ -24274,3 +24274,37 @@ tools = ["clippy"]
 files = ["tools/argument-comment-lint/Cargo.toml"]
 message = "linker `dylint-link` not found"
 reason = "The crate is a plugin of Dylint and names its linker, which only Dylint installs; cargo fails without rasp too"
+
+[[known]]
+repo = "polarsource/polar"
+class = "tool failure"
+command = "lint"
+tools = ["ruff"]
+files = ["sdk/generator/python/template/pyproject.toml"]
+message = "TOML parse error"
+reason = "The file is a template of a generator, no TOML yet, so ruff cannot read it; rasp names the folder that ruff left out"
+
+[[known]]
+repo = "git/git"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["contrib/libgit-rs/Cargo.toml", "contrib/libgit-sys/Cargo.toml"]
+message = "failed to run custom build command for `libgit-sys"
+reason = "The build script of libgit-sys runs the Makefile of git, which needs the headers of libcurl"
+
+[[known]]
+repo = "vercel/next.js"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["test/e2e/swc-plugins-env/plugin/Cargo.toml"]
+message = "failed to run `rustc` to learn about target-specific information"
+reason = ".cargo/config.toml of the project sets flags of the nightly compiler, and this plugin of a test pins the stable one"
+
+[[known]]
+repo = "traefik/traefik"
+class = "high memory"
+command = "lint"
+message = "/pkg/tool/linux_amd64/compile "
+reason = "The Go compiler needs about 3 GB for one package of a dependency; go vet compiles what it checks"
