@@ -220,7 +220,7 @@ pub(crate) fn ruff_cache(root: &Path) -> Option<PathBuf> {
 
 fn project_dir(base: &Path, root: &Path) -> Option<PathBuf> {
     let repo = base.join(repo_key(root));
-    std::fs::create_dir_all(&repo).ok()?;
+    rasp_write::create_folders(&repo).ok()?;
     if dir_inside(root).is_some()
         && let Some(configured) = configured_dir(root)
     {

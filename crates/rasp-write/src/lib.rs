@@ -58,7 +58,7 @@ pub use crate::names::{
     update_unless_linked,
 };
 pub use crate::output::{Output, stderr, stdout};
-pub use crate::own::{Taken, changing, note_own_changes, note_taken};
+pub use crate::own::{Taken, changing, create_folders, note_own_changes, note_taken};
 use crate::pause::Point;
 pub use crate::pause::pause_at;
 use crate::platform::Seen;
