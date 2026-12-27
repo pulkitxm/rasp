@@ -174,6 +174,15 @@ fn a_local_that_another_file_may_use_stays() {
             "a.tofutest.json",
             r#"{"run": {"x": {"a": "${local.used}"}}}"#,
         ),
+        ("release.sh", "V=$(echo local.used | terraform console)\n"),
+        (
+            "Makefile",
+            "v:\n\techo local.used | terraform -chdir=. console\n",
+        ),
+        (
+            ".github/workflows/a.yml",
+            "run: echo local.used | tofu console\n",
+        ),
     ];
     for (path, text) in uses {
         let project = project(&[("main.tf", &common), (path, text)]);

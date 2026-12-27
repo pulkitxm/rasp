@@ -164,6 +164,7 @@ pub(crate) enum Problem {
     Unread,
     RulesLeftOut,
     SetupUnused,
+    ScriptsUnread,
     Unformatted,
     FixFailed,
     Unsaved,
@@ -224,6 +225,8 @@ impl ToolFailure {
             } else if let Some(unusable) = error.downcast_ref::<crate::tools::Unusable>() {
                 if unusable.fatal {
                     Problem::FileFailed
+                } else if unusable.tool == crate::tools::shell::SHELLCHECK.name {
+                    Problem::ScriptsUnread
                 } else {
                     Problem::SetupUnused
                 }
@@ -242,7 +245,7 @@ impl ToolFailure {
 }
 
 impl Problem {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Missing,
         Self::NotInstalled,
         Self::Failed,
@@ -250,10 +253,15 @@ impl Problem {
         Self::Unread,
         Self::RulesLeftOut,
         Self::SetupUnused,
+        Self::ScriptsUnread,
         Self::Unformatted,
         Self::FixFailed,
         Self::Unsaved,
     ];
+
+    pub(crate) const fn is_only_a_warning(self) -> bool {
+        matches!(self, Self::ScriptsUnread)
+    }
 
     const fn phrase(self, tools: usize) -> &'static str {
         match self {
@@ -265,6 +273,7 @@ impl Problem {
             Self::Unread => "could not read every file",
             Self::RulesLeftOut => "left out some rules",
             Self::SetupUnused => "could not use its setup",
+            Self::ScriptsUnread => "could not check every script inside of other files",
             Self::Unformatted => "could not format every file",
             Self::FixFailed => "could not fix every file",
             Self::Unsaved => "could not save every fix",

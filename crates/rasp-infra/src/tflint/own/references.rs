@@ -7,6 +7,7 @@ use super::project::{Project, is_document, is_run};
 use super::{Report, UNKNOWN_ATTRIBUTE, UNKNOWN_REFERENCE, places};
 use crate::hcl::ast::{Block, ExprKind, Link, Part, Step};
 use crate::text::Span;
+use crate::tflint::Severity;
 use crate::tflint::eval::{Evaluator, Scope};
 use crate::tflint::expression::Reference;
 use crate::tflint::module::Module;
@@ -132,6 +133,7 @@ struct Unknown {
     address: String,
     has_others: bool,
     message: String,
+    severity: Severity,
 }
 
 struct Check<'c, 'r, 'q, 'm, 'a> {
@@ -160,7 +162,10 @@ pub(super) fn check<'c, 'm, 'a>(
         names: Names::default(),
         unknown: Vec::new(),
     };
-    places::each(module, &mut |file, found| check.reference(file, &found));
+    places::each(module, &mut |file, found, severity| {
+        check.report.severity = severity;
+        check.reference(file, &found);
+    });
     let unknown = check.unknown;
     if unknown.is_empty() {
         return;
@@ -176,6 +181,7 @@ pub(super) fn check<'c, 'm, 'a>(
         if is_whole
             || (!is_part && is_known_kind && !project.is_declared_above(dir, &unknown.address))
         {
+            report.severity = unknown.severity;
             report.add(
                 UNKNOWN_REFERENCE,
                 unknown.file,
@@ -218,6 +224,7 @@ impl<'a> Check<'_, '_, '_, '_, 'a> {
             has_others: !known.is_empty(),
             message: format!("the {noun} `{shown}` is not declared{near}"),
             address,
+            severity: self.report.severity,
         });
     }
 
