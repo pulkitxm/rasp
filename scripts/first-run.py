@@ -224,6 +224,8 @@ def check(system):
 def first_run(name, binary):
     work = Path(tempfile.mkdtemp(prefix="first run é "))
     try:
+        if name != "native":
+            subprocess.run([Path(__file__).with_name("pull-image.sh"), name], check=True)
         return check(System(name, binary, work))
     except (OSError, subprocess.SubprocessError) as error:
         return [f"cannot run: {error}"], {}

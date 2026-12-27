@@ -656,6 +656,12 @@ fn unusual_files_keep_their_text() {
             "<?php\n\n$ünï = '日本語 é';\n",
         ),
         ("text.php", "no code\n", "no code\n"),
+        ("part.php", "no code", "no code"),
+        (
+            "link.php",
+            "<?php $a=url(); ?>\nmain/<?=$a?>/page",
+            "<?php $a = url(); ?>\nmain/<?= $a ?>/page",
+        ),
     ] {
         write(root, rel, source);
         let output = rasp(root, &["fmt", rel]);
@@ -742,4 +748,25 @@ fn a_variable_that_starts_with_another_letter_than_a_to_z_stays_in_its_string() 
         "<?php\n\n$é = 1;\necho 'a é $', \"$größe {$é}\", 'a $é';\n",
         "{shown}"
     );
+}
+
+#[test]
+fn a_constant_named_self_keeps_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "index.php",
+        "<?php\ndefine('SELF', basename(__FILE__));\ndefine('PARENT', 'up');\necho 'Correct this file: '.SELF.PARENT;\n$name=[SELF=>PARENT];\nclass A extends B{function c(){return SELF::d().PARENT::e.SELF::$f;}}\n",
+    );
+    let output = rasp(root, &["fmt", "--no-cache", "."]);
+    assert!(output.status.success(), "{}", text(&output));
+    let written = read(root, "index.php");
+    for kept in [
+        "'Correct this file: ' . SELF . PARENT;",
+        "[SELF => PARENT];",
+        "return self::d() . parent::e . self::$f;",
+    ] {
+        assert!(written.contains(kept), "{kept}\n{written}");
+    }
 }
