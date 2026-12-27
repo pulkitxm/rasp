@@ -47,8 +47,11 @@ impl Script {
         let inner = text.trim_matches('`');
         let special = ["\\", "#", "|&", "<<", "! !"];
         let words = |c: char| !c.is_alphanumeric() && c != '_';
+        let without_here_strings = inner.replace("<<<", "");
         !inner.replace("$(", "").contains('(')
-            && !special.iter().any(|text| inner.contains(text))
+            && !special
+                .iter()
+                .any(|text| without_here_strings.contains(text))
             && !inner.split(words).any(|word| KEYWORDS.contains(&word))
             && !has_a_number_as_file(inner)
             && (self.bash || reads_alike_in_every_shell(inner))
