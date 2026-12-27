@@ -2182,6 +2182,25 @@ fn remove_unused_locals(
     }
 }
 
+fn counted(
+    root: &Path,
+    files: &[PathBuf],
+    skipped: &[Skipped],
+    unlinted: &BTreeSet<String>,
+) -> (usize, usize) {
+    let selected: BTreeSet<String> = files
+        .iter()
+        .filter(|file| linter(file).is_some())
+        .map(|file| engine::relative(root, file))
+        .collect();
+    let failed = unlinted.intersection(&selected).count();
+    let unread = crate::skipped::unread_files(root, skipped);
+    let checked = selected
+        .len()
+        .saturating_sub(skipped.len() + failed + unread);
+    (checked, failed)
+}
+
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -2274,15 +2293,7 @@ pub(crate) fn lint(
     for file in &skipped {
         _ = unlinted.remove(&file.path);
     }
-    let selected: BTreeSet<String> = files
-        .iter()
-        .filter(|file| linter(file).is_some())
-        .map(|file| engine::relative(root, file))
-        .collect();
-    outcome.files_failed = unlinted.intersection(&selected).count();
-    outcome.files_checked = selected.len().saturating_sub(
-        skipped.len() + outcome.files_failed + crate::skipped::unread_files(root, &skipped),
-    );
+    (outcome.files_checked, outcome.files_failed) = counted(root, files, &skipped, &unlinted);
     skipped.extend(crate::skipped::reported(root));
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);
