@@ -16,6 +16,7 @@ use rasp_kotlin::kind::{
     ANNOTATION_ENTRY, BLOCK_COMMENT, EOL_COMMENT, IMPORT_DIRECTIVE, LABEL_QUALIFIER, RETURN,
 };
 use rasp_kotlin::parser::parse;
+use rasp_kotlin::tree::{Node, Tree};
 use rasp_kotlin::{Config, Failure, Limit, Limits, Loader, format, lint};
 
 const CASES: u64 = 400;
@@ -202,7 +203,7 @@ const MAY_GO: &[&str] = &[
     "Suppress",
     "file",
 ];
-const ALL_RULES: &str = "";
+const ALL_RULES: &str = "every rule";
 
 struct Random(u64);
 
@@ -480,6 +481,22 @@ fn rule(id: &str) -> Option<&str> {
     )
 }
 
+fn suppressed(tree: &Tree, leaf: Node) -> Option<(Node, String)> {
+    let is_annotation = |node: &Node| tree.kind(*node) == ANNOTATION_ENTRY;
+    let annotation = tree.parents(leaf).find(is_annotation)?;
+    let argument = tree
+        .parents(leaf)
+        .take_while(|parent| !is_annotation(parent))
+        .filter(|parent| tree.text(*parent).starts_with("\"ktlint"))
+        .last()?;
+    let code: String = tree
+        .descendants(argument)
+        .filter(|part| tree.first(*part).is_none() && !tree.is_part_of_comment(*part))
+        .map(|part| tree.text(part).split_whitespace().collect::<String>())
+        .collect();
+    Some((annotation, rule(code.trim_matches('"'))?.to_owned()))
+}
+
 fn read(text: &str, path: &str) -> Reading {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -499,12 +516,9 @@ fn read(text: &str, path: &str) -> Reading {
             let joint = if text == "@" { "@" } else { " " };
             reading.code += joint;
             reading.text += joint;
-        } else if let Some(id) = rule(&text)
-            && tree.is_part_of_string(leaf)
-            && let Some(annotation) = owner(ANNOTATION_ENTRY)
-        {
-            if rules.insert((annotation, id.to_owned())) {
-                *reading.rules.entry(id.to_owned()).or_default() += 1;
+        } else if !is_comment && let Some((annotation, id)) = suppressed(&tree, leaf) {
+            if rules.insert((annotation, id.clone())) {
+                *reading.rules.entry(id).or_default() += 1;
             }
         } else {
             let is_directive = matches!(tree.kind(leaf), EOL_COMMENT | BLOCK_COMMENT);
@@ -630,6 +644,21 @@ fn what_ktlint_takes_out_is_not_lost() {
         "A.kt",
     );
     accepted(
+        "{@Suppress(\"ktlint:indent\".trimIndent())(//ktlint-disable\n b)}",
+        "{\n    @Suppress(\"ktlint\")(\n        b)\n}\n",
+        "a.kts",
+    );
+    accepted(
+        "@Suppress(\"ktlint:standard:\"+B)\nclass A // ktlint-disable",
+        "@Suppress(\"ktlint\")\nclass A",
+        "A.kt",
+    );
+    accepted(
+        "@Suppress(\"ktlint:standard:\"+B)\nclass A",
+        "@Suppress(\"ktlint:standard:\" + B)\nclass A",
+        "A.kt",
+    );
+    accepted(
         "fun a():Unit{//\n //ktlint-disableno-unit-return\n b=c}",
         "fun a() { //\n    b = c\n}\n",
         "A.kt",
@@ -680,6 +709,21 @@ fn what_is_really_lost_is_found() {
     );
     found(
         "@Suppress(\"ktlint:indent\", \"b\") val a = 1",
+        "@Suppress(\"ktlint\") val a = 1",
+        "the word b",
+    );
+    found(
+        "@Suppress(\"ktlint:standard:\" + B) val a = 1",
+        "@Suppress(\"ktlint:standard:\") val a = 1",
+        "the suppressed rule",
+    );
+    found(
+        "@Suppress(names = [\"a\" + B, \"ktlint:indent\"]) val a = 1",
+        "@Suppress(\"ktlint\") val a = 1",
+        "the word B",
+    );
+    found(
+        "@Suppress(\"ktlint:indent\" /* b */) val a = 1",
         "@Suppress(\"ktlint\") val a = 1",
         "the word b",
     );
