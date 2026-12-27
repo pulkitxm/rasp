@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -2141,6 +2145,7 @@ fn mcp_runs_the_local_ci() {
 #[cfg(unix)]
 #[test]
 fn a_cancelled_ci_call_leaves_no_task_running() {
+    signals::are_heard();
     let dir = git_repo();
     write_files(
         dir.path(),

@@ -733,3 +733,13 @@ fn a_comment_of_an_eslintrc_does_not_end_with_its_own_star() {
     let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
     assert_eq!(written["rules"]["no-var"], "error", "{written}");
 }
+
+#[test]
+fn an_eslintrc_with_comments_and_plain_values_is_read_as_eslint_reads_it() {
+    let text = "// the rules\n{\n  /* all of them */\n  rules: {\n    \"no-var\": error, // \"always\"\n    \"no-script-url\": [\"error\"],\n  },\n  globals: { \"a//b\": true }\n}\n";
+    let repo = Repo::new(&[(".eslintrc", text)]);
+    let _out = repo.rasp(&["config", "migrate"]);
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(written["rules"]["no-var"], "error", "{written}");
+    assert!(written["globals"].get("a//b").is_some(), "{written}");
+}

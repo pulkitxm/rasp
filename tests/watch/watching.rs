@@ -145,6 +145,8 @@ pub(crate) struct Watch {
 
 impl Watch {
     pub(crate) fn start(mut command: Command) -> Self {
+        #[cfg(unix)]
+        crate::signals::are_heard();
         let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

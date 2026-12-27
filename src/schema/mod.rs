@@ -6,6 +6,7 @@ pub(crate) mod zod;
 
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, LazyLock};
@@ -612,7 +613,12 @@ impl Loader {
     }
 }
 
-fn candidates(root: &Path, paths: &[PathBuf], include_unknown: &GlobSet) -> Vec<PathBuf> {
+fn candidates(
+    root: &Path,
+    paths: &[PathBuf],
+    include_unknown: &GlobSet,
+    exclude: &GlobSet,
+) -> Vec<PathBuf> {
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
@@ -633,8 +639,19 @@ fn candidates(root: &Path, paths: &[PathBuf], include_unknown: &GlobSet) -> Vec<
                     && (name == ".git" || name == ".rasp" || name == "node_modules"))
             })
             .build()
-            .filter_map(Result::ok)
         {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    let place = crate::workspaces::failed_at(&error);
+                    if !place
+                        .is_some_and(|place| exclude.is_match(crate::engine::relative(root, place)))
+                    {
+                        crate::skipped::walk_error(&error);
+                    }
+                    continue;
+                }
+            };
             if entry.file_type().is_none_or(|t| t.is_dir()) || crate::engine::is_special(&entry) {
                 continue;
             }
@@ -764,7 +781,7 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let files = if args.staged {
         staged(&root, &cwd, &include_unknown)?
     } else {
-        candidates(&root, &paths, &include_unknown)
+        candidates(&root, &paths, &include_unknown, &matchers.exclude)
     };
     let discover = config.discover.unwrap_or(true);
     let forced = args.schema.as_ref().map(|s| resolve_reference(s, &cwd));
@@ -804,9 +821,14 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         return Err(problem);
     }
     diagnostics.sort();
+    let failed = crate::skipped::failures("schema");
+    for failure in &failed {
+        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+    }
     let outcome = Outcome {
         diagnostics,
         files_checked,
+        failed,
         duration: started.elapsed(),
         ..Outcome::default()
     };

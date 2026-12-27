@@ -364,3 +364,241 @@ fn comment_rules_read_markup_and_script_blocks_but_skip_literals() {
         run.both()
     );
 }
+
+#[test]
+fn examples_and_placeholders_of_tokens_are_no_secrets() {
+    let example = "16C7e42F292c6912E7710c838347Ae178B4a";
+    let files = [
+        ("aws.md", ["AKIA", "IOSFODNN7EXAMPLE"].concat()),
+        ("session.md", ["ASIA", "IOSFODNN7EXAMPLE"].concat()),
+        ("github.json", ["ghu_", example].concat()),
+        ("filled.json", ["ghp_", &"X".repeat(36)].concat()),
+        ("gitlab.rst", ["glpat-", &"X".repeat(20)].concat()),
+        ("slack.env", ["xoxb-", "your-bot-token"].concat()),
+        (
+            "slack.java",
+            ["xoxp-", &"X".repeat(10), "-", &"X".repeat(12)].concat(),
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    for (file, token) in &files {
+        std::fs::write(dir.path().join(file), format!("token: {token}\n")).unwrap();
+    }
+    let run = compact(dir.path(), &["--rule", "secrets"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert!(!run.stdout.contains("[secrets]"), "{}", run.both());
+}
+
+#[test]
+fn tokens_in_the_longer_formats_are_found_and_hidden() {
+    let random = |length: usize| -> String {
+        "k3J9xQ2mR7vT4wZ8pL1n"
+            .chars()
+            .cycle()
+            .take(length)
+            .collect()
+    };
+    let files = [
+        ("refresh.env", ["ghr_", &random(76)].concat()),
+        (
+            "installation.env",
+            [
+                "ghs_",
+                "1234567_",
+                "eyJ",
+                &random(20),
+                ".",
+                &random(30),
+                ".",
+                &random(30),
+            ]
+            .concat(),
+        ),
+        (
+            "routable.env",
+            ["glpat-", &random(44), ".01.", "120a3b4c5"].concat(),
+        ),
+        (
+            "long.env",
+            ["glpat-", &random(27), ".", "120a3b4c5"].concat(),
+        ),
+        (
+            "openai.env",
+            ["sk-", &random(20), "T3Blbk", "FJ", &random(20)].concat(),
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    for (file, token) in &files {
+        std::fs::write(dir.path().join(file), format!("TOKEN={token}\n")).unwrap();
+    }
+    let run = rasp(
+        dir.path(),
+        &["check", "--rule", "secrets", "--format", "json"],
+    );
+    let report: Value = serde_json::from_str(&run.stdout).unwrap();
+    for (file, token) in &files {
+        let found = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|found| found["path"] == *file)
+            .unwrap_or_else(|| panic!("{file}: {}", run.both()));
+        let (shown, rest) = token.split_at(4);
+        let hidden = "*".repeat(rest.len());
+        assert_eq!(found["source"], format!("TOKEN={shown}{hidden}"), "{file}");
+    }
+}
+
+#[test]
+fn a_debug_call_in_a_comment_is_no_leftover() {
+    let dir = project(&[
+        (
+            "a.ts",
+            "/**\n * @example\n * console.log(value);\n */\nconst a = 1; // console.log(a)\nconsole.log(a); // shown\n",
+        ),
+        ("b.py", "# breakpoint()\nbreakpoint()\n"),
+        ("c.rb", "#   binding.pry\nbinding.pry\n"),
+        ("d.rs", "/// dbg!(x)\nfn f() {\n    dbg!(1);\n}\n"),
+        (
+            "e.js",
+            "const u = 'http://a'; console.log(u);\nconst r = /[/*]/; console.log(r);\n",
+        ),
+        (
+            "f.svelte",
+            "<!-- console.log(1) -->\n<script>\n  // console.log(2)\n  console.log(3);\n</script>\n",
+        ),
+    ]);
+    let run = compact(dir.path(), &["--rule", "debug-leftovers"]);
+    let places: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter_map(|line| line.split_once(": warning ").map(|(place, _)| place))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            "a.ts:6:1",
+            "b.py:2:1",
+            "c.rb:2:1",
+            "d.rs:3:5",
+            "e.js:1:23",
+            "e.js:2:19",
+            "f.svelte:4:3"
+        ],
+        "{}",
+        run.both()
+    );
+}
+
+#[test]
+fn json_that_its_tool_reads_with_comments_is_checked_as_such() {
+    let commented = "{\n  // a note\n  \"a\": [1, 2,], /* more */\n}\n";
+    let names = [
+        ".cspell.json",
+        ".mocharc.json",
+        ".oxfmtrc.json",
+        "api-extractor.json",
+        "appsettings.Development.json",
+        "asv.conf.json",
+        "bundleconfig.json",
+        "tsconfig-base.json",
+        "typedoc.json",
+    ];
+    for name in names {
+        let run = compact(
+            project(&[(name, commented)]).path(),
+            &["--rule", "json-syntax"],
+        );
+        assert_eq!(run.code, Some(0), "{name}: {}", run.both());
+        let broken = "{\n  // a note\n  \"a\": 1\n  \"b\": 2\n}\n";
+        let run = compact(
+            project(&[(name, broken)]).path(),
+            &["--rule", "json-syntax"],
+        );
+        assert_eq!(run.code, Some(1), "{name}: {}", run.both());
+        assert!(
+            run.stdout.contains(&format!("{name}:3:9: error")),
+            "{}",
+            run.both()
+        );
+    }
+    let run = compact(
+        project(&[("package.json", commented)]).path(),
+        &["--rule", "json-syntax"],
+    );
+    assert_eq!(run.code, Some(1), "{}", run.both());
+}
+
+#[test]
+fn a_template_of_a_toml_file_is_checked_without_its_tags() {
+    let template = "{{ range $i, $e := until 2 }}\n[routers.r{{ $e }}]\nrule = \"Host({{ $e }})\"\nweight = {{ .Weight }}\n{{ end }}\n{% if a %}\nb = 1\n{% endif %}\n";
+    let broken = format!("{template}c = \n");
+    let dir = project(&[
+        ("good.toml", template),
+        ("broken.toml", &broken),
+        ("plain.toml", "a = \"{{ b }}\"\na = 2\n"),
+    ]);
+    let run = compact(dir.path(), &["--rule", "toml-syntax"]);
+    assert!(!run.stdout.contains("good.toml"), "{}", run.both());
+    for name in ["broken.toml", "plain.toml"] {
+        assert!(run.stdout.contains(name), "{name}: {}", run.both());
+    }
+}
+
+#[test]
+fn json_with_comments_that_holds_no_value_is_no_json() {
+    for text in ["", "// only a note\n", "\u{feff}\n"] {
+        for name in ["appsettings.json", "cspell.json"] {
+            let run = compact(project(&[(name, text)]).path(), &["--rule", "json-syntax"]);
+            assert_eq!(run.code, Some(1), "{name} {text:?}: {}", run.both());
+            assert!(
+                run.stdout.contains("it holds no value"),
+                "{name} {text:?}: {}",
+                run.both()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_table_with_doubled_braces_is_no_tag_of_a_template() {
+    let dir = project(&[
+        ("table.toml", "serde = {{ version = \"1\" }}\n"),
+        ("list.toml", "points = [{{ x = 1 }}, {{ x = 2 }}]\n"),
+        ("empty.toml", "a = {{ }}\n"),
+        ("quoted.toml", "a = {{ \"b c\" = 1 }}\n"),
+        ("part.toml", "a = {{ b.'c d'.e = 1 }}\n"),
+        (
+            "test.toml",
+            "a = {{ x == 1 }}\nb = {{ $y = 2 }}\nc = {{ helper \"a b\" key=\"b\" }}\n",
+        ),
+    ]);
+    let run = compact(dir.path(), &["--rule", "toml-syntax"]);
+    for name in ["table", "list", "empty", "quoted", "part"].map(|name| format!("{name}.toml")) {
+        assert!(run.stdout.contains(&name), "{name}: {}", run.both());
+    }
+    assert!(!run.stdout.contains("test.toml"), "{}", run.both());
+}
+
+#[test]
+fn slashes_in_the_text_of_a_tag_hide_no_debug_call() {
+    let dir = project(&[
+        (
+            "a.tsx",
+            "export const a = (\n  <p>\n    see http://a.b {console.log(1)}\n    /* {console.log(2)} */\n    {/* console.log(3) */}\n  </p>\n); // console.log(4)\n",
+        ),
+        (
+            "b.js",
+            "export const b = <b>x // {console.log(1)}</b>;\n// console.log(2)\n",
+        ),
+        ("c.ts", "export const c = \"</b>\";\n// console.log(1)\n"),
+    ]);
+    let run = compact(dir.path(), &["--rule", "debug-leftovers"]);
+    let places: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter_map(|line| line.split_once(": warning ").map(|(place, _)| place))
+        .collect();
+    let wanted = ["a.tsx:3:21", "a.tsx:4:9", "b.js:1:27"];
+    assert_eq!(places, wanted, "{}", run.both());
+}

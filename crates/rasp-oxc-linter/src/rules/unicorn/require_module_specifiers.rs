@@ -158,8 +158,12 @@ fn fix_import<'a>(fixer: RuleFixer<'_, 'a>, import_decl: &ImportDeclaration<'a>)
 }
 
 fn fix_export<'a>(fixer: RuleFixer<'_, 'a>, export_decl: &ExportNamedDeclaration<'a>) -> RuleFix {
-    // Remove the entire `export {}` statement
-    fixer.delete(&export_decl.span)
+    let span = export_decl.span;
+    let rest = fixer.source_text().get(span.end as usize..).unwrap_or_default();
+    if fixer.source_range(span).ends_with(';') && rest.starts_with(['(', '[', '`', '+', '-', '/']) {
+        return fixer.replace(span, ";");
+    }
+    fixer.delete(&span)
 }
 
 #[test]

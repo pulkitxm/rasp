@@ -1458,7 +1458,8 @@ fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
 }
 
 pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
-    format!("{path} {reason}, so it was left unformatted")
+    let note = format!("{path} {reason}, so it was left unformatted");
+    crate::style::visible_lines(&note).into_owned()
 }
 
 const OFF: &str = "is turned off under [fmt]";

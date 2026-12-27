@@ -689,6 +689,11 @@ impl CrateError {
         self.stops && self.place.is_some() && !wanted.contains(&self.path)
     }
 
+    fn stopped_at(&self) -> Option<super::Place> {
+        let (line, column) = self.place.filter(|_| self.stops)?;
+        Some((self.rule.clone(), self.path.clone(), line, column))
+    }
+
     fn reason(&self) -> String {
         let (path, text) = (&self.path, &self.text);
         self.place.map_or_else(
@@ -2138,6 +2143,9 @@ fn lint_workspace(
     };
     let wanted = &asked.paths;
     settle_paths(root, asked, &mut run);
+    linted
+        .stopped
+        .extend(run.errors.iter().filter_map(CrateError::stopped_at));
     let trouble = run.trouble.take().map(|trouble| {
         let manifests = sources.iter().filter_map(|file| manifest_of(file));
         trouble.of_every(manifests)
@@ -2357,6 +2365,9 @@ fn blame(
                     .copied()
                     .filter(|error| wanted.contains(&error.path) || is_own(error))
                     .collect();
+                if told.iter().any(|error| error.stopped_at().is_some()) {
+                    continue;
+                }
                 if let Some(error) = told.first() {
                     linted.behind.push(Behind {
                         failure: clippy_failure(path, error.reason()),

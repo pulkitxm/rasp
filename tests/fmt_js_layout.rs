@@ -812,6 +812,14 @@ fn an_htm_template_keeps_the_case_of_its_properties() {
             "{module}"
         );
     }
+    for load in [
+        "const { html } = require(\"htm/preact\");",
+        "const html = require(\"htm\").bind(h);",
+        "const { html } = await import(\"htm/react\");",
+    ] {
+        let text = format!("{load}\nconst a = html`<input autoFocus tabIndex=${{i}} />`;\n");
+        assert_eq!(format_stdin(rasp, &["fmt"], "a.js", &text), text, "{load}");
+    }
     let lit = "import { html } from \"lit-html\";\nconst a = html`<input autoFocus />`;\n";
     assert_eq!(
         format_stdin(rasp, &["fmt"], "a.js", lit),

@@ -1,6 +1,6 @@
 use std::{error::Error, fmt, path::Path};
 
-use oxc_span::SourceType;
+use oxc_span::{SourceType, UnknownExtension};
 
 mod partial_loader;
 mod source;
@@ -15,11 +15,20 @@ pub struct Loader;
 impl Loader {
     pub fn can_load<P: AsRef<Path>>(path: P) -> bool {
         let path = path.as_ref();
-        SourceType::from_path(path).is_ok()
+        source_type_of(path).is_ok()
             || path
                 .extension()
                 .and_then(std::ffi::OsStr::to_str)
                 .is_some_and(|ext| LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext))
+    }
+}
+
+pub fn source_type_of(path: &Path) -> Result<SourceType, UnknownExtension> {
+    match path.file_name() {
+        Some(name) if name.to_str().is_none() => {
+            SourceType::from_path(Path::new(name.to_string_lossy().as_ref()))
+        }
+        _ => SourceType::from_path(path),
     }
 }
 

@@ -93,7 +93,49 @@ fn is_env_name(name: &str) -> bool {
         && !SKIPPED_SUFFIXES.iter().any(|s| name.ends_with(s))
 }
 
-fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
+fn is_there(path: &Path) -> bool {
+    path.is_file() || path.is_symlink() && !path.is_dir()
+}
+
+fn before_the_glob(pattern: &str) -> &str {
+    let pattern = pattern.trim_start_matches("./");
+    let end = pattern.find(['*', '?', '[', '{']).unwrap_or(pattern.len());
+    pattern.get(..end).unwrap_or(pattern)
+}
+
+fn or_named(
+    entry: Result<ignore::DirEntry, ignore::Error>,
+    root: &Path,
+    patterns: &[String],
+) -> Option<ignore::DirEntry> {
+    let error = match entry {
+        Ok(entry) => return Some(entry),
+        Err(error) => error,
+    };
+    let may_hold_one = match &error {
+        ignore::Error::WithPath { path, .. } => {
+            let mut folder = crate::engine::relative(root, path);
+            if !folder.is_empty() {
+                folder.push('/');
+            }
+            patterns.iter().any(|pattern| {
+                let start = before_the_glob(pattern);
+                start.starts_with(&folder) || folder.starts_with(start)
+            })
+        }
+        ignore::Error::WithDepth { err, .. } => {
+            return or_named(Err(err.as_ref().clone()), root, patterns);
+        }
+        ignore::Error::Loop { .. } => false,
+        _ => true,
+    };
+    if may_hold_one {
+        crate::skipped::walk_error(&error);
+    }
+    None
+}
+
+fn discover(root: &Path, config: &EnvConfig, warnings: &mut Vec<String>) -> Result<Vec<PathBuf>> {
     let Some(patterns) = &config.files else {
         let mut found: Vec<PathBuf> = std::fs::read_dir(root)?
             .filter_map(Result::ok)
@@ -105,14 +147,18 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
         return Ok(found);
     };
     let mut builder = globset::GlobSetBuilder::new();
-    for pattern in patterns {
+    let (globs, names): (Vec<String>, Vec<String>) = patterns
+        .iter()
+        .cloned()
+        .partition(|pattern| pattern.contains(['*', '?', '[', '{']));
+    for pattern in &globs {
         _ = builder.add(
             Glob::new(pattern.trim_start_matches("./"))
                 .with_context(|| format!("bad glob `{pattern}` in [env].files"))?,
         );
     }
     let set = builder.build()?;
-    let mut found: Vec<PathBuf> = ignore::WalkBuilder::new(root)
+    let matched: Vec<PathBuf> = ignore::WalkBuilder::new(root)
         .hidden(false)
         .git_ignore(false)
         .git_global(false)
@@ -128,13 +174,25 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
                     || name == "target"))
         })
         .build()
-        .filter_map(Result::ok)
+        .filter_map(|entry| or_named(entry, root, &globs))
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
         .map(ignore::DirEntry::into_path)
         .filter(|path| {
             path.strip_prefix(root)
                 .is_ok_and(|relative| set.is_match(relative.to_string_lossy().replace('\\', "/")))
         })
+        .collect();
+    for pattern in &globs {
+        let glob = Glob::new(pattern.trim_start_matches("./"))?.compile_matcher();
+        if !matched
+            .iter()
+            .any(|path| glob.is_match(crate::engine::relative(root, path)))
+        {
+            warnings.push(format!("[env].files has {pattern}, which matches no file"));
+        }
+    }
+    let mut found: Vec<PathBuf> = matched
+        .into_iter()
         .filter(|path| {
             path.file_name().is_some_and(|name| {
                 !SKIPPED_SUFFIXES
@@ -143,7 +201,21 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
             })
         })
         .collect();
+    for name in names {
+        let path = root.join(name.trim_start_matches("./"));
+        if SKIPPED_SUFFIXES.iter().any(|end| name.ends_with(end)) {
+            continue;
+        }
+        if is_there(&path) {
+            found.push(path);
+        } else {
+            warnings.push(format!(
+                "[env].files names {name}, which is not there, so it was not checked"
+            ));
+        }
+    }
     found.sort();
+    found.dedup();
     Ok(found)
 }
 
@@ -360,9 +432,10 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .map_or_else(|| root.join(".env.schema"), |s| root.join(s));
     let mut vars = BTreeMap::new();
     let mut files_checked = 0;
-    if schema_path.is_file() {
+    if is_there(&schema_path) {
         files_checked += 1;
-        let text = std::fs::read_to_string(&schema_path)?;
+        let text = std::fs::read_to_string(&schema_path)
+            .with_context(|| format!("cannot read {}", schema_path.display()))?;
         let (parsed, errors) = spec::parse_schema(&text);
         for error in errors {
             reporter.push(
@@ -389,14 +462,14 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         }
         drop(vars.insert(key.clone(), spec.clone()));
     }
+    let mut warnings = Vec::new();
     let files = if args.files.is_empty() {
-        let found = discover(&root, config)?;
+        let found = discover(&root, config, &mut warnings)?;
         if let Some(patterns) = config.files.as_ref().filter(|_| found.is_empty()) {
-            writeln!(
-                rasp_write::stderr().lock(),
-                "warning: no file matches `files` in [env]: {}",
-                crate::audit::static_audit::printable(patterns.join(", "))
-            )?;
+            warnings = vec![format!(
+                "no file matches `files` in [env]: {}",
+                patterns.join(", ")
+            )];
         }
         found
     } else {
@@ -409,6 +482,12 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
             })
             .collect::<Result<Vec<_>>>()?
     };
+    if !args.process {
+        for warning in warnings {
+            let warning = crate::style::visible(&warning);
+            writeln!(rasp_write::stderr().lock(), "warning: {warning}")?;
+        }
+    }
     let mut parsed = Vec::new();
     for file in &files {
         files_checked += 1;
@@ -417,7 +496,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     let base_path = root.join(".env");
     let base = parsed.iter().find(|p| p.path == base_path);
     let unchecked_base = match base {
-        None if base_path.is_file() => Some(load_file(
+        None if is_there(&base_path) => Some(load_file(
             &base_path,
             &mut Reporter {
                 root: &root,
@@ -464,19 +543,19 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .example
         .as_ref()
         .map_or_else(|| root.join(".env.example"), |e| root.join(e));
-    if let Some(name) = config.example.as_ref().filter(|_| !example_path.is_file()) {
+    if let Some(name) = config.example.as_ref().filter(|_| !is_there(&example_path)) {
         if !SKIPPED_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)) {
             anyhow::bail!(
-                "env example {} does not exist; it is named by `example` in [env]",
-                example_path.display()
+                "[env].example names {name}, which is not a file; fix the name or remove it"
             );
         }
         writeln!(
             rasp_write::stderr().lock(),
-            "warning: the file of `example` in [env] does not exist yet: {name}"
+            "warning: the file of `example` in [env] does not exist yet: {}",
+            crate::style::visible(name)
         )?;
     }
-    if example_path.is_file() {
+    if is_there(&example_path) {
         files_checked += 1;
         let example = load_file(&example_path, &mut reporter)?;
         let documented = example.keys();
@@ -565,9 +644,13 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     let outcome = Outcome {
         diagnostics,
         files_checked,
+        failed: crate::skipped::failures("env"),
         duration: started.elapsed(),
         ..Outcome::default()
     };
+    for failure in &outcome.failed {
+        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+    }
     finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
 }
 
@@ -593,7 +676,9 @@ pub(crate) fn finish(
     }
     let failed =
         outcome.count(Severity::Error) > 0 || (deny_warnings && outcome.count(Severity::Warn) > 0);
-    Ok(if failed {
+    Ok(if !outcome.failed.is_empty() {
+        ExitCode::from(2)
+    } else if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
