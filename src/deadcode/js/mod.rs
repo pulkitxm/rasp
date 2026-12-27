@@ -18,8 +18,9 @@ mod tsconfig;
 
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context as _, Result};
 use ignore::gitignore::Gitignore;
@@ -31,7 +32,7 @@ pub(crate) use self::blocks::is_too_deep;
 use self::config::{KnipConfig, Scope, matches_name};
 use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind, Role};
 use self::plugins::Plugin;
-use super::glob::{Patterns, absolute, base_dir};
+use super::glob::{Patterns, absolute, base_dir, expression};
 use super::report::{Issue, Kind, Position};
 use crate::write::Seen;
 
@@ -328,15 +329,19 @@ fn source_candidates(dir: &Path, entry: &str) -> Vec<PathBuf> {
     }
     let mut out = Vec::new();
     for stem in source_stems(entry) {
+        let file = absolute(dir, &format!("{stem}.ts"));
+        let bare = file.strip_suffix("ts").unwrap_or(&file);
         for ext in ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"] {
-            let path = PathBuf::from(absolute(dir, &format!("{stem}.{ext}")));
+            let path = PathBuf::from(format!("{bare}{ext}"));
             if path.is_file() {
                 out.push(path);
                 return out;
             }
         }
-        for index in ["index.ts", "index.tsx", "index.js"] {
-            let path = PathBuf::from(absolute(dir, &format!("{stem}/{index}")));
+        let file = absolute(dir, &format!("{stem}/index.ts"));
+        let bare = file.strip_suffix("ts").unwrap_or(&file);
+        for ext in ["ts", "tsx", "js"] {
+            let path = PathBuf::from(format!("{bare}{ext}"));
             if path.is_file() {
                 out.push(path);
                 return out;
@@ -344,6 +349,17 @@ fn source_candidates(dir: &Path, entry: &str) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+fn front_of(dir: &Path) -> Option<PathBuf> {
+    let manifest = crate::deadcode::read_text(dir.join("package.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Json>(&text).ok())
+        .unwrap_or(Json::Null);
+    let entries = manifest_entries(&manifest).into_iter();
+    entries
+        .chain(std::iter::once("src/index.ts".to_owned()))
+        .find_map(|entry| source_candidates(dir, &entry).into_iter().next())
 }
 
 fn compiled_script(
@@ -422,9 +438,10 @@ struct Graph<'r> {
     mappings: Vec<alias::Mapping>,
     nodes: Vec<Node>,
     index: HashMap<PathBuf, usize>,
-    workspace_dirs: Vec<(PathBuf, usize)>,
+    folders: Folders,
     workspace_names: HashMap<String, usize>,
     workspace_paths: Vec<PathBuf>,
+    fronts: Vec<OnceLock<Option<PathBuf>>>,
     string_files: HashSet<PathBuf>,
     layouts: Vec<exports::Layout>,
     twins: HashMap<PathBuf, BTreeSet<PathBuf>>,
@@ -531,6 +548,28 @@ fn sanitize(specifier: &str) -> &str {
         .unwrap_or(specifier)
 }
 
+#[derive(Default)]
+struct Folders {
+    workspaces: HashMap<PathBuf, usize>,
+    known: Mutex<HashMap<OsString, Option<usize>>>,
+}
+
+impl Folders {
+    fn owner(&self, file: &Path) -> Option<usize> {
+        let folder = file.parent()?;
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(ws) = known.get(folder.as_os_str()) {
+            return *ws;
+        }
+        let ws = folder
+            .ancestors()
+            .find_map(|dir| self.workspaces.get(dir))
+            .copied();
+        _ = known.insert(folder.as_os_str().to_owned(), ws);
+        ws
+    }
+}
+
 impl Graph<'_> {
     fn gitignore(&self, dir: &Path) -> Arc<Gitignore> {
         let mut known = self
@@ -587,10 +626,7 @@ impl Graph<'_> {
     }
 
     fn owner(&self, path: &Path) -> Option<usize> {
-        self.workspace_dirs
-            .iter()
-            .find(|(dir, _)| path.starts_with(dir))
-            .map(|(_, ws)| *ws)
+        self.folders.owner(path)
     }
 
     fn resolve(&self, from: &Path, specifier: &str) -> Result<PathBuf, bool> {
@@ -657,17 +693,11 @@ impl Graph<'_> {
                 .unwrap_or("")
                 .trim_start_matches('/');
             if sub.is_empty() {
-                let manifest = crate::deadcode::read_text(dir.join("package.json"))
-                    .ok()
-                    .and_then(|t| serde_json::from_str::<Json>(&t).ok())
-                    .unwrap_or(Json::Null);
-                for entry in manifest_entries(&manifest) {
-                    if let Some(found) = source_candidates(dir, &entry).into_iter().next() {
-                        return Ok(found);
-                    }
-                }
-                if let Some(found) = source_candidates(dir, "src/index.ts").into_iter().next() {
-                    return Ok(found);
+                let front = self.fronts.get(*ws);
+                if let Some(found) =
+                    front.and_then(|front| front.get_or_init(|| front_of(dir)).as_ref())
+                {
+                    return Ok(found.clone());
                 }
             } else if let Ok(found) = self.resolvers[1].resolve(dir, &format!("./{sub}")) {
                 return Ok(found.into_path_buf());
@@ -783,10 +813,7 @@ impl Graph<'_> {
             .owner(from)
             .and_then(|ws| self.workspace_paths.get(ws))
             .unwrap_or(&self.root);
-        let filter = glob
-            .filter
-            .as_deref()
-            .and_then(|filter| regex::Regex::new(filter).ok());
+        let filter = glob.filter.as_deref().and_then(expression);
         let base = |mut pattern: &str| {
             let mut dir = if pattern.starts_with('/') {
                 pattern = pattern.trim_start_matches('/');
@@ -1395,6 +1422,7 @@ fn reaching_out(
     names: &[String],
 ) -> BTreeSet<PathBuf> {
     let files: Vec<PathBuf> = files.into_iter().collect();
+    let names = aho_corasick::AhoCorasick::new(names).ok();
     files
         .into_par_iter()
         .filter(|file| {
@@ -1402,7 +1430,7 @@ fn reaching_out(
             let depth = dirs.take_while(|dir| !separate.contains(*dir)).count();
             let above = "../".repeat(depth + 1);
             crate::skipped::text(file).is_some_and(|text| {
-                text.contains(&above) || names.iter().any(|name| text.contains(name))
+                text.contains(&above) || names.as_ref().is_none_or(|names| names.is_match(&text))
             })
         })
         .collect()
@@ -1461,7 +1489,7 @@ fn site_roots(manifest: &Json) -> BTreeSet<String> {
 fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
     let mut files = Vec::new();
     let mut packages = Vec::new();
-    let Ok(import) = regex::Regex::new(
+    let Some(import) = expression(
         r#"(?m)^\s*(?:import\b[^"'\n]*|\}\s*from\s*)["']([^"']+)["']|^<<<\s*(\S+?\.\w+)|\bimport\s*\(\s*(?:/\*[^*]*\*/\s*)*["']((?:\.|@/)[^"']+)["']"#,
     ) else {
         return (files, packages);
@@ -1499,7 +1527,7 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
 }
 
 fn css_dependencies(dir: &Path) -> Vec<String> {
-    let Ok(regex) = regex::Regex::new(
+    let Some(regex) = expression(
         r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']?~?([^"'()\s.~/:;{}][^"'()\s:;{}]*)["')]"#,
     ) else {
         return Vec::new();
@@ -2525,9 +2553,8 @@ fn flat_routes(folder: &Path, deep: bool) -> Vec<PathBuf> {
 }
 
 fn routed_files(dir: &Path) -> Vec<PathBuf> {
-    let root_directory = regex::Regex::new(r#"rootDirectory["']?\s*:\s*["'`]([^"'`]+)["'`]"#).ok();
-    let app = regex::Regex::new(r#"appDirectory["']?\s*:\s*["']([^"']+)["']"#)
-        .ok()
+    let root_directory = expression(r#"rootDirectory["']?\s*:\s*["'`]([^"'`]+)["'`]"#);
+    let app = expression(r#"appDirectory["']?\s*:\s*["']([^"']+)["']"#)
         .and_then(|pattern| {
             config_matches(
                 dir,
@@ -3018,13 +3045,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     } else {
         Patterns::new(&config.root.ignore)
     };
-    let mut workspace_dirs: Vec<(PathBuf, usize)> = workspaces
-        .iter()
-        .enumerate()
-        .map(|(i, w)| (w.dir.clone(), i))
-        .collect();
-    workspace_dirs.sort_by_key(|(d, _)| std::cmp::Reverse(d.as_os_str().len()));
-
+    let folders = Folders {
+        workspaces: workspaces
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, w)| (w.dir.clone(), i))
+            .collect(),
+        ..Folders::default()
+    };
     let owned_dirs: HashSet<PathBuf> = workspaces.iter().map(|w| w.dir.clone()).collect();
     let Files {
         own: all_files,
@@ -3035,21 +3064,20 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
     let ignored = ignored_workspaces(root, &config);
     for file in all_files {
-        if let Some((dir, ws)) = workspace_dirs.iter().find(|(d, _)| file.starts_with(d))
+        if let Some(ws) = folders.owner(&file)
+            && let (Some(ws), Some(list)) = (workspaces.get(ws), owned.get_mut(ws))
             && !ignored
                 .iter()
-                .any(|gone| file.starts_with(gone) && !dir.starts_with(gone))
-            && let Some(list) = owned.get_mut(*ws)
+                .any(|gone| file.starts_with(gone) && !ws.dir.starts_with(gone))
         {
-            let rel = rel_path(dir, &file);
+            let rel = rel_path(&ws.dir, &file);
             list.push((file, rel));
         }
     }
 
     let mut tsconfigs: Vec<Vec<PathBuf>> = vec![Vec::new(); workspaces.len()];
     for path in all_tsconfigs {
-        let holder = workspace_dirs.iter().find(|(dir, _)| path.starts_with(dir));
-        if let Some(list) = holder.and_then(|(_, ws)| tsconfigs.get_mut(*ws)) {
+        if let Some(list) = folders.owner(&path).and_then(|ws| tsconfigs.get_mut(ws)) {
             list.push(path);
         }
     }
@@ -3506,9 +3534,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         mappings,
         nodes: Vec::new(),
         index: HashMap::new(),
-        workspace_dirs,
+        folders,
         workspace_names,
         workspace_paths: workspaces.iter().map(|w| w.dir.clone()).collect(),
+        fronts: workspaces.iter().map(|_| OnceLock::new()).collect(),
         string_files,
         layouts,
         twins: condition_twins(&workspaces),
@@ -3978,11 +4007,17 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
+        let mut judged: HashSet<(usize, String)> = HashSet::new();
         for (ws, text) in &config_texts {
             for token in tokens(text) {
-                for candidate in candidates(&token) {
+                let word = (*ws, token);
+                if judged.contains(&word) {
+                    continue;
+                }
+                for candidate in candidates(&word.1) {
                     deputy.soft(*ws, &candidate);
                 }
+                _ = judged.insert(word);
             }
         }
         for (ws, parsed, report) in &parsed_scripts {
@@ -4459,4 +4494,58 @@ pub(crate) fn root_of(start: &Path) -> Result<PathBuf> {
 
 pub(crate) fn plugin_count() -> usize {
     plugins::count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_belongs_to_the_deepest_package_around_it() {
+        let folders = Folders {
+            workspaces: ["/p", "/p/a", "/p/a/b", "/p/ab"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, dir)| (PathBuf::from(dir), index))
+                .collect(),
+            ..Folders::default()
+        };
+        for (file, owner) in [
+            ("/p/x.ts", Some(0)),
+            ("/p/a/x.ts", Some(1)),
+            ("/p/a/src/lib/x.ts", Some(1)),
+            ("/p/a/src/lib/y.ts", Some(1)),
+            ("/p/a/b/x.ts", Some(2)),
+            ("/p/a/bc/x.ts", Some(1)),
+            ("/p/ab/x.ts", Some(3)),
+            ("/q/x.ts", None),
+        ] {
+            assert_eq!(folders.owner(Path::new(file)), owner, "{file}");
+        }
+        let known = folders.known.into_inner().unwrap_or_default();
+        assert_eq!(known.len(), 7, "one look for each folder: {known:?}");
+    }
+
+    #[test]
+    fn a_file_is_found_under_each_of_its_endings() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        std::fs::create_dir_all(dir.join("lib/deep")).unwrap();
+        for name in ["one.mts", "lib/two.jsx", "lib/deep/index.js"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        for (entry, file) in [
+            ("./one", "one.mts"),
+            ("./dist/../one.js", "one.mts"),
+            ("lib/two.js", "lib/two.jsx"),
+            ("./lib/deep", "lib/deep/index.js"),
+            ("lib/deep/index.js", "lib/deep/index.js"),
+        ] {
+            let found = source_candidates(dir, entry);
+            assert_eq!(found, [dir.join(file)], "{entry}");
+        }
+        for entry in ["three", "lib", ".", "", "one/"] {
+            assert!(source_candidates(dir, entry).is_empty(), "{entry}");
+        }
+    }
 }
