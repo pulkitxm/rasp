@@ -1878,7 +1878,7 @@ fn python_in_markdown_is_formatted_like_the_command_line_does() {
 
 #[test]
 fn a_formatter_that_is_not_installed_is_named_as_missing() {
-    let dir = project(&[]);
+    let dir = project(&[(".rubocop.yml", "require: ./own_cops.rb\n")]);
     let nowhere = dir.path().join("nowhere");
     let environment = [
         ("PATH", nowhere.as_path()),
@@ -1886,12 +1886,12 @@ fn a_formatter_that_is_not_installed_is_named_as_missing() {
         ("RASP_OFFLINE", Path::new("1")),
     ];
     let mut client = Client::start_with(dir.path(), &json!({}), &environment);
-    let path = dir.path().join("a.sh");
-    client.open(&path, "echo  1\n");
+    let path = dir.path().join("a.rb");
+    client.open(&path, "a  = 1\n");
     let refused = client.format(&path).unwrap_err();
     let message = refused["message"].as_str().unwrap();
-    assert!(message.contains("a.sh"), "{refused}");
-    assert!(message.contains("shfmt"), "{refused}");
+    assert!(message.contains("a.rb"), "{refused}");
+    assert!(message.contains("RuboCop"), "{refused}");
 }
 
 #[test]
