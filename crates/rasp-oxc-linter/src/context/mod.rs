@@ -554,10 +554,24 @@ impl<'a> LintContext<'a> {
             .map(|comment| comment.span)
             .filter(|span| span.end <= fix.span.end)
             .collect();
-        let lost = inside.iter().any(|span| {
-            let text = span.source_text(source_text);
-            let before = inside.iter().filter(|other| other.source_text(source_text) == text);
-            fix.content.matches(text).count() < before.count()
+        if inside.is_empty() {
+            return false;
+        }
+        let without_indentation =
+            |text: &str| text.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+        let kept = without_indentation(&fix.content);
+        let comments: Vec<String> =
+            inside.iter().map(|span| without_indentation(span.source_text(source_text))).collect();
+        let mut rest = kept.as_str();
+        let are_in_order = comments
+            .iter()
+            .all(|text| rest.split_once(text.as_str()).map(|(_, after)| rest = after).is_some());
+        if are_in_order {
+            return false;
+        }
+        let lost = comments.iter().any(|text| {
+            let before = comments.iter().filter(|other| *other == text);
+            kept.matches(text.as_str()).count() < before.count()
         });
         let mut start = fix.span.start;
         lost && inside.iter().map(|span| (span.start, span.end)).chain([(fix.span.end, 0)]).any(

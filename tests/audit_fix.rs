@@ -5,6 +5,9 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
 #[path = "support/work.rs"]
 mod work;
 
@@ -2610,6 +2613,7 @@ done
 
     #[test]
     fn a_stop_puts_the_files_back_before_it_waits_for_chrome() {
+        super::signals::are_heard();
         let dir = setup("0.95", "1");
         let slow = FAKE.replace(
             "echo x >>",
@@ -3996,6 +4000,7 @@ fn a_search_that_runs_out_of_tries_goes_on_in_the_next_run() {
 #[cfg(unix)]
 #[test]
 fn a_run_that_is_asked_to_stop_puts_the_files_back() {
+    signals::are_heard();
     let page = whole("", LINK);
     let dir = built(&[("src/index.html", &page)], &page);
     for signal in ["INT", "TERM"] {
@@ -4035,6 +4040,7 @@ fn a_run_that_is_asked_to_stop_puts_the_files_back() {
 #[cfg(unix)]
 #[test]
 fn a_stop_ends_the_build_and_later_edits_are_no_trouble() {
+    signals::are_heard();
     let page = whole("", LINK);
     let dir = built(&[("src/index.html", &page)], &page);
     let build = "cp src/index.html dist/; if grep -q noopener src/index.html; then cp src/index.html /dev/null; (sleep 1; cp dist/index.html src/index.html) & kill -TERM $PPID; sleep 20; fi";
@@ -4280,6 +4286,7 @@ fn a_caption_heading_or_title_about_something_else_is_not_used() {
 #[cfg(unix)]
 #[test]
 fn a_stop_at_the_end_never_leaves_half_of_the_fixes() {
+    signals::are_heard();
     let page = whole("", LINK);
     let names: Vec<String> = (0..120).map(|at| format!("docs/p{at}.html")).collect();
     let files: Vec<(&str, &str)> = names
@@ -6567,6 +6574,7 @@ mod saves {
 
     #[test]
     fn an_edit_saved_while_a_stopped_run_puts_a_fix_back_stays() {
+        super::signals::are_heard();
         let run = Run::new(&[], "touch checked; kill -TERM $PPID; sleep 9");
         run.edit_at("checked", "typed");
         let (dir, output) = run.end();
@@ -6581,6 +6589,7 @@ mod saves {
 
     #[test]
     fn the_text_from_before_is_never_lost_when_a_build_that_was_stopped_broke_a_page() {
+        super::signals::are_heard();
         for (broken, is_back) in [
             ("printf half > index.html", false),
             ("rm index.html", true),

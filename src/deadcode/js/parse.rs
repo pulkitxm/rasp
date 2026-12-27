@@ -186,7 +186,7 @@ fn source_type(path: &Path) -> SourceType {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext {
         "gjs" | "gts" => SourceType::ts(),
-        _ => oxc_linter::loader::source_type(path).map_or_else(
+        _ => oxc_linter::loader::source_type_of(path).map_or_else(
             |_| SourceType::tsx(),
             |st| {
                 if st.is_javascript() {

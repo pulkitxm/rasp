@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -221,6 +221,26 @@ pub(crate) fn look<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Output> {
     answered(command, args)
 }
 
+pub(crate) fn look_into_submodules<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Output> {
+    let mut command = git(dir);
+    let mut known = HashSet::new();
+    let mut open = vec![dir.to_path_buf()];
+    while let Some(folder) = open.pop() {
+        if !known.insert(real(&folder)) {
+            continue;
+        }
+        _ = command.args(runs_nothing(&folder)?);
+        let listed = look(&folder, &["ls-files", "-z", "-s"])?.stdout;
+        let links = listed
+            .split(|byte| *byte == 0)
+            .filter(|line| line.starts_with(b"160000 "))
+            .filter_map(|line| line.splitn(2, |byte| *byte == b'\t').nth(1))
+            .map(|path| folder.join(name(path)));
+        open.extend(links.filter(|link| link.join(".git").symlink_metadata().is_ok()));
+    }
+    answered(command, args)
+}
+
 pub(crate) fn output<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Vec<u8>> {
     Ok(answered(git(dir), args)?.stdout)
 }
@@ -315,6 +335,15 @@ pub(crate) fn ignored_or_filtered(top: &Path, file: &Path) -> Result<bool> {
             .skip(2)
             .step_by(3)
             .any(|value| !matches!(value, b"unspecified" | b"unset")))
+}
+
+pub(crate) fn is_in_lfs(file: &Path) -> bool {
+    let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+        return false;
+    };
+    let words = ["check-attr", "-z", "filter", "--"].map(OsStr::new);
+    output(folder, &[&words[..], &[name]].concat())
+        .is_ok_and(|told| told.split(|byte| *byte == 0).nth(2) == Some(b"lfs"))
 }
 
 fn inside<'a>(top: &Path, file: &'a Path) -> &'a Path {

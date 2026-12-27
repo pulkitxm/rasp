@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{Read as _, Write};
@@ -255,15 +256,17 @@ pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
 }
 
 pub(crate) fn overrides(
-    config: &Config,
-    root: &Path,
+    homes: &crate::config::Tree,
+    home: &crate::config::Home,
     targets: &[PathBuf],
     user_args: &[OsString],
     surveys: &crate::survey::Surveys,
 ) -> Result<(Vec<String>, Vec<Unreadable>)> {
+    let (config, root) = (&home.config, home.base.as_path());
     let mut values = settings(config);
+    let nested_configs = !fixed_config(user_args);
     let excluded =
-        crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args), surveys)?;
+        crate::ruff_excludes::excluded(homes, root, config, targets, nested_configs, surveys)?;
     if !excluded.globs.is_empty() {
         let globs = toml::Value::Array(
             excluded
@@ -1356,11 +1359,19 @@ fn check(
     let hooks = ruff::Hooks {
         findings,
         reach,
-        shown: crate::slash::tool_text,
+        shown: shown_by_ruff,
+        escaped: crate::style::painted_or_patch,
     };
     let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();
     status?
+}
+
+fn shown_by_ruff(text: &str) -> Cow<'_, str> {
+    match crate::slash::tool_text(text) {
+        Cow::Borrowed(text) => crate::style::painted_or_patch(text),
+        Cow::Owned(text) => Cow::Owned(crate::style::painted_or_patch(&text).into_owned()),
+    }
 }
 
 fn note_undone() {

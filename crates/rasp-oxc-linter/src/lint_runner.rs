@@ -104,7 +104,7 @@ impl DirectivesStore {
                     Some((fix_kind, &source_text)),
                 );
                 let _ = may_fix(path, &source_text, &mut messages);
-                let source_type = crate::loader::source_type(path)
+                let source_type = crate::loader::source_type_of(path)
                     .ok()
                     .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });
                 let unfixed = messages.clone();

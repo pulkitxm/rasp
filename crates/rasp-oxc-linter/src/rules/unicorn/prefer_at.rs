@@ -127,7 +127,7 @@ impl Rule for PreferAt {
     fn run<'a>(&self, node: &AstNode<'a>, ctx: &LintContext<'a>) {
         match node.kind() {
             AstKind::ComputedMemberExpression(computed) if !is_assignment_target(node, ctx) => {
-                self.handle_computed_member(computed, ctx);
+                self.handle_computed_member(computed, is_made_by_new(node, ctx), ctx);
             }
             AstKind::CallExpression(call) if !is_assignment_target(node, ctx) => {
                 self.check_call_expression(call, ctx);
@@ -141,6 +141,7 @@ impl PreferAt {
     fn handle_computed_member<'a>(
         &self,
         computed: &ComputedMemberExpression<'a>,
+        is_made_by_new: bool,
         ctx: &LintContext<'a>,
     ) {
         // Check if this is accessing [0] on various expression types
@@ -156,7 +157,7 @@ impl PreferAt {
                 ctx.diagnostic_with_fix(
                     prefer_at_diagnostic(computed.span(), "[index]"),
                     |fixer| {
-                        if is_arguments_object(&computed.object) {
+                        if is_made_by_new || is_arguments_object(&computed.object) {
                             return fixer.noop();
                         }
                         create_at_fix(
@@ -174,7 +175,7 @@ impl PreferAt {
             && !is_obviously_non_array_receiver(&computed.object, ctx)
         {
             ctx.diagnostic_with_fix(prefer_at_diagnostic(computed.span(), "[index]"), |fixer| {
-                if is_arguments_object(&computed.object) {
+                if is_made_by_new || is_arguments_object(&computed.object) {
                     return fixer.noop();
                 }
 
@@ -194,7 +195,7 @@ impl PreferAt {
                 ctx.diagnostic_with_fix(
                     prefer_at_diagnostic(computed.span(), "[index]"),
                     |fixer| {
-                        if is_arguments_object(&computed.object) {
+                        if is_made_by_new || is_arguments_object(&computed.object) {
                             return fixer.noop();
                         }
 
@@ -309,20 +310,23 @@ impl PreferAt {
         if let Some((object, negative_value)) = extract_length_minus_pattern(arg)
             && is_same_expression(static_member.object.get_inner_expression(), object, ctx)
         {
-            ctx.diagnostic_with_fix(prefer_at_diagnostic(call_expr.span, "charAt()"), |fixer| {
-                // `string?.charAt(string.length - 1)` must become
-                // `string?.at(-1)`, preserving the optional chaining.
-                create_at_fix(
-                    &fixer,
-                    static_member.object.span(),
-                    call_expr.span,
-                    negative_value,
-                    static_member.optional,
-                )
-            });
+            ctx.diagnostic_with_suggestion(
+                prefer_at_diagnostic(call_expr.span, "charAt()"),
+                |fixer| {
+                    // `string?.charAt(string.length - 1)` must become
+                    // `string?.at(-1)`, preserving the optional chaining.
+                    create_at_fix(
+                        &fixer,
+                        static_member.object.span(),
+                        call_expr.span,
+                        negative_value,
+                        static_member.optional,
+                    )
+                },
+            );
         } else if check_all_index_access {
             if let Some(index) = get_positive_index(arg) {
-                ctx.diagnostic_with_fix(
+                ctx.diagnostic_with_suggestion(
                     prefer_at_diagnostic(call_expr.span, "charAt()"),
                     |fixer| {
                         create_at_fix(
@@ -531,6 +535,26 @@ impl PreferAt {
 
 fn is_arguments_object(expr: &Expression) -> bool {
     expr.get_identifier_reference().is_some_and(|ident| ident.name == "arguments")
+}
+
+fn is_made_by_new(node: &AstNode<'_>, ctx: &LintContext<'_>) -> bool {
+    let mut span = node.span();
+    for parent in ctx.nodes().ancestor_kinds(node.id()) {
+        match parent {
+            AstKind::NewExpression(new) => return new.callee.span().contains_inclusive(span),
+            AstKind::ParenthesizedExpression(_)
+            | AstKind::TSNonNullExpression(_)
+            | AstKind::StaticMemberExpression(_)
+            | AstKind::PrivateFieldExpression(_) => span = parent.span(),
+            AstKind::ComputedMemberExpression(member)
+                if member.object.span().contains_inclusive(span) =>
+            {
+                span = member.span;
+            }
+            _ => return false,
+        }
+    }
+    false
 }
 
 fn is_assignment_target<'a>(node: &AstNode<'a>, ctx: &LintContext<'a>) -> bool {
@@ -1142,6 +1166,9 @@ fn test() {
             "array?.at(5 + 9)",
             Some(serde_json::json!([{ "checkAllIndexAccess": true }])),
         ),
+        ("new a[a.length - 1]()", "new a[a.length - 1]()", None),
+        ("new a[a.length - 1].B()", "new a[a.length - 1].B()", None),
+        ("new B(a[a.length - 1])", "new B(a.at(-1))", None),
         // string.charAt patterns
         ("string.charAt(string.length - 1)", "string.at(-1)", None),
         ("string?.charAt(string.length - 1)", "string?.at(-1)", None),

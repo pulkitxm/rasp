@@ -73,3 +73,12 @@ Main says what the environment, schema, translation, audit and unused code check
 
 - **Labels behind `$$`.** The parse of main that hides them now also runs when this branch folds many tag lines at once, so both ways read the same text.
 - **Data between tags.** Main looks for nested data from each `{% tag %}` to its end, which takes quadratic time when many tags share one end. This branch finds all nested lines of a file once and looks them up. A test compares both on random texts.
+
+## The eleventh merge
+
+Main keeps the meaning of code in every fix and names what it could not read. Six files conflicted.
+
+- **Types of scripts whose names are not UTF-8.** Both branches had added the same helper. The one of main stays.
+- **Stacks of the shared threads.** Main now uses large stacks only when they take a quarter of a memory limit at most. This branch already keeps to that share, so its code stays.
+- **Notebooks in `rasp deadcode`.** Main names a notebook that does not parse. The check of this branch for code that is nested too deep comes before that.
+- **Comments inside a fix.** Main compares each comment with all others. This branch first looks for them in their order, in one pass, which is enough for almost every fix that keeps them.

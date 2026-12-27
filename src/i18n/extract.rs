@@ -385,7 +385,7 @@ mod jsx {
         function: &str,
     ) -> Vec<super::Translator> {
         let allocator = Allocator::default();
-        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        let source_type = oxc_linter::loader::source_type_of(path).unwrap_or_default();
         let parsed = Parser::new(&allocator, source, source_type).parse();
         let mut bindings = Bindings {
             function,
@@ -403,7 +403,7 @@ mod jsx {
         ignore: &[regex::Regex],
     ) -> anyhow::Result<Vec<Candidate>> {
         let allocator = Allocator::default();
-        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        let source_type = oxc_linter::loader::source_type_of(path).unwrap_or_default();
         if let Some(reason) =
             crate::nesting::script_too_deep(source.as_bytes(), source_type.is_jsx())
         {

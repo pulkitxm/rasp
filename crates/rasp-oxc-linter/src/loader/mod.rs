@@ -7,10 +7,6 @@ mod source;
 pub use partial_loader::{LINT_PARTIAL_LOADER_EXTENSIONS, LINTABLE_EXTENSIONS, PartialLoader};
 pub use source::JavaScriptSource;
 
-pub fn source_type(path: &Path) -> Result<SourceType, UnknownExtension> {
-    SourceType::from_path(&*path.to_string_lossy())
-}
-
 // TODO: use oxc_resolver::FileSystem. We can't do so until that crate exposes FileSystemOs
 // externally.
 #[derive(Default, Clone)]
@@ -19,11 +15,20 @@ pub struct Loader;
 impl Loader {
     pub fn can_load<P: AsRef<Path>>(path: P) -> bool {
         let path = path.as_ref();
-        source_type(path).is_ok()
+        source_type_of(path).is_ok()
             || path
                 .extension()
                 .and_then(std::ffi::OsStr::to_str)
                 .is_some_and(|ext| LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext))
+    }
+}
+
+pub fn source_type_of(path: &Path) -> Result<SourceType, UnknownExtension> {
+    match path.file_name() {
+        Some(name) if name.to_str().is_none() => {
+            SourceType::from_path(Path::new(name.to_string_lossy().as_ref()))
+        }
+        _ => SourceType::from_path(path),
     }
 }
 

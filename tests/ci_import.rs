@@ -3188,3 +3188,136 @@ fn an_action_of_the_project_that_a_condition_skips_is_named() {
     assert!(said.contains("cache-keys: runs only if"), "{said}");
     assert!(!said.contains("actions/cache@"), "{said}");
 }
+
+#[test]
+fn a_command_that_publishes_is_found_behind_one_that_rasp_does_not_know() {
+    let ship = "grove check\ngit push\n";
+    let files = [
+        (
+            "tox.ini",
+            "[testenv:make]\ncommands = make out\n[testenv:sh]\ncommands = bash ship.sh\n[testenv:far]\ncommands = bash far.sh\n[testenv:stash]\ncommands = git stash push\n",
+        ),
+        ("Makefile", "out:\n\tgrove check\n\tgit push\n"),
+        ("ship.sh", ship),
+        ("far.sh", "git -C . push origin main\n"),
+        ("bin/jest", "#!/bin/sh\ngrove check\ngit push\n"),
+        (
+            "composer.json",
+            r#"{"scripts": {"post-install-cmd": ["@nope", "grove check", "git push"]}}"#,
+        ),
+    ];
+    takes_over(
+        &files,
+        &[
+            "tox -e stash",
+            "cargo test --exec 'grove check; ls'",
+            "composer install --no-scripts\nls",
+        ],
+        &[
+            "tox -e make",
+            "tox -e sh",
+            "tox -e far",
+            "cargo test --exec 'grove check; git push'",
+            "PATH=$PWD/bin:$PATH jest",
+            "docker run --rm node:20 sh -c 'grove check; npm publish'",
+            "composer install\nls",
+        ],
+    );
+}
+
+#[test]
+fn every_environment_that_a_bare_tox_runs_is_read() {
+    let ship = "commands = twine upload dist/*\n";
+    for (list, name, is_in) in [
+        ("{build,ship}", "ship", false),
+        ("py{312,313}", "py312", false),
+        ("py3{10-13}", "py312", false),
+        ("py{312,313}-{unit,ship}", "py313-ship", false),
+        ("py{312,313}", "ship", true),
+        ("py3{10-13}, lint", "py314", true),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        let file = format!(
+            "[tox]\nenvlist = {list}\n[testenv]\ncommands = pytest\n[testenv:{name}]\n{ship}"
+        );
+        write(root, "tox.ini", &file);
+        let is_fine = !taken_over(root, &["tox"]).is_empty();
+        assert_eq!(is_fine, is_in, "{list} {name}");
+    }
+    let file = format!("[testenv]\ncommands = pytest\n[testenv:ship]\n{ship}");
+    takes_over(
+        &[("tox.ini", &file)],
+        &["TOXENV=py312 tox", "TOXENV=ship tox -e py312"],
+        &["TOXENV=ship tox"],
+    );
+}
+
+#[test]
+fn commands_that_call_themselves_are_judged_quickly() {
+    let again = |line: &str| format!("{line}\n").repeat(12);
+    let itself = format!("[testenv]\ncommands =\n{}", again("  tox -e py"));
+    let chain: Vec<String> = (0..30)
+        .map(|at| {
+            let next = at + 1;
+            format!(
+                "[testenv:e{at}]\ncommands =\n{}",
+                again(&format!("  tox -e e{next}"))
+            )
+        })
+        .collect();
+    let chain = format!("{}[testenv]\ncommands = tox -e e0\n", chain.concat());
+    let grows: Vec<String> = (1..10)
+        .map(|at| format!("x{at} = {}\n", format!("{{[a]x{}}} ", at - 1).repeat(10)))
+        .collect();
+    let grows = format!(
+        "[a]\nx0 = pytest\n{}[testenv]\ncommands = {{[a]x9}}\n",
+        grows.concat()
+    );
+    let wide = format!(
+        "[tox]\nenvlist = {}\n[testenv]\ncommands = pytest\n",
+        "{a,b,c,d,e,f,g,h}".repeat(8)
+    );
+    let aliases: Vec<String> = (0..40)
+        .map(|at| {
+            format!(
+                "x{at} = \"x{0} --a 'cargo x{0}' --b 'cargo x{0}'\"\n",
+                at + 1
+            )
+        })
+        .collect();
+    let aliases = format!("[alias]\n{}", aliases.concat());
+    let script = again("cargo test --run 'bash a.sh'");
+    for (run, name, text) in [
+        ("tox", "tox.ini", &itself),
+        ("tox", "tox.ini", &chain),
+        ("tox", "tox.ini", &grows),
+        ("tox", "tox.ini", &wide),
+        ("cargo x0", ".cargo/config.toml", &aliases),
+        ("bash a.sh", "a.sh", &script),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, name, text);
+        write(
+            root,
+            CI,
+            &job(&format!("      - run: {run}\n      - run: cargo test\n")),
+        );
+        drop(quickly_imported(root, 30));
+        assert!(read(root, "rasp.toml").contains("cargo test"), "{name}");
+    }
+}
+
+#[test]
+fn an_empty_gitlab_file_has_nothing_to_run() {
+    for text in ["", "# later\n"] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".gitlab-ci.yml", text);
+        let out = rasp(root, &["ci", "import"]);
+        let said = self::text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{said}");
+        assert!(said.contains("has nothing rasp can run"), "{said}");
+    }
+}

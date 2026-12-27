@@ -224,16 +224,12 @@ fn strip_data_prefix(s: &str) -> Option<&str> {
 fn dash_to_camel_case(s: &str) -> String {
     let s_lower = s.cow_to_lowercase();
     let mut result = String::with_capacity(s_lower.len());
-    let mut capitalize_next = false;
+    let mut chars = s_lower.chars().peekable();
 
-    for c in s_lower.chars() {
-        if c == '-' {
-            capitalize_next = true;
-        } else if capitalize_next {
-            result.push(c.to_ascii_uppercase());
-            capitalize_next = false;
-        } else {
-            result.push(c);
+    while let Some(c) = chars.next() {
+        match chars.next_if(|next| c == '-' && next.is_ascii_lowercase()) {
+            Some(letter) => result.push(letter.to_ascii_uppercase()),
+            None => result.push(c),
         }
     }
 

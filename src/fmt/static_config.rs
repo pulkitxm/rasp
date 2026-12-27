@@ -240,7 +240,7 @@ impl Modules {
 
     fn module(&mut self, path: &Path, text: &str, want: &Want) -> Result<Option<Value>> {
         let allocator = Allocator::default();
-        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        let source_type = oxc_linter::loader::source_type_of(path).unwrap_or_default();
         if let Some(reason) = crate::nesting::script_too_deep(text.as_bytes(), source_type.is_jsx())
         {
             bail!("{} is {reason}", path.display());
