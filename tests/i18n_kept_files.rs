@@ -161,6 +161,29 @@ fn a_text_that_is_left_by_hand_is_no_clean_file() {
 }
 
 #[test]
+fn the_codes_of_a_text_for_the_terminal_are_shown_and_not_sent() {
+    let page = "const a = <p>Hello \u{1b}[31mred there</p>;\n";
+    let english = "{\"a\\u001b[31m\": \"Hi\"}\n";
+    let dir = project(&[
+        ("messages/en.json", english),
+        ("messages/de.json", "{}\n"),
+        ("src/a.jsx", page),
+        ("src/b.jsx", page),
+        ("reply.json", "{\"de\": {}}"),
+    ]);
+    for args in [
+        &["i18n", "extract"][..],
+        &["i18n", "extract", "--check", "--json"],
+        &["i18n", "translate", "--apply", "reply.json"],
+    ] {
+        let output = rasp(dir.path(), args, "");
+        let printed = said(&output);
+        assert!(printed.contains("31m"), "{args:?} {printed}");
+        assert!(!printed.contains('\u{1b}'), "{args:?} {printed:?}");
+    }
+}
+
+#[test]
 fn a_refused_notebook_on_stdin_comes_back_as_it_was() {
     let notebook = "{\"cells\":[{\"cell_type\":\"code\",\"execution_count\":null,\"id\":\"a\",\"metadata\":{},\"outputs\":[],\"source\":[\"import os\\n\",\"x   = '\\u00e9'\"]}],\"metadata\":{},\"nbformat\":4,\"nbformat_minor\":5}\n";
     let sums = format!("{HEX}  a.ipynb\n");
