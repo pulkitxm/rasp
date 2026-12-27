@@ -539,7 +539,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     if !args.json {
         crate::footer::say(format!(
             "Found {}",
-            crate::style::plural(plan.findings.len(), "hardcoded string")
+            crate::style::plural(plan.findings.len() + plan.by_hand.len(), "hardcoded string")
         ));
     }
     if args.json {
@@ -575,8 +575,13 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    for note in &plan.skipped {
-        writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+    let has_notes = !plan.by_hand.is_empty() || !plan.unread.is_empty();
+    for note in plan.by_hand.iter().chain(&plan.unread) {
+        if args.json {
+            writeln!(rasp_write::stderr(), "! skipped {note}")?;
+        } else {
+            writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+        }
     }
     if args.write && !plan.findings.is_empty() {
         let Some((path, kind, locale)) = catalog else {
@@ -599,7 +604,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         }
     } else if !args.json && !plan.has_left {
         if plan.findings.is_empty() {
-            writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
+            if !has_notes {
+                writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
+            }
         } else {
             writeln!(
                 out,
@@ -610,7 +617,10 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    Ok(if args.check && !args.write && !plan.findings.is_empty() {
+    let has_strings = !plan.findings.is_empty() || !plan.by_hand.is_empty();
+    Ok(if args.check && !plan.unread.is_empty() {
+        ExitCode::from(2)
+    } else if args.check && !args.write && has_strings {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
