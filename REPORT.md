@@ -152,37 +152,37 @@ Earlier states of this branch, with `main` ca7944cbe, 6d9502287, 9266c924f and 4
 Instructions against `main` 264a1e07d, `scripts/bench.py count --limit 3`, both built in the same way:
 
     command                     base            head   change
-    start                    2145469         2147478    +0.1%
-    check cold              38923668        38956140    +0.1%
-    check warm              19381822        19388416    +0.0%
-    fmt cold               364252095       365384098    +0.3%
-    fmt warm                34248727        34728739    +1.4%
-    fmt rust                33526810        33738669    +0.6%
-    lint cold              177086237       178752264    +0.9%
-    lint warm               58519976        58731680    +0.4%
-    spell cold             309336246       309433664    +0.0%
-    spell warm             209040109       209105373    +0.0%
-    grep                    12142080        12144080    +0.0%
-    files                   14456802        14458181    +0.0%
-    loc                     22255481        22402382    +0.7%
-    lint                   154558326       153552065    -0.7%
-    lint one                 4386598         4397855    +0.3%
-    long line              158671052       158662331    -0.0%
-    python lint cold       577524317       578824357    +0.2%
-    python lint warm        20326772        20338007    +0.1%
-    python fmt cold        708684506       709803156    +0.2%
-    python fmt warm         15858364        15877117    +0.1%
-    deadcode js            110602845       109967045    -0.6%
-    deadcode python        112243985       111329703    -0.8%
-    audit web               16002205        16027800    +0.2%
-    i18n check              92452154        91611789    -0.9%
-    schema check            31317907        30345883    -3.1%
-    run warm                45859157        46913246    +2.3%
-    plan                    45756029        46820194    +2.3%
-    ci import               58467862        58583750    +0.2%
-    doctor                  49954986        49901621    -0.1%
-    watch                  365010946       368012363    +0.8%
-    binary bytes           166347928       166809056    +0.3%
+    start                    2145469         2145245    -0.0%
+    check cold              40244892        40284333    +0.1%
+    check warm              20714383        20711617    -0.0%
+    fmt cold               363848482       367792215    +1.1%
+    fmt warm                35045685        35782813    +2.1%
+    fmt rust                33524043        33735863    +0.6%
+    lint cold              178415534       179735384    +0.7%
+    lint warm               58496425        58399624    -0.2%
+    spell cold             309370869       309479636    +0.0%
+    spell warm             209038578       209112471    +0.0%
+    grep                    12141690        12141010    -0.0%
+    files                   14459342        14467871    +0.1%
+    loc                     22263250        22385039    +0.5%
+    lint                   155886345       154773545    -0.7%
+    lint one                 4386249         4397605    +0.3%
+    long line              158700478       158481603    -0.1%
+    python lint cold       578505323       579989988    +0.3%
+    python lint warm        20332940        20336625    +0.0%
+    python fmt cold        710005980       710848115    +0.1%
+    python fmt warm         15889946        15900855    +0.1%
+    deadcode js            110614100       109945814    -0.6%
+    deadcode python        112229983       111292802    -0.8%
+    audit web               15999263        16023851    +0.2%
+    i18n check              92451058        91569463    -1.0%
+    schema check            31326126        30321429    -3.2%
+    run warm                45858489        46910231    +2.3%
+    plan                    45758649        46814559    +2.3%
+    ci import               58461557        58571589    +0.2%
+    doctor                  49973411        49924348    -0.1%
+    watch                  374403523       378560195    +1.1%
+    binary bytes           166347928       167005224    +0.4%
 
 ## Limits that stay
 
