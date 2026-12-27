@@ -2,6 +2,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::process::Command;
 
 use crate::run::{Project, Ran, names, run};
+use crate::samples::{OWN_CHECK, OWN_RULE};
 
 fn project(files: &[(&str, &[u8])]) -> Project {
     let project = Project::new();
@@ -164,6 +165,7 @@ fn a_file_that_checkstyle_leaves_out_is_named() {
     let project = project(&[
         ("Main.java", b"class Main {}\n"),
         ("Other.java", b"class Other {}\n"),
+        ("checkstyle.xml", OWN_CHECK.as_bytes()),
     ]);
     let body = "echo \"<?xml version='1.0'?>\n<checkstyle version='14.5.0'>\n<file name='$PWD/Other.java'>\n</file>\n</checkstyle>\"";
     stand_in(&project, "java", body);
@@ -174,7 +176,11 @@ fn a_file_that_checkstyle_leaves_out_is_named() {
 fn a_report_of_pmd_without_files_is_told() {
     let project = project(&[
         ("Main.java", b"class Main {}\n"),
-        ("rasp.toml", b"[lint.java]\nengine = \"pmd\"\n"),
+        (
+            "rasp.toml",
+            b"[lint.java]\nengine = \"pmd\"\nconfig = \"rules.xml\"\n",
+        ),
+        ("rules.xml", OWN_RULE.as_bytes()),
     ]);
     stand_in(&project, "java", "echo '{\"formatVersion\":0}'");
     assert_refused(&rasp(&project, &["lint"]), "pmd");

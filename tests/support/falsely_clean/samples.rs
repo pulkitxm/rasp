@@ -501,6 +501,17 @@ pub(crate) const SAMPLES: &[Sample] = &[
     ),
 ];
 
+pub(crate) const OWN_CHECK: &str = r#"<module name="Checker">
+  <module name="TreeWalker"><module name="org.example.OwnCheck"/></module>
+</module>
+"#;
+
+pub(crate) const OWN_RULE: &str = r#"<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>own</description>
+  <rule name="OwnRule" language="java" class="org.example.OwnRule" message="own"/>
+</ruleset>
+"#;
+
 pub(crate) const BESIDE: &[(&str, &str)] = &[
     ("go/go.mod", "module example.com/app\n\ngo 1.21\n"),
     (
@@ -511,7 +522,12 @@ pub(crate) const BESIDE: &[(&str, &str)] = &[
         "rust/Cargo.lock",
         "version = 4\n\n[[package]]\nname = \"part\"\nversion = \"0.1.0\"\n",
     ),
-    ("pmd/rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
+    ("checkstyle.xml", OWN_CHECK),
+    (
+        "pmd/rasp.toml",
+        "[lint.java]\nengine = \"pmd\"\nconfig = \"rules.xml\"\n",
+    ),
+    ("pmd/rules.xml", OWN_RULE),
     (".sqruff", "[sqruff]\ndialect = ansi\n"),
     ("pubspec.yaml", "name: part\nenvironment:\n  sdk: ^3.0.0\n"),
     (
