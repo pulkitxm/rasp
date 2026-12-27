@@ -486,8 +486,7 @@ pub(crate) fn audit_dir(
         .hidden(false)
         .filter_entry(super::discover::is_served);
     let (entries, errors) = walk.found();
-    for error in errors {
-        let error = crate::skipped::of_our_walk(error);
+    for error in errors.into_iter().map(crate::skipped::of_our_walk) {
         let place = crate::workspaces::failed_at(&error);
         let place = place.map_or_default(Path::to_path_buf);
         let error = error
@@ -501,7 +500,7 @@ pub(crate) fn audit_dir(
     }
     let mut files: Vec<PathBuf> = entries
         .into_iter()
-        .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
+        .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
         .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|path| is_wanted(path) && path.is_file())
         .collect();

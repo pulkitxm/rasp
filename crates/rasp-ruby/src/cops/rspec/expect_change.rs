@@ -63,7 +63,9 @@ fn check_block<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
     let (matcher, object, name) = (node.method_name(), receiver.source(), body.method_name());
     let replacement = format!("{matcher}({object}, :{name})");
     cx.add(node, format!("Prefer `{replacement}`."), |fix| {
-        fix.replace(node, replacement)
+        if receiver.is(Kind::Const) || !cx.keeps_code() {
+            fix.replace(node, replacement);
+        }
     });
     Some(())
 }

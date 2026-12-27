@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use anyhow::{Result, anyhow, bail};
 use biome_formatter::{
     AttributePosition, BracketSameLine, BracketSpacing, DelimiterSpacing, Expand, IndentStyle,
@@ -96,6 +98,14 @@ fn script(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
     script_as(path, source, options, text)
 }
 
+fn with_newlines(text: &str) -> Cow<'_, str> {
+    if text.split("\r\n").any(|part| part.contains('\r')) {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 pub(super) fn script_as(
     path: &Utf8Path,
     source: JsFileSource,
@@ -105,7 +115,7 @@ pub(super) fn script_as(
     let parser = JsParserOptions {
         parse_class_parameter_decorators: options.parameter_decorators == Some(true),
     };
-    let parsed = biome_js_parser::parse(text, source, parser);
+    let parsed = biome_js_parser::parse(&with_newlines(text), source, parser);
     if parsed.has_errors() {
         bail!("biome could not parse {path}");
     }

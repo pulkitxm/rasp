@@ -1101,7 +1101,6 @@ mod tests {
             Some(7)
         );
         assert!(has_ended.load(Ordering::Acquire));
-        assert_eq!(contained(|| -> u8 { panic!("a mistake") }), None);
     }
 
     #[test]

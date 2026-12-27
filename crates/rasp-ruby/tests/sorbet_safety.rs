@@ -201,6 +201,8 @@ fn assertions_are_not_moved_into_a_comment_that_changes_the_code() {
             format!("a = T.{name}(\n  x{kind} # why\n)\n"),
             format!("foo(<<~A, T.{name}(x{kind}))\n  x\nA\n"),
             format!("a = T.{name}(*x{kind})\n"),
+            format!("y *\n  T.{name}(x || z{kind})\n"),
+            format!("y..\n  T.{name}(x || z{kind})\n"),
         ] {
             project.assert_reported_only(&[(cop, &text)]);
         }
@@ -220,6 +222,34 @@ fn assertions_are_not_moved_into_a_comment_that_changes_the_code() {
             "Foo = T.type_alias { T::Array[a: A] }\n",
         ),
     ]);
+}
+
+#[test]
+fn a_block_of_an_asserted_value_stays_with_its_call() {
+    let project = Project::new("open-block", &format!("{SETTINGS}{COMMENTS}"));
+    let text = "pick x,\n  T.must(list.find do |z|\n    z\n  end)\n";
+    project.assert_reported_only(&[("ForbidTMust", text)]);
+}
+
+#[test]
+fn a_signature_stays_in_its_branch() {
+    let project = Project::new("branch", SETTINGS);
+    let text = "if x\n  sig { void }\nelse\n  def a; end\nend\n";
+    project.assert_reported_only(&[("EmptyLineAfterSig", text)]);
+}
+
+#[test]
+fn a_type_without_an_end_or_with_a_block_in_a_block_is_no_signature() {
+    let project = Project::new("types", SETTINGS);
+    let deep = format!("#: {}-> A\ndef a=(b); end\n", "-> ^".repeat(300_000));
+    let nested = "#: () { () { -> A } -> B } -> C\ndef a=(b); end\n";
+    for text in [&deep, nested] {
+        let outcome = project.check("a.rb", "SetterReturnType", text);
+        assert_eq!(outcome.offenses.len(), 0);
+    }
+    let block = "#: () { () -> B } -> C\ndef a=(b); end\n";
+    let outcome = project.check("a.rb", "SetterReturnType", block);
+    assert_eq!(outcome.offenses.len(), 1);
 }
 
 #[test]
@@ -289,6 +319,8 @@ fn the_locked_version_decides_what_is_checked() {
         ..Options::default()
     };
     let kept = project.check_with(keep_code, "a.rb", old, text);
+    assert_eq!((kept.offenses.len(), kept.output), (1, None));
+    let kept = project.check_with(keep_code, "a.rb", buggy, wrong);
     assert_eq!((kept.offenses.len(), kept.output), (1, None));
     assert_eq!(
         project.check("a.rb", buggy, wrong).output.as_deref(),

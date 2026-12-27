@@ -256,7 +256,7 @@ fn is_global(relative: &str) -> bool {
 }
 
 pub(crate) fn global_files(root: &Path) -> Vec<(String, PathBuf)> {
-    let mut names: BTreeSet<String> = rasp_write::own_folder(root)
+    let mut names: BTreeSet<String> = rasp_write::folder_if_allowed(root)
         .into_iter()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| is_global(name))
