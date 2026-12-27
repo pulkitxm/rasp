@@ -968,3 +968,26 @@ fn an_older_version_behind_a_link_is_compared() {
     assert_eq!(run.found, [AGE_IS_GONE], "{:?} {}", run.failed, run.stderr);
     assert_eq!(run.code, Some(1));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_name_in_a_warning_does_not_reach_the_terminal_raw() {
+    let project = users_and_teams(&against("HEAD"));
+    let root = project.path();
+    let name = "a/v1/x\u{1b}[31m\u{7}\n::error::b.proto";
+    std::fs::write(root.join(name), USERS.replace("User", "Other")).unwrap();
+    commit(root);
+    std::fs::remove_file(root.join(name)).unwrap();
+    let run = compare(root, &["a/v1/user.proto"]);
+    assert!(
+        run.stderr.contains("files that were not chosen"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        !run.stderr.contains(['\u{1b}', '\u{7}']),
+        "{:?}",
+        run.stderr
+    );
+    assert!(!run.stderr.contains("\n::error"), "{:?}", run.stderr);
+}
