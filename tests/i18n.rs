@@ -1719,7 +1719,7 @@ fn a_key_that_leads_out_of_the_folder_is_not_split() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("project");
     let outside = dir.path().canonicalize().unwrap().join("outside");
-    std::fs::create_dir(&outside).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
     let full = format!("{}/new", outside.to_str().unwrap().replace('\\', "/"));
     write(
         &project,
