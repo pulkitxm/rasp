@@ -474,7 +474,7 @@ pub(crate) fn audit_dir(
     mount: &str,
     display_root: &Path,
     config: &StaticConfig,
-) -> Result<(usize, Vec<Diagnostic>)> {
+) -> Result<(usize, Vec<Diagnostic>, Vec<String>)> {
     let skip = excludes(config)?;
     let is_wanted = |path: &Path| {
         path.strip_prefix(site)
@@ -499,13 +499,18 @@ pub(crate) fn audit_dir(
                 .with_context(|| unread(&crate::engine::relative(display_root, &place)));
         }
     }
-    let mut files: Vec<PathBuf> = entries
+    let (mut files, others): (Vec<PathBuf>, Vec<PathBuf>) = entries
         .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
         .map(rasp_grep::ignore::DirEntry::into_path)
-        .filter(|path| is_wanted(path) && path.is_file())
-        .collect();
+        .filter(|path| is_wanted(path))
+        .partition(|path| path.is_file());
     files.sort();
+    let not_files = others
+        .iter()
+        .filter(|path| is_html(path) && !path.is_dir())
+        .map(|path| shown(path, display_root))
+        .collect();
     let found: Vec<Vec<Diagnostic>> = files
         .par_iter()
         .map(|page| {
@@ -515,7 +520,12 @@ pub(crate) fn audit_dir(
         })
         .collect::<Result<_>>()?;
     let pages = files.iter().filter(|file| is_html(file)).count();
-    Ok((pages, found.concat()))
+    Ok((pages, found.concat(), not_files))
+}
+
+fn shown(page: &Path, root: &Path) -> String {
+    let page = page.strip_prefix(root).unwrap_or(page);
+    page.to_string_lossy().replace('\\', "/")
 }
 
 fn unread(place: &str) -> String {
@@ -534,11 +544,7 @@ fn audit_file(
     display_root: &Path,
     config: &StaticConfig,
 ) -> Result<Vec<Diagnostic>> {
-    let display = page
-        .strip_prefix(display_root)
-        .unwrap_or(page)
-        .to_string_lossy()
-        .replace('\\', "/");
+    let display = shown(page, display_root);
     let bytes = std::fs::metadata(page)?.len();
     if is_html(page) {
         let source = markup::decoded(&std::fs::read(page)?);

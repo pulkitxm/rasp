@@ -1,4 +1,8 @@
-use regex::Regex;
+use std::collections::HashMap;
+
+use jsonc_parser::ast;
+use jsonc_parser::common::Ranged as _;
+use saphyr_parser::{Event, Parser};
 
 use super::Syntax;
 
@@ -6,57 +10,98 @@ fn unescape(segment: &str) -> String {
     segment.replace("~1", "/").replace("~0", "~")
 }
 
-fn document_start(text: &str, syntax: Syntax, document: usize) -> usize {
-    if syntax != Syntax::Yaml || document == 0 {
-        return 0;
-    }
-    let mut starts = Vec::new();
-    let mut content_before = false;
-    let mut offset = 0;
-    for line in text.split_inclusive('\n') {
-        let trimmed = line.trim_end();
-        if trimmed == "---" || trimmed.starts_with("--- ") {
-            if starts.is_empty() && content_before {
-                starts.push(0);
+fn joined(pointer: &str, key: &str) -> String {
+    format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1"))
+}
+
+type Places = HashMap<(usize, String), usize>;
+
+fn json_places(
+    value: &ast::Value<'_>,
+    pointer: &str,
+    line: &dyn Fn(usize) -> usize,
+    out: &mut Places,
+) {
+    match value {
+        ast::Value::Object(object) => {
+            for member in &object.properties {
+                let pointer = joined(pointer, member.name.as_str());
+                json_places(&member.value, &pointer, line, out);
+                _ = out.insert((0, pointer), line(member.start()));
             }
-            starts.push(offset + line.len());
-        } else if !trimmed.is_empty() && !trimmed.starts_with('#') {
-            content_before = true;
         }
-        offset += line.len();
+        ast::Value::Array(array) => {
+            for (index, item) in array.elements.iter().enumerate() {
+                let pointer = format!("{pointer}/{index}");
+                json_places(item, &pointer, line, out);
+                _ = out.insert((0, pointer), line(item.start()));
+            }
+        }
+        _ => {}
     }
-    starts.get(document).copied().unwrap_or(0)
 }
 
-fn key_pattern(key: &str, syntax: Syntax) -> Option<Regex> {
-    let escaped = regex::escape(key);
-    let pattern = match syntax {
-        Syntax::Json | Syntax::Json5 => format!(r#"["']?{escaped}["']?\s*:"#),
-        Syntax::Yaml => format!(r#"(?m)^[ \t-]*["']?{escaped}["']?[ \t]*:"#),
-        Syntax::Toml => return None,
-    };
-    Regex::new(&pattern).ok()
+enum Open {
+    Map(String, Option<String>),
+    List(String, usize),
 }
 
-fn pointer_offset(text: &str, pointer: &str, syntax: Syntax, document: usize) -> usize {
-    let mut cursor = document_start(text, syntax, document);
-    let mut found = cursor;
-    for segment in pointer.split('/').skip(1) {
-        if segment.chars().all(|c| c.is_ascii_digit()) && !segment.is_empty() {
-            continue;
+fn yaml_places(text: &str) -> Places {
+    let mut out = Places::new();
+    let mut open: Vec<Open> = Vec::new();
+    let mut next_document = 0;
+    for event in Parser::new_from_str(text) {
+        let Ok((event, span)) = event else {
+            break;
+        };
+        match &event {
+            Event::DocumentStart(_) => {
+                next_document += 1;
+                open.clear();
+                continue;
+            }
+            Event::SequenceEnd | Event::MappingEnd => {
+                drop(open.pop());
+                continue;
+            }
+            Event::Scalar(..)
+            | Event::Alias(_)
+            | Event::SequenceStart(..)
+            | Event::MappingStart(..) => {}
+            _ => continue,
         }
-        let key = unescape(segment);
-        let Some(pattern) = key_pattern(&key, syntax) else {
-            break;
+        let mut is_new = true;
+        let pointer = match open.last_mut() {
+            None => String::new(),
+            Some(Open::List(pointer, index)) => {
+                *index += 1;
+                format!("{pointer}/{}", *index - 1)
+            }
+            Some(Open::Map(pointer, key @ None)) => {
+                let name = match &event {
+                    Event::Scalar(name, ..) => name.to_string(),
+                    _ => String::new(),
+                };
+                let whole = joined(pointer, &name);
+                *key = Some(name);
+                whole
+            }
+            Some(Open::Map(pointer, key)) => {
+                is_new = false;
+                joined(pointer, &key.take().unwrap_or_default())
+            }
         };
-        let Some(hit) = text.get(cursor..).and_then(|rest| pattern.find(rest)) else {
-            break;
-        };
-        cursor += hit.start();
-        found = cursor;
-        cursor += hit.len();
+        if is_new {
+            let place = (next_document - 1, pointer.clone());
+            _ = out.entry(place).or_insert_with(|| span.start.line());
+        }
+        match event {
+            Event::SequenceStart(..) => open.push(Open::List(pointer, 0)),
+            Event::MappingStart(..) => open.push(Open::Map(pointer, None)),
+            _ => {}
+        }
     }
-    found
+    out
 }
 
 #[derive(Clone, Copy)]
@@ -107,19 +152,61 @@ fn toml_offset(text: &str, pointer: &str) -> usize {
     found
 }
 
-pub(crate) fn line(text: &str, pointer: &str, syntax: Syntax, document: usize) -> usize {
-    let found = if syntax == Syntax::Toml {
-        toml_offset(text, pointer)
-    } else {
-        pointer_offset(text, pointer, syntax, document)
-    };
-    text.get(..found)
-        .map_or(1, |before| before.matches('\n').count() + 1)
+pub(crate) struct Lines<'t> {
+    toml: Option<&'t str>,
+    places: Places,
+}
+
+impl<'t> Lines<'t> {
+    pub(crate) fn new(text: &'t str, syntax: Syntax) -> Self {
+        let mut places = Places::new();
+        match syntax {
+            Syntax::Json | Syntax::Json5 => {
+                let ends: Vec<usize> = text.match_indices('\n').map(|(at, _)| at).collect();
+                let line = |at: usize| ends.partition_point(|end| *end < at) + 1;
+                let read = jsonc_parser::parse_to_ast(
+                    text,
+                    &jsonc_parser::CollectOptions::default(),
+                    &jsonc_parser::ParseOptions::default(),
+                );
+                if let Some(value) = read.ok().and_then(|read| read.value) {
+                    json_places(&value, "", &line, &mut places);
+                }
+            }
+            Syntax::Yaml => places = yaml_places(text),
+            Syntax::Toml => {}
+        }
+        Self {
+            toml: (syntax == Syntax::Toml).then_some(text),
+            places,
+        }
+    }
+
+    pub(crate) fn line(&self, pointer: &str, document: usize) -> usize {
+        if let Some(text) = self.toml {
+            let before = text.get(..toml_offset(text, pointer));
+            return before.map_or(1, |before| before.matches('\n').count() + 1);
+        }
+        let mut place = (document, pointer.to_owned());
+        loop {
+            if let Some(line) = self.places.get(&place) {
+                return *line;
+            }
+            let Some(at) = place.1.rfind('/') else {
+                return 1;
+            };
+            place.1.truncate(at);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Syntax, line};
+    use super::{Lines, Syntax};
+
+    fn line(text: &str, pointer: &str, syntax: Syntax, document: usize) -> usize {
+        Lines::new(text, syntax).line(pointer, document)
+    }
 
     #[test]
     fn finds_nested_keys() {

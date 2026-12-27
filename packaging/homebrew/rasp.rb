@@ -1,7 +1,9 @@
 class Rasp < Formula
   desc "Policy checks, formatters and linters in one fast binary"
   homepage "https://rasp.pulkit.page"
+  version "@VERSION@"
   license "MIT"
+  version_scheme 1
 
   livecheck do
     url :stable

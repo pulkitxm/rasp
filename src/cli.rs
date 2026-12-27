@@ -1011,13 +1011,18 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         _ => home.config.check.strict,
     };
     let strict = strict::requested(args.strict, configured);
-    let unchecked = strict::conclude(&outcome.skipped, Gate::of(strict, false), args.quiet)?;
+    let gate = Gate::of(strict, false);
+    let has_findings = outcome.count(Severity::Error) > 0
+        || (args.deny_warnings && outcome.count(Severity::Warn) > 0);
+    let has_failed = has_findings || !outcome.failed.is_empty();
+    let unchecked = strict::conclude_after(&outcome.skipped, gate, args.quiet, has_failed)?;
+    if !args.quiet {
+        strict::name_left_out(outcome.skipped.iter(), &scope.root, &request.paths)?;
+    }
     if unchecked || !outcome.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
-    let failed = outcome.count(Severity::Error) > 0
-        || (args.deny_warnings && outcome.count(Severity::Warn) > 0);
-    Ok(if failed {
+    Ok(if has_findings {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -1164,11 +1169,17 @@ impl Setup {
         skipped.dedup_by(|left, right| left.path == right.path);
     }
 
-    fn refuses(&self, skipped: &[Skipped]) -> Result<bool> {
+    fn refuses(&self, skipped: &[Skipped], has_failed: bool) -> Result<bool> {
         let strict = strict::requested(self.extras.strict, self.home.config.lint.strict);
         let gate = Gate::of(strict, false);
         let quiet = self.extras.rest.iter().any(|arg| is_quiet(arg));
-        strict::conclude(skipped, gate, quiet)
+        if !quiet {
+            let is_untold =
+                |file: &&Skipped| !file.was_named && !file.reason.starts_with("left out by ");
+            let untold = skipped.iter().filter(is_untold);
+            strict::name_left_out(untold, &self.root, &named(&self.extras.rest, &self.cwd))?;
+        }
+        strict::conclude_after(skipped, gate, quiet, has_failed)
     }
 
     fn forgiven(&self, code: u8) -> u8 {
@@ -1587,7 +1598,7 @@ fn refuse_missing(given: &[PathBuf], cwd: &Path, left_to_oxlint: bool) -> Result
     Ok(())
 }
 
-fn refuse_special(paths: &[PathBuf]) -> Result<()> {
+pub(crate) fn refuse_special(paths: &[PathBuf]) -> Result<()> {
     for path in paths {
         if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file() && !meta.is_dir())
             && !engine::is_stream(path)
@@ -2563,7 +2574,8 @@ fn show_lint(
         _ => output::render(&mut out, format, &outcome, &root)?,
     }
     out.flush()?;
-    let code = if setup.refuses(&outcome.skipped)? {
+    let has_failed = code != 0 || !outcome.failed.is_empty();
+    let code = if setup.refuses(&outcome.skipped, has_failed)? {
         2
     } else {
         code
@@ -2666,7 +2678,8 @@ fn lint_to_file(
             Style::stdout(),
         )?;
     }
-    let code = if setup.refuses(&outcome.skipped)? {
+    let has_failed = code != 0 || !outcome.failed.is_empty();
+    let code = if setup.refuses(&outcome.skipped, has_failed)? {
         2
     } else {
         code
@@ -2722,7 +2735,7 @@ fn external_into(
     out: &mut dyn Write,
 ) -> Result<(u8, Option<String>)> {
     let Some(mut external) = run_external(setup, files)? else {
-        let fails = setup.refuses(&crate::skipped::reported(&setup.root))?;
+        let fails = setup.refuses(&crate::skipped::reported(&setup.root), false)?;
         return Ok((if fails { 2 } else { 0 }, None));
     };
     let unread = add_unread(&mut external.outcome.failed, 0)?;
@@ -2737,7 +2750,8 @@ fn external_into(
         && matches!(format, Format::Pretty | Format::Compact | Format::Github))
     .then(|| engine::describe(&outcome.failed));
     let code = external.settle(setup)?;
-    let strict = if setup.refuses(&external.outcome.skipped)? {
+    let has_failed = code != 0 || !outcome.failed.is_empty();
+    let strict = if setup.refuses(&outcome.skipped, has_failed)? {
         2
     } else {
         0
@@ -3069,7 +3083,7 @@ fn show_only_skipped(setup: &Setup, skipped: Vec<Skipped>) -> Result<ExitCode> {
         &outcome,
         &setup.root.to_string_lossy(),
     )?;
-    let fails = setup.refuses(&outcome.skipped)?;
+    let fails = setup.refuses(&outcome.skipped, false)?;
     Ok(ExitCode::from(if fails { 2 } else { 0 }))
 }
 
@@ -3413,13 +3427,17 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             }
             _ => (text.clone(), None),
         };
-        let mut value = |flag: &str| -> Result<String> {
-            if let Some(value) = inline.clone() {
-                return Ok(value);
-            }
-            args.next()
-                .and_then(|value| value.into_string().ok())
+        let mut path = |flag: &str| -> Result<PathBuf> {
+            inline
+                .clone()
+                .map(OsString::from)
+                .or_else(|| args.next())
+                .map(PathBuf::from)
                 .with_context(|| format!("{flag} needs a value"))
+        };
+        let mut value = |flag: &str| -> Result<String> {
+            let value = path(flag)?.into_os_string().into_string();
+            value.map_err(|value| anyhow::anyhow!("{flag} cannot take {}", value.display()))
         };
         match name.as_str() {
             "-l" | "--list-different" => flags.list_different = true,
@@ -3427,11 +3445,11 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             "--strict" => flags.strict = true,
             "-u" | "--ignore-unknown" => flags.ignore_unknown = true,
             "--stdin-filepath" | "--stdin-filename" => {
-                flags.stdin_filepath = Some(PathBuf::from(value(&name)?));
+                flags.stdin_filepath = Some(path(&name)?);
             }
             "--range-start" => flags.range_start = Some(parse_offset(&name, &value(&name)?)?),
             "--range-end" => flags.range_end = Some(parse_offset(&name, &value(&name)?)?),
-            "--ignore-path" => flags.ignore_path.push(PathBuf::from(value(&name)?)),
+            "--ignore-path" => flags.ignore_path.push(path(&name)?),
             "--log-level" => flags.log_level = Some(parse_log_level(&value(&name)?)?),
             "--range" => {
                 let range = value(&name)?;
@@ -4138,7 +4156,7 @@ fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Resul
     let strict = strict::requested(flags.strict, prepared.home.config.fmt.strict);
     let gate = Gate::of(strict, flags.dry());
     let quiet = flags.level() < LogLevel::Error;
-    let unchecked = strict::conclude(&report.skipped, gate, quiet)?;
+    let unchecked = strict::conclude(&report.skipped, gate, quiet || gate == Gate::Open)?;
     let left = |failed: &fmt::Failed| failed.missing.is_none() && !failed.unread;
     let stops = flags.dry()
         && report.failed.iter().filter(|failed| left(failed)).count() > report.broken_configs;
@@ -4288,7 +4306,8 @@ fn format_stdin(
                 fmt::left_unformatted(&path.display().to_string(), reason)
             )?;
         }
-        let fails = strict::conclude(&[Skipped::new(&rel, reason)], gate, quiet)?;
+        let is_told = quiet || gate == Gate::Open;
+        let fails = strict::conclude(&[Skipped::new(&rel, reason)], gate, is_told)?;
         return Ok(if fails { 2 } else { 0 });
     }
     let text = String::from_utf8(bytes)?;
@@ -4416,8 +4435,31 @@ fn list_rules(json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn explained_elsewhere(rule: &str) -> Option<String> {
+    let code = rule.strip_prefix("ruff/").unwrap_or(rule);
+    let is_code = code.ends_with(|c: char| c.is_ascii_digit());
+    if cfg!(feature = "python") && is_code && python::ruff_code(code).is_some() {
+        return Some(format!(
+            "`{rule}` is a rule of ruff; run `rasp lint --explain {code}` to read about it"
+        ));
+    }
+    let name = rule.strip_prefix("oxlint/").unwrap_or(rule);
+    let (id, _) = oxlint::rule(name).filter(|_| cfg!(feature = "js"))?;
+    let (plugin, name) = id.split_once('/').unwrap_or(("eslint", &id));
+    let plugin = match plugin {
+        "next" => "nextjs".to_owned(),
+        plugin => plugin.replace('-', "_"),
+    };
+    Some(format!(
+        "`{rule}` is a rule of oxlint; read about it at https://oxc.rs/docs/guide/usage/linter/rules/{plugin}/{name}"
+    ))
+}
+
 fn explain(rule: &str) -> Result<ExitCode> {
     let Some(meta) = rules::meta(rule) else {
+        if let Some(place) = explained_elsewhere(rule) {
+            bail!("{place}");
+        }
         let ids: Vec<&str> = CATALOG.iter().map(|meta| meta.id).collect();
         bail!("{}", rules::unknown(rule, "", &ids));
     };

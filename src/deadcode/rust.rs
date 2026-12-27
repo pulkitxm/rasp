@@ -269,6 +269,7 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
             continue;
         }
         if path.extension().is_some_and(|e| e == "rs")
+            && !crate::engine::is_special(&entry)
             && let Some(content) = crate::skipped::text(path)
         {
             text.push_str(&content);

@@ -56,7 +56,7 @@ fn private() -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 
     let user = nix::unistd::geteuid().as_raw();
-    let dir = std::env::temp_dir().join(format!("rasp-tool-caches-{user}"));
+    let dir = tempfile::env::temp_dir().join(format!("rasp-tool-caches-{user}"));
     drop(std::fs::DirBuilder::new().mode(0o700).create(&dir));
     let found = std::fs::symlink_metadata(&dir).ok()?;
     let own = found.is_dir() && found.uid() == user && found.mode() & 0o777 == 0o700;
@@ -65,6 +65,6 @@ fn private() -> Option<PathBuf> {
 
 #[cfg(not(unix))]
 fn private() -> Option<PathBuf> {
-    let dir = std::env::temp_dir().join("rasp-tool-caches");
+    let dir = tempfile::env::temp_dir().join("rasp-tool-caches");
     writable(&dir).then_some(dir)
 }

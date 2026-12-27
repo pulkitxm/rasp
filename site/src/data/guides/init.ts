@@ -128,7 +128,7 @@ const guide: CommandGuide = {
         {
           code: "rasp agent integration already configured, nothing changed\nWrote 0 agent settings in 5ms",
         },
-        "`--ci github` prints what it wrote:",
+        "`--ci github` prints what it wrote. The workflow runs on pushes to the branch that `origin` has as its default, or `main` when git does not know one:",
         {
           code: ".gitignore: added .rasp/cache/\n.github/workflows/rasp.yml: runs `rasp run ci` on pull requests and pushes to main\nWrote .github/workflows/rasp.yml in 3ms",
         },

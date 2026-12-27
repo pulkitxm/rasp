@@ -2,8 +2,10 @@ pub(crate) mod document;
 pub(crate) mod fetch;
 mod locate;
 pub(crate) mod resolve;
+mod yaml;
 pub(crate) mod zod;
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -13,7 +15,7 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result, anyhow};
 use clap::{Args, Subcommand};
-use globset::{Glob, GlobMatcher, GlobSet, GlobSetBuilder};
+use globset::{Glob, GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
 use regex::Regex;
 use schemars::JsonSchema;
@@ -21,7 +23,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use self::document::{DocumentJson, DocumentNode};
-use self::fetch::{Fetcher, file_uri, is_remote};
+use self::fetch::{Fetcher, as_ajv_reads, file_uri, is_remote};
 use self::zod::Field;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::Outcome;
@@ -244,7 +246,10 @@ fn catalog_entries(value: &Value) -> Vec<(Vec<GlobMatcher>, Vec<GlobMatcher>, St
                 } else {
                     format!("**/{raw}")
                 };
-                if let Ok(glob) = Glob::new(&normalized) {
+                let glob = GlobBuilder::new(&normalized)
+                    .literal_separator(true)
+                    .build();
+                if let Ok(glob) = glob {
                     target.push(glob.compile_matcher());
                 }
             }
@@ -254,7 +259,7 @@ fn catalog_entries(value: &Value) -> Vec<(Vec<GlobMatcher>, Vec<GlobMatcher>, St
 }
 
 static JSON: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?m)^\s*\{?\s*["']?\$schema["']?\s*:\s*["']([^"']+)["']"#).ok());
+    LazyLock::new(|| Regex::new(r#"["'{,\s]\$schema["']?\s*:\s*["']([^"']+)["']"#).ok());
 static YAML: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?m)^["']?\$schema["']?\s*:\s*["']?([^"'\s#]+)"#).ok());
 static TOML: LazyLock<Option<Regex>> =
@@ -288,7 +293,14 @@ fn discover_reference(text: &str, syntax: Syntax) -> Option<String> {
         Syntax::Toml => &TOML,
     };
     let found = regex.as_ref()?.captures(text)?.get(1)?.as_str().trim();
-    (!found.is_empty()).then(|| found.to_owned())
+    let named = match parse_documents(text, syntax) {
+        Ok(documents) => {
+            let first = documents.first().and_then(|first| first.get("$schema"));
+            first.and_then(Value::as_str)?.trim().to_owned()
+        }
+        Err(_) => found.to_owned(),
+    };
+    (!named.is_empty()).then_some(named)
 }
 
 fn resolve_reference(reference: &str, base_dir: &Path) -> String {
@@ -319,7 +331,7 @@ fn parse_documents(text: &str, syntax: Syntax) -> Result<Vec<Value>> {
         Syntax::Json => serde_json::from_str(text)
             .map(|v| vec![v])
             .or_else(|_| {
-                crate::fmt::depth::json5(text)
+                crate::deep_json::from_str(text)
                     .map(|v| vec![v])
                     .map_err(|e| anyhow!("{e}"))
             })
@@ -328,20 +340,10 @@ fn parse_documents(text: &str, syntax: Syntax) -> Result<Vec<Value>> {
                     .map(|v| vec![v])
                     .map_err(|e| anyhow!("{e}").context(error))
             }),
-        Syntax::Json5 => crate::fmt::depth::json5(text)
+        Syntax::Json5 => crate::deep_json::from_str(text)
             .map(|v| vec![v])
             .map_err(|e| anyhow!("{e}")),
-        Syntax::Yaml => {
-            let mut documents = Vec::new();
-            for document in serde_yaml_ng::Deserializer::from_str(text) {
-                let yaml = serde_yaml_ng::Value::deserialize(document)?;
-                if yaml.is_null() && documents.is_empty() && text.trim().is_empty() {
-                    continue;
-                }
-                documents.push(serde_json::to_value(yaml)?);
-            }
-            Ok(documents)
-        }
+        Syntax::Yaml => yaml::documents(text),
         Syntax::Toml => {
             let table: toml::Value = toml::from_str(text)?;
             Ok(vec![zod::toml_to_json(&table)])
@@ -503,6 +505,61 @@ impl Loader {
     }
 }
 
+static STRICT_REGEX: LazyLock<Option<jsonschema::Validator>> = LazyLock::new(|| {
+    let schema = serde_json::json!({ "format": "regex" });
+    let options = jsonschema::options().should_validate_formats(true);
+    options.build(&schema).ok()
+});
+
+fn with_escaped_braces(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut rest = pattern;
+    let mut is_class = false;
+    while let Some(c) = rest.chars().next() {
+        let mut length = c.len_utf8();
+        match c {
+            '\\' => {
+                length += rest.chars().nth(1).map_or(0, char::len_utf8);
+                let after = rest.get(length..).unwrap_or_default();
+                let set = rest.chars().nth(1);
+                let is_set = matches!(set, Some('w' | 'W' | 'd' | 'D' | 's' | 'S'));
+                if is_class && is_set && after.starts_with('-') {
+                    out.push_str(rest.get(..length).unwrap_or_default());
+                    out.push('\\');
+                    rest = after;
+                    length = 1;
+                }
+            }
+            '[' if !is_class => is_class = true,
+            ']' if is_class => is_class = false,
+            '{' if !is_class => {
+                let end = rest.find('}').unwrap_or_default();
+                let count = rest.get(1..end).unwrap_or_default();
+                let is_count = count.starts_with(|c: char| c.is_ascii_digit())
+                    && count.matches(',').count() < 2
+                    && count.chars().all(|c| c.is_ascii_digit() || c == ',');
+                if is_count {
+                    length = end + 1;
+                } else {
+                    out.push('\\');
+                }
+            }
+            ']' | '}' if !is_class => out.push('\\'),
+            _ => {}
+        }
+        out.push_str(rest.get(..length).unwrap_or_default());
+        rest = rest.get(length..).unwrap_or_default();
+    }
+    out
+}
+
+fn is_script_regex(pattern: &str) -> bool {
+    STRICT_REGEX.as_ref().is_none_or(|strict| {
+        let is_valid = |pattern: String| strict.is_valid(&Value::String(pattern));
+        is_valid(pattern.to_owned()) || is_valid(with_escaped_braces(pattern))
+    })
+}
+
 impl Loader {
     fn validator(&self, source: &Source) -> Compiled {
         if let Ok(cache) = self.compiled.lock()
@@ -528,13 +585,20 @@ impl Loader {
                 } else {
                     file_uri(Path::new(location))
                 };
-                (schema, Some(base))
+                (as_ajv_reads(schema), Some(base))
             }
         };
         let options = || {
-            jsonschema::ValidationOptions::<_, DocumentJson>::default()
+            ["base64", "base64url", "base32", "base32hex", "base16"]
+                .into_iter()
+                .fold(
+                    jsonschema::ValidationOptions::<_, DocumentJson>::default(),
+                    jsonschema::ValidationOptions::without_content_encoding_support,
+                )
+                .without_content_media_type_support("application/json")
                 .with_retriever(self.fetcher.clone())
                 .should_validate_formats(true)
+                .with_format("regex", is_script_regex)
         };
         let strict = base.as_ref().map_or_else(
             || options().build(&schema),
@@ -585,7 +649,7 @@ fn candidates(
             }
         }
         for entry in entries {
-            if entry.file_type().is_none_or(|t| t.is_dir()) {
+            if entry.file_type().is_none_or(|t| t.is_dir()) || crate::engine::is_special(&entry) {
                 continue;
             }
             let path = entry.into_path();
@@ -651,6 +715,7 @@ fn shapes(config: &SchemaConfig) -> Result<Vec<Value>> {
 pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let cwd = crate::canonical::working_folder()?;
+    crate::cli::refuse_special(&args.paths)?;
     let (settings, root) = crate::config::schema_settings(&cwd, args.config.as_deref())?;
     let root = root.canonicalize().unwrap_or(root);
     let (config, problem) = match settings {
@@ -881,9 +946,6 @@ fn check_file(
         return (false, found);
     }
     let documents = match parse_documents(&text, syntax) {
-        Ok(documents) if matches!(syntax, Syntax::Json | Syntax::Json5) => {
-            documents.into_iter().map(without_schema_key).collect()
-        }
         Ok(documents) => documents,
         Err(error) => {
             let message = format!("{error:#}");
@@ -903,14 +965,25 @@ fn check_file(
             return (true, found);
         }
     };
+    let named: Vec<Value> = documents
+        .iter()
+        .filter(|document| document.get("$schema").is_some())
+        .cloned()
+        .map(without_schema_key)
+        .collect();
+    let bare = (named.len() == documents.len()).then_some(named);
+    let lines = LazyCell::new(|| locate::Lines::new(&text, syntax));
     for schema in &assigned {
         let reported = loader.validator(&schema.source).map(|validator| {
-            loader.errors(
-                &schema.source,
-                &validator,
-                &documents,
-                syntax == Syntax::Toml,
-            )
+            let errors = |documents: &[Value]| {
+                let is_toml = syntax == Syntax::Toml;
+                loader.errors(&schema.source, &validator, documents, is_toml)
+            };
+            let reported = errors(&documents);
+            match bare.as_deref().filter(|_| !reported.is_empty()).map(errors) {
+                Some(bare) if bare.len() <= reported.len() => bare,
+                _ => reported,
+            }
         });
         let reported = match reported {
             Ok(reported) => reported,
@@ -926,7 +999,7 @@ fn check_file(
             }
         };
         for (number, pointer, at, message) in reported {
-            let line = locate::line(&text, &at, syntax, number);
+            let line = lines.line(&at, number);
             let at = if pointer.is_empty() {
                 "/".to_owned()
             } else {
@@ -943,7 +1016,7 @@ fn check_file(
     }
     if assigned.iter().any(|schema| schema.source == Source::Rasp) {
         for (at, message) in documents.first().map_or_default(unknown_rule_ids) {
-            let line = locate::line(&text, &at, syntax, 0);
+            let line = lines.line(&at, 0);
             found.push(diagnostic(
                 relative,
                 line,

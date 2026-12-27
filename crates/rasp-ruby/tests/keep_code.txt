@@ -744,3 +744,15 @@ unless a.each { name = 1 }
 else
   c(name)
 end
+@@ Layout/MultilineBlockLayout
+a do # note
+  |b|
+  c(b)
+end
+@@ Layout/MultilineBlockLayout
+a { # note
+  |b| c(b)
+}
+@@ Layout/SpaceAfterNot
+x = ! # note
+  a

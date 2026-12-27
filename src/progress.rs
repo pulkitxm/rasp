@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use indicatif::{ProgressBar, ProgressStyle};
 
-use crate::style::{in_ci, thousands};
+use crate::style::{in_ci, reads_codes, thousands};
 
 const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "✓"];
 
@@ -29,7 +29,7 @@ impl Spinner {
         reason = "indicatif template placeholders, not format args"
     )]
     pub(crate) fn start(message: &str, enabled: bool) -> Self {
-        if !enabled || !std::io::stderr().is_terminal() || in_ci() {
+        if !enabled || !std::io::stderr().is_terminal() || !reads_codes() || in_ci() {
             return Self { bar: None };
         }
         let bar = ProgressBar::new_spinner();

@@ -5,8 +5,11 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
+use rustc_hash::FxHashMap;
 use serde::Serialize;
-use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{
+    Deserialize, Deserializer, EnumAccess, MapAccess, SeqAccess, VariantAccess, Visitor,
+};
 
 use super::plural;
 
@@ -206,7 +209,7 @@ pub(crate) fn line_at(text: &str, offset: usize) -> usize {
         .map_or(1, |prefix| memchr::memchr_iter(b'\n', prefix).count() + 1)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Node {
     Str(String),
     Map(Vec<(String, Self)>),
@@ -270,6 +273,10 @@ impl<'de> Visitor<'de> for NodeVisitor {
         }
         Ok(Node::Map(items))
     }
+    fn visit_enum<A: EnumAccess<'de>>(self, tagged: A) -> Result<Node, A::Error> {
+        let (_, value) = tagged.variant::<String>()?;
+        value.newtype_variant::<Node>()
+    }
 }
 
 #[derive(Debug)]
@@ -291,8 +298,60 @@ pub(crate) fn parse_node(text: &str, json: bool) -> std::result::Result<Node, (u
     if json {
         serde_json::from_str::<Node>(text).map_err(|e| (e.line(), e.to_string()))
     } else {
-        serde_yaml_ng::from_str::<Node>(text)
+        plain_yaml(text)
+            .map(merged)
             .map_err(|e| (e.location().map_or(1, |l| l.line()), e.to_string()))
+    }
+}
+
+pub(crate) fn plain_yaml(text: &str) -> serde_yaml_ng::Result<Node> {
+    serde_yaml_ng::from_str(text)
+}
+
+fn merged(node: Node) -> Node {
+    match node {
+        Node::Map(items) => {
+            let mut own = Vec::with_capacity(items.len());
+            let mut inherited = Vec::new();
+            for (key, value) in items {
+                match (key.as_str(), merged(value)) {
+                    ("<<", Node::Map(items)) => inherited.extend(items),
+                    ("<<", Node::Seq(maps)) => {
+                        inherited.extend(maps.into_iter().flat_map(|map| match map {
+                            Node::Map(items) => items,
+                            _ => Vec::new(),
+                        }));
+                    }
+                    (_, value) => own.push((key, value)),
+                }
+            }
+            for (key, value) in inherited {
+                if !own.iter().any(|(name, _)| *name == key) {
+                    own.push((key, value));
+                }
+            }
+            Node::Map(own)
+        }
+        Node::Seq(items) => Node::Seq(items.into_iter().map(merged).collect()),
+        other => other,
+    }
+}
+
+fn top_level(node: Node, locale: Option<&str>, json: bool) -> Option<Vec<(String, Node)>> {
+    let is_null = |node: &Node| matches!(node, Node::Other(text) if !json && text.is_empty());
+    match (node, locale) {
+        (Node::Map(mut top), Some(hint)) => {
+            if let [(key, value)] = top.as_mut_slice()
+                && is_null(value)
+                && plural::is_locale(key)
+                && plural::same_language(key, hint)
+            {
+                *value = Node::Map(Vec::new());
+            }
+            Some(top)
+        }
+        (Node::Map(top), None) => Some(top),
+        (node, _) => is_null(&node).then(Vec::new),
     }
 }
 
@@ -310,7 +369,7 @@ fn tree(kind: Kind, text: &str, locale: Option<&str>, separator: &str, json: boo
     } else {
         yaml_lines(text, separator)
     };
-    let Node::Map(top) = node else {
+    let Some(top) = top_level(node, locale, json) else {
         doc.error = Some((1, "the top level must be an object of keys".to_owned()));
         return doc;
     };
@@ -320,14 +379,16 @@ fn tree(kind: Kind, text: &str, locale: Option<&str>, separator: &str, json: boo
             .all(|(k, v)| plural::is_locale(k) && matches!(v, Node::Map(_)));
     let wrapped = match (locale, top.as_slice()) {
         (Some(hint), [(key, Node::Map(_))])
-            if key.eq_ignore_ascii_case(hint)
-                || key
-                    .replace('_', "-")
-                    .eq_ignore_ascii_case(&hint.replace('_', "-")) =>
+            if is_same_locale(key, hint)
+                || !json && plural::is_locale(key) && plural::same_language(key, hint) =>
         {
             Some(key.clone())
         }
         _ => None,
+    };
+    let locale = match (&wrapped, locale) {
+        (Some(root), Some(hint)) if !is_same_locale(root, hint) => Some(root.as_str()),
+        _ => locale,
     };
     if kind == Kind::Arb {
         let locale = top
@@ -410,6 +471,11 @@ fn tree(kind: Kind, text: &str, locale: Option<&str>, separator: &str, json: boo
     doc
 }
 
+fn is_same_locale(key: &str, hint: &str) -> bool {
+    key.replace('_', "-")
+        .eq_ignore_ascii_case(&hint.replace('_', "-"))
+}
+
 fn lookup(
     lines: &HashMap<String, Vec<usize>>,
     key: &str,
@@ -441,15 +507,28 @@ fn flatten(
     };
     match node {
         Node::Map(items) => {
-            for (key, value) in items {
+            let last: FxHashMap<&str, usize> = items
+                .iter()
+                .enumerate()
+                .map(|(at, (key, _))| (key.as_str(), at))
+                .collect();
+            for (at, (key, value)) in items.iter().enumerate() {
                 let path = join(key);
                 let line = lookup(lines, &path, seen);
-                if seen.get(&path).copied().unwrap_or(0) > 1 {
-                    catalog.duplicates.push((path, line));
+                let is_repeated = seen.get(&path).copied().unwrap_or(0) > 1;
+                if is_repeated {
+                    catalog.duplicates.push((path.clone(), line));
+                }
+                if last.get(key.as_str()) != Some(&at) {
+                    let mut replaced = Catalog::default();
+                    flatten(value, &path, separator, lines, seen, &mut replaced);
                     continue;
                 }
                 match value {
                     Node::Str(s) | Node::Other(s) => {
+                        let first = lines.get(&path).filter(|_| is_repeated);
+                        let first = first.and_then(|found| found.first());
+                        let line = first.copied().unwrap_or(line);
                         catalog.push(path, Message::Text(s.clone()), line);
                     }
                     Node::Map(_) | Node::Seq(_) => {
@@ -467,6 +546,7 @@ fn flatten(
                     .copied()
                     .unwrap_or(1);
                 match value {
+                    Node::Other(s) if s.is_empty() => {}
                     Node::Str(s) | Node::Other(s) => {
                         catalog.push(path, Message::Text(s.clone()), line);
                     }
@@ -545,11 +625,34 @@ pub(crate) fn json_lines(text: &str, separator: &str) -> HashMap<String, Vec<usi
     out
 }
 
+pub(crate) fn open_quote(value: &str, inside: Option<char>) -> Option<char> {
+    let mut chars = value.chars().peekable();
+    let quote = match inside {
+        Some(quote) => quote,
+        None => chars.next().filter(|c| matches!(c, '"' | '\''))?,
+    };
+    while let Some(c) = chars.next() {
+        let is_escaped =
+            c == '\\' && quote == '"' || c == quote && c == '\'' && chars.peek() == Some(&c);
+        if is_escaped {
+            _ = chars.next();
+        } else if c == quote {
+            return None;
+        }
+    }
+    Some(quote)
+}
+
 pub(crate) fn yaml_lines(text: &str, separator: &str) -> HashMap<String, Vec<usize>> {
     let mut out: HashMap<String, Vec<usize>> = HashMap::new();
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut block_indent: Option<usize> = None;
+    let mut quote = None;
     for (index, raw) in text.lines().enumerate() {
+        if quote.is_some() {
+            quote = open_quote(raw, quote);
+            continue;
+        }
         let trimmed = raw.trim_start();
         let indent = raw.len() - trimmed.len();
         if let Some(block) = block_indent {
@@ -575,6 +678,7 @@ pub(crate) fn yaml_lines(text: &str, separator: &str) -> HashMap<String, Vec<usi
         path.push(&key);
         out.entry(path.join(separator)).or_default().push(index + 1);
         let value = rest.trim();
+        quote = open_quote(value, None);
         if value.is_empty() || value.starts_with('&') {
             stack.push((indent, key));
         } else if value.starts_with('|') || value.starts_with('>') {
@@ -584,7 +688,7 @@ pub(crate) fn yaml_lines(text: &str, separator: &str) -> HashMap<String, Vec<usi
     out
 }
 
-fn yaml_key(line: &str) -> Option<(String, &str)> {
+pub(crate) fn yaml_key(line: &str) -> Option<(String, &str)> {
     if let Some(quote) = line.chars().next().filter(|c| *c == '"' || *c == '\'') {
         let end = line.get(1..)?.find(quote)? + 1;
         let key = line.get(1..end)?.to_owned();
@@ -630,6 +734,7 @@ pub(crate) fn po_escape(text: &str) -> String {
     text.replace('\\', "\\\\")
         .replace('"', "\\\"")
         .replace('\n', "\\n")
+        .replace('\r', "\\r")
         .replace('\t', "\\t")
 }
 
@@ -644,6 +749,7 @@ pub(crate) struct PoBlock {
     pub(crate) line: usize,
     pub(crate) start: usize,
     pub(crate) end: usize,
+    unread: Option<usize>,
 }
 
 impl PoBlock {
@@ -712,6 +818,9 @@ pub(crate) fn po_blocks(text: &str) -> Vec<PoBlock> {
                 .and_then(|s| s.strip_suffix('"'))
                 .map(po_unescape)
         };
+        if !content.is_empty() && !is_po_line(content) {
+            _ = block.unread.get_or_insert(index + 1);
+        }
         if let Some(rest) = content.strip_prefix("msgctxt ") {
             block.context = quoted(rest);
             target = Some((0, 0));
@@ -748,12 +857,31 @@ pub(crate) fn po_blocks(text: &str) -> Vec<PoBlock> {
     blocks
 }
 
+fn is_po_line(line: &str) -> bool {
+    line.split_once('"').is_some_and(|(keyword, text)| {
+        let is_plural = keyword.starts_with("msgstr[");
+        let known = [
+            "",
+            "msgctxt ",
+            "msgid ",
+            "msgid_plural ",
+            "msgstr ",
+            "domain ",
+        ];
+        (is_plural || known.contains(&keyword)) && text.ends_with('"')
+    })
+}
+
 fn po(text: &str) -> Catalog {
     let mut catalog = Catalog::default();
     let mut seen: HashMap<String, usize> = HashMap::new();
     for block in po_blocks(text) {
         if block.obsolete {
             continue;
+        }
+        if let Some(line) = block.unread {
+            let message = "expected a keyword such as msgid and a text in quotes";
+            catalog.errors.push((line, message.to_owned()));
         }
         let Some(id) = block.id.clone() else {
             continue;
@@ -1043,6 +1171,14 @@ fn android(text: &str) -> Catalog {
                 }
             }
             Event::Empty(start) if capture.is_none() => {
+                if start.local_name().as_ref() == "item"
+                    && let Some((_, name, _)) = current.as_ref().filter(|c| c.0 == "string-array")
+                {
+                    let key = format!("{name}.{array_index}");
+                    array_index += 1;
+                    let empty = Message::Text(String::new());
+                    add(&mut catalog, key, empty, line_at(text, before));
+                }
                 if start.local_name().as_ref() == "string"
                     && attr(&start, "translatable").is_none_or(|v| v != "false")
                 {

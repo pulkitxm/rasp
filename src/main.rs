@@ -30,6 +30,7 @@ mod cradle;
 mod crash;
 mod daemon;
 mod deadcode;
+mod deep_json;
 mod diagnostic;
 mod doctor;
 mod engine;
@@ -105,7 +106,10 @@ mod write;
 mod yaml_quotes;
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+use etcetera::BaseStrategy as _;
 
 #[cfg(all(target_env = "musl", target_pointer_width = "64"))]
 #[global_allocator]
@@ -114,6 +118,37 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 #[cfg(not(all(target_env = "musl", target_pointer_width = "64")))]
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+#[cfg(unix)]
+fn holds_new_files(folder: &Path) -> bool {
+    use nix::unistd::{AccessFlags, access};
+    access(&folder.join("."), AccessFlags::W_OK | AccessFlags::X_OK).is_ok()
+}
+
+#[cfg(not(unix))]
+fn holds_new_files(folder: &Path) -> bool {
+    folder.is_dir()
+}
+
+fn leave_unusable_temp_folder() {
+    if holds_new_files(&std::env::temp_dir()) {
+        return;
+    }
+    let shared = ["/tmp", "/var/tmp"].map(PathBuf::from).into_iter();
+    let own = || {
+        let cache = etcetera::choose_base_strategy().ok()?.cache_dir();
+        let folder = cache.join("rasp").join("tmp");
+        std::fs::create_dir_all(&folder).ok()?;
+        Some(folder)
+    };
+    if let Some(folder) = shared
+        .filter(|folder| cfg!(unix) && holds_new_files(folder))
+        .chain(std::iter::once_with(own).flatten())
+        .find(|folder| tempfile::tempfile_in(folder).is_ok())
+    {
+        drop(tempfile::env::override_temp_dir(&folder));
+    }
+}
 
 fn main() -> ExitCode {
     if let Some(code) = child::enter_own_session() {
@@ -161,6 +196,7 @@ fn run() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
+    leave_unusable_temp_folder();
     let ran = cli::run();
     #[cfg(feature = "sql")]
     tools::end_sql_helpers();

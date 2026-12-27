@@ -5,7 +5,7 @@ use anyhow::Result;
 
 use super::findings::{Changes, Failure, Findings};
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::style::{Style, duration, plural, thousands};
+use crate::style::{Style, duration, plural, reads_codes, thousands};
 
 const MOST_CHANGED: usize = 20;
 const MOST_REMAINING: usize = 10;
@@ -42,7 +42,7 @@ impl Screen {
     pub(super) fn new() -> Self {
         Self {
             style: Style::stdout(),
-            clears: std::io::stdout().is_terminal(),
+            clears: std::io::stdout().is_terminal() && reads_codes(),
         }
     }
 

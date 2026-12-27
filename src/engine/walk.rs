@@ -49,6 +49,13 @@ static WALKERS: LazyLock<Option<rayon::ThreadPool>> = LazyLock::new(|| {
         .ok()
 });
 
+pub(crate) fn spread<T: Sync, R: Send>(items: &[T], each: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    WALKERS.as_ref().map_or_else(
+        || items.iter().map(&each).collect(),
+        |walkers| walkers.install(|| items.par_iter().map(&each).collect()),
+    )
+}
+
 #[derive(Debug)]
 struct Layer {
     up: Option<Arc<Self>>,

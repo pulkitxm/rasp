@@ -72,6 +72,8 @@ const OXFMT_FILES: &[&str] = &[
     "oxfmt.config.mts",
 ];
 
+const FIRST_LETTERS: [u8; 4] = *b".bop";
+
 pub(crate) const BIOME_FILES: &[&str] =
     &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
@@ -911,12 +913,24 @@ impl Resolver {
 
 const LISTED_AT_MOST: usize = 100;
 
+fn may_hold_settings(name: &OsString) -> bool {
+    let first = name.as_encoded_bytes().first();
+    first.is_some_and(|first| FIRST_LETTERS.contains(&first.to_ascii_lowercase()))
+}
+
+fn listed(dir: &Path) -> Option<Vec<OsString>> {
+    let mut found = Vec::new();
+    for (count, entry) in std::fs::read_dir(dir).ok()?.enumerate() {
+        if count == LISTED_AT_MOST {
+            return None;
+        }
+        found.extend(Some(entry.ok()?.file_name()).filter(may_hold_settings));
+    }
+    Some(found)
+}
+
 fn present(dir: &Path, names: Vec<&'static str>) -> Vec<&'static str> {
-    let listed: Result<Vec<OsString>, _> = std::fs::read_dir(dir).and_then(|entries| {
-        let entries = entries.take(LISTED_AT_MOST);
-        entries.map(|entry| Ok(entry?.file_name())).collect()
-    });
-    let Some(listed) = listed.ok().filter(|listed| listed.len() < LISTED_AT_MOST) else {
+    let Some(listed) = listed(dir) else {
         return names;
     };
     names
@@ -1120,7 +1134,7 @@ fn root_biome(dir: &Path) -> Option<PathBuf> {
 
 fn own_settings(path: &Path) -> Value {
     let text = crate::engine::read_text(path).ok();
-    text.and_then(|text| json5::from_str(&text).ok())
+    text.and_then(|text| crate::deep_json::from_str(&text).ok())
         .unwrap_or_default()
 }
 
@@ -1242,7 +1256,9 @@ fn read_value(path: &Path) -> Result<Value> {
         "json" if !name.starts_with(".oxfmtrc") => {
             serde_json::from_str(&text).map_err(anyhow::Error::from)
         }
-        "json" | "json5" | "jsonc" => super::depth::json5(&text),
+        "json" | "json5" | "jsonc" => {
+            crate::deep_json::from_str(&text).map_err(anyhow::Error::from)
+        }
         "yaml" | "yml" => serde_yaml_ng::from_str(&text).map_err(anyhow::Error::from),
         "toml" => toml::from_str(&text).map_err(anyhow::Error::from),
         _ => serde_json::from_str(&text)
@@ -1539,7 +1555,7 @@ fn read_biome(path: &Path, read: &mut Read, notes: &mut Vec<String>) -> Result<V
     let text = crate::engine::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let mut value: Value =
-        super::depth::json5(&text).with_context(|| format!("invalid {}", path.display()))?;
+        crate::deep_json::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
     let dir = path.parent().unwrap_or(path);
     let mut merged = Value::Object(Map::new());
     for parent in strings(value.get("extends")) {
@@ -1846,7 +1862,43 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{LISTED_AT_MOST, present};
+    use std::path::Path;
+
+    use super::{BIOME_FILES, FIRST_LETTERS, LISTED_AT_MOST, OXFMT_FILES, PRETTIER_FILES, present};
+
+    fn named(dir: &Path) -> Vec<&'static str> {
+        let names = PRETTIER_FILES.iter().chain(BIOME_FILES).copied();
+        let mut found = present(dir, names.collect());
+        found.retain(|name| dir.join(name).is_file());
+        found
+    }
+
+    #[test]
+    fn every_settings_file_starts_with_one_of_the_first_letters() {
+        for name in [OXFMT_FILES, PRETTIER_FILES, BIOME_FILES]
+            .into_iter()
+            .flatten()
+        {
+            assert!(FIRST_LETTERS.contains(&name.as_bytes()[0]), "{name}");
+        }
+    }
+
+    #[test]
+    fn settings_files_are_found_in_their_order_in_a_small_and_a_large_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        for name in ["biome.json", ".prettierrc.toml", "package.json", "other.js"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        std::fs::create_dir_all(dir.join(".prettierrc")).unwrap();
+        let expected = ["package.json", ".prettierrc.toml", "biome.json"];
+        assert_eq!(named(dir), expected);
+        for number in 0..=LISTED_AT_MOST {
+            std::fs::write(dir.join(format!("{number}.txt")), "").unwrap();
+        }
+        assert_eq!(named(dir), expected);
+        assert_eq!(named(&dir.join("missing")), <[&str; 0]>::default());
+    }
 
     #[test]
     fn a_folder_is_asked_only_for_the_names_it_holds() {

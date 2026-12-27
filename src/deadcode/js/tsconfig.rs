@@ -20,7 +20,7 @@ fn read(path: &Path) -> Option<Json> {
 }
 
 pub(super) fn parsed(path: &Path, text: &str) -> Option<Json> {
-    let value = crate::fmt::depth::json5(text);
+    let value = crate::deep_json::from_str(text);
     if value.is_err() && holds_only_comments(text) {
         return None;
     }
@@ -78,7 +78,8 @@ pub(super) fn chain(path: &Path) -> Vec<Json> {
     while let Some(path) = paths.get(at).cloned() {
         at += 1;
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let Ok(value) = json5::from_str::<Json>(text.trim_start_matches('\u{feff}')) else {
+        let Ok(value) = crate::deep_json::from_str::<Json>(text.trim_start_matches('\u{feff}'))
+        else {
             continue;
         };
         let dir = path.parent().unwrap_or(&path);

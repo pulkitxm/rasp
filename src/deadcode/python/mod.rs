@@ -15,6 +15,7 @@ use ruff_python_ast::{
     PatternKeyword, Stmt, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextSize};
+use rustc_hash::FxHashSet;
 
 use super::PythonOptions;
 use super::report::Finding;
@@ -164,7 +165,7 @@ struct Item {
 #[derive(Debug, Default)]
 struct FileResult {
     items: Vec<Item>,
-    used: BTreeSet<String>,
+    used: FxHashSet<String>,
     imports: BTreeSet<String>,
 }
 
@@ -210,7 +211,7 @@ fn noqa_lines(source: &str) -> HashMap<String, BTreeSet<usize>> {
         Regex::new(r"(?i)# noqa(?::\s?(?P<codes>([A-Z]+[0-9]+(?:[,\s]+)?)+))?").ok()
     });
     let mut map: HashMap<String, BTreeSet<usize>> = HashMap::new();
-    let Some(regex) = &*NOQA else {
+    let Some(regex) = NOQA.as_ref().filter(|noqa| noqa.is_match(source)) else {
         return map;
     };
     for (index, line) in source.lines().enumerate() {
@@ -982,11 +983,13 @@ fn universal_newlines(text: &str) -> String {
 }
 
 fn is_test_file(path: &Path) -> bool {
-    let text = separators(&path.to_string_lossy());
-    ["*/test/*", "*/tests/*", "*/test*.py", "*[-_]test.py"]
-        .iter()
-        .filter_map(|p| fnmatch(p, false))
-        .any(|r| r.is_match(&text))
+    static TESTS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+        ["*/test/*", "*/tests/*", "*/test*.py", "*[-_]test.py"]
+            .iter()
+            .filter_map(|p| fnmatch(p, false))
+            .collect()
+    });
+    matches_any(&separators(&path.to_string_lossy()), &TESTS)
 }
 
 #[derive(Debug)]
@@ -1095,6 +1098,7 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
             let mut found: Vec<PathBuf> = entries
                 .into_iter()
                 .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
+                .filter(|e| !crate::engine::is_special(e))
                 .map(rasp_grep::ignore::DirEntry::into_path)
                 .filter(|p| p.extension().is_some_and(|e| e == "py"))
                 .collect();
@@ -1251,7 +1255,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         .collect();
     let mut names: Vec<String> = files.iter().map(|p| display(p, cwd)).collect();
     let mut items: Vec<Item> = Vec::new();
-    let mut used: BTreeSet<String> = BTreeSet::new();
+    let mut used: FxHashSet<String> = FxHashSet::default();
     let mut imports: BTreeSet<String> = BTreeSet::new();
     for result in results {
         items.extend(result.items);
@@ -1280,28 +1284,26 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
             used.extend(result.used);
         }
     }
+    items.retain(|item| item.typ == "unreachable_code" || !used.contains(&item.name));
     let mut unused: Vec<Item> = Vec::new();
     for typ in TYPES {
-        let mut seen = BTreeSet::new();
+        let mut seen = FxHashSet::default();
         let mut group: Vec<Item> = items
             .iter()
-            .filter(|i| i.typ == *typ && (*typ == "unreachable_code" || !used.contains(&i.name)))
+            .filter(|i| i.typ == *typ)
             .filter(|i| {
-                *typ == "unreachable_code" || seen.insert((i.file, i.first, i.name.clone()))
+                *typ == "unreachable_code" || seen.insert((i.file, i.first, i.name.as_str()))
             })
             .cloned()
             .collect();
         if *typ != "unreachable_code" {
-            group.sort_by_key(|i| i.name.to_lowercase());
+            group.sort_by_cached_key(|i| i.name.to_lowercase());
         }
         unused.extend(group);
     }
     unused.retain(|i| i.confidence >= min_confidence);
-    unused.sort_by(|a, b| {
-        let fa = names.get(a.file).map(|s| s.to_lowercase());
-        let fb = names.get(b.file).map(|s| s.to_lowercase());
-        (fa, a.first).cmp(&(fb, b.first))
-    });
+    let lower: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
+    unused.sort_by_key(|item| (lower.get(item.file), item.first));
     let mut findings: Vec<Finding> = unused
         .into_iter()
         .map(|item| Finding {
@@ -1389,6 +1391,59 @@ mod tests {
         assert!(file(["shop", "src", "test_prices.py"]));
         assert!(file(["shop", "src", "prices_test.py"]));
         assert!(!file(["shop", "src", "prices.py"]));
+    }
+
+    #[test]
+    fn tests_are_known_by_their_path() {
+        for path in [
+            "/a/tests/b.py",
+            "/a/TEST/b.py",
+            "/a/test_b.py",
+            "/a/b_test.py",
+        ] {
+            assert!(is_test_file(Path::new(path)), "{path}");
+        }
+        for path in ["/a/b.py", "/a/contest/b.py", "/a/b_tested.py"] {
+            assert!(!is_test_file(Path::new(path)), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_name_used_in_one_file_is_used_in_all_and_each_item_is_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in [
+            (
+                "a.py",
+                "def Beta(): pass\ndef alpha(): pass\nif 1:\n  x = 1\n  x = 2\n",
+            ),
+            (
+                "B.py",
+                "from a import alpha\nalpha()\ndef gone(): pass  # noqa: V103\n",
+            ),
+        ] {
+            std::fs::write(dir.path().join(name), text).unwrap();
+        }
+        let options = PythonOptions {
+            paths: vec![dir.path().to_path_buf()],
+            ..PythonOptions::default()
+        };
+        let told: Vec<(String, usize, String)> = analyze(dir.path(), dir.path(), &options)
+            .into_iter()
+            .map(|found| (found.file, found.line, found.name))
+            .collect();
+        let told: Vec<(&str, usize, &str)> = told
+            .iter()
+            .map(|(file, line, name)| (file.as_str(), *line, name.as_str()))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("a.py", 1, "Beta"),
+                ("a.py", 3, "if"),
+                ("a.py", 4, "x"),
+                ("a.py", 5, "x")
+            ]
+        );
     }
 
     #[test]

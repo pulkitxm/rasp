@@ -327,8 +327,6 @@ fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
     crate::nesting::script_too_deep(script, jsx).map(|reason| format!("{reason}, too deep to lint"))
 }
 
-const MOST_NESTED: usize = 20_000;
-
 fn guard() {
     skip_files_with(crate::skipped::too_large);
     if details::wanted() {
@@ -336,11 +334,10 @@ fn guard() {
     }
     oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
     oxc_linter::leave_files_with(|path, text| {
-        let jsx = path
-            .extension()
-            .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
-        depth::is_script_deeper_than(MOST_NESTED, text, jsx)
-            .then(|| format!("nested more than {MOST_NESTED} levels deep, too deep to lint"))
+        depth::is_script_too_deep(path, text).then(|| {
+            let most = depth::MOST_NESTED;
+            format!("nested more than {most} levels deep, too deep to lint")
+        })
     });
     oxc_linter::refuse_scripts_with(too_deep);
 }
@@ -427,6 +424,22 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
         other => plugin(other),
     };
     Some((canonical, plugin))
+}
+
+pub(crate) fn takes(canonical: &str, options: &[serde_json::Value]) -> Result<(), String> {
+    let found = oxc_linter::rules::RULES.iter().find(|rule| {
+        let full = format!("{}/{}", rule.plugin_name(), rule.name());
+        oxc_linter::normalize_rule_name(&full) == canonical
+    });
+    let Some(rule) = found.filter(|_| !options.is_empty()) else {
+        return Ok(());
+    };
+    if !rule.has_config() {
+        return Err("oxlint's rule takes no options".to_owned());
+    }
+    rule.from_configuration(serde_json::Value::Array(options.to_vec()))
+        .map(drop)
+        .map_err(|error| format!("oxlint cannot read them, {error}"))
 }
 
 pub(crate) fn validate(config: &serde_json::Value) -> Result<()> {

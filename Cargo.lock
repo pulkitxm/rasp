@@ -4875,6 +4875,7 @@ dependencies = [
  "rustix",
  "rustls",
  "rustls-native-certs",
+ "saphyr-parser",
  "schemars",
  "scraper",
  "seize",

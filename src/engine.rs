@@ -846,7 +846,7 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
 pub(crate) use entered::{entered, note_entered};
 pub(crate) use path_order::{is_plain, sort as sort_by_path};
 pub(crate) use tracked::index_asked_for;
-pub(crate) use walk::{RASPIGNORE, VIRTUALENV, is_virtualenv};
+pub(crate) use walk::{RASPIGNORE, VIRTUALENV, is_virtualenv, spread};
 
 pub(crate) fn asks_git(folder: &Path) -> bool {
     folder
@@ -1213,6 +1213,12 @@ impl<'a> Scope<'a> {
     }
 }
 
+pub(crate) fn is_special(entry: &rasp_grep::ignore::DirEntry) -> bool {
+    let is_special = |kind: std::fs::FileType| !kind.is_dir() && !is_regular_file(kind);
+    entry.file_type().is_some_and(is_special)
+        && std::fs::metadata(entry.path()).is_ok_and(|about| is_special(about.file_type()))
+}
+
 #[expect(
     clippy::filetype_is_file,
     reason = "only regular files are read so FIFOs and sockets never block the walk"
@@ -1281,13 +1287,24 @@ pub(crate) fn is_stream(path: &Path) -> bool {
         || path.starts_with("/proc/self/fd")
 }
 
+pub(crate) fn below_shown<'a>(root: &Path, path: &'a Path) -> Option<Cow<'a, str>> {
+    let Cow::Owned(shown) = root.to_string_lossy() else {
+        return None;
+    };
+    Some(path.strip_prefix(shown).ok()?.to_string_lossy())
+}
+
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
     if std::path::MAIN_SEPARATOR == '/'
         && let Some(rel) = plain_below(root, path)
     {
         return rel.to_owned();
     }
-    let rel = below(root, path).unwrap_or_else(|| dunce::simplified(path));
+    let Some(rel) = below(root, path) else {
+        return below_shown(root, path)
+            .unwrap_or_else(|| dunce::simplified(path).to_string_lossy())
+            .replace(std::path::MAIN_SEPARATOR, "/");
+    };
     let text = rel.to_string_lossy();
     if std::path::MAIN_SEPARATOR == '/' {
         text.into_owned()
@@ -2601,7 +2618,7 @@ impl FilePlan<'_> {
 }
 
 fn not_text(rel: &str) -> &'static str {
-    if crate::fmt::Kind::detect(rel).is_some() {
+    if crate::fmt::Kind::detect(rel).is_some() || Lang::detect(rel) != Lang::Text {
         "contains a NUL byte"
     } else {
         "binary"

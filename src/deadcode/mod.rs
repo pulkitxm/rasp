@@ -19,7 +19,7 @@ use anyhow::{Context as _, Result, bail};
 use clap::{Args, ValueEnum};
 
 #[cfg(feature = "js")]
-pub(crate) use self::js::is_too_deep;
+pub(crate) use self::js::{chain_too_long, is_too_deep, with_room};
 use self::report::{Report, Reporter};
 pub(crate) use self::units::{Unit, units};
 use crate::style::plural;
@@ -607,6 +607,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 .with_context(|| format!("no such path {}", p.display()))
         })
         .collect::<Result<_>>()?;
+    crate::cli::refuse_special(&paths)?;
     let base = paths
         .iter()
         .find(|p| p.is_dir())

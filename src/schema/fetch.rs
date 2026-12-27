@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -234,15 +235,14 @@ pub(crate) fn parse_text(text: &str, hint: &str) -> Result<Value> {
         .extension()
         .map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
     if extension == "yaml" || extension == "yml" {
-        let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(text)?;
-        return Ok(serde_json::to_value(yaml)?);
+        return super::yaml::document(text);
     }
     if extension == "toml" {
         let table: toml::Value = toml::from_str(text)?;
         return Ok(super::zod::toml_to_json(&table));
     }
     serde_json::from_str(text)
-        .or_else(|_| crate::fmt::depth::json5(text).map_err(|e| anyhow!("{e}")))
+        .or_else(|_| crate::deep_json::from_str(text).map_err(|e| anyhow!("{e}")))
 }
 
 impl Fetcher {
@@ -313,8 +313,94 @@ impl jsonschema::Retrieve for Fetcher {
         let location = uri.as_str();
         let location = location.split('#').next().unwrap_or(location);
         self.value(location)
+            .map(as_ajv_reads)
             .map_err(|error| format!("{error:#}").into())
     }
+}
+
+const NAMED: &[&str] = &[
+    "$defs",
+    "definitions",
+    "dependencies",
+    "dependentSchemas",
+    "patternProperties",
+    "properties",
+];
+const DATA: &[&str] = &["const", "default", "enum", "example", "examples"];
+const NOTES: &[&str] = &[
+    "$comment",
+    "$id",
+    "$ref",
+    "$schema",
+    "deprecated",
+    "description",
+    "id",
+    "title",
+];
+
+fn encoded(reference: &str) -> String {
+    let mut out = String::with_capacity(reference.len());
+    let mut is_fragment = false;
+    for c in reference.chars() {
+        let is_refused = matches!(c, '<' | '>' | '"' | '{' | '}' | '|' | '\\' | '^' | '`')
+            || is_fragment && matches!(c, '[' | ']');
+        if c.is_ascii_graphic() && !is_refused {
+            out.push(c);
+        } else {
+            let mut bytes = [0; 4];
+            for byte in c.encode_utf8(&mut bytes).bytes() {
+                _ = write!(out, "%{byte:02X}");
+            }
+        }
+        is_fragment |= c == '#';
+    }
+    out
+}
+
+fn adapt(node: &mut Value, is_named: bool) {
+    match node {
+        Value::Array(items) => items.iter_mut().for_each(|item| adapt(item, false)),
+        Value::Object(members) => {
+            for (key, member) in members.iter_mut() {
+                let key = key.as_str();
+                if is_named || !DATA.contains(&key) {
+                    adapt(member, !is_named && NAMED.contains(&key));
+                }
+            }
+            if is_named {
+                return;
+            }
+            let Some(Value::String(reference)) = members.get_mut("$ref") else {
+                return;
+            };
+            *reference = encoded(reference);
+            let is_alone = members.keys().all(|key| {
+                let key = key.as_str();
+                NOTES.contains(&key)
+                    || DATA.contains(&key) && !matches!(key, "const" | "enum")
+                    || matches!(key, "$defs" | "definitions")
+            });
+            if is_alone {
+                return;
+            }
+            let all = members.get("allOf").cloned();
+            let mut all = match all {
+                None => Vec::new(),
+                Some(Value::Array(all)) => all,
+                Some(_) => return,
+            };
+            if let Some(reference) = members.shift_remove("$ref") {
+                all.push(serde_json::json!({ "$ref": reference }));
+                drop(members.insert("allOf".to_owned(), Value::Array(all)));
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn as_ajv_reads(mut schema: Value) -> Value {
+    adapt(&mut schema, false);
+    schema
 }
 
 pub(crate) fn file_uri(path: &Path) -> String {

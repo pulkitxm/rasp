@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -13,6 +14,8 @@ mod running;
 mod signals;
 #[path = "support/time_limit.rs"]
 mod time_limit;
+
+const OLDER_THAN_THE_CLOCK_LAG: Duration = Duration::from_millis(50);
 
 const FAKE: &str = r#"#!/bin/sh
 . "$0.env"
@@ -95,7 +98,7 @@ struct Site {
 }
 
 fn let_files_grow_older_than_the_next_run() {
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    std::thread::sleep(Duration::from_millis(50));
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -109,7 +112,7 @@ fn settles(ready: &dyn Fn() -> bool) -> bool {
         if times == 3 {
             return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
     }
     false
 }
@@ -133,6 +136,7 @@ impl Site {
         for page in pages {
             site.page(page, "");
         }
+        std::thread::sleep(OLDER_THAN_THE_CLOCK_LAG);
         site
     }
 
@@ -167,6 +171,7 @@ impl Site {
 
     fn run_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
         self.tell(env);
+        std::thread::sleep(OLDER_THAN_THE_CLOCK_LAG);
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         for name in [
             "GITHUB_ACTIONS",
@@ -1136,6 +1141,18 @@ fn a_crash_handler_that_writes_after_chrome_leaves_no_folder() {
 }
 
 #[test]
+fn a_temporary_folder_that_is_missing_does_not_stop_the_audit() {
+    let site = Site::new(ONE, &["/about/"]);
+    let missing = site.root().join("missing").display().to_string();
+    let output = site.run_with(
+        &["audit", "web", "--chrome", "fake-chrome", "--no-static"],
+        &[("TMPDIR", &missing)],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(!Path::new(&missing).exists(), "{}", text(&output.stderr));
+}
+
+#[test]
 fn a_program_that_keeps_naming_the_folder_does_not_hold_rasp_back() {
     let site = Site::new(ONE, &["/stays/"]);
     let started = std::time::Instant::now();
@@ -1310,10 +1327,10 @@ fn stuck_workers_do_not_outlive_a_run_that_is_interrupted() {
         if started().lines().count() >= 8 {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(25));
     }
     assert!(started().lines().count() >= 8, "every worker is busy");
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    std::thread::sleep(Duration::from_millis(1500));
     let sent = std::time::Instant::now();
     drop(
         Command::new("kill")
@@ -1326,5 +1343,5 @@ fn stuck_workers_do_not_outlive_a_run_that_is_interrupted() {
     let left = Command::new("pgrep").args(["-f", folder]).output().unwrap();
     assert_eq!(text(&left.stdout), "", "after {took:?}");
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
-    assert!(took < std::time::Duration::from_secs(15), "{took:?}");
+    assert!(took < Duration::from_secs(15), "{took:?}");
 }

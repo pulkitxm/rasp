@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -1693,8 +1694,8 @@ impl Tidy<'_> {
         folders: &Folders,
         learned: &Learned,
     ) -> Run {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = printed(self.root, &output.stdout);
+        let stderr = printed(self.root, &output.stderr);
         let mut found: Vec<Found> = stdout
             .lines()
             .filter_map(|line| finding(self.root, folders, line))
@@ -1739,6 +1740,8 @@ impl Tidy<'_> {
                 .or_else(|| (!only_warned()).then(|| super::reason(output)))
         } else if failed && placed.is_none() {
             unplaced().or_else(crashed)
+        } else if !failed && !is_a_report(&stdout) {
+            Some("clang-tidy printed something that is no report".to_owned())
         } else {
             None
         };
@@ -1795,6 +1798,13 @@ impl Tidy<'_> {
 const UNREAD: &str = "could not be read: ";
 
 const TOO_MANY_ERRORS: &str = "too many errors emitted";
+
+fn is_a_report(stdout: &str) -> bool {
+    let is_finding = |line: &str| {
+        line.ends_with(']') && (line.contains("warning: ") || line.contains("error: "))
+    };
+    stdout.trim().is_empty() || stdout.lines().any(is_finding)
+}
 
 fn lacks_removed_arg(stderr: &str) -> bool {
     stderr
@@ -1956,6 +1966,22 @@ fn header(line: &str) -> Option<String> {
         .trim_start_matches('.')
         .strip_prefix(' ')?;
     Some(unescaped(escaped))
+}
+
+fn printed<'a>(root: &Path, text: &'a [u8]) -> Cow<'a, str> {
+    let root = root.as_os_str().as_encoded_bytes();
+    if !root.contains(&b'\n') {
+        return String::from_utf8_lossy(text);
+    }
+    let folder = [root, b"/"].concat();
+    let mut plain = Vec::with_capacity(text.len());
+    let mut from = 0;
+    for at in memchr::memmem::find_iter(text, &folder) {
+        plain.extend_from_slice(text.get(from..at).unwrap_or_default());
+        from = at + folder.len();
+    }
+    plain.extend_from_slice(text.get(from..).unwrap_or_default());
+    Cow::Owned(String::from_utf8_lossy(&plain).into_owned())
 }
 
 fn finding(root: &Path, folders: &Folders, line: &str) -> Option<Found> {

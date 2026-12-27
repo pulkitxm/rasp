@@ -5,11 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::LazyLock;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
 use clap::{Args, Subcommand};
 use globset::Glob;
+use regex::Regex;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -355,14 +357,55 @@ fn check_values(
     }
 }
 
-fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
-    let mut values = BTreeMap::new();
-    for file in parsed {
-        for entry in &file.entries {
-            drop(values.insert(entry.key.clone(), (entry.value.clone(), entry.line)));
-        }
+static REFERENCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"\\?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^{}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))")
+        .ok()
+});
+
+fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>) -> String {
+    let mut value = entry.value.clone();
+    if entry.is_literal || !value.contains('$') {
+        return value;
     }
-    values
+    let Some(reference) = REFERENCE.as_ref() else {
+        return value;
+    };
+    for _ in 0..8 {
+        let next = reference.replace_all(&value, |found: &regex::Captures<'_>| {
+            let whole = found.get(0).map_or("", |whole| whole.as_str());
+            let name = found.get(1).or_else(|| found.get(3));
+            let name = name.map_or("", |name| name.as_str());
+            if whole.starts_with('\\') || name == entry.key {
+                return whole.to_owned();
+            }
+            let set = entries.get(name).map(|entry| entry.value.clone());
+            let set = set.filter(|value| !value.is_empty() || found.get(2).is_none());
+            set.or_else(|| std::env::var(name).ok())
+                .or_else(|| found.get(2).map(|text| text.as_str().to_owned()))
+                .unwrap_or_else(|| whole.to_owned())
+        });
+        if next == value {
+            break;
+        }
+        value = next.into_owned();
+    }
+    value
+}
+
+fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
+    let every = || parsed.iter().flat_map(|file| &file.entries);
+    if !every().any(|entry| !entry.is_literal && entry.value.contains('$')) {
+        let plain = |entry: &Entry| (entry.key.clone(), (entry.value.clone(), entry.line));
+        return every().map(plain).collect();
+    }
+    let mut entries = BTreeMap::new();
+    for file in parsed {
+        entries.extend(file.keys());
+    }
+    entries
+        .iter()
+        .map(|(key, entry)| ((*key).to_owned(), (expanded(entry, &entries), entry.line)))
+        .collect()
 }
 
 #[expect(
