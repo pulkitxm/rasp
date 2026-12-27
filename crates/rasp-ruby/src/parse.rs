@@ -94,7 +94,7 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
     let mut error = convert.error.take();
     let is_too_deep = convert.is_too_deep;
     if version >= 33 && is_accepted && error.is_none() {
-        error = convert.invalid_retry();
+        error = convert.invalid_retry().or_else(|| convert.invalid_child());
     }
     let comments = result
         .comments
@@ -361,6 +361,25 @@ impl<'s> Convert<'s> {
             retry.expr?,
             "Invalid retry without rescue",
         ))
+    }
+
+    fn invalid_child(&self) -> Option<SyntaxError> {
+        self.nodes.iter().find_map(|node| {
+            let is_first = node.index == 0 && node.parent != NO_PARENT;
+            let parent = self.nodes.get(node.parent as usize).filter(|_| is_first)?;
+            let (begin, end) = node.expr?;
+            match (node.kind, parent.kind) {
+                (K::BlockPass, K::Return | K::Break | K::Next) => Some(SyntaxError::new(
+                    (begin, begin + 1),
+                    "unexpected '&', expecting end-of-input",
+                )),
+                (K::Hash, K::Defs) => Some(SyntaxError::new(
+                    (begin, end),
+                    "cannot define a singleton method for a literal",
+                )),
+                _ => None,
+            }
+        })
     }
 
     fn retry_is_valid(&self, id: usize) -> bool {

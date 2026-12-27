@@ -326,6 +326,7 @@ impl Configs {
                     let options = ConfigOptions {
                         beside_files: base.beside_files,
                         ignore_parent_exclusion: base.ignores_parents,
+                        files_from: Some(absolute(&self.root)),
                         ..ConfigOptions::default()
                     };
                     let environment = Environment::from_process();
@@ -402,6 +403,7 @@ impl Configs {
             let file = store.config_path(path).unwrap_or_default();
             let reason = error.to_string();
             let reason = reason.strip_prefix(&format!("{file}: ")).unwrap_or(&reason);
+            let reason = reason.replacen("\n(obsolete", " (obsolete", 1);
             let hint = path.parent().and_then(rubocop::bundle_hint);
             let hint = hint.map_or_default(|hint| format!(" ({hint})"));
             let (first, rest) = reason.split_at(reason.find('\n').unwrap_or(reason.len()));

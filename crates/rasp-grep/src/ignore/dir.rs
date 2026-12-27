@@ -553,6 +553,10 @@ impl IgnoreRef<'_> {
     pub(crate) fn is_root(&self) -> bool {
         self.inner.parent.is_none()
     }
+
+    pub(crate) fn is_absolute_parent(&self) -> bool {
+        self.inner.is_absolute_parent
+    }
 }
 
 pub(crate) struct Parents<'a>(Option<IgnoreRef<'a>>);

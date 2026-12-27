@@ -1,4 +1,5 @@
 pub(crate) mod embedded;
+mod other;
 mod shader;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -66,8 +67,8 @@ impl Dialect {
     }
 }
 use crate::diagnostic::{Fix, LineIndex, Severity};
-use crate::fmt::Left;
-use crate::skipped::{SHADER, Skipped};
+use crate::fmt::{Left, LeftAlone};
+use crate::skipped::{OTHER_LANGUAGE, SHADER, Skipped};
 
 pub(crate) static SHELLCHECK: Tool = Tool {
     name: "shellcheck",
@@ -152,9 +153,16 @@ impl ShellFormat {
     }
 }
 
-pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
+fn no_shell_script(text: &str) -> Option<&'static str> {
     if shader::is_shader(text) {
-        return crate::fmt::LeftAlone::because(SHADER);
+        return Some(SHADER);
+    }
+    other::is_other_language(text).then_some(OTHER_LANGUAGE)
+}
+
+pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
+    if let Some(reason) = no_shell_script(text) {
+        return LeftAlone::because(reason);
     }
     let options = options.options();
     let formatted = FORMATTER.ignores(path).and_then(|ignored| {
@@ -253,7 +261,12 @@ impl Indexed {
 fn keeps_meaning(code: u32, text: &str) -> bool {
     match code {
         2250 => true,
-        2006 => !text.starts_with("`(") && !text.contains(['\\', '#']) && !text.contains("case"),
+        2006 => {
+            !text.starts_with("`(")
+                && !text.contains(['\\', '#'])
+                && !text.contains("case")
+                && !text.replace("<<<", "").contains("<<")
+        }
         _ => false,
     }
 }
@@ -823,7 +836,8 @@ fn found(source: &Indexed, comment: Comment) -> Found {
     let safe = source
         .text
         .get(start..end)
-        .is_some_and(|text| keeps_meaning(comment.code, text));
+        .is_some_and(|text| keeps_meaning(comment.code, text))
+        && !other::is_other_language(&source.text);
     let fixes = comment.fix.filter(|_| safe).map_or_else(Vec::new, |fix| {
         fix.replacements
             .into_iter()
