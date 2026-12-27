@@ -1,5 +1,5 @@
 class Rasp < Formula
-  desc "Policy checks, formatters, linters and type checkers in one fast binary"
+  desc "Policy checks, formatters and linters in one fast binary"
   homepage "https://rasp.pulkit.page"
   license "MIT"
 

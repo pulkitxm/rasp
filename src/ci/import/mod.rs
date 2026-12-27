@@ -83,7 +83,7 @@ pub(crate) struct ImportArgs {
         value_enum,
         value_delimiter = ',',
         value_name = "ORIGIN",
-        help = "Read only these: github, gitlab, make, just, task or npm; without it, the hosted CI files, or the first task runner file that checks something when there are none"
+        help = "Read only these: github, gitlab, make, just, task or npm; without it, the hosted CI files, or the first task runner file that checks something when they have no job rasp can import"
     )]
     from: Vec<Origin>,
 }
@@ -953,7 +953,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     let imported = assemble(root, &mut found, &target);
     let kept_own = jobs - found.jobs.len();
     let mut out = Shown(std::io::stdout().lock());
-    if imported.tasks.is_empty() && kept_own > 0 {
+    if imported.tasks.is_empty() && kept_own > 0 && !target.has_owned() {
         report(&found, &mut out)?;
         writeln!(
             out,

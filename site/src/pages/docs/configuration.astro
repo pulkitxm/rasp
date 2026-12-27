@@ -141,7 +141,8 @@ todo-comments = "error"`}</code></pre>
     markers as errors there and keeps every other root setting. Add{" "}
     <code>root = true</code> to the package config to ignore the root config
     completely. A config in a folder whose files the configs above exclude, as
-    with <code>packages/api/**</code>, is not read.
+    with <code>packages/api/**</code>, is read only when you run rasp inside
+    that folder.
   </p>
   <p>
     Most arrays are replaced by the nearer config. These are combined instead,
@@ -577,13 +578,13 @@ include = ["snapshots", "migrations"]`}</code></pre>
       stopped too: when it has used less than a hundredth of the limit over that
       many seconds, and in any case after thirty times the limit. A tool that
       checks a batch of files gets that much time for each file in the batch.
-      The Java and Kotlin tools and shellcheck share the time of a batch
-      instead: one <code>timeout</code> and a 64th of it for each file. When
-      that runs out for a Java linter, the files are linted one at a time, each
-      with the limit of one file. The scripts of one workflow or Dockerfile may
-      take shellcheck four times as long together, and a file over that limit
-      fails the run. Default <code>120</code>; <code>0</code> turns these limits
-      off.
+      The Java and Kotlin tools, shellcheck and mago without <code>--fix</code>{" "}
+      share the time of a batch instead: one <code>timeout</code> and a 64th of
+      it for each file. When that runs out for a Java linter, the files are
+      linted one at a time, each with the limit of one file. The scripts of one
+      workflow or Dockerfile may take shellcheck four times as long together,
+      and a file over that limit fails the run. Default <code>120</code>;{" "}
+      <code>0</code> turns these limits off.
     </dd>
     <dt>
       <code>memory</code>

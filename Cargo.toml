@@ -2,7 +2,7 @@
 name = "rasp-cli"
 version = "0.1.6"
 edition = "2024"
-description = "One fast binary that keeps any project clean: policy checks, formatters, linters and type checkers across every language"
+description = "One fast binary that keeps any project clean: policy checks, formatters and linters across every language"
 repository = "https://github.com/pulkitxm/rasp"
 homepage = "https://rasp.pulkit.page"
 documentation = "https://rasp.pulkit.page/docs"

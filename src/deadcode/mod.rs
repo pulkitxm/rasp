@@ -565,6 +565,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         .find(|p| p.is_dir())
         .cloned()
         .unwrap_or_else(|| cwd.clone());
+    if args.fix {
+        drop(crate::config::load(&base, None)?);
+    }
     let targets = targets(args, &base, &paths);
     let mut unsaved = Vec::new();
     let mut left: Vec<String> = Vec::new();

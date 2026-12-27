@@ -34,7 +34,7 @@ const guide: CommandGuide = {
         { h3: "rasp hooks install" },
         "Writes a script for every `[hooks.<name>]` table and removes rasp scripts for hooks you no longer configure. It prints one line per hook:",
         {
-          code: "installed commit-msg -> .git/hooks/commit-msg\ninstalled pre-commit -> .git/hooks/pre-commit",
+          code: "installed commit-msg -> .git/hooks/commit-msg\ninstalled pre-commit -> .git/hooks/pre-commit\nInstalled 2 hooks in 42ms",
         },
         "If a hook file already exists and rasp did not write it, install leaves it alone, names it, and exits `1`.",
         {
@@ -111,7 +111,7 @@ const guide: CommandGuide = {
           code: '[hooks.pre-commit]\nparallel = false\nfail_fast = true\n\n[[hooks.pre-commit.commands]]\nname = "format"\nrun = "rasp fmt {staged_files}"\n\n[[hooks.pre-commit.commands]]\nname = "python"\nrun = "rasp lint --fix {staged_files}"\nglob = "*.py"\n\n[hooks.commit-msg]\nconventional = { types = ["feat", "fix", "docs", "chore"], max_subject = 72 }\n\n[[hooks.pre-push.commands]]\nname = "test"\nrun = "cargo test"\nskip = ["merge", "rebase"]',
         },
         "The main hook keys are `parallel`, `fail_fast`, `stash_unstaged`, `stage_fixed`, `conventional`, `em_dash`, `ai_attribution`, `ai_attribution_allow` and `commands`. Each command takes `run`, `name`, `glob`, `shebang`, `exclude`, `regex`, `exclude_regex`, `always_run`, `root`, `env`, `stage_fixed` and `skip`. The [Git hooks guide](/docs/hooks/#configuration-reference) explains every key with its default, and the file placeholders.",
-        "Table names must be real git hook names. A typo such as `[hooks.pre_commit]` stops every rasp command with an error that says it is not a git hook and lists the valid names, and `rasp schema validate` and editors using the rasp.toml schema flag it on its line.",
+        "Table names must be real git hook names. A typo such as `[hooks.pre_commit]` stops every rasp command that reads `rasp.toml` with an error that says it is not a git hook and lists the valid names, and `rasp schema validate` and editors using the rasp.toml schema flag it on its line.",
       ],
     },
     {
@@ -136,7 +136,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: not inside a git work tree, an invalid `rasp.toml`, an unknown hook name during install or list, or a leftover patch from an earlier run.",
+                "rasp could not run: not inside a git work tree, an invalid `rasp.toml`, an unknown hook name, or unstaged files that an earlier run left behind.",
               ],
             ],
           },

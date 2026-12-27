@@ -4,7 +4,7 @@ export const pageTitles: Record<string, string> = {
   "/docs/configuration/": "rasp.toml configuration reference",
   "/docs/maintaining-config/":
     "Keep rasp.toml small and correct as your project grows",
-  "/docs/raspignore/": ".raspignore: keep files out of every rasp command",
+  "/docs/raspignore/": ".raspignore: hide files from rasp but not from git",
   "/docs/languages/": "Supported languages, formatters and linters",
   "/docs/licenses/": "Licenses of rasp and of the code and data inside it",
   "/docs/hooks/": "Git hooks from rasp.toml, replacing husky and lefthook",

@@ -110,11 +110,11 @@ const guide: CommandGuide = {
         "Plain init in a repository with a shell script, a SQL file and a README prints one line per tool, then the summary:",
         {
           lang: "output",
-          code: "sql: uses sqruff, compiled into rasp\nshell: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: lychee 0.24.2 at ~/.cache/rasp/tools/lychee-0.24.2/lychee\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above",
+          code: "sql: uses sqruff, compiled into rasp\nshell: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: lychee 0.24.2 at /home/you/.cache/rasp/tools/lychee-0.24.2-musl/lychee\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 3 ecosystems in 21ms",
         },
         "In a project with nothing that needs a tool it prints:",
         {
-          code: "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow\n`rasp` finds no problems here",
+          code: "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow\n`rasp` finds no problems here\nLooked for ecosystems in 14ms",
         },
         "When it finds a site and `rasp.toml` has no `[audit.web]` yet, plain init also suggests how to audit every page. It knows Astro, Next.js, Nuxt, SvelteKit, Hugo, Eleventy, Docusaurus, VitePress, Jekyll and folders that are already built. It only prints the lines and changes no file:",
         {
@@ -122,13 +122,15 @@ const guide: CommandGuide = {
         },
         "`--agents` prints one line per change. In a fresh repository with a `.cursor` directory:",
         {
-          code: ".claude/settings.json: added PostToolUse hook `rasp hook claude post-tool`\n.claude/settings.json: added Stop hook `rasp hook claude stop`\n.claude/settings.json: added SessionStart hook `rasp hook claude session-start`\n.mcp.json: added mcpServers.rasp\n.claude/skills/rasp/SKILL.md: created\n.claude/skills/rasp-config/SKILL.md: created\n.claude/skills/rasp-setup/SKILL.md: created\nCLAUDE.md: added a section about `rasp ci`\n.cursor/hooks.json: added afterFileEdit hook `rasp hook cursor post-tool`\n.cursor/hooks.json: added stop hook `rasp hook cursor stop`\n.cursor/hooks.json: added sessionStart hook `rasp hook cursor session-start`\n.cursor/mcp.json: added mcpServers.rasp\n.agents/skills/rasp/SKILL.md: created\n.agents/skills/rasp-config/SKILL.md: created\n.agents/skills/rasp-setup/SKILL.md: created\nAGENTS.md: added a section about `rasp ci`",
+          code: ".claude/settings.json: added PostToolUse hook `rasp hook claude post-tool`\n.claude/settings.json: added Stop hook `rasp hook claude stop`\n.claude/settings.json: added SessionStart hook `rasp hook claude session-start`\n.mcp.json: added mcpServers.rasp\n.claude/skills/rasp/SKILL.md: created\n.claude/skills/rasp-config/SKILL.md: created\n.claude/skills/rasp-setup/SKILL.md: created\nCLAUDE.md: added a section about `rasp ci`\n.cursor/hooks.json: added afterFileEdit hook `rasp hook cursor post-tool`\n.cursor/hooks.json: added stop hook `rasp hook cursor stop`\n.cursor/hooks.json: added sessionStart hook `rasp hook cursor session-start`\n.cursor/mcp.json: added mcpServers.rasp\n.agents/skills/rasp/SKILL.md: created\n.agents/skills/rasp-config/SKILL.md: created\n.agents/skills/rasp-setup/SKILL.md: created\nAGENTS.md: added a section about `rasp ci`\nWrote 16 agent settings in 16ms",
         },
         "Run it again and nothing changes:",
-        { code: "rasp agent integration already configured, nothing changed" },
+        {
+          code: "rasp agent integration already configured, nothing changed\nWrote 0 agent settings in 5ms",
+        },
         "`--ci github` prints what it wrote:",
         {
-          code: ".gitignore: added .rasp/cache/\n.github/workflows/rasp.yml: runs `rasp run ci` on pull requests and pushes to main",
+          code: ".gitignore: added .rasp/cache/\n.github/workflows/rasp.yml: runs `rasp run ci` on pull requests and pushes to main\nWrote .github/workflows/rasp.yml in 3ms",
         },
         "The workflow it writes, for rasp " + version + ":",
         {
