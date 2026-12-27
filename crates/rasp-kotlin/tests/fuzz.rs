@@ -13,7 +13,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use rasp_kotlin::kind::{
-    ANNOTATION_ENTRY, BLOCK_COMMENT, EOL_COMMENT, IMPORT_DIRECTIVE, LABEL_QUALIFIER, RETURN,
+    ANNOTATION_ENTRY, BLOCK_COMMENT, CONSTRUCTOR_CALLEE, EOL_COMMENT, EQ, IMPORT_DIRECTIVE,
+    LABEL_QUALIFIER, RETURN, VALUE_ARGUMENT_NAME,
 };
 use rasp_kotlin::parser::parse;
 use rasp_kotlin::tree::{Node, Tree};
@@ -497,6 +498,23 @@ fn suppressed(tree: &Tree, leaf: Node) -> Option<(Node, String)> {
     Some((annotation, rule(code.trim_matches('"'))?.to_owned()))
 }
 
+fn is_names_of_suppress(tree: &Tree, leaf: Node) -> bool {
+    let is_name =
+        |node: Node| tree.is_kind(node, VALUE_ARGUMENT_NAME) && tree.text(node) == "names";
+    let name = if tree.kind(leaf) == EQ {
+        tree.prev_code_sibling(leaf)
+    } else {
+        tree.parents(leaf).nth(1)
+    };
+    let annotation = name
+        .filter(|name| is_name(*name))
+        .and_then(|name| tree.parents(name).nth(2));
+    annotation
+        .filter(|annotation| tree.kind(*annotation) == ANNOTATION_ENTRY)
+        .and_then(|annotation| tree.find_child(annotation, CONSTRUCTOR_CALLEE))
+        .is_some_and(|callee| ["Suppress", "SuppressWarnings"].contains(&&*tree.text(callee)))
+}
+
 fn read(text: &str, path: &str) -> Reading {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -512,7 +530,11 @@ fn read(text: &str, path: &str) -> Reading {
         let is_comment = tree.is_part_of_comment(leaf);
         let is_label =
             || owner(LABEL_QUALIFIER).is_some_and(|label| tree.is_kind(tree.parent(label), RETURN));
-        if !is_comment && (owner(IMPORT_DIRECTIVE).is_some() || is_label()) {
+        if !is_comment
+            && (owner(IMPORT_DIRECTIVE).is_some()
+                || is_label()
+                || is_names_of_suppress(&tree, leaf))
+        {
             let joint = if text == "@" { "@" } else { " " };
             reading.code += joint;
             reading.text += joint;
@@ -543,7 +565,7 @@ fn lost(source: &str, result: &str, path: &str) -> Option<String> {
     }
     let values = |text: &str| text.matches('=').count();
     if returns(&before.code).saturating_sub(returns(&after.code))
-        > values(result).saturating_sub(values(source))
+        > values(&after.code).saturating_sub(values(&before.code))
     {
         return Some(format!("a return is gone: {result:?}"));
     }
@@ -644,6 +666,11 @@ fn what_ktlint_takes_out_is_not_lost() {
         "A.kt",
     );
     accepted(
+        "@Suppress(names=[\"a\"])fun b():Unit{//ktlint-disable no-unit-return\n c({},fun():Int{return 1})}",
+        "@Suppress(\"a\", \"ktlint:standard:no-unit-return\")\nfun b(): Unit {\n    c({}, fun(): Int = 1)\n}\n",
+        "A.kt",
+    );
+    accepted(
         "{@Suppress(\"ktlint:indent\".trimIndent())(//ktlint-disable\n b)}",
         "{\n    @Suppress(\"ktlint\")(\n        b)\n}\n",
         "a.kts",
@@ -722,6 +749,17 @@ fn what_is_really_lost_is_found() {
         "@Suppress(\"ktlint\") val a = 1",
         "the word B",
     );
+    found(
+        "@Suppress(names = [\"a\"]) val a = 1",
+        "@Suppress(\"b\") val a = 1",
+        "the word a",
+    );
+    found(
+        "@A(names = [1]) val a = 1",
+        "@A(1) val a = 1",
+        "the word names",
+    );
+    found("a(names = 1)", "a(1)", "the word names");
     found(
         "@Suppress(\"ktlint:indent\" /* b */) val a = 1",
         "@Suppress(\"ktlint\") val a = 1",
