@@ -2562,7 +2562,7 @@ pub(crate) fn let_signals_through() {
     _ = signals().thread_unblock();
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, any(test, not(target_os = "macos"))))]
 fn ignored(status: &str) -> u64 {
     status
         .split_once("\nSigIgn:")
@@ -2571,7 +2571,7 @@ fn ignored(status: &str) -> u64 {
         .unwrap_or_default()
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn ignored_signals() -> u64 {
     ignored(&std::fs::read_to_string("/proc/self/status").unwrap_or_default())
 }
