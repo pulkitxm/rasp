@@ -190,6 +190,11 @@ fn a_local_that_another_file_may_use_stays() {
         let left = std::fs::read_to_string(project.path().join("main.tf")).unwrap();
         assert_eq!(left, common, "{path}: {}", text.get(..99).unwrap_or(text));
     }
+    let program = "\x7fELF\0\0terraform console ${local.used}\0";
+    let built = project(&[("main.tf", &common), ("target/tool", program)]);
+    drop(lint(built.path(), &["--fix", "."]));
+    let left = std::fs::read_to_string(built.path().join("main.tf")).unwrap();
+    assert!(!left.contains("used"), "{left}");
     let own = "locals {\n  used = 2\n}\noutput \"x\" {\n  value = local.used\n}\n";
     let project = project(&[("main.tf", &common), ("env/main.tf", own)]);
     drop(lint(project.path(), &["--fix", "."]));
