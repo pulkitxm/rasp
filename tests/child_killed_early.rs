@@ -84,7 +84,7 @@ fn a_rasp_that_is_killed_while_it_starts_a_tool_leaves_no_process() {
             Duration::from_millis(20 + pause * 5),
         );
     }
-    drop(rasp(project.path(), &tool).status().unwrap());
+    _ = rasp(project.path(), &tool).status().unwrap();
     assert!(
         tools.path().join("started").is_file(),
         "the tool never ran, so nothing was killed"

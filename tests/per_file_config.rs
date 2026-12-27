@@ -1136,6 +1136,41 @@ fn a_typed_path_below_an_excluded_folder_is_checked() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_path_through_a_link_leaves_out_what_the_real_one_does() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[lint.python]\nexclude = [\"old\"]\n"),
+        ("old/a.py", "import  os\n"),
+        ("b.py", "b = 1\n"),
+        ("p/rasp.toml", "[lint.python]\nextend-exclude = [\"gen\"]\n"),
+        ("p/gen/a.py", "import  os\n"),
+        ("p/ok.py", "a = 1\n"),
+    ]);
+    let beside = tempfile::tempdir().unwrap();
+    let link = beside.path().join("link");
+    std::os::unix::fs::symlink(&repo.root, &link).unwrap();
+    for (args, path, code) in [
+        (&["lint"][..], "p", 0),
+        (&["lint"], "p/gen", 1),
+        (&["lint"], "p/gen/a.py", 1),
+        (&["lint", "--force-exclude"], "p/gen/a.py", 0),
+        (&["lint", "--force-exclude"], "old/a.py", 0),
+        (&["lint"], "", 0),
+        (&["fmt", "--check"], "p", 0),
+        (&["fmt", "--check"], "p/gen", 1),
+        (&["fmt", "--check", "--force-exclude"], "p/gen/a.py", 0),
+        (&["fmt", "--check", "--force-exclude"], "old/a.py", 0),
+    ] {
+        for folder in [&repo.root, &link] {
+            let path = folder.join(path);
+            let args = [args, &[path.to_str().unwrap()]].concat();
+            let run = repo.rasp("", &args);
+            assert_eq!(run.code, Some(code), "{args:?}: {}", run.both());
+        }
+    }
+}
+
 #[test]
 fn python_source_folders_start_at_their_config() {
     let repo = Repo::new(&[
