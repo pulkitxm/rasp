@@ -536,26 +536,56 @@ fn a_terraform_module_that_crashes_keeps_its_unused_locals() {
 }
 
 #[test]
+fn a_crash_while_unused_modules_are_searched_leaves_the_other_findings() {
+    let project = Project::new(&[
+        (
+            "rasp.toml",
+            "[rules]\n\"terraform/unused-module\" = \"warn\"\n",
+        ),
+        ("main.tf", LOCALS),
+    ]);
+    let arguments = ["lint", "--output-format", "json", "."];
+    let whole = findings(&json(&project.rasp(&arguments, "")));
+    assert_eq!(whole.len(), 1, "{whole:?}");
+    let engine = "the search for unused Terraform modules";
+    let output = project.rasp(&arguments, &format!("{engine}={}", project.name()));
+    assert_left_out(&output, engine, "the project folder");
+    assert_eq!(findings(&json(&output)), whole);
+}
+
+#[test]
 fn a_crash_in_scripts_of_another_file_leaves_out_that_file() {
     for (name, script) in [
         ("Makefile", "all:\n\tif [ $$x = 1 ]; then echo $$y; fi\n"),
         ("README.md", "# T\n\n```sh\n#!/bin/bash\necho $x\n```\n"),
         ("package.json", "{\"scripts\":{\"a\":\"rm -rf $X/*\"}}\n"),
     ] {
-        let project = Project::new(&[(name, script), ("one/main.tf", LOCALS)]);
-        let output = project.rasp(
-            &["lint", "--output-format", "json", "."],
-            &format!("shellcheck={name}"),
-        );
-        assert_left_out(&output, "shellcheck", name);
-        let found = findings(&json(&output));
-        assert!(
-            found.iter().any(|(path, _)| path == "one/main.tf"),
-            "{name}: {}",
-            text(&output)
-        );
-        assert_eq!(project.read(name), script);
+        for engine in ["shellcheck", "inside shellcheck"] {
+            let project = Project::new(&[(name, script), ("one/main.tf", LOCALS)]);
+            let output = project.rasp(
+                &["lint", "--output-format", "json", "."],
+                &format!("{engine}={name}"),
+            );
+            assert_left_out(&output, "shellcheck", name);
+            let found = findings(&json(&output));
+            assert!(
+                found.iter().any(|(path, _)| path == "one/main.tf"),
+                "{name}: {}",
+                text(&output)
+            );
+            assert_eq!(project.read(name), script);
+        }
     }
+}
+
+#[test]
+fn a_crash_in_a_deep_script_leaves_the_others_formatted() {
+    let deep = format!("{}echo a\n{}", "if a;then\n".repeat(60), "fi\n".repeat(60));
+    let project = Project::new(&[("a.sh", &deep), ("bad.sh", &deep)]);
+    let output = project.rasp(&["fmt", "."], "inside shfmt=bad.sh");
+    assert_left_out(&output, "shfmt", "bad.sh");
+    assert_eq!(project.read("bad.sh"), deep);
+    assert_ne!(project.read("a.sh"), deep);
 }
 
 #[test]

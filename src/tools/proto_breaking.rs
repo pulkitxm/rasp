@@ -227,42 +227,17 @@ impl Group<'_> {
             })
             .collect();
         let runs = super::run_bounded(modules.keys().collect(), super::cores(), |module| {
-            let Some(_working) = rasp_crash::working(BREAKING, &module.dir) else {
-                rasp_crash::tell(BREAKING, &module.dir);
-                return None;
-            };
-            let input = match relative(self.place, &module.dir) {
-                input if input.is_empty() => ".".to_owned(),
-                input => input,
-            };
-            let disk = visible(self.place, &shown);
-            Some(within(NAME, limits, || {
-                buf::changes(&disk, &base.files(&shown), &input)
-            }))
+            self.changes_of(module, &base, &shown)
         });
         let (mut reports, mut stopped) = (Vec::new(), BTreeSet::new());
         for (module, run) in modules.keys().zip(runs) {
-            let failure = match run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))? {
-                None => {
-                    let reason = rasp_crash::left_out(BREAKING, &module.dir);
-                    self.lost(&module.dir, &reason.unwrap_or_default())
+            match run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))? {
+                Ok(report) => reports.push((module, report)),
+                Err(failure) => {
+                    _ = stopped.insert(module);
+                    linted.failed.push(failure);
                 }
-                Some(Ok(Ok(report))) => {
-                    reports.push((module, report));
-                    continue;
-                }
-                Some(Ok(Err(reason))) => {
-                    let hint = if module.configured {
-                        ""
-                    } else {
-                        ". A buf.yaml tells where its imports start"
-                    };
-                    self.lost(&module.dir, &format!("{reason}{hint}"))
-                }
-                Some(Err(over)) => self.lost(&self.place.join(over.path), &over.reason),
-            };
-            _ = stopped.insert(module);
-            linted.failed.push(failure);
+            }
         }
         let mut seen = HashSet::new();
         for (module, report) in reports {
@@ -370,6 +345,33 @@ impl Group<'_> {
             configured: false,
             build_adds_imports: has_build_file(self.place, &file),
         }
+    }
+
+    fn changes_of(
+        &self,
+        module: &Module,
+        base: &Base,
+        shown: &Arc<HashSet<String>>,
+    ) -> Result<buf::Report, super::FileFailure> {
+        let _working = super::begin(BREAKING, self.root, &module.dir)
+            .map_err(|failure| self.lost(&module.dir, &failure.reason))?;
+        let input = match relative(self.place, &module.dir) {
+            input if input.is_empty() => ".".to_owned(),
+            input => input,
+        };
+        let disk = visible(self.place, shown);
+        within(NAME, Limits::per_file(1), || {
+            buf::changes(&disk, &base.files(shown), &input)
+        })
+        .map_err(|over| self.lost(&self.place.join(over.path), &over.reason))?
+        .map_err(|reason| {
+            let hint = if module.configured {
+                ""
+            } else {
+                ". A buf.yaml tells where its imports start"
+            };
+            self.lost(&module.dir, &format!("{reason}{hint}"))
+        })
     }
 
     fn changes<'m>(

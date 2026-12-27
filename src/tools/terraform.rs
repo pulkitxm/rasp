@@ -24,6 +24,7 @@ pub(crate) struct TerraformLint {
 
 const NAME: &str = "tflint";
 const OWN: &str = "terraform/";
+const UNUSED: &str = "the search for unused Terraform modules";
 const TFLINT: Official = Official {
     name: NAME,
     env: "RASP_TFLINT",
@@ -407,10 +408,12 @@ impl Project<'_> {
 
     fn unused(&self, wanted: &[&str], linted: &mut Linted) -> Result<()> {
         let limits = Limits::per_file(1);
-        let _working = match self.begin("") {
+        let _working = match super::begin(UNUSED, self.root, self.root) {
             Ok(working) => working,
             Err(failure) => {
-                linted.failed.push(failure);
+                linted
+                    .failed
+                    .push(lost(shown("").to_owned(), failure.reason));
                 return Ok(());
             }
         };

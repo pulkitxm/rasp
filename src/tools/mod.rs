@@ -2326,7 +2326,7 @@ pub(crate) fn lint(
     outcome.duration = started.elapsed();
     let mut reported = BTreeSet::new();
     failures.retain(|(_, error)| {
-        error.downcast_ref::<managed::NotInstalled>().is_none()
+        !(error.is::<managed::NotInstalled>() || error.is::<FileFailure>())
             || reported.insert(format!("{error:#}"))
     });
     outcome.failed = failures

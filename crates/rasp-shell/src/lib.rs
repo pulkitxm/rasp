@@ -96,10 +96,10 @@ impl Formatter {
             ));
         }
         let lang = options.lang.unwrap_or(detected);
-        let outcome = match format_text(text, lang, options) {
+        let outcome = match format_text(path, text, lang, options) {
             Err(Failure::Parse(error)) if chosen_by == Some("-ln=auto") => Lang::stated(path, text)
                 .filter(|stated| *stated != lang)
-                .and_then(|stated| format_text(text, stated, options).ok())
+                .and_then(|stated| format_text(path, text, stated, options).ok())
                 .ok_or(Failure::Parse(error)),
             outcome => outcome,
         };
@@ -115,12 +115,16 @@ impl Formatter {
     }
 }
 
-fn format_text(text: &str, lang: Lang, options: Options) -> Result<String, Failure> {
+fn format_text(path: &Path, text: &str, lang: Lang, options: Options) -> Result<String, Failure> {
+    let deep = || {
+        rasp_crash::rehearse("inside shfmt", path);
+        stable(text, lang, options, parser::MAX_NESTING)
+    };
     match stable(text, lang, options, INLINE_NESTING) {
         Err(Failure::Parse(error)) if error.is_too_deep() => std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .stack_size(DEEP_STACK)
-                .spawn_scoped(scope, || stable(text, lang, options, parser::MAX_NESTING))
+                .spawn_scoped(scope, rasp_crash::carried(deep))
                 .map_err(|_| Failure::Parse(error))?
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic))

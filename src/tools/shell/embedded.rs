@@ -192,6 +192,7 @@ fn shell_of_packages(package: &Path) -> Option<Shell> {
 }
 
 struct File {
+    path: PathBuf,
     rel: String,
     text: String,
     steps: Vec<Step>,
@@ -234,6 +235,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
             Ok((text, steps)) if !steps.is_empty() => {
                 let settings = settings_above(&mut known, file).then(|| file.clone());
                 checked.push(File {
+                    path: file.clone(),
                     rel,
                     text,
                     scripts: steps.iter().map(Step::script).collect(),
@@ -289,6 +291,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
             .extend(checked.iter().map(|file| file.rel.clone()));
     }
     for (file, issues) in checked.iter().zip(&answer.issues) {
+        let _working = rasp_crash::working(SHELLCHECK.name, &file.path);
+        rasp_crash::rehearse("inside shellcheck", &file.path);
         linted.found.extend(found(file, issues));
     }
     linted
