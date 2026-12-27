@@ -366,9 +366,15 @@ fn walk(paths: &[String], plan: &Plan) -> Result<Found> {
         .ignore(ignore_dot)
         .parents(ignore && !plan.no_ignore_parent);
     let sink = Mutex::new(Found::default());
-    builder
-        .build_parallel()
-        .visit(&mut Spawner { plan, sink: &sink });
+    let mut spawner = Spawner { plan, sink: &sink };
+    if crate::survey::can_walk_at_once() {
+        builder.build_parallel().visit(&mut spawner);
+    } else {
+        let mut visitor = spawner.build();
+        for entry in builder.build() {
+            _ = visitor.visit(entry);
+        }
+    }
     sink.into_inner()
         .map_err(|_| anyhow::anyhow!("a counting thread panicked"))
 }

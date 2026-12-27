@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use ignore::{DirEntry, ParallelVisitorBuilder as _, WalkState};
+use ignore::{DirEntry, ParallelVisitorBuilder as _, WalkBuilder, WalkState};
 
 use crate::cache::{FileState, Stamp, look_into};
 use crate::{config, engine, memory, oxlint, python, tools};
@@ -293,6 +293,41 @@ impl<'a> ignore::ParallelVisitorBuilder<'a> for Visitors<'a> {
 }
 
 const MOST_WALKERS: usize = 12;
+
+pub(crate) fn files_below(
+    walk: &WalkBuilder,
+    is_wanted: impl Fn(&DirEntry) -> bool + Sync,
+) -> Vec<PathBuf> {
+    let wanted = |entry: Result<DirEntry, ignore::Error>| match entry {
+        Ok(entry) => {
+            let is_file = entry.file_type().is_some_and(|kind| !kind.is_dir());
+            (is_file && is_wanted(&entry)).then(|| entry.into_path())
+        }
+        Err(error) => {
+            crate::skipped::walk_error(&error);
+            None
+        }
+    };
+    if !can_walk_at_once() {
+        return walk.build().filter_map(wanted).collect();
+    }
+    let (found, files) = crossbeam_channel::unbounded();
+    walk.build_parallel().run(|| {
+        Box::new(|entry| {
+            if let Some(path) = wanted(entry) {
+                drop(found.send(path));
+            }
+            WalkState::Continue
+        })
+    });
+    drop(found);
+    files.into_iter().collect()
+}
+
+pub(crate) fn can_walk_at_once() -> bool {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    rasp_write::can_start(cores.min(MOST_WALKERS)).is_ok()
+}
 
 fn expected(dirs: &[PathBuf]) -> usize {
     let [dir] = dirs else {

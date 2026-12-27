@@ -261,3 +261,29 @@ fn ci_ends_when_no_thread_is_left_for_a_task() {
         assert_ne!(ran.code, Some(crate::run::STUCK_CODE), "{limit}: {ran:?}");
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_walk_ends_when_only_some_of_its_threads_can_start() {
+    let project = project(&[
+        ("package.json", b"{ \"main\": \"index.js\" }\n"),
+        ("index.js", b"console.log(1);\n"),
+        ("extra.js", b"export const extra = 1;\n"),
+        ("locales/en.json", b"{ \"a\": \"A\", \"b\": \"B\" }\n"),
+        ("locales/de.json", b"{ \"a\": \"A\" }\n"),
+    ]);
+    for args in [["deadcode"].as_slice(), &["i18n", "check"], &["loc"]] {
+        let whole = rasp(&project, args);
+        assert_ne!(whole.code, Some(crate::run::STUCK_CODE), "{whole:?}");
+        for quarters in 2..16 {
+            let limit = format!("ulimit -v {}", quarters * (1 << 18));
+            let mut command = project.command(args, Some(&limit));
+            let ran = run(command.env("RUST_MIN_STACK", (1 << 28).to_string()));
+            assert_ne!(ran.code, Some(crate::run::STUCK_CODE), "{limit}: {ran:?}");
+            assert!(
+                ran.code != Some(0) || whole.code == Some(0),
+                "{limit}: {ran:?}"
+            );
+        }
+    }
+}

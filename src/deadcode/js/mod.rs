@@ -1351,7 +1351,8 @@ struct Files {
 }
 
 fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> Files {
-    let walker = ignore::WalkBuilder::new(root)
+    let mut walk = ignore::WalkBuilder::new(root);
+    _ = walk
         .hidden(false)
         .git_ignore(true)
         .git_global(false)
@@ -1361,32 +1362,14 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> Files {
         .filter_entry(|e| {
             let name = e.file_name();
             name != "node_modules" && name != ".git"
-        })
-        .build_parallel();
-    let (tx, rx) = crossbeam_channel::unbounded();
-    walker.run(|| {
-        let tx = tx.clone();
-        Box::new(move |entry| {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    crate::skipped::walk_error(&error);
-                    return ignore::WalkState::Continue;
-                }
-            };
-            if entry.file_type().is_some_and(|t| !t.is_dir())
-                && (is_script(entry.path())
-                    || entry.file_name() == "package.json"
-                    || entry.file_name().to_str().is_some_and(is_tsconfig))
-            {
-                drop(tx.send(entry.into_path()));
-            }
-            ignore::WalkState::Continue
-        })
+        });
+    let found = crate::survey::files_below(&walk, |entry| {
+        is_script(entry.path())
+            || entry.file_name() == "package.json"
+            || entry.file_name().to_str().is_some_and(is_tsconfig)
     });
-    drop(tx);
     let (mut files, others): (Vec<PathBuf>, Vec<PathBuf>) =
-        rx.into_iter().partition(|path| is_script(path));
+        found.into_iter().partition(|path| is_script(path));
     let (manifests, mut tsconfigs): (Vec<PathBuf>, Vec<PathBuf>) = others
         .into_iter()
         .partition(|path| path.ends_with("package.json"));
