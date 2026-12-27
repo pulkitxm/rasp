@@ -412,7 +412,7 @@ const sections: Section[] = [
       {
         code: "main.tf:3:3: error [terraform/unknown-argument] the module `./modules/net` has no variable `names`. Did you mean `name`?",
       },
-      "`rasp lint --fix` removes unused local values. It leaves one that another file of the folder or a template uses, one with a comment beside or directly above it, one that another folder of the git repository may use, and everything outside the current project. It changes nothing else in the file. `# rasp-ignore terraform/<rule>` and `# tflint-ignore: terraform/<rule>` silence a rule of rasp on a line.",
+      "`rasp lint --fix` removes unused local values. It leaves one that another file of the folder, a template or a script with `terraform console` uses, one with a comment beside or directly above it, one that another folder of the git repository may use, and everything outside the current project. It changes nothing else in the file. `# rasp-ignore terraform/<rule>` and `# tflint-ignore: terraform/<rule>` silence a rule of rasp on a line.",
       "rasp always formats Terraform and Protocol Buffers files with its own formatters, so `RASP_TERRAFORM` and `RASP_BUF` do not choose another one. When one of them is set for formatting, rasp says that it is not used; `RASP_BUF` still names the buf that runs the plugins of `buf.yaml`, and `RASP_TFLINT` the tflint for plugin rules. A tflint config that rasp cannot read fails the run with exit `2`, and rasp names it.",
       "To format or lint with the official tools instead, for example to pin another version, leave these files to them and run them in a task:",
       {
