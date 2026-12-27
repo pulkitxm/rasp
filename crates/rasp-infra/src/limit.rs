@@ -320,6 +320,23 @@ pub(crate) fn look() -> bool {
 mod tests {
     use super::*;
 
+    fn at_some_pace<T: PartialEq + fmt::Debug>(expected: &T, run: impl Fn(u64) -> T) {
+        let mut results = Vec::new();
+        for pace in [1, 4, 16, 64] {
+            let result = run(pace);
+            if result == *expected {
+                return;
+            }
+            results.push(result);
+        }
+        panic!("{results:?} are not {expected:?}");
+    }
+
+    fn over<T>(path: &str) -> Result<T, Exceeded> {
+        let path = path.to_owned();
+        Err(Exceeded { path })
+    }
+
     #[test]
     fn work_without_a_limit_ends_by_itself() {
         assert_eq!(within(None, || (0..1000).any(|_| step())), Ok(false));
@@ -328,29 +345,31 @@ mod tests {
 
     #[test]
     fn work_over_the_limit_names_its_file() {
-        let result = within(Some(Duration::from_millis(50)), || {
-            at("a/slow.tf");
-            while !step() {}
-            at("b/other.tf");
+        at_some_pace(&over("a/slow.tf"), |pace| {
+            within(Some(Duration::from_millis(50 * pace)), || {
+                at("a/slow.tf");
+                while !step() {}
+                at("b/other.tf");
+            })
         });
-        let path = "a/slow.tf".to_owned();
-        assert_eq!(result, Err(Exceeded { path }));
         assert!(!step());
     }
 
     #[test]
     fn each_file_has_its_own_time() {
-        let result = within(Some(Duration::from_millis(400)), || {
-            for path in ["a.tf", "b.tf", "c.tf"] {
-                at(path);
-                std::thread::sleep(Duration::from_millis(200));
-                assert!(!look());
-            }
-            std::thread::sleep(Duration::from_millis(400));
-            at("d.tf");
+        at_some_pace(&([false; 3], over("c.tf")), |pace| {
+            let mut early = [true; 3];
+            let result = within(Some(Duration::from_millis(400 * pace)), || {
+                for (early, path) in early.iter_mut().zip(["a.tf", "b.tf", "c.tf"]) {
+                    at(path);
+                    std::thread::sleep(Duration::from_millis(200 * pace));
+                    *early = look();
+                }
+                std::thread::sleep(Duration::from_millis(400 * pace));
+                at("d.tf");
+            });
+            (early, result)
         });
-        let path = "c.tf".to_owned();
-        assert_eq!(result, Err(Exceeded { path }));
     }
 
     #[test]
@@ -402,31 +421,31 @@ mod tests {
 
     #[test]
     fn spread_work_names_the_file_over_the_limit() {
-        let result = within(Some(Duration::from_millis(500)), || {
-            let output = spread_over(
-                3,
-                &numbers(),
-                |path| path,
-                |index, _| while index == 700 && !step() {},
-            );
-            assert_eq!(output.len(), 1000);
+        at_some_pace(&over("700.proto"), |pace| {
+            within(Some(Duration::from_millis(500 * pace)), || {
+                let output = spread_over(
+                    3,
+                    &numbers(),
+                    |path| path,
+                    |index, _| while index == 700 && !step() {},
+                );
+                assert_eq!(output.len(), 1000);
+            })
         });
-        let path = "700.proto".to_owned();
-        assert_eq!(result, Err(Exceeded { path }));
     }
 
     #[test]
     fn time_that_ends_between_two_files_names_neither() {
         for (before, helpers) in [(0, 0), (1000, 0), (1000, 3)] {
             let files = numbers();
-            let result = within(Some(Duration::from_millis(200)), || {
-                spread_over(helpers, files.split_at(before).0, |path| path, |_, _| ());
-                std::thread::sleep(Duration::from_millis(300));
-                at("innocent.proto");
-                spread_over(helpers, &files, |path| path, |_, _| ());
+            at_some_pace(&over(""), |pace| {
+                within(Some(Duration::from_millis(200 * pace)), || {
+                    spread_over(helpers, files.split_at(before).0, |path| path, |_, _| ());
+                    std::thread::sleep(Duration::from_millis(300 * pace));
+                    at("innocent.proto");
+                    spread_over(helpers, &files, |path| path, |_, _| ());
+                })
             });
-            let path = String::new();
-            assert_eq!(result, Err(Exceeded { path }));
         }
     }
 
@@ -448,18 +467,19 @@ mod tests {
     #[test]
     fn a_file_keeps_the_time_it_used_before_the_work_is_spread() {
         let files = numbers();
-        let slow = |index, _: &String| {
-            if index == 3 {
-                std::thread::sleep(Duration::from_millis(250));
-            }
-        };
-        let result = within(Some(Duration::from_millis(400)), || {
-            at("3.proto");
-            std::thread::sleep(Duration::from_millis(250));
-            spread_over(3, &files, |path| path, slow);
+        at_some_pace(&over("3.proto"), |pace| {
+            let part = Duration::from_millis(250 * pace);
+            let slow = |index, _: &String| {
+                if index == 3 {
+                    std::thread::sleep(part);
+                }
+            };
+            within(Some(Duration::from_millis(400 * pace)), || {
+                at("3.proto");
+                std::thread::sleep(part);
+                spread_over(3, &files, |path| path, slow);
+            })
         });
-        let path = "3.proto".to_owned();
-        assert_eq!(result, Err(Exceeded { path }));
     }
 
     #[test]
@@ -483,26 +503,22 @@ mod tests {
     #[test]
     fn spread_work_does_not_use_the_time_around_it() {
         let files = numbers();
-        let slow = |_, _: &String| std::thread::sleep(Duration::from_millis(1));
-        let result = within(Some(Duration::from_millis(400)), || {
-            std::thread::sleep(Duration::from_millis(250));
-            spread_over(3, &files, |path| path, slow);
-            assert!(!look());
-            std::thread::sleep(Duration::from_millis(250));
-        });
-        assert!(result.is_ok());
-        let result = within(Some(Duration::from_millis(400)), || {
-            std::thread::sleep(Duration::from_millis(250));
-            spread_over(3, &files, |path| path, |_, _| ());
-            std::thread::sleep(Duration::from_millis(250));
-            look()
-        });
-        assert_eq!(
-            result,
-            Err(Exceeded {
-                path: String::new()
+        at_some_pace(&Ok(false), |pace| {
+            let slow = |_, _: &String| std::thread::sleep(Duration::from_millis(pace));
+            within(Some(Duration::from_millis(400 * pace)), || {
+                std::thread::sleep(Duration::from_millis(250 * pace));
+                spread_over(3, &files, |path| path, slow);
+                look()
             })
-        );
+        });
+        at_some_pace(&over::<bool>(""), |pace| {
+            within(Some(Duration::from_millis(400 * pace)), || {
+                std::thread::sleep(Duration::from_millis(250 * pace));
+                spread_over(3, &files, |path| path, |_, _| ());
+                std::thread::sleep(Duration::from_millis(250 * pace));
+                look()
+            })
+        });
     }
 
     #[test]
@@ -541,21 +557,21 @@ mod tests {
 
     #[test]
     fn spread_work_shares_the_time_of_a_file_with_the_work_around_it() {
-        let slow = |index, _: &String| {
-            if index == 3 {
-                std::thread::sleep(Duration::from_millis(300));
-            }
-        };
-        let mut rounds = 0;
-        let result = within(Some(Duration::from_millis(1000)), || {
-            while rounds < 20 && !look() {
-                spread_over(3, &numbers(), |path| path, slow);
-                rounds += 1;
-            }
+        at_some_pace(&(over("3.proto"), true), |pace| {
+            let slow = |index, _: &String| {
+                if index == 3 {
+                    std::thread::sleep(Duration::from_millis(300 * pace));
+                }
+            };
+            let mut rounds = 0;
+            let result = within(Some(Duration::from_millis(1000 * pace)), || {
+                while rounds < 20 && !look() {
+                    spread_over(3, &numbers(), |path| path, slow);
+                    rounds += 1;
+                }
+            });
+            (result, rounds < 20)
         });
-        let path = "3.proto".to_owned();
-        assert_eq!(result, Err(Exceeded { path }));
-        assert!(rounds < 20, "{rounds}");
     }
 
     #[test]

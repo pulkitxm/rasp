@@ -5,6 +5,7 @@ use regex::Regex;
 
 const RASP: &str = env!("CARGO_BIN_EXE_rasp");
 
+#[derive(Clone, Copy)]
 struct Step {
     command: &'static str,
     code: i32,
@@ -242,7 +243,12 @@ fn commands_in_the_setup_skill_move_a_project_to_rasp() {
         step("rasp init --ci github", 0, ".github/workflows/rasp.yml"),
         step("rasp config migrate --remove-sources", 0, ".eslintrc.json"),
     ];
-    assert_covered("rasp-setup", &steps);
+    let forced = [
+        step("rasp hooks install", 1, "kept existing hooks"),
+        step("rasp hooks install --force", 0, "installed pre-commit"),
+        step("rasp hooks list", 0, "pre-commit (installed"),
+    ];
+    assert_covered("rasp-setup", &[&steps[..], &forced].concat());
     let project = project(&[
         (".prettierrc", "{ \"semi\": false }\n"),
         (
@@ -269,4 +275,10 @@ fn commands_in_the_setup_skill_move_a_project_to_rasp() {
         1,
         "hooks are imported once: {config}"
     );
+    let old = "#!/bin/sh\necho old\n";
+    write(project.path(), ".git/hooks/pre-commit", old);
+    run(project.path(), &forced);
+    let kept = std::fs::read_to_string(project.path().join(".git/hooks/pre-commit.pre-rasp"));
+    assert_eq!(kept.unwrap(), old, "the old script is kept");
+    assert!(skill("rasp-setup").contains("`.pre-rasp`"));
 }

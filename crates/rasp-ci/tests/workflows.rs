@@ -5,6 +5,7 @@
 )]
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use rasp_ci::actions::{Project, lint};
 use rasp_ci::shell::NoShellLinter;
@@ -168,40 +169,50 @@ fn wide_matrix(rows: usize, excludes: usize) -> String {
 
 #[test]
 fn an_incomplete_check_is_always_reported() {
-    let started = std::time::Instant::now();
-    let source = wide_matrix(1_000, 1_000);
-    for config in ["", "paths: {'**': {ignore: ['.*']}}\n"] {
-        let found = messages(config, &source);
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("too large to check completely")),
-            "{config}: {}",
-            found.len()
-        );
+    let matrices = |count| wide_matrix(count, count);
+    let labels = |count: usize| {
+        let labels: Vec<String> = (0..count).map(|index| format!("l{index}")).collect();
+        format!(
+            "on: push\njobs:\n  a:\n    strategy: {{matrix: {{v: [{}]}}}}\n    runs-on: [{}]\n    steps: [{{run: make}}]\n",
+            labels.join(","),
+            vec!["'${{ matrix.v }}'"; count].join(",")
+        )
+    };
+    let arguments = |count| {
+        job(&format!(
+            "${{{{ format('{}'{}) }}}}\n",
+            "a".repeat(10 * count),
+            ", 1".repeat(count)
+        ))
+    };
+    for (config, large, source) in [
+        ("", 1_000, &matrices as &dyn Fn(usize) -> String),
+        ("paths: {'**': {ignore: ['.*']}}\n", 1_000, &matrices),
+        ("self-hosted-runner: {labels: ['l*']}\n", 20_000, &labels),
+        ("", 20_000, &arguments),
+    ] {
+        let (small, full) = (source(large / 4), source(large));
+        let time = |source| {
+            let started = Instant::now();
+            let found = messages(config, source);
+            (started.elapsed(), found)
+        };
+        let (mut before, mut after) = (Duration::MAX, Duration::MAX);
+        let is_bounded = (0..8).any(|_| {
+            before = before.min(time(&small).0);
+            let (took, found) = time(&full);
+            after = after.min(took);
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("too large to check completely")),
+                "{config}: {}",
+                found.len()
+            );
+            after < before * 5
+        });
+        assert!(is_bounded, "{config} {large}: {before:?}, then {after:?}");
     }
-    let labels: Vec<String> = (0..20_000).map(|index| format!("l{index}")).collect();
-    let uses = vec!["'${{ matrix.v }}'"; 20_000].join(",");
-    let source = format!(
-        "on: push\njobs:\n  a:\n    strategy: {{matrix: {{v: [{}]}}}}\n    runs-on: [{uses}]\n    steps: [{{run: make}}]\n",
-        labels.join(",")
-    );
-    assert!(
-        messages("self-hosted-runner: {labels: ['l*']}\n", &source)
-            .iter()
-            .any(|message| message.contains("too large to check completely"))
-    );
-    let source = job(&format!(
-        "${{{{ format('{}'{}) }}}}\n",
-        "a".repeat(200_000),
-        ", 1".repeat(20_000)
-    ));
-    assert!(
-        messages("", &source)
-            .iter()
-            .any(|message| message.contains("too large to check completely"))
-    );
-    assert!(started.elapsed().as_secs() < 60);
 }
 
 #[test]

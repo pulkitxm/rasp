@@ -5,9 +5,9 @@ use serde_json::Value;
 use oxc_ast::{
     AstKind,
     ast::{
-        Argument, AssignmentTarget, BinaryOperator, CallExpression, ChainElement,
-        ComputedMemberExpression, Expression, MemberExpression, StaticMemberExpression,
-        UnaryOperator, VariableDeclarationKind,
+        Argument, BinaryOperator, CallExpression, ChainElement, ComputedMemberExpression,
+        Expression, MemberExpression, StaticMemberExpression, UnaryOperator,
+        VariableDeclarationKind,
     },
 };
 use oxc_diagnostics::OxcDiagnostic;
@@ -534,14 +534,30 @@ fn is_arguments_object(expr: &Expression) -> bool {
 }
 
 fn is_assignment_target<'a>(node: &AstNode<'a>, ctx: &LintContext<'a>) -> bool {
-    let parent_kind = ctx.nodes().parent_kind(node.id());
-
-    matches!(
-        parent_kind,
-        AstKind::UpdateExpression(_) | AstKind::ArrayPattern(_) | AstKind::ArrayAssignmentTarget(_)
-    ) || matches!(parent_kind, AstKind::UnaryExpression(unary) if unary.operator == UnaryOperator::Delete)
-        || matches!(parent_kind, AstKind::AssignmentTargetWithDefault(target) if target.binding.span() == node.span())
-        || matches!(parent_kind, AstKind::AssignmentExpression(assign_expr) if matches!(&assign_expr.left, AssignmentTarget::ComputedMemberExpression(target) if target.span == node.span()))
+    let mut span = node.span();
+    for kind in ctx.nodes().ancestor_kinds(node.id()) {
+        match kind {
+            AstKind::ParenthesizedExpression(_)
+            | AstKind::TSNonNullExpression(_)
+            | AstKind::TSAsExpression(_)
+            | AstKind::TSSatisfiesExpression(_)
+            | AstKind::TSTypeAssertion(_) => span = kind.span(),
+            AstKind::UpdateExpression(_)
+            | AstKind::ArrayPattern(_)
+            | AstKind::ArrayAssignmentTarget(_)
+            | AstKind::AssignmentTargetRest(_) => return true,
+            AstKind::UnaryExpression(unary) => return unary.operator == UnaryOperator::Delete,
+            AstKind::AssignmentTargetWithDefault(target) => return target.binding.span() == span,
+            AstKind::AssignmentTargetPropertyProperty(property) => {
+                return property.binding.span() == span;
+            }
+            AstKind::AssignmentExpression(assignment) => return assignment.left.span() == span,
+            AstKind::ForOfStatement(statement) => return statement.left.span() == span,
+            AstKind::ForInStatement(statement) => return statement.left.span() == span,
+            _ => return false,
+        }
+    }
+    false
 }
 
 fn is_positive_number(expr: &Expression) -> bool {
@@ -840,6 +856,10 @@ fn test() {
     let pass = vec![
         ("array.at(-1)", None),
         ("array[array.length - 0];", None),
+        ("({ a: array[array.length - 1] } = b);", None),
+        ("[...array[array.length - 1]] = b;", None),
+        ("for (array[array.length - 1] of b) {}", None),
+        ("(array[array.length - 1]) = b;", None),
         ("array[array.length + 1]", None),
         ("array[array.length + -1]", None),
         ("foo[bar.length - 1]", None),

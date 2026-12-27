@@ -123,7 +123,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--static-only",
-              text: "Only run the offline static audit. No browser, no Node.js.",
+              text: "Only run the offline static audit. No browser, no Node.js. A folder without a page is an error, and so are options for Lighthouse, such as `--runs`.",
             },
             {
               flag: "--no-static",

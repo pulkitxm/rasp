@@ -54,6 +54,8 @@ rasp hooks install
 rasp hooks list
 ```
 
+When `.git/hooks` already holds a script that is not from rasp, such as one that husky, pre-commit or lefthook wrote, `rasp hooks install` keeps it and names it, and the hook of rasp does not run. Run `rasp hooks install --force` then: it keeps the old script beside the new one with the ending `.pre-rasp`.
+
 ## 6. Move CI
 
 `rasp run ci` runs the `check`, `fmt` and `lint` tasks. Make it pass before you add a workflow for GitHub Actions:

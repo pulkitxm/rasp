@@ -915,3 +915,19 @@ fn init_says_so_when_nothing_of_the_ci_can_run_here() {
     assert!(root.join(".git/hooks/pre-push").is_file(), "hooks");
     assert!(root.join("CLAUDE.md").is_file(), "agents");
 }
+
+#[test]
+fn a_run_that_takes_the_hooks_of_rasp_away_says_so() {
+    const NOTE: &str = "a task replaced the pre-commit and pre-push hook of rasp";
+    let dir = shop("");
+    let root = dir.path().join("shop");
+    let config = "[tasks.husky]\nrun = \"git config core.hooksPath .husky\"\ncache = false\n\n[tasks.plain]\nrun = \"git --version\"\ncache = false\n\n[pipelines.ci]\ntasks = [\"plain\", \"husky\"]\n";
+    write(&root, "rasp.toml", config);
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    let said = rasp(&root, &["ci", "--job", "plain"]);
+    assert!(!said.contains(NOTE), "{said}");
+    let said = rasp(&root, &["ci"]);
+    assert!(said.contains(NOTE), "{said}");
+    let said = rasp(&root, &["ci"]);
+    assert!(!said.contains(NOTE), "{said}");
+}

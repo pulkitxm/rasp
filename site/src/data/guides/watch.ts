@@ -21,6 +21,7 @@ const guide: CommandGuide = {
           ],
         },
         "Every result comes from the same `rasp check`, `rasp lint` and `rasp deadcode` you run by hand, with the same config files.",
+        "Linting can run code of the project, as ESLint, RuboCop and Cargo do on their own: a file that `.rubocop.yml` names under `require`, or a `build.rs` when clippy builds the crate. So watch only projects you trust.",
         { h3: "What depends on a changed file" },
         {
           table: {

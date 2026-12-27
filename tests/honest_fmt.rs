@@ -448,7 +448,11 @@ fn code_that_is_only_shown_is_not_a_block_of_the_file() {
         let ran = project.fmt(&[]);
         assert_eq!(ran.code, Some(0), "{name}: {}", ran.text);
         let written = std::fs::read_to_string(project.root.join(name)).unwrap();
-        let escaped = |text: &str| text.matches("<\\/script>").count();
+        let escaped = |text: &str| {
+            text.to_ascii_lowercase()
+                .matches("<\\/script>")
+                .count()
+        };
         if name != "b.astro" {
             assert_eq!(escaped(&written), escaped(&text), "{written}");
         }

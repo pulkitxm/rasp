@@ -176,6 +176,20 @@ impl Rule for PreferClassFields {
             return;
         }
 
+        if class.body.body.iter().any(|element| match element {
+            ClassElement::PropertyDefinition(prop) => {
+                (prop.declare || prop.definite)
+                    && prop.key.name().is_some_and(|name| name == property_name)
+            }
+            ClassElement::MethodDefinition(method) => {
+                !method.r#static && method.key.name().is_some_and(|name| name == property_name)
+            }
+            _ => false,
+        }) {
+            ctx.diagnostic(prefer_class_fields_diagnostic(assign.span));
+            return;
+        }
+
         // Otherwise, provide a fix
         ctx.diagnostic_with_fix(prefer_class_fields_diagnostic(assign.span), |fixer| {
             let fixer = fixer.for_multifix();
@@ -402,6 +416,21 @@ fn test() {
         (
             "class Foo { closed: boolean; constructor() { this.closed = false; } }",
             "class Foo { closed: boolean = false; constructor() {  } }",
+            None,
+        ),
+        (
+            "class Foo { declare bar: number; constructor() { this.bar = 1; } }",
+            "class Foo { declare bar: number; constructor() { this.bar = 1; } }",
+            None,
+        ),
+        (
+            "class Foo { bar!: number; constructor() { this.bar = 1; } }",
+            "class Foo { bar!: number; constructor() { this.bar = 1; } }",
+            None,
+        ),
+        (
+            "class Foo { set bar(a) {} constructor() { this.bar = 1; } }",
+            "class Foo { set bar(a) {} constructor() { this.bar = 1; } }",
             None,
         ),
     ];
