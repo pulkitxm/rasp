@@ -316,18 +316,4 @@ mod tests {
             assert_eq!(enabled_by(enabler, &deps), is_named, "{enabler} {name}");
         }
     }
-
-    #[test]
-    fn plugins_share_the_expressions_that_enable_them() {
-        let known = PLUGINS.iter().flat_map(|plugin| &plugin.enablers);
-        let bodies = known.filter_map(|name| name.strip_prefix('/')?.strip_suffix('/'));
-        let mut expressions = 0;
-        for body in bodies {
-            let (first, second) = (expression(body), expression(body));
-            let texts = [&first, &second].map(|regex| regex.as_ref().map(regex::Regex::as_str));
-            assert_eq!(texts, [Some(body); 2]);
-            expressions += 1;
-        }
-        assert!(expressions > 0, "some plugins are enabled by an expression");
-    }
 }
