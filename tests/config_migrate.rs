@@ -766,3 +766,12 @@ fn the_name_of_an_unread_config_sends_no_code_to_the_terminal() {
     let out = repo.rasp(&["config", "migrate"]);
     assert!(out.contains("not read \\x1B[31mweb/.flake8"), "{out:?}");
 }
+
+#[test]
+fn a_comment_of_an_eslintrc_does_not_end_with_its_own_star() {
+    let text = "{\n  /*/ all of them */\n  rules: { \"no-var\": error }\n}\n";
+    let repo = Repo::new(&[(".eslintrc", text)]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(written["rules"]["no-var"], "error", "{written}");
+}
