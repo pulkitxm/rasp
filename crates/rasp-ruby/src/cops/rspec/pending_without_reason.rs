@@ -19,24 +19,18 @@ fn is_skipping(node: Node<'_>) -> bool {
 }
 
 fn skipping_metadata(call: Node<'_>) -> Option<&str> {
-    let arguments = call.arguments();
+    let last = *call.arguments().last()?;
     let is_true = |pair: &Node<'_>| pair.value().is_some_and(|value| value.is(Kind::True));
-    let symbol = arguments
-        .iter()
-        .copied()
-        .find(|argument| is_skipping(*argument));
-    symbol
-        .or_else(|| {
-            arguments
-                .last()
-                .filter(|last| last.is(Kind::Hash))?
-                .pairs()
-                .into_iter()
-                .filter(is_true)
-                .filter_map(Node::key)
-                .find(|key| is_skipping(*key))
-        })?
-        .sym(0)
+    let name = if last.is(Kind::Hash) {
+        last.pairs()
+            .into_iter()
+            .filter(is_true)
+            .filter_map(Node::key)
+            .find(|key| is_skipping(*key))?
+    } else {
+        Some(last).filter(|last| is_skipping(*last))?
+    };
+    name.sym(0)
 }
 
 fn containing_node(node: Node<'_>) -> Option<Node<'_>> {
