@@ -45,3 +45,21 @@ echo $((- -x)) $((+ +x)) $((- --x))
 echo $((y - -x)) $((y + +x)) $((y - --x))
 ---
 echo $((y- -x)) $((y+ +x)) $((y- --x))
+=== arithmetic in a script for sh|-ln=posix
+if ((i>3)); then
+((i++))
+fi
+((a) )
+---
+if ((i >3)); then
+	((i++))
+fi
+( (a) )
+=== arithmetic in a script for sh simplified|-ln=posix -s
+((i++))
+( (a) )
+x=$( ((i++)) )
+---
+((i++))
+(a)
+x=$( ((i++)) )

@@ -10,6 +10,7 @@ mod parser;
 mod pattern;
 mod pos;
 mod printer;
+mod returns;
 mod self_read;
 mod signature;
 mod simplify;
@@ -222,6 +223,12 @@ impl Rounds {
             ));
         }
         if expected.is_none() {
+            if returns::would_be_lost(&file, text) {
+                return Err(Failure::Unsafe(
+                    "holds a carriage return in a string or here-document, which formatting would remove"
+                        .to_owned(),
+                ));
+            }
             _ = self.own_lines.get_or_init(|| OwnLines::of(&file, text));
         }
         if rewrites {
