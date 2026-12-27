@@ -41,9 +41,18 @@ pub(crate) enum Style {
     Aosp,
 }
 
+#[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Retired {
+    Native,
+    Jvm,
+}
+
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct JavaFormat {
+    #[schemars(extend("deprecated" = true))]
+    runtime: Option<Retired>,
     style: Option<Style>,
     sort_imports: Option<bool>,
     remove_unused_imports: Option<bool>,
@@ -357,6 +366,9 @@ pub(crate) fn format_identity(
 }
 
 fn steps(path: &Path, options: &JavaFormat) -> Result<Steps> {
+    if options.runtime.is_some() {
+        super::infra::note(NO_RUNTIME.to_owned());
+    }
     let build = super::project_formatter::java_steps(
         path,
         options.style.is_some(),
@@ -1027,6 +1039,7 @@ fn without_closed<'a>(
     })
 }
 
+const NO_RUNTIME: &str = "`runtime` in `[fmt.java]` no longer does anything, because rasp formats Java itself; remove it";
 const LARGE_FILE: usize = 128 * 1024;
 
 fn is_large(path: &Path) -> bool {
@@ -2054,6 +2067,10 @@ mod tests {
         let config = crate::config::Config::parse("", Path::new("rasp.toml")).unwrap();
         for options in [&JavaFormat::default(), &empty, &config.fmt.java] {
             assert_eq!(options.over(Steps::default()).options(), all);
+        }
+        for runtime in ["native", "jvm"] {
+            let old: JavaFormat = toml::from_str(&format!("runtime = \"{runtime}\"")).unwrap();
+            assert_eq!(old.over(Steps::default()), Steps::default());
         }
         let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
         let expected = rasp_java::Options {
