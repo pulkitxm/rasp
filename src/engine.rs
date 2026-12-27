@@ -2685,7 +2685,6 @@ impl Ends {
 struct Piece<'t> {
     forms: [&'t str; 3],
     is_everything: bool,
-    is_reason: bool,
     is_last: bool,
 }
 
@@ -2704,7 +2703,6 @@ impl<'t> Piece<'t> {
             },
             is_everything: is_reason
                 || !is_named && (!name.is_empty() || !shown.contains(belongs_to_a_name)),
-            is_reason,
             is_last: is_reason || ends.comment < end || word.starts_with("--"),
         }
     }
