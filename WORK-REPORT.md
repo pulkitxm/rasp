@@ -19,3 +19,26 @@ NOT SAFE (work in progress: the review is not finished; every changed line was r
 13. `rasp audit web` left a folder out that it cannot list and called the rest clean with exit 0; a page that it cannot read ended the run with "Permission denied" and no name. Both are named now, with exit 2.
 14. `rasp schema validate` called a project valid (exit 0) though it could not list one of its folders. It names the folder and ends with 2.
 15. `rasp i18n extract --check` said "no hardcoded strings" with exit 0 beside a folder it could not read. It ends with 2 now.
+
+Repair 6 needed three more commits after it: the first version of the escaping read every character of long output (see Speed) and clippy asked for two small changes.
+
+## How the finish line was reached
+
+- Every changed line of `ca7944c..02b0571` (286 files, 4 commits) was read.
+- Every fault that the batch says it repaired was tried again with projects made for it: 22 git settings that start programs, `include.path`, `hooksPath`, links, FIFOs, closed files and folders, broken and nested input of 30 languages up to 100000 levels, CI files of GitHub and GitLab that publish in 40 ways, damaged cache records and damaged stored outputs, names that are not UTF-8, wrong types for every setting, preview runs that must write nothing.
+
+## Choices
+
+- The branch name and the commit rules of the task were taken over those that the environment suggests.
+- `fmt --diff` and `lint --diff` in a pipe stay exact, so that `git apply` takes them; only a terminal gets the escaped form.
+- `rasp lint --fix` turns CR LF into LF in Ruby files. rubocop 1.93.0 does the same, so it was left.
+- `rasp doctor` and `rasp loc` name a closed folder on stderr and end with 0 as before.
+
+## Known and not repaired
+
+- A FIFO in the place of a manifest (`package.json`, `rasp.toml`, `.env`) makes some commands wait for ever. git cannot carry a FIFO, and it was so before the batch.
+- A line break in a file name breaks a line in the `default`, `stylish` and `agent` reports of oxlint and in the junit report.
+- `rasp files` prints names raw in a pipe, like fd.
+- `rasp i18n split` with keys that differ only in case ends with an error at the second file on Windows and macOS. Not tried there.
+- An alias bomb in `.rubocop.yml` is refused, but only after 8 seconds in a debug build.
+
