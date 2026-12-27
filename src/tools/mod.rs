@@ -1514,10 +1514,6 @@ fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let reports_bytes = linter == Linter::Dart && dart::available();
     let why = if TEXT_ONLY.contains(&linter) && !reports_bytes {
         rasp_write::read(file).map(|bytes| engine::why_no_text(&bytes))
-    } else if linter == Linter::Mago {
-        rasp_write::read(file).map(|bytes| {
-            (engine::is_binary(&bytes) && !php::is_wide(&bytes)).then_some(engine::HAS_A_NUL)
-        })
     } else {
         rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).map(|_| None)
     };
