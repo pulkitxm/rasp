@@ -2037,7 +2037,7 @@ repo = "microsoft/calculator"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 81
+count = 82
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -2225,7 +2225,7 @@ repo = "nginx/nginx"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-branch-clone"
-count = 213
+count = 239
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -2234,7 +2234,7 @@ repo = "nginx/nginx"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-narrowing-conversions"
-count = 8
+count = 17
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -2243,7 +2243,7 @@ repo = "nginx/nginx"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/bugprone-signed-bitwise"
-count = 4
+count = 10
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -2252,7 +2252,7 @@ repo = "nginx/nginx"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 312
+count = 386
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 issue = 794
 
@@ -12060,7 +12060,7 @@ repo = "microsoft/WSL"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-error"
-count = 188
+count = 189
 issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
@@ -12069,7 +12069,7 @@ repo = "microsoft/WSL"
 class = "lost finding"
 command = "lint"
 rule = "clang-tidy/clang-diagnostic-visibility"
-count = 1
+count = 3
 issue = 794
 reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
 
@@ -14625,7 +14625,7 @@ files = [
   "postgresql/sql-scripts/schema/schema.sql",
 ]
 message = "could not be parsed"
-reason = 'Scripts of psql with variables such as `:SCHEMA_NAME` and `:"DBNAME"`, which are SQL only after psql replaced them'
+reason = "Scripts of psql with variables such as `:SCHEMA_NAME` and `:\"DBNAME\"`, which are SQL only after psql replaced them"
 
 [[known]]
 repo = "78/xiaozhi-esp32"
@@ -18239,9 +18239,10 @@ files = [
   "functions/gc_dist.sql",
   "functions/grep_ip.sql",
   "functions/tables_diff.sql",
+  "old/modify_million_rows/{JiraTaskId}_prepare.sql",
 ]
 message = "could not be parsed"
-reason = "Valid statements that the grammar of sqruff does not have, such as `AS all`, the operator `#` and `GRANT a, b TO c`, and a `COMMENT ON FUNCTION` without IS"
+reason = "Valid statements that the grammar of sqruff does not have, such as `AS all`, the operator `#` and `GRANT a, b TO c`, and a `COMMENT ON FUNCTION` without IS. The one of modify_million_rows is a template with `{table}` in it"
 
 [[known]]
 repo = "rlabbe/Kalman-and-Bayesian-Filters-in-Python"
@@ -26852,3 +26853,106 @@ files = [
 ]
 message = "Simple statements must be separated by newlines or semicolons"
 reason = "The files are no Python 3 that parses, and a deadcode run that did not read every file ends with exit 2"
+
+[[known]]
+repo = "electron/electron"
+class = "lost finding"
+command = "lint"
+rule = "oxlint/oxlint"
+count = 1
+reason = "False finding of 0.1.6, which called a directive for a rule of a plugin that rasp cannot run unused"
+
+[[known]]
+repo = "nginx/nginx"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-implicit-widening-of-multiplication-result"
+count = 1
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+issue = 794
+
+[[known]]
+repo = "DavidSchanzer/Sql-Server-DBA-Toolbox"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = [
+  "Age Calculation/Calculating Age in Years.sql",
+  "Configuration/Set all databases to 130 compatibility level.sql",
+  "Configuration/Set all databases to 140 compatibility level.sql",
+  "Configuration/Set all databases to 150 compatibility level.sql",
+  "Configuration/Set all databases to 160 compatibility level.sql",
+  "Configuration/Set all databases to CHECKSUM page verification.sql",
+  "Configuration/Set all databases to auto-grow data files by 100MB.sql",
+  "Configuration/Set all databases to auto-grow log files by 100MB.sql",
+  "Configuration/Set all databases to have Query Store enabled with query_capture_mode set to Auto.sql",
+  "Configuration/Set all jobs to be owned by sa.sql",
+  "Extended Events/Monitoring blocked processes with Extended Events.sql",
+  "Extended Events/Monitoring errors with Extended Events.sql",
+  "Low-Level/How far has my update got.sql",
+  "Operational/When was my SQL Server Database Last Accessed.sql",
+  "Parallelism/Cost Threshold For Parallelism - Plan Cache spread of query costs.sql",
+  "Parallelism/Determining a setting for Cost Threshold for Parallelism.sql",
+  "Performance/Finding the worst-performing TSQL statement.sql",
+  "Performance/sp_WhoIsActive answer specific questions.sql",
+]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "Unstructured-IO/unstructured"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["example-docs/umlauts-non-utf8.md"]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "HandsOnLLM/Hands-On-Large-Language-Models"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = [
+  ".setup/conda/README.md",
+  ".setup/conda/common_issues.md",
+  "bonus/3_quantization.md",
+  "bonus/4_mamba.md",
+  "bonus/5_mixture_of_experts.md",
+  "bonus/6_stable_diffusion.md",
+  "bonus/7_reasoning_llms.md",
+  "bonus/8_deepseek_r1.md",
+  "bonus/9_agents.md",
+  "chapter01/README.md",
+  "chapter02/README.md",
+  "chapter03/README.md",
+  "chapter04/README.md",
+  "chapter05/README.md",
+  "chapter06/README.md",
+  "chapter07/README.md",
+  "chapter08/README.md",
+  "chapter09/README.md",
+  "chapter10/README.md",
+  "chapter11/README.md",
+  "chapter12/README.md",
+]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "Orange-Cyberdefense/GOAD"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["ad/NHA/files/SQL/academy_dump.sql"]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
+
+[[known]]
+repo = "hak5/bashbunny-payloads"
+class = "tool failure"
+command = "lint"
+tools = ["lint"]
+files = ["payloads/library/exfiltration/SmartFileExtract_Exfiltrator/readme.md"]
+message = "it is not UTF-8 text"
+reason = "The project keeps these files in another encoding, and rasp names each file that it could not check"
