@@ -44,6 +44,16 @@ pub fn on_unread_file(hook: fn(&Path, &str)) {
     _ = ON_UNREAD_FILE.set(hook);
 }
 
+static LEAVES_OUT: OnceLock<fn(&Path) -> bool> = OnceLock::new();
+
+pub fn leave_out_unread_files_with(hook: fn(&Path) -> bool) {
+    _ = LEAVES_OUT.set(hook);
+}
+
+fn is_left_out(path: &OsStr) -> bool {
+    LEAVES_OUT.get().is_some_and(|leaves_out| leaves_out(Path::new(path)))
+}
+
 pub fn tell_of_unread_file(path: &Path, reason: &str) {
     if let Some(hook) = ON_UNREAD_FILE.get() {
         hook(path, reason);
@@ -1483,7 +1493,7 @@ impl Runtime {
                 let source_text = match source.into_str() {
                     Ok(source_text) => source_text,
                     Err(e) => {
-                        if let Some(tx_error) = tx_error {
+                        if let Some(tx_error) = tx_error.filter(|_| !is_left_out(path)) {
                             let error = Self::open_file_error(Path::new(path), e);
                             tx_error.send(vec![error]).unwrap();
                         }
@@ -1517,7 +1527,7 @@ impl Runtime {
             // Report the file if it's not valid UTF-8.
             // As above, this only checks the file again if `process_source`'s check failed.
             if let Err(e) = source.as_str() {
-                if let Some(tx_error) = tx_error {
+                if let Some(tx_error) = tx_error.filter(|_| !is_left_out(path)) {
                     let error = Self::open_file_error(Path::new(path), e);
                     tx_error.send(vec![error]).unwrap();
                 }

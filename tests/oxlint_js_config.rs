@@ -83,6 +83,29 @@ fn a_typescript_config_turns_rules_on() {
 }
 
 #[test]
+fn a_config_that_does_not_load_is_told_without_a_process_number() {
+    if !node_strips_types() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("package.json", "{}\n"),
+        (
+            "oxlint.config.ts",
+            "import base from \"@nope/base\";\nexport default base;\n",
+        ),
+        ("index.ts", SOURCE),
+    ]);
+    let output = rasp(&root, &["lint", "index.ts"], None, None);
+    let text = printed(&output);
+    assert!(
+        text.contains("node: Cannot find package '@nope/base'"),
+        "{text}"
+    );
+    assert!(!text.contains("(node:"), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
+}
+
+#[test]
 fn a_config_whose_exit_handler_hangs_still_loads() {
     if !node_strips_types() {
         return;

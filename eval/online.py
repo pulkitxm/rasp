@@ -33,6 +33,7 @@ PLUGINS = {
     "rubocop-ast",
     "rubocop-capybara",
     "rubocop-discourse",
+    "rubocop-exception_messages",
     "rubocop-factory_bot",
     "rubocop-github",
     "rubocop-graphql",

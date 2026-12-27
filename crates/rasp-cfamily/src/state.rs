@@ -149,6 +149,54 @@ impl<'a> ParenState<'a> {
         }
     }
 
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.numbers() == other.numbers()
+            && self.flags() == other.flags()
+            && same_tok(self.tok, other.tok)
+            && same_tok(self.aligned_to, other.aligned_to)
+            && self.precedence == other.precedence
+    }
+
+    const fn numbers(&self) -> [u32; 12] {
+        [
+            self.indent.total,
+            self.indent.indented_from,
+            self.last_space,
+            self.nested_block_indent,
+            self.first_less_less,
+            self.question_column,
+            self.colon_pos,
+            self.start_of_function_call,
+            self.start_of_array_subscripts,
+            self.nested_name_specifier_continuation,
+            self.call_continuation,
+            self.variable_pos,
+        ]
+    }
+
+    const fn flags(&self) -> [bool; 18] {
+        [
+            self.break_before_closing_brace,
+            self.break_before_closing_paren,
+            self.break_before_closing_angle,
+            self.avoid_bin_packing,
+            self.break_before_parameter,
+            self.no_line_break,
+            self.no_line_break_in_operand,
+            self.last_operator_wrapped,
+            self.contains_line_break,
+            self.contains_unwrapped_builder,
+            self.align_colons,
+            self.objc_selector_name_found,
+            self.has_multiple_nested_blocks,
+            self.nested_block_inlined,
+            self.is_inside_objc_array_literal,
+            self.is_chained_conditional,
+            self.is_wrapped_conditional,
+            self.unindent_operator,
+        ]
+    }
+
     pub fn equivalent(&self, other: &Self) -> bool {
         self.indent == other.indent
             && self.last_space == other.last_space

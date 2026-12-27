@@ -14,7 +14,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::confined::Confined;
+mod heavy;
 mod listen;
+pub(crate) use heavy::patience;
 
 use crate::process_tree::{ProcessTree, runs};
 #[cfg(unix)]
@@ -469,6 +471,7 @@ pub(crate) struct Limits {
     pub(crate) time: Option<Duration>,
     pub(crate) memory: Option<u64>,
     since_output: bool,
+    leaves_nothing: bool,
 }
 
 static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
@@ -857,6 +860,14 @@ impl Limits {
                 .then(|| Duration::from_secs(configured.timeout).saturating_mul(files)),
             memory: (configured.memory > 0).then_some(configured.memory),
             since_output: false,
+            leaves_nothing: false,
+        }
+    }
+
+    pub(crate) const fn leaves_nothing(self) -> Self {
+        Self {
+            leaves_nothing: true,
+            ..self
         }
     }
 
@@ -1201,6 +1212,7 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let largest = heavy::largest_ended();
     let mut child = rasp_write::once_a_program_can_start(|| {
         let starting = STARTING.pass();
         let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1223,6 +1235,10 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     _ = running.remove(&child.id());
     drop(running);
     stop_if_rasp_ends();
+    let now = heavy::largest_ended();
+    if now > largest {
+        heavy::say_if_heavy(&tool_name(Path::new(command.get_program())), now);
+    }
     output
 }
 
@@ -1438,7 +1454,7 @@ fn attempt(
     let mut spent = Busy::default();
     let waited = supervise(&mut child, limits, slot, tool, watch, &mut spent);
     let busy = spent.at_most_since(started);
-    if !matches!(waited, Ok(Ok(_))) {
+    if limits.leaves_nothing || !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
     release(slot);
@@ -1981,6 +1997,7 @@ fn fits(
 }
 
 fn record(slot: u64, tool: &str, rss: u64) {
+    heavy::say_if_heavy(tool, rss);
     if let Some(running) = RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

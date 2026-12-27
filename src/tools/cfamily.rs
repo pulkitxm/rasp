@@ -20,7 +20,7 @@ use super::tidy_sources::{
     is_header, other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
-use super::{FileFailure, Found, run_bounded, run_tool};
+use super::{FileFailure, Found, run_bounded, run_tool, run_tool_with};
 use crate::cache::{Later, Lookup, ResultCache};
 use crate::child::Stopped;
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -268,6 +268,7 @@ pub(crate) fn lint(
         views: Utf8Views::default(),
         includers: Includers::default(),
         whole: Mutex::default(),
+        without_cuda: Mutex::default(),
     };
     let merged = Merged::default();
     let failures = if let Some((results, inputs)) = opened {
@@ -299,6 +300,7 @@ pub(crate) fn lint(
 }
 
 const NOT_ALONE: &str = "does not compile without the file that includes it";
+const CLOCK: &str = "SOURCE_DATE_EPOCH";
 const SDKS: [(&str, &str); 2] = [
     (WITHOUT_CUDA, "the CUDA toolkit"),
     ("cannot find ROCm device library", "ROCm"),
@@ -339,6 +341,7 @@ fn open_cache(
         "OBJC_INCLUDE_PATH",
         "SDKROOT",
         "INCLUDE",
+        CLOCK,
     ]);
     if let Some(dir) = database {
         for above in dir.ancestors() {
@@ -993,9 +996,18 @@ struct Tidy<'a> {
     views: Utf8Views,
     includers: Includers,
     whole: Mutex<Wholes>,
+    without_cuda: Mutex<BTreeSet<PathBuf>>,
 }
 
 impl Tidy<'_> {
+    fn place_of_cuda(&self, request: Request<'_>) -> Option<PathBuf> {
+        (request.flags == Flags::Alone && is_cuda(request.rel)).then(|| {
+            let file = self.root.join(request.config_of.unwrap_or(request.rel));
+            let folder = file.parent().and_then(config_folder);
+            folder.unwrap_or(self.root).to_path_buf()
+        })
+    }
+
     fn check(&self, rel: &str) -> Result<Run> {
         if rel.contains(['\n', '\r']) {
             return Ok(Run::failed(BREAKS_THE_LINE.to_owned()));
@@ -1563,11 +1575,25 @@ impl Tidy<'_> {
         let found = request.reach.map(found_folders).transpose()?;
         let found = found.as_ref().map(tempfile::NamedTempFile::path);
         let mut unread = BTreeSet::new();
-        let mut learned = Learned::default();
+        let place = self.place_of_cuda(request);
+        let without_cuda = || {
+            self.without_cuda
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let mut learned = Learned {
+            no_cuda: place
+                .as_ref()
+                .is_some_and(|place| without_cuda().contains(place)),
+            ..Learned::default()
+        };
         loop {
-            let output = match run_tool(
+            let clock = [(CLOCK, Path::new("0"))];
+            let is_set = std::env::var_os(CLOCK).is_some();
+            let output = match run_tool_with(
                 &CLANG_TIDY,
                 &self.args(request, config, found, &learned),
+                if is_set { &[] } else { &clock },
                 None,
                 Some(self.root),
                 crate::child::Limits::per_file(1),
@@ -1594,6 +1620,7 @@ impl Tidy<'_> {
                     .any(|text| text.contains(CUDA_MISSING))
             {
                 learned.no_cuda = true;
+                without_cuda().extend(place.clone());
                 continue;
             }
             if request.flags == Flags::Listed
