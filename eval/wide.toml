@@ -27151,3 +27151,106 @@ tools = ["lint"]
 files = ["test/Parse/strange-characters.swift"]
 message = "it contains a NUL byte"
 reason = "These files of the project hold a NUL byte, and rasp names each file that it could not check"
+
+[[known]]
+repo = "hoppscotch/hoppscotch"
+class = "lost finding"
+command = "lint"
+rule = "rustc/dead_code"
+count = 11
+reason = "Nothing is lost. The plugin is linted by itself and with its example, and 0.1.6 printed the same findings twice"
+
+[[known]]
+repo = "hoppscotch/hoppscotch"
+class = "lost finding"
+command = "lint"
+rule = "rustc/unused_imports"
+count = 3
+reason = "Nothing is lost. The plugin is linted by itself and with its example, and 0.1.6 printed the same findings twice"
+
+[[known]]
+repo = "hoppscotch/hoppscotch"
+class = "lost finding"
+command = "lint"
+rule = "rustc/unused_variables"
+count = 1
+reason = "Nothing is lost. The plugin is linted by itself and with its example, and 0.1.6 printed the same findings twice"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = [
+  "crates/dbt-jinja/examples/path-loader/Cargo.toml",
+  "crates/dbt-jinja/minijinja-py/Cargo.toml",
+]
+message = "`dependency.once_cell` was not found in `workspace.dependencies`"
+reason = "The two manifests inherit a crate that the workspace does not have, so cargo cannot load them"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "tool failure"
+command = "lint"
+tools = ["sqruff"]
+message = "could not be parsed"
+files = [
+  "crates/dbt-sa-adapter-tests/tests/data/adapter/databricks_row_filters/functions/hide_cool_and_finance.sql",
+  "crates/dbt-sa-adapter-tests/tests/data/adapter/materialized_view_config_changeset/golden/redshift/model.test.b-12.sql",
+  "crates/dbt-sa-adapter-tests/tests/data/adapter/materialized_view_config_changeset/golden/redshift/model.test.c-12.sql",
+  "crates/dbt-sa-adapter-tests/tests/data/adapter/materialized_view_config_changeset/golden/redshift/model.test.d-12.sql",
+  "crates/dbt-sa-adapter-tests/tests/data/adapter/unit_test/models/stg_struct_unit_test.sql",
+  "crates/dbt-sa-adapter-tests/tests/data/adapter/unit_test/tests/fixtures/test_financials_aggregation_expect.sql",
+  "crates/dbt-sa-adapter-tests/tests/data/adapter/unit_test_issue_15561/models/stg_struct_unit_test.sql",
+  "crates/dbt-sa-adapter-tests/tests/data/adapter/unit_test_issue_15561/tests/fixtures/test_financials_aggregation_expect.sql",
+  "crates/dbt-sa-adapter-tests/tests/data/repros/table_view_persist_docs/golden/bigquery/model.hello_world.hello-2.sql",
+  "crates/dbt-sa-adapter-tests/tests/data/repros/table_view_persist_docs/golden/bigquery/model.hello_world.hello_view-2.sql",
+]
+reason = "Test data that is no statement (a condition, the word `none`), `auto refresh` of a materialized view, which the grammar of sqruff does not have, and `STRUCT` of BigQuery beside files for other databases"
+
+[[known]]
+repo = "zed-industries/zed"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["tooling/lints/Cargo.toml"]
+message = "is not supported by the following packages: dylint@"
+reason = "The folder has no lockfile and pins an old nightly Rust, which the newest dylint does not support any more"
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+message = "missing native artifact"
+reason = "The build of opentui-sys needs files that the command `bun run opentui:native` of the project makes first"
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "memory limit"
+command = "lint"
+message = "/bin/clippy-driver "
+reason = "cargo clippy builds the project, and clippy-driver needs 6 GB for the crate warp and as much for its tests, together more than the 12 GB of the sweep; rasp names cargo when it passes 3 GB"
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, passes the 12 GB of the sweep too, see the entry for the memory limit, so there is nothing to compare with"
+
+[[known]]
+repo = "warpdotdev/warp"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint passes the 12 GB of the sweep here, see the entry for the memory limit, so there is no report to compare"
+
+[[known]]
+repo = "openai/codex"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["tools/argument-comment-lint/Cargo.toml"]
+message = "linker `dylint-link` not found"
+reason = "The folder names `dylint-link` as its linker, a program that has to be installed by hand"
