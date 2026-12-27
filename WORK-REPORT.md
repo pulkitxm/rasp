@@ -120,5 +120,6 @@ Above or at 1 %: `fmt warm`, because the batch adds fields to the options of the
 - macOS and Windows: only read, linted (`scripts/clippy-elsewhere.py`) and checked. The test of the pipe is for Unix only.
 - The merged tree with main and the other batches.
 - The Sorbet cops beside the real gem in the last review round: the gem did not load there. The recorded cases of the batch and the first round cover them.
+- Deleting wip-review-71-fixes: the remote refused it to this session (403). It points at the same commit as review-71-fixes and can be deleted.
 
 FIX READY 6b25d6256b31dcac2c680a6a3e4f3e3b95f4c069
