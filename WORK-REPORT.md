@@ -74,8 +74,8 @@ The tests about outside formatters (time, memory, a program that dies, a file th
 On the final code unless a line says otherwise. It holds train-68 at f3e0a3d1d.
 
 - New and changed tests against train-68: 224. 30 rounds on busy cores (release builds, clippy and the instruction count beside them, load 11 to 24), and 30 rounds on idle cores, two tests at a time. No test failed in any of the 60.
-- The whole workspace with the parity tools: WORKSPACE
-- `cargo nextest run --locked --no-default-features --bin rasp`: NODEFAULT
+- The whole workspace with the parity tools, as CI runs it: 9,656 tests run, 9,656 passed, 13 skipped, which are the ignored ones of main. The fuzz tests that run alone: 22 passed. There are no doc tests.
+- `cargo nextest run --locked --no-default-features --bin rasp`: 1,148 tests run, 1,148 passed.
 - `tests/hostile_project.rs`, `honest_files.rs` and `honest_options.rs`: 71 passed without `CI`, 71 passed with `CI=true` and `GITHUB_ACTIONS=true`.
 - As a user that is not root: 106 test programs, among them every one whose tests take a permission away (`honest_files`, `hostile_trees`, `hard_links`, `audit_fix`, `daemon`, `hooks`, `buf_folders`, `linked`, `replace`, `writers`, `proto_breaking`, `terraform_unused_locals`, `terraform_own` and the unit tests of rasp). All passed.
 - `cargo fmt --all --check`, the three clippy calls of CI and `cargo clippy --all-targets`, `scripts/clippy-elsewhere.py` for Windows and macOS, `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean. The last one needs a compiler for C that this container has not, so it ran with the stand in that `clippy-elsewhere.py` uses.
@@ -203,3 +203,7 @@ It brings the ports of ktlint and google-java-format, and this branch the port o
 ### The session joined (wip-joined at 5d570967a)
 
 It holds land-65 to land-74 and conflicts in 36 files, which are named above. Merge the stack straight into this branch, or this branch into the stack. Its only finished branch, `stack-68`, is train-68 and is part of this branch.
+
+The branch `wip-land-75` could not be deleted: GitHub refused it with HTTP 403. It is an older state of this branch, holds nothing more and can go.
+
+LAND READY 330b803ef582851a10e077c11048d084a196e448 9266c924ffd92237680db7f01b6e15254e857abf
