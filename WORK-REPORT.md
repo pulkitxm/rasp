@@ -4,17 +4,27 @@ Work in progress. Base: `origin/train-69` at 8095b7629, which holds main ca7944c
 
 ## What went in
 
-| Branch | Commit of its FIX READY line | Merge |
-| --- | --- | --- |
-| upgrade-path | ecdc35fd8b6a219db017d5e5b71b6b40c0ca5e2b | no conflict |
-| embedded-scripts | ab3fdebcc6778dacfb5845b63d6f372297276ff8 | 763b55b27, one conflict |
-| shell-native | 9eb04eca528f4fe92ff1307fe92cd14032392b29 | bbe67fbad, one conflict |
+| Branch             | Commit of its FIX READY line             | Merge                     |
+| ------------------ | ---------------------------------------- | ------------------------- |
+| upgrade-path       | ecdc35fd8b6a219db017d5e5b71b6b40c0ca5e2b | no conflict               |
+| embedded-scripts   | ab3fdebcc6778dacfb5845b63d6f372297276ff8 | 763b55b27, one conflict   |
+| shell-native       | 9eb04eca528f4fe92ff1307fe92cd14032392b29 | bbe67fbad, one conflict   |
+| infra-rest         | e163a4c0a8601139af2c55e316663472ed4d7da5 | 42eef49ad, four conflicts |
+| channels-rehearsal | 9b99504490aa74113fe2300513cfb9cad49e8ddd | 88d70e712, no conflict    |
+
+channels-rehearsal and deadcode-speed start from land-68. So land-68 went in before them, as it stands in the joined branches (6c1f76806, merge 3b0b632a3, two conflicts). It lands before this batch anyway.
 
 ## Conflicts and how both sides stay in force
 
 - embedded-scripts, `site/src/data/guides/lint.ts`: train-69 describes `fixesApplied` and `filesFixed` in the same paragraph in which embedded-scripts says that warnings of ShellCheck stay warnings in a script inside of another file. Both sentences stand.
 - shell-native, `_typos.toml`: both sides add folders to `extend-exclude`. The list holds all of them.
 - shell-native and upgrade-path: upgrade-path promises that a variable for a tool that is built in now is named as one without effect. shell-native built shfmt in and did not name `RASP_SHFMT`. It is named now, tested by `a_variable_for_a_formatter_that_is_built_in_is_named` in `tests/infra_lint.rs`.
+- infra-rest, `src/config.rs`: `name_the_way_out` of upgrade-path and `homes` of infra-rest are both there.
+- infra-rest, `src/pipeline/mod.rs`: the key of a lint step holds the settings of npm around the project (embedded-scripts) and the state of the older Protocol Buffers files (infra-rest).
+- infra-rest, `src/tools/mod.rs`: the scripts in other files and the wanted Terraform rules each have their arm, and both fixers count what they repaired through the same function.
+- infra-rest and the rule about git: every call of git in `src/tools/proto_base.rs` takes the settings of `runs_nothing` in `src/hooks/git.rs`, which `look` uses too. A repository whose filter has a name that git cannot be told to leave out stops the comparison with exit code 2. Test: `a_program_that_git_cannot_be_kept_from_stops_the_comparison` in `tests/proto_breaking.rs`.
+- infra-rest and the table of what can be turned off: `terraform` is a name of its own there. Test: `the_names_of_the_terraform_tools_turn_off_what_the_page_says` in `tests/terraform_modules.rs`.
+- land-68, `src/tools/shell.rs` and `languages.astro`: a file that starts another language is left out by the lint and by the built in layout, and the page says both.
 
 ## Faults found and repaired
 
@@ -24,6 +34,7 @@ Work in progress. Base: `origin/train-69` at 8095b7629, which holds main ca7944c
 4. `rasp lint` waited forever when `.npmrc` or `pnpm-workspace.yaml` was a named pipe (from embedded-scripts). Only a regular file is read. Test: `a_pipe_in_the_place_of_the_npm_settings_holds_nothing_up` in `tests/lint_scripts_in_other_files.rs`.
 5. The hint of upgrade-path about a folder with a broken `rasp.toml` named a pattern that does not match folders such as `app/[slug]`. The name is escaped. Test: `the_way_to_leave_a_folder_out_works_for_a_name_with_brackets` in `tests/per_file_config.rs`.
 6. The layout and the lint of a shell file did not always agree on the kind of shell. ShellCheck follows the comment `# shellcheck shell=`, then the first line, then the ending of the file, and knows `ksh`. The port of shfmt follows the ending, then the first line, and knows neither the comment nor `ksh`, so `#!/bin/sh` with `# shellcheck shell=bash` and an array was clean for the lint and refused by the layout. When a script does not parse as the shell that shfmt picks, it is read once more as the one that ShellCheck picks. A script that shfmt accepts is formatted as before, and a dialect in the options or in `.editorconfig` always counts. Tests: `a_script_is_read_as_the_shell_that_it_names_when_the_usual_one_refuses_it` in `crates/rasp-shell/tests/format.rs` and `a_script_that_shellcheck_can_read_can_be_formatted` in `tests/shell_parity.rs`, which goes through every ending, first line and comment.
+7. With few open files a RuboCop run failed with "Too many open files (os error 24)", because the script that rasp gives to RuboCop was written without waiting for a free file. The tests for this case ran shfmt before, which starts no program any more, so they would have proved nothing. They run RuboCop now and found it. Tests: `every_program_starts_when_few_files_may_be_open` and `long_files_are_copied_for_a_formatter_when_few_files_may_be_open` in `tests/few_open_files.rs`.
 
 ShellCheck itself does not know `mksh` and says so with SC1008. That is its own answer on main too, and it stays.
 
@@ -35,3 +46,18 @@ ShellCheck itself does not know `mksh` and says so with SC1008. That is its own 
 - `lint`: 13 projects were green with 0.1.6, and all 13 stay green. One more is green now (go-chi, a link to the root of a website is a note and no longer an error).
 - The new checks of scripts in other files give 125 warnings and 2 errors. Both errors are in `package.json` of rxjs, `exit -1` in a script that npm runs with `sh`. That is a real fault: dash refuses that number.
 - Exit code 2 instead of 1 in four projects for `lint` or `deadcode` or both, and in two for `fmt`: they hold files on purpose that no tool can read (a picture called `fake.js`, `Cargo.toml` files with an error, Python 2), and rasp names them instead of passing over them. This comes from the base and from upgrade-path, not from the scripts in other files.
+
+## Tests that changed their tool
+
+The tests about outside formatters (time, memory, a program that dies, a file that changes meanwhile) used a fake shfmt. shfmt is built in now, and the joined branches build in google-java-format and ktlint too, so these tests use a fake RuboCop, in `tests/support/fake_formatter.rs`. None was dropped. Names that are gone:
+
+- `a_batched_java_format_past_the_time_limit_fails_its_files` is `a_batched_format_past_the_time_limit_fails_its_files` and goes through google-java-format and RuboCop.
+- `shell_and_java_formatter_settings_reach_shfmt_and_google_java_format` is `shell_and_java_formatter_settings_reach_their_formatters` (shell-native).
+- `a_batch_that_fails_is_split_until_the_file_is_found` and `a_shfmt_that_stops_on_the_second_try_is_a_failure` tested only the call of shfmt, which is gone.
+
+## Every test that failed, and why
+
+- `fmt_stable` (4 tests) and `few_open_files` (2 tests) after the change to RuboCop: the first printed text with another meaning, which rasp refuses for Ruby, so the fake prints text that is no program. The second was fault 7.
+- `the_configuration_page_shows_how_to_turn_every_tool_off` after infra-rest: the page did not name `terraform`. It does now.
+- `cancelling_a_format_ends_the_tool_it_started` in `tests/lsp.rs`, once in 10 rounds on busy cores: opening the file starts the lint too, which runs the same fake RuboCop. When it came second, the test waited for the wrong process. Only the call that formats writes its number now.
+- `daemon` as another user (32 tests): the folder `target/tmp` belonged to root. All pass once it is open.
