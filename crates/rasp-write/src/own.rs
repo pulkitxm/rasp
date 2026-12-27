@@ -68,6 +68,15 @@ pub fn changing<T>(paths: &[&Path], change: impl FnOnce() -> T) -> T {
     changed
 }
 
+pub fn create_folders(folder: &Path) -> std::io::Result<()> {
+    let is_missing = |path: &&Path| !path.as_os_str().is_empty() && !path.exists();
+    let Some(first) = folder.ancestors().take_while(is_missing).last() else {
+        return std::fs::create_dir_all(folder);
+    };
+    note_own_changes();
+    changing(&[first], || std::fs::create_dir_all(folder))
+}
+
 pub(crate) struct Spans {
     spans: Vec<Span>,
     now: SystemTime,
