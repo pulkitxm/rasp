@@ -198,6 +198,7 @@ These have no note:
 - `plugins` and `policies` are not asked for breaking changes. A note says so.
 - An import that is in no folder of the project. `buf breaking` stops there, and so does rasp.
 - The old files of a submodule that is not checked out, or whose commit is missing. A note names it when its files are there now.
+- The type and label of a field whose type comes from a dependency that is not downloaded. The note about these dependencies stands for them. Its name and its oneof are compared.
 - Files that are behind a linked folder now, links that led to a file without the ending `.proto` in the commit, and names that are not UTF-8. A note names them.
 
 ### Differences on purpose
