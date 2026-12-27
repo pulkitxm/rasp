@@ -780,6 +780,9 @@ impl Heard {
         while !self.listener.is_finished() && ended.elapsed() < GRACE {
             thread::sleep(pause(ended.elapsed()));
         }
+        if self.listener.is_finished() {
+            drop(self.listener.join());
+        }
         std::mem::take(&mut self.bytes.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
