@@ -643,7 +643,7 @@ fn shapes(config: &SchemaConfig) -> Result<Vec<Value>> {
 fn failures() -> Result<Vec<crate::engine::ToolFailure>> {
     let mut failed = crate::skipped::failures("schema");
     for failure in &failed {
-        let message = crate::style::visible_but_colored(&failure.message);
+        let message = crate::style::visible_lines(&failure.message);
         writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
     failed.extend(crate::crash::failures());
