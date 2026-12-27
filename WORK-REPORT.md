@@ -19,3 +19,5 @@ Every test below was seen to fail without its repair, except the one for Windows
 11. **More warnings sent control characters to the terminal**: the `example` file of `[env]`, locales without a file, names of files that could not be checked or formatted, and failures of linters. Same test as 3, with four more cases.
 
 The first commit takes out the report of the batch.
+
+State: all 9,406 tests of the merged tree pass with `CI=true GITHUB_ACTIONS=true` and all parity tools.
