@@ -64,6 +64,8 @@ pub(crate) use self::discover::{
 };
 use self::external_cache::Found;
 #[cfg(feature = "js")]
+pub(crate) use self::mdx::place_panic_hook;
+#[cfg(feature = "js")]
 use self::options::AstroCompressHtml;
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]

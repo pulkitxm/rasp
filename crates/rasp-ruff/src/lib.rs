@@ -62,6 +62,12 @@ mod version;
 
 pub use commands::check::{folders_read, linted_files, named_read};
 
+pub fn place_panic_hook() {
+    if !rasp_crash::panics_are_final() {
+        drop(ruff_db::panic::catch_unwind(|| ()));
+    }
+}
+
 #[derive(Copy, Clone, Debug)]
 pub enum ExitStatus {
     /// Linting was successful and there were no linting errors.

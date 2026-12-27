@@ -61,6 +61,10 @@ pub(crate) fn watch() {
         rasp_crash::end_on_a_panic();
     }
     std::panic::set_hook(Box::new(crashed));
+    #[cfg(feature = "python")]
+    ruff::place_panic_hook();
+    #[cfg(feature = "js")]
+    crate::fmt::place_panic_hook();
 }
 
 pub(crate) fn forget_restarts(command: &mut Command) {
