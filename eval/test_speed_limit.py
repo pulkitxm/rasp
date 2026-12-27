@@ -115,6 +115,7 @@ class Application(unittest.TestCase):
             root = Path(folder)
             speed.app(root)
             settings = tomllib.loads((root / "rasp.toml").read_text())
+            self.assertEqual(settings["rules"]["actionlint/shellcheck"], "off")
             listed = settings["pipelines"]["ci"]["tasks"]
             self.assertEqual(listed, list(settings["tasks"]))
             self.assertEqual(len(listed), speed.PACKAGES)

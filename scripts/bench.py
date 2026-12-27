@@ -207,6 +207,9 @@ APP = {
     "pyproject.toml": '[project]\nname = "tools"\nversion = "1.0.0"\nrequires-python = ">=3.10"\ndependencies = ["requests", "left-over"]\n',
     "rasp.toml": """root = true
 
+[rules]
+"actionlint/shellcheck" = "off"
+
 [doctor]
 packs = ["./packs/team.json"]
 
