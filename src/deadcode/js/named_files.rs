@@ -387,6 +387,10 @@ fn failed(error: ignore::Error) -> Option<(PathBuf, std::io::Error)> {
     }
 }
 
+fn is_folder(entry: &ignore::DirEntry) -> bool {
+    entry.file_type().is_some_and(|kind| kind.is_dir())
+}
+
 type Unread = Vec<(PathBuf, std::io::Error)>;
 
 fn named_in(top: &Path, names: &Names, unused: &HashSet<&PathBuf>) -> (BTreeSet<PathBuf>, Unread) {
@@ -415,29 +419,32 @@ fn named_in(top: &Path, names: &Names, unused: &HashSet<&PathBuf>) -> (BTreeSet<
         }
     };
     let start = top.to_path_buf();
-    ignore::WalkBuilder::new(top)
-        .hidden(false)
-        .filter_entry(move |entry| {
-            !entry.file_type().is_some_and(|kind| kind.is_dir())
-                || entry.depth() == 0
-                || (entry.file_name() != ".git"
-                    && !crate::engine::is_excluded_dir(&start, entry.path()))
-        })
-        .build_parallel()
-        .run(|| {
+    let mut walk = ignore::WalkBuilder::new(top);
+    _ = walk.hidden(false).filter_entry(move |entry| {
+        !is_folder(entry)
+            || entry.depth() == 0
+            || (entry.file_name() != ".git"
+                && !crate::engine::is_excluded_dir(&start, entry.path()))
+    });
+    let visit = |entry| match entry {
+        Ok(entry) if is_folder(&entry) => {}
+        Ok(entry) => look(entry.path()),
+        Err(error) => {
+            if let Some((path, error)) = failed(error) {
+                miss(&path, error);
+            }
+        }
+    };
+    if crate::survey::can_walk_at_once() {
+        walk.build_parallel().run(|| {
             Box::new(|entry| {
-                match entry {
-                    Ok(entry) if entry.file_type().is_some_and(|kind| kind.is_dir()) => {}
-                    Ok(entry) => look(entry.path()),
-                    Err(error) => {
-                        if let Some((path, error)) = failed(error) {
-                            miss(&path, error);
-                        }
-                    }
-                }
+                visit(entry);
                 ignore::WalkState::Continue
             })
         });
+    } else {
+        walk.build().for_each(visit);
+    }
     for path in tracked_but_ignored(top) {
         look(&path);
     }
