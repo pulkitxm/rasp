@@ -70,7 +70,7 @@ pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 use crate::room::Rooms;
 pub use crate::spare::{both, can_start, is_refused};
 use crate::swap::{CHANGED, Swap, Swapped};
-pub use crate::tally::{Tally, note_fixed, take_fixed};
+pub use crate::tally::{Tally, fixed_so_far, note_fixed, take_fixed};
 use crate::turns::Turn;
 pub use crate::turns::updated_files;
 pub use crate::unread::{

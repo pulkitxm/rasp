@@ -24308,3 +24308,75 @@ class = "high memory"
 command = "lint"
 message = "/pkg/tool/linux_amd64/compile "
 reason = "The Go compiler needs about 3 GB for one package of a dependency; go vet compiles what it checks"
+
+[[known]]
+repo = "tuist/tuist"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "hoppscotch/hoppscotch"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "FuelLabs/fuel-core"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "TelegramMessenger/Telegram-Android"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "lost finding"
+command = "lint"
+message = "no readable report"
+count = 0
+reason = "lint can pass the 600 seconds of the gate here, see the entry for the timeout, so there is no report to compare"
