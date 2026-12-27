@@ -1515,6 +1515,7 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     match invocation.mode {
         Mode::Format => {
             crate::child::watch_signals();
+            ruff::refuse_standard_input(exceeds_depth);
             crate::fmt::on_large_stacks(|| ruff::run(invocation.args))?.map(code)
         }
         Mode::Check => check(invocation, None, None).map(code),
