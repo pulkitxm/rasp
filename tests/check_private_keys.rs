@@ -1640,6 +1640,38 @@ fn a_key_in_base64_is_found_and_hidden() {
     }
 }
 
+#[test]
+fn a_key_in_wrapped_base64_is_found_and_hidden() {
+    use base64::Engine;
+    let text = format!(
+        "{}\n{}\n-----END PRIVATE KEY-----\n",
+        header(""),
+        wrapped_body(&short_key())
+    );
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&text);
+    let dir = tempfile::tempdir().unwrap();
+    for width in [64, 76] {
+        let lines = pieces(&encoded, width);
+        for (name, end) in [("lf", " \n"), ("crlf", " \r\n")] {
+            let value = lines.join(&format!("{end}    "));
+            let text = format!("data:{end}  tls.key: |{end}    {value}{end}  next: a{end}");
+            std::fs::write(dir.path().join(format!("{name}{width}.yaml")), text).unwrap();
+        }
+    }
+    let report = check(dir.path(), "compact");
+    for file in ["lf64", "lf76", "crlf64", "crlf76"] {
+        let wanted = format!("{file}.yaml:3:5: error [secrets]");
+        assert!(report.contains(&wanted), "{wanted}: {report}");
+    }
+    for format in ["pretty", "json", "sarif", "github", "junit", "gitlab"] {
+        let report = check(dir.path(), format);
+        for line in pieces(&encoded, 64).iter().chain(&pieces(&encoded, 76)) {
+            let shown = line.len() > 20 && report.contains(line);
+            assert!(!shown, "{format}: {report}");
+        }
+    }
+}
+
 fn wrapped_body(key: &str) -> String {
     pieces(&key.repeat(2), 64).join("\n")
 }

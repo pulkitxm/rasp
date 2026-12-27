@@ -730,7 +730,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     #[cfg(feature = "js")]
     if let Some(mut removals) = removals {
         removals.checked.extend(unsure);
-        let named = js::named::hold(&mut removals, &cwd)?;
+        let held = js::named::hold(&mut removals, &cwd)?;
         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
         let applied = removals.apply(&types, args.allow_remove_files)?;
         writeln!(
@@ -745,7 +745,13 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 applied.kept
             )?;
         }
-        say_named(&mut err, args, &named, &cwd)?;
+        if held.by_unread {
+            writeln!(
+                err,
+                "rasp deadcode: removed nothing, because a file that rasp cannot read may name an unused file"
+            )?;
+        }
+        say_named(&mut err, args, &held.files, &cwd)?;
         unsaved.extend(applied.unsaved);
         left = applied.left;
     }

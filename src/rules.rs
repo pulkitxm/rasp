@@ -1130,8 +1130,14 @@ static DEBUG_RS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\bdbg!\
 static DEBUG_RB: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bbinding\.(?:pry|irb)\b|\bbyebug\b").ok());
 
-fn is_in_a_comment(lexed: &Lexed, at: usize) -> bool {
-    !lexed.has_doubtful_comments && lexed.comment_at(at).is_some()
+fn is_in_a_comment(ctx: &FileCtx<'_>, at: usize) -> bool {
+    let lexed = ctx.lexed();
+    if lexed.has_doubtful_comments || lexed.comment_at(at).is_none() {
+        return false;
+    }
+    let may_hold_markup = matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
+        && (ctx.text.contains("</") || ctx.text.contains("/>"));
+    !may_hold_markup || ctx.places().is_in_a_parsed_comment(at)
 }
 
 pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
@@ -1158,7 +1164,7 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
         for found in re.find_iter(line) {
             let start = offset + found.start();
             let at = start + found.as_str().len() - found.as_str().trim_start().len();
-            if ctx.lexed().in_string(at) || is_in_a_comment(ctx.lexed(), at) {
+            if ctx.lexed().in_string(at) || is_in_a_comment(ctx, at) {
                 continue;
             }
             out.push(Finding::new(
@@ -1407,7 +1413,7 @@ static TAG_LINES: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?m)^[ \t]*(?:(?:\{\{.*?\}\}|\{%.*?%\})[ \t\r]*)+$").ok());
 static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\{\{.*?\}\}|\{%.*?%\}").ok());
 static DOUBLED_TABLE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"\{\{\s*[\w."'-]+\s*=[^=]"#).ok());
+    LazyLock::new(|| Regex::new(r#"\{\{\s*(?:\}\}|(?:[\w.-]|"[^"\n]*"|'[^'\n]*')+\s*=[^=])"#).ok());
 
 fn parses_without_tags(text: &str) -> bool {
     let (Some(lines), Some(tag)) = (TAG_LINES.as_ref(), TAG.as_ref()) else {

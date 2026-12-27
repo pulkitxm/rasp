@@ -565,11 +565,40 @@ fn a_table_with_doubled_braces_is_no_tag_of_a_template() {
     let dir = project(&[
         ("table.toml", "serde = {{ version = \"1\" }}\n"),
         ("list.toml", "points = [{{ x = 1 }}, {{ x = 2 }}]\n"),
-        ("test.toml", "a = {{ x == 1 }}\nb = {{ $y = 2 }}\n"),
+        ("empty.toml", "a = {{ }}\n"),
+        ("quoted.toml", "a = {{ \"b c\" = 1 }}\n"),
+        ("part.toml", "a = {{ b.'c d'.e = 1 }}\n"),
+        (
+            "test.toml",
+            "a = {{ x == 1 }}\nb = {{ $y = 2 }}\nc = {{ helper \"a b\" key=\"b\" }}\n",
+        ),
     ]);
     let run = compact(dir.path(), &["--rule", "toml-syntax"]);
-    for name in ["table.toml", "list.toml"] {
-        assert!(run.stdout.contains(name), "{name}: {}", run.both());
+    for name in ["table", "list", "empty", "quoted", "part"].map(|name| format!("{name}.toml")) {
+        assert!(run.stdout.contains(&name), "{name}: {}", run.both());
     }
     assert!(!run.stdout.contains("test.toml"), "{}", run.both());
+}
+
+#[test]
+fn slashes_in_the_text_of_a_tag_hide_no_debug_call() {
+    let dir = project(&[
+        (
+            "a.tsx",
+            "export const a = (\n  <p>\n    see http://a.b {console.log(1)}\n    /* {console.log(2)} */\n    {/* console.log(3) */}\n  </p>\n); // console.log(4)\n",
+        ),
+        (
+            "b.js",
+            "export const b = <b>x // {console.log(1)}</b>;\n// console.log(2)\n",
+        ),
+        ("c.ts", "export const c = \"</b>\";\n// console.log(1)\n"),
+    ]);
+    let run = compact(dir.path(), &["--rule", "debug-leftovers"]);
+    let places: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter_map(|line| line.split_once(": warning ").map(|(place, _)| place))
+        .collect();
+    let wanted = ["a.tsx:3:21", "a.tsx:4:9", "b.js:1:27"];
+    assert_eq!(places, wanted, "{}", run.both());
 }
