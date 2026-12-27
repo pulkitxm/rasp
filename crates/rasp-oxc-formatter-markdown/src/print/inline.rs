@@ -77,6 +77,7 @@ pub fn collect_phrasing<'a>(
             &mut f.context().code_span_literal_runs().borrow_mut(),
             f,
         );
+        collect_formulas(children, &opaque, &mut f.context().formulas().borrow_mut(), f);
         parent.paragraph && wiki_link_risk(children, &opaque, f)
     };
     let collect = |initial: Raw, f: &mut MarkdownFormatter<'_, 'a>| {
@@ -187,6 +188,57 @@ fn collect_opaque_spans<'a>(children: &'a [Inline<'a>], out: &mut Vec<(Span, boo
     }
 }
 
+fn collect_formulas<'a>(
+    children: &'a [Inline<'a>],
+    opaque: &[(Span, bool)],
+    out: &mut Vec<Span>,
+    f: &MarkdownFormatter<'_, 'a>,
+) {
+    out.clear();
+    let (Some(first), Some(last)) = (children.first(), children.last()) else { return };
+    let source = f.context().source_text();
+    let (start, end) = (first.span().start, last.span().end);
+    if !source.bytes_contain(start, end, b'$') {
+        return;
+    }
+    let bytes = source.as_str().as_bytes();
+    let mut opaque = opaque.iter().map(|(span, _)| span).peekable();
+    let mut open: Option<(u32, usize)> = None;
+    let mut at = start;
+    while at < end {
+        if let Some(span) = opaque.next_if(|span| span.start <= at) {
+            at = at.max(span.end);
+            continue;
+        }
+        let i = at as usize;
+        if bytes[i] != b'$' {
+            at += if bytes[i] == b'\\' && escapes_next(bytes, i) { 2 } else { 1 };
+            continue;
+        }
+        let len = bytes[i..end as usize].iter().take_while(|byte| **byte == b'$').count();
+        let after = bytes.get(i + len).copied().unwrap_or(b' ');
+        let before = i.checked_sub(1).map_or(b' ', |i| bytes[i]);
+        at += u32::try_from(len).unwrap_or(end);
+        let closes = len > 1 || !before.is_ascii_whitespace() && !after.is_ascii_digit();
+        open = match open {
+            Some((from, width)) if width == len && closes => {
+                out.push(Span::new(from, at));
+                None
+            }
+            _ if len > 1 || !after.is_ascii_whitespace() => Some((at, len)),
+            _ => open,
+        };
+    }
+}
+
+fn in_formula(node: Span, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let formulas = f.context().formulas().borrow();
+    [node.start, node.end].into_iter().any(|at| {
+        let next = formulas.partition_point(|formula| formula.end <= at);
+        formulas.get(next).is_some_and(|formula| formula.start <= at)
+    })
+}
+
 fn collect_link_kind_spans(kind: &LinkKind<'_>, out: &mut Vec<(Span, bool)>) {
     match kind {
         LinkKind::Reference { kind: ReferenceKind::Full, label } => {
@@ -212,6 +264,7 @@ fn emphasis_style<'a>(
 ) -> &'static str {
     let source = if e.marker == b'_' { "_" } else { "*" };
     if markers_as_written(f)
+        || in_formula(e.span, f)
         || matches!(e.children.first(), Some(Inline::Autolink(_) | Inline::AutolinkLiteral(_)))
     {
         return source;
@@ -224,7 +277,7 @@ fn emphasis_style<'a>(
 
 /// `**`; `__` stays as written.
 fn strong_style<'a>(s: &'a Strong<'a>, f: &MarkdownFormatter<'_, 'a>) -> &'static str {
-    if s.marker == b'_' && markers_as_written(f) { "__" } else { "**" }
+    if s.marker == b'_' && (markers_as_written(f) || in_formula(s.span, f)) { "__" } else { "**" }
 }
 
 /// On a raw line, or when normalized markers would pair differently (`pairing`).
@@ -405,6 +458,7 @@ pub fn collect_inlines<'a>(
                         None
                     },
                     has_cjk,
+                    end: child.span().end,
                     ..words::TextContext::default()
                 };
                 words::push_text(raw, cx, parts, f);

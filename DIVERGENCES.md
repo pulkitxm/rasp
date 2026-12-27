@@ -2430,6 +2430,18 @@ With the source:
 
 ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
 
+## Markdown: emphasis markers in a formula stay as written
+
+```markdown
+The best values are $w_1^*, w_2^*, b^*$.
+```
+
+Markdown reads `*, w_2^*` as emphasis here, and Prettier 3.10.3 prints `$w_1^_, w_2^_, b^*$`, which is another formula, or none, for GitHub, MathJax and KaTeX. rasp keeps `*`, `_`, `**` and `__` as they are when one of the two markers is between `$` and `$` or between `$$` and `$$`. As in Pandoc, the first `$` has no space after it, and the last one has no space before it and no digit after it, so `from $5 *to* $6` holds no formula.
+
+In bold text, Prettier also turns `$\mathcal{F}_3$` into `$\mathcal{F}\_3$`, which shows an underscore in place of an index. rasp adds no backslash to a formula.
+
+One case stays as in Prettier: a formula that starts with text behind `$$` and ends with `$$` behind text on a later line. Both read its first line as the start of a math block, so the next line with only `$$` ends that block, and the text of the next formula is formatted as prose. A formula with each `$$` on a line of its own avoids this.
+
 ## Markdown: a math block without an end gets none
 
 Prettier 3.10.3 reads a line with only `$$` as the start of a math block that runs to the end of its quote, its list item or the file, and writes a second `$$` there. On GitHub, and wherever `$$` has no meaning, the new line is text on the page. rasp adds no `$$`. When the block is cut off because its next lines lack the `>` or the indent, rasp prints the quote or list and the text directly below it as written.

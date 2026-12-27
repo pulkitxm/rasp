@@ -46,6 +46,7 @@ pub struct MarkdownFormatContext<'a> {
     /// in source order; `true` marks code spans. Wrapping never cuts inside one.
     /// Both tables are refilled by every `inline::collect_phrasing`.
     opaque_spans: RefCell<Vec<(Span, bool)>>,
+    formulas: RefCell<Vec<Span>>,
     /// Emphasis markers are printed as written: normalizing them would change what pairs.
     literal_markers: Cell<bool>,
     /// Embedded in a JS template literal: code fences use `~`.
@@ -110,6 +111,7 @@ impl<'a> MarkdownFormatContext<'a> {
             raw_text: Cell::new(Raw::No),
             code_span_literal_runs: RefCell::new(Vec::new()),
             opaque_spans: RefCell::new(Vec::new()),
+            formulas: RefCell::new(Vec::new()),
             literal_markers: Cell::new(false),
             in_js_template,
             has_front_matter: false,
@@ -223,6 +225,10 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn opaque_spans(&self) -> &RefCell<Vec<(Span, bool)>> {
         &self.opaque_spans
+    }
+
+    pub fn formulas(&self) -> &RefCell<Vec<Span>> {
+        &self.formulas
     }
 
     pub fn literal_markers(&self) -> &Cell<bool> {
