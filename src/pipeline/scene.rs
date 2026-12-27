@@ -240,7 +240,7 @@ impl Witness {
             return Some(name.clone());
         }
         stories.as_ref().map_or_else(
-            || unexplained(scene, now),
+            || unexplained(scene, now).or_else(|| left_empty(scene, now)),
             |stories| came_and_went(scene, stories, passing),
         )
     }
@@ -332,6 +332,18 @@ fn first_that_counts(scene: &Scene, suspects: &[(&String, bool)]) -> Option<Stri
         .zip(suspects)
         .find(|(asked, _)| !ignored.contains(*asked))
         .map(|(_, (name, _))| (*name).clone())
+}
+
+fn left_empty(scene: &Scene, now: &Content) -> Option<String> {
+    let before: HashSet<&String> = scene.content.folders.iter().map(|(at, _)| at).collect();
+    now.folders
+        .iter()
+        .map(|(folder, _)| folder)
+        .filter(|folder| !before.contains(folder) && scene.reads.may_be_below(folder))
+        .find(|folder| {
+            rasp_write::list(&scene.dir.join(folder)).map_or(true, |entries| entries.is_empty())
+        })
+        .cloned()
 }
 
 fn unexplained(scene: &Scene, now: &Content) -> Option<String> {

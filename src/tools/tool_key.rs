@@ -579,7 +579,7 @@ mod tests {
     #[test]
     fn folders_that_name_each_other_are_read_once() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
+        let root = dir.path().canonicalize().unwrap();
         let write = |name: &str, text: &str| {
             let path = root.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

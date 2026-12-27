@@ -76,5 +76,5 @@ fn a_fixed_file_with_a_link_to_it_counts_once() {
     let output = lint(dir.path(), &["--fix", "--output-format", "json"]);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["summary"]["filesFixed"], 1, "{report}");
-    assert_eq!(report["summary"]["fixesApplied"], 2, "{report}");
+    assert_eq!(report["summary"]["fixesApplied"], 1, "{report}");
 }

@@ -131,14 +131,14 @@ list)
   done
   say "{\"Dir\":\"$PWD\",\"GoFiles\":[$files]}";;
 vet)
-  found=
+  found='{}'
   for file in *.go; do
     change "$file"
     if marked "$file"; then
       found="{\"example.com/app\":{\"printf\":[{\"posn\":\"$PWD/$file:3:2\",\"message\":\"marked\"}]}}"
     fi
   done
-  say "${found:-{\}}";;
+  say "$found";;
 esac"#,
     },
     Tool {

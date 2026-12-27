@@ -164,6 +164,14 @@ fn resolve(path: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
+fn wait_for_a_replacement(path: &Path) {
+    if let Some(name) = path.file_name()
+        && let Ok(folder) = std::fs::canonicalize(parent(path))
+    {
+        drop(Turn::take(folder.join(name)));
+    }
+}
+
 fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
     if is_fix && !std::fs::symlink_metadata(target)?.is_file() {
         return Err(io::Error::other(CHANGED));
@@ -454,6 +462,10 @@ fn put_now(
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {
             return match read {
+                Some(_) if tries < TRIES => {
+                    wait_for_a_replacement(path);
+                    continue;
+                }
                 Some(_) => Err(deleted()),
                 None => create(path, contents, |staged, path| {
                     changing(&[path], || staged.persist(path)).map_err(|error| error.error)
@@ -722,6 +734,27 @@ mod tests {
     use std::fs;
 
     use super::{copy_new, pause, put_while_blocked, replace_without_gap, wait_and_block};
+
+    #[test]
+    fn a_file_whose_name_is_missing_while_it_is_replaced_is_no_deleted_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().canonicalize().unwrap();
+        let (file, away) = (folder.join("a.txt"), folder.join("away"));
+        std::fs::write(&file, "a").unwrap();
+        let turn = crate::turns::Turn::take(file.clone());
+        std::fs::rename(&file, &away).unwrap();
+        std::thread::scope(|scope| {
+            let fix = scope.spawn(|| crate::update(&file, "a", "b"));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::fs::rename(&away, &file).unwrap();
+            drop(turn);
+            fix.join().unwrap().unwrap();
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "b");
+        std::fs::remove_file(&file).unwrap();
+        let error = crate::update(&file, "b", "c").unwrap_err();
+        assert_eq!(error.to_string(), crate::DELETED);
+    }
 
     #[test]
     fn a_text_goes_back_while_other_writes_wait_unless_someone_typed() {
