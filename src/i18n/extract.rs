@@ -804,7 +804,8 @@ pub(crate) struct Plan {
     pub(crate) additions: Vec<(String, Message)>,
     pub(crate) files: BTreeMap<PathBuf, Vec<usize>>,
     pub(crate) digests: BTreeMap<PathBuf, u128>,
-    pub(crate) skipped: Vec<String>,
+    pub(crate) by_hand: Vec<String>,
+    pub(crate) unread: Vec<String>,
     pub(crate) has_left: bool,
 }
 
@@ -822,19 +823,15 @@ pub(crate) fn plan(
     existing: &BTreeMap<String, String>,
     options: &Options<'_>,
 ) -> Result<Plan> {
-    let mut by_text: HashMap<String, String> = existing
-        .iter()
-        .map(|(k, v)| (v.clone(), k.clone()))
-        .collect();
-    let mut taken: HashMap<String, String> = existing
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    let copies = || existing.iter().map(|(k, v)| (k.clone(), v.clone()));
+    let mut by_text: HashMap<String, String> = copies().map(|(k, v)| (v, k)).collect();
+    let mut taken: HashMap<String, String> = copies().collect();
     let mut findings = Vec::new();
     let mut additions = Vec::new();
     let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
     let mut digests = BTreeMap::new();
-    let mut skipped = Vec::new();
+    let mut by_hand = Vec::new();
+    let mut unread = Vec::new();
     let mut has_left = false;
     for (path, rel) in files {
         let Some(syntax) = syntax_of(path) else {
@@ -845,7 +842,7 @@ pub(crate) fn plan(
         let candidates = match collect(path, &source, &options.attributes, &options.ignore) {
             Ok(c) => c,
             Err(error) if syntax == Syntax::Jsx => {
-                skipped.push(format!("{rel}: {error:#}"));
+                unread.push(format!("{rel}: {error:#}"));
                 continue;
             }
             Err(error) => return Err(error),
@@ -867,7 +864,7 @@ pub(crate) fn plan(
         for candidate in candidates {
             let namespace = match translator_at(&translators, candidate.start) {
                 Some(translator) if translator.dynamic => {
-                    skipped.push(format!(
+                    by_hand.push(format!(
                         "{rel}:{}: {function} is bound to a namespace built at runtime, so extract `{}` by hand",
                         super::formats::line_at(&source, candidate.start),
                         candidate.message
@@ -884,17 +881,14 @@ pub(crate) fn plan(
             let (key, reused) = if let Some(key) = reusable {
                 (key, true)
             } else {
-                let base = format!(
-                    "{}{}",
-                    namespace
-                        .clone()
-                        .unwrap_or_else(|| format!("{scope}{}", options.separator)),
-                    options.style.render(&words(&candidate.message))
-                );
+                let prefix = namespace
+                    .clone()
+                    .unwrap_or_else(|| format!("{scope}{}", options.separator));
+                let base = prefix + &options.style.render(&words(&candidate.message));
                 let key = match free_key(&taken, &base, options.separator, &candidate.message) {
                     Ok(key) => key,
                     Err(why) => {
-                        skipped.push(format!("{rel}:{line}: {why}"));
+                        by_hand.push(format!("{rel}:{line}: {why}"));
                         continue;
                     }
                 };
@@ -939,7 +933,8 @@ pub(crate) fn plan(
         additions,
         files: by_file,
         digests,
-        skipped,
+        by_hand,
+        unread,
         has_left,
     })
 }
