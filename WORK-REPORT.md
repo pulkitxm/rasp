@@ -90,8 +90,8 @@ What could not be tested: macOS and Windows (only compiled and linted), WebKit a
 
 ## What did not go in
 
-- fmt-settled: its report was at FMTSTATE of 1195 projects when the four hours were over, without a line FIX READY. A trial merge of 55e580066 conflicts in `src/strict.rs` alone (see land-73: one sentence for the way out, in one constant). Its test `a_check_that_could_not_read_a_file_tells_how_to_leave_it_out` in `tests/fmt_unchecked.rs` must then expect that sentence. It also changes `REPORT.md`, which should stay as the base has it.
-- open-pr-proof: it stands on the session joined and holds its commits, so it can only land after or with that stack. Its report has no line FIX READY.
+- fmt-settled: its report was at 833 of 1195 projects when the four hours were over, without a line FIX READY. A trial merge of its state 382c907f1 conflicts in `src/strict.rs` alone (see land-73: one sentence for the way out, in one constant). Its test `a_check_that_could_not_read_a_file_tells_how_to_leave_it_out` in `tests/fmt_unchecked.rs` must then expect that sentence. It also changes `REPORT.md`, which should stay as the base has it.
+- open-pr-proof (wip at 97e324df3): it stands on the session joined and holds its commits, so it can only land after or with that stack. It has no report yet.
 
 ## Speed
 
@@ -201,4 +201,4 @@ It brings the ports of ktlint and google-java-format, and this branch the port o
 
 ### The session joined (wip-joined at c6524dd57)
 
-It holds land-65 to land-74 and conflicts in 38 files. All of them are named above. Its branch `stack-68` is train-68 and is part of this branch.
+It holds land-65 to land-74 and conflicts in 38 files, which are named above. Merge the stack straight into this branch, or this branch into the stack. Its branch `stack-68` is train-68 and is part of this branch.
