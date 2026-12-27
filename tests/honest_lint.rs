@@ -518,7 +518,10 @@ fn a_file_with_a_nul_byte_is_not_called_another_encoding() {
     ]);
     let ran = project.lint(None);
     let reason = "contains a NUL byte";
-    assert_eq!(ran.skipped(), [("a.md", reason), ("b.swift", reason)]);
+    assert_eq!(
+        ran.skipped(),
+        [("a.md", reason), ("b.swift", reason), ("c.php", reason)]
+    );
     assert!(!ran.text.contains("UTF-8"), "{}", ran.text);
     assert_eq!(ran.code, Some(2), "{}", ran.text);
 }

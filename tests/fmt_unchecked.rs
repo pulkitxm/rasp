@@ -195,8 +195,13 @@ fn a_large_python_file_is_left_to_ruff() {
 }
 
 fn piped(root: &Path, name: &str, input: &[u8]) -> (Option<i32>, String) {
+    let mut check = command(root, &["fmt", "--check", "--stdin-filepath", name]);
+    piped_text(&mut check, input)
+}
+
+fn piped_text(command: &mut Command, input: &[u8]) -> (Option<i32>, String) {
     use std::io::Write as _;
-    let mut child = command(root, &["fmt", "--check", "--stdin-filepath", name])
+    let mut child = command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -488,6 +493,17 @@ fn a_check_that_could_not_read_a_file_tells_how_to_leave_it_out() {
     let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
     assert_eq!(code, Some(2), "{text}");
     assert_eq!(text.matches(advice).count(), 1, "{text}");
+    write(dir.path(), "a.md", b"# a\0\n");
+    for args in [&["lint", "--strict", "a.md"][..], &["check", "--strict"]] {
+        let (code, text) = code_and_text(command(dir.path(), args));
+        assert_eq!(code, Some(2), "{args:?} {text}");
+        assert_eq!(text.matches(advice).count(), 1, "{args:?} {text}");
+    }
+    let mut strict = command(dir.path(), &["fmt", "--strict", "--stdin-filepath", "b.ts"]);
+    let (code, text) = piped_text(&mut strict, b"const a = '\xe9';\n");
+    assert_eq!(code, Some(2), "{text}");
+    assert_eq!(text.matches(advice).count(), 1, "{text}");
+    std::fs::remove_file(dir.path().join("a.md")).unwrap();
     write(
         dir.path(),
         "rasp.toml",
