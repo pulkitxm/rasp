@@ -910,11 +910,14 @@ impl Scheduler<'_> {
                 !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        let shared = global_files(self.graph, node);
         let around = step_of(node).map(|step| step::files_around(node, step, self.loaded));
-        let beside = shared
+        let Ok(around) = around.transpose() else {
+            self.remember(index, None);
+            return Ok(());
+        };
+        let beside = global_files(self.graph, node)
             .into_iter()
-            .chain(around.transpose()?.into_iter().flatten());
+            .chain(around.into_iter().flatten());
         others.extend(scene::looks(beside.map(|(_, path)| path)));
         let mut scenes = vec![self.witness.begin(&node.dir, content, reads, others)];
         if let Some(project) = Hashed::around(node, self.loaded)
