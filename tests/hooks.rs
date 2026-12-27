@@ -1877,7 +1877,8 @@ fn a_tool_earlier_on_path_still_wins_over_the_rasp_directory() {
     let rasp_dir = tempfile::tempdir().unwrap();
     let rasp_copy = rasp_dir.path().join("rasp");
     if std::fs::hard_link(bin(), &rasp_copy).is_err() {
-        let _copied = std::fs::copy(bin(), &rasp_copy).unwrap();
+        let copied = Command::new("cp").arg(bin()).arg(&rasp_copy).status();
+        assert!(copied.unwrap().success());
     }
     stub(rasp_dir.path(), "node", "echo node-next-to-rasp");
     let earlier = tempfile::tempdir().unwrap();
