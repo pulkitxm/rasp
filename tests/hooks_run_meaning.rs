@@ -93,3 +93,26 @@ fn a_name_that_is_no_git_hook_is_an_error() {
     let (code, said) = project.rasp(&["hooks", "run", "pre-commit"]);
     assert_eq!(code, Some(0), "{said}");
 }
+
+#[test]
+fn a_file_name_between_quotes_starts_no_program() {
+    let name = "$(echo ran).txt";
+    for (run, wanted) in [
+        ("echo \"{staged_files}\"", "$(echo ran).txt"),
+        ("echo '{staged_files}'", "$(echo ran).txt"),
+        ("echo \"new: {staged_files}\"", "new: '$(echo ran).txt'"),
+        ("sh -c 'echo new: {staged_files}'", "new: $(echo ran).txt"),
+        ("sh -c \"echo new: {staged_files}\"", "new: $(echo ran).txt"),
+        ("echo new: {staged_files}", "new: $(echo ran).txt"),
+    ] {
+        let config =
+            format!("[[hooks.pre-commit.commands]]\nglob = \"*.txt\"\nrun = '''\n{run}'''\n");
+        let project = with(&[("rasp.toml", &config), (name, "a\n")]);
+        git(&project.root, &["add", "."]);
+        let (code, said) = project.rasp(&["hooks", "run", "pre-commit"]);
+        assert_eq!(code, Some(0), "{run}: {said}");
+        assert!(said.lines().any(|line| line == wanted), "{run}: {said}");
+        let has_run = said.lines().any(|line| line.contains("ran.txt"));
+        assert!(!has_run, "{run}: {said}");
+    }
+}
