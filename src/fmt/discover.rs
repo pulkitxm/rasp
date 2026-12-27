@@ -1538,9 +1538,6 @@ fn read_biome(path: &Path, read: &mut Read, notes: &mut Vec<String>) -> Result<V
     }
     let text = crate::engine::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
-    if crate::lenient_json::is_too_deep(&text) {
-        bail!("invalid {}: nested too deeply", path.display());
-    }
     let mut value: Value =
         super::depth::json5(&text).with_context(|| format!("invalid {}", path.display()))?;
     let dir = path.parent().unwrap_or(path);
