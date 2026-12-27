@@ -425,6 +425,20 @@ fn a_comment_in_a_recipe_of_several_lines_needs_its_backslash() {
 }
 
 #[test]
+fn a_note_about_the_syntax_hides_no_other_finding() {
+    let make = "a:\n\techo $(X); grep a\\-b $$x\nb:\n\techo $(X) ( ; ls $$x\n";
+    let dir = repo(&[("Makefile", make)]);
+    let (found, output, code) = lint(dir.path(), &["."]);
+    let of = |code: &str| found.iter().filter(|line| line.ends_with(code)).count();
+    assert_eq!(of("SC2086"), 1, "{output}");
+    assert!(
+        found.contains(&"Makefile:2:23 SC2086".to_owned()),
+        "{output}"
+    );
+    assert_eq!(code, Some(0), "{output}");
+}
+
+#[test]
 fn a_variable_that_is_set_to_test_is_no_finding() {
     let package = "{\"scripts\": {\"a\": \"NODE_ENV=test mocha $x\"}}\n";
     let dir = repo(&[("package.json", package)]);
