@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rasp_grep::ignore::WalkBuilder;
 use rasp_infra::buf::{Entry, Files, Memory};
 use sha2::{Digest as _, Sha256};
 
@@ -159,24 +160,29 @@ pub(super) fn state(place: &Path, against: &str, repository: Repository) -> Resu
 }
 
 fn content(file: &Path) -> Result<Vec<u8>> {
-    std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))
+    rasp_write::read(file).with_context(|| format!("cannot read {}", file.display()))
 }
 
-fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
+pub(super) fn wanted_files(folder: &Path) -> Result<Vec<(String, PathBuf)>> {
     if !folder.is_dir() {
         bail!("there is no such folder");
     }
     let mut files = Vec::new();
-    for entry in ignore::WalkBuilder::new(folder)
+    let mut walk = WalkBuilder::new(folder);
+    _ = walk
         .standard_filters(false)
         .follow_links(true)
-        .filter_entry(|entry| entry.file_name() != ".git")
-        .build()
-    {
-        let entry = match entry {
-            Err(error) if leads_nowhere(&error) => continue,
-            entry => entry?,
-        };
+        .filter_entry(|entry| entry.file_name() != ".git");
+    let mut failed = None;
+    let entries = crate::skipped::walked_with(&walk, |error| {
+        if failed.is_none() && !leads_nowhere(&error) {
+            failed = Some(error);
+        }
+    });
+    if let Some(error) = failed {
+        return Err(error.into());
+    }
+    for entry in entries {
         let path = relative(folder, entry.path());
         if is_wanted(&path) && entry.path().is_file() {
             files.push((path, entry.into_path()));
@@ -192,9 +198,10 @@ fn leads_nowhere(error: &ignore::Error) -> bool {
         ignore::Error::WithDepth { err, .. } => leads_nowhere(err),
         ignore::Error::WithPath { path, err } => {
             path.is_symlink()
-                && err
-                    .io_error()
-                    .is_some_and(|error| error.kind() != io::ErrorKind::PermissionDenied)
+                && err.io_error().is_some_and(|error| {
+                    error.kind() != io::ErrorKind::PermissionDenied
+                        && rasp_write::refusal(error).is_none()
+                })
         }
         _ => false,
     }

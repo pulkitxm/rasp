@@ -306,11 +306,11 @@ pub(super) fn configured(file: &Path) -> Result<Option<DialectKind>> {
 const CONFIGS_OF_SQLFLUFF: [&str; 5] = [".sqruff", ".sqlfluff", "pep8.ini", "tox.ini", "setup.cfg"];
 
 pub(crate) fn may_choose(path: &Path) -> bool {
-    let is_named = path.file_name().is_some_and(|name| {
+    let name = path.file_name().and_then(|name| name.to_str());
+    name.is_some_and(|name| {
         let mut names = MANIFESTS.iter().chain(&CONFIGS_OF_SQLFLUFF);
-        names.any(|known| name == *known)
-    });
-    is_named || project::may_be_read(path)
+        names.any(|known| name == *known) || project::may_be_read(path, name)
+    })
 }
 
 fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {

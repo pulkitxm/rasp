@@ -398,7 +398,7 @@ impl Record {
     }
 
     pub(crate) fn keep(self) {
-        if crate::skipped::any() || std::fs::create_dir_all(&self.folder).is_err() {
+        if crate::skipped::any() || rasp_write::create_folders(&self.folder).is_err() {
             return;
         }
         if cache::write_checked(&self.folder, &self.file, self.bytes).is_ok() {

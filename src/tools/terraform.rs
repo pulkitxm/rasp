@@ -415,7 +415,7 @@ impl Project<'_> {
         let texts: Vec<(String, String)> = paths
             .into_iter()
             .map(|path| {
-                let text = rasp_write::read_to_string(&self.root.join(&path));
+                let text = rasp_write::own_utf8(&self.root.join(&path));
                 (path, text.unwrap_or_default())
             })
             .collect();

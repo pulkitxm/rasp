@@ -883,7 +883,8 @@ impl ResultCache {
     }
 
     fn prepare(&self, dir: &Path) -> Result<()> {
-        std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+        rasp_write::create_folders(dir)
+            .with_context(|| format!("cannot create {}", dir.display()))?;
         if self.root.as_os_str().is_empty() {
             return Ok(());
         }

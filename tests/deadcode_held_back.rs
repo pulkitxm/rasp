@@ -19,9 +19,15 @@ impl Project {
     }
 
     fn deadcode(&self, args: &[&str]) -> (Option<i32>, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .arg("deadcode")
-            .args(args)
+        self.ran(
+            Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .arg("deadcode")
+                .args(args),
+        )
+    }
+
+    fn ran(&self, rasp: &mut Command) -> (Option<i32>, String) {
+        let output = rasp
             .current_dir(self.0.path())
             .env_remove("GITHUB_ACTIONS")
             .output()
@@ -334,6 +340,30 @@ fn a_script_that_git_tracks_in_an_ignored_folder_counts() {
     let (_, said) = project.deadcode(FIX);
     assert!(project.has("src/tool.js"), "{said}");
     assert!(!project.has("src/dead.js"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_removed_while_git_cannot_tell_what_it_tracks() {
+    let project = Project::new(&[
+        PLAIN,
+        ("src/a.js", "\n"),
+        ("src/dead.js", "\n"),
+        ("programs/git", "not a program\n"),
+    ]);
+    let made = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(project.0.path())
+        .status();
+    assert!(made.unwrap().success());
+    let (code, said) = project.ran(
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("deadcode")
+            .args(FIX)
+            .env("PATH", project.0.path().join("programs")),
+    );
+    assert_eq!(code, Some(2), "{said}");
+    assert!(project.has("src/dead.js"), "{said}");
 }
 
 #[cfg(unix)]
