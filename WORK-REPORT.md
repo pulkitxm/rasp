@@ -139,13 +139,13 @@ Three values reach 1%:
 
 ## The other batches, merged on trial
 
-Each was merged into this branch in a scratch tree on 2026-12-27. `WORK-REPORT.md` conflicts everywhere and is left out below. A file that is not named merges by itself.
+Each was merged into this branch in a scratch tree on 2026-12-27, the last time at 03:23 UTC with the states named here. `WORK-REPORT.md` conflicts everywhere and is left out below. A file that is not named merges by itself.
 
 ### land-68 (train-68)
 
 It is part of this branch, with deadcode-speed. No conflict is left.
 
-### land-65 (wip-land-65 at c31b35771)
+### land-65 (wip-land-65 at 2267d77ad)
 
 - `crates/rasp-oxlint/src/walk.rs`, `src/engine/walk.rs`, `src/survey.rs`, `src/deadcode/js/mod.rs` (walks), `src/deadcode/js/fix.rs`, `src/tools/php.rs`: land-65 replaces the crate `ignore` by the one in rasp-grep and reads files through `rasp_write`, which names what cannot be read. Take its readers everywhere. From this side keep what is done with the files: the list of tsconfig files, `is_ignored` for workspaces, the refusal of a walk that lacks memory or files.
 - `crates/rasp-write/src/{lib,spare,workers}.rs`, `crates/rasp-ruff/src/discover.rs`, `src/child.rs`, `tests/refused_threads.rs`: land-65 starts fewer threads where memory is short. Take its side, and the exports of both.
@@ -174,31 +174,32 @@ It is part of this branch, with deadcode-speed. No conflict is left.
 - `crates/rasp-ruby/src/{cop,config/mod,config/tests}.rs`: `loses_code` of land-71 covers `loses_comment` and strings that go on in later lines. The tests of both stay.
 - `languages.astro`, `pipelines.astro`, `DIVERGENCES.md`: the plugins that land-71 builds in, and the shell and Terraform sentences of this side.
 
-### land-72 (wip-land-72 at e1e7844ef)
+### land-72 (wip-land-72 at daeb912dd)
 
 It brings the ports of ktlint and google-java-format, and this branch the port of shfmt. After both, only RuboCop is started for formatting.
 
-- `src/fmt/mod.rs`, `src/tools/{mod,shell,shell_scripts,missing,java,kotlin,golang,proto,php,rubocop}.rs`, `src/watch/depends.rs`: no side may bring the call of an outside formatter back that the other replaced. The list of formatters that work in batches is RuboCop alone. `note_replaced` also names `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR` and `RASP_KTLINT`.
-- `src/fmt/depth.rs`, `src/engine.rs`, `src/cli.rs`, `src/child.rs`, `src/hooks/mod.rs`, `src/main.rs`, `src/python.rs`, `src/oxlint.rs`, `src/agents/{commands,mcp,mcp_server}.rs`, `crates/rasp-oxc-linter`, `crates/rasp-write/src/{names,workers}.rs`: the process of its own for each call, the limits for nesting and the report of a crash come from land-72. The checks of arguments, the reasons for refused files and the way out in strict mode come from this side.
-- `src/deadcode/js/{config,mod,parse,blocks/tests}.rs`, `src/deadcode/mod.rs`: docs-match names settings of knip that rasp does not read (`notes`), land-72 does the same (`unread`). Keep one list. The one of docs-match also stops at a value of a wrong type.
-- `crates/rasp-oxc-formatter-markdown`: math labels from this side inside `parse_lines` of land-72.
+- `src/fmt/mod.rs`, `src/tools/{mod,shell,shell_scripts,missing,java,proto,php,rubocop}.rs`, `src/watch/depends.rs`: no side may bring back the call of an outside formatter that the other replaced. The list of formatters that work in batches is RuboCop alone. `note_replaced` also names `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR` and `RASP_KTLINT`.
+- `src/engine.rs`: the reasons for a refused file from this side, the changes of land-72 around them.
+- `src/deadcode/{mod,js/mod,js/parse}.rs`: docs-match names settings of knip that rasp does not read (`notes`), land-72 does the same (`unread`). Keep one list. The one of docs-match also stops at a value of a wrong type. `rasp_crash::reading` of land-72 goes around `read_module` with the argument `self.tells` of this side, and the fields `entry`, `role` and `is_outside` all stay.
+- `crates/rasp-oxc-formatter-markdown`: the math labels of this side inside `parse_lines` of land-72.
+- `crates/rasp-oxc-linter/src/{lib,service/mod}.rs`: the exports of both.
 - `Cargo.toml`, `THIRD-PARTY.md`, `_typos.toml`: the union, with the features of both for `nix` and `rustix`.
-- `tests/{child_limits,honest_formatters,missing_tools,rustfmt_parity}.rs` and the pages: tests that need an outside formatter use RuboCop. More tests use ktlint or google-java-format for that and merge without a conflict, but fail afterwards: `odd_folders`, `unprepared_system`, `tool_downloads`, `tool_failures`, `shared_format_runs`, `fmt_second_run`, `cache_honest`, `fmt_cache`, `ktlint_internal_error`, `lint_fix_counts`, `infra_lint`.
+- `tests/{child_limits,honest_formatters,missing_tools}.rs`, the guides for cache, fmt, lint and mcp and the pages `configuration`, `languages` and `performance`: tests that need an outside formatter use RuboCop, and the pages name neither shfmt nor ktlint nor google-java-format as a tool that is started. More tests use ktlint or google-java-format for that. They merge without a conflict, but fail afterwards: `odd_folders`, `unprepared_system`, `tool_downloads`, `tool_failures`, `shared_format_runs`, `fmt_second_run`, `cache_honest`, `fmt_cache`, `ktlint_internal_error`, `lint_fix_counts`, `infra_lint`.
 
-### land-73 (wip-land-73 at d10aeacdd)
+### land-73 (wip-land-73 at 9fe64f8a9)
 
 - `src/strict.rs`: `LEAVE_OUT` of land-73 and `WAY_OUT` of this side are one sentence in two wordings. Keep one constant. The text of this side is what `tests/kept_files_checked.rs` and `tests/honest_strict.rs` expect.
 - `src/tools/mod.rs`: `why_no_text` from this side, as above.
 - `src/oxlint.rs`, `crates/rasp-oxc-linter`: both merge by themselves since the newer state.
 
-### land-74 (wip-land-74 at c4d46bea9)
+### land-74 (wip-land-74 at c8667d1fb)
 
-- `src/deadcode/{glob.rs,js/mod.rs,js/plugins.rs}`: land-74 and deadcode-speed solve the same slowness. `Folders` and `Dirs` both find the workspace of a file, `Glob::known` and the shared `Known` both keep compiled patterns. Take the way of deadcode-speed, which compiles a pattern only when it is asked, and run the loop over the workspaces in parallel as land-74 does. In that loop the patterns that are only for development (`dev_only`) and the projects of vitest must stay. Keep both tests of the owner, written for the type that remains. The line `deadcode js` of `scripts/bench.py count` shows whether the result is as fast as either.
+- `src/cli.rs`, `src/strict.rs`: this side ends a check that left files out with one line that names the way out, land-74 names the files that were given by name and left out (`name_left_out`) and passes on whether the run has failed anyway (`conclude_after`). Call `conclude_after`, then `name_left_out`, then `name_the_way_out` under the conditions of this side (`stops`, `has_left`), which `tests/kept_files_checked.rs` and `tests/honest_strict.rs` check.
+- `src/deadcode/js/mod.rs`: land-74 runs the loop over the workspaces in parallel, this side adds what is only for development (`dev_only`) in the same loop and asks for it when the files of a project are sorted. Take the parallel loop and put both uses of `dev_only` into it. The lines `deadcode js` and `watch` of `scripts/bench.py count` show whether it stays fast.
 - `src/tools/php.rs`: `corrected` takes the folder from land-74 and joins it to the path. The conditions for a PHP version and for comments stay from this side.
-- `install.sh`: the folder of land-74 with its message, and the trap of this side, which also removes `$new`.
 - `.github/workflows/twice.yml`: both triggers, `workflow_call` and `pull_request`. `crates/rasp-shell/**` belongs into the paths.
-- `tests/honest_options.rs`, guide for init: both.
+- Guide for init: both.
 
-### The session joined (wip-joined at c6524dd57)
+### The session joined (wip-joined at 5d570967a)
 
-It holds land-65 to land-74 and conflicts in 38 files, which are named above. Merge the stack straight into this branch, or this branch into the stack. Its only finished branch, `stack-68`, is train-68 and is part of this branch.
+It holds land-65 to land-74 and conflicts in 36 files, which are named above. Merge the stack straight into this branch, or this branch into the stack. Its only finished branch, `stack-68`, is train-68 and is part of this branch.
