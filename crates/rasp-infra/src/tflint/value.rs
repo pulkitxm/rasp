@@ -125,7 +125,14 @@ pub(super) fn parse_number(text: &str) -> Option<f64> {
     let digits = text.trim_start_matches(['-', '+']);
     let first = digits.bytes().next()?;
     if first.is_ascii_digit() || first == b'.' || matches!(digits, "inf" | "Inf") {
-        text.parse().ok()
+        let Some((digits, exponent)) = text.split_once(['p', 'P']) else {
+            return text.parse().ok();
+        };
+        if digits.contains(['e', 'E']) {
+            return None;
+        }
+        let digits: f64 = digits.parse().ok()?;
+        Some(digits * f64::from(exponent.parse::<i32>().ok()?).exp2())
     } else {
         None
     }
@@ -370,7 +377,8 @@ fn reaches(from: &Type, kind: &Type) -> bool {
             from.values().all(|field| reaches(&field.kind, kind))
         }
         (Type::Map(from), Type::Object(kind)) => {
-            kind.values().all(|field| reaches(from, &field.kind))
+            let mut fields = kind.values();
+            fields.all(|field| field.default.is_some() || reaches(from, &field.kind))
         }
         _ => unify(from, kind).is_some(),
     }

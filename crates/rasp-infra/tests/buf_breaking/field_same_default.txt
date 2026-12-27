@@ -1,0 +1,600 @@
+-- new/1.proto --
+syntax = "proto2";
+
+package a;
+
+message Foo {
+  optional string s1 = 1 [default = "abc"];
+  optional string s2 = 2;
+  optional bytes s3 = 3 [default = "abc"];
+  optional string s4 = 4 [default = "xyz"];
+
+  optional bytes b1 = 5 [default = "xyz"];
+  optional bytes b2 = 6;
+  optional string b3 = 7 [default = "xyz"];
+  optional bytes b4 = 8 [default = "abc"];
+
+  message Int32s {
+    optional int32 i1 = 1 [default = 123];
+    optional int32 i2 = 2;
+    optional double i3 = 3 [default = 123];
+    optional int32 i4 = 4 [default = 456];
+  }
+
+  message Uint32s {
+    optional uint32 i1 = 1 [default = 123];
+    optional uint32 i2 = 2;
+    optional sint64 i3 = 3 [default = 123];
+    optional uint32 i4 = 4 [default = 456];
+  }
+
+  message Sint32s {
+    optional sint32 i1 = 1 [default = 123];
+    optional sint32 i2 = 2;
+    optional float i3 = 3 [default = 123];
+    optional sint32 i4 = 4 [default = 456];
+  }
+
+  message Fixed32s {
+    optional fixed32 i1 = 1 [default = 123];
+    optional fixed32 i2 = 2;
+    optional sfixed64 i3 = 3 [default = 123];
+    optional fixed32 i4 = 4 [default = 456];
+  }
+
+  message Sfixed32s {
+    optional sfixed32 i1 = 1 [default = 123];
+    optional sfixed32 i2 = 2;
+    optional int64 i3 = 3 [default = 123];
+    optional sfixed32 i4 = 4 [default = 456];
+  }
+
+  message Int64s {
+    optional int64 i1 = 1 [default = 123];
+    optional int64 i2 = 2;
+    optional uint32 i3 = 3 [default = 123];
+    optional int64 i4 = 4 [default = 456];
+  }
+
+  message Uint64s {
+    optional uint64 i1 = 1 [default = 123];
+    optional uint64 i2 = 2;
+    optional fixed32 i3 = 3 [default = 123];
+    optional uint64 i4 = 4 [default = 456];
+  }
+
+  message Sint64s {
+    optional sint64 i1 = 1 [default = 123];
+    optional sint64 i2 = 2;
+    optional sfixed32 i3 = 3 [default = 123];
+    optional sint64 i4 = 4 [default = 456];
+  }
+
+  message Fixed64s {
+    optional fixed64 i1 = 1 [default = 123];
+    optional fixed64 i2 = 2;
+    optional float i3 = 3 [default = 123];
+    optional fixed64 i4 = 4 [default = 456];
+  }
+
+  message Sfixed64s {
+    optional sfixed64 i1 = 1 [default = 123];
+    optional sfixed64 i2 = 2;
+    optional double i3 = 3 [default = 123];
+    optional sfixed64 i4 = 4 [default = 456];
+  }
+
+  message Floats {
+    optional float i1 = 1 [default = 123];
+    optional float i2 = 2;
+    optional int32 i3 = 3 [default = 123];
+    optional float i4 = 4 [default = 456];
+  }
+
+  message Doubles {
+    optional double i1 = 1 [default = 123];
+    optional double i2 = 2;
+    optional uint64 i3 = 3 [default = 123];
+    optional double i4 = 4 [default = 456];
+  }
+
+  message Bools {
+    optional bool i1 = 1 [default = true];
+    optional bool i2 = 2;
+    optional int32 i3 = 3 [default = 1];
+    optional bool i4 = 4 [default = false];
+  }
+
+  message Enums {
+    optional Enum i1 = 1 [default = ABC];
+    optional Enum i2 = 2;
+    optional uint32 i3 = 3 [default = 1];
+    optional Enum i4 = 4 [default = XYZ];
+
+    enum Enum {
+      ZERO = 0;
+      ABC = 1;
+      DEF = 2;
+      XYZ = 3;
+    }
+  }
+}
+
+message Bar {
+  map<string, int32> map = 1;
+  repeated string strings = 2;
+  repeated uint64 uints = 3;
+  optional Bar bar = 4;
+  repeated Bar bars = 5;
+}
+
+message Baz {
+  map<string, int32> map = 1;
+  repeated string strings = 2;
+  repeated uint64 uints = 3;
+  optional Bar bar = 4;
+  repeated Bar bars = 5;
+
+  extensions 100 to 200;
+
+  extend Baz {
+    optional string s = 200 [default = "abc"];
+    optional bool b = 199;
+    optional float f32 = 198 [default = 123.0];
+    optional double f = 196 [default = 0.1020304];
+  }
+}
+
+extend Baz {
+  optional uint32 u1 = 100 [default = 123];
+  optional uint32 u2 = 101 [default = 9876];
+  optional bytes b1 = 102 [default = "abc"];
+  optional bytes b2 = 103 [default = "a1b2c3"];
+  repeated Baz bb1 = 104;
+  optional string s1 = 105 [default = "0"];
+  optional string s2 = 106 [default = "xyz"];
+}
+-- old/1.proto --
+syntax = "proto2";
+
+package a;
+
+message Foo {
+  optional string s1 = 1 [default = "abc"];
+  optional string s2 = 2 [default = "abc"];
+  optional string s3 = 3 [default = "abc"];
+  optional string s4 = 4 [default = "abc"];
+
+  optional bytes b1 = 5 [default = "xyz"];
+  optional bytes b2 = 6 [default = "xyz"];
+  optional bytes b3 = 7 [default = "xyz"];
+  optional bytes b4 = 8 [default = "xyz"];
+
+  message Int32s {
+    optional int32 i1 = 1 [default = 123];
+    optional int32 i2 = 2 [default = 123];
+    optional int32 i3 = 3 [default = 123];
+    optional int32 i4 = 4 [default = 123];
+  }
+
+  message Uint32s {
+    optional uint32 i1 = 1 [default = 123];
+    optional uint32 i2 = 2 [default = 123];
+    optional uint32 i3 = 3 [default = 123];
+    optional uint32 i4 = 4 [default = 123];
+  }
+
+  message Sint32s {
+    optional sint32 i1 = 1 [default = 123];
+    optional sint32 i2 = 2 [default = 123];
+    optional sint32 i3 = 3 [default = 123];
+    optional sint32 i4 = 4 [default = 123];
+  }
+
+  message Fixed32s {
+    optional fixed32 i1 = 1 [default = 123];
+    optional fixed32 i2 = 2 [default = 123];
+    optional fixed32 i3 = 3 [default = 123];
+    optional fixed32 i4 = 4 [default = 123];
+  }
+
+  message Sfixed32s {
+    optional sfixed32 i1 = 1 [default = 123];
+    optional sfixed32 i2 = 2 [default = 123];
+    optional sfixed32 i3 = 3 [default = 123];
+    optional sfixed32 i4 = 4 [default = 123];
+  }
+
+  message Int64s {
+    optional int64 i1 = 1 [default = 123];
+    optional int64 i2 = 2 [default = 123];
+    optional int64 i3 = 3 [default = 123];
+    optional int64 i4 = 4 [default = 123];
+  }
+
+  message Uint64s {
+    optional uint64 i1 = 1 [default = 123];
+    optional uint64 i2 = 2 [default = 123];
+    optional uint64 i3 = 3 [default = 123];
+    optional uint64 i4 = 4 [default = 123];
+  }
+
+  message Sint64s {
+    optional sint64 i1 = 1 [default = 123];
+    optional sint64 i2 = 2 [default = 123];
+    optional sint64 i3 = 3 [default = 123];
+    optional sint64 i4 = 4 [default = 123];
+  }
+
+  message Fixed64s {
+    optional fixed64 i1 = 1 [default = 123];
+    optional fixed64 i2 = 2 [default = 123];
+    optional fixed64 i3 = 3 [default = 123];
+    optional fixed64 i4 = 4 [default = 123];
+  }
+
+  message Sfixed64s {
+    optional sfixed64 i1 = 1 [default = 123];
+    optional sfixed64 i2 = 2 [default = 123];
+    optional sfixed64 i3 = 3 [default = 123];
+    optional sfixed64 i4 = 4 [default = 123];
+  }
+
+  message Floats {
+    optional float i1 = 1 [default = 123];
+    optional float i2 = 2 [default = 123];
+    optional float i3 = 3 [default = 123];
+    optional float i4 = 4 [default = 123];
+  }
+
+  message Doubles {
+    optional double i1 = 1 [default = 123];
+    optional double i2 = 2 [default = 123];
+    optional double i3 = 3 [default = 123];
+    optional double i4 = 4 [default = 123];
+  }
+
+  message Bools {
+    optional bool i1 = 1 [default = true];
+    optional bool i2 = 2 [default = true];
+    optional bool i3 = 3 [default = true];
+    optional bool i4 = 4 [default = true];
+  }
+
+  message Enums {
+    optional Enum i1 = 1 [default = ABC];
+    optional Enum i2 = 2 [default = ABC];
+    optional Enum i3 = 3 [default = ABC];
+    optional Enum i4 = 4 [default = ABC];
+
+    enum Enum {
+      ZERO = 0;
+      ABC = 1;
+      DEF = 2;
+      XYZ = 3;
+    }
+  }
+}
+
+message Bar {
+  map<string, int32> map = 1;
+  repeated string strings = 2;
+  repeated uint64 uints = 3;
+  optional Bar bar = 4;
+  repeated Bar bars = 5;
+}
+
+message Baz {
+  map<string, int32> map = 1;
+  repeated string strings = 2;
+  repeated uint64 uints = 3;
+  optional Bar bar = 4;
+  repeated Bar bars = 5;
+
+  extensions 100 to 200;
+
+  extend Baz {
+    optional string s = 200;
+    optional bool b = 199 [default = true];
+    optional fixed32 f32 = 198 [default = 123];
+    optional sint64 s64 = 197 [default = -456];
+    optional float f = 196 [default = 0.1020304];
+  }
+}
+
+extend Baz {
+  optional uint32 u1 = 100 [default = 3456];
+  optional uint32 u2 = 101 [default = 9876];
+  optional bytes b1 = 102 [default = "abcdef"];
+  optional bytes b2 = 103 [default = "a1b2c3"];
+  repeated Baz bb1 = 104;
+  optional string s1 = 105 [default = "abc"];
+  optional string s2 = 106 [default = "xyz"];
+}
+-- new/2.proto --
+edition = "2023";
+package a;
+import "google/protobuf/descriptor.proto";
+
+message Fizz {
+  string s1 = 1 [default = "abc"];
+  string s2 = 2;
+  int32 s3 = 3 [default = 123];
+
+  bytes b1 = 5 [default = "abc"];
+  bytes b2 = 6;
+  bool b3 = 7 [default = true];
+
+  message Int32s {
+    int32 i1 = 1 [default = 123];
+    int32 i2 = 2;
+    string i3 = 3 [default = "abc"];
+  }
+
+  message Uint32s {
+    uint32 i1 = 1 [default = 123];
+    uint32 i2 = 2;
+    fixed64 i3 = 3 [default = 456];
+  }
+
+  message Sint32s {
+    sint32 i1 = 1 [default = 123];
+    sint32 i2 = 2;
+    bytes i3 = 3 [default = "abc"];
+  }
+
+  message Fixed32s {
+    fixed32 i1 = 1 [default = 123];
+    fixed32 i2 = 2;
+    sint64 i3 = 3 [default = 456];
+  }
+
+  message Sfixed32s {
+    sfixed32 i1 = 1 [default = 123];
+    sfixed32 i2 = 2;
+    int64 i3 = 3 [default = 64];
+  }
+
+  message Int64s {
+    int64 i1 = 1 [default = 123];
+    int64 i2 = 2;
+    sint32 i3 = 3 [default = 456];
+  }
+
+  message Uint64s {
+    uint64 i1 = 1 [default = 123];
+    uint64 i2 = 2;
+    string i3 = 3 [default = "xyz"];
+  }
+
+  message Sint64s {
+    sint64 i1 = 1 [default = 123];
+    sint64 i2 = 2;
+    uint32 i3 = 3 [default = 456];
+  }
+
+  message Fixed64s {
+    fixed64 i1 = 1 [default = 123];
+    fixed64 i2 = 2;
+    int32 i3 = 3 [default = 456];
+  }
+
+  message Sfixed64s {
+    sfixed64 i1 = 1 [default = 123];
+    sfixed64 i2 = 2;
+    bytes i3 = 3 [default = "xyz"];
+  }
+
+  message Floats {
+    float i1 = 1 [default = 123.123];
+    float i2 = 2;
+    uint32 i3 = 3 [default = 456];
+  }
+
+  message Doubles {
+    double i1 = 1 [default = 123.123];
+    double i2 = 2;
+    string i3 = 3 [default = "xyz"];
+  }
+
+  message Bools {
+    bool i1 = 1 [default = true];
+    bool i2 = 2;
+    uint32 i3 = 3 [default = 456];
+  }
+}
+
+message Buzz {
+  map<string, int32> map = 1;
+  repeated string strings = 2;
+  repeated uint64 uints = 3;
+  Buzz buzz = 4;
+  repeated Buzz buzzes = 5;
+}
+
+extend google.protobuf.MessageOptions {
+  uint32 num = 10000 [default = 0];
+  repeated string strings = 10101;
+  Buzz buzz = 20202;
+}
+-- old/2.proto --
+syntax = "proto3";
+
+package a;
+
+import "google/protobuf/descriptor.proto";
+
+message Fizz {
+  string s1 = 1;
+  string s2 = 2;
+  string s3 = 3;
+
+  bytes b1 = 5;
+  bytes b2 = 6;
+  bytes b3 = 7;
+
+  message Int32s {
+    int32 i1 = 1;
+    int32 i2 = 2;
+    int32 i3 = 3;
+  }
+
+  message Uint32s {
+    uint32 i1 = 1;
+    uint32 i2 = 2;
+    uint32 i3 = 3;
+  }
+
+  message Sint32s {
+    sint32 i1 = 1;
+    sint32 i2 = 2;
+    sint32 i3 = 3;
+  }
+
+  message Fixed32s {
+    fixed32 i1 = 1;
+    fixed32 i2 = 2;
+    fixed32 i3 = 3;
+  }
+
+  message Sfixed32s {
+    sfixed32 i1 = 1;
+    sfixed32 i2 = 2;
+    sfixed32 i3 = 3;
+  }
+
+  message Int64s {
+    int64 i1 = 1;
+    int64 i2 = 2;
+    int64 i3 = 3;
+  }
+
+  message Uint64s {
+    uint64 i1 = 1;
+    uint64 i2 = 2;
+    uint64 i3 = 3;
+  }
+
+  message Sint64s {
+    sint64 i1 = 1;
+    sint64 i2 = 2;
+    sint64 i3 = 3;
+  }
+
+  message Fixed64s {
+    fixed64 i1 = 1;
+    fixed64 i2 = 2;
+    fixed64 i3 = 3;
+  }
+
+  message Sfixed64s {
+    sfixed64 i1 = 1;
+    sfixed64 i2 = 2;
+    sfixed64 i3 = 3;
+  }
+
+  message Floats {
+    float i1 = 1;
+    float i2 = 2;
+    float i3 = 3;
+  }
+
+  message Doubles {
+    double i1 = 1;
+    double i2 = 2;
+    double i3 = 3;
+  }
+
+  message Bools {
+    bool i1 = 1;
+    bool i2 = 2;
+    bool i3 = 3;
+  }
+}
+
+message Buzz {
+  map<string, int32> map = 1;
+  repeated string strings = 2;
+  repeated uint64 uints = 3;
+  Buzz buzz = 4;
+  repeated Buzz buzzes = 5;
+}
+
+extend google.protobuf.MessageOptions {
+  uint32 num = 10000;
+  repeated string strings = 10101;
+  Buzz buzz = 20202;
+}
+-- new/buf.yaml --
+version: v2
+breaking:
+  use:
+    - FIELD_SAME_DEFAULT
+-- want --
+1.proto:7:3-7:26: FIELD_SAME_DEFAULT: Field "2" with name "s2" on message "Foo" changed default value from "abc" to "".
+1.proto:9:27-9:42: FIELD_SAME_DEFAULT: Field "4" with name "s4" on message "Foo" changed default value from "abc" to "xyz".
+1.proto:12:3-12:25: FIELD_SAME_DEFAULT: Field "6" with name "b2" on message "Foo" changed default value from [0x78,0x79,0x7A] to [].
+1.proto:14:26-14:41: FIELD_SAME_DEFAULT: Field "8" with name "b4" on message "Foo" changed default value from [0x78,0x79,0x7A] to [0x61,0x62,0x63].
+1.proto:18:5-18:27: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Int32s" changed default value from 123 to 0.
+1.proto:20:28-20:41: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Int32s" changed default value from 123 to 456.
+1.proto:25:5-25:28: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Uint32s" changed default value from 123 to 0.
+1.proto:27:29-27:42: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Uint32s" changed default value from 123 to 456.
+1.proto:32:5-32:28: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Sint32s" changed default value from 123 to 0.
+1.proto:34:29-34:42: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Sint32s" changed default value from 123 to 456.
+1.proto:39:5-39:29: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Fixed32s" changed default value from 123 to 0.
+1.proto:41:30-41:43: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Fixed32s" changed default value from 123 to 456.
+1.proto:46:5-46:30: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Sfixed32s" changed default value from 123 to 0.
+1.proto:48:31-48:44: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Sfixed32s" changed default value from 123 to 456.
+1.proto:53:5-53:27: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Int64s" changed default value from 123 to 0.
+1.proto:55:28-55:41: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Int64s" changed default value from 123 to 456.
+1.proto:60:5-60:28: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Uint64s" changed default value from 123 to 0.
+1.proto:62:29-62:42: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Uint64s" changed default value from 123 to 456.
+1.proto:67:5-67:28: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Sint64s" changed default value from 123 to 0.
+1.proto:69:29-69:42: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Sint64s" changed default value from 123 to 456.
+1.proto:74:5-74:29: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Fixed64s" changed default value from 123 to 0.
+1.proto:76:30-76:43: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Fixed64s" changed default value from 123 to 456.
+1.proto:81:5-81:30: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Sfixed64s" changed default value from 123 to 0.
+1.proto:83:31-83:44: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Sfixed64s" changed default value from 123 to 456.
+1.proto:88:5-88:27: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Floats" changed default value from 123 to 0.
+1.proto:90:28-90:41: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Floats" changed default value from 123 to 456.
+1.proto:95:5-95:28: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Doubles" changed default value from 123 to 0.
+1.proto:97:29-97:42: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Doubles" changed default value from 123 to 456.
+1.proto:102:5-102:26: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Bools" changed default value from true to false.
+1.proto:104:27-104:42: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Bools" changed default value from true to false.
+1.proto:109:5-109:26: FIELD_SAME_DEFAULT: Field "2" with name "i2" on message "Enums" changed default value from Enum.ABC to Enum.ZERO.
+1.proto:111:27-111:40: FIELD_SAME_DEFAULT: Field "4" with name "i4" on message "Enums" changed default value from Enum.ABC to Enum.XYZ.
+1.proto:140:30-140:45: FIELD_SAME_DEFAULT: Extension "200" with name "a.Baz.s" on message "a.Baz" changed default value from "" to "abc".
+1.proto:141:5-141:27: FIELD_SAME_DEFAULT: Extension "199" with name "a.Baz.b" on message "a.Baz" changed default value from true to false.
+1.proto:148:29-148:42: FIELD_SAME_DEFAULT: Extension "100" with name "a.u1" on message "a.Baz" changed default value from 3456 to 123.
+1.proto:150:28-150:43: FIELD_SAME_DEFAULT: Extension "102" with name "a.b1" on message "a.Baz" changed default value from [0x61,0x62,0x63,0x64,0x65,0x66] to [0x61,0x62,0x63].
+1.proto:153:29-153:42: FIELD_SAME_DEFAULT: Extension "105" with name "a.s1" on message "a.Baz" changed default value from "abc" to "0".
+2.proto:6:18-6:33: FIELD_SAME_DEFAULT: Field "1" with name "s1" on message "Fizz" changed default value from "" to "abc".
+2.proto:8:17-8:30: FIELD_SAME_DEFAULT: Field "3" with name "s3" on message "Fizz" changed default value from "" to 123.
+2.proto:10:17-10:32: FIELD_SAME_DEFAULT: Field "5" with name "b1" on message "Fizz" changed default value from [] to [0x61,0x62,0x63].
+2.proto:12:16-12:30: FIELD_SAME_DEFAULT: Field "7" with name "b3" on message "Fizz" changed default value from [] to true.
+2.proto:15:19-15:32: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Int32s" changed default value from 0 to 123.
+2.proto:17:20-17:35: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Int32s" changed default value from 0 to "abc".
+2.proto:21:20-21:33: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Uint32s" changed default value from 0 to 123.
+2.proto:23:21-23:34: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Uint32s" changed default value from 0 to 456.
+2.proto:27:20-27:33: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Sint32s" changed default value from 0 to 123.
+2.proto:29:19-29:34: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Sint32s" changed default value from 0 to [0x61,0x62,0x63].
+2.proto:33:21-33:34: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Fixed32s" changed default value from 0 to 123.
+2.proto:35:20-35:33: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Fixed32s" changed default value from 0 to 456.
+2.proto:39:22-39:35: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Sfixed32s" changed default value from 0 to 123.
+2.proto:41:19-41:31: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Sfixed32s" changed default value from 0 to 64.
+2.proto:45:19-45:32: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Int64s" changed default value from 0 to 123.
+2.proto:47:20-47:33: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Int64s" changed default value from 0 to 456.
+2.proto:51:20-51:33: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Uint64s" changed default value from 0 to 123.
+2.proto:53:20-53:35: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Uint64s" changed default value from 0 to "xyz".
+2.proto:57:20-57:33: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Sint64s" changed default value from 0 to 123.
+2.proto:59:20-59:33: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Sint64s" changed default value from 0 to 456.
+2.proto:63:21-63:34: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Fixed64s" changed default value from 0 to 123.
+2.proto:65:19-65:32: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Fixed64s" changed default value from 0 to 456.
+2.proto:69:22-69:35: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Sfixed64s" changed default value from 0 to 123.
+2.proto:71:19-71:34: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Sfixed64s" changed default value from 0 to [0x78,0x79,0x7A].
+2.proto:75:19-75:36: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Floats" changed default value from 0 to 123.123.
+2.proto:77:20-77:33: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Floats" changed default value from 0 to 456.
+2.proto:81:20-81:37: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Doubles" changed default value from 0 to 123.123.
+2.proto:83:20-83:35: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Doubles" changed default value from 0 to "xyz".
+2.proto:87:18-87:32: FIELD_SAME_DEFAULT: Field "1" with name "i1" on message "Bools" changed default value from false to true.
+2.proto:89:20-89:33: FIELD_SAME_DEFAULT: Field "3" with name "i3" on message "Bools" changed default value from false to 456.

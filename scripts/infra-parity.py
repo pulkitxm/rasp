@@ -10,12 +10,14 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 CORPUS = HERE / "infra-corpus.json"
 MIRROR = "https://proxy.golang.org"
+RAW = "https://raw.githubusercontent.com"
 TERRAFORM = re.compile(r"(\.tf|\.tfvars|\.tf(?:test|mock|query)\.hcl)$")
 LINTED = re.compile(r"(\.tf|\.tf\.json)$")
 KEEP = {
@@ -43,7 +45,15 @@ def corpus():
     return [
         {"kind": kind, "module": module, "version": version}
         for kind, modules in json.loads(CORPUS.read_text()).items()
+        if kind in KEEP
         for module, version in modules.items()
+    ]
+
+
+def history():
+    return [
+        {"kind": "protobuf", "module": module, "old": old, "new": new, "breaking": True}
+        for module, (old, new) in json.loads(CORPUS.read_text())["history"].items()
     ]
 
 
@@ -304,9 +314,9 @@ def tflint_row(place, rule, message):
     ]
 
 
-def rasp_lint(kind, root, tools):
+def rasp_lint(kind, root, tools, more=""):
     settings = root / "rasp.toml"
-    settings.write_text(SETTINGS)
+    settings.write_text(SETTINGS + more)
     start = time.monotonic()
     got = run(
         [tools["rasp"], "lint", "--output-format", "json", "."],
@@ -700,7 +710,352 @@ def random_repository(entry, work):
     return folder
 
 
+CATEGORIES = ("FILE", "PACKAGE", "WIRE_JSON", "WIRE")
+OLDER = {"branch": "older", "tag": "older-tag", "folder": "../old"}
+
+
+SHARED = {
+    "amino/": "cosmos/cosmos-sdk/v0.50.13/proto/amino/",
+    "buf/validate/": "bufbuild/protovalidate/v0.10.7/proto/protovalidate/buf/validate/",
+    "cosmos/ics23/": "cosmos/ics23/787aaf9287086f1b6277b342705bdae46eda146b/proto/cosmos/ics23/",
+    "cosmos_proto/": "cosmos/cosmos-proto/3e53812559a5f89540930b1a40f16266a73ce1c9/proto/cosmos_proto/",
+    "github.com/gogo/protobuf/gogoproto/": "gogo/protobuf/v1.3.2/gogoproto/",
+    "gogoproto/": "gogo/protobuf/v1.3.2/gogoproto/",
+    "google/api/": "googleapis/googleapis/53f74ec4ed5e9398c6cf5d46bf1ce9f604a59d13/google/api/",
+    "google/longrunning/": "googleapis/googleapis/53f74ec4ed5e9398c6cf5d46bf1ce9f604a59d13/google/longrunning/",
+    "google/rpc/": "googleapis/googleapis/53f74ec4ed5e9398c6cf5d46bf1ce9f604a59d13/google/rpc/",
+    "google/type/": "googleapis/googleapis/53f74ec4ed5e9398c6cf5d46bf1ce9f604a59d13/google/type/",
+    "k8s.io/api/": "kubernetes/api/v0.31.0/",
+    "k8s.io/apimachinery/": "kubernetes/apimachinery/v0.31.0/",
+    "opencensus/": "census-instrumentation/opencensus-proto/1664cc961550be8f3058ddd29390350242f44f1f/src/opencensus/",
+    "opentelemetry/": "open-telemetry/opentelemetry-proto/v1.3.2/opentelemetry/",
+    "protoc-gen-openapiv2/": "grpc-ecosystem/grpc-gateway/v2.20.0/protoc-gen-openapiv2/",
+    "tendermint/": "tendermint/tendermint/v0.34.24/proto/tendermint/",
+    "udpa/": "cncf/xds/4d933fe32d2f72a919861d907d11184ca90a9b37/udpa/",
+    "validate/": "envoyproxy/protoc-gen-validate/v1.2.1/validate/",
+    "xds/": "cncf/xds/4d933fe32d2f72a919861d907d11184ca90a9b37/xds/",
+}
+IMPORT = re.compile(r'import\s+(?:public\s+|weak\s+)?"([^"]+)"')
+
+
+def compile_errors(root, tools):
+    got = run(
+        [tools["buf"], "build", ".", "--error-format=json", "-o", os.devnull], root, 300
+    )
+    if got is None or not got.returncode:
+        return []
+    lines = got.stderr.decode(errors="replace").splitlines()
+    rows = [json.loads(line) for line in lines if line.startswith("{")]
+    return [
+        (row.get("path", ""), row.get("start_line", 1), row["message"]) for row in rows
+    ]
+
+
+def missing_import(root, path, line, message):
+    if message != "imported file does not exist":
+        return None
+    lines = (root / path).read_text(errors="replace").splitlines()
+    found = IMPORT.search(lines[line - 1])
+    return found and found[1]
+
+
+def add_shared(root, path, name, tools):
+    prefix = next((prefix for prefix in SHARED if name.startswith(prefix)), None)
+    if prefix is None:
+        return None
+    kept = tools["cache"].parent / "shared" / name
+    if not kept.exists():
+        address = f"{RAW}/{SHARED[prefix]}{name.removeprefix(prefix)}"
+        got = run(["curl", "-sSfL", "--retry", "4", address], root, 120)
+        if got is None or got.returncode:
+            return None
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        part = kept.with_name(f"{kept.name}-{threading.get_ident()}")
+        part.write_bytes(got.stdout)
+        part.replace(kept)
+    paths = []
+    for config in BUF_CONFIGS:
+        if (root / config).exists():
+            text = (root / config).read_text(errors="replace")
+            paths += re.findall(r"(?m)^\s*-\s+(?:path:\s*)?([\w./-]+)\s*$", text)
+    inside = [part for part in paths if path.startswith(f"{part.rstrip('/')}/")]
+    target = root / max(inside, key=len, default=".") / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(kept, target)
+    return target
+
+
+def module_roots(source):
+    protos = files_of(source, re.compile(r"\.proto$")).values()
+    configs = files_of(source, re.compile(r"^buf\.(yaml|work\.yaml|mod)$"))
+    known = {path.parent for path in configs.values()}
+    owners = {path: nearest(path, known) for path in protos}
+    for path, owner in owners.items():
+        if known and not owner:
+            path.unlink()
+    lint_roots("protobuf", source.parent)
+    return sorted({owner for owner in owners.values() if owner} or {source})
+
+
+def leave_out_broken(roots, tools):
+    for root in roots * 2:
+        added = {}
+        for turn in range(60):
+            errors = compile_errors(root, tools)
+            if not errors:
+                break
+            missing = [
+                (path, missing_import(root, path, line, message))
+                for path, line, message in errors
+            ]
+            lost = set()
+            for path, name in missing:
+                target = name and add_shared(root, path, name, tools)
+                if name and (not target or added.setdefault(target, turn) != turn):
+                    lost.add(path)
+            if not any(name for _, name in missing):
+                lost = {path for path, _ in missing if path}
+            for path in lost:
+                (root / path).unlink(missing_ok=True)
+
+
+def set_category(root, category):
+    for name in ("buf.yaml", "buf.mod"):
+        config = root / name
+        if not config.exists():
+            continue
+        text = config.read_text(errors="replace")
+        text = re.sub(
+            r"(?m)^breaking:.*\n(?:(?:[ \t]+.*|[ \t]*#.*|[ \t]*)\n)*", "", text + "\n"
+        )
+        config.write_text(f"{text}breaking:\n  use:\n    - {category}\n")
+
+
+def git(folder, *args):
+    settings = ["-c", "user.name=demo", "-c", "user.email=demo@example.com"]
+    settings += ["-c", "core.autocrlf=false", "-c", "gc.auto=0"]
+    got = run(["git", *settings, *args], folder, 300)
+    if got is None or got.returncode:
+        raise RuntimeError(f"git {args[0]} does not work in {folder}")
+
+
+def only_protobuf(source):
+    for path in sorted(source.rglob("*"), reverse=True):
+        inside = path.relative_to(source).parts
+        if inside[0] == ".git":
+            continue
+        is_hidden = any(part.startswith(".") for part in inside)
+        is_file = path.is_symlink() or not path.is_dir()
+        is_wanted = KEEP["protobuf"].search(f"/{path.name}") and not path.is_symlink()
+        if is_file and (is_hidden or not is_wanted):
+            path.unlink()
+
+
+def breaking_folders(entry, work, tools):
+    folder = work / "history" / entry["module"].replace("/", "_")
+    source, old = folder / "source", folder / "old"
+    if not (folder / "ready").exists():
+        shutil.rmtree(folder, ignore_errors=True)
+        source.mkdir(parents=True)
+        git(source, "init", "-q", "-b", "main")
+        address = f"https://{entry['module']}"
+        for name, branch in ((entry["old"], "older"), (entry["new"], "newer")):
+            refs = f"refs/tags/{name}:refs/tags/{name}"
+            git(source, "fetch", "-q", "--depth=1", "--no-tags", address, refs)
+            git(source, "checkout", "-q", "-f", "-B", branch, f"refs/tags/{name}")
+            only_protobuf(source)
+            leave_out_broken(module_roots(source), tools)
+            git(source, "add", "-A", "-f")
+            git(source, "commit", "-q", "--no-verify", "--allow-empty", "-m", branch)
+            if branch == "older":
+                git(source, "tag", "older-tag")
+                shutil.copytree(source, old, ignore=shutil.ignore_patterns(".git"))
+        (folder / "ready").touch()
+    git(source, "checkout", "-q", "-f", "newer")
+    return folder, module_roots(source)
+
+
+ONLY_OFFICIAL = {
+    "folders where only buf stops, at a limit of its own": re.compile(
+        r"no such file or directory|has a name conflict over google\.|MessageSet, which is a legacy|had no \.proto files"
+    ),
+    "folders where buf needs a plugin or policy that is not there": re.compile(
+        r'plugin "|policy config "'
+    ),
+    "folders that buf accepts only in their workspace": re.compile(
+        r"you must provide the workspace"
+    ),
+}
+
+
+OWN_FILES = re.compile(
+    r'"google/protobuf/\w+\.proto" was deleted|(?:package|from package) "google\.protobuf"'
+)
+ONLY_NOTED = "deleted imports of files that buf brings along, which rasp only counts"
+
+
+def official_breaking(folder, root, number, category, form, tools):
+    done = folder / f"breaking-{number}-{category}-{form}.json"
+    if done.exists():
+        return json.loads(done.read_text())
+    place = root.relative_to(folder / "source")
+    against = folder / "old" / place
+    if form != "folder":
+        against = (
+            f"{folder / 'source/.git'}#{form}={OLDER[form]},subdir={place.as_posix()}"
+        )
+    start = time.monotonic()
+    got = run(
+        [
+            tools["buf"],
+            "breaking",
+            ".",
+            "--against",
+            against,
+            "--error-format=json",
+        ],
+        root,
+        300,
+    )
+    rows, reason = [], None
+    if got is None:
+        reason = "timeout"
+    else:
+        for line in got.stdout.decode(errors="replace").splitlines():
+            if line.strip():
+                row = json.loads(line)
+                start_of = (row.get("start_line", 1), row.get("start_column", 1))
+                rows.append(
+                    [row.get("path", ""), *start_of, row["type"], row["message"]]
+                )
+        if any(row[3] == "COMPILE" for row in rows):
+            reason = "COMPILE " + next(row[4] for row in rows if row[3] == "COMPILE")
+        elif got.returncode not in (0, 100):
+            reason = got.stderr.decode(errors="replace")[:300]
+    result = {"rows": rows, "reason": reason, "seconds": time.monotonic() - start}
+    done.write_text(json.dumps(result))
+    return result
+
+
+def breaking_rules(tools):
+    found = set()
+    for version in ("v1beta1", "v1", "v2"):
+        args = ["config", "ls-breaking-rules", "--version", version, "--format", "json"]
+        got = run([tools["buf"], *args], tools["cache"].parent, 60)
+        for line in got.stdout.decode().splitlines():
+            found.add(json.loads(line)["id"])
+    return found
+
+
+def compare_breaking(folder, roots, category, form, rules, tools):
+    project = folder / "source"
+    total, differences = collections.Counter(), []
+    rasp = rasp_lint("protobuf", project, tools, f'against = "{OLDER[form]}"\n')
+    seconds = [0.0, rasp["seconds"]]
+    owned = collections.defaultdict(set)
+    for path, line, column, rule, message in rasp["rows"]:
+        if rule in rules:
+            owner = nearest(project / path, roots)
+            shown = os.path.relpath(project / path, owner or project)
+            shown = shown.replace(os.sep, "/")
+            if (
+                rule in ("FILE_NO_DELETE", "PACKAGE_NO_DELETE")
+                or not (project / path).exists()
+            ):
+                shown = ""
+            owned[owner].add((shown, line, column, rule, message))
+    officials = [
+        official_breaking(folder, root, number, category, form, tools)
+        for number, root in enumerate(roots)
+    ]
+    apart = set(owned[None])
+    for root, official in zip(roots, officials, strict=True):
+        if official["reason"]:
+            apart |= {row for row in owned[root] if not row[0]}
+    unmatched = set(owned[None])
+    for root, official in zip(roots, officials, strict=True):
+        seconds[0] += official["seconds"]
+        place = root.relative_to(project).as_posix()
+        name = "the project" if place == "." else place
+        stops = [
+            message
+            for message in rasp["failed"]
+            if message.startswith(f"buf could not lint {name}: it cannot be compared")
+            or " timed out after " in message
+            or " of memory" in message
+        ]
+        if official["reason"] or stops:
+            both = official["reason"] and stops
+            kind = "folders where both stop" if both else "folders where one stops"
+            if not stops:
+                causes = ONLY_OFFICIAL.items()
+                reason = official["reason"]
+                kind = next((name for name, own in causes if own.search(reason)), kind)
+            total[kind] += 1
+            if not both:
+                differences.append([kind, place, official["reason"], stops])
+            continue
+        total["folders compared"] += 1
+        inside = {
+            tuple(row)
+            for other, result in zip(roots, officials, strict=True)
+            if root in other.parents
+            for row in result["rows"]
+            if not row[0]
+        }
+        want = {
+            tuple(row)
+            for row in official["rows"]
+            if (nearest(pathlib.Path(os.path.normpath(root / row[0])), roots) == root)
+            or (not row[0] and tuple(row) not in inside)
+        }
+        got = owned[root] | (want & apart)
+        unmatched -= want
+        own_files = {row for row in want - got if OWN_FILES.search(row[4])}
+        if own_files:
+            total[ONLY_NOTED] += len(own_files)
+            want -= own_files
+        total["identical"] += len(want & got)
+        total["only official"] += len(want - got)
+        total["only rasp"] += len(got - want)
+        differences += [["only official", place, *row] for row in sorted(want - got)]
+        differences += [["only rasp", place, *row] for row in sorted(got - want)]
+    if unmatched and project not in roots:
+        whole = official_breaking(folder, project, "whole", category, form, tools)
+        found = unmatched & {tuple(row) for row in whole["rows"]}
+        total["identical"] += len(found)
+        unmatched -= found
+    total["only rasp"] += len(unmatched)
+    differences += [["only rasp", ".", *row] for row in sorted(unmatched)]
+    if "crash" in rasp:
+        total["rasp crashes"] += 1
+        differences.append(["rasp crashes", ".", rasp["crash"]])
+    return {
+        "counts": total,
+        "differences": differences,
+        "seconds": seconds,
+    }
+
+
+def check_breaking(entry, work, tools):
+    folder, roots = breaking_folders(entry, work, tools)
+    report = {"module": entry["module"], "kind": "protobuf", "breaking": {}}
+    report["files"] = len(files_of(folder / "source", re.compile(r"\.proto$")))
+    rules = breaking_rules(tools)
+    for category in CATEGORIES:
+        for root in roots:
+            set_category(root, category)
+        parts = [
+            compare_breaking(folder, roots, category, form, rules, tools)
+            for form in OLDER
+        ]
+        report["breaking"][category] = dict(zip(OLDER, parts))
+    return report
+
+
 def check(entry, work, tools):
+    if "breaking" in entry:
+        return check_breaking(entry, work, tools)
     folder = random_repository(entry, work) if "seed" in entry else fetch(entry, work)
     report = {"module": entry["module"], "kind": entry["kind"]}
     pattern = LINTED if entry["kind"] == "terraform" else re.compile(r"\.proto$")
@@ -742,6 +1097,11 @@ def main():
         help="compare files of the repositories with random changes instead",
     )
     parser.add_argument(
+        "--breaking",
+        action="store_true",
+        help="compare two versions of each repository with buf breaking instead",
+    )
+    parser.add_argument(
         "--count", type=int, default=200, help="how many changed files of each kind"
     )
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
@@ -760,7 +1120,7 @@ def main():
             or shutil.which(name)
             or sys.exit(f"set RASP_PARITY_{name.upper()}")
         ).resolve()
-        for name in ("terraform", "tflint", "buf")
+        for name in (("buf",) if options.breaking else ("terraform", "tflint", "buf"))
     }
     work = options.work.resolve()
     tools |= {"rasp": options.rasp.resolve(), "cache": work / "cache"}
@@ -774,7 +1134,7 @@ def main():
     (work / "home").mkdir(parents=True, exist_ok=True)
     entries = [
         entry
-        for entry in corpus()
+        for entry in (history() if options.breaking else corpus())
         if options.kind in (None, entry["kind"])
         and (options.only or "") in entry["module"]
     ]
@@ -792,7 +1152,13 @@ def main():
     part, parts = map(int, options.shard.split("/"))
     entries = entries[part - 1 :: parts]
     job = (
-        (lambda entry: fetch(entry, work))
+        (
+            lambda entry: (
+                breaking_folders(entry, work, tools)
+                if options.breaking
+                else fetch(entry, work)
+            )
+        )
         if options.fetch
         else (lambda entry: check(entry, work, tools))
     )
@@ -806,7 +1172,7 @@ def main():
     for line in broken:
         print(f"could not run {line}")
     if not options.fetch:
-        summarize(reports)
+        (summarize_breaking if options.breaking else summarize)(reports)
         if options.report:
             options.report.write_text(json.dumps(reports, indent=1))
     return 1 if broken else 0
@@ -827,6 +1193,30 @@ def merge(paths):
         )
     )
     return 1 if broken or len(reports) != expected else 0
+
+
+def summarize_breaking(reports):
+    files = sum(report["files"] for report in reports)
+    print(f"breaking: {len(reports)} repositories, {files} files")
+    for category in CATEGORIES:
+        for form in OLDER:
+            total, seconds = collections.Counter(), [0.0, 0.0]
+            for report in reports:
+                part = report["breaking"][category][form]
+                total.update(part["counts"])
+                seconds = [a + b for a, b in zip(seconds, part["seconds"])]
+            shown = ", ".join(
+                f"{name} {count}" for name, count in sorted(total.items())
+            )
+            print(
+                f"  {category} {form}: {shown}; official {seconds[0]:.1f} s, rasp {seconds[1]:.1f} s"
+            )
+    for report in reports:
+        for category, forms in report["breaking"].items():
+            for form, part in forms.items():
+                for difference in part["differences"][:3]:
+                    row = " | ".join(str(item)[:160] for item in difference)
+                    print(f"    {report['module']} {category} {form}: {row}")
 
 
 def summarize(reports):

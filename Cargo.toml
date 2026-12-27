@@ -2,7 +2,7 @@
 name = "rasp-cli"
 version = "0.1.6"
 edition = "2024"
-description = "One fast binary that keeps any project clean: policy checks, formatters, linters and type checkers across every language"
+description = "One fast binary that keeps any project clean: policy checks, formatters and linters across every language"
 repository = "https://github.com/pulkitxm/rasp"
 homepage = "https://rasp.pulkit.page"
 documentation = "https://rasp.pulkit.page/docs"
@@ -40,6 +40,7 @@ members = [
   "crates/rasp-ruby-parser",
   "crates/rasp-ruff",
   "crates/rasp-rustfmt",
+  "crates/rasp-shell",
   "crates/rasp-swift",
   "crates/rasp-write",
 ]
@@ -76,6 +77,7 @@ rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
 rasp-infra = { version = "=0.1.6", path = "crates/rasp-infra" }
 rasp-ruby = { version = "=0.1.6", path = "crates/rasp-ruby" }
+rasp-shell = { version = "=0.1.6", path = "crates/rasp-shell" }
 rasp-swift = { version = "=0.1.6", path = "crates/rasp-swift" }
 rasp-write = { version = "=0.1.6", path = "crates/rasp-write" }
 ignore = "0.4"

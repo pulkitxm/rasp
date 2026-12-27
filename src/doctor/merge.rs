@@ -409,10 +409,22 @@ impl Effective {
             _ = levels.insert(custom.id.clone(), custom.severity());
         }
         if let Some(ruff) = &self.ruff {
+            let named = |codes: &[String], code: &str| {
+                codes
+                    .iter()
+                    .filter_map(|prefix| match prefix.as_str() {
+                        "ALL" => Some(0),
+                        prefix => code.starts_with(prefix).then_some(prefix.len()),
+                    })
+                    .max()
+            };
+            let is_on = |code: &str| named(&ruff.select, code) > named(&ruff.ignore, code);
+            let finer = ruff.levels.keys().filter(|code| is_on(code));
             for code in ruff
                 .select
                 .iter()
                 .filter(|code| !ruff.ignore.contains(code))
+                .chain(finer)
             {
                 _ = levels.insert(format!("ruff/{code}"), self.ruff_level(code));
             }

@@ -476,13 +476,14 @@ fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String
         crate::child::Limits::per_file(1),
     )?;
     if !output.status.success() {
-        bail!(
-            "{}",
-            named(
-                &String::from_utf8_lossy(&output.stderr),
-                &path.display().to_string()
-            )
+        let told = named(
+            &String::from_utf8_lossy(&output.stderr),
+            &path.display().to_string(),
         );
+        if told.trim().is_empty() {
+            bail!("{}", super::reason(&output));
+        }
+        bail!("{told}");
     }
     Ok(String::from_utf8(output.stdout)?)
 }

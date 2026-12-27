@@ -255,10 +255,7 @@ impl Caches {
 }
 
 pub(super) const fn takes_longer_than_its_key(tool: Formatter) -> bool {
-    matches!(
-        tool,
-        Formatter::Shfmt | Formatter::Ktlint | Formatter::GoogleJavaFormat
-    )
+    matches!(tool, Formatter::Ktlint | Formatter::GoogleJavaFormat)
 }
 
 fn beside(formatter: Formatter, files: &[PathBuf], inputs: &Inputs) -> Vec<PathBuf> {
@@ -312,8 +309,8 @@ fn inputs(
     let mut key = Key::new(format!("{formatter:?}\n{config:?}"));
     match formatter {
         Formatter::Shfmt => {
-            key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
+            key.files(rasp_shell::user_file());
         }
         Formatter::Gofmt | Formatter::Terraform | Formatter::Buf => return None,
         Formatter::ClangFormat => {

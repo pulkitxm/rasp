@@ -455,9 +455,9 @@ no-em-dash = "error"
 [agents]
 autofix = true`}</code></pre>
   <p>
-    With this file, a <code>console.log</code> or an em-dash the agent writes is
-    an error, so the agent is told to remove it right away. Whitespace and final
-    newline problems are still fixed silently. See{" "}
+    With this file, a <code>console.log</code> or an em-dash in a string is an
+    error, so the agent is told to remove it right away. An em-dash in a
+    comment, whitespace and final newline problems are fixed silently. See{" "}
     <a href="/docs/configuration/">Configuration</a> for every key.
   </p>
 

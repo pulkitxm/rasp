@@ -1,0 +1,95 @@
+-- new/1.proto --
+syntax = "proto2";
+
+package a;
+
+message One {
+  option no_standard_descriptor_accessor = true;
+}
+
+message Three {
+  message Four {
+    message Five {
+      option no_standard_descriptor_accessor = true;
+    }
+    message Six {
+      extensions 4 to max;
+    }
+  }
+  message Seven {
+  }
+  message Eight {
+    extensions 4 to max;
+  }
+  option no_standard_descriptor_accessor = true;
+}
+-- old/1.proto --
+syntax = "proto2";
+
+package a;
+
+message One {
+  option no_standard_descriptor_accessor = false;
+  extensions 4 to max;
+}
+
+message Two {
+  extensions 4 to max;
+}
+
+message Three {
+  message Four {
+    message Five {
+      option no_standard_descriptor_accessor = false;
+      extensions 4 to max;
+    }
+    message Six {}
+  }
+  message Seven {
+    option no_standard_descriptor_accessor = false;
+    extensions 4 to max;
+  }
+  message Eight {}
+  extensions 4 to max;
+}
+
+message Nine {
+  extensions 4 to max;
+}
+-- new/2.proto --
+syntax = "proto2";
+
+package a;
+
+message One2 {
+  option no_standard_descriptor_accessor = true;
+}
+
+message Two {
+  option no_standard_descriptor_accessor = true;
+}
+
+
+message Nine {
+  extensions 4 to max;
+}
+-- old/2.proto --
+syntax = "proto2";
+
+package a;
+
+message One2 {
+  extensions 4 to max;
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - MESSAGE_NO_REMOVE_STANDARD_DESCRIPTOR_ACCESSOR
+    - MESSAGE_SAME_MESSAGE_SET_WIRE_FORMAT
+-- want --
+1.proto:6:3-6:49: MESSAGE_NO_REMOVE_STANDARD_DESCRIPTOR_ACCESSOR: Message option "no_standard_descriptor_accessor" changed from "false" to "true".
+1.proto:12:7-12:53: MESSAGE_NO_REMOVE_STANDARD_DESCRIPTOR_ACCESSOR: Message option "no_standard_descriptor_accessor" changed from "false" to "true".
+1.proto:23:3-23:49: MESSAGE_NO_REMOVE_STANDARD_DESCRIPTOR_ACCESSOR: Message option "no_standard_descriptor_accessor" changed from "false" to "true".
+2.proto:6:3-6:49: MESSAGE_NO_REMOVE_STANDARD_DESCRIPTOR_ACCESSOR: Message option "no_standard_descriptor_accessor" changed from "false" to "true".
+2.proto:10:3-10:49: MESSAGE_NO_REMOVE_STANDARD_DESCRIPTOR_ACCESSOR: Message option "no_standard_descriptor_accessor" changed from "false" to "true".

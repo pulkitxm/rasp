@@ -64,6 +64,7 @@ pub(crate) fn lint(
     let shellcheck = Shellcheck {
         root,
         follow_sources: true,
+        reads_settings: false,
     };
     let scripts: Vec<Embedded<'_>> = workflows
         .iter()
@@ -78,6 +79,7 @@ pub(crate) fn lint(
                 path: &workflow.path,
                 scripts,
                 lines,
+                settings: None,
             }
         })
         .collect();

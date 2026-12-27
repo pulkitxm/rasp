@@ -1,0 +1,270 @@
+-- new/1.proto --
+syntax = "proto3";
+package a;
+import "google/protobuf/descriptor.proto";
+
+message Two {
+  int32 one = 1;
+  int32 four = 2;
+  int32 three = 3;
+}
+
+message Three {
+  message Four {
+    message Five {
+      int32 one = 1;
+      int32 four = 2;
+      int32 three = 3;
+    }
+    message Six {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  message Seven {
+    int32 one = 1;
+    int32 four = 2;
+    int32 three = 3;
+  }
+  message Eight {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+
+    extend google.protobuf.MessageOptions {
+      string msg_str_opt = 10101;
+    }
+  }
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+
+
+extend google.protobuf.FileOptions {
+  string file_str_opt = 10101;
+}
+-- old/1.proto --
+syntax = "proto3";
+package a;
+import "google/protobuf/descriptor.proto";
+
+message One {
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+
+message Two {
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+
+message Three {
+  message Four {
+    message Five {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+    message Six {
+      int32 one = 1;
+      int32 two = 2;
+      int32 three = 3;
+    }
+  }
+  message Seven {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+  message Eight {
+    int32 one = 1;
+    int32 two = 2;
+    int32 three = 3;
+  }
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+}
+
+message Nine {
+  int32 one = 1;
+  int32 two = 2;
+  int32 three = 3;
+
+  extend google.protobuf.MessageOptions {
+    string msg_str_opt = 10101;
+  }
+}
+
+extend google.protobuf.FileOptions {
+  string file_str_opt = 10101;
+}
+-- new/2.proto --
+syntax = "proto2";
+
+package a;
+
+message One {
+  optional int32 one = 1;
+  optional int32 two = 2;
+  optional int32 three = 3;
+}
+
+message One2 {
+  optional int32 one = 1;
+  optional int32 two = 2;
+  optional int32 three = 3;
+}
+
+message Two2 {
+  optional int32 one = 1;
+  optional int32 two = 2;
+  optional int32 three = 3;
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      optional int32 one = 1;
+      optional int32 two = 2;
+      optional int32 three = 3;
+    }
+    message Six2 {
+      optional int32 one = 1;
+      optional int32 two = 2;
+      optional int32 three = 3;
+    }
+  }
+  message Seven2 {
+    optional int32 one = 1;
+    optional int32 two = 2;
+    optional int32 three = 3;
+  }
+  message Eight2 {
+    optional int32 one = 1;
+    optional int32 two = 2;
+    optional int32 three = 3;
+
+    extend Three2 {
+      repeated uint64 uint_opt = 101;
+      optional string str_option = 102;
+    }
+  }
+  optional int32 one = 1;
+  optional int32 two = 2;
+  optional int32 three = 3;
+
+  extensions 100 to 1000;
+}
+
+message Nine2 {
+  optional int32 one = 1;
+  optional int32 two = 2;
+  optional int32 three = 3;
+
+  extend Three2 {
+    optional bool bool_opt = 103;
+  }
+
+  extensions 100 to 1000;
+}
+
+extend Nine2 {
+  repeated uint64 uint_opt = 101;
+  optional string str_option = 102;
+}
+
+message Nine {
+  oneof foo {
+    int32 one = 1;
+    int32 four = 2;
+    int32 three = 3;
+  }
+  extend Nine2 {
+    optional bool bool_opt = 103;
+  }
+}
+-- old/2.proto --
+syntax = "proto2";
+
+package a;
+
+message One2 {
+  optional int32 one = 1;
+  optional int32 two = 2;
+  optional int32 three = 3;
+}
+
+message Two2 {
+  optional int32 one = 1;
+  optional int32 two = 2;
+  optional int32 three = 3;
+}
+
+message Three2 {
+  message Four2 {
+    message Five2 {
+      optional int32 one = 1;
+      optional int32 two = 2;
+      optional int32 three = 3;
+    }
+    message Six2 {
+      optional int32 one = 1;
+      optional int32 two = 2;
+      optional int32 three = 3;
+    }
+  }
+  message Seven2 {
+    optional int32 one = 1;
+    optional int32 two = 2;
+    optional int32 three = 3;
+  }
+  message Eight2 {
+    optional int32 one = 1;
+    optional int32 two = 2;
+    optional int32 three = 3;
+    extend Three2 {
+      repeated uint64 uint_opt = 101;
+      optional string str_opt = 102;
+      optional bool bool_opt = 103;
+    }
+  }
+  optional int32 one = 1;
+  optional int32 two = 2;
+  optional int32 three = 3;
+
+  extensions 100 to 1000;
+}
+
+message Nine2 {
+  optional int32 one = 1;
+  optional int32 two = 2;
+  optional int32 three = 3;
+
+  extensions 100 to 1000;
+}
+
+extend Nine2 {
+  repeated uint64 uint_opt = 101;
+  optional string str_opt = 102;
+  optional bool bool_opt = 103;
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - FIELD_SAME_NAME
+-- want --
+1.proto:7:9-7:13: FIELD_SAME_NAME: Field "2" on message "Two" changed name from "two" to "four".
+1.proto:15:13-15:17: FIELD_SAME_NAME: Field "2" on message "Five" changed name from "two" to "four".
+1.proto:26:11-26:15: FIELD_SAME_NAME: Field "2" on message "Seven" changed name from "two" to "four".
+1.proto:35:14-35:25: FIELD_SAME_NAME: Extension "10101" on message "google.protobuf.MessageOptions" changed name from "a.Nine.msg_str_opt" to "a.Three.Eight.msg_str_opt".
+2.proto:48:23-48:33: FIELD_SAME_NAME: Extension "102" on message "a.Three2" changed name from "a.Three2.Eight2.str_opt" to "a.Three2.Eight2.str_option".
+2.proto:64:19-64:27: FIELD_SAME_NAME: Extension "103" on message "a.Three2" changed name from "a.Three2.Eight2.bool_opt" to "a.Nine2.bool_opt".
+2.proto:72:19-72:29: FIELD_SAME_NAME: Extension "102" on message "a.Nine2" changed name from "a.str_opt" to "a.str_option".
+2.proto:78:11-78:15: FIELD_SAME_NAME: Field "2" on message "Nine" changed name from "two" to "four".
+2.proto:82:19-82:27: FIELD_SAME_NAME: Extension "103" on message "a.Nine2" changed name from "a.bool_opt" to "a.Nine.bool_opt".

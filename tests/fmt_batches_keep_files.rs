@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/fake_formatter.rs"]
+mod fake_formatter;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -89,27 +93,50 @@ fn a_config_above_the_temporary_directory_is_not_applied() {
 #[cfg(unix)]
 #[test]
 fn a_file_edited_while_its_batch_runs_keeps_the_edit() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let before = "echo  a\n";
-    let (_dir, root) = project(&[("a.sh", before), ("b.sh", before)]);
+    let before = "a  = 1\n";
+    let (_dir, root) = project(&[("a.rb", before), ("b.rb", before)]);
     let tools = tempfile::tempdir().unwrap();
-    let fake = tools.path().join("shfmt");
-    std::fs::write(
-        &fake,
-        format!(
-            "#!/bin/sh\necho 'echo edited' > '{}'\nfor file; do case \"$file\" in *.sh) echo 'echo a' > \"$file\" ;; esac; done\n",
-            root.join("a.sh").display()
+    let fake = fake_formatter::that_prints(
+        tools.path(),
+        &format!(
+            "echo 'edited = 1' > '{}'\necho 'a = 1'",
+            root.join("a.rb").display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let printed = fmt(&root, &[("RASP_SHFMT", &fake)]);
+    );
+    let printed = fmt(&root, &[(fake_formatter::VARIABLE, &fake)]);
     let read = |name| std::fs::read_to_string(root.join(name)).unwrap();
-    assert_eq!(read("a.sh"), "echo edited\n", "{printed}");
-    assert_eq!(read("b.sh"), "echo a\n", "{printed}");
+    assert_eq!(read("a.rb"), "edited = 1\n", "{printed}");
+    assert_eq!(read("b.rb"), "a = 1\n", "{printed}");
     assert!(
         printed.contains("the file changed while rasp was running"),
         "{printed}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_formatter_that_ends_without_a_word_is_reported_with_the_reason() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for (end, reason) in [
+        ("kill -9 $$", "killed by signal 9"),
+        ("exit 3", "exited with code 3 and printed no error"),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let tools = tempfile::tempdir().unwrap();
+        let formatter = tools.path().join("formatter");
+        std::fs::write(&formatter, format!("#!/bin/sh\n{end}\n")).unwrap();
+        std::fs::set_permissions(&formatter, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(project.path().join("a.rb"), "a = 1\n").unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "."])
+            .current_dir(project.path())
+            .env("RASP_RUBOCOP", &formatter)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(said.contains(&format!("failed a.rb  {reason}")), "{said}");
+    }
 }
