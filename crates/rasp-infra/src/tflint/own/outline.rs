@@ -204,8 +204,7 @@ impl Project {
             is_root: true,
             ..Outline::default()
         };
-        let entries = std::fs::read_dir(self.root().join(&dir));
-        for entry in entries.into_iter().flatten().flatten() {
+        for entry in rasp_write::own_folder(&self.root().join(&dir)) {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if is_module_file(&name) {

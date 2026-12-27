@@ -396,6 +396,20 @@ fn around_step(
     Ok(parts)
 }
 
+fn compared(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec<String>> {
+    if step_of(node) != Some(Step::Lint) {
+        return Ok(Vec::new());
+    }
+    crate::tools::proto_breaking::states(&loaded.root, &node.dir, &content.files)
+}
+
+fn compared_files(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec<PathBuf>> {
+    if step_of(node) != Some(Step::Lint) {
+        return Ok(Vec::new());
+    }
+    crate::tools::proto_breaking::compared_files(&loaded.root, &node.dir, &content.files)
+}
+
 fn node_key(
     ring: Keyring<'_>,
     index: usize,
@@ -437,10 +451,7 @@ fn node_key(
     let around = step
         .map(|step| around_step(node, step, ring.loaded, &content.files, hashes))
         .transpose()?;
-    let is_lint = node.spec.run.is_none() && node.spec.step == Some(Step::Lint);
-    let compared = is_lint
-        .then(|| crate::tools::proto_breaking::states(&ring.loaded.root, &node.dir, &content.files))
-        .transpose()?;
+    let compared = compared(node, ring.loaded, &content)?;
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
@@ -452,7 +463,7 @@ fn node_key(
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
             .chain(around.into_iter().flatten())
-            .chain(compared.into_iter().flatten())
+            .chain(compared)
             .collect(),
     })?))
 }
@@ -947,14 +958,15 @@ impl Scheduler<'_> {
         others.extend(scene::looks(made.cloned()));
         let around =
             step_of(node).map(|step| step::files_around(node, step, self.loaded, &content.files));
-        let Ok(around) = around.transpose() else {
+        let compared = compared_files(node, self.loaded, &content);
+        let (Ok(around), Ok(compared)) = (around.transpose(), compared) else {
             self.remember(index, None);
             return Ok(());
         };
         let beside = global_files(self.graph, node)
             .into_iter()
             .chain(around.into_iter().flatten());
-        others.extend(scene::looks(beside.map(|(_, path)| path)));
+        others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
         let project = Hashed::around(node, self.loaded, &content.files);
         let scene = self.witness.begin(&node.dir, content, reads, others);
         let mut scenes = vec![(wanted, scene)];

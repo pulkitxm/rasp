@@ -707,12 +707,19 @@ pub(crate) fn walked_but(
     walk: &rasp_grep::ignore::WalkBuilder,
     may_miss: impl Fn(&Path) -> bool,
 ) -> Vec<rasp_grep::ignore::DirEntry> {
-    let (found, errors) = walk.found();
-    for error in errors.into_iter().map(of_our_walk) {
+    walked_with(walk, |error| {
         if !crate::workspaces::failed_at(&error).is_some_and(&may_miss) {
             walk_error(&error);
         }
-    }
+    })
+}
+
+pub(crate) fn walked_with(
+    walk: &rasp_grep::ignore::WalkBuilder,
+    failed: impl FnMut(ignore::Error),
+) -> Vec<rasp_grep::ignore::DirEntry> {
+    let (found, errors) = walk.found();
+    errors.into_iter().map(of_our_walk).for_each(failed);
     found
 }
 

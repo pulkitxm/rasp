@@ -261,10 +261,11 @@ impl Later {
     }
 
     fn kept_its_names(&self, folder: &Path) -> bool {
+        let since = moment(self.since.saturating_sub(1));
         !was_after(mark(folder), self.since)
+            || rasp_write::is_our_own_change(folder, since)
             || cfg!(not(target_os = "linux")) && {
                 let asked = moment(self.since.saturating_add(CLOCK_TICK));
-                let since = moment(self.since.saturating_sub(1));
                 rasp_write::is_explained(folder, since, asked)
             }
     }
@@ -477,6 +478,31 @@ mod tests {
             held(&["there", "missing", "no/folder/x"], before, |_| {}),
             [true; 2]
         );
+    }
+
+    #[test]
+    fn a_folder_that_we_made_beside_a_missing_config_is_no_doubt() {
+        let held = |during: &dyn Fn(&Path)| {
+            let dir = tempfile::tempdir().unwrap();
+            let top = dir.path().join("top");
+            fs::create_dir_all(&top).unwrap();
+            std::thread::sleep(Duration::from_millis(40));
+            let mut later = Later::from_now();
+            during(&top);
+            later.held(&top.join("config"))
+        };
+        let own = |top: &Path| rasp_write::create_folders(&top.join("cache/own")).unwrap();
+        let come_and_go = |top: &Path| {
+            write(&top.join("config"), "a");
+            fs::remove_file(top.join("config")).unwrap();
+            std::thread::sleep(Duration::from_millis(40));
+        };
+        assert!(held(&own));
+        assert!(!held(&come_and_go));
+        assert!(!held(&|top| {
+            come_and_go(top);
+            own(top);
+        }));
     }
 
     #[test]

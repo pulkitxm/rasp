@@ -47,7 +47,7 @@ pub use crate::address_space::{
     has_space_to_read, has_space_to_work, is_lack_of_space, is_short_of_space, take_lack_of_space,
     threads_that_fit,
 };
-pub use crate::filled::{is_explained, kept_its_names, take_away};
+pub use crate::filled::{is_explained, is_our_own_change, kept_its_names, take_away};
 pub use crate::free::{
     once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_text, refusal_in_walk,
 };

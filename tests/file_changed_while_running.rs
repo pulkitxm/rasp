@@ -4,6 +4,10 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
 
+#[path = "support/ended.rs"]
+mod ended;
+#[path = "support/running.rs"]
+mod running;
 #[path = "support/signals.rs"]
 mod signals;
 
@@ -363,13 +367,8 @@ fn cargo_ends_with_rasp_and_leaves_no_lockfile() {
             assert!(sent.success());
             assert!(!rasp.wait().unwrap().success());
             assert!(!lock.exists(), "{arguments:?} {signal}");
-            let state = Command::new("ps")
-                .args(["-o", "stat=", "-p", &asleep])
-                .output()
-                .unwrap();
-            let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
             assert!(
-                state.is_empty() || state.starts_with('Z'),
+                ended::ends(&asleep, &["sleep 300"]),
                 "{arguments:?} {signal}: cargo still runs"
             );
             assert_eq!(std::fs::read_to_string(&lib).unwrap(), source);
