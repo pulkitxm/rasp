@@ -25,7 +25,7 @@ impl Project {
         #[cfg(unix)]
         signals::are_heard();
         let project = Self {
-            folder: tempfile::tempdir().unwrap(),
+            folder: tempfile::Builder::new().prefix("rasp").tempdir().unwrap(),
             scratch: tempfile::tempdir().unwrap(),
         };
         for (name, text) in files {
@@ -38,6 +38,11 @@ impl Project {
 
     fn path(&self, name: &str) -> PathBuf {
         self.folder.path().join(name)
+    }
+
+    fn name(&self) -> String {
+        let name = self.folder.path().file_name().unwrap();
+        name.to_str().unwrap().to_owned()
     }
 
     fn read(&self, name: &str) -> String {
@@ -488,6 +493,97 @@ fn the_schema_check_tells_of_a_crash_and_of_a_folder_it_cannot_read() {
     let told = String::from_utf8_lossy(&output.stderr);
     let times = told.matches("locked").count();
     assert_eq!(times, usize::from(is_locked), "{told}");
+}
+
+const LOCALS: &str =
+    "terraform {\n  required_version = \">= 1.2\"\n}\n\nlocals {\n  a = 1\n  b = local.a\n}\n";
+
+#[test]
+fn unused_locals_removed_before_the_crash_are_still_counted() {
+    let files = [
+        ("one/main.tf", LOCALS),
+        ("two/main.tf", LOCALS),
+        ("p/a.proto", "syntax = \"proto3\";\n"),
+    ];
+    let (project, twin) = (Project::new(&files), Project::new(&files));
+    let arguments = ["lint", "--fix", "--output-format", "json", "."];
+    let whole = json(&twin.rasp(&arguments, ""));
+    assert_eq!(whole["summary"]["filesFixed"], 2, "{whole}");
+    let output = project.rasp(&arguments, &format!("buf lint={}", project.name()));
+    assert_left_out(&output, "buf lint", "the project");
+    let report = json(&output);
+    for count in ["filesFixed", "fixesApplied"] {
+        let fixed = &report["summary"][count];
+        assert_eq!(*fixed, whole["summary"][count], "{}", text(&output));
+    }
+    for name in ["one/main.tf", "two/main.tf"] {
+        assert_eq!(project.read(name), twin.read(name));
+        assert!(!project.read(name).contains("local.a"));
+    }
+}
+
+#[test]
+fn a_terraform_module_that_crashes_keeps_its_unused_locals() {
+    let project = Project::new(&[("one/main.tf", LOCALS), ("two/main.tf", LOCALS)]);
+    let output = project.rasp(
+        &["lint", "--fix", "--output-format", "json", "."],
+        "tflint=two",
+    );
+    assert_left_out(&output, "tflint", "two");
+    assert_eq!(project.read("two/main.tf"), LOCALS);
+    assert!(!project.read("one/main.tf").contains("local.a"));
+    assert_eq!(json(&output)["summary"]["filesFixed"], 1);
+}
+
+#[test]
+fn a_crash_in_scripts_of_another_file_leaves_out_that_file() {
+    for (name, script) in [
+        ("Makefile", "all:\n\tif [ $$x = 1 ]; then echo $$y; fi\n"),
+        ("README.md", "# T\n\n```sh\n#!/bin/bash\necho $x\n```\n"),
+        ("package.json", "{\"scripts\":{\"a\":\"rm -rf $X/*\"}}\n"),
+    ] {
+        let project = Project::new(&[(name, script), ("one/main.tf", LOCALS)]);
+        let output = project.rasp(
+            &["lint", "--output-format", "json", "."],
+            &format!("shellcheck={name}"),
+        );
+        assert_left_out(&output, "shellcheck", name);
+        let found = findings(&json(&output));
+        assert!(
+            found.iter().any(|(path, _)| path == "one/main.tf"),
+            "{name}: {}",
+            text(&output)
+        );
+        assert_eq!(project.read(name), script);
+    }
+}
+
+#[test]
+fn a_crash_while_protobuf_files_are_compared_leaves_the_other_findings() {
+    let old = "syntax = \"proto3\";\n\npackage a.v1;\n\nmessage A {\n  string a = 1;\n}\n";
+    let project = Project::new(&[
+        ("new/rasp.toml", "[lint.protobuf]\nagainst = \"../old\"\n"),
+        ("old/a/v1/a.proto", old),
+        ("new/a/v1/a.proto", &old.replace("string", "int32")),
+        ("one/main.tf", LOCALS),
+    ]);
+    let arguments = ["lint", "--output-format", "json", "new", "one"];
+    let whole = findings(&json(&project.rasp(&arguments, "")));
+    assert!(
+        whole.iter().any(|(_, rule)| rule == "buf/FIELD_SAME_TYPE"),
+        "{whole:?}"
+    );
+    for engine in ["buf breaking", "buf"] {
+        let output = project.rasp(&arguments, &format!("{engine}=new"));
+        assert_left_out(&output, engine, "new");
+        let left = findings(&json(&output));
+        let expected: Vec<_> = whole
+            .iter()
+            .filter(|(_, rule)| rule != "buf/FIELD_SAME_TYPE")
+            .cloned()
+            .collect();
+        assert_eq!(left, expected, "{engine}");
+    }
 }
 
 #[test]

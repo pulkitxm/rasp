@@ -194,7 +194,13 @@ impl Group<'_> {
         }
         base.keep_gone(|path| self.is_linted(plans, &self.place.join(path)));
         let limits = Limits::per_file(1);
-        let _reading = rasp_crash::reading(BREAKING, self.place);
+        let working = match super::begin(NAME, self.root, self.place) {
+            Ok(working) => working,
+            Err(failure) => {
+                linted.failed.push(self.lost(self.place, &failure.reason));
+                return Ok(linted);
+            }
+        };
         let split = || {
             let modules = self.modules(files, &base);
             let shown = shown(
@@ -212,6 +218,7 @@ impl Group<'_> {
                 return Ok(linted);
             }
         };
+        drop(working);
         let owners: HashMap<&str, &Module> = modules
             .iter()
             .flat_map(|(module, files)| {

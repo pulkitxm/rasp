@@ -319,14 +319,14 @@ impl Project<'_> {
             run.linted.failed.push(failure.clone());
             return run;
         }
-        let place = self.root.join(folder);
-        let Some(_working) = rasp_crash::working(NAME, &place) else {
-            rasp_crash::tell(NAME, &place);
-            run.broken = true;
-            run.linted.unlinted = self.files_in(folder);
-            let reason = rasp_crash::left_out(NAME, &place).unwrap_or_default();
-            run.linted.failed.push(lost(self.name_of(folder), reason));
-            return run;
+        let _working = match self.begin(folder) {
+            Ok(working) => working,
+            Err(failure) => {
+                run.broken = true;
+                run.linted.unlinted = self.files_in(folder);
+                run.linted.failed.push(failure);
+                return run;
+            }
         };
         let config = self.config.as_ref().filter(|_| shared);
         let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
@@ -386,6 +386,11 @@ impl Project<'_> {
         run
     }
 
+    fn begin(&self, folder: &str) -> Result<rasp_crash::Working, FileFailure> {
+        super::begin(NAME, self.root, &self.root.join(folder))
+            .map_err(|failure| lost(self.name_of(folder), failure.reason))
+    }
+
     fn silence(&self, found: &mut Vec<Found>) {
         let mut silent = HashMap::new();
         found.retain(|item| {
@@ -402,7 +407,13 @@ impl Project<'_> {
 
     fn unused(&self, wanted: &[&str], linted: &mut Linted) -> Result<()> {
         let limits = Limits::per_file(1);
-        let _reading = rasp_crash::reading(NAME, self.root);
+        let _working = match self.begin("") {
+            Ok(working) => working,
+            Err(failure) => {
+                linted.failed.push(failure);
+                return Ok(());
+            }
+        };
         let folders = match within(NAME, limits, || self.whole.folders()) {
             Ok(folders) => folders,
             Err(over) => {
@@ -411,8 +422,10 @@ impl Project<'_> {
             }
         };
         let runs = super::run_bounded(folders, super::cores(), |folder| {
-            let place = self.root.join(&folder);
-            let _working = super::begin(NAME, self.root, &place)?;
+            let _working = self.begin(&crate::engine::relative(
+                self.root,
+                &self.root.join(&folder),
+            ))?;
             within(NAME, limits, || self.whole.outline(&folder))
                 .map_err(|over| lost(over.path, over.reason))
         });
