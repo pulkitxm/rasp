@@ -128,6 +128,9 @@ fn paint_length(after: &str) -> Option<usize> {
 }
 
 pub(crate) fn painted(text: &str) -> Cow<'_, str> {
+    if has_plain_lines(text.as_bytes()) {
+        return Cow::Borrowed(text);
+    }
     let mut shown = String::new();
     let mut rest = text;
     while let Some(at) = rest.find('\u{1b}') {
@@ -180,18 +183,12 @@ impl<W: Write> Write for Painted<W> {
     }
 }
 
-const EACH: u64 = u64::from_ne_bytes([1; 8]);
-
-const fn marks(word: u64) -> u64 {
+const fn marks(word: [u8; 8]) -> u64 {
+    const EACH: u64 = u64::from_ne_bytes([1; 8]);
+    let word = u64::from_ne_bytes(word);
     let is_delete_or_more = word | word.wrapping_add(EACH);
     let is_low = !word.wrapping_add(EACH * 0x60);
     (is_delete_or_more | is_low) & (EACH * 0x80)
-}
-
-const fn marks_but(word: u64, kept: u64) -> u64 {
-    const LOW: u64 = EACH * 0x7F;
-    let other = word ^ kept;
-    marks(word) & (((other & LOW) + LOW) | other)
 }
 
 fn is_plain(bytes: &[u8]) -> bool {
@@ -199,30 +196,24 @@ fn is_plain(bytes: &[u8]) -> bool {
         return bytes.iter().all(|byte| (b' '..0x7F).contains(byte));
     };
     let (words, _) = bytes.as_chunks();
-    let marked = |word: &[u8; 8]| marks(u64::from_ne_bytes(*word));
-    words
+    let all = words
         .iter()
-        .fold(marked(last), |all, word| all | marked(word))
-        == 0
+        .fold(marks(*last), |all, word| all | marks(*word));
+    all == 0
 }
 
-fn is_plain_but(bytes: &[u8], kept: u8) -> bool {
-    let Some(last) = bytes.last_chunk() else {
-        return bytes
-            .iter()
-            .all(|byte| *byte == kept || (b' '..0x7F).contains(byte));
-    };
-    let (words, _) = bytes.as_chunks();
-    let kept = EACH * u64::from(kept);
-    let marked = |word: &[u8; 8]| marks_but(u64::from_ne_bytes(*word), kept);
-    words
+fn has_plain_lines(bytes: &[u8]) -> bool {
+    let is_marked = |byte: &u8| (*byte < b' ' && *byte != b'\n') | (*byte >= 0x7F);
+    let (blocks, rest) = bytes.as_chunks::<64>();
+    blocks
         .iter()
-        .fold(marked(last), |all, word| all | marked(word))
-        == 0
+        .all(|block| !block.iter().fold(false, |any, byte| any | is_marked(byte)))
+        && !rest.iter().any(is_marked)
 }
 
 fn escaped(text: &str, kept: u8) -> Cow<'_, str> {
-    if is_plain(text.as_bytes()) || is_plain_but(text.as_bytes(), kept) {
+    let bytes = text.as_bytes();
+    if is_plain(bytes) || kept == b'\n' && has_plain_lines(bytes) {
         return Cow::Borrowed(text);
     }
     let ends_a_line =
