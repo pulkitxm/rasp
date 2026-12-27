@@ -5,17 +5,22 @@
     reason = "a fuzz test stops at the first thing that is wrong with itself"
 )]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use rasp_kotlin::kind::{
+    ANNOTATION_ENTRY, BLOCK_COMMENT, EOL_COMMENT, IMPORT_DIRECTIVE, LABEL_QUALIFIER, RETURN,
+};
+use rasp_kotlin::parser::parse;
 use rasp_kotlin::{Config, Failure, Limit, Limits, Loader, format, lint};
 
 const CASES: u64 = 400;
 const LONGEST: usize = 24_000;
+const STACK: usize = 256 << 20;
 const SLOW: Duration = Duration::from_secs(20);
 const MOST_FINDINGS: usize = 12;
 const PIECES: &[&str] = &[
@@ -168,7 +173,9 @@ const VALUES: &[&str] = &[
 const GUARDED: &str = "The ktlint rules would ";
 static KEPT: AtomicU64 = AtomicU64::new(0);
 const CRASHES_OF_KTLINT: &[&str] = &[
+    "annotation-ordering",
     "argument-list-wrapping",
+    "chain-method-continuation",
     "comma-spacing",
     "function-signature",
     "if-else-wrapping",
@@ -192,14 +199,10 @@ const MAY_GO: &[&str] = &[
     "Unit",
     "toString",
     "constructor",
-    "import",
-    "ktlint",
-    "disable",
-    "enable",
     "Suppress",
-    "standard",
     "file",
 ];
+const ALL_RULES: &str = "";
 
 struct Random(u64);
 
@@ -429,51 +432,119 @@ fn is_left_open(text: &str) -> bool {
     matches!(comment, Comment::Block(_))
 }
 
+fn is_word(token: &str) -> bool {
+    token.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+}
+
 fn words(text: &str) -> BTreeMap<&str, usize> {
-    let mut after_return = [""; 2];
     let mut words = BTreeMap::new();
-    let mut is_import = false;
-    let mut last = "";
-    let mut comment = Comment::None;
-    let mut is_directive = false;
-    let mut before = "";
-    for token in tokens(text) {
-        let ends_line = token.contains(['\n', '\r']);
-        let state = comment.next(before, token);
-        is_directive = !matches!(state, Comment::None | Comment::Name)
-            && (is_directive || before == "ktlint" && token == "-");
-        before = if state == comment { token } else { "" };
-        comment = state;
-        if comment == Comment::None {
-            let is_word = token.starts_with(|c: char| c.is_alphanumeric() || c == '_');
-            let is_in_path = if is_word {
-                token == "as" || ["import", "as", "."].contains(&last)
-            } else {
-                token.starts_with(|c: char| c.is_whitespace() || ".*`/".contains(c))
-            };
-            is_import = token.trim_start_matches(|c: char| c.is_ascii_digit()) == "import"
-                || is_import && !ends_line && is_in_path;
-        }
-        if comment == Comment::None && token != "/" && !token.starts_with(char::is_whitespace) {
-            last = token.trim_start_matches(|c: char| c.is_ascii_digit());
-        }
-        let is_label = after_return == ["return", "@"];
-        after_return = [after_return[1], token];
-        if is_label
-            || is_directive
-            || is_import && matches!(comment, Comment::None | Comment::Name)
-            || MAY_GO.contains(&token)
-        {
-            continue;
-        }
+    for token in tokens(text).into_iter().filter(|token| is_word(token)) {
         let after_digits = token.trim_start_matches(|c: char| c.is_ascii_digit());
         let digits = &token[..token.len() - after_digits.len()];
         let word = if digits.is_empty() { token } else { digits };
-        if word.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
-            *words.entry(word).or_default() += 1;
-        }
+        *words.entry(word).or_default() += 1;
     }
     words
+}
+
+fn returns(text: &str) -> usize {
+    let tokens = tokens(text);
+    let is_return =
+        |token: &str| token.trim_start_matches(|c: char| c.is_ascii_digit()) == "return";
+    let after = tokens.iter().skip(1).chain(std::iter::once(&""));
+    let pairs = tokens.iter().zip(after);
+    pairs
+        .filter(|(token, next)| is_return(token) && **next != "@")
+        .count()
+}
+
+#[derive(Default)]
+struct Reading {
+    code: String,
+    text: String,
+    rules: BTreeMap<String, usize>,
+}
+
+fn rule(id: &str) -> Option<&str> {
+    let id = id.strip_prefix("ktlint")?;
+    if id.is_empty() {
+        return Some(ALL_RULES);
+    }
+    let id = id.strip_prefix(':')?;
+    let named = ["standard:", "experimental:"];
+    Some(
+        named
+            .iter()
+            .find_map(|set| id.strip_prefix(set))
+            .unwrap_or(id),
+    )
+}
+
+fn read(text: &str, path: &str) -> Reading {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let tree = parse(&text, path != "A.kt");
+    let mut reading = Reading::default();
+    let mut rules = BTreeSet::new();
+    for leaf in tree.descendants(tree.root()) {
+        if tree.first(leaf).is_some() {
+            continue;
+        }
+        let text = tree.text(leaf);
+        let owner = |kind| tree.parents(leaf).find(|parent| tree.kind(*parent) == kind);
+        let is_comment = tree.is_part_of_comment(leaf);
+        let is_label =
+            || owner(LABEL_QUALIFIER).is_some_and(|label| tree.is_kind(tree.parent(label), RETURN));
+        if !is_comment && (owner(IMPORT_DIRECTIVE).is_some() || is_label()) {
+            let joint = if text == "@" { "@" } else { " " };
+            reading.code += joint;
+            reading.text += joint;
+        } else if let Some(id) = rule(&text)
+            && tree.is_part_of_string(leaf)
+            && let Some(annotation) = owner(ANNOTATION_ENTRY)
+        {
+            if rules.insert((annotation, id.to_owned())) {
+                *reading.rules.entry(id.to_owned()).or_default() += 1;
+            }
+        } else {
+            let is_directive = matches!(tree.kind(leaf), EOL_COMMENT | BLOCK_COMMENT);
+            let end = text.find("ktlint-").filter(|_| is_directive);
+            reading.code += &text[..end.unwrap_or(text.len())];
+            reading.text += &text;
+            if end.is_some() {
+                reading.code.push(' ');
+            }
+        }
+    }
+    reading
+}
+
+fn lost(source: &str, result: &str, path: &str) -> Option<String> {
+    if words(source) == words(result) {
+        return None;
+    }
+    let (before, after) = (read(source, path), read(result, path));
+    if markers(&before.text) != markers(&after.text) {
+        return Some(format!("a comment is gone or doubled: {result:?}"));
+    }
+    let values = |text: &str| text.matches('=').count();
+    if returns(&before.code).saturating_sub(returns(&after.code))
+        > values(result).saturating_sub(values(source))
+    {
+        return Some(format!("a return is gone: {result:?}"));
+    }
+    let count = |rule: &str| after.rules.get(rule).copied().unwrap_or_default();
+    let mut rules = before.rules.iter();
+    if count(ALL_RULES) == 0
+        && let Some((rule, _)) = rules.find(|(rule, times)| count(rule) < **times)
+    {
+        return Some(format!("the suppressed rule {rule} is gone: {result:?}"));
+    }
+    let (before, after) = (words(&before.code), words(&after.code));
+    let gone = before.iter().find(|(word, count)| {
+        !MAY_GO.contains(word) && after.get(*word).copied().unwrap_or_default() < **count
+    });
+    gone.map(|(word, _)| format!("the word {word} is gone: {result:?}"))
 }
 
 fn markers(text: &str) -> Vec<&str> {
@@ -490,12 +561,133 @@ fn markers(text: &str) -> Vec<&str> {
 
 #[test]
 fn the_words_of_an_import_are_not_the_words_behind_it() {
-    assert!(words("import a.b as c\nimport d.`e/*`\n").is_empty());
-    let count = |text| words(text).into_keys().collect::<Vec<_>>();
-    assert_eq!(count("import a.b in \nval c"), ["c", "in", "val"]);
-    assert_eq!(count("import a.b in val c"), ["c", "in", "val"]);
-    assert_eq!(count("import a.`b/*` val c"), ["c", "val"]);
-    assert!(words("import/*ktlint-enable*/ a./*ktlint-enable*/b\n").is_empty());
+    let count = |text| {
+        words(&read(text, "A.kt").code)
+            .into_keys()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(count("import a.b as c\nimport d.`e/*`\n"), [""; 0]);
+    assert_eq!(
+        count("import/*ktlint-enable*/ a./*ktlint-enable*/b\n"),
+        [""; 0]
+    );
+    assert_eq!(count("import a\r.b.c\nimport a\r.b.c"), [""; 0]);
+    assert_eq!(count("import a.b\nin \nval c"), ["c", "in", "val"]);
+    assert_eq!(
+        count("import a.b\nval c = import.d"),
+        ["c", "d", "import", "val"]
+    );
+    assert_eq!(count("import a/* e */.b"), ["e"]);
+}
+
+fn accepted(source: &str, result: &str, path: &str) {
+    assert_eq!(lost(source, result, path), None, "{source}");
+}
+
+fn found(source: &str, result: &str, what: &str) {
+    let message = lost(source, result, "a.kts").unwrap_or_default();
+    assert!(message.starts_with(what), "{source}: {message}");
+}
+
+#[test]
+fn what_ktlint_takes_out_is_not_lost() {
+    accepted(
+        "import a.k3030k\nimport a.k3030k",
+        "import a.k3030k\n",
+        "A.kt",
+    );
+    accepted(
+        "import a\r.b.C\nimport a\r.b.C\n class D",
+        "import a\n    .b.C\n\nclass D\n",
+        "A.kt",
+    );
+    accepted(
+        "object import a.\nsealed   {}",
+        "object import a.sealed {}\n",
+        "a.kts",
+    );
+    accepted("a\nimport.\r\nB//", "a\nimport.B //\n", "a.kts");
+    accepted(
+        "package  import a.\npublic",
+        "package import a.public\n",
+        "a.kts",
+    );
+    accepted(
+        "val a=`let`{return@`let`1}",
+        "val a = `let` { 1 }\n",
+        "A.kt",
+    );
+    accepted("val a=b{return@b 1}", "val a = b { 1 }\n", "A.kt");
+    accepted(
+        "@Suppress(\"ktlint:indent\")//ktlint-disable\nclass A",
+        "@Suppress(\"ktlint\")\nclass A",
+        "A.kt",
+    );
+    accepted(
+        "@Suppress(\"ktlint:experimental:indent\")\nclass A",
+        "@Suppress(\"ktlint:standard:indent\")\nclass A",
+        "A.kt",
+    );
+    accepted(
+        "fun a():Unit{//\n //ktlint-disableno-unit-return\n b=c}",
+        "fun a() { //\n    b = c\n}\n",
+        "A.kt",
+    );
+}
+
+#[test]
+fn what_is_really_lost_is_found() {
+    found(
+        "import a.b\nval c = d",
+        "import a.b\nval c = 1",
+        "the word d",
+    );
+    found(
+        "object import a.\nsealed {}",
+        "object import a {}",
+        "the word sealed",
+    );
+    found("a\nimport.b.c", "a\nimport.b", "the word c");
+    found("import a/* k1234k */.b", "import a.b", "a comment");
+    found("import a.b // k1234k\n", "import a.b\n", "a comment");
+    found("val a = 1 /* k1234k */", "val a = 1", "a comment");
+    found("val a = 1 /* b */", "val a = 1", "the word b");
+    found("val k1234k = 1", "val b = 1", "a comment");
+    found(
+        "// ktlint-disable k1234k\nval a = 1",
+        "val a = 1",
+        "a comment",
+    );
+    found("b { return@b c }", "b { }", "the word c");
+    found(
+        "b { b@ while (true) { break@b } }",
+        "b { b@ while (true) { break } }",
+        "the word b",
+    );
+    found("fun a() { return }", "fun a() { }", "a return");
+    found(
+        "fun a() { if (b) return; c() }",
+        "fun a() { if (b) c() }",
+        "a return",
+    );
+    found("a(\"return@b\")", "a(\"return@\")", "the word b");
+    found("a(\"ktlint:indent\")", "a(\"ktlint\")", "the word indent");
+    found(
+        "@Suppress(\"ktlint:indent\") val a = 1",
+        "@Suppress(\"ktlint:filename\") val a = 1",
+        "the suppressed rule indent",
+    );
+    found(
+        "@Suppress(\"ktlint:indent\", \"b\") val a = 1",
+        "@Suppress(\"ktlint\") val a = 1",
+        "the word b",
+    );
+    found(
+        "when { a -> 0x4L/*ktlint-enable*/else -> 5 }",
+        "when { a -> 0x4Lelse -> 5 }",
+        "the word else",
+    );
 }
 
 fn is_expected(failure: &Failure) -> bool {
@@ -549,32 +741,7 @@ fn problem(case: &Case, folder: &Path) -> Option<String> {
             ));
         }
     }
-    let outside_names = |text: &str| {
-        let without_names = |line: &str| {
-            let step = 1 + usize::from(line.contains("import"));
-            line.split('`').step_by(step).collect::<Vec<_>>().join(" ")
-        };
-        text.lines()
-            .map(without_names)
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    if markers(source) != markers(&once)
-        && markers(&outside_names(source)) != markers(&outside_names(&once))
-    {
-        return Some(format!("a comment is gone or doubled: {once:?}"));
-    }
-    let returns = |text: &str| text.matches("return").count() - text.matches("return@").count();
-    let values = |text: &str| text.matches('=').count();
-    if returns(source).saturating_sub(returns(&once)) > values(&once).saturating_sub(values(source))
-    {
-        return Some(format!("a return is gone: {once:?}"));
-    }
-    let (before, after) = (words(source), words(&once));
-    let gone = before
-        .iter()
-        .find(|(word, count)| after.get(*word).copied().unwrap_or_default() < **count);
-    gone.map(|(word, _)| format!("the word {word} is gone: {once:?}"))
+    lost(source, &once, case.path)
 }
 
 fn guarded(case: &Case, folder: &Path) -> Option<String> {
@@ -654,7 +821,8 @@ fn changed_files_never_crash_or_lose_anything() {
         for thread in 0..threads {
             let running = results.join(format!("running-{thread}.txt"));
             let (seeds, found, next, is_over) = (&seeds, &found, &next, &is_over);
-            _ = scope.spawn(move || {
+            let builder = std::thread::Builder::new().stack_size(STACK);
+            let work = move || {
                 let folder = tempfile::tempdir().unwrap();
                 while !is_over.load(Ordering::Relaxed) {
                     let index = next.fetch_add(1, Ordering::Relaxed);
@@ -685,7 +853,8 @@ fn changed_files_never_crash_or_lose_anything() {
                     found.push(smaller);
                     is_over.store(found.len() >= MOST_FINDINGS, Ordering::Relaxed);
                 }
-            });
+            };
+            _ = builder.spawn_scoped(scope, work).unwrap();
         }
     });
     drop(std::panic::take_hook());
