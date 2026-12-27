@@ -37,14 +37,16 @@ class OrphanTest(unittest.TestCase):
     def test_a_child_that_already_exited_is_not_running(self):
         finished = subprocess.Popen([sys.executable, "-c", ""])
         lingering = subprocess.Popen(
-            [sys.executable, "-c", "import time; time.sleep(30)"]
+            [sys.executable, "-c", "import time; print(flush=True); time.sleep(30)"],
+            stdout=subprocess.PIPE,
         )
+        self.assertEqual(lingering.stdout.readline(), b"\n")
         os.waitid(os.P_PID, finished.pid, os.WEXITED | os.WNOWAIT)
         found = {pid: command for pid, command in sweep.adopted()}
         self.assertIsNone(found[finished.pid])
         self.assertIn("time.sleep", found[lingering.pid])
         lingering.kill()
-        lingering.wait()
+        lingering.communicate()
         finished.wait()
 
 
