@@ -135,7 +135,11 @@ fn a_hook_finds_rasp_in_a_folder_that_is_not_text() {
     let bin = unreadable_folder(dir.path());
     std::fs::create_dir_all(&bin).unwrap();
     let own = bin.join("rasp's");
-    _ = std::fs::copy(env!("CARGO_BIN_EXE_rasp"), &own).unwrap();
+    let copied = Command::new("cp")
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .arg(&own)
+        .status();
+    assert!(copied.unwrap().success());
     std::fs::write(
         project.join("rasp.toml"),
         "[hooks.pre-commit]\ncommands = [{ name = \"say\", run = \"echo ran the hook\" }]\n",

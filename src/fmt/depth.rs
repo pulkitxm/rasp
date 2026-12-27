@@ -12,7 +12,10 @@ const SHORT_CHAIN: usize = 3000;
 #[cfg(feature = "js")]
 const MOST_NESTED: usize = 20_000;
 #[cfg(feature = "js")]
-const _: () = assert!(LONGEST_CHAIN < MOST_NESTED);
+const _: () = assert!(
+    LONGEST_CHAIN < MOST_NESTED,
+    "one weighing answers both questions only when the larger limit is the second"
+);
 #[cfg(feature = "js")]
 const LONG_STRETCH: usize = 50_000;
 
@@ -1701,19 +1704,23 @@ impl<'b> Script<'b> {
         self.operator();
     }
 
+    fn skip_blank(&mut self) {
+        let rest = self.bytes.get(self.index..).unwrap_or_default();
+        let blank = rest
+            .iter()
+            .take_while(|c| c.is_ascii_whitespace())
+            .inspect(|c| self.newline |= **c == b'\n')
+            .count();
+        self.index += blank;
+    }
+
     fn code_token(&mut self) {
         let Some(byte) = self.peek(0) else {
             return;
         };
         let next = self.peek(1);
         if byte.is_ascii_whitespace() {
-            let rest = self.bytes.get(self.index..).unwrap_or_default();
-            let blank = rest
-                .iter()
-                .take_while(|c| c.is_ascii_whitespace())
-                .inspect(|c| self.newline |= **c == b'\n')
-                .count();
-            self.index += blank;
+            self.skip_blank();
             return;
         }
         let newline = std::mem::take(&mut self.newline);
