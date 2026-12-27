@@ -204,13 +204,14 @@ fn marks_that_never_close_take_little_work() {
         "{@html \"<script>a b\"}\n",
         "\n<a",
     ] {
+        let count = 40_000_usize.div_euclid(mark.len());
         for name in ["a.vue", "a.astro"] {
-            line(name, mark, 10_000, &|text| drop(read(name, text)));
-            line(name, mark, 10_000, &|text| {
+            line(name, mark, count, &|text| drop(read(name, text)));
+            line(name, mark, count, &|text| {
                 drop(read(name, &format!("<script {text}")));
             });
         }
-        line("a page", mark, 10_000, &|text| {
+        line("a page", mark, count, &|text| {
             drop(super::super::html::page(Path::new("a.html"), text));
         });
     }

@@ -554,18 +554,20 @@ fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
 mod tests {
     use std::path::Path;
 
-    use super::{Prepared, ResultCache, look_up};
+    use super::{Inputs, Key, Prepared, ResultCache, add_inputs, look_up, name, policy, rejects};
     use crate::tools::Linter;
 
     fn prepared(root: &Path) -> Prepared {
-        let results = ResultCache::at(root.join("cache"), 1);
-        look_up(
-            root,
-            Linter::Sqruff.tool(),
-            vec![root.join("a.sql")],
-            results,
-            false,
-        )
+        let linter = Linter::Sqruff;
+        let files = vec![root.join("a.sql")];
+        let mut key = Key::new(String::new());
+        let policy = policy(linter).unwrap();
+        add_inputs(&mut key, root, linter, &policy, &files).unwrap();
+        let namespace = key.finish(&name(linter), rejects(linter)).unwrap();
+        let results = ResultCache::at(root.join("cache"), namespace);
+        let mut run = look_up(root, linter.tool(), files, results, false);
+        run.inputs = Some(Inputs::of(key, linter, namespace, &run.misses));
+        run
     }
 
     #[test]
