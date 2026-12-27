@@ -851,3 +851,22 @@ fn a_folder_without_permission_stops_the_search_for_dead_code() {
         set(0o755);
     }
 }
+
+#[cfg(feature = "js")]
+#[test]
+fn a_biome_config_that_cannot_be_used_says_why() {
+    let deep = format!("{{\"a\":{}{}}}\n", "[".repeat(3000), "]".repeat(3000));
+    for (config, why) in [
+        (r#"{"extends":["./biome.json"]}"#, "extends itself"),
+        (&deep, "nested"),
+    ] {
+        let dir = project(&[("biome.json", config.as_bytes()), ("a.js", b"a();\n")]);
+        let told = heard(
+            dir.path(),
+            &["fmt", "--check", "a.js"],
+            2,
+            "failed biome.json",
+        );
+        assert!(told.contains(why), "{told}");
+    }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker"><module name="TreeWalker">
+<module name="MethodName"/>
+<module name="GoogleMethodName"/>
+<module name="SuppressionXpathSingleFilter"><property name="checks" value="MethodName"/><property name="query" value="//METHOD_DEF[MODIFIERS/ANNOTATION/IDENT[@text='Test']]/IDENT"/><property name="message" value="'[a-z]+(?:_[a-z]+)*'"/></module>
+<module name="WhitespaceAround"/>
+<module name="SuppressionXpathSingleFilter"><property name="checks" value="WhitespaceAround"/><property name="query" value="//ASSIGN | //SLIST[count(*)=1]"/></module>
+<module name="LeftCurly"/>
+<module name="SuppressionXpathSingleFilter"><property name="checks" value="LeftCurly"/><property name="query" value="//METHOD_DEF[.//SINGLE_LINE_COMMENT]/SLIST"/></module>
+</module></module>

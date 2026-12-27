@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<ruleset name="p" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+<description>x</description>
+<rule ref="category/java/bestpractices.xml/UnusedAssignment"><properties><property name="checkUnusedPrefixIncrement" value="true"/><property name="reportUnusedVariables" value="true"/></properties></rule>
+</ruleset>

@@ -170,6 +170,14 @@ impl Invocation {
             || command.basic_options.init
     }
 
+    pub(crate) fn start_threads(&self) -> Result<()> {
+        rasp_write::expect(rasp_write::Work::Lint);
+        if let Some(threads) = self.command.asked_threads() {
+            crate::fmt::use_threads(threads);
+        }
+        self.command.handle_threads().map_err(anyhow::Error::msg)
+    }
+
     pub(crate) fn replace_paths(&mut self, paths: Vec<PathBuf>) {
         self.command.paths = paths;
     }
@@ -213,13 +221,13 @@ pub(crate) fn is_lintable(path: &Path) -> bool {
 pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let command = invocation.command;
     init_tracing();
+    guard();
     if command.lsp {
+        crate::crash::may_restart(false);
         rasp_write::can_start(cores()).context("cannot start the threads of the server")?;
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
-    start_workers(&command)?;
-    command.handle_threads();
     let mut stdout = Painted(BufWriter::new(rasp_write::stdout()));
     let mut stderr = Painted(BufWriter::new(rasp_write::stderr()));
     let left_out = Arc::default();
@@ -296,8 +304,6 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     let command = invocation.command;
     init_tracing();
     crate::child::watch_signals();
-    start_workers(&command)?;
-    command.handle_threads();
     let mut stdout = Vec::new();
     let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
@@ -317,20 +323,17 @@ fn cores() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
 }
 
-fn start_workers(command: &LintCommand) -> std::io::Result<()> {
-    rasp_write::expect(rasp_write::Work::Lint);
-    let asked = command.misc_options.threads.filter(|threads| *threads > 0);
-    rasp_write::start_workers(Some(asked.unwrap_or_else(cores)))
+fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
+    crate::nesting::script_too_deep(script, jsx).map(|reason| format!("{reason}, too deep to lint"))
 }
 
 const MOST_NESTED: usize = 20_000;
 
-fn runner(command: LintCommand) -> CliRunner {
+fn guard() {
     skip_files_with(crate::skipped::too_large);
     if details::wanted() {
         oxc_linter::see_messages_with(see);
     }
-    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     oxc_linter::leave_files_with(|path, text| {
         let jsx = path
             .extension()
@@ -338,6 +341,12 @@ fn runner(command: LintCommand) -> CliRunner {
         depth::is_script_deeper_than(MOST_NESTED, text, jsx)
             .then(|| format!("nested more than {MOST_NESTED} levels deep, too deep to lint"))
     });
+    oxc_linter::refuse_scripts_with(too_deep);
+}
+
+fn runner(command: LintCommand) -> CliRunner {
+    guard();
+    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     CliRunner::new(command, None)
 }
 
@@ -447,7 +456,7 @@ mod tests {
     #[test]
     fn a_running_thread_pool_is_reused() {
         rayon::join(|| (), || ());
-        super::parse(&[]).unwrap().command.handle_threads();
+        super::parse(&[]).unwrap().command.handle_threads().unwrap();
     }
 
     fn args(given: &[&str]) -> Vec<std::ffi::OsString> {

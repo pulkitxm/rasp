@@ -1,0 +1,47 @@
+8 44 8 47 ProperLogger 3 Logger should be defined private static final and have the correct class
+16 9 16 27 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+22 9 22 34 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+23 9 23 27 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+25 9 25 38 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+27 9 27 53 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+29 9 29 45 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+30 9 30 29 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+34 41 34 60 ControlStatementBraces 3 This statement should have braces
+34 41 34 60 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+36 22 36 41 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+40 9 40 28 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+41 9 41 28 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+44 37 44 56 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+45 37 45 56 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+47 9 47 42 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+49 9 49 38 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+50 9 50 39 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+51 9 51 41 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+52 9 52 45 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+55 9 55 31 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+56 9 56 38 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+57 9 57 28 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+58 9 58 27 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+59 9 59 28 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+60 9 60 33 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+61 9 61 27 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+62 9 62 28 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+63 9 63 30 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+64 9 64 35 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+65 9 65 36 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+66 9 66 33 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+69 9 69 28 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+69 23 69 26 AssignmentInOperand 3 Avoid assignment to n in operand
+70 18 70 21 UselessParentheses 4 Useless parentheses around `x`.
+71 9 71 29 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+74 44 74 63 ControlStatementBraces 3 This statement should have braces
+75 9 75 57 ControlStatementBraces 3 This statement should have braces
+75 38 75 57 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+76 16 76 17 UnusedLocalVariable 3 Avoid unused local variables such as 'o'.
+77 9 77 35 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+78 9 78 13 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Logs': 'LOG' is already in scope because it is declared in an enclosing type
+78 9 78 32 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+79 9 79 32 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+80 9 81 23 GuardLogStatement 2 Logger calls should be surrounded by log level guards.
+82 18 82 19 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+83 46 83 47 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.

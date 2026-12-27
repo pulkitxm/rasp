@@ -1,0 +1,6 @@
+1 9 1 16 PackageCase 3 Package name contains upper case characters
+2 7 2 15 ClassNamingConventions 1 The class name 'bad_name' doesn't match '[A-Z][a-zA-Z0-9]*'
+2 22 2 24 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+2 66 2 68 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+3 29 3 32 UnusedLocalVariable 3 Avoid unused local variables such as 'd_d'.
+3 29 3 32 LocalVariableNamingConventions 1 The local variable name 'd_d' doesn't match '[a-z][a-zA-Z0-9]*'

@@ -13,7 +13,10 @@ use crate::{
     },
     print::{
         YamlFormatter,
-        block::{ends_with_keep_chomped_block, item_gap_anchor, last_descendant_block_scalar},
+        block::{
+            ends_with_keep_chomped_block, item_gap_anchor, last_descendant_block_scalar,
+            write_suppressed_with_block,
+        },
         column_of, source_starts_with_document_marker, to_span, write_node_or_suppressed,
     },
 };
@@ -59,7 +62,10 @@ pub fn write_root<'a>(root: &'a Root<'a>, f: &mut YamlFormatter<'_, 'a>) -> bool
     let remaining = f.context().comments().take_remaining();
     write_end_comments(anchor, remaining, f);
 
+    // A comment or a `...` after the scalar leaves the last line open again
     keep_chomped_tail
+        && remaining.is_empty()
+        && documents.last().is_none_or(|last| !should_print_document_end_marker(last, None))
 }
 
 /// The end-comment gap anchor for `document`, clamped past comments an inner container already consumed.
@@ -170,7 +176,7 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
             write_suppressed_node(Span::new(line_start, node.span.end), f);
             false
         } else if head_ignores_body {
-            write_suppressed_node(to_span(node.span), f);
+            write_suppressed_with_block(to_span(node.span), last_descendant_block_scalar(node), f);
             true
         } else {
             write_node_or_suppressed(node, f)

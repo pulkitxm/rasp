@@ -111,7 +111,7 @@ impl Rule for NoUselessBackreference {
                 let Some(problems) = groups
                     .iter()
                     .map(|group| {
-                        problem_for_group(bref, group, &collector.nodes)
+                        problem_for_group(bref, group, &collector)
                             .map(|problem| (problem, group.span))
                     })
                     .collect::<Option<Vec<_>>>()
@@ -153,14 +153,14 @@ enum Problem {
 struct GroupInfo<'a> {
     name: Option<&'a str>,
     span: Span,
-    path: Vec<RegexNodeId>,
+    node: RegexNodeId,
 }
 
 #[derive(Debug, Clone)]
 struct BackRefInfo<'a> {
     target: BackRefInfoTarget<'a>,
     span: Span,
-    path: Vec<RegexNodeId>,
+    node: RegexNodeId,
 }
 
 #[derive(Debug, Clone)]
@@ -176,6 +176,7 @@ define_nonmax_u32_index_type! {
 #[derive(Debug)]
 struct RegexCollector<'a> {
     nodes: IndexVec<RegexNodeId, RegExpAstKind<'a>>,
+    parents: IndexVec<RegexNodeId, Option<RegexNodeId>>,
     stack: Vec<RegexNodeId>,
 
     groups: Vec<GroupInfo<'a>>,
@@ -184,7 +185,13 @@ struct RegexCollector<'a> {
 
 impl RegexCollector<'_> {
     fn new() -> Self {
-        Self { nodes: IndexVec::new(), stack: Vec::new(), groups: Vec::new(), backrefs: Vec::new() }
+        Self {
+            nodes: IndexVec::new(),
+            parents: IndexVec::new(),
+            stack: Vec::new(),
+            groups: Vec::new(),
+            backrefs: Vec::new(),
+        }
     }
 
     #[inline]
@@ -192,14 +199,17 @@ impl RegexCollector<'_> {
         self.stack.pop();
     }
 
-    fn current_path(&self) -> Vec<RegexNodeId> {
-        self.stack.clone()
+    fn path(&self, node: RegexNodeId) -> Vec<RegexNodeId> {
+        let mut path: Vec<_> = std::iter::successors(Some(node), |id| self.parents[*id]).collect();
+        path.reverse();
+        path
     }
 }
 
 impl<'ast> Visit<'ast> for RegexCollector<'ast> {
     fn enter_node(&mut self, kind: RegExpAstKind<'ast>) {
         let id = self.nodes.push(kind);
+        self.parents.push(self.stack.last().copied());
         self.stack.push(id);
 
         match kind {
@@ -207,21 +217,21 @@ impl<'ast> Visit<'ast> for RegexCollector<'ast> {
                 self.groups.push(GroupInfo {
                     name: group.name.map(|n| n.as_str()),
                     span: group.span,
-                    path: self.current_path(),
+                    node: id,
                 });
             }
             RegExpAstKind::IndexedReference(idx_ref) => {
                 self.backrefs.push(BackRefInfo {
                     target: BackRefInfoTarget::Index(idx_ref.index),
                     span: idx_ref.span,
-                    path: self.current_path(),
+                    node: id,
                 });
             }
             RegExpAstKind::NamedReference(named) => {
                 self.backrefs.push(BackRefInfo {
                     target: BackRefInfoTarget::Name(named.name.as_str()),
                     span: named.span,
-                    path: self.current_path(),
+                    node: id,
                 });
             }
             _ => {}
@@ -262,8 +272,9 @@ impl<'ast> Visit<'ast> for RegexCollector<'ast> {
 fn problem_for_group<'a>(
     bref: &BackRefInfo<'a>,
     cap_group: &GroupInfo<'a>,
-    nodes: &IndexVec<RegexNodeId, RegExpAstKind<'a>>,
+    collector: &RegexCollector<'a>,
 ) -> Option<Problem> {
+    let nodes = &collector.nodes;
     // Problem::Nested
     // In this scenario, the backreference appears *inside* the group it refers to.
     // e.g. `/(a\1)/`
@@ -279,13 +290,15 @@ fn problem_for_group<'a>(
         return Some(Problem::Nested);
     }
 
+    let bref_path = collector.path(bref.node);
+    let group_path = collector.path(cap_group.node);
     let index_of_lowest_common_ancestor = {
         let mut i = 0;
         let mut j = 0;
 
-        while i + 1 < bref.path.len()
-            && j + 1 < cap_group.path.len()
-            && bref.path[i + 1] == cap_group.path[j + 1]
+        while i + 1 < bref_path.len()
+            && j + 1 < group_path.len()
+            && bref_path[i + 1] == group_path[j + 1]
         {
             i += 1;
             j += 1;
@@ -293,8 +306,8 @@ fn problem_for_group<'a>(
         j + 1
     };
 
-    let group_cut = &cap_group.path[index_of_lowest_common_ancestor..];
-    let common_path = &bref.path[..index_of_lowest_common_ancestor];
+    let group_cut = &group_path[index_of_lowest_common_ancestor..];
+    let common_path = &bref_path[..index_of_lowest_common_ancestor];
 
     let is_matching_backwards = common_path
         .iter()

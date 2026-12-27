@@ -9,8 +9,10 @@ use oxc_formatter_core::{
     write,
 };
 
+use oxc_span::Span;
+
 use crate::{
-    comments::write_comment_text,
+    comments::{write_comment_text, write_suppressed_node, write_suppressed_text},
     options::ProseWrap,
     print::{
         YamlFormatter, format_with,
@@ -310,6 +312,38 @@ pub fn ends_with_keep_chomped_block(root: &Root<'_>) -> bool {
         })
 }
 
+/// Writes a suppressed node whose last descendant may be a block scalar.
+/// The text of that scalar ends at its last content character, spaces at the end of the line included.
+/// Under keep chomping the line breaks after it are part of the value too.
+/// Otherwise [`item_gap_anchor`] counts one blank line as written by the scalar.
+pub fn write_suppressed_with_block(
+    span: Span,
+    block: Option<&BlockScalar>,
+    f: &mut YamlFormatter<'_, '_>,
+) {
+    let Some(block) = block else {
+        write_suppressed_node(span, f);
+        return;
+    };
+    let has_text = block.content_start < block.content_end;
+    let end = if has_text { block.content_end } else { block.content_start };
+    let source = f.context().source_text();
+    let tail = &source.as_str()[end as usize..block.span.end as usize];
+    let newlines = tail.matches('\n').count() + usize::from(!has_text);
+    write_suppressed_text(Span::new(span.start, end), has_text, f);
+    let _ = f.context().comments().take_before(span.end);
+
+    let is_last_descendant = block.span.end >= f.context().last_descendant_end();
+    let kept = match block.chomping {
+        Chomping::Keep if newlines > 1 || (is_last_descendant && has_text) => newlines,
+        Chomping::Strip | Chomping::Clip if newlines > 1 && !is_last_descendant => 2,
+        _ => 0,
+    };
+    if kept > 0 {
+        write!(f, dedent_to_root(&text(arena_newlines(kept, f))));
+    }
+}
+
 pub fn ends_in_unterminated_block(root: &Root<'_>, f: &YamlFormatter<'_, '_>) -> bool {
     root.children
         .last()
@@ -332,7 +366,7 @@ pub fn last_descendant_block_scalar<'b>(node: &'b Node<'_>) -> Option<&'b BlockS
         Content::Mapping(mapping) => mapping
             .children
             .last()
-            .and_then(MappingItem::value_content)
+            .and_then(last_item_content)
             .and_then(last_descendant_block_scalar),
         Content::Sequence(sequence) => sequence
             .children
@@ -342,6 +376,11 @@ pub fn last_descendant_block_scalar<'b>(node: &'b Node<'_>) -> Option<&'b BlockS
         // Block scalars cannot appear inside flow collections
         _ => None,
     }
+}
+
+/// The node an item ends in: its value, or its key when there is no `:`.
+pub fn last_item_content<'b, 'a>(item: &'b MappingItem<'a>) -> Option<&'b Node<'a>> {
+    if item.value.is_some() { item.value_content() } else { item.key_content() }
 }
 
 /// Walks to the end offset of the stream's last descendant node.

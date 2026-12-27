@@ -1,0 +1,6 @@
+<ruleset name="x"><description>x</description>
+<rule ref="category/java/errorprone.xml/CloseResource"><properties><property name="types" value="java.sql.Connection,java.io.FileInputStream, Foo"/><property name="closeAsDefaultTarget" value="false"/><property name="closeTargets" value="org.apache.commons.io.IOUtils.closeQuietly"/><property name="allowedResourceTypes" value="java.sql.Statement"/><property name="allowedResourceMethodPatterns" value="_#get()"/></properties></rule>
+<rule ref="category/java/errorprone.xml/WrongTestAnnotation"><properties><property name="testFrameworks" value="jUnit4,testNG"/></properties></rule>
+<rule ref="category/java/errorprone.xml/TestClassWithoutTestCases"><properties><property name="testClassPattern" value=""/></properties></rule>
+<rule ref="category/java/errorprone.xml/AvoidLiteralsInIfCondition"><properties><property name="ignoreMagicNumbers" value=""/><property name="ignoreExpressions" value="false"/></properties></rule>
+</ruleset>

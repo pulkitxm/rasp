@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
@@ -177,6 +177,8 @@ pub(super) struct Learned {
     tried: Option<Choice>,
     #[serde(default)]
     pub(super) unread: Vec<(Name, String)>,
+    #[serde(default)]
+    asked: bool,
 }
 
 #[derive(Default)]
@@ -188,6 +190,7 @@ struct Run {
     folders: HashMap<PathBuf, Arc<Folder>>,
     chosen: BTreeMap<PathBuf, Choice>,
     tried: BTreeMap<PathBuf, Choice>,
+    asked: HashSet<PathBuf>,
 }
 
 static RUN: LazyLock<Mutex<Run>> = LazyLock::new(Mutex::default);
@@ -272,6 +275,7 @@ pub(super) fn learned(file: &Path) -> Learned {
             .into_iter()
             .map(|(path, reason)| (Name::of(&path), reason))
             .collect(),
+        asked: run.asked.contains(file),
     }
 }
 
@@ -283,6 +287,9 @@ pub(super) fn learn(file: &Path, learned: Learned) {
     }
     if let Some(choice) = learned.tried {
         drop(run.tried.insert(file.to_path_buf(), choice));
+    }
+    if learned.asked {
+        _ = run.asked.insert(file.to_path_buf());
     }
 }
 
@@ -346,6 +353,14 @@ pub(super) fn of_sqlfluff(file: &Path) -> Result<Option<Written>> {
     }
     drop(run);
     found.map_err(|problem| anyhow!(problem))
+}
+
+pub(super) fn ask_the_project(file: &Path) {
+    _ = run().asked.insert(file.to_path_buf());
+}
+
+pub(crate) fn asked_the_project(file: &Path) -> bool {
+    run().asked.contains(file)
 }
 
 pub(super) fn remember(file: &Path, choice: Choice) {

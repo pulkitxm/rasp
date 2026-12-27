@@ -338,6 +338,15 @@ impl Project<'_> {
             run.linted.failed.push(failure.clone());
             return run;
         }
+        let place = self.root.join(folder);
+        let Some(_working) = rasp_crash::working(NAME, &place) else {
+            rasp_crash::tell(NAME, &place);
+            run.broken = true;
+            run.linted.unlinted = self.files_in(folder);
+            let reason = rasp_crash::left_out(NAME, &place).unwrap_or_default();
+            run.linted.failed.push(lost(self.name_of(folder), reason));
+            return run;
+        };
         let config = self.config.as_ref().filter(|_| shared);
         let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let report = within(NAME, Limits::per_file(1), || {
@@ -397,16 +406,22 @@ impl Project<'_> {
     }
 
     fn silence(&self, found: &mut Vec<Found>) {
-        let mut silent = HashMap::new();
+        let own = found.iter().filter(|item| item.rule.starts_with(OWN));
+        let paths: BTreeSet<String> = own.map(|item| item.path.clone()).collect();
+        let texts: Vec<(String, String)> = paths
+            .into_iter()
+            .map(|path| {
+                let text = rasp_write::read_to_string(&self.root.join(&path));
+                (path, text.unwrap_or_default())
+            })
+            .collect();
+        let silent: HashMap<&str, _> = texts
+            .iter()
+            .map(|(path, text)| (path.as_str(), crate::engine::suppressed(text)))
+            .collect();
         found.retain(|item| {
-            if !item.rule.starts_with(OWN) {
-                return true;
-            }
-            let is_silent = silent.entry(item.path.clone()).or_insert_with(|| {
-                let text = std::fs::read_to_string(self.root.join(&item.path));
-                crate::engine::suppressed(&text.unwrap_or_default())
-            });
-            !is_silent(item.line, &item.rule)
+            let is_silent = silent.get(item.path.as_str());
+            !item.rule.starts_with(OWN) || !is_silent.is_some_and(|at| at(item.line, &item.rule))
         });
     }
 

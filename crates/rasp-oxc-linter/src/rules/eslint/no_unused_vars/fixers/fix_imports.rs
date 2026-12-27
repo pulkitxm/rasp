@@ -1,7 +1,9 @@
+use rustc_hash::FxHashSet;
+
 use oxc_ast::ast::{ImportDeclaration, ImportDeclarationSpecifier};
 use oxc_span::{GetSpan, Span};
 
-use super::{NoUnusedVars, Symbol, count_whitespace_or_commas};
+use super::{DeclarationAnswers, NoUnusedVars, Symbol, count_whitespace_or_commas};
 use crate::{
     context::LintContext,
     fixer::{RuleFix, RuleFixer},
@@ -14,6 +16,7 @@ impl NoUnusedVars {
         ctx: &LintContext<'a>,
         symbol: &Symbol<'_, 'a>,
         import: &ImportDeclaration<'a>,
+        answers: &DeclarationAnswers<'_>,
     ) -> RuleFix {
         let specifiers = import
             .specifiers
@@ -25,8 +28,7 @@ impl NoUnusedVars {
             "Found an unused variable in an ImportDeclaration with no specifiers. This should be impossible."
         );
 
-        let Some((position, specifier)) = specifiers.iter().enumerate().find(|(_, s)| symbol == *s)
-        else {
+        let Some(position) = symbol.own_position(specifiers, |s| symbol == s) else {
             debug_assert!(
                 false,
                 "Could not find matching specifier for symbol in ImportDeclaration."
@@ -34,16 +36,22 @@ impl NoUnusedVars {
             return fixer.noop();
         };
 
+        let specifier = &specifiers[position];
+
         // `import foo, { bar, baz } from 'module';` where all specifiers are unused
-        if self.all_specifiers_unused(ctx, specifiers) {
+        let all_unused = answers.all_specifiers_unused(import.node_id(), || {
+            self.all_specifiers_unused(ctx, specifiers, answers.exported_names())
+        });
+        if all_unused {
             return Self::delete_import_declaration(fixer, import);
         }
 
-        // Count named imports (excludes default and namespace imports)
-        let named_import_count = specifiers
+        // Named imports come after the default import, so they end the list.
+        let first_named = specifiers
             .iter()
-            .filter(|s| matches!(s, ImportDeclarationSpecifier::ImportSpecifier(_)))
-            .count();
+            .position(|s| matches!(s, ImportDeclarationSpecifier::ImportSpecifier(_)))
+            .unwrap_or(specifiers.len());
+        let named_imports = &specifiers[first_named..];
 
         match specifier {
             ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => {
@@ -53,11 +61,16 @@ impl NoUnusedVars {
                 Self::remove_default_import(fixer, specifiers, specifier)
             }
             ImportDeclarationSpecifier::ImportSpecifier(_) => {
-                if named_import_count == 1 {
+                if named_imports.len() == 1 {
                     return Self::remove_named_imports_block(fixer, import, specifiers);
                 }
 
-                Self::remove_specifier_from_list(fixer, specifiers, position, specifier)
+                Self::remove_specifier_from_list(
+                    fixer,
+                    named_imports,
+                    position - first_named,
+                    specifier,
+                )
             }
         }
     }
@@ -67,12 +80,13 @@ impl NoUnusedVars {
         &self,
         ctx: &LintContext<'_>,
         specifiers: &[ImportDeclarationSpecifier<'_>],
+        exported_names: &FxHashSet<&str>,
     ) -> bool {
         specifiers.iter().all(|specifier| {
-            let specifier_symbol = Symbol::new(ctx, ctx.module_record(), specifier.symbol_id());
+            let specifier_symbol = Symbol::new(ctx, specifier.symbol_id());
             !Self::should_skip_symbol(&specifier_symbol)
                 && self.is_ignored(&specifier_symbol).is_none()
-                && !specifier_symbol.is_exported_binding()
+                && !specifier_symbol.is_exported(exported_names)
                 && !specifier_symbol.has_usages(self)
         })
     }
@@ -225,56 +239,43 @@ impl NoUnusedVars {
     #[expect(clippy::cast_possible_truncation)]
     fn remove_specifier_from_list<'a>(
         fixer: RuleFixer<'_, 'a>,
-        specifiers: &[ImportDeclarationSpecifier<'a>],
-        position: usize,
+        named_imports: &[ImportDeclarationSpecifier<'a>],
+        named_pos: usize,
         specifier: &ImportDeclarationSpecifier<'a>,
     ) -> RuleFix {
         let source = fixer.source_text();
         let span = specifier.span();
 
-        let named_imports: Vec<_> = specifiers
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| matches!(s, ImportDeclarationSpecifier::ImportSpecifier(_)))
-            .collect();
-
-        let named_position = named_imports.iter().position(|(idx, _)| *idx == position);
-
-        let Some(named_pos) = named_position else {
-            debug_assert!(false, "Expected to find named import position.");
-            return fixer.noop();
-        };
-
         let is_last_named = named_pos == named_imports.len() - 1;
         let is_first_named = named_pos == 0;
 
-        if is_last_named && !is_first_named {
-            let prev_specifier = named_imports.get(named_pos - 1).map(|(_, s)| s);
-            if let Some(prev) = prev_specifier {
-                let delete_start = prev.span().end;
-                let delete_end = span.end;
+        if is_last_named
+            && !is_first_named
+            && let Some(prev) = named_imports.get(named_pos - 1)
+        {
+            let delete_start = prev.span().end;
+            let delete_end = span.end;
 
-                let text_after = &source[(span.end as usize)..];
-                let has_trailing_comma = text_after.trim_start().starts_with(',');
+            let text_after = &source[(span.end as usize)..];
+            let has_trailing_comma = text_after.trim_start().starts_with(',');
 
-                if has_trailing_comma {
-                    let trailing_space: u32 = text_after
-                        .chars()
-                        .take_while(|c| c.is_whitespace())
-                        .map(|c| c.len_utf8() as u32)
-                        .sum();
-                    let delete_span = Span::new(delete_start, delete_end + trailing_space);
-                    return fixer.delete_range(delete_span);
-                }
-
-                let delete_span = Span::new(delete_start, delete_end);
+            if has_trailing_comma {
+                let trailing_space: u32 = text_after
+                    .chars()
+                    .take_while(|c| c.is_whitespace())
+                    .map(|c| c.len_utf8() as u32)
+                    .sum();
+                let delete_span = Span::new(delete_start, delete_end + trailing_space);
                 return fixer.delete_range(delete_span);
             }
+
+            let delete_span = Span::new(delete_start, delete_end);
+            return fixer.delete_range(delete_span);
         }
 
         let text_after = &source[(span.end as usize)..];
         let trailing = count_whitespace_or_commas(text_after.chars());
-        if let Some((_, next_specifier)) = named_imports.get(named_pos + 1)
+        if let Some(next_specifier) = named_imports.get(named_pos + 1)
             && let Some(offset) =
                 fixer.find_next_token_within(span.end, next_specifier.span().start, ",")
             && offset >= trailing

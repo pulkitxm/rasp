@@ -1,5 +1,5 @@
 $ rasp cache stats
-cache     /home/you/.cache/rasp/results/12935a6ad5225829
+cache     /home/you/.cache/rasp/results/58889de8374845c7
 check     3 files, 394 B
 fmt       3 files, 515 B
 spell     3 files, 502 B

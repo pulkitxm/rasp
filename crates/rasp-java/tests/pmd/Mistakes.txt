@@ -1,0 +1,176 @@
+3 1 3 28 UnnecessaryImport 4 Unused import 'java.util.ArrayList'
+6 7 6 15 SingleMethodSingleton 2 Class contains multiple getInstance methods. Please review.
+15 18 15 24 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+21 12 21 17 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+21 12 21 17 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+21 12 21 17 CloneMethodMustBePublic 3 clone() method must be public if the class implements Cloneable
+21 12 21 17 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+25 20 25 28 MissingOverride 3 The method 'finalize()' is missing an @Override annotation.
+25 31 26 6 EmptyFinalizer 3 Avoid empty finalize methods
+25 31 26 6 UncommentedEmptyMethodBody 3 Document empty method body
+28 9 28 17 SuspiciousHashcodeMethodName 3 The method name and return type are suspiciously close to hashCode()
+32 10 32 18 MethodNamingConventions 1 The instance method name 'HashCode' doesn't match '[a-z][a-zA-Z0-9]*'
+36 9 36 17 MethodNamingConventions 1 The instance method name 'HASHCODE' doesn't match '[a-z][a-zA-Z0-9]*'
+36 9 36 17 SuspiciousHashcodeMethodName 3 The method name and return type are suspiciously close to hashCode()
+41 13 41 18 AssignmentInOperand 3 Avoid assignment to b in operand
+42 13 42 20 AssignmentInOperand 3 Avoid assignment to b in operand
+42 13 42 20 UselessParentheses 4 Useless parentheses around `b = 2`.
+43 13 43 20 AssignmentInOperand 3 Avoid assignment to a in operand
+46 13 46 24 AssignmentInOperand 3 Avoid assignment to flag in operand
+57 18 57 25 AssignmentInOperand 3 Avoid assignment to a in operand
+58 28 58 35 AssignmentInOperand 3 Avoid assignment to a in operand
+59 15 59 18 AssignmentInOperand 3 Avoid assignment to a in operand
+61 16 61 19 AssignmentInOperand 3 Avoid assignment to b in operand
+62 18 62 21 AssignmentInOperand 3 Avoid assignment to a in operand
+63 18 63 26 AssignmentInOperand 3 Avoid assignments in operands
+64 18 64 32 AssignmentInOperand 3 Avoid assignments in operands
+65 18 65 30 AssignmentInOperand 3 Avoid assignments in operands
+66 18 66 26 AssignmentInOperand 3 Avoid assignment to b in operand
+66 18 66 21 UselessParentheses 4 Useless parentheses around `b`.
+67 18 67 19 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+68 18 68 19 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+68 28 68 40 UselessParentheses 4 Useless parentheses around `this.field`.
+68 43 68 46 UselessParentheses 4 Useless parentheses around `1`.
+69 13 69 14 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+69 17 69 22 AssignmentInOperand 3 Avoid assignment to a in operand
+70 17 70 22 AssignmentInOperand 3 Avoid assignment to a in operand
+74 13 74 14 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+75 23 75 28 AssignmentInOperand 3 Avoid assignment to b in operand
+76 24 76 27 AssignmentInOperand 3 Avoid assignment to b in operand
+78 16 78 23 AssignmentInOperand 3 Avoid assignment to a in operand
+79 39 79 51 AssignmentInOperand 3 Avoid assignment to flag in operand
+82 49 82 61 AssignmentInOperand 3 Avoid assignments in operands
+85 23 85 38 AssignmentInOperand 3 Avoid assignments in operands
+88 9 88 16 UnnecessaryReturn 3 Unnecessary return statement
+96 13 96 19 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+100 17 100 26 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+107 17 107 23 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+110 9 110 24 ControlStatementBraces 3 This statement should have braces
+110 18 110 24 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+112 13 112 19 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+116 13 116 20 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+129 13 131 14 JumbledIncrementer 3 Avoid modifying an outer loop incrementer in an inner loop for update expression
+135 13 137 14 JumbledIncrementer 3 Avoid modifying an outer loop incrementer in an inner loop for update expression
+138 13 140 14 JumbledIncrementer 3 Avoid modifying an outer loop incrementer in an inner loop for update expression
+145 13 145 16 AvoidMultipleUnaryOperators 2 Using multiple unary operators may be a bug, and/or is confusing.
+146 13 146 18 AvoidMultipleUnaryOperators 2 Using multiple unary operators may be a bug, and/or is confusing.
+146 14 146 18 UselessParentheses 4 Useless parentheses around `!b`.
+147 13 147 17 AvoidMultipleUnaryOperators 2 Using multiple unary operators may be a bug, and/or is confusing.
+148 13 148 17 AvoidMultipleUnaryOperators 2 Using multiple unary operators may be a bug, and/or is confusing.
+149 13 149 17 AvoidMultipleUnaryOperators 2 Using multiple unary operators may be a bug, and/or is confusing.
+149 14 149 17 AssignmentInOperand 3 Avoid assignment to a in operand
+151 14 151 22 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+152 14 152 21 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+152 26 152 34 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+154 14 154 24 UselessParentheses 4 Duplicate parentheses around `a != 1`.
+154 14 154 24 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+160 14 160 15 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+160 18 160 22 AvoidUsingOctalValues 3 Avoid integer literals that start with zero (interpreted as octal), remove the leading 0 to get a decimal literal (or use explicit 0x, 0b prefixes)
+161 13 161 14 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+161 21 161 22 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+161 25 161 28 AvoidUsingOctalValues 3 Avoid integer literals that start with zero (interpreted as octal), remove the leading 0 to get a decimal literal (or use explicit 0x, 0b prefixes)
+161 30 161 31 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+161 37 161 38 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+161 45 161 46 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+161 54 161 55 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+161 58 161 62 AvoidUsingOctalValues 3 Avoid integer literals that start with zero (interpreted as octal), remove the leading 0 to get a decimal literal (or use explicit 0x, 0b prefixes)
+161 64 161 65 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+161 74 161 75 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.
+162 16 162 17 UnusedLocalVariable 3 Avoid unused local variables such as 'j'.
+162 16 162 17 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+162 27 162 28 UnusedLocalVariable 3 Avoid unused local variables such as 'k'.
+163 16 163 17 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+163 20 163 30 SuspiciousOctalEscape 3 Suspicious decimal characters following octal escape in string literal: \1 + 8
+163 42 163 49 SuspiciousOctalEscape 3 Suspicious decimal characters following octal escape in string literal: \012 + 3
+163 52 163 59 SuspiciousOctalEscape 3 Suspicious decimal characters following octal escape in string literal: \377 + 1
+163 62 163 68 SuspiciousOctalEscape 3 Suspicious decimal characters following octal escape in string literal: \45 + 8
+163 71 163 77 SuspiciousOctalEscape 3 Suspicious decimal characters following octal escape in string literal: \45 + 6
+163 100 163 105 SuspiciousOctalEscape 3 Suspicious decimal characters following octal escape in string literal: \7 + 9
+168 16 168 17 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+168 16 168 17 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+168 20 168 31 AvoidUsingHardCodedIP 3 Do not hard code the IP address '127.0.0.1'
+168 33 168 34 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+168 50 168 51 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+168 54 168 59 AvoidUsingHardCodedIP 3 Do not hard code the IP address '::1'
+168 61 168 62 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+168 65 168 82 AvoidUsingHardCodedIP 3 Do not hard code the IP address '1:2:3:4:5:6:7:8'
+168 84 168 85 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+168 88 168 104 AvoidUsingHardCodedIP 3 Do not hard code the IP address '::ffff:1.2.3.4'
+169 16 169 17 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+169 16 169 17 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+169 37 169 38 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+169 55 169 56 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+169 59 169 64 AvoidUsingHardCodedIP 3 Do not hard code the IP address 'a::'
+169 66 169 67 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.
+169 76 169 77 UnusedLocalVariable 3 Avoid unused local variables such as 'j'.
+169 89 169 90 UnusedLocalVariable 3 Avoid unused local variables such as 'k'.
+169 93 169 114 AvoidUsingHardCodedIP 3 Do not hard code the IP address '1:2:3:4:5:6:1.2.3.4'
+170 16 170 17 UnusedLocalVariable 3 Avoid unused local variables such as 'l'.
+170 16 170 17 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+170 20 170 29 AvoidUsingHardCodedIP 3 Do not hard code the IP address '0.0.0.0'
+170 31 170 32 UnusedLocalVariable 3 Avoid unused local variables such as 'm'.
+170 46 170 47 UnusedLocalVariable 3 Avoid unused local variables such as 'n'.
+170 64 170 65 UnusedLocalVariable 3 Avoid unused local variables such as 'o'.
+170 68 170 82 AvoidUsingHardCodedIP 3 Do not hard code the IP address '1.2.3.4'
+170 84 170 85 UnusedLocalVariable 3 Avoid unused local variables such as 'p'.
+170 88 170 98 AvoidUsingHardCodedIP 3 Do not hard code the IP address '1:2::3:4'
+170 100 170 101 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+170 111 170 112 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+171 16 171 17 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+171 20 172 24 AvoidUsingHardCodedIP 3 Do not hard code the IP address '10.0.0.1'
+176 9 176 23 EqualsNull 1 Avoid using equals() to compare against null
+176 9 176 23 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+177 9 177 23 EqualsNull 1 Avoid using equals() to compare against null
+177 9 177 23 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+177 16 177 22 UselessParentheses 4 Useless parentheses around `null`.
+178 9 178 21 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+178 9 178 21 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+179 9 179 32 InstantiationToGetClass 4 Avoid instantiating an object just to call getClass() on it; use the .class public member instead
+179 9 179 32 UnusedReturnValue 3 Result of 'java.lang.Object.getClass()' is ignored.
+180 9 180 34 InstantiationToGetClass 4 Avoid instantiating an object just to call getClass() on it; use the .class public member instead
+180 9 180 44 UnusedReturnValue 3 Result of 'java.lang.Class.getName()' is ignored.
+180 9 180 23 UselessParentheses 4 Useless parentheses around `new Object()`.
+181 9 181 21 UnusedReturnValue 3 Result of 'java.lang.Object.getClass()' is ignored.
+182 9 182 19 UseNotifyAllInsteadOfNotify 3 Call Thread.notifyAll() rather than Thread.notify()
+183 9 183 17 UseNotifyAllInsteadOfNotify 3 Call Thread.notifyAll() rather than Thread.notify()
+188 31 188 32 MisplacedNullCheck 3 The null check here is misplaced; if the variable 'a' is null there will be a NullPointerException
+191 28 191 29 MisplacedNullCheck 3 The null check here is misplaced; if the variable 'a' is null there will be a NullPointerException
+194 54 194 55 MisplacedNullCheck 3 The null check here is misplaced; if the variable 'a' is null there will be a NullPointerException
+203 13 203 22 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+206 29 206 51 UselessParentheses 4 Useless parentheses around `c > 1 && a != null`.
+206 39 206 42 UselessParentheses 4 Useless parentheses around `a`.
+215 13 215 25 SimplifiedTernary 3 This conditional expression can be simplified with || or &&
+216 13 216 26 SimplifiedTernary 3 This conditional expression can be simplified with || or &&
+217 13 217 25 SimplifiedTernary 3 This conditional expression can be simplified with || or &&
+219 24 219 31 UselessParentheses 4 Useless parentheses around `false`.
+220 16 220 30 SimplifiedTernary 3 This conditional expression can be simplified with || or &&
+220 24 220 30 UselessParentheses 4 Useless parentheses around `true`.
+227 17 227 18 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+229 9 231 10 UnconditionalIfStatement 3 Do not use if statements that are always true or always false
+232 9 234 10 UnconditionalIfStatement 3 Do not use if statements that are always true or always false
+235 9 237 10 UnconditionalIfStatement 3 Do not use if statements that are always true or always false
+235 13 235 21 AvoidMultipleUnaryOperators 2 Using multiple unary operators may be a bug, and/or is confusing.
+235 15 235 21 UselessParentheses 4 Useless parentheses around `true`.
+238 13 238 14 UnconditionalIfStatement 3 Do not use if statements that are always true or always false
+241 14 241 15 UnconditionalIfStatement 3 Do not use if statements that are always true or always false
+247 13 247 14 UnconditionalIfStatement 3 Do not use if statements that are always true or always false
+248 17 248 18 UnconditionalIfStatement 3 Do not use if statements that are always true or always false
+262 10 262 15 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+270 26 270 34 MissingOverride 3 The method 'finalize()' is missing an @Override annotation.
+270 26 270 34 UnnecessaryModifier 3 Unnecessary modifier 'final' on method 'finalize': the method is already in a final class
+270 37 271 6 EmptyFinalizer 3 Avoid empty finalize methods
+270 37 271 6 UncommentedEmptyMethodBody 3 Document empty method body
+274 30 274 38 MissingOverride 3 The method 'finalize()' is missing an @Override annotation.
+274 41 275 10 EmptyFinalizer 3 Avoid empty finalize methods
+274 41 275 10 UncommentedEmptyMethodBody 3 Document empty method body
+277 30 278 10 UncommentedEmptyMethodBody 3 Document empty method body
+285 19 285 24 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+291 21 291 26 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+291 21 291 26 CloneMethodMustBePublic 3 clone() method must be public if the class implements Cloneable
+291 21 291 26 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+292 9 292 21 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+295 12 295 38 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'List' is already in scope because it is imported in this file
+296 9 296 21 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+301 12 301 34 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'example': 'QualifiedClone' is already in scope because it is declared in an enclosing type
+301 35 301 40 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+301 35 301 40 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface

@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+<property name="haltOnException" value="false"/>
+<module name="TreeWalker">
+<module name="UnnecessaryNullCheckWithInstanceOf"><property name="id" value="UnnecessaryNullCheckWithInstanceOf_1"/></module>
+<module name="UnusedCatchParameterShouldBeUnnamed"><property name="id" value="UnusedCatchParameterShouldBeUnnamed_1"/></module>
+<module name="UnusedLambdaParameterShouldBeUnnamed"><property name="id" value="UnusedLambdaParameterShouldBeUnnamed_1"/></module>
+<module name="WhenShouldBeUsed"><property name="id" value="WhenShouldBeUsed_1"/></module>
+<module name="PatternVariableAssignment"><property name="id" value="PatternVariableAssignment_1"/></module>
+<module name="FinalPatternVariable"><property name="id" value="FinalPatternVariable_1"/></module>
+</module></module>

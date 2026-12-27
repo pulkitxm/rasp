@@ -13,7 +13,7 @@ use ruff_workspace::script::script;
 use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::commands::format::{
-    FormatCommandError, FormatMode, FormatResult, FormattedSource, format_source,
+    ENGINE, FormatCommandError, FormatMode, FormatResult, FormattedSource, format_source,
     warn_incompatible_formatter_settings, why_kept,
 };
 use crate::session::DepthLimit;
@@ -136,6 +136,7 @@ fn format_source_code(
     };
 
     // Format the source.
+    let _working = rasp_crash::reading(ENGINE, path.unwrap_or_else(|| Path::new("-")));
     let mut kept = None;
     let formatted = match format_source(&source_kind, path, settings, range, &DepthLimit::none())? {
         FormattedSource::Formatted(formatted) => {

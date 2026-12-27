@@ -146,11 +146,7 @@ impl Rule for Named {
                 continue;
             }
             // check re-export
-            if remote_module_record
-                .exported_bindings_from_star_export()
-                .iter()
-                .any(|(_, value)| value.contains(&import_name.name))
-            {
+            if remote_module_record.may_export_through_a_star(name) {
                 continue;
             }
 

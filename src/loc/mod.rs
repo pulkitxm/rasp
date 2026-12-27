@@ -23,6 +23,8 @@ use rasp_grep::ignore::{
 use crate::config;
 use crate::style::Style;
 
+const ENGINE: &str = "the line counter";
+
 pub(crate) use language::Lang;
 use print::{FALLBACK_ROW_LEN, NumFormat, Printer};
 pub(crate) use settings::LocConfig;
@@ -220,6 +222,15 @@ impl Visitor<'_> {
             return;
         }
         let _ = self.found.inaccurate.entry(lang).or_default();
+        let working = if self.plan.streaming.is_some() {
+            Some(rasp_crash::reading(ENGINE, path))
+        } else {
+            rasp_crash::working(ENGINE, path)
+        };
+        let Some(_working) = working else {
+            _ = self.found.inaccurate.insert(lang, true);
+            return;
+        };
         match rasp_write::read(path) {
             Ok(bytes) => {
                 let text = syntax::decode(bytes);
@@ -360,6 +371,12 @@ fn collect(found: Found) -> Languages {
     languages
 }
 
+impl LocArgs {
+    const fn reads_no_input(&self) -> bool {
+        self.file_input.is_none()
+    }
+}
+
 fn read_input(input: &str) -> Option<Languages> {
     let contents = std::fs::read_to_string(input).ok().or_else(|| {
         if input == "stdin" {
@@ -463,6 +480,7 @@ fn terminal_width() -> Option<usize> {
 }
 
 pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
+    crate::crash::may_restart(args.reads_no_input());
     rasp_write::has_space_to_work("rasp loc", 32)?;
     let mut out = std::io::BufWriter::new(std::io::stdout());
     if args.languages {

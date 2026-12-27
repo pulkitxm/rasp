@@ -2,10 +2,9 @@ use std::error::Error as _;
 use std::io;
 use std::sync::OnceLock;
 
-use crate::spare::USUAL_STACK;
+use crate::stack;
 
-const LARGE_STACK: usize = 64 << 20;
-const SHARE_FOR_STACKS: usize = 4;
+const MAX_THREADS: usize = 64;
 
 static STARTED: OnceLock<Result<(), String>> = OnceLock::new();
 
@@ -18,33 +17,8 @@ pub fn start_workers(threads: Option<usize>) -> io::Result<()> {
 
 fn start_shared(threads: Option<usize>) -> io::Result<()> {
     let started = STARTED.get_or_init(|| {
-        let most = threads
-            .filter(|threads| *threads > 0)
-            .unwrap_or_else(usual_threads);
-        let stacks = crate::Stacks {
-            own: USUAL_STACK,
-            beside: 0,
-        };
-        let fit = crate::threads_that_fit(most, stacks)
-            .map_err(|error| format!("cannot start the threads that check files: {error}"))?;
-        let threads = if fit < most {
-            fit
-        } else {
-            threads.unwrap_or_default()
-        };
-        let mut pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
-        let is_asked = std::env::var_os("RUST_MIN_STACK").is_some();
-        if !is_asked
-            && crate::has_space_for(most.saturating_mul(SHARE_FOR_STACKS), LARGE_STACK).is_ok()
-        {
-            pool = pool.stack_size(LARGE_STACK);
-        }
-        match pool.build_global() {
-            Err(error) if error.source().is_some() => Err(format!(
-                "cannot start the threads that check files: {error}"
-            )),
-            _ => Ok(()),
-        }
+        start(threads.unwrap_or_else(threads_of_the_environment))
+            .map_err(|error| format!("cannot start the threads that check files: {error}"))
     });
     started.clone().map_err(io::Error::other)
 }
@@ -57,11 +31,30 @@ pub fn other_threads_have_workers() -> bool {
     start_shared(None).is_ok()
 }
 
-fn usual_threads() -> usize {
-    let asked = std::env::var("RAYON_NUM_THREADS").ok();
-    asked
+fn threads_of_the_environment() -> usize {
+    std::env::var("RAYON_NUM_THREADS")
+        .ok()
         .and_then(|threads| threads.parse().ok())
-        .filter(|threads| *threads > 0)
-        .or_else(|| std::thread::available_parallelism().ok().map(Into::into))
-        .unwrap_or(1)
+        .unwrap_or_default()
+}
+
+fn asked_stack() -> usize {
+    std::env::var("RUST_MIN_STACK")
+        .ok()
+        .and_then(|bytes| bytes.parse().ok())
+        .unwrap_or_default()
+}
+
+fn start(threads: usize) -> Result<(), String> {
+    let threads = stack::threads_or_cores(threads).min(MAX_THREADS);
+    let asked = asked_stack();
+    let (threads, stack) = stack::start_that_fit(threads, 0, |threads, stack| {
+        stack::probe(threads, stack).map(|()| (threads, stack))
+    })
+    .map_err(|error| error.to_string())?;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .stack_size(stack.max(asked));
+    pool.build_global()
+        .or_else(|error| error.source().map_or(Ok(()), |_| Err(error.to_string())))
 }

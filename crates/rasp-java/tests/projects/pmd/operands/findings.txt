@@ -1,0 +1,11 @@
+Operands.java 18 16 18 38 AssignmentInOperand 1
+Operands.java 22 21 22 30 AssignmentInOperand 1
+Operands.java 24 25 24 36 AssignmentInOperand 1
+Operands.java 29 18 29 30 AssignmentInOperand 1
+Operands.java 30 17 30 26 AssignmentInOperand 1
+Operands.java 34 16 34 25 AssignmentInOperand 1
+Operands.java 40 18 40 38 AvoidCatchingGenericException 3
+Operands.java 44 18 44 34 AvoidCatchingGenericException 3
+Operands.java 51 18 51 27 AvoidCatchingGenericException 3
+Operands.java 9 9 11 10 NonThreadSafeSingleton 3
+SkippedNot.java 9 9 11 10 NonThreadSafeSingleton 3

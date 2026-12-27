@@ -3,8 +3,8 @@ use std::{
     collections::BTreeMap,
 };
 
+use crate::parser::Span;
 use oxc_formatter_core::{FormatContext, SourceText};
-use oxc_markdown_parser::Span;
 
 use crate::{options::MarkdownFormatOptions, print::liquid_ends};
 
@@ -28,6 +28,7 @@ pub struct MarkdownFormatContext<'a> {
     /// Enclosing lists, outermost first.
     /// Prettier reads these off `path.ancestors`; this printer has no path, so containers push as they descend.
     lists: RefCell<Vec<ListFrame>>,
+    /// The list printed last (by span start) and whether it printed the alternate marker.
     last_list: Cell<Option<(u32, bool)>>,
     /// Enclosing nodes whose content never wraps (ATX heading, link text).
     no_wrap_depth: Cell<u32>,

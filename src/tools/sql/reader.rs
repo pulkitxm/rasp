@@ -47,6 +47,9 @@ pub(super) fn with_parameters(path: &Path, text: &str, settings: &Settings) -> O
     let may_have_parameters = (config::reads_postgres(settings) || config::names_dialect(text))
         && !config::sets_templater(settings)
         && memchr::memchr(b'@', text.as_bytes()).is_some();
+    if may_have_parameters {
+        dialect::ask_the_project(path);
+    }
     (may_have_parameters && dialect::is_postgres_of_sqlc(path))
         .then(|| config::with_at_parameters(settings.clone()))
 }
@@ -291,7 +294,10 @@ impl Reader<'_> {
         let nests = lexer::has_a_comment_in_a_comment(text);
         let has_a_hash = memchr::memchr(b'#', text.as_bytes()).is_some();
         let needs_signs = used_for == Use::Fix || has_a_hash || nests;
-        let signs = (!is_set && needs_signs).then(|| dialect::choices(path, text));
+        let signs = (!is_set && needs_signs).then(|| {
+            dialect::ask_the_project(path);
+            dialect::choices(path, text)
+        });
         let settings = signs.as_ref().map_or_else(
             || self.settings.clone(),
             |signs| config::with_signs(self.settings.clone(), signs, used_for),
@@ -339,6 +345,7 @@ impl Reader<'_> {
             if is_set {
                 Signs::none()
             } else {
+                dialect::ask_the_project(path);
                 dialect::choices(path, text)
             }
         });

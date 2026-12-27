@@ -26,6 +26,7 @@ use ruff_workspace::resolver::{ResolvedFile, RootProject};
 use ruff_workspace::script::{ScriptSettingsError, script};
 
 use crate::args::ConfigArguments;
+use crate::diagnostics::too_deep;
 use crate::discover::project_files_in_path;
 use crate::linked::{Linked, Unwritten, is_excluded};
 use crate::undone::save;
@@ -95,6 +96,7 @@ pub(crate) fn add_noqa(
             if is_excluded(resolved_file, settings, &settings.linter.exclude) {
                 return Ok(0);
             }
+            let _reading = rasp_crash::reading(crate::diagnostics::ENGINE, path);
             let source_kind = match SourceKind::from_path(path, source_type) {
                 Ok(Some(source_kind)) => source_kind,
                 Ok(None) => return Ok(0),
@@ -106,6 +108,9 @@ pub(crate) fn add_noqa(
                     return Ok(0);
                 }
             };
+            if too_deep(Some(path), &source_kind).is_some() {
+                return Ok(0);
+            }
             let script = script(
                 project,
                 config_arguments,

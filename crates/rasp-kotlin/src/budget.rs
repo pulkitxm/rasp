@@ -1,0 +1,88 @@
+use std::time::{Duration, Instant};
+
+const CHECK_EVERY: u32 = 1024;
+const LEAST_MEMORY_PER_BYTE: usize = 16;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Limits {
+    pub time: Option<Duration>,
+    pub memory: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    Time,
+    Memory,
+    Depth,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Budget {
+    deadline: Option<Instant>,
+    memory: Option<usize>,
+    held: usize,
+    steps: u32,
+    exceeded: Option<Limit>,
+}
+
+impl Budget {
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            deadline: limits
+                .time
+                .and_then(|time| Instant::now().checked_add(time)),
+            memory: limits.memory,
+            ..Self::default()
+        }
+    }
+
+    pub const fn holding(self, bytes: usize) -> Self {
+        Self {
+            held: self.held.saturating_add(bytes),
+            ..self
+        }
+    }
+
+    pub fn allows_source(&mut self, bytes: usize) -> Result<(), Limit> {
+        self.check(bytes.saturating_mul(LEAST_MEMORY_PER_BYTE))
+    }
+
+    fn find_exceeded(&self, memory: usize) -> Option<Limit> {
+        let needed = memory.saturating_add(self.held);
+        if self.memory.is_some_and(|most| needed > most) {
+            return Some(Limit::Memory);
+        }
+        self.deadline
+            .filter(|deadline| Instant::now() >= *deadline)
+            .map(|_| Limit::Time)
+    }
+
+    const fn result(&self) -> Result<(), Limit> {
+        match self.exceeded {
+            Some(limit) => Err(limit),
+            None => Ok(()),
+        }
+    }
+
+    pub fn check(&mut self, memory: usize) -> Result<(), Limit> {
+        if self.exceeded.is_none() {
+            self.exceeded = self.find_exceeded(memory);
+        }
+        self.result()
+    }
+
+    pub fn join(&mut self, other: &Self) -> Result<(), Limit> {
+        self.exceeded = self.exceeded.or(other.exceeded);
+        self.result()
+    }
+
+    #[inline]
+    pub fn step(&mut self, memory: impl FnOnce() -> usize) -> Result<(), Limit> {
+        self.steps = self.steps.wrapping_add(1);
+        if self.steps.is_multiple_of(CHECK_EVERY) {
+            self.check(memory())
+        } else {
+            self.result()
+        }
+    }
+}

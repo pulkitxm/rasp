@@ -8,12 +8,12 @@ use std::borrow::Cow;
 use cow_utils::CowUtils;
 use unicode_general_category::{GeneralCategory, get_general_category};
 
-use oxc_formatter_core::arena_cow_str;
-use oxc_markdown_parser::{
+use crate::parser::{
     Constructs, Span,
     ast::{CodeSpan, Emphasis, HardBreakKind, Inline, LinkKind, ReferenceKind, Strong},
     escapes_next, lexical, unicode,
 };
+use oxc_formatter_core::arena_cow_str;
 
 use crate::{
     context::{MarkdownFormatContext, Raw},

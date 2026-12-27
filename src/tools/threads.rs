@@ -32,7 +32,7 @@ pub(crate) fn largest_first<T: Sync, R: Send>(
         let most = match items.len() {
             0 | 1 => 1,
             _ if !rasp_write::other_threads_have_workers() => 1,
-            count => count.min(crate::fmt::worker_threads() * OPEN_FOR_EACH_WORKER),
+            count => count.min(crate::fmt::thread_count() * OPEN_FOR_EACH_WORKER),
         };
         for _ in 1..most {
             if std::thread::Builder::new()

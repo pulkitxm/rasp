@@ -87,7 +87,7 @@ fn read_all<'scope>(
             .to_owned();
         match (method.as_str(), id) {
             ("notifications/cancelled", None) => cancel(running, &message),
-            ("tools/call", Some(id)) => {
+            ("tools/call" | "prompts/get", Some(id)) => {
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let asked = message.get("id").cloned().unwrap_or_default();
                 let listed = Listed::new(running, id, &cancelled);
