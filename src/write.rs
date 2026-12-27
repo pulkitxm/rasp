@@ -287,7 +287,7 @@ pub(crate) fn name_unsaved() -> ExitCode {
         drop(writeln!(
             io::stderr().lock(),
             "rasp: {} could not be saved; run rasp again",
-            path.display()
+            crate::style::visible(&path.display().to_string())
         ));
     }
     ExitCode::from(if unsaved.is_empty() { 0 } else { 2 })

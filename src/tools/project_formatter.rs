@@ -107,6 +107,13 @@ const OTHER_JAVA: &[(&str, &str)] = &[
     ),
 ];
 
+const STEPS_OF_OTHERS: &[(&str, &str)] = &[
+    ("clangFormat", "clang-format"),
+    ("idea", "the formatter of IntelliJ IDEA"),
+    ("prettier", "Prettier"),
+    ("princeOfSpace", "prince-of-space"),
+];
+
 const PLAIN_PARENTS: &[&str] = &[
     "org.apache:apache:",
     "org.sonatype.oss:oss-parent:",
@@ -902,6 +909,9 @@ fn build_below(known: &mut Build, dir: &Path) {
         lane.enter(dir);
     }
     if !is_anchored {
+        if dir.join(".git").exists() {
+            known.follow_prettier(dir);
+        }
         return;
     }
     if known.root.is_none()
@@ -947,11 +957,17 @@ fn build_below(known: &mut Build, dir: &Path) {
     known
         .kotlin_scripts
         .follow(&known.projects, dir, &found.gradle_files);
-    let is_set = |setup: &Setup| setup.formatter.is_some();
-    if !known.java.own.as_ref().is_some_and(is_set)
-        && let Some(change) = by_prettier(dir)
-    {
-        known.java.apply(&known.projects, dir, &change);
+    known.follow_prettier(dir);
+}
+
+impl Build {
+    fn follow_prettier(&mut self, dir: &Path) {
+        let is_set = |setup: &Setup| setup.formatter.is_some();
+        if !self.java.own.as_ref().is_some_and(is_set)
+            && let Some(change) = by_prettier(dir)
+        {
+            self.java.apply(&self.projects, dir, &change);
+        }
     }
 }
 
@@ -1058,7 +1074,13 @@ pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<S
     };
     setup.covers(path, build.project.as_deref())?;
     let build = setup.build;
-    let formatter = setup.formatter;
+    let formatter = setup.formatter.or_else(|| {
+        let mut names = setup.unread.values().flatten();
+        names.find_map(|name| {
+            let (_, tool) = STEPS_OF_OTHERS.iter().find(|(step, _)| step == name)?;
+            Some(Java::Other(tool))
+        })
+    });
     match formatter.unwrap_or_else(|| Java::GoogleJavaFormat(Steps::default())) {
         Java::GoogleJavaFormat(mut steps) => {
             steps.fences = setup.fences;

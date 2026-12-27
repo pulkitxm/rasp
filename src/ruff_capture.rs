@@ -90,7 +90,7 @@ pub(crate) struct Captured {
 impl Captured {
     pub(crate) fn print(&self, without_summary: bool) -> Result<()> {
         let mut out = std::io::BufWriter::with_capacity(1 << 16, rasp_write::stdout().lock());
-        for line in self.stdout.split_inclusive('\n') {
+        for line in crate::style::painted_or_patch(&self.stdout).split_inclusive('\n') {
             if without_summary && summary(line.trim_end()).is_some() {
                 continue;
             }
@@ -104,7 +104,7 @@ impl Captured {
     pub(crate) fn print_terse(&self, paths: bool, errors: bool) -> Result<()> {
         let mut out = std::io::BufWriter::with_capacity(1 << 16, rasp_write::stdout().lock());
         let mut err = rasp_write::stderr().lock();
-        for line in self.stdout.lines() {
+        for line in crate::style::exact_in_a_pipe(&self.stdout).lines() {
             if line.trim().is_empty() || summary(line).is_some() {
                 continue;
             }
@@ -117,7 +117,7 @@ impl Captured {
                 None => {
                     if errors {
                         out.flush()?;
-                        writeln!(err, "error: {line}")?;
+                        writeln!(err, "error: {}", crate::style::visible_but_colored(line))?;
                     }
                 }
             }
@@ -178,6 +178,7 @@ pub(crate) struct Run {
     session: Session,
     pub(crate) output_format: Option<String>,
     terse: bool,
+    is_patch: bool,
     started: std::time::Instant,
 }
 
@@ -201,6 +202,7 @@ impl Run {
         };
         Ok(Self {
             output_format: crate::cli::output_format(&args).map(str::to_owned),
+            is_patch: args.iter().any(|arg| arg == "--diff"),
             session: Session::start(invocation)?,
             terse,
             started,
@@ -218,6 +220,11 @@ impl Run {
         let mut stdout = Vec::new();
         let formatted = found.format(&mut stdout)?;
         let stdout = crate::slash::tool_text(&String::from_utf8_lossy(&stdout)).into_owned();
+        let stdout = if self.is_patch {
+            stdout
+        } else {
+            crate::style::visible_but_colored(&stdout)
+        };
         let captured = (formatted.attempted > 0).then(|| Captured {
             code: formatted.code,
             tally: stdout.lines().rev().find_map(summary),

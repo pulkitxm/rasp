@@ -95,8 +95,17 @@ static CERTIFICATE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
     .ok()
 });
-static ENCODED: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(&format!("{ENCODED_START}[A-Za-z0-9+/]{{60,}}={{0,2}}")).ok());
+static ENCODED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(&format!(
+        concat!(
+            "(?m){start}[A-Za-z0-9+/]{{46,}}",
+            r"(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/]{{40,}})*",
+            r"(?:={{1,2}}|[ \t]*\r?\n[ \t]*[A-Za-z0-9+/]+={{0,2}}[ \t\r]*$)?",
+        ),
+        start = ENCODED_START,
+    ))
+    .ok()
+});
 pub(super) const ENCODED_START: &str = "LS0tLS1CRUdJTi";
 const HEADER_NAME: &str = "PRIVATE KEY";
 const FENCE: &str = "-----";
@@ -392,7 +401,9 @@ fn encoded_with(text: &str, holds: fn(&str) -> bool) -> impl Iterator<Item = Ran
     let runs = runs.flatten().into_iter();
     runs.flat_map(move |run| run.find_iter(text))
         .filter(move |run| {
-            let run = run.as_str().trim_end_matches('=');
+            let is_blank = |char: char| char.is_ascii_whitespace();
+            let run = run.as_str().replace(is_blank, "");
+            let run = run.trim_end_matches('=');
             let whole = run.get(..run.len() - run.len() % 4).unwrap_or(run);
             STANDARD
                 .decode(whole)

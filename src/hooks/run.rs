@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 #[cfg(unix)]
@@ -475,6 +477,14 @@ pub(crate) fn quote(value: &str) -> String {
     }
 }
 
+fn never_an_option(name: &Path) -> Cow<'_, Path> {
+    if name.as_os_str().as_encoded_bytes().starts_with(b"-") {
+        Path::new(".").join(name).into()
+    } else {
+        name.into()
+    }
+}
+
 #[cfg(unix)]
 fn quote_name(name: &Path) -> String {
     use std::os::unix::ffi::OsStrExt as _;
@@ -560,21 +570,77 @@ fn placeholders(script: &str) -> Vec<(std::ops::Range<usize>, &str)> {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Quotes {
+    is_single: bool,
+    is_whole: bool,
+}
+
+fn quotes_around(
+    script: &str,
+    lexed: &crate::comments::Lexed,
+    range: &std::ops::Range<usize>,
+) -> Option<Quotes> {
+    let around = |&&(start, end): &&(usize, usize)| start < range.start && range.end <= end;
+    let &(start, end) = lexed.strings.iter().find(around)?;
+    let text = script.get(start..end)?;
+    Some(Quotes {
+        is_single: text.starts_with('\''),
+        is_whole: start + 1 == range.start
+            && range.end + 1 == end
+            && (text.ends_with('"') || text.ends_with('\'')),
+    })
+}
+
+fn inside(quotes: Quotes, word: &str) -> String {
+    let bare = word
+        .strip_prefix('\'')
+        .and_then(|word| word.strip_suffix('\''))
+        .filter(|word| quotes.is_whole && !word.contains(r"$(printf '\"))
+        .map(|word| word.replace(r"'\''", "'"));
+    let word = bare.as_deref().unwrap_or(word);
+    if quotes.is_single {
+        return word.replace('\'', r"'\''");
+    }
+    let mut out = String::with_capacity(word.len());
+    for char in word.chars() {
+        if matches!(char, '\\' | '$' | '`' | '"') {
+            out.push('\\');
+        }
+        out.push(char);
+    }
+    out
+}
+
 fn filled(script: &str, files: &BTreeMap<&str, Vec<String>>, args: &[String]) -> String {
+    let lexed = LazyCell::new(|| {
+        let lexed = crate::comments::lex(script, crate::lang::Lang::Shell);
+        (!lexed.is_doubtful && !script.contains("<<")).then_some(lexed)
+    });
+    let args: Vec<String> = args.iter().map(|arg| quote(arg)).collect();
     let mut out = String::with_capacity(script.len());
     let mut done = 0;
     for (range, name) in placeholders(script) {
         out.push_str(script.get(done..range.start).unwrap_or_default());
         done = range.end;
-        if let Some(files) = files.get(name) {
-            out.push_str(&files.join(" "));
-        } else if name == "0" {
-            let all: Vec<String> = args.iter().map(|arg| quote(arg)).collect();
-            out.push_str(&all.join(" "));
-        } else if let Ok(number) = name.parse::<usize>() {
-            let arg = number.checked_sub(1).and_then(|at| args.get(at));
-            out.push_str(&arg.map_or_default(|arg| quote(arg)));
-        }
+        let words = match (files.get(name), name.parse::<usize>()) {
+            (Some(files), _) => files.as_slice(),
+            (None, Ok(0)) => &args,
+            (None, Ok(number)) => args.get(number - 1..number).unwrap_or_default(),
+            (None, Err(_)) => &[],
+        };
+        let is_plain = |word: &String| !word.contains(['\'', '"']);
+        let quotes = (!words.iter().all(is_plain))
+            .then(|| quotes_around(script, lexed.as_ref()?, &range))
+            .flatten();
+        let words = quotes.map_or_else(
+            || words.join(" "),
+            |quotes| {
+                let words: Vec<String> = words.iter().map(|word| inside(quotes, word)).collect();
+                words.join(" ")
+            },
+        );
+        out.push_str(&words);
     }
     out.push_str(script.get(done..).unwrap_or_default());
     out
@@ -663,7 +729,10 @@ fn plan(
         if files.is_empty() && !command.always_run {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
-        let names = files.iter().map(|(_, name)| quote_name(name)).collect();
+        let names = files
+            .iter()
+            .map(|(_, name)| quote_name(&never_an_option(name)))
+            .collect();
         drop(lists_of_files.insert(placeholder, names));
         chosen.extend(files);
     }
@@ -886,7 +955,12 @@ fn run_sequential(
 
 fn announce(style: Style, label: &str) -> Result<()> {
     let mut err = std::io::stderr().lock();
-    writeln!(err, "{} {}", style.cyan(">"), style.bold(label))?;
+    writeln!(
+        err,
+        "{} {}",
+        style.cyan(">"),
+        style.bold(&style::visible(label))
+    )?;
     Ok(())
 }
 
@@ -1181,12 +1255,6 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     let top = git::toplevel(&cwd)?;
     let loaded = config::load(&top, None)?;
     let Some(hook) = loaded.config.hooks.get(&options.hook) else {
-        if !GIT_HOOKS.contains(&options.hook.as_str()) {
-            bail!(
-                "`{}` is not a git hook; `rasp hooks list` shows the hooks of this project",
-                options.hook
-            );
-        }
         return Ok(ExitCode::SUCCESS);
     };
     let (stdin, has_no_refs) = read_stdin(&options.hook, &options.args)?;
@@ -1354,7 +1422,8 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
     let mut err = std::io::stderr().lock();
     for outcome in outcomes {
         if !outcome.output.is_empty() {
-            writeln!(err, "{} {}", style.cyan(">"), style.bold(&outcome.label))?;
+            let label = style::visible(&outcome.label);
+            writeln!(err, "{} {}", style.cyan(">"), style.bold(&label))?;
             err.write_all(&outcome.output)?;
             if !outcome.output.ends_with(b"\n") {
                 writeln!(err)?;
@@ -1362,17 +1431,18 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
         }
     }
     for outcome in outcomes {
+        let label = style::visible(&outcome.label);
         let line = match &outcome.status {
             Status::Passed(took) => format!(
                 "  {} {} {}",
                 style.green("pass"),
-                outcome.label,
+                label,
                 style.dim(&style::duration(*took))
             ),
             Status::Failed(took, code) => format!(
                 "  {} {} {}",
                 style.red("fail"),
-                outcome.label,
+                label,
                 style.dim(&code.map_or_else(
                     || format!("killed, {}", style::duration(*took)),
                     |code| format!("exit {code}, {}", style::duration(*took)),
@@ -1381,13 +1451,13 @@ fn report(outcomes: &[Outcome], restaged: usize, elapsed: Duration, style: Style
             Status::Skipped(reason) => format!(
                 "  {} {} {}",
                 style.dim("skip"),
-                outcome.label,
+                label,
                 style.dim(&format!("({reason})"))
             ),
             Status::NotRun => format!(
                 "  {} {} {}",
                 style.dim("stop"),
-                outcome.label,
+                label,
                 style.dim("(not run after a failure)")
             ),
         };
@@ -1439,6 +1509,46 @@ mod tests {
 
         let closed = within(std::io::empty(), Duration::from_secs(20)).unwrap();
         assert_eq!(closed.data(), b"", "a closed stdin");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_in_quotes_starts_no_program() {
+        let names = [
+            "$(id).ts",
+            "a`id`.ts",
+            "a\";id;\".ts",
+            "a';id;'.ts",
+            "a;id.ts",
+            "[a b].ts",
+            "a\\b.ts",
+        ];
+        let files: BTreeMap<&str, Vec<String>> =
+            [("files", names.iter().map(|name| quote(name)).collect())].into();
+        let shown = |script: &str| {
+            let filled = super::filled(
+                &script.replace('@', &["{", "files", "}"].concat()),
+                &files,
+                &[],
+            );
+            let shell = std::process::Command::new(super::shell())
+                .args(["-c", &filled])
+                .output()
+                .unwrap();
+            assert!(shell.status.success(), "{filled}: {shell:?}");
+            String::from_utf8_lossy(&shell.stdout).into_owned()
+        };
+        for script in ["printf %s \"@\"", "printf %s '@'"] {
+            assert_eq!(shown(script), names.join(" "), "{script}");
+        }
+        for script in [
+            "printf '%s\\n' @",
+            "sh -c \"printf '%s\\\\n' @\"",
+            "sh -c 'printf \"%s\\n\" @'",
+            "x=\"$(printf '%s\\n' @)\"; printf '%s\\n' \"$x\"",
+        ] {
+            assert_eq!(shown(script), names.join("\n") + "\n", "{script}");
+        }
     }
 
     #[test]

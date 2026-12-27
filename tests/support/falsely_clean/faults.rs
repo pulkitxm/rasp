@@ -2,7 +2,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::process::Command;
 
 use crate::run::{Project, Ran, names, run};
-use crate::samples::{OWN_CHECK, OWN_RULE};
+use crate::samples::OWN_PMD_RULE;
 
 fn project(files: &[(&str, &[u8])]) -> Project {
     let project = Project::new();
@@ -165,7 +165,6 @@ fn a_file_that_checkstyle_leaves_out_is_named() {
     let project = project(&[
         ("Main.java", b"class Main {}\n"),
         ("Other.java", b"class Other {}\n"),
-        ("checkstyle.xml", OWN_CHECK.as_bytes()),
     ]);
     let body = "echo \"<?xml version='1.0'?>\n<checkstyle version='14.5.0'>\n<file name='$PWD/Other.java'>\n</file>\n</checkstyle>\"";
     stand_in(&project, "java", body);
@@ -176,11 +175,8 @@ fn a_file_that_checkstyle_leaves_out_is_named() {
 fn a_report_of_pmd_without_files_is_told() {
     let project = project(&[
         ("Main.java", b"class Main {}\n"),
-        (
-            "rasp.toml",
-            b"[lint.java]\nengine = \"pmd\"\nconfig = \"rules.xml\"\n",
-        ),
-        ("rules.xml", OWN_RULE.as_bytes()),
+        ("rasp.toml", b"[lint.java]\nengine = \"pmd\"\n"),
+        ("pmd.xml", OWN_PMD_RULE.as_bytes()),
     ]);
     stand_in(&project, "java", "echo '{\"formatVersion\":0}'");
     assert_refused(&rasp(&project, &["lint"]), "pmd");
@@ -242,5 +238,31 @@ fn ci_ends_when_no_thread_is_left_for_a_task() {
         let mut command = project.command(&["ci"], Some(&limit));
         let ran = run(command.env("RUST_MIN_STACK", (1 << 28).to_string()));
         assert_ne!(ran.code, Some(crate::run::STUCK_CODE), "{limit}: {ran:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_walk_ends_when_only_some_of_its_threads_can_start() {
+    let project = project(&[
+        ("package.json", b"{ \"main\": \"index.js\" }\n"),
+        ("index.js", b"console.log(1);\n"),
+        ("extra.js", b"export const extra = 1;\n"),
+        ("locales/en.json", b"{ \"a\": \"A\", \"b\": \"B\" }\n"),
+        ("locales/de.json", b"{ \"a\": \"A\" }\n"),
+    ]);
+    for args in [["deadcode"].as_slice(), &["i18n", "check"], &["loc"]] {
+        let whole = rasp(&project, args);
+        assert_ne!(whole.code, Some(crate::run::STUCK_CODE), "{whole:?}");
+        for quarters in 2..16 {
+            let limit = format!("ulimit -v {}", quarters * (1 << 18));
+            let mut command = project.command(args, Some(&limit));
+            let ran = run(command.env("RUST_MIN_STACK", (1 << 28).to_string()));
+            assert_ne!(ran.code, Some(crate::run::STUCK_CODE), "{limit}: {ran:?}");
+            assert!(
+                ran.code != Some(0) || whole.code == Some(0),
+                "{limit}: {ran:?}"
+            );
+        }
     }
 }

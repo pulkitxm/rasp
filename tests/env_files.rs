@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -89,7 +90,7 @@ fn an_example_that_is_not_there_is_an_error() {
 fn only_an_unreadable_folder_that_a_glob_reaches_stops_the_check() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    for (closed, wanted) in [("apps/b", 2), ("data", 0)] {
+    for (closed, mode, wanted) in [("apps/b", 0o000, 2), ("data", 0o000, 0), ("", 0o311, 2)] {
         let schema = "[env]\nfiles = [\"apps/*/.env\"]\n[env.vars.A]\n";
         let files = [
             ("rasp.toml", schema),
@@ -99,14 +100,16 @@ fn only_an_unreadable_folder_that_a_glob_reaches_stops_the_check() {
         ];
         let project = project(&files);
         let folder = project.path().join(closed);
-        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
         if std::fs::read_dir(&folder).is_ok() {
             return;
         }
         let (code, said) = check(project.path());
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
         if wanted == 2 {
             assert_eq!(code, 2, "{said}");
-            assert!(said.contains("cannot read apps/b"), "{said}");
+            let named = if closed.is_empty() { "." } else { closed };
+            assert!(said.contains(&format!("cannot read {named}")), "{said}");
         } else {
             assert!(!said.contains("cannot read data"), "{said}");
         }
@@ -120,6 +123,15 @@ fn a_comment_after_the_equals_sign_is_no_value() {
         "KEY= # the key of the shop\nPORT=\t# 3000\nCOLOR=#ff0000\n",
     );
     assert_eq!(found, ["1 KEY is required but empty"]);
+}
+
+#[test]
+fn the_first_comment_behind_a_value_ends_it() {
+    let found = found_in(
+        "# @type=int\nA=\n# @type=int\nB=\nC=\n",
+        "A=1\t# one #two\nB=2 \t#x # y\nC=a#b\n",
+    );
+    assert_eq!(found, Vec::<String>::new());
 }
 
 #[test]
@@ -162,4 +174,15 @@ fn a_reference_to_another_variable_has_its_value() {
         found,
         ["7 PLAIN must be an integer", "8 LOST must be an integer"]
     );
+}
+
+#[test]
+fn references_that_multiply_each_other_do_not_fill_the_memory() {
+    let mut env = "I=long\n".to_owned();
+    for (name, next) in "ABCDEFGH".chars().zip("BCDEFGHI".chars()) {
+        writeln!(env, "{name}={}", format!("${next}").repeat(30)).unwrap();
+    }
+    env.push_str("Z=${I}\n");
+    let schema = "# @type=int\nA=\nB=\nC=\nD=\nE=\nF=\nG=\nH=\nI=\nZ=\n";
+    assert_eq!(found_in(schema, &env), ["2 A must be an integer"]);
 }

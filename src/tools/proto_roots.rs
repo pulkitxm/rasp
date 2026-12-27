@@ -273,7 +273,8 @@ impl Roots {
 
     pub(super) fn holds(&self, folder: &Path, import: &str) -> bool {
         let imported = folder.join(import);
-        imported.is_file()
+        stays_inside(import)
+            && imported.is_file()
             && (!self.read(&imported).imports_itself_as(import)
                 || self.named(import).contains(&&imported))
     }

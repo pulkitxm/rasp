@@ -153,7 +153,7 @@ impl Site {
         let skip = excludes(config)?;
         let mut seen = BTreeSet::new();
         for (index, folder) in folders.iter().enumerate() {
-            for path in html_files(&folder.dir) {
+            for path in html_files(&folder.dir, |_| false) {
                 if !seen.insert(path.clone()) {
                     continue;
                 }

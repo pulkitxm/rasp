@@ -1632,6 +1632,7 @@ impl Runtime {
             && let Some(reason) =
                 refuse(&source.as_bytes()[section.clone()], section_source.source_type.is_jsx())
         {
+            tell_of_unread_file(path, &reason);
             return Err(vec![OxcDiagnostic::error(reason).with_label(Span::empty(0))]);
         }
 

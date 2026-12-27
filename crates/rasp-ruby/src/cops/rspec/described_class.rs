@@ -32,13 +32,12 @@ struct Described<'a> {
     full_name: Vec<Option<String>>,
 }
 
-fn described_constant(node: Node<'_>) -> Option<(Node<'_>, Node<'_>)> {
+fn described_constant(node: Node<'_>) -> Option<Node<'_>> {
     let call = node
         .send_node()
         .filter(|call| node.is(Kind::Block) && call.is(Kind::Send) && call.is_method("describe"))?;
-    let constant = call.first_argument().filter(|name| name.is(Kind::Const))?;
-    let body = node.body().filter(|_| node.arguments().is_empty())?;
-    Some((constant, body))
+    call.first_argument()
+        .filter(|name| name.is(Kind::Const) && node.arguments().is_empty())
 }
 
 fn const_path(node: Node<'_>) -> Option<Path<'_>> {
@@ -128,20 +127,46 @@ impl<'a> Search<'a, '_> {
             || (self.skips_blocks && node.is_any_block() && !self.language.is_rspec_block(node))
     }
 
+    fn is_same_class(&self, node: Node<'a>, described: Node<'a>) -> bool {
+        let group = described.parent().and_then(Node::parent);
+        let Some(group) = group else {
+            return false;
+        };
+        let is_named_otherwise = |block: &Node<'a>| {
+            block.is_any_block()
+                && self.language.is_example_group(*block)
+                && block
+                    .send_node()
+                    .and_then(Node::first_argument)
+                    .is_some_and(|name| !name.is_any(&[Kind::Str, Kind::Dstr]))
+        };
+        let mut inside = node.ancestors().take_while(|outer| !outer.same(group));
+        let is_elsewhere = inside.any(|outer| {
+            outer.is_any(&[Kind::InPattern, Kind::MatchPattern, Kind::MatchPatternP])
+                || is_named_otherwise(&outer)
+        });
+        let is_plain = described.const_name().as_deref() == Some(described.source());
+        !is_elsewhere && !group.source().contains("stub_const") && (is_plain || !self.is_explicit)
+    }
+
     fn report(&self, node: Node<'a>, described: &Described<'a>) {
+        let is_fixed = !self.cx.keeps_code() || self.is_same_class(node, described.node);
         let named = |node: Node<'_>| node.const_name().unwrap_or_default();
         if self.is_explicit {
             let replacement = named(described.node);
             let message = format!("Use `{replacement}` instead of `described_class`.");
             self.cx.add(node, message, |fix| {
-                if node.receiver().is_none() && !node.has_arguments() {
+                if is_fixed && node.receiver().is_none() && !node.has_arguments() {
                     fix.replace(node, replacement);
                 }
             });
         } else {
             let message = format!("Use `described_class` instead of `{}`.", named(node));
-            self.cx
-                .add(node, message, |fix| fix.replace(node, "described_class"));
+            self.cx.add(node, message, |fix| {
+                if is_fixed {
+                    fix.replace(node, "described_class");
+                }
+            });
         }
     }
 
@@ -149,7 +174,7 @@ impl<'a> Search<'a, '_> {
         let mut described = vec![Described::new(constant)];
         let mut pending = vec![(body, 0)];
         while let Some((node, mut current)) = pending.pop() {
-            if let Some((constant, _)) = described_constant(node) {
+            if let Some(constant) = described_constant(node) {
                 current = described.len();
                 described.push(Described::new(constant));
             }
@@ -169,7 +194,8 @@ impl<'a> Search<'a, '_> {
 }
 
 fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
-    let (constant, body) = described_constant(node)?;
+    let constant = described_constant(node)?;
+    let body = node.body()?;
     let search = Search {
         cx,
         language: Language::of(cx),

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::{has_any, list};
 use crate::ast::{Class, ClassKind, Data, Id};
 use crate::lint::checkstyle::project::{Options, Pattern};
@@ -177,7 +179,7 @@ fn after_components(file: &File<'_>, class: &Class<'_>, open: u32) -> Option<u32
     Some(file.next(from)?.end)
 }
 
-fn comments_within<'s>(file: &File<'s>, (start, end): Span) -> Vec<&'s str> {
+fn comments_within<'s>(file: &File<'s>, (start, end): Span) -> Vec<Cow<'s, str>> {
     let from = file.previous(start).map_or(0, |token| token.end);
     let last = file.previous(end).map_or(start, |token| token.start);
     let to = last.max(start);
@@ -188,6 +190,17 @@ fn comments_within<'s>(file: &File<'s>, (start, end): Span) -> Vec<&'s str> {
         .skip(first)
         .take_while(|comment| comment.start < to);
     inside
-        .map(|comment| file.text(comment.start, comment.end))
+        .map(|comment| with_line_end(file, comment.start, comment.end))
         .collect()
+}
+
+fn with_line_end<'s>(file: &File<'s>, start: u32, end: u32) -> Cow<'s, str> {
+    let text = file.text(start, end);
+    let ends_a_line =
+        text.starts_with("//") && (end as usize) < file.source.len() && !text.ends_with('\n');
+    if ends_a_line {
+        format!("{}\n", text.trim_end_matches('\r')).into()
+    } else {
+        text.into()
+    }
 }

@@ -158,6 +158,9 @@ fn clear(rooms: &Path) {
             {
                 discard(&room, None);
             }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                drop(std::fs::remove_dir(&room));
+            }
             _ => {}
         }
     }

@@ -783,6 +783,21 @@ mod closed {
     }
 
     #[test]
+    fn translations_are_merged_below_a_list_with_a_line_that_is_no_pattern() {
+        let project = Project::new(&[
+            (".gitignore", b"[z-a]\nold.json\n"),
+            ("words/.gitignore", b"{a\n"),
+            ("words/a.json", b"{ \"a\": \"A\" }\n"),
+            ("words/old.json", b"{ \"b\": \"B\" }\n"),
+        ]);
+        let merge = project.rasp(&["i18n", "merge", "words"]);
+        assert_eq!(merge.code, Some(0), "{}", merge.both());
+        let merged = std::fs::read_to_string(project.root().join("words.json")).unwrap();
+        assert!(merged.contains("\"A\""), "{merged}");
+        assert!(!merged.contains("\"B\""), "{merged}");
+    }
+
+    #[test]
     fn only_a_command_that_judges_the_files_fails_for_a_closed_folder() {
         let project = Project::new(&[
             ("messages/en.json", b"{ \"a\": \"A\" }\n"),
@@ -971,5 +986,32 @@ mod closed {
             .collect();
         open(&folder);
         assert_eq!(codes, [Some(0); 3]);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_script_whose_name_is_not_utf8_is_linted() {
+    use std::os::unix::ffi::OsStrExt as _;
+    for ending in ["ts", "jsx", "vue"] {
+        let dir = tempfile::tempdir().unwrap();
+        let text = if ending == "vue" {
+            "<script>\ndebugger;\n</script>\n"
+        } else {
+            "debugger;\n"
+        };
+        let name = [b"n\xff.", ending.as_bytes()].concat();
+        let name = std::ffi::OsStr::from_bytes(&name);
+        std::fs::write(dir.path().join(name), text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--deny-warnings"])
+            .current_dir(dir.path())
+            .env("RASP_NO_DAEMON", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(said.contains("no-debugger"), "{ending}: {output:?}");
+        assert_eq!(output.status.code(), Some(1), "{ending}: {output:?}");
     }
 }

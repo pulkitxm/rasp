@@ -53,6 +53,17 @@ fn is_property(node: Node<'_>) -> bool {
     PROPERTY.matches(node)
 }
 
+fn hides_property(statements: &[Node<'_>]) -> bool {
+    let is_hiding = |node: &Node<'_>| {
+        node.is(Kind::Send)
+            && node.receiver().is_none()
+            && !node.has_arguments()
+            && node.is_method_in(&["private", "protected"])
+    };
+    let hidden = statements.iter().skip_while(|node| !is_hiding(node));
+    hidden.into_iter().any(|node| is_property(*node))
+}
+
 fn has_nested_property(statement: Node<'_>) -> bool {
     let mut open: Vec<_> = statement.child_nodes().collect();
     while let Some(node) = open.pop() {
@@ -100,7 +111,7 @@ impl<'a> Conversion<'a> {
         let calls = statements.iter().copied().filter(|call| is_property(*call));
         let properties: Option<Vec<_>> = calls
             .filter(|call| is_replaceable(cx, *call) || class.is_single_line())
-            .map(|call| Property::new(call, style))
+            .map(|call| Property::new(call, style, cx.keeps_code()))
             .collect();
         let properties = properties?;
         let count = statements.iter().filter(|call| is_property(**call)).count();
@@ -138,6 +149,12 @@ impl<'a> Conversion<'a> {
         let removes_needed_extension = self.style == Style::Rbs
             && self.extension.is_some()
             && statements.iter().any(|statement| is_signature(*statement));
+        if cx.keeps_code()
+            && (hides_property(statements)
+                || (self.properties.iter()).any(Property::is_computed_elsewhere))
+        {
+            return false;
+        }
         !fallbacks.any(|node| reads_property(node) || node.is_heredoc())
             && !duplicates.any(|(index, name)| names[..index].contains(name))
             && !removes_needed_extension

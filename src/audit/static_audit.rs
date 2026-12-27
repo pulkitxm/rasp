@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
 use scraper::{ElementRef, Html};
@@ -476,19 +476,33 @@ pub(crate) fn audit_dir(
     config: &StaticConfig,
 ) -> Result<(usize, Vec<Diagnostic>, Vec<String>)> {
     let skip = excludes(config)?;
+    let is_wanted = |path: &Path| {
+        path.strip_prefix(site)
+            .is_ok_and(|relative| !skip.is_match(relative))
+    };
     let mut walk = rasp_grep::ignore::WalkBuilder::new(site);
     _ = walk
         .standard_filters(false)
         .hidden(false)
         .filter_entry(super::discover::is_served);
-    let (mut files, others): (Vec<PathBuf>, Vec<PathBuf>) = crate::skipped::walked(&walk)
+    let (entries, errors) = walk.found();
+    for error in errors.into_iter().map(crate::skipped::of_our_walk) {
+        let place = crate::workspaces::failed_at(&error);
+        let place = place.map_or_default(Path::to_path_buf);
+        let error = error
+            .into_io_error()
+            .unwrap_or_else(|| std::io::Error::other("it cannot be listed"));
+        let is_refused = rasp_write::refusal(&error).is_some();
+        if is_refused || is_wanted(&place) && !crate::skipped::was_removed(&place, &error) {
+            return Err(error)
+                .with_context(|| cannot_read(&crate::engine::relative(display_root, &place)));
+        }
+    }
+    let (mut files, others): (Vec<PathBuf>, Vec<PathBuf>) = entries
         .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
         .map(rasp_grep::ignore::DirEntry::into_path)
-        .filter(|path| {
-            path.strip_prefix(site)
-                .is_ok_and(|relative| !skip.is_match(relative))
-        })
+        .filter(|path| is_wanted(path))
         .partition(|path| path.is_file());
     files.sort();
     let unread = others
@@ -501,6 +515,7 @@ pub(crate) fn audit_dir(
         .map(|page| {
             let _reading = rasp_crash::reading("the site audit", page);
             audit_file(site, mount, page, display_root, config)
+                .with_context(|| cannot_read(&crate::engine::relative(display_root, page)))
         })
         .collect::<Result<_>>()?;
     let pages = files.iter().filter(|file| is_html(file)).count();
@@ -510,6 +525,10 @@ pub(crate) fn audit_dir(
 fn shown(page: &Path, root: &Path) -> String {
     let page = page.strip_prefix(root).unwrap_or(page);
     page.to_string_lossy().replace('\\', "/")
+}
+
+fn cannot_read(place: &str) -> String {
+    format!("cannot read {}", crate::style::visible(place))
 }
 
 fn is_html(path: &Path) -> bool {

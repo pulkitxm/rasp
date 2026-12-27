@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -218,6 +218,26 @@ pub(crate) fn runs_nothing(dir: &Path) -> Result<Vec<String>> {
 pub(crate) fn look<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Output> {
     let mut command = git(dir);
     _ = command.args(runs_nothing(dir)?);
+    answered(command, args)
+}
+
+pub(crate) fn look_into_submodules<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Output> {
+    let mut command = git(dir);
+    let mut known = HashSet::new();
+    let mut open = vec![dir.to_path_buf()];
+    while let Some(folder) = open.pop() {
+        if !known.insert(real(&folder)) {
+            continue;
+        }
+        _ = command.args(runs_nothing(&folder)?);
+        let listed = look(&folder, &["ls-files", "-z", "-s"])?.stdout;
+        let links = listed
+            .split(|byte| *byte == 0)
+            .filter(|line| line.starts_with(b"160000 "))
+            .filter_map(|line| line.splitn(2, |byte| *byte == b'\t').nth(1))
+            .map(|path| folder.join(name(path)));
+        open.extend(links.filter(|link| link.join(".git").symlink_metadata().is_ok()));
+    }
     answered(command, args)
 }
 

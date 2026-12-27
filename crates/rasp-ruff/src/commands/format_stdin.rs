@@ -70,6 +70,17 @@ pub(crate) fn format_stdin(
             return Ok(ExitStatus::Error);
         }
     };
+    if crate::TOO_DEEP
+        .get()
+        .is_some_and(|is_too_deep| is_too_deep(&source_code))
+    {
+        let path = path.unwrap_or_else(|| Path::new("-"));
+        error!(
+            "Failed to format {}: nested too deeply to format",
+            path.display()
+        );
+        return Ok(ExitStatus::Error);
+    }
     let project = &root_project.project;
     let script = match script(
         project,

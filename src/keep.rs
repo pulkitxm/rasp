@@ -66,10 +66,11 @@ pub(crate) enum Keep {
     Minified,
     Mapped,
     Foreign,
+    Unsure,
 }
 
 impl Keep {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 20] = [
         Self::Encrypted,
         Self::Signed,
         Self::Listed,
@@ -89,6 +90,7 @@ impl Keep {
         Self::Minified,
         Self::Mapped,
         Self::Foreign,
+        Self::Unsure,
     ];
 
     const fn names(self) -> (&'static str, &'static str) {
@@ -126,6 +128,10 @@ impl Keep {
             Self::Foreign => (
                 "in another encoding than UTF-8",
                 "not fixed: a file in another encoding than UTF-8",
+            ),
+            Self::Unsure => (
+                "below an ignore file that cannot be read",
+                "not fixed: a file that an ignore file may list, which cannot be read",
             ),
         }
     }
@@ -215,6 +221,9 @@ fn by_itself_or_marks(
 }
 
 fn whole(scope: &Scope, path: &Path, rel: &str, text: &str) -> Option<Keep> {
+    if crate::skipped::may_be_listed(path) {
+        return Some(Keep::Unsure);
+    }
     match by_itself(scope, rel, text) {
         Some(keep) if !keep.allows_layout() => Some(keep),
         other => beside(path).or(other),

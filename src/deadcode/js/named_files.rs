@@ -7,7 +7,6 @@ use regex::Regex;
 
 use super::fix::Plan;
 
-const LARGEST: u64 = 1 << 20;
 const MODULES: [&str; 8] = ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx"];
 const COMPONENTS: [&str; 3] = ["vue", "svelte", "astro"];
 const BUILT: [&str; 3] = ["js", "mjs", "cjs"];
@@ -310,16 +309,31 @@ fn is_silent(path: &Path) -> bool {
         .any(|start| name.starts_with(start))
 }
 
-fn text_of(path: &Path) -> Option<String> {
-    let kind = path.symlink_metadata().ok()?;
+fn decoded(bytes: Vec<u8>) -> Option<String> {
+    crate::engine::utf16(&bytes).or_else(|| {
+        String::from_utf8(bytes).map_or_else(
+            |error| {
+                let bytes = error.as_bytes();
+                (!bytes.contains(&0)).then(|| String::from_utf8_lossy(bytes).into_owned())
+            },
+            Some,
+        )
+    })
+}
+
+fn text_of(path: &Path) -> std::io::Result<Option<String>> {
+    let kind = path.symlink_metadata()?;
     if kind.is_symlink() {
-        let target = std::fs::read_link(path).ok()?;
-        return Some(target.to_string_lossy().replace('\\', "/"));
+        let target = std::fs::read_link(path)?;
+        return Ok(Some(target.to_string_lossy().replace('\\', "/")));
     }
-    if !kind.is_file() || kind.len() > LARGEST {
-        return None;
+    if !kind.is_file() || kind.len() > crate::skipped::MAX_BYTES {
+        return Ok(None);
     }
-    let text = crate::engine::read_text(path).ok()?;
+    Ok(decoded(rasp_write::read(path)?).and_then(|text| without_silent_fields(path, text)))
+}
+
+fn without_silent_fields(path: &Path, text: String) -> Option<String> {
     if path.file_name().is_some_and(|name| name == "package.json")
         && let Ok(mut manifest) = serde_json::from_str::<serde_json::Value>(&text)
         && let Some(fields) = manifest.as_object_mut()
@@ -365,18 +379,39 @@ fn tracked_but_ignored(top: &Path) -> Vec<PathBuf> {
         })
 }
 
-fn named_in(top: &Path, names: &Names, unused: &HashSet<&PathBuf>) -> BTreeSet<PathBuf> {
+fn failed(error: ignore::Error) -> Option<(PathBuf, std::io::Error)> {
+    match error {
+        ignore::Error::WithDepth { err, .. } => failed(*err),
+        ignore::Error::WithPath { path, err } => err.into_io_error().map(|error| (path, error)),
+        _ => None,
+    }
+}
+
+type Unread = Vec<(PathBuf, std::io::Error)>;
+
+fn named_in(top: &Path, names: &Names, unused: &HashSet<&PathBuf>) -> (BTreeSet<PathBuf>, Unread) {
     let found = Mutex::new(BTreeSet::new());
+    let unread = Mutex::new(Vec::new());
+    let miss = |path: &Path, error: std::io::Error| {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            let mut unread = unread.lock().unwrap_or_else(PoisonError::into_inner);
+            unread.push((path.to_path_buf(), error));
+        }
+    };
     let look = |path: &Path| {
         if is_silent(path) || unused.contains(&path.to_path_buf()) {
             return;
         }
-        if let Some(text) = text_of(path) {
-            let held: Vec<PathBuf> = names.paths(names.in_text(path, &text)).cloned().collect();
-            found
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend(held);
+        match text_of(path) {
+            Ok(Some(text)) => {
+                let held: Vec<PathBuf> = names.paths(names.in_text(path, &text)).cloned().collect();
+                found
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .extend(held);
+            }
+            Ok(None) => {}
+            Err(error) => miss(path, error),
         }
     };
     let start = top.to_path_buf();
@@ -391,10 +426,14 @@ fn named_in(top: &Path, names: &Names, unused: &HashSet<&PathBuf>) -> BTreeSet<P
         .build_parallel()
         .run(|| {
             Box::new(|entry| {
-                if let Ok(entry) = entry
-                    && !entry.file_type().is_some_and(|kind| kind.is_dir())
-                {
-                    look(entry.path());
+                match entry {
+                    Ok(entry) if entry.file_type().is_some_and(|kind| kind.is_dir()) => {}
+                    Ok(entry) => look(entry.path()),
+                    Err(error) => {
+                        if let Some((path, error)) = failed(error) {
+                            miss(&path, error);
+                        }
+                    }
                 }
                 ignore::WalkState::Continue
             })
@@ -402,7 +441,10 @@ fn named_in(top: &Path, names: &Names, unused: &HashSet<&PathBuf>) -> BTreeSet<P
     for path in tracked_but_ignored(top) {
         look(&path);
     }
-    found.into_inner().unwrap_or_else(PoisonError::into_inner)
+    (
+        found.into_inner().unwrap_or_else(PoisonError::into_inner),
+        unread.into_inner().unwrap_or_else(PoisonError::into_inner),
+    )
 }
 
 fn imports(text: &str, name: &str) -> bool {
@@ -413,7 +455,13 @@ fn imports(text: &str, name: &str) -> bool {
     })
 }
 
-pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Vec<PathBuf>> {
+#[derive(Debug, Default)]
+pub(crate) struct Held {
+    pub(crate) files: Vec<PathBuf>,
+    pub(crate) by_unread: bool,
+}
+
+pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Held> {
     let tree = crate::config::Tree::new(cwd, None)?;
     let excluded = |path: &Path| -> Result<bool> {
         let home = tree.home(path.parent().unwrap_or(cwd))?;
@@ -436,14 +484,30 @@ pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Vec<PathBuf>> {
     plan.exports.retain(|removal| !is_left(&removal.path));
     plan.dependencies.retain(|(path, _, _)| !is_left(path));
     if plan.files.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Held::default());
     }
     let unused: HashSet<&PathBuf> = plan.files.iter().map(|(path, _)| path).collect();
     let mut wanted: BTreeSet<PathBuf> = unused.iter().map(|path| (*path).clone()).collect();
     wanted.extend(plan.exports.iter().map(|removal| removal.path.clone()));
     let top = top_of(cwd);
     let names = Names::new(top.clone(), &wanted);
-    let wanted = named_in(&top, &names, &unused);
+    let (wanted, unread) = named_in(&top, &names, &unused);
+    let mut by_unread = false;
+    for (path, error) in unread {
+        if !excluded(&path)? {
+            crate::skipped::unread(&path, &error);
+            by_unread = true;
+        }
+    }
+    if by_unread {
+        plan.files.clear();
+        plan.exports.clear();
+        plan.dependencies.clear();
+        return Ok(Held {
+            files: Vec::new(),
+            by_unread,
+        });
+    }
     let mut stays: BTreeSet<PathBuf> = BTreeSet::new();
     let mut used: BTreeSet<PathBuf> = BTreeSet::new();
     let mut packages: BTreeSet<String> = BTreeSet::new();
@@ -461,7 +525,7 @@ pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Vec<PathBuf>> {
         if !stays.insert(path.clone()) {
             continue;
         }
-        let Some(text) = text_of(&path) else {
+        let Ok(Some(text)) = text_of(&path) else {
             continue;
         };
         for (_, _, name) in &plan.dependencies {
@@ -478,10 +542,10 @@ pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Vec<PathBuf>> {
         }
     }
     let held = stays.iter().filter(|path| !is_left(path));
-    let held = held.cloned().collect();
+    let files = held.cloned().collect();
     plan.files.retain(|(path, _)| !stays.contains(path));
     plan.exports.retain(|removal| !used.contains(&removal.path));
     plan.dependencies
         .retain(|(_, _, name)| !packages.contains(name));
-    Ok(held)
+    Ok(Held { files, by_unread })
 }

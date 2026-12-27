@@ -29,6 +29,13 @@ impl Placeholders {
             return rbs_suggestion(node, &parameter, &result);
         }
         let names = parameter_names(node)?;
+        let names = if !cx.keeps_code() {
+            names
+        } else if node.is_method("attr_accessor") {
+            Vec::new()
+        } else {
+            Some(names).filter(|names| is_signable(node, names))?
+        };
         let result = if returns_nothing(node) {
             "void".to_owned()
         } else {
@@ -62,6 +69,20 @@ fn returns_nothing(node: Node<'_>) -> bool {
         return node.is_method("attr_writer");
     }
     node.is(Kind::Def) && node.is_method("initialize") && !is_in_singleton(node)
+}
+
+fn is_signable(node: Node<'_>, names: &[&str]) -> bool {
+    let kinds: Vec<_> = node.arguments().into_iter().map(Node::kind).collect();
+    let is_after = |later: Kind, earlier: Kind| {
+        let first = kinds.iter().position(|kind| *kind == earlier);
+        let last = kinds.iter().rposition(|kind| *kind == later);
+        first.zip(last).is_some_and(|(first, last)| first < last)
+    };
+    let mut repeated = names.iter().enumerate();
+    !repeated.any(|(index, name)| names[..index].contains(name))
+        && !is_after(Kind::Arg, Kind::Optarg)
+        && !is_after(Kind::Kwarg, Kind::Kwoptarg)
+        && !node.is_method_in(&["method_added", "singleton_method_added"])
 }
 
 fn parameter_names(node: Node<'_>) -> Option<Vec<&str>> {

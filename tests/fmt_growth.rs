@@ -115,6 +115,20 @@ fn unclosed_brackets_of_styles_are_named_at_once() {
 }
 
 #[test]
+fn a_bracket_that_only_a_comment_or_a_text_closes_is_named_at_once() {
+    for unit in ["/*)*/(", "')'("] {
+        let text = format!("a{{b:{}", unit.repeat(401));
+        let (_dir, root) = project(&[("values.scss", &text)]);
+        let (formatted, printed) = finish_in_time(&root, "values.scss", &["fmt", "."]);
+        assert!(!formatted, "{unit}: {printed}");
+        assert!(
+            printed.contains("this bracket is never closed"),
+            "{unit}: {printed}"
+        );
+    }
+}
+
+#[test]
 fn many_open_braces_of_a_fluid_template_are_paired_once() {
     let open = "{a ".repeat(120_000);
     assert_formats_in_time(

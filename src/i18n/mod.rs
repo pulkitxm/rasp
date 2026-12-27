@@ -25,7 +25,7 @@ use check::LoadedBundle;
 
 use crate::diagnostic::Severity;
 use crate::output::{self, Format};
-use crate::style::Style;
+use crate::style::{Style, visible};
 
 const ENGINE: &str = "the i18n check";
 
@@ -290,6 +290,11 @@ pub(crate) fn pick_locales(
     Ok(())
 }
 
+fn shown(root: &Path, path: &Path) -> String {
+    let below = path.strip_prefix(root).unwrap_or(path);
+    visible(&discover::normalize(below)).into_owned()
+}
+
 fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
     pick_locales(&ctx.root, &mut ctx.config, &args.locales)?;
@@ -300,7 +305,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         writeln!(
             rasp_write::stderr().lock(),
             "warning: found no file for {} of [i18n] locales, so nothing was checked there{}",
-            unread.join(", "),
+            visible(&unread.join(", ")),
             if ctx.config.i18n.source.is_none() {
                 "; set source when one of them is the language of the default files"
             } else {
@@ -323,7 +328,8 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     }
     report.outcome.failed = crate::skipped::failures("i18n");
     for failure in &report.outcome.failed {
-        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+        let message = crate::style::visible_but_colored(&failure.message);
+        writeln!(rasp_write::stderr().lock(), "rasp: {message}")?;
     }
     if args.quiet {
         output::render_quiet(
@@ -540,25 +546,43 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
-    let mut out = rasp_write::stdout().lock();
+    let unread: Vec<(PathBuf, String)> = crate::skipped::take_unread()
+        .into_iter()
+        .filter(|(path, _)| {
+            roots
+                .iter()
+                .any(|root| path.starts_with(root) || root.starts_with(path))
+        })
+        .collect();
+    let is_judged = args.check && !args.write;
+    let level = if is_judged { "rasp" } else { "warning" };
+    for (path, reason) in &unread {
+        let message = crate::skipped::unread_message(path, reason);
+        writeln!(rasp_write::stderr().lock(), "{level}: {message}")?;
+    }
+    let mut out = crate::style::Painted(rasp_write::stdout().lock());
     let style = Style::stdout();
     if !args.json {
         crate::footer::say(format!(
             "Found {}",
-            crate::style::plural(plan.findings.len(), "hardcoded string")
+            crate::style::plural(plan.findings.len() + plan.by_hand.len(), "hardcoded string")
         ));
     }
     if args.json {
         serde_json::to_writer_pretty(
             &mut out,
-            &serde_json::json!({ "findings": plan.findings, "new_keys": plan.additions.len(), "written": args.write }),
+            &serde_json::json!({ "findings": plan.findings, "skipped": plan.by_hand.iter().chain(&plan.unread).collect::<Vec<_>>(), "new_keys": plan.additions.len(), "written": args.write }),
         )?;
         writeln!(out)?;
     } else {
         let mut last = "";
         for finding in &plan.findings {
             if finding.path != last {
-                writeln!(out, "{}", style.underline(&style.bold(&finding.path)))?;
+                writeln!(
+                    out,
+                    "{}",
+                    style.underline(&style.bold(&visible(&finding.path)))
+                )?;
                 last = &finding.path;
             }
             let position = format!("{}:{}", finding.line, finding.column);
@@ -570,9 +594,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 out,
                 "  {:>8}  {what}\"{}\"  {} {}{}",
                 style.dim(&position),
-                finding.text,
+                visible(&finding.text),
                 style.dim("->"),
-                finding.key,
+                visible(&finding.key),
                 if finding.reused {
                     style.dim(" (existing key)")
                 } else {
@@ -581,8 +605,14 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    for note in &plan.skipped {
-        writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+    let has_notes = !plan.by_hand.is_empty() || !plan.unread.is_empty();
+    for note in plan.by_hand.iter().chain(&plan.unread) {
+        let note = visible(note);
+        if args.json {
+            writeln!(rasp_write::stderr(), "! skipped {note}")?;
+        } else {
+            writeln!(out, "{} skipped {note}", style.yellow("!"))?;
+        }
     }
     if args.write && !plan.findings.is_empty() {
         let Some((path, kind, locale)) = catalog else {
@@ -600,13 +630,13 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 style.green("✓"),
                 crate::style::plural(files, "file"),
                 crate::style::plural(plan.additions.len(), "key"),
-                discover::normalize(path.strip_prefix(&ctx.root).unwrap_or(&path))
+                shown(&ctx.root, &path)
             )?;
         }
     } else if !args.json && !plan.has_left {
-        if plan.findings.is_empty() {
+        if plan.findings.is_empty() && !has_notes && unread.is_empty() {
             writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
-        } else {
+        } else if !plan.findings.is_empty() {
             writeln!(
                 out,
                 "{} {} in {}, run with --write to extract",
@@ -616,7 +646,11 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             )?;
         }
     }
-    Ok(if args.check && !args.write && !plan.findings.is_empty() {
+    let is_clean = plan.findings.is_empty() && plan.by_hand.is_empty();
+    let is_unread = !plan.unread.is_empty() || is_judged && !unread.is_empty();
+    Ok(if args.check && is_unread {
+        ExitCode::from(2)
+    } else if is_judged && !is_clean {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
@@ -730,27 +764,16 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
                 ),
             }
         };
-        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir);
-        writeln!(
-            out,
-            "{}",
-            style.bold(&discover::normalize(
-                target.strip_prefix(&ctx.root).unwrap_or(target)
-            ))
-        )?;
+        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir)?;
+        writeln!(out, "{}", style.bold(&shown(&ctx.root, target)))?;
         for path in plan.outputs.keys() {
-            let name = path
-                .file_stem()
-                .map_or_default(|s| s.to_string_lossy().into_owned());
-            let count = plan
-                .counts
-                .iter()
-                .find(|(n, _)| n.rsplit('/').next() == Some(name.as_str()))
-                .map_or(0, |(_, c)| *c);
+            let file = discover::normalize(path.strip_prefix(&plan.dir).unwrap_or(path));
+            let name = file.strip_suffix(".json").unwrap_or(&file);
+            let count = plan.counts.get(name).copied().unwrap_or(0);
             writeln!(
                 out,
                 "  {}  {}",
-                discover::normalize(path.strip_prefix(&ctx.root).unwrap_or(path)),
+                shown(&ctx.root, path),
                 style.dim(&crate::style::plural(count, "key"))
             )?;
         }
@@ -817,7 +840,7 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
             out,
             "{} merged into {}",
             Style::stdout().green("✓"),
-            discover::normalize(out_path.strip_prefix(&ctx.root).unwrap_or(&out_path))
+            shown(&ctx.root, &out_path)
         )?;
     }
     Ok(ExitCode::SUCCESS)
@@ -1107,9 +1130,9 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                 out,
                 "  {} {} {}  {}",
                 style.red("rejected"),
-                r.locale,
-                r.key,
-                style.dim(&r.reason)
+                visible(&r.locale),
+                visible(&r.key),
+                style.dim(&visible(&r.reason))
             )?;
         }
         for r in &total.skipped {
@@ -1117,9 +1140,9 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                 out,
                 "  {} {} {}  {}",
                 style.yellow("skipped "),
-                r.locale,
-                r.key,
-                style.dim(&r.reason)
+                visible(&r.locale),
+                visible(&r.key),
+                style.dim(&visible(&r.reason))
             )?;
         }
         let verb = if args.dry_run { "validated" } else { "wrote" };

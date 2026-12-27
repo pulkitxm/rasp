@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Style {
@@ -86,18 +86,121 @@ const PAINTS: [&str; 8] = [
 ];
 
 pub(crate) fn visible_but_painted(text: &str) -> String {
+    visible_but(text, |code| {
+        let paint = PAINTS.iter().find(|paint| code.starts_with(**paint));
+        paint.map(|paint| paint.len())
+    })
+}
+
+pub(crate) fn visible_but_colored(text: &str) -> String {
+    visible_but(text, |code| {
+        let numbers = code.strip_prefix("\u{1b}[")?;
+        let end = numbers.find(|c: char| !c.is_ascii_digit() && c != ';')?;
+        let is_color = numbers.get(end..)?.starts_with('m');
+        is_color.then(|| code.len() - numbers.len() + end + 1)
+    })
+}
+
+fn visible_but(text: &str, kept: impl Fn(&str) -> Option<usize>) -> String {
     let mut shown = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('\u{1b}') {
         let (before, after) = rest.split_at(at);
         shown.push_str(&visible_lines(before));
-        let paint = PAINTS.iter().find(|paint| after.starts_with(**paint));
-        let (kept, left) = after.split_at(paint.map_or(1, |paint| paint.len()));
-        shown.push_str(&paint.map_or_else(|| visible_lines(kept), |paint| Cow::Borrowed(*paint)));
+        let code = kept(after);
+        let (code_text, left) = after.split_at(code.unwrap_or(1));
+        if code.is_some() {
+            shown.push_str(code_text);
+        } else {
+            shown.push_str(&visible_lines(code_text));
+        }
         rest = left;
     }
     shown.push_str(&visible_lines(rest));
     shown
+}
+
+fn paint_length(after: &str) -> Option<usize> {
+    const LINK: &str = "\u{1b}]8;;";
+    const END: &str = "\u{1b}\\";
+    if let Some(link) = after.strip_prefix(LINK) {
+        let address = link.get(..link.find(char::is_control)?)?;
+        let is_known = address.is_empty()
+            || ["https://", "http://"]
+                .iter()
+                .any(|start| address.starts_with(start));
+        let is_whole = link.get(address.len()..)?.starts_with(END);
+        return (is_known && is_whole).then_some(LINK.len() + address.len() + END.len());
+    }
+    let numbers = after.strip_prefix("\u{1b}[")?;
+    let numbers = numbers.get(..numbers.find(|c: char| !c.is_ascii_digit() && c != ';')?)?;
+    let end = "\u{1b}[".len() + numbers.len() + 1;
+    let is_paint = after.get(..end)?.ends_with('m');
+    let mut each = numbers.split(';');
+    while let Some(number) = each.next() {
+        match number.parse::<u8>().ok()? {
+            38 if each.next() == Some("2") => _ = each.nth(2)?,
+            0..=4 | 22..=24 | 30..=37 | 39 | 90..=97 => {}
+            _ => return None,
+        }
+    }
+    is_paint.then_some(end)
+}
+
+pub(crate) fn painted(text: &str) -> Cow<'_, str> {
+    if has_plain_lines(text.as_bytes()) {
+        return Cow::Borrowed(text);
+    }
+    let mut shown = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('\u{1b}') {
+        let (before, after) = rest.split_at(at);
+        shown.push_str(&visible_lines(before));
+        let paint = paint_length(after);
+        let (kept, left) = after.split_at(paint.unwrap_or(1));
+        if paint.is_some() {
+            shown.push_str(kept);
+        } else {
+            shown.push_str(&visible_lines(kept));
+        }
+        rest = left;
+    }
+    let rest = visible_lines(rest);
+    if shown.is_empty() {
+        return rest;
+    }
+    shown.push_str(&rest);
+    Cow::Owned(shown)
+}
+
+pub(crate) fn painted_or_patch(text: &str) -> Cow<'_, str> {
+    if text.starts_with("--- ") {
+        exact_in_a_pipe(text)
+    } else {
+        painted(text)
+    }
+}
+
+pub(crate) fn exact_in_a_pipe(text: &str) -> Cow<'_, str> {
+    if std::io::stdout().is_terminal() {
+        painted(text)
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+pub(crate) struct Painted<W>(pub(crate) W);
+
+impl<W: Write> Write for Painted<W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let text = String::from_utf8_lossy(bytes);
+        self.0.write_all(painted(&text).as_bytes())?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
 }
 
 const fn marks(word: [u8; 8]) -> u64 {
@@ -119,8 +222,18 @@ fn is_plain(bytes: &[u8]) -> bool {
     all == 0
 }
 
+fn has_plain_lines(bytes: &[u8]) -> bool {
+    let is_marked = |byte: &u8| (*byte < b' ' && *byte != b'\n') || *byte >= 0x7F;
+    let (blocks, rest) = bytes.as_chunks::<64>();
+    blocks
+        .iter()
+        .all(|block| !block.iter().fold(false, |any, byte| any | is_marked(byte)))
+        && !rest.iter().any(is_marked)
+}
+
 fn escaped(text: &str, kept: u8) -> Cow<'_, str> {
-    if is_plain(text.as_bytes()) {
+    let bytes = text.as_bytes();
+    if is_plain(bytes) || kept == b'\n' && has_plain_lines(bytes) {
         return Cow::Borrowed(text);
     }
     let ends_a_line =
@@ -212,6 +325,20 @@ mod tests {
     }
 
     #[test]
+    fn only_the_colors_of_a_tool_pass() {
+        for (text, shown) in [
+            (
+                "\u{1b}[1m\u{1b}[94ma\u{1b}[0m\r\n",
+                "\u{1b}[1m\u{1b}[94ma\u{1b}[0m\r\n",
+            ),
+            ("\u{1b}[38;5;9ma\u{1b}[2J", "\u{1b}[38;5;9ma\\x1B[2J"),
+            ("\u{1b}]0;t\u{7}\u{1b}[", "\\x1B]0;t\\x07\\x1B["),
+        ] {
+            assert_eq!(super::visible_but_colored(text), shown, "{text:?}");
+        }
+    }
+
+    #[test]
     fn every_control_character_is_shown_wherever_it_stands() {
         for c in (0..0x200).filter_map(char::from_u32) {
             for before in 0..9 {
@@ -229,6 +356,24 @@ mod tests {
                     super::visible(&ascii).contains(c),
                     !(c.is_control() && c != '\t')
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_control_character_is_shown_beside_line_breaks_wherever_it_stands() {
+        for c in (0..0x200).filter_map(char::from_u32) {
+            for before in 0..17 {
+                for breaks in ["\n", "\n\n", "\na\n"] {
+                    let text = format!("{}{breaks}{c}{breaks}aaaaaaaa\n", "a".repeat(before));
+                    let is_hidden = c.is_control() && c != '\t' && c != '\n';
+                    let hidden = format!("\\x{:02X}", u32::from(c));
+                    let is_line_end = c == '\r';
+                    let shown = super::visible_lines(&text);
+                    let is_shown = shown.contains(&hidden);
+                    assert_eq!(is_shown, is_hidden && !is_line_end, "{text:?}");
+                    assert_eq!(shown == text, !is_shown, "{text:?}");
+                }
             }
         }
     }

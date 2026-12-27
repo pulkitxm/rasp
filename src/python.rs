@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{Read as _, Write};
@@ -1520,6 +1521,7 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     match invocation.mode {
         Mode::Format => {
             crate::child::watch_signals();
+            ruff::refuse_standard_input(exceeds_depth);
             crate::fmt::on_large_stacks(|| ruff::run(invocation.args))?.map(code)
         }
         Mode::Check => check(invocation, None, None).map(code),
@@ -1582,11 +1584,19 @@ fn check(
     let hooks = ruff::Hooks {
         findings,
         reach,
-        shown: crate::slash::tool_text,
+        shown: shown_by_ruff,
+        escaped: crate::style::painted_or_patch,
     };
     let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();
     status?
+}
+
+fn shown_by_ruff(text: &str) -> Cow<'_, str> {
+    match crate::slash::tool_text(text) {
+        Cow::Borrowed(text) => crate::style::painted_or_patch(text),
+        Cow::Owned(text) => Cow::Owned(crate::style::painted_or_patch(&text).into_owned()),
+    }
 }
 
 fn note_undone() {

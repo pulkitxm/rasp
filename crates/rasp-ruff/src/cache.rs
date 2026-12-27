@@ -573,7 +573,7 @@ fn cache_key(package_root: &Path, settings: u64) -> u64 {
 /// Initialize the cache at the specified `Path`.
 fn init(path: &Path) -> Result<()> {
     // Create the cache directories.
-    fs::create_dir_all(path.join(OWN_CACHE))?;
+    rasp_write::create_folders(&path.join(OWN_CACHE))?;
 
     // Add the CACHEDIR.TAG.
     cachedir::ensure_tag(path)?;

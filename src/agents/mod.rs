@@ -57,6 +57,7 @@ pub(crate) fn unchecked(outcome: &Outcome) -> Vec<String> {
 
 pub(crate) fn warn_unchecked(outcome: &Outcome) {
     for message in unchecked(outcome) {
+        let message = crate::style::visible_but_colored(&message);
         drop(writeln!(std::io::stderr().lock(), "warning: {message}"));
     }
 }

@@ -7,6 +7,7 @@ use crate::kind::Kind;
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Begin],
     autocorrect: true,
+    may_change_code: true,
     make: |cx| {
         Box::new(BuggyObsoleteStrictMemoization {
             is_relevant: is_sorbet_locked(cx),

@@ -168,6 +168,19 @@ c: 1
 
 the value of `b` is `x` and three line breaks. Prettier 3.10.3 drops the blank lines, which leaves one line break. rasp writes the ignored entry with them. The same holds for spaces at the end of the last line and for a block at the end of the file.
 
+## YAML: a comment that ignores the first entry ignores that entry only
+
+With the source:
+
+```text
+a:
+  # prettier-ignore
+  - [b,   c]
+  - [d,   e]
+```
+
+Prettier 3.10.3 leaves the whole list as written. rasp leaves the first entry and writes the second as `- [d, e]`, as both do when the comment is above a later entry. The same holds for the keys of a mapping.
+
 ## YAML: a question mark without a key stays
 
 An entry can have a question mark and no key. With the source:
@@ -754,15 +767,20 @@ oxlint 1.98.0 answers `--format nope` with ``Error: couldn't parse `nope`: 'nope
 | --------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unicorn/no-useless-spread`             | `[...x.slice(1)]`                     | `x.slice(1)`, which may be a string, a typed array or an iterator. rasp removes the copy where the value is always a new array, such as `Object.keys(x)` |
 | `unicorn/no-useless-spread`             | `f(...[], x)`                         | `f(, x)`, a syntax error                                                                                                                                 |
+| `unicorn/no-useless-spread`             | `return[...Object.keys(x)]`           | `returnObject.keys(x)`. rasp writes `return Object.keys(x)`                                                                                              |
 | `unicorn/no-unnecessary-await`          | `await 0;`                            | `0;`, so the code after it runs too early. `await await x` is repaired                                                                                   |
 | `unicorn/require-module-specifiers`     | `const a = 1; export {};`             | removes the `export {}` that makes the file a module                                                                                                     |
 | `unicorn/prefer-class-fields`           | `declare a: number;`                  | gives the field a value, a syntax error                                                                                                                  |
+| `unicorn/prefer-class-fields`           | `bar; #bar;` and `this.#bar = a`      | gives the value to the field `bar`                                                                                                                       |
 | `unicorn/prefer-string-raw`             | `with { type: 'a\\b' }`               | writes a template, a syntax error                                                                                                                        |
 | `eslint/no-var`                         | `for (var i = 1 in x)`                | writes `let`, a syntax error                                                                                                                             |
 | `unicorn/text-encoding-identifier-case` | `charset === 'utf-8'`, `<p>UTF-8</p>` | `'utf8'`, and `<p>Uutf88</p>`. rasp repairs the encoding of `readFile`, `readFileSync`, `TextDecoder`, `<meta>` and `<form>`                             |
 | `unicorn/prefer-query-selector`         | `getElementById('a.b')`               | `querySelector('#a.b')`, another element                                                                                                                 |
+| `unicorn/prefer-at`                     | `a.charAt(a.length - 1)`              | `a.at(-1)`, `undefined` for an empty text                                                                                                                |
+| `unicorn/prefer-at`                     | `new a[a.length - 1]()`               | `new a.at(-1)()`, a TypeError                                                                                                                            |
 | `unicorn/prefer-single-call`            | `router.push(a); router.push(b);`     | `router.push(a, b);`. rasp joins the calls on a variable that starts as an array                                                                         |
 | `unicorn/prefer-dom-node-dataset`       | `x.getAttribute('data-a')`            | `x.dataset.a`, `undefined` in place of `null`                                                                                                            |
+| `unicorn/prefer-dom-node-dataset`       | `x.setAttribute('data-a-1', b)`       | `x.dataset.a1`, another attribute. rasp writes `x.dataset["a-1"]`                                                                                        |
 | `unicorn/prefer-dom-node-text-content`  | `x.innerText`                         | `x.textContent`, which has the hidden text as well                                                                                                       |
 | `vitest/prefer-expect-resolves`         | `expect(await x, 'reason')`           | drops the reason                                                                                                                                         |
 
@@ -774,7 +792,7 @@ The npm package of oxlint 1.98.0 runs the ESLint plugins that `jsPlugins` names.
 
 ## JavaScript: a template of `htm` keeps the case of its attributes
 
-Prettier 3.10.3 reads every `` html`...` `` as HTML, where the case of a name does not count, and writes `tabIndex` as `tabindex`. rasp does the same. The library `htm` makes elements of React or Preact from such a template, and there the names are properties: React focuses `<input autoFocus />` and not `<input autofocus />`. In a file that imports `htm`, such as `import { html } from "htm/preact"`, rasp keeps the names of tags and attributes as written.
+Prettier 3.10.3 reads every `` html`...` `` as HTML, where the case of a name does not count, and writes `tabIndex` as `tabindex`. rasp does the same. The library `htm` makes elements of React or Preact from such a template, and there the names are properties: React focuses `<input autoFocus />` and not `<input autofocus />`. In a file that loads `htm`, such as `import { html } from "htm/preact"` or `require("htm")`, rasp keeps the names of tags and attributes as written.
 
 ## JavaScript: a template tag that is a statement stays on its line
 
@@ -1579,12 +1597,18 @@ result.should
   - `Minitest/GlobalExpectations` wraps a value that may be wrapped already, as in `result = _(5)`, and then compares the wrapper. In a method of another class `_` does not exist.
   - `Minitest/AssertInDelta` and `Minitest/RefuteInDelta` compare with a tolerance of 0.001, so `assert_equal 0.0005, rate` would also pass for 0. `Minitest/AssertEmptyLiteral`: `assert_equal [], list` fails for `{}`, `assert_empty` passes.
   - `Minitest/AssertMatch` runs the two sides in another order and does not set `$1`. `Minitest/RefuteMatch`: `refute value.match?(/a/)` raises an error for `nil`, `refute_match` passes. `Minitest/ReturnInTestMethod` turns a passed test into a skipped one.
-  - `Sorbet/SelectByIsA`: `grep` finds nothing in a hash. `Sorbet/BindingConstantWithoutTypeAlias` turns the constant into another object. `Sorbet/ObsoleteStrictMemoization` and `Sorbet/ForbidSigWithoutRuntime` add checks when the program runs. `Sorbet/VoidCheckedTests` changes the value that the method returns.
+  - `Sorbet/SelectByIsA`: `grep` finds nothing in a hash. `Sorbet/BindingConstantWithoutTypeAlias` turns the constant into another object. `Sorbet/ObsoleteStrictMemoization` and `Sorbet/ForbidSigWithoutRuntime` add checks when the program runs. `Sorbet/VoidCheckedTests` changes the value that the method returns. `Sorbet/BuggyObsoleteStrictMemoization` starts to keep a value that was computed again before. `Sorbet/ForbidTTypeAlias` removes a constant that a `sig` in this or another file may name.
 - rasp applies the corrections of these cops only where the result stays the same:
   - `RSpec/RedundantAround` for a hook in a group that runs its example and nothing else. `RSpec/EmptyHook`, with `AutoCorrect: always`, for every hook but `around`, which would not run the example. `RSpec/SingleArgumentMessageChain` for a plain name without a dot and a call without a block. `RSpec/ReceiveNever` for a stub without a count or another answer, such as `once` or `and_raise`.
   - `RSpec/MetadataStyle` for names that occur once. `RSpec/ImplicitExpect` for an expectation that stands directly in an example, since `should` can be a method of another block. `RSpec/DuplicatedMetadata` for a tag that is repeated at the end of the arguments, but not for `describe :slow, :slow` or `it 'x', :a, name, :a`, where the first one belongs to the description.
   - `Minitest/AssertEqual` where one side is a literal, since `assert_equal nil, nil` fails in Minitest 6. `Minitest/AssertPredicate` and `Minitest/RefutePredicate` for common methods of Ruby, such as `empty?`, since newer versions of Minitest ask the object with `respond_to?` first. `Minitest/AssertEmpty`, `Minitest/AssertIncludes` and their opposites for a call with a receiver, but not for `member?`, since a class can have it without `include?`.
   - `Minitest/AssertInstanceOf`, `Minitest/AssertKindOf` and their opposites for variables and constants, since the two sides change places. `Minitest/AssertOperator` and `Minitest/RefuteOperator` for all operators but `=~`, `!~` and `===`, which can set `$1`. `assert a == b` is only reported while `Minitest/AssertEqual` is on, since `assert_operator a, :==, b` would be reported again. `Minitest/AssertPathExists` and `Minitest/RefutePathExists` for `::File`, since `File` can be a class of the project.
+  - `RSpec/SubjectDeclaration` for the name `subject` in `let` and `subject`, but not for names that `RSpec: Language` adds: `let_it_be(:subject)` would become `subject_it_be`. `RSpec/Dialect` for calls with arguments or a block, since a word such as `context` can be a `let`.
+  - `RSpec/DescribedClass` where `described_class` is the same constant: not below a group such as `context Bar`, in a pattern such as `in Foo`, or in a group that calls `stub_const`. `RSpec/ExpectChange` for `change { User.count }`, but not for `change { user.name }`, since `change(user, :name)` asks for `user` once.
+  - `RSpec/PredicateMatcher` for all predicates but those whose matcher is another one in RSpec, such as `within?` and `truthy?`. `RSpec/ReceiveMessages` for stubs that directly follow each other. `RSpec/EmptyExampleGroup`, with `AutoCorrect: always`, for a group without a body.
+  - `Sorbet/EnforceSignatures` writes `sig { returns(T.untyped) }` above an `attr_accessor`, which sorbet-runtime wants without parameters. It adds no signature to a definition with `if` or `unless` after it, to `method_added`, or where sorbet-runtime refuses the parameters, as in `def a(b = 1, c)`.
+  - `Sorbet/ForbidTStruct` calls the `factory:` in the parameter list, since `@a = a.call` fails for a caller that passes the value. It leaves a struct with properties below `private`, or with a `default:` that calls a method, as it is.
+  - `Sorbet/BlockMethodDefinition` in blocks that are the body of a class, such as `Class.new do`, `included do` and `describe do`. Elsewhere `define_method` does not exist.
 - `crates/rasp-ruby/PARITY.md` lists the corrections of these plugins that delete code or break it whatever the values are.
 - `Style/BisectedAttrAccessor` removes the whole line of an `attr_writer`, with a comment or other code on it, and leaves a `sig` above it without a method, so the file no longer loads. rasp reports such a pair and leaves it.
 - `Standard/BlockSingleLineBraces` writes a block with `do` and `end` on one line with braces. A block with its own `rescue` or `ensure` cannot have braces, so the result of standard-custom 1.0.2 does not parse. rasp reports such a block and leaves it.
@@ -1600,7 +1624,7 @@ result.should
 - `Style/RedundantParentheses` judges each pair of parentheses alone and removes all of them together, so `(a && (b && defined? c)) && d` becomes `a && b && defined? c && d`. rasp keeps the inner pair until the outer one is gone. It also applies `Style/RedundantParentheses`, `Style/RedundantBegin`, `Style/TernaryParentheses` and `Layout/SpaceInsideParens` one after the other.
 - `Style/RedundantCondition` turns `b ? a = b : a = c` into `b || a = c`. rasp writes `a = b || c`.
 - `Layout/SingleLineBlockChain` does not move a call into the text of a heredoc that opens on the same line.
-- No correction deletes a comment, unless the finding is about the comment itself. `Style/IfInsideElse`, for example, deletes a comment after the inner `end`. Outside the Layout department, no correction takes the text of a heredoc away from its opening.
+- No correction deletes a comment, unless the finding is about the comment itself. `Style/IfInsideElse`, for example, deletes a comment after the inner `end`. Outside the Layout department, no correction takes the text of a heredoc away from its opening. Corrections that would put code or a comment into the text of a heredoc, as `Style/GuardClause` does with the other branch of `return <<~TEXT`, or that would exchange or indent it, are left out as well.
 - `Style/IfWithSemicolon` turns `unless a; b else if c then d else e end end` into an `if a` that runs `b`. rasp exchanges the branches as well. `Style/UnlessElse` and `Style/NegatedIfElseCondition` can join a branch with the text in front of it. `unless a?` with `else c` and a second line becomes `if a? c`, which calls `a?` with `c`, and `unless a;b;else c end` becomes `if a; c elseb;end`. rasp corrects an `if` on one line with a space in front of the first branch, and one on several lines when the `else` branch starts on its own line.
 - When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp leaves out all corrections of each cop that breaks the syntax by itself. When the rest still breaks it, rasp applies none.
 
@@ -2789,7 +2813,7 @@ that does not parse and exits 2. Tests: `tests/deadcode_python.rs` and
 
 ## Dead code: a fix keeps files that other files name
 
-`knip --fix --allow-remove-files` deletes every file that no import reaches, also when a `Dockerfile`, a `Makefile`, a shell script or a workflow starts it. rasp still reports such a file, but keeps it, says which files it kept, and keeps the exports and dependencies that they use. It never changes a file that `[files] exclude` or `.raspignore` leaves out. Test: `tests/deadcode_held_back.rs`.
+`knip --fix --allow-remove-files` deletes every file that no import reaches, also when a `Dockerfile`, a `Makefile`, a shell script or a workflow starts it. rasp still reports such a file, but keeps it, says which files it kept, and keeps the exports and dependencies that they use. It never changes a file that `[files] exclude` or `.raspignore` leaves out. While it cannot read a file that could name one, it removes nothing; it does not look into files over 10 MiB. Test: `tests/deadcode_held_back.rs`.
 
 ## Python: installed packages are not searched for dead code
 

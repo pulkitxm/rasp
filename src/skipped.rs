@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::engine::Problem;
 use crate::style::{visible, visible_lines};
@@ -83,6 +83,7 @@ static EXCLUDED: Mutex<Excluded> = Mutex::new(BTreeMap::new());
 static RULES: Mutex<BTreeMap<PathBuf, Option<Arc<rasp_grep::ignore::gitignore::Gitignore>>>> =
     Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+static UNSURE: Mutex<BTreeSet<(Lists, PathBuf)>> = Mutex::new(BTreeSet::new());
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Skipped {
@@ -258,6 +259,70 @@ pub(crate) fn start_afresh() {
             .clear();
     }
     *ONLY.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    unsure().clear();
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Lists {
+    Everything,
+    Sql,
+}
+
+impl Lists {
+    fn of(name: &str) -> Option<Self> {
+        match name {
+            ".gitignore" | ".ignore" | ".raspignore" => Some(Self::Everything),
+            ".sqruffignore" | ".sqlfluffignore" => Some(Self::Sql),
+            _ => None,
+        }
+    }
+
+    fn may_hold(self, path: &Path) -> bool {
+        let is_sql = |end: &std::ffi::OsStr| end.eq_ignore_ascii_case("sql");
+        self == Self::Everything || path.extension().is_some_and(is_sql)
+    }
+}
+
+fn unsure() -> MutexGuard<'static, BTreeSet<(Lists, PathBuf)>> {
+    UNSURE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn listed_by(path: &Path) -> Option<(Lists, PathBuf)> {
+    let name = path.file_name()?.to_str()?;
+    if let Some(lists) = Lists::of(name) {
+        let folder = path.parent()?;
+        let folder = if folder.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            folder
+        };
+        let folder = folder
+            .canonicalize()
+            .unwrap_or_else(|_| folder.to_path_buf());
+        return Some((lists, folder));
+    }
+    let is_named =
+        |variable: &&str| std::env::var_os(variable).is_some_and(|named| named == path.as_os_str());
+    let is_everywhere = name == ".gitconfig"
+        || ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"]
+            .iter()
+            .any(is_named)
+        || ["info/exclude", "git/config", "etc/gitconfig"]
+            .iter()
+            .any(|end| path.ends_with(end))
+        || rasp_grep::ignore::gitignore::gitconfig_excludes_path().is_some_and(|list| list == path);
+    is_everywhere.then(|| (Lists::Everything, PathBuf::new()))
+}
+
+pub(crate) fn may_be_listed(path: &Path) -> bool {
+    if !any() || unsure().is_empty() {
+        return false;
+    }
+    let whole = path.canonicalize();
+    let whole = whole.as_deref().unwrap_or(path);
+    unsure()
+        .iter()
+        .any(|(lists, folder)| lists.may_hold(path) && whole.starts_with(folder))
 }
 
 fn why(error: &std::io::Error) -> String {
@@ -269,7 +334,14 @@ fn why(error: &std::io::Error) -> String {
 }
 
 pub(crate) fn unread(path: &Path, error: &std::io::Error) {
+    note_list(path);
     _ = enter(&UNREAD, path, &why(error));
+}
+
+fn note_list(path: &Path) {
+    if let Some(folder) = listed_by(path) {
+        _ = unsure().insert(folder);
+    }
 }
 
 pub(crate) fn unread_config(path: &Path, error: &std::io::Error) {
@@ -277,6 +349,7 @@ pub(crate) fn unread_config(path: &Path, error: &std::io::Error) {
 }
 
 pub(crate) fn needed(path: &Path, reason: &str) {
+    note_list(path);
     _ = enter(&NEEDED, path, &reason);
     _ = enter(&UNREAD, path, &reason);
 }
@@ -481,11 +554,19 @@ fn gathered(
 }
 
 pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
-    format!("cannot read {}: {reason}; {}", shown(path), advice(path))
+    format!(
+        "cannot read {}: {reason}; {}",
+        shown(path),
+        advice(path, reason)
+    )
 }
 
-pub(crate) fn advice(path: &Path) -> &'static str {
-    if path.is_dir() {
+pub(crate) const NAME_NOT_UTF8: &str = "a path that is not valid UTF-8";
+
+pub(crate) fn advice(path: &Path, reason: &str) -> &'static str {
+    if reason.ends_with(NAME_NOT_UTF8) {
+        "rename it, or exclude it"
+    } else if path.is_dir() {
         "make the folder readable, or add it to .gitignore"
     } else {
         "make it readable, or exclude it"
@@ -606,7 +687,7 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
         .map(|(problem, message)| crate::engine::ToolFailure {
             tool: tool.to_owned(),
             problem,
-            message,
+            message: visible_lines(&message).into_owned(),
         })
         .collect()
 }
@@ -629,9 +710,18 @@ pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
 }
 
 pub(crate) fn walked(walk: &rasp_grep::ignore::WalkBuilder) -> Vec<rasp_grep::ignore::DirEntry> {
+    walked_but(walk, |_| false)
+}
+
+pub(crate) fn walked_but(
+    walk: &rasp_grep::ignore::WalkBuilder,
+    may_miss: impl Fn(&Path) -> bool,
+) -> Vec<rasp_grep::ignore::DirEntry> {
     let (found, errors) = walk.found();
-    for error in errors {
-        walk_error(&of_our_walk(error));
+    for error in errors.into_iter().map(of_our_walk) {
+        if !crate::workspaces::failed_at(&error).is_some_and(&may_miss) {
+            walk_error(&error);
+        }
     }
     found
 }
@@ -676,7 +766,11 @@ pub(crate) fn of_our_walk(error: rasp_grep::ignore::Error) -> ignore::Error {
 
 pub(crate) fn warn(path: &Path, text: &str) {
     if enter(&WALK, path, &text) {
-        drop(writeln!(rasp_write::stderr().lock(), "warning: {text}"));
+        drop(writeln!(
+            rasp_write::stderr().lock(),
+            "warning: {}",
+            visible_lines(text)
+        ));
     }
 }
 
@@ -694,7 +788,7 @@ pub(crate) fn walk_error(error: &ignore::Error) {
         ignore::Error::Loop { child, .. } => walk_warning(child, &"it is a symlink loop"),
         other => {
             rasp_crash::wait_if_stopped();
-            crate::crash::say_once(&format!("warning: {other}"));
+            crate::crash::say_once(&format!("warning: {}", visible_lines(&other.to_string())));
         }
     }
 }
@@ -703,8 +797,9 @@ fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
     if enter(&WALK, path, reason) && crate::crash::first_time("not walked", path) {
         drop(writeln!(
             rasp_write::stderr().lock(),
-            "warning: {}: {reason}",
-            visible(&shown(path))
+            "warning: {}: {}",
+            visible(&shown(path)),
+            visible_lines(&reason.to_string())
         ));
     }
 }

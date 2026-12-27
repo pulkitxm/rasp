@@ -370,6 +370,28 @@ const CASES: &[Case] = &[
         ],
     ),
     case(
+        "base.json",
+        DEADCODE,
+        &[
+            PACKAGE,
+            ("a.js", "export {};\n"),
+            ("tsconfig.json", "{\"extends\":\"./base.json\"}\n"),
+            ("base.json", "{}\n"),
+        ],
+    ),
+    case(
+        ".github/actions/a/action.yml",
+        DEADCODE,
+        &[
+            PACKAGE,
+            ("a.js", "export {};\n"),
+            (
+                ".github/actions/a/action.yml",
+                "runs:\n  using: composite\n  steps:\n    - run: npx x\n      shell: sh\n",
+            ),
+        ],
+    ),
+    case(
         ".github/workflows/a.yml",
         DEADCODE,
         &[
@@ -640,7 +662,9 @@ fn a_config_that_does_not_exist_is_an_answer() {
 fn a_file_is_not_rewritten_while_its_config_cannot_be_read() {
     for config in [
         ".clang-format",
+        ".clang-format-ignore",
         ".swift-format",
+        ".swift-format-ignore",
         "analysis_options.yaml",
         "rust-toolchain",
         "rustfmt.toml",
@@ -660,6 +684,197 @@ fn a_file_is_not_rewritten_while_its_config_cannot_be_read() {
             let left = std::fs::read_to_string(project.root().join(name)).unwrap();
             assert_eq!(left, *text, "{config}: {name}: {}", ran.text);
         }
+    }
+}
+
+#[test]
+fn a_file_is_not_changed_while_a_list_that_may_name_it_cannot_be_read() {
+    let files = [
+        ("b.py", "import os\nx   =  1\n"),
+        ("b.js", "debugger;\nvar x   =  1\n"),
+        ("b.yaml", "a:   1\n"),
+        ("b.md", "*  teh\n"),
+        ("b.rb", "x=1\n"),
+        ("b.sh", "echo   $1\n"),
+        ("b.go", "package a\nfunc  a(){}\n"),
+    ];
+    let commands: [&[&str]; 4] = [
+        &["fmt"],
+        &["lint", "--fix"],
+        &["check", "--fix"],
+        &["spell", "--fix"],
+    ];
+    for list in [
+        ".gitignore",
+        ".ignore",
+        ".raspignore",
+        "a/.gitignore",
+        ".git/info/exclude",
+    ] {
+        for args in commands {
+            let project = Project::new(&[PACKAGE]);
+            let folder = project.root().join("a");
+            for inside in [&folder, &project.root().join(".git/info")] {
+                std::fs::create_dir_all(inside).unwrap();
+            }
+            let path = project.root().join(list);
+            std::fs::write(&path, "b.*\n").unwrap();
+            for (name, text) in files {
+                std::fs::write(folder.join(name), text).unwrap();
+            }
+            let other = project.root().join("other");
+            std::fs::create_dir_all(&other).unwrap();
+            std::fs::write(other.join("c.py"), "x   =  1\n").unwrap();
+            if !close(&path) {
+                return;
+            }
+            let ran = project.run(&[], args);
+            open(&path);
+            assert_eq!(ran.code, Some(2), "{list} {args:?}: {}", ran.text);
+            for (name, text) in files {
+                let left = std::fs::read_to_string(folder.join(name)).unwrap();
+                assert_eq!(left, text, "{list} {args:?}: {name}: {}", ran.text);
+            }
+            if list == "a/.gitignore" && args == ["fmt"] {
+                let formatted = std::fs::read_to_string(other.join("c.py")).unwrap();
+                assert_eq!(formatted, "x = 1\n", "{}", ran.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_kept_result_does_not_promise_a_change_while_a_list_cannot_be_read() {
+    let project = Project::new(&[("a.js", "let  a = 1\n"), (".gitignore", "\n")]);
+    let list = project.root().join(".gitignore");
+    let check = || {
+        let mut command = project.command(&[], FMT);
+        Ran::of(&command.env_remove("RASP_NO_CACHE").output().unwrap())
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let opened = [check(), check()];
+    if !close(&list) {
+        return;
+    }
+    let closed = check();
+    open(&list);
+    for ran in opened.iter().chain([&check()]) {
+        assert_eq!(ran.code, Some(1), "{}", ran.text);
+        assert!(ran.text.contains("would reformat a.js"), "{}", ran.text);
+    }
+    assert_eq!(closed.code, Some(2), "{}", closed.text);
+    assert!(
+        !closed.text.contains("would reformat a.js"),
+        "{}",
+        closed.text
+    );
+    assert!(closed.text.contains("not fixed"), "{}", closed.text);
+}
+
+#[test]
+fn a_query_is_not_changed_while_a_list_that_may_name_it_cannot_be_read() {
+    let query = "select a,b from t where a=1 ;\n";
+    for list in [".sqruffignore", ".sqlfluffignore"] {
+        for args in [&["fmt"][..], &["lint", "--fix"], &["check", "--fix"]] {
+            let project = Project::new(&[]);
+            let path = project.root().join(list);
+            std::fs::write(&path, "a.sql\n").unwrap();
+            std::fs::write(project.root().join("a.sql"), query).unwrap();
+            std::fs::write(project.root().join("a.py"), "x   =  1\n").unwrap();
+            if !close(&path) {
+                return;
+            }
+            let ran = project.run(&[], args);
+            open(&path);
+            assert_eq!(ran.code, Some(2), "{list} {args:?}: {}", ran.text);
+            assert!(ran.text.contains(list), "{list} {args:?}: {}", ran.text);
+            let left = std::fs::read_to_string(project.root().join("a.sql")).unwrap();
+            assert_eq!(left, query, "{list} {args:?}: {}", ran.text);
+            if args == ["fmt"] {
+                let formatted = std::fs::read_to_string(project.root().join("a.py")).unwrap();
+                assert_eq!(formatted, "x = 1\n", "{}", ran.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_is_changed_while_the_config_of_git_cannot_be_read() {
+    let project = Project::new(&[("a.py", "x   =  1\n")]);
+    let config = project.home.path().join("own");
+    std::fs::write(&config, "[core]\nexcludesFile = /nowhere\n").unwrap();
+    if !close(&config) {
+        return;
+    }
+    let mut command = project.command(&[], &["fmt"]);
+    let ran = Ran::of(&command.env("GIT_CONFIG_GLOBAL", &config).output().unwrap());
+    open(&config);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    let left = std::fs::read_to_string(project.root().join("a.py")).unwrap();
+    assert_eq!(left, "x   =  1\n", "{}", ran.text);
+}
+
+#[test]
+fn a_workflow_outside_of_the_project_is_not_asked_to_be_readable() {
+    let away = tempfile::tempdir().unwrap();
+    let outside = away.path().canonicalize().unwrap().join("out.yml");
+    std::fs::write(&outside, "on: workflow_call\n").unwrap();
+    if !close(&outside) {
+        return;
+    }
+    let project = Project::new(&[(".github/workflows/x", "")]);
+    let folder = outside.parent().unwrap().file_name().unwrap();
+    let text = format!(
+        "on: push\njobs:\n  a:\n    uses: ./../{}/out.yml\n",
+        folder.to_str().unwrap()
+    );
+    std::fs::write(project.root().join(".github/workflows/a.yml"), text).unwrap();
+    let ran = project.run(&[], LINT);
+    open(&outside);
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+    assert!(!ran.text.contains("make it readable"), "{}", ran.text);
+}
+
+#[test]
+fn a_closed_config_behind_a_nearer_one_changes_nothing() {
+    for (config, text, file, args) in [
+        (
+            ".clang-format",
+            "BasedOnStyle: LLVM\n",
+            ("a.c", "int a;\n"),
+            FMT,
+        ),
+        (
+            ".swift-format",
+            "{ \"version\": 1 }\n",
+            ("a.swift", "let a = 1\n"),
+            FMT,
+        ),
+        (
+            ".shellcheckrc",
+            "disable=SC1000\n",
+            ("a.sh", "#!/bin/sh\necho 1\n"),
+            LINT,
+        ),
+    ] {
+        let project = Project::new(&[]);
+        let folder = project.root().join("in");
+        std::fs::create_dir_all(&folder).unwrap();
+        for path in [project.root().join(config), folder.join(config)] {
+            std::fs::write(path, text).unwrap();
+        }
+        std::fs::write(folder.join(file.0), file.1).unwrap();
+        let outer = project.root().join(config);
+        if !close(&outer) {
+            return;
+        }
+        for cache in ["1", ""] {
+            let mut command = project.command(&[], args);
+            let command = command.arg("in").env("RASP_NO_CACHE", cache);
+            let ran = Ran::of(&command.output().unwrap());
+            assert_eq!(ran.code, Some(0), "{config} {cache:?}: {}", ran.text);
+        }
+        open(&outer);
     }
 }
 

@@ -78,6 +78,11 @@ fn plain_with_slashes(pattern: &str, has_shares: bool) -> String {
     }
 }
 
+fn with_brackets(pattern: &str) -> Option<String> {
+    let may_name_a_file = pattern.contains('[') && !pattern.contains('\\');
+    may_name_a_file.then(|| pattern.replace('[', "[[]"))
+}
+
 #[derive(Debug)]
 struct Patterns {
     include: GlobSet,
@@ -95,12 +100,17 @@ impl Patterns {
                     (&mut exclude, rest)
                 });
             let raw = plain(raw);
-            _ = target.add(
+            drop(
                 Glob::new(&raw)
                     .with_context(|| format!("bad glob `{pattern}` in task inputs or outputs"))?,
             );
-            if !raw.ends_with("**") {
-                _ = target.add(Glob::new(&format!("{raw}/**"))?);
+            let mut spellings = vec![raw];
+            spellings.extend(spellings.first().and_then(|raw| with_brackets(raw)));
+            for raw in spellings {
+                _ = target.add(Glob::new(&raw)?);
+                if !raw.ends_with("**") {
+                    _ = target.add(Glob::new(&format!("{raw}/**"))?);
+                }
             }
         }
         Ok(Self {
@@ -214,10 +224,6 @@ impl From<Walked> for Found {
             apart: Vec::new(),
         }
     }
-}
-
-fn is_empty(folder: &Path) -> bool {
-    rasp_write::list(folder).is_ok_and(|entries| entries.is_empty())
 }
 
 #[expect(
@@ -412,14 +418,23 @@ fn named_inputs(dir: &Path, inputs: &[String], known: &[(String, PathBuf)]) -> R
     let mut wanted = Found::default();
     for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
         let pattern = plain(pattern);
-        let start = fixed_start(&pattern);
+        let has_the_name = pattern.contains('[') && dir.join(&pattern).exists();
+        let start = if has_the_name {
+            pattern.as_str()
+        } else {
+            fixed_start(&pattern)
+        };
         let is_whole = start == pattern;
         if !is_whole && !is_outside(start) {
             continue;
         }
         let path = dir.join(start);
-        let Ok(meta) = path.metadata() else {
-            continue;
+        let meta = match path.metadata() {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                return Err(error).with_context(|| format!("cannot read {}", path.display()));
+            }
+            Err(_) => continue,
         };
         if !meta.is_dir() {
             if meta.is_file() {
@@ -820,7 +835,9 @@ impl Cache {
                 continue;
             }
             if entry.kind == Kind::Folder {
-                if is_empty(&path) {
+                let below = rasp_write::list(&path)
+                    .with_context(|| format!("cannot read output {}", path.display()))?;
+                if below.is_empty() {
                     record.empty_folders.push(relative);
                 }
                 continue;

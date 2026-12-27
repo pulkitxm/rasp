@@ -88,26 +88,58 @@ fn a_tool_without_its_libraries_is_named_once_with_what_it_needs() {
     assert_eq!(said.matches(reason).count(), 1, "{said}");
 }
 
+const OWN_CHECKSTYLE_OPTION: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+  "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="TreeWalker">
+    <module name="JavadocMethod">
+      <property name="violateExecutionOnNonTightHtml" value="true"/>
+    </module>
+  </module>
+</module>
+"#;
+
 #[test]
 fn a_temporary_folder_that_cannot_be_used_stops_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let project = root.join("project");
     fs::create_dir_all(project.join(".git")).unwrap();
-    script(&root.join("program"), "#!/bin/sh\n");
+    fs::write(project.join("checkstyle.xml"), OWN_CHECKSTYLE_OPTION).unwrap();
+    fs::write(project.join("A.java"), "class A {}\n").unwrap();
+    script(
+        &root.join("shfmt"),
+        "#!/bin/sh\ncat > /dev/null\necho 'echo 1'\n",
+    );
+    let used = root.join("used");
+    script(
+        &root.join("java"),
+        &format!(
+            "#!/bin/sh\ncase \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0 ;; esac\nfound=\nfor file in \"$@\"; do\n  case \"$file\" in\n    /*/checkstyle.xml) grep -q TreeWalker \"$file\" || {{ echo \"$file\" > '{}'; found=\"<file name=\\\"$PWD/A.java\\\">\n</file>\n\"; }} ;;\n  esac\ndone\necho '<?xml version=\"1.0\"?>'\necho \"<checkstyle version=\\\"14.5.0\\\">\n$found</checkstyle>\"\n",
+            used.display()
+        ),
+    );
+    fs::write(root.join("checkstyle.jar"), "").unwrap();
     let closed = root.join("closed");
     fs::create_dir_all(&closed).unwrap();
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o500)).unwrap();
-    for temp in [root.join("missing"), root.join("program"), closed] {
-        fs::write(project.join("A.java"), "class A {int a ;}\n").unwrap();
+    for temp in [root.join("missing"), root.join("shfmt"), closed] {
+        fs::write(project.join("a.sh"), "echo   1\n").unwrap();
         let env = [
+            ("RASP_SHFMT", root.join("shfmt")),
+            ("RASP_JAVA", root.join("java")),
+            ("RASP_CHECKSTYLE", root.join("checkstyle.jar")),
             ("RASP_NO_CACHE", PathBuf::from("1")),
             ("TMPDIR", temp.clone()),
         ];
         let (output, said) = rasp(root, &["fmt"], &env);
         assert_eq!(output.status.code(), Some(0), "{temp:?}: {said}");
-        let formatted = fs::read_to_string(project.join("A.java")).unwrap();
-        assert_eq!(formatted, "class A {\n  int a;\n}\n", "{temp:?}: {said}");
+        let formatted = fs::read_to_string(project.join("a.sh")).unwrap();
+        assert_eq!(formatted, "echo 1\n", "{temp:?}: {said}");
+        let (output, said) = rasp(root, &["lint", "A.java"], &env);
+        assert_eq!(output.status.code(), Some(0), "{temp:?}: {said}");
+        fs::remove_file(&used).unwrap();
     }
 }
 

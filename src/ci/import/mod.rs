@@ -301,8 +301,7 @@ fn in_dir(install: &Install) -> String {
 }
 
 fn runs_own_scripts(root: &Path, prefix: &str) -> bool {
-    let package = std::fs::read_to_string(root.join(format!("{prefix}package.json")))
-        .ok()
+    let package = rasp_write::own_text(&root.join(format!("{prefix}package.json")))
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
     let scripts = package.as_ref().and_then(|package| package.get("scripts"));
     scripts.is_some_and(|scripts| {
@@ -939,7 +938,7 @@ impl<W: std::io::Write> Shown<W> {
     }
 }
 
-fn shown_diff(diff: &str) -> String {
+pub(crate) fn shown_diff(diff: &str) -> String {
     let lines: Vec<_> = diff.split("\r\n").map(visible_lines).collect();
     lines.join("\r\n")
 }

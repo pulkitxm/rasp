@@ -733,13 +733,19 @@ impl Printer {
         if self.grouped && body {
             writeln!(out, "::group::{} {}", outcome.id, outcome.status.label())?;
         }
-        writeln!(out, "{mark} {} {}", style.bold(&outcome.id), detail)?;
+        writeln!(
+            out,
+            "{mark} {} {}",
+            style.bold(&visible(&outcome.id)),
+            detail
+        )?;
         if body {
             for line in outcome.log.trim_end().lines() {
                 writeln!(out, "  {line}")?;
             }
             for d in &outcome.diagnostics {
-                writeln!(out, "  {}", crate::output::diagnostic_line(d))?;
+                let line = crate::output::diagnostic_line(d);
+                writeln!(out, "  {}", visible_lines(&line))?;
             }
         }
         if self.grouped && body {
@@ -1005,7 +1011,12 @@ impl Scheduler<'_> {
 
     fn warn(&self, out: &mut dyn std::io::Write, text: &str) -> Result<()> {
         let style = self.printer.style;
-        Ok(writeln!(out, "{} {}", style.yellow("!"), style.dim(text))?)
+        Ok(writeln!(
+            out,
+            "{} {}",
+            style.yellow("!"),
+            style.dim(&visible_lines(text))
+        )?)
     }
 
     fn remember(&mut self, index: usize, key: Option<String>) {
@@ -1106,7 +1117,9 @@ impl Scheduler<'_> {
                         out,
                         "{} {}",
                         self.printer.style.yellow("!"),
-                        self.printer.style.dim(&format!("{}: {error:#}", node.id))
+                        self.printer
+                            .style
+                            .dim(&visible_lines(&format!("{}: {error:#}", node.id)))
                     )?;
                     return Ok(None);
                 }
@@ -1470,7 +1483,7 @@ impl Done {
         format!(
             "{} {}: {} passed ({} cached), {} failed, {} skipped in {}",
             graph.kind.label(),
-            graph.name,
+            visible(&graph.name),
             self.count(Status::Passed) + self.count(Status::Cached),
             self.count(Status::Cached),
             self.failed(),
@@ -1560,7 +1573,7 @@ pub(crate) fn execute(
     writeln!(
         out,
         "{} {}: {}, up to {} at once",
-        style.bold(title),
+        style.bold(&visible(title)),
         style.dim(graph.kind.label()),
         plural(graph.nodes.len(), "task"),
         graph.parallel

@@ -135,6 +135,7 @@ pub struct Hooks<'a> {
     pub findings: Option<&'a mut Option<Vec<Finding>>>,
     pub reach: Option<&'a mut Option<Reach>>,
     pub shown: fn(&str) -> Cow<'_, str>,
+    pub escaped: fn(&str) -> Cow<'_, str>,
 }
 
 pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
@@ -143,6 +144,12 @@ pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
         Command::Check(command) => check_with(command, args.global_options, hooks),
         command => run_command(Args { command, ..args }),
     }
+}
+
+static TOO_DEEP: std::sync::OnceLock<fn(&str) -> bool> = std::sync::OnceLock::new();
+
+pub fn refuse_standard_input(is_too_deep: fn(&str) -> bool) {
+    _ = TOO_DEEP.set(is_too_deep);
 }
 
 pub fn set_up(args: &Args) -> Result<()> {
@@ -236,6 +243,7 @@ pub fn check(args: CheckCommand, global_options: GlobalConfigArgs) -> Result<Exi
         findings: None,
         reach: None,
         shown: |text| Cow::Borrowed(text),
+        escaped: |text| Cow::Borrowed(text),
     };
     check_with(args, global_options, hooks)
 }
@@ -506,12 +514,11 @@ fn check_with(
         summary_writer.write_all((hooks.shown)(&text).as_bytes())?;
         summary_writer.flush()?;
     } else {
-        printer.write_once(
-            &diagnostics,
-            &mut summary_writer,
-            preview,
-            prefer_rule_codes,
-        )?;
+        let mut text = Vec::new();
+        printer.write_once(&diagnostics, &mut text, preview, prefer_rule_codes)?;
+        let text = String::from_utf8_lossy(&text);
+        summary_writer.write_all((hooks.escaped)(&text).as_bytes())?;
+        summary_writer.flush()?;
     }
 
     let is_unreported = fix_only || cli.diff;
@@ -525,10 +532,16 @@ fn check_with(
             {
                 diagnostics::mark_unread();
                 if is_unreported && config_arguments.log_level > LogLevel::Silent {
+                    let range = span.as_ref().and_then(ruff_db::diagnostic::Span::range);
+                    let place = file
+                        .zip(range)
+                        .filter(|_| !name.ends_with(".ipynb"))
+                        .map(|(file, range)| file.to_source_code().line_column(range.start()))
+                        .map(|start| format!(":{}:{}", start.line, start.column));
                     writeln!(
                         rasp_write::stderr().lock(),
-                        "error: Failed to lint {}: {}",
-                        name,
+                        "error: Failed to lint {name}{}: {}",
+                        place.unwrap_or_default(),
                         diagnostic.concise_message()
                     )?;
                 }

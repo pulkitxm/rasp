@@ -70,10 +70,11 @@ pub(crate) fn conclude_after(
             "rasp: {}{} not checked: {}",
             if gate == Gate::Strict { REFUSED } else { "" },
             count_were(unexpected.len()),
-            crate::skipped::by_reason(&unexpected)
+            crate::style::visible(&crate::skipped::by_reason(&unexpected))
         )?;
         for file in unexpected.iter().take(NAMED) {
-            writeln!(err, "  {}: {}", file.path, file.reason)?;
+            let line = format!("  {}: {}", file.path, file.reason);
+            writeln!(err, "{}", crate::style::visible_but_colored(&line))?;
         }
         if unexpected.len() > NAMED {
             writeln!(err, "  and {} more", unexpected.len() - NAMED)?;
@@ -99,8 +100,8 @@ pub(crate) fn name_left_out<'a>(
     for file in left_out.iter().take(NAMED) {
         writeln!(
             err,
-            "warning: {} was not checked: {}",
-            file.path, file.reason
+            "warning: {}",
+            crate::style::visible(&format!("{} was not checked: {}", file.path, file.reason))
         )?;
     }
     if left_out.len() > NAMED {
@@ -133,7 +134,9 @@ fn annotate(skipped: &[Skipped]) -> Result<()> {
     let mut reasons: Vec<_> = reasons.into_iter().collect();
     reasons.sort_by_key(|(_, files)| files.iter().all(|file| file.by_design));
     for (reason, files) in reasons {
-        let first = files.first().map_or("", |file| file.path.as_str());
+        let first = files
+            .first()
+            .map_or_else(Default::default, |file| crate::style::visible(&file.path));
         writeln!(
             err,
             "::warning title=rasp::{}",

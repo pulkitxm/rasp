@@ -627,8 +627,8 @@ fn lint_module(
 
 fn needs_modules(module: &Path) -> bool {
     module.join("go.sum").exists()
-        || std::fs::read_to_string(module.join("go.mod"))
-            .is_ok_and(|text| text.lines().any(|line| line.starts_with("require")))
+        || rasp_write::own_text(&module.join("go.mod"))
+            .is_some_and(|text| text.lines().any(|line| line.starts_with("require")))
 }
 
 fn check_tidy(

@@ -50,6 +50,11 @@ impl Glob {
         if self.0.base == self.0.pattern {
             return path == self.0.base;
         }
+        if self.0.pattern.strip_prefix(&self.0.base) == Some("*") {
+            return path
+                .strip_prefix(&self.0.base)
+                .is_some_and(|rest| !rest.contains('/'));
+        }
         path.starts_with(&self.0.base)
             && self
                 .regex()
@@ -325,6 +330,42 @@ mod tests {
                     .all(|(a, b)| Arc::ptr_eq(&a.0, &b.0)),
                 "{pattern}"
             );
+        }
+    }
+
+    #[test]
+    fn a_star_at_the_end_matches_like_its_expression() {
+        for pattern in [
+            "*",
+            "vite.config.*",
+            "a/*",
+            "a/b*",
+            "a/",
+            "a/**",
+            "a*b",
+            "a\\*",
+        ] {
+            let glob = compile(pattern).unwrap();
+            for path in [
+                "",
+                "a",
+                "a/",
+                "a/b",
+                "a/b/c",
+                "a/bc",
+                "a/.b",
+                "a*",
+                "axb",
+                "vite.config.",
+                "vite.config.ts",
+                "vite.config.ts/a",
+                "vite.config",
+                "b/vite.config.ts",
+                "a\nb",
+            ] {
+                let by_expression = glob.regex().unwrap().is_match(path).unwrap();
+                assert_eq!(glob.is_match(path), by_expression, "{pattern} {path:?}");
+            }
         }
     }
 

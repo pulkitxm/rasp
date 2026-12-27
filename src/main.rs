@@ -248,7 +248,7 @@ fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
             err,
             "{}: {}",
             if gate { "rasp" } else { "warning" },
-            failure.message
+            style::visible_but_colored(&failure.message)
         ));
     }
     let is_answer = code == ExitCode::SUCCESS || code == ExitCode::from(1);

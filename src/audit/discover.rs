@@ -112,6 +112,7 @@ pub(crate) struct Request<'a> {
     pub(crate) web: &'a WebConfig,
     pub(crate) headers: &'a Headers,
     pub(crate) root: &'a Path,
+    pub(crate) static_only: bool,
 }
 
 pub(crate) fn relative(path: &Path, root: &Path) -> String {
@@ -122,13 +123,13 @@ pub(crate) fn is_served(entry: &DirEntry) -> bool {
     entry.depth() == 0 || (entry.file_name() != ".git" && entry.file_name() != ".rasp")
 }
 
-pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn html_files(dir: &Path, may_miss: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
     let mut walk = WalkBuilder::new(dir);
     _ = walk
         .standard_filters(false)
         .hidden(false)
         .filter_entry(is_served);
-    let mut files: Vec<PathBuf> = crate::skipped::walked(&walk)
+    let mut files: Vec<PathBuf> = crate::skipped::walked_but(&walk, may_miss)
         .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
         .map(DirEntry::into_path)
@@ -142,14 +143,14 @@ pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn linked_folders(dir: &Path) -> Vec<PathBuf> {
+fn linked_folders(dir: &Path, may_miss: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
     let mut walk = WalkBuilder::new(dir);
     _ = walk.standard_filters(false).hidden(false);
-    let mut links: Vec<PathBuf> = crate::skipped::walked(&walk)
+    let mut links: Vec<PathBuf> = crate::skipped::walked_but(&walk, &may_miss)
         .into_iter()
         .filter(|entry| entry.depth() > 0 && entry.path_is_symlink())
         .map(DirEntry::into_path)
-        .filter(|path| path.is_dir() && !html_files(&path.join("")).is_empty())
+        .filter(|path| path.is_dir() && !html_files(&path.join(""), &may_miss).is_empty())
         .collect();
     links.sort();
     links
@@ -417,7 +418,15 @@ impl Builder<'_> {
     fn folder(&mut self, dir: &Path) -> Result<()> {
         let web = self.request.web;
         let site = self.found.sites.len();
-        let html = html_files(dir);
+        let skip = excludes(&web.static_audit)?;
+        let static_only = self.request.static_only;
+        let may_miss = |path: &Path| {
+            static_only
+                && path
+                    .strip_prefix(dir)
+                    .is_ok_and(|relative| skip.is_match(relative))
+        };
+        let html = html_files(dir, may_miss);
         let mut given: Vec<String> = self.request.only.to_vec();
         if given.is_empty() {
             given.clone_from(&web.pages);
@@ -483,7 +492,7 @@ impl Builder<'_> {
         if only_given {
             return Ok(());
         }
-        for link in linked_folders(dir) {
+        for link in linked_folders(dir, may_miss) {
             self.leave_out(Reason::Linked, format!("/{}/", relative(&link, dir)));
         }
         let unread = crawl.as_ref().map(|crawl| crawl.notes.clone());
