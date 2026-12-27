@@ -566,7 +566,7 @@ mod tests {
         ready.inputs = key
             .finish(&super::name(linter), super::rejects(linter))
             .map(|namespace| super::Inputs::of(key, linter, namespace, &ready.misses));
-        assert!(ready.inputs.is_some());
+        assert!(ready.inputs.is_some(), "the settings can be read");
         ready
     }
 
