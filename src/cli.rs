@@ -1679,7 +1679,8 @@ fn tell_unlintable(setup: &Setup) -> Result<()> {
         .take(NAMED_AT_ONCE)
         .map(|path| engine::relative(&setup.root, path))
         .collect();
-    let names = visible_lines(&names.join(", ")).into_owned();
+    let names = names.join(", ");
+    let names = crate::style::visible(&names);
     let mut err = rasp_write::stderr().lock();
     match unlintable.len() {
         0 => {}
