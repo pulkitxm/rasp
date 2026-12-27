@@ -593,10 +593,15 @@ pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
 }
 
 pub(crate) fn walked(walk: &rasp_grep::ignore::WalkBuilder) -> Vec<rasp_grep::ignore::DirEntry> {
+    walked_with(walk, |error| walk_error(&error))
+}
+
+pub(crate) fn walked_with(
+    walk: &rasp_grep::ignore::WalkBuilder,
+    failed: impl FnMut(ignore::Error),
+) -> Vec<rasp_grep::ignore::DirEntry> {
     let (found, errors) = walk.found();
-    for error in errors {
-        walk_error(&of_our_walk(error));
-    }
+    errors.into_iter().map(of_our_walk).for_each(failed);
     found
 }
 

@@ -391,6 +391,28 @@ const CASES: &[Case] = &[
         ],
     ),
     case(
+        "base.json",
+        DEADCODE,
+        &[
+            PACKAGE,
+            ("a.js", "export {};\n"),
+            ("tsconfig.json", "{\"extends\":\"./base.json\"}\n"),
+            ("base.json", "{}\n"),
+        ],
+    ),
+    case(
+        ".github/actions/a/action.yml",
+        DEADCODE,
+        &[
+            PACKAGE,
+            ("a.js", "export {};\n"),
+            (
+                ".github/actions/a/action.yml",
+                "runs:\n  using: composite\n  steps:\n    - run: npx x\n      shell: sh\n",
+            ),
+        ],
+    ),
+    case(
         ".github/workflows/a.yml",
         DEADCODE,
         &[

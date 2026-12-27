@@ -375,6 +375,13 @@ fn around_step(
     Ok(parts)
 }
 
+fn compared(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec<String>> {
+    if own_step(node) != Some(Step::Lint) {
+        return Ok(Vec::new());
+    }
+    crate::tools::proto_breaking::states(&loaded.root, &node.dir, &content.files)
+}
+
 fn node_key(
     ring: Keyring<'_>,
     index: usize,
@@ -413,10 +420,7 @@ fn node_key(
     let around = step
         .map(|step| around_step(node, step, ring.loaded, hashes))
         .transpose()?;
-    let is_lint = node.spec.run.is_none() && node.spec.step == Some(Step::Lint);
-    let compared = is_lint
-        .then(|| crate::tools::proto_breaking::states(&ring.loaded.root, &node.dir, &content.files))
-        .transpose()?;
+    let compared = compared(node, ring.loaded, &content)?;
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
@@ -428,7 +432,7 @@ fn node_key(
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
             .chain(around.into_iter().flatten())
-            .chain(compared.into_iter().flatten())
+            .chain(compared)
             .collect(),
     })?))
 }
@@ -921,7 +925,7 @@ impl Scheduler<'_> {
                 !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        let Ok(around) = self.around(node) else {
+        let Ok(around) = self.around(node, &content) else {
             self.remember(index, None);
             return Ok(());
         };
@@ -938,15 +942,22 @@ impl Scheduler<'_> {
         Ok(())
     }
 
-    fn around(&self, node: &Node) -> Result<Vec<PathBuf>> {
+    fn around(&self, node: &Node, content: &Content) -> Result<Vec<PathBuf>> {
         let workspace = node.package.as_ref().and(self.graph.workspace.as_deref());
         let shared = workspace.map_or_default(crate::workspaces::global_files);
         let step = own_step(node).map(|step| step::files_around(node, step, self.loaded));
         let around = step.transpose()?.unwrap_or_default();
+        let compared = if own_step(node) == Some(Step::Lint) {
+            let root = &self.loaded.root;
+            crate::tools::proto_breaking::compared_files(root, &node.dir, &content.files)?
+        } else {
+            Vec::new()
+        };
         Ok(shared
             .into_iter()
             .chain(around)
             .map(|(_, path)| path)
+            .chain(compared)
             .collect())
     }
 

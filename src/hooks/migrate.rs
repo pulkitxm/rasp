@@ -1986,8 +1986,10 @@ fn used_by_hooks(files: &[(PathBuf, Seen)], hooks: &Hooks) -> BTreeSet<PathBuf> 
             if let Ok(target) = std::fs::read_link(file) {
                 texts.push(target.to_string_lossy().into_owned());
             }
-            if let Ok(bytes) = std::fs::read(file) {
-                texts.push(String::from_utf8_lossy(&bytes).into_owned());
+            match rasp_write::read(file) {
+                Ok(bytes) => texts.push(String::from_utf8_lossy(&bytes).into_owned()),
+                Err(error) if rasp_write::is_absent(&error) => {}
+                Err(_) => used.extend(helpers.iter().map(|(file, _)| (*file).clone())),
             }
         }
     }
