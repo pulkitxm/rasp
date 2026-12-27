@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Component, Path, PathBuf};
 use std::process::Output;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -11,6 +11,7 @@ use rasp_ci::shell::{Dialect, Issue, Script};
 use serde::Deserialize;
 
 use super::shell::{Flow, LEFT_OUT, SHELLCHECK, is_guessed};
+use super::shell_sources::{CONFIGS, sets_shellcheck};
 use super::{Crashed, FileFailure, ScriptsUnchecked, cores, run_bounded, tool_command};
 use crate::child::{Limits, Stopped, timed_output};
 
@@ -20,14 +21,16 @@ const LIMITS_PER_FILE: u32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Task<'a> {
+    settings: Option<&'a Path>,
     dialect: Option<&'static str>,
     excluded: &'a [u32],
     text: &'a str,
 }
 
-impl<'a> From<&'a Script> for Task<'a> {
-    fn from(script: &'a Script) -> Self {
+impl<'a> Task<'a> {
+    fn new(script: &'a Script, settings: Option<&'a Path>) -> Self {
         Self {
+            settings,
             dialect: script.dialect.map(dialect),
             excluded: script.excluded,
             text: &script.text,
@@ -42,13 +45,14 @@ struct Job<'a> {
     uses: Vec<usize>,
 }
 
-fn batches<'a, 'j>(mut jobs: &'j [Job<'a>]) -> Vec<&'j [Job<'a>]> {
+fn batches<'a, 'j>(mut jobs: &'j [Job<'a>], most: usize) -> Vec<&'j [Job<'a>]> {
     let mut found = Vec::new();
     while !jobs.is_empty() {
-        let mut bytes = 0;
-        let fitting = jobs.iter().take(SCRIPTS_PER_RUN).take_while(|job| {
+        let (mut bytes, mut names) = (0, 0);
+        let fitting = jobs.iter().take(most).take_while(|job| {
             bytes += job.task.text.len();
-            bytes <= BYTES_PER_RUN
+            names += job.path.as_os_str().len() + 3;
+            bytes <= BYTES_PER_RUN && names <= super::batches::ARGS_BYTES
         });
         let (batch, rest) = jobs.split_at(fitting.count().max(1));
         found.push(batch);
@@ -60,12 +64,12 @@ fn batches<'a, 'j>(mut jobs: &'j [Job<'a>]) -> Vec<&'j [Job<'a>]> {
 #[derive(Clone)]
 enum Unread {
     Stopped(String),
-    WithoutFlow(String, Vec<Issue>),
+    WithoutFlow(String, Vec<Placed>),
     OutOfTime,
     Broken,
 }
 
-type Answer = Result<Vec<Issue>, Unread>;
+type Answer = Result<Vec<Placed>, Unread>;
 
 struct Clock {
     limit: Option<Duration>,
@@ -136,13 +140,34 @@ const HARMLESS: &str = "true\n";
 pub(super) struct Shellcheck<'a> {
     pub(super) root: &'a Path,
     pub(super) follow_sources: bool,
+    pub(super) reads_settings: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct Placed {
+    pub(super) issue: Issue,
+    pub(super) end: (usize, usize),
+}
+
+impl Placed {
+    pub(super) const fn code(&self) -> u32 {
+        self.issue.code
+    }
 }
 
 #[derive(Deserialize)]
+struct Report {
+    comments: Vec<Comment>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Comment {
     file: PathBuf,
     line: usize,
     column: usize,
+    end_line: Option<usize>,
+    end_column: Option<usize>,
     level: String,
     code: u32,
     message: String,
@@ -152,10 +177,11 @@ pub(super) struct Embedded<'a> {
     pub(super) path: &'a str,
     pub(super) scripts: &'a [Script],
     pub(super) lines: Vec<usize>,
+    pub(super) settings: Option<&'a Path>,
 }
 
-pub(super) struct Checked {
-    pub(super) issues: Vec<Vec<Vec<Issue>>>,
+pub(super) struct Checked<T = Issue> {
+    pub(super) issues: Vec<Vec<Vec<T>>>,
     pub(super) failed: Vec<FileFailure>,
     pub(super) unchecked: Option<anyhow::Error>,
 }
@@ -167,6 +193,23 @@ fn stop_of(error: &anyhow::Error) -> Option<String> {
 
 impl Shellcheck<'_> {
     pub(super) fn check_files(&self, files: &[Embedded<'_>]) -> Checked {
+        let Checked {
+            issues,
+            failed,
+            unchecked,
+        } = self.check_pieces(files);
+        let plain = |script: Vec<Placed>| script.into_iter().map(|placed| placed.issue).collect();
+        let issues = issues.into_iter();
+        Checked {
+            issues: issues
+                .map(|file| file.into_iter().map(plain).collect())
+                .collect(),
+            failed,
+            unchecked,
+        }
+    }
+
+    pub(super) fn check_pieces(&self, files: &[Embedded<'_>]) -> Checked<Placed> {
         let count = files.iter().map(|file| file.scripts.len()).sum();
         let mut answers: Vec<Answer> = vec![Ok(Vec::new()); count];
         let clock = Clock::new(files.len());
@@ -250,18 +293,20 @@ impl Shellcheck<'_> {
             return Ok(None);
         }
         let mut uses: BTreeMap<Task<'_>, Vec<(usize, usize)>> = BTreeMap::new();
-        let scripts = files
-            .iter()
-            .enumerate()
-            .flat_map(|(file, embedded)| embedded.scripts.iter().map(move |script| (file, script)));
-        for (index, (file, script)) in scripts.enumerate() {
-            uses.entry(Task::from(script))
-                .or_default()
-                .push((index, file));
+        let scripts = files.iter().enumerate().flat_map(|(file, embedded)| {
+            let task = move |script| (file, Task::new(script, embedded.settings));
+            embedded.scripts.iter().map(task)
+        });
+        for (index, (file, task)) in scripts.enumerate() {
+            uses.entry(task).or_default().push((index, file));
         }
         let dir = tempfile::tempdir().context("cannot create a directory for the scripts")?;
+        copy_settings(files, dir.path())?;
         let write = |name: String, task: Task<'_>| {
-            let path = dir.path().join(name);
+            let path = dir.path().join(match task.settings {
+                Some(file) => named_after(file, &name),
+                None => name.into(),
+            });
             std::fs::write(&path, task.text)
                 .with_context(|| format!("cannot write {}", path.display()))?;
             anyhow::Ok(path)
@@ -282,6 +327,7 @@ impl Shellcheck<'_> {
             left.cmp(&(b.task.dialect, b.task.excluded, &b.files))
         });
         let harmless = Task {
+            settings: None,
             dialect: jobs.first().and_then(|job| job.task.dialect),
             excluded: &[],
             text: HARMLESS,
@@ -297,9 +343,14 @@ impl Shellcheck<'_> {
             },
             works: OnceLock::new(),
         };
+        let most = if self.reads_settings {
+            SCRIPTS_PER_RUN.max(jobs.len().div_ceil(cores()))
+        } else {
+            SCRIPTS_PER_RUN
+        };
         let runs = jobs
             .chunk_by(|a, b| (a.task.dialect, a.task.excluded) == (b.task.dialect, b.task.excluded))
-            .flat_map(batches)
+            .flat_map(|jobs| batches(jobs, most))
             .collect();
         let mut answers = Vec::with_capacity(jobs.len());
         let mut cause = None;
@@ -396,13 +447,13 @@ impl Shellcheck<'_> {
         }
     }
 
-    fn run_without_flow(&self, jobs: &[Job<'_>], clock: &Clock) -> Option<Vec<Issue>> {
+    fn run_without_flow(&self, jobs: &[Job<'_>], clock: &Clock) -> Option<Vec<Placed>> {
         if jobs.iter().any(|job| clock.is_over(job)) {
             return None;
         }
         let left = jobs.iter().filter_map(|job| clock.left(job)).max();
         let mut issues = self.run(jobs, left, Flow::Ignored).0.ok()?.pop()?;
-        issues.retain(|issue| !is_guessed(issue.code));
+        issues.retain(|issue| !is_guessed(issue.code()));
         Some(issues)
     }
 
@@ -427,12 +478,16 @@ impl Shellcheck<'_> {
         jobs: &[Job<'_>],
         left: Option<Duration>,
         flow: Flow,
-    ) -> (Result<Vec<Vec<Issue>>>, Duration) {
+    ) -> (Result<Vec<Vec<Placed>>>, Duration) {
         let Some(first) = jobs.first() else {
             return (Ok(Vec::new()), Duration::ZERO);
         };
         let excluded: Vec<String> = first.task.excluded.iter().map(u32::to_string).collect();
-        let mut args = ["--norc", "-f", "json"].map(str::to_owned).to_vec();
+        let mut args = if self.reads_settings {
+            vec!["--format=json1".to_owned()]
+        } else {
+            ["--norc", "-f", "json"].map(str::to_owned).to_vec()
+        };
         args.push(format!("--exclude={}", excluded.join(",")));
         args.extend(
             first
@@ -463,30 +518,99 @@ impl Shellcheck<'_> {
         (output.and_then(|output| Self::issues(jobs, &output)), time)
     }
 
-    fn issues(jobs: &[Job<'_>], output: &Output) -> Result<Vec<Vec<Issue>>> {
+    fn issues(jobs: &[Job<'_>], output: &Output) -> Result<Vec<Vec<Placed>>> {
         if output.status.code().is_none_or(|code| code > 1) {
             bail!(Crashed(format!(
                 "shellcheck failed: {}",
                 super::reason(output)
             )));
         }
-        let comments: Vec<Comment> = serde_json::from_slice(&output.stdout)
+        let comments = serde_json::from_slice(&output.stdout)
+            .or_else(|_| {
+                let report = serde_json::from_slice(&output.stdout);
+                report.map(|report: Report| report.comments)
+            })
             .map_err(|_| Crashed("shellcheck printed invalid JSON".to_owned()))?;
         let mut issues = vec![Vec::new(); jobs.len()];
+        let own: HashMap<&Path, usize> = jobs
+            .iter()
+            .enumerate()
+            .map(|(index, job)| (&*job.path, index))
+            .collect();
         for comment in comments {
-            let own = jobs.iter().position(|job| job.path == comment.file);
-            if let Some(slot) = own.and_then(|index| issues.get_mut(index)) {
-                slot.push(Issue {
-                    code: comment.code,
-                    severity: severity(&comment.level),
-                    line: comment.line,
-                    column: comment.column,
-                    message: comment.message,
+            let own = own.get(&*comment.file);
+            if let Some(slot) = own.and_then(|index| issues.get_mut(*index)) {
+                slot.push(Placed {
+                    end: (
+                        comment.end_line.unwrap_or(comment.line),
+                        comment.end_column.unwrap_or(comment.column),
+                    ),
+                    issue: Issue {
+                        code: comment.code,
+                        severity: severity(&comment.level),
+                        line: comment.line,
+                        column: comment.column,
+                        message: comment.message,
+                    },
                 });
             }
         }
         Ok(issues)
     }
+}
+
+pub(super) fn settings_above(known: &mut BTreeMap<PathBuf, bool>, file: &Path) -> bool {
+    let mut open = Vec::new();
+    let mut found = false;
+    for folder in file.ancestors().skip(1) {
+        if let Some(known) = known.get(folder) {
+            found = *known;
+            break;
+        }
+        open.push(folder);
+        if CONFIGS
+            .iter()
+            .any(|name| sets_shellcheck(&folder.join(name)))
+        {
+            found = true;
+            break;
+        }
+    }
+    known.extend(open.into_iter().map(|folder| (folder.to_path_buf(), found)));
+    found
+}
+
+fn copied(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|part| matches!(part, Component::Normal(_)))
+        .collect()
+}
+
+fn named_after(file: &Path, name: &str) -> PathBuf {
+    let own = file.file_name().unwrap_or_default().to_string_lossy();
+    copied(file).with_file_name(format!("{name}-{own}"))
+}
+
+fn copy_settings(files: &[Embedded<'_>], dir: &Path) -> Result<()> {
+    let mut folders = BTreeSet::new();
+    for file in files.iter().filter_map(|file| file.settings) {
+        let above = file.ancestors().skip(1);
+        let new = above.take_while(|folder| !folders.contains(folder));
+        let new: Vec<&Path> = new.collect();
+        folders.extend(new);
+    }
+    for folder in folders {
+        let copy = dir.join(copied(folder));
+        std::fs::create_dir_all(&copy)
+            .with_context(|| format!("cannot create {}", copy.display()))?;
+        for config in CONFIGS.map(|name| folder.join(name)) {
+            if let Some(name) = config.file_name().filter(|_| sets_shellcheck(&config)) {
+                _ = std::fs::copy(&config, copy.join(name))
+                    .with_context(|| format!("cannot copy {}", config.display()))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 const fn dialect(dialect: Dialect) -> &'static str {

@@ -121,7 +121,7 @@ const guide: CommandGuide = {
       title: "Output and exit codes",
       blocks: [
         {
-          code: "new   src/cart.ts:4:3 warn debug leftover `debugger;` debug-leftovers\nfixed src/price.py:1:8 error `os` imported but unused ruff/F401\nleft  src/tax.py:9:1 error undefined name `rate` ruff/F821\n✗ 1 new, 1 fixed, 2 remaining (1 error and 1 warning) · checked 2 files in 38ms",
+          code: "new   src/cart.ts:4:3 warn debug leftover `console.log(` debug-leftovers\nfixed src/price.py:1:8 error `os` imported but unused ruff/F401\nleft  src/tax.py:9:12 error Undefined name `rate` ruff/F821\n✗ 1 new, 1 fixed, 2 remaining (1 error and 1 warning) · checked 2 files in 38ms",
         },
         {
           defs: [

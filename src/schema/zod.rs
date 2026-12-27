@@ -421,7 +421,7 @@ fn compile(spec: &FieldSpec) -> Result<Value> {
             insert(&mut object, "allOf", Some(Value::Array(parts)));
         }
         other => bail!(
-            "unknown type `{other}`; use string, email, url, uuid, datetime, date, int, number, port, bool, null, any, enum, literal, array, tuple, object, record, union or intersection"
+            "unknown type `{other}`; use string, email, url, uri, uuid, datetime, date, time, ipv4, ipv6, hostname, int, number, port, bool, null, any, enum, literal, array, tuple, object, record, union or intersection"
         ),
     }
     refuse_unused(spec)?;
@@ -491,6 +491,15 @@ mod tests {
     fn compiled(field: &str) -> anyhow::Result<serde_json::Value> {
         let shape: BTreeMap<String, Field> = toml::from_str(&format!("at = {field}"))?;
         object_schema(&shape, true, false, None)
+    }
+
+    #[test]
+    fn an_unknown_type_is_answered_with_every_known_one() {
+        let error = compiled(r#"{ type = "nope" }"#).unwrap_err().to_string();
+        for name in ["uri", "time", "ipv4", "ipv6", "hostname", "port"] {
+            assert!(error.contains(&format!(" {name},")), "{name}: {error}");
+            drop(compiled(&format!("{{ type = \"{name}\" }}")).unwrap());
+        }
     }
 
     #[test]

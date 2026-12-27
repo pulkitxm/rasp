@@ -149,3 +149,20 @@ fn a_refused_notebook_on_stdin_comes_back_as_it_was() {
         assert!(out.starts_with(notebook), "{arguments:?} {out}");
     }
 }
+
+#[test]
+fn a_catalog_that_raspignore_hides_is_not_read() {
+    let dir = project(&[
+        ("locales/en.json", ENGLISH),
+        ("locales/fr.json", ENGLISH),
+        ("legacy/en.json", ENGLISH),
+        ("legacy/fr.json", FRENCH),
+    ]);
+    let arguments = ["i18n", "check", "--no-usage"];
+    let output = rasp(dir.path(), &arguments, "");
+    assert!(said(&output).contains("legacy/fr.json"), "{output:?}");
+    std::fs::write(dir.path().join(".raspignore"), "legacy/\n").unwrap();
+    let output = rasp(dir.path(), &arguments, "");
+    assert!(!said(&output).contains("legacy"), "{output:?}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}

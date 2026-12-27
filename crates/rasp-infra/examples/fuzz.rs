@@ -22,8 +22,18 @@ const MAX_FILES: usize = 6000;
 const LARGE: usize = 2_500_000;
 const LARGE_COPY: usize = 2000;
 const CHILD: &str = "RASP_FUZZ_CHILD";
-const KINDS: [&str; 6] = ["terraform", "tflint", "protobuf", "buf", "large", "cel"];
-const USAGE: &str = "usage: fuzz WORK SEED SECONDS [KIND ...]\nThe kinds are terraform, tflint, protobuf, buf, large and cel. WORK is the folder of scripts/infra-parity.py. A case that ends badly stays in WORK/fuzz.";
+const KINDS: [&str; 7] = [
+    "terraform",
+    "tflint",
+    "protobuf",
+    "buf",
+    "large",
+    "cel",
+    "breaking",
+];
+const SIDES: &str = "\n-- old --\n";
+const COMPARED: &str = "version: v2\ndeps:\n  - buf.build/other/names\nbreaking:\n  use: [FILE, PACKAGE, WIRE_JSON, WIRE]\n";
+const USAGE: &str = "usage: fuzz WORK SEED SECONDS [KIND ...]\nThe kinds are terraform, tflint, protobuf, buf, large, cel and breaking. WORK is the folder of scripts/infra-parity.py. A case that ends badly stays in WORK/fuzz.";
 const PIECES: [&str; 48] = [
     "{",
     "}",
@@ -177,6 +187,25 @@ fn change(random: &mut Random, text: &mut String, other: &str) {
     }
 }
 
+fn swap_words(random: &mut Random, text: &mut String) {
+    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.');
+    let word = |random: &mut Random| {
+        let bytes = text.as_bytes();
+        let start = random.below(bytes.len());
+        let start = start + bytes.iter().skip(start).position(|byte| is_word(*byte))?;
+        let size = bytes.iter().skip(start).position(|byte| !is_word(*byte))?;
+        Some(start..start + size)
+    };
+    if let Some((from, to)) = word(random).zip(word(random)) {
+        let new = match random.below(4) {
+            0 => String::new(),
+            1 => random.below(20_000).to_string(),
+            _ => text.get(from).unwrap_or_default().to_owned(),
+        };
+        text.replace_range(to, &new);
+    }
+}
+
 fn settled(
     name: &str,
     format: impl Fn(&str) -> Option<String>,
@@ -231,6 +260,12 @@ fn run(kind: &str, files: BTreeMap<String, String>, folder: &Path) -> Result<Out
                 .map_err(|error| error.to_string())
         }
         "protobuf" => settled("Protobuf", |text| proto::format(text).ok(), text),
+        "breaking" => {
+            let (new, old) = text.split_once(SIDES).unwrap_or((text, text));
+            let side = |text| Memory::from_iter([("buf.yaml", COMPARED), ("a.proto", text)]);
+            let compared = buf::breaking(&side(new), ".", &side(old), ".");
+            Ok(Outcome::new(compared.is_ok()))
+        }
         _ => {
             let report = buf::lint(&files.into_iter().collect::<Memory>(), ".")?;
             let wrong: &[&str] = if kind == "cel" {
@@ -414,6 +449,16 @@ impl Fuzz {
         } else {
             random.pick(&files).unwrap_or_default().to_owned()
         };
+        if kind == "breaking" {
+            let mut old = text.clone();
+            for _ in 0..=random.below(3) {
+                swap_words(random, &mut old);
+                if random.below(4) == 0 {
+                    change(random, &mut text, other);
+                }
+            }
+            return text + SIDES + &old;
+        }
         let changes = if is_cel && random.below(4) == 0 {
             0
         } else {

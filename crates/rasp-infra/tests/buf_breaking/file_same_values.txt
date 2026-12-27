@@ -1,0 +1,115 @@
+-- new/1.proto --
+syntax = "proto3";
+
+package a;
+
+option java_package = "bar";
+option java_outer_classname = "bar";
+option java_multiple_files = false;
+option go_package = "bar";
+option objc_class_prefix = "bar";
+option csharp_namespace = "bar";
+option swift_prefix = "bar";
+option php_class_prefix = "bar";
+option php_namespace = "bar";
+option php_metadata_namespace = "bar";
+option ruby_package = "bar";
+
+option java_string_check_utf8 = false;
+option optimize_for = SPEED;
+option cc_generic_services = false;
+option java_generic_services = false;
+option py_generic_services = false;
+//option php_generic_services = false;
+option cc_enable_arenas = false;
+-- old/1.proto --
+syntax = "proto3";
+
+package a;
+
+option java_package = "foo";
+option java_outer_classname = "foo";
+option java_multiple_files = true;
+option go_package = "foo";
+option objc_class_prefix = "foo";
+option csharp_namespace = "foo";
+option swift_prefix = "foo";
+option php_class_prefix = "foo";
+option php_namespace = "foo";
+option php_metadata_namespace = "foo";
+option ruby_package = "foo";
+
+option java_string_check_utf8 = true;
+option optimize_for = CODE_SIZE;
+option cc_generic_services = true;
+option java_generic_services = true;
+option py_generic_services = true;
+//option php_generic_services = true;
+option cc_enable_arenas = true;
+-- new/2.proto --
+syntax = "proto3";
+
+package b;
+
+option java_package = "bar";
+option java_outer_classname = "bar";
+option java_multiple_files = true;
+option go_package = "bar";
+option objc_class_prefix = "bar";
+option csharp_namespace = "bar";
+option swift_prefix = "bar";
+option php_class_prefix = "bar";
+option php_namespace = "bar";
+option php_metadata_namespace = "bar";
+option ruby_package = "bar";
+
+option java_string_check_utf8 = true;
+option optimize_for = CODE_SIZE;
+option cc_generic_services = true;
+option java_generic_services = true;
+option py_generic_services = true;
+//option php_generic_services = true;
+option cc_enable_arenas = false; // the default option is true as of 3.12, so this should be changed now
+-- old/2.proto --
+syntax = "proto3";
+
+package a;
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - FILE
+-- want --
+1.proto:5:1-5:29: FILE_SAME_JAVA_PACKAGE: File option "java_package" changed from "foo" to "bar".
+1.proto:6:1-6:37: FILE_SAME_JAVA_OUTER_CLASSNAME: File option "java_outer_classname" changed from "foo" to "bar".
+1.proto:7:1-7:36: FILE_SAME_JAVA_MULTIPLE_FILES: File option "java_multiple_files" changed from "true" to "false".
+1.proto:8:1-8:27: FILE_SAME_GO_PACKAGE: File option "go_package" changed from "foo" to "bar".
+1.proto:9:1-9:34: FILE_SAME_OBJC_CLASS_PREFIX: File option "objc_class_prefix" changed from "foo" to "bar".
+1.proto:10:1-10:33: FILE_SAME_CSHARP_NAMESPACE: File option "csharp_namespace" changed from "foo" to "bar".
+1.proto:11:1-11:29: FILE_SAME_SWIFT_PREFIX: File option "swift_prefix" changed from "foo" to "bar".
+1.proto:12:1-12:33: FILE_SAME_PHP_CLASS_PREFIX: File option "php_class_prefix" changed from "foo" to "bar".
+1.proto:13:1-13:30: FILE_SAME_PHP_NAMESPACE: File option "php_namespace" changed from "foo" to "bar".
+1.proto:14:1-14:39: FILE_SAME_PHP_METADATA_NAMESPACE: File option "php_metadata_namespace" changed from "foo" to "bar".
+1.proto:15:1-15:29: FILE_SAME_RUBY_PACKAGE: File option "ruby_package" changed from "foo" to "bar".
+1.proto:18:1-18:29: FILE_SAME_OPTIMIZE_FOR: File option "optimize_for" changed from "CODE_SIZE" to "SPEED".
+1.proto:19:1-19:36: FILE_SAME_CC_GENERIC_SERVICES: File option "cc_generic_services" changed from "true" to "false".
+1.proto:20:1-20:38: FILE_SAME_JAVA_GENERIC_SERVICES: File option "java_generic_services" changed from "true" to "false".
+1.proto:21:1-21:36: FILE_SAME_PY_GENERIC_SERVICES: File option "py_generic_services" changed from "true" to "false".
+1.proto:23:1-23:33: FILE_SAME_CC_ENABLE_ARENAS: File option "cc_enable_arenas" changed from "true" to "false".
+2.proto:3:1-3:11: FILE_SAME_PACKAGE: File package changed from "a" to "b".
+2.proto:5:1-5:29: FILE_SAME_JAVA_PACKAGE: File option "java_package" changed from "" to "bar".
+2.proto:6:1-6:37: FILE_SAME_JAVA_OUTER_CLASSNAME: File option "java_outer_classname" changed from "" to "bar".
+2.proto:7:1-7:35: FILE_SAME_JAVA_MULTIPLE_FILES: File option "java_multiple_files" changed from "false" to "true".
+2.proto:8:1-8:27: FILE_SAME_GO_PACKAGE: File option "go_package" changed from "" to "bar".
+2.proto:9:1-9:34: FILE_SAME_OBJC_CLASS_PREFIX: File option "objc_class_prefix" changed from "" to "bar".
+2.proto:10:1-10:33: FILE_SAME_CSHARP_NAMESPACE: File option "csharp_namespace" changed from "" to "bar".
+2.proto:11:1-11:29: FILE_SAME_SWIFT_PREFIX: File option "swift_prefix" changed from "" to "bar".
+2.proto:12:1-12:33: FILE_SAME_PHP_CLASS_PREFIX: File option "php_class_prefix" changed from "" to "bar".
+2.proto:13:1-13:30: FILE_SAME_PHP_NAMESPACE: File option "php_namespace" changed from "" to "bar".
+2.proto:14:1-14:39: FILE_SAME_PHP_METADATA_NAMESPACE: File option "php_metadata_namespace" changed from "" to "bar".
+2.proto:15:1-15:29: FILE_SAME_RUBY_PACKAGE: File option "ruby_package" changed from "" to "bar".
+2.proto:18:1-18:33: FILE_SAME_OPTIMIZE_FOR: File option "optimize_for" changed from "SPEED" to "CODE_SIZE".
+2.proto:19:1-19:35: FILE_SAME_CC_GENERIC_SERVICES: File option "cc_generic_services" changed from "false" to "true".
+2.proto:20:1-20:37: FILE_SAME_JAVA_GENERIC_SERVICES: File option "java_generic_services" changed from "false" to "true".
+2.proto:21:1-21:35: FILE_SAME_PY_GENERIC_SERVICES: File option "py_generic_services" changed from "false" to "true".
+2.proto:23:1-23:33: FILE_SAME_CC_ENABLE_ARENAS: File option "cc_enable_arenas" changed from "true" to "false".

@@ -77,6 +77,24 @@ fn chosen(files: &[(&str, &str)], dialect: &str, why: &str) {
 const PRISMA: &str = "generator client {\n  provider = \"prisma-client-js\"\n}\n\ndatasource db {\n  // provider = \"mysql\"\n  provider = \"postgresql\"\n  url      = env(\"DATABASE_URL\")\n}\n";
 
 #[test]
+fn a_file_that_no_dialect_reads_comes_with_the_way_to_leave_it_out() {
+    let advice = "to leave a SQL file out on purpose, list it in .sqlfluffignore";
+    let project = project(&[("a.sql", UNREAD)]);
+    let lint = || {
+        let output = command(project.path(), &["lint"]).output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), said)
+    };
+    let (code, said) = lint();
+    assert_eq!(code, Some(2), "{said}");
+    assert_eq!(said.matches(advice).count(), 1, "{said}");
+    write(project.path(), ".sqlfluffignore", "a.sql\n");
+    let (code, said) = lint();
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains(advice), "{said}");
+}
+
+#[test]
 fn prisma_migrations_follow_the_provider_of_the_schema() {
     let migration = "prisma/migrations/20230101_init/migration.sql";
     let why = "prisma/schema.prisma";
@@ -2841,6 +2859,24 @@ fn a_sign_alone_leaves_out_no_finding_of_sql_that_ansi_reads() {
     let found = stdout(&rasp(dir.path(), &["lint", "."]));
     assert_eq!(found.matches("sqruff/AM02").count(), 2, "{found}");
     assert_eq!(found.matches("sqruff/CP05").count(), 2, "{found}");
+}
+
+#[test]
+fn a_fix_without_a_dialect_writes_only_what_every_dialect_reads() {
+    let text = "SELECT x.a FROM t x\nUNION\nSELECT y.b c FROM u y;\n\nDELETE FROM t x WHERE x.a = 1;\n\nMERGE INTO t x USING u y ON (x.a = y.b)\nWHEN MATCHED THEN UPDATE SET x.b = y.a;\n";
+    let rules = "[sqruff]\nrules = AL01,AL02,AM02\n";
+    let dir = project(&[("a.sql", text), (".sqruff", rules)]);
+    let output = rasp(dir.path(), &["lint", "--fix", "."]);
+    let after = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    assert_eq!(after, text.replace("y.b c", "y.b AS c"), "{output:?}");
+    for rule in ["AL01", "AM02"] {
+        assert!(stdout(&output).contains(rule), "{rule}: {output:?}");
+    }
+    let known = "[sql]\ndialect = \"mysql\"\n";
+    let dir = project(&[("a.sql", text), (".sqruff", rules), ("rasp.toml", known)]);
+    drop(rasp(dir.path(), &["lint", "--fix", "."]));
+    let after = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    assert!(after.contains("FROM t AS x\nUNION DISTINCT\n"), "{after}");
 }
 
 #[test]

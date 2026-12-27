@@ -327,7 +327,7 @@ const guide: CommandGuide = {
                 "`no-crlf`",
                 "`echo a` with a CRLF in `a.bat`",
                 "Changed to `LF`, which Windows cannot always run.",
-                "Reported with `(not fixed: rasp does not know this format)`.",
+                "Not reported, as in `.cmd` files.",
               ],
               [
                 "`invisible-unicode`",
@@ -473,7 +473,7 @@ const guide: CommandGuide = {
                 "[final-newline](/docs/rules/final-newline/)",
               ],
               [
-                "pre-commit-hooks `mixed-line-ending`",
+                "pre-commit-hooks `mixed-line-ending` with `--fix=lf`",
                 "[no-crlf](/docs/rules/no-crlf/)",
               ],
               [
@@ -513,7 +513,7 @@ const guide: CommandGuide = {
             ],
             [
               "A nested `rasp.toml` is not applied",
-              "Config is found per file, but a `rasp.toml` inside a directory that `files.exclude` of the config above it covers is never read, and `--config` uses the file you name for every file. Settings for the run itself, such as `[hooks]` and `[tasks]`, [come from the config nearest the directory you run rasp in](/docs/maintaining-config/#per-run).",
+              "Config is found per file, but a `rasp.toml` inside a directory that `files.exclude` of the config above it covers is read only when you run rasp inside that directory, and `--config` uses the file you name for every file. Settings for the run itself, such as `[hooks]` and `[tasks]`, [come from the config nearest the directory you run rasp in](/docs/maintaining-config/#per-run).",
             ],
             [
               "A `rasp-ignore my-rule` comment does not silence my custom rule",

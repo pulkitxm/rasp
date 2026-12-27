@@ -426,6 +426,38 @@ fn own_settings_and_release_scripts_are_left_alone() {
 }
 
 #[test]
+fn the_task_of_a_deleted_job_goes_when_every_other_job_has_its_own() {
+    let dir = project(".");
+    let root = dir.path();
+    let job = |name: &str| {
+        format!("  {name}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo {name}\n")
+    };
+    let head = "on: push\njobs:\n";
+    write(
+        root,
+        CI,
+        &format!("{head}{}{}", job("first"), job("second")),
+    );
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    let (before, after) = config.split_once("[tasks.first]").unwrap();
+    let after: String = after
+        .split_inclusive('\n')
+        .enumerate()
+        .filter(|(at, line)| *at > 4 || !line.starts_with("source"))
+        .map(|(_, line)| line)
+        .collect();
+    write(root, "rasp.toml", &format!("{before}[tasks.first]{after}"));
+    write(root, CI, &format!("{head}{}", job("first")));
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("[tasks.first]"), "{config}");
+    assert!(!config.contains("second"), "{config}");
+    let again = ok(root, &["ci", "import"]);
+    assert!(again.contains("its own task for each job"), "{again}");
+}
+
+#[test]
 fn a_file_with_windows_line_endings_keeps_long_scripts() {
     let dir = project(".");
     let root = dir.path();

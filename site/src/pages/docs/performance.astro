@@ -23,13 +23,16 @@ const times = (value: number | null | undefined) =>
   value == null ? "n/a" : `${value.toFixed(2)}x`;
 
 const stats = `$ rasp cache stats
-cache     /home/you/.cache/rasp/results/a11c237b94b741d1
-check     225 files, 36.3 KiB
-fmt       11 files, 2.0 KiB
-spell     207 files, 46.9 KiB
-total     443 files, 85.3 KiB
-limit     1.0 GiB, all projects use 85.3 KiB; set RASP_CACHE_MAX_SIZE to change it
-Measured the cache in 3ms`;
+cache       /home/you/.cache/rasp/results/a11c237b94b741d1
+check       225 files, 32.1 KiB
+fmt         43 files, 7.6 KiB
+fmt-rustfmt 105 files, 13.4 KiB
+fmt-shfmt   2 files, 2.1 KiB
+spell       212 files, 44.9 KiB
+total       587 files, 100.1 KiB
+limit       1.0 GiB, all projects use 100.1 KiB; set RASP_CACHE_MAX_SIZE to change it
+ruff        34.3 KiB, removed by rasp cache clean
+Measured the cache in 5ms`;
 ---
 
 <Docs
@@ -198,11 +201,11 @@ rasp check src/payments`}</code></pre>
     <li>
       <code>rasp fmt</code>: whether each file is already formatted, or how many
       lines would change, for the languages rasp formats in process, and for
-      files formatted by a downloaded or toolchain tool such as shfmt, and for
-      Rust, their formatted text too, keyed by the tool's version, its config
-      files and the environment variables it reads. Python, SQL, Go, Terraform
-      and Protocol Buffers files, Ruby files that the built-in cops format and
-      runs with <code>--range</code> are not cached yet.
+      files formatted by a downloaded or toolchain tool such as ktlint, and for
+      Rust and shell, their formatted text too, keyed by the tool's version, its
+      config files and the environment variables it reads. Python, SQL, Go,
+      Terraform and Protocol Buffers files, Ruby files that the built-in cops
+      format and runs with <code>--range</code> are not cached yet.
     </li>
     <li>
       <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
@@ -277,7 +280,8 @@ rasp check src/payments`}</code></pre>
     that changed since go to a small <code>recent.bin</code> next to it, which
     is folded in once it holds at least a sixteenth of the project. Nothing is
     written into your project. This is the ripgrep repository after one run of
-    each command:
+    <code>rasp check</code>, <code>rasp fmt --check</code> and{" "}
+    <code>rasp spell</code>:
   </p>
   <pre><code>{stats}</code></pre>
   <p>
@@ -390,14 +394,14 @@ rasp check src/payments`}</code></pre>
     more than finding its stored result. <code>rasp check</code> is already
     fast, so the cache mostly saves reading files. The <code>rasp fmt</code> and{" "}
     <code>rasp lint</code> numbers were measured before rasp cached the results
-    of external formatters such as shfmt and clang-format and of linters such as
-    shellcheck and ktlint, as{" "}
+    of external formatters such as ktlint and google-java-format and of linters
+    such as shellcheck and ktlint, as{" "}
     <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
-    explains; a repeat run now skips those too. oxlint, ruff and clippy still
-    run every time, but in Rust projects rasp keeps clippy's build directory
-    next to its result cache, so a repeat run skips most of the compile. Timings
-    under about 100 ms vary more from run to run than they differ between
-    columns.
+    explains; a repeat run now skips those too. oxlint and clippy still run
+    every time, and so does ruff, except on macOS and Linux when nothing
+    changed, but in Rust projects rasp keeps clippy's build directory next to
+    its result cache, so a repeat run skips most of the compile. Timings under
+    about 100 ms vary more from run to run than they differ between columns.
   </p>
   <p>
     A hook or an editor checking the file you just changed looks up only that

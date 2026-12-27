@@ -5,7 +5,7 @@ use serde_json::Value;
 
 const TOOL_ENV: [&str; 5] = [
     "RASP_SHELLCHECK",
-    "RASP_SHFMT",
+    "RASP_GOOGLE_JAVA_FORMAT",
     "RASP_OFFLINE",
     "GITHUB_ACTIONS",
     "GITHUB_STEP_SUMMARY",
@@ -220,18 +220,18 @@ fn lint_ends_with_the_incomplete_line_after_other_engines() {
 
 #[test]
 fn fmt_names_the_formatter_that_could_not_be_installed() {
-    let dir = scripts();
-    let (stdout, _) = offline(dir.path(), &["fmt", "--check", "deploy.sh"]);
+    let dir = project(&[("Deploy.java", "class  Deploy {}\n")]);
+    let (stdout, _) = offline(dir.path(), &["fmt", "--check", "Deploy.java"]);
     assert!(
         stdout.contains(
-            "✗ 0 files need formatting, 1 file could not be formatted because shfmt could not be installed"
+            "✗ 0 files need formatting, 1 file could not be formatted because google-java-format could not be installed"
         ),
         "{stdout}"
     );
-    let (stdout, _) = offline(dir.path(), &["fmt", "deploy.sh"]);
+    let (stdout, _) = offline(dir.path(), &["fmt", "Deploy.java"]);
     assert!(
         stdout.contains(
-            "✗ formatted 0 files, 1 file could not be formatted because shfmt could not be installed"
+            "✗ formatted 0 files, 1 file could not be formatted because google-java-format could not be installed"
         ),
         "{stdout}"
     );
