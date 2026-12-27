@@ -432,10 +432,15 @@ fn files_below<'a>(
             return Ok((Vec::new(), unpoisoned(walk.resolver.into_inner())));
         }
     }
-    if let Some(listing) = listing.filter(|_| rules.respect_gitignore)
-        && let [top] = &*paths
-        && listing.top().map(Path::as_os_str) == Some(top.as_os_str())
-        && !log::log_enabled!(log::Level::Debug)
+    let listing = listing
+        .filter(|_| rules.respect_gitignore && !log::log_enabled!(log::Level::Debug))
+        .zip(paths.first().filter(|_| paths.len() == 1))
+        .filter(|(listing, top)| {
+            listing.top_at_any_age().map(Path::as_os_str) == Some(top.as_os_str())
+        });
+    let is_fresh = listing.is_some_and(|(listing, _)| listing.top().is_some());
+    let is_refused = !is_fresh && rasp_write::can_start(threads).is_err();
+    if let Some((listing, top)) = listing.filter(|_| is_fresh || is_refused)
         && let Some(files) = walk.files_of(listing, top)?
     {
         let resolver = unpoisoned(walk.resolver.into_inner());
@@ -454,7 +459,8 @@ fn files_below<'a>(
     builder
         .standard_filters(rules.respect_gitignore)
         .hidden(false);
-    let mut threads = rasp_write::can_start(threads).map_or(1, |()| threads);
+    let is_refused = is_refused || is_fresh && rasp_write::can_start(threads).is_err();
+    let mut threads = if is_refused { 1 } else { threads };
     drop(rasp_write::once_a_file_is_free(|| {
         *unpoisoned(walk.found.lock()) = (Vec::new(), Ok(()));
         let walker = builder.threads(threads).build_parallel();

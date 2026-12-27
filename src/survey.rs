@@ -101,6 +101,10 @@ impl python::Listing for Survey {
         self.tree.as_ref().filter(fresh).map(|tree| &*tree.top)
     }
 
+    fn top_at_any_age(&self) -> Option<&Path> {
+        self.tree.as_ref().map(|tree| &*tree.top)
+    }
+
     fn folders(&self) -> Vec<&Path> {
         let folders = self.tree.iter().flat_map(|tree| &tree.folders);
         folders.map(PathBuf::as_path).collect()
@@ -668,8 +672,10 @@ mod tests {
         assert_eq!(survey.top(), Some(root));
         std::thread::sleep(2 * FRESH);
         assert_eq!(survey.top(), None);
+        assert_eq!(survey.top_at_any_age(), Some(root));
         let file = Survey::take(&[root.join("a/b.py")], false, Follow::Nothing);
         assert_eq!(file.top(), None);
+        assert_eq!(file.top_at_any_age(), None);
     }
 
     #[cfg(all(feature = "python", feature = "js"))]
