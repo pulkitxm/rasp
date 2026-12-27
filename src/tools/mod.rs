@@ -2732,8 +2732,8 @@ pub(crate) fn every_file(folders: &[PathBuf]) -> Vec<PathBuf> {
         }
     }
     errors.sort_by_cached_key(ToString::to_string);
-    for error in &errors {
-        crate::skipped::walk_error(error);
+    for error in errors {
+        crate::skipped::walk_error(&crate::skipped::of_our_walk(error));
     }
     files.sort_unstable();
     files
