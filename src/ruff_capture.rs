@@ -177,6 +177,7 @@ pub(crate) struct Run {
     session: Session,
     pub(crate) output_format: Option<String>,
     terse: bool,
+    is_patch: bool,
     started: std::time::Instant,
 }
 
@@ -200,6 +201,7 @@ impl Run {
         };
         Ok(Self {
             output_format: crate::cli::output_format(&args).map(str::to_owned),
+            is_patch: args.iter().any(|arg| arg == "--diff"),
             session: Session::start(invocation)?,
             terse,
             started,
@@ -217,6 +219,11 @@ impl Run {
         let mut stdout = Vec::new();
         let formatted = found.format(&mut stdout)?;
         let stdout = crate::slash::tool_text(&String::from_utf8_lossy(&stdout)).into_owned();
+        let stdout = if self.is_patch {
+            stdout
+        } else {
+            crate::style::visible_but_colored(&stdout)
+        };
         let captured = (formatted.attempted > 0).then(|| Captured {
             code: formatted.code,
             tally: stdout.lines().rev().find_map(summary),

@@ -518,7 +518,10 @@ pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
         None => None,
     };
     if let Some(missing) = paths.iter().find(|p| std::fs::metadata(p).is_err()) {
-        return Ok(fail(&format!("Error: '{missing}' not found.")));
+        return Ok(fail(&format!(
+            "Error: '{}' not found.",
+            crate::style::visible(missing)
+        )));
     }
     let columns = args
         .columns
