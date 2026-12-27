@@ -476,6 +476,7 @@ fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Anal
         only_dependencies: args.dependencies,
         only_exports: args.exports,
         only_files: args.files,
+        fix: args.fix,
         remove_files: args.fix && args.allow_remove_files,
     };
     let analysis = js::analyze(&root, &options)?;
@@ -624,6 +625,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     has_workspace |= analysis.has_workspace;
                     names.extend(analysis.names);
                     for note in &analysis.notes {
+                        let note = crate::audit::static_audit::printable(note.clone());
                         writeln!(err, "warning: {note}")?;
                     }
                     let mut issues = analysis.issues;

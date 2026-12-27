@@ -274,6 +274,8 @@ jobs:
       - uses: ./.github/actions/managed-tools
         with:
           binary: target/llvm-cov-target/debug/rasp
+      - name: Write each file for the counts once, so that a killed run leaves none half written
+        run: scripts/coverage-files.sh
       - name: Run the tests of this part
         timeout-minutes: 65
         env:
@@ -543,6 +545,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: scripts/pull-image.sh "$IMAGE"
+        env:
+          IMAGE: ${{ matrix.image }}
       - name: Test in a container as a regular user
         env:
           IMAGE: ${{ matrix.image }}

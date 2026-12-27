@@ -1,4 +1,5 @@
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::department;
 use crate::directive::Registry as _;
 use crate::source::RubyStr;
 
@@ -38,7 +39,11 @@ impl<'a> Cop<'a> for DepartmentName {
             let mut begin = comment.range.begin_pos() + part(1).char_len();
             for name in NAME.find_iter(part(4)) {
                 let trimmed = name.as_str().strip_ws();
-                if !VALID_TOKEN.is_match(trimmed) && !cx.all.registry().is_department(trimmed) {
+                let is_foreign = |gem| department(gem) == Some(trimmed);
+                if !VALID_TOKEN.is_match(trimmed)
+                    && !cx.all.registry().is_department(trimmed)
+                    && !cx.all.foreign_extensions().any(is_foreign)
+                {
                     check_name(cx, begin, trimmed);
                 }
                 if UNEXPECTED_CHARACTER.is_match(name.as_str()) {

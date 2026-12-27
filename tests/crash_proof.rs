@@ -400,6 +400,7 @@ fn an_analysis_of_a_whole_project_stops_and_names_the_file() {
         ("package.json", "{\"name\":\"a\",\"main\":\"a.js\"}"),
         ("a.js", "import './b.js';\n"),
         ("b.js", "export const unused = 1;\n"),
+        ("d.d.ts", "export type Unused = 1;\n"),
         ("c.py", "import os\n"),
         ("dist/index.html", "<html></html>\n"),
         ("locales/en.json", "{\"a\":\"a\"}\n"),
@@ -407,6 +408,7 @@ fn an_analysis_of_a_whole_project_stops_and_names_the_file() {
     ]);
     for (arguments, engine, file) in [
         (&["deadcode", "."][..], "deadcode", "b.js"),
+        (&["deadcode", "."], "deadcode", "d.d.ts"),
         (&["deadcode", "--lang", "python", "."], "deadcode", "c.py"),
         (&["i18n", "check"], "the i18n check", "fr.json"),
         (
