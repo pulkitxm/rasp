@@ -1002,6 +1002,21 @@ fn a_refused_value_is_named_with_its_key_and_what_is_allowed() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_name_in_a_warning_sends_nothing_to_the_terminal() {
+    let python = project(&[("p\u{1b}cred.py", "def f(:\n")]);
+    let php = project(&[("m\u{1b}cred.php", "<?php if (\n")]);
+    for (dir, args) in [
+        (&python, &["deadcode", "."][..]),
+        (&php, &["fmt", "--check"]),
+    ] {
+        let shown = text(&rasp(dir.path(), args));
+        assert!(shown.contains("cred"), "{args:?}: {shown}");
+        assert!(!shown.contains('\u{1b}'), "{args:?}: {shown:?}");
+    }
+}
+
 #[test]
 fn a_text_of_the_config_in_a_warning_sends_nothing_to_the_terminal() {
     let example = project(&[
@@ -1012,13 +1027,9 @@ fn a_text_of_the_config_in_a_warning_sends_nothing_to_the_terminal() {
         ("rasp.toml", "[i18n]\nlocales = [\"en\", \"\\u001bcred\"]\n"),
         ("locales/en.json", "{\"a\": \"b\"}\n"),
     ]);
-    let python = project(&[("p\u{1b}cred.py", "def f(:\n")]);
-    let math = project(&[("m\u{1b}cred.php", "<?php if (\n")]);
     for (dir, args) in [
         (&example, &["env", "check"][..]),
         (&locale, &["i18n", "check"]),
-        (&python, &["deadcode", "."]),
-        (&math, &["fmt", "--check"]),
     ] {
         let shown = text(&rasp(dir.path(), args));
         assert!(shown.contains("cred"), "{args:?}: {shown}");
