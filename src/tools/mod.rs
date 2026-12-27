@@ -583,9 +583,7 @@ impl Fixed {
                 continue;
             }
             let count = file.problems.max(1);
-            if !saved_before(&file.path) {
-                self.files += 1;
-            }
+            self.files += usize::from(!saved_before(&file.path));
             self.problems += count;
             _ = problems.insert(file.path.clone(), count);
             let saved = file.path.clone();
@@ -598,8 +596,6 @@ impl Fixed {
             self.problems -= problems.remove(&unsaved.path).unwrap_or(0);
             self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
-        self.files += problems.len();
-        self.problems += problems.values().sum::<usize>();
     }
 
     pub(crate) fn fail(&mut self, error: impl Into<anyhow::Error>) {
