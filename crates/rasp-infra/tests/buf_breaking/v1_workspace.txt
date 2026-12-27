@@ -1,0 +1,41 @@
+-- both/buf.work.yaml --
+version: v1
+directories: [x, y]
+-- new/x/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+-- old/x/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  int32 v = 1;
+}
+message C {
+  int32 v = 1;
+}
+-- both/x/buf.yaml --
+version: v1
+breaking:
+  use: [WIRE_JSON]
+-- new/y/b.proto --
+syntax = "proto3";
+package a;
+message B {
+  int32 v = 1;
+}
+-- old/y/b.proto --
+syntax = "proto3";
+package a;
+message B {
+  int32 v = 1;
+}
+message D {
+  int32 v = 1;
+}
+-- both/y/buf.yaml --
+version: v1
+-- want --
+y/b.proto:1:1-1:1: MESSAGE_NO_DELETE: Previously present message "D" was deleted from file.

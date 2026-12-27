@@ -99,6 +99,23 @@ fn a_refused_file_never_passes_a_format_check() {
 }
 
 #[test]
+fn a_refused_file_comes_with_the_way_to_leave_it_out() {
+    let advice = "to leave a file out on purpose, add it to `exclude` under [files] in rasp.toml";
+    let dir = listed();
+    for how in [&["fmt"][..], &["fmt", "--check"]] {
+        let output = rasp(dir.path(), how);
+        assert_eq!(output.status.code(), Some(1), "{how:?} {}", err(&output));
+        let said = err(&output);
+        assert_eq!(said.matches(advice).count(), 1, "{how:?} {said}");
+    }
+    let exclude = "[files]\nexclude = [\"a.js\", \"b.py\"]\n";
+    std::fs::write(dir.path().join("rasp.toml"), exclude).unwrap();
+    let output = rasp(dir.path(), &["fmt", "--check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", err(&output));
+    assert!(!err(&output).contains(advice), "{}", err(&output));
+}
+
+#[test]
 fn a_refused_file_is_named_in_every_output_of_a_format_check() {
     let dir = listed();
     let pretty = out(&rasp(dir.path(), &["fmt", "--check"]));

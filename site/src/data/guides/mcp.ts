@@ -63,7 +63,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`ci`",
-                "Runs the project's CI on this machine, as [`rasp ci`](/docs/commands/ci/) does. Returns every task with its status and time, and for those that failed the findings of the built-in checks, what could not be checked, and the end of the output. A long list is cut short: `omitted` counts the findings that a task leaves out and `failed_omitted` the files that could not be checked. Tasks that passed on the same files come from the cache.",
+                "Runs the project's CI on this machine, as [`rasp ci`](/docs/commands/ci/) does. Returns every task with its status and time, and for those that failed the findings of the built-in checks, what could not be checked, and the end of the output. A long list is cut short: `omitted` counts the findings that a task leaves out and `failed_omitted` the files that could not be checked. Cached tasks that passed on the same files do not run again.",
                 "`jobs` (array of strings: only these tasks, by task name or by the name of the hosted CI job)",
               ],
               [
@@ -251,7 +251,7 @@ const guide: CommandGuide = {
           list: [
             "If a tool says `no such path`, the path does not exist under the project root. Pass paths relative to the root, and make sure the client starts the server in the repository.",
             "`changed: true` needs a git repository. Call `check` without it to check everything.",
-            "A broken `rasp.toml` makes every tool return an error that names the problem. Fix it, see `rasp schema`, and call again.",
+            "A broken `rasp.toml` makes every tool except `explain` and `rules` return an error that names the problem. Fix it, see `rasp schema`, and call again.",
             "Windsurf and Cline keep MCP servers in user level settings. Add `rasp` with the argument `mcp` there yourself.",
           ],
         },

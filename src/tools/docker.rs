@@ -100,6 +100,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let shellcheck = Shellcheck {
         root,
         follow_sources: false,
+        reads_settings: false,
     };
     let scripts: Vec<Embedded<'_>> = checked
         .iter()
@@ -107,6 +108,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             path,
             scripts: analysis.scripts(),
             lines: analysis.script_lines().collect(),
+            settings: None,
         })
         .collect();
     let results = shellcheck.check_files(&scripts);

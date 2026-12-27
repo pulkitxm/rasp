@@ -29,7 +29,7 @@ def metadata(version: str) -> str:
         "Metadata-Version: 2.1\n"
         "Name: rasp-cli\n"
         f"Version: {version}\n"
-        "Summary: One fast binary that keeps any project clean: policy checks, formatters, linters and type checkers across every language\n"
+        "Summary: One fast binary that keeps any project clean: policy checks, formatters and linters across every language\n"
         "Home-page: https://rasp.pulkit.page\n"
         "Author: Pulkit\n"
         "License: MIT\n"

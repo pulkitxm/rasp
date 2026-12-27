@@ -19,11 +19,17 @@ pub(crate) struct Node {
     pub(crate) deps: Vec<usize>,
 }
 
+fn chooses_files(arg: &str) -> bool {
+    let name = arg.split_once('=').map_or(arg, |(name, _)| name);
+    ["--changed", "--staged", "--affected"].contains(&name)
+}
+
 impl Node {
     pub(crate) fn follows_affected(&self) -> bool {
         self.package.is_none()
             && self.spec.run.is_none()
             && self.spec.step.is_some_and(Step::honors_affected)
+            && !self.spec.args.iter().any(|arg| chooses_files(arg))
     }
 }
 

@@ -221,7 +221,11 @@ pub(super) fn withhold(
         || (is_guess(context.config) && explains_its_changes(code))
         || never_changes_case(code, context.config)
         || match code {
-            "AL01" => removes_text(results) || among(raw, AFTER_A_TABLE),
+            "AL01" => {
+                removes_text(results)
+                    || among(raw, AFTER_A_TABLE)
+                    || (has_no_dialect(context.config) && !names_a_column(context))
+            }
             "AL02" => {
                 raw.starts_with(['\'', '"'])
                     || removes_text(results)
@@ -553,6 +557,13 @@ fn is_a_row_or_a_query(clause: &ErasedSegment) -> bool {
             let raw = token.raw();
             raw.eq_ignore_ascii_case("select") || raw.eq_ignore_ascii_case("from")
         })
+}
+
+fn names_a_column(context: &RuleContext<'_>) -> bool {
+    context
+        .parent_stack
+        .last()
+        .is_some_and(|parent| parent.is_type(SyntaxKind::SelectClauseElement))
 }
 
 fn removes_text(results: &[LintResult]) -> bool {

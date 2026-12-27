@@ -1,0 +1,43 @@
+-- new/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  E e = 1;
+  F f = 2;
+  message E2 {}
+}
+enum E {
+  Z = 0;
+  O = 1;
+}
+enum F {
+  G = 0;
+}
+-- old/a.proto --
+syntax = "proto3";
+package a;
+message A {
+  E e = 1;
+  F f = 2;
+  enum E {
+    Z = 0;
+    O = 1;
+  }
+  enum F {
+    G = 0;
+    H = 1;
+  }
+}
+-- both/buf.yaml --
+version: v2
+breaking:
+  use: [FILE, PACKAGE, WIRE, WIRE_JSON]
+-- want --
+a.proto:3:1-7:2: ENUM_NO_DELETE: Previously present enum "A.E" was deleted from file.
+a.proto:3:1-7:2: ENUM_NO_DELETE: Previously present enum "A.F" was deleted from file.
+a.proto:3:1-7:2: PACKAGE_ENUM_NO_DELETE: Previously present enum "A.E" was deleted from package "a".
+a.proto:3:1-7:2: PACKAGE_ENUM_NO_DELETE: Previously present enum "A.F" was deleted from package "a".
+a.proto:4:3-4:4: FIELD_SAME_TYPE: Field "1" with name "e" on message "A" changed type from "a.A.E" to "a.E".
+a.proto:5:3-5:4: FIELD_SAME_TYPE: Field "2" with name "f" on message "A" changed type from "a.A.F" to "a.F".
+a.proto:5:3-5:4: FIELD_WIRE_COMPATIBLE_TYPE: Field "2" with name "f" on message "A" changed type from "a.A.F" to "a.F".
+a.proto:5:3-5:4: FIELD_WIRE_JSON_COMPATIBLE_TYPE: Field "2" with name "f" on message "A" changed type from "a.A.F" to "a.F".

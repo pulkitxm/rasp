@@ -9,13 +9,13 @@ rasp works without a config file. Add a key only when a default does not fit, an
 
 ## Find the right file
 
-`rasp.toml` holds the rules of `rasp check`, git hooks, tasks and pipelines. Everything else stays in the config its own tool reads:
+`rasp.toml` holds the rules of `rasp check` and of the linters other than ruff and oxlint, git hooks, tasks and pipelines. Everything else stays in the config its own tool reads:
 
 - ruff rules: `ruff.toml`, or `[tool.ruff]` in `pyproject.toml`
 - oxlint rules: `.oxlintrc.json`. rasp does not read ESLint configs
 - formatting: the Prettier config, `biome.json` or `.editorconfig` the project has. A key under `[fmt]` in `rasp.toml` wins over all of them
 - spelling: `typos.toml`
-- files no command should read: `.raspignore`, in `.gitignore` syntax
+- files rasp should skip: `.raspignore`, in `.gitignore` syntax. `rasp lint` reads it for Python only, so list JavaScript and TypeScript files under `ignorePatterns` in `.oxlintrc.json` too
 
 ## Write it
 

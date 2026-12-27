@@ -61,7 +61,7 @@ pub struct GlobalConfigArgs {
         help_heading = "Global options",
     )]
     config: Vec<SingleConfigArgument>,
-    /// Ignore all configuration files.
+    /// Ignore the config files of ruff.
     //
     // Note: We can't mark this as conflicting with `--config` here
     // as `--config` can be used for specifying configuration overrides
@@ -286,7 +286,7 @@ pub struct CheckCommand {
     unsafe_fixes: bool,
     #[arg(long, overrides_with("unsafe_fixes"), hide = true)]
     no_unsafe_fixes: bool,
-    /// Show an enumeration of all fixed lint violations.
+    /// List the problems that ruff fixed.
     /// Use `--no-show-fixes` to disable.
     #[arg(long, overrides_with("no_show_fixes"))]
     show_fixes: bool,
@@ -372,7 +372,7 @@ pub struct CheckCommand {
     /// Like `--per-file-ignores`, but adds additional ignores on top of those already specified.
     #[arg(long, value_delimiter = ',', help_heading = "Rule selection")]
     extend_per_file_ignores: Option<Vec<PatternPrefixPair>>,
-    /// List of paths, used to omit files and/or directories from analysis.
+    /// Python files or folders to leave out.
     #[arg(
         long,
         value_delimiter = ',',
@@ -380,7 +380,7 @@ pub struct CheckCommand {
         help_heading = "File selection"
     )]
     exclude: Option<Vec<FilePattern>>,
-    /// Like --exclude, but adds additional files and directories on top of those already excluded.
+    /// Like --exclude, but added to the patterns of the ruff config.
     #[arg(
         long,
         value_delimiter = ',',
@@ -428,7 +428,7 @@ pub struct CheckCommand {
         hide = true
     )]
     extend_unfixable: Option<Vec<UnresolvedRuleSelector>>,
-    /// Respect file exclusions via `.gitignore` and other standard ignore files.
+    /// Respect `.gitignore` for Python files.
     /// Use `--no-respect-gitignore` to disable.
     #[arg(
         long,
@@ -438,7 +438,7 @@ pub struct CheckCommand {
     respect_gitignore: bool,
     #[clap(long, overrides_with("respect_gitignore"), hide = true)]
     no_respect_gitignore: bool,
-    /// Enforce exclusions, even for paths passed to Ruff directly on the command-line.
+    /// Leave out excluded Python files also when they are named.
     /// Use `--no-force-exclude` to disable.
     #[arg(
         long,
@@ -475,10 +475,10 @@ pub struct CheckCommand {
         conflicts_with = "exit_non_zero_on_fix"
     )]
     exit_zero: bool,
-    /// Exit with a non-zero status code if any files were modified via fix, even if no lint violations remain.
+    /// Exit with a non-zero status code if ruff changed a file, even if no problem is left.
     #[arg(long, help_heading = "Miscellaneous", conflicts_with = "exit_zero")]
     exit_non_zero_on_fix: bool,
-    /// Show counts for every rule with at least one violation.
+    /// Print how often each ruff rule was broken instead of the findings of ruff.
     #[arg(
         long,
         // Unsupported default-command arguments.
@@ -583,7 +583,7 @@ pub struct FormatCommand {
     #[arg(long, env = "RUFF_CACHE_DIR", help_heading = "Miscellaneous")]
     cache_dir: Option<PathBuf>,
 
-    /// Respect file exclusions via `.gitignore` and other standard ignore files.
+    /// Respect `.gitignore` for Python files.
     /// Use `--no-respect-gitignore` to disable.
     #[arg(
         long,
@@ -593,7 +593,7 @@ pub struct FormatCommand {
     respect_gitignore: bool,
     #[clap(long, overrides_with("respect_gitignore"), hide = true)]
     no_respect_gitignore: bool,
-    /// List of paths, used to omit files and/or directories from analysis.
+    /// Python files or folders to leave out; for other files use .prettierignore or `exclude` under `[files]` in rasp.toml.
     #[arg(
         long,
         value_delimiter = ',',
@@ -601,7 +601,7 @@ pub struct FormatCommand {
         help_heading = "File selection"
     )]
     exclude: Option<Vec<FilePattern>>,
-    /// Like --exclude, but adds additional files and directories on top of those already excluded.
+    /// Like --exclude, but added to the patterns of the ruff config.
     #[arg(
         long,
         value_delimiter = ',',
@@ -610,7 +610,7 @@ pub struct FormatCommand {
     )]
     pub extend_exclude: Option<Vec<FilePattern>>,
 
-    /// Enforce exclusions, even for paths passed to Ruff directly on the command-line.
+    /// Leave out excluded Python files also when they are named.
     /// Use `--no-force-exclude` to disable.
     #[arg(
         long,
@@ -655,7 +655,7 @@ pub struct FormatCommand {
     #[clap(long, help_heading = "Editor options", verbatim_doc_comment)]
     range: Option<FormatRange>,
 
-    /// Exit with a non-zero status code if any files were modified via format, even if all files were formatted successfully.
+    /// Exit with a non-zero status code if a Python file was formatted.
     #[arg(long, help_heading = "Miscellaneous", alias = "exit-non-zero-on-fix")]
     exit_non_zero_on_format: bool,
 
