@@ -876,17 +876,23 @@ pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
 
 pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
     let (old, new) = (before.tokenize_lines(), after.tokenize_lines());
-    let numbers: HashMap<&str, u32> = old.iter().copied().zip(0..).collect();
+    let mut numbers: HashMap<&str, u32> = HashMap::with_capacity(old.len());
+    let mut kept: Vec<u32> = old
+        .iter()
+        .zip(0..)
+        .map(|(line, number)| *numbers.entry(line).or_insert(number))
+        .collect();
     let shared: Vec<u32> = new
         .iter()
         .filter_map(|line| numbers.get(line).copied())
         .collect();
-    let in_both: HashSet<u32> = shared.iter().copied().collect();
-    let kept: Vec<u32> = old
-        .iter()
-        .filter_map(|line| numbers.get(line).copied())
-        .filter(|number| in_both.contains(number))
-        .collect();
+    let mut in_both = vec![false; old.len()];
+    for number in &shared {
+        if let Some(is_shared) = in_both.get_mut(*number as usize) {
+            *is_shared = true;
+        }
+    }
+    kept.retain(|number| in_both.get(*number as usize) == Some(&true));
     let equal: usize = similar::capture_diff_slices(similar::Algorithm::Myers, &kept, &shared)
         .iter()
         .filter(|op| matches!(op.tag(), similar::DiffTag::Equal))
