@@ -211,7 +211,7 @@ fn mirrored(url: &str, mirror: Option<&str>) -> Result<String> {
 }
 
 pub(crate) fn prefetch(tools: impl IntoIterator<Item = &'static Tool>) {
-    if std::env::var_os("RASP_OFFLINE").is_some() {
+    if crate::variables::is_offline() {
         return;
     }
     for tool in tools {
@@ -231,7 +231,7 @@ impl Tool {
     }
 
     pub(crate) fn is_installed(&self) -> bool {
-        std::env::var_os(self.env).is_some() || self.installed().is_some()
+        crate::variables::given(self.env).is_some() || self.installed().is_some()
     }
 
     fn installed(&self) -> Option<PathBuf> {
@@ -263,7 +263,7 @@ impl Tool {
     }
 
     pub(crate) fn native(&self) -> bool {
-        std::env::var_os(self.env).is_some() || self.asset().is_ok()
+        crate::variables::given(self.env).is_some() || self.asset().is_ok()
     }
 
     fn tree_asset(&self) -> Option<&'static Asset> {
@@ -292,8 +292,8 @@ impl Tool {
     }
 
     pub(crate) fn binary(&self) -> Result<PathBuf> {
-        if let Some(path) = std::env::var_os(self.env) {
-            return Ok(PathBuf::from(path));
+        if let Some(path) = crate::variables::path(self.env) {
+            return Ok(path);
         }
         if let Some(path) = self.installed() {
             return Ok(path);
@@ -328,7 +328,10 @@ impl Tool {
                 .downcast_ref::<std::io::Error>()
                 .is_some_and(|error| error.to_string() == CANNOT_START)
         });
-        if !cfg!(target_os = "linux") || !cannot_start || std::env::var_os(self.env).is_some() {
+        if !cfg!(target_os = "linux")
+            || !cannot_start
+            || crate::variables::given(self.env).is_some()
+        {
             return error;
         }
         let Some(loader) = interpreter(binary).filter(|loader| !Path::new(loader).exists()) else {
@@ -368,7 +371,7 @@ impl Tool {
     }
 
     fn install(&self) -> Result<PathBuf> {
-        if std::env::var_os("RASP_OFFLINE").is_some() {
+        if crate::variables::is_offline() {
             bail!(
                 "{} {} is not installed and RASP_OFFLINE is set",
                 self.name,
@@ -610,8 +613,18 @@ pub(crate) fn spawn_now(command: &mut Command) -> std::io::Result<ProcessTree> {
         if error.kind() == ErrorKind::NotFound && there {
             return std::io::Error::other(CANNOT_START);
         }
-        error
+        match command.get_current_dir().filter(|dir| is_too_deep(dir)) {
+            Some(_) => std::io::Error::other(format!("{TOO_DEEP} ({error})")),
+            None => error,
+        }
     })
+}
+
+const TOO_DEEP: &str = "Windows starts no program in a folder whose path is longer than 258 characters, so move the project to a shorter path";
+
+fn is_too_deep(folder: &Path) -> bool {
+    const LONGEST: usize = 258;
+    cfg!(windows) && folder.to_string_lossy().encode_utf16().count() > LONGEST
 }
 
 fn retry<T>(
@@ -971,5 +984,24 @@ mod tests {
         );
         assert!(started.elapsed() >= Duration::from_millis(630));
         drop(writer);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_is_too_deep_for_windows_is_named_as_the_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut deep = dir.path().canonicalize().unwrap();
+        for _ in 0..4 {
+            deep.push("a".repeat(80));
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        let mut command = std::process::Command::new("cmd");
+        let error = super::spawn_now(command.args(["/c", "ver"]).current_dir(&deep)).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("move the project to a shorter path"),
+            "{error}"
+        );
     }
 }

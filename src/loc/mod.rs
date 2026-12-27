@@ -417,17 +417,25 @@ fn fail(message: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
+fn named_type(name: &str) -> Option<Lang> {
+    let name = name.trim();
+    let known = Lang::parse(name);
+    if known.is_none() && !name.is_empty() {
+        let mut err = std::io::stderr().lock();
+        drop(writeln!(
+            err,
+            "warning: unknown language `{name}` in --types is left out; run `rasp loc --languages` to list them"
+        ));
+    }
+    known
+}
+
 fn plan(args: &LocArgs, settings: &LocConfig) -> Plan {
     let types = if args.types.is_empty() {
         settings.types.clone()
     } else {
-        Some(
-            args.types
-                .iter()
-                .flat_map(|t| t.split(','))
-                .filter_map(Lang::parse)
-                .collect(),
-        )
+        let names = args.types.iter().flat_map(|names| names.split(','));
+        Some(names.filter_map(named_type).collect())
     };
     Plan {
         hidden: args.hidden || settings.hidden == Some(true),

@@ -7,7 +7,7 @@ use crate::free::once_a_file_is_free;
 use crate::platform::{Identity, Seen};
 use crate::room::Rooms;
 use crate::writers::{lock, most_threads};
-use crate::{EVERY_NAME, Manner, Names, Put, changed, note_unsaved, put};
+use crate::{EVERY_NAME, Manner, Names, Put, changed, note_unsaved, put, stay_in_the_project};
 
 #[derive(Debug, Clone)]
 pub struct Fix {
@@ -134,7 +134,8 @@ fn by_file<'a, 'b>(
     fixes: &[&'b Fix],
     checked: impl IntoIterator<Item = &'a Path>,
 ) -> (Vec<io::Result<Identity>>, BTreeMap<Identity, File<'b>>) {
-    let identities: Vec<_> = fixes.iter().map(|fix| identity(&fix.path)).collect();
+    let place = |fix: &&Fix| stay_in_the_project(&fix.path).and_then(|()| identity(&fix.path));
+    let identities: Vec<_> = fixes.iter().map(place).collect();
     let mut files: BTreeMap<Identity, File<'_>> = BTreeMap::new();
     for (fix, identity) in fixes.iter().zip(&identities) {
         if let Ok(identity) = identity {

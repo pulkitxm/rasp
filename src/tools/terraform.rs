@@ -447,7 +447,7 @@ impl Project<'_> {
         let mentions = |output: &std::process::Output| {
             String::from_utf8_lossy(&output.stdout).contains(&NOT_INSTALLED.replace('"', "\\\""))
         };
-        if may_install && std::env::var_os("RASP_OFFLINE").is_none() && mentions(&output) {
+        if may_install && !crate::variables::is_offline() && mentions(&output) {
             let mut init = args.clone();
             init.push("--init".to_owned());
             let installed = TFLINT.run(

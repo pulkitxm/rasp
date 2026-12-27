@@ -16,8 +16,7 @@ pub(crate) fn requested(flag: bool, configured: bool) -> bool {
 }
 
 fn environment() -> bool {
-    std::env::var(VARIABLE)
-        .is_ok_and(|value| !matches!(value.trim(), "" | "0" | "false" | "no" | "off"))
+    crate::variables::is_on(VARIABLE)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +41,7 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
         return Ok(false);
     }
     tell_the_pipeline(skipped.len());
-    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+    if crate::variables::is_on("GITHUB_ACTIONS") {
         annotate(skipped)?;
     }
     let unexpected: Vec<Skipped> = skipped

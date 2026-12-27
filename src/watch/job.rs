@@ -255,6 +255,10 @@ impl Running {
         }
     }
 
+    pub(super) fn is_first_look(&self) -> bool {
+        self.job.whole == Some(Whole::First)
+    }
+
     pub(super) fn may_write(&self, path: &Path) -> bool {
         self.fixing.contains(path)
     }

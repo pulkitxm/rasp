@@ -4,7 +4,7 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
@@ -26,7 +26,7 @@ pub(crate) struct Plan {
     pub(crate) checked: Vec<PathBuf>,
     pub(crate) exports: Vec<Removal>,
     pub(crate) dependencies: Vec<(PathBuf, String, String)>,
-    pub(crate) kept: Vec<&'static str>,
+    pub(crate) kept: Vec<(PathBuf, &'static str)>,
 }
 
 #[derive(Debug, Default)]
@@ -43,6 +43,14 @@ fn is_specifier(text: &str, start: usize, end: usize) -> bool {
     text.get(start..end)
         .is_some_and(|cut| !cut.starts_with("export"))
 }
+
+pub(in crate::deadcode) const TYPES: [&str; 5] = [
+    "exports",
+    "types",
+    "dependencies",
+    "devDependencies",
+    "files",
+];
 
 impl Plan {
     pub(crate) fn join(&mut self, other: Self) {
@@ -64,25 +72,31 @@ impl Plan {
         save(fixes, checked.map(PathBuf::as_path), unsaved)
     }
 
-    pub(crate) fn retain(&mut self, issues: &[Issue]) {
-        let kinds: BTreeSet<Kind> = issues.iter().map(|i| i.kind).collect();
-        if !kinds.contains(&Kind::Files) {
-            self.files.clear();
-        }
-        self.exports.retain(|r| kinds.contains(&r.kind));
-        let shown = |section: &str| {
-            (section == "dependencies" && kinds.contains(&Kind::Dependencies))
-                || (section == "devDependencies" && kinds.contains(&Kind::DevDependencies))
+    pub(crate) fn retain(&mut self, root: &Path, issues: &[Issue]) {
+        let reported: BTreeSet<(Kind, &str)> = issues
+            .iter()
+            .map(|issue| (issue.kind, issue.file.as_str()))
+            .collect();
+        let shown = |kind: Kind, path: &Path| {
+            reported.contains(&(kind, super::rel_path(root, path).as_str()))
         };
-        self.dependencies.retain(|(_, section, _)| shown(section));
-        self.kept.retain(|section| shown(section));
+        let in_section = |section: &str, path: &Path| {
+            Kind::from_key(section).is_some_and(|kind| shown(kind, path))
+        };
+        self.files.retain(|(path, _)| shown(Kind::Files, path));
+        self.exports.retain(|r| shown(r.kind, &r.path));
+        self.dependencies
+            .retain(|(path, section, _)| in_section(section, path));
+        self.kept
+            .retain(|(path, section)| in_section(section, path));
     }
 
     pub(crate) fn apply(&self, types: &BTreeSet<String>, remove_files: bool) -> Result<Applied> {
         let wants = |key: &str| types.is_empty() || types.contains(key);
         let deletes = remove_files && wants("files");
+        let kept = self.kept.iter().filter(|(_, section)| wants(section));
         let mut applied = Applied {
-            kept: self.kept.iter().filter(|section| wants(section)).count(),
+            kept: kept.count(),
             ..Applied::default()
         };
         let mut sources = Vec::new();

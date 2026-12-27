@@ -340,7 +340,7 @@ fn a_named_python_file_of_any_kind_is_not_called_skipped() {
 
 const MIXED: &[(&str, &[u8])] = &[
     ("ok.txt", b"fine\n"),
-    ("nul.ts", b"\0\n"),
+    ("null.ts", b"\0\n"),
     ("blob", b"a\0b"),
     ("logo.png", b"\x89PNG"),
     ("app.min.js", b"x\n"),
@@ -388,7 +388,7 @@ fn check_counts_what_it_did_not_read_in_every_format_and_on_every_run() {
             .collect();
         assert_eq!(
             named,
-            ["app.min.js", "blob", "logo.png", "nul.ts", "yarn.lock"]
+            ["app.min.js", "blob", "logo.png", "null.ts", "yarn.lock"]
         );
         let sarif = project.rasp(&["check", "--format", "sarif"]).json();
         let notes = &sarif["runs"][0]["invocations"][0]["toolExecutionNotifications"];

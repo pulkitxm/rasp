@@ -4,6 +4,8 @@ use std::sync::OnceLock;
 
 use crate::spare::USUAL_STACK;
 
+const LARGE_STACK: usize = 64 << 20;
+
 static STARTED: OnceLock<Result<(), String>> = OnceLock::new();
 
 pub fn start_workers(threads: Option<usize>) -> io::Result<()> {
@@ -29,7 +31,11 @@ fn start_shared(threads: Option<usize>) -> io::Result<()> {
         } else {
             threads.unwrap_or_default()
         };
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+        let mut pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+        let is_asked = std::env::var_os("RUST_MIN_STACK").is_some();
+        if !is_asked && crate::has_space_for(most, LARGE_STACK).is_ok() {
+            pool = pool.stack_size(LARGE_STACK);
+        }
         match pool.build_global() {
             Err(error) if error.source().is_some() => Err(format!(
                 "cannot start the threads that check files: {error}"

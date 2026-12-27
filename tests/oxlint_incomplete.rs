@@ -179,7 +179,9 @@ fn a_fix_keeps_the_suppressions_of_rules_that_did_not_run() {
         ("oxlint-suppressions.json", SUPPRESSIONS),
         ("index.ts", SOURCE),
     ]);
-    drop(lint(&root, &["--fix", "index.ts"]));
+    let output = lint(&root, &["--fix", "index.ts"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(!text.contains("do not occur anymore"), "{text}");
     let kept = std::fs::read_to_string(root.join("oxlint-suppressions.json")).unwrap();
     assert_eq!(kept, SUPPRESSIONS);
 }

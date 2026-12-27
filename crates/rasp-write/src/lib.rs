@@ -2,15 +2,18 @@ mod address_space;
 mod filled;
 mod free;
 mod held;
+mod inside;
 mod leftover;
 mod linked;
 mod names;
 mod output;
 mod own;
 mod pause;
+mod preview;
 mod room;
 mod spare;
 mod swap;
+mod tally;
 mod turns;
 mod unread;
 mod workers;
@@ -45,6 +48,9 @@ pub use crate::free::{
     once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_text, refusal_in_walk,
 };
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
+pub use crate::inside::{
+    note_followed, refuse_outside, refuse_to_read_outside, stay_in_the_project,
+};
 pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
 pub use crate::names::{
@@ -56,9 +62,11 @@ pub use crate::own::{Taken, changing, note_own_changes, note_taken};
 use crate::pause::Point;
 pub use crate::pause::pause_at;
 use crate::platform::Seen;
+pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 use crate::room::Rooms;
 pub use crate::spare::{both, can_start, is_refused};
 use crate::swap::{CHANGED, Swap, Swapped};
+pub use crate::tally::{Tally, note_fixed, take_fixed};
 use crate::turns::Turn;
 pub use crate::turns::updated_files;
 pub use crate::unread::{
@@ -211,6 +219,7 @@ pub fn put_while_blocked(
 ) -> io::Result<()> {
     if read.is_none() {
         held::leave_disk()?;
+        stay_in_the_project(path)?;
         return create(path, contents.as_ref(), place_new);
     }
     let manner = Manner {
@@ -239,6 +248,7 @@ pub fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<
 
 pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     held::leave_disk()?;
+    stay_in_the_project(path)?;
     let _writing = writing();
     let created = if resolve(path)?.is_some() {
         Err(ErrorKind::AlreadyExists.into())
@@ -274,6 +284,7 @@ pub fn unsaved() -> BTreeSet<PathBuf> {
 
 pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
     held::leave_disk()?;
+    stay_in_the_project(parent(path))?;
     let _writing = writing();
     let turn = Turn::take(whole(path));
     let is_read =
@@ -291,6 +302,8 @@ pub fn remove_link(path: &Path, target: &Path) -> io::Result<()> {
 
 pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     held::leave_disk()?;
+    stay_in_the_project(parent(from))?;
+    stay_in_the_project(parent(to))?;
     let _writing = writing();
     let (from, to) = (whole(from), whole(to));
     match platform::move_new(&from, &to) {
@@ -363,8 +376,14 @@ fn put_now(
     contents: &[u8],
     manner: Manner,
 ) -> io::Result<Put> {
+    if let Some(done) = preview::put(path, read, contents, manner)? {
+        return Ok(done);
+    }
     if is_holding() {
         return held::put(path, read, contents, manner.merges).map(|()| Put::Done);
+    }
+    if read.is_some() {
+        stay_in_the_project(path)?;
     }
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {

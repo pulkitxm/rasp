@@ -259,7 +259,7 @@ rasp always formats as rustfmt 1.11.0, which came with Rust 1.100.0 and 1.100.1.
 
 ## Files that are not plain UTF-8
 
-Both fail for a file that is not UTF-8, such as Latin-1 or UTF-16. rasp leaves it as it was, names it and exits with 2. A file that matches `ignore` or has `disable_all_formatting = true` is left out without an error. A byte order mark is removed when the file changes and kept when it is already formatted, as in rustfmt. A NUL byte is allowed inside a string and a syntax error elsewhere.
+rustfmt fails for a file that is not UTF-8, such as Latin-1 or UTF-16. `rasp fmt` leaves it as it was, names it in a warning and exits with 0. `rasp fmt --check` and a strict run exit with 2. A file that matches `ignore` or has `disable_all_formatting = true` is left out without an error. A byte order mark is removed when the file changes and kept when it is already formatted, as in rustfmt. A NUL byte is allowed inside a string and a syntax error elsewhere.
 
 ## Tests
 

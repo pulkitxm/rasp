@@ -385,6 +385,21 @@ pub(crate) struct Resolver {
     pub(crate) blocks: crate::python::Blocks,
 }
 
+pub(crate) fn ignore_files(root: &Path, given: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let find = |path: &PathBuf| {
+        let from_here = crate::canonical::named(path)?;
+        let from_root = root.join(path);
+        if from_here.exists() {
+            Ok(from_here)
+        } else if from_root.exists() {
+            Ok(from_root)
+        } else {
+            bail!("--ignore-path {} does not exist", from_here.display())
+        }
+    };
+    given.iter().map(find).collect()
+}
+
 impl Resolver {
     pub(crate) fn with_blocks(self, blocks: crate::python::Blocks) -> Self {
         Self { blocks, ..self }
@@ -397,18 +412,12 @@ impl Resolver {
         ignore_paths: &[PathBuf],
     ) -> Result<Self> {
         let mut ignores = Vec::new();
-        let defaults = [root.join(".prettierignore")];
         let paths = if ignore_paths.is_empty() {
-            &defaults[..]
+            vec![root.join(".prettierignore")]
         } else {
-            ignore_paths
+            ignore_files(root, ignore_paths)?
         };
         for path in paths {
-            let path = if path.is_absolute() {
-                crate::canonical::named(path)?
-            } else {
-                root.join(path)
-            };
             if path.is_file() {
                 let dir = path.parent().unwrap_or(root);
                 let mut builder = GitignoreBuilder::new(dir);
@@ -1027,7 +1036,7 @@ fn read_value(path: &Path) -> Result<Value> {
         "json" if !name.starts_with(".oxfmtrc") => {
             serde_json::from_str(&text).map_err(anyhow::Error::from)
         }
-        "json" | "json5" | "jsonc" => json5::from_str(&text).map_err(anyhow::Error::from),
+        "json" | "json5" | "jsonc" => super::depth::json5(&text),
         "yaml" | "yml" => serde_yaml_ng::from_str(&text).map_err(anyhow::Error::from),
         "toml" => toml::from_str(&text).map_err(anyhow::Error::from),
         _ => serde_json::from_str(&text)
@@ -1064,6 +1073,12 @@ fn external_value(config: &Path, spec: &str) -> Result<Value> {
 }
 
 fn node_value(config: &Path, spec: Option<&str>, reason: &str) -> Result<Value> {
+    if crate::project_code::is_refused() {
+        bail!(
+            "{reason}, and `rasp fmt` runs no code of a project to find the options; write the config as a plain object or, {}",
+            crate::project_code::WAY_OUT
+        );
+    }
     super::node_config::evaluate(config, spec).map_err(|error| match error {
         NodeError::Missing => anyhow!(
             "{reason}, and node is not on PATH to evaluate it the way prettier does; install Node.js or write the config as a plain object"
@@ -1305,7 +1320,7 @@ fn read_biome(path: &Path, seen: &mut Vec<PathBuf>) -> Result<Value> {
     let text = crate::engine::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let mut value: Value =
-        json5::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
+        super::depth::json5(&text).with_context(|| format!("invalid {}", path.display()))?;
     let dir = path.parent().unwrap_or(path);
     let mut merged = Value::Object(Map::new());
     for parent in strings(value.get("extends")) {

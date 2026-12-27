@@ -15,6 +15,7 @@ use sqruff_lib_core::parser::Parser;
 use sqruff_lib_core::parser::context::ParseContext;
 use sqruff_lib_core::parser::grammar::sequence::Sequence;
 use sqruff_lib_core::parser::grammar::{Nothing, Ref};
+use sqruff_lib_core::parser::lexer::Matcher;
 use sqruff_lib_core::parser::parsers::{RegexParser, StringParser};
 use sqruff_lib_core::parser::segments::{ErasedSegment, Tables};
 use sqruff_lib_core::templaters::TemplatedFile;
@@ -22,6 +23,7 @@ use sqruff_lib_core::templaters::TemplatedFile;
 use super::cover::changes_a_cover;
 use super::fixed::UNPARSABLE;
 use super::forms;
+use super::lexer::doubled_quote;
 use super::noqa::Noqa;
 use super::rules::{explains_its_changes, has_a_place};
 use super::trail::{Change, Fixes, Round, Trail};
@@ -69,6 +71,17 @@ pub(super) fn completed(mut dialect: Dialect, has_at_parameters: bool) -> Dialec
             (name.into(), grammar.into())
         }));
     }
+}
+
+pub(super) fn with_quotes_in_names(mut dialect: Dialect) -> Dialect {
+    let name = if doubled_quote(dialect.name()) == "``" {
+        Matcher::regex("back_quote", "`([^`]|``)*`", SyntaxKind::BackQuote)
+    } else {
+        Matcher::regex("double_quote", r#""([^"]|"")+""#, SyntaxKind::DoubleQuote)
+    };
+    dialect.patch_lexer_matchers(vec![name]);
+    dialect.expand();
+    dialect
 }
 
 pub(super) fn parse(

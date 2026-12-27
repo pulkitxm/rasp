@@ -7,6 +7,7 @@ mod report;
 mod scene;
 mod setup;
 mod steady;
+mod step;
 
 pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
@@ -32,7 +33,7 @@ use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use self::scene::{Look, Scene, Witness};
 use crate::cli::git_toplevel;
-use crate::style::{Style, duration, plural};
+use crate::style::{Style, duration, plural, visible, visible_lines};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -154,13 +155,23 @@ impl Loaded {
     }
 }
 
+fn up_to_repository(folder: &Path) -> impl Iterator<Item = &Path> {
+    let mut is_past = false;
+    folder.ancestors().take_while(move |dir| {
+        let is_wanted = !is_past;
+        is_past |= dir.join(".git").exists();
+        is_wanted
+    })
+}
+
 pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
     let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
-    let names = crate::config::FILE_NAMES.iter();
+    let names = up_to_repository(&root)
+        .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)));
     let given = config.map(|path| cwd.join(path));
-    let configs = scene::looks(names.map(|name| root.join(name)).chain(given));
+    let configs = scene::looks(names.chain(given));
     let config_text = configs
         .iter()
         .filter_map(|(path, _)| rasp_write::own_text(path))
@@ -209,17 +220,32 @@ impl RunOptions {
     }
 }
 
-fn resolve_base(root: &Path, base: &str) -> String {
-    std::process::Command::new("git")
-        .args(["rev-parse", "--verify", "-q", &format!("{base}^{{commit}}")])
-        .current_dir(git_toplevel(root).unwrap_or_else(|_| root.to_path_buf()))
-        .output()
+fn parsed(root: &Path, args: &[&str]) -> Option<String> {
+    let top = git_toplevel(root).unwrap_or_else(|_| root.to_path_buf());
+    crate::hooks::git::look(&top, &[&["rev-parse"], args].concat())
         .ok()
-        .filter(|out| out.status.success())
-        .map_or_else(
-            || base.to_owned(),
-            |out| String::from_utf8_lossy(&out.stdout).trim().to_owned(),
-        )
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        .filter(|found| !found.is_empty())
+}
+
+fn commit_of(root: &Path, name: &str) -> Option<String> {
+    parsed(root, &["--verify", "-q", &format!("{name}^{{commit}}")])
+}
+
+fn commits_of_range(root: &Path, range: &str) -> Option<String> {
+    parsed(root, &["--revs-only", range])
+}
+
+fn resolve_base(root: &Path, base: &str) -> Result<String> {
+    if let Some(commit) = commit_of(root, base) {
+        return Ok(commit);
+    }
+    let top = git_toplevel(root).unwrap_or_else(|_| root.to_path_buf());
+    drop(
+        crate::selection::touched(&top, base)
+            .with_context(|| format!("cannot tell what changed since `{base}`"))?,
+    );
+    Ok(commits_of_range(root, base).unwrap_or_else(|| base.to_owned()))
 }
 
 fn inputs_for(node: &Node) -> Option<Vec<String>> {
@@ -231,6 +257,7 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
     }
     match (&node.spec.inputs, node.spec.step, &node.spec.run) {
         (Some(inputs), _, _) => Some(inputs.clone()),
+        (None, Some(Step::Audit), None) if node.spec.cache != Some(true) => None,
         (None, Some(_), None) => Some(vec!["**".to_owned()]),
         (None, None, None) => Some(Vec::new()),
         (None, _, Some(_)) => (node.spec.cache == Some(true)).then(|| vec!["**".to_owned()]),
@@ -242,11 +269,12 @@ struct Keys {
     keys: Vec<Option<String>>,
 }
 
-fn affected_base(graph: &Graph, loaded: &Loaded) -> Option<String> {
+fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
     graph
         .affected
         .as_ref()
         .map(|scope| resolve_base(&loaded.root, &scope.base))
+        .transpose()
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -260,16 +288,40 @@ type Hashes = HashMap<Hashed, Arc<Content>>;
 
 impl Hashed {
     fn of(node: &Node) -> Option<Self> {
+        let mut inputs = inputs_for(node)?;
+        if !inputs.is_empty() && own_step(node).is_some() {
+            inputs.extend(step::named(node));
+        }
         Some(Self {
             dir: node.dir.clone(),
-            inputs: inputs_for(node)?,
+            inputs,
+            outputs: node.spec.outputs.clone(),
+        })
+    }
+
+    fn around(node: &Node, root: &Path) -> Option<Self> {
+        let step = own_step(node).filter(|step| step::reads_the_project(*step))?;
+        if node.dir == root || node.spec.inputs.is_some() {
+            return None;
+        }
+        let mut inputs = vec!["**".to_owned()];
+        if step::has_signs(step) {
+            inputs.push(format!("!**/{}*", step::SIGN));
+        }
+        Some(Self {
+            dir: root.to_path_buf(),
+            inputs,
             outputs: node.spec.outputs.clone(),
         })
     }
 }
 
-const fn reads_sql(node: &Node) -> bool {
-    matches!(node.spec.step, Some(Step::Lint | Step::Fmt))
+fn own_step(node: &Node) -> Option<Step> {
+    node.spec.step.filter(|_| node.spec.run.is_none())
+}
+
+fn reads_sql(node: &Node) -> bool {
+    node.spec.step.is_some_and(step::has_signs)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -277,6 +329,50 @@ struct Keyring<'a> {
     graph: &'a Graph,
     loaded: &'a Loaded,
     base: Option<&'a String>,
+}
+
+fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
+    let Some(root) = node.package.as_ref().and(graph.workspace.as_deref()) else {
+        return Ok(None);
+    };
+    let shared = Hashed {
+        dir: root.to_path_buf(),
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+    };
+    if let Some(known) = hashes.get(&shared) {
+        return Ok(Some(known.hash.clone()));
+    }
+    let hash = cache::hash_files(&crate::workspaces::global_files(root))?;
+    let content = Content {
+        hash: hash.clone(),
+        ..Content::default()
+    };
+    drop(hashes.insert(shared, Arc::new(content)));
+    Ok(Some(hash))
+}
+
+fn hashed(wanted: Hashed, hashes: &mut Hashes) -> Result<Arc<Content>> {
+    if let Some(known) = hashes.get(&wanted) {
+        return Ok(Arc::clone(known));
+    }
+    let hash = cache::hash_inputs(&wanted.dir, &wanted.inputs, &wanted.outputs)?;
+    let hash = Arc::new(hash);
+    drop(hashes.insert(wanted, Arc::clone(&hash)));
+    Ok(hash)
+}
+
+fn around_step(
+    node: &Node,
+    step: Step,
+    loaded: &Loaded,
+    hashes: &mut Hashes,
+) -> Result<Vec<String>> {
+    let mut parts = step::surroundings(node, step, loaded)?;
+    if let Some(project) = Hashed::around(node, &loaded.root) {
+        parts.push(hashed(project, hashes)?.hash.clone());
+    }
+    Ok(parts)
 }
 
 fn node_key(
@@ -291,6 +387,10 @@ fn node_key(
     let Some(wanted) = Hashed::of(node) else {
         return Ok(None);
     };
+    let step = own_step(node);
+    if step.is_some() && step::is_outside_the_files(node) {
+        return Ok(None);
+    }
     let dep_keys: Option<Vec<String>> = node
         .deps
         .iter()
@@ -299,31 +399,31 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
+    if let Some(why) = cache::why_never(&node.spec) {
+        return Err(std::io::Error::other(why).into());
+    }
     let content = if wanted.inputs.is_empty() {
         Arc::default()
-    } else if let Some(known) = hashes.get(&wanted) {
-        Arc::clone(known)
     } else {
-        let hash = cache::hash_inputs(&node.dir, &wanted.inputs, &wanted.outputs)?;
-        let hash = Arc::new(hash);
-        drop(hashes.insert(wanted, Arc::clone(&hash)));
-        hash
+        hashed(wanted, hashes)?
     };
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
+    let around = step
+        .map(|step| around_step(node, step, ring.loaded, hashes))
+        .transpose()?;
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
         inputs: content.hash.clone(),
         config: ring.loaded.config_text.clone(),
-        extra: ring
-            .base
-            .filter(|_| node.follows_affected())
-            .into_iter()
-            .cloned()
+        extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
+            .chain(shared_by_packages(ring.graph, node, hashes)?)
+            .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
+            .chain(around.into_iter().flatten())
             .collect(),
     })?))
 }
@@ -361,7 +461,7 @@ fn without_unreadable(key: Result<Option<String>>) -> Result<(Option<String>, Op
 }
 
 fn compute_keys(graph: &Graph, loaded: &Loaded, cache: &Cache) -> Result<Keys> {
-    let base = affected_base(graph, loaded);
+    let base = affected_base(graph, loaded)?;
     let ring = Keyring {
         graph,
         loaded,
@@ -479,11 +579,11 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
         out,
         "{} {}{}: {}, {} would run, {} cached, up to {} at once",
         style.bold(graph.kind.label()),
-        style.bold(&graph.name),
+        style.bold(&visible(&graph.name)),
         graph
             .description
             .as_deref()
-            .map_or_default(|d| format!(" {}", style.dim(&format!("({d})")))),
+            .map_or_default(|d| format!(" {}", style.dim(&format!("({})", visible_lines(d))))),
         plural(graph.nodes.len(), "task"),
         would_run,
         graph.nodes.len() - would_run,
@@ -500,7 +600,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
             } else if packages.is_empty() {
                 "no workspace packages".to_owned()
             } else {
-                packages.join(", ")
+                visible(&packages.join(", ")).into_owned()
             }
         )?;
     }
@@ -518,8 +618,8 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
             };
             let mut line = format!(
                 "  {:width$}  {state}  {}",
-                node.id,
-                style.dim(&node.spec.command_label())
+                visible(&node.id),
+                style.dim(&visible_lines(&node.spec.command_label()))
             );
             if !node.deps.is_empty() {
                 let deps: Vec<&str> = node
@@ -528,7 +628,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
                     .filter_map(|d| graph.nodes.get(*d))
                     .map(|d| d.id.as_str())
                     .collect();
-                _ = write!(line, "  <- {}", deps.join(", "));
+                _ = write!(line, "  <- {}", visible(&deps.join(", ")));
             }
             writeln!(out, "{}", line.trim_end())?;
         }
@@ -636,7 +736,7 @@ struct Scheduler<'a> {
     running: usize,
     files: Files,
     witness: Witness,
-    scenes: BTreeMap<usize, Scene>,
+    scenes: BTreeMap<usize, Vec<Scene>>,
     made: BTreeMap<usize, Vec<PathBuf>>,
 }
 
@@ -805,19 +905,45 @@ impl Scheduler<'_> {
                 !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
             });
         others.extend(scene::looks(made.cloned()));
-        let scene = self.witness.begin(&node.dir, content, reads, others);
-        drop(self.scenes.insert(index, scene));
+        others.extend(scene::looks(self.around(node)?));
+        let mut scenes = vec![self.witness.begin(&node.dir, content, reads, others)];
+        if let Some(project) = Hashed::around(node, &self.loaded.root)
+            && let Some(content) = self.hashes.get(&project).map(Arc::clone)
+        {
+            let reads = Reads::new(&project.inputs, &project.outputs, false)?;
+            let scene = self.witness.begin(&project.dir, content, reads, Vec::new());
+            scenes.push(scene);
+        }
+        drop(self.scenes.insert(index, scenes));
         Ok(())
     }
 
+    fn around(&self, node: &Node) -> Result<Vec<PathBuf>> {
+        let workspace = node.package.as_ref().and(self.graph.workspace.as_deref());
+        let shared = workspace.map_or_default(crate::workspaces::global_files);
+        let step = own_step(node).map(|step| step::files_around(node, step, self.loaded));
+        let around = step.transpose()?.unwrap_or_default();
+        Ok(shared
+            .into_iter()
+            .chain(around)
+            .map(|(_, path)| path)
+            .collect())
+    }
+
     fn doubt(&mut self, index: usize, node: &Node, passing: &[PathBuf]) -> Option<String> {
-        let scene = self.scenes.remove(&index)?;
-        let now = self.content(node)?;
-        self.witness.doubt(&scene, &now, passing)
+        let scenes = self.scenes.remove(&index)?;
+        let project = Hashed::around(node, &self.loaded.root)
+            .and_then(|project| self.hashes.get(&project).map(Arc::clone));
+        let now = std::iter::once(self.content(node)?).chain(project);
+        scenes
+            .iter()
+            .zip(now)
+            .find_map(|(scene, now)| self.witness.doubt(scene, &now, passing))
     }
 
     fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {
-        let outputs = record.outputs.iter().map(|path| node.dir.join(path));
+        let outputs = record.outputs.iter().chain(record.links.keys());
+        let outputs = outputs.map(|path| node.dir.join(path));
         drop(self.made.insert(index, outputs.collect()));
     }
 
@@ -1128,6 +1254,8 @@ impl Scheduler<'_> {
                 log: finished.log.clone(),
                 diagnostics: finished.diagnostics.clone(),
                 outputs: Vec::new(),
+                links: BTreeMap::new(),
+                empty_folders: Vec::new(),
                 skipped: finished.skipped,
                 folder: None,
             };
@@ -1311,7 +1439,7 @@ impl Done {
     }
 
     pub(crate) fn report(&self, title: &str, graph: &Graph, options: &RunOptions) -> Result<()> {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             github_report(&mut stdout(), title, graph, &self.outcomes, self.elapsed)?;
         }
         let reports = parse_reports(&options.reports)?;
@@ -1365,13 +1493,13 @@ pub(crate) fn execute(
         graph,
         loaded,
         cache: Cache::new(&loaded.root),
-        base: affected_base(graph, loaded),
+        base: affected_base(graph, loaded)?,
         use_cache: !options.no_cache,
         force: options.force,
         printer: Printer {
             style,
             detail,
-            grouped: std::env::var_os("GITHUB_ACTIONS").is_some(),
+            grouped: crate::variables::is_on("GITHUB_ACTIONS"),
         },
         keys: vec![None; graph.nodes.len()],
         hashes: Hashes::new(),
@@ -1468,7 +1596,12 @@ pub(crate) fn list() -> Result<ExitCode> {
     for name in &pipelines {
         let spec = graph::pipeline_spec(&loaded.config, name);
         let detail = spec.map_or_default(|p| p.tasks.join(", "));
-        writeln!(out, "  {name:16} {}", style.dim(&detail))?;
+        writeln!(
+            out,
+            "  {:16} {}",
+            visible(name),
+            style.dim(&visible(&detail))
+        )?;
     }
     writeln!(out, "{}", style.bold("tasks"))?;
     let described: BTreeMap<String, String> = tasks
@@ -1483,7 +1616,12 @@ pub(crate) fn list() -> Result<ExitCode> {
         })
         .collect();
     for (name, detail) in described {
-        writeln!(out, "  {name:16} {}", style.dim(&detail))?;
+        writeln!(
+            out,
+            "  {:16} {}",
+            visible(&name),
+            style.dim(&visible(&detail))
+        )?;
     }
     if pipelines.is_empty() && tasks.is_empty() {
         bail!("nothing to list");

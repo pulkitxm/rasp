@@ -61,7 +61,7 @@ fn ask(top: &Path, question: &[&str], names: &[&Path]) -> Option<Vec<Vec<u8>>> {
         .map(OsString::from)
         .chain(names.iter().map(|name| name.as_os_str().to_owned()))
         .collect();
-    let answer = git::output(dunce::simplified(top), &args).ok()?;
+    let answer = git::look(dunce::simplified(top), &args).ok()?.stdout;
     Some(
         answer
             .split(|byte| *byte == 0)
@@ -302,5 +302,38 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(400));
         let (now, untouched) = gate.admit(&BTreeSet::from([edited.clone()]));
         assert!(now.is_empty() && untouched.by_git.contains(&edited));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_file_starts_no_program_that_git_settings_name() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = tempfile::tempdir().unwrap();
+        let top = folder.path().canonicalize().unwrap();
+        let file = save(top.join("a"), "1\n");
+        drop(save(top.join(".gitattributes"), "a filter=other\n"));
+        git(&top, &["init", "-q", "-b", "main"]);
+        git(&top, &["add", "-A"]);
+        git(&top, &["commit", "-qm", "one"]);
+        let mark = top.join(".git/mark");
+        let program = top.join(".git/program");
+        let text = format!("#!/bin/sh\necho ran $# >> '{}'\ncat\n", mark.display());
+        std::fs::write(&program, text).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for key in ["filter.other.clean", "core.fsmonitor"] {
+            git(&top, &["config", key, program.to_str().unwrap()]);
+        }
+        std::fs::write(&file, "2\n").unwrap();
+        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        let edited = std::fs::File::options().write(true).open(&file).unwrap();
+        edited.set_modified(before).unwrap();
+        git(&top, &["ls-files", "-m"]);
+        let ran = std::fs::read_to_string(&mark).unwrap();
+        assert!(ran.contains("ran 0") && ran.contains("ran 2"), "{ran}");
+        std::fs::remove_file(&mark).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let (now, _) = Gate::default().admit(&BTreeSet::from([file.clone()]));
+        assert!(!mark.exists());
+        assert_eq!(now, BTreeSet::from([file]));
     }
 }

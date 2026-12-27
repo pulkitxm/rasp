@@ -11,6 +11,7 @@ mod merge;
 mod places;
 mod rewrites;
 mod risk;
+mod runners;
 mod script;
 mod shell;
 mod targets;
@@ -29,7 +30,7 @@ use self::commands::Install;
 use self::risk::Root;
 use self::script::Step;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Step as BuiltIn, Task};
-use crate::style::plural;
+use crate::style::{plural, visible_lines};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Origin {
@@ -125,6 +126,7 @@ struct Found {
     waits: BTreeMap<String, Vec<String>>,
     downloads: BTreeSet<(String, String)>,
     gives: BTreeSet<String>,
+    called: BTreeSet<String>,
 }
 
 impl Found {
@@ -299,8 +301,7 @@ fn in_dir(install: &Install) -> String {
 }
 
 fn runs_own_scripts(root: &Path, prefix: &str) -> bool {
-    let package = std::fs::read_to_string(root.join(format!("{prefix}package.json")))
-        .ok()
+    let package = rasp_write::own_text(&root.join(format!("{prefix}package.json")))
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
     let scripts = package.as_ref().and_then(|package| package.get("scripts"));
     scripts.is_some_and(|scripts| {
@@ -481,6 +482,22 @@ fn keep_apart(found: &mut Found) {
     }
 }
 
+fn whole(command: &str) -> String {
+    let mut words = command.split_whitespace();
+    let mut kept = Vec::new();
+    while let Some(word) = words.next() {
+        match word {
+            "--only" | "--omit" | "--without" => _ = words.next(),
+            "--prod" | "--production" | "--no-dev" | "-P" => {}
+            _ if ["--only=", "--omit=", "--without="]
+                .iter()
+                .any(|flag| word.starts_with(flag)) => {}
+            _ => kept.push(word),
+        }
+    }
+    kept.join(" ")
+}
+
 fn one_install_per_folder(found: &mut Found) {
     let all: Vec<Install> = found
         .jobs
@@ -490,22 +507,38 @@ fn one_install_per_folder(found: &mut Found) {
         .collect();
     let mut notes = BTreeSet::new();
     for install in found.jobs.iter_mut().flat_map(|job| &mut job.installs) {
-        let simplest = all
-            .iter()
-            .filter(|other| other.family == install.family && other.dir == install.dir)
-            .min_by_key(|other| (other.command.split_whitespace().count(), &other.command));
+        let others = || {
+            all.iter()
+                .filter(|other| other.family == install.family && other.dir == install.dir)
+        };
+        let is_alone = others().all(|other| other.command == install.command);
+        let simplest = others()
+            .map(|other| Install {
+                command: if is_alone {
+                    other.command.clone()
+                } else {
+                    whole(&other.command)
+                },
+                ..other.clone()
+            })
+            .min_by_key(|other| {
+                (
+                    other.command.split_whitespace().count(),
+                    other.command.clone(),
+                )
+            });
         if let Some(simplest) = simplest
-            && simplest != install
+            && simplest != *install
         {
             if simplest.command == install.command {
-                install.clone_from(simplest);
+                *install = simplest;
                 continue;
             }
             _ = notes.insert(format!(
                 "`{}` and `{}` install into the same folder; every task uses `{}`",
                 install.command, simplest.command, simplest.command
             ));
-            install.clone_from(simplest);
+            *install = simplest;
         }
     }
     for note in notes {
@@ -896,6 +929,20 @@ pub(crate) fn has_a_file(root: &Path) -> Result<bool> {
     Ok(!search(&Root::new(root, &allow), &[])?.files.is_empty())
 }
 
+struct Shown<W>(W);
+
+impl<W: std::io::Write> Shown<W> {
+    fn write_fmt(&mut self, text: std::fmt::Arguments<'_>) -> std::io::Result<()> {
+        let text = text.to_string();
+        self.0.write_all(visible_lines(&text).as_bytes())
+    }
+}
+
+fn shown_diff(diff: &str) -> String {
+    let lines: Vec<_> = diff.split("\r\n").map(visible_lines).collect();
+    lines.join("\r\n")
+}
+
 pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
     let allow = merge::Target::read(root, &[])?.allow();
     let root = &Root::new(root, &allow);
@@ -904,7 +951,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     let jobs = found.jobs.len();
     let imported = assemble(root, &mut found, &target);
     let kept_own = jobs - found.jobs.len();
-    let mut out = std::io::stdout().lock();
+    let mut out = Shown(std::io::stdout().lock());
     if imported.tasks.is_empty() && kept_own > 0 {
         report(&found, &mut out)?;
         writeln!(
@@ -927,7 +974,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     }
     let change = target.with(&imported)?;
     if dry_run {
-        write!(out, "{}", change.diff())?;
+        out.0.write_all(shown_diff(&change.diff()).as_bytes())?;
     } else {
         change.write()?;
     }
@@ -983,7 +1030,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     Ok(ExitCode::SUCCESS)
 }
 
-fn report(found: &Found, out: &mut impl std::io::Write) -> Result<()> {
+fn report<W: std::io::Write>(found: &Found, out: &mut Shown<W>) -> Result<()> {
     if !found.left_out.is_empty() {
         writeln!(out, "left out, these stay on your hosted CI:")?;
         for item in &found.left_out {

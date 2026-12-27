@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     fmt,
     path::{Path, PathBuf},
 };
@@ -49,6 +50,8 @@ pub struct ExternalPluginStore {
     options: IndexVec<ExternalOptionsId, (ExternalRuleId, SmallVec<[serde_json::Value; 1]>)>,
 
     is_enabled: bool,
+    has_unloaded_plugins: bool,
+    left_out_rules: BTreeSet<String>,
 }
 
 impl Default for ExternalPluginStore {
@@ -68,7 +71,25 @@ impl ExternalPluginStore {
             rules: IndexVec::default(),
             options,
             is_enabled,
+            has_unloaded_plugins: false,
+            left_out_rules: BTreeSet::new(),
         }
+    }
+
+    pub(crate) fn note_unloaded_plugins(&mut self) {
+        self.has_unloaded_plugins = true;
+    }
+
+    pub(crate) fn has_unloaded_plugins(&self) -> bool {
+        self.has_unloaded_plugins
+    }
+
+    pub(crate) fn leave_out_rule(&mut self, plugin_name: &str, rule_name: &str) {
+        self.left_out_rules.insert(format!("{plugin_name}/{rule_name}"));
+    }
+
+    pub fn left_out_rules(&self) -> &BTreeSet<String> {
+        &self.left_out_rules
     }
 
     /// Returns `true` if external plugins are enabled.

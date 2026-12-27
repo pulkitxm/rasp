@@ -145,7 +145,7 @@ pub(crate) struct Session {
 }
 
 #[cfg(unix)]
-static SESSIONS: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+static SESSIONS: Mutex<BTreeMap<u32, Duration>> = Mutex::new(BTreeMap::new());
 
 #[cfg(unix)]
 const TIME_TO_END: Duration = Duration::from_secs(3);
@@ -159,7 +159,7 @@ impl Session {
         let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
         let tree = ProcessTree::foreground(command)?;
         if is_own {
-            _ = sessions.insert(tree.id());
+            _ = sessions.insert(tree.id(), time_to_end());
         }
         drop(sessions);
         Ok(Self { tree, is_own })
@@ -185,7 +185,7 @@ impl Session {
             return false;
         }
         let id = self.tree.id();
-        let was_running = end_sessions(&[id]);
+        let was_running = end_sessions(&[id], time_to_end());
         _ = SESSIONS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -203,7 +203,16 @@ impl Session {
 }
 
 #[cfg(unix)]
-fn end_sessions(sessions: &[u32]) -> bool {
+fn time_to_end() -> Duration {
+    if crate::pipeline::is_inside_a_run() {
+        TIME_TO_END_INSIDE
+    } else {
+        TIME_TO_END
+    }
+}
+
+#[cfg(unix)]
+fn end_sessions(sessions: &[u32], time: Duration) -> bool {
     use nix::sys::signal::Signal::{SIGCONT, SIGKILL, SIGSTOP, SIGTERM};
     if sessions.is_empty() {
         return false;
@@ -220,11 +229,6 @@ fn end_sessions(sessions: &[u32]) -> bool {
     for signal in [SIGSTOP, SIGTERM, SIGCONT] {
         signal_all(&members, is_in, signal);
     }
-    let time = if crate::pipeline::is_inside_a_run() {
-        TIME_TO_END_INSIDE
-    } else {
-        TIME_TO_END
-    };
     let asked = Instant::now();
     while asked.elapsed() < time {
         thread::sleep(Duration::from_millis(20));
@@ -611,6 +615,40 @@ pub(crate) fn run_unless(
             .stderr(Stdio::piped()),
     )?;
     read(child, cancelled)
+}
+
+pub(crate) fn run_in_own_session_unless(
+    command: Command,
+    cancelled: &AtomicBool,
+) -> std::io::Result<Option<Finished>> {
+    let own = in_own_session(&command);
+    let is_own = own.is_some();
+    let mut command = own.unwrap_or(command);
+    let Session { tree, .. } = Session::start(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+        is_own,
+    )?;
+    #[cfg(unix)]
+    let id = tree.id();
+    #[cfg(unix)]
+    if is_own {
+        _ = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, GRACE_FOR_TASKS);
+    }
+    let finished = read(tree, cancelled);
+    #[cfg(unix)]
+    {
+        _ = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+    }
+    finished
 }
 
 struct Building;
@@ -1023,7 +1061,7 @@ impl Drop for Leftover {
     fn drop(&mut self) {
         let mut leftovers = leftovers();
         if leftovers.remove(&self.0) {
-            drop(std::fs::remove_file(&self.0));
+            remove(&self.0);
         }
     }
 }
@@ -1034,8 +1072,14 @@ fn leftovers() -> MutexGuard<'static, BTreeSet<PathBuf>> {
 
 fn remove_leftovers() {
     let left = std::mem::take(&mut *leftovers());
-    for path in left {
-        drop(std::fs::remove_file(path));
+    for path in &left {
+        remove(path);
+    }
+}
+
+fn remove(path: &Path) {
+    if std::fs::remove_file(path).is_err() && path.is_dir() {
+        drop(std::fs::remove_dir_all(path));
     }
 }
 
@@ -2125,9 +2169,10 @@ pub(crate) fn watch_signals() {
                             undo(&written);
                         }
                         let sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
-                        let ids: Vec<u32> = sessions.iter().copied().collect();
+                        let ids: Vec<u32> = sessions.keys().copied().collect();
+                        let time = sessions.values().max().copied().unwrap_or_default();
                         ids.iter().copied().for_each(ask_to_end);
-                        _ = end_sessions(&ids);
+                        _ = end_sessions(&ids, time);
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions

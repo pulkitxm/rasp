@@ -248,7 +248,7 @@ fn npm(text: &str) -> Lock {
 
 fn bun(text: &str) -> Lock {
     let mut lock = Lock::new();
-    let value: Json = json5::from_str(text).unwrap_or_default();
+    let value: Json = crate::fmt::depth::json5(text).unwrap_or_default();
     for entry in value
         .get("packages")
         .and_then(Json::as_object)
