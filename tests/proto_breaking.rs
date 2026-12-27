@@ -891,6 +891,24 @@ fn a_config_above_the_folder_of_the_settings_counts() {
     assert_eq!(run.found, want, "{:?} {}", run.failed, run.stderr);
 }
 
+#[test]
+fn the_old_name_of_a_workspace_is_read_at_the_commit() {
+    let other = USERS.replace("a.v1", "b.v1");
+    let project = committed(&[
+        ("rasp.toml", &against("HEAD")),
+        ("buf.work", "version: v1\ndirectories:\n  - one\n  - two\n"),
+        ("one/a/v1/user.proto", USERS),
+        ("two/b/v1/user.proto", &other),
+    ]);
+    let run = compare(project.path(), &["."]);
+    let clean: (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    assert_eq!((run.found, run.failed), clean, "{}", run.stderr);
+    std::fs::write(project.path().join("one/a/v1/user.proto"), SMALL_USERS).unwrap();
+    let run = compare(project.path(), &["."]);
+    let gone = format!("one/{AGE_IS_GONE}");
+    assert_eq!(run.found, [gone], "{:?} {}", run.failed, run.stderr);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_older_version_behind_a_link_is_compared() {
