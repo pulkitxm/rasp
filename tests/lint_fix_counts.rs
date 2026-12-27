@@ -87,11 +87,11 @@ fn a_fix_of_many_languages_is_told_in_every_report() {
 }
 
 #[test]
-fn a_file_with_two_names_counts_for_both() {
+fn a_file_with_two_names_counts_once() {
     for (path, twin, text, problems) in [
-        ("a.py", "b.py", "import os\nimport sys\n", 4),
-        ("a.js", "b.js", LABELS, 6),
-        ("a.swift", "b.swift", "let abc = 1;\n", 2),
+        ("a.py", "b.py", "import os\nimport sys\n", 2),
+        ("a.js", "b.js", LABELS, 3),
+        ("a.swift", "b.swift", "let abc = 1;\n", 1),
     ] {
         let dir = project(&[(path, text)]);
         std::fs::hard_link(dir.path().join(path), dir.path().join(twin)).unwrap();
