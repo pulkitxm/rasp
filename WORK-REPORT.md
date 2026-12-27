@@ -127,4 +127,73 @@ clang-format makes two lines fewer of it and `b` becomes another number. The rul
 
 `rasp fmt`, `lint`, `check` and `spell` now say `no file was checked: left out by .prettierignore` (or the file it was), and the JSON report has `noFileChecked` with the `message` and the files in `leftOutBy`. The exit code is as before. Formats made for machines get the line on stderr.
 
-Checks are still running, the rest of this report follows.
+tests/nothing_checked.rs is the table: every command with .gitignore, .prettierignore, .raspignore, excludes of rasp.toml and files given by name, 10 tests.
+
+Faults found and fixed: `fmt` said nothing at all; `check`, `lint` and `spell` never named the file; `lint` said "no problems, Linted 1 file" when `.eslintignore` or `ignorePatterns` left the only file out; patterns of `.raspignore` such as `*.py` did not hold for Python when the folder was named.
+
+Left as it is: the MCP tool `check` already reports files_checked and left_out; `spell` with `extend-exclude` of typos says "turned off in the config" without naming the file. Not checked: whether lint formats that go to ruff alone always carry the line.
+
+## Point 2: speed
+
+Processor time (user and system) of `rasp fmt --check` on fs with an empty cache, five runs each in turn, clang-format with the same files, in seconds:
+
+| | Runs | Mean | Peak memory |
+| --- | --- | --- | --- |
+| rasp before, 4 cores | 33.36 34.57 35.16 35.64 35.89 | 34.92 | 540 to 633 MB |
+| rasp now, 4 cores | 17.86 18.16 18.38 18.75 19.64 | 18.56 | 435 to 470 MB |
+| clang-format, 4 processes of 32 files | 16.16 18.03 18.44 19.45 21.14 | 18.64 | 183 MB each |
+| rasp now, 1 core | 14.86 15.23 15.32 15.83 16.45 | 15.54 | 272 to 278 MB |
+| clang-format, 1 process, 1 core | 15.38 15.53 15.56 15.71 16.20 | 15.68 | 184 MB |
+
+The means are just below those of clang-format, but the lead is smaller than the scatter of this shared machine, so read it as "as fast as", not "faster". rasp on 4 cores (18.56) is above one process of clang-format on one core (15.68). Two earlier rounds of five, before the last change to the layout of the memory, did not reach the goal: 18.15 against 16.96 on 4 cores in the second.
+
+rasp was built with LTO off and one codegen unit for rasp-cfamily, because the release build with fat LTO did not get through in this container (probably memory). The released binary was not timed.
+
+Instructions, callgrind: `rasp fmt --check` on 38 files of fs 2,161M, clang-format on the same files 2,821M. Misses of a 2 MB cache on these files, simulated, formatter alone: 18.2M before the last change, 13.8M after, clang-format 12.2M.
+
+What each change gave, formatter alone on 37 files, in million instructions, 2,350 at the start:
+
+- each style file read once: 1,990
+- chains of operators, then plain lines, without the search for breaks: 1,903, then 1,799
+- tokens compared in step before the full check: 1,701
+- widths, plain gaps, ternaries, equal lines: 1,651, then 1,603
+- memory of the search and of the lines used again: 1,547
+
+Then, on the whole command:
+
+- a file that has settled is not formatted a further time: the command ran the formatter three times where two are enough. The crate now tells whether its text comes back unchanged. This was compared on all three sets: right in all 24,057 cases where it was claimed; the 8 other files still get the extra run. Command on 39 files: 2,974M to 2,209M.
+- one thread is kept between files, and is replaced after a crash, deep code or a file above 1 MB: about 5% of the time
+- changed lines are hashed once (src/fmt/mod.rs, used by every formatter)
+- the fields of a token that are read together lie together, the list of changes is smaller and is walked less often: about 5% of the time
+
+What is left is flat: the largest function has about 10% of the instructions. Tried and dropped: one block of memory for all tokens of a file (no gain).
+
+## Checks
+
+- Output against the base formatter: the same for 11,164 kernel files and 5,700 and 14,879 files of the C and C++ projects of eval/repos.toml, with the final formatter code.
+- `cargo test --workspace --no-fail-fast` on the final code: 753 test binaries ran, 19 had failures, see below.
+- New tests 30 of 30 on busy cores: nothing_checked, layouts, settling, the new test in cfamily_files, the unit tests of `same` and `helper`.
+- `scripts/bench.py count` set up as in CI, on ea8c90c: every command within 0.2%, `fmt cold` -1.1%, except `lint warm` +1.3% in the first run. Three repeats gave +1.3%, -0.0% and -0.0%: both binaries jump between 57.52M and 58.28M.
+
+### Tests that failed at some time
+
+- 14 binaries needed tools that were missing or had another version (13 deadcode and oxlint, and ruff_parity). With the versions of .github/actions/parity-tools from npm, PyPI and crates.io all pass, except `help` and `help_short` of oxlint_parity: the npm build of oxlint prints `Usage: <bin>`, the binary that CI uses was not tried.
+- fmt_js_unformatted: 1 failure against another prettier, passes with 3.10.3.
+- grep_parity: 2 of 9 still fail with ripgrep 16.0.0 built without PCRE2 (`--pcre2-version`, `-P`). A build with PCRE2 was not finished.
+- atomic_writes, audit_fix: failed only because the runner had SIGXFSZ or SIGINT ignored; atomic_writes passes with default signals, audit_fix passed in the full run.
+- hostile_trees (1) and foreign_group (2): "Permission denied" when they start rasp as another user, as the build folder was below a folder closed to others. That is the likely cause; they were not run again from an open folder.
+- A test of mine in nothing_checked and two in rasp-cfamily (layouts, helper) had wrong expectations at first and were corrected.
+
+## Unfinished
+
+The work was ended early on request. Not done:
+
+- `cargo clippy --all-targets` passed on ea8c90c, not run again on the last change to the formatter (85b09c5). `cargo fmt` was run on it.
+- `scripts/bench.py count` was not repeated on 85b09c5, which changes only rasp-cfamily.
+- `cargo check --all-targets --target x86_64-pc-windows-msvc` stopped in the build script of `psm`, as there is no C compiler for that target here. scripts/clippy-elsewhere.py, which CI uses for this, was not run, so nothing is known about Windows and macOS.
+- tests/honest_files.rs and the other tests that take a permission away were not run as a user that is not root.
+- hostile_trees, foreign_group and grep_parity with PCRE2, as said above.
+
+The last line is therefore not the usual mark that the work is ready.
+
+NOT READY, checks open: 16ffa7fbdd9e8705a485e5e507c77ed6f3da0e89
