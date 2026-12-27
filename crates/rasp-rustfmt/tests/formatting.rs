@@ -1238,17 +1238,14 @@ fn options_also_reach_the_imports_and_patterns_of_a_macro_call() {
 }
 
 #[test]
-fn an_empty_comment_in_a_chain_may_go() {
+fn a_comment_in_a_chain_is_kept_whether_it_says_something_or_not() {
     let config = Config::from_toml("use_try_shorthand = true\n", None, Channel::Stable).unwrap();
-    assert_settles(
-        &[(
-            "fn f() {\n    self.with_config()\n        //\n        .limit(MAX_BODY_SIZE)\n        .read_to_vec()\n}\n",
-            "fn f() {\n    self.with_config().limit(MAX_BODY_SIZE).read_to_vec()\n}\n",
-        )],
-        &config,
-    );
-    let told = "fn f() {\n    self.with_config()\n        // a\n        .limit(MAX_BODY_SIZE)\n        .read_to_vec()\n}\n";
-    assert_eq!(format(told, &config).unwrap(), told);
+    for comment in ["//", "// a"] {
+        let told = format!(
+            "fn f() {{\n    self.with_config()\n        {comment}\n        .limit(MAX_BODY_SIZE)\n        .read_to_vec()\n}}\n"
+        );
+        assert_eq!(format(&told, &config).unwrap(), told);
+    }
 }
 
 #[test]
