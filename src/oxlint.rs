@@ -179,7 +179,12 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stdout.flush()?;
     if let Some(left_out) = left_out.get() {
-        writeln!(stderr, "rasp: {}", incomplete(left_out))?;
+        let left_out = incomplete(left_out);
+        writeln!(
+            stderr,
+            "rasp: {}",
+            crate::style::visible_but_colored(&left_out)
+        )?;
     }
     stderr.flush()?;
     Ok(if left_out.get().is_some() {

@@ -76,6 +76,7 @@ pub(crate) const fn configure_sql(_: &Path, _: Option<&SqlConfig>) {}
 #[cfg(feature = "sql")]
 pub(crate) fn say_sql_dialects() {
     if let Some(note) = super::sql::take_note() {
+        let note = crate::style::visible_but_colored(&note);
         drop(writeln!(std::io::stderr().lock(), "note: {note}"));
     }
 }

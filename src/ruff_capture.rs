@@ -116,7 +116,7 @@ impl Captured {
                 None => {
                     if errors {
                         out.flush()?;
-                        writeln!(err, "error: {line}")?;
+                        writeln!(err, "error: {}", crate::style::visible_but_colored(line))?;
                     }
                 }
             }
