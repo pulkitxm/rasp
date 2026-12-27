@@ -68,6 +68,17 @@ pub fn changing<T>(paths: &[&Path], change: impl FnOnce() -> T) -> T {
     changed
 }
 
+pub fn create_folders(folder: &Path) -> std::io::Result<()> {
+    note_own_changes();
+    let folder = std::path::absolute(folder)?;
+    let missing = folder.ancestors().take_while(|folder| !folder.exists());
+    let create = || std::fs::create_dir_all(&folder);
+    match missing.last() {
+        Some(first) => changing(&[first], create),
+        None => create(),
+    }
+}
+
 pub(crate) struct Spans {
     spans: Vec<Span>,
     now: SystemTime,
@@ -94,6 +105,9 @@ impl Spans {
     }
 
     pub(crate) fn reach(&self, from: SystemTime) -> bool {
+        if from > self.now {
+            return self.spans.iter().any(|(_, end)| *end == self.now);
+        }
         let reached = self.spans.iter().fold(from, |reached, (start, end)| {
             if *start <= reached {
                 reached.max(*end)

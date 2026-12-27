@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::engine::Problem;
 use crate::style::{visible, visible_lines};
@@ -75,6 +75,7 @@ static EXCLUDED: Mutex<Excluded> = Mutex::new(BTreeMap::new());
 static RULES: Mutex<BTreeMap<PathBuf, Option<Arc<rasp_grep::ignore::gitignore::Gitignore>>>> =
     Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+static UNSURE: Mutex<BTreeSet<(Lists, PathBuf)>> = Mutex::new(BTreeSet::new());
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Skipped {
@@ -246,6 +247,70 @@ pub(crate) fn start_afresh() {
             .clear();
     }
     *ONLY.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    unsure().clear();
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Lists {
+    Everything,
+    Sql,
+}
+
+impl Lists {
+    fn of(name: &str) -> Option<Self> {
+        match name {
+            ".gitignore" | ".ignore" | ".raspignore" => Some(Self::Everything),
+            ".sqruffignore" | ".sqlfluffignore" => Some(Self::Sql),
+            _ => None,
+        }
+    }
+
+    fn may_hold(self, path: &Path) -> bool {
+        let is_sql = |end: &std::ffi::OsStr| end.eq_ignore_ascii_case("sql");
+        self == Self::Everything || path.extension().is_some_and(is_sql)
+    }
+}
+
+fn unsure() -> MutexGuard<'static, BTreeSet<(Lists, PathBuf)>> {
+    UNSURE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn listed_by(path: &Path) -> Option<(Lists, PathBuf)> {
+    let name = path.file_name()?.to_str()?;
+    if let Some(lists) = Lists::of(name) {
+        let folder = path.parent()?;
+        let folder = if folder.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            folder
+        };
+        let folder = folder
+            .canonicalize()
+            .unwrap_or_else(|_| folder.to_path_buf());
+        return Some((lists, folder));
+    }
+    let is_named =
+        |variable: &&str| std::env::var_os(variable).is_some_and(|named| named == path.as_os_str());
+    let is_everywhere = name == ".gitconfig"
+        || ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"]
+            .iter()
+            .any(is_named)
+        || ["info/exclude", "git/config", "etc/gitconfig"]
+            .iter()
+            .any(|end| path.ends_with(end))
+        || rasp_grep::ignore::gitignore::gitconfig_excludes_path().is_some_and(|list| list == path);
+    is_everywhere.then(|| (Lists::Everything, PathBuf::new()))
+}
+
+pub(crate) fn may_be_listed(path: &Path) -> bool {
+    if !any() || unsure().is_empty() {
+        return false;
+    }
+    let whole = path.canonicalize();
+    let whole = whole.as_deref().unwrap_or(path);
+    unsure()
+        .iter()
+        .any(|(lists, folder)| lists.may_hold(path) && whole.starts_with(folder))
 }
 
 fn why(error: &std::io::Error) -> String {
@@ -257,7 +322,14 @@ fn why(error: &std::io::Error) -> String {
 }
 
 pub(crate) fn unread(path: &Path, error: &std::io::Error) {
+    note_list(path);
     _ = enter(&UNREAD, path, &why(error));
+}
+
+fn note_list(path: &Path) {
+    if let Some(folder) = listed_by(path) {
+        _ = unsure().insert(folder);
+    }
 }
 
 pub(crate) fn unread_config(path: &Path, error: &std::io::Error) {
@@ -265,6 +337,7 @@ pub(crate) fn unread_config(path: &Path, error: &std::io::Error) {
 }
 
 pub(crate) fn needed(path: &Path, reason: &str) {
+    note_list(path);
     _ = enter(&NEEDED, path, &reason);
     _ = enter(&UNREAD, path, &reason);
 }

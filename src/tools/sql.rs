@@ -295,6 +295,7 @@ fn ask_for_verdicts(
 }
 
 fn read_ignore_file(root: &Path) -> Result<IgnoreFile> {
+    drop(rasp_write::own_file(&root.join(".sqruffignore")));
     IgnoreFile::new_from_root(root).map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))
 }
 
