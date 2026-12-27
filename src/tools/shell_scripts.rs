@@ -452,6 +452,9 @@ impl Shellcheck<'_> {
             Err(error) => return (Err(error), Duration::ZERO),
         };
         let mut command = tool_command(&binary, &args, &[], Some(self.root));
+        if !self.follow_sources {
+            _ = command.env_remove("SHELLCHECK_OPTS");
+        }
         let limits = Limits::per_batch(jobs.len()).within(left);
         let (output, time) = timed_output(&mut command, None, limits);
         let output = output

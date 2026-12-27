@@ -21,6 +21,7 @@ const RUNNERS: &[&str] = &[
     "ts-node-esm",
     "ts-node-dev",
     "deno",
+    "nub",
     "vite-node",
     "esno",
     "esrun",
@@ -211,7 +212,8 @@ const CONFIG_FLAGS: &[&str] = &[
 ];
 
 const FILE_RUNNERS: &[&str] = &[
-    "ava", "esbuild", "jasmine", "karma", "mocha", "parcel", "stryker", "tsdown", "tsup", "wdio",
+    "ava", "esbuild", "jasmine", "karma", "mocha", "parcel", "stryker", "tsd", "tsdown", "tsup",
+    "wdio",
 ];
 
 const SHELL: &[&str] = &[
@@ -857,6 +859,18 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
         return;
     }
     file_args(binary, args, parsed);
+    let before = std::iter::once("").chain(args.iter().map(String::as_str));
+    let values = args.iter().zip(before).filter_map(|(arg, before)| {
+        let value = arg.split_once('=').filter(|_| arg.starts_with('-'));
+        value
+            .map(|(_, value)| value)
+            .or_else(|| before.starts_with('-').then_some(arg.as_str()))
+    });
+    parsed.packages.extend(
+        values
+            .filter(|value| value.starts_with('@'))
+            .filter_map(package_of),
+    );
     match binary {
         "npx" | "bunx" | "pnpx" => {
             let mut index = 0;
@@ -928,6 +942,15 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             for arg in args.iter().filter(|arg| arg.contains(' ')) {
                 commands_into(arg, parsed, depth + 1);
             }
+        }
+        "npm" | "pnpm" | "yarn" if let Some((folder, rest)) = in_folder(args) => {
+            let mut found = Parsed::default();
+            let mut command = vec![binary.to_owned()];
+            command.extend(rest);
+            command_into(&command, &mut found, depth + 1);
+            found.tools.clear();
+            found.move_into(&[format!("{}/", folder.trim_end_matches('/'))], false);
+            parsed.extend(found.with_optional_binaries());
         }
         "npm" | "pnpm" | "yarn" => {
             parsed.binaries.push(binary.to_owned());
@@ -1103,6 +1126,16 @@ fn mocha_folders(args: &[String]) -> Vec<String> {
             format!("{folder}/{}", if deep { "**/*" } else { "*" })
         })
         .collect()
+}
+
+fn in_folder(args: &[String]) -> Option<(&str, Vec<String>)> {
+    let at = args
+        .iter()
+        .position(|arg| matches!(arg.as_str(), "--dir" | "-C" | "--cwd" | "--prefix"))?;
+    let before = args.get(..at)?;
+    let is_flags = before.iter().all(|arg| arg.starts_with('-'));
+    let rest = before.iter().chain(args.get(at + 2..)?).cloned().collect();
+    is_flags.then_some((args.get(at + 1)?.as_str(), rest))
 }
 
 fn file_args(binary: &str, args: &[String], parsed: &mut Parsed) {

@@ -45,7 +45,10 @@ fn is_executable(_: &Path) -> bool {
 impl<'a> Cop<'a> for ScriptPermission {
     fn on_new_investigation(&mut self, cx: &Cx<'a>) {
         let path = Path::new(cx.path());
-        if cx.is_stdin() || !cx.src.raw.starts_with("#!") || is_executable(path) {
+        if cx.is_stdin()
+            || !cx.src.raw.starts_with("#!")
+            || is_executable(Path::new(&cx.all.absolute(path)))
+        {
             return;
         }
         if let Some(shebang) = cx.comments.first() {
