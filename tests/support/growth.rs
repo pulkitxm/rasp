@@ -30,9 +30,10 @@ pub(crate) fn in_a_straight_line<T>(
     let mut in_parts = Duration::MAX;
     let mut at_once = Duration::MAX;
     let first = Instant::now();
-    let mut tries = 0_u32;
-    while tries < FEWEST_TRIES || first.elapsed() < PATIENCE {
-        tries += 1;
+    for tries in 1..=u32::MAX {
+        if tries > FEWEST_TRIES && first.elapsed() > PATIENCE {
+            break;
+        }
         in_parts = in_parts.min(time(&part, PARTS));
         if tries == 1 || !is_straight(at_once, in_parts) {
             at_once = at_once.min(time(&whole, 1));
