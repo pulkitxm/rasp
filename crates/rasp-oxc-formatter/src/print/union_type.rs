@@ -17,9 +17,6 @@ use crate::{
     parentheses::{NeedsParentheses, effective_parent, suppressed_type_needs_parentheses},
     print::{FormatWrite, printed_member, union_operand},
     utils::{
-        format_node_without_trailing_comments::{
-            FormatNodeWithoutTrailingComments, format_content_without_comments_after,
-        },
         suppressed::write_suppressed_expression,
         typecast::{CommentHoist, line_end_len, outer_leading_comments_len},
     },
@@ -28,25 +25,13 @@ use crate::{
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        // A suppression comment on the line of the union covers the whole union, decided by the generated `fmt`.
-        // On a line of its own in front of the union it covers the first member, like Prettier;
+        // A suppression comment before the union covers the whole union,
+        // decided by the generated `fmt` like any other node (AGENTS.md "Suppression", DIVERGENCES.md#union-suppression-whole);
         // one inside, after a `|`, covers that member (`format_union_types`).
         if wraps_one_union(self) {
             return format_union_types(&self.types(), Span::default(), true, f);
         }
         let types = self.types();
-        let is_first_suppressed = f.comments().has_suppressions()
-            && leading_comments(self, f)
-                .iter()
-                // In front of the `=` or the `as`: `type A⏎// c⏎= B | C`
-                .chain(f.comments().comments_before_iter(self.span.start))
-                .any(|comment| {
-                    f.comments().is_suppression_comment(comment) && comment.preceded_by_newline()
-                });
-        let suppressed_first = types
-            .first()
-            .filter(|_| is_first_suppressed)
-            .map_or_else(Span::default, |first| first.span());
         let union_type_at_top = outermost_union(self);
         let parent = effective_parent(union_type_at_top.parent());
         let is_alias_level =
@@ -66,7 +51,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             && matches!(self.types.as_slice(), [TSType::TSConditionalType(_)])
             && matches!(parent, AstNodes::TSConditionalType(_));
         if hugs || is_lone_nested_conditional {
-            return format_union_types(&self.types(), suppressed_first, true, f);
+            return format_union_types(&self.types(), Span::default(), true, f);
         }
 
         // If we encounter a leading comment when navigating up the chain,
@@ -78,10 +63,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let (leading_comments, suppressed_node_span) =
             if is_alias_level && let Some(member) = single_plain_member(self) {
                 let comments = f.context().comments().comments_before(member.span().start);
-                let is_suppressed = f.comments().has_suppression_in(comments);
+                let is_suppressed =
+                    comments.iter().any(|comment| f.comments().is_suppression_comment(comment));
                 (comments, if is_suppressed { member.span() } else { Span::default() })
             } else {
-                (pending, suppressed_first)
+                (pending, Span::default())
             };
         // Where leading comments print relative to the synthesized leading `|`:
         // comments go behind it, one canonical form regardless of the source shape.
@@ -126,11 +112,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         let comment_info = LeadingCommentsInfo::from_comments(leading_comments, f.source_text());
         // The inline ones stay unprinted for the first member's own leading pass,
         // inside its `align(2)` like every other member's.
-        // One of several lines leads the whole union, or it would push the first member away from the others.
         let before_pipe_comments = if is_alias_level && single_plain_member(self).is_some() {
             if comment_info.has_end_of_line_comment { leading_comments } else { &[][..] }
-        } else if leading_comments.iter().any(Comment::is_multiline_block) {
-            leading_comments
         } else {
             comments_before_first_pipe(self, leading_comments, f)
         };
@@ -157,13 +140,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             }
             _ => false,
         };
-
-        let opens_paren_on_break = f.options().experimental_ternaries
-            && matches!(
-                parent,
-                AstNodes::TSConditionalType(conditional)
-                    if conditional.extends_type.span().contains_inclusive(union_type_at_top.span())
-            );
 
         let should_indent = {
             // These parents have indent for their content, so we don't need to indent here
@@ -215,6 +191,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                         indent(&format_args!(
                             leading_soft_line_break_or_space.then(soft_line_break),
                             FormatLeadingComments::Comments(before_pipe_comments),
+                            before_pipe_comments
+                                .iter()
+                                .any(Comment::is_multiline_block)
+                                .then(expand_parent),
                             format_with(|f| {
                                 if f.options().expand_broken_unions {
                                     write!(f, [types]);
@@ -256,7 +236,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             AstNodes::TSIndexedAccessType(_) | AstNodes::TSTemplateLiteralType(_) => true,
             AstNodes::TSConditionalType(conditional) => {
                 conditional.check_type.span().contains_inclusive(union_type_at_top.span())
-                    && conditional.needs_parentheses(f)
             }
             _ => false,
         };
@@ -283,8 +262,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             // (`type A = /* c */`), which is not own-line anymore and not idempotent.
             // Conditional branches hug instead (no break, see `is_conditional_branch`).
             let breaks_before_comments = (has_own_line_comment
-                || (comment_info.has_end_of_line_comment && only_type)
-                || (should_indent && !is_alias_level && !before_pipe_comments.is_empty()))
+                || (comment_info.has_end_of_line_comment && only_type))
                 && !is_conditional_branch;
             write!(
                 f,
@@ -292,9 +270,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                     breaks_before_comments.then(soft_line_break),
                     FormatLeadingComments::Comments(before_pipe_comments),
                     (leads_with_line && follows_bracket).then(soft_line_break),
-                    (leads_with_line && opens_paren_on_break).then(exact_soft_line_break),
-                    (leads_with_line && !follows_bracket && !opens_paren_on_break)
-                        .then(soft_line_break_or_space),
+                    (leads_with_line && !follows_bracket).then(soft_line_break_or_space),
                 ]
             );
             if f.options().expand_broken_unions && before_pipe_comments.is_empty() {
@@ -327,13 +303,9 @@ fn comments_inside_parentheses<'a>(
             let start = comments.first_unprinted_span().map_or(end, |next| end.min(next.start));
             comments.comments_before_character(start, b'[')
         }
-        AstNodes::TSOptionalType(_) => {
-            let start = comments.first_unprinted_span().map_or(end, |next| end.min(next.start));
-            comments.comments_before_character(start, b'?')
-        }
         _ => comments.comments_before(last_closing_paren(union, f)),
     };
-    if comments.has_suppression_in(inside) {
+    if inside.iter().any(|comment| comments.is_suppression_comment(comment)) {
         return &[];
     }
     inside
@@ -516,7 +488,7 @@ fn comments_before_member_pipe_len(
         comments
             .iter()
             .rposition(|comment| goes_before_member_pipe(comment, f))
-            .map_or(outside_len, |index| outside_len.max(line_end_len(comments, index, f)))
+            .map_or(outside_len, |index| outside_len.max(line_end_len(comments, index)))
     } else {
         comments.len()
     };
@@ -556,7 +528,9 @@ pub fn is_line_ending_trailing_jsdoc_comment(comment: &Comment) -> bool {
 }
 
 pub fn should_hug_type(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
-    if node.types.len() == 1 {
+    let types = &node.types;
+
+    if types.len() == 1 {
         return true;
     }
 
@@ -616,14 +590,7 @@ fn hugs_by_its_members(union: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter
         start = t.span().end;
     }
 
-    // `({ a: string } | null // comment⏎)[]`
-    let is_member = matches!(
-        union.parent(),
-        AstNodes::TSArrayType(_) | AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_)
-    );
-    !(is_member
-        && union.needs_parentheses(f)
-        && f.comments().has_comment_ending_line_in_parentheses(union.span.end))
+    true
 }
 
 pub fn comment_hoist(
@@ -670,7 +637,8 @@ fn leading_comments<'a>(
     let mut gap_end = start;
     while let Some(comment) = first.checked_sub(1).map(|index| &before[index])
         && comment.span.end > parent_start
-        && f.source_text().is_blank_between(comment.span.end, gap_end, "(")
+        && f.source_text()
+            .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace() || b == b'(')
     {
         first -= 1;
         gap_end = comment.span.start;
@@ -682,50 +650,21 @@ fn leading_comments<'a>(
 /// (`AssignmentLike`'s operator line run is among the leading comments, its mark is not needed).
 fn is_suppressed(node: &AstNode<'_, '_, TSUnionType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
     let comments = f.comments();
-    leading_comments(node, f)
-        .iter()
-        .any(|comment| comments.is_suppression_comment(comment) && !comment.preceded_by_newline())
-        || comments.has_trailing_suppression_comment(node.span.end)
+    leading_comments(node, f).iter().any(|comment| comments.is_suppression_comment(comment))
+        || comments.has_any_trailing_suppression_comment(node.span.end)
 }
 
 /// Whether `ty` is a union that runs this printer.
 /// A suppressed one prints verbatim through the generic path,
 /// and its parent lays it out like any other type (`AssignmentLike`, the cast site).
 pub fn union_prints_itself(ty: &TSType<'_>, comments: &Comments) -> bool {
-    matches!(ty, TSType::TSUnionType(union) if !comments.is_union_suppressed(union.span))
-}
-
-/// Whether the comments behind the last member, in the parentheses of the union, belong to the whole union:
-/// they do not break it, as they do in `(A | B)[]`.
-fn owns_comments_in_parentheses(union: &AstNode<'_, '_, TSUnionType<'_>>) -> bool {
-    matches!(
-        union.parent(),
-        AstNodes::TSTypeOperator(_)
-            | AstNodes::TSOptionalType(_)
-            | AstNodes::TSRestType(_)
-            | AstNodes::TSIndexedAccessType(_)
-    )
-}
-
-/// Whether a line comment in front of the parenthesis behind the union trails its last member only:
-/// `(A | B // c⏎)[]`
-pub fn comment_trails_last_member(
-    union: &AstNode<'_, '_, TSUnionType<'_>>,
-    f: &JsFormatter<'_, '_>,
-) -> bool {
-    let comments = f.comments();
-    comments.has_suppressions()
-        && !comments.is_suppressed(union.span.start)
-        && union.needs_parentheses(f)
-        && !owns_comments_in_parentheses(union)
-        && comments.comments_before_closing_paren(union.span.end).is_some_and(|comments| {
-            comments.iter().any(|comment| comment.is_line() && !comment.preceded_by_newline())
-        })
+    matches!(ty, TSType::TSUnionType(union) if !comments.is_span_suppressed(union.span))
 }
 
 /// Whether an alias-level union owns the break and indentation under the `=`,
 /// Prettier's `isUnionType(rightNode) && !shouldHugUnionType(rightNode)`.
-/// A suppressed one prints verbatim ([`is_ignored_alias_union`]), a hugged one (`X | null`) inline.
+/// A suppressed one prints verbatim, a hugged one (`X | null`) inline,
+/// and `AssignmentLike` lays both out like any other type.
 pub fn alias_union_owns_break(ty: &AstNode<'_, '_, TSType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
     matches!(ty.as_kind(), AstNodeKind::TSUnionType(union)
         if union_prints_itself(ty, f.comments()) && !alias_union_hugs(&union, f))
@@ -733,12 +672,6 @@ pub fn alias_union_owns_break(ty: &AstNode<'_, '_, TSType<'_>>, f: &JsFormatter<
 
 fn wraps_one_union(union: &TSUnionType<'_>) -> bool {
     matches!(union.types.as_slice(), [TSType::TSUnionType(_)])
-}
-
-/// An ignored union that would not hug breaks behind the `=` as a whole.
-pub fn is_ignored_alias_union(ty: &AstNode<'_, '_, TSType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
-    matches!(ty.as_kind(), AstNodeKind::TSUnionType(union)
-        if !union_prints_itself(ty, f.comments()) && !alias_union_hugs(&union, f))
 }
 
 /// The member of `type A = | "VALUE"`, a single-member union that is not parenthesized or nested.
@@ -813,9 +746,7 @@ pub fn alias_union_breaks_after_operator(
 ) -> bool {
     has_line_ending_trailing_jsdoc_comment
         || comments.printed_comments().last().is_some_and(|comment| {
-            comment.span.start > type_alias_left_end(decl)
-                && comment.followed_by_newline()
-                && !comments.is_line_comment_in_front_of(comment, b'=')
+            comment.span.start > type_alias_left_end(decl) && comment.followed_by_newline()
         })
 }
 
@@ -864,20 +795,6 @@ fn has_comment_before_member<'a>(
     }
 }
 
-/// Behind the `|`, a comment at the end of the line trails the member in front of it: `A | // c⏎ B`
-fn has_suppression_comment_behind_separator(
-    end: u32,
-    next_start: u32,
-    f: &JsFormatter<'_, '_>,
-) -> bool {
-    f.comments().has_suppressions()
-        && f.comments().all_comments_in_range(end, next_start).any(|comment| {
-            f.comments().is_suppression_comment(comment)
-                && !comment.preceded_by_newline()
-                && comment.followed_by_newline()
-        })
-}
-
 fn format_union_types<'a>(
     node: &AstNode<'_, 'a, ArenaVec<'a, TSType<'a>>>,
     mut suppressed_node_span: Span,
@@ -890,12 +807,7 @@ fn format_union_types<'a>(
         let hoist = member_comment_hoist(node, element_span);
         let has_leading_comment = !should_hug && has_comment_before_member(&element, hoist, f);
         if suppressed_node_span == element_span
-            || (f.comments().has_suppression_comment_behind(element_span)
-                && !matches!(element.as_kind(), AstNodeKind::TSUnionType(union)
-                    if comment_trails_last_member(&union, f)))
-            || node_iter.peek().is_some_and(|next| {
-                has_suppression_comment_behind_separator(element_span.end, next.span().start, f)
-            })
+            || f.comments().has_trailing_suppression_comment(element_span.end)
         {
             write_suppressed_expression(
                 element_span,
@@ -904,33 +816,6 @@ fn format_union_types<'a>(
             );
         } else if should_hug {
             write!(f, [element]);
-        } else if !f.comments().has_comment_before(element_span.start)
-            && let Some(next) = node_iter.peek()
-            && f.comments().has_comment_before(next.span().start)
-            // Behind the `|`, the comments in front of a type cast trail the member in front of it
-            && !f
-                .comments()
-                .comments_before_iter(next.span().start)
-                .any(|comment| f.comments().has_type_cast_tag(comment))
-        {
-            // The comments behind a member without one in front of it keep the indentation of the `|`
-            let comments = f.comments();
-            let end = comments
-                .end_of_line_comments_after(element_span.end)
-                .last()
-                .filter(|_| {
-                    comments.comments_before_closing_paren(element_span.end).is_some()
-                        && element.needs_parentheses(f)
-                })
-                .map(|comment| comment.span.end);
-            if let Some(end) = end {
-                let format_element = format_with(|f| {
-                    format_content_without_comments_after(&element, end, f);
-                });
-                write!(f, [align(2, &format_element)]);
-            } else {
-                write!(f, [align(2, &FormatNodeWithoutTrailingComments(&element))]);
-            }
         } else {
             write!(f, [align(2, &element)]);
         }
@@ -950,10 +835,7 @@ fn format_union_types<'a>(
             if comments
                 .comments_before_iter(next_node_span.start)
                 .skip(same_line_trailing_count)
-                .any(|comment| {
-                    comments.is_suppression_comment(comment)
-                        && (comment.preceded_by_newline() || !comment.followed_by_newline())
-                })
+                .any(|comment| comments.is_suppression_comment(comment))
             {
                 suppressed_node_span = next_node_span;
             }
@@ -1006,11 +888,8 @@ fn format_union_types<'a>(
                 write!(f, [soft_line_break_or_space()]);
             }
             write!(f, ["|"]);
-        } else if (!should_hug
-            || f.comments().unprinted_comments().first().is_some_and(Comment::is_multiline_block))
-            && let AstNodes::TSUnionType(parent) = element.parent()
+        } else if let AstNodes::TSUnionType(parent) = element.parent()
             && parent.needs_parentheses(f)
-            && !owns_comments_in_parentheses(parent)
         {
             // ```ts
             // type Foo = (
@@ -1020,17 +899,7 @@ fn format_union_types<'a>(
             // )[]; // comment 3
             //```
             // TODO: We may need to tweak `AstNode<'_, 'a, ArenaVec<'a, T>>` iterator as some of Vec's last elements should have the following span.
-            let comments = f.context().comments();
-            let comments = if matches!(
-                parent.parent(),
-                AstNodes::TSUnionType(_) | AstNodes::TSIntersectionType(_)
-            ) {
-                comments.end_of_line_comments_after(element_span.end)
-            } else {
-                let comments = comments.comments_before_character(element_span.end, b')');
-                let on_line = comments.iter().take_while(|comment| !comment.preceded_by_newline());
-                &comments[..on_line.count()]
-            };
+            let comments = f.context().comments().end_of_line_comments_after(element_span.end);
             write!(f, FormatTrailingComments::Comments(comments));
         }
 

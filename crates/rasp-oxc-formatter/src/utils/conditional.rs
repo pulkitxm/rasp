@@ -12,12 +12,10 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
     parentheses::effective_parent,
-    print::{host_markup, host_pipe, sole_member},
+    print::{host_pipe, sole_member},
     utils::{
-        experimental_conditional::write_experimental_conditional,
         format_node_without_trailing_comments::{
             FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
-            write_type_behind_line_comments,
         },
         typecast::is_cast_target,
     },
@@ -31,7 +29,7 @@ pub enum ConditionalLike<'a, 'b> {
 
 impl<'a> ConditionalLike<'a, '_> {
     #[inline]
-    pub fn span(&self) -> Span {
+    fn span(&self) -> Span {
         match self {
             ConditionalLike::ConditionalExpression(expr) => expr.span,
             ConditionalLike::TSConditionalType(ty) => ty.span,
@@ -39,7 +37,7 @@ impl<'a> ConditionalLike<'a, '_> {
     }
 
     #[inline]
-    pub fn parent(&self) -> &AstNodes<'_, 'a> {
+    fn parent(&self) -> &AstNodes<'_, 'a> {
         match self {
             ConditionalLike::ConditionalExpression(expr) => expr.parent(),
             ConditionalLike::TSConditionalType(ty) => effective_parent(ty.parent()),
@@ -141,11 +139,6 @@ fn format_trailing_comments<'a>(
             {
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
-            // A type belongs to the operand behind it
-            if f.comments().is_type_cast_comment(comment) {
-                return &comments[..index_before_operator.unwrap_or(index)];
-            }
-            start = start.min(comment.span.start);
 
             // `a /* c1 */ /* c2 */ ? b : c`
             //   ^        ^        ^
@@ -215,16 +208,13 @@ impl<'a> FormatConditionalLike<'a, '_> {
 
     /// Checks if this conditional expression contains JSX elements
     #[inline]
-    fn is_jsx_conditional_chain(&self, f: &JsFormatter<'_, '_>) -> bool {
+    fn is_jsx_conditional_chain(&self, f: &JsFormatter<'_, 'a>) -> bool {
         #[inline]
         fn has_jsx_expression(expr: &Expression, f: &JsFormatter<'_, '_>) -> bool {
             match expr {
-                // Prettier does not look into the parentheses of a type cast
-                Expression::JSXElement(_) | Expression::JSXFragment(_) => {
-                    !is_cast_target(expr.span(), f)
-                }
+                Expression::JSXElement(_) | Expression::JSXFragment(_) => true,
                 Expression::ConditionalExpression(conditional) => {
-                    recurse(conditional, f) && !is_cast_target(expr.span(), f)
+                    !is_cast_target(conditional.span, f) && recurse(conditional, f)
                 }
                 _ => false,
             }
@@ -263,7 +253,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
     ///         : c
     /// ).member
     /// ```
-    fn should_extra_indent(&self, layout: ConditionalLayout, f: &JsFormatter<'_, '_>) -> bool {
+    fn should_extra_indent(&self, layout: ConditionalLayout) -> bool {
         if !layout.is_root() {
             return false;
         }
@@ -272,10 +262,6 @@ impl<'a> FormatConditionalLike<'a, '_> {
         let ConditionalLike::ConditionalExpression(expr) = self.conditional else {
             return false;
         };
-
-        if is_cast_target(expr.span, f) {
-            return false;
-        }
 
         let mut expression_span = expr.span;
         let mut parent = expr.parent();
@@ -378,17 +364,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
                     };
                     let extends_type = conditional.extends_type();
                     let extends_type = FormatNodeWithoutTrailingComments(&extends_type);
-                    if let Some(run_start) = check_type.directive_run_start(f) {
-                        write_type_behind_line_comments(
-                            &check_type,
-                            run_start,
-                            &" extends",
-                            &extends_type,
-                            f,
-                        );
-                    } else {
-                        write!(f, [check_type, space(), "extends", space(), extends_type]);
-                    }
+                    write!(f, [check_type, space(), "extends", space(), extends_type]);
                     (conditional.extends_type.span().end, conditional.true_type.span().start)
                 }
             };
@@ -487,16 +463,11 @@ impl<'a> FormatConditionalLike<'a, '_> {
 
 impl<'a> Format<'a, JsFormatContext<'a>> for ConditionalLike<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let conditional = FormatConditionalLike {
+        FormatConditionalLike {
             conditional: self,
             options: FormatConditionalLikeOptions { jsx_chain: false },
-        };
-        if f.options().experimental_ternaries {
-            let layout = ConditionalLayout::Root { jsx_chain: false };
-            write_experimental_conditional(self, conditional.should_extra_indent(layout, f), f);
-        } else {
-            conditional.fmt(f);
         }
+        .fmt(f);
     }
 }
 
@@ -525,7 +496,7 @@ impl<'a, 'b> Deref for FormatConditionalLike<'a, 'b> {
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatConditionalLike<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let layout = self.layout(f);
-        let should_extra_indent = self.should_extra_indent(layout, f);
+        let should_extra_indent = self.should_extra_indent(layout);
         let is_jsx_chain = self.options.jsx_chain || layout.is_jsx_chain();
 
         let format_inner = format_with(|f| {
@@ -541,17 +512,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConditionalLike<'a, '_> {
                             space(),
                             "?",
                             space(),
-                            FormatJsxChainExpression {
-                                expression: &conditional.consequent(),
-                                alternate_start: Some(conditional.alternate.span().start),
-                            },
+                            format_jsx_chain_consequent(&conditional.consequent()),
                             space(),
                             ":",
                             space(),
-                            FormatJsxChainExpression {
-                                expression: &conditional.alternate(),
-                                alternate_start: None,
-                            }
+                            format_jsx_chain_alternate(&conditional.alternate())
                         ]
                     );
                 } else {
@@ -595,7 +560,6 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConditionalLike<'a, '_> {
             // A pipe's left side, too (`(a⏎  ? b⏎  : c⏎) | p`, prettier#5389)
             if !should_extra_indent
                 && !is_jsx_chain
-                && !is_cast_target(self.span(), f)
                 && (self.parent().is_non_computed_member_object_span(self.span())
                     || host_pipe::is_left_of_pipe(self.span(), self.parent(), f))
             {
@@ -617,6 +581,20 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConditionalLike<'a, '_> {
             grouped.fmt(f);
         }
     }
+}
+
+/// Formats JSX consequent with conditional wrapping
+fn format_jsx_chain_consequent<'a, 'b>(
+    expression: &'b AstNode<'b, 'a, Expression<'a>>,
+) -> impl Format<'a, JsFormatContext<'a>> + 'b {
+    FormatJsxChainExpression { expression, alternate: false }
+}
+
+/// Formats JSX alternate with conditional wrapping
+fn format_jsx_chain_alternate<'a, 'b>(
+    expression: &'b AstNode<'b, 'a, Expression<'a>>,
+) -> impl Format<'a, JsFormatContext<'a>> + 'b {
+    FormatJsxChainExpression { expression, alternate: true }
 }
 
 /// A [ConditionalExpression] that itself or any of its parent's [ConditionalExpression] have a [JSXElement]
@@ -642,8 +620,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConditionalLike<'a, '_> {
 /// ```
 struct FormatJsxChainExpression<'a, 'b> {
     expression: &'b AstNode<'b, 'a, Expression<'a>>,
-    /// Where the alternate starts, for the consequent
-    alternate_start: Option<u32>,
+    alternate: bool,
 }
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatJsxChainExpression<'a, '_> {
@@ -652,9 +629,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatJsxChainExpression<'a, '_> {
         let no_wrap = match self.expression.as_ref() {
             Expression::Identifier(ident) => ident.name == "undefined",
             Expression::NullLiteral(_) => true,
-            Expression::ConditionalExpression(_) if self.alternate_start.is_none() && !is_cast => {
-                true
-            }
+            Expression::ConditionalExpression(_) if self.alternate && !is_cast => true,
             _ => false,
         };
 
@@ -667,20 +642,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatJsxChainExpression<'a, '_> {
                     options: FormatConditionalLikeOptions { jsx_chain: true },
                 }
                 .fmt(f);
-            } else if let Some(alternate_start) = self.alternate_start {
-                write!(f, FormatNodeWithoutTrailingComments(self.expression));
-                format_trailing_comments(self.expression.span().end, alternate_start, b':', f);
             } else {
                 self.expression.fmt(f);
             }
         });
 
-        let is_group = matches!(self.expression.as_kind(), AstNodeKind::JSXElement(element) if host_markup::is_group(&element, f));
-
         if no_wrap {
             write!(f, [format_expression]);
-        } else if is_group {
-            write!(f, ["(", soft_block_indent(&format_expression), ")"]);
         } else {
             write!(
                 f,
