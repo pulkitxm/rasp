@@ -360,6 +360,10 @@ fn escape_text_in_ir<'a>(
     })
 }
 
+fn printable_cooked_text<'a>(element: &TemplateElement<'a>) -> Option<&'a str> {
+    element.value.cooked?.as_str().filter(|text| !text.contains('\0'))
+}
+
 /// Escape characters that would break template literal syntax,
 /// in an embedded IR re-inserted into a JS template literal built from `.cooked` values (html-in-js, gql-in-js).
 ///

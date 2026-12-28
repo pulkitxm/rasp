@@ -71,6 +71,19 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
+fn without_a_late_clock(args: &[&str], fill: impl Fn(&Path)) -> (tempfile::TempDir, String) {
+    let mut left = if cfg!(windows) { 5 } else { 1 };
+    loop {
+        let dir = repo();
+        fill(dir.path());
+        let text = ok(dir.path(), args);
+        left -= 1;
+        if left == 0 || !text.contains("changed during the run (.)") {
+            return (dir, text);
+        }
+    }
+}
+
 fn line_for<'a>(stdout: &'a str, id: &str) -> &'a str {
     stdout
         .lines()
@@ -102,11 +115,11 @@ parallel = 2
 
 #[test]
 fn runs_dependencies_first_and_caches_by_content() {
-    let dir = repo();
+    let (dir, first) = without_a_late_clock(&["run", "all"], |root| {
+        write(root, "rasp.toml", CHAIN);
+        write(root, "src/input.txt", "one\n");
+    });
     let root = dir.path();
-    write(root, "rasp.toml", CHAIN);
-    write(root, "src/input.txt", "one\n");
-    let first = ok(root, &["run", "all"]);
     assert!(line_for(&first, "gen").starts_with('✓'), "{first}");
     assert!(!line_for(&first, "build").contains("cached"), "{first}");
     assert!(first.contains("built"), "task output is shown: {first}");

@@ -1,8 +1,35 @@
 use crate::arena::Arena;
 use crate::syntax::{
-    DeclModifierListSyntax, DeclModifierSyntax, Keyword, Raw, Syntax, SyntaxCollection, Trivia,
-    TriviaPiece,
+    DeclModifierListSyntax, DeclModifierSyntax, Keyword, Raw, RawToken, Syntax, SyntaxCollection,
+    Trivia, TriviaPiece,
 };
+
+pub fn without_comments(node: Syntax<'_>) -> Syntax<'_> {
+    node.arena()
+        .root(raw_without_comments(node.arena(), node.raw()))
+}
+
+fn raw_without_comments<'a>(arena: &'a Arena, raw: Raw<'a>) -> Raw<'a> {
+    if let Some(token) = raw.token() {
+        if !has_any_comments(token.leading) && !has_any_comments(token.trailing) {
+            return raw;
+        }
+        let plain = |trivia: Trivia<'a>| {
+            let pieces = trivia.iter().copied().filter(|piece| !piece.is_comment());
+            arena.slice(&pieces.collect::<Vec<_>>())
+        };
+        return arena.raw_token(RawToken {
+            leading: plain(token.leading),
+            trailing: plain(token.trailing),
+            ..*token
+        });
+    }
+    let children = raw.children().iter();
+    let children: Vec<_> = children
+        .map(|child| child.map(|child| raw_without_comments(arena, child)))
+        .collect();
+    arena.raw_layout(raw.kind, &children)
+}
 
 pub fn has_any_comments(trivia: Trivia<'_>) -> bool {
     trivia.iter().any(|piece| piece.is_comment())
