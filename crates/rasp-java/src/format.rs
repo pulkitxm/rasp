@@ -202,6 +202,7 @@ pub fn format_once(source: &str, options: &Options) -> Result<String, SyntaxErro
 enum Runs {
     Settle(String),
     Circle(String),
+    Refused(SyntaxError),
     GoOn,
 }
 
@@ -212,6 +213,16 @@ fn calmest(circle: Vec<String>) -> Option<String> {
         .min_by(|left, right| (widest(left), left).cmp(&(widest(right), right)))
 }
 
+fn unstable(error: &SyntaxError) -> SyntaxError {
+    SyntaxError {
+        offset: 0,
+        message: format!(
+            "the formatted file cannot be formatted again: {}",
+            error.message
+        ),
+    }
+}
+
 fn settle(source: &str, options: &Options) -> Result<Runs, SyntaxError> {
     let mut formatted = run(source, options)?;
     if formatted == source {
@@ -220,18 +231,17 @@ fn settle(source: &str, options: &Options) -> Result<Runs, SyntaxError> {
     check::same_meaning(source, &formatted)?;
     let mut seen: Vec<String> = Vec::new();
     for _ in 0..MAX_RUNS {
-        let unstable = |error: SyntaxError| SyntaxError {
-            offset: 0,
-            message: format!(
-                "the formatted file cannot be formatted again: {}",
-                error.message
-            ),
+        let again = run(&formatted, options).and_then(|again| {
+            check::same_meaning(&formatted, &again)?;
+            Ok(again)
+        });
+        let again = match again {
+            Ok(again) => again,
+            Err(error) => return Ok(Runs::Refused(unstable(&error))),
         };
-        let again = run(&formatted, options).map_err(unstable)?;
         if again == formatted {
             return Ok(Runs::Settle(formatted));
         }
-        check::same_meaning(&formatted, &again).map_err(unstable)?;
         let known = seen.iter().position(|old| *old == again);
         seen.push(std::mem::replace(&mut formatted, again));
         if let Some(at) = known {
@@ -255,11 +265,21 @@ fn settle_somehow(source: &str, options: &Options) -> Result<Runs, SyntaxError> 
             wrap_import_comments: false,
             ..options
         };
-        let runs = settle(source, &options)
-            .or_else(|error| settle(source, &on_one_line).map_err(|_| error))?;
+        let is_refused =
+            |runs: &Result<Runs, SyntaxError>| matches!(runs, Err(_) | Ok(Runs::Refused(_)));
+        let mut runs = settle(source, &options);
+        if is_refused(&runs) {
+            let others = settle(source, &on_one_line);
+            if !is_refused(&others) {
+                runs = others;
+            }
+        }
+        let runs = runs?;
         match (&runs, &circle) {
             (Runs::Settle(_), _) => return Ok(runs),
-            (Runs::Circle(_), Runs::GoOn) => circle = runs,
+            (Runs::Circle(_), Runs::GoOn | Runs::Refused(_)) | (Runs::Refused(_), Runs::GoOn) => {
+                circle = runs;
+            }
             _ => {}
         }
     }
@@ -279,6 +299,7 @@ pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
             Runs::Settle(formatted) => return Ok(formatted),
             Runs::Circle(formatted) if formatted == source => return Ok(formatted),
             Runs::Circle(formatted) => source = formatted.into(),
+            Runs::Refused(error) => return Err(error),
             Runs::GoOn => break,
         }
     }

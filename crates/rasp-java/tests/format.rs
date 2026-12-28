@@ -60,6 +60,26 @@ fn settles_where_google_java_format_does_not() {
 }
 
 #[test]
+fn a_doc_comment_that_would_lose_the_use_of_an_import_stays_as_it_is() {
+    let source = "import util.Executor;import orgorgapache.IndexWriterConfig;// javadocs\r \nimport lucene.Similarity;/**\r \n *   <li>Setting a custom scoring model: {@link IndexSearcher#setSimilarity(Similarity)}\r \n *   <li>Parallel per-segment search: {@link IndexSearcher#IndexSearcher(IndexReader, Executor)}\r \n *       search you may want to also {@link\r \n *       IndexWriterConfig#setMergedSegmentWarmer(IndexWriter.IndexReaderWarmer)} to warm newly\r \n */class SearcherFactory{newSearcher(IndexReader reader,IndexReader previousReader){}}";
+    for style in [Style::Google, Style::Aosp] {
+        let options = Options {
+            style,
+            ..Options::default()
+        };
+        let once = format(source, &options).unwrap();
+        for kept in [
+            "import orgorgapache.IndexWriterConfig; // javadocs",
+            "import util.Executor;",
+            " *   <li>Setting a custom",
+        ] {
+            assert!(once.contains(kept), "{kept} {once:?}");
+        }
+        assert_eq!(format(&once, &options).unwrap(), once);
+    }
+}
+
+#[test]
 fn refuses_what_it_cannot_format_safely() {
     assert_eq!(message("class A { int x = ; }").0, 18);
     let (_, separated) = message("import a.B;\n/* c */\nimport a.A;\nclass C { A a; B b; }\n");
