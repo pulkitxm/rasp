@@ -73,6 +73,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - if: runner.os == 'Windows'
         run: git config --global core.longpaths true
+      - name: Add swap, the last step of the build needs more than 16 GB
+        if: runner.os == 'Linux'
+        run: |
+          sudo fallocate -l 16G /mnt/build-swap
+          sudo chmod 600 /mnt/build-swap
+          sudo mkswap /mnt/build-swap
+          sudo swapon /mnt/build-swap
       - run: cargo build --release --locked --target ${{ matrix.target }}
         env:
           CFLAGS_aarch64_unknown_linux_musl: -mno-outline-atomics
