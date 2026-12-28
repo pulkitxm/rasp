@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use rasp_infra::buf::{self, Absent, Memory};
 use rayon::prelude::*;
 
-use super::proto::is_proto;
+use super::proto::{LINTER, is_proto};
 use super::proto_names::{self, Import, Source, stays_inside};
 
 const OWN: &str = "own";
@@ -266,14 +266,15 @@ impl Roots {
         if let Some(source) = held().get(file) {
             return Arc::clone(source);
         }
-        let text = std::fs::read(file).unwrap_or_default();
+        let text = rasp_write::own_file(file).unwrap_or_default();
         let source = Arc::new(proto_names::read(&String::from_utf8_lossy(&text)));
         Arc::clone(held().entry(file.to_path_buf()).or_insert(source))
     }
 
     pub(super) fn holds(&self, folder: &Path, import: &str) -> bool {
         let imported = folder.join(import);
-        imported.is_file()
+        stays_inside(import)
+            && imported.is_file()
             && (!self.read(&imported).imports_itself_as(import)
                 || self.named(import).contains(&&imported))
     }
@@ -285,7 +286,7 @@ impl Roots {
     fn files(&self) -> &BTreeMap<String, Vec<PathBuf>> {
         self.files.get_or_init(|| {
             let mut files: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
-            for file in super::walk(std::slice::from_ref(&self.root)) {
+            for file in super::every_file(std::slice::from_ref(&self.root)) {
                 let name = file.file_name().map(|name| name.to_string_lossy());
                 if let Some(name) = name.filter(|name| is_proto(name)) {
                     files.entry(name.into_owned()).or_default().push(file);
@@ -309,7 +310,13 @@ impl Roots {
 
     fn sources(&self) -> Sources {
         let files: Vec<&PathBuf> = self.every().collect();
-        let read: Vec<Arc<Source>> = files.par_iter().map(|file| self.read(file)).collect();
+        let read: Vec<Arc<Source>> = files
+            .par_iter()
+            .map(|file| {
+                let _reading = rasp_crash::reading(LINTER, file);
+                self.read(file)
+            })
+            .collect();
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for import in read.iter().flat_map(|source| &source.imports) {
             *counts.entry(import.name.clone()).or_default() += 1;
@@ -378,8 +385,9 @@ impl Roots {
         let Some((first, others)) = best.split_first() else {
             return Err(Missing::Nowhere);
         };
-        let text = std::fs::read(first).ok();
-        if others.iter().all(|other| std::fs::read(other).ok() == text) {
+        let text = rasp_write::own_file(first);
+        let is_same = |other: &&PathBuf| text.is_some() && rasp_write::own_file(other) == text;
+        if others.iter().all(is_same) {
             return Ok((*first).clone());
         }
         Err(Missing::Several(

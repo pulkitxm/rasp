@@ -20,7 +20,7 @@ impl<'s, 'a> Symbol<'s, 'a> {
         T: GetSpan,
         Symbol<'s, 'a>: PartialEq<T>,
     {
-        let Some(own_position) = list.iter().position(|el| self == el) else {
+        let Some(own_position) = self.own_position(list, |el| self == el) else {
             // Happens when the symbol is in a destructuring pattern.
             return fixer.noop();
         };
@@ -129,19 +129,21 @@ impl<'s, 'a> Symbol<'s, 'a> {
             BindingPattern::BindingIdentifier(_) => false,
             BindingPattern::AssignmentPattern(assignment) => self.is_shorthand_in(&assignment.left),
             BindingPattern::ArrayPattern(arr) => {
-                arr.elements
+                arr.elements[self.own_range(&arr.elements)]
                     .iter()
                     .filter_map(ArrayPatternElement::as_binding_pattern)
                     .any(|el| self.is_shorthand_in(el))
                     || arr.rest.as_ref().is_some_and(|rest| self.is_shorthand_in(&rest.argument))
             }
-            BindingPattern::ObjectPattern(obj) => obj.properties.iter().any(|prop| {
-                if prop.shorthand {
-                    prop.value.get_binding_identifier().is_some_and(|id| id.span == self.span())
-                } else {
-                    self.is_shorthand_in(&prop.value)
-                }
-            }),
+            BindingPattern::ObjectPattern(obj) => {
+                obj.properties[self.own_range(&obj.properties)].iter().any(|prop| {
+                    if prop.shorthand {
+                        prop.value.get_binding_identifier().is_some_and(|id| id.span == self.span())
+                    } else {
+                        self.is_shorthand_in(&prop.value)
+                    }
+                })
+            }
         }
     }
 
@@ -180,20 +182,15 @@ impl<'s, 'a> Symbol<'s, 'a> {
                 }
                 _ => {
                     let last_position = arr.elements.len() - 1;
-                    BindingInfo::multi_or_missing(
-                        arr.elements
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(idx, el)| el.as_binding_pattern().map(|el| (idx, el)))
-                            .find_map(|(idx, el)| {
-                                if self == el {
-                                    Some((el.span(), arr.rest.is_none() && idx == last_position))
-                                } else {
-                                    None
-                                }
-                            }),
-                        false,
-                    )
+                    let own_span = self
+                        .own_position(&arr.elements, |el| {
+                            el.as_binding_pattern().is_some_and(|el| self == el)
+                        })
+                        .map(|idx| {
+                            let is_last = arr.rest.is_none() && idx == last_position;
+                            (arr.elements[idx].span(), is_last)
+                        });
+                    BindingInfo::multi_or_missing(own_span, false)
                 }
             },
             BindingPattern::ObjectPattern(obj) => match obj.properties.len() {
@@ -218,9 +215,9 @@ impl<'s, 'a> Symbol<'s, 'a> {
                 }
                 _ => {
                     let last_property = obj.properties.len() - 1;
-                    let own_span = obj.properties.iter().enumerate().find_map(|(idx, el)| {
-                        (self == &el.value).then_some((el.span, idx == last_property))
-                    });
+                    let own_span = self
+                        .own_position(&obj.properties, |el| self == &el.value)
+                        .map(|idx| (obj.properties[idx].span, idx == last_property));
                     BindingInfo::multi_or_missing(own_span, true)
                 }
             },

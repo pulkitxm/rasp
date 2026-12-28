@@ -5,8 +5,11 @@ mod astro;
 mod astro_exports;
 #[cfg(feature = "js")]
 mod biome;
+mod biome_extends;
 #[cfg(any(feature = "js", feature = "markup"))]
 mod block;
+#[cfg(feature = "js")]
+mod component;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
@@ -19,6 +22,8 @@ mod liquid_code;
 mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;
+#[cfg(feature = "js")]
+mod markup_scan;
 #[cfg(feature = "js")]
 mod mdx;
 mod node_config;
@@ -41,15 +46,13 @@ pub(crate) mod stable;
 mod static_config;
 #[cfg(feature = "js")]
 mod template;
-#[cfg(feature = "js")]
-mod yaml_quotes;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -58,10 +61,14 @@ use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
-use similar::DiffableStr as _;
 
 use self::discover::ConfigError;
-pub(crate) use self::discover::{Discovery, Group, Resolver, ignore_files, is_formatter_config};
+pub(crate) use self::discover::{
+    BIOME_FILES, Discovery, Group, Resolver, biome_settings, ignore_files, is_formatter_config,
+};
+use self::external_cache::Found;
+#[cfg(feature = "js")]
+pub(crate) use self::mdx::place_panic_hook;
 #[cfg(feature = "js")]
 use self::options::AstroCompressHtml;
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
@@ -75,9 +82,6 @@ use crate::cache::{Lookup, Pending};
 use crate::engine::{self, Request};
 use crate::keep::{Included, Keep};
 use crate::skipped::Skipped;
-use crate::tools::missing::Unavailable;
-
-pub(crate) use editorconfig::turns_ktlint_off;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -157,6 +161,25 @@ impl Kind {
             #[cfg(feature = "python")]
             Self::Python => false,
             _ => true,
+        }
+    }
+
+    const fn engine(self) -> &'static str {
+        match self {
+            Self::External(tool) => tool.name(),
+            _ => match self.group() {
+                Group::Script => "the JavaScript formatter",
+                Group::Json => "the JSON formatter",
+                Group::Css => "the CSS formatter",
+                Group::Yaml => "the YAML formatter",
+                Group::Toml => "the TOML formatter",
+                Group::Graphql => "the GraphQL formatter",
+                Group::Markdown => "the Markdown formatter",
+                Group::Html => "the HTML formatter",
+                Group::Svelte => "the Svelte formatter",
+                Group::Python => "ruff format",
+                Group::External => "the formatter",
+            },
         }
     }
 
@@ -302,13 +325,17 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
     })
 }
 
-pub(crate) const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
-pub(crate) fn worker_threads() -> usize {
-    std::env::var("RAYON_NUM_THREADS")
-        .ok()
-        .and_then(|threads| threads.parse::<usize>().ok())
+static ASKED_THREADS: OnceLock<usize> = OnceLock::new();
+
+#[cfg(feature = "js")]
+pub(crate) fn use_threads(threads: usize) {
+    _ = ASKED_THREADS.set(threads);
+}
+
+fn worker_threads(flag: Option<usize>, environment: Option<String>) -> usize {
+    flag.or_else(|| environment?.parse().ok())
         .filter(|&threads| threads > 0)
         .unwrap_or_else(|| {
             std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
@@ -316,40 +343,48 @@ pub(crate) fn worker_threads() -> usize {
         .min(MAX_THREADS)
 }
 
+pub(crate) fn thread_count() -> usize {
+    static THREADS: LazyLock<usize> = LazyLock::new(|| {
+        let flag = ASKED_THREADS.get().copied();
+        worker_threads(flag, std::env::var("RAYON_NUM_THREADS").ok())
+    });
+    *THREADS
+}
+
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
-    let threads = worker_threads();
-    rasp_write::has_space_for(threads, STACK_SIZE).map_err(|error| error.to_string())?;
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .stack_size(STACK_SIZE)
-        .build()
-        .map_err(|error| error.to_string())
+    rasp_write::expect(rasp_write::Work::Format);
+    let beside = rasp_write::stack::SMALLEST;
+    rasp_write::stack::start_that_fit(thread_count(), beside, |threads, stack| {
+        rasp_write::stack::probe(threads, stack)?;
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .stack_size(stack)
+            .build()
+            .map_err(std::io::Error::other)
+    })
+    .map_err(|error| error.to_string())
 });
 
 pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
     match &*WORKERS {
         Ok(pool) => Ok(pool.install(work)),
-        Err(error) => bail!(
-            "cannot start formatter threads with {} MiB stacks: {error}",
-            STACK_SIZE >> 20
-        ),
+        Err(error) => Err(no_large_stacks(error)),
     }
 }
 
+pub(crate) fn no_large_stacks(error: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "cannot start a thread with a {} MiB stack: {error}",
+        rasp_write::stack::TIGHT >> 20
+    )
+}
+
 pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
-    std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new()
-            .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, work)
-            .with_context(|| {
-                format!(
-                    "cannot start a formatter thread with a {} MiB stack",
-                    STACK_SIZE >> 20
-                )
-            })?;
-        Ok(thread
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    rasp_write::stack::run(rasp_crash::carried(work)).with_context(|| {
+        format!(
+            "cannot start a formatter thread with a {} MiB stack",
+            rasp_write::stack::TIGHT >> 20
+        )
     })
 }
 
@@ -471,11 +506,18 @@ fn format_or_leave(
     if is_machine_description(path, text) {
         return LeftAlone::because(crate::skipped::MACHINE_DESCRIPTION);
     }
-    if depth_syntax(kind, path).is_some_and(|syntax| depth::is_too_deep(text, syntax)) {
-        bail!(
-            "nested more than {} levels deep, too deep to format",
-            depth::MAX_NESTING
-        );
+    let most = crate::nesting::fmt_levels();
+    if depth_syntax(kind, path).is_some_and(|syntax| {
+        depth::is_too_deep(text, syntax, most)
+            || !matches!(kind.group(), Group::Json)
+                && matches!(syntax, depth::Syntax::Script { jsx }
+                    if crate::nesting::overflows_the_formatter(text.as_bytes(), jsx))
+    }) {
+        bail!("{}, too deep to format", crate::nesting::fmt_reason());
+    }
+    #[cfg(feature = "js")]
+    if options.only_the_script == Some(true) {
+        return component::format(path, options, text);
     }
     format_kind(path, kind, text, options, kept)
 }
@@ -506,7 +548,12 @@ fn format_kind(
                 _ => None,
             };
             if page.is_some_and(|page| server_tags::has_in(page, text)) {
-                return Ok(leave());
+                let format = |text: &str| oxc::format(options, language, text);
+                let formatted = match language {
+                    oxc::Language::Html(variant) => server_tags::format(variant, text, format),
+                    _ => None,
+                };
+                return Ok(formatted.unwrap_or_else(leave));
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
@@ -658,12 +705,7 @@ impl Failed {
             message: problem(error),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
-                .map(|missing| (engine::Problem::NotInstalled, missing.tool))
-                .or_else(|| {
-                    let missing =
-                        error.downcast_ref::<crate::tools::missing::MissingFormatter>()?;
-                    Some((engine::Problem::Missing, missing.program))
-                }),
+                .map(|missing| (engine::Problem::NotInstalled, missing.tool)),
             unread: false,
         }
     }
@@ -672,7 +714,12 @@ impl Failed {
 pub(crate) fn problem(error: &anyhow::Error) -> String {
     error.downcast_ref::<crate::child::Stopped>().map_or_else(
         || format!("{error:#}"),
-        |stopped| format!("{stopped}; raise `[limits]` in rasp.toml if it needs more"),
+        |stopped| {
+            if stopped.is_too_deep() {
+                return stopped.to_string();
+            }
+            format!("{stopped}; raise `[limits]` in rasp.toml if it needs more")
+        },
     )
 }
 
@@ -773,13 +820,14 @@ impl Report {
             crate::skipped::take_unread()
                 .into_iter()
                 .filter(|(path, _)| {
-                    !broken.contains(path) && !resolver.is_listed(path, path.is_dir())
+                    crate::skipped::is_needed(path)
+                        || !broken.contains(path) && !resolver.is_listed(path, path.is_dir())
                 })
                 .map(|(path, reason)| Failed {
                     path: engine::relative(root, &path),
                     message: format!(
                         "cannot read it: {reason}; {}",
-                        crate::skipped::advice(&path)
+                        crate::skipped::advice(&path, &reason)
                     ),
                     missing: None,
                     unread: true,
@@ -876,37 +924,6 @@ pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
         .then_some("names another encoding than UTF-8")
 }
 
-pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
-    let (old, new) = (before.tokenize_lines(), after.tokenize_lines());
-    let numbers: HashMap<&str, u32> = old.iter().copied().zip(0..).collect();
-    let shared: Vec<u32> = new
-        .iter()
-        .filter_map(|line| numbers.get(line).copied())
-        .collect();
-    let in_both: HashSet<u32> = shared.iter().copied().collect();
-    let kept: Vec<u32> = old
-        .iter()
-        .filter_map(|line| numbers.get(line).copied())
-        .filter(|number| in_both.contains(number))
-        .collect();
-    let equal: usize = similar::capture_diff_slices(similar::Algorithm::Myers, &kept, &shared)
-        .iter()
-        .filter(|op| matches!(op.tag(), similar::DiffTag::Equal))
-        .map(|op| op.old_range().len())
-        .sum();
-    (new.len() - equal, old.len() - equal)
-}
-
-fn shown_changes(before: &str, after: &str) -> (usize, usize) {
-    let diff = similar::TextDiff::from_lines(before, after);
-    diff.iter_all_changes()
-        .fold((0, 0), |(added, removed), change| match change.tag() {
-            similar::ChangeTag::Insert => (added + 1, removed),
-            similar::ChangeTag::Delete => (added, removed + 1),
-            similar::ChangeTag::Equal => (added, removed),
-        })
-}
-
 pub(crate) fn unified_diff(rel: &str, before: &str, after: &str) -> String {
     similar::TextDiff::from_lines(before, after)
         .unified_diff()
@@ -925,25 +942,21 @@ pub(crate) fn format_file(
 ) -> Result<Option<String>> {
     let script = || crate::tools::ruby::is_script_text(path, text).then_some(RUBY);
     let Some(kind) = Kind::detect(rel).or_else(script) else {
-        match crate::tools::missing::formatter(path) {
-            Some(Unavailable::Missing(missing)) if !is_off(resolver, path, missing.formatter) => {
-                bail!("{missing}")
-            }
-            Some(Unavailable::Owned(formatter, owner)) if !is_off(resolver, path, formatter) => {
-                return Err(owner.into());
-            }
-            Some(_) => return Ok(None),
-            None => bail!("no formatter handles {rel}"),
-        }
+        bail!("no formatter handles {rel}");
     };
     if matches!(kind, Kind::External(tool) if is_off(resolver, path, tool)) {
         return Ok(None);
     }
     if let Kind::External(formatter) = kind {
-        if formatter == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::leaves_out(path)
-        {
-            return Ok(None);
+        if kind == RUST {
+            if let Some(reason) = crate::tools::rustfmt::unknown_modules(Path::new(".")) {
+                bail!("{reason}");
+            }
+            if crate::tools::rustfmt::leaves_out(path)? {
+                return Ok(None);
+            }
         }
+        let _working = rasp_crash::reading(kind.engine(), path);
         let home = resolver.home(path)?;
         return on_large_stack(|| {
             let settled = settle_external(root, formatter, path, rel, text, &home)?;
@@ -966,6 +979,7 @@ pub(crate) fn format_file(
         }
     };
     on_large_stack(|| {
+        let _working = rasp_crash::reading(kind.engine(), path);
         let kept = Cell::default();
         let printer = Printer {
             yaml: yaml_in(kind),
@@ -1049,20 +1063,26 @@ fn settle_external(
     if tool.settles() {
         return stable::settle_once(text, format);
     }
+    let since = crate::cache::Later::from_now();
     let first = match stable::first(text, format)? {
         Ok(first) => first,
         Err(settled) => return Ok(settled),
     };
+    if tool.is_built_in() {
+        return stable::resume(text, first, format);
+    }
     let caches =
         external_cache::Caches::open(root, vec![(tool, path.to_path_buf(), Arc::clone(home))]);
-    match caches.lookup_text(tool, path, rel, text) {
-        external_cache::Cached::Known(settled) => Ok(settled),
+    let pending = match caches.lookup_text(tool, path, rel, text) {
+        external_cache::Cached::Known(settled) => return Ok(settled),
         external_cache::Cached::Miss(pending) => {
-            let settled = stable::resume(text, first, format)?;
-            caches.store(tool, path, pending, &settled);
-            Ok(settled)
+            pending.filter(|_| caches.were_quiet(tool, path, since))
         }
-    }
+    };
+    let settled = stable::resume(text, first, format)?;
+    caches.store(tool, path, pending, text, &settled);
+    caches.keep();
+    Ok(settled)
 }
 
 const NOT_TEXT: [&str; 3] = [
@@ -1094,7 +1114,7 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
         Formatter::Shfmt => "echo    probe\n",
         Formatter::Gofmt => "package    probe\n",
         Formatter::SwiftFormat | Formatter::Ktlint => "val    probe    =    1\n",
-        Formatter::Dart | Formatter::GoogleJavaFormat => "class    Probe    {}\n",
+        Formatter::Dart | Formatter::Java => "class    Probe    {}\n",
         Formatter::Terraform => "probe    =    1\n",
         Formatter::ClangFormat => "int    probe    ;\n",
         Formatter::Buf => "syntax    =    \"proto3\"    ;\n",
@@ -1110,14 +1130,18 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
 }
 
 pub(crate) fn skips_the_name(rel: &str) -> bool {
-    engine::skip_by_name(rel) && Kind::detect(rel) != Some(RUST)
+    name_skip(rel).is_some() && Kind::detect(rel) != Some(RUST)
 }
 
-pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
+fn name_skip(rel: &str) -> Option<&'static str> {
+    engine::name_skip(rel).or_else(|| crate::keep::is_a_lockfile(rel).then_some("lock file"))
+}
+
+pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bool> {
     let path = root.join(rel);
     let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
     let Some(kind) = Kind::detect(rel).or_else(script) else {
-        return crate::tools::missing::formatter(&path).is_none();
+        return Ok(true);
     };
     if kind == RUST {
         return crate::tools::rustfmt::is_left_out(&path);
@@ -1126,43 +1150,39 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
     if engine::skip_by_name(rel)
         || is_video(rel, &head)
         || is_xml(&path, &String::from_utf8_lossy(&head))
+        || !kind.native()
     {
-        return true;
-    }
-    if !kind.native() {
-        return true;
+        return Ok(true);
     }
     let Kind::External(tool) = kind else {
         let head = String::from_utf8_lossy(&head);
         let is_minified = |included| Keep::skips_layout(rel, &head, included).is_some();
-        return resolver.included(&path).is_ok_and(is_minified)
+        return Ok(resolver.included(&path).is_ok_and(is_minified)
             || resolver
-                .resolve(&path, kind.group())
-                .is_ok_and(|settings| settings.skip);
+                .resolve_file(&path, kind.group())
+                .is_ok_and(|settings| settings.skip));
     };
     if tool == crate::tools::Formatter::Rubocop {
-        return crate::tools::ruby_leaves_out(&path);
+        return Ok(crate::tools::ruby_leaves_out(&path));
     }
     let Ok(home) = resolver.home(&path) else {
-        return false;
+        return Ok(false);
     };
-    probes(tool).is_some_and(|probes| {
+    Ok(probes(tool).is_some_and(|probes| {
         probes.into_iter().all(|probe| {
             crate::tools::format(tool, &path, probe, &home.config.fmt)
                 .is_ok_and(|formatted| formatted == probe)
         })
-    })
+    }))
 }
 
 pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
     let rel = engine::relative(root, path);
-    Kind::detect(&rel).is_some()
-        || engine::name_skip(&rel).is_some()
-        || crate::tools::missing::formatter(path).is_some()
+    Kind::detect(&rel).is_some() || engine::name_skip(&rel).is_some()
 }
 
-pub(crate) fn has_formatter(path: &Path, rel: &str) -> bool {
-    Kind::detect(rel).is_some_and(Kind::native) || crate::tools::missing::formatter(path).is_some()
+pub(crate) fn has_formatter(rel: &str) -> bool {
+    Kind::detect(rel).is_some_and(Kind::native)
 }
 
 impl Report {
@@ -1171,9 +1191,13 @@ impl Report {
             self.skipped
                 .par_iter_mut()
                 .filter(|file| !file.by_design && is_unread(&file.reason))
-                .filter(|file| left_out(root, &file.path, resolver))
-                .for_each(|file| (file.by_design, file.said) = (true, true));
-        })
+                .try_for_each(|file| {
+                    if left_out(root, &file.path, resolver)? {
+                        (file.by_design, file.said) = (true, true);
+                    }
+                    Ok(())
+                })
+        })?
     }
 
     fn close<'a>(
@@ -1212,10 +1236,6 @@ fn is_rust(path: &Path) -> bool {
     crate::tools::rust::is_rust(&path.to_string_lossy())
 }
 
-fn is_small_enough(path: &Path) -> bool {
-    !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
-}
-
 fn note_skipped_links(request: &Request<'_>, files: &[(PathBuf, String, Kind)]) -> Result<()> {
     if request.only.is_some() {
         return Ok(());
@@ -1230,7 +1250,7 @@ fn to_format(
     resolver: &Resolver,
     named: &HashSet<&PathBuf>,
     skipped: &mut Vec<Skipped>,
-) -> Vec<PathBuf> {
+) -> Result<Vec<PathBuf>> {
     let targets = if request.paths.is_empty() {
         vec![request.root.to_path_buf()]
     } else {
@@ -1238,29 +1258,41 @@ fn to_format(
     };
     let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
     let mut last_folder = crate::left_out::LastFolder::default();
-    let selected: Vec<PathBuf> = engine::flattened(groups)
+    let selected = engine::flattened(groups);
+    let size = |path: &PathBuf| {
+        (!resolver.ignored(path)).then(|| {
+            let is_python = crate::python::is_python(path);
+            if is_python || is_rust(path) {
+                return (is_python, 0);
+            }
+            let len = std::fs::metadata(path).map_or(0, |meta| meta.len());
+            (is_python, len)
+        })
+    };
+    let sizes: Vec<Option<(bool, u64)>> =
+        on_large_stacks(|| selected.par_iter().map(size).collect())?;
+    let selected: Vec<PathBuf> = selected
         .into_iter()
-        .filter(|path| {
-            let ignored = resolver.ignored(path);
-            if ignored && named.contains(path) && !crate::python::is_python(path) {
+        .zip(sizes)
+        .filter(|(path, size)| {
+            if size.is_none() && named.contains(path) && !crate::python::is_python(path) {
                 skipped.push(Skipped::new(
                     &engine::relative(request.root, path),
                     crate::skipped::IGNORED,
                 ));
             }
-            !ignored
-        })
-        .filter(|path| {
-            if !crate::python::is_python(path) {
-                return is_rust(path) || is_small_enough(path);
-            }
-            if last_folder.is_below_a_left_out_name(path) {
+            let is_kept = size.is_some_and(|(_, size)| !crate::skipped::too_large(path, size));
+            if is_kept
+                && size.is_some_and(|(is_python, _)| is_python)
+                && last_folder.is_below_a_left_out_name(path)
+            {
                 crate::left_out::python_file(&starts, path);
             }
-            true
+            is_kept
         })
+        .map(|(path, _)| path)
         .collect();
-    let (selected, opted_out) = crate::tools::rustfmt::in_scope(selected);
+    let (selected, opted_out) = crate::tools::rustfmt::in_scope(selected)?;
     skipped.extend(
         opted_out
             .iter()
@@ -1272,7 +1304,7 @@ fn to_format(
                 )
             }),
     );
-    selected
+    Ok(selected)
 }
 
 fn sorted_out(
@@ -1301,7 +1333,7 @@ fn sorted_out(
                 let Some(found) = unformattable(named.contains(&path), &path, &rel) else {
                     continue;
                 };
-                match found.settle(&path, rel, resolver, unknown) {
+                match found.settle(rel, unknown) {
                     Ok(file) => skipped.extend(file),
                     Err(failed) => unhandled.push(failed),
                 }
@@ -1310,6 +1342,24 @@ fn sorted_out(
     }
     note_skipped_links(request, &files)?;
     Ok((files, unhandled))
+}
+
+fn without_its_modules(root: &Path, rel: &str, kind: Kind) -> Option<Failed> {
+    if kind != RUST {
+        return None;
+    }
+    Some(Failed {
+        path: rel.to_owned(),
+        message: crate::tools::rustfmt::unknown_modules(root)?,
+        missing: None,
+        unread: false,
+    })
+}
+
+fn joined<T>(thread: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 pub(crate) fn run(
@@ -1326,19 +1376,24 @@ pub(crate) fn run(
     if let [only] = groups.as_slice() {
         resolver.share(Arc::clone(&only.home));
     }
-    let selected = to_format(request, groups, resolver, &named, &mut skipped);
+    let selected = to_format(request, groups, resolver, &named, &mut skipped)?;
     let (files, unhandled) = sorted_out(request, resolver, selected, mode.unknown, &mut skipped)?;
     let total = files.len();
     note_replaced(&files);
-    let caches = external_caches(request.root, &files, resolver, view);
+    let caches = on_large_stacks(|| external_caches(request.root, &files, resolver, view))?;
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
     let (php, files) = split_php(files);
     let (sql, files) = split_sql(files);
     let results = result_cache(request.root, view);
-    on_large_stacks(|| ())?;
     let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
         count_file(&done, progress);
+        if let Some(failed) = without_its_modules(request.root, rel, *kind) {
+            return Some((FileOutcome::Failed(failed), None));
+        }
+        let Some(_working) = rasp_crash::working(kind.engine(), path) else {
+            return Some((given_up(kind.engine(), path, rel, view), None));
+        };
         if let Kind::External(formatter) = kind {
             return external_with(&caches, *formatter, path, rel, resolver, view)
                 .map(|outcome| (outcome, None));
@@ -1365,18 +1420,17 @@ pub(crate) fn run(
             })
             .map(|outcome| (usize::MAX, outcome))
     };
-    if !batched.is_empty() {
-        rasp_write::start_workers(None)?;
-    }
+    let has_workers = batched.is_empty() || rasp_write::other_threads_have_workers();
     settings_last::read_before_writing(resolver, view, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(batched.len());
         let mut without_threads = Outcomes::new();
         for (tool, batch) in &batched {
             let work = || format_batch(*tool, batch, view, &caches, resolver);
-            match std::thread::Builder::new().spawn_scoped(scope, work) {
-                Ok(handle) => handles.push(handle),
-                Err(_) => without_threads.extend(work()),
+            let thread = || std::thread::Builder::new().spawn_scoped(scope, work).ok();
+            match has_workers.then(thread).flatten() {
+                Some(handle) => handles.push(handle),
+                None => without_threads.extend(on_large_stacks(work)?),
             }
         }
         let format_the_sql = || {
@@ -1393,16 +1447,13 @@ pub(crate) fn run(
         let batched: Outcomes = handles
             .into_iter()
             .chain(sql_thread)
-            .flat_map(|handle| {
-                handle
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            })
+            .flat_map(joined)
             .chain(without_threads)
             .chain(without_a_thread.into_iter().flatten())
             .collect();
-        (outcomes, batched)
-    });
+        anyhow::Ok((outcomes, batched))
+    })?;
+    on_large_stacks(|| caches.keep())?;
     let mut outcomes = outcomes?;
     if files.iter().any(|file| settings_last::is_last(view, file)) {
         outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);
@@ -1433,8 +1484,8 @@ pub(crate) fn run(
         file.said |= crate::skipped::is_left_out_by_project(file) && !named.contains(&file.path);
     }
     let batched = batched.iter().flat_map(|(_, batch)| batch);
-    let checked = files.iter().chain(batched);
-    report.close(request.root, mode.saves, looked_at(resolver, checked));
+    let checked = looked_at(resolver, files.iter().chain(&php).chain(batched), &sql);
+    report.close(request.root, mode.saves, checked);
     report.duration = started.elapsed();
     Ok(report)
 }
@@ -1442,16 +1493,18 @@ pub(crate) fn run(
 fn looked_at<'a>(
     resolver: &Resolver,
     files: impl Iterator<Item = &'a (PathBuf, String, Kind)>,
+    sql: &'a [SqlFile],
 ) -> impl Iterator<Item = &'a Path> {
     files
         .filter(|(path, _, kind)| !is_left_out(resolver, path, *kind))
         .map(|(path, ..)| path.as_path())
+        .chain(sql.iter().map(|(path, ..)| path.as_path()))
 }
 
 fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
     !matches!(kind, Kind::External(_))
         && resolver
-            .resolve(path, kind.group())
+            .resolve_file(path, kind.group())
             .is_ok_and(|settings| settings.skip)
 }
 
@@ -1463,10 +1516,6 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
 const OFF: &str = "is turned off under [fmt]";
 
 const RUST: Kind = Kind::External(crate::tools::Formatter::Rustfmt);
-
-fn is_text(path: &Path) -> bool {
-    std::fs::read(path).ok().and_then(engine::decode).is_some()
-}
 
 fn is_off(resolver: &Resolver, path: &Path, formatter: crate::tools::Formatter) -> bool {
     resolver
@@ -1483,66 +1532,31 @@ fn by_config(rel: &str, reason: impl Into<String>) -> Skipped {
 
 enum Unformattable {
     Skipped(Skipped),
-    Missing(crate::tools::missing::MissingFormatter),
-    Owned(crate::tools::Formatter, LeftAlone),
-    LeftAlone,
     Unknown,
 }
 
 impl Unformattable {
-    fn settle(
-        self,
-        path: &Path,
-        rel: String,
-        resolver: &Resolver,
-        unknown: Unknown,
-    ) -> Result<Option<Skipped>, Failed> {
-        let (message, missing) = match self {
+    fn settle(self, rel: String, unknown: Unknown) -> Result<Option<Skipped>, Failed> {
+        match self {
             Self::Skipped(file) => return Ok(Some(file)),
-            Self::Owned(formatter, _) if is_off(resolver, path, formatter) => {
-                return Ok(Some(by_config(&rel, OFF)));
-            }
-            Self::Owned(_, LeftAlone(reason)) => return Ok(Some(Skipped::new(&rel, reason))),
-            Self::LeftAlone => {
-                return Ok(Some(by_config(
-                    &rel,
-                    "is kept from this formatter by the project",
-                )));
-            }
-            Self::Missing(missing) if is_off(resolver, path, missing.formatter) => {
-                return Ok(Some(by_config(&rel, OFF)));
-            }
-            Self::Missing(_) if !is_text(path) => {
-                return Ok(match FileOutcome::unread(path, &rel) {
-                    FileOutcome::Skipped(file) => Some(file),
-                    _ => None,
-                });
-            }
-            Self::Missing(missing) => (
-                missing.to_string(),
-                Some((engine::Problem::Missing, missing.program)),
-            ),
             Self::Unknown if unknown == Unknown::Ignored => {
                 return Ok(Some(Skipped::by_design(&rel, "has no formatter in rasp")));
             }
-            Self::Unknown => (
-                "rasp has no formatter for it; leave it out or pass --ignore-unknown".to_owned(),
-                None,
-            ),
-        };
+            Self::Unknown => {}
+        }
         Err(Failed {
             path: rel,
-            message,
-            missing,
+            message: "rasp has no formatter for it; leave it out or pass --ignore-unknown"
+                .to_owned(),
+            missing: None,
             unread: false,
         })
     }
 }
 
 fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
-    let missing = crate::tools::missing::formatter(path);
-    if let Some(reason) = engine::name_skip(rel)
-        && (!asked || reason == "lock file" || Kind::detect(rel).is_some() || missing.is_some())
+    if let Some(reason) = name_skip(rel)
+        && (!asked || reason == "lock file" || Kind::detect(rel).is_some())
     {
         let known = asked || reason == "lock file" || Kind::detect(rel).is_some_and(Kind::native);
         return known.then(|| {
@@ -1552,7 +1566,7 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
             })
         });
     }
-    if missing.is_none() && !asked {
+    if !asked {
         return None;
     }
     if crate::python::is_python(path) || crate::python::is_named(path, crate::python::Mode::Format)
@@ -1565,12 +1579,7 @@ fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
             crate::skipped::unread(path, &error);
             None
         }
-        _ => Some(match missing {
-            Some(Unavailable::Missing(missing)) => Unformattable::Missing(missing),
-            Some(Unavailable::Owned(formatter, owner)) => Unformattable::Owned(formatter, owner),
-            Some(Unavailable::LeftAlone) => Unformattable::LeftAlone,
-            None => Unformattable::Unknown,
-        }),
+        _ => Some(Unformattable::Unknown),
     }
 }
 
@@ -1590,6 +1599,20 @@ fn unsupported(parser: Parser) -> String {
     )
 }
 
+fn given_up(engine: &str, path: &Path, rel: &str, mode: &Mode) -> FileOutcome {
+    let before = clean(path, rel, mode);
+    if matches!(before, FileOutcome::Changed(_)) {
+        return before;
+    }
+    rasp_crash::tell(engine, path);
+    FileOutcome::Failed(Failed {
+        path: rel.to_owned(),
+        message: rasp_crash::left_out(engine, path).unwrap_or_default(),
+        unread: false,
+        missing: None,
+    })
+}
+
 fn uncached(
     resolver: &Resolver,
     mode: &Mode,
@@ -1600,7 +1623,7 @@ fn uncached(
     let Some(text) = engine::read_source(path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| (FileOutcome::unread(path, rel), None));
     };
-    let settings = match resolver.resolve(path, kind.group()) {
+    let settings = match resolver.resolve_file(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
             let outcome = match error.downcast::<ConfigError>() {
@@ -1689,7 +1712,7 @@ fn cached(
         return None;
     }
     let not_text = || Some((FileOutcome::unread(path, rel), None));
-    let settings = match resolver.resolve(path, kind.group()) {
+    let settings = match resolver.resolve_file(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
             if engine::read_source(path, rel).is_none() {
@@ -1724,19 +1747,23 @@ fn cached(
         Ok(kind) => kind,
         Err(parser) => return Some((kept(rel, &unsupported(parser), mode), trace)),
     };
+    let blocks = if matches!(kind.group(), Group::Markdown) {
+        mode.python_blocks.key(path)
+    } else {
+        String::new()
+    };
     let key = format!(
         "{rel}\n{:032x}",
         twox_hash::XxHash3_128::oneshot(
-            format!(
-                "{kind:?}{}{}",
-                described(&settings.options),
-                mode.python_blocks.key(path)
-            )
-            .as_bytes()
+            format!("{kind:?}{}{blocks}", described(&settings.options)).as_bytes()
         )
     );
-    let mut pending = match results.lookup(path, &key, |verdict: &Verdict| verdict.is_enough(mode))
-    {
+    let is_enough = |verdict: &Verdict| {
+        let is_sure = matches!(verdict, Verdict::Clean) || !crate::skipped::may_be_listed(path);
+        is_sure && verdict.is_enough(mode)
+    };
+    let mut pending = match results.lookup(path, (&key, 0), is_enough) {
+        Lookup::Hit(Verdict::Clean) => return Some((clean(path, rel, mode), trace)),
         Lookup::Hit(verdict) => return Some((verdict.outcome(rel), trace)),
         Lookup::Miss(pending) => pending,
     };
@@ -1795,8 +1822,8 @@ fn native(
     match settled {
         Ok(Settled::Clean) => match kept.get().whole_file() {
             Some(reason) => FileOutcome::Skipped(Skipped::new(rel, reason)),
-            None if kept.get() == Kept::Part => FileOutcome::Clean.partly(rel),
-            None => FileOutcome::Clean,
+            None if kept.get() == Kept::Part => clean(path, rel, mode).partly(rel),
+            None => clean(path, rel, mode),
         },
         Ok(settled) => {
             let outcome = finish(path, rel, text, &settled, mode, &printer);
@@ -1852,10 +1879,11 @@ fn format_with_blocks(
     blocks: &crate::python::Blocks,
     kept: &Cell<Kept>,
 ) -> Result<String> {
-    let formatted = format_or_leave(path, kind, text, options, kept)?;
     if !matches!(kind.group(), Group::Markdown) {
-        return Ok(formatted);
+        return format_or_leave(path, kind, text, options, kept);
     }
+    blocks.check(path, text)?;
+    let formatted = format_or_leave(path, kind, text, options, kept)?;
     Ok(blocks
         .format(path, &formatted, verbatim_lines)?
         .unwrap_or(formatted))
@@ -1906,11 +1934,11 @@ fn external_with(
     }
 }
 
-fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
+fn source(tool: crate::tools::Formatter, bytes: Option<Vec<u8>>) -> Option<String> {
     if tool == crate::tools::Formatter::Rustfmt {
-        return engine::read_bytes(path).and_then(|bytes| String::from_utf8(bytes).ok());
+        return String::from_utf8(bytes?).ok();
     }
-    engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
+    engine::decode(bytes?).filter(|text| !crate::tools::is_encoded(tool, text))
 }
 
 const fn yaml_in(kind: Kind) -> Yaml {
@@ -1940,7 +1968,8 @@ fn external(
     config: &crate::config::FmtConfig,
     mode: &Mode,
 ) -> Option<FileOutcome> {
-    if tool == crate::tools::Formatter::Rustfmt
+    let is_rust = tool == crate::tools::Formatter::Rustfmt;
+    if is_rust
         && let Ok(meta) = std::fs::metadata(path)
         && meta.len() > crate::skipped::MAX_BYTES
     {
@@ -1952,27 +1981,24 @@ fn external(
         });
     }
     let printer = external_printer(tool, path, config);
-    let pending = match caches.lookup(tool, path, rel) {
-        external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
-        external_cache::Cached::Known(settled) => {
-            if let Some(text) = source(tool, path, rel) {
-                return Some(finish(path, rel, &text, &settled, mode, &printer));
-            }
-            None
-        }
-        external_cache::Cached::Miss(pending) => pending,
+    if !is_rust && engine::skip_by_name(rel) {
+        return None;
+    }
+    let (settled, pending, bytes) = match caches.lookup(tool, path, rel) {
+        Found::Clean => return Some(clean(path, rel, mode)),
+        Found::Known(settled, bytes) => (Some(settled), None, Some(bytes)),
+        Found::New(pending, bytes) => (None, pending, bytes),
     };
-    let Some(text) = source(tool, path, rel) else {
-        let is_rust = tool == crate::tools::Formatter::Rustfmt;
-        if skips_the_name(rel) {
-            return None;
-        }
+    let Some(text) = source(tool, bytes) else {
         return Some(if is_rust && crate::tools::rustfmt::is_opted_out(path) {
             FileOutcome::Clean
         } else {
             FileOutcome::unread(path, rel)
         });
     };
+    if let Some(settled) = settled {
+        return Some(finish(path, rel, &text, &settled, mode, &printer));
+    }
     let settled = if tool.is_sqruff() {
         crate::tools::settle(path, &text)
     } else if tool.settles() {
@@ -1982,7 +2008,7 @@ fn external(
     };
     Some(match settled {
         Ok(settled) => {
-            caches.store(tool, path, pending, &settled);
+            caches.store(tool, path, pending, &text, &settled);
             finish(path, rel, &text, &settled, mode, &printer)
         }
         Err(error) => FileOutcome::external_error(rel, tool, &error),
@@ -2009,7 +2035,7 @@ fn split_php(files: Files) -> (Files, Files) {
 }
 
 fn php_batches(files: &[(PathBuf, String, Kind)]) -> Vec<&[(PathBuf, String, Kind)]> {
-    let most = files.len().div_ceil(worker_threads() * 4).clamp(4, 64);
+    let most = files.len().div_ceil(thread_count() * 4).clamp(4, 64);
     let mut batches = Vec::new();
     let mut rest = files;
     while !rest.is_empty() {
@@ -2074,6 +2100,9 @@ fn format_sql(
         |(path, ..)| path,
         |(path, rel, tool)| {
             count();
+            let Some(_working) = rasp_crash::working(tool.name(), path) else {
+                return Some(given_up(tool.name(), path, rel, mode));
+            };
             external_with(caches, *tool, path, rel, resolver, mode)
         },
     );
@@ -2177,14 +2206,15 @@ fn format_home_batch(
             .into_par_iter()
             .zip(results)
             .map(|(mut file, output)| {
+                let _working = rasp_crash::working(tool.name(), file.path);
                 let settled = file
                     .passes
                     .step_with(output)
                     .or_else(|error| LeftAlone::settled(error).map(Some));
                 match settled {
                     Ok(Some(settled)) => {
-                        caches.store(tool, file.path, file.pending, &settled);
                         let text = file.passes.original();
+                        caches.store(tool, file.path, file.pending, text, &settled);
                         Looked::Known(finish(
                             file.path,
                             file.rel,
@@ -2213,6 +2243,24 @@ fn format_home_batch(
     outcomes
 }
 
+const WRITTEN: &str = "formatted";
+
+fn clean(path: &Path, rel: &str, mode: &Mode) -> FileOutcome {
+    let before = rasp_crash::kept(WRITTEN, path)
+        .filter(|_| mode.saves.is_some())
+        .and_then(|lines| lines.split_once(' '))
+        .and_then(|(added, removed)| Some((added.parse().ok()?, removed.parse().ok()?)));
+    before.map_or(FileOutcome::Clean, |(added, removed)| {
+        FileOutcome::Changed(Changed {
+            path: rel.to_owned(),
+            added,
+            removed,
+            diff: None,
+            kept: None,
+        })
+    })
+}
+
 struct Unsettled<'a> {
     path: &'a Path,
     rel: &'a str,
@@ -2233,24 +2281,25 @@ fn look_up<'a>(
     caches: &external_cache::Caches,
     config: &crate::config::FmtConfig,
 ) -> Option<Looked<'a>> {
-    let pending = match caches.lookup(tool, path, rel) {
-        external_cache::Cached::Known(Settled::Clean) => {
-            return Some(Looked::Known(FileOutcome::Clean));
-        }
-        external_cache::Cached::Known(settled) => {
-            if let Some(text) = source(tool, path, rel) {
-                let printer = external_printer(tool, path, config);
-                return Some(Looked::Known(finish(
-                    path, rel, &text, &settled, mode, &printer,
-                )));
-            }
-            None
-        }
-        external_cache::Cached::Miss(pending) => pending,
+    if engine::skip_by_name(rel) {
+        return None;
+    }
+    let Some(_working) = rasp_crash::working(tool.name(), path) else {
+        return Some(Looked::Known(given_up(tool.name(), path, rel, mode)));
     };
-    let Some(text) = source(tool, path, rel) else {
-        return (!engine::skip_by_name(rel)).then(|| Looked::Known(FileOutcome::unread(path, rel)));
+    let (settled, pending, bytes) = match caches.lookup(tool, path, rel) {
+        Found::Clean => return Some(Looked::Known(clean(path, rel, mode))),
+        Found::Known(settled, bytes) => (Some(settled), None, Some(bytes)),
+        Found::New(pending, bytes) => (None, pending, bytes),
     };
+    let Some(text) = source(tool, bytes) else {
+        return Some(Looked::Known(FileOutcome::unread(path, rel)));
+    };
+    if let Some(settled) = settled {
+        let printer = external_printer(tool, path, config);
+        let outcome = finish(path, rel, &text, &settled, mode, &printer);
+        return Some(Looked::Known(outcome));
+    }
     Some(Looked::Open(Unsettled {
         path,
         rel,
@@ -2284,7 +2333,7 @@ fn finish(
     printer: &Printer<impl Fn(&str) -> Result<String>>,
 ) -> FileOutcome {
     let formatted = match settled {
-        Settled::Clean => return FileOutcome::Clean,
+        Settled::Clean => return clean(path, rel, mode),
         Settled::Never if mode.saves.is_none() => return unchecked(rel, &stable::never()),
         Settled::Never => {
             return FileOutcome::Skipped(Skipped::new(rel, stable::never()));
@@ -2305,7 +2354,7 @@ fn finish(
         }
     };
     if formatted == text {
-        FileOutcome::Clean
+        clean(path, rel, mode)
     } else {
         changed(path, rel, text, &formatted, mode)
     }
@@ -2320,19 +2369,18 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
             return FileOutcome::Kept;
         }
     }
-    let count = if mode.diff {
-        shown_changes
-    } else {
-        line_changes
-    };
-    let (added, removed) = count(text, formatted);
+    let changes = rasp_diff::count(text, formatted);
     if let Some(saves) = &mode.saves {
-        saves.update(path, text, formatted);
+        let file = path.to_path_buf();
+        let lines = format!("{} {}", changes.added, changes.removed);
+        saves.update_and(path, text, formatted, move || {
+            rasp_crash::keep(WRITTEN, &file, lines);
+        });
     }
     FileOutcome::Changed(Changed {
         path: rel.to_owned(),
-        added,
-        removed,
+        added: changes.added,
+        removed: changes.removed,
         diff: (mode.diff && kept.is_none()).then(|| unified_diff(rel, text, formatted)),
         kept: kept.map(Keep::note),
     })

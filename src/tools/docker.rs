@@ -6,7 +6,7 @@ use rasp_ci::docker::{Analysis, Config, Environment, Locations, analyse};
 
 use super::lint_cache::Linted;
 use super::shell_scripts::{Embedded, Shellcheck};
-use super::{FileFailure, Found, Linter};
+use super::{FileFailure, Found, Linter, begin};
 use crate::diagnostic::Severity;
 use crate::lang::Lang;
 
@@ -19,8 +19,8 @@ pub(crate) fn may_be_image(name: &str) -> bool {
 }
 
 pub(crate) fn is_image(path: &Path, text: &str) -> bool {
-    let name = path.file_name().and_then(|name| name.to_str());
-    name.is_some_and(may_be_image)
+    path.file_name()
+        .is_some_and(|name| may_be_image(&name.to_string_lossy()))
         && text
             .lines()
             .find(|line| !line.trim().is_empty() && !line.starts_with('#'))
@@ -36,29 +36,40 @@ pub(crate) fn is_image(path: &Path, text: &str) -> bool {
 }
 
 pub(crate) fn holds_image(path: &Path) -> bool {
-    path.is_file()
+    rasp_write::is_there(path)
         && rasp_write::read(path).map_or_else(
             |error| error.kind() != ErrorKind::NotFound,
             |bytes| is_image(path, &String::from_utf8_lossy(&bytes)),
         )
 }
 
-pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
+fn locations() -> Locations {
     let config_home = if cfg!(windows) {
         "LOCALAPPDATA"
     } else {
         "XDG_CONFIG_HOME"
     };
-    let locations = Locations {
+    Locations {
         config_home: std::env::var_os(config_home).map(PathBuf::from),
         home: std::env::home_dir(),
-    };
-    Config::find(root, &locations)
+    }
+}
+
+pub(crate) fn config_places(root: &Path) -> Vec<PathBuf> {
+    Config::places(root, &locations())
+}
+
+pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
+    Config::find(root, &locations())
 }
 
 fn config(root: &Path) -> Result<Config> {
-    let config = match config_file(root) {
-        Some(path) => std::fs::read_to_string(&path)
+    let file = config_file(root);
+    let _reading = file
+        .as_deref()
+        .map(|file| rasp_crash::reading(Linter::Hadolint.tool(), file));
+    let config = match file {
+        Some(path) => rasp_write::read_to_string(&path)
             .map_err(|error| error.to_string())
             .and_then(|text| Config::parse(&text))
             .map_err(|reason| anyhow::anyhow!("hadolint failed: {}: {reason}", path.display()))?,
@@ -83,12 +94,20 @@ fn config(root: &Path) -> Result<Config> {
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let config = config(root)?;
     let mut failed = Vec::new();
-    let mut checked: Vec<(String, Analysis)> = Vec::new();
+    let mut checked: Vec<(&PathBuf, String, Analysis)> = Vec::new();
     for file in files {
+        let _working = match begin(Linter::Hadolint.tool(), root, file) {
+            Ok(working) => working,
+            Err(failure) => {
+                failed.push(failure);
+                continue;
+            }
+        };
         let path = crate::engine::relative(root, file);
         match rasp_write::read(file) {
             Ok(source) => {
-                checked.push((path, analyse(&String::from_utf8_lossy(&source), &config)));
+                let analysis = analyse(&String::from_utf8_lossy(&source), &config);
+                checked.push((file, path, analysis));
             }
             Err(error) => failed.push(FileFailure {
                 tool: Linter::Hadolint.tool(),
@@ -104,7 +123,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     };
     let scripts: Vec<Embedded<'_>> = checked
         .iter()
-        .map(|(path, analysis)| Embedded {
+        .map(|(_, path, analysis)| Embedded {
             path,
             scripts: analysis.scripts(),
             lines: analysis.script_lines().collect(),
@@ -114,7 +133,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let results = shellcheck.check_files(&scripts);
     failed.extend(results.failed);
     let mut found = Vec::new();
-    for ((path, analysis), issues) in checked.into_iter().zip(results.issues) {
+    for ((file, path, analysis), issues) in checked.into_iter().zip(results.issues) {
+        let _working = rasp_crash::working(Linter::Hadolint.tool(), file);
         let checked = analysis.finish(&issues);
         failed.extend(checked.unchecked.iter().map(|unchecked| FileFailure {
             tool: Linter::Hadolint.tool(),

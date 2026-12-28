@@ -250,7 +250,7 @@ impl NoUnusedVars {
             BindingPattern::BindingIdentifier(id) => FoundStatus::found(target == id.as_ref()),
             BindingPattern::AssignmentPattern(id) => self.search_binding_pattern(target, &id.left),
             BindingPattern::ObjectPattern(obj) => {
-                for prop in &obj.properties {
+                for prop in &obj.properties[target.own_range(&obj.properties)] {
                     // check if the prop is a binding identifier (with or
                     // without an assignment) since ignore_rest_siblings does
                     // not apply to spreads that have spreads
@@ -285,7 +285,10 @@ impl NoUnusedVars {
                 })
             }
             BindingPattern::ArrayPattern(arr) => {
-                for el in arr.elements.iter().filter_map(ArrayPatternElement::as_binding_pattern) {
+                for el in arr.elements[target.own_range(&arr.elements)]
+                    .iter()
+                    .filter_map(ArrayPatternElement::as_binding_pattern)
+                {
                     let status = self.search_binding_pattern(target, el);
                     match el {
                         // el is a simple pattern for the symbol we're looking

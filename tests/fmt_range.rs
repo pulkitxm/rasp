@@ -121,6 +121,24 @@ fn a_range_never_changes_what_the_file_means() {
             "let a = 1;\n[1].map(f);\nlet y = 1;\nlet z = 0;\nlet x  =  1\n",
         ),
         (
+            "a.cpp",
+            "#include <b>\n#include <a>\n\nint  a;\n",
+            "1-1",
+            "#include <a>\n#include <b>\n\nint  a;\n",
+        ),
+        (
+            "a.go",
+            "package a\n\nimport (\n\t\"fmt\"\n\t\"errors\"\n)\n\nvar  a = 1\n",
+            "4-4",
+            "package a\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar  a = 1\n",
+        ),
+        (
+            "a.swift",
+            "import B\nimport A\n\nlet  a = 1\n",
+            "2-2",
+            "import A\nimport B\n\nlet  a = 1\n",
+        ),
+        (
             "a.astro",
             "---\nconst a  =  1;\nconst b  =  2;\nconst c  =  3;\n---\n\n<p>{a + b + c}</p>\n",
             "2-2",

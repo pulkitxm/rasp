@@ -11,6 +11,7 @@ use crate::variables::{Assignment, Variable, Variables};
 
 pub static COP: CopDef = CopDef {
     autocorrect: true,
+    may_change_code: true,
     incompatible: &[
         "Style/MethodCallWithArgsParentheses",
         "Style/RescueModifier",

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
@@ -17,6 +18,7 @@ use super::problem::Audits;
 use super::store::{Record, Store, changed_since, file_print};
 use super::summary::Failure;
 use super::worker::Worker;
+use crate::cache::Later;
 
 const ALWAYS_READ: [&str; 2] = ["/robots.txt", "/favicon.ico"];
 
@@ -94,6 +96,7 @@ fn measure(
     worker: &mut Option<Worker>,
 ) -> Result<(Record, Vec<String>)> {
     let started = SystemTime::now();
+    let mut later = Later::from_now();
     let own = |folder| {
         let url = url::Url::parse(&job.url).ok()?;
         file_print(folder, url.path())
@@ -142,6 +145,7 @@ fn measure(
         .into_iter()
         .map(|url| settings.store.print_of(&url).map(|print| (url, print)))
         .collect();
+    let mut is_in_doubt = false;
     let mut touched = job.folder.as_ref().and_then(own) != own_before;
     let files = job.folder.as_ref().map(|folder| {
         requested.extend(ALWAYS_READ.map(|path| format!("{}{path}", folder.mount)));
@@ -150,6 +154,10 @@ fn measure(
             .iter()
             .any(|address| changed_since(folder, address, started))
             || served.iter().any(|address| folder.file(address).is_none());
+        is_in_doubt = !requested
+            .iter()
+            .chain(&served)
+            .all(|address| folder.held(address, &mut later));
         requested
             .iter()
             .map(|address| (address.clone(), file_print(folder, address)))
@@ -158,6 +166,7 @@ fn measure(
     let record = Record {
         saved: 0,
         touched,
+        is_in_doubt,
         files,
         elsewhere,
         audits: typical.audits,
@@ -205,6 +214,7 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     Record {
         saved: 0,
         touched: false,
+        is_in_doubt: first.is_in_doubt || second.is_in_doubt,
         files: first
             .files
             .zip(second.files)
@@ -292,7 +302,8 @@ fn save(job: &Job, store: Option<&Store>, record: &Record) {
     let Some(store) = store else {
         return;
     };
-    if record.touched || record.elsewhere.is_none() {
+    let is_in_doubt = record.touched || record.is_in_doubt || !store.has_the_same_tools();
+    if is_in_doubt || record.elsewhere.is_none() {
         return store.forget(&job.key(store));
     }
     if let Err(error) = store.save(&job.key(store), record.clone()) {
@@ -304,6 +315,7 @@ fn save(job: &Job, store: Option<&Store>, record: &Record) {
 }
 
 fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> Result<Done> {
+    let _reading = rasp_crash::reading("the page audit", Path::new(&job.target));
     let store =
         (job.folder.is_some() || settings.lighthouse.headers.is_empty()).then_some(settings.store);
     let saved = store
@@ -455,35 +467,37 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
     let stop = AtomicBool::new(false);
     let finished = Mutex::new(Vec::with_capacity(jobs.len()));
     let broken = Mutex::new(None);
-    std::thread::scope(|scope| {
-        for _ in 0..settings.workers.clamp(1, jobs.len().max(1)) {
-            drop(scope.spawn(|| {
-                let mut worker = None;
-                while !stop.load(Ordering::Relaxed) {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(job) = jobs.get(index) else {
-                        break;
-                    };
-                    match perform(job, settings, &mut worker) {
-                        Ok(done) => {
-                            let mut finished = lock(&finished);
-                            tell(
-                                job,
-                                &done,
-                                finished.len() + 1,
-                                jobs.len(),
-                                settings.lighthouse.headers,
-                            );
-                            finished.push((index, done));
-                        }
-                        Err(error) => {
-                            stop.store(true, Ordering::Relaxed);
-                            _ = lock(&broken).get_or_insert(error);
-                        }
-                    }
+    let work = || {
+        let mut worker = None;
+        while !stop.load(Ordering::Relaxed) {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(job) = jobs.get(index) else {
+                break;
+            };
+            match perform(job, settings, &mut worker) {
+                Ok(done) => {
+                    let mut finished = lock(&finished);
+                    tell(
+                        job,
+                        &done,
+                        finished.len() + 1,
+                        jobs.len(),
+                        settings.lighthouse.headers,
+                    );
+                    finished.push((index, done));
                 }
-            }));
+                Err(error) => {
+                    stop.store(true, Ordering::Relaxed);
+                    _ = lock(&broken).get_or_insert(error);
+                }
+            }
         }
+    };
+    std::thread::scope(|scope| {
+        let others = 1..settings.workers.clamp(1, jobs.len().max(1));
+        let start = |_| std::thread::Builder::new().spawn_scoped(scope, work).ok();
+        _ = others.map_while(start).count();
+        work();
     });
     if let Some(error) = broken.into_inner().unwrap_or_else(PoisonError::into_inner) {
         return Err(error);

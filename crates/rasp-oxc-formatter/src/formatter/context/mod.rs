@@ -4,6 +4,7 @@ use oxc_formatter_core::{FormatElement, SourceText};
 use oxc_span::{GetSpan, SourceType, Span};
 use rustc_hash::FxHashMap;
 
+use crate::print::member_expression::ChainAnswers;
 use crate::{
     options::{JsFormatOptions, QuoteStyle},
     utils::assignment_like::AssignmentLikeLayout,
@@ -109,6 +110,8 @@ pub struct JsFormatContext<'ast> {
 
     /// The first `?` that stands for a whole type: only documentation comments have it, but the parser accepts it in `{ a: ?, b: B }`.
     unknown_type: Option<Span>,
+
+    chain_answers: ChainAnswers,
 }
 
 impl std::fmt::Debug for JsFormatContext<'_> {
@@ -156,6 +159,7 @@ impl<'ast> JsFormatContext<'ast> {
             embedding: embedding::Embedding::default(),
             type_outside_braces: None,
             unknown_type: None,
+            chain_answers: ChainAnswers::default(),
         }
     }
 
@@ -175,6 +179,10 @@ impl<'ast> JsFormatContext<'ast> {
         self.type_outside_braces
             .map(|span| error("Expected `}`", span))
             .or_else(|| self.unknown_type.map(|span| error("Expected a type but found `?`", span)))
+    }
+
+    pub(crate) fn chain_answers(&self) -> &ChainAnswers {
+        &self.chain_answers
     }
 
     /// Returns a reference to the program's comments.

@@ -31,8 +31,10 @@ pub use gems::{GemSource, GemVersion, LockedGem, Lockfile};
 pub use registry::cop_names;
 pub use standard::is_standard;
 pub use store::ConfigStore;
+pub(crate) use value::inspect_sym;
 pub use value::{Map, Regexp, Value};
 
+use crate::cops::rspec::language::Language;
 use crate::cops::{Cops, is_built_in};
 use crate::directive::Registry;
 
@@ -221,6 +223,7 @@ struct Cop {
     own: OnceLock<CopConfig>,
     merged: OnceLock<CopConfig>,
     files: OnceLock<Files>,
+    status: OnceLock<Enabled>,
 }
 
 #[derive(Debug, Default)]
@@ -260,6 +263,7 @@ pub struct Config {
     files: Files,
     target_ruby: TargetRuby,
     gems: OnceLock<Option<Lockfile>>,
+    rspec_language: OnceLock<Language>,
     warnings: Vec<String>,
     unsupported: Vec<Unsupported>,
     extensions: Vec<String>,
@@ -316,6 +320,7 @@ impl Config {
             unlisted: CopConfig(Map::from([("Enabled".to_owned(), enabled)])),
             target_ruby,
             gems: OnceLock::new(),
+            rspec_language: OnceLock::new(),
             warnings,
             unsupported,
             registry: Cops::with_extensions(&extensions),
@@ -550,6 +555,13 @@ impl Config {
     }
 
     pub fn status(&self, name: &str) -> Enabled {
+        match self.cops.get(name) {
+            Some(cop) => *cop.status.get_or_init(|| self.own_status(name)),
+            None => self.own_status(name),
+        }
+    }
+
+    fn own_status(&self, name: &str) -> Enabled {
         let config = self.for_cop(name);
         let safe = !self.options.safe || config.get("Safe").is_none_or(Value::truthy);
         let state = |on: bool| {
@@ -659,7 +671,7 @@ impl Config {
     pub fn gem_versions_in_target(&self) -> Option<&Lockfile> {
         self.gems
             .get_or_init(|| {
-                let text = std::fs::read_to_string(lockfile_path(&self.base_dir)?).ok()?;
+                let text = rasp_write::own_utf8(Path::new(&lockfile_path(&self.base_dir)?))?;
                 let local = |gems: &Lockfile| gems.values().any(LockedGem::is_local);
                 let gems = gems::parse_lockfile(&text);
                 Some(
@@ -668,6 +680,10 @@ impl Config {
                 )
             })
             .as_ref()
+    }
+
+    pub(crate) fn rspec_language(&self) -> &Language {
+        self.rspec_language.get_or_init(|| Language::new(self))
     }
 
     pub fn path_sourced_gems_in_target(&self) -> Option<Vec<&str>> {

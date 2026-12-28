@@ -2,7 +2,7 @@ mod private_key;
 
 use std::borrow::Cow;
 use std::cell::{Cell, LazyCell, OnceCell};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
 use regex::Regex;
@@ -24,7 +24,7 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) text: &'a str,
     pub(crate) lang: Lang,
     pub(crate) glance: Glance,
-    lexed: OnceCell<Lexed>,
+    lexed: OnceCell<Arc<Lexed>>,
     reads_comments: OnceCell<bool>,
     last_comment: Cell<(Option<usize>, bool)>,
     places: OnceCell<Places<'a>>,
@@ -48,10 +48,11 @@ impl<'a> FileCtx<'a> {
         }
     }
 
-    pub(crate) fn lexed(&self) -> &Lexed {
+    pub(crate) fn lexed(&self) -> &Arc<Lexed> {
         self.lexed.get_or_init(|| {
             crate::quoting::fish(self.path, self.text)
                 .unwrap_or_else(|| comments::lex(self.text, self.lang))
+                .into()
         })
     }
 
@@ -302,6 +303,8 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
 
 pub(crate) const CUSTOM: &str = "custom/";
 
+const OF_A_KOTLIN_FILE: &str = "ktlint/";
+
 pub(crate) fn names_custom(name: &str, id: &str) -> bool {
     name == id || name.strip_prefix(CUSTOM) == Some(id)
 }
@@ -315,13 +318,10 @@ pub(crate) fn is_of_another_tool(id: &str) -> bool {
     meta(id).is_none() && (matches!(family, "ruff" | "oxlint") || ENGINE_FAMILIES.contains(&family))
 }
 
-const SYNTAX_OF_KTLINT: &str = "ktlint/";
-
 fn is_known(id: &str, custom: &[&str]) -> bool {
-    let is_of_an_engine = id == SYNTAX_OF_KTLINT
-        || id
-            .split_once('/')
-            .is_some_and(|(family, rule)| !rule.is_empty() && ENGINE_FAMILIES.contains(&family));
+    let is_of_an_engine = id.split_once('/').is_some_and(|(family, rule)| {
+        !rule.is_empty() && ENGINE_FAMILIES.contains(&family) || id == OF_A_KOTLIN_FILE
+    });
     is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
 }
 
@@ -832,7 +832,12 @@ const SECRET_LITERALS: &[&str] = &[
     "ghr_",
     "github_pat_",
     "glpat-",
-    "xox",
+    "xoxa-",
+    "xoxb-",
+    "xoxp-",
+    "xoxo-",
+    "xoxs-",
+    "xoxr-",
     "_live_",
     "sk-ant-",
     "sk-proj-",
@@ -1181,6 +1186,21 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
     }
 }
 
+fn holds_trailing_whitespace(bytes: &[u8]) -> bool {
+    const AT_ONCE: usize = 1024;
+    let blank = |byte: u8| u8::from(byte == b' ') | u8::from(byte == b'\t');
+    let line_end = |byte: u8| u8::from(byte == b'\n') | u8::from(byte == b'\r');
+    let next = bytes.get(1..).unwrap_or_default();
+    let mut chunks = bytes.chunks(AT_ONCE).zip(next.chunks(AT_ONCE));
+    let found = chunks.any(|(before, after)| {
+        let pairs = before.iter().zip(after);
+        pairs.fold(0, |found, (byte, next)| {
+            found | (blank(*byte) & line_end(*next))
+        }) > 0
+    });
+    found || bytes.last().is_some_and(|byte| blank(*byte) > 0)
+}
+
 const PATCHES: &[&str] = &["patch", "diff"];
 const BATCH_FILES: &[&str] = &["bat", "cmd"];
 const ESCAPED_BLANK: &str = "not fixed: the next line would join this one";
@@ -1196,6 +1216,9 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let bytes = ctx.text.as_bytes();
+    if !holds_trailing_whitespace(bytes) {
+        return;
+    }
     let spaces = Spaces::new(ctx);
     let mut start = 0;
     for end in memchr::memchr_iter(b'\n', bytes).chain([bytes.len()]) {
@@ -1231,13 +1254,16 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let blank = |c: char| matches!(c, '\n' | '\r' | ' ' | '\t');
     let ends = text.ends_with('\n');
     let last_line = text.rfind('\n').map_or(0, |at| at + 1);
-    let ends_blank = last_line > 0 && text.get(last_line..).unwrap_or("").trim().is_empty();
+    let trimmed = text.trim_end_matches(blank);
+    let keeps_its_end = has_extension(ctx.path, PATCHES) || trimmed.is_empty();
+    let ends_blank = last_line > 0
+        && text.get(last_line..).unwrap_or("").trim().is_empty()
+        && (ends || !keeps_its_end);
     let (finding, replacement) = if ends_blank {
-        let trimmed = text.trim_end_matches(blank);
         let tail = text.get(trimmed.len()..).unwrap_or("");
         let newline = if tail.contains("\r\n") { "\r\n" } else { "\n" };
         let lines = memchr::memchr_iter(b'\n', tail.as_bytes()).count();
-        if has_extension(ctx.path, PATCHES) || trimmed.is_empty() || ends && lines <= 1 {
+        if keeps_its_end || ends && lines <= 1 {
             return;
         }
         let start = trimmed.len() + tail.find(['\r', '\n']).unwrap_or(0);
@@ -1457,6 +1483,9 @@ fn offset_of(text: &str, line: usize, column: usize) -> usize {
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
     use super::{
         ENGINE_FAMILIES, FileCtx, Options, conflict_markers, debug_leftovers, final_newline,
@@ -1512,6 +1541,29 @@ mod tests {
             (3, 8, ", "),
             "fix span"
         );
+    }
+
+    #[test]
+    fn an_em_dash_is_fixed_between_words_of_its_own_line_or_comment() {
+        for (text, want) in [
+            ("a \u{2014} b", [true].as_slice()),
+            ("a \u{2014}\nb", &[false]),
+            ("a | \u{2014} b", &[false]),
+            ("a (\u{2014}) b", &[false]),
+            ("a \u{2014} \u{2014} b \u{2014}", &[true, true, false]),
+            ("x <!-- \u{2014} --> \u{2014} y", &[false, true]),
+            (
+                "<!-- a \u{2014} b --> \u{2014} | <!-- \u{2014} c -->",
+                &[true, false, false],
+            ),
+            ("<!-- a \u{2014} b --><!-- \u{2014} c -->", &[true, false]),
+        ] {
+            let fixed: Vec<bool> = run("a.md", text, no_em_dash)
+                .iter()
+                .map(|finding| finding.fix.is_some())
+                .collect();
+            assert_eq!(fixed, want, "{text}");
+        }
     }
 
     #[test]
@@ -1614,7 +1666,12 @@ mod tests {
             ["ghr_", &exact(36)].concat(),
             ["github_pat_", &long].concat(),
             ["glpat-", &exact(20)].concat(),
+            ["xoxa-", &exact(12)].concat(),
             ["xoxb-", &exact(12)].concat(),
+            ["xoxp-", &exact(12)].concat(),
+            ["xoxo-", &exact(12)].concat(),
+            ["xoxs-", &exact(12)].concat(),
+            ["xoxr-", &exact(12)].concat(),
             ["sk_live_", &exact(24)].concat(),
             ["rk_live_", &exact(24)].concat(),
             ["sk-ant-api03-", &exact(44)].concat(),

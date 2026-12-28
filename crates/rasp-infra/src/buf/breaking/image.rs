@@ -48,6 +48,7 @@ pub(super) struct Image<'i> {
     pub(super) services: BTreeMap<&'i str, At>,
     pub(super) extensions: BTreeMap<(&'i str, i128), At>,
     pub(super) unknown: bool,
+    pub(super) missed: BTreeSet<&'i str>,
 }
 
 impl<'i> Side<'i> {
@@ -240,6 +241,7 @@ impl<'i> Image<'i> {
             services: BTreeMap::new(),
             extensions: BTreeMap::new(),
             unknown: false,
+            missed: BTreeSet::new(),
         };
         for at in reachable(side.program, local) {
             limit::at(side.external(at));
@@ -257,7 +259,11 @@ impl<'i> Image<'i> {
             return;
         };
         let targets = side.program.targets.get(unit_at);
-        self.unknown |= targets.is_some_and(|targets| targets.contains(&Target::Unknown));
+        let imports = unit.imports.iter().zip(targets.into_iter().flatten());
+        for (import, _) in imports.filter(|(_, target)| **target == Target::Unknown) {
+            self.unknown = true;
+            self.missed.insert(&import.path);
+        }
         self.files.insert(unit.path, unit_at);
         let place = |at| At { unit: unit_at, at };
         for (at, ty) in unit.types.iter().enumerate() {

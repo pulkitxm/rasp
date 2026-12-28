@@ -262,6 +262,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn plugins_share_the_expressions_that_enable_them() {
+        let mut expressions = 0;
+        for enabler in PLUGINS.iter().flat_map(|plugin| &plugin.enablers) {
+            let Some(body) = enabler.strip_prefix('/').and_then(|e| e.strip_suffix('/')) else {
+                continue;
+            };
+            let (first, second) = (expression(body).unwrap(), expression(body).unwrap());
+            assert!(std::ptr::eq(first.as_str(), second.as_str()), "{enabler}");
+            expressions += 1;
+        }
+        assert!(expressions > 0, "some plugins are enabled by an expression");
+    }
+
+    #[test]
     fn an_enabler_reads_as_its_pattern() {
         let names = [
             "@babel/core",

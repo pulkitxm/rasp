@@ -681,11 +681,12 @@ fn plugins_change_the_settings_of_the_built_in_cops() {
     for at in 0..30 {
         writeln!(lets, "  let(:a{at}) {{ {at} }}").unwrap();
     }
-    let spec = format!("# frozen_string_literal: true\n\nRSpec.describe Foo do\n{lets}end\n");
+    let header = "# typed: false\n# frozen_string_literal: true\n";
+    let spec = format!("{header}\nRSpec.describe Foo do\n{lets}end\n");
     let project = Project::new(&[
         (
             ".rubocop.yml",
-            "plugins:\n  - rubocop-sorbet\n  - rubocop-rspec\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
+            "plugins:\n  - rubocop-sorbet\n  - rubocop-rspec\nRSpec:\n  Enabled: false\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
         ),
         ("a.rb", signature),
         ("spec/foo_spec.rb", &spec),
@@ -960,6 +961,38 @@ fn an_installed_rubocop_that_stops_early_hides_nothing() {
     assert!(nested.read("a.rb").contains("x = 1"));
     assert_eq!(nested.read("odd/c.rb"), UGLY);
     assert_eq!(nested.read("bad/b.rb"), UGLY);
+}
+
+#[cfg(unix)]
+const STOPS_ON_THE_HUGE_FILE: &str = "#!/bin/sh
+case \"$*\" in
+*--version*) echo 1.93.0; exit ;;
+*huge.rb*) echo 'too much' >&2; exit 2 ;;
+esac
+for arg; do
+  case \"$arg\" in
+  --out=*) echo '{\"files\":[{\"path\":\"a.rb\",\"offenses\":[]},{\"path\":\"b.rb\",\"offenses\":[]}],\"summary\":{\"offense_count\":0,\"target_file_count\":2,\"inspected_file_count\":2}}' > \"${arg#--out=}\" ;;
+  esac
+done
+";
+
+#[cfg(unix)]
+#[test]
+fn a_huge_ruby_file_does_not_end_the_run_of_the_others() {
+    let huge = "x = 1\n".repeat(200_000);
+    let project = with_fake_rubocop(&[
+        (".rubocop.yml", "plugins: rubocop-unknown\n"),
+        ("a.rb", NEAT),
+        ("b.rb", NEAT),
+        ("huge.rb", &huge),
+        ("Gemfile", ""),
+    ]);
+    project.write("bin/rubocop", STOPS_ON_THE_HUGE_FILE);
+    let output = project.rasp(&JSON);
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(2), "{errors}");
+    assert!(errors.contains("too much; 1 file not checked"), "{errors}");
+    assert!(errors.contains("huge.rb"), "{errors}");
 }
 
 #[cfg(unix)]

@@ -16,8 +16,40 @@ pub(crate) struct Analysis {
     pub(crate) branchings: Vec<Branching>,
     pub(crate) tags: BTreeMap<String, usize>,
     pub(crate) error: Option<String>,
+    pub(crate) optional: Vec<std::ops::Range<usize>>,
 }
 
+pub(crate) fn without_optional(text: &str, syntax: Syntax) -> String {
+    let optional = analyze(text, syntax).optional;
+    text.chars()
+        .enumerate()
+        .filter(|(at, _)| !optional.iter().any(|branch| branch.contains(at)))
+        .map(|(_, c)| c)
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Syntax {
+    Any,
+    Icu,
+    Names,
+    Printf,
+    Vue,
+}
+
+impl Syntax {
+    const fn has_printf(self) -> bool {
+        matches!(self, Self::Any | Self::Printf)
+    }
+
+    const fn is_plain(self) -> bool {
+        !matches!(self, Self::Any | Self::Icu)
+    }
+}
+
+static NAME: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\{+\s*-?\s*([\w.$-]+)\s*(?:,[^{}]*)?\}+"));
+static VUE_LITERAL: LazyLock<Regex> = LazyLock::new(|| pattern(r"\{\s*'[^']*'\s*\}"));
 static DOUBLE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"\{\{\s*-?\s*([^{}\s,]+)\s*(?:,\s*[^{}]*)?\}\}"));
 static BRANCHING: LazyLock<Regex> =
@@ -30,7 +62,7 @@ static PRINTF: LazyLock<Regex> = LazyLock::new(|| {
         r"%(?:(\d+)\$)?[-+0#]*(?:\d+|\*)?(?:\.\d+)?(?:hh|h|ll|l|L|z|j|t|q)?([sdifuxXoeEgGcp@])|%\((\w+)\)[-+0#]*\d*(?:\.\d+)?[sdifr]|%%",
     )
 });
-static TAG: LazyLock<Regex> =
+pub(super) static TAG: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"<(/?)([A-Za-z0-9][\w.:-]*)((?:\s+[^<>]*?)?)\s*(/?)>"));
 
 #[expect(
@@ -41,9 +73,18 @@ pub(crate) fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("constant pattern")
 }
 
-pub(crate) fn analyze(text: &str) -> Analysis {
+fn captures<'t>(
+    regex: &'static LazyLock<Regex>,
+    text: &'t str,
+    may_match: bool,
+) -> impl Iterator<Item = regex::Captures<'t>> {
+    let found = may_match.then(|| regex.captures_iter(text));
+    found.into_iter().flatten()
+}
+
+pub(crate) fn analyze(text: &str, syntax: Syntax) -> Analysis {
     let mut analysis = Analysis::default();
-    for capture in TAG.captures_iter(if text.contains('<') { text } else { "" }) {
+    for capture in captures(&TAG, text, text.contains('<')) {
         let close = capture.get(1).is_some_and(|m| !m.as_str().is_empty());
         let name = capture.get(2).map_or("", |m| m.as_str());
         let selfclose = capture.get(4).is_some_and(|m| !m.as_str().is_empty());
@@ -57,7 +98,7 @@ pub(crate) fn analyze(text: &str) -> Analysis {
         *analysis.tags.entry(token).or_default() += 1;
     }
     let mut positional = 0;
-    for capture in PRINTF.captures_iter(if text.contains('%') { text } else { "" }) {
+    for capture in captures(&PRINTF, text, syntax.has_printf() && text.contains('%')) {
         let whole = capture.get(0).map_or("", |m| m.as_str());
         if whole == "%%" {
             continue;
@@ -78,7 +119,7 @@ pub(crate) fn analyze(text: &str) -> Analysis {
         );
         *analysis.placeholders.entry(token).or_default() += 1;
     }
-    for capture in NESTING.captures_iter(if text.contains("$t(") { text } else { "" }) {
+    for capture in captures(&NESTING, text, text.contains("$t(")) {
         let key = capture.get(1).map_or("", |m| m.as_str());
         *analysis
             .placeholders
@@ -95,14 +136,35 @@ pub(crate) fn analyze(text: &str) -> Analysis {
         }
         return analysis;
     }
-    let chars: Vec<char> = text.chars().collect();
-    let mut parser = Icu {
-        chars: &chars,
-        at: 0,
-        analysis: &mut analysis,
+    if !syntax.is_plain() || text.contains(',') && BRANCHING.is_match(text) {
+        let chars: Vec<char> = text.chars().collect();
+        let mut read = analysis.clone();
+        let mut parser = Icu {
+            chars: &chars,
+            at: 0,
+            analysis: &mut read,
+        };
+        let error = parser.message(0, false).err();
+        if error.is_none() || !syntax.is_plain() {
+            read.error = error;
+            return read;
+        }
+    }
+    let unquoted = if syntax == Syntax::Vue && text.contains(['{', '}']) {
+        let unquoted = VUE_LITERAL.replace_all(text, "");
+        if NAME.replace_all(&unquoted, "").contains(['{', '}']) {
+            analysis.error = Some("a `{` or `}` has no partner".to_owned());
+        }
+        unquoted
+    } else {
+        text.into()
     };
-    if let Err(error) = parser.message(0, false) {
-        parser.analysis.error = Some(error);
+    for capture in captures(&NAME, &unquoted, unquoted.contains('{')) {
+        let name = capture.get(1).map_or("", |m| m.as_str());
+        *analysis
+            .placeholders
+            .entry(format!("{{{name}}}"))
+            .or_default() += 1;
     }
     analysis
 }
@@ -273,7 +335,11 @@ impl Icu<'_> {
                 ));
             }
             self.at += 1;
+            let start = self.at;
             self.message(depth + 1, kind != "select")?;
+            if kind != "select" && selector != "other" {
+                self.analysis.optional.push(start..self.at);
+            }
             if self.peek() != Some('}') {
                 return Err(format!("branch `{selector}` of `{name}` is not closed"));
             }
@@ -321,7 +387,11 @@ pub(crate) fn has_letters(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{analyze, has_letters};
+    use super::{Analysis, Syntax, has_letters};
+
+    fn analyze(text: &str) -> Analysis {
+        super::analyze(text, Syntax::Any)
+    }
 
     #[test]
     fn icu_arguments_and_plural_branches() {

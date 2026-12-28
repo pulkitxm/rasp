@@ -97,3 +97,39 @@ fn folders_that_load_the_same_code_share_a_run() {
     assert_eq!(read("narrow/f.rb"), "def f\n  x\nend\n");
     assert!(read("reads").len() < 12, "{}", read("reads"));
 }
+
+#[test]
+fn rubocop_runs_in_a_folder_by_its_plain_name() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    for args in [&["fmt", "."][..], &["lint", "."], &["lint", "--fix", "."]] {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+        write(
+            ".rubocop.yml",
+            "require: ./place.rb\nAllCops:\n  NewCops: disable\n",
+        );
+        write(
+            "place.rb",
+            "File.write(File.join(ENV.fetch('READS'), 'places'), \"#{Dir.pwd}\\n#{__dir__}\\n\", mode: 'a')\n",
+        );
+        write("a.rb", "x  = 1\n");
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .env("RASP_RUBOCOP", &rubocop)
+            .env("RASP_RUNNING", "a task\n")
+            .env("READS", project.path())
+            .env_remove("BUNDLE_GEMFILE")
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let places = std::fs::read_to_string(root.join("places"))
+            .unwrap_or_else(|error| panic!("{args:?} {error} {output:?}"));
+        assert!(
+            places.lines().count() > 1 && !places.contains("//?/"),
+            "{args:?} {places}"
+        );
+    }
+}

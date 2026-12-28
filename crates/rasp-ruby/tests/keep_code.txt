@@ -296,6 +296,351 @@ a = b.delete_at(0) ? b.delete_at(0) : 9
 def f(a)
   a.instance_exec(1) { |b| yield b }
 end
+@@ RSpec/LeadingSubject
+describe 'x' do
+  before { create }
+  subject!(:foo) { bar }
+end
+@@ RSpec/IteratedExpectation
+it 'x' do
+  results.each { |r| expect(r).to eq(expected.next) }
+end
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:list) { [] }
+@@ Sorbet/SelectByIsA
+xs.select { |x| x.is_a?(Integer) }
+@@ Minitest/TestMethodName
+class FooTest < Minitest::Test
+  def login
+    assert_equal 1, foo
+  end
+end
+@@ Minitest/AssertInDelta
+assert_equal 0.0005, rate
+@@ Minitest/RefuteInDelta
+refute_equal 1.0, rate
+@@ RSpec/RedundantAround
+around { |example| Retry.new(example, 3).run }
+@@ RSpec/RedundantAround
+around { Bundler.run }
+@@ RSpec/RedundantAround
+around(:each, :slow) do
+  Retry.new(_1).run
+end
+@@ RSpec/MultipleSubjects
+describe 'x' do
+  if a
+    subject { 1 }
+  else
+    subject { 2 }
+  end
+end
+@@ RSpec/Yield
+allow(foo).to receive(:each) { |&block| block.call(@now) }
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).and_return(1).never
+@@ RSpec/RedundantPredicateMatcher
+expect(foo).to be_start_with('x', 'a')
+@@ RSpec/SharedExamples
+RSpec.shared_context :logged_in do
+end
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain('foo.bar' => 1)
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(['foo.bar'])
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(b => 1)
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain("foo#{bar}")
+@@ RSpec/MetadataStyle
+it 'x', skip: false, 'skip': true do
+end
+@@ RSpec/MetadataStyle
+it 'x', b: true, **c do
+end
+@@ RSpec/SortMetadata
+it 'x', b: 1, a: 2, a: 3 do
+end
+@@ RSpec/ImplicitSubject
+it 'x' do
+  subject = 1
+  is_expected.to eq(1)
+end
+@@ RSpec/ChangeByZero
+expect { foo }.to change { a.bar }.by(0)
+@@ RSpec/ScatteredSetup
+describe 'x' do
+  after { a }
+  after { b }
+end
+@@ RSpec/HooksBeforeExamples
+describe 'x' do
+  it { a }
+  before { b }
+end
+@@ RSpec/LetBeforeExamples
+describe 'x' do
+  it { a }
+  let(:b) { 1 }
+end
+@@ RSpec/ScatteredLet
+describe 'x' do
+  let(:a) { 1 }
+  include_context 'b'
+  let(:b) { 1 }
+end
+@@ RSpec/EmptyHook
+describe 'x' do
+  around { |example| }
+end
+@@ RSpec/BeEmpty
+expect(foo).to match_array([])
+@@ Minitest/GlobalExpectations
+Box.new(1).instance_eval { v.must_equal 1 }
+@@ Minitest/AssertIncludes
+assert include?(1)
+@@ Minitest/AssertEmpty
+assert empty?
+@@ Minitest/RefuteEmpty
+refute empty?
+@@ Minitest/AssertPredicate
+assert a.valid?
+@@ Minitest/RefutePredicate
+refute empty?
+@@ Minitest/AssertEqual
+assert a == b
+@@ Minitest/AssertMatch
+assert a =~ /#{b}/
+@@ Minitest/AssertKindOf
+assert a.b.is_a?(foo(1))
+@@ Minitest/RefuteMatch
+refute a.match?(/a/)
+@@ Minitest/AssertEmptyLiteral
+assert_equal [], a
+@@ Minitest/ReturnInTestMethod
+class FooTest < Minitest::Test
+  def test_a
+    return if b
+    assert c
+  end
+end
+@@ Sorbet/VoidCheckedTests
+sig { void.checked(:tests) }
+def foo; end
+@@ Sorbet/ForbidSigWithoutRuntime
+class A
+  extend T::Sig
+  T::Sig::WithoutRuntime.sig { void }
+  def foo; end
+end
+@@ RSpec/ExpectActual
+expect("1.2.3.4").to eq(address)
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).once.never
+@@ RSpec/DuplicatedMetadata
+describe :slow, :slow do
+end
+@@ RSpec/RedundantAround
+it 'x' do
+  timer.around { |t| t.run }
+end
+@@ Minitest/LiteralAsActualArgument
+assert_equal IPAddr.new("1.2.3.4"), "1.2.3.4"
+@@ Minitest/AssertMatch
+assert a =~ /b/
+@@ Minitest/AssertOperator
+assert a !~ b
+@@ Minitest/AssertInstanceOf
+assert a.b.instance_of?(Foo)
+@@ Minitest/AssertKindOf
+assert (k = 5).is_a?(Foo)
+@@ Minitest/RefuteInstanceOf
+refute_equal KIND, a.class
+@@ Minitest/AssertPathExists
+module A
+  class FooTest < Minitest::Test
+    def test_a
+      assert File.exist?('a')
+    end
+  end
+end
+@@ Sorbet/BindingConstantWithoutTypeAlias
+A = T.any(Integer, Float)
+@@ Minitest/LifecycleHooksOrder
+class FooTest < Minitest::Test
+  focus
+  def test_a
+    assert(a)
+  end
+
+  def setup
+    b
+  end
+end
+@@ Minitest/AssertOperator
+assert A === b
+@@ Minitest/RefuteOperator
+refute A === b
+@@ Minitest/AssertPathExists
+assert File.exist?('a')
+@@ Minitest/RefutePathExists
+refute File.exist?('a')
+@@ RSpec/DuplicatedMetadata
+describe 'x', :a, 'y', :a do
+end
+@@ RSpec/DuplicatedMetadata
+it 'x', a, a do
+end
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(bar: 1) do
+  5
+end
+@@ Performance/DoubleStartEndWith
+a::B.start_with?('a') || a::B.start_with?('b')
+@@ RSpec/MatchArray
+expect(a).to match_array([
+  <<~SQL,
+    b
+  SQL
+  'c'
+])
+
+d(<<~SQL)
+  e
+SQL
+@@ RSpec/ContainExactly
+expect(a).to contain_exactly(
+  *b(<<~SQL)
+    c
+  SQL
+)
+
+d(<<~SQL)
+  e
+SQL
+@@ Minitest/RedundantMessageArgument
+assert_equal("a\n", <<~SQL,
+  a
+SQL
+  nil)
+
+b(<<~SQL)
+  c
+SQL
+@@ Minitest/AssertIncludes
+assert a.member?(b)
+@@ Minitest/RefuteIncludes
+refute a.member?(b)
+@@ RSpec/ImplicitExpect
+it 'x' do
+  a { should { b c: 1 } }
+end
+@@ RSpec/ImplicitExpect
+it 'x' do
+  should { b }
+end
+@@ Style/IfInsideElse
+if a
+  b
+else
+  if c
+    d
+  end # why
+end
+@@ Style/OrAssignment
+def a
+  b = c
+  b = 5 unless b
+end
+@@ Style/OperatorMethodCall
+2 * (a.+(1))
+@@ Style/EvenOdd
+x % 2 == 0
+@@ Style/RedundantParentheses
+a = -((1).succ)
+@@ Layout/SpaceAfterNot
+! # why
+  a
+@@ Layout/SingleLineBlockChain
+a << <<~T if b.select { |c| c }.any?
+  d
+T
+@@ Lint/LiteralInInterpolation
+"#{{ a: 1 }} #{'a'..'b'} #{3r}"
+/#{'\d'}/
+@@ Style/ClassMethodsDefinitions
+class Foo
+  class << self # public API
+    def one
+      1
+    end # public API
+  end # public API
+end
+@@ Style/ConditionalAssignment
+x = if a
+  1
+elsif b
+  c and nil
+else
+  3
+end
+@@ Style/ConditionalAssignment
+x = case a
+in 1 then b and c
+else 2
+end
+@@ Style/ConditionalAssignment
+t << if a
+  b == 4
+else
+  nil || 8
+end
+@@ Style/ConditionalAssignment
+a && t << (b ? 1 : 2)
+c = (d || t << (b ? 1 : 2))
+t << (b ? 1 : 2) << 1
+@@ Style/ConditionalAssignment
+x = if a
+  1 if b
+else
+  3
+end
+@@ Style/EmptyCaseCondition
+case
+when a && (b..c) then d
+when (e =~ f) || !/g/ then h
+end
+@@ Style/WhileUntilModifier
+while line
+  line = 1
+end
+@@ Style/IfUnlessModifier
+if name
+  name = 1
+end
+@@ Style/MultilineIfModifier
+name = [
+  1
+] if name
+@@ Style/UnlessElse
+unless a
+  name = 1
+else
+  b(name)
+end
+@@ Style/NegatedIfElseCondition
+if !a
+  b(name)
+else
+  name = 1
+end
+x = !a ? (y = 1) : defined?(y)
+@@ Style/ConditionalAssignment
+name = if name
+  1
+else
+  2
+end
 @@ Style/RedundantHeredocDelimiterQuotes
 p <<~'T'
   a
@@ -337,3 +682,253 @@ p(<<~T)
     
   \u{20 20} 
 T
+@@ Style/BisectedAttrAccessor
+class A
+  attr_reader :a; LIMIT = 5
+  attr_writer :a
+end
+@@ Style/BisectedAttrAccessor
+class A
+  attr_reader :a # the a
+  attr_writer :a
+end
+@@ Style/BisectedAttrAccessor
+class A
+  attr_reader :a, :b
+  attr_writer :a # why
+end
+@@ Style/BisectedAttrAccessor
+class A
+  sig { returns(Integer) }
+  attr_reader :a
+  sig { params(a: Integer).returns(Integer) }
+  attr_writer :a
+end
+@@ Style/BisectedAttrAccessor
+class A
+  attr_reader :a
+  sig(:final) { params(a: Integer).returns(Integer) }
+  attr_writer :a
+end
+@@ Style/BisectedAttrAccessor
+class A
+  #: Integer
+  attr_reader :a
+  attr_writer :a
+end
+@@ Minitest/AssertOperator
+assert a.b == c
+@@ RSpec/VariableDefinition
+describe 'x' do
+  let(<<~A) { 1 }
+    foo
+  A
+end
+@@ Style/UnlessElse
+unless a
+  name = 1
+else
+  b.each { name = 2 }
+  c(name)
+end
+@@ Style/UnlessElse
+unless a
+  name = 1
+else
+  c(name)
+  name = 2
+end
+@@ Style/UnlessElse
+unless a.each { name = 1 }
+  name = 1
+else
+  c(name)
+end
+@@ Layout/MultilineBlockLayout
+a do # note
+  |b|
+  c(b)
+end
+@@ Layout/MultilineBlockLayout
+a { # note
+  |b| c(b)
+}
+@@ Layout/SpaceAfterNot
+x = ! # note
+  a
+@@ RSpec/SubjectDeclaration
+let(:subject!) { 1 }
+@@ RSpec/ReceiveMessages
+allow(a).to receive(:b).and_return(nil)
+allow(a).to receive(:b).with(1).and_return(2)
+allow(a).to receive(:c).and_return(3)
+@@ RSpec/Dialect
+it { expect(context[:a]).to eq 1 }
+@@ RSpec/DescribedClass
+describe Foo do
+  context Bar do
+    it { Foo.new }
+  end
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  context 404 do
+    it { Foo.new }
+  end
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  it { x in Foo }
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  it { stub_const("Foo", 1); Foo }
+end
+@@ RSpec/DescribedClass
+describe Foo do
+  it do
+    case x
+    in Foo then 1
+    end
+  end
+end
+@@ RSpec/PredicateMatcher
+expect(a.within?(b)).to be_truthy
+@@ RSpec/PredicateMatcher
+expect(a.a?).to be_truthy
+@@ RSpec/PredicateMatcher
+expect(a.truthy?).to be_truthy
+@@ RSpec/PredicateMatcher
+expect(a.has_attributes?(b)).to be_truthy
+@@ RSpec/ExpectChange
+expect { x }.to change { user.name }
+@@ RSpec/EmptyExampleGroup
+describe Foo do
+  begin; it { a }; end
+end
+@@ RSpec/EmptyExampleGroup
+describe Foo do
+  x && it { a }
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(b = 1, c); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(b: 1, c:); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def self.method_added(name); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(_, _); end
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  def a(b); end unless method_defined?(:a)
+end
+@@ Sorbet/EnforceSignatures
+class A
+  extend T::Sig
+  attr_accessor :a if b
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  private
+
+  const :a, Integer
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  def self.d = 5
+  const :a, Integer, default: d
+end
+@@ Sorbet/ForbidTStruct
+class A < T::Struct
+  const :a, String, default: SecureRandom.uuid
+end
+@@ Sorbet/ForbidTTypeAlias
+Name = T.type_alias { T.any(String, Symbol) }
+@@ Sorbet/BlockMethodDefinition
+it "x" do
+  def build(a)
+    a
+  end
+end
+@@ Sorbet/BlockMethodDefinition
+A = 1
+foo.instance_eval do
+  def build
+    1
+  end
+end
+@@ Style/GuardClause
+def body3(user)
+  if user
+    log(user)
+  else
+    return <<~TEXT
+      Hello
+    TEXT
+  end
+  'x'
+end
+@@ Style/GuardClause
+def a(b)
+  if b
+    # why
+    raise <<~TEXT
+      Hello
+    TEXT
+  else
+    log(b)
+  end
+end
+@@ Style/IfInsideElse
+if a
+  x
+else
+  if b
+    # why
+    z
+    y(<<~T)
+      text
+    T
+  end
+end
+@@ Style/NegatedIfElseCondition
+a(x != 1 ? <<~T : <<~T)
+  one
+T
+  two
+T
+@@ Style/UnlessElse
+unless x then b(<<~T) else b(<<~T) end
+  one
+T
+  two
+T
+@@ Style/WhileUntilModifier
+def a(s)
+  while /(?<year>\d+)/ =~ s
+    s = s.sub(year, '')
+  end
+end
+@@ Style/MultilineIfModifier
+puts [
+  year
+] if /(?<year>\d+)/ =~ s
+@@ Style/UnlessElse
+unless s.nil?
+  /(?<year>\d+)/ =~ s
+else
+  puts year
+end

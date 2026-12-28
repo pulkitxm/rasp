@@ -485,20 +485,19 @@ fn conditional_imports(text: &str) -> BTreeSet<(String, String)> {
 }
 
 fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &str) -> bool {
+    let Some(token) = reason_token(reason) else {
+        return false;
+    };
     let after = conditional_imports(after);
-    reason_token(reason).is_some_and(|token| {
-        conditional_imports(before)
-            .iter()
-            .filter(|import| !after.contains(import))
-            .filter(|(condition, path)| {
-                matches!(token, "pub" | "use")
-                    || words(condition).any(|word| word == token)
-                    || path
-                        .split_once("::")
-                        .is_some_and(|(first, _)| first == token)
-            })
-            .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
-    })
+    conditional_imports(before)
+        .iter()
+        .filter(|import| !after.contains(import))
+        .filter(|(condition, path)| {
+            ["pub", "use"].contains(&token)
+                || words(condition).any(|word| word == token)
+                || path.split("::").next() == Some(token)
+        })
+        .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
 }
 
 fn loses_a_configured_import(before: &str, after: &str, reason: &str) -> bool {
@@ -544,6 +543,18 @@ fn moves_a_comment(before: &str, after: &str, reason: &str) -> bool {
                 && (alone.contains(&*found.1) || behind_other_code)
         })
     })
+}
+
+fn loses_an_empty_comment(before: &str, after: &str, reason: &str) -> bool {
+    let comments = |text: &str| -> (usize, Vec<String>) {
+        let lines = text.lines().map(str::trim);
+        let (empty, told): (Vec<&str>, Vec<&str>) = lines
+            .filter(|line| line.starts_with("//"))
+            .partition(|line| *line == "//");
+        (empty.len(), told.into_iter().map(str::to_owned).collect())
+    };
+    let ((empty, told), (left, kept)) = (comments(before), comments(after));
+    reason_token(reason) == Some("//") && left < empty && told == kept
 }
 
 fn turns_a_fence_beside_a_condition_into_a_comment(
@@ -831,6 +842,32 @@ fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> boo
         && got.len() == expected.len()
         && got.iter().zip(&expected).all(|(got, expected)| {
             got == expected || got.0 == expected.0 && is_kept(&written, &got.1, &expected.1)
+        })
+}
+
+fn differs_only_in_a_kept_empty_comment(source: &str, got: &str, expected: &str) -> bool {
+    let got: Vec<&str> = got.lines().collect();
+    let expected: Vec<&str> = expected.lines().collect();
+    let source: Vec<&str> = source.lines().collect();
+    let is_empty = |line: &&str| line.trim() == "//";
+    let code = |lines: &[&str]| -> String {
+        let lines = lines.iter().filter(|line| !is_empty(line));
+        let words = lines.flat_map(|line| line.split_whitespace());
+        words.collect()
+    };
+    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &got, &expected);
+    diff.iter()
+        .filter(|op| !matches!(op.tag(), similar::DiffTag::Equal))
+        .all(|op| {
+            let got = got.get(op.old_range()).unwrap_or_default();
+            let expected = expected.get(op.new_range()).unwrap_or_default();
+            got.iter().any(is_empty)
+                && !expected.iter().any(is_empty)
+                && code(got) == code(expected)
+                && source.windows(got.len()).any(|window| {
+                    let window = window.iter().map(|line| line.trim());
+                    window.eq(got.iter().map(|line| line.trim()))
+                })
         })
 }
 
@@ -1128,6 +1165,20 @@ fn a_kept_line_break_in_a_block_comment_may_differ() {
 }
 
 #[test]
+fn a_kept_empty_comment_may_hold_a_chain_open() {
+    let is_fine = differs_only_in_a_kept_empty_comment;
+    let source = "fn f() {\n  a()\n    //\n    .b(1)\n}\n";
+    let kept = "fn f() {\n\ta()\n\t\t//\n\t\t.b(1)\n}\n";
+    let joined = "fn f() {\n\ta().b(1)\n}\n";
+    assert!(is_fine(source, kept, joined));
+    assert!(!is_fine(source, joined, kept));
+    assert!(!is_fine(joined, kept, joined));
+    assert!(!is_fine(source, kept, "fn f() {\n\ta().b(2)\n}\n"));
+    let named = "fn f() {\n\ta()\n\t\t// c\n\t\t.b(1)\n}\n";
+    assert!(!is_fine(named, named, joined));
+}
+
+#[test]
 fn only_kept_comments_may_differ_from_rustfmt() {
     let source = "/// a\n///\n/// b\nfn f() {}\n/// c\nfn g() {}\n";
     let joined = "/// a\n/// b\nfn f() {}\n/// c\nfn g() {}\n";
@@ -1349,6 +1400,9 @@ fn only_a_lost_import_that_another_condition_keeps_is_a_reason_to_refuse() {
     assert!(is_fine(before, split, &at("a")));
     assert!(is_fine(before, split, &at("b")));
     assert!(!is_fine(before, &whole, &at("a")));
+    let other = "#[cfg(not(a))]\npub use b::D;\n";
+    assert!(!is_fine(before, &whole, &at("b")));
+    assert!(!is_fine(before, other, &at("b")));
 }
 
 #[test]
@@ -1464,6 +1518,7 @@ impl Found {
                         || moves_a_comment_off_its_line(got, expected, reason)
                         || loses_an_import_with_another_condition(got, expected, reason)
                         || moves_a_comment(got, expected, reason)
+                        || loses_an_empty_comment(got, expected, reason)
                         || turns_a_fence_beside_a_condition_into_a_comment(
                             got, expected, reason,
                         )) =>
@@ -1484,6 +1539,7 @@ impl Found {
                     || differs_only_in_kept_docs(text, got, expected)
                     || differs_only_in_joined_docs(text, got, expected)
                     || differs_only_in_the_comment_of_an_import(text, got, expected)
+                    || differs_only_in_a_kept_empty_comment(text, got, expected)
                     || is_a_run_of_rustfmt(got, expected, runs) =>
             {
                 self.comments.push(name);
@@ -1651,6 +1707,55 @@ fn only_a_lost_import_is_a_reason_to_refuse() {
 }
 
 #[test]
+fn only_an_import_that_stays_under_another_condition_is_a_reason_to_refuse() {
+    let before = "#[cfg(a)]\nuse m::{x, y};\n#[cfg(b)]\nuse m::{x};\n";
+    let lost = "#[cfg(a)]\nuse m::x;\n#[cfg(a)]\nuse m::y;\n";
+    let split = format!("{lost}#[cfg(b)]\nuse m::x;\n");
+    let reason =
+        |name: &str| format!("formatting would change the meaning of the code at `{name}`");
+    for name in ["m", "use"] {
+        let reason = reason(name);
+        assert!(loses_an_import_with_another_condition(
+            before, lost, &reason
+        ));
+        assert!(!loses_an_import_with_another_condition(
+            before, &split, &reason
+        ));
+        assert!(!loses_an_import_with_another_condition(
+            before, "f();\n", &reason
+        ));
+    }
+    assert!(!loses_an_import_with_another_condition(
+        before,
+        lost,
+        &reason("y")
+    ));
+}
+
+#[test]
+fn only_a_lost_empty_comment_is_a_reason_to_refuse() {
+    let before = "// one\na()\n    //\n    .b();\n";
+    let reason =
+        |token: &str| format!("formatting would change the meaning of the code at `{token}`");
+    assert!(loses_an_empty_comment(
+        before,
+        "// one\na().b();\n",
+        &reason("//")
+    ));
+    for after in [before, "a().b();\n", "// two\na().b();\n"] {
+        assert!(
+            !loses_an_empty_comment(before, after, &reason("//")),
+            "{after}"
+        );
+    }
+    assert!(!loses_an_empty_comment(
+        before,
+        "// one\na().b();\n",
+        &reason("one")
+    ));
+}
+
+#[test]
 fn only_a_comment_that_leaves_its_line_is_a_reason_to_refuse() {
     let before = "const B: u8 = 1; // one more\nconst A: u8 = 2;\n";
     let moved = "const A: u8 = 2;\nconst B: u8 = 1;\n// one more\n";
@@ -1741,7 +1846,7 @@ fn rust_files_match_rustfmt() {
             strings: 2,
             numbers: 1,
             macros: 0,
-            refused: 0,
+            refused: 1,
             left: 0,
         };
         compare(&rustfmt, &STABLE, "stable\n", &limits);

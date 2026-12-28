@@ -145,3 +145,14 @@ fn what_a_killed_run_left_in_a_repository_inside_the_project_is_removed_too() {
     assert!(rasp(dir.path()).status().unwrap().success());
     assert!(!inner.join("rasp-staged").exists());
 }
+
+#[test]
+fn a_run_killed_before_its_folder_had_a_lock_leaves_nothing_after_the_next_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let staged = dir.path().join(".git/rasp-staged");
+    fs::create_dir_all(staged.join("aB3xY9")).unwrap();
+    fs::write(dir.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(dir.path().join("a.js"), old(1)).unwrap();
+    assert!(rasp(dir.path()).status().unwrap().success());
+    assert!(!staged.exists());
+}

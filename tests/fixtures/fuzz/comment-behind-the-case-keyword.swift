@@ -1,0 +1,1 @@
+/**/enum DirectionCaseIterable{case/*k1000k*/north,south = ""}

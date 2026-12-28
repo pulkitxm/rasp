@@ -4,6 +4,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
+use std::time::SystemTime;
 
 use ruff_cache::{CacheKey, CacheKeyHasher};
 use ruff_db::diagnostic::Severity;
@@ -43,6 +44,24 @@ pub(crate) struct Surroundings {
     sources: RwLock<FxHashMap<String, Option<usize>>>,
     links: Mutex<BTreeSet<PathBuf>>,
     lost_sight: AtomicBool,
+    since: SystemTime,
+}
+
+pub(crate) type SettingsKey = fn(&Settings) -> u64;
+
+pub(crate) fn check_key(settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    settings.cache_key(&mut hasher);
+    hasher.finish()
+}
+
+pub(crate) fn format_key(settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    "format".cache_key(&mut hasher);
+    settings.preview.cache_key(&mut hasher);
+    settings.linter.cache_key(&mut hasher);
+    settings.formatter.cache_key(&mut hasher);
+    hasher.finish()
 }
 
 fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl FnOnce() -> T) -> T {
@@ -59,15 +78,15 @@ fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl Fn
 impl Surroundings {
     pub(crate) fn new(
         settings: &Settings,
+        key: SettingsKey,
         preview: PreviewMode,
         directory: Option<&PathBuf>,
     ) -> Self {
-        let mut hasher = CacheKeyHasher::new();
-        settings.cache_key(&mut hasher);
+        rasp_write::note_own_changes();
         let mut run = FxHasher::default();
         (preview.is_enabled(), directory).hash(&mut run);
         Self {
-            settings: hasher.finish(),
+            settings: key(settings),
             preview,
             run: run.finish(),
             src: settings.linter.src.clone(),
@@ -75,7 +94,17 @@ impl Surroundings {
             sources: RwLock::default(),
             links: Mutex::default(),
             lost_sight: AtomicBool::new(false),
+            since: SystemTime::now(),
         }
+    }
+
+    pub(crate) fn held(&self) -> bool {
+        let modules = self.modules().unwrap_or_default();
+        self.src
+            .iter()
+            .chain(&modules)
+            .filter(|folder| folder.exists())
+            .all(|folder| rasp_write::kept_its_names(folder, self.since))
     }
 
     pub(crate) fn lose_sight(&self) {

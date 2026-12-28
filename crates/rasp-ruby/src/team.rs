@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::ast::Node;
+use crate::ast::{LocKey, Node};
 use crate::comment_config::CommentConfig;
 use crate::config::Config;
 use crate::cop::{BoxCop, CopDef, Cx, Failure, Offense, Options, Status, is_correcting};
@@ -9,6 +10,7 @@ use crate::kind::Kind;
 use crate::meaning::fingerprint;
 use crate::parse::parse;
 use crate::rewriter::Corrector;
+use crate::source::{Range, Source};
 
 pub(crate) const SCRIPT_PERMISSION: &str = "Lint/ScriptPermission";
 
@@ -182,7 +184,7 @@ pub fn pass<'a>(
             } else {
                 results.iter().collect()
             };
-            corrected(file, &results, config, keep_valid)
+            corrected(file, &results, config, options.keep_code, keep_valid)
         })
         .flatten();
     let is_corrected = corrected.is_some();
@@ -203,19 +205,83 @@ pub fn pass<'a>(
     pass
 }
 
+const CHANGE_BRACKETS: [&str; 4] = [
+    "Layout/SpaceInsideParens",
+    "Style/RedundantBegin",
+    "Style/RedundantParentheses",
+    "Style/TernaryParentheses",
+];
+
+#[derive(Default)]
+struct Rewritten {
+    ends: BTreeMap<usize, usize>,
+    insertions: BTreeSet<usize>,
+}
+
+impl Rewritten {
+    fn of(result: &CopResult<'_>) -> Self {
+        let mut rewritten = Self::default();
+        if result.def.department() == "Layout" {
+            return rewritten;
+        }
+        for (begin, end, _) in result.corrector.edits() {
+            if begin < end {
+                _ = rewritten.ends.insert(begin, end);
+            } else {
+                _ = rewritten.insertions.insert(begin);
+            }
+        }
+        rewritten
+    }
+
+    fn is_inside(&self, begin: usize, end: usize) -> bool {
+        let before = self.ends.range(..end).next_back();
+        before.is_some_and(|(_, &last)| last > begin)
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        let mut spans = other.ends.iter();
+        let mut insertions = other.insertions.iter();
+        spans.any(|(&begin, &end)| {
+            self.is_inside(begin, end) || self.insertions.range(begin + 1..end).next().is_some()
+        }) || insertions.any(|&at| self.is_inside(at, at))
+    }
+
+    fn extend(&mut self, other: Self) {
+        self.ends.extend(other.ends);
+        self.insertions.extend(other.insertions);
+    }
+}
+
 fn merged<'a, 'r>(
     file: &'a SourceFile<'a>,
     results: impl Iterator<Item = &'r CopResult<'a>>,
+    keep_code: bool,
 ) -> Corrector<'a>
 where
     'a: 'r,
 {
     let mut merged = Corrector::new(file.src);
     let mut applied: Vec<&CopDef> = Vec::new();
+    let mut rewritten = Rewritten::default();
+    let is_apart = |first: &CopDef, second: &CopDef| {
+        let changes = |def: &CopDef| CHANGE_BRACKETS.contains(&def.name);
+        incompatible(first, second) || (keep_code && changes(first) && changes(second))
+    };
     for result in results {
         let CopResult { def, corrector, .. } = result;
-        if !corrector.is_empty() && !applied.iter().any(|other| incompatible(def, other)) {
-            _ = merged.merge(corrector);
+        if !corrector.is_empty() && !applied.iter().any(|other| is_apart(def, other)) {
+            let changes = if keep_code {
+                Rewritten::of(result)
+            } else {
+                Rewritten::default()
+            };
+            if rewritten.overlaps(&changes) {
+                continue;
+            }
+            if merged.merge(corrector).is_ok() {
+                rewritten.extend(changes);
+            }
             applied.push(def);
         }
     }
@@ -242,6 +308,7 @@ fn keeping_the_layout_meaning<'a, 'r>(
     if keeps_meaning(merged(
         file,
         results.iter().filter(|result| changes_layout(result)),
+        true,
     )) {
         return results.iter().collect();
     }
@@ -255,6 +322,7 @@ fn keeping_the_layout_meaning<'a, 'r>(
             .iter()
             .copied()
             .filter(|result| changes_layout(result)),
+        true,
     )) {
         return sound;
     }
@@ -268,19 +336,81 @@ fn corrected<'a>(
     file: &'a SourceFile<'a>,
     results: &[&CopResult<'a>],
     config: &Config,
+    keep_code: bool,
     keep_valid: bool,
 ) -> Option<String> {
     let changed = |corrector: Corrector<'a>| (!corrector.is_empty()).then(|| corrector.process());
-    let all = changed(merged(file, results.iter().copied()))?;
-    let is_valid = |text: &str| {
+    let is_sound = |corrector: &Corrector<'a>, text: &str| {
+        let checks_texts = keep_code && !file.heredocs().is_empty();
+        if !checks_texts && !keep_valid {
+            return true;
+        }
         let source = file.src.read_alike(text.to_owned());
-        parse(&source, config.target_ruby_version()).is_valid()
+        let parsed = parse(&source, config.target_ruby_version());
+        (!keep_valid || parsed.is_valid())
+            && (!checks_texts || keeps_heredocs(file, corrector, parsed.tree.root()))
     };
-    if !keep_valid || is_valid(&all) {
-        return Some(all);
+    let sound = |results: &[&CopResult<'a>]| {
+        let corrector = merged(file, results.iter().copied(), keep_code);
+        let text = changed(corrector.clone())?;
+        is_sound(&corrector, &text).then_some(text)
+    };
+    if let Some(text) = sound(results) {
+        return Some(text);
     }
-    let sound = results.iter().copied().filter(|result| {
-        !result.corrector.is_empty() && is_valid(&result.corrector.clone().process())
+    let mut results: Vec<_> = results.to_vec();
+    results.retain(|result| {
+        let text = changed(result.corrector.clone());
+        text.is_some_and(|text| is_sound(&result.corrector, &text))
     });
-    changed(merged(file, sound)).filter(|text| is_valid(text))
+    sound(&results).or_else(|| {
+        if !keep_code {
+            return None;
+        }
+        results.retain(|result| result.def.department() != "Layout");
+        sound(&results)
+    })
+}
+
+fn with_edits_inside(src: &Source, text: Range<'_>, edits: &[(usize, usize, String)]) -> String {
+    let mut out = String::new();
+    let mut at = text.begin_pos();
+    let first = edits.partition_point(|(begin, _, _)| *begin < at);
+    let inside = edits[first..]
+        .iter()
+        .take_while(|(begin, _, _)| *begin < text.end_pos())
+        .filter(|(_, end, _)| *end > text.begin_pos());
+    for (begin, end, inserted) in inside {
+        if *begin < at || *end > text.end_pos() {
+            return text.source().to_owned();
+        }
+        out += src.slice(at, *begin);
+        out += inserted;
+        at = *end;
+    }
+    out + src.slice(at, text.end_pos())
+}
+
+fn keeps_heredocs<'a>(
+    file: &'a SourceFile<'a>,
+    corrector: &Corrector<'a>,
+    root: Option<Node<'_>>,
+) -> bool {
+    let edits = corrector.edits();
+    let mut known: HashSet<String> = HashSet::new();
+    for heredoc in file.heredocs() {
+        known.insert(heredoc.body.source().to_owned());
+        known.insert(with_edits_inside(file.src, heredoc.body, &edits));
+    }
+    let nodes = root.into_iter().flat_map(Node::each_node);
+    let mut texts: Vec<_> = nodes
+        .filter_map(|node| node.loc(LocKey::HeredocBody))
+        .collect();
+    texts.sort_by_key(|text| (text.begin_pos(), Reverse(text.end_pos())));
+    let mut end_of_outer = 0;
+    texts.iter().all(|text| {
+        let is_inside_another = text.end_pos() <= end_of_outer;
+        end_of_outer = end_of_outer.max(text.end_pos());
+        is_inside_another || known.contains(text.source())
+    })
 }

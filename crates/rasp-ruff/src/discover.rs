@@ -4,11 +4,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{self, AtomicUsize};
 use std::sync::{Mutex, PoisonError, RwLock};
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Result, anyhow};
 use globset::{Candidate, GlobSet};
-use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState};
 use itertools::Itertools;
 use log::debug;
+use rasp_grep::ignore::{
+    DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState,
+};
 use ruff_linter::fs;
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::is_package;
@@ -224,7 +226,7 @@ fn is_file_left_out(path: &Path, resolver: &Resolver<'_>) -> bool {
     false
 }
 
-type Listed = Vec<Result<ResolvedFile, ignore::Error>>;
+type Listed = Vec<Result<ResolvedFile, rasp_grep::ignore::Error>>;
 
 struct Walk<'a> {
     resolver: RwLock<Resolver<'a>>,
@@ -232,6 +234,10 @@ struct Walk<'a> {
     configurations: ConfigurationCache,
     transformer: &'a (dyn ConfigurationTransformer + Sync),
     rooted: Option<&'a Path>,
+}
+
+fn is_special(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|about| !about.is_file() && !about.is_dir())
 }
 
 fn refusal(error: &anyhow::Error) -> Option<std::io::Error> {
@@ -283,7 +289,7 @@ struct Visitor<'w, 'a> {
 
 impl Visitor<'_, '_> {
     fn enter(&mut self, entry: &DirEntry) -> WalkState {
-        match self.walk.project_of(entry.path()) {
+        match once_a_file_is_free(|| self.walk.project_of(entry.path())) {
             Ok(Some(project)) => {
                 unpoisoned(self.walk.resolver.write()).add(entry.path(), project);
             }
@@ -309,13 +315,10 @@ impl Visitor<'_, '_> {
 }
 
 impl ParallelVisitor for Visitor<'_, '_> {
-    fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
+    fn visit(&mut self, entry: Result<DirEntry, rasp_grep::ignore::Error>) -> WalkState {
         let entry = match entry {
             Ok(entry) => {
-                if let Some(error) = entry
-                    .error()
-                    .filter(|error| rasp_write::refusal_in_walk(error).is_some())
-                {
+                if let Some(error) = entry.error().filter(|error| error.refusal().is_some()) {
                     self.files.push(Err(error.clone()));
                 }
                 entry
@@ -337,6 +340,7 @@ impl ParallelVisitor for Visitor<'_, '_> {
                     return self.enter(&entry);
                 }
             }
+            Some(kind) if entry.depth() > 0 && !kind.is_file() && is_special(entry.path()) => {}
             Some(_) => self.keep(entry),
             None => {}
         }
@@ -433,10 +437,15 @@ fn files_below<'a>(
             return Ok((Vec::new(), unpoisoned(walk.resolver.into_inner())));
         }
     }
-    if let Some(listing) = listing.filter(|_| rules.respect_gitignore)
-        && let [top] = &*paths
-        && listing.top().map(Path::as_os_str) == Some(top.as_os_str())
-        && !log::log_enabled!(log::Level::Debug)
+    let listing = listing
+        .filter(|_| rules.respect_gitignore && !log::log_enabled!(log::Level::Debug))
+        .zip(paths.first().filter(|_| paths.len() == 1))
+        .filter(|(listing, top)| {
+            listing.top_at_any_age().map(Path::as_os_str) == Some(top.as_os_str())
+        });
+    let is_fresh = listing.is_some_and(|(listing, _)| listing.top().is_some());
+    let is_refused = !is_fresh && rasp_write::can_start(threads).is_err();
+    if let Some((listing, top)) = listing.filter(|_| is_fresh || is_refused)
         && let Some(files) = walk.files_of(listing, top)?
     {
         let resolver = unpoisoned(walk.resolver.into_inner());
@@ -455,8 +464,8 @@ fn files_below<'a>(
     builder
         .standard_filters(rules.respect_gitignore)
         .hidden(false);
-    rasp_write::can_start(threads).context("cannot start the threads that look for files")?;
-    let mut threads = threads;
+    let is_refused = is_refused || is_fresh && rasp_write::can_start(threads).is_err();
+    let mut threads = if is_refused { 1 } else { threads };
     drop(rasp_write::once_a_file_is_free(|| {
         *unpoisoned(walk.found.lock()) = (Vec::new(), Ok(()));
         let walker = builder.threads(threads).build_parallel();
@@ -464,7 +473,7 @@ fn files_below<'a>(
         threads = 1;
         let found = unpoisoned(walk.found.lock());
         let mut errors = found.0.iter().filter_map(|file| file.as_ref().err());
-        let refused = errors.find_map(rasp_write::refusal_in_walk);
+        let refused = errors.find_map(rasp_grep::ignore::Error::refusal);
         let refused = refused.or_else(|| found.1.as_ref().err().and_then(refusal));
         refused.map_or(Ok(()), Err)
     }));

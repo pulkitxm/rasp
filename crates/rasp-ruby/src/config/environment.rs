@@ -72,7 +72,7 @@ impl Environment {
 
     pub(super) fn cache_root(&self, cwd: &str, root: Option<&str>) -> Option<String> {
         let configured = || {
-            let text = std::fs::read_to_string(self.config_path(cwd, cwd, root)?).ok()?;
+            let text = rasp_write::own_utf8(Path::new(&self.config_path(cwd, cwd, root)?))?;
             if !text.contains("CacheRootDirectory") {
                 return None;
             }
@@ -97,8 +97,7 @@ impl Environment {
     }
 
     pub(super) fn bundle_paths(&self, gemfile_dir: &str) -> Vec<String> {
-        let settings = std::fs::read_to_string(join(gemfile_dir, ".bundle/config"))
-            .ok()
+        let settings = rasp_write::own_utf8(Path::new(&join(gemfile_dir, ".bundle/config")))
             .and_then(|text| yaml::parse(&text).ok());
         let configured = self.get("BUNDLE_PATH").map(ToOwned::to_owned).or_else(|| {
             settings?
@@ -156,7 +155,7 @@ impl Environment {
         let installed = installed.iter().map(|dir| basename(dir)).find(is_version);
         let written = find_upwards(".ruby-version", cwd, None)
             .next()
-            .and_then(|file| std::fs::read_to_string(file).ok());
+            .and_then(|file| rasp_write::own_utf8(Path::new(&file)));
         let written = written
             .as_deref()
             .map(|text| text.trim().trim_start_matches("ruby-"));
@@ -188,7 +187,8 @@ impl Environment {
             .map(ToOwned::to_owned)
             .or_else(|| {
                 let file = find_upwards(".ruby-version", cwd, None).next();
-                std::fs::read_to_string(file.unwrap_or_else(|| join(&rbenv, "version"))).ok()
+                let file = file.unwrap_or_else(|| join(&rbenv, "version"));
+                rasp_write::own_utf8(Path::new(&file))
             });
         let versions: Vec<String> = [
             join(&rbenv, "versions"),
@@ -216,7 +216,7 @@ impl Environment {
 }
 
 fn existing(path: String) -> Option<String> {
-    Path::new(&path).exists().then_some(path)
+    rasp_write::may_exist(Path::new(&path)).then_some(path)
 }
 
 fn children(dir: &str) -> Vec<String> {

@@ -613,17 +613,21 @@ fn listed(root: &Path, dir: &Path) -> Result<Vec<OsString>, Vec<Finding>> {
             ..super::nowhere(format!("the directory cannot be read: {error}"))
         }]
     };
-    let mut names = Vec::new();
-    for entry in std::fs::read_dir(root.join(dir)).map_err(failed)? {
-        let entry = entry.map_err(failed)?;
-        names.push(entry.file_name());
-    }
+    let entries = rasp_write::list(&root.join(dir)).map_err(failed)?;
+    let mut names: Vec<OsString> = entries.iter().map(std::fs::DirEntry::file_name).collect();
     names.sort();
     Ok(names)
 }
 
+const BACKUPS: &[&str] = &[
+    "~", ".bak", ".old", ".orig", ".rej", ".save", ".swo", ".swp",
+];
+
 #[must_use]
 pub fn is_partial(name: &str) -> bool {
+    if name.starts_with('.') || BACKUPS.iter().any(|end| name.ends_with(end)) {
+        return false;
+    }
     let is_generated = name.contains(".tf.") && !name.ends_with(".tf.json");
     let is_tofu = [".tofu", ".tofu.json"]
         .iter()

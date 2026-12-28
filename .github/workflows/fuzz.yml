@@ -11,6 +11,7 @@ on:
       - "crates/rasp-svelte-fmt/**"
       - "src/fmt/**"
       - "Cargo.lock"
+      - ".github/tests.toml"
       - "tests/fuzz_fmt.rs"
       - "tests/fixtures/fuzz/**"
       - ".github/workflows/fuzz.yml"
@@ -53,7 +54,7 @@ jobs:
           RASP_FUZZ_MINUTES: 10
           PROPTEST_RNG_SEED: ${{ github.run_id }}
         run: >-
-          cargo nextest run --locked --test fuzz_fmt --profile fuzz -- --exact
+          cargo nextest run --config .github/tests.toml --config profile.dev.package.rasp-cli.opt-level=1 --locked --test fuzz_fmt --profile fuzz --test-threads 7 -- --exact
           markdown javascript typescript tsx css scss less html vue svelte astro yaml toml json
           saved_cases_stay_fixed
       - name: Format random files with a new seed
@@ -62,13 +63,54 @@ jobs:
           PROPTEST_CASES: 10000
           PROPTEST_RNG_SEED: ${{ github.run_id }}
           PART: ${{ matrix.part }}
-        run: cargo nextest run --locked --test fuzz_fmt --profile fuzz --partition "slice:$PART"
+        run: cargo nextest run --config .github/tests.toml --config profile.dev.package.rasp-cli.opt-level=1 --locked --test fuzz_fmt --profile fuzz --partition "slice:$PART"
       - name: Keep the smallest failing files
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-${{ strategy.job-index }}
           path: target/tmp/fuzz
+
+  java:
+    name: Java mutations (${{ matrix.shard }} of 6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: "false"
+      - name: Download the pinned public Java sources
+        run: python3 -I scripts/java-corpus.py "$RUNNER_TEMP/java" --every 6 --offset ${{ matrix.shard }}
+      - name: Mutate them for 25 minutes
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: "3"
+          RASP_JAVA_FUZZ_SEEDS: ${{ runner.temp }}/java
+          RASP_JAVA_FUZZ_SECONDS: "1500"
+          RASP_JAVA_FUZZ_SEED: ${{ github.run_id }}${{ matrix.shard }}
+          RASP_JAVA_FUZZ_OUT: ${{ github.workspace }}/target/java-fuzz
+        run: cargo test --locked -p rasp-java --test mutation -- --nocapture
+      - name: Show the inputs that were running when a shard stopped
+        if: failure()
+        run: |
+          for file in target/java-fuzz/current-*.java; do
+            [ -e "$file" ] || continue
+            echo "== $file $(wc -c < "$file") bytes"
+            head -c 20000 "$file" | python3 -c 'import sys; print(repr(sys.stdin.buffer.read()))'
+          done
+      - name: Keep the smallest failing files
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: java-fuzz-${{ matrix.shard }}
+          path: target/java-fuzz
 
   c-family:
     name: C family ${{ matrix.shard }} of 4
@@ -106,3 +148,8 @@ jobs:
         run: |
           cargo build --release --locked -p rasp-cfamily --example tree
           python3 scripts/cfamily-quoted-text.py "$RUNNER_TEMP/quoted" --tree target/release/examples/tree --count 200000 --seed "$SEED"
+  kotlin:
+    name: Kotlin
+    uses: ./.github/workflows/kotlin-fuzz.yml
+    with:
+      minutes: 60

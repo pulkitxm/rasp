@@ -22,13 +22,14 @@ use crate::tools::lint_cache::Linted;
 use crate::tools::shell_scripts::{Embedded, Placed, Shellcheck, settings_above};
 use crate::tools::{Found, Unusable, missing};
 
-const NEVER: &[u32] = &[1090, 1091, 1128, 2153, 2154];
+const NEVER: &[u32] = &[1090, 1091, 1128, 2153, 2154, 2209];
 #[cfg(feature = "js")]
 const IN_ANOTHER_JOB: [u32; 3] = [2034, 2317, 2329];
-const MAY_BE_MEANT: [u32; 3] = [1035, 2045, 2068];
+const MAY_BE_MEANT: [u32; 8] = [1035, 1105, 2045, 2066, 2068, 2283, 2284, 3426];
 const CHANGE_OF_FOLDER: u32 = 2164;
 const WITH_UNKNOWN_TEXT: [u32; 10] = [2034, 2043, 2050, 2078, 2157, 2162, 2170, 2193, 2194, 2195];
-const NOT_READ: Range<u32> = 1000..2000;
+const SYNTAX: Range<u32> = 1000..2000;
+const STOPPED: [u32; 3] = [1072, 1088, 1089];
 const IN_SINGLE_QUOTES: u32 = 2016;
 const SHELLS: [&str; 5] = ["sh", "bash", "dash", "ash", "ksh"];
 const SHELL_FLAGS: &str = "abcefhiklmnoprstuvxBCDEHPT";
@@ -286,11 +287,12 @@ fn found(file: &File, issues: &[Vec<Placed>]) -> Vec<Found> {
     let index = LineIndex::new(&file.text);
     let mut all = Vec::new();
     for (step, issues) in file.steps.iter().zip(issues) {
-        if step.is_unsure() && issues.iter().any(|issue| NOT_READ.contains(&issue.code())) {
+        if step.is_unsure() && issues.iter().any(|issue| STOPPED.contains(&issue.code())) {
             continue;
         }
+        let may_be_true = |issue: &&Placed| !step.is_unsure() || !SYNTAX.contains(&issue.code());
         let lines = LineIndex::new(&step.text);
-        for issue in issues {
+        for issue in issues.iter().filter(may_be_true) {
             let Some(finding) = Finding::new(step, &lines, issue) else {
                 continue;
             };
@@ -545,7 +547,29 @@ fn is_for_windows(script: &str) -> bool {
         "rmdir" | "mkdir" | "start" | "call" | "dir" => next.starts_with('/'),
         _ => false,
     };
-    is_batch || reads_a_batch_variable(script)
+    is_batch || holds_a_batch_command(script) || reads_a_batch_variable(script)
+}
+
+fn holds_a_batch_command(script: &str) -> bool {
+    script.split(['\n', '&', '|', ';', '(']).any(|command| {
+        let command = command.trim_start().trim_start_matches('@');
+        let words = command.split_ascii_whitespace();
+        let mut words = words.map(str::to_ascii_lowercase);
+        let first = words.next().unwrap_or_default();
+        let next = words.next().unwrap_or_default();
+        match first.as_str() {
+            "if" => {
+                let test = if next == "not" { words.next() } else { None };
+                let test = test.unwrap_or(next);
+                let has_a_name = words.next().is_some();
+                has_a_name && matches!(test.as_str(), "exist" | "defined" | "errorlevel")
+            }
+            "for" => next.starts_with('%') || next.starts_with("/d") || next.starts_with("/f"),
+            "exit" => next == "/b",
+            "rd" | "rmdir" | "del" => matches!(next.as_str(), "/s" | "/q"),
+            _ => false,
+        }
+    })
 }
 
 fn reads_a_batch_variable(script: &str) -> bool {

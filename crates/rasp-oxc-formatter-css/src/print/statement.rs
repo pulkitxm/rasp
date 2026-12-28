@@ -201,6 +201,7 @@ pub(super) fn write_statement<'a>(stmt: &Statement<'a>, f: &mut CssFormatter<'_,
                 }
             } else if !matches!(decl.value.last(), Some(ComponentValue::SassNestingDeclaration(_)))
                 || decl.name.is_custom_property()
+                || decl.important.is_some()
             {
                 // No `;` after a nested declaration block (`background: { ... }`),
                 // except a custom-property rule block (`--p: { ... };`).
@@ -572,6 +573,9 @@ pub(super) fn write_declaration_until<'a>(
                 }
                 value::flush_value_comments(nesting.block.span.start, f);
                 write_block(&nesting.block, f);
+                if let Some(important) = &decl.important {
+                    value::write_trailing_important(important, f);
+                }
                 return;
             }
             value::write_declaration_value(values, ctx, f);

@@ -1,0 +1,1 @@
+<ruleset name="x"><description>x</description><rule ref="category/java/errorprone.xml/ImplicitSwitchFallThrough"/></ruleset>

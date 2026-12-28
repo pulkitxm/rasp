@@ -1,11 +1,22 @@
 use std::io::IsTerminal;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use indicatif::{ProgressBar, ProgressStyle};
 
-use crate::style::{in_ci, thousands};
+use crate::style::{in_ci, reads_codes, thousands};
 
 const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "✓"];
+
+static TURNING: Mutex<Option<ProgressBar>> = Mutex::new(None);
+
+pub(crate) fn stop() {
+    if let Ok(mut turning) = TURNING.try_lock()
+        && let Some(bar) = turning.take()
+    {
+        bar.finish_and_clear();
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct Spinner {
@@ -18,7 +29,7 @@ impl Spinner {
         reason = "indicatif template placeholders, not format args"
     )]
     pub(crate) fn start(message: &str, enabled: bool) -> Self {
-        if !enabled || !std::io::stderr().is_terminal() || in_ci() {
+        if !enabled || !std::io::stderr().is_terminal() || !reads_codes() || in_ci() {
             return Self { bar: None };
         }
         let bar = ProgressBar::new_spinner();
@@ -30,6 +41,9 @@ impl Spinner {
         bar.set_style(style);
         bar.set_message(message.to_owned());
         bar.enable_steady_tick(Duration::from_millis(60));
+        if let Ok(mut turning) = TURNING.lock() {
+            *turning = Some(bar.clone());
+        }
         Self { bar: Some(bar) }
     }
 

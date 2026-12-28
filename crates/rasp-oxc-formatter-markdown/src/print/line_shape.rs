@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use cow_utils::CowUtils;
 
-use oxc_markdown_parser::{Constructs, ast::Inline, lexical};
+use crate::parser::{Constructs, ast::Inline, lexical};
 
 use crate::{context::Raw, options::ProseWrap};
 

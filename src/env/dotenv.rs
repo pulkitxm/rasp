@@ -3,6 +3,7 @@ pub(crate) struct Entry {
     pub(crate) key: String,
     pub(crate) value: String,
     pub(crate) line: usize,
+    pub(crate) is_literal: bool,
     pub(crate) comments: Vec<String>,
 }
 
@@ -57,6 +58,49 @@ fn closing(text: &str, quote: char) -> Option<usize> {
     None
 }
 
+enum Quoted {
+    No,
+    Closed(String, usize),
+    Open(String),
+}
+
+fn quoted(rest: &str, following: &[&str]) -> Quoted {
+    let Some(quote @ ('"' | '\'' | '`')) = rest.chars().next() else {
+        return Quoted::No;
+    };
+    let first = rest.get(1..).unwrap_or_default();
+    let mut body = first.to_owned();
+    let mut more = 0;
+    let end = loop {
+        if let Some(end) = closing(&body, quote) {
+            break Some(end);
+        }
+        let Some(next) = following.get(more) else {
+            break None;
+        };
+        body.push('\n');
+        body.push_str(next);
+        more += 1;
+    };
+    let ends_well = end.is_some_and(|end| {
+        let tail = body.get(end + 1..).unwrap_or_default().trim_start();
+        tail.is_empty() || tail.starts_with('#')
+    });
+    match end {
+        Some(end) if ends_well => {
+            let inner = body.get(..end).unwrap_or_default();
+            let value = if quote == '"' {
+                unescape(inner)
+            } else {
+                inner.to_owned()
+            };
+            Quoted::Closed(value, more)
+        }
+        Some(_) if more == 0 => Quoted::No,
+        _ => Quoted::Open(first.trim().to_owned()),
+    }
+}
+
 pub(crate) fn parse(text: &str) -> (Vec<Entry>, Vec<ParseError>) {
     let lines: Vec<&str> = text.lines().collect();
     let mut entries = Vec::new();
@@ -75,10 +119,17 @@ pub(crate) fn parse(text: &str) -> (Vec<Entry>, Vec<ParseError>) {
             comments.push(comment.trim().to_owned());
             continue;
         }
-        let line = line.strip_prefix("export ").map_or(line, str::trim_start);
-        let Some((key, rest)) = line
-            .split_once('=')
-            .or_else(|| line.split_once(':').filter(|(k, _)| !k.contains(' ')))
+        let line = line
+            .strip_prefix("export")
+            .filter(|rest| rest.starts_with(char::is_whitespace))
+            .map_or(line, str::trim_start);
+        let after_colon = line
+            .split_once(':')
+            .filter(|(key, _)| !key.trim_end().contains([' ', '=']));
+        let Some((key, rest)) = after_colon
+            .filter(|(_, rest)| rest.starts_with(char::is_whitespace))
+            .or_else(|| line.split_once('='))
+            .or(after_colon)
         else {
             errors.push(ParseError {
                 line: number,
@@ -96,47 +147,35 @@ pub(crate) fn parse(text: &str) -> (Vec<Entry>, Vec<ParseError>) {
             comments.clear();
             continue;
         }
+        let is_spaced = rest.starts_with(char::is_whitespace);
         let rest = rest.trim_start();
-        let value = if let Some(quote @ ('"' | '\'' | '`')) = rest.chars().next() {
-            let mut body = rest.get(1..).unwrap_or_default().to_owned();
-            loop {
-                if let Some(end) = closing(&body, quote) {
-                    let inner = body.get(..end).unwrap_or_default();
-                    let value = if quote == '"' {
-                        unescape(inner)
-                    } else {
-                        inner.to_owned()
-                    };
-                    break Some(value);
-                }
-                let Some(next) = lines.get(index) else {
-                    break None;
-                };
-                body.push('\n');
-                body.push_str(next);
-                index += 1;
+        let (value, end) = match quoted(rest, lines.get(index..).unwrap_or_default()) {
+            Quoted::Closed(value, more) => (value, index + more),
+            Quoted::Open(value) => {
+                errors.push(ParseError {
+                    line: number,
+                    message: "quoted value is never closed".to_owned(),
+                });
+                (value, index)
             }
-        } else {
-            let cut = rest
-                .find(" #")
-                .or_else(|| rest.find("\t#"))
-                .unwrap_or(rest.len());
-            Some(rest.get(..cut).unwrap_or(rest).trim().to_owned())
+            Quoted::No => {
+                let is_comment = |at: &usize| {
+                    let before = rest.get(..*at).unwrap_or_default();
+                    before.ends_with([' ', '\t']) || *at == 0 && is_spaced
+                };
+                let cut = rest.match_indices('#').map(|(at, _)| at).find(is_comment);
+                let cut = cut.unwrap_or(rest.len());
+                (rest.get(..cut).unwrap_or(rest).trim().to_owned(), index)
+            }
         };
-        if let Some(value) = value {
-            entries.push(Entry {
-                key: key.to_owned(),
-                value,
-                line: number,
-                comments: std::mem::take(&mut comments),
-            });
-        } else {
-            errors.push(ParseError {
-                line: number,
-                message: "quoted value is never closed".to_owned(),
-            });
-            comments.clear();
-        }
+        index = end;
+        entries.push(Entry {
+            key: key.to_owned(),
+            value,
+            line: number,
+            is_literal: rest.starts_with('\''),
+            comments: std::mem::take(&mut comments),
+        });
     }
     (entries, errors)
 }

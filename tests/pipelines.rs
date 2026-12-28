@@ -71,6 +71,19 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
+fn without_a_late_clock(args: &[&str], fill: impl Fn(&Path)) -> (tempfile::TempDir, String) {
+    let mut left = if cfg!(windows) { 5 } else { 1 };
+    loop {
+        let dir = repo();
+        fill(dir.path());
+        let text = ok(dir.path(), args);
+        left -= 1;
+        if left == 0 || !text.contains("changed during the run (.)") {
+            return (dir, text);
+        }
+    }
+}
+
 fn line_for<'a>(stdout: &'a str, id: &str) -> &'a str {
     stdout
         .lines()
@@ -102,11 +115,11 @@ parallel = 2
 
 #[test]
 fn runs_dependencies_first_and_caches_by_content() {
-    let dir = repo();
+    let (dir, first) = without_a_late_clock(&["run", "all"], |root| {
+        write(root, "rasp.toml", CHAIN);
+        write(root, "src/input.txt", "one\n");
+    });
     let root = dir.path();
-    write(root, "rasp.toml", CHAIN);
-    write(root, "src/input.txt", "one\n");
-    let first = ok(root, &["run", "all"]);
     assert!(line_for(&first, "gen").starts_with('✓'), "{first}");
     assert!(!line_for(&first, "build").contains("cached"), "{first}");
     assert!(first.contains("built"), "task output is shown: {first}");
@@ -708,6 +721,45 @@ fn init_writes_a_github_workflow() {
         )),
         "{workflow}"
     );
+}
+
+#[test]
+fn init_runs_the_github_workflow_on_pushes_to_the_branch_that_origin_calls_its_default() {
+    let dir = repo();
+    let root = dir.path();
+    git(
+        root,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/release/v1.x",
+        ],
+    );
+    let out = ok(root, &["init", "--ci", "github"]);
+    assert!(out.contains("and pushes to release/v1.x\n"), "{out}");
+    let workflow = read(root, ".github/workflows/rasp.yml");
+    assert!(
+        workflow.contains("    branches: [\"release/v1.x\"]\n"),
+        "{workflow}"
+    );
+}
+
+#[test]
+fn init_names_a_branch_with_signs_that_github_and_yaml_read() {
+    let dir = repo();
+    let root = dir.path();
+    for (branch, wanted) in [
+        ("!next\u{200b}", "\\!next\u{200b}"),
+        ("c++", "c\\+\\+"),
+        ("a#\"b", "a#\"b"),
+    ] {
+        let origin = format!("refs/remotes/origin/{branch}");
+        git(root, &["symbolic-ref", "refs/remotes/origin/HEAD", &origin]);
+        drop(ok(root, &["init", "--ci", "github", "--force"]));
+        let workflow = read(root, ".github/workflows/rasp.yml");
+        let read: Value = serde_yaml_ng::from_str(&workflow).unwrap();
+        assert_eq!(read["on"]["push"]["branches"][0], wanted, "{workflow}");
+    }
 }
 
 #[test]

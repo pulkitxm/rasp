@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -13,6 +14,8 @@ mod running;
 mod signals;
 #[path = "support/time_limit.rs"]
 mod time_limit;
+
+const OLDER_THAN_THE_CLOCK_LAG: Duration = Duration::from_millis(50);
 
 const FAKE: &str = r#"#!/bin/sh
 . "$0.env"
@@ -94,6 +97,10 @@ struct Site {
     dir: tempfile::TempDir,
 }
 
+fn let_files_grow_older_than_the_next_run() {
+    std::thread::sleep(Duration::from_millis(50));
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -105,7 +112,7 @@ fn settles(ready: &dyn Fn() -> bool) -> bool {
         if times == 3 {
             return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
     }
     false
 }
@@ -129,6 +136,7 @@ impl Site {
         for page in pages {
             site.page(page, "");
         }
+        std::thread::sleep(OLDER_THAN_THE_CLOCK_LAG);
         site
     }
 
@@ -163,6 +171,7 @@ impl Site {
 
     fn run_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
         self.tell(env);
+        std::thread::sleep(OLDER_THAN_THE_CLOCK_LAG);
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         for name in [
             "GITHUB_ACTIONS",
@@ -174,14 +183,14 @@ impl Site {
         ] {
             _ = command.env_remove(name);
         }
-        command
+        _ = command
             .args(args)
             .current_dir(self.root())
             .env("NO_COLOR", "1")
             .env("RASP_LIGHTHOUSE", self.root().join("fake"))
-            .envs(env.iter().copied())
-            .output()
-            .unwrap()
+            .envs(env.iter().copied());
+        let_files_grow_older_than_the_next_run();
+        command.output().unwrap()
     }
 
     fn audit(&self, args: &[&str]) -> Output {
@@ -699,6 +708,7 @@ fn an_interrupted_live_run_continues_and_a_finished_one_starts_again() {
 #[test]
 fn a_run_that_is_killed_keeps_its_results() {
     let site = Site::new(ONE, &["/", "/a/", "/hang/"]);
+    let_files_grow_older_than_the_next_run();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["audit", "web", "--chrome", "fake-chrome", "--no-static"])
         .current_dir(site.root())
@@ -1131,6 +1141,18 @@ fn a_crash_handler_that_writes_after_chrome_leaves_no_folder() {
 }
 
 #[test]
+fn a_temporary_folder_that_is_missing_does_not_stop_the_audit() {
+    let site = Site::new(ONE, &["/about/"]);
+    let missing = site.root().join("missing").display().to_string();
+    let output = site.run_with(
+        &["audit", "web", "--chrome", "fake-chrome", "--no-static"],
+        &[("TMPDIR", &missing)],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(!Path::new(&missing).exists(), "{}", text(&output.stderr));
+}
+
+#[test]
 fn a_program_that_keeps_naming_the_folder_does_not_hold_rasp_back() {
     let site = Site::new(ONE, &["/stays/"]);
     let started = std::time::Instant::now();
@@ -1240,4 +1262,86 @@ fn lighthouse_gets_no_secret_from_the_environment() {
             "{kept}: {given}"
         );
     }
+}
+
+#[test]
+fn a_crash_on_a_page_ends_the_worker_and_names_the_page() {
+    let site = Site::new(
+        "[audit.web]\nruns = 1\nform-factors = [\"mobile\"]\njobs = 1\n",
+        &["/one/", "/two/"],
+    );
+    let scratch = tempfile::Builder::new()
+        .prefix("ra")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let folder = scratch.path().to_str().unwrap();
+    let output = site.run_with(
+        &[
+            "audit",
+            "web",
+            "dist",
+            "--chrome",
+            "fake-chrome",
+            "--no-static",
+            "--no-cache",
+        ],
+        &[
+            ("TMPDIR", folder),
+            ("RASP_CRASH_ON", "the page audit=/two/"),
+        ],
+    );
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("the page audit crashed on /two/"), "{said}");
+    assert_eq!(site.log().len(), 1, "the worker measured the first page");
+    let left = Command::new("pgrep").args(["-f", folder]).output().unwrap();
+    assert_eq!(text(&left.stdout), "", "{said}");
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0, "{said}");
+}
+
+#[test]
+fn stuck_workers_do_not_outlive_a_run_that_is_interrupted() {
+    let names: Vec<String> = (0..8).map(|n| format!("/p{n}/")).collect();
+    let pages: Vec<&str> = names.iter().map(String::as_str).collect();
+    let site = Site::new("", &pages);
+    site.write(
+        "fake",
+        "#!/bin/sh\ntrap '' TERM\nread -r line\necho x >> started\nsleep 100\n",
+    );
+    let scratch = tempfile::Builder::new()
+        .prefix("ra")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["audit", "web", "dist", "--chrome", "fake-chrome"])
+        .args(["--no-static", "--no-cache", "--jobs", "8", "--timeout", "1"])
+        .current_dir(site.root())
+        .env("RASP_LIGHTHOUSE", site.root().join("fake"))
+        .env("TMPDIR", scratch.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = || std::fs::read_to_string(site.root().join("started")).unwrap_or_default();
+    for _ in 0..400 {
+        if started().lines().count() >= 8 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(started().lines().count() >= 8, "every worker is busy");
+    std::thread::sleep(Duration::from_millis(1500));
+    let sent = std::time::Instant::now();
+    drop(
+        Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status(),
+    );
+    assert!(!child.wait().unwrap().success());
+    let took = sent.elapsed();
+    let folder = scratch.path().to_str().unwrap();
+    let left = Command::new("pgrep").args(["-f", folder]).output().unwrap();
+    assert_eq!(text(&left.stdout), "", "after {took:?}");
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+    assert!(took < Duration::from_secs(15), "{took:?}");
 }

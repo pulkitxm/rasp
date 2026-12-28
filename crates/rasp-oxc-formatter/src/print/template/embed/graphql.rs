@@ -31,10 +31,7 @@ pub(super) fn format_graphql_doc<'a>(
     for (idx, quasi_elem) in quasis.iter().enumerate() {
         // Use `.cooked` value instead of `.raw` like Prettier.
         // Bail out if cooked is `None` (e.g. invalid escape sequence)
-        let Some(cooked) = quasi_elem.value.cooked.as_ref() else {
-            return false;
-        };
-        let Some(text) = cooked.as_str() else { return false };
+        let Some(text) = super::printable_cooked_text(quasi_elem) else { return false };
         // `.cooked` has normalized line terminators
         let lines: Vec<&str> = text.split('\n').collect();
 

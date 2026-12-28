@@ -20,7 +20,7 @@ mod spans;
 mod work;
 
 use std::borrow::Cow;
-use std::cell::LazyCell;
+use std::cell::{LazyCell, OnceCell};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -66,10 +66,11 @@ pub(crate) enum Keep {
     Minified,
     Mapped,
     Foreign,
+    Unsure,
 }
 
 impl Keep {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 20] = [
         Self::Encrypted,
         Self::Signed,
         Self::Listed,
@@ -89,6 +90,7 @@ impl Keep {
         Self::Minified,
         Self::Mapped,
         Self::Foreign,
+        Self::Unsure,
     ];
 
     const fn names(self) -> (&'static str, &'static str) {
@@ -126,6 +128,10 @@ impl Keep {
             Self::Foreign => (
                 "in another encoding than UTF-8",
                 "not fixed: a file in another encoding than UTF-8",
+            ),
+            Self::Unsure => (
+                "below an ignore file that cannot be read",
+                "not fixed: a file that an ignore file may list, which cannot be read",
             ),
         }
     }
@@ -187,13 +193,26 @@ fn above(root: &Path) -> String {
     top.map_or_default(|top| relative(top, root))
 }
 
-type Finds = fn(&Scope, &str, &str) -> Option<Keep>;
+type Finds = fn(&Scope, &str, &str, &OnceCell<bool>) -> Option<Keep>;
 
 fn by_itself(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
+    by_itself_or_marks(scope, rel, text, &OnceCell::new())
+}
+
+fn by_itself_or_marks(
+    scope: &Scope,
+    rel: &str,
+    text: &str,
+    has_a_mark: &OnceCell<bool>,
+) -> Option<Keep> {
     let mut weak = None;
-    let finds: [Finds; 3] = [named, marked, |scope, rel, _| placed(scope, rel)];
+    let finds: [Finds; 3] = [
+        |scope, rel, text, _| named(scope, rel, text),
+        marked,
+        |scope, rel, _, _| placed(scope, rel),
+    ];
     for find in finds {
-        match find(scope, rel, text) {
+        match find(scope, rel, text, has_a_mark) {
             Some(keep) if !keep.allows_layout() => return Some(keep),
             found => weak = weak.or(found),
         }
@@ -202,6 +221,9 @@ fn by_itself(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
 }
 
 fn whole(scope: &Scope, path: &Path, rel: &str, text: &str) -> Option<Keep> {
+    if crate::skipped::may_be_listed(path) {
+        return Some(Keep::Unsure);
+    }
     match by_itself(scope, rel, text) {
         Some(keep) if !keep.allows_layout() => Some(keep),
         other => beside(path).or(other),
@@ -220,8 +242,11 @@ pub(crate) fn guard(scope: &Scope, rel: &str, text: &str, found: &mut [&mut Find
     {
         return;
     }
-    let whole = by_itself(scope, rel, text).map(Keep::note);
-    let spans = LazyCell::new(|| Spans::find(text));
+    let has_a_mark = OnceCell::new();
+    let whole = by_itself_or_marks(scope, rel, text, &has_a_mark).map(Keep::note);
+    let spans = LazyCell::new(|| {
+        Spans::among_marks(text, *has_a_mark.get_or_init(|| marks::may_be_in(text)))
+    });
     for finding in found {
         let Some(fix) = &finding.fix else {
             if let Some(note) = whole.filter(|_| is_doubtful(finding)) {
@@ -367,10 +392,9 @@ fn other_names(path: &Path) -> Vec<PathBuf> {
     if !rasp_write::is_linked(path) {
         return Vec::new();
     }
-    let beside = path.parent().and_then(|dir| std::fs::read_dir(dir).ok());
+    let beside = path.parent().map(rasp_write::own_folder);
     let beside: Vec<PathBuf> = beside
         .into_iter()
-        .flatten()
         .flatten()
         .map(|entry| entry.path())
         .collect();
@@ -421,6 +445,29 @@ fn note(keep: Keep, rel: String) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert((keep, rel));
+}
+
+pub(crate) type Noted = (bool, Vec<(String, String)>);
+
+pub(crate) fn noted() -> Noted {
+    let left = LEFT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|(keep, rel)| (keep.note().to_owned(), rel.clone()))
+        .collect();
+    (has_left(), left)
+}
+
+pub(crate) fn note_again((left_some, left): Noted) {
+    if left_some {
+        HAS_LEFT.store(true, Ordering::Relaxed);
+    }
+    for (reason, rel) in left {
+        if let Some(keep) = Keep::ALL.into_iter().find(|keep| keep.note() == reason) {
+            note(keep, rel);
+        }
+    }
 }
 
 pub(crate) fn note_left(path: &Path, keep: Keep) {
@@ -474,7 +521,11 @@ pub(crate) fn forgive() {
 
 pub(crate) fn settle(out: &mut dyn Write, code: ExitCode) -> ExitCode {
     let has_left = HAS_LEFT.load(Ordering::Relaxed) && !IS_FORGIVEN.load(Ordering::Relaxed);
-    let notes = take_notes();
+    let left = take_left();
+    let mut notes = summary(NOT_CHANGED, &left);
+    if has_left && !left.is_empty() {
+        notes.push(include::advice(left.iter().map(|(keep, _)| *keep)));
+    }
     if !HUSHED.load(Ordering::Relaxed) {
         for note in notes {
             drop(writeln!(out, "note: {note}"));
@@ -488,9 +539,13 @@ pub(crate) fn settle(out: &mut dyn Write, code: ExitCode) -> ExitCode {
 }
 
 pub(crate) fn take_notes() -> Vec<String> {
+    summary(NOT_CHANGED, &take_left())
+}
+
+fn take_left() -> Vec<(Keep, String)> {
     HAS_LEFT.store(false, Ordering::Relaxed);
     let left = std::mem::take(&mut *LEFT.lock().unwrap_or_else(PoisonError::into_inner));
-    summary(NOT_CHANGED, &left.into_iter().collect::<Vec<_>>())
+    left.into_iter().collect()
 }
 
 const KEY_EXTENSIONS: &[&str] = &[
@@ -581,6 +636,14 @@ const LOCK_NAMES: &[&str] = &[
     ".pnp.cjs",
     ".pnp.loader.mjs",
 ];
+
+pub(crate) fn is_a_lockfile(rel: &str) -> bool {
+    if is_plain_source(rel_name(rel)) {
+        return false;
+    }
+    let name = rel_name(rel).to_ascii_lowercase();
+    matches!(name.rsplit_once('.'), Some((_, "lock" | "lockfile"))) || is_lock(&name)
+}
 
 fn is_lock(name: &str) -> bool {
     let mut known = crate::engine::SKIPPED_NAMES.iter().chain(LOCK_NAMES);
@@ -953,10 +1016,10 @@ const LONGEST_POINTER: u64 = 1024;
 pub(crate) fn is_pointer(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|found| found.is_file() && found.len() < LONGEST_POINTER)
-        && std::fs::read(path).is_ok_and(|bytes| bytes.starts_with(POINTER.as_bytes()))
+        && rasp_write::read(path).is_ok_and(|bytes| bytes.starts_with(POINTER.as_bytes()))
 }
 
-fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
+fn marked(scope: &Scope, rel: &str, text: &str, has_a_mark: &OnceCell<bool>) -> Option<Keep> {
     let start = text.trim_start_matches(['\u{feff}', '\n', '\r', ' ']);
     let first = start
         .lines()
@@ -974,7 +1037,7 @@ fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     }
     let lang = Lang::detect(rel);
     let may_be_signed = matches!(lang, Lang::PowerShell | Lang::JavaScript) || !lang.is_code();
-    let has_a_mark = marks::may_be_in(text);
+    let has_a_mark = *has_a_mark.get_or_init(|| marks::may_be_in(text));
     if start.starts_with("-----BEGIN PGP SIGNED MESSAGE-----")
         || has_a_mark
             && may_be_signed

@@ -23,6 +23,8 @@ use rasp_grep::ignore::{
 use crate::config;
 use crate::style::Style;
 
+const ENGINE: &str = "the line counter";
+
 pub(crate) use language::Lang;
 use print::{FALLBACK_ROW_LEN, NumFormat, Printer};
 pub(crate) use settings::LocConfig;
@@ -220,7 +222,16 @@ impl Visitor<'_> {
             return;
         }
         let _ = self.found.inaccurate.entry(lang).or_default();
-        match rasp_write::once_a_file_is_free(|| std::fs::read(path)) {
+        let working = if self.plan.streaming.is_some() {
+            Some(rasp_crash::reading(ENGINE, path))
+        } else {
+            rasp_crash::working(ENGINE, path)
+        };
+        let Some(_working) = working else {
+            _ = self.found.inaccurate.insert(lang, true);
+            return;
+        };
+        match rasp_write::read(path) {
             Ok(bytes) => {
                 let text = syntax::decode(bytes);
                 let report = Report {
@@ -249,7 +260,7 @@ impl ParallelVisitor for Visitor<'_> {
     ) -> WalkState {
         match entry {
             Ok(entry) => self.visit_entry(&entry),
-            Err(error) => crate::skipped::walk_error(&reported(error)),
+            Err(error) => crate::skipped::walk_error(&crate::skipped::of_our_walk(error)),
         }
         WalkState::Continue
     }
@@ -275,34 +286,6 @@ impl<'s> ParallelVisitorBuilder<'s> for Spawner<'s> {
             found: Found::default(),
             sink: self.sink,
         })
-    }
-}
-
-fn reported(error: rasp_grep::ignore::Error) -> ignore::Error {
-    use rasp_grep::ignore::Error;
-
-    let boxed = |error: Box<Error>| Box::new(reported(*error));
-    match error {
-        Error::Partial(errors) => {
-            ignore::Error::Partial(errors.into_iter().map(reported).collect())
-        }
-        Error::WithLineNumber { line, err } => ignore::Error::WithLineNumber {
-            line,
-            err: boxed(err),
-        },
-        Error::WithPath { path, err } => ignore::Error::WithPath {
-            path,
-            err: boxed(err),
-        },
-        Error::WithDepth { depth, err } => ignore::Error::WithDepth {
-            depth,
-            err: boxed(err),
-        },
-        Error::Loop { ancestor, child } => ignore::Error::Loop { ancestor, child },
-        Error::Io(error) => ignore::Error::Io(error),
-        Error::Glob { glob, err } => ignore::Error::Glob { glob, err },
-        Error::UnrecognizedFileType(name) => ignore::Error::UnrecognizedFileType(name),
-        Error::InvalidDefinition => ignore::Error::InvalidDefinition,
     }
 }
 
@@ -366,9 +349,15 @@ fn walk(paths: &[String], plan: &Plan) -> Result<Found> {
         .ignore(ignore_dot)
         .parents(ignore && !plan.no_ignore_parent);
     let sink = Mutex::new(Found::default());
-    builder
-        .build_parallel()
-        .visit(&mut Spawner { plan, sink: &sink });
+    let mut spawner = Spawner { plan, sink: &sink };
+    if crate::survey::can_walk_at_once() {
+        builder.build_parallel().visit(&mut spawner);
+    } else {
+        let mut visitor = spawner.build();
+        for entry in builder.build() {
+            _ = visitor.visit(entry);
+        }
+    }
     sink.into_inner()
         .map_err(|_| anyhow::anyhow!("a counting thread panicked"))
 }
@@ -386,6 +375,12 @@ fn collect(found: Found) -> Languages {
         }
     }
     languages
+}
+
+impl LocArgs {
+    const fn reads_no_input(&self) -> bool {
+        self.file_input.is_none()
+    }
 }
 
 fn read_input(input: &str) -> Option<Languages> {
@@ -491,6 +486,8 @@ fn terminal_width() -> Option<usize> {
 }
 
 pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
+    crate::crash::may_restart(args.reads_no_input());
+    rasp_write::has_space_to_work("rasp loc", 32)?;
     let mut out = std::io::BufWriter::new(std::io::stdout());
     if args.languages {
         print::languages_table(&mut out, terminal_width(), Style::stdout())?;
@@ -518,7 +515,10 @@ pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
         None => None,
     };
     if let Some(missing) = paths.iter().find(|p| std::fs::metadata(p).is_err()) {
-        return Ok(fail(&format!("Error: '{missing}' not found.")));
+        return Ok(fail(&format!(
+            "Error: '{}' not found.",
+            crate::style::visible(missing)
+        )));
     }
     let columns = args
         .columns

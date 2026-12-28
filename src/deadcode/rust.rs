@@ -22,7 +22,7 @@ pub(crate) fn manifest_root(start: &Path) -> Option<PathBuf> {
     let mut found = None;
     while let Some(current) = dir {
         let manifest = current.join("Cargo.toml");
-        if manifest.is_file() {
+        if rasp_write::is_there(&manifest) {
             let text = crate::skipped::text(&manifest).unwrap_or_default();
             if text.contains("[workspace]") {
                 return Some(current.to_path_buf());
@@ -68,10 +68,8 @@ fn members(root: &Path) -> Vec<PathBuf> {
         if pattern.contains('*') {
             let regex = super::glob::compile(pattern);
             let base = root.join(super::glob::base_dir(pattern));
-            let Ok(read) = std::fs::read_dir(&base) else {
-                continue;
-            };
-            let mut dirs: Vec<PathBuf> = read.flatten().map(|e| e.path()).collect();
+            let read = rasp_write::own_folder(&base);
+            let mut dirs: Vec<PathBuf> = read.iter().map(std::fs::DirEntry::path).collect();
             dirs.sort();
             for dir in dirs {
                 let rel = dir
@@ -80,12 +78,12 @@ fn members(root: &Path) -> Vec<PathBuf> {
                     .to_string_lossy()
                     .replace('\\', "/");
                 if regex.as_ref().is_some_and(|r| r.is_match(&rel))
-                    && dir.join("Cargo.toml").is_file()
+                    && rasp_write::is_there(&dir.join("Cargo.toml"))
                 {
                     out.push(dir);
                 }
             }
-        } else if root.join(pattern).join("Cargo.toml").is_file() {
+        } else if rasp_write::is_there(&root.join(pattern).join("Cargo.toml")) {
             out.push(root.join(pattern));
         }
     }
@@ -258,11 +256,11 @@ fn lib_name(key: &str) -> String {
 
 fn sources(dir: &Path, nested: &[PathBuf]) -> String {
     let mut text = String::new();
-    let walker = ignore::WalkBuilder::new(dir)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
+    _ = walk
         .hidden(false)
-        .filter_entry(|e| e.file_name() != "target" && e.file_name() != ".git")
-        .build();
-    for entry in walker.filter_map(crate::skipped::or_walk_error) {
+        .filter_entry(|e| e.file_name() != "target" && e.file_name() != ".git");
+    for entry in crate::skipped::walked(&walk) {
         let path = entry.path();
         if nested
             .iter()
@@ -271,15 +269,18 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
             continue;
         }
         if path.extension().is_some_and(|e| e == "rs")
-            && let Some(content) = std::fs::read_to_string(path)
-                .map_err(|error| crate::skipped::unchecked(path, &error))
-                .ok()
+            && !crate::engine::is_special(&entry)
+            && let Some(content) = crate::skipped::text(path)
         {
             text.push_str(&content);
             text.push('\n');
         }
     }
     text
+}
+
+fn path_use(names: &str) -> String {
+    format!(r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({names})\s*(?:::|(?-u:\b)as\s)")
 }
 
 pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
@@ -310,9 +311,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .map(|i| regex::escape(i))
             .collect::<Vec<_>>()
             .join("|");
-        let path_use = Regex::new(&format!(
-            r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({alternation})\s*(?:::|\bas\s)"
-        ))?;
+        let path_use = Regex::new(&path_use(&alternation))?;
         let string_use = Regex::new(&format!(r#"=\s*"({alternation})""#))?;
         let item_use = Regex::new(&format!(
             r"\b(?:use|crate){GAP}+(?:::{GAP}*)?(?:r#)?({alternation})\b"
@@ -383,7 +382,7 @@ pub(crate) fn fix(
     for (file, list) in by_file {
         let mut removed = 0;
         let path = cwd.join(file);
-        let bytes = std::fs::read(&path)?;
+        let bytes = rasp_write::read(&path)?;
         let text = crate::engine::text_of(&bytes)?;
         if crate::keep::leaves_alone(&path, text, crate::keep::Change::Content) {
             continue;
@@ -428,4 +427,35 @@ fn split_section(section: &str) -> Vec<String> {
         return vec!["target".to_owned(), target.to_owned(), (*kind).to_owned()];
     }
     vec![section.to_owned()]
+}
+
+#[cfg(test)]
+mod tests {
+    use regex::Regex;
+    use regex_syntax::hir::Look;
+
+    use super::path_use;
+
+    #[test]
+    fn a_path_is_found_without_a_word_boundary_that_is_slow_in_text_with_accents() {
+        let pattern = path_use("serde|regex");
+        let looks = regex_syntax::parse(&pattern).unwrap();
+        let looks = looks.properties().look_set();
+        assert!(looks.contains(Look::WordAscii), "{pattern}");
+        assert!(!looks.contains_word_unicode(), "{pattern}");
+        let path = Regex::new(&pattern).unwrap();
+        for (code, found) in [
+            ("// \u{e9}\nserde::de()", true),
+            ("use serde as s; // \u{e9}", true),
+            ("use serde\u{a0}as s;", true),
+            ("use ::serde as s;", true),
+            ("serdeas s", false),
+            ("serde\u{e9}as s", false),
+            ("my_serde::de()", false),
+            ("a::serde::de()", false),
+            ("serde.de() as u8", false),
+        ] {
+            assert_eq!(path.is_match(code), found, "{code}");
+        }
+    }
 }

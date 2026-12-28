@@ -1,10 +1,12 @@
-use std::ffi::OsString;
+use std::borrow::Cow;
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{ExitCode, Termination};
 use std::sync::{Arc, OnceLock};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use oxlint::cli::{
     CliRunResult, CliRunner, LeftOut, LintCommand, init_tracing, lint_command, skip_files_with,
     skip_folders_with,
@@ -42,7 +44,51 @@ impl Rejected {
     }
 }
 
-pub(crate) fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
+fn mark(at: usize) -> OsString {
+    format!("\0above{at}").into()
+}
+
+fn without_folders_above(args: &[OsString]) -> Cow<'_, [OsString]> {
+    let goes_up = |arg: &OsString| {
+        let mut parts = Path::new(arg).components();
+        parts.any(|part| part == Component::ParentDir)
+    };
+    let end = args.iter().position(|arg| arg == "--");
+    let is_option = |at: usize, arg: &OsString| {
+        end.is_none_or(|end| at < end) && arg.as_encoded_bytes().starts_with(b"-")
+    };
+    let mut marked = args.to_vec();
+    let mut has_one = false;
+    for (at, arg) in marked.iter_mut().enumerate() {
+        if goes_up(arg) && !is_option(at, arg) {
+            *arg = mark(at);
+            has_one = true;
+        }
+    }
+    if !has_one {
+        return Cow::Borrowed(args);
+    }
+    let Some(command) = parse_shortened(&marked).or_else(|| parse_whole(&marked).ok()) else {
+        return Cow::Borrowed(args);
+    };
+    let paths: HashSet<&OsStr> = command.paths.iter().map(|path| path.as_os_str()).collect();
+    args.iter()
+        .enumerate()
+        .map(|(at, arg)| {
+            if paths.contains(&*mark(at)) {
+                crate::canonical::without_parents(Path::new(arg)).into_os_string()
+            } else {
+                arg.clone()
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn invocation(args: &[OsString]) -> Result<Invocation, Rejected> {
+    parse(&without_folders_above(args))
+}
+
+fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
     let command = match parse_shortened(args) {
         Some(command) => command,
         None => parse_whole(args).map_err(Rejected)?,
@@ -124,6 +170,14 @@ impl Invocation {
             || command.basic_options.init
     }
 
+    pub(crate) fn start_threads(&self) -> Result<()> {
+        rasp_write::expect(rasp_write::Work::Lint);
+        if let Some(threads) = self.command.asked_threads() {
+            crate::fmt::use_threads(threads);
+        }
+        self.command.handle_threads().map_err(anyhow::Error::msg)
+    }
+
     pub(crate) fn replace_paths(&mut self, paths: Vec<PathBuf>) {
         self.command.paths = paths;
     }
@@ -136,7 +190,7 @@ impl Invocation {
     }
 
     pub(crate) fn as_json(&self, args: &[OsString]) -> Result<Self> {
-        let mut json = parse(args).map_err(|rejected| {
+        let mut json = invocation(args).map_err(|rejected| {
             anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0)
         })?;
         json.command.paths.clone_from(&self.command.paths);
@@ -167,19 +221,25 @@ pub(crate) fn is_lintable(path: &Path) -> bool {
 pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let command = invocation.command;
     init_tracing();
+    guard();
     if command.lsp {
+        crate::crash::may_restart(false);
+        rasp_write::can_start(cores()).context("cannot start the threads of the server")?;
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
-    start_workers(&command)?;
-    command.handle_threads();
     let mut stdout = Painted(BufWriter::new(rasp_write::stdout()));
     let mut stderr = Painted(BufWriter::new(rasp_write::stderr()));
     let left_out = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stdout.flush()?;
     if let Some(left_out) = left_out.get() {
-        writeln!(stderr, "rasp: {}", incomplete(left_out))?;
+        let left_out = incomplete(left_out);
+        writeln!(
+            stderr,
+            "rasp: {}",
+            crate::style::visible_but_colored(&left_out)
+        )?;
     }
     stderr.flush()?;
     Ok(if left_out.get().is_some() {
@@ -249,8 +309,6 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     let command = invocation.command;
     init_tracing();
     crate::child::watch_signals();
-    start_workers(&command)?;
-    command.handle_threads();
     let mut stdout = Vec::new();
     let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
@@ -266,27 +324,32 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     })
 }
 
-fn start_workers(command: &LintCommand) -> std::io::Result<()> {
-    let cores = || std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let asked = command.misc_options.threads.filter(|threads| *threads > 0);
-    rasp_write::start_workers(Some(asked.unwrap_or_else(cores)))
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
 }
 
-const MOST_NESTED: usize = 20_000;
+fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
+    crate::nesting::script_too_deep(script, jsx).map(|reason| format!("{reason}, too deep to lint"))
+}
 
-fn runner(command: LintCommand) -> CliRunner {
+fn guard() {
     skip_files_with(crate::skipped::too_large);
     if details::wanted() {
         oxc_linter::see_messages_with(see);
     }
-    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
+    oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
     oxc_linter::leave_files_with(|path, text| {
-        let jsx = path
-            .extension()
-            .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
-        depth::is_script_deeper_than(MOST_NESTED, text, jsx)
-            .then(|| format!("nested more than {MOST_NESTED} levels deep, too deep to lint"))
+        depth::is_script_too_deep(path, text).then(|| {
+            let most = depth::MOST_NESTED;
+            format!("nested more than {most} levels deep, too deep to lint")
+        })
     });
+    oxc_linter::refuse_scripts_with(too_deep);
+}
+
+fn runner(command: LintCommand) -> CliRunner {
+    guard();
+    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     CliRunner::new(command, None)
 }
 
@@ -368,6 +431,22 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((canonical, plugin))
 }
 
+pub(crate) fn takes(canonical: &str, options: &[serde_json::Value]) -> Result<(), String> {
+    let found = oxc_linter::rules::RULES.iter().find(|rule| {
+        let full = format!("{}/{}", rule.plugin_name(), rule.name());
+        oxc_linter::normalize_rule_name(&full) == canonical
+    });
+    let Some(rule) = found.filter(|_| !options.is_empty()) else {
+        return Ok(());
+    };
+    if !rule.has_config() {
+        return Err("oxlint's rule takes no options".to_owned());
+    }
+    rule.from_configuration(serde_json::Value::Array(options.to_vec()))
+        .map(drop)
+        .map_err(|error| format!("oxlint cannot read them, {error}"))
+}
+
 pub(crate) fn validate(config: &serde_json::Value) -> Result<()> {
     serde_json::from_value::<oxc_linter::Oxlintrc>(config.clone())
         .map(drop)
@@ -375,15 +454,16 @@ pub(crate) fn validate(config: &serde_json::Value) -> Result<()> {
 }
 
 pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
-    let command = parse(args)
+    let command = invocation(args)
         .map_err(|rejected| anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0))?;
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    _ = runner(command.command)
+    let result = runner(command.command)
         .with_cwd(root.to_path_buf())
         .run(&mut stdout, &mut stderr);
-    if stdout.is_empty() && !stderr.is_empty() {
-        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stderr).trim());
+    if could_not_run(&result) || stdout.is_empty() && !stderr.is_empty() {
+        let said = [stdout, stderr].concat();
+        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&said).trim());
     }
     Ok(stdout)
 }
@@ -395,7 +475,7 @@ mod tests {
     #[test]
     fn a_running_thread_pool_is_reused() {
         rayon::join(|| (), || ());
-        super::parse(&[]).unwrap().command.handle_threads();
+        super::parse(&[]).unwrap().command.handle_threads().unwrap();
     }
 
     fn args(given: &[&str]) -> Vec<std::ffi::OsString> {
@@ -452,6 +532,29 @@ mod tests {
             assert!(super::parse_shortened(&args).is_none(), "{given:?}");
             let rejected = super::parse(&args).unwrap_err();
             assert_eq!(format!("{:?}", rejected.0), format!("{expected:?}"));
+        }
+    }
+
+    #[test]
+    fn a_path_above_the_folder_is_named_in_full_and_an_option_keeps_its_value() {
+        for count in [1, 30] {
+            let mut given = vec!["--config".into(), "../ox.json".into(), "src/a.js".into()];
+            given.extend((0..count).map(|at| format!("../{at}.js").into()));
+            given.extend(["--".into(), "../-x.js".into()]);
+            let invocation = super::invocation(&given).unwrap();
+            let config = invocation.command.basic_options.config.clone();
+            assert_eq!(config, Some("../ox.json".into()));
+            let paths = invocation.paths();
+            assert_eq!(paths.len(), count + 2);
+            assert_eq!(paths[0], Path::new("src/a.js"));
+            let is_plain = |path: &std::path::PathBuf| {
+                let mut parts = path.components();
+                parts.all(|part| part != std::path::Component::ParentDir)
+            };
+            assert!(paths.iter().all(is_plain), "{paths:?}");
+            let last = paths.last().unwrap();
+            assert_eq!(last.file_name(), Some("-x.js".as_ref()));
+            assert!(last.is_absolute());
         }
     }
 

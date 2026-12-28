@@ -343,6 +343,28 @@ fn only_a_whole_run_of_a_clean_commit_is_recorded() {
 }
 
 #[test]
+fn a_pass_over_files_that_were_others_for_a_while_is_not_recorded() {
+    for (run, path) in [
+        ("echo cold > tea.txt; echo warm > tea.txt", "tea.txt"),
+        ("echo 1 > new.txt; rm new.txt", "new.txt"),
+        (
+            "echo '#' >> rasp.toml; git checkout -q rasp.toml",
+            "rasp.toml",
+        ),
+    ] {
+        let shop = Shop::new(&format!(
+            "[tasks.unit]\nrun = \"{run}\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n"
+        ));
+        let said = shop.records(&["ci", "--record"]);
+        let why = format!("not recorded: {path} was not the same all through the run");
+        let told =
+            said.contains(&why) || !cfg!(target_os = "linux") && said.contains("not recorded");
+        assert!(told, "{said}");
+        assert!(!shop.verify(&[]).0);
+    }
+}
+
+#[test]
 fn a_file_that_was_not_checked_is_no_pass_to_record() {
     let shop = Shop::new("[pipelines.ci]\ntasks = [\"check\"]\n");
     std::fs::write(shop.root().join("menu.md"), b"b\0er\n").unwrap();

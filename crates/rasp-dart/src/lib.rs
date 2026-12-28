@@ -109,11 +109,20 @@ fn on_large_stack<T: Send>(work: impl FnOnce() -> Result<T> + Send) -> Result<T>
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, work)
+            .spawn_scoped(scope, rasp_crash::carried(work))
             .map_err(|error| Error::Unexpected(format!("cannot start a thread: {error}")))?
             .join()
             .unwrap_or_else(|_| Err(Error::Unexpected("the formatter stopped early".into())))
     })
+}
+
+#[must_use]
+pub fn is_dart_extension(extension: &str) -> bool {
+    if cfg!(windows) {
+        extension.eq_ignore_ascii_case("dart")
+    } else {
+        extension == "dart"
+    }
 }
 
 pub fn format(source: &str, options: &Options) -> Result<String> {
@@ -178,13 +187,17 @@ fn pass(source: &str, options: &Options) -> Result<String> {
     let output = write(&ast, ast.root, options, false)?;
     if output != source {
         check::same_code(source, &output)?;
-        let formatted = parse(&output, options).map_err(|error| match error {
-            Error::TimedOut | Error::TooLarge => error,
-            _ => Error::Unexpected(format!("the formatted code would be broken: {error}")),
-        })?;
-        check::same_meaning(&ast, &formatted)?;
+        verify(&ast, &output, options)?;
     }
     Ok(output)
+}
+
+fn verify(before: &Ast, output: &str, options: &Options) -> Result<()> {
+    let after = parse(output, options).map_err(|error| match error {
+        Error::TimedOut | Error::TooLarge => error,
+        _ => Error::Unexpected(format!("the formatted code would be broken: {error}")),
+    })?;
+    check::same_meaning(before, &after)
 }
 
 pub fn format_statement(source: &str, options: &Options) -> Result<String> {
@@ -193,7 +206,11 @@ pub fn format_statement(source: &str, options: &Options) -> Result<String> {
     let statement = only_statement(&ast)
         .ok_or_else(|| Error::unsupported(0, "expected exactly one statement"))?;
     let output = write(&ast, statement, options, true)?;
-    check::same_code(source, &output)?;
+    if output != source {
+        check::same_code(source, &output)?;
+        let wrap = |code: &str| format!("{STATEMENT_PREFIX}\n{code}\n }}");
+        verify(&parse(&wrap(source), options)?, &wrap(&output), options)?;
+    }
     Ok(output)
 }
 
@@ -272,6 +289,14 @@ mod tests {
             let found = format(&source, &options);
             assert!(found.is_ok(), "{found:?}");
         }
+    }
+
+    #[test]
+    fn the_case_of_the_dart_extension_counts_only_off_windows() {
+        assert!(super::is_dart_extension("dart"));
+        assert!(!super::is_dart_extension("dar"));
+        assert_eq!(super::is_dart_extension("DART"), cfg!(windows));
+        assert_eq!(super::is_dart_extension("Dart"), cfg!(windows));
     }
 
     fn stops_at_the_memory_limit(code: &str, language_version: Version) -> bool {

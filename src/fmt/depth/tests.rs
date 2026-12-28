@@ -50,6 +50,8 @@ fn one_level_per_construct_in_every_syntax() {
         (format!("{} x\n", ">".repeat(n)), Syntax::Markdown),
         (format!("{} x\n", "> ".repeat(n)), Syntax::Markdown),
         (format!("{}x\n", "- ".repeat(n)), Syntax::Markdown),
+        (format!("{}\n", "> ".repeat(n)), Syntax::Markdown),
+        (format!("{}\n", "- ".repeat(n)), Syntax::Markdown),
         (format!("{}x\n", "- ".repeat(n)), Syntax::Yaml),
         (yaml, Syntax::Yaml),
         (wide_yaml, Syntax::Yaml),
@@ -276,9 +278,59 @@ fn inputs_from_the_review_stay_shallow() {
 }
 
 #[test]
+fn generics_and_comments_in_tsx_stay_shallow() {
+    for line in [
+        "const a = <T,>(b: T) => b;",
+        "const a = <T, U>(b: T, c: U) => b;",
+        "const a = <T extends B>(b: T) => b;",
+        "const a = <T extends keyof B<C>, U = D>(b: T) => b;",
+        "const a = <const T,>(b: T) => b;",
+        "type A = <T>(b: T) => T;",
+        "type A = { b: <T>(c: Array<T>) => B<T>; c: Map<D, Array<B>> };",
+        "let a: <T>(b: (c: T) => B<T>, d: A<T>) => void = b;",
+        "x = <A<B> c={1} />;",
+        "x = <A<B, C<D, () => E>> c=\"d\">e</A>;",
+        "x = <A /* > */ b />;",
+        "x = <A // >\n  b />;",
+        "x = <A b=<c /> />;",
+        "x = <A extends /><const /></A>;",
+        "x = <A extends=\"b\">c</A>;",
+        "x = {} / 1;",
+        "x = a.map((b) => ({})) / 2;",
+        "x = 1<<y; z <<= x<<y;",
+        "x = of<A>(b);",
+        "for (const x of <a />) as<B>(c);",
+        "x = <a b=\"c\n  (((\" />;",
+        "x = <a b=\"\\\" c='((('>d</a>;",
+        "() => {\n  // Read a.ts.\n  return /[(]/.test(b);\n};",
+        "x = 'a\\\r\n(((';",
+    ] {
+        let found = nesting(&lines(2000, line), JS);
+        assert!(found < 10, "{line} found {found} levels");
+    }
+}
+
+#[test]
+fn generics_after_a_generic_signature_in_tsx_stay_shallow() {
+    for signature in [
+        "type A = <T>(b: T) => T;",
+        "interface A { <T>(b: T): Array<T>; new <T>(b: T): A }",
+        "x = <A>(b)</A>;",
+        "x = { <A>(b)</A> };",
+    ] {
+        let text = format!("{signature}\n{}", lines(2000, "let b: Array<C>;"));
+        assert!(nesting(&text, JS) < 10, "{signature}");
+    }
+}
+
+#[test]
 fn hidden_depth_is_still_counted() {
     let n = MAX_NESTING + 1;
+    let deep = "[".repeat(n) + "1" + &"]".repeat(n);
     let cases = [
+        (format!("x = {{}}/1 + {deep};\n"), JS),
+        (format!("const a = <T,>(b: T) => b;\nx = {deep};\n"), JS),
+        (format!("const a = <A<B, C>>b</A>;\nx = {deep};\n"), JS),
         (
             format!("{}x{}", "<div><br/>".repeat(n), "</div>".repeat(n)),
             HTML,
@@ -366,12 +418,90 @@ fn hidden_depth_is_still_counted() {
 
 #[cfg(feature = "js")]
 #[test]
+fn a_long_script_is_weighed_in_pieces_like_a_whole() {
+    let text = "typeof (a) in b, c + d; ".repeat(300);
+    for shift in 0..24 {
+        let bytes = &text.as_bytes()[shift..];
+        let (most, _) = super::weigh((0, 0), bytes);
+        assert!(super::may_be_deeper_than(most - 1, bytes), "{shift}");
+        assert!(!super::may_be_deeper_than(most, bytes), "{shift}");
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
 fn a_script_is_never_deeper_than_its_estimate() {
-    const TOKENS: [&str; 58] = [
-        "typeof", "void", "delete", "await", "new", "yield", "do", "else", "if", "for", "while",
-        "return", "case", "default", "x", "1", "1.", ".5", "é", "#p", "$", "@", "\\", "`", "${",
-        "(", ")", "[", "]", "{", "}", "<", ">", "</a>", "<a", "/>", "=", "==", "=>", "+", "++",
-        "-", "!", "~", "?", "?.", "??", ":", ";", ",", ".", "...", "/", "//", "/*", "*/", "'",
+    const TOKENS: [&str; 71] = [
+        "class",
+        "*",
+        "**",
+        "%",
+        "&",
+        "|",
+        "^",
+        "in",
+        "instanceof",
+        "as",
+        "satisfies",
+        "extends",
+        "of",
+        "typeof",
+        "void",
+        "delete",
+        "await",
+        "new",
+        "yield",
+        "do",
+        "else",
+        "if",
+        "for",
+        "while",
+        "return",
+        "case",
+        "default",
+        "x",
+        "1",
+        "1.",
+        ".5",
+        "é",
+        "#p",
+        "$",
+        "@",
+        "\\",
+        "`",
+        "${",
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        "<",
+        ">",
+        "</a>",
+        "<a",
+        "/>",
+        "=",
+        "==",
+        "=>",
+        "+",
+        "++",
+        "-",
+        "!",
+        "~",
+        "?",
+        "?.",
+        "??",
+        ":",
+        ";",
+        ",",
+        ".",
+        "...",
+        "/",
+        "//",
+        "/*",
+        "*/",
+        "'",
         "\"",
     ];
     let mut state = 0x2545_F491_4F6C_DD1D_u64;
@@ -389,8 +519,22 @@ fn a_script_is_never_deeper_than_its_estimate() {
             format!("{}{space}", chosen[next(few)])
         });
         for syntax in [JS, TS] {
-            let (deep, most) = (nesting(&text, syntax), super::most_levels(text.as_bytes()));
+            let (most, _) = super::weigh((0, 0), text.as_bytes());
+            let deep = nesting(&text, syntax);
             assert!(deep <= most, "{round}: {deep} over {most} in {text:?}");
+            let deep = super::levels(usize::MAX, &text, syntax == JS);
+            assert!(deep <= most, "{round}: {deep} over {most} in {text:?}");
+            let between_words = crate::nesting::bytes_between_words(text.as_bytes());
+            let deep = nesting(&text, syntax);
+            assert!(
+                deep <= between_words + 1,
+                "{round}: {deep} over {between_words} in {text:?}"
+            );
+            let is_found = |limit| super::may_be_deeper_than(limit, text.as_bytes());
+            assert!(
+                !is_found(most) && (most == 0 || is_found(most - 1)),
+                "{round}: {most} in {text:?}"
+            );
         }
     }
 }
@@ -410,4 +554,45 @@ fn a_script_deeper_than_the_limit_is_found() {
         &"debugger;".repeat(200),
         false
     ));
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_chain_with_commas_and_semicolons_is_found() {
+    for part in [
+        "for(;;)",
+        "if(a,b)",
+        "(a,b)=>",
+        "a:for(;;)",
+        "a[b,c]=",
+        "a(b,c)**",
+        "a(b,c) in ",
+        "a/*,*/*",
+        "a/*;*/^",
+        "a==",
+        "a/*,*/>=",
+        "a/*,*/<=",
+    ] {
+        let text = part.repeat(5000);
+        assert!(super::is_chain_longer_than(4900, &text), "{part}");
+        assert!(!super::is_chain_longer_than(15_100, &text), "{part}");
+        assert!(super::needs_room(&text), "{part}");
+        let path = std::path::Path::new("a.js");
+        assert!(
+            super::is_script_too_deep(path, &part.repeat(20_100)),
+            "{part}"
+        );
+    }
+    assert!(super::is_too_deep(
+        &"class extends ".repeat(1001),
+        TS,
+        MAX_NESTING
+    ));
+    assert!(!super::is_too_deep(
+        &"class A extends B {}\nx = class {};\n".repeat(2000),
+        TS,
+        MAX_NESTING
+    ));
+    let text = "a(b, c);\n".repeat(20_000);
+    assert!(!super::is_chain_longer_than(1000, &text));
 }

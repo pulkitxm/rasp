@@ -1,0 +1,112 @@
+8 17 8 22 UnusedPrivateField 3 Avoid unused private fields such as 'never'.
+9 17 9 25 UnusedPrivateField 3 Avoid unused private fields such as 'assigned'.
+11 17 11 28 UnusedPrivateField 3 Avoid unused private fields such as 'incremented'.
+12 17 12 21 UnusedPrivateField 3 Avoid unused private fields such as 'used'.
+13 17 13 18 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+13 17 13 18 SingularField 3 Perhaps 'a' could be replaced by a local variable.
+13 20 13 21 UnusedPrivateField 3 Avoid unused private fields such as 'b'.
+16 24 16 26 UnusedPrivateField 3 Avoid unused private fields such as 'st'.
+17 23 17 28 FinalFieldCouldBeStatic 3 The final field IDENT could be made static
+17 23 17 28 UnusedPrivateField 3 Avoid unused private fields such as 'IDENT'.
+19 40 19 50 UnusedPrivateField 3 Avoid unused private fields such as 'suppressed'.
+22 17 22 24 UnusedPrivateField 3 Avoid unused private fields such as 'viaThis'.
+23 17 23 25 UnusedPrivateField 3 Avoid unused private fields such as 'viaOther'.
+25 17 25 25 UnusedPrivateField 3 Avoid unused private fields such as 'shadowed'.
+29 22 29 25 UnusedPrivateField 3 Avoid unused private fields such as 'run'.
+30 20 30 29 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+30 20 30 29 UnusedPrivateField 3 Avoid unused private fields such as 'unusedToo'.
+34 5 34 11 UncommentedEmptyConstructor 3 Document empty constructor
+35 24 35 27 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'one'.
+35 33 35 36 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'two'.
+40 28 40 41 AssignmentInOperand 3 Avoid assignment to compound in operand
+49 13 49 14 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+50 13 50 14 UnusedLocalVariable 3 Avoid unused local variables such as 'y'.
+51 13 51 14 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+51 20 51 21 UnusedLocalVariable 3 Avoid unused local variables such as 'w'.
+52 13 52 14 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+53 13 53 14 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+54 39 54 42 AssignmentInOperand 3 Avoid assignment to t in operand
+55 13 55 14 UnusedLocalVariable 3 Avoid unused local variables such as 'u'.
+56 24 56 26 UnusedLocalVariable 3 Avoid unused local variables such as 'vv'.
+56 29 56 35 AssignmentInOperand 3 Avoid assignment to v in operand
+57 19 57 20 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+61 13 61 15 LocalVariableNamingConventions 1 The local variable name '_u' doesn't match '[a-z][a-zA-Z0-9]*'
+61 13 61 15 UnusedLocalVariable 3 Avoid unused local variables such as '_u'.
+63 18 63 19 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.
+63 31 63 37 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+64 34 64 40 AvoidBranchingStatementAsLastInLoop 2 Avoid using a branching statement as the last in a loop.
+65 9 65 53 EmptyControlStatement 3 Empty foreach statement
+65 21 65 22 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+66 52 66 62 UnusedReturnValue 3 Result of 'java.lang.String.length()' is ignored.
+68 9 68 66 EmptyControlStatement 3 Empty try-with-resources statement. Rename the resource to `ignored`, `unused` or `_` (Java 22+).
+68 26 68 28 UnusedLocalVariable 3 Avoid unused local variables such as 'in'.
+68 41 68 66 EmptyCatchBlock 3 Avoid empty catch blocks
+69 49 69 52 UnusedLocalVariable 3 Avoid unused local variables such as 'in2'.
+69 63 69 88 EmptyCatchBlock 3 Avoid empty catch blocks
+75 9 75 41 EmptyControlStatement 3 Empty if statement
+75 33 75 36 UnusedLocalVariable 3 Avoid unused local variables such as 'str'.
+76 9 76 60 EmptyControlStatement 3 Empty if statement
+77 35 77 36 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.
+78 35 78 40 UnusedPrivateField 3 Avoid unused private fields such as 'inner'.
+78 55 78 60 UnusedPrivateMethod 3 Avoid unused private methods such as 'never()'.
+78 63 78 66 UncommentedEmptyMethodBody 3 Document empty method body
+79 36 79 40 UnusedPrivateField 3 Avoid unused private fields such as 'anon'.
+79 55 79 60 UnusedPrivateMethod 3 Avoid unused private methods such as 'never()'.
+79 63 79 66 UncommentedEmptyMethodBody 3 Document empty method body
+83 18 83 29 UnusedPrivateMethod 3 Avoid unused private methods such as 'neverCalled()'.
+83 32 83 35 UncommentedEmptyMethodBody 3 Document empty method body
+84 18 84 27 UnusedPrivateMethod 3 Avoid unused private methods such as 'recursive(int)'.
+85 37 85 39 UnusedFormalParameter 3 Avoid unused method parameters such as 'p2'.
+86 30 86 33 UncommentedEmptyMethodBody 3 Document empty method body
+87 33 87 36 UncommentedEmptyMethodBody 3 Document empty method body
+88 23 88 26 UncommentedEmptyMethodBody 3 Document empty method body
+89 34 89 36 UnusedFormalParameter 3 Avoid unused method parameters such as 'p1'.
+90 35 90 37 UnusedFormalParameter 3 Avoid unused method parameters such as 'p2'.
+91 37 91 38 UnusedFormalParameter 3 Avoid unused method parameters such as 's'.
+91 40 91 43 UncommentedEmptyMethodBody 3 Document empty method body
+92 33 92 34 UnusedFormalParameter 3 Avoid unused method parameters such as 'i'.
+92 36 92 39 UncommentedEmptyMethodBody 3 Document empty method body
+93 36 93 37 UnusedFormalParameter 3 Avoid unused method parameters such as 'i'.
+93 39 93 42 UncommentedEmptyMethodBody 3 Document empty method body
+94 36 94 37 UnusedFormalParameter 3 Avoid unused method parameters such as 'i'.
+94 39 94 42 UncommentedEmptyMethodBody 3 Document empty method body
+95 32 95 33 UnusedFormalParameter 3 Avoid unused method parameters such as 't'.
+95 35 95 38 UncommentedEmptyMethodBody 3 Document empty method body
+96 33 96 35 UnusedFormalParameter 3 Avoid unused method parameters such as 'is'.
+96 37 96 40 UncommentedEmptyMethodBody 3 Document empty method body
+97 48 97 51 UncommentedEmptyMethodBody 3 Document empty method body
+98 68 98 71 UncommentedEmptyMethodBody 3 Document empty method body
+100 47 100 49 UnusedFormalParameter 3 Avoid unused method parameters such as 'in'.
+100 51 100 54 UncommentedEmptyMethodBody 3 Document empty method body
+101 49 101 52 UnusedFormalParameter 3 Avoid unused method parameters such as 'out'.
+101 54 101 57 UncommentedEmptyMethodBody 3 Document empty method body
+104 37 104 40 UncommentedEmptyMethodBody 3 Document empty method body
+105 31 105 34 UncommentedEmptyMethodBody 3 Document empty method body
+106 53 106 56 UncommentedEmptyMethodBody 3 Document empty method body
+107 35 107 36 UnusedFormalParameter 3 Avoid unused method parameters such as 'j'.
+107 40 107 54 EmptyControlStatement 3 Empty if statement
+109 43 109 44 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+109 59 109 60 UnusedLocalVariable 3 Avoid unused local variables such as 'k'.
+110 30 110 31 UnusedFormalParameter 3 Avoid unused method parameters such as 'i'.
+114 26 114 27 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+124 9 124 15 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Unused': 'stat' is already in scope
+129 32 129 43 UnusedPrivateMethod 3 Avoid unused private methods such as 'inInterface(int)'.
+129 48 129 49 UnusedFormalParameter 3 Avoid unused method parameters such as 'i'.
+129 51 129 54 UncommentedEmptyMethodBody 3 Document empty method body
+129 77 129 80 UncommentedEmptyMethodBody 3 Document empty method body
+130 30 130 40 UnusedPrivateField 3 Avoid unused private fields such as 'inConstant'.
+130 57 130 63 UnusedPrivateField 3 Avoid unused private fields such as 'inEnum'.
+130 78 130 85 UnusedPrivateMethod 3 Avoid unused private methods such as 'inEnumM()'.
+130 88 130 91 UncommentedEmptyMethodBody 3 Document empty method body
+130 100 130 101 UnnecessaryConstructor 3 Avoid unnecessary constructors - the compiler will generate these for you
+130 100 130 101 UnnecessaryModifier 3 Unnecessary modifier 'private' on constructor 'E()': enum constructors are implicitly private
+131 45 131 53 UnusedPrivateField 3 Avoid unused private fields such as 'inRecord'.
+131 68 131 75 UnusedPrivateMethod 3 Avoid unused private methods such as 'recordM()'.
+131 78 131 81 UncommentedEmptyMethodBody 3 Document empty method body
+132 46 132 50 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'comp'.
+132 56 132 59 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'two'.
+133 62 133 69 UnusedPrivateField 3 Avoid unused private fields such as 'notUsed'.
+133 97 133 100 UncommentedEmptyMethodBody 3 Document empty method body
+135 73 135 83 NonStaticInitializer 3 Non-static initializers are confusing
+138 63 138 66 UncommentedEmptyMethodBody 3 Document empty method body
+138 124 138 125 UnusedLocalVariable 3 Avoid unused local variables such as 'o'.

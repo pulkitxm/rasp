@@ -305,6 +305,44 @@ echo "$PWD/src/user.c:2:9: warning: an assignment [bugprone-assignment-in-if-con
     assert_eq!(places(&linted), [("src/user.c", 2)]);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_missing_cuda_is_not_asked_for_again_with_each_file() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let cores = std::thread::available_parallelism().unwrap().get();
+    let names: Vec<String> = (0..2 * cores)
+        .map(|n| format!("src/kernel{n:04}.cu"))
+        .collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), OTHER)).collect();
+    let (dir, root) = project(&files);
+    let tidy = dir.path().join("clang-tidy");
+    let script = r#"#!/bin/sh
+case "$*" in *--version*) echo "LLVM version 23.1.7"; exit 0 ;; esac
+for file in "$@"; do case "$file" in *.cu) break ;; esac; done
+case "$*" in
+  *-nocudainc*)
+    echo "$PWD/$file:2:9: warning: an assignment [bugprone-assignment-in-if-condition]" ;;
+  *)
+    echo "$file" >> "$0.log"
+    echo "error: cannot find CUDA installation; provide its path via '--cuda-path' [clang-diagnostic-error]"
+    exit 1 ;;
+esac
+"#;
+    std::fs::write(&tidy, script).unwrap();
+    std::fs::set_permissions(&tidy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let linted = support::lint_with(
+        &root,
+        &["."],
+        None,
+        &[("RASP_CLANG_TIDY", tidy.as_os_str())],
+    );
+    let want: Vec<(&str, u64)> = names.iter().map(|name| (name.as_str(), 2)).collect();
+    assert_eq!(places(&linted), want);
+    let asked = std::fs::read_to_string(dir.path().join("clang-tidy.log")).unwrap();
+    assert!(asked.lines().count() <= cores, "{asked}");
+}
+
 #[test]
 fn findings_of_a_database_with_paths_from_the_build_folder_are_placed_in_the_project() {
     let part = "HIDDEN int part(int a) {\n  if (a = 1) return DEP;\n  return 3;\n}\n";
@@ -753,4 +791,31 @@ fn a_file_read_without_a_broken_database_is_not_called_unlinted() {
         "{printed}"
     );
     assert!(!printed.contains("could not lint"), "{printed}");
+}
+
+#[test]
+fn files_with_settings_of_their_own_are_counted_apart() {
+    let (_dir, root) = project(&[
+        (".clang-tidy", b"Checks: '-*,misc-redundant-expression'\n"),
+        ("a/user.c", b"#include \"nowhere.h\"\n"),
+        (
+            "b/rasp.toml",
+            b"[lint.cpp]\nchecks = \"-*,misc-misplaced-const\"\n",
+        ),
+    ]);
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    for file in 0..501 {
+        std::fs::write(root.join(format!("b/{file}.c")), "\n").unwrap();
+    }
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(&root)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    let text = String::from_utf8_lossy(&text);
+    assert!(text.contains("'nowhere.h' file not found"), "{text}");
+    assert!(!text.contains("rasp searches the project"), "{text}");
 }

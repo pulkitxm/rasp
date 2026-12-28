@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker"><module name="TreeWalker">
+<module name="MatchXpath"><property name="id" value="q0"/><property name="query" value="//SINGLE_LINE_COMMENT/following-sibling::*[1]"/></module>
+<module name="MatchXpath"><property name="id" value="q1"/><property name="query" value="//METHOD_DEF[count(PARAMETERS/PARAMETER_DEF)&gt;1]/IDENT"/></module>
+<module name="MatchXpath"><property name="id" value="q2"/><property name="query" value="//(CLASS_DEF|ENUM_DEF)/IDENT | //RCURLY[preceding-sibling::*[last()][self::LCURLY]]"/></module>
+<module name="MatchXpath"><property name="id" value="q3"/><property name="query" value="//STRING_LITERAL[string-length(@text)=1 or ends-with(@text,&#x27;\n&#x27;)]"/></module>
+<module name="MatchXpath"><property name="id" value="q4"/><property name="query" value="//COMMENT_CONTENT[starts-with(@text,&#x27; &#x27;) and not(contains(@text,&#x27;e&#x27;))]"/></module>
+<module name="MatchXpath"><property name="id" value="q5"/><property name="query" value="//IDENT[@text = //CLASS_DEF/IDENT/@text]"/></module>
+<module name="MatchXpath"><property name="id" value="q6"/><property name="query" value="//VARIABLE_DEF[last()]/following::LITERAL_RETURN"/></module>
+<module name="MatchXpath"><property name="id" value="q7"/><property name="query" value="//SLIST[empty(*[not(self::RCURLY)])]"/></module>
+<module name="MatchXpath"><property name="id" value="q8"/><property name="query" value="//IDENT[matches(@text,&#x27;^[A-Z]$&#x27;)]/ancestor::*[2]"/></module>
+<module name="MatchXpath"><property name="id" value="q9"/><property name="query" value="//LITERAL_CASE/EXPR/*[@text != 1]"/></module>
+<module name="MatchXpath"><property name="id" value="q10"/><property name="query" value="//ELIST/EXPR[position()=2]/*"/></module>
+<module name="MatchXpath"><property name="id" value="q11"/><property name="query" value="//EXPR[..[self::ELIST]][2]"/></module>
+</module></module>

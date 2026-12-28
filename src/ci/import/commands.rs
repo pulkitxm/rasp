@@ -111,7 +111,7 @@ pub(super) fn read_by_a_gemfile(
     }
     let gemfile = env.get("BUNDLE_GEMFILE").map_or("Gemfile", String::as_str);
     let folder = root.join(install.dir.as_deref().unwrap_or_default());
-    let text = std::fs::read_to_string(folder.join(gemfile)).unwrap_or_default();
+    let text = rasp_write::own_text(&folder.join(gemfile)).unwrap_or_default();
     env.iter()
         .filter(|(name, _)| {
             [

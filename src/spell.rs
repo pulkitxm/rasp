@@ -26,12 +26,14 @@ mod tokens;
 
 #[cfg(feature = "spell")]
 mod checker {
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
-    use anyhow::Result;
+    use anyhow::{Result, bail};
+    use ignore::gitignore::{Gitignore, GitignoreBuilder};
     use rayon::prelude::*;
 
     use crate::config::Group;
@@ -51,9 +53,77 @@ mod checker {
     struct Start {
         dir: PathBuf,
         file: Option<PathBuf>,
-        excludes: ignore::gitignore::Gitignore,
+        excludes: Arc<Gitignore>,
+        place: usize,
+    }
+
+    struct Place<'s> {
+        dir: PathBuf,
+        engine: typos_cli::policy::ConfigEngine<'s>,
+        locales: Locales,
         ignores: IgnoreRules,
         config: u128,
+    }
+
+    impl<'s> Place<'s> {
+        fn new(storage: &'s typos_cli::policy::ConfigStorage, dir: &Path) -> Result<Self> {
+            let mut engine = typos_cli::policy::ConfigEngine::new(storage);
+            with_configs(dir, || engine.init_dir(dir))?;
+            rasp_write::pause_at("spelling");
+            let locales = Locales::new(&with_configs(dir, || engine.load_config(dir))?);
+            let walk = engine.walk(dir);
+            let ignores = IgnoreRules {
+                hidden: walk.ignore_hidden(),
+                dot_ignore: walk.ignore_dot(),
+                git: walk.ignore_vcs(),
+                parents: walk.ignore_parent(),
+            };
+            Ok(Self {
+                dir: dir.to_path_buf(),
+                engine,
+                locales,
+                ignores,
+                config: config_key(dir)?,
+            })
+        }
+
+        fn excludes(&self, anchor: &Path) -> Result<Gitignore> {
+            let mut excludes = GitignoreBuilder::new(anchor);
+            for pattern in &self.engine.walk(&self.dir).extend_exclude {
+                _ = excludes.add_line(None, pattern)?;
+            }
+            Ok(excludes.build()?)
+        }
+    }
+
+    struct Places<'s> {
+        storage: &'s typos_cli::policy::ConfigStorage,
+        nearest: HashMap<PathBuf, usize>,
+        all: Vec<Place<'s>>,
+    }
+
+    impl Places<'_> {
+        fn nearest(&mut self, dir: &Path) -> Result<usize> {
+            let mut passed = Vec::new();
+            let mut found = None;
+            for ancestor in dir.ancestors() {
+                found = self.nearest.get(ancestor).copied();
+                if found.is_some() {
+                    break;
+                }
+                passed.push(ancestor);
+                let read = || typos_cli::config::Config::from_dir(ancestor);
+                if ancestor.parent().is_none() || with_configs(ancestor, read)?.is_some() {
+                    self.all.push(Place::new(self.storage, ancestor)?);
+                    found = Some(self.all.len() - 1);
+                    break;
+                }
+            }
+            let found = found.unwrap_or_default();
+            self.nearest
+                .extend(passed.into_iter().map(|dir| (dir.to_path_buf(), found)));
+            Ok(found)
+        }
     }
 
     #[derive(Default)]
@@ -108,15 +178,47 @@ mod checker {
         }
     }
 
-    fn config_key(dir: &Path) -> Result<u128> {
-        for ancestor in dir.ancestors() {
-            for name in typos_cli::config::SUPPORTED_FILE_NAMES {
-                let file = ancestor.join(name);
-                if file.exists() && typos_cli::config::Config::from_file(&file)?.is_some() {
-                    let mut seen = file.as_os_str().as_encoded_bytes().to_vec();
-                    seen.extend_from_slice(&std::fs::read(&file)?);
-                    return Ok(twox_hash::XxHash3_128::oneshot(&seen));
+    const MOST_TRIES: usize = 10;
+
+    fn with_configs<T>(dir: &Path, mut load: impl FnMut() -> Result<T>) -> Result<T> {
+        for _ in 1..MOST_TRIES {
+            match load() {
+                Err(error) if error.is::<std::io::Error>() => wait_for_configs(dir)?,
+                loaded => return loaded,
+            }
+        }
+        load()
+    }
+
+    fn wait_for_configs(dir: &Path) -> Result<()> {
+        for file in config_places(dir) {
+            match rasp_write::read(&file) {
+                Err(error) if !rasp_write::is_absent(&error) => {
+                    bail!("cannot read {}: {error}", file.display());
                 }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn config_places(dir: &Path) -> impl Iterator<Item = PathBuf> {
+        dir.ancestors().flat_map(configs_in)
+    }
+
+    fn configs_in(dir: &Path) -> impl Iterator<Item = PathBuf> {
+        let names = typos_cli::config::SUPPORTED_FILE_NAMES.iter();
+        names.map(|name| dir.join(name))
+    }
+
+    fn config_key(dir: &Path) -> Result<u128> {
+        for file in config_places(dir) {
+            if file.exists()
+                && with_configs(dir, || typos_cli::config::Config::from_file(&file))?.is_some()
+            {
+                let mut seen = file.as_os_str().as_encoded_bytes().to_vec();
+                seen.extend_from_slice(&rasp_write::read(&file)?);
+                return Ok(twox_hash::XxHash3_128::oneshot(&seen));
             }
         }
         Ok(0)
@@ -139,9 +241,12 @@ mod checker {
     }
 
     struct Speller<'s> {
-        engine: typos_cli::policy::ConfigEngine<'s>,
-        locales: HashMap<PathBuf, Locales>,
+        places: Vec<Place<'s>>,
+        dirs: HashMap<PathBuf, usize>,
+        named: HashMap<PathBuf, usize>,
         starts: Vec<Start>,
+        folders: Vec<usize>,
+        is_in_doubt: bool,
     }
 
     impl<'s> Speller<'s> {
@@ -150,14 +255,22 @@ mod checker {
             root: &Path,
             paths: &[PathBuf],
         ) -> Result<Self> {
-            let mut engine = typos_cli::policy::ConfigEngine::new(storage);
             let explicit = if paths.is_empty() {
                 vec![root.to_path_buf()]
             } else {
                 paths.to_vec()
             };
-            let mut locales = HashMap::new();
+            let mut places = Places {
+                storage,
+                nearest: HashMap::new(),
+                all: Vec::new(),
+            };
+            let mut below_root: HashMap<usize, Arc<Gitignore>> = HashMap::new();
+            let mut dirs = HashMap::new();
+            let mut named = HashMap::new();
             let mut starts = Vec::with_capacity(explicit.len());
+            let mut folders = Vec::new();
+            let mut later = crate::cache::Later::from_now();
             for path in explicit {
                 let (dir, file) = if path.is_file() {
                     let dir = path
@@ -167,41 +280,69 @@ mod checker {
                 } else {
                     (path, None)
                 };
-                engine.init_dir(&dir)?;
-                locales.extend([(dir.clone(), Locales::new(&engine.load_config(&dir)?))]);
-                let walk = engine.walk(&dir);
-                let anchor = if dir.starts_with(root) { root } else { &dir };
-                let mut excludes = ignore::gitignore::GitignoreBuilder::new(anchor);
-                for pattern in &walk.extend_exclude {
-                    _ = excludes.add_line(None, pattern)?;
+                let number = places.nearest(&dir)?;
+                let Some(place) = places.all.get(number) else {
+                    continue;
+                };
+                let excludes = match below_root.get(&number) {
+                    Some(excludes) if dir.starts_with(root) => Arc::clone(excludes),
+                    _ if dir.starts_with(root) => {
+                        let excludes = Arc::new(place.excludes(root)?);
+                        drop(below_root.insert(number, Arc::clone(&excludes)));
+                        excludes
+                    }
+                    _ => Arc::new(place.excludes(&dir)?),
+                };
+                _ = dirs.insert(dir.clone(), number);
+                match &file {
+                    Some(file) => _ = named.insert(file.clone(), number),
+                    None => folders.push(starts.len()),
                 }
                 starts.push(Start {
-                    excludes: excludes.build()?,
-                    ignores: IgnoreRules {
-                        hidden: walk.ignore_hidden(),
-                        dot_ignore: walk.ignore_dot(),
-                        git: walk.ignore_vcs(),
-                        parents: walk.ignore_parent(),
-                    },
-                    config: config_key(&dir)?,
                     dir,
                     file,
+                    excludes,
+                    place: number,
                 });
             }
+            let asked: BTreeSet<&Path> = starts
+                .iter()
+                .flat_map(|start| start.dir.ancestors())
+                .collect();
+            let is_in_doubt = !asked
+                .into_iter()
+                .flat_map(configs_in)
+                .all(|place| later.held(&place));
+            rasp_write::pause_at("spelled");
             Ok(Self {
-                engine,
-                locales,
+                places: places.all,
+                dirs,
+                named,
                 starts,
+                folders,
+                is_in_doubt,
             })
         }
 
-        fn configured(&self, path: &Path) -> (Policy<'_>, Locale) {
-            let policy = self.engine.policy(path);
-            let locale = path
+        fn resolved(&self, path: &Path, place: usize, explicit: bool) -> Resolved<'_> {
+            let configured = path
                 .ancestors()
-                .find_map(|dir| self.locales.get(dir))
-                .map_or_default(|locales| locales.of(policy.file_type));
-            (policy, locale)
+                .find_map(|dir| self.dirs.get(dir))
+                .and_then(|place| self.places.get(*place));
+            let (policy, locale) = configured.map_or_else(
+                || (Policy::new(), Locale::default()),
+                |place| {
+                    let policy = place.engine.policy(path);
+                    let locale = place.locales.of(policy.file_type);
+                    (policy, locale)
+                },
+            );
+            Resolved {
+                policy,
+                locale,
+                explicit,
+                config: self.places.get(place).map_or(0, |place| place.config),
+            }
         }
 
         fn groups(&self, request: &Request<'_>) -> Result<Vec<Group>> {
@@ -212,20 +353,30 @@ mod checker {
             let layout = engine::Layout::of(request.root);
             let entries = self
                 .starts
-                .iter()
-                .flat_map(|start| {
-                    let from = start.file.as_ref().unwrap_or(&start.dir);
-                    engine::walk_noting(
-                        std::slice::from_ref(from),
-                        &within,
-                        start.ignores,
-                        true,
-                        vendored,
-                        Some(&layout),
-                    )
+                .chunk_by(|one, next| {
+                    one.file.is_some() && next.file.is_some() && one.place == next.place
+                })
+                .flat_map(|together| {
+                    let from: Vec<PathBuf> = together
+                        .iter()
+                        .map(|start| start.file.as_ref().unwrap_or(&start.dir).clone())
+                        .collect();
+                    let place = together
+                        .first()
+                        .and_then(|start| self.places.get(start.place));
+                    place.map_or_default(|place| {
+                        engine::walk_noting(
+                            &from,
+                            &within,
+                            place.ignores,
+                            true,
+                            vendored,
+                            Some(&layout),
+                        )
+                    })
                 })
                 .collect();
-            engine::grouped(request, entries, &layout)
+            engine::grouped(request, entries, layout.is_nested())
         }
 
         fn policy(&self, path: &Path) -> Option<Resolved<'_>> {
@@ -236,23 +387,14 @@ mod checker {
             {
                 return None;
             }
-            if let Some(start) = self
-                .starts
-                .iter()
-                .find(|start| start.file.as_deref() == Some(path))
-            {
-                let (policy, locale) = self.configured(path);
-                return Some(Resolved {
-                    policy,
-                    locale,
-                    explicit: true,
-                    config: start.config,
-                });
+            if let Some(place) = self.named.get(path) {
+                return Some(self.resolved(path, *place, true));
             }
             let Some(start) = self
-                .starts
+                .folders
                 .iter()
-                .filter(|start| start.file.is_none() && path.starts_with(&start.dir))
+                .filter_map(|start| self.starts.get(*start))
+                .filter(|start| path.starts_with(&start.dir))
                 .max_by_key(|start| start.dir.components().count())
             else {
                 return Some(Resolved {
@@ -262,15 +404,7 @@ mod checker {
                     config: 0,
                 });
             };
-            (!start.skips(path)).then(|| {
-                let (policy, locale) = self.configured(path);
-                Resolved {
-                    policy,
-                    locale,
-                    explicit: false,
-                    config: start.config,
-                }
-            })
+            (!start.skips(path)).then(|| self.resolved(path, start.place, false))
         }
     }
 
@@ -417,13 +551,23 @@ mod checker {
         if !resolved.policy.check_filenames {
             return Vec::new();
         }
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        let Some(name) = path.file_name() else {
             return Vec::new();
         };
-        find(&Scope::default(), "", name, resolved)
+        find(&Scope::default(), "", &name.to_string_lossy(), resolved)
             .into_iter()
             .map(|finding| format!("file name {}", finding.message))
             .collect()
+    }
+
+    const ENGINE: &str = "spell";
+
+    fn fixed_before(path: &Path) -> Option<usize> {
+        rasp_crash::kept(ENGINE, path)?.parse().ok()
+    }
+
+    fn keep(path: &Path, fixes: usize) {
+        rasp_crash::keep(ENGINE, path, fixes.to_string());
     }
 
     #[expect(
@@ -436,7 +580,11 @@ mod checker {
         let storage = typos_cli::policy::ConfigStorage::new();
         let speller = Speller::new(&storage, request.root, &request.paths)?;
         let groups = speller.groups(request)?;
-        let shared = crate::cache::ResultCache::open(request.root, "spell", 0);
+        let shared = if speller.is_in_doubt {
+            crate::cache::ResultCache::off()
+        } else {
+            crate::cache::ResultCache::open(request.root, "spell", 0)
+        };
         let scopes = engine::scopes(request, &groups, "spell", &shared)?;
         let files = engine::scoped_files(&scopes);
         let done = AtomicUsize::new(0);
@@ -451,8 +599,10 @@ mod checker {
             let error = engine::Unsaved::new(path, error).into();
             push(&unsaved, engine::ToolFailure::new("spell", &error));
         };
-        let settle = |count| {
-            _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+        let settle = |before: Option<usize>, count| {
+            if before.is_none() {
+                _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+            }
             _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
         };
         let mut diagnostics: Vec<Diagnostic> = files
@@ -462,6 +612,14 @@ mod checker {
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
+                let before = fixed_before(path);
+                if let Some(before) = before {
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                    _ = fixes_applied.fetch_add(before, Ordering::Relaxed);
+                }
+                let Some(_working) = rasp_crash::working(ENGINE, path) else {
+                    return Vec::new();
+                };
                 let home = &scope.group.home;
                 let rel = home.rel(path);
                 let level = scope.plan.engine_level(RULE, &rel);
@@ -481,14 +639,9 @@ mod checker {
                         return Vec::new();
                     };
                     let policy = &resolved.policy;
-                    let size = std::fs::metadata(path).map(|meta| meta.len());
-                    if size.as_ref().is_err_and(is_gone) {
-                        leave_out(crate::skipped::REMOVED);
-                        return Vec::new();
-                    }
-                    if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
-                        push(&too_big, too_large(&home.shown(request.root, &rel), size));
-                        leave_out("over the size limit");
+                    let shown = || home.shown(request.root, &rel);
+                    if let Some(reason) = gone_or_too_large(path, shown, &too_big) {
+                        leave_out(reason);
                         return Vec::new();
                     }
                     if let Some(reason) = unread_kind(&rel, policy) {
@@ -516,11 +669,13 @@ mod checker {
                     let Some((count, text, updated)) = fixed(keeps, path, &rel, &resolved) else {
                         return cached;
                     };
+                    let all = before.unwrap_or(0) + count;
                     let is_written = match engine::overwrite_unless_linked(
                         path,
                         &text,
                         &updated,
                         crate::keep::Change::Content,
+                        || keep(path, all),
                     ) {
                         Ok(is_written) => is_written,
                         Err(error) => {
@@ -543,10 +698,10 @@ mod checker {
                         }),
                     );
                     let Some(fix) = fix else {
-                        settle(count);
+                        settle(before, count);
                         return left;
                     };
-                    let held = (count, from_root(left), from_root(cached));
+                    let held = (before, count, from_root(left), from_root(cached));
                     push(&linked, Linked { fix, held });
                     Vec::new()
                 })())
@@ -561,10 +716,11 @@ mod checker {
                 resolved.is_some_and(|resolved| resolved.policy.check_files)
             })
             .map(|(_, path)| path.as_path());
-        for ((count, fixed, left), path, written) in update_linked(linked, examined) {
+        for ((before, count, fixed, left), path, written) in update_linked(linked, examined) {
             diagnostics.extend(match written {
                 Ok(()) => {
-                    settle(count);
+                    settle(before, count);
+                    keep(&path, before.unwrap_or(0) + count);
                     fixed
                 }
                 Err(error) => {
@@ -585,7 +741,8 @@ mod checker {
             ));
         }
         let mut skipped = unlocked(left_out);
-        let files_checked = files.len() - skipped.len() - unread.into_inner();
+        let files_checked =
+            engine::looked_at(ENGINE, &groups).saturating_sub(skipped.len() + unread.into_inner());
         let mut failed = crate::skipped::failures("spell");
         failed.extend(unlocked(unsaved));
         skipped.extend(crate::skipped::reported(request.root));
@@ -646,6 +803,20 @@ mod checker {
         Some((count, text, updated?))
     }
 
+    fn gone_or_too_large(
+        path: &Path,
+        shown: impl FnOnce() -> String,
+        too_big: &std::sync::Mutex<Vec<String>>,
+    ) -> Option<&'static str> {
+        let size = std::fs::metadata(path).map(|meta| meta.len());
+        if size.as_ref().is_err_and(is_gone) {
+            return Some(crate::skipped::REMOVED);
+        }
+        let size = size.ok().filter(|size| *size > super::MAX_BYTES)?;
+        push(too_big, too_large(&shown(), size));
+        Some("over the size limit")
+    }
+
     fn too_large(rel: &str, size: u64) -> String {
         format!(
             "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
@@ -691,7 +862,9 @@ mod checker {
     ) -> (Option<&'static str>, Option<Source>) {
         let is_odd = is_odd_utf16(&bytes);
         let source = decode(bytes, resolved.explicit, &resolved.policy);
-        let reason = if crate::fmt::Kind::detect(rel).is_some() {
+        let is_source = crate::fmt::Kind::detect(rel).is_some()
+            || crate::lang::Lang::detect(rel) != crate::lang::Lang::Text;
+        let reason = if is_source {
             "contains a NUL byte"
         } else {
             "binary"
@@ -755,7 +928,7 @@ mod checker {
 
     #[cfg(test)]
     mod tests {
-        use super::{Locale, Policy, Resolved, find};
+        use super::{Locale, Policy, Resolved, Speller, find};
 
         #[test]
         fn finds_and_fixes_typos() {
@@ -775,6 +948,46 @@ mod checker {
             assert_eq!(found.len(), 1, "one typo");
             let fix = found.first().and_then(|f| f.fix.as_ref());
             assert_eq!(fix.map(|f| f.replacement.as_str()), Some("the"), "fix");
+        }
+
+        #[test]
+        fn named_files_share_the_settings_of_the_nearest_folder_that_has_some() {
+            let folder = tempfile::tempdir().unwrap();
+            let root = folder.path().canonicalize().unwrap();
+            for (name, text) in [
+                ("typos.toml", "[default]\nlocale = \"en-us\"\n"),
+                ("a/one.txt", ""),
+                ("a/deep/two.txt", ""),
+                ("b/typos.toml", "[default]\nlocale = \"en-gb\"\n"),
+                ("b/three.txt", ""),
+                ("b/deep/four.txt", ""),
+            ] {
+                let path = root.join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+            let files = ["a/one.txt", "a/deep/two.txt", "b/three.txt"];
+            let mut paths: Vec<_> = files.iter().map(|name| root.join(name)).collect();
+            paths.push(root.join("b/deep"));
+            let storage = typos_cli::policy::ConfigStorage::new();
+            let speller = Speller::new(&storage, &root, &paths).unwrap();
+            assert_eq!(speller.places.len(), 2);
+            let locales = [
+                ("a/one.txt", Some(("EnUs".to_owned(), true))),
+                ("a/deep/two.txt", Some(("EnUs".to_owned(), true))),
+                ("b/three.txt", Some(("EnGb".to_owned(), true))),
+                ("b/deep/four.txt", Some(("EnGb".to_owned(), false))),
+                ("b/typos.toml", None),
+            ];
+            for (name, expected) in locales {
+                let policy = speller.policy(&root.join(name));
+                let found = policy.map(|found| (format!("{:?}", found.locale), found.explicit));
+                assert_eq!(found, expected, "{name}");
+            }
+            let above = Speller::new(&storage, &root, &[root.join("a"), root.join("b/deep")]);
+            let above = above.unwrap();
+            let other = above.policy(&root.join("a/other/x.txt")).unwrap();
+            assert_eq!(format!("{:?}", other.locale), "EnUs");
         }
     }
 }

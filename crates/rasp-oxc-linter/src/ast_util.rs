@@ -79,6 +79,89 @@ fn is_logical_identity(op: LogicalOperator, expr: &Expression) -> bool {
     }
 }
 
+/// Whether an expression is constant, and whether it short circuits an `&&` or
+/// `||` it is an operand of. See [`is_logical_identity`].
+#[derive(Clone, Copy)]
+struct LogicalConstancy {
+    is_constant: bool,
+    is_and_identity: bool,
+    is_or_identity: bool,
+}
+
+impl LogicalConstancy {
+    fn is_identity(self, op: LogicalOperator) -> bool {
+        match op {
+            LogicalOperator::And => self.is_and_identity,
+            LogicalOperator::Or => self.is_or_identity,
+            LogicalOperator::Coalesce => false,
+        }
+    }
+}
+
+fn operand_constancy<'a, 'b>(
+    expr: &'b Expression<'a>,
+    in_boolean_position: bool,
+    semantic: &Semantic<'a>,
+    on_left: &mut dyn FnMut(&'b LogicalExpression<'a>, bool),
+) -> LogicalConstancy {
+    if let Expression::LogicalExpression(logical_expr) = expr.without_parentheses() {
+        return logical_constancy(logical_expr, in_boolean_position, semantic, on_left);
+    }
+    LogicalConstancy {
+        is_constant: expr.is_constant(in_boolean_position, semantic),
+        is_and_identity: is_logical_identity(LogicalOperator::And, expr),
+        is_or_identity: is_logical_identity(LogicalOperator::Or, expr),
+    }
+}
+
+/// Judge a chain such as `a && b && c` in one walk from its innermost operand
+/// outwards. `on_left` receives every logical expression of the chain, and of
+/// the chains that are its operands, with whether its left side is constant.
+fn logical_constancy<'a, 'b>(
+    outermost: &'b LogicalExpression<'a>,
+    in_boolean_position: bool,
+    semantic: &Semantic<'a>,
+    on_left: &mut dyn FnMut(&'b LogicalExpression<'a>, bool),
+) -> LogicalConstancy {
+    let mut chain: SmallVec<[&'b LogicalExpression<'a>; 4]> = SmallVec::new();
+    chain.push(outermost);
+    let mut innermost = &outermost.left;
+    while let Expression::LogicalExpression(expr) = innermost.without_parentheses() {
+        chain.push(expr);
+        innermost = &expr.left;
+    }
+
+    let mut left = operand_constancy(innermost, in_boolean_position, semantic, on_left);
+    for expr in chain.into_iter().rev() {
+        on_left(expr, left.is_constant);
+        let op = expr.operator;
+        let right = operand_constancy(&expr.right, in_boolean_position, semantic, on_left);
+        let is_identity = left.is_identity(op) || right.is_identity(op);
+        left = LogicalConstancy {
+            is_constant: (left.is_constant && (right.is_constant || left.is_identity(op)))
+                || (in_boolean_position && right.is_constant && right.is_identity(op)),
+            is_and_identity: op == LogicalOperator::And && is_identity,
+            is_or_identity: op == LogicalOperator::Or && is_identity,
+        };
+    }
+    left
+}
+
+/// The logical expressions of the chain that starts at `outermost` and of the
+/// chains that are operands on its left side, each with whether its left side
+/// has a constant truthiness.
+pub fn constant_left_sides<'a, 'b>(
+    outermost: &'b LogicalExpression<'a>,
+    semantic: &Semantic<'a>,
+) -> Vec<(&'b LogicalExpression<'a>, bool)> {
+    let mut left_sides = Vec::new();
+    let left = operand_constancy(&outermost.left, true, semantic, &mut |expr, is_constant| {
+        left_sides.push((expr, is_constant));
+    });
+    left_sides.push((outermost, left.is_constant));
+    left_sides
+}
+
 /// Checks if a  node has a constant truthiness value.
 /// `inBooleanPosition`:
 ///   `true` if checking the test of a condition.
@@ -123,16 +206,7 @@ impl<'a> IsConstant<'a, '_> for Expression<'a> {
                     && expr.right.is_constant(false, semantic)
             }
             Self::LogicalExpression(expr) => {
-                let is_left_constant = expr.left.is_constant(in_boolean_position, semantic);
-                let is_right_constant = expr.right.is_constant(in_boolean_position, semantic);
-                let is_left_short_circuit =
-                    is_left_constant && is_logical_identity(expr.operator, &expr.left);
-                let is_right_short_circuit = in_boolean_position
-                    && is_right_constant
-                    && is_logical_identity(expr.operator, &expr.right);
-                (is_left_constant && is_right_constant)
-                    || is_left_short_circuit
-                    || is_right_short_circuit
+                logical_constancy(expr, in_boolean_position, semantic, &mut |_, _| {}).is_constant
             }
             Self::NewExpression(_) => in_boolean_position,
             Self::AssignmentExpression(expr) => match expr.operator {

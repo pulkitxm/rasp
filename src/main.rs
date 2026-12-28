@@ -27,8 +27,10 @@ mod config;
 mod confined;
 #[cfg(windows)]
 mod cradle;
+mod crash;
 mod daemon;
 mod deadcode;
+mod deep_json;
 mod diagnostic;
 mod doctor;
 mod engine;
@@ -38,6 +40,8 @@ mod first_look;
 mod fmt;
 mod fmt_output;
 mod footer;
+#[cfg(test)]
+mod generate;
 mod github;
 mod glance;
 mod grammars;
@@ -53,12 +57,14 @@ mod keep;
 mod kept_spaces;
 mod lang;
 mod left_out;
+mod lenient_json;
 mod lint_formats;
 mod loc;
 mod lsp;
 mod markup;
 mod memory;
 mod migrate;
+mod nesting;
 mod output;
 #[cfg(feature = "js")]
 mod oxlint;
@@ -100,7 +106,10 @@ mod write;
 mod yaml_quotes;
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+use etcetera::BaseStrategy as _;
 
 #[cfg(all(target_env = "musl", target_pointer_width = "64"))]
 #[global_allocator]
@@ -110,10 +119,48 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+#[cfg(unix)]
+fn holds_new_files(folder: &Path) -> bool {
+    use nix::unistd::{AccessFlags, access};
+    access(&folder.join("."), AccessFlags::W_OK | AccessFlags::X_OK).is_ok()
+}
+
+#[cfg(not(unix))]
+fn holds_new_files(folder: &Path) -> bool {
+    folder.is_dir()
+}
+
+fn leave_unusable_temp_folder() {
+    if holds_new_files(&std::env::temp_dir()) {
+        return;
+    }
+    let shared = ["/tmp", "/var/tmp"].map(PathBuf::from).into_iter();
+    let own = || {
+        let cache = etcetera::choose_base_strategy().ok()?.cache_dir();
+        let folder = cache.join("rasp").join("tmp");
+        std::fs::create_dir_all(&folder).ok()?;
+        Some(folder)
+    };
+    if let Some(folder) = shared
+        .filter(|folder| cfg!(unix) && holds_new_files(folder))
+        .chain(std::iter::once_with(own).flatten())
+        .find(|folder| tempfile::tempfile_in(folder).is_ok())
+    {
+        drop(tempfile::env::override_temp_dir(&folder));
+    }
+}
+
 fn main() -> ExitCode {
     if let Some(code) = child::enter_own_session() {
         return code;
     }
+    child::reserve_no_space();
+    crash::watch();
+    crash::settle(run())
+}
+
+fn run() -> ExitCode {
+    rasp_write::stack::prepare_for_a_memory_limit();
     child::end_with_parent();
     if std::process::id() == 1 {
         child::watch_signals();
@@ -123,6 +170,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     footer::start();
+    rasp_write::on_unread(skipped::unread_config);
     let mut args = std::env::args_os();
     let command = args.nth(1);
     if command.as_ref().is_some_and(|command| command == "grep") {
@@ -148,6 +196,7 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
+    leave_unusable_temp_folder();
     let ran = cli::run();
     #[cfg(feature = "sql")]
     tools::end_sql_helpers();
@@ -155,16 +204,28 @@ fn main() -> ExitCode {
     match ran {
         Ok(finished) => {
             footer::finish();
-            with_unread(finished.code, finished.gate)
+            let code = if nesting::refused_under_a_memory_limit() {
+                drop(writeln!(
+                    rasp_write::stderr().lock(),
+                    "rasp: not every file could be checked under this memory limit"
+                ));
+                ExitCode::from(2)
+            } else {
+                finished.code
+            };
+            with_unread(code, finished.gate)
         }
         Err(error) if closed_stdout(&error) => {
             let code = write::name_unsaved();
             with_unread(code, true)
         }
         Err(error) => {
+            let reason = format!("{error:#}");
+            if rasp_write::is_lack_of_space(&reason) {
+                drop(rasp_write::take_lack_of_space());
+            }
             let mut err = rasp_write::stderr().lock();
-            let error = format!("{error:#}");
-            drop(writeln!(err, "rasp: {}", style::visible_lines(&error)));
+            drop(writeln!(err, "rasp: {}", style::visible_lines(&reason)));
             drop(err);
             with_unread(ExitCode::from(2), true)
         }
@@ -174,19 +235,24 @@ fn main() -> ExitCode {
 fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
     let code = keep::settle(&mut rasp_write::stderr().lock(), code);
     let unread = skipped::failures("rasp");
-    if unread.is_empty() && !(gate && python::has_unread()) {
+    let lack = rasp_write::take_lack_of_space();
+    if unread.is_empty() && lack.is_none() && !(gate && python::has_unread()) {
         return code;
     }
     let mut err = rasp_write::stderr().lock();
+    if let Some(lack) = &lack {
+        drop(writeln!(err, "rasp: {lack}"));
+    }
     for failure in &unread {
         drop(writeln!(
             err,
             "{}: {}",
             if gate { "rasp" } else { "warning" },
-            failure.message
+            style::visible_but_colored(&failure.message)
         ));
     }
-    if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {
+    let is_answer = code == ExitCode::SUCCESS || code == ExitCode::from(1);
+    if is_answer && (gate || lack.is_some()) {
         ExitCode::from(2)
     } else {
         code

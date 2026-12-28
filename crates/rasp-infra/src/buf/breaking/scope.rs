@@ -74,7 +74,9 @@ fn declared<'i>(unit: &'i Unit<'i>, noun: Noun) -> Vec<&'i str> {
 fn units<'i>(image: &Image<'i>, others: Option<&Image<'_>>) -> Vec<(usize, &'i Unit<'i>)> {
     let is_known = |path: &str, unit: usize| {
         others.is_none_or(|others| {
-            !others.unknown || image.local.contains(&unit) || others.files.contains_key(path)
+            !others.unknown
+                || others.files.contains_key(path)
+                || (image.local.contains(&unit) && !others.missed.contains(path))
         })
     };
     let files = image.files.iter();

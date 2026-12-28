@@ -46,7 +46,7 @@ jobs:
           key: first-run
           save-if: "false"
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --locked --target x86_64-unknown-linux-musl
+      - run: cargo build --locked --config profile.dev.debug=0 --config 'profile.dev.package."*".opt-level=0' --target x86_64-unknown-linux-musl
       - run: python3 scripts/first-run.py target/x86_64-unknown-linux-musl/debug/rasp
       - if: "!cancelled()"
         run: python3 scripts/hostile-run.py target/x86_64-unknown-linux-musl/debug/rasp

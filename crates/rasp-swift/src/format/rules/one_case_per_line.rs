@@ -1,6 +1,7 @@
 use super::{FormatRule, Promise};
 use crate::arena::Arena;
 use crate::format::context::Context;
+use crate::format::convenience::without_comments;
 use crate::syntax::{
     EnumCaseDeclSyntax, EnumCaseElementSyntax, EnumDeclSyntax, Kinds, MemberBlockItemSyntax,
     MemberBlockSyntax, Raw, Syntax, SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter,
@@ -118,7 +119,8 @@ impl<'a> CaseElementCollector<'a> {
             .with(EnumCaseDeclSyntax::ELEMENTS, Some(elements));
         if self.should_keep_leading_trivia {
             self.should_keep_leading_trivia = false;
-            self.basis = self.basis.with_leading_trivia(&[TriviaPiece::Newlines(1)]);
+            let copied = without_comments(self.basis);
+            self.basis = copied.with_leading_trivia(&[TriviaPiece::Newlines(1)]);
         }
         case_decl
     }
@@ -196,6 +198,34 @@ case b, c, d
   // This should only be above `e`.
   case e
 case f = 100
+}",
+        );
+    }
+
+    #[test]
+    fn comments_between_the_words_are_not_repeated() {
+        assert_exact_formatting(
+            RULE,
+            "enum Foo: Int {
+  case /* sides */ a, b = 2
+  @x /* why */ indirect /* so */ case c, d(A)
+  case // sides
+    e, f = 100
+  @available(iOS /* old */ 13, *)// when
+  case g(A), h
+}",
+            "enum Foo: Int {
+  case /* sides */ a
+case  b = 2
+  @x /* why */ indirect /* so */ case c
+@x  indirect  case d(A)
+  case // sides
+    e
+case f = 100
+  @available(iOS /* old */ 13, *)// when
+  case g(A)
+@available(iOS  13, *)
+  case h
 }",
         );
     }

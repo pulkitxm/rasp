@@ -1,5 +1,6 @@
 use super::{FormatRule, Promise};
 use crate::format::context::Context;
+use crate::format::convenience::without_comments;
 use crate::syntax::{
     CodeBlockItemListSyntax, CodeBlockItemSyntax, Kinds, PatternBindingSyntax, Raw, Syntax,
     SyntaxCollection, SyntaxKind, SyntaxNode, SyntaxRewriter, Trivia, TriviaPiece,
@@ -100,9 +101,8 @@ impl<'a> VariableDeclSplitter<'a> {
 
     fn fix_original_var_decl_trivia(&mut self) {
         if !self.fixed_up_trivia {
-            self.var_decl = self
-                .var_decl
-                .with_leading_trivia(&[TriviaPiece::Newlines(1)]);
+            let copied = without_comments(self.var_decl);
+            self.var_decl = copied.with_leading_trivia(&[TriviaPiece::Newlines(1)]);
             self.fixed_up_trivia = true;
         }
     }
@@ -128,15 +128,14 @@ impl<'a> VariableDeclSplitter<'a> {
     }
 
     fn flush_individually(&mut self, type_annotation: TypeAnnotationSyntax<'a>) {
+        let mut type_annotation = type_annotation.syntax();
         for (binding, trailing_trivia) in std::mem::take(&mut self.binding_queue) {
             let new_binding = binding
-                .with(
-                    PatternBindingSyntax::TYPE_ANNOTATION,
-                    Some(type_annotation.syntax()),
-                )
+                .with(PatternBindingSyntax::TYPE_ANNOTATION, Some(type_annotation))
                 .with(PatternBindingSyntax::TRAILING_COMMA, None);
             let new_decl = with_specifier_trailing_trivia(self.var_decl, trailing_trivia);
             self.generate(new_decl, &[Some(new_binding.raw())]);
+            type_annotation = without_comments(type_annotation);
         }
     }
 }
@@ -289,6 +288,24 @@ let c: Int",
             "let /* a */ a: Int
 let /* b */ b: Int
 let /* c */ c: Int",
+        );
+    }
+
+    #[test]
+    fn comments_between_the_shared_words_are_not_repeated() {
+        assert_exact_formatting(
+            RULE,
+            "@x /* why */ private /* so */ var /* sides */ a = 1, b = 2
+let // sides
+  c = 1, d = 2
+var e, f: /* q */ A</* r */ Int>",
+            "@x /* why */ private /* so */ var /* sides */ a = 1
+@x  private  var  b = 2
+let // sides
+  c = 1
+let d = 2
+var e: /* q */ A</* r */ Int>
+var f:  A< Int>",
         );
     }
 

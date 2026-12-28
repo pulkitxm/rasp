@@ -33,10 +33,7 @@ pub(super) fn format_html_doc<'a>(
 
     // Phase 0: No expressions
     if expressions.is_empty() {
-        let Some(cooked) = quasis[0].value.cooked.as_ref() else {
-            return false;
-        };
-        let Some(cooked) = cooked.as_str() else { return false };
+        let Some(cooked) = super::printable_cooked_text(&quasis[0]) else { return false };
 
         if cooked.trim().is_empty() {
             write!(f, ["``"]);
@@ -72,10 +69,7 @@ pub(super) fn format_html_doc<'a>(
             if idx > 0 {
                 placeholder.write(&mut sb, idx - 1);
             }
-            let Some(cooked) = quasi_elem.value.cooked.as_ref() else {
-                return false;
-            };
-            let Some(cooked) = cooked.as_str() else { return false };
+            let Some(cooked) = super::printable_cooked_text(quasi_elem) else { return false };
             sb.push_str(cooked);
         }
         sb.into_str()

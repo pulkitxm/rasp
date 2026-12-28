@@ -6,6 +6,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_64;
 
+pub(super) const CLOCK_TICK: i64 = if cfg!(target_vendor = "apple") {
+    0
+} else {
+    16_000_000
+};
 const RACY_WINDOW: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +47,14 @@ impl Stamp {
         self.known() && has_settled(self.modified.max(self.changed), since)
     }
 
+    const fn last_change(self) -> i64 {
+        if cfg!(unix) || self.changed > self.modified {
+            self.changed
+        } else {
+            self.modified
+        }
+    }
+
     pub(crate) const fn size(self) -> u64 {
         self.size
     }
@@ -73,12 +86,82 @@ impl FileState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Mark(Option<Stamp>);
 
+impl Mark {
+    pub(super) const fn is_known(self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(crate) fn modified(self) -> Option<SystemTime> {
+        let nanos = u64::try_from(self.0?.modified).ok()?;
+        UNIX_EPOCH.checked_add(Duration::from_nanos(nanos))
+    }
+
+    pub(super) fn is_of_the_same_file(self, other: Self) -> bool {
+        self.0
+            .zip(other.0)
+            .is_some_and(|(one, other)| one.file == other.file)
+    }
+
+    pub(super) fn was_made_with(self, other: Self) -> bool {
+        self.is_of_the_same_file(other)
+            && self
+                .0
+                .zip(other.0)
+                .is_some_and(|(one, other)| cfg!(unix) || one.changed == other.changed)
+    }
+}
+
 pub(crate) fn mark(path: &Path) -> Mark {
     Mark(
         std::fs::metadata(path)
             .ok()
             .and_then(|meta| stamp(path, &meta)),
     )
+}
+
+pub(crate) fn link_mark(path: &Path) -> Mark {
+    Mark(
+        path.symlink_metadata()
+            .ok()
+            .and_then(|meta| stamp(path, &meta)),
+    )
+}
+
+pub(super) fn was_after(mark: Mark, time: i64) -> bool {
+    mark.0.is_some_and(|stamp| {
+        let changed = stamp.last_change();
+        let tick = if changed % 1_000_000_000 == 0 {
+            2_000_000_000
+        } else if changed % 10_000_000 == 0 {
+            10_000_000
+        } else {
+            0
+        };
+        changed.saturating_add(tick) >= time
+    })
+}
+
+pub(super) fn was_moved_after(folder: Mark, time: i64) -> bool {
+    cfg!(unix)
+        && was_after(folder, time)
+        && folder
+            .0
+            .is_some_and(|stamp| stamp.changed != stamp.modified)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn earliest_change_from_now() -> i64 {
+    use nix::time::{ClockId, clock_gettime};
+    clock_gettime(ClockId::CLOCK_REALTIME_COARSE).map_or(i64::MIN, |now| {
+        now.tv_sec()
+            .saturating_mul(1_000_000_000)
+            .saturating_add(now.tv_nsec())
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn earliest_change_from_now() -> i64 {
+    nanos(SystemTime::now()).saturating_sub(CLOCK_TICK)
 }
 
 pub(crate) fn changed_since(path: &Path, time: SystemTime) -> bool {
@@ -123,7 +206,12 @@ fn stamp(_path: &Path, meta: &Metadata) -> Option<Stamp> {
 #[cfg(windows)]
 fn stamp(path: &Path, meta: &Metadata) -> Option<Stamp> {
     use std::os::windows::fs::MetadataExt as _;
-    let handle = winapi_util::Handle::from_path_any(path).ok()?;
+    let handle = if meta.is_file() {
+        winapi_util::Handle::from_path(path)
+    } else {
+        winapi_util::Handle::from_path_any(path)
+    };
+    let handle = handle.ok()?;
     let info = winapi_util::file::information(&handle).ok()?;
     Some(Stamp {
         size: meta.len(),
@@ -355,6 +443,44 @@ mod tests {
         assert!(is_after(10 * second, 11 * second));
         assert!(!is_after(10 * second, 13 * second));
         assert!(changed_since(Path::new("no such file"), SystemTime::now()));
+    }
+
+    #[test]
+    fn a_coarse_time_leaves_its_whole_step_in_doubt() {
+        let second = 1_000_000_000;
+        let of = |modified| {
+            Mark(Some(Stamp {
+                size: 1,
+                modified,
+                changed: modified,
+                file: 1,
+            }))
+        };
+        assert!(was_after(of(10 * second), 12 * second));
+        assert!(!was_after(of(10 * second), 12 * second + 1));
+        assert!(was_after(
+            of(10 * second + 30_000_000),
+            10 * second + 40_000_000
+        ));
+        assert!(!was_after(
+            of(10 * second + 30_000_000),
+            10 * second + 40_000_001
+        ));
+        assert!(!was_after(
+            of(10 * second + 30_000_100),
+            10 * second + 30_000_101
+        ));
+    }
+
+    #[test]
+    fn a_new_file_is_never_dated_before_the_first_look() {
+        let dir = tempfile::tempdir().unwrap();
+        for number in 0..300 {
+            let file = dir.path().join((number % 7).to_string());
+            let since = earliest_change_from_now();
+            std::fs::write(&file, "x").unwrap();
+            assert!(was_after(mark(&file), since), "{number}");
+        }
     }
 
     #[test]

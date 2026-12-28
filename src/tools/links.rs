@@ -247,9 +247,9 @@ fn is_heading(url: &str, known: &mut HashMap<PathBuf, HashSet<String>>) -> bool 
         .or_insert_with_key(|path| {
             let is_folder = path.is_dir();
             let text = if is_folder {
-                std::fs::read_to_string(path.join("README.md"))
+                rasp_write::own_utf8(&path.join("README.md"))
             } else {
-                std::fs::read_to_string(path)
+                rasp_write::own_utf8(path)
             };
             let text = text.unwrap_or_default();
             let marked = text.strip_prefix('\u{feff}');
@@ -302,16 +302,16 @@ pub(crate) fn lint(
     if track {
         base.push("--verbose".to_owned());
     }
-    let roots = crate::schema::fetch::root_file()?;
+    let reports = crate::crash::folder()?;
+    let roots = crate::schema::fetch::root_file(reports.path())?;
     let settings: Vec<_> = roots
         .iter()
-        .map(|file| ("SSL_CERT_FILE", file.path()))
+        .map(|file| ("SSL_CERT_FILE", file.as_path()))
         .collect();
     let mut found = Vec::new();
     let mut headings = HashMap::new();
     let started = SystemTime::now();
     let mut targets: BTreeMap<String, BTreeSet<Target>> = BTreeMap::new();
-    let reports = tempfile::tempdir()?;
     let written = reports.path().join("report.json");
     base.push(format!("--output={}", written.display()));
     for chunk in files.chunks(256) {
@@ -319,7 +319,7 @@ pub(crate) fn lint(
         args.extend(
             chunk
                 .iter()
-                .map(|p| globset::escape(&crate::engine::relative(root, p))),
+                .map(|p| super::argument(&globset::escape(&crate::engine::relative(root, p)))),
         );
         let output = run_tool_with(
             &LYCHEE,
@@ -329,7 +329,7 @@ pub(crate) fn lint(
             Some(root),
             crate::child::Limits::per_file(chunk.len()),
         )?;
-        let report = std::fs::read(&written)
+        let report = rasp_write::read(&written)
             .ok()
             .and_then(|json| serde_json::from_slice::<Report>(&json).ok());
         let Some(report) = report else {

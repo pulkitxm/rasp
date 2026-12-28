@@ -659,6 +659,10 @@ fn parse_stylesheet<'a>(
     let parse_source = end_calls_with_mixins(allocator, parse_source, options.variant);
     let parse_source = mask_moz_pref(allocator, parse_source);
     let parse_source = mask_nameless_nth_signs(allocator, parse_source);
+    if let Some(open) = unclosed_bracket(parse_source, options.variant) {
+        return Err(OxcDiagnostic::error("Syntax error: this bracket is never closed")
+            .with_label(Span::sized(u32::try_from(open).unwrap_or_default(), 1)));
+    }
     let mut parser = ParserBuilder::new(allocator, parse_source)
         .syntax(options.variant.to_css_syntax())
         .options(ParserOptions {
@@ -707,6 +711,41 @@ fn parse_stylesheet<'a>(
     let comments: &'a [CssComment] = comments.into_arena_slice();
 
     Ok((stylesheet, comments))
+}
+
+fn unclosed_bracket(source: &str, variant: CssVariant) -> Option<usize> {
+    const MOST_READ_AGAIN: usize = 16;
+    let bytes = source.as_bytes();
+    let mut open = Vec::new();
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        at += match byte {
+            b'(' | b'[' | b'{' => {
+                open.push(at);
+                1
+            }
+            b')' | b']' | b'}' => {
+                open.pop();
+                1
+            }
+            b'\\' | b'"' | b'\'' | b'/' => {
+                let (before, rest) = source.split_at(at);
+                let is_line_comment =
+                    variant != CssVariant::Css && rest.starts_with("//") && !before.ends_with(':');
+                match byte {
+                    b'\\' => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+                    b'/' if rest.starts_with("/*") => {
+                        block_comment_length(rest).unwrap_or(rest.len())
+                    }
+                    b'/' if is_line_comment => rest.find('\n').unwrap_or(rest.len()),
+                    b'/' => 1,
+                    _ => string_length(rest, byte),
+                }
+            }
+            _ => 1,
+        };
+    }
+    open.get(MOST_READ_AGAIN).copied()
 }
 
 fn open_string(stylesheet: &Stylesheet<'_>) -> Option<Span> {

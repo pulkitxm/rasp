@@ -10,11 +10,13 @@ struct Tool {
     ending: &'static str,
 }
 
-const JAVA: Tool = Tool {
-    variable: "RASP_GOOGLE_JAVA_FORMAT",
-    official: "RASP_PARITY_GOOGLE_JAVA_FORMAT",
-    ending: "java",
+const RUBOCOP: Tool = Tool {
+    variable: "RASP_RUBOCOP",
+    official: "RASP_PARITY_RUBOCOP",
+    ending: "rb",
 };
+
+const ONLY_OFFICIAL: &str = "plugins: rubocop-performance\n";
 
 const MAGO: Tool = Tool {
     variable: "RASP_MAGO",
@@ -332,7 +334,7 @@ fn starts_for(tool: &Tool, broken: &str, source: &str) -> usize {
         write(&root, &format!("{folder}/{n}.{}", tool.ending), source);
     }
     write(&root, &format!("part3/broken.{}", tool.ending), broken);
-    write(&root, "rasp.toml", "[fmt.java]\nformat_javadoc = false\n");
+    write(&root, ".rubocop.yml", ONLY_OFFICIAL);
     let output = rasp(&root, tool, &script, dir.path());
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
@@ -347,13 +349,13 @@ fn starts_for(tool: &Tool, broken: &str, source: &str) -> usize {
 
 #[test]
 fn many_files_share_the_runs_of_a_formatter() {
-    let java = starts_for(&JAVA, "class {\n", "class  A {}\n");
-    assert!(java <= 60, "google-java-format was started {java} times");
+    let ruby = starts_for(&RUBOCOP, "def (\n", "a  =  1\n");
+    assert!(ruby <= 60, "RuboCop was started {ruby} times");
 }
 
 #[test]
 fn a_file_that_ends_its_formatter_costs_only_itself() {
-    let (tool, source) = (&JAVA, "class  A {}\n");
+    let (tool, source) = (&RUBOCOP, "a  =  1\n");
     let Some(program) = official(tool) else {
         return;
     };
@@ -362,7 +364,7 @@ fn a_file_that_ends_its_formatter_costs_only_itself() {
     let script = wrapper(
         dir.path(),
         &format!(
-            "echo start >> '{log}'\ncase \"$*\" in\n*deadly*) kill -9 $$ ;;\n-)\n  text=$(cat)\n  case \"$text\" in *Deadly*) kill -9 $$ ;; esac\n  printf '%s\\n' \"$text\" | '{program}' -\n  exit ;;\nesac\nexec '{program}' \"$@\"",
+            "echo start >> '{log}'\ninput='{log}'.$$\ncat > \"$input\"\nif grep -q deadly \"$input\"; then kill -9 $$; fi\nexec '{program}' \"$@\" < \"$input\"",
             log = log.display(),
             program = program.display()
         ),
@@ -372,7 +374,8 @@ fn a_file_that_ends_its_formatter_costs_only_itself() {
     for n in 0..200 {
         write(&root, &format!("{n}.{}", tool.ending), source);
     }
-    let deadly = "class  Deadly {}\n";
+    write(&root, ".rubocop.yml", ONLY_OFFICIAL);
+    let deadly = "deadly  =  1\n";
     write(&root, &format!("deadly.{}", tool.ending), deadly);
     let output = rasp(&root, tool, &script, dir.path());
     let text = shown(&output);

@@ -30,7 +30,7 @@ use serde_json::{Map, Value};
 
 use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::php_meaning::{Meaning, Reordered, with_unix_lines};
-use super::tool_key::Key;
+use super::tool_key::{Above, Key};
 use crate::child::Stopped;
 use crate::fmt::discover::ConfigError;
 
@@ -173,7 +173,15 @@ fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
     let mut results: BTreeMap<usize, Result<String>> = BTreeMap::new();
-    let mut waiting: Vec<usize> = (0..files.len()).collect();
+    let mut waiting: Vec<usize> = Vec::with_capacity(files.len());
+    for (at, (path, text)) in files.iter().enumerate() {
+        match super::other_setups::php_by_mago(path) {
+            Err(owner) if !text.is_empty() => {
+                drop(results.insert(at, Err(owner.into())));
+            }
+            _ => waiting.push(at),
+        }
+    }
     let mut at_once = files.len();
     while !waiting.is_empty() {
         let batch: Vec<usize> = waiting.drain(..waiting.len().min(at_once)).collect();
@@ -356,7 +364,7 @@ impl Settings {
         if let Ok(value) = std::env::var("MAGO_NO_VERSION_CHECK") {
             settings.no_version_check = parse_bool(&value)?;
         }
-        if let Some(version) = project_version(dir, Some(OLDEST_PHP)) {
+        if let Some(version) = project_version(dir, Some(OLDEST_PHP))? {
             settings.php_version = version
                 .parse()
                 .map_err(|error| anyhow!("invalid PHP version {version}: {error}"))?;
@@ -496,10 +504,10 @@ fn local_config(dir: &Path) -> Option<PathBuf> {
     CONFIG_NAMES
         .into_iter()
         .map(|name| dir.join(name))
-        .find(|path| path.is_file())
+        .find(|path| rasp_write::is_there(path))
 }
 
-fn shared_config() -> Option<PathBuf> {
+fn shared_places() -> impl Iterator<Item = PathBuf> {
     let home = std::env::home_dir();
     [
         std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
@@ -509,14 +517,26 @@ fn shared_config() -> Option<PathBuf> {
     .into_iter()
     .flatten()
     .flat_map(|dir| shared_names().map(move |name| dir.join(name)))
-    .find(|path| path.is_file())
+}
+
+fn shared_config() -> Option<PathBuf> {
+    shared_places().find(|path| rasp_write::is_there(path))
+}
+
+pub(crate) fn places(files: &[PathBuf]) -> Vec<PathBuf> {
+    Above::the(files)
+        .dirs
+        .iter()
+        .flat_map(|dir| CONFIG_NAMES.map(|name| dir.join(name)))
+        .chain(shared_places())
+        .collect()
 }
 
 fn load_layer(path: &Path, visited: &mut HashSet<PathBuf>) -> Result<Value> {
     if !visited.insert(path.canonicalize()?) {
         bail!("{} extends itself", path.display());
     }
-    let text = std::fs::read_to_string(path)?;
+    let text = rasp_write::read_to_string(path)?;
     let extension = path
         .extension()
         .map(|extension| extension.to_string_lossy().to_ascii_lowercase());

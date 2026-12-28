@@ -234,6 +234,7 @@ pub(crate) struct WebArgs {
 }
 
 pub(crate) fn command(command: AuditCommand) -> Result<ExitCode> {
+    rasp_write::start_workers(None)?;
     match command {
         AuditCommand::Web(args) => web(&args),
         AuditCommand::Merge(args) => merged(&args),
@@ -410,7 +411,10 @@ fn static_page(
     {
         bail!(reason);
     }
-    let mut found = static_audit::audit_html(&page.url, &source, &web.static_audit, &|_| None);
+    let mut found = {
+        let _reading = rasp_crash::reading("the site audit", Path::new(&page.url));
+        static_audit::audit_html(&page.url, &source, &web.static_audit, &|_| None)
+    };
     for diagnostic in &mut found {
         diagnostic.message = headers.redact(&diagnostic.message);
     }
@@ -441,8 +445,14 @@ fn static_pass(
         .collect();
     for (index, site) in found.sites.iter().enumerate() {
         if let Kindred::Folder(folder) = &site.place {
-            let (pages, diagnostics) =
+            let (pages, diagnostics, unread) =
                 static_audit::audit_dir(&folder.dir, &folder.mount, root, config)?;
+            report.failed.extend(unread.into_iter().map(|page| Failure {
+                url: page.clone(),
+                message: format!("{page} is not a file that rasp can read"),
+                target: page,
+                form_factor: None,
+            }));
             report.static_pages += pages;
             all.extend(diagnostics);
             continue;
@@ -702,6 +712,7 @@ impl Pass<'_> {
             web,
             headers,
             root,
+            static_only: args.static_only,
         })
         .map_err(|error| anyhow!(headers.redact(&format!("{error:#}"))))?;
         for page in &mut found.pages {

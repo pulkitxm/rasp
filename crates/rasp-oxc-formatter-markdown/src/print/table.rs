@@ -4,14 +4,14 @@
 //! then each column is padded to its widest cell (3 at least, the delimiter's `---`).
 //! With `proseWrap: never`, a table whose header row does not fit is printed compact instead.
 
+use crate::parser::{
+    Span,
+    ast::{Table, TableAlign},
+};
 use oxc_allocator::{Allocator, ArenaVec, StringBuilder};
 use oxc_formatter_core::{
     builders::{group, hard_line_break, if_group_breaks, if_group_fits_on_line},
     format_args, text_width, write,
-};
-use oxc_markdown_parser::{
-    Span,
-    ast::{Table, TableAlign},
 };
 
 use crate::options::ProseWrap;

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read as _;
@@ -38,6 +39,7 @@ pub(crate) struct Finished {
     pub(crate) skipped: bool,
     pub(crate) duration: Duration,
     pub(crate) background: Background,
+    pub(super) passing: Vec<PathBuf>,
 }
 
 pub(crate) const RUNNING: &str = "RASP_RUNNING";
@@ -62,6 +64,7 @@ struct Captured {
 struct Notes<'a> {
     waits: &'a Path,
     skipped: &'a Path,
+    passing: &'a Path,
 }
 
 impl Notes<'_> {
@@ -69,6 +72,7 @@ impl Notes<'_> {
         command
             .env(crate::skipped::WAITS_FILE, self.waits)
             .env(crate::strict::SKIPPED_FILE, self.skipped)
+            .env(crate::cache::passing::FILE, self.passing)
     }
 }
 
@@ -90,6 +94,7 @@ fn drain(receiver: &mpsc::Receiver<Vec<u8>>, bytes: &mut Vec<u8>, quiet: Duratio
 }
 
 fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Result<Captured> {
+    let program = command.get_program().to_owned();
     let own = ends_what_it_started
         .then(|| crate::child::in_own_session(&command))
         .flatten();
@@ -101,10 +106,8 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
         .stdin(std::process::Stdio::null())
         .stdout(writer.try_clone()?)
         .stderr(writer);
-    let mut child = Session::start(&mut command, is_own).context("cannot start the task")?;
-    drop(command);
     let (sender, receiver) = mpsc::channel::<Vec<u8>>();
-    drop(std::thread::spawn(move || {
+    let listen = move || {
         let mut buffer = vec![0; 64 * 1024];
         while let Ok(read @ 1..) = reader.read(&mut buffer) {
             let part = buffer.get(..read).unwrap_or_default().to_vec();
@@ -112,7 +115,12 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
                 break;
             }
         }
-    }));
+    };
+    let started = std::thread::Builder::new().spawn(listen);
+    drop(started.context("cannot start a thread that reads what the task prints")?);
+    let mut child = Session::start(&mut command, is_own)
+        .with_context(|| format!("cannot start the task with {}", program.display()))?;
+    drop(command);
     let mut bytes = Vec::new();
     let mut looked = Instant::now();
     let status = loop {
@@ -182,6 +190,7 @@ fn sees_token(node: &Node) -> bool {
 }
 
 fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
+    crate::child::let_it_reserve_space(command);
     if !sees_token(node) {
         _ = command.env_remove(TOKEN);
     }
@@ -259,10 +268,13 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let started = Instant::now();
     let waits_file = tempfile::NamedTempFile::new()?;
     let skipped_file = tempfile::NamedTempFile::new()?;
-    let _leftovers = [&waits_file, &skipped_file].map(|file| Leftover::of_a_child(file.path()));
+    let passing_file = tempfile::NamedTempFile::new()?;
+    let _leftovers =
+        [&waits_file, &skipped_file, &passing_file].map(|file| Leftover::of_a_child(file.path()));
     let notes = Notes {
         waits: waits_file.path(),
         skipped: skipped_file.path(),
+        passing: passing_file.path(),
     };
     let mut background = Background::Quiet;
     let step = match (&node.spec.run, node.spec.step) {
@@ -296,8 +308,10 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     if skipped {
         crate::strict::tell_the_pipeline(1);
     }
+    let failed = &step.failed;
+    let is_checked = failed.iter().all(|item| item.problem.is_only_a_warning());
     Ok(Finished {
-        success: step.code == Some(0) && !errors && step.failed.is_empty(),
+        success: step.code == Some(0) && !errors && is_checked,
         code: step.code,
         log: step.log,
         diagnostics: step.diagnostics,
@@ -306,6 +320,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         skipped,
         duration: started.elapsed(),
         background,
+        passing: crate::cache::passing::told(passing_file.path()),
     })
 }
 
@@ -374,7 +389,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
             Ok(StepResult {
                 diagnostics,
-                failed: unformatted(&captured),
+                failed: unformatted(captured.code, &captured.output),
                 ..StepResult::plain(captured.code, captured.output)
             })
         }
@@ -493,10 +508,11 @@ impl Rebase {
         if let Some(relative) = crate::engine::plain_below(root, resolved) {
             return relative.replace('\\', "/");
         }
-        resolved.strip_prefix(root).map_or_else(
-            |_| path.replace('\\', "/"),
-            |relative| relative.to_string_lossy().replace('\\', "/"),
-        )
+        let relative = resolved.strip_prefix(&root).ok().map(Path::to_string_lossy);
+        relative
+            .or_else(|| crate::engine::below_shown(root, resolved))
+            .unwrap_or(Cow::Borrowed(path))
+            .replace('\\', "/")
     }
 }
 
@@ -525,20 +541,26 @@ fn report(value: &Value, rebase: &mut Rebase, dir: &Path) -> Option<Vec<Diagnost
     )
 }
 
-fn unformatted(captured: &Captured) -> Vec<ToolFailure> {
-    if captured.code != Some(2) {
+fn unformatted(code: Option<i32>, output: &str) -> Vec<ToolFailure> {
+    let named = |marker: &str| -> Vec<ToolFailure> {
+        output
+            .lines()
+            .filter_map(|line| line.strip_prefix(marker))
+            .map(|failure| ToolFailure {
+                tool: "rasp fmt".to_owned(),
+                problem: Problem::Unformatted,
+                message: failure.to_owned(),
+            })
+            .collect()
+    };
+    if code != Some(2) {
         return Vec::new();
     }
-    captured
-        .output
-        .lines()
-        .filter_map(|line| line.strip_prefix("failed "))
-        .map(|failure| ToolFailure {
-            tool: "rasp fmt".to_owned(),
-            problem: Problem::Unformatted,
-            message: failure.to_owned(),
-        })
-        .collect()
+    let failed = named("failed ");
+    if failed.is_empty() {
+        return named("error: ");
+    }
+    failed
 }
 
 fn parse_fmt(output: &str, root: &Path, dir: &Path) -> Vec<Diagnostic> {
@@ -782,7 +804,21 @@ fn oxlint_rule(code: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rebase, parse_lint};
+    use super::{Rebase, parse_lint, unformatted};
+
+    #[test]
+    fn a_file_that_was_not_formatted_is_named_in_every_output_mode() {
+        let named = |code, output| -> Vec<String> {
+            unformatted(code, output)
+                .into_iter()
+                .map(|failure| failure.message)
+                .collect()
+        };
+        assert_eq!(named(Some(2), "failed A.kt  crashed\n"), ["A.kt  crashed"]);
+        assert_eq!(named(Some(2), "error: A.kt: crashed\n"), ["A.kt: crashed"]);
+        assert_eq!(named(Some(1), " failed to load\n"), Vec::<String>::new());
+        assert_eq!(named(Some(1), "error: in a diff\n"), Vec::<String>::new());
+    }
 
     #[test]
     fn parse_lint_reads_ruff_oxlint_and_rasp_documents() {

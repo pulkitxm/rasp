@@ -7,7 +7,6 @@ use std::{
 use rustc_hash::FxHashMap;
 
 use oxc_diagnostics::{DiagnosticSender, DiagnosticService};
-use oxc_span::SourceType;
 
 use crate::fixer::note_fixed;
 use crate::service::may_fix;
@@ -97,7 +96,8 @@ impl DirectivesStore {
                 continue;
             }
 
-            let source_text = rasp_write::read_to_string(path.as_path()).unwrap_or_default();
+            let source_text = rasp_write::named(path, rasp_write::read_to_string(path.as_path()))
+                .unwrap_or_default();
             if fix_kind.is_some() && directives.matches_source(&source_text) {
                 messages = create_unused_directives_messages(
                     directives,
@@ -105,7 +105,7 @@ impl DirectivesStore {
                     Some((fix_kind, &source_text)),
                 );
                 let _ = may_fix(path, &source_text, &mut messages);
-                let source_type = SourceType::from_path(path)
+                let source_type = crate::loader::source_type(path)
                     .ok()
                     .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });
                 let unfixed = messages.clone();

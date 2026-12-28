@@ -168,12 +168,13 @@ impl Watch {
         ));
         let (until, ended) = channel::<()>();
         let shown = Arc::clone(&doing);
-        drop(std::thread::spawn(move || {
+        let tell = move || {
             while ended.recv_timeout(TELL_EVERY) == Err(RecvTimeoutError::Timeout) {
                 let text = shown.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 progress(&text);
             }
-        }));
+        };
+        drop(std::thread::Builder::new().spawn(tell));
         Self {
             started: Instant::now(),
             doing,

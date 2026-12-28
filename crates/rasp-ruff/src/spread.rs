@@ -10,7 +10,7 @@ use ruff_workspace::resolver::ResolvedFile;
 
 use crate::logging::{self, Line};
 
-type Listed = Result<ResolvedFile, ignore::Error>;
+type Listed = Result<ResolvedFile, rasp_grep::ignore::Error>;
 
 struct InOrder<L> {
     next: usize,

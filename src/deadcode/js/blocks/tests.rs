@@ -211,7 +211,7 @@ fn marks_that_never_close_take_little_work() {
             });
         }
         line("a page", mark, 10_000, &|text| {
-            drop(super::super::html::page(text));
+            drop(super::super::html::page(Path::new("a.html"), text));
         });
     }
     let prose = "import it (see below) in the entry file.\n\n";
@@ -272,6 +272,17 @@ fn a_script_that_does_not_parse_is_told() {
     ] {
         assert!(read(name, source).broken.is_some(), "{source}");
     }
+}
+
+#[test]
+fn an_import_in_an_html_comment_of_mdx_is_no_code() {
+    let source = "import t from \"./side\";\n\n<!-- Assume:\nimport 'package:a/a.dart' as b;\n\nimport c from \"./lost\";\n-->\n\nimport d from \"./last\";\n";
+    for text in [source.to_owned(), source.replace('\n', "\r\n")] {
+        assert_eq!(read("a.mdx", &text).broken, None);
+        assert_eq!(imports("a.mdx", &text), ["./last", "./side"]);
+    }
+    let open = "<!-- a\n\nimport t from \"./side\";\n";
+    assert_eq!(imports("a.mdx", open), ["./side"]);
 }
 
 #[test]

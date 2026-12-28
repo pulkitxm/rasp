@@ -12,17 +12,20 @@ use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use clap::{Args, ValueEnum};
 
 #[cfg(feature = "js")]
-pub(crate) use self::js::is_too_deep;
+pub(crate) use self::js::{chain_too_long, is_too_deep, with_room};
 use self::report::{Report, Reporter};
 pub(crate) use self::units::{Unit, units};
 use crate::style::plural;
 use crate::write::Fix;
+
+const ENGINE: &str = "deadcode";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Lang {
@@ -152,6 +155,24 @@ pub(crate) struct DeadcodeArgs {
     no_deps: bool,
     #[arg(long, help = "Print timing and counts to stderr")]
     stats: bool,
+}
+
+static TOO_DEEP: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn too_deep(path: &Path, reason: &str) {
+    let file = crate::skipped::shown(path);
+    _ = TOO_DEEP
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(format!("{file} is {reason}"));
+}
+
+fn refuse_too_deep() -> Result<()> {
+    let files = std::mem::take(&mut *TOO_DEEP.lock().unwrap_or_else(PoisonError::into_inner));
+    if let Some(file) = files.first() {
+        anyhow::bail!("{file}, too deep to analyze");
+    }
+    Ok(())
 }
 
 struct Target {
@@ -575,6 +596,8 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let started = Instant::now();
     #[cfg(feature = "js")]
     check_names(args)?;
+    rasp_write::expect(rasp_write::Work::Lint);
+    rasp_write::start_workers(None)?;
     let cwd = dunce::canonicalize(std::env::current_dir()?)?;
     let paths: Vec<PathBuf> = args
         .paths
@@ -584,6 +607,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 .with_context(|| format!("no such path {}", p.display()))
         })
         .collect::<Result<_>>()?;
+    crate::cli::refuse_special(&paths)?;
     let base = paths
         .iter()
         .find(|p| p.is_dir())
@@ -647,9 +671,10 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 #[cfg(feature = "js")]
                 {
                     let (root, analysis) = analyze_js(args, &target)?;
+                    refuse_too_deep()?;
                     has_workspace |= analysis.has_workspace;
                     names.extend(analysis.names);
-                    for note in &analysis.notes {
+                    for note in &analysis.unread {
                         let note = crate::style::visible(note);
                         writeln!(err, "warning: {note}")?;
                     }
@@ -686,6 +711,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 #[cfg(feature = "python")]
                 {
                     let findings = analyze_python(args, &target, &paths, &cwd);
+                    refuse_too_deep()?;
                     if args.stats {
                         writeln!(
                             err,
@@ -733,7 +759,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     #[cfg(feature = "js")]
     if let Some(mut removals) = removals {
         removals.checked.extend(unsure);
-        let held = js::named::hold(&mut removals, &cwd)?;
+        let held = js::named_files::hold(&mut removals, &cwd)?;
         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
         let applied = removals.apply(&types, args.allow_remove_files)?;
         writeln!(

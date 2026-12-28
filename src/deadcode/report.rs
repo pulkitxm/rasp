@@ -275,6 +275,7 @@ fn symbols(out: &mut dyn Write, issues: &[Issue], style: Style) -> Result<()> {
                     .map(|r| r.get(c).map_or(0, String::len))
                     .max()
                     .unwrap_or(0)
+                    .min(usize::from(u16::MAX))
             })
             .collect();
         for row in rows {

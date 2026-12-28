@@ -1,0 +1,385 @@
+15 3 15 54 NonStaticInitializer 3 Non-static initializers are confusing
+15 17 15 24 UnusedLocalVariable 3 Avoid unused local variables such as 'inBlock'.
+16 24 16 31 UnusedLocalVariable 3 Avoid unused local variables such as 'inBlock'.
+19 48 19 49 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+19 48 19 49 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+23 17 23 18 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+23 17 23 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+24 21 24 22 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+24 21 24 22 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+25 17 25 18 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+25 17 25 18 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+26 17 26 18 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+26 17 26 18 CloseResource 3 Ensure that resources like this BufferedInputStream object are closed after use
+27 17 27 18 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+27 17 27 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+28 17 28 18 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+28 17 28 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+29 9 29 10 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+29 9 29 10 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+30 9 30 10 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+30 9 30 10 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+31 9 31 10 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.
+31 9 31 10 CloseResource 3 Ensure that resources like this BufferedInputStream object are closed after use
+32 17 32 18 UnusedLocalVariable 3 Avoid unused local variables such as 'j'.
+34 17 34 18 UnusedLocalVariable 3 Avoid unused local variables such as 'l'.
+36 17 36 18 UnusedLocalVariable 3 Avoid unused local variables such as 'n'.
+37 17 37 19 UnusedLocalVariable 3 Avoid unused local variables such as 'n2'.
+38 21 38 22 UnusedLocalVariable 3 Avoid unused local variables such as 'p'.
+39 18 39 19 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+39 18 39 19 CloseResource 3 Ensure that resources like this StringReader object are closed after use
+41 15 41 16 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+42 20 42 21 UnusedLocalVariable 3 Avoid unused local variables such as 't'.
+43 40 43 41 UnusedLocalVariable 3 Avoid unused local variables such as 'u'.
+44 25 44 26 CloseResource 3 Ensure that resources like this Connection object are closed after use
+45 16 45 17 UnusedLocalVariable 3 Avoid unused local variables such as 'w'.
+45 16 45 17 CloseResource 3 Ensure that resources like this Connection object are closed after use
+46 16 46 18 UnusedLocalVariable 3 Avoid unused local variables such as 'w2'.
+46 16 46 18 CloseResource 3 Ensure that resources like this Connection object are closed after use
+47 19 47 20 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+47 19 47 20 CloseResource 3 Ensure that resources like this AutoCloseable object are closed after use
+48 20 48 21 UnusedLocalVariable 3 Avoid unused local variables such as 'y'.
+49 23 49 24 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+49 23 49 24 CloseResource 3 Ensure that resources like this Statement object are closed after use
+50 23 50 25 UnusedLocalVariable 3 Avoid unused local variables such as 'aa'.
+50 23 50 25 CloseResource 3 Ensure that resources like this PreparedStatement object are closed after use
+51 15 51 17 UnusedLocalVariable 3 Avoid unused local variables such as 'ab'.
+51 15 51 17 CloseResource 3 Ensure that resources like this ResultSet object are closed after use
+52 7 52 9 UnusedLocalVariable 3 Avoid unused local variables such as 'ac'.
+53 7 53 9 UnusedLocalVariable 3 Avoid unused local variables such as 'ad'.
+54 19 54 21 UnusedLocalVariable 3 Avoid unused local variables such as 'ae'.
+55 17 55 21 UnusedLocalVariable 3 Avoid unused local variables such as 'af'.
+56 12 56 14 UnusedLocalVariable 3 Avoid unused local variables such as 'ag'.
+56 12 56 14 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+57 12 57 14 UnusedLocalVariable 3 Avoid unused local variables such as 'ah'.
+58 15 58 17 UnusedLocalVariable 3 Avoid unused local variables such as 'ai'.
+58 15 58 17 CloseResource 3 Ensure that resources like this Closeable object are closed after use
+59 19 59 21 UnusedLocalVariable 3 Avoid unused local variables such as 'aj'.
+60 17 60 19 UnusedLocalVariable 3 Avoid unused local variables such as 'ak'.
+61 36 61 38 UnusedLocalVariable 3 Avoid unused local variables such as 'al'.
+62 13 62 15 UnusedLocalVariable 3 Avoid unused local variables such as 'am'.
+62 13 62 15 CloseResource 3 Ensure that resources like this Scanner object are closed after use
+63 13 63 15 UnusedLocalVariable 3 Avoid unused local variables such as 'an'.
+63 13 63 15 CloseResource 3 Ensure that resources like this Scanner object are closed after use
+64 16 64 18 UnusedLocalVariable 3 Avoid unused local variables such as 'ao'.
+65 16 65 18 UnusedLocalVariable 3 Avoid unused local variables such as 'ap'.
+65 16 65 18 CloseResource 3 Ensure that resources like this FileSystem object are closed after use
+66 20 66 22 UnusedLocalVariable 3 Avoid unused local variables such as 'aq'.
+67 20 67 22 UnusedLocalVariable 3 Avoid unused local variables such as 'ar'.
+68 20 68 22 UnusedLocalVariable 3 Avoid unused local variables such as 'as'.
+68 20 68 22 CloseResource 3 Ensure that resources like this BufferedReader object are closed after use
+69 17 69 19 UnusedLocalVariable 3 Avoid unused local variables such as 'at'.
+69 17 69 19 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+70 17 70 19 UnusedLocalVariable 3 Avoid unused local variables such as 'au'.
+70 17 70 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+71 17 71 19 UnusedLocalVariable 3 Avoid unused local variables such as 'av'.
+71 17 71 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+71 17 71 19 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+71 33 71 35 UnusedLocalVariable 3 Avoid unused local variables such as 'aw'.
+71 33 71 35 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+71 46 71 48 UnusedLocalVariable 3 Avoid unused local variables such as 'ax'.
+71 46 71 48 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+72 17 72 19 UnusedLocalVariable 3 Avoid unused local variables such as 'ay'.
+72 17 72 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+73 17 73 19 UnusedLocalVariable 3 Avoid unused local variables such as 'az'.
+73 17 73 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+74 5 74 24 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.io': 'InputStream' is already in scope because it is imported in this file
+74 25 74 27 UnusedLocalVariable 3 Avoid unused local variables such as 'ba'.
+74 25 74 27 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+75 5 75 22 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'Scanner' is already in scope because it is imported in this file
+75 23 75 25 UnusedLocalVariable 3 Avoid unused local variables such as 'bb'.
+75 23 75 25 CloseResource 3 Ensure that resources like this Scanner object are closed after use
+76 23 76 25 UnusedLocalVariable 3 Avoid unused local variables such as 'bc'.
+77 35 77 37 UnusedLocalVariable 3 Avoid unused local variables such as 'bd'.
+77 35 77 37 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+78 33 78 35 UnusedLocalVariable 3 Avoid unused local variables such as 'be'.
+79 26 79 28 UnusedLocalVariable 3 Avoid unused local variables such as 'bf'.
+79 26 79 28 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+80 24 80 26 UnusedLocalVariable 3 Avoid unused local variables such as 'bg'.
+81 24 81 26 UnusedLocalVariable 3 Avoid unused local variables such as 'bh'.
+82 12 82 14 UnusedLocalVariable 3 Avoid unused local variables such as 'bi'.
+82 12 82 14 CloseResource 3 Ensure that resources like this Reader object are closed after use
+83 9 83 11 UnusedLocalVariable 3 Avoid unused local variables such as 'bj'.
+84 9 84 11 UnusedLocalVariable 3 Avoid unused local variables such as 'bk'.
+85 27 85 29 UnusedLocalVariable 3 Avoid unused local variables such as 'bl'.
+86 23 86 25 UnusedLocalVariable 3 Avoid unused local variables such as 'bm'.
+86 23 86 25 CloseResource 3 Ensure that resources like this ResultSet object are closed after use
+87 42 87 44 UnusedLocalVariable 3 Avoid unused local variables such as 'bn'.
+87 42 87 44 CloseResource 3 Ensure that resources like this ExecutorService object are closed after use
+88 27 88 29 UnusedLocalVariable 3 Avoid unused local variables such as 'bo'.
+88 27 88 29 CloseResource 3 Ensure that resources like this BaseStream<String, ?> object are closed after use
+89 47 89 49 UnusedLocalVariable 3 Avoid unused local variables such as 'bp'.
+90 17 90 19 UnusedLocalVariable 3 Avoid unused local variables such as 'bq'.
+90 17 90 19 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+90 22 90 48 UselessParentheses 4 Useless parentheses around `new FileInputStream("a")`.
+91 17 91 19 UnusedLocalVariable 3 Avoid unused local variables such as 'br'.
+91 17 91 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+91 22 91 30 UselessParentheses 4 Useless parentheses around `open()`.
+92 12 92 14 UnusedLocalVariable 3 Avoid unused local variables such as 'bs'.
+93 17 93 19 UnusedLocalVariable 3 Avoid unused local variables such as 'bt'.
+93 17 93 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+94 17 94 19 UnusedLocalVariable 3 Avoid unused local variables such as 'bu'.
+95 17 95 19 UnusedLocalVariable 3 Avoid unused local variables such as 'bv'.
+95 17 95 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+96 17 96 19 UnusedLocalVariable 3 Avoid unused local variables such as 'bw'.
+96 21 96 25 UselessParentheses 4 Useless parentheses around `bw`.
+102 59 102 60 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+102 59 102 60 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+103 60 103 61 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+103 60 103 61 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+104 14 104 15 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+104 38 104 39 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+105 5 105 60 EmptyControlStatement 3 Empty for statement
+105 22 105 23 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+106 5 106 59 EmptyControlStatement 3 Empty foreach statement
+106 22 106 23 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+106 22 106 23 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+107 5 107 51 EmptyControlStatement 3 Empty foreach statement
+107 14 107 15 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+107 14 107 15 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+108 5 108 60 EmptyControlStatement 3 Empty try body
+108 47 108 48 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+108 47 108 48 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+109 46 109 47 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+109 92 109 93 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+109 92 109 93 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+110 40 110 41 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+110 40 110 41 CloseResource 3 it is recommended to wrap resource 'c' in try-with-resource declaration directly
+110 84 110 85 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+110 84 110 85 CloseResource 3 it is recommended to wrap resource 'd' in try-with-resource declaration directly
+112 27 112 28 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+112 27 112 28 CloseResource 3 Ensure that resources like this BufferedInputStream object are closed after use
+112 71 112 72 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+112 71 112 72 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+114 5 114 57 EmptyControlStatement 3 Empty try-with-resources statement. Rename the resource to `ignored`, `unused` or `_` (Java 22+).
+114 22 114 23 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+116 17 116 18 UnusedLocalVariable 3 Avoid unused local variables such as 'u'.
+116 17 116 18 CloseResource 3 Ensure that resources like this BufferedInputStream object are closed after use
+117 5 117 16 EmptyControlStatement 3 Empty try-with-resources statement. Should be written v.close()
+118 38 118 39 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+118 38 118 39 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+119 42 119 43 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+119 42 119 43 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+120 5 120 42 UnconditionalIfStatement 3 Do not use if statements that are always true or always false
+120 29 120 30 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+120 29 120 30 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+121 39 121 40 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+121 39 121 40 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+125 5 125 40 EmptyControlStatement 3 Empty if statement
+125 34 125 35 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+125 34 125 35 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+126 5 126 44 EmptyControlStatement 3 Empty if statement
+126 38 126 39 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+127 5 127 46 EmptyControlStatement 3 Empty if statement
+127 9 127 12 UselessParentheses 4 Useless parentheses around `p`.
+127 40 127 41 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+128 5 128 46 EmptyControlStatement 3 Empty if statement
+128 40 128 41 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+128 40 128 41 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+129 5 129 50 EmptyControlStatement 3 Empty if statement
+129 44 129 45 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+130 5 130 56 EmptyControlStatement 3 Empty if statement
+130 50 130 51 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+131 5 131 53 EmptyControlStatement 3 Empty if statement
+131 47 131 48 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+131 47 131 48 CloseResource 3 Ensure that resources like this AutoCloseable object are closed after use
+132 5 132 47 EmptyControlStatement 3 Empty if statement
+132 40 132 41 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+133 35 133 36 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+133 35 133 36 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+133 56 133 57 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+133 56 133 57 CloseResource 3 Ensure that resources like this Reader object are closed after use
+134 39 134 40 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+134 65 134 66 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+135 39 135 40 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+135 66 135 67 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+136 9 136 10 UnusedLocalVariable 3 Avoid unused local variables such as 'k'.
+136 47 136 48 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+137 5 137 45 EmptyControlStatement 3 Empty if statement
+137 38 137 39 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+137 38 137 39 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+138 5 138 37 EmptyControlStatement 3 Empty if statement
+138 30 138 31 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+138 30 138 31 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+140 5 140 40 EmptyControlStatement 3 Empty if statement
+140 34 140 35 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+140 34 140 35 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+142 50 142 51 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+143 68 143 69 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+143 68 143 69 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+146 17 146 18 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+147 17 147 18 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+148 17 148 18 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+149 17 149 18 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+149 35 149 38 UselessParentheses 4 Useless parentheses around `o`.
+150 17 150 18 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+150 17 150 18 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+151 17 151 18 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+151 17 151 18 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+152 17 152 18 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+153 17 153 18 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+153 17 153 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+154 17 154 18 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.
+155 17 155 18 UnusedLocalVariable 3 Avoid unused local variables such as 'j'.
+156 12 156 13 UnusedLocalVariable 3 Avoid unused local variables such as 'k'.
+157 17 157 18 UnusedLocalVariable 3 Avoid unused local variables such as 'l'.
+157 17 157 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+158 17 158 18 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+159 17 159 18 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+160 17 160 18 UnusedLocalVariable 3 Avoid unused local variables such as 't'.
+160 17 160 18 CloseResource 3 Ensure that resources like this Wrap object are closed after use
+161 17 161 18 UnusedLocalVariable 3 Avoid unused local variables such as 'u'.
+162 17 162 18 UnusedLocalVariable 3 Avoid unused local variables such as 'v'.
+162 17 162 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+162 46 162 47 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+163 17 163 18 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+163 17 163 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+164 17 164 18 UnusedLocalVariable 3 Avoid unused local variables such as 'y'.
+164 17 164 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+164 21 164 26 AssignmentInOperand 3 Avoid assignment to a in operand
+165 17 165 18 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+165 17 165 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+168 43 168 47 UncommentedEmptyConstructor 3 Document empty constructor
+168 76 168 80 MissingOverride 3 The method 'read()' is missing an @Override annotation.
+172 17 172 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+173 33 173 34 UnusedLocalVariable 3 Avoid unused local variables such as 'n'.
+176 72 176 82 ControlStatementBraces 3 This statement should have braces
+178 17 178 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+178 67 178 77 ControlStatementBraces 3 This statement should have braces
+179 81 179 91 ControlStatementBraces 3 This statement should have braces
+180 17 180 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+180 80 180 90 ControlStatementBraces 3 This statement should have braces
+181 82 181 92 ControlStatementBraces 3 This statement should have braces
+184 17 184 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+187 17 187 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+188 17 188 18 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+188 17 188 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+189 17 189 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+190 17 190 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+192 76 192 87 EmptyControlStatement 3 Empty finally clause
+193 17 193 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+193 66 193 67 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+194 68 194 69 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+195 59 195 63 UselessParentheses 4 Useless parentheses around `ab`.
+197 17 197 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+197 59 197 68 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Resources': 'close' is already in scope
+200 17 200 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+203 17 203 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+203 59 203 95 EmptyControlStatement 3 Empty if statement
+203 84 203 95 ControlStatementBraces 3 This statement should have braces
+204 63 204 75 UselessParentheses 4 Useless parentheses around `ak != null`.
+204 77 204 88 ControlStatementBraces 3 This statement should have braces
+205 17 205 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+205 64 205 76 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+205 78 205 89 ControlStatementBraces 3 This statement should have braces
+206 59 206 83 ControlStatementBraces 3 This statement should have braces
+207 17 207 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+209 17 209 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+209 30 209 31 UnnecessarySemicolon 3 Unnecessary semicolon
+211 17 211 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+212 66 212 67 UnusedLocalVariable 3 Avoid unused local variables such as 'j'.
+213 17 213 20 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+214 57 214 58 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+215 17 215 20 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+215 61 215 62 UnusedLocalVariable 3 Avoid unused local variables such as 'j'.
+216 39 216 41 UnusedLocalVariable 3 Avoid unused local variables such as 'av'.
+217 17 217 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+217 50 217 51 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'j'.
+221 30 221 53 EmptyControlStatement 3 Empty for statement
+221 39 221 40 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+222 17 222 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+222 40 222 52 EmptyControlStatement 3 Empty try-with-resources statement. Should be written bb.close()
+223 30 223 42 EmptyControlStatement 3 Empty try-with-resources statement. Should be written bc.close()
+224 30 224 58 EmptyControlStatement 3 Empty try-with-resources statement. Rename the resource to `ignored`, `unused` or `_` (Java 22+).
+224 47 224 48 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+225 30 225 69 EmptyControlStatement 3 Empty try-with-resources statement. Rename the resource to `ignored`, `unused` or `_` (Java 22+).
+225 47 225 48 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+225 56 225 63 AssignmentInOperand 3 Avoid assignment to bd in operand
+226 17 226 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+226 30 226 70 EmptyControlStatement 3 Empty try-with-resources statement. Rename the resource to `ignored`, `unused` or `_` (Java 22+).
+226 47 226 48 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+227 81 227 104 EmptyCatchBlock 3 Avoid empty catch blocks
+229 36 229 50 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `InputStream::close`
+234 17 234 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+235 83 235 94 ControlStatementBraces 3 This statement should have braces
+236 17 236 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+237 66 237 70 UselessParentheses 4 Useless parentheses around `bn`.
+238 17 238 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+244 34 244 37 UncommentedEmptyMethodBody 3 Document empty method body
+246 51 246 63 ControlStatementBraces 3 This statement should have braces
+246 51 246 54 UselessParentheses 4 Useless parentheses around `i`.
+248 36 248 39 UncommentedEmptyMethodBody 3 Document empty method body
+249 43 249 46 UncommentedEmptyMethodBody 3 Document empty method body
+254 39 254 48 ControlStatementBraces 3 This statement should have braces
+255 39 255 50 ControlStatementBraces 3 This statement should have braces
+255 46 255 49 UselessParentheses 4 Useless parentheses around `b`.
+256 39 256 73 ControlStatementBraces 3 This statement should have braces
+257 17 257 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+257 39 257 65 ControlStatementBraces 3 This statement should have braces
+258 39 258 62 ControlStatementBraces 3 This statement should have braces
+259 39 259 62 ControlStatementBraces 3 This statement should have braces
+260 46 260 47 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+261 17 261 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+261 46 261 47 UnusedLocalVariable 3 Avoid unused local variables such as 'j'.
+262 17 262 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+262 39 262 60 ControlStatementBraces 3 This statement should have braces
+263 17 263 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+263 46 263 47 UnusedLocalVariable 3 Avoid unused local variables such as 'm'.
+264 39 264 116 ControlStatementBraces 3 This statement should have braces
+264 77 264 81 MissingOverride 3 The method 'read()' is missing an @Override annotation.
+265 17 265 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+266 41 266 50 ControlStatementBraces 3 This statement should have braces
+267 17 267 18 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+267 39 267 55 ControlStatementBraces 3 This statement should have braces
+267 46 267 54 AssignmentInOperand 3 Avoid assignment to q in operand
+269 39 269 62 ControlStatementBraces 3 This statement should have braces
+270 39 270 97 ControlStatementBraces 3 This statement should have braces
+271 17 271 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+271 39 271 98 ControlStatementBraces 3 This statement should have braces
+272 17 272 18 UnusedLocalVariable 3 Avoid unused local variables such as 'v'.
+272 17 272 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+272 39 272 121 ControlStatementBraces 3 This statement should have braces
+272 84 272 85 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+273 15 273 130 ControlStatementBraces 3 This statement should have braces
+273 77 273 78 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+278 35 278 46 CloseResource 3 'a' is reassigned, but the original instance is not closed
+279 45 279 56 CloseResource 3 'b' is reassigned, but the original instance is not closed
+281 46 281 57 CloseResource 3 'd' is reassigned, but the original instance is not closed
+286 52 286 63 CloseResource 3 'i' is reassigned, but the original instance is not closed
+289 50 289 61 CloseResource 3 'l' is reassigned, but the original instance is not closed
+289 50 289 61 ControlStatementBraces 3 This statement should have braces
+290 40 290 51 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+291 65 291 76 CloseResource 3 'n' is reassigned, but the original instance is not closed
+292 45 292 74 EmptyControlStatement 3 Empty if statement
+292 49 292 61 AssignmentInOperand 3 Avoid assignment to o in operand
+293 44 293 45 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+295 17 295 18 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+295 24 295 35 CloseResource 3 's' is reassigned, but the original instance is not closed
+296 17 296 18 UnusedLocalVariable 3 Avoid unused local variables such as 't'.
+296 24 296 30 CloseResource 3 't' is reassigned, but the original instance is not closed
+298 42 298 59 CompareObjectsWithEquals 3 Use equals() to compare object references.
+298 47 298 59 AssignmentInOperand 3 Avoid assignment to v in operand
+299 35 299 50 CloseResource 3 'w' is reassigned, but the original instance is not closed
+299 35 299 38 UselessParentheses 4 Useless parentheses around `w`.
+299 41 299 49 UselessParentheses 4 Useless parentheses around `open()`.
+300 35 300 69 EmptyControlStatement 3 Empty for statement
+302 17 302 18 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+302 58 302 70 CloseResource 3 'aa' is reassigned, but the original instance is not closed
+303 36 303 49 CloseResource 3 'ab' is reassigned, but the original instance is not closed
+304 46 304 58 CloseResource 3 'ac' is reassigned, but the original instance is not closed
+304 46 304 58 ControlStatementBraces 3 This statement should have braces
+304 64 304 74 ControlStatementBraces 3 This statement should have braces
+306 36 306 56 CloseResource 3 'ae' is reassigned, but the original instance is not closed
+307 17 307 19 UnusedLocalVariable 3 Avoid unused local variables such as 'af'.
+307 17 307 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+308 26 308 28 UnusedLocalVariable 3 Avoid unused local variables such as 'ag'.
+309 17 309 19 UnusedLocalVariable 3 Avoid unused local variables such as 'ah'.
+310 49 310 51 UnusedLocalVariable 3 Avoid unused local variables such as 'aj'.
+310 49 310 51 CloseResource 3 it is recommended to wrap resource 'aj' in try-with-resource declaration directly
+312 28 312 40 CloseResource 3 'al' is reassigned, but the original instance is not closed
+315 57 315 58 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+315 57 315 58 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+315 117 315 118 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+315 117 315 118 CloseResource 3 Ensure that resources like this AutoCloseable object are closed after use
+316 54 316 55 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+316 54 316 55 CloseResource 3 Ensure that resources like this AutoCloseable object are closed after use

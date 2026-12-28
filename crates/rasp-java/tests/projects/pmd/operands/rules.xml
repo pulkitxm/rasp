@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Own rules</description>
+  <rule ref="category/java/errorprone.xml/AssignmentInOperand">
+    <priority>1</priority>
+    <properties>
+      <property name="allowIf" value="true"/>
+      <property name="allowIncrementDecrement"><value>true</value></property>
+    </properties>
+  </rule>
+  <rule ref="category/java/errorprone.xml/AvoidCatchingGenericException">
+    <properties>
+      <property name="typesThatShouldNotBeCaught" value="java.lang.Exception, java.io.IOException"/>
+    </properties>
+  </rule>
+  <rule ref="category/java/design.xml/AvoidCatchingGenericException"/>
+  <rule ref="category/java/multithreading.xml">
+    <exclude name="AvoidUsingVolatile"/>
+    <exclude name="AvoidSynchronizedAtMethodLevel"/>
+    <exclude name="AvoidSynchronizedStatement"/>
+    <exclude name="DoNotUseThreads"/>
+    <exclude name="OverridingThreadRun"/>
+    <exclude name="UseConcurrentHashMap"/>
+  </rule>
+  <exclude-pattern>.*Skipped.*</exclude-pattern>
+  <include-pattern>.*SkippedNot.*</include-pattern>
+</ruleset>
