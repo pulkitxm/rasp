@@ -142,6 +142,36 @@ fn syntax_errors_have_a_position() {
 }
 
 #[test]
+fn only_the_last_parameter_takes_dots() {
+    let only_last = "can only use ... with final parameter";
+    for (code, column, message) in [
+        ("func f(a, b ...int) {}", 13, only_last),
+        ("func f(a, b, c ...int) {}", 16, only_last),
+        ("func f(a ...int, b int) {}", 10, only_last),
+        ("func f(a, b ...int, c, d ...int) {}", 13, only_last),
+        ("func f(...int, string) {}", 8, only_last),
+        ("type F func(a, b ...int)", 18, only_last),
+        ("type I interface{ M(a, b ...int) }", 26, only_last),
+        ("var g = func(a, b ...int) {}", 19, only_last),
+        ("func f() (a, b ...int) {}", 16, "invalid use of ..."),
+    ] {
+        let source = format!("package p\n\n{code}\n");
+        assert_eq!(rejection(&source), syntax(3, column, message), "{code}");
+    }
+    for code in [
+        "func f(a int, b ...int) {}",
+        "func f(a, b int, c ...int) {}",
+        "func f(a, ...int) {}",
+        "func f(a, b.c, ...int) {}",
+        "func f(...int) {}",
+        "type F func(a, ...b)",
+    ] {
+        let source = format!("package p\n\n{code}\n");
+        assert_eq!(gofmt(&source), source);
+    }
+}
+
+#[test]
 fn deep_nesting_is_formatted_or_refused() {
     let nested = |depth: usize| {
         format!(
