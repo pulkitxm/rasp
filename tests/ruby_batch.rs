@@ -314,8 +314,9 @@ fn a_file_that_waits_is_stopped_and_named() {
         let text = rasp(&root, &rubocop, &["fmt"]);
         (text, ["a.rb", "m.rb", "z.rb"].map(|name| read(&root, name)))
     };
-    let (limit, (text, files)) =
-        time_limit::enough(6, run, |(_, files), _| files[0] != NEAT || files[2] != NEAT);
+    let (limit, (text, files)) = time_limit::enough(6, run, |(text, files), _| {
+        files[0] != NEAT || files[2] != NEAT || text.contains("of processor time")
+    });
     let failed = format!("failed m.rb  rubocop timed out after {limit}s");
     assert!(text.contains(&failed), "{text}");
     assert_eq!(files, [NEAT, UGLY, NEAT], "{text}");

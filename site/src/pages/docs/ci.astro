@@ -1117,14 +1117,29 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
       <code>strict</code> to <code>false</code> to turn that off.
     </li>
     <li>
-      <code>lint</code> and <code>fmt</code> exit 2 when a program that the
-      project needs is not installed, such as Java, the Dart SDK, Go or cargo,
-      and name it. To do without a linter, turn it off under{" "}
-      <code>[rules]</code>, such as <code>ktlint = "off"</code>. To do without a
-      formatter, name it under <code>[fmt]</code>, such as{" "}
-      <code>off = ["ktlint"]</code>. <code>doctor</code> runs only its own
-      rules, oxlint, ruff and SwiftLint, and exits 2 when one of those cannot
-      run.
+      <code>lint</code> checks Java, Kotlin, Ruby, Swift, Terraform and Protocol
+      Buffers inside rasp, so a job that skipped Java, Kotlin or Ruby files for
+      want of Java or RuboCop reports what it finds in them now. It exits 2 when
+      a program that the project needs is not installed, such as Go, cargo or
+      the Dart SDK, and names it. To do without a linter, turn it off under{" "}
+      <code>[rules]</code>, such as <code>govet = "off"</code>.{" "}
+      <code>doctor</code> runs only its own rules, oxlint, ruff and SwiftLint,
+      and exits 2 when one of those cannot run.
+    </li>
+    <li>
+      <code>fmt --check</code> covers Dart, Kotlin, Ruby, Rust, Swift and MDX on
+      every machine, since no formatter has to be installed. To leave a
+      formatter out, name it under <code>[fmt]</code>, such as{" "}
+      <code>off = ["ktlint"]</code>.
+    </li>
+    <li>
+      <code>lint</code> and <code>fmt --check</code> exit 2 for a file that is
+      not UTF-8 text, and <code>fmt --check</code> for SQL that does not parse.
+    </li>
+    <li>
+      A rule of ruff or oxlint under <code>[rules]</code> in{" "}
+      <code>rasp.toml</code> did nothing. It ends a run with 2 now, and the
+      message names the file it belongs in.
     </li>
     <li>
       A named file that no formatter handles makes <code>rasp fmt</code> exit 2
@@ -1133,6 +1148,11 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
     <li>
       <code>rasp fmt --check --output-format json</code> prints an object with{" "}
       <code>diagnostics</code> and <code>skipped</code> instead of a bare array.
+    </li>
+    <li>
+      <code>ci</code>, <code>watch</code>, <code>lsp</code>, <code>daemon</code>{" "}
+      and <code>licenses</code> are commands. To check a folder of that name,
+      write <code>rasp check ci</code>.
     </li>
     <li>
       <code>filesChecked</code> no longer counts lockfiles, binary files and

@@ -1111,30 +1111,44 @@ fn undo_keeps_hooks_and_servers_the_user_changed() {
 }
 
 #[test]
-fn the_skill_of_an_older_release_is_brought_up_to_date_and_can_be_undone() {
-    const OLD: &str = include_str!("fixtures/agents/skill-0.1.6.md");
-    let dir = git_repo();
-    let skill = dir.path().join(".claude/skills/rasp/SKILL.md");
-    drop(init(dir.path(), &["claude"]));
-    let current = std::fs::read_to_string(&skill).unwrap();
-    assert_ne!(current, OLD);
-    for old in [
-        OLD.replace("\r\n", "\n"),
-        OLD.replace("\r\n", "\n").replace('\n', "\r\n"),
-    ] {
-        std::fs::write(&skill, &old).unwrap();
-        let printed = init(dir.path(), &["claude"]);
-        assert!(printed.contains("SKILL.md: updated"), "{printed}");
-        assert_eq!(std::fs::read_to_string(&skill).unwrap(), current);
-        std::fs::write(&skill, &old).unwrap();
-        let printed = init(dir.path(), &["claude", "--undo"]);
-        assert!(printed.contains("SKILL.md: removed"), "{printed}");
-        assert!(!skill.exists(), "{printed}");
+fn the_skills_of_an_older_release_are_brought_up_to_date_and_can_be_undone() {
+    const OLD: [(&str, &str); 4] = [
+        ("rasp", include_str!("fixtures/agents/skill-0.1.5.md")),
+        ("rasp", include_str!("fixtures/agents/skill-0.1.6.md")),
+        (
+            "rasp-config",
+            include_str!("fixtures/agents/skill-config-0.1.6.md"),
+        ),
+        (
+            "rasp-setup",
+            include_str!("fixtures/agents/skill-setup-0.1.6.md"),
+        ),
+    ];
+    for (name, old) in OLD {
+        let dir = git_repo();
+        let file = format!(".claude/skills/{name}/SKILL.md");
+        let skill = dir.path().join(&file);
         drop(init(dir.path(), &["claude"]));
+        let current = std::fs::read_to_string(&skill).unwrap();
+        assert_ne!(current, old, "{file}");
+        for old in [
+            old.replace("\r\n", "\n"),
+            old.replace("\r\n", "\n").replace('\n', "\r\n"),
+        ] {
+            std::fs::write(&skill, &old).unwrap();
+            let printed = init(dir.path(), &["claude"]);
+            assert!(printed.contains(&format!("{file}: updated")), "{printed}");
+            assert_eq!(std::fs::read_to_string(&skill).unwrap(), current);
+            std::fs::write(&skill, &old).unwrap();
+            let printed = init(dir.path(), &["claude", "--undo"]);
+            assert!(printed.contains(&format!("{file}: removed")), "{printed}");
+            assert!(!skill.exists(), "{printed}");
+            drop(init(dir.path(), &["claude"]));
+        }
+        std::fs::write(&skill, "my own notes\n").unwrap();
+        drop(init(dir.path(), &["claude"]));
+        assert_eq!(std::fs::read_to_string(&skill).unwrap(), "my own notes\n");
     }
-    std::fs::write(&skill, "my own notes\n").unwrap();
-    drop(init(dir.path(), &["claude"]));
-    assert_eq!(std::fs::read_to_string(&skill).unwrap(), "my own notes\n");
 }
 
 #[test]

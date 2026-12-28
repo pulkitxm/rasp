@@ -322,4 +322,14 @@ fn a_rule_that_crashes_as_in_ktlint_is_named_and_the_others_still_run() {
     let failure = format(source, "A.kt", &config(&[])).unwrap_err();
     let rule = message("chain-method-continuation");
     assert!(failure.message.starts_with(&rule), "{}", failure.message);
+    let source = "` `(){}\n";
+    let ignored = config(&[("ktlint_ignore_back_ticked_identifier", "true")]);
+    let (findings, failure) = lint(source, "a.kts", &ignored);
+    assert!(!findings.is_empty(), "{source}");
+    let rule = message("max-line-length");
+    assert!(failure.unwrap().message.starts_with(&rule));
+    let failure = format(source, "a.kts", &ignored).unwrap_err();
+    assert!(failure.message.starts_with(&rule), "{}", failure.message);
+    let (_, failure) = lint(source, "a.kts", &config(&[]));
+    assert!(failure.is_none(), "{failure:?}");
 }

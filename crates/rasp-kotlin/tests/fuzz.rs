@@ -185,6 +185,7 @@ const CRASHES_OF_KTLINT: &[&str] = &[
     "indent",
     "kdoc-delimiter",
     "ktlint-suppression",
+    "max-line-length",
     "multiline-if-else",
     "parameter-list-wrapping",
     "spacing-between-declarations-with-annotations",

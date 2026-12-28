@@ -1150,7 +1150,7 @@ impl<'a> Session<'a> {
         };
         let job = running.join();
         let compared = self.tree.compare(outcome.listed);
-        self.tell_of(compared.unlisted);
+        self.tell_of(compared.unlisted.into_iter().chain(compared.new_names));
         let named = outcome
             .named
             .iter()

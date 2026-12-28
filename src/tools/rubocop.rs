@@ -84,7 +84,7 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
             _ = command.arg("--no-server");
         }
         _ = command.env("RUBOCOP_CACHE_ROOT", own.path());
-        super::tool_key::answer(command.current_dir(dir))
+        super::tool_key::answer(command.current_dir(dunce::simplified(dir)))
     };
     let (here, below): (_, Vec<_>) = rayon::join(
         || gems(root),
@@ -152,7 +152,7 @@ fn run(
     _ = command
         .args(args)
         .envs(settings.iter().copied())
-        .current_dir(dir);
+        .current_dir(dunce::simplified(dir));
     crate::child::output(&mut command, stdin, limits)
         .map_err(|error| crate::child::blame(error, "rubocop", rubocop))
 }
@@ -915,6 +915,7 @@ fn ask(files: &[Source<'_>], only_asks: bool, dir: &Path, plugins: Plugins) -> O
     let sources: Vec<(&str, &str, &str, String)> = files
         .iter()
         .map(|(path, text)| {
+            let path = dunce::simplified(path);
             let dir = run_folder(path);
             Some((path.to_str()?, *text, dir.to_str()?, name_from(dir, path)))
         })

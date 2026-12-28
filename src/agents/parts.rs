@@ -19,7 +19,12 @@ const SKILLS: [(&str, &str); 3] = [
     ),
 ];
 
-const RELEASED: [&str; 1] = ["8269e029c05364bff0ddc6a748766e023722a204724bc1cda328873aed13e4ce"];
+const RELEASED: [&str; 4] = [
+    "29583953020bedb9fb1ba3e62adda870108e765eabb81b826b13bdb49ac1945b",
+    "8269e029c05364bff0ddc6a748766e023722a204724bc1cda328873aed13e4ce",
+    "b0a0c9ee1242787e820c7d938e9c1947915c06cd93513c7f877bb42da438bedc",
+    "d48efd305ae1516c5273682fbeb01595669f708b1a7cc59222cf41ccd3f5afcb",
+];
 
 pub(super) fn is_of_an_older_release(text: &str) -> bool {
     let text = text.replace("\r\n", "\n");

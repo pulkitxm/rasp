@@ -236,6 +236,10 @@ const sections: Section[] = [
               "`RASP_GO`, `RASP_CARGO`, `RASP_DART`, `RASP_RUBOCOP`, `RASP_JAVA`",
               "Use this toolchain binary instead of the one on `PATH`.",
             ],
+            [
+              "`RASP_SHFMT`, `RASP_KTLINT`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_CLANG_FORMAT`, `RASP_RUSTFMT`, `RASP_SWIFT_FORMAT`, `RASP_SWIFTLINT`, `RASP_HADOLINT`, `RASP_ACTIONLINT`",
+              "No effect after 0.1.6, because rasp formats and lints these files itself. A run that would have used the program says so in a warning.",
+            ],
           ],
         },
       },
@@ -500,8 +504,8 @@ const sections: Section[] = [
     rasp formats and lints more than twenty languages from one binary. Web
     languages, Python, SQL, Swift, Java, Kotlin, Ruby, Terraform and Protocol
     Buffers run on engines compiled into rasp, and so do the formatters for Go,
-    Rust, Dart, C, C++ and PHP. The rest runs through the official tool at a
-    pinned version or from your toolchain. <code>rasp fmt</code> and{" "}
+    Rust, Dart, shell, C, C++ and PHP. The rest runs through the official tool
+    at a pinned version or from your toolchain. <code>rasp fmt</code> and{" "}
     <code>rasp lint</code> follow the official tools and report in rasp's own
     output.
   </p>

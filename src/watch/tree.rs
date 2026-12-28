@@ -271,6 +271,7 @@ impl Delta {
 pub(super) struct Compared {
     pub(super) unlisted: Vec<PathBuf>,
     pub(super) unknown: Vec<PathBuf>,
+    pub(super) new_names: Vec<PathBuf>,
 }
 
 pub(super) struct Tree {
@@ -907,7 +908,18 @@ impl Tree {
         compared
             .unlisted
             .retain(|path| path.symlink_metadata().is_err());
+        compared.new_names = self.new_names(&compared);
         compared
+    }
+
+    fn new_names(&self, compared: &Compared) -> Vec<PathBuf> {
+        let file = |path| self.files.get(path).and_then(Known::file);
+        let gone: BTreeSet<(u64, u64)> = compared.unlisted.iter().filter_map(file).collect();
+        if gone.is_empty() {
+            return Vec::new();
+        }
+        let is_moved = |path: &&PathBuf| file_at(path).is_some_and(|file| gone.contains(&file));
+        compared.unknown.iter().filter(is_moved).cloned().collect()
     }
 
     pub(super) fn never_known(
@@ -1167,6 +1179,20 @@ mod tests {
         tree.files.get_mut(&path).unwrap().content = Some(0);
         let delta = tree.update(&BTreeSet::new(), true).unwrap();
         assert_eq!(delta.changed, BTreeSet::from([path]));
+    }
+
+    #[test]
+    fn a_run_that_misses_a_moved_file_names_its_new_place_too() {
+        let (_folder, tree) = tree_of(&[("a.js", "let a;"), ("b.js", "let b;")]);
+        let at = |name: &str| tree.root.join(name);
+        std::fs::rename(at("b.js"), at("d.js")).unwrap();
+        std::fs::write(at("c.js"), "let c;").unwrap();
+        let compared = tree.compare(vec![at("a.js"), at("c.js"), at("d.js")]);
+        assert_eq!(compared.unlisted, [at("b.js")]);
+        assert_eq!(compared.unknown, [at("c.js"), at("d.js")]);
+        assert_eq!(compared.new_names, [at("d.js")]);
+        let compared = tree.compare(vec![at("a.js"), at("b.js"), at("d.js")]);
+        assert!(compared.new_names.is_empty(), "{compared:?}");
     }
 
     #[test]

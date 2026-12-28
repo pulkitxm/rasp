@@ -279,6 +279,10 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
     text
 }
 
+fn path_use(names: &str) -> String {
+    format!(r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({names})\s*(?:::|(?-u:\b)as\s)")
+}
+
 pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let Some(root) = manifest_root(start) else {
         return Ok(Vec::new());
@@ -307,9 +311,7 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .map(|i| regex::escape(i))
             .collect::<Vec<_>>()
             .join("|");
-        let path_use = Regex::new(&format!(
-            r"(?:^|[^A-Za-z0-9_:$]|(?:^|[^A-Za-z0-9_>:]|->):: *)({alternation})\s*(?:::|\bas\s)"
-        ))?;
+        let path_use = Regex::new(&path_use(&alternation))?;
         let string_use = Regex::new(&format!(r#"=\s*"({alternation})""#))?;
         let item_use = Regex::new(&format!(
             r"\b(?:use|crate){GAP}+(?:::{GAP}*)?(?:r#)?({alternation})\b"
@@ -425,4 +427,35 @@ fn split_section(section: &str) -> Vec<String> {
         return vec!["target".to_owned(), target.to_owned(), (*kind).to_owned()];
     }
     vec![section.to_owned()]
+}
+
+#[cfg(test)]
+mod tests {
+    use regex::Regex;
+    use regex_syntax::hir::Look;
+
+    use super::path_use;
+
+    #[test]
+    fn a_path_is_found_without_a_word_boundary_that_is_slow_in_text_with_accents() {
+        let pattern = path_use("serde|regex");
+        let looks = regex_syntax::parse(&pattern).unwrap();
+        let looks = looks.properties().look_set();
+        assert!(looks.contains(Look::WordAscii), "{pattern}");
+        assert!(!looks.contains_word_unicode(), "{pattern}");
+        let path = Regex::new(&pattern).unwrap();
+        for (code, found) in [
+            ("// \u{e9}\nserde::de()", true),
+            ("use serde as s; // \u{e9}", true),
+            ("use serde\u{a0}as s;", true),
+            ("use ::serde as s;", true),
+            ("serdeas s", false),
+            ("serde\u{e9}as s", false),
+            ("my_serde::de()", false),
+            ("a::serde::de()", false),
+            ("serde.de() as u8", false),
+        ] {
+            assert_eq!(path.is_match(code), found, "{code}");
+        }
+    }
 }
