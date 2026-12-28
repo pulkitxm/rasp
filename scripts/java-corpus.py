@@ -50,11 +50,7 @@ def fetch(line, folder):
     with zipfile.ZipFile(io.BytesIO(data)) as jar:
         for entry in jar.infolist():
             inside = Path(entry.filename)
-            if (
-                inside.suffix != ".java"
-                or inside.is_absolute()
-                or ".." in inside.parts
-            ):
+            if inside.suffix != ".java" or inside.is_absolute() or ".." in inside.parts:
                 continue
             place = target / inside
             place.parent.mkdir(parents=True, exist_ok=True)
