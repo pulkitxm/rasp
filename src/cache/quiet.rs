@@ -326,12 +326,18 @@ fn is_shared(folder: &Path) -> bool {
 
 #[cfg(not(unix))]
 fn is_shared(folder: &Path) -> bool {
+    let of_every_program = std::env::var_os("LOCALAPPDATA");
     is_temporary(folder)
+        || of_every_program.is_some_and(|known| is_the_folder(folder, Path::new(&known)))
 }
 
 fn is_temporary(folder: &Path) -> bool {
+    is_the_folder(folder, &std::env::temp_dir())
+}
+
+fn is_the_folder(folder: &Path, known: &Path) -> bool {
     let real = |path: &Path| std::fs::canonicalize(path).ok();
-    real(folder).is_some_and(|folder| real(&std::env::temp_dir()) == Some(folder))
+    real(folder).is_some_and(|folder| real(known) == Some(folder))
 }
 
 #[cfg(target_os = "linux")]
@@ -462,7 +468,7 @@ mod folder_tests {
     fn a_new_neighbour_of_a_folder_is_no_change() {
         assert!(held(|_| {}));
         assert!(held(|top| fs::write(top.join("new"), "a").unwrap()));
-        assert!(held(|top| fs::create_dir(top.join("new")).unwrap()));
+        assert!(held(|top| fs::create_dir_all(top.join("new")).unwrap()));
         assert!(held(|top| {
             fs::write(top.join("new"), "a").unwrap();
             fs::remove_file(top.join("new")).unwrap();

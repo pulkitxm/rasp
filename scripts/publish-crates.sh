@@ -13,15 +13,18 @@ order() {
 import json, sys
 packages = {p["name"]: p for p in json.load(sys.stdin)["packages"]}
 done = []
-def visit(name):
+def visit(name, waiting):
     if name in done:
         return
+    if name in waiting:
+        sys.exit("publish-crates: crates wait for each other: " + " ".join([*waiting, name]))
     for dep in packages[name]["dependencies"]:
-        if dep.get("path") and dep["kind"] != "dev" and dep["name"] in packages:
-            visit(dep["name"])
+        published = dep["kind"] != "dev" or dep["req"] != "*"
+        if dep.get("path") and published and dep["name"] in packages:
+            visit(dep["name"], [*waiting, name])
     done.append(name)
 for name in sorted(packages):
-    visit(name)
+    visit(name, [])
 for name in done:
     print(name, packages[name]["version"])
 '
@@ -59,6 +62,10 @@ publish() {
       if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         echo "crates.io: published $crate $version" >>"$GITHUB_STEP_SUMMARY"
       fi
+      return 0
+    fi
+    if grep -qF "crate $crate@$version already exists" "$log"; then
+      echo "publish-crates: $crate $version is on crates.io"
       return 0
     fi
     if ! grep -qE '429|Too Many Requests' "$log"; then

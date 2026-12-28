@@ -127,9 +127,13 @@ fn below_a_base(base: &str, filter: &str, inside: &str) -> Option<usize> {
     );
     let rules = checkstyle::project::Module::parse(&rules).expect("the rules parse");
     let config = checkstyle::project::Config::new(&rules).ok()?;
-    let path = format!("{root}/src/A.java");
-    let found = config.check(&path, "class A {\n  int a;;\n}\n");
-    Some(found.expect("Java").len())
+    let [plain, verbatim, slashed] = ["", r"\\?\", "//?/"].map(|start| {
+        let path = format!("{start}{root}/src/A.java");
+        let found = config.check(&path, "class A {\n  int a;;\n}\n");
+        found.expect("Java").len()
+    });
+    assert_eq!([verbatim, slashed], [plain; 2], "{filter} {base}");
+    Some(plain)
 }
 
 #[test]

@@ -1297,7 +1297,7 @@ fn built_in(root: &Path, files: &[&PathBuf], rules: &Rules, chosen: &Chosen) -> 
 }
 
 fn slashed(file: &Path) -> String {
-    file.to_string_lossy().replace('\\', "/")
+    dunce::simplified(file).to_string_lossy().replace('\\', "/")
 }
 
 const fn checkstyle_severity(level: Reported, fails_on: Option<build_options::Level>) -> Severity {

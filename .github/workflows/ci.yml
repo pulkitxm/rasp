@@ -53,6 +53,7 @@ jobs:
       - run: python3 -m unittest discover -s eval -p 'test_*.py'
       - run: python3 scripts/test_test_parts.py
       - run: python3 scripts/test_clippy_elsewhere.py
+      - run: python3 scripts/test_publish_crates.py
 
   build-ubuntu:
     name: Build the tests (ubuntu-latest)

@@ -121,7 +121,7 @@ impl<'s, 'l> Reader<'s, 'l> {
             TokenKind::LeftParen if self.is_empty_annotation() => self.at += 2,
             TokenKind::LeftParen if self.is_lambda_parameter() => {
                 self.at += 1;
-                self.push_code();
+                self.item();
                 self.at += 1;
             }
             TokenKind::StringLiteral => self.string(),
@@ -416,6 +416,7 @@ mod tests {
             ("f(a, b);", "f(b, a);"),
             ("f(() -> a);", "f(a);"),
             ("f((a, b) -> a);", "f(a, b -> a);"),
+            ("f((sealed) -> a);", "f(a -> a);"),
             ("final int a; int b;", "int a; final int b;"),
             ("a(); // one\n b(); // two", "a(); // two\n b(); // one"),
             ("/* a */ a(); b();", "a(); /* a */ b();"),
@@ -455,6 +456,8 @@ mod tests {
                 "switch (a) { case 1: b(); }",
             ),
             ("f((a) -> a);", "f(a -> a);"),
+            ("f((sealed) -> a);", "f(sealed -> a);"),
+            ("f((non) -> a);", "f(non -> a);"),
             ("f(\"a\" + \"b\" + \"c\");", "f(\"abc\");"),
             ("f(\"abc\");", "f(\"a\" + \"bc\");"),
             ("a(); // one two", "a(); // one\n // two"),
