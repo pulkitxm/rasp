@@ -54,6 +54,7 @@ jobs:
       - run: python3 scripts/test_test_parts.py
       - run: python3 scripts/test_clippy_elsewhere.py
       - run: python3 scripts/test_publish_crates.py
+      - run: python3 scripts/test_kotlin_sources.py
 
   build-ubuntu:
     name: Build the tests (ubuntu-latest)
