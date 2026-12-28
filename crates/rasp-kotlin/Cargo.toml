@@ -10,8 +10,8 @@ keywords = ["kotlin", "ktlint", "formatter", "linter"]
 categories = ["development-tools"]
 
 [dependencies]
-rasp-crash = { version = "=0.1.6", path = "../rasp-crash" }
-rasp-write = { version = "=0.1.6", path = "../rasp-write" }
+rasp-crash = { version = "=0.1.7", path = "../rasp-crash" }
+rasp-write = { version = "=0.1.7", path = "../rasp-write" }
 regex = "1.13"
 
 [dev-dependencies]

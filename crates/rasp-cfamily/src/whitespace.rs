@@ -593,6 +593,7 @@ impl Layout<'_, '_> {
     fn calculate_offsets_and_levels(&mut self) {
         let is_conditional = |tok: Option<Tok<'_>>| tok.is(TT::ConditionalExpr);
         let mut has_conditional = false;
+        let mut last_tok: Option<(Tok<'_>, bool)> = None;
         let mut last_block_comment: Option<(usize, u32)> = None;
         let mut scopes: Vec<bool> = Vec::new();
         let mut level = 0_u32;
@@ -616,9 +617,21 @@ impl Layout<'_, '_> {
                 last_block_comment = None;
             }
             let tok = change.tok;
-            has_conditional = has_conditional
-                || is_conditional(Some(tok))
-                || change.newlines_before > 0 && is_conditional(tok.previous_non_comment());
+            if !has_conditional {
+                let follows_conditional = match last_tok {
+                    Some((last, follows)) if last.same(tok) => follows,
+                    Some((last, follows))
+                        if last.is(Kind::Comment)
+                            && tok.prev().is_some_and(|previous| previous.same(last)) =>
+                    {
+                        follows
+                    }
+                    _ => is_conditional(tok.previous_non_comment()),
+                };
+                last_tok = Some((tok, follows_conditional));
+                has_conditional =
+                    is_conditional(Some(tok)) || change.newlines_before > 0 && follows_conditional;
+            }
             for (index, precedence) in tok.fake_l_parens.borrow().iter().rev().enumerate() {
                 let is_nested_conditional = *precedence == Prec::Conditional
                     && !(index == 0

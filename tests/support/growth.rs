@@ -30,15 +30,14 @@ pub(crate) fn in_a_straight_line<T>(
     let mut in_parts = Duration::MAX;
     let mut at_once = Duration::MAX;
     let first = Instant::now();
-    for tries in 1..=TRIES {
-        if tries > FEWEST_TRIES && first.elapsed() > PATIENCE {
-            break;
-        }
+    let mut tries = 0_u32;
+    while tries < FEWEST_TRIES || first.elapsed() < PATIENCE {
+        tries += 1;
         in_parts = in_parts.min(time(&part, PARTS));
         if tries == 1 || !is_straight(at_once, in_parts) {
             at_once = at_once.min(time(&whole, 1));
         }
-        let is_sure = tries > 1 && in_parts.saturating_mul(tries) >= ENOUGH;
+        let is_sure = tries >= TRIES || tries > 1 && in_parts.saturating_mul(tries) >= ENOUGH;
         if is_sure && is_straight(at_once, in_parts) {
             return;
         }

@@ -4717,7 +4717,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-cfamily"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "rasp-crash",
  "rasp-write",
@@ -4729,7 +4729,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-ci"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dunce",
  "globset",
@@ -4746,7 +4746,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-cli"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -4914,7 +4914,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-crash"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "rasp-write",
  "serde_json",
@@ -4923,7 +4923,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-dart"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dunce",
  "rasp-crash",
@@ -4938,7 +4938,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-diff"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "memchr",
  "rustc-hash",
@@ -4947,7 +4947,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-go"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bumpalo",
  "memchr",
@@ -4957,7 +4957,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-grep"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "bstr",
@@ -4980,7 +4980,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-infra"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "rasp-crash",
  "rasp-write",
@@ -4995,7 +4995,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-java"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "fancy-regex 0.21.0",
  "flate2",
@@ -5005,7 +5005,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-kotlin"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "rasp-crash",
  "rasp-write",
@@ -5017,7 +5017,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-config"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bpaf",
  "fast-glob",
@@ -5031,7 +5031,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-css-parser"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "oxc_allocator",
  "rustc-hash",
@@ -5040,7 +5040,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-formatter"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cow-utils",
  "fast-glob",
@@ -5066,7 +5066,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-formatter-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cow-utils",
  "memchr",
@@ -5081,7 +5081,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-formatter-css"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cow-utils",
  "memchr",
@@ -5096,7 +5096,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-formatter-graphql"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cow-utils",
  "memchr",
@@ -5109,7 +5109,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-formatter-htmlish"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cow-utils",
  "memchr",
@@ -5123,7 +5123,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-formatter-json"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "oxc_allocator",
  "oxc_ast",
@@ -5138,7 +5138,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-formatter-markdown"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cow-utils",
  "memchr",
@@ -5155,7 +5155,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-formatter-toml"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "oxc-toml",
  "oxc_allocator",
@@ -5166,7 +5166,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-formatter-yaml"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cow-utils",
  "oxc_allocator",
@@ -5177,7 +5177,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-language-server"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cow-utils",
  "futures-util",
@@ -5193,7 +5193,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-linter"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bitflags 2.13.2",
  "constcat",
@@ -5248,7 +5248,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxc-macros"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "convert_case",
  "itertools 0.16.0",
@@ -5259,7 +5259,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-oxlint"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bpaf",
  "cow-utils",
@@ -5291,7 +5291,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-ruby"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "encoding_rs",
  "fancy-regex 0.21.0",
@@ -5306,14 +5306,14 @@ dependencies = [
 
 [[package]]
 name = "rasp-ruby-parser"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "lib-ruby-parser-ast",
 ]
 
 [[package]]
 name = "rasp-ruff"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -5372,7 +5372,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-rustfmt"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bitflags 2.13.2",
  "itertools 0.15.0",
@@ -5395,7 +5395,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-shell"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "compact_str",
  "rasp-write",
@@ -5405,7 +5405,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-svelte-fmt"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "memchr",
  "oxc_allocator",
@@ -5414,7 +5414,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-swift"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bumpalo",
  "fancy-regex 0.21.0",
@@ -5431,7 +5431,7 @@ dependencies = [
 
 [[package]]
 name = "rasp-write"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "ignore",
  "nix 0.32.0",
