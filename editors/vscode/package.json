@@ -2,7 +2,7 @@
   "name": "rasp",
   "displayName": "rasp",
   "description": "Findings, formatting and fixes from rasp as you type, for every language rasp checks",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "publisher": "pulkitxm",
   "license": "MIT",
   "icon": "icon.png",
