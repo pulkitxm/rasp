@@ -64,6 +64,7 @@ impl PosixRegex {
         self.0.is_some()
     }
 
+    #[inline]
     #[must_use]
     pub fn is_match(&self, text: &str) -> bool {
         self.0

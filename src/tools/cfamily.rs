@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, bail};
@@ -11,6 +11,7 @@ use rasp_cfamily::tool::Outcome;
 
 use twox_hash::XxHash3_128;
 
+use super::batches::Formatted;
 use super::managed::{Archive, Asset, Tool};
 use super::tidy_commands::{
     DATABASE, Database, FLAGS, Flags, Folders, Given, Refusal, flags_file, system_folders,
@@ -2101,9 +2102,57 @@ pub(crate) fn is_c_family(name: &str) -> bool {
     })
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+const LARGE_TEXT: usize = 512 * 1024;
+const LARGE_TOGETHER: usize = 4 * 1024 * 1024;
+
+struct Room {
+    held: Mutex<usize>,
+    freed: Condvar,
+}
+
+struct Place<'a> {
+    room: &'a Room,
+    bytes: usize,
+}
+
+impl Room {
+    const fn new() -> Self {
+        Self {
+            held: Mutex::new(0),
+            freed: Condvar::new(),
+        }
+    }
+
+    fn enter(&self, bytes: usize) -> Option<Place<'_>> {
+        if bytes <= LARGE_TEXT {
+            return None;
+        }
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_full = |held: &mut usize| *held > 0 && *held + bytes > LARGE_TOGETHER;
+        let mut held = self
+            .freed
+            .wait_while(held, is_full)
+            .unwrap_or_else(PoisonError::into_inner);
+        *held += bytes;
+        drop(held);
+        Some(Place { room: self, bytes })
+    }
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        let held = self.room.held.lock();
+        *held.unwrap_or_else(PoisonError::into_inner) -= self.bytes;
+        self.room.freed.notify_all();
+    }
+}
+
+static ROOM: Room = Room::new();
+
+pub(crate) fn format(path: &Path, text: &str) -> Result<Formatted> {
+    let _place = ROOM.enter(text.len());
     let limits = crate::child::Limits::per_file(1);
-    let formatted = rasp_cfamily::safe::format(
+    let formatted = rasp_cfamily::safe::format_and_tell(
         path,
         text,
         rasp_cfamily::budget::Limits {
@@ -2113,8 +2162,14 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         },
     );
     match formatted {
-        Ok(Outcome::Formatted(output)) => Ok(output),
-        Ok(Outcome::Ignored) => Ok(text.to_owned()),
+        Ok(formatted) => Ok(Formatted {
+            text: match formatted.outcome {
+                Outcome::Formatted(output) => output,
+                Outcome::Ignored => text.to_owned(),
+            },
+            settled: formatted.comes_back,
+            passes: 1,
+        }),
         Err(Failure::Spent(spent)) => {
             const NAME: &str = "the C formatter";
             Err(Stopped::new(NAME, spent)
@@ -2128,11 +2183,37 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 mod tests {
     use std::collections::BTreeSet;
     use std::path::PathBuf;
-    use std::sync::PoisonError;
+    use std::sync::{Mutex, PoisonError};
 
     use super::{
-        Found, Merged, Severity, Stamps, Watched, is_c_family, is_include_fragment, shortened,
+        Found, LARGE_TEXT, LARGE_TOGETHER, Merged, Room, Severity, Stamps, Watched, is_c_family,
+        is_include_fragment, shortened,
     };
+
+    #[test]
+    fn large_files_are_formatted_with_little_beside_them() {
+        let room = Room::new();
+        let most = Mutex::new((0, 0));
+        let sizes = [LARGE_TOGETHER * 2, LARGE_TEXT * 4, LARGE_TEXT * 3];
+        std::thread::scope(|scope| {
+            for bytes in sizes.into_iter().cycle().take(24) {
+                let (room, most) = (&room, &most);
+                drop(scope.spawn(move || {
+                    let place = room.enter(bytes);
+                    assert!(place.is_some());
+                    let held = *room.held.lock().unwrap();
+                    assert!(held == bytes || held <= LARGE_TOGETHER, "{held}");
+                    let mut most = most.lock().unwrap();
+                    *most = (most.0.max(held), most.1 + 1);
+                }));
+            }
+        });
+        assert_eq!(*most.lock().unwrap(), (LARGE_TOGETHER * 2, 24));
+        assert_eq!(*room.held.lock().unwrap(), 0);
+
+        let _huge = room.enter(LARGE_TOGETHER * 2);
+        assert!(room.enter(LARGE_TEXT).is_none());
+    }
 
     fn include_folders(
         folders: usize,

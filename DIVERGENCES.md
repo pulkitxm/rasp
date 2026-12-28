@@ -2659,6 +2659,18 @@ With the source:
 
 ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
 
+## Markdown: emphasis markers in a formula stay as written
+
+```markdown
+The best values are $w_1^*, w_2^*, b^*$.
+```
+
+Markdown reads `*, w_2^*` as emphasis here, and Prettier 3.10.3 prints `$w_1^_, w_2^_, b^*$`, which is another formula, or none, for GitHub, MathJax and KaTeX. rasp keeps `*`, `_`, `**` and `__` as they are when one of the two markers is between `$` and `$` or between `$$` and `$$`. As in Pandoc, the first `$` has no space after it, and the last one has no space before it and no digit after it, so `from $5 *to* $6` holds no formula.
+
+In bold text, Prettier also turns `$\mathcal{F}_3$` into `$\mathcal{F}\_3$`, which shows an underscore in place of an index. rasp adds no backslash to a formula.
+
+One case stays as in Prettier: a formula that starts with text behind `$$` and ends with `$$` behind text on a later line. Both read its first line as the start of a math block, so the next line with only `$$` ends that block, and the text of the next formula is formatted as prose. A formula with each `$$` on a line of its own avoids this.
+
 ## Markdown: a math block without an end gets none
 
 Prettier 3.10.3 reads a line with only `$$` as the start of a math block that runs to the end of its quote, its list item or the file, and writes a second `$$` there. On GitHub, and wherever `$$` has no meaning, the new line is text on the page. rasp adds no `$$`. A line such as `$$ {#eq-a}` or `$$ (a)` ends the block with a label in Quarto and MyST; Prettier takes it for more of the formula, reads every `$$` after it the wrong way round and puts blank lines into the next formula. rasp ends the block there. When the block is cut off because its next lines lack the `>` or the indent, rasp prints the quote or list and the text directly below it as written.
@@ -2800,6 +2812,19 @@ restart() if (  # after a change
 
 With `docstring-code-format`, ruff 0.17.7 measures the code in a docstring that is indented with tabs before it turns the tabs into spaces. A line that is then too long is only wrapped by the next `ruff format`. rasp repeats the run for such a file and writes the text that further runs of ruff do not change.
 
+## Python: comments, parentheses and `# fmt: off` settle in one run
+
+`ruff format --no-cache` 0.17.7 changes some of its own output in the next run. That happens with a comment inside an expression, with two parentheses around the value of a `with` or around a string of several lines, and with `# fmt: off`.
+
+```text
+with ((a, b)):
+    pass
+```
+
+The first run of ruff prints `with (a, b):`, the second prints `with a, b:`. Python reads both as two context managers instead of one tuple, which cannot be one and fails when it runs. rasp repeats the run for a script or a notebook that holds one of these and writes the text that further runs of ruff do not change.
+
+Around an empty stretch between `# fmt: off` and `# fmt: on`, ruff adds two more blank lines in every run and never stops. rasp names such a file, exits with 2 and changes nothing.
+
 ## Python: no dependency findings when the dependencies are dynamic
 
 `dynamic = ["dependencies"]` leaves the list to the build backend, for example
@@ -2886,6 +2911,20 @@ Some fixes rasp applies, but not everywhere:
 | `sensitive-parameter`                              | likewise for `#[\SensitiveParameter]` (PHP 7.4)                                                                             |
 
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
+
+## CSS: `<!--` and `-->` are not removed
+
+Old pages hide their styles from browsers without CSS:
+
+```html
+<style>
+  <!--
+  a { color: red }
+  -->
+</style>
+```
+
+A browser skips the two marks, but in an XHTML file they are a comment. rasp keeps such a style in a page as it is written, as Prettier 3.10.3 does. A stylesheet, or a Vue, Svelte or Astro file, that holds the marks outside comments and strings is reported and not changed. Prettier refuses `-->` behind a rule too, but formats `<!-- /* text */ -->` in front of one.
 
 ## CSS and Less: a value with a plus sign stays a value of its own
 
@@ -3343,6 +3382,21 @@ Prettier prints the following, rasp keeps the source:
 - c
 {% endif %}
 ```
+
+## Markdown: an escaped line break in a title stays escaped
+
+`&#10;` in the title of a link, an image or a definition is a line break that a browser shows in the tooltip.
+
+```text
+[a]: /u "one&#10;> two"
+[b]: /v
+```
+
+Prettier 3.10.3 writes a real line break in its place. Its next run reads the second line as a quote, and both definitions are lost. rasp keeps `&#10;`.
+
+## Java: a file that google-java-format never stops changing stays as written
+
+google-java-format 2.0.0 adds one more `<p>` to some Javadoc comments every time it runs. When its output still changes after 16 runs, rasp leaves the file as it was and names it in a warning.
 
 ## GraphQL: a text value keeps the spaces at its ends
 
@@ -4251,6 +4305,20 @@ type Handles<T> = T extends ((value: T extends string ? 1 : 2) => void)
 Prettier 3.10.3 removes the parentheses around the function type. TypeScript then reports a syntax error, because it reads no conditional type in the parameters of a function there, also not in a function type that is the type of such a parameter, or the default or the constraint of a type parameter. The same holds for a function type that is the constraint of an `infer`.
 
 The same holds for a function that returns another one with a constraint at its end, such as `T extends (() => () => infer U extends string) ? U : never`. A conditional type at the end of the function, with such a constraint in its last branch, counts too. Without the parentheses the `?` no longer belongs to the outer type.
+
+An `infer` in front of `extends` keeps its parentheses when its constraint would take that `extends`, such as `(infer V extends () => A) extends B ? C : D`. Prettier 3.10.3 removes them, and the type gets another meaning.
+
+A conditional type between `<` and `>` in front of a value keeps its parentheses when a function type stands in one of its branches: `<(A extends B ? () => C : D)>value`. TypeScript reads the text that Prettier 3.10.3 prints as the start of an arrow function.
+
+## TypeScript: `?A`, `A?`, `!A` and `x is A` keep the parentheses that their place needs
+
+```ts
+type List = (?A)[];
+type Other = ((A)?) | B;
+type Check = (this is A)[];
+```
+
+TypeScript reads the types of JSDoc also outside of comments, only to report them, and a type predicate also where it is not allowed. Prettier 3.10.3 prints `?A[]`, `A? | B` and `this is A[]`, which have another meaning or can't be read again. Where the text of Prettier keeps its meaning, rasp prints the same.
 
 ## TypeScript: an ignored union of one member keeps its `|`
 

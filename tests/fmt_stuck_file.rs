@@ -1,14 +1,28 @@
 #![cfg(unix)]
 
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
 
-#[path = "support/fake_formatter.rs"]
-mod fake_formatter;
 #[path = "support/time_limit.rs"]
 mod time_limit;
 
-const FORMATTED: &str = "a = 1\n";
+const FORMATTER: &str = r#"#!/bin/sh
+case "$*" in
+*--stdin*)
+  echo "$*" >> "$LOG"
+  case "$*" in *Slow.*) sleep 600 ;; esac
+  cat > /dev/null
+  echo ==================== >&2
+  echo "x = 1"
+  ;;
+*batch.rb*)
+  asked=$(cat)
+  echo "$asked" >> "$LOG"
+  case "$asked" in *Slow.*) sleep 600 ;; esac
+  ;;
+esac
+"#;
 
 struct Run {
     code: Option<i32>,
@@ -25,7 +39,7 @@ fn fmt(files: &[(&str, &str)]) -> (u64, Run) {
             files
                 .iter()
                 .zip(&run.texts)
-                .any(|((rel, _), text)| !rel.starts_with("Slow.") && text != FORMATTED)
+                .any(|((rel, _), text)| !rel.starts_with("Slow.") && text != "x = 1\n")
         },
     )
 }
@@ -42,15 +56,14 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
         write(&dir.path().join(rel), text);
     }
     let tools = tempfile::tempdir().unwrap();
-    let formatter = fake_formatter::that_prints(
-        tools.path(),
-        "echo \"$*\" >> \"$LOG\"\ncase \"$*\" in *Slow.*) exec sleep 600 ;; esac\ncat > /dev/null\necho 'a = 1'",
-    );
+    let formatter = tools.path().join("rubocop");
+    write(&formatter, FORMATTER);
+    std::fs::set_permissions(&formatter, std::fs::Permissions::from_mode(0o755)).unwrap();
     let log = tools.path().join("runs.log");
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(dir.path())
-        .env(fake_formatter::VARIABLE, &formatter)
+        .env("RASP_RUBOCOP", &formatter)
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
         .env("LOG", &log)
         .output()
@@ -74,12 +87,12 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
         .collect();
     let files: Vec<(&str, &str)> = names
         .iter()
-        .map(|name| (name.as_str(), "a  =  1\n"))
+        .map(|name| (name.as_str(), "x  = 1\n"))
         .collect();
     let (limit, run) = fmt(&files);
     assert_eq!(
         run.texts,
-        [FORMATTED, FORMATTED, "a  =  1\n", FORMATTED, FORMATTED],
+        ["x = 1\n", "x = 1\n", "x  = 1\n", "x = 1\n", "x = 1\n"],
         "{}",
         run.report
     );

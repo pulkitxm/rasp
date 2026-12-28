@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use rustc_hash::FxHashMap;
 
 use crate::kinds::Kind;
-use crate::style::LanguageKind;
+use crate::style::{LanguageKind, Words};
 
 const MAX_DEPTH: u32 = 200;
 
@@ -1394,6 +1394,16 @@ impl<T: Yaml + Default> Yaml for Vec<T> {
             }
         }
         io.end_sequence();
+    }
+
+    fn is_empty_sequence(&self) -> bool {
+        self.is_empty()
+    }
+}
+
+impl Yaml for Words {
+    fn yamlize(&mut self, io: &mut dyn Io) {
+        self.to_mut().yamlize(io);
     }
 
     fn is_empty_sequence(&self) -> bool {

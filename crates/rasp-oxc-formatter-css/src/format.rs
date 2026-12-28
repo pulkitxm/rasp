@@ -150,7 +150,52 @@ pub fn parse_for_format<'a>(
         return Err(OxcDiagnostic::error("selector has no block").with_label(span));
     }
 
+    if let Some(span) = html_comment_mark(source, comments) {
+        return Err(OxcDiagnostic::error("the formatter would lose `<!--` and `-->` in this CSS")
+            .with_label(span));
+    }
+
     Ok(ParsedCss { stylesheet, comments, source, has_bom, front_matter })
+}
+
+fn html_comment_mark(source: &str, comments: &[CssComment]) -> Option<Span> {
+    if !source.contains("<!--") && !source.contains("-->") {
+        return None;
+    }
+    let bytes = source.as_bytes();
+    let mut comments = comments.iter().map(|comment| comment.span).peekable();
+    let mut quote = None;
+    let mut in_name = false;
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        if quote.is_none()
+            && let Some(comment) = comments.next_if(|comment| comment.start as usize <= at)
+        {
+            at = at.max(comment.end as usize);
+            in_name = false;
+            continue;
+        }
+        let rest = &bytes[at..];
+        let mark = if rest.starts_with(b"<!--") {
+            4
+        } else if rest.starts_with(b"-->") && !in_name {
+            3
+        } else {
+            0
+        };
+        if mark > 0 && quote.is_none() {
+            return Some(Span::sized(u32::try_from(at).ok()?, mark));
+        }
+        match (quote, byte) {
+            (_, b'\\') => at += 1,
+            (Some(open), _) if open == byte || byte == b'\n' => quote = None,
+            (None, b'"' | b'\'') => quote = Some(byte),
+            _ => {}
+        }
+        in_name = byte.is_ascii_alphanumeric() || !byte.is_ascii() || b"-_\\".contains(&byte);
+        at += 1;
+    }
+    None
 }
 
 fn mask_interpolated_percentages(source: &str, is_scss: bool) -> Option<String> {

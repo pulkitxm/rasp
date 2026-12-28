@@ -4,7 +4,7 @@ ccache/src/third_party/cxxurl/cxxurl/url.cpp differs 74b632b11827aba5
 ccache/src/third_party/fmt/fmt/format.h refused
 ccache/src/third_party/nonstd-span/nonstd/span.hpp refused
 cpprest/Release/tests/functional/pplx/pplx_test/pplxtask_tests.cpp refused
-cura-engine/libs/rapidjson/include/rapidjson/rapidjson.h refused
+cura-engine/libs/rapidjson/include/rapidjson/rapidjson.h differs 82fb0e973efcea03
 cura-engine/src/Application.cpp differs 56b8fcde38f12616
 cura-engine/src/Application.h differs a56d05290114bc64
 cura-engine/src/progress/Progress.h differs 611a08d87dcb113d
@@ -20,7 +20,7 @@ doxygen/src/docbookvisitor.cpp refused
 doxygen/src/types.h differs 4a2de8d020f59cc4
 emacs/exec/exec.c differs 97a59e721763b95b
 emacs/lib/stdlib.in.h differs 6009459b59b91539
-emacs/lib/verify.h refused
+emacs/lib/verify.h differs 4be35bc608eac1ea
 emacs/src/android.h differs 5633d6cbc4252ca6
 emacs/src/androidgui.h differs a4ee033728ecf67a
 emacs/src/androidselect.c differs 7469ba62bfaeceaa
@@ -98,7 +98,6 @@ icu/source/tools/gensprep/store.c refused
 inkscape/src/extension/internal/emf-inout.cpp differs c76c7152d92cc418
 inkscape/src/ui/widget/canvas-notice.h differs 4af06aa760c177a6
 intel-graphics-compiler/IGC/AdaptorOCL/SPIRV/libSPIRV/SPIRVMemAliasingINTEL.h differs 45ee55581629f579
-jemalloc/include/jemalloc/internal/assert.h refused
 kodi/lib/libUPnP/Neptune/Source/Tests/Zip1/ZipTest1.cpp refused
 kodi/lib/libUPnP/Platinum/Source/Tests/Time/TimeTest1.cpp refused
 leveldb/db/c_test.c refused

@@ -23,6 +23,7 @@ use ruff_workspace::{FileResolverSettings, Settings};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::args::ConfigArguments;
+use crate::spread::{MANY, of_each};
 
 mod listing;
 
@@ -254,6 +255,33 @@ pub fn once_a_file_is_free<T>(mut open: impl FnMut() -> Result<T>) -> Result<T> 
     done.unwrap_or_else(open)
 }
 
+pub fn may_configure(folder: &Path) -> bool {
+    let mut names = [".ruff.toml", "ruff.toml", "pyproject.toml"].iter();
+    names.any(|name| folder.join(name).is_file())
+}
+
+fn first_folders<'p>(paths: &'p [PathBuf], are_files: &[bool]) -> Vec<&'p Path> {
+    let first = |(path, is_file): (&'p PathBuf, &bool)| path.ancestors().nth((*is_file).into());
+    let mut folders: Vec<&Path> = paths.iter().zip(are_files).filter_map(first).collect();
+    folders.dedup_by(|a, b| a.as_os_str() == b.as_os_str());
+    folders
+}
+
+fn folders_without_config<'p>(starts: &[&'p Path], seen: &FxHashSet<&Path>) -> FxHashSet<&'p Path> {
+    if starts.len() < MANY {
+        return FxHashSet::default();
+    }
+    let mut met = seen.clone();
+    let mut folders = Vec::new();
+    for start in starts {
+        folders.extend(start.ancestors().take_while(|folder| met.insert(folder)));
+    }
+    let configured = of_each(&folders, |folder| may_configure(folder));
+    let plain = folders.into_iter().zip(configured);
+    let plain = plain.filter(|(_, is_configured)| !is_configured);
+    plain.map(|(folder, _)| folder).collect()
+}
+
 fn unpoisoned<T>(result: Result<T, PoisonError<T>>) -> T {
     result.unwrap_or_else(PoisonError::into_inner)
 }
@@ -414,12 +442,19 @@ fn files_below<'a>(
                 .is_some_and(|(cwd, folder)| cwd.starts_with(folder))
         }),
     };
-    let mut seen: FxHashSet<&Path> = config.and_then(Path::parent).into_iter().collect();
+    let is_file = |path: &PathBuf| path.symlink_metadata().is_ok_and(|found| found.is_file());
+    let are_files = of_each(&paths, is_file);
     if unpoisoned(walk.resolver.read()).is_hierarchical() {
-        for path in &paths {
-            for folder in path.ancestors() {
+        let mut seen: FxHashSet<&Path> = config.and_then(Path::parent).into_iter().collect();
+        let starts = first_folders(&paths, &are_files);
+        let plain = folders_without_config(&starts, &seen);
+        for start in starts {
+            for folder in start.ancestors() {
                 if !seen.insert(folder) {
                     break;
+                }
+                if plain.contains(folder) {
+                    continue;
                 }
                 if let Some(project) = once_a_file_is_free(|| walk.project_of(folder))? {
                     unpoisoned(walk.resolver.write()).add(folder, project);
@@ -431,11 +466,22 @@ fn files_below<'a>(
     let rules = &root.project.settings.file_resolver;
     if rules.force_exclude {
         let resolver = unpoisoned(walk.resolver.read());
-        paths.retain(|path| !is_file_left_out(path, &resolver));
+        if log::log_enabled!(log::Level::Debug) {
+            paths.retain(|path| !is_file_left_out(path, &resolver));
+        } else {
+            let mut left_out =
+                of_each(&paths, |path| is_file_left_out(path, &resolver)).into_iter();
+            paths.retain(|_| left_out.next() == Some(false));
+        }
         drop(resolver);
         if paths.is_empty() {
             return Ok((Vec::new(), unpoisoned(walk.resolver.into_inner())));
         }
+    }
+    if !paths.is_empty() && (!are_files.contains(&false) || paths.iter().all(is_file)) {
+        let files = paths.into_iter().map(ResolvedFile::Root).map(Ok).collect();
+        let resolver = unpoisoned(walk.resolver.into_inner());
+        return Ok((without_repeats(files), resolver));
     }
     let listing = listing
         .filter(|_| rules.respect_gitignore && !log::log_enabled!(log::Level::Debug))

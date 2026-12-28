@@ -12,6 +12,17 @@ use crate::logging::{self, Line};
 
 type Listed = Result<ResolvedFile, rasp_grep::ignore::Error>;
 
+pub(crate) const MANY: usize = 64;
+const TOGETHER: usize = 16;
+
+pub(crate) fn of_each<T: Sync>(items: &[T], holds: impl Fn(&T) -> bool + Sync) -> Vec<bool> {
+    if items.len() < MANY || rayon::current_thread_index().is_none() {
+        return items.iter().map(holds).collect();
+    }
+    let items = items.par_iter().with_min_len(TOGETHER);
+    items.map(&holds).collect()
+}
+
 struct InOrder<L> {
     next: usize,
     waiting: HashMap<usize, L>,
@@ -85,15 +96,48 @@ fn largest_first<'i, T: Sync, R: Send>(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, OnceLock};
 
-    use super::{InOrder, largest_first};
+    use super::{InOrder, MANY, largest_first, of_each};
 
     fn pool(threads: usize) -> rayon::ThreadPool {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .build()
             .unwrap()
+    }
+
+    #[test]
+    fn many_items_are_asked_by_more_than_one_thread() {
+        let items: Vec<usize> = (0..MANY).collect();
+        let (first, has_second) = (OnceLock::new(), AtomicBool::new(false));
+        let is_odd = |item: &usize| {
+            let here = std::thread::current().id();
+            if *first.get_or_init(|| here) == here {
+                while !has_second.load(Ordering::Relaxed) {
+                    std::thread::yield_now();
+                }
+            } else {
+                has_second.store(true, Ordering::Relaxed);
+            }
+            item % 2 == 1
+        };
+        let found = pool(2).install(|| of_each(&items, is_odd));
+        let expected: Vec<bool> = items.iter().map(|item| item % 2 == 1).collect();
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn few_items_and_items_outside_a_pool_stay_on_their_thread() {
+        let items: Vec<usize> = (0..MANY).collect();
+        let is_here = |items: &[usize]| {
+            let here = std::thread::current().id();
+            let found = of_each(items, |_| std::thread::current().id() == here);
+            found.len() == items.len() && !found.contains(&false)
+        };
+        assert!(is_here(&items));
+        assert!(pool(2).install(|| is_here(&items[1..])));
     }
 
     #[test]

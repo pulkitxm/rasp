@@ -79,7 +79,7 @@ pub(crate) fn add_noqa(
             failed.fetch_add(1, Ordering::Relaxed);
         }
     };
-    let linked = Linked::new();
+    let linked = Linked::new(&paths, true);
     let mut modifications: usize = paths
         .par_iter()
         .flatten()
@@ -127,7 +127,7 @@ pub(crate) fn add_noqa(
                 Some(script) => &script.settings(settings).linter,
                 None => &settings.linter,
             };
-            let unwritten = Unwritten::new();
+            let unwritten = linked.unwritten(path);
             match add_suppressions_to_path(
                 path,
                 package,

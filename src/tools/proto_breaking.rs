@@ -9,12 +9,14 @@ use super::infra::{note, within};
 use super::lint_cache::Linted;
 use super::proto::{Module, NAME, found, has_build_file, is_proto, modules, shown, shown_folder};
 use super::proto::{unread as lost, visible};
-use super::proto_base::{Base, Repository, names_a_folder, state};
+use super::proto_base::{Base, Repository, names_a_folder, state, wanted_files};
 use super::proto_roots::Roots;
 use super::{Found, Plans};
 use crate::child::Limits;
 use crate::config::{Home, Tree};
 use crate::engine::relative;
+
+const ENGINE: &str = "buf breaking";
 
 pub(crate) struct Chosen {
     pub(crate) targets: Vec<PathBuf>,
@@ -85,7 +87,7 @@ fn place_of(root: &Path, home: &Home, against: &str) -> PathBuf {
     if is_part_of_root { root } else { base }.to_path_buf()
 }
 
-pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<String>> {
+fn compared(root: &Path, dir: &Path, files: &[String]) -> Result<Homes> {
     let tree = Tree::new(root, None)?;
     let files: Vec<PathBuf> = files
         .iter()
@@ -93,7 +95,21 @@ pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<St
         .filter(|file| is_a_config(file))
         .map(|file| file.with_file_name(".proto"))
         .collect();
-    let homes = homes(&tree, &[dir.to_path_buf()], &files)?;
+    homes(&tree, &[dir.to_path_buf()], &files)
+}
+
+pub(crate) fn compared_files(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<PathBuf>> {
+    let homes = compared(root, dir, files)?.into_values();
+    let folders = homes.filter_map(|(home, _)| {
+        let against = home.config.lint.protobuf.against()?;
+        names_a_folder(against).then(|| place_of(root, &home, against).join(against))
+    });
+    let files = folders.flat_map(|folder| wanted_files(&folder).unwrap_or_default());
+    Ok(files.map(|(_, file)| file).collect())
+}
+
+pub(crate) fn states(root: &Path, dir: &Path, files: &[String]) -> Result<Vec<String>> {
+    let homes = compared(root, dir, files)?;
     let states = homes.into_values().filter_map(|(home, _)| {
         let against = home.config.lint.protobuf.against()?;
         let place = place_of(root, &home, against);
@@ -174,6 +190,12 @@ impl Group<'_> {
         )
     }
 
+    fn crashed(&self, folder: &Path) -> super::FileFailure {
+        rasp_crash::tell(ENGINE, folder);
+        let reason = rasp_crash::left_out(ENGINE, folder).unwrap_or_default();
+        self.lost(folder, &reason)
+    }
+
     fn is_chosen(&self, path: &str) -> bool {
         self.chosen.holds(&self.place.join(path))
     }
@@ -181,7 +203,10 @@ impl Group<'_> {
     fn lint(&self, plans: &Plans<'_>, files: &BTreeSet<PathBuf>) -> Result<Linted> {
         let mut linted = Linted::default();
         let repository = Repository::of(self.place, self.root);
-        let mut base = match Base::read(self.place, self.against, repository) {
+        rasp_write::pause_at("comparing");
+        let base = Base::read(self.place, self.against, repository);
+        rasp_write::pause_at("compared");
+        let mut base = match base {
             Ok(base) => base,
             Err(error) => {
                 linted
@@ -199,6 +224,10 @@ impl Group<'_> {
         }
         base.keep_gone(|path| self.is_linted(plans, &self.place.join(path)));
         let limits = Limits::per_file(1);
+        let Some(working) = rasp_crash::working(ENGINE, self.place) else {
+            linted.failed.push(self.crashed(self.place));
+            return Ok(linted);
+        };
         let split = || {
             let modules = self.modules(files, &base);
             let shown = shown(
@@ -216,6 +245,7 @@ impl Group<'_> {
                 return Ok(linted);
             }
         };
+        drop(working);
         let owners: HashMap<&str, &Module> = modules
             .iter()
             .flat_map(|(module, files)| {
@@ -224,23 +254,25 @@ impl Group<'_> {
             })
             .collect();
         let runs = super::run_bounded(modules.keys().collect(), super::cores(), |module| {
+            let _working = rasp_crash::working(ENGINE, &module.dir)?;
             let input = match relative(self.place, &module.dir) {
                 input if input.is_empty() => ".".to_owned(),
                 input => input,
             };
             let disk = visible(self.place, &shown);
-            within(NAME, limits, || {
+            Some(within(NAME, limits, || {
                 buf::changes(&disk, &base.files(&shown), &input)
-            })
+            }))
         });
         let mut reports = Vec::new();
         for (module, run) in modules.keys().zip(runs) {
             let failure = match run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))? {
-                Ok(Ok(report)) => {
+                None => self.crashed(&module.dir),
+                Some(Ok(Ok(report))) => {
                     reports.push((module, report));
                     continue;
                 }
-                Ok(Err(reason)) => {
+                Some(Ok(Err(reason))) => {
                     let hint = if module.configured {
                         ""
                     } else {
@@ -248,7 +280,7 @@ impl Group<'_> {
                     };
                     self.lost(&module.dir, &format!("{reason}{hint}"))
                 }
-                Err(over) => self.lost(&self.place.join(over.path), &over.reason),
+                Some(Err(over)) => self.lost(&self.place.join(over.path), &over.reason),
             };
             linted.failed.push(failure);
         }

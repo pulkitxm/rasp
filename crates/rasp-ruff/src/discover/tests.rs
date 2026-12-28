@@ -10,7 +10,7 @@ use ruff_workspace::resolver::{
 };
 use tempfile::TempDir;
 
-use super::{Listing, files_below};
+use super::{Listing, files_below, first_folders};
 use crate::args::ConfigArguments;
 
 const ROOT: &str = "[tool.ruff]\nline-length = 90\nextend-exclude = [\"skipped\", \"*_pb2.py\"]\n";
@@ -470,5 +470,65 @@ fn an_old_listing_is_used_when_no_thread_can_look_for_files() {
             "{text}{}",
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+}
+
+#[test]
+fn named_files_ask_for_no_threads_that_look_for_them() {
+    const MORE_THAN_CAN_START: usize = usize::MAX;
+    let folder = nested();
+    let config = folder.path().join("pyproject.toml");
+    let root = project(&config, PyprojectDiscoveryStrategy::Hierarchical);
+    let top = normalize_path(folder.path());
+    let named = ["other.py", "top.py"].map(|name| top.join(name));
+    for path in &named {
+        write(path, "").unwrap();
+    }
+    let arguments = ConfigArguments::default();
+    let found = files_below(
+        named.to_vec(),
+        &root,
+        &arguments,
+        Some(top),
+        MORE_THAN_CAN_START,
+        None,
+    );
+    let (files, _) = found.unwrap();
+    let files = files.into_iter().map(|file| file.unwrap().into_path());
+    assert_eq!(files.collect::<Vec<_>>(), named);
+}
+
+#[test]
+fn settings_are_looked_for_from_the_folder_of_a_named_file_on() {
+    let paths = ["a/b.py", "a/c.py", "d", "d/e.py", "a/f.py"].map(PathBuf::from);
+    let folders = first_folders(&paths, &[true, true, false, true, true]);
+    assert_eq!(folders, ["a", "d", "a"].map(Path::new));
+}
+
+#[test]
+fn many_named_files_get_the_settings_that_ruff_gives_them() {
+    let folder = nested();
+    let mut paths = vec!["sub".to_owned(), "top.py".to_owned()];
+    for at in 0..90 {
+        let below = if at % 3 == 0 { "sub/deeper/" } else { "" };
+        let name = format!("{below}many{at}/inner/a.py");
+        let path = folder.path().join(&name);
+        create_dir_all(path.parent().unwrap()).unwrap();
+        write(&path, "").unwrap();
+        if at % 7 == 0 {
+            let config = path.parent().unwrap().parent().unwrap().join("ruff.toml");
+            write(config, format!("line-length = {}\n", 60 + at)).unwrap();
+        }
+        paths.push(name);
+    }
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build();
+    let pool = pool.unwrap();
+    for paths in [&paths[..], &paths[1..]] {
+        let compared = || {
+            let strategy = PyprojectDiscoveryStrategy::Hierarchical;
+            compare(folder.path(), "", paths, strategy)
+        };
+        assert_eq!(pool.install(compared), compared());
     }
 }

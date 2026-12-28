@@ -99,7 +99,7 @@ fn a_batched_format_past_the_time_limit_fails_its_files() {
     std::fs::remove_file(dir.path().join("deploy.rb")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
-    let output = output_before_the_tool_ends(&mut rasp(dir.path(), &slow));
+    let output = output_before_the_tool_ends(rasp(dir.path(), &slow).env("RASP_RUBOCOP", &slow));
     let text = text(&output);
     for name in ["A", "B", "C"] {
         assert!(

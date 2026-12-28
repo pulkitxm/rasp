@@ -163,12 +163,9 @@ impl CliRunner {
 
                     std::mem::swap(p, &mut path);
 
-                    if path.is_dir() {
-                        true
-                    } else {
-                        !(builder.matched(p, false).is_ignore()
-                            || ignore.matched(path, false).is_ignore())
-                    }
+                    let is_ignored = builder.matched(p, false).is_ignore()
+                        || ignore.matched(&path, false).is_ignore();
+                    !is_ignored || path.is_dir()
                 });
             }
 
@@ -196,7 +193,8 @@ impl CliRunner {
         // The walker never filters gitignored walk roots (including roots inside a gitignored directory),
         // so filter them here, unless the `vcs` ignore source is disabled.
         // (Aligns with during walk filtering behavior)
-        if !ignore_options.no_ignore.vcs {
+        let are_files = !paths.is_empty() && paths.iter().all(|path| path.is_file());
+        if !are_files && !ignore_options.no_ignore.vcs {
             let mut gitignore_checker = GitignoreChecker::new();
             paths.retain(|p| !gitignore_checker.is_gitignored_walk_root(p, &self.cwd));
         }
@@ -221,10 +219,14 @@ impl CliRunner {
             );
         }
 
-        let walker = Walk::new(&paths, &self.cwd, &ignore_options, override_builder);
-        let mut paths = match walker.paths() {
-            Ok(paths) => paths,
-            Err(error) => return threads_refused(stdout, "look for files", &error),
+        let mut paths = if are_files {
+            Walk::named_files(&paths)
+        } else {
+            let walker = Walk::new(&paths, &self.cwd, &ignore_options, override_builder);
+            match walker.paths() {
+                Ok(paths) => paths,
+                Err(error) => return threads_refused(stdout, "look for files", &error),
+            }
         };
 
         // NAPI tests build `oxlint` with `testing` feature enabled.

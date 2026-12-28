@@ -2083,8 +2083,6 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 [[package]]
 name = "globset"
 version = "0.4.22"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71217a07f20b48b4938c14203b77b610f8a7fa6762c3f75394a10c5f31e5aee0"
 dependencies = [
  "aho-corasick",
  "bstr",
@@ -5400,6 +5398,7 @@ name = "rasp-shell"
 version = "0.1.6"
 dependencies = [
  "compact_str",
+ "rasp-write",
  "regex",
  "tempfile",
 ]

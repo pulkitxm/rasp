@@ -20,6 +20,9 @@ use crate::{
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIntersectionType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        if self.types.len() == 1 {
+            return format_intersection_types(&self.types(), f);
+        }
         let content = format_with(|f| format_intersection_types(&self.types(), f));
         write!(f, [group(&content)]);
     }

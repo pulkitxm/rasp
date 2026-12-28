@@ -81,6 +81,7 @@ pub struct TextContext<'a> {
     pub has_cjk: bool,
     /// Inside a reference link's raw content, where a line break never prevents a break.
     pub is_link: bool,
+    pub end: u32,
 }
 
 /// Pushes `raw`: whole when it prints as written, else word by word (`push_words`).
@@ -146,6 +147,13 @@ fn escapes_trailing_backslash(word: &str, cx: &TextContext<'_>) -> bool {
     (cx.before_soft_break || cx.last_of_delimiter.is_some()) && ends_with_unescaped_backslash(word)
 }
 
+fn word_in_formula(from: u32, word: &str, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let formulas = f.context().formulas().borrow();
+    let next = formulas.partition_point(|formula| formula.end <= from);
+    let to = from.saturating_add(u32::try_from(word.len()).unwrap_or(u32::MAX));
+    formulas.get(next).is_some_and(|formula| formula.start < to)
+}
+
 /// Splits `raw` into words and whitespace and pushes them, in one pass.
 fn push_words<'a>(
     raw: &'a str,
@@ -169,6 +177,8 @@ fn push_words<'a>(
         rest = after_ws;
         let word_end = rest.find(is_split_whitespace).unwrap_or(rest.len());
         let (word, tail) = rest.split_at(word_end);
+        let from = cx.end.saturating_sub(u32::try_from(rest.len()).unwrap_or(cx.end));
+        let in_delimiter = in_delimiter && !word_in_formula(from, word, f);
         let is_last = tail.trim_start_matches(is_split_whitespace).is_empty();
         if !ws.is_empty() {
             let next = if word.is_empty() {

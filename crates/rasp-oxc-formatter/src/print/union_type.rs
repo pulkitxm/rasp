@@ -33,6 +33,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         }
         let types = self.types();
         let union_type_at_top = outermost_union(self);
+        let parent = effective_parent(union_type_at_top.parent());
         let is_alias_level =
             matches!(union_type_at_top.parent(), AstNodes::TSTypeAliasDeclaration(_));
         // The comments left to print. The ones from the tree (`first_member_comments`) decide the layout only:
@@ -46,7 +47,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         // should be inlined and not be printed in the multi-line variant
         let hugs =
             if is_alias_level { alias_union_hugs(self, f) } else { should_hug_type(self, f) };
-        if hugs {
+        let is_lone_nested_conditional = pending.is_empty()
+            && matches!(self.types.as_slice(), [TSType::TSConditionalType(_)])
+            && matches!(parent, AstNodes::TSConditionalType(_));
+        if hugs || is_lone_nested_conditional {
             return format_union_types(&self.types(), Span::default(), true, f);
         }
 
@@ -128,17 +132,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         //     A | B
         //   : Z;
         // ```
-        let is_conditional_branch = match union_type_at_top.parent() {
+        let is_conditional_branch = match parent {
             AstNodes::TSConditionalType(conditional) => {
                 let span = union_type_at_top.span();
-                conditional.true_type.span() == span || conditional.false_type.span() == span
+                conditional.true_type.span().contains_inclusive(span)
+                    || conditional.false_type.span().contains_inclusive(span)
             }
             _ => false,
         };
 
         let should_indent = {
-            let parent = union_type_at_top.parent();
-
             // These parents have indent for their content, so we don't need to indent here
             match parent {
                 AstNodes::TSTypeAliasDeclaration(alias) => {
@@ -179,7 +182,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             // ```
             if needs_parentheses {
                 let trailing_comments = format_with(|f| {
-                    let comments = comments_inside_parentheses(self, union_type_at_top.parent(), f);
+                    let comments = comments_inside_parentheses(self, parent, f);
                     FormatTrailingComments::TypeOperand(comments).fmt(f);
                 });
                 return write!(
@@ -206,7 +209,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                 );
             }
 
-            let is_inside_complex_tuple_type = match union_type_at_top.parent() {
+            let is_inside_complex_tuple_type = match parent {
                 AstNodes::TSTupleType(tuple) => tuple.element_types().len() > 1,
                 _ => false,
             };
@@ -229,10 +232,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         });
 
         let leads_with_line = leading_soft_line_break_or_space && !needs_parentheses;
-        let follows_bracket = match union_type_at_top.parent() {
+        let follows_bracket = match parent {
             AstNodes::TSIndexedAccessType(_) | AstNodes::TSTemplateLiteralType(_) => true,
             AstNodes::TSConditionalType(conditional) => {
-                conditional.check_type.span() == union_type_at_top.span()
+                conditional.check_type.span().contains_inclusive(union_type_at_top.span())
             }
             _ => false,
         };
@@ -244,11 +247,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             let only_type = union_type_at_top.types.len() == 1;
             let has_own_line_comment = comment_info.has_own_line_comment
                 || (should_indent && before_pipe_comments.iter().any(Comment::is_multiline_block))
-                || (matches!(
-                    union_type_at_top.parent(),
-                    AstNodes::TSTypeAnnotation(_) | AstNodes::TSMappedType(_)
-                ) && comment_info.has_end_of_line_comment)
-                || (matches!(union_type_at_top.parent(), AstNodes::TSTypeAliasDeclaration(_))
+                || (matches!(parent, AstNodes::TSTypeAnnotation(_) | AstNodes::TSMappedType(_))
+                    && comment_info.has_end_of_line_comment)
+                || (matches!(parent, AstNodes::TSTypeAliasDeclaration(_))
                     && comment_info.has_line_ending_trailing_non_jsdoc_block_comment);
             // An own-line leading comment breaks BEFORE itself and stays above the first member
             // ```ts

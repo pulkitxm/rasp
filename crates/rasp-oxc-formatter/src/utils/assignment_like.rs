@@ -17,7 +17,7 @@ use crate::{
     },
     print::{
         BinaryLikeExpression, FormatTypeAnnotation, alias_union_breaks_after_operator,
-        alias_union_owns_break, embed_hug, is_line_ending_trailing_jsdoc_comment,
+        alias_union_owns_break, embed_hug, is_line_ending_trailing_jsdoc_comment, sole_member,
         type_alias_left_end, union_prints_itself, up_to_last_line_ending_comment, write_static,
     },
     utils::{
@@ -862,8 +862,8 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                             _ => false,
                         }
                     };
-                    is_generic(&conditional_type.check_type)
-                        || is_generic(&conditional_type.extends_type)
+                    is_generic(sole_member(&conditional_type.check_type))
+                        || is_generic(sole_member(&conditional_type.extends_type))
                         || comments.has_leading_own_line_comment(annotation_start)
                 }
                 // `TSUnionType` has its own indentation logic,

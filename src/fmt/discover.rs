@@ -583,6 +583,12 @@ impl Resolver {
             .any(|ignore| ignores(ignore, path, is_dir))
     }
 
+    pub(crate) fn listed_in(&self, path: &Path, is_dir: bool) -> Option<PathBuf> {
+        self.ignores
+            .iter()
+            .find_map(|ignore| ignored_by(ignore, path, is_dir))
+    }
+
     fn external_for(&self, dir: &Path) -> Found {
         self.find(dir, true)
     }
@@ -940,21 +946,32 @@ fn present(dir: &Path, names: Vec<&'static str>) -> Vec<&'static str> {
 }
 
 fn ignores(ignore: &Gitignore, path: &Path, is_dir: bool) -> bool {
-    let Some(rel) = crate::engine::below(ignore.path(), path) else {
-        return false;
-    };
+    matching(ignore, path, is_dir).is_some()
+}
+
+fn ignored_by(ignore: &Gitignore, path: &Path, is_dir: bool) -> Option<PathBuf> {
+    matching(ignore, path, is_dir)?
+        .from()
+        .map(Path::to_path_buf)
+}
+
+fn matching<'a>(
+    ignore: &'a Gitignore,
+    path: &Path,
+    is_dir: bool,
+) -> Option<&'a ignore::gitignore::Glob> {
+    let rel = crate::engine::below(ignore.path(), path)?;
     let mut current = ignore.path().to_path_buf();
     let mut parts = rel.components().peekable();
     while let Some(part) = parts.next() {
         current.push(part);
-        if ignore
-            .matched(&current, is_dir || parts.peek().is_some())
-            .is_ignore()
+        if let ignore::Match::Ignore(rule) =
+            ignore.matched(&current, is_dir || parts.peek().is_some())
         {
-            return true;
+            return Some(rule);
         }
     }
-    false
+    None
 }
 
 fn unless_unread(dir: &Path, decides: impl Fn(&str) -> bool) -> Result<()> {

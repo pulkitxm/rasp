@@ -24,8 +24,12 @@ pub fn fixed_so_far() -> BTreeMap<PathBuf, usize> {
 
 pub fn take_fixed() -> Tally {
     let fixed = std::mem::take(&mut *FIXED.lock().unwrap_or_else(PoisonError::into_inner));
+    tally(&fixed)
+}
+
+pub fn tally<'a>(fixed: impl IntoIterator<Item = (&'a PathBuf, &'a usize)>) -> Tally {
     let mut files = BTreeMap::new();
-    for (path, problems) in &fixed {
+    for (path, problems) in fixed {
         let file = Seen::behind(path).map_or(Err(path), |seen| Ok(seen.identity()));
         let most = files.entry(file).or_insert(*problems);
         *most = (*most).max(*problems);

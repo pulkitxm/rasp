@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Outcome, Problem, ToolFailure};
 use crate::fmt::Report;
+use crate::left_out::by;
 use crate::output::{self, Format};
 use crate::ruff_capture::Captured;
 use crate::skipped::Skipped;
@@ -333,12 +334,22 @@ pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: St
     }
     let mut out = rasp_write::stdout().lock();
     if style == Style::Array {
-        let whole = json!({ "diagnostics": items, "skipped": report.skipped });
+        let whole = by::nothing().map_or_else(
+            || json!({ "diagnostics": items, "skipped": report.skipped }),
+            |nothing| {
+                json!({
+                    "diagnostics": items,
+                    "skipped": report.skipped,
+                    "noFileChecked": nothing,
+                })
+            },
+        );
         serde_json::to_writer_pretty(&mut out, &whole)?;
         writeln!(out)?;
     } else if style == Style::Lines {
         let skipped = report.skipped.iter().map(|file| json!({ "skipped": file }));
-        for item in items.into_iter().chain(skipped) {
+        let nothing = by::nothing().map(|nothing| json!({ "noFileChecked": nothing }));
+        for item in items.into_iter().chain(skipped).chain(nothing) {
             serde_json::to_writer(&mut out, &item)?;
             writeln!(out)?;
         }
@@ -368,6 +379,7 @@ pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: St
             serde_json::to_writer_pretty(&mut out, &reviewdog(&diagnostics))?;
             writeln!(out)?;
             output::tell_skipped(&skipped)?;
+            output::tell_nothing()?;
         }
     }
     if !matches!(style, Style::Rendered(_)) {

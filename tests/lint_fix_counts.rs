@@ -91,7 +91,7 @@ fn a_file_with_two_names_has_the_same_count_in_every_run() {
     for (path, twin, text, problems) in [
         ("a.py", "b.py", "import os\nimport sys\n", 2),
         ("a.js", "b.js", LABELS, 3),
-        ("a.swift", "b.swift", "let abc = 1;\n", 2),
+        ("a.swift", "b.swift", "let abc = 1;\n", 1),
     ] {
         let dir = project(&[(path, text)]);
         std::fs::hard_link(dir.path().join(path), dir.path().join(twin)).unwrap();

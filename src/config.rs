@@ -640,6 +640,24 @@ impl Home {
                 .is_match(path.strip_prefix(&self.base).unwrap_or(path))
     }
 
+    pub(crate) fn excluding_file(&self, path: &Path) -> Option<&Path> {
+        let excludes = |layer: &&Layer| {
+            let list = layer
+                .table
+                .get("files")
+                .and_then(|files| files.get("exclude"));
+            let globs = list.and_then(toml::Value::as_array).map(|globs| {
+                let globs = globs.iter().filter_map(toml::Value::as_str);
+                globs.map(str::to_owned).collect::<Vec<_>>()
+            });
+            let rel = crate::engine::relative(&layer.dir, path);
+            globs.is_some_and(|globs| globset(&globs).is_ok_and(|globs| globs.is_match(&rel)))
+        };
+        let layers = self.layers.iter().rev();
+        let layer = layers.clone().find(excludes).or_else(|| self.layers.last());
+        layer.map(|layer| layer.file.as_path())
+    }
+
     pub(crate) fn excludes_folder(&self, folder: &Path) -> bool {
         !self.excludes.is_empty() && covers_folder(&self.excludes, &self.rel(folder))
     }

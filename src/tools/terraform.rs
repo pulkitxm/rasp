@@ -12,7 +12,6 @@ use super::{EngineFailure, FileFailure, Found};
 use crate::child::{Limits, Stopped};
 use crate::config::Config;
 use crate::diagnostic::{Fix, Severity};
-use crate::engine::Outcome;
 use crate::skipped::Skipped;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -195,8 +194,8 @@ pub(crate) fn fix(
     options: &TerraformLint,
     is_on: impl Fn(&Found) -> bool,
     unfixed: &mut Vec<EngineFailure>,
-) -> (usize, usize) {
-    let mut fixed = BTreeSet::new();
+) -> (HashMap<PathBuf, usize>, usize) {
+    let mut fixed = HashMap::new();
     let mut places = 0;
     let folders = folders_of(root, files);
     let mut left = files.to_vec();
@@ -214,12 +213,11 @@ pub(crate) fn fix(
             .flat_map(|run| run.linted.found)
             .filter(|item| !item.fixes.is_empty() && is_on(item))
             .collect();
-        let mut outcome = Outcome::default();
-        let written = super::write_fixes(root, &mut found, &before, &mut outcome, unfixed);
-        places += outcome.fixes_applied;
-        if written == 0 {
+        let written = super::write_fixes(root, &mut found, &before, unfixed);
+        places += rasp_write::tally(&written).problems;
+        if written.is_empty() {
             if is_fresh {
-                return (fixed.len(), places);
+                return (fixed, places);
             }
             whole = tflint::Project::new(root);
             files.clone_into(&mut left);
@@ -227,14 +225,12 @@ pub(crate) fn fix(
             continue;
         }
         is_fresh = false;
-        let changed: BTreeSet<String> = found.into_iter().map(|item| item.path).collect();
-        let again: BTreeSet<&str> = changed.iter().map(|path| folder_of(path)).collect();
-        left.retain(|file| folders.get(file).is_some_and(|dir| again.contains(&**dir)));
-        fixed.extend(
-            changed
-                .into_iter()
-                .filter(|path| !super::is_counted_already(&root.join(path))),
-        );
+        let again: BTreeSet<&String> = written
+            .keys()
+            .filter_map(|file| folders.get(file))
+            .collect();
+        left.retain(|file| folders.get(file).is_some_and(|dir| again.contains(dir)));
+        fixed.extend(written);
     }
 }
 
@@ -410,21 +406,28 @@ impl Project<'_> {
     }
 
     fn silence(&self, found: &mut Vec<Found>) {
-        let mut silent = HashMap::new();
+        let own = found.iter().filter(|item| item.rule.starts_with(OWN));
+        let paths: BTreeSet<String> = own.map(|item| item.path.clone()).collect();
+        let texts: Vec<(String, String)> = paths
+            .into_iter()
+            .map(|path| {
+                let text = rasp_write::own_utf8(&self.root.join(&path));
+                (path, text.unwrap_or_default())
+            })
+            .collect();
+        let silent: HashMap<&str, _> = texts
+            .iter()
+            .map(|(path, text)| (path.as_str(), crate::engine::suppressed(text)))
+            .collect();
         found.retain(|item| {
-            if !item.rule.starts_with(OWN) {
-                return true;
-            }
-            let is_silent = silent.entry(item.path.clone()).or_insert_with(|| {
-                let text = rasp_write::read_to_string(&self.root.join(&item.path));
-                crate::engine::suppressed(&text.unwrap_or_default())
-            });
-            !is_silent(item.line, &item.rule)
+            let is_silent = silent.get(item.path.as_str());
+            !item.rule.starts_with(OWN) || !is_silent.is_some_and(|at| at(item.line, &item.rule))
         });
     }
 
     fn unused(&self, wanted: &[&str], linted: &mut Linted) -> Result<()> {
         let limits = Limits::per_file(1);
+        let _reading = rasp_crash::reading(NAME, self.root);
         let folders = match within(NAME, limits, || self.whole.folders()) {
             Ok(folders) => folders,
             Err(over) => {
@@ -433,13 +436,21 @@ impl Project<'_> {
             }
         };
         let runs = super::run_bounded(folders, super::cores(), |folder| {
+            let place = self.root.join(&folder);
+            let Some(_working) = rasp_crash::working(NAME, &place) else {
+                rasp_crash::tell(NAME, &place);
+                let reason = rasp_crash::left_out(NAME, &place).unwrap_or_default();
+                let folder = crate::engine::relative(self.root, &place);
+                return Err(lost(self.name_of(&folder), reason));
+            };
             within(NAME, limits, || self.whole.outline(&folder))
+                .map_err(|over| lost(over.path, over.reason))
         });
         let mut outlines = Vec::new();
         for run in runs {
             match run.map_err(|_| anyhow!("the Terraform linter panicked"))? {
                 Ok(outline) => outlines.push(outline),
-                Err(over) => linted.failed.push(lost(over.path, over.reason)),
+                Err(failure) => linted.failed.push(failure),
             }
         }
         if !linted.failed.is_empty() {
@@ -705,5 +716,36 @@ impl Issue {
             has_fix: false,
             fixes: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_chain_of_locals_goes_when_an_earlier_process_wrote_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("main.tf");
+        let head = "terraform {\n  required_version = \">= 1.2\"\n}\n";
+        let chain = "  a = local.b\n  b = local.c\n  c = 1\n";
+        std::fs::write(&file, format!("{head}locals {{\n{chain}}}\n")).unwrap();
+        rasp_crash::recall(rasp_crash::Earlier {
+            crashes: Vec::new(),
+            kept: vec![rasp_crash::Kept {
+                what: super::super::WRITTEN_FIXES.to_owned(),
+                path: file.clone(),
+                value: "1".to_owned(),
+            }],
+        });
+        let options = super::TerraformLint::default();
+        let mut unfixed = Vec::new();
+        let files = [file.clone()];
+        let (files, places) = super::fix(&root, &files, &options, |_| true, &mut unfixed);
+        assert!(unfixed.is_empty(), "{unfixed:?}");
+        let mut outcome = crate::engine::Outcome::default();
+        super::super::add_new(&mut outcome, files, places);
+        assert_eq!((outcome.files_fixed, outcome.fixes_applied), (0, 3));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, format!("{head}locals {{\n}}\n"));
     }
 }

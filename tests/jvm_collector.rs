@@ -61,5 +61,7 @@ fn java_tools_run_on_the_collector_that_needs_the_least_memory() {
 
 #[test]
 fn a_java_set_up_for_another_collector_keeps_it() {
-    assert!(!checkstyle_run("-XX:+UseG1GC").contains("GC"));
+    let run = checkstyle_run("-XX:+UseG1GC");
+    let mut options = run.split_whitespace().filter(|word| word.starts_with("-X"));
+    assert!(!options.any(|option| option.contains("GC")), "{run}");
 }

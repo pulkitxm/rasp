@@ -22,6 +22,7 @@ pub mod match_path;
 pub mod namespace_comments;
 pub mod nesting;
 pub mod numbers;
+pub mod objc_header;
 pub mod objc_property;
 pub mod parser;
 pub mod passes;

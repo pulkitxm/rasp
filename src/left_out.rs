@@ -1,8 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+pub(crate) mod by;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
+use rustc_hash::FxHashSet;
+
+use crate::canonical::Canonical;
 use crate::style::plural;
 
 const SHOWN: usize = 3;
@@ -12,7 +17,7 @@ static READ: Mutex<Read> = Mutex::new(Read {
     folders: BTreeSet::new(),
     unresolved: Vec::new(),
 });
-static NAMED_READ: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+static NAMED_READ: LazyLock<Mutex<FxHashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 static PYTHON: Mutex<BTreeMap<PathBuf, BTreeSet<PathBuf>>> = Mutex::new(BTreeMap::new());
 static OF_LINT: Mutex<Option<BTreeSet<PathBuf>>> = Mutex::new(None);
 
@@ -56,11 +61,13 @@ pub(crate) fn folders() -> Vec<PathBuf> {
 
 pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
     let cwd = std::env::current_dir().unwrap_or_default();
-    let last_parts: HashSet<&OsStr> = named
+    let last_parts: FxHashSet<&OsStr> = named
         .iter()
         .filter_map(|arg| Path::new(arg).file_name())
         .collect();
-    let named: HashSet<PathBuf> = named.iter().map(|arg| canonical(&cwd.join(arg))).collect();
+    let mut known = Canonical::default();
+    let mut canonical = |path: &Path| canonical_by(&mut known, path);
+    let named: FxHashSet<PathBuf> = named.iter().map(|arg| canonical(&cwd.join(arg))).collect();
     let mut own = Vec::new();
     let mut folders = Vec::new();
     let mut last = None;
@@ -90,6 +97,10 @@ fn canonical(path: &Path) -> PathBuf {
     plain(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
 }
 
+fn canonical_by(known: &mut Canonical, path: &Path) -> PathBuf {
+    plain(&known.path(path).unwrap_or_else(|_| path.to_path_buf()))
+}
+
 fn plain(path: &Path) -> PathBuf {
     dunce::simplified(path).to_path_buf()
 }
@@ -115,6 +126,16 @@ pub(crate) fn was_read(file: &Path) -> bool {
         .contains(dunce::simplified(file))
 }
 
+pub(crate) fn any_was_read() -> bool {
+    let read = read();
+    let any = !(read.folders.is_empty() && read.unresolved.is_empty());
+    drop(read);
+    any || !NAMED_READ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_empty()
+}
+
 pub(crate) fn holds_read(folder: &Path) -> bool {
     let folder = dunce::simplified(folder);
     read()
@@ -127,7 +148,8 @@ pub(crate) fn holds_read(folder: &Path) -> bool {
 pub(crate) fn linted_by_ruff() {
     let [folders, files] = crate::python::places_read();
     read().unresolved.extend(folders);
-    insert_named(files.iter().map(|file| canonical(file)));
+    let mut known = Canonical::default();
+    insert_named(files.iter().map(|file| canonical_by(&mut known, file)));
 }
 
 const fn is_left_out_name(name: &[u8]) -> bool {
@@ -207,16 +229,16 @@ impl LastFolder {
     }
 }
 
-pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
+pub(crate) fn python_file(is_target: impl Fn(&Path) -> bool, file: &Path) {
     let Some(parent) = file.parent() else {
         return;
     };
-    if targets.contains(file) {
+    if is_target(file) {
         return;
     }
     let folder = parent
         .ancestors()
-        .take_while(|dir| !targets.contains(dir))
+        .take_while(|dir| !is_target(dir))
         .filter(|dir| is_left_out_by_ruff(dir.file_name()))
         .last();
     if let Some(folder) = folder {
@@ -249,6 +271,7 @@ pub(crate) fn of_lint(mut folders: BTreeSet<PathBuf>, targets: &[PathBuf]) {
 }
 
 pub(crate) fn start_afresh() {
+    by::start_afresh();
     *OF_LINT.lock().unwrap_or_else(PoisonError::into_inner) = None;
     PYTHON
         .lock()

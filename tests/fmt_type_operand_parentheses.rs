@@ -151,3 +151,299 @@ fn an_ignored_type_that_lacks_its_own_parentheses_keeps_the_outer_ones_behind_ex
         }
     }
 }
+
+fn assert_formats_as(source: &str, expected: &str) {
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for text in [source, expected] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "types.ts", text);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{text}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{text}");
+    }
+}
+
+fn in_every_part(types: &[&str]) -> String {
+    types
+        .iter()
+        .flat_map(|part| {
+            [
+                format!("type Z = ({part}) extends B ? C : D;\n"),
+                format!("type Z = A extends ({part}) ? C : D;\n"),
+                format!("type Z = A extends B ? ({part}) : D;\n"),
+                format!("type Z = A extends B ? C : ({part});\n"),
+            ]
+        })
+        .collect()
+}
+
+#[test]
+fn a_function_type_behind_a_question_mark_keeps_its_parentheses() {
+    assert_matches_prettier(
+        "found.ts",
+        include_str!("fixtures/fuzz/function-type-behind-a-question-mark-behind-extends.ts"),
+    );
+    assert_matches_prettier(
+        "extends.ts",
+        "type Z = A extends (?(() => infer V extends X)) ? C : D;\n\
+         type Z = A extends (?(infer V extends X)) ? C : D;\n\
+         type Z = A extends (() => ?(new () => infer V extends X)) ? C : D;\n\
+         type Z = A extends (() => ?(B | (infer V extends X))) ? C : D;\n\
+         type Z = A extends (infer U extends (?(() => infer V extends X))) ? C : D;\n",
+    );
+}
+
+#[test]
+fn an_infer_with_a_constraint_reads_the_same_in_every_part_of_a_conditional_type() {
+    assert_matches_prettier(
+        "parts.ts",
+        &in_every_part(&[
+            "infer V extends X",
+            "() => X",
+            "new () => X",
+            "keyof (infer V extends X)",
+            "unique (infer V extends X)",
+            "readonly (infer V extends X)[]",
+            "[(infer V extends X)?]",
+            "[...(infer V extends X)]",
+            "[a: infer V extends X]",
+            "[a?: infer V extends X]",
+            "A | (infer V extends X)",
+            "A & (infer V extends X)",
+            "(infer V extends X) | A",
+            "P<infer V extends X>",
+            "{ a: infer V extends X }",
+            "(infer V extends X)[]",
+            "A[infer V extends X]",
+            "`${infer V extends X}`",
+            "!(infer V extends X)",
+            "!(() => infer V extends X)",
+            "(infer V extends X)!",
+            "(() => infer V extends X)!",
+        ]),
+    );
+}
+
+#[test]
+fn the_operand_of_a_question_mark_or_an_exclamation_mark_keeps_its_parentheses() {
+    assert_matches_prettier(
+        "marks.ts",
+        "type Z = ?(A | B);\n\
+         type Z = ?(A & B);\n\
+         type Z = ?(keyof A);\n\
+         type Z = ?(A extends B ? C : D);\n\
+         type Z = ?A[];\n\
+         type Z = A | (?B);\n\
+         type Z = keyof (?A);\n\
+         type Z = !(A | B);\n\
+         type Z = !(A & B)[];\n\
+         type Z = !(keyof A);\n\
+         type Z = !(new () => A);\n\
+         type Z = !(!A);\n\
+         type Z = !(?A);\n\
+         type Z = (A | B)!;\n\
+         type Z = (keyof A)!;\n\
+         type Z = (A[])!;\n\
+         type Z = (() => A)?;\n\
+         type Z = [A | B?];\n",
+    );
+}
+
+#[test]
+fn a_type_with_a_question_mark_keeps_the_parentheses_that_prettier_drops() {
+    for part in [
+        "(?A) extends B ? C : D",
+        "(?A)[]",
+        "(?A)[\"k\"]",
+        "(?A) | B",
+        "(?A) & B",
+        "[(?A)?]",
+        "?(?A)",
+        "(?A)!",
+        "(keyof (?A))[]",
+        "(A | ?B) extends C ? D : E",
+        "((A)?)[]",
+        "((A)?) | B",
+        "((string)?)[\"k\"]",
+        "(([A])?)[]",
+        "(({ a: A })?)[]",
+        "(A[]?)[]",
+        "A extends ((B)?) ? C : D",
+        "A extends (keyof ((B)?)) ? C : D",
+        "A extends ((() => infer V extends X)?) ? C : D",
+        "(((A)?) extends B ? C : D)[]",
+        "(readonly ((A)?))[]",
+        "!(A[])",
+        "!(A[\"k\"])",
+        "!(A!)",
+    ] {
+        let expected = match part {
+            "(A | ?B) extends C ? D : E" => "A | (?B) extends C ? D : E",
+            "A extends (keyof ((B)?)) ? C : D" => "A extends keyof ((B)?) ? C : D",
+            part => part,
+        };
+        assert_formats_as(
+            &format!("type Z = {part};\n"),
+            &format!("type Z = {expected};\n"),
+        );
+    }
+}
+
+#[test]
+fn a_function_type_behind_a_question_mark_reads_the_same_in_every_part_of_a_conditional_type() {
+    for part in ["?(infer V extends X)", "?(() => infer V extends X)"] {
+        assert_matches_prettier(
+            "parts.ts",
+            &format!(
+                "type Z = A extends ({part}) ? C : D;\n\
+                 type Z = A extends B ? ({part}) : D;\n\
+                 type Z = A extends B ? C : ({part});\n"
+            ),
+        );
+        let check = format!("type Z = ({part}) extends B ? C : D;\n");
+        assert_formats_as(&check, &check);
+    }
+}
+
+#[test]
+fn a_question_mark_in_front_of_the_next_line_keeps_its_parentheses_without_semicolons() {
+    let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let write = |name: &str, text: &str| {
+        std::fs::write(directory.path().join(name), text).unwrap_or_else(|error| panic!("{error}"));
+    };
+    std::fs::create_dir_all(directory.path().join(".git"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    write(".prettierrc", "{ \"semi\": false }\n");
+    write(
+        "a.ts",
+        "type A = ((B)?);\ntype C = () => ((B)?);\nlet d: ((B)?);\nlet e;\n",
+    );
+    for _ in 0..2 {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("fmt")
+            .current_dir(directory.path())
+            .env("RASP_NO_CACHE", "1")
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let text = std::fs::read_to_string(directory.path().join("a.ts"))
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            text,
+            "type A = ((B)?)\ntype C = () => ((B)?)\nlet d: ((B)?)\nlet e\n"
+        );
+    }
+}
+
+#[test]
+fn a_question_mark_in_front_of_a_body_keeps_its_parentheses() {
+    assert_formats_as(
+        "function f(a: ((A)?)): ((A)?) {}\n",
+        "function f(a: A?): ((A)?) {}\n",
+    );
+}
+
+#[test]
+fn a_predicate_that_is_an_operand_keeps_its_parentheses() {
+    for part in [
+        "(this is X)[]",
+        "(this is X) | A",
+        "(this is X) & A",
+        "(this is X) extends B ? C : D",
+        "(asserts x is X)[]",
+        "[(this is X)?]",
+        "A extends (this is infer V extends X) ? C : D",
+    ] {
+        assert_formats_as(
+            &format!("type Z = {part};\n"),
+            &format!("type Z = {part};\n"),
+        );
+    }
+    assert_matches_prettier(
+        "predicate.ts",
+        "type Z = A extends (this is X) ? C : D;\n\
+         type Z = A | (this is X);\n\
+         type Z = keyof (this is X);\n\
+         type Z = [this is X];\n\
+         type Z = [(asserts x)?];\n",
+    );
+}
+
+#[test]
+fn an_infer_whose_constraint_would_take_the_next_extends_keeps_its_parentheses() {
+    for constraint in [
+        "infer U",
+        "A | infer U",
+        "A & infer U",
+        "infer W extends infer U",
+        "() => A",
+        "new () => A",
+        "() => infer U extends X",
+        "(x) => x is A",
+    ] {
+        let source = format!("type Z = (infer V extends {constraint}) extends B ? C : D;\n");
+        assert_formats_as(&source, &source);
+    }
+    assert_matches_prettier(
+        "check.ts",
+        "type Z = (infer V extends X) extends B ? C : D;\n\
+         type Z = (infer V extends X[]) extends B ? C : D;\n\
+         type Z = (infer V extends infer U extends X) extends B ? C : D;\n\
+         type Z = (infer V extends keyof (infer U)) extends B ? C : D;\n\
+         type Z = (infer V extends (infer U) | A) extends B ? C : D;\n",
+    );
+    let nested = "type Z = A extends infer U extends infer W extends (() => infer V extends X)\n  ? C\n  : D;\n";
+    assert_formats_as(nested, nested);
+}
+
+#[test]
+fn a_conditional_type_behind_a_lone_operator_formats_like_the_type_alone() {
+    let conditional = "A extends (infer U)[] ? Something<U, OfAName, ThatIsLong> : AndAnother";
+    for operator in ["|", "&"] {
+        assert_matches_prettier(
+            "lone.ts",
+            &format!(
+                "type Z = A extends B ? ({operator} (A extends B ? C : D)) : D;\n\
+                 type Z = A extends B ? ({operator} ({conditional})) : D;\n\
+                 type Z = A extends B ? C : ({operator} ({conditional}));\n"
+            ),
+        );
+    }
+    assert_matches_prettier(
+        "lone.ts",
+        "type Z = A extends (<T extends (| (A extends B ? C : D))>() => B) ? C : D;\n",
+    );
+    assert_matches_prettier(
+        "lone.ts",
+        "let a = f<(& (A | B))>(b);\nlet a: [& (A | B)];\n",
+    );
+}
+
+#[test]
+fn a_conditional_type_in_angle_brackets_is_not_read_as_an_arrow_function() {
+    for part in [
+        "A extends B ? () => C : D",
+        "A extends B ? C : (a: X) => D",
+        "string extends B ? () => C : D",
+        "A extends B ? C : D extends E ? F : () => G",
+    ] {
+        let source = format!("let a = <({part})>b;\n");
+        assert_formats_as(&source, &source);
+    }
+    assert_matches_prettier(
+        "assertion.ts",
+        "let a = <(A extends B ? C : D)>b;\n\
+         let a = <(A extends B ? new () => C : D)>b;\n\
+         let a = <(A extends B ? <T>() => C : D)>b;\n\
+         let a = <(A[] extends B ? () => C : D)>b;\n\
+         let a = <(A extends B ? C[] : () => D)>b;\n",
+    );
+}

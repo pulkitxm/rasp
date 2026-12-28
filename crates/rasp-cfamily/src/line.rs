@@ -78,6 +78,10 @@ pub struct RunLine<'a> {
 }
 
 impl<'a> RunLine<'a> {
+    pub fn unwrapped(&self) -> &UnwrappedLine<'a> {
+        &self.line
+    }
+
     pub fn annotated(&self, arenas: &'a Arenas<'a>) -> Line<'a> {
         let line = AnnotatedLine::new(arenas, &self.line);
         line.matching_opening_block_line_index.set(self.opening);

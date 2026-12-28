@@ -7139,17 +7139,45 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSTypePredicate<'a>
             self.span(),
             || self.parent.span(),
             self.following_span_start,
-            false,
+            true,
         ) {
+            debug_assert!(
+                matches!(classify_type_cast(self.span(), f), TypeCast::None),
+                "a quiet node is in a type cast"
+            );
+            let needs_parentheses = self.needs_parentheses(f);
+            if needs_parentheses {
+                "(".fmt(f);
+            }
             self.write(f);
+            if needs_parentheses {
+                ")".fmt(f);
+            }
             return;
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
-        self.format_leading_comments(f);
         if is_suppressed {
-            FormatSuppressedNode(self.span()).fmt(f);
-        } else {
-            self.write(f);
+            write_suppressed_expression(
+                self.span(),
+                suppressed_expression_needs_parentheses(self, f),
+                f,
+            );
+            self.format_trailing_comments(f);
+            return;
+        }
+        if format_type_cast_comment_node(self, false, f) {
+            return;
+        }
+        let needs_parentheses = self.needs_parentheses(f);
+        format_leading_comments_and_open_paren(
+            self.span(),
+            self.leading_comments_start(),
+            needs_parentheses,
+            f,
+        );
+        self.write(f);
+        if needs_parentheses {
+            ")".fmt(f);
         }
         self.format_trailing_comments(f);
     }
@@ -8053,17 +8081,45 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, JSDocNullableType<'
             self.span(),
             || self.parent.span(),
             self.following_span_start,
-            false,
+            true,
         ) {
+            debug_assert!(
+                matches!(classify_type_cast(self.span(), f), TypeCast::None),
+                "a quiet node is in a type cast"
+            );
+            let needs_parentheses = self.needs_parentheses(f);
+            if needs_parentheses {
+                "(".fmt(f);
+            }
             self.write(f);
+            if needs_parentheses {
+                ")".fmt(f);
+            }
             return;
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
-        self.format_leading_comments(f);
         if is_suppressed {
-            FormatSuppressedNode(self.span()).fmt(f);
-        } else {
-            self.write(f);
+            write_suppressed_expression(
+                self.span(),
+                suppressed_expression_needs_parentheses(self, f),
+                f,
+            );
+            self.format_trailing_comments(f);
+            return;
+        }
+        if format_type_cast_comment_node(self, false, f) {
+            return;
+        }
+        let needs_parentheses = self.needs_parentheses(f);
+        format_leading_comments_and_open_paren(
+            self.span(),
+            self.leading_comments_start(),
+            needs_parentheses,
+            f,
+        );
+        self.write(f);
+        if needs_parentheses {
+            ")".fmt(f);
         }
         self.format_trailing_comments(f);
     }

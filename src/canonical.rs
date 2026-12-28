@@ -105,10 +105,14 @@ pub(crate) fn inside(root: &Path, path: PathBuf) -> PathBuf {
 #[derive(Default)]
 pub(crate) struct Canonical {
     dirs: HashMap<PathBuf, PathBuf>,
+    last: Option<(PathBuf, PathBuf)>,
 }
 
 impl Canonical {
     pub(crate) fn path(&mut self, path: &Path) -> std::io::Result<PathBuf> {
+        if crate::look::is_real_file(path) {
+            return Ok(path.to_path_buf());
+        }
         if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
             rasp_write::note_followed(path);
             return path.canonicalize();
@@ -123,12 +127,24 @@ impl Canonical {
         if parent.as_os_str().is_empty() {
             return Ok(Path::new(".").canonicalize()?.join(name));
         }
-        if let Some(dir) = self.dirs.get(parent) {
+        if let Some((last, dir)) = &self.last
+            && last.as_os_str() == parent.as_os_str()
+        {
             return Ok(dir.join(name));
         }
-        let dir = parent.canonicalize()?;
+        let dir = if let Some(dir) = self.dirs.get(parent) {
+            dir.clone()
+        } else {
+            let dir = if cfg!(target_os = "linux") {
+                self.path(parent)?
+            } else {
+                parent.canonicalize()?
+            };
+            drop(self.dirs.insert(parent.to_path_buf(), dir.clone()));
+            dir
+        };
         let canonical = dir.join(name);
-        drop(self.dirs.insert(parent.to_path_buf(), dir));
+        self.last = Some((parent.to_path_buf(), dir));
         Ok(canonical)
     }
 }
@@ -204,6 +220,30 @@ mod tests {
         std::fs::write(dir.path().join("a/b/one.py"), "").unwrap();
         std::fs::write(dir.path().join("a/two.py"), "").unwrap();
         dir
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn looks_at_each_folder_once() {
+        use std::os::unix::fs::symlink;
+        let dir = tree();
+        let root = dir.path().canonicalize().unwrap();
+        symlink(root.join("a"), root.join("link")).unwrap();
+        assert_matches(&[
+            root.join("link/./b/one.py"),
+            root.join("link//b/../b/one.py"),
+            root.join("link/b/one.py"),
+        ]);
+        let mut canonical = Canonical::default();
+        let real = canonical.path(&root.join("link/b/one.py")).unwrap();
+        std::fs::remove_file(root.join("link")).unwrap();
+        std::fs::create_dir_all(root.join("link")).unwrap();
+        std::fs::write(root.join("link/new.py"), "").unwrap();
+        assert_eq!(real, root.join("a/b/one.py"));
+        assert_eq!(
+            canonical.path(&root.join("link/new.py")).unwrap(),
+            root.join("a/new.py")
+        );
     }
 
     #[test]

@@ -1,0 +1,1 @@
+type Z=A extends(()=>?()=>infer V extends X)?C:D

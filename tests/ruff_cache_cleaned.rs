@@ -111,6 +111,26 @@ fn a_cache_that_cannot_be_written_loses_no_finding() {
 }
 
 #[test]
+fn nothing_is_written_for_ruff_while_the_cache_is_turned_off() {
+    let project = tempfile::tempdir().unwrap();
+    let above = tempfile::tempdir().unwrap();
+    let cache = above.path().join("cache");
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    std::fs::write(project.path().join("good.py"), "VALUE = 1\n").unwrap();
+    for args in [&["lint", "good.py"][..], &["fmt", "--check", "good.py"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(project.path())
+            .env("RASP_CACHE_DIR", &cache)
+            .env("RASP_NO_CACHE", "1")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(!cache.exists(), "{args:?} wrote to {}", cache.display());
+    }
+}
+
+#[test]
 fn a_cache_folder_named_by_the_user_is_used_without_that_of_rasp() {
     let project = tempfile::tempdir().unwrap();
     let cache = tempfile::NamedTempFile::new().unwrap();

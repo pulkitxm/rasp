@@ -70,6 +70,23 @@ fn hooks_migrate_keeps_what_the_hooks_call() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn hooks_migrate_keeps_every_helper_while_one_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let project = with(&[
+        (".husky/pre-commit", "sh .husky/check.sh\n"),
+        (".husky/check.sh", "sh .husky/more.sh\n"),
+        (".husky/more.sh", "true\n"),
+    ]);
+    let script = project.root.join(".husky/check.sh");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let (_, said) = project.rasp(&["hooks", "migrate", "--remove-sources"]);
+    assert!(project.root.join(".husky/more.sh").is_file(), "{said}");
+    assert!(script.is_file(), "{said}");
+}
+
 #[test]
 fn migrated_hooks_keep_their_meaning_and_name_what_they_lose() {
     let project = with(&[

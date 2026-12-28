@@ -11,6 +11,7 @@ use crate::kinds::{Kind, LangOpts};
 use crate::lexer::FormatTokenLexer;
 use crate::line::Line;
 use crate::macros::{Gap, LITERAL, Piece, Source, Statements, may_quote};
+use crate::objc_header::{Outlook, starts_with_an_operator};
 use crate::parser::UnwrappedLineParser;
 use crate::replacements::Replacements;
 use crate::style::{FormatStyle, RemoveParenthesesStyle};
@@ -58,6 +59,10 @@ pub trait Analyzer {
         style: &mut FormatStyle,
         lines: &[Line<'a>],
     ) -> (Replacements, u32);
+
+    fn outlook(&self, _tokens: &[Tok<'_>]) -> Outlook {
+        Outlook::Open
+    }
 
     fn kept_lines(&self) -> KeptLines {
         KeptLines::Finished
@@ -140,6 +145,10 @@ fn process_in<'a>(
 ) -> (Replacements, u32) {
     let mut style = style.clone();
     let tokens = FormatTokenLexer::new(arenas, env.code, env.first_start_column, &style).lex();
+    let outlook = analyzer.outlook(&tokens);
+    if outlook == Outlook::Nothing {
+        return (Replacements::default(), 0);
+    }
     if !skip_annotation && may_quote(env.code) {
         keep_quoted_text(env.code, LangOpts::new(&style), &tokens);
     }
@@ -160,6 +169,14 @@ fn process_in<'a>(
         parser = parser.with_defined_macros(source.defined(), &quoted);
     }
     let runs = parser.parse();
+    if outlook == Outlook::OnlyWhereALineStarts
+        && !runs
+            .iter()
+            .flatten()
+            .any(|line| starts_with_an_operator(line.unwrapped()))
+    {
+        return (Replacements::default(), 0);
+    }
     let mut result = Replacements::default();
     let mut penalty = 0_u32;
     let context = Context {
@@ -168,7 +185,7 @@ fn process_in<'a>(
         tokens: &tokens,
     };
     let mut reuse = Reuse::new(analyzer.kept_lines());
-    for run in &runs {
+    for (index, run) in runs.iter().enumerate() {
         let mut lines = Vec::with_capacity(run.len());
         {
             let mut annotator = reuse.start_run(&style);
@@ -188,8 +205,10 @@ fn process_in<'a>(
             return (Replacements::default(), 0);
         }
         let (replacements, run_penalty) = analyzer.analyze(&context, &mut style, &lines);
-        for line in &lines {
-            line.release();
+        if index + 1 < runs.len() {
+            for line in &lines {
+                line.release();
+            }
         }
         if analyzer.is_done() {
             return (Replacements::default(), 0);

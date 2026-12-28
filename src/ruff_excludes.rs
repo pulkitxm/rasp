@@ -9,9 +9,11 @@ use ruff_workspace::pyproject::settings_toml;
 use ruff_workspace::resolver::{
     ConfigurationOrigin, ConfigurationTransformer, resolve_scoped_settings,
 };
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::config::{self, Config};
 use crate::engine::{self, Layout, WalkEntry, Walked};
+use crate::look;
 use crate::survey::{Entry, Surveys};
 
 #[derive(Debug, Default)]
@@ -32,15 +34,15 @@ pub(crate) fn excluded(
     if let Some(excluded) = surveyed(root, config, targets, nested_configs, surveys) {
         return Ok(excluded);
     }
-    let only_files = targets.iter().all(|target| target.is_file());
+    let only_files = targets.iter().all(|target| look::is_file(target));
     let layout = Layout::of(root);
     let is_whole = targets.is_empty() || targets.iter().any(|target| target == root);
     let whole = is_whole.then_some(&layout);
     let (mut excluded, kept) = listed(
         homes,
-        root,
-        config,
-        (targets, only_files),
+        (root, config),
+        targets,
+        only_files,
         nested_configs,
         whole,
     )?;
@@ -97,7 +99,7 @@ fn surveyed(
     }
     let files = || survey.files().iter().map(Entry::path);
     let unreadable = if nested_configs && files().any(|file| nests_config(root, file)) {
-        unreadable_configs(&files(), entered, (root, targets), &GlobSet::empty())
+        unreadable_configs(&files(), entered, (root, targets, false), &GlobSet::empty())
     } else {
         Vec::new()
     };
@@ -147,17 +149,29 @@ fn vendored(root: &Path, targets: &[PathBuf], kept: &[WalkEntry]) -> Vec<String>
     out
 }
 
+fn parents<'a>(targets: impl Iterator<Item = &'a PathBuf>) -> Vec<&'a Path> {
+    let mut parents: Vec<&Path> = targets.filter_map(|target| target.parent()).collect();
+    parents.dedup_by(|a, b| a.as_os_str() == b.as_os_str());
+    parents
+}
+
 fn listed(
     homes: &config::Tree,
-    root: &Path,
-    config: &Config,
-    (targets, only_files): (&[PathBuf], bool),
+    (root, config): (&Path, &Config),
+    targets: &[PathBuf],
+    only_files: bool,
     nested_configs: bool,
     whole: Option<&Layout<'_>>,
 ) -> Result<(Excluded, Vec<WalkEntry>)> {
-    let dirs: HashSet<&Path> = root
+    let may_be_python =
+        |path: &&PathBuf| crate::python::is_python(path) || !crate::oxlint::is_lintable(path);
+    let dirs: FxHashSet<&Path> = root
         .ancestors()
-        .chain(targets.iter().flat_map(|target| target.ancestors().skip(1)))
+        .chain(
+            parents(targets.iter().filter(may_be_python))
+                .into_iter()
+                .flat_map(Path::ancestors),
+        )
         .collect();
     let left_out = config::globset(&config.files.exclude)?;
     let above = dirs.iter().any(|dir| dir.join(".raspignore").is_file());
@@ -165,7 +179,8 @@ fn listed(
         let excluded = Excluded {
             globs: Vec::new(),
             unreadable: if nested_configs {
-                unreadable_configs(&std::iter::empty(), |_| true, (root, targets), &left_out)
+                let above = (root, targets, true);
+                unreadable_configs(&std::iter::empty(), |_| true, above, &left_out)
             } else {
                 Vec::new()
             },
@@ -181,7 +196,7 @@ fn listed(
     );
     let unreadable = if nested_configs {
         let paths = kept.iter().map(|entry| entry.path.as_path());
-        unreadable_configs(&paths, |_| true, (root, targets), &left_out)
+        unreadable_configs(&paths, |_| true, (root, targets, only_files), &left_out)
     } else {
         Vec::new()
     };
@@ -220,8 +235,20 @@ fn listed(
         }
     }
     if raspignore {
-        let paths: HashSet<&Path> = kept.iter().map(|entry| entry.path.as_path()).collect();
-        out.extend(dropped(root, &all, &paths).iter().map(|path| literal(path)));
+        let folders: Vec<PathBuf> = targets
+            .iter()
+            .filter(|target| *target != root && target.is_dir())
+            .cloned()
+            .collect();
+        let vendored = config.files.vendored;
+        let below = engine::walk_with(&folders, &[], true, true, vendored);
+        let paths: HashSet<&Path> = kept
+            .iter()
+            .chain(&below)
+            .map(|entry| entry.path.as_path())
+            .collect();
+        let gone = dropped(root, &folders, &all, &paths);
+        out.extend(gone.iter().map(|path| literal(path)));
     }
     let excluded = Excluded {
         globs: out,
@@ -295,16 +322,33 @@ fn config_in(dir: &Path) -> Result<Option<PathBuf>> {
     ruff::once_a_file_is_free(|| settings_toml(dir))
 }
 
-fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf]) -> HashSet<&'a Path> {
-    let mut starts: HashSet<&Path> = HashSet::new();
-    for target in targets.iter().filter(|target| target.starts_with(root)) {
-        let is_file = target.is_file();
+fn configured_dirs<'a>(
+    root: &Path,
+    targets: &'a [PathBuf],
+    only_files: bool,
+) -> FxHashSet<&'a Path> {
+    let mut starts: Vec<&Path> = Vec::new();
+    let mut last = None;
+    for target in targets {
+        let is_file = only_files || target.is_file();
         if is_file && !crate::python::is_python(target) {
             continue;
         }
-        starts.extend(target.ancestors().nth(usize::from(is_file)));
+        let start = target.ancestors().nth(usize::from(is_file));
+        if last.replace(start.map(Path::as_os_str)) != Some(start.map(Path::as_os_str)) {
+            starts.extend(start.filter(|_| target.starts_with(root)));
+        }
     }
-    let mut known: HashMap<&Path, bool> = HashMap::new();
+    let mut met = FxHashSet::default();
+    let mut folders = Vec::new();
+    for start in &starts {
+        let below_root = start.ancestors().take_while(|dir| *dir != root);
+        folders.extend(below_root.take_while(|dir| met.insert(*dir)));
+    }
+    let configured = look::of_each(&folders, |dir| ruff::may_configure(dir));
+    let plain = folders.into_iter().zip(configured);
+    let mut known: FxHashMap<&Path, bool> =
+        plain.filter(|(_, is_configured)| !is_configured).collect();
     starts
         .into_iter()
         .filter_map(|start| {
@@ -323,14 +367,14 @@ fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf]) -> HashSet<&'a Path>
 fn unreadable_configs<'p>(
     paths: &(impl Iterator<Item = &'p Path> + Clone),
     mut entered: impl FnMut(&'p Path) -> bool,
-    (root, targets): (&Path, &'p [PathBuf]),
+    (root, targets, only_files): (&Path, &'p [PathBuf], bool),
     left_out: &GlobSet,
 ) -> Vec<Unreadable> {
-    let configs: HashSet<&Path> = paths
+    let configs: FxHashSet<&Path> = paths
         .clone()
         .filter(|path| nests_config(root, path) && entered(path))
         .filter_map(|path| path.parent())
-        .chain(configured_dirs(root, targets))
+        .chain(configured_dirs(root, targets, only_files))
         .collect();
     let unreadable = |dir: &Path| {
         let error = match config_in(dir) {
@@ -415,7 +459,12 @@ fn single(glob: &str) -> Result<GlobSet> {
     Ok(builder.build()?)
 }
 
-fn dropped(root: &Path, all: &[WalkEntry], kept: &HashSet<&Path>) -> Vec<PathBuf> {
+fn dropped(
+    root: &Path,
+    named: &[PathBuf],
+    all: &[WalkEntry],
+    kept: &HashSet<&Path>,
+) -> Vec<PathBuf> {
     let mut kept_below: HashMap<&Path, usize> = HashMap::new();
     let mut dropped_below: HashMap<&Path, usize> = HashMap::new();
     let files: Vec<&Path> = all
@@ -433,7 +482,11 @@ fn dropped(root: &Path, all: &[WalkEntry], kept: &HashSet<&Path>) -> Vec<PathBuf
             *counts.entry(dir).or_default() += 1;
         }
     }
-    let gone = |dir: &Path| dropped_below.contains_key(dir) && !kept_below.contains_key(dir);
+    let gone = |dir: &Path| {
+        dropped_below.contains_key(dir)
+            && !kept_below.contains_key(dir)
+            && !named.iter().any(|folder| folder.starts_with(dir))
+    };
     let mut out: Vec<PathBuf> = files
         .iter()
         .filter(|file| !kept.contains(*file))
@@ -470,9 +523,8 @@ mod tests {
         }
         let mut config = Config::default();
         config.files.exclude = vec!["b.py".to_owned()];
-        let homes = Tree::single(&root, config.clone()).unwrap();
         let whole = excluded(
-            &homes,
+            &Tree::single(&root, Config::default()).unwrap(),
             &root,
             &config,
             std::slice::from_ref(&root),
@@ -481,7 +533,7 @@ mod tests {
         )
         .unwrap();
         let part = excluded(
-            &homes,
+            &Tree::single(&root, Config::default()).unwrap(),
             &root,
             &config,
             &[root.join("sub")],
@@ -523,9 +575,9 @@ mod tests {
         std::fs::write(root.join("sub/rasp.toml"), nested).unwrap();
         let mut config = Config::default();
         config.files.exclude = vec!["gone.py".to_owned()];
-        let homes = Tree::new(&root, None).unwrap();
+        let tree = Tree::new(&root, None).unwrap();
         let whole = excluded(
-            &homes,
+            &tree,
             &root,
             &config,
             std::slice::from_ref(&root),
@@ -535,7 +587,7 @@ mod tests {
         .unwrap();
         let request = Request {
             root: &root,
-            tree: &homes,
+            tree: &tree,
             paths: Vec::new(),
             only: None,
             fix: false,

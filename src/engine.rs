@@ -33,7 +33,7 @@ use crate::tools::FixFailure;
 use crate::write::Linked;
 #[cfg(unix)]
 pub(crate) use tracked::{forget as forget_index, index_file};
-use walk::{PassesBy, Walk};
+use walk::{Ignored, PassesBy, Walk};
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
     "node_modules",
@@ -770,7 +770,7 @@ fn walk_from(root: &Path, paths: &[PathBuf], within: &[PathBuf], vendored: bool)
 
 fn name_excluded(tree: &Tree, root: &Path, paths: &[PathBuf]) -> Result<()> {
     for path in paths {
-        if path.is_dir() {
+        if crate::look::is_dir(path) {
             if tree.home(path)?.excludes_folder(path) {
                 crate::skipped::asked(path, crate::skipped::EXCLUDED_FOLDER);
             }
@@ -1125,6 +1125,13 @@ pub(crate) fn walk_noting(
         if let Some(layout) = layout {
             layout.start(start);
         }
+        if crate::look::is_real_file(start) {
+            found.push(WalkEntry {
+                path: start.clone(),
+                is_dir: false,
+            });
+            continue;
+        }
         match std::fs::metadata(start) {
             Ok(meta) if meta.is_dir() => {}
             Ok(meta) => {
@@ -1164,6 +1171,7 @@ pub(crate) fn walk_noting(
                     layout.configured(dir);
                 }
             },
+            ignored: None,
         };
         let mut inside = walk.run();
         entered::enter(start, &inside);
@@ -1173,6 +1181,39 @@ pub(crate) fn walk_noting(
         crate::left_out::were_named(starts);
     }
     found
+}
+
+pub(crate) fn walk_again(
+    starts: &[PathBuf],
+    within: &[PathBuf],
+    raspignore: bool,
+    vendored: bool,
+    passes_by: PassesBy<'_>,
+    ignored: Ignored<'_>,
+) -> Vec<PathBuf> {
+    let scope = Scope::new(within);
+    let mut kept = Vec::new();
+    for start in starts {
+        if !start.is_dir() {
+            kept.push(start.clone());
+            continue;
+        }
+        let walk = Walk {
+            start,
+            rules: ALL_FILES,
+            is_whole: false,
+            looks_at: walk::Entries::Files,
+            raspignore,
+            wants: &|path| scope.holds(path),
+            enters: &|dir| !is_pruned_name(start, dir, vendored),
+            passes_by,
+            configured: &|_| {},
+            ignored: Some(ignored),
+        };
+        let files = walk.run().into_iter().filter(|entry| !entry.is_dir);
+        kept.extend(files.map(|entry| entry.path));
+    }
+    kept
 }
 
 pub(crate) fn walk_quietly(start: &Path) {
@@ -1191,6 +1232,7 @@ pub(crate) fn walk_quietly(start: &Path) {
         enters: &|dir| !is_pruned_name(start, dir, false),
         passes_by: &|_| false,
         configured: &|_| {},
+        ignored: None,
     };
     drop(walk.run());
 }
@@ -2899,21 +2941,9 @@ fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
     names.get(next).is_some_and(|name| name.start < fix.end)
 }
 
-pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool + use<> {
-    let owned = |found: Suppressed<'_>| {
-        let rules: BTreeSet<String> = found.rules.iter().map(|rule| (*rule).to_owned()).collect();
-        (found.every_rule, rules)
-    };
-    let lines: HashMap<usize, (bool, BTreeSet<String>)> = suppressions(text, &LineIndex::new(text))
-        .lines
-        .into_iter()
-        .map(|(line, found)| (line, owned(found)))
-        .collect();
-    move |line, rule| {
-        lines
-            .get(&line)
-            .is_some_and(|(every_rule, rules)| *every_rule || rules.contains(rule))
-    }
+pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool + use<'_> {
+    let suppressions = suppressions(text, &LineIndex::new(text));
+    move |line, rule| is_suppressed(&suppressions, line, rule)
 }
 
 fn is_suppressed(suppressions: &Suppressions<'_>, line: usize, rule: &str) -> bool {

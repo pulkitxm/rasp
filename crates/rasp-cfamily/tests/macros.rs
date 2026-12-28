@@ -339,3 +339,103 @@ fn a_file_that_reads_its_line_numbers_keeps_them() {
     );
     stays("", "int a;\n\nint b = __LINE__;\n");
 }
+
+#[test]
+fn a_directive_that_only_names_a_macro_reads_no_line_number() {
+    let head = "#define WHERE(x) f(x, __LINE__)\n";
+    for directive in [
+        "#ifdef WHERE",
+        "#ifndef WHERE",
+        "#if defined(WHERE)",
+        "#if defined WHERE && A",
+        "#if A || !defined(WHERE)",
+        "#if A\n#elif defined(WHERE)",
+        "#if A\n#elifdef WHERE",
+        "#if A\n#elifndef WHERE",
+        "#if A\n#undef WHERE",
+    ] {
+        becomes(
+            "",
+            &format!("{head}int a;\n\n\n\n{directive}\nint b;\n#endif\n"),
+            &format!("{head}int a;\n\n{directive}\nint b;\n#endif\n"),
+        );
+        moves_a_line(&format!(
+            "{head}int a;\n\n\n\n{directive}\nint b = WHERE(1);\n#endif\n"
+        ));
+    }
+    moves_a_line("#define WHERE __LINE__\nint a;\n\n\n\n#if WHERE > 5\nint b;\n#endif\n");
+    moves_a_line(
+        "#define WHERE __LINE__\nint a;\n\n\n\n#if defined(A) && WHERE > 5\nint b;\n#endif\n",
+    );
+    moves_a_line("#define WHERE(x) __LINE__\nint a;\n\n\n\nint b = defined(WHERE(1));\n");
+}
+
+#[test]
+fn the_spaces_around_a_paste_never_become_text() {
+    let head = "#define S(x) #x\n#define T(x) S(x)\n";
+    for (written, wanted) in [
+        ("T(a## _ ##b)", "T(a##_##b)"),
+        ("T(y[a  ##  b])", "T(y[a##b])"),
+        ("T(y a ## b+c)", "T(y a##b+c)"),
+    ] {
+        becomes(
+            "",
+            &format!("{head}#define M(a, b) {written}\n"),
+            &format!("{head}#define M(a, b) {wanted}\n"),
+        );
+    }
+    stays("", &format!("{head}char s[] = T(a## _ ##b);\n"));
+    stays(
+        "",
+        "#define S(...) #__VA_ARGS__\n#define T(...) S(__VA_ARGS__)\n#define M(a, ...) T(a, ## __VA_ARGS__)\n",
+    );
+}
+
+#[test]
+fn a_quoting_macro_that_is_passed_on_by_name_gets_its_own_layout() {
+    let list = "#define LIST(HOW) HOW(a+b) HOW(c)\n";
+    let written = "#define SHOW(x) case x: return #x;\n";
+    let wanted = "#define SHOW(x)                                                                \\\n  \
+         case x:                                                                      \\\n    \
+         return #x;\n";
+    for head in [list, "#include \"list.h\"\n"] {
+        becomes(
+            "",
+            &format!("{head}{written}LIST(SHOW)\n"),
+            &format!("{head}{wanted}LIST(SHOW)\n"),
+        );
+    }
+    let passed_as_a_list = "#define PAIR(x) x, #x\nLIST(PAIR)\n";
+    becomes(
+        "",
+        &format!("{list}{passed_as_a_list}{written}LIST(SHOW)\n"),
+        &format!("{list}{passed_as_a_list}{wanted}LIST(SHOW)\n"),
+    );
+    stays("", "LIST(SHOW, a+b)\n#define SHOW(x) f(#x)\n");
+    let quoting = "#define S(x) #x\n#define T(x) S(x)\n#define SHOW(x) x+1\n";
+    for head in [
+        "#define LIST(HOW) T(HOW(a))\n",
+        "#define LIST(...) T(__VA_ARGS__(a))\n",
+        "#define NEXT(HOW) T(HOW(a))\n#define LIST(HOW) NEXT(HOW)\n",
+    ] {
+        stays("", &format!("{quoting}{head}char s[] = LIST(SHOW);\n"));
+    }
+    stays("", &format!("{quoting}char s[] = T(SHOW(a+b));\n"));
+}
+
+#[test]
+fn only_a_macro_that_can_hand_a_name_on_protects_the_calls_around_it() {
+    let show = "#define SHOW(x) f(#x)\n";
+    becomes(
+        "",
+        &format!("{show}EVENT(a+b, PRINT(c+d, LIST(e+f, SHOW)));\n"),
+        &format!("{show}EVENT(a + b, PRINT(c + d, LIST(e+f, SHOW)));\n"),
+    );
+    let pick = "#define PICK(x) x\n";
+    stays("", &format!("{pick}{show}EVENT(a+b, PICK(SHOW));\n"));
+    becomes(
+        "",
+        &format!("{pick}{show}EVENT(a+b, PICK(SHOW) + 1);\n"),
+        &format!("{pick}{show}EVENT(a + b, PICK(SHOW) + 1);\n"),
+    );
+}

@@ -112,7 +112,7 @@ use self::batches::{Formatted, Results};
 use crate::config::{Config, FmtConfig, Group, Home, Tree};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
-use crate::fmt::stable::Settled;
+use crate::fmt::stable::{Passes, Settled};
 use crate::lsp::details::Detail;
 use crate::skipped::Skipped;
 pub(crate) use settings_keys::SettingsKeys;
@@ -601,19 +601,19 @@ impl Fixed {
                 continue;
             }
             let count = file.problems.max(1);
-            self.files += usize::from(!saved_before(&file.path));
-            self.problems += count;
-            _ = problems.insert(file.path.clone(), count);
+            *problems.entry(file.path.clone()).or_default() += count;
             let saved = file.path.clone();
             writers.update_and(&file.path, file.before, file.after, move || {
                 keep_saved(&saved, count);
             });
         }
         for unsaved in writers.finish_among(checked.iter().map(PathBuf::as_path)) {
-            self.files -= usize::from(!saved_before(&unsaved.path));
-            self.problems -= problems.remove(&unsaved.path).unwrap_or(0);
+            _ = problems.remove(&unsaved.path);
             self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
+        self.problems += rasp_write::tally(&problems).problems;
+        problems.retain(|path, _| !saved_before(path));
+        self.files += rasp_write::tally(&problems).files;
     }
 
     pub(crate) fn fail(&mut self, error: impl Into<anyhow::Error>) {
@@ -807,6 +807,25 @@ pub(crate) fn settle(_: &Path, _: &str) -> Result<Settled> {
     Ok(Settled::Clean)
 }
 
+pub(crate) fn settle_cfamily(path: &Path, text: &str) -> Result<Settled> {
+    if docker::is_image(path, text) {
+        return Ok(Settled::LeftAlone(crate::skipped::DOCKERFILE.to_owned()));
+    }
+    let mut passes = Passes::new(text);
+    loop {
+        let before = passes.latest();
+        let output = cfamily::format(path, before).and_then(|formatted| {
+            Ok(Formatted {
+                text: not_emptied(before, formatted.text)?,
+                ..formatted
+            })
+        });
+        if let Some(settled) = passes.step_with(output)? {
+            return Ok(settled);
+        }
+    }
+}
+
 pub(crate) fn format(
     formatter: Formatter,
     path: &Path,
@@ -824,7 +843,7 @@ pub(crate) fn format(
         Formatter::Dart => dart::format(path, text),
         Formatter::Terraform => terraform::format(text),
         Formatter::Rustfmt => rustfmt::format(path, text),
-        Formatter::ClangFormat => cfamily::format(path, text),
+        Formatter::ClangFormat => cfamily::format(path, text).map(|formatted| formatted.text),
         Formatter::Java => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(text),
         #[cfg(feature = "php")]
@@ -2287,9 +2306,8 @@ fn write_fixes(
     root: &Path,
     found: &mut [Found],
     before: &HashMap<PathBuf, u128>,
-    outcome: &mut Outcome,
     unfixed: &mut Vec<EngineFailure>,
-) -> usize {
+) -> HashMap<PathBuf, usize> {
     let mut edits: BTreeMap<String, (usize, Vec<Fix>)> = BTreeMap::new();
     for item in found.iter_mut().filter(|item| !item.fixes.is_empty()) {
         let (problems, fixes) = edits.entry(item.path.clone()).or_default();
@@ -2345,13 +2363,13 @@ fn write_fixes(
         let unsaved = engine::Unsaved::new(&path, error);
         unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
-    let files = counts
-        .keys()
-        .filter(|path| !is_counted_already(path))
-        .count();
-    let problems = counts.values().sum();
+    counts
+}
+
+fn add_new(outcome: &mut Outcome, mut written: HashMap<PathBuf, usize>, problems: usize) {
+    written.retain(|path, _| !is_counted_already(path));
+    let files = rasp_write::tally(&written).files;
     outcome.add_fixed(files, rasp_write::Tally { files, problems });
-    counts.len()
 }
 
 fn run_fixers(
@@ -2398,11 +2416,14 @@ fn run_fixers(
         let section = format!("fixes of {fixer:?}");
         let (files, solved, said) = crate::crash::done(&section).unwrap_or_else(|| {
             let result = run(root, &sources);
-            let before = sources.iter().filter_map(|file| problems_before(file));
-            let (before, solved) = before.fold((0, 0), |(files, all), one| (files + 1, all + one));
+            let before = sources
+                .iter()
+                .filter_map(|file| Some((file.clone(), problems_before(file)?)))
+                .collect::<HashMap<_, _>>();
+            let before = rasp_write::tally(&before);
             let fixed = (
-                result.files + before,
-                result.problems + solved,
+                result.files + before.files,
+                result.problems + before.problems,
                 result.notes,
             );
             if result.failures.is_empty() {
@@ -2568,9 +2589,13 @@ fn lenient_ruby(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<BTreeSet<
 }
 
 fn add_written_fixes(files: &[PathBuf], outcome: &mut Outcome) {
-    for count in files.iter().filter_map(|file| written_fixes(file)) {
-        outcome.files_fixed += 1;
-        outcome.fixes_applied += count;
+    let written: HashMap<PathBuf, usize> = files
+        .iter()
+        .filter_map(|file| Some((file.clone(), written_fixes(file)?)))
+        .collect();
+    if !written.is_empty() {
+        let told = rasp_write::tally(&written);
+        outcome.add_fixed(told.files, told);
     }
 }
 
@@ -2604,7 +2629,7 @@ fn remove_unused_locals(
     for (_, (home, files)) in wanted.iter().filter(|((of, _), _)| *of == Linter::Tflint) {
         let options = &home.config.lint.terraform;
         let (files, problems) = terraform::fix(root, files, options, is_on, unfixed);
-        outcome.add_fixed(files, rasp_write::Tally { files, problems });
+        add_new(outcome, files, problems);
     }
 }
 
@@ -2688,13 +2713,9 @@ pub(crate) fn lint(
     keep_found(root, &mut collected.found, fix, &lenient_ruby);
     if fix {
         keep_locals_of_a_rule_that_is_off(&mut collected.found, is_on);
-        _ = write_fixes(
-            root,
-            &mut collected.found,
-            &before,
-            &mut outcome,
-            &mut unfixed,
-        );
+        let written = write_fixes(root, &mut collected.found, &before, &mut unfixed);
+        let problems = rasp_write::tally(&written).problems;
+        add_new(&mut outcome, written, problems);
         if files_of_fixers > 0 {
             outcome.files_fixed += files_of_fixers;
             outcome.fixes_applied += problems_of_fixers;
@@ -2925,8 +2946,10 @@ pub(crate) fn paths(
     roots: &[PathBuf],
     configure: impl FnOnce(&mut rasp_grep::ignore::WalkBuilder),
 ) -> impl Iterator<Item = PathBuf> {
-    let (files, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
-        roots.iter().cloned().partition(|root| root.is_file());
+    let (files, dirs): (Vec<PathBuf>, Vec<PathBuf>) = roots
+        .iter()
+        .cloned()
+        .partition(|root| crate::look::is_file(root));
     let walked = walk_builder(&dirs).map_or_default(|mut builder| {
         configure(&mut builder);
         crate::skipped::walked(&builder)

@@ -6,6 +6,7 @@ use super::NeedsParentheses;
 use crate::{
     ast_nodes::{AstNode, AstNodeKind, AstNodes},
     formatter::JsFormatter,
+    options::Semicolons,
 };
 
 /// Looks through single-member `TSUnionType` and `TSIntersectionType` to find the effective parent.
@@ -35,6 +36,8 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSType<'_>> {
             AstNodeKind::TSConditionalType(it) => it.needs_parentheses(f),
             AstNodeKind::TSTypeOperator(it) => it.needs_parentheses(f),
             AstNodeKind::TSTypeQuery(it) => it.needs_parentheses(f),
+            AstNodeKind::TSTypePredicate(it) => it.needs_parentheses(f),
+            AstNodeKind::JSDocNullableType(it) => it.needs_parentheses(f),
             _ => {
                 // TODO: incomplete
                 false
@@ -92,13 +95,22 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSFunctionType<'_>> {
 }
 
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSInferType<'_>> {
-    fn needs_parentheses(&self, _f: &JsFormatter<'_, '_>) -> bool {
+    fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
         let parent = effective_parent(self.parent());
         match parent {
             AstNodes::TSIntersectionType(_) | AstNodes::TSUnionType(_) => {
                 self.type_parameter.constraint.is_some()
             }
             AstNodes::TSRestType(_) => false,
+            AstNodes::TSConditionalType(conditional)
+                if conditional.check_type.span().contains_inclusive(self.span) =>
+            {
+                self.type_parameter.constraint.as_ref().is_some_and(|constraint| {
+                    takes_a_following_extends(constraint, false)
+                        || (holds_ignore_comment(self.span.start, self.span, f)
+                            && takes_a_following_extends(constraint, true))
+                })
+            }
             _ => operator_type_or_higher_needs_parens(self.span, parent),
         }
     }
@@ -114,6 +126,33 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSConstructorType<'_>> {
                 parent,
                 f,
             )
+    }
+}
+
+impl NeedsParentheses<'_> for AstNode<'_, '_, JSDocNullableType<'_>> {
+    fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
+        if self.postfix {
+            let end = OpenEnd::QuestionMark(&self.type_annotation);
+            return end.meets_other_syntax(self.span, self.parent(), f);
+        }
+        matches!(effective_parent(self.parent()), AstNodes::JSDocNullableType(_))
+            || OpenEnd::Nullable(&self.type_annotation).meets_other_syntax(
+                self.span,
+                self.parent(),
+                f,
+            )
+    }
+}
+
+impl NeedsParentheses<'_> for AstNode<'_, '_, TSTypePredicate<'_>> {
+    fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
+        self.type_annotation.as_ref().is_some_and(|annotation| {
+            OpenEnd::Predicate(&annotation.type_annotation).meets_other_syntax(
+                self.span,
+                self.parent(),
+                f,
+            )
+        })
     }
 }
 
@@ -172,22 +211,8 @@ impl FunctionLike<'_, '_> {
         parent: &AstNodes<'_, '_>,
         f: &JsFormatter<'_, '_>,
     ) -> bool {
-        let (start, is_before_question_mark) = match parent {
-            AstNodes::TSConditionalType(conditional) if is_extends_type(span, parent) => {
-                (conditional.check_type.span().end, true)
-            }
-            AstNodes::TSTypeParameter(parameter)
-                if parameter
-                    .constraint
-                    .as_ref()
-                    .is_some_and(|constraint| constraint.span().contains_inclusive(span)) =>
-            {
-                let AstNodes::TSInferType(infer) = parameter.parent() else {
-                    return false;
-                };
-                (infer.span.start, is_extends_type(infer.span, effective_parent(infer.parent())))
-            }
-            _ => return false,
+        let Some((start, is_before_question_mark)) = place_behind_extends(span, parent) else {
+            return false;
         };
         let needs_parentheses = |is_verbatim| {
             self.holds_bare_conditional(is_verbatim)
@@ -220,11 +245,41 @@ impl FunctionLike<'_, '_> {
                         .is_some_and(|default| reads_bare_conditional(default, is_verbatim))
                         // A conditional type as the constraint itself prints its own parentheses
                         || parameter.constraint.as_ref().is_some_and(|constraint| {
-                            (is_verbatim || !matches!(constraint, TSType::TSConditionalType(_)))
+                            (is_verbatim || !matches!(without_lone_operator(constraint), TSType::TSConditionalType(_)))
                                 && reads_bare_conditional(constraint, is_verbatim)
                         })
                 })
             })
+    }
+}
+
+fn place_behind_extends(span: Span, parent: &AstNodes<'_, '_>) -> Option<(u32, bool)> {
+    match parent {
+        AstNodes::TSConditionalType(conditional) if is_extends_type(span, parent) => {
+            Some((conditional.check_type.span().end, true))
+        }
+        AstNodes::TSTypeParameter(parameter) => {
+            let infer = infer_constrained_by(span, parameter)?;
+            let (mut outermost, mut parent) = (infer, effective_parent(infer.parent()));
+            while let AstNodes::TSTypeParameter(parameter) = parent
+                && let Some(infer) = infer_constrained_by(outermost.span, parameter)
+            {
+                (outermost, parent) = (infer, effective_parent(infer.parent()));
+            }
+            Some((infer.span.start, is_extends_type(outermost.span, parent)))
+        }
+        _ => None,
+    }
+}
+
+fn infer_constrained_by<'b, 'a>(
+    span: Span,
+    parameter: &AstNode<'b, 'a, TSTypeParameter<'a>>,
+) -> Option<&'b AstNode<'b, 'a, TSInferType<'a>>> {
+    let constraint = parameter.constraint.as_ref()?;
+    match parameter.parent() {
+        AstNodes::TSInferType(infer) if constraint.span().contains_inclusive(span) => Some(infer),
+        _ => None,
     }
 }
 
@@ -265,6 +320,16 @@ fn ends_in_constraint(mut returned: &TSType<'_>, is_verbatim: bool) -> bool {
                 Some(named) => &named.type_annotation,
                 None => return false,
             },
+            TSType::JSDocNullableType(nullable)
+                if !nullable.postfix
+                    && (is_verbatim
+                        || matches!(
+                            without_lone_operator(&nullable.type_annotation),
+                            TSType::TSTypePredicate(_)
+                        )) =>
+            {
+                &nullable.type_annotation
+            }
             // The formatter puts parentheses around an `infer` with a constraint in these
             TSType::TSUnionType(union) if is_verbatim => &union.types[union.types.len() - 1],
             TSType::TSIntersectionType(intersection) if is_verbatim => {
@@ -274,6 +339,232 @@ fn ends_in_constraint(mut returned: &TSType<'_>, is_verbatim: bool) -> bool {
             _ => return false,
         };
     }
+}
+
+fn takes_a_following_extends(mut ty: &TSType<'_>, is_verbatim: bool) -> bool {
+    loop {
+        ty = match without_lone_operator(ty) {
+            TSType::TSInferType(infer) => match &infer.type_parameter.constraint {
+                Some(constraint) => constraint,
+                None => return true,
+            },
+            TSType::TSFunctionType(_) | TSType::TSConstructorType(_) => return true,
+            TSType::JSDocNullableType(nullable) => return is_verbatim && !nullable.postfix,
+            TSType::TSTypePredicate(predicate) => {
+                return is_verbatim && predicate.type_annotation.is_some();
+            }
+            TSType::TSTypeOperatorType(operator) if is_verbatim => &operator.type_annotation,
+            TSType::TSUnionType(union) => {
+                let last = &union.types[union.types.len() - 1];
+                if !is_verbatim {
+                    return is_bare_infer(last);
+                }
+                last
+            }
+            TSType::TSIntersectionType(intersection) => {
+                let last = &intersection.types[intersection.types.len() - 1];
+                if !is_verbatim {
+                    return is_bare_infer(last);
+                }
+                last
+            }
+            _ => return false,
+        };
+    }
+}
+
+fn is_bare_infer(ty: &TSType<'_>) -> bool {
+    matches!(without_lone_operator(ty), TSType::TSInferType(infer)
+        if infer.type_parameter.constraint.is_none())
+}
+
+fn is_last_member(span: Span, types: &[TSType<'_>]) -> bool {
+    types.last().is_some_and(|last| last.span().contains_inclusive(span))
+}
+
+pub fn reads_as_optional_parameter(ty: &TSType<'_>) -> bool {
+    match without_lone_operator(ty) {
+        TSType::TSTypeReference(reference) => {
+            reference.type_arguments.is_none()
+                && matches!(reference.type_name, TSTypeName::IdentifierReference(_))
+        }
+        TSType::TSThisType(_)
+        | TSType::TSTupleType(_)
+        | TSType::TSTypeLiteral(_)
+        | TSType::TSMappedType(_) => true,
+        ty => is_keyword_named_like_a_parameter(ty),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum OpenEnd<'t, 'a> {
+    Nullable(&'t TSType<'a>),
+    Predicate(&'t TSType<'a>),
+    QuestionMark(&'t TSType<'a>),
+}
+
+impl OpenEnd<'_, '_> {
+    fn meets_other_syntax(
+        self,
+        span: Span,
+        parent: &AstNodes<'_, '_>,
+        f: &JsFormatter<'_, '_>,
+    ) -> bool {
+        let is_question_mark = matches!(self, Self::QuestionMark(_));
+        let (mut end, mut parent) = (span, parent);
+        let mut is_leading = true;
+        loop {
+            let (is_closed, outer, outer_parent) = match parent {
+                AstNodes::TSUnionType(union) => {
+                    if !is_last_member(end, &union.types) {
+                        return true;
+                    }
+                    (union.needs_parentheses(f), union.span, union.parent())
+                }
+                AstNodes::TSIntersectionType(intersection) => {
+                    if !is_last_member(end, &intersection.types) {
+                        return true;
+                    }
+                    (intersection.needs_parentheses(f), intersection.span, intersection.parent())
+                }
+                AstNodes::TSTypeOperator(operator) => {
+                    let is_closed = operator.needs_parentheses(f);
+                    let starts_a_type = match effective_parent(operator.parent()) {
+                        AstNodes::TSTypeOperator(_) => false,
+                        AstNodes::JSDocNonNullableType(operand) => operand.postfix,
+                        _ => true,
+                    };
+                    let is_readonly = operator.operator == TSTypeOperatorOperator::Readonly;
+                    let reads_as_parameter = match self {
+                        Self::Nullable(_) => is_leading || is_readonly,
+                        Self::Predicate(_) => false,
+                        Self::QuestionMark(_) => is_readonly,
+                    };
+                    if is_closed && starts_a_type && reads_as_parameter {
+                        return true;
+                    }
+                    (is_closed, operator.span, operator.parent())
+                }
+                AstNodes::JSDocNullableType(nullable) => {
+                    if nullable.postfix {
+                        return true;
+                    }
+                    let is_closed = !is_question_mark || nullable.needs_parentheses(f);
+                    (is_closed, nullable.span, nullable.parent())
+                }
+                AstNodes::JSDocNonNullableType(operand) => {
+                    if operand.postfix || is_question_mark {
+                        return true;
+                    }
+                    (false, operand.span, operand.parent())
+                }
+                AstNodes::TSTypePredicate(predicate) => {
+                    let is_closed = !is_question_mark || predicate.needs_parentheses(f);
+                    (is_closed, predicate.span, predicate.parent())
+                }
+                AstNodes::TSTypeParameter(parameter) => {
+                    let Some(infer) = infer_constrained_by(end, parameter) else {
+                        return false;
+                    };
+                    (infer.needs_parentheses(f), infer.span, infer.parent())
+                }
+                AstNodes::TSConditionalType(conditional) => {
+                    if conditional.check_type.span().contains_inclusive(end) {
+                        return match self {
+                            Self::Nullable(_) | Self::Predicate(_) => true,
+                            Self::QuestionMark(operand) => {
+                                is_leading
+                                    && reads_as_optional_parameter(operand)
+                                    && is_first_in_parentheses(conditional, f)
+                            }
+                        };
+                    }
+                    if is_extends_type(end, parent) {
+                        return self.takes_the_question_mark(
+                            conditional.check_type.span().end,
+                            span,
+                            f,
+                        );
+                    }
+                    if conditional.true_type.span().contains_inclusive(end) {
+                        return false;
+                    }
+                    (conditional.needs_parentheses(f), conditional.span, conditional.parent())
+                }
+                AstNodes::TSFunctionType(function) if is_question_mark => {
+                    (function.needs_parentheses(f), function.span, function.parent())
+                }
+                AstNodes::TSConstructorType(constructor) if is_question_mark => {
+                    (constructor.needs_parentheses(f), constructor.span, constructor.parent())
+                }
+                AstNodes::TSTypeAnnotation(annotation) if is_question_mark => {
+                    match annotation.parent() {
+                        AstNodes::TSFunctionType(_)
+                        | AstNodes::TSConstructorType(_)
+                        | AstNodes::TSTypePredicate(_) => {
+                            (false, annotation.span, annotation.parent())
+                        }
+                        AstNodes::Function(_) => return true,
+                        AstNodes::ArrowFunctionExpression(_) | AstNodes::FormalParameter(_) => {
+                            return false;
+                        }
+                        _ => return matches!(f.options().semicolons, Semicolons::AsNeeded),
+                    }
+                }
+                AstNodes::TSTypeAliasDeclaration(_)
+                | AstNodes::TSAsExpression(_)
+                | AstNodes::TSSatisfiesExpression(_) => {
+                    return is_question_mark
+                        && matches!(f.options().semicolons, Semicolons::AsNeeded);
+                }
+                AstNodes::TSMappedType(mapped) => {
+                    return is_question_mark
+                        && mapped.name_type.is_some()
+                        && mapped.constraint.span().contains_inclusive(end);
+                }
+                AstNodes::TSArrayType(_) | AstNodes::TSOptionalType(_) => return true,
+                AstNodes::TSIndexedAccessType(indexed) => {
+                    return indexed.object_type.span().contains_inclusive(end);
+                }
+                _ => return false,
+            };
+            if is_closed {
+                return false;
+            }
+            is_leading &= prints_nothing_or_a_modifier(parent);
+            (end, parent) = (outer, outer_parent);
+        }
+    }
+
+    fn takes_the_question_mark(self, start: u32, span: Span, f: &JsFormatter<'_, '_>) -> bool {
+        let (ty, is_closed) = match self {
+            Self::QuestionMark(_) => return true,
+            Self::Predicate(ty) => (ty, false),
+            Self::Nullable(ty) => {
+                (ty, !matches!(without_lone_operator(ty), TSType::TSTypePredicate(_)))
+            }
+        };
+        (!is_closed && ends_in_constraint(ty, false))
+            || (holds_ignore_comment(start, span, f) && ends_in_constraint(ty, true))
+    }
+}
+
+fn prints_nothing_or_a_modifier(parent: &AstNodes<'_, '_>) -> bool {
+    match parent {
+        AstNodes::TSUnionType(union) => union.types.len() == 1,
+        AstNodes::TSIntersectionType(intersection) => intersection.types.len() == 1,
+        AstNodes::TSTypeOperator(operator) => operator.operator == TSTypeOperatorOperator::Readonly,
+        _ => false,
+    }
+}
+
+fn is_first_in_parentheses(
+    conditional: &AstNode<'_, '_, TSConditionalType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    conditional.needs_parentheses(f)
+        || matches!(effective_parent(conditional.parent()), AstNodes::TSConditionalType(outer)
+            if outer.true_type.span().contains_inclusive(conditional.span))
 }
 
 /// A union or an intersection of one member prints only the member
@@ -322,9 +613,9 @@ fn operator_type_or_higher_needs_parens(span: Span, parent: &AstNodes) -> bool {
         AstNodes::TSArrayType(_)
         | AstNodes::TSTypeOperator(_)
         | AstNodes::TSRestType(_)
-        | AstNodes::TSOptionalType(_) => true,
-        // `[A | (infer B)?]`, where the last member of a union takes the `?`
-        AstNodes::JSDocNullableType(nullable) => nullable.postfix,
+        | AstNodes::TSOptionalType(_)
+        | AstNodes::JSDocNullableType(_)
+        | AstNodes::JSDocNonNullableType(_) => true,
         // Indexed access requires parens if this is the object type
         AstNodes::TSIndexedAccessType(indexed) => {
             indexed.object_type.span().contains_inclusive(span)
@@ -421,9 +712,48 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSConditionalType<'_>> {
             }
             AstNodes::TSUnionType(union) => union.types.len() > 1,
             AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,
+            AstNodes::TSTypeAssertion(_) => reads_as_generic_arrow_function(self.as_ref()),
             _ => operator_type_or_higher_needs_parens(self.span, parent),
         }
     }
+}
+
+fn reads_as_generic_arrow_function(conditional: &TSConditionalType<'_>) -> bool {
+    let starts_parameters = |ty| match without_lone_operator(ty) {
+        TSType::TSFunctionType(function) => function.type_parameters.is_none(),
+        TSType::TSConditionalType(conditional) => reads_as_generic_arrow_function(conditional),
+        _ => false,
+    };
+    reads_as_type_parameter(&conditional.check_type)
+        && (starts_parameters(&conditional.true_type)
+            || (reads_as_type_parameter(&conditional.true_type)
+                && starts_parameters(&conditional.false_type)))
+}
+
+fn reads_as_type_parameter(ty: &TSType<'_>) -> bool {
+    match without_lone_operator(ty) {
+        TSType::TSTypeReference(reference) => reference.type_arguments.is_none(),
+        TSType::TSTypeOperatorType(operator) => reads_as_type_parameter(&operator.type_annotation),
+        TSType::TSInferType(_) => true,
+        ty => is_keyword_named_like_a_parameter(ty),
+    }
+}
+
+fn is_keyword_named_like_a_parameter(ty: &TSType<'_>) -> bool {
+    matches!(
+        ty,
+        TSType::TSAnyKeyword(_)
+            | TSType::TSBigIntKeyword(_)
+            | TSType::TSBooleanKeyword(_)
+            | TSType::TSIntrinsicKeyword(_)
+            | TSType::TSNeverKeyword(_)
+            | TSType::TSNumberKeyword(_)
+            | TSType::TSObjectKeyword(_)
+            | TSType::TSStringKeyword(_)
+            | TSType::TSSymbolKeyword(_)
+            | TSType::TSUndefinedKeyword(_)
+            | TSType::TSUnknownKeyword(_)
+    )
 }
 
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSTypeOperator<'_>> {

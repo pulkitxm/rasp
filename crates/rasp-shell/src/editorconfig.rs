@@ -159,7 +159,7 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
     let failed = |error: std::io::Error| format!("{}: {error}", path.display());
     match std::fs::metadata(path) {
         Ok(found) if found.is_dir() => Ok(None),
-        Ok(found) if found.is_file() => std::fs::read(path).map(Some).map_err(failed),
+        Ok(found) if found.is_file() => rasp_write::read(path).map(Some).map_err(failed),
         Ok(_) if is_null(path) => Ok(Some(Vec::new())),
         Ok(_) => Err(format!("{}: it is not a regular file", path.display())),
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
