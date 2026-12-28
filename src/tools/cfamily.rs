@@ -2019,7 +2019,11 @@ mod tests {
     fn large_files_are_formatted_with_little_beside_them() {
         let room = Room::new();
         let most = Mutex::new((0, 0));
-        let sizes = [LARGE_TOGETHER * 2, LARGE_TOGETHER / 2, LARGE_TOGETHER / 3];
+        let sizes = [
+            LARGE_TOGETHER * 2,
+            LARGE_TOGETHER.div_euclid(2),
+            LARGE_TOGETHER.div_euclid(3),
+        ];
         std::thread::scope(|scope| {
             for bytes in sizes.into_iter().cycle().take(24) {
                 let (room, most) = (&room, &most);
