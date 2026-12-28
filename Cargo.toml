@@ -49,6 +49,10 @@ members = [
   "crates/rasp-swift",
   "crates/rasp-write",
 ]
+exclude = ["crates/globset"]
+
+[patch.crates-io]
+globset = { path = "crates/globset" }
 
 [workspace.package]
 version = "0.1.7"

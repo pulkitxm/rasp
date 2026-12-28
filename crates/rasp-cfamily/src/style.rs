@@ -3,9 +3,42 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use std::ops::Deref;
 use std::sync::Arc;
 
 use crate::kinds::Kind;
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Words(Arc<Vec<String>>);
+
+impl Words {
+    pub fn to_mut(&mut self) -> &mut Vec<String> {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl From<Vec<String>> for Words {
+    fn from(words: Vec<String>) -> Self {
+        Self(Arc::new(words))
+    }
+}
+
+impl Deref for Words {
+    type Target = [String];
+
+    fn deref(&self) -> &[String] {
+        &self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a Words {
+    type Item = &'a String;
+    type IntoIter = std::slice::Iter<'a, String>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ArrayInitializerAlignmentStyle {
@@ -725,7 +758,7 @@ pub struct FormatStyle {
     pub allow_short_record_on_a_single_line: ShortRecordStyle,
     pub always_break_after_definition_return_type: DefinitionReturnTypeBreakingStyle,
     pub always_break_before_multiline_strings: bool,
-    pub attribute_macros: Vec<String>,
+    pub attribute_macros: Words,
     pub bin_pack_long_braced_list: bool,
     pub bit_field_colon_spacing: BitFieldColonSpacingStyle,
     pub braced_initializer_indent_width: i32,
@@ -772,9 +805,9 @@ pub struct FormatStyle {
     pub enum_trailing_comma: EnumTrailingCommaStyle,
     pub experimental_auto_detect_bin_packing: bool,
     pub fix_namespace_comments: bool,
-    pub for_each_macros: Vec<String>,
+    pub for_each_macros: Words,
     pub include_style: IncludeStyle,
-    pub if_macros: Vec<String>,
+    pub if_macros: Words,
     pub indent_access_modifiers: bool,
     pub indent_case_blocks: bool,
     pub indent_case_labels: bool,
@@ -799,11 +832,11 @@ pub struct FormatStyle {
     pub line_ending: LineEndingStyle,
     pub macro_block_begin: String,
     pub macro_block_end: String,
-    pub macros: Vec<String>,
-    pub macros_skipped_by_remove_parentheses: Vec<String>,
+    pub macros: Words,
+    pub macros_skipped_by_remove_parentheses: Words,
     pub max_empty_lines_to_keep: u32,
     pub namespace_indentation: NamespaceIndentationKind,
-    pub namespace_macros: Vec<String>,
+    pub namespace_macros: Words,
     pub numeric_literal_case: NumericLiteralCaseStyle,
     pub objc_bin_pack_protocol_list: BinPackStyle,
     pub objc_block_indent_width: u32,
@@ -873,18 +906,18 @@ pub struct FormatStyle {
     pub spaces_in_parens_options: SpacesInParensCustom,
     pub spaces_in_square_brackets: bool,
     pub standard: LanguageStandard,
-    pub statement_attribute_like_macros: Vec<String>,
-    pub statement_macros: Vec<String>,
+    pub statement_attribute_like_macros: Words,
+    pub statement_macros: Words,
     pub table_gen_breaking_dag_arg_operators: Vec<String>,
     pub table_gen_break_inside_dag_arg: DAGArgStyle,
     pub tab_width: u32,
-    pub template_names: Vec<String>,
-    pub type_names: Vec<String>,
-    pub typename_macros: Vec<String>,
+    pub template_names: Words,
+    pub type_names: Words,
+    pub typename_macros: Words,
     pub use_tab: UseTabStyle,
-    pub variable_templates: Vec<String>,
+    pub variable_templates: Words,
     pub verilog_break_between_instance_ports: bool,
-    pub whitespace_sensitive_macros: Vec<String>,
+    pub whitespace_sensitive_macros: Words,
     pub wrap_namespace_body_with_empty_lines: WrapNamespaceBodyWithEmptyLinesStyle,
     pub style_set: Option<Arc<Vec<(LanguageKind, FormatStyle)>>>,
 }

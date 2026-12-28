@@ -6,6 +6,7 @@ const TRIES: u32 = 64;
 const FEWEST_TRIES: u32 = 8;
 const PATIENCE: Duration = Duration::from_mins(1);
 const PAUSE: Duration = Duration::from_millis(1);
+const ENOUGH: Duration = Duration::from_millis(250);
 
 #[cfg(test)]
 pub(crate) fn in_a_straight_line<T>(
@@ -23,18 +24,27 @@ pub(crate) fn in_a_straight_line<T>(
         }
         start.elapsed()
     };
+    let is_straight = |at_once: Duration, in_parts: Duration| {
+        at_once < in_parts.saturating_mul(MOST_TIMES_AS_LONG)
+    };
     let mut in_parts = Duration::MAX;
     let mut at_once = Duration::MAX;
     let first = Instant::now();
-    for tries in 0..TRIES {
-        if tries >= FEWEST_TRIES && first.elapsed() > PATIENCE {
+    for tries in 1..=u32::MAX {
+        if tries > FEWEST_TRIES && first.elapsed() > PATIENCE {
             break;
         }
         in_parts = in_parts.min(time(&part, PARTS));
-        at_once = at_once.min(time(&whole, 1));
-        if at_once < in_parts.saturating_mul(MOST_TIMES_AS_LONG) {
+        if tries == 1 || !is_straight(at_once, in_parts) {
+            at_once = at_once.min(time(&whole, 1));
+        }
+        let is_sure = tries >= TRIES || tries > 1 && in_parts.saturating_mul(tries) >= ENOUGH;
+        if is_sure && is_straight(at_once, in_parts) {
             return;
         }
     }
-    panic!("{name}: {count} took {at_once:?} at once and {in_parts:?} in {PARTS} parts");
+    assert!(
+        is_straight(at_once, in_parts),
+        "{name}: {count} took {at_once:?} at once and {in_parts:?} in {PARTS} parts"
+    );
 }

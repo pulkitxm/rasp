@@ -3,9 +3,9 @@ use crate::style::FormatStyle;
 use crate::tool::{Outcome, format_with_style, resolve};
 use crate::verify::{first_difference, touches_only_comment_space};
 use std::fmt;
-use std::panic::resume_unwind;
 use std::path::Path;
-use std::thread;
+
+mod helper;
 
 const PASSES: usize = 128;
 const DRIFTING_PASSES: usize = 16;
@@ -25,52 +25,57 @@ impl fmt::Display for Failure {
     }
 }
 
+pub struct Text {
+    pub outcome: Outcome,
+    pub comes_back: bool,
+}
+
 pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failure> {
-    on_a_large_stack(limits.stack.unwrap_or(budget::STACK), || {
-        rasp_crash::rehearse("inside clang-format", path);
-        budget::start(limits);
-        let result = settle(path, code);
-        budget::spent().map_or_else(
-            || result.map_err(Failure::Refused),
-            |spent| Err(Failure::Spent(spent)),
-        )
-    })
+    format_and_tell(path, code, limits).map(|text| text.outcome)
 }
 
-fn on_a_large_stack<T: Send>(
-    stack: usize,
-    work: impl FnOnce() -> Result<T, Failure> + Send,
-) -> Result<T, Failure> {
-    thread::scope(|scope| {
-        thread::Builder::new()
-            .stack_size(stack)
-            .spawn_scoped(scope, rasp_crash::carried(work))
-            .map_err(|error| Failure::Refused(error.to_string()))?
-            .join()
-            .unwrap_or_else(|crash| resume_unwind(crash))
-    })
+pub fn format_and_tell(path: &Path, code: &str, limits: Limits) -> Result<Text, Failure> {
+    helper::run(path, code, limits)
 }
 
-fn settle(path: &Path, code: &str) -> Result<Outcome, String> {
+fn format_here(path: &Path, code: &str, limits: Limits) -> Result<Text, Failure> {
+    rasp_crash::rehearse("inside clang-format", path);
+    budget::start(limits);
+    let result = settle(path, code);
+    budget::spent().map_or_else(
+        || result.map_err(Failure::Refused),
+        |spent| Err(Failure::Spent(spent)),
+    )
+}
+
+fn settle(path: &Path, code: &str) -> Result<Text, String> {
     if code.is_empty() {
-        return Ok(Outcome::Formatted(String::new()));
+        return Ok(Text {
+            outcome: Outcome::Formatted(String::new()),
+            comes_back: true,
+        });
     }
     let Some(mut style) = resolve(path, code)? else {
-        return Ok(Outcome::Ignored);
+        return Ok(Text {
+            outcome: Outcome::Ignored,
+            comes_back: true,
+        });
     };
     let name = path.to_string_lossy();
     let first_style = style.clone();
-    let mut result = fixpoint(&style, code, &name)?;
+    let (mut result, mut is_stable) = fixpoint(&style, code, &name)?;
+    let mut keeps_style = false;
     for _ in 0..PASSES {
         if result == code || result.is_empty() {
             break;
         }
         let next_style = resolve(path, &result)?.unwrap_or_else(|| style.clone());
         if next_style == style {
+            keeps_style = true;
             break;
         }
         style = next_style;
-        result = fixpoint(&style, &result, &name)?;
+        (result, is_stable) = fixpoint(&style, &result, &name)?;
     }
     if result != code
         && let Some(difference) = first_difference(&first_style, code, &result)
@@ -79,23 +84,27 @@ fn settle(path: &Path, code: &str) -> Result<Outcome, String> {
             "formatting would change the code, the file is left as it is: {difference}"
         ));
     }
-    Ok(Outcome::Formatted(result))
+    Ok(Text {
+        outcome: Outcome::Formatted(result),
+        comes_back: is_stable && keeps_style,
+    })
 }
 
-fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, String> {
+fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<(String, bool), String> {
     let mut seen: Vec<String> = Vec::new();
     let mut current = code.to_owned();
     let mut drifts_from = None;
     loop {
         let next = format_with_style(style, &current, name)?;
         if next == current {
-            return Ok(next);
+            return Ok((next, true));
         }
         if let Some(at) = seen.iter().position(|text| *text == next) {
-            return Ok(seen
+            let shortest = seen
                 .drain(at..)
                 .min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)))
-                .unwrap_or(next));
+                .unwrap_or(next);
+            return Ok((shortest, false));
         }
         if !touches_only_comment_space(style, &current, &next) {
             drifts_from = None;
@@ -107,25 +116,12 @@ fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, Strin
         current = next;
         match drifts_from {
             Some(from) if seen.len() - from >= DRIFTING_PASSES => {
-                return Ok(seen.swap_remove(from));
+                return Ok((seen.swap_remove(from), false));
             }
             None if seen.len() >= PASSES => {
                 return Err("the layout does not settle, the file is left as it is".to_owned());
             }
             _ => {}
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::on_a_large_stack;
-
-    #[test]
-    #[should_panic(expected = "a mistake in the formatter")]
-    fn a_crash_is_not_hidden() {
-        drop(on_a_large_stack::<()>(1 << 20, || {
-            panic!("a mistake in the formatter")
-        }));
     }
 }

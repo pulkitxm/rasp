@@ -151,44 +151,25 @@ fn all(output: &Output) -> String {
     )
 }
 
-const CLASS: &str = "class A {\n  int Bad;\n}\n";
+const SCRIPT: &str = "#!/bin/sh\nrm $1\n";
 
 fn scripts(count: usize) -> Project {
     let names: Vec<String> = (0..count).map(|at| format!("run{at}.sh")).collect();
-    let files: Vec<(&str, &str)> = names
-        .iter()
-        .map(|name| (name.as_str(), "echo hi\n"))
-        .collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), SCRIPT)).collect();
     Project::new(&files)
 }
 
-struct Checkstyle {
-    jar: PathBuf,
-    java: PathBuf,
-}
-
-impl Checkstyle {
-    fn official() -> Option<Self> {
-        official("RASP_PARITY_CHECKSTYLE")
-            .zip(official("RASP_PARITY_JAVA"))
-            .map(|(jar, java)| Self { jar, java })
-    }
-
-    fn mirror(&self) -> Mirror {
-        Mirror::of(vec![("checkstyle", self.jar.clone())])
-    }
-
-    fn lint(&self, project: &Project, mirror: &Mirror) -> Command {
-        let mut command = project.command(mirror, &["lint", "."]);
-        _ = command.env("RASP_JAVA", &self.java);
-        command
-    }
-}
-
-fn classes(names: &[&str]) -> Project {
-    let classes = names.iter().map(|name| (*name, CLASS));
-    let files: Vec<(&str, &str)> = classes.chain([("checkstyle.xml", ONLY_OFFICIAL)]).collect();
-    Project::new(&files)
+fn classes(names: &[&str]) -> Option<(Project, Mirror, PathBuf)> {
+    let checkstyle = official("RASP_PARITY_CHECKSTYLE")?;
+    let java = official("RASP_PARITY_JAVA")?;
+    let mut files = vec![("checkstyle.xml", ONLY_OFFICIAL)];
+    files.extend(
+        names
+            .iter()
+            .map(|name| (*name, "class A {\n  int Bad;\n}\n")),
+    );
+    let mirror = Mirror::of(vec![("checkstyle", checkstyle)]);
+    Some((Project::new(&files), mirror, java))
 }
 
 fn official(name: &str) -> Option<PathBuf> {
@@ -266,12 +247,16 @@ fn the_tools_of_a_project_are_asked_for_together() {
 
 #[test]
 fn two_runs_at_once_download_a_tool_once() {
-    let Some(checkstyle) = Checkstyle::official() else {
+    let Some((project, mirror, java)) = classes(&["A.java", "B.java", "C.java"]) else {
         return;
     };
-    let project = classes(&["A.java", "B.java", "C.java"]);
-    let mirror = checkstyle.mirror();
-    let start = || checkstyle.lint(&project, &mirror).spawn().unwrap();
+    let start = || {
+        project
+            .command(&mirror, &["lint", "."])
+            .env("RASP_JAVA", &java)
+            .spawn()
+            .unwrap()
+    };
     for run in [start(), start(), start()] {
         let output = run.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{}", all(&output));
@@ -321,11 +306,17 @@ const ONLY_OFFICIAL: &str = r#"<?xml version="1.0"?>
 
 #[test]
 fn a_killed_download_goes_on_where_it_stopped() {
-    let Some(checkstyle) = Checkstyle::official() else {
+    let (Some(checkstyle), Some(java)) = (
+        official("RASP_PARITY_CHECKSTYLE"),
+        official("RASP_PARITY_JAVA"),
+    ) else {
         return;
     };
-    let project = classes(&["A.java"]);
-    let bytes = std::fs::read(&checkstyle.jar).unwrap();
+    let project = Project::new(&[
+        ("A.java", "class A {\n  int Bad;\n}\n"),
+        ("checkstyle.xml", ONLY_OFFICIAL),
+    ]);
+    let bytes = std::fs::read(&checkstyle).unwrap();
     let blocks = bytes.len().div_ceil(4 << 20);
     let slow = Mirror::start(move |stream, _, from, to| {
         if from >= 8 << 20 {
@@ -333,7 +324,11 @@ fn a_killed_download_goes_on_where_it_stopped() {
         }
         send(stream, &bytes, from, to);
     });
-    let mut run = checkstyle.lint(&project, &slow).spawn().unwrap();
+    let mut run = project
+        .command(&slow, &["lint", "."])
+        .env("RASP_JAVA", &java)
+        .spawn()
+        .unwrap();
     let saved = || {
         let progress = std::fs::read_dir(project.tools())
             .into_iter()
@@ -351,8 +346,9 @@ fn a_killed_download_goes_on_where_it_stopped() {
     run.kill().unwrap();
     assert!(!run.wait().unwrap().success());
     assert_eq!(saved(), 3, "one line for the file and one for every block");
-    let mirror = checkstyle.mirror();
-    let output = checkstyle.lint(&project, &mirror).output().unwrap();
+    let mirror = Mirror::of(vec![("checkstyle", checkstyle)]);
+    let mut again = project.command(&mirror, &["lint", "."]);
+    let output = again.env("RASP_JAVA", &java).output().unwrap();
     let text = all(&output);
     assert_eq!(output.status.code(), Some(1), "{text}");
     assert!(text.contains("checkstyle/MemberName"), "{text}");
@@ -409,19 +405,18 @@ exit 100
 fn a_home_that_cannot_hold_tools_uses_the_temporary_folder() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let Some(checkstyle) = Checkstyle::official() else {
+    let Some((project, mirror, java)) = classes(&["A.java", "B.java"]) else {
         return;
     };
-    let project = classes(&["A.java", "B.java"]);
-    let mirror = checkstyle.mirror();
     let temporary = project.dir.path().join("tmp");
     let home = project.dir.path().join("home");
     std::fs::create_dir_all(&temporary).unwrap();
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join(".cache"), "a file, not a folder").unwrap();
     let run = || {
-        checkstyle
-            .lint(&project, &mirror)
+        project
+            .command(&mirror, &["lint", "."])
+            .env("RASP_JAVA", &java)
             .env_remove("RASP_TOOLS_DIR")
             .env_remove("XDG_CACHE_HOME")
             .env("HOME", &home)
@@ -468,14 +463,10 @@ fn a_home_that_cannot_hold_tools_uses_the_temporary_folder() {
 fn a_tool_without_its_loader_is_named_and_fails_the_run() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let project = Project::new(&[
-        ("Dockerfile", "FROM alpine:3.20\n"),
-        ("run.sh", "echo hi\n"),
-    ]);
+    let project = scripts(1);
     let mirror = Mirror::start(|stream, _, _, _| refuse(stream));
-    let folder = project.tools().join("shellcheck-0.12.0");
-    std::fs::create_dir_all(&folder).unwrap();
-    let binary = folder.join("shellcheck");
+    let binary = project.tools().join("shellcheck-0.12.0/shellcheck");
+    std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
     std::fs::write(&binary, "#!/no/such/loader\n").unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = project.run(&mirror, &["lint", "."]);
@@ -491,37 +482,34 @@ fn a_tool_without_its_loader_is_named_and_fails_the_run() {
 #[cfg(unix)]
 #[test]
 fn an_empty_tools_folder_variable_counts_as_unset() {
-    let Some(checkstyle) = Checkstyle::official() else {
+    let Some((project, mirror, java)) = classes(&["A.java"]) else {
         return;
     };
-    let project = classes(&["A.java"]);
-    let mirror = checkstyle.mirror();
     let home = project.dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let output = checkstyle
-        .lint(&project, &mirror)
+    let output = project
+        .command(&mirror, &["lint", "."])
+        .env("RASP_JAVA", &java)
         .env("RASP_TOOLS_DIR", "")
         .env("HOME", &home)
         .env_remove("XDG_CACHE_HOME")
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{}", all(&output));
-    let kept = leftovers(&home.join(".cache/rasp/tools"));
-    assert!(
-        kept.len() == 1 && kept[0].starts_with("checkstyle-"),
-        "{kept:?}"
+    assert_eq!(
+        leftovers(&home.join(".cache/rasp/tools")),
+        ["checkstyle-14.5.0"]
     );
 }
 
 #[test]
 fn a_relative_tools_folder_works_for_files_in_subfolders() {
-    let Some(checkstyle) = Checkstyle::official() else {
+    let Some((project, mirror, java)) = classes(&["sub/A.java"]) else {
         return;
     };
-    let project = classes(&["sub/A.java"]);
-    let mirror = checkstyle.mirror();
-    let output = checkstyle
-        .lint(&project, &mirror)
+    let output = project
+        .command(&mirror, &["lint", "."])
+        .env("RASP_JAVA", &java)
         .env("RASP_TOOLS_DIR", "../tools")
         .output()
         .unwrap();

@@ -682,6 +682,9 @@ impl<'a> Layout<'a, '_> {
     }
 
     pub(super) fn align_chained_conditionals(&mut self) {
+        if !self.has_conditional {
+            return;
+        }
         let acs = AlignConsecutiveStyle::default();
         if self.style.break_before_ternary_operators {
             self.align(Strategy::Normal, acs, false, |change, _| {
@@ -869,7 +872,7 @@ impl<'a> Layout<'a, '_> {
             }
             if let Some(block_comment) = change
                 .start_of_block_comment
-                .and_then(|start| self.changes.get(start))
+                .and_then(|start| self.changes.get(start as usize))
             {
                 shift = block_comment
                     .start_of_token_column

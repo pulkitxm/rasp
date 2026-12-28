@@ -20,8 +20,9 @@ use crate::diagnostic::{LineIndex, Severity};
 use crate::skipped::Skipped;
 use crate::tools::lint_cache::Linted;
 use crate::tools::shell_scripts::{Embedded, Placed, Shellcheck, settings_above};
-use crate::tools::{Found, Unusable, missing};
+use crate::tools::{FileFailure, Found, Linter, Unusable, missing};
 
+const ENGINE: &str = Linter::Scripts.tool();
 const NEVER: &[u32] = &[1090, 1091, 1128, 2153, 2154, 2209];
 #[cfg(feature = "js")]
 const IN_ANOTHER_JOB: [u32; 3] = [2034, 2317, 2329];
@@ -129,10 +130,10 @@ pub(crate) fn is_page_with_scripts(path: &Path) -> bool {
 }
 
 fn holds(kind: Kind, path: &Path) -> bool {
-    if !path.is_file() {
+    if !rasp_write::is_there(path) {
         return false;
     }
-    let Ok(bytes) = rasp_write::read(path) else {
+    let Some(bytes) = rasp_write::own_file(path) else {
         return false;
     };
     if !may_hold_scripts(kind, &bytes) {
@@ -140,6 +141,9 @@ fn holds(kind: Kind, path: &Path) -> bool {
     }
     #[cfg(feature = "js")]
     if kind == Kind::Package {
+        let Some(_working) = rasp_crash::working(ENGINE, path) else {
+            return true;
+        };
         let steps = steps(kind, path, &String::from_utf8_lossy(&bytes));
         return steps.is_ok_and(|steps| steps.iter().any(|step| !step.is_plain()));
     }
@@ -172,10 +176,10 @@ fn shell_of_packages(package: &Path) -> Option<Shell> {
     for folder in package.ancestors().skip(1) {
         for (name, key) in settings {
             let settings = folder.join(name);
-            if !settings.is_file() {
+            if !rasp_write::is_there(&settings) {
                 continue;
             }
-            let text = rasp_write::read_to_string(&settings).unwrap_or_default();
+            let text = rasp_write::own_text(&settings).unwrap_or_default();
             let shell = text.lines().find_map(|line| {
                 let value = line.trim_start().strip_prefix(key)?.trim_start();
                 value.strip_prefix(['=', ':'])
@@ -208,6 +212,9 @@ fn read(file: &Path) -> Result<(String, Vec<Step>), String> {
     let Some(kind) = kind(file).filter(|kind| may_hold_scripts(*kind, &bytes)) else {
         return Ok((text, Vec::new()));
     };
+    let Some(_working) = rasp_crash::working(ENGINE, file) else {
+        return Ok((text, Vec::new()));
+    };
     let mut steps = steps(kind, file, &text)?;
     steps.retain(|step| !step.is_plain());
     Ok((text, steps))
@@ -219,6 +226,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
     let mut known = BTreeMap::new();
     for file in files {
         let rel = crate::engine::relative(root, file);
+        if let Some(left_out) = FileFailure::left_out(ENGINE, file, &rel) {
+            linted.unlinted.push(rel);
+            linted.failed.push(left_out);
+            continue;
+        }
         match read(file) {
             Ok((text, steps)) if !steps.is_empty() => {
                 let settings = settings_above(&mut known, file).then(|| file.clone());

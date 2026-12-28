@@ -47,7 +47,7 @@ pub use crate::address_space::{
     has_space_to_read, has_space_to_work, is_lack_of_space, is_short_of_space, take_lack_of_space,
     threads_that_fit,
 };
-pub use crate::filled::{is_explained, kept_its_names, take_away};
+pub use crate::filled::{is_explained, is_our_own_change, kept_its_names, take_away};
 pub use crate::free::{
     once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_text, refusal_in_walk,
 };
@@ -58,7 +58,7 @@ pub use crate::inside::{
 pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
 pub use crate::names::{
-    Fix, disputes, is_linked, names_of_linked, refuse, update_all, update_linked,
+    Fix, Twins, disputes, is_linked, names_of_linked, refuse, update_all, update_linked,
     update_unless_linked, update_unless_linked_and,
 };
 pub use crate::output::{Output, stderr, stdout};
@@ -70,7 +70,7 @@ pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 use crate::room::Rooms;
 pub use crate::spare::{both, can_start, is_refused};
 use crate::swap::{CHANGED, Swap, Swapped};
-pub use crate::tally::{Tally, fixed_so_far, note_fixed, take_fixed};
+pub use crate::tally::{Tally, fixed_so_far, note_fixed, take_fixed, tally};
 use crate::turns::Turn;
 pub use crate::turns::updated_files;
 pub use crate::unread::{

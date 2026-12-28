@@ -66,7 +66,7 @@ impl<'a> Source<'a> {
         found.a_list || found.a_parameter && lists.is_one_passed
     }
 
-    fn definition_around(&self, at: usize) -> Option<&Definition<'a>> {
+    pub(super) fn definition_around(&self, at: usize) -> Option<&Definition<'a>> {
         let after = self
             .definitions
             .partition_point(|definition| definition.at <= at);

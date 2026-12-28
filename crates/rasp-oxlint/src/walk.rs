@@ -137,6 +137,12 @@ impl rasp_grep::ignore::ParallelVisitor for WalkCollector {
     }
 }
 impl Walk {
+    pub fn named_files(paths: &[PathBuf]) -> Vec<Arc<OsStr>> {
+        let extensions = Extensions::default();
+        let wanted = paths.iter().filter(|path| Self::is_wanted_name(path, &extensions));
+        wanted.map(|path| path.as_os_str().into()).collect()
+    }
+
     /// Will not canonicalize paths.
     /// # Panics
     pub fn new(
@@ -233,13 +239,17 @@ impl Walk {
         if !file_type.is_file() {
             return false;
         }
-        let Some(file_name) = dir_entry.path().file_name() else { return false };
+        Self::is_wanted_name(dir_entry.path(), extensions)
+    }
+
+    fn is_wanted_name(path: &Path, extensions: &Extensions) -> bool {
+        let Some(file_name) = path.file_name() else { return false };
         let file_name = file_name.to_string_lossy();
         let file_name = file_name.as_ref();
         if [".min.", "-min.", "_min."].iter().any(|e| file_name.contains(e)) {
             return false;
         }
-        let Some(extension) = dir_entry.path().extension() else { return false };
+        let Some(extension) = path.extension() else { return false };
         let extension = extension.to_string_lossy();
         extensions.0.contains(&extension.as_ref())
     }

@@ -634,6 +634,11 @@ impl<'a, 's> FormatTokenLexer<'a, 's> {
 
     fn measure(&mut self, tok: Tok<'a>) {
         let text = tok.text.get();
+        if text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
+            tok.column_width.set(saturate(text.len()));
+            self.column = self.column.wrapping_add(tok.column_width.get());
+            return;
+        }
         let tab_width = self.style.tab_width;
         let Some((first_line, _)) = text.split_once('\n') else {
             tok.column_width
@@ -762,8 +767,8 @@ mod tests {
     fn macros_and_regions() {
         let arenas = Arenas::default();
         let mut style = style(LanguageKind::Cpp);
-        style.for_each_macros = vec!["EACH".into(), "BOTH".into()];
-        style.if_macros = vec!["BOTH".into(), "KJ_IF".into()];
+        style.for_each_macros = vec!["EACH".into(), "BOTH".into()].into();
+        style.if_macros = vec!["BOTH".into(), "KJ_IF".into()].into();
         style.macro_block_begin = "^BEGIN_[[:upper:]]+$".into();
         style.one_line_format_off_regex = "// NOFMT".into();
         let code = "EACH BOTH KJ_IF BEGIN_X BEGIN_x\n#define EACH\na b // NOFMT\nc\n// NOFMT\nd";

@@ -171,22 +171,26 @@ pub fn format_to_ir<'a>(
 const MASKED_PASSES: usize = 8;
 
 pub fn parse_source<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
-    let labels = math_labels(source);
-    if !labels.is_empty() {
-        let masked: &'a str = allocator.alloc_str(&without_labels(source, &labels));
-        let ret = parse_with_attributes(allocator, masked);
-        if close_math(&ret.root, masked, &labels) {
-            return ret;
-        }
-    }
-    parse_with_attributes(allocator, source)
-}
-
-pub fn parse_with_attributes<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
     parse_lines(allocator, source, false)
 }
 
 pub fn parse_lines<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    folds_tag_lines: bool,
+) -> ParserReturn<'a> {
+    let labels = math_labels(source);
+    if !labels.is_empty() {
+        let masked: &'a str = allocator.alloc_str(&without_labels(source, &labels));
+        let ret = parse_with_attributes(allocator, masked, folds_tag_lines);
+        if close_math(&ret.root, masked, &labels) {
+            return ret;
+        }
+    }
+    parse_with_attributes(allocator, source, folds_tag_lines)
+}
+
+fn parse_with_attributes<'a>(
     allocator: &'a Allocator,
     source: &'a str,
     folds_tag_lines: bool,

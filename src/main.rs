@@ -60,6 +60,7 @@ mod left_out;
 mod lenient_json;
 mod lint_formats;
 mod loc;
+mod look;
 mod lsp;
 mod markup;
 mod memory;

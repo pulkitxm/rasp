@@ -30,6 +30,8 @@ const TICKS_PER_CLOCK: u32 = 256;
 
 pub const STACK: usize = 256 << 20;
 
+const SHALLOW: usize = 1 << 20;
+
 #[derive(Debug)]
 struct Budget {
     limits: Cell<Limits>,
@@ -39,6 +41,7 @@ struct Budget {
     bottom: Cell<usize>,
     stack: Cell<usize>,
     spent: Cell<Option<Spent>>,
+    went_deep: Cell<bool>,
 }
 
 thread_local! {
@@ -51,6 +54,7 @@ thread_local! {
             bottom: Cell::new(0),
             stack: Cell::new(STACK),
             spent: Cell::new(None),
+            went_deep: Cell::new(false),
         }
     };
 }
@@ -65,6 +69,7 @@ pub fn start(limits: Limits) {
         budget.bottom.set(bottom);
         budget.stack.set(limits.stack.unwrap_or(STACK));
         budget.spent.set(None);
+        budget.went_deep.set(false);
     });
 }
 
@@ -153,6 +158,11 @@ pub fn release(bytes: usize) {
     });
 }
 
+#[must_use]
+pub fn went_deep() -> bool {
+    BUDGET.with(|budget| budget.went_deep.get())
+}
+
 #[inline]
 fn stack_position() -> usize {
     let marker = 0_u8;
@@ -165,7 +175,11 @@ fn uses_more_quarters_than(quarters: usize) -> bool {
     BUDGET.with(|budget| {
         let bottom = budget.bottom.get();
         let limit = budget.stack.get() / 4 * quarters;
-        let is_over = bottom != 0 && bottom.abs_diff(position) > limit;
+        let depth = bottom.abs_diff(position);
+        if depth > SHALLOW {
+            budget.went_deep.set(true);
+        }
+        let is_over = bottom != 0 && depth > limit;
         if is_over && budget.spent.get().is_none() {
             budget.spent.set(Some(Spent::Nesting));
         }

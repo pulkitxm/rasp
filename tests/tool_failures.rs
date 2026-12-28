@@ -219,6 +219,33 @@ fn lint_ends_with_the_incomplete_line_after_other_engines() {
 }
 
 #[test]
+fn fmt_needs_no_tool_that_would_have_to_be_installed() {
+    let files = [
+        ("Deploy.java", "class  Deploy {}\n", "class Deploy {}\n"),
+        ("deploy.kt", "val a=1\n", "val a = 1\n"),
+        ("deploy.sh", "echo   hi\n", "echo hi\n"),
+    ];
+    let before = files.map(|(path, text, _)| (path, text));
+    let dir = project(&before);
+    let run = |args: &[&str]| {
+        let output = rasp(dir.path(), args, &[("RASP_OFFLINE", "1")]);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(output.stderr, b"", "{stdout}");
+        (output.status.code(), stdout)
+    };
+    let (code, stdout) = run(&["fmt", "--check", "."]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.contains("3 files need formatting"), "{stdout}");
+    let (code, stdout) = run(&["fmt", "."]);
+    assert_eq!(code, Some(0), "{stdout}");
+    for (path, _, after) in files {
+        let text = std::fs::read_to_string(dir.path().join(path)).unwrap();
+        assert_eq!(text, after, "{path}");
+    }
+    assert!(!dir.path().join(".tools").exists(), "{stdout}");
+}
+
+#[test]
 fn fmt_names_the_formatter_that_is_not_installed() {
     let dir = project(&[
         (".rubocop.yml", "require: rubocop-unknown-gem\n"),

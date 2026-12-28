@@ -164,6 +164,52 @@ fn a_config_above_a_package_that_was_another_during_a_step_is_forgotten() {
 }
 
 #[test]
+fn settings_below_a_task_with_inputs_that_were_others_during_a_step_are_forgotten() {
+    let config = "[tasks.lint]\nstep = \"lint\"\ninputs = [\"**/*.sh\"]\n\n[pipelines.ci]\ntasks = [\"lint\"]\n";
+    for name in [".raspignore", "a/.raspignore", "a/rasp.toml"] {
+        let stage = Stage::new(&[
+            ("a/run.sh", "echo\n"),
+            ("a/rasp.toml", "# own\n"),
+            (".raspignore", "bad\n"),
+            ("a/.raspignore", "bad\n"),
+            ("rasp.toml", config),
+        ])
+        .tool(
+            "RASP_SHELLCHECK",
+            "*--version*) echo 'version: 0.11.0';",
+            "echo '{\"comments\":[]}'",
+        );
+        let change = format!("cp {name} ../kept; echo '# other' >> {name}");
+        let during = stage.while_it_runs(&["run", "lint"], &change, &format!("cp ../kept {name}"));
+        assert!(during.contains("1 passed"), "{name}: {during}");
+        assert!(
+            during.contains("lint is not cached: files it reads changed during the run"),
+            "{name}: {during}"
+        );
+    }
+}
+
+#[test]
+fn the_files_that_a_lint_step_compares_with_are_watched() {
+    let lint = "[lint.protobuf]\nagainst = \"../old\"\n\n[tasks.lint]\nstep = \"lint\"\n\n[pipelines.ci]\ntasks = [\"lint\"]\n";
+    let [old, new] = ["int32", "string"].map(|kind| {
+        format!("syntax = \"proto3\";\n\npackage a.v1;\n\nmessage A {{\n  {kind} a = 1;\n}}\n")
+    });
+    let stage = Stage::new(&[
+        ("../old/a/v1/a.proto", &old),
+        ("a/v1/a.proto", &new),
+        ("rasp.toml", lint),
+    ]);
+    let change = "cp ../old/a/v1/a.proto ../kept; cp a/v1/a.proto ../old/a/v1/a.proto";
+    let back = "cp ../kept ../old/a/v1/a.proto";
+    let during = stage.between(["comparing", "compared"], &["run", "lint"], change, back);
+    assert!(during.contains("1 passed"), "{during}");
+    assert!(during.contains("lint is not cached"), "{during}");
+    let after = stage.run(&["run", "lint"]);
+    assert!(after.contains("1 failed"), "{after}");
+}
+
+#[test]
 fn a_file_that_was_gone_during_a_task_is_forgotten() {
     let stage = stage(
         &[("src/a.txt", "")],

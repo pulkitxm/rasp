@@ -2,6 +2,8 @@ mod common;
 
 use common::formatted;
 use rasp_cfamily::budget::Limits;
+use rasp_cfamily::safe::format_and_tell;
+use rasp_cfamily::tool::Outcome;
 use std::fmt::Write;
 
 #[cfg(test)]
@@ -76,4 +78,32 @@ fn a_wrong_call_around_a_call_of_the_same_macro_ends() {
         let letters = |text: &str| text.replace(char::is_whitespace, "");
         assert_eq!(letters(&text), letters(code));
     }
+}
+
+#[test]
+fn a_text_that_is_said_to_come_back_does() {
+    let folder = tempfile::tempdir().unwrap();
+    let style = "BasedOnStyle: LLVM\nReflowComments: Always\nColumnLimit: 40\n";
+    std::fs::write(folder.path().join(".clang-format"), style).unwrap();
+    let file = folder.path().join("a.c");
+    let mut told = 0;
+    for code in [
+        "",
+        "int a;\n",
+        "int  a ;\n",
+        "void f() { g( a,b ) ; /* a comment that goes on beyond the limit */ }\n",
+        "int a; // one two three four five six seven eight nine ten\nint bcd; // x\n",
+        "#define A(x)  do { x  ; } while(0)\nint * a , b;\n",
+    ] {
+        let first = format_and_tell(&file, code, Limits::default()).unwrap();
+        let Outcome::Formatted(text) = first.outcome else {
+            panic!("{code:?} was ignored");
+        };
+        let again = format_and_tell(&file, &text, Limits::default()).unwrap();
+        if first.comes_back {
+            told += 1;
+            assert_eq!(again.outcome, Outcome::Formatted(text), "{code:?}");
+        }
+    }
+    assert!(told >= 4, "{told}");
 }

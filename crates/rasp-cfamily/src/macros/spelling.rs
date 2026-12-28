@@ -384,6 +384,9 @@ impl<'a> Source<'a> {
                     }
                     quoting.calls.insert(name);
                     readers.push(uses.owners.get(name).copied().unwrap_or(usize::MAX));
+                    if !self.may_hand_on(name, &uses) || !self.ends_an_argument(name) {
+                        break;
+                    }
                     opener = uses.openers.get(opener).copied().unwrap_or(usize::MAX);
                 }
             }
@@ -604,12 +607,31 @@ impl<'a> Source<'a> {
                 open = close + 1;
             }
         }
-        let first = Argument {
-            range: at + 2..close,
-            is_expanded: true,
-        };
         if is_whole || is_pasting && self.named(name).any(|(_, known)| !known.is_called()) {
-            arguments.push(first);
+            let is_only_passed = !is_pasting && !quoted.is_some_and(|quoted| quoted.is_whole);
+            let names_alone = if is_only_passed {
+                self.names_alone(at, close, quoted, &quoting.lists)
+            } else {
+                Vec::new()
+            };
+            let mut start = at + 2;
+            for &alone in &names_alone {
+                arguments.push(Argument {
+                    range: start..alone,
+                    is_expanded: true,
+                });
+                start = alone + 1;
+            }
+            arguments.push(Argument {
+                range: start..close,
+                is_expanded: true,
+            });
+            if !names_alone.is_empty() {
+                arguments.push(Argument {
+                    range: at + 2..close,
+                    is_expanded: false,
+                });
+            }
         }
         let Some(quoted) = quoted.filter(|_| !is_whole) else {
             return arguments;
@@ -648,6 +670,41 @@ impl<'a> Source<'a> {
             }
         }
         arguments
+    }
+
+    fn names_alone(
+        &self,
+        at: usize,
+        close: usize,
+        quoted: Option<&Quoted>,
+        lists: &Lists<'a>,
+    ) -> Vec<usize> {
+        let is_alone = |range: &Range<usize>| {
+            let mut known = self.named(self.code(range.start)).peekable();
+            range.len() == 1
+                && known.peek().is_some()
+                && known.all(|(_, definition)| definition.is_called())
+        };
+        let written = self.written_arguments(at + 2, close);
+        if written
+            .iter()
+            .any(|range| !is_alone(range) && self.may_be_a_list(range.clone(), lists))
+        {
+            return Vec::new();
+        }
+        let is_variadic = self
+            .named(self.code(at))
+            .any(|(_, known)| known.is_variadic);
+        let is_expanded = |index: usize| {
+            quoted.is_some_and(|quoted| {
+                quoted.expanded.contains(&index) || is_variadic && !quoted.expanded.is_empty()
+            })
+        };
+        let alone = written.iter().enumerate();
+        alone
+            .filter(|(index, range)| !is_expanded(*index) && is_alone(range))
+            .map(|(_, range)| range.start)
+            .collect()
     }
 
     fn written_arguments(&self, start: usize, close: usize) -> Vec<Range<usize>> {
@@ -752,6 +809,21 @@ impl<'a> Source<'a> {
         ranges
     }
 
+    fn is_beside_a_paste(&self, at: usize) -> bool {
+        let paste = if self.code(at) == "##" {
+            at
+        } else {
+            at.wrapping_sub(1)
+        };
+        self.code(paste) == "##"
+            && paste
+                .checked_sub(1)
+                .is_some_and(|before| self.code(before) != ",")
+            && self
+                .definition_around(paste)
+                .is_some_and(|definition| definition.body.contains(&at))
+    }
+
     pub fn spelled(&self) -> Vec<Spelled> {
         let mut gaps: FxHashMap<usize, (Gap, bool)> = FxHashMap::default();
         for range in self.ranges(Becomes::Text) {
@@ -759,7 +831,7 @@ impl<'a> Source<'a> {
                 .clone()
                 .any(|at| matches!(self.code(at), "{" | "}" | ";"));
             for at in range.clone() {
-                let gap = if at == range.start {
+                let gap = if at == range.start || self.is_beside_a_paste(at) {
                     Gap::Free
                 } else if self.touches(at) {
                     Gap::Touching
@@ -841,7 +913,7 @@ impl<'a> Source<'a> {
         let text = |range: Range<usize>| {
             let mut text = String::new();
             for at in range.clone() {
-                if at > range.start && !self.touches(at) {
+                if at > range.start && !self.touches(at) && !self.is_beside_a_paste(at) {
                     text.push(' ');
                 }
                 text.push_str(self.code(at));

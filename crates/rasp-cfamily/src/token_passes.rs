@@ -10,6 +10,7 @@ use crate::annotator::TokenAnnotator;
 use crate::kinds::{Kind, Kw, LangOpts, ObjC, TT};
 use crate::line::Line;
 use crate::macros::Names;
+use crate::objc_header::{Outlook, outlook};
 use crate::raw_lexer::RawLexer;
 use crate::replacements::{Replacement, Replacements};
 use crate::style::{EnumTrailingCommaStyle, FormatStyle};
@@ -95,6 +96,10 @@ const FOUNDATION_IDENTIFIERS: [&str; 75] = [
     "UIImage",
     "UIView",
 ];
+
+pub fn is_foundation_identifier(text: &str) -> bool {
+    text.starts_with(['C', 'F', 'N', 'U']) && FOUNDATION_IDENTIFIERS.binary_search(&text).is_ok()
+}
 
 fn replace_token(tok: Tok<'_>, next: Option<Tok<'_>>, result: &mut Replacements, text: &str) {
     let start = match next {
@@ -531,6 +536,10 @@ pub struct ObjCHeaderStyleGuesser {
 }
 
 impl Analyzer for ObjCHeaderStyleGuesser {
+    fn outlook(&self, tokens: &[Tok<'_>]) -> Outlook {
+        outlook(tokens)
+    }
+
     fn analyze<'a>(
         &mut self,
         _context: &Context<'a, '_>,
@@ -556,10 +565,7 @@ fn guess_is_objc(lines: &[Line<'_>]) -> bool {
 fn is_objc_token(tok: Tok<'_>) -> bool {
     (tok.prev().is(Kind::At)
         && (tok.is_not(ObjC::None) || tok.is((Kind::NumericConstant, Kind::LSquare, Kind::LBrace))))
-        || (tok.kind.get().is_any_identifier()
-            && FOUNDATION_IDENTIFIERS
-                .binary_search(&tok.text.get())
-                .is_ok())
+        || (tok.kind.get().is_any_identifier() && is_foundation_identifier(tok.text.get()))
         || tok.is(TT::ObjCStringLiteral)
         || tok.is((
             Kw::NsClosedEnum,

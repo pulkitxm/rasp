@@ -96,7 +96,7 @@ fn read_whole(path: &Path) -> Option<String> {
     if data.len() > MAX_FILE {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = rasp_write::own_file(path)?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -166,11 +166,11 @@ fn walk_all(root: &Path, mut meet: impl FnMut(&Path, &str, bool)) -> Walked {
     let mut waiting = vec![PathBuf::new()];
     while let Some(dir) = waiting.pop() {
         limit::at(&crate::tflint::slashed(&dir));
-        let entries = std::fs::read_dir(root.join(&dir));
+        let entries = rasp_write::list(&root.join(&dir));
         if entries.is_err() {
             walked = Walked::Partly;
         }
-        for entry in entries.into_iter().flatten().flatten() {
+        for entry in entries.into_iter().flatten() {
             if limit::step() {
                 return Walked::Stopped;
             }
@@ -399,7 +399,7 @@ pub fn called_outside(root: &Path, folders: &BTreeSet<PathBuf>) -> BTreeSet<Path
     let mut seen: HashSet<PathBuf> = waiting.iter().cloned().collect();
     let mut outside = BTreeSet::new();
     while let Some(dir) = waiting.pop() {
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        for entry in rasp_write::own_folder(&dir) {
             let name = entry.file_name();
             if !is_module_file(&name.to_string_lossy()) && !is_partial(&name.to_string_lossy()) {
                 continue;

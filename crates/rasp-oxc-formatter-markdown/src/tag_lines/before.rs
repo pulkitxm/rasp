@@ -4,7 +4,7 @@ use oxc_allocator::Allocator;
 
 use super::{MovedTag, containers_reached, fold_tag_lines, settle_tag_lines, visit};
 use crate::{
-    format::parse_with_attributes,
+    format::parse_source,
     generate::Rng,
     parser::ast::{Block, Root},
 };
@@ -75,7 +75,7 @@ fn old_joins(source: &str) -> OldJoined {
     let (mut source, mut tags) = (source.to_owned(), Vec::new());
     loop {
         let allocator = Allocator::default();
-        let root = parse_with_attributes(&allocator, &source).root;
+        let root = parse_source(&allocator, &source).root;
         let Some((joined, moved)) = old_join_tag_lines(&root, &source, &tags) else {
             return (source, tags);
         };
@@ -94,7 +94,7 @@ fn without_blanks(source: &str) -> String {
 fn new_joins(source: &str, exact_bytes: usize) -> OldJoined {
     let allocator = Allocator::default();
     let source = allocator.alloc_str(source);
-    let ret = parse_with_attributes(&allocator, source);
+    let ret = parse_source(&allocator, source);
     let (joined, tags, _) = settle_tag_lines(&allocator, source, ret, exact_bytes);
     let old_tag = |tag: &MovedTag<'_>| (tag.at, tag.before.to_owned(), tag.depth);
     (joined.to_owned(), tags.iter().map(old_tag).collect())

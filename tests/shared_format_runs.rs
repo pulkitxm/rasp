@@ -16,8 +16,6 @@ const RUBOCOP: Tool = Tool {
     ending: "rb",
 };
 
-const ONLY_OFFICIAL: &str = "plugins: rubocop-performance\n";
-
 const MAGO: Tool = Tool {
     variable: "RASP_MAGO",
     official: "RASP_PARITY_MAGO",
@@ -334,7 +332,7 @@ fn starts_for(tool: &Tool, broken: &str, source: &str) -> usize {
         write(&root, &format!("{folder}/{n}.{}", tool.ending), source);
     }
     write(&root, &format!("part3/broken.{}", tool.ending), broken);
-    write(&root, ".rubocop.yml", ONLY_OFFICIAL);
+    write(&root, "rasp.toml", "[limits]\ntimeout = 600\n");
     let output = rasp(&root, tool, &script, dir.path());
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
@@ -349,13 +347,13 @@ fn starts_for(tool: &Tool, broken: &str, source: &str) -> usize {
 
 #[test]
 fn many_files_share_the_runs_of_a_formatter() {
-    let ruby = starts_for(&RUBOCOP, "def (\n", "a  =  1\n");
+    let ruby = starts_for(&RUBOCOP, "class\n", "a  = 1\n");
     assert!(ruby <= 60, "RuboCop was started {ruby} times");
 }
 
 #[test]
 fn a_file_that_ends_its_formatter_costs_only_itself() {
-    let (tool, source) = (&RUBOCOP, "a  =  1\n");
+    let (tool, source) = (&RUBOCOP, "a  = 1\n");
     let Some(program) = official(tool) else {
         return;
     };
@@ -364,7 +362,7 @@ fn a_file_that_ends_its_formatter_costs_only_itself() {
     let script = wrapper(
         dir.path(),
         &format!(
-            "echo start >> '{log}'\ninput='{log}'.$$\ncat > \"$input\"\nif grep -q deadly \"$input\"; then kill -9 $$; fi\nexec '{program}' \"$@\" < \"$input\"",
+            "echo start >> '{log}'\ninput=$(cat)\ncase \"$input\" in *deadly*) kill -9 $$ ;; esac\nprintf '%s' \"$input\" | '{program}' \"$@\"",
             log = log.display(),
             program = program.display()
         ),
@@ -374,8 +372,7 @@ fn a_file_that_ends_its_formatter_costs_only_itself() {
     for n in 0..200 {
         write(&root, &format!("{n}.{}", tool.ending), source);
     }
-    write(&root, ".rubocop.yml", ONLY_OFFICIAL);
-    let deadly = "deadly  =  1\n";
+    let deadly = "deadly  = 1\n";
     write(&root, &format!("deadly.{}", tool.ending), deadly);
     let output = rasp(&root, tool, &script, dir.path());
     let text = shown(&output);

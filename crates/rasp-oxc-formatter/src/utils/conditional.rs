@@ -11,6 +11,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
+    parentheses::effective_parent,
     print::{host_pipe, sole_member},
     utils::{
         format_node_without_trailing_comments::{
@@ -39,7 +40,7 @@ impl<'a> ConditionalLike<'a, '_> {
     fn parent(&self) -> &AstNodes<'_, 'a> {
         match self {
             ConditionalLike::ConditionalExpression(expr) => expr.parent(),
-            ConditionalLike::TSConditionalType(ty) => ty.parent(),
+            ConditionalLike::TSConditionalType(ty) => effective_parent(ty.parent()),
         }
     }
 }
@@ -187,11 +188,11 @@ impl<'a> FormatConditionalLike<'a, '_> {
             AstNodes::TSConditionalType(parent) => {
                 let parent_type = parent.as_ref();
                 // For TS conditional types, both check_type and extends_type are part of the test
-                let is_test = parent_type.check_type.span() == self_span
-                    || parent_type.extends_type.span() == self_span;
+                let is_test = parent_type.check_type.span().contains_inclusive(self_span)
+                    || parent_type.extends_type.span().contains_inclusive(self_span);
                 if is_test {
                     ConditionalLayout::NestedTest
-                } else if parent_type.true_type.span() == self_span {
+                } else if parent_type.true_type.span().contains_inclusive(self_span) {
                     ConditionalLayout::NestedConsequent
                 } else {
                     ConditionalLayout::NestedAlternate
@@ -416,7 +417,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
                         && !is_cast_target(conditional.consequent.span(), f)
                 }
                 ConditionalLike::TSConditionalType(conditional) => {
-                    matches!(conditional.true_type, TSType::TSConditionalType(_))
+                    matches!(sole_member(&conditional.true_type), TSType::TSConditionalType(_))
                 }
             };
 

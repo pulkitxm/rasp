@@ -76,7 +76,9 @@ use crate::{
         },
     },
     options::{FormatTrailingCommas, Semicolons, TrailingSeparator},
-    parentheses::{NeedsParentheses, suppressed_expression_needs_parentheses},
+    parentheses::{
+        NeedsParentheses, reads_as_optional_parameter, suppressed_expression_needs_parentheses,
+    },
     print::parameters::can_avoid_parentheses,
     utils::{
         array::write_array_node,
@@ -1805,6 +1807,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSIndexedAccessType<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSNamedTupleMember<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        if let Some(ty) = self.element_type.as_ts_type()
+            && matches!(sole_member(ty), TSType::JSDocNullableType(_))
+        {
+            f.context_mut().refuse_unknown_type(ty.span());
+        }
         write!(f, self.label());
         if self.optional() {
             write!(f, "?");
@@ -2613,7 +2620,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInstantiationExpression<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSDocNullableType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         if self.postfix() {
-            write!(f, [self.type_annotation(), "?"]);
+            if self.needs_parentheses(f) && reads_as_optional_parameter(&self.type_annotation) {
+                write!(f, ["(", self.type_annotation(), ")?"]);
+            } else {
+                write!(f, [self.type_annotation(), "?"]);
+            }
         } else {
             write!(f, ["?", self.type_annotation()]);
         }
@@ -2624,6 +2635,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSDocNonNullableType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         if self.postfix() {
             write!(f, [self.type_annotation(), "!"]);
+            return;
+        }
+        let takes_no_exclamation_mark = match sole_member(&self.type_annotation) {
+            TSType::TSArrayType(_) | TSType::TSIndexedAccessType(_) => true,
+            TSType::JSDocNonNullableType(operand) => operand.postfix,
+            _ => false,
+        };
+        if takes_no_exclamation_mark {
+            write!(f, ["!(", self.type_annotation(), ")"]);
         } else {
             write!(f, ["!", self.type_annotation()]);
         }

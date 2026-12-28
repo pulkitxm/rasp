@@ -78,3 +78,43 @@ fn a_fixed_file_with_a_link_to_it_counts_once() {
     assert_eq!(report["summary"]["filesFixed"], 1, "{report}");
     assert_eq!(report["summary"]["fixesApplied"], 1, "{report}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_read_before_its_file_is_fixed_even_when_one_thread_does_both() {
+    let alone = |dir: &Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(dir)
+            .env_remove("GITHUB_ACTIONS")
+            .env("NO_COLOR", "1")
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap()
+    };
+    let linked = |name: &str, text: &str| {
+        let dir = project(&[(name, text)]);
+        let link = Path::new("link").with_extension(name.rsplit('.').next().unwrap());
+        std::os::unix::fs::symlink(name, dir.path().join(link)).unwrap();
+        dir
+    };
+    for (name, text, fixed) in [
+        ("a.py", "import os\n", ""),
+        ("c.js", RENAME, "const total = 1;\nexport { total };\n"),
+    ] {
+        let dir = linked(name, text);
+        let output = alone(dir.path(), &["lint", "--fix", "--output-format", "json"]);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["summary"]["filesFixed"], 1, "{report}");
+        assert_eq!(report["summary"]["fixesApplied"], 1, "{report}");
+        let now = std::fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(now, fixed);
+    }
+    let dir = linked("a.py", "x  =  1\n");
+    let output = alone(dir.path(), &["fmt"]);
+    let told = [output.stdout, output.stderr].concat();
+    let told = String::from_utf8_lossy(&told);
+    assert!(told.contains("2 files reformatted"), "{told}");
+    let now = std::fs::read_to_string(dir.path().join("a.py")).unwrap();
+    assert_eq!(now, "x = 1\n");
+}

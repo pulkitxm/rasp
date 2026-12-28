@@ -46,6 +46,7 @@ pub(crate) fn render(
         Format::Pretty => pretty(out, outcome, root, Style::stdout()),
         Format::Compact => {
             compact(out, outcome)?;
+            tell_nothing()?;
             tell_left_out(root)
         }
         Format::Json => json_report(out, outcome, root),
@@ -59,10 +60,12 @@ pub(crate) fn render(
         }
         Format::Junit => {
             junit(out, outcome)?;
+            tell_nothing()?;
             tell_left_out(root)
         }
         Format::Gitlab => {
             gitlab(out, outcome)?;
+            tell_nothing()?;
             tell_left_out(root)
         }
         Format::JsonLines => findings_only(out, outcome, root, lint_formats::json_lines),
@@ -82,6 +85,7 @@ fn findings_only(
     write(out, outcome)?;
     out.flush()?;
     tell_skipped(&outcome.skipped)?;
+    tell_nothing()?;
     tell_left_out(root)
 }
 
@@ -261,6 +265,27 @@ pub(crate) fn left_out(out: &mut dyn Write, root: &str, style: Style) -> Result<
     Ok(())
 }
 
+fn nothing_line() -> String {
+    crate::left_out::by::nothing().map_or_else(
+        || "no file was checked".to_owned(),
+        |nothing| visible(nothing.message()).into_owned(),
+    )
+}
+
+pub(crate) fn nothing(out: &mut dyn Write, style: Style) -> Result<()> {
+    if crate::left_out::by::nothing().is_some() {
+        writeln!(out, "{} {}", style.yellow("!"), nothing_line())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn tell_nothing() -> Result<()> {
+    if crate::left_out::by::nothing().is_some() {
+        writeln!(std::io::stderr().lock(), "warning: {}", nothing_line())?;
+    }
+    Ok(())
+}
+
 pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
     let errors = outcome.count(Severity::Error);
     let warnings = outcome.count(Severity::Warn);
@@ -285,7 +310,7 @@ pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Re
                 style.passed(!outcome.skipped.is_empty())
             };
             let verdict = if outcome.files_checked == 0 {
-                format!("{mark} no file was checked")
+                format!("{mark} {}", nothing_line())
             } else if outcome.skipped.is_empty() {
                 format!("{mark} no problems")
             } else {
@@ -376,6 +401,8 @@ struct JsonReport<'a> {
     left_out: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     partly_left_out: Vec<crate::left_out::Partly>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    no_file_checked: Option<crate::left_out::by::Nothing>,
     diagnostics: &'a [Diagnostic],
 }
 
@@ -399,6 +426,7 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
         skipped: &outcome.skipped,
         left_out,
         partly_left_out,
+        no_file_checked: crate::left_out::by::nothing(),
         diagnostics: &outcome.diagnostics,
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;
@@ -450,6 +478,9 @@ fn left_out_properties(root: &Path) -> Option<serde_json::Value> {
     }
     if !partly.is_empty() {
         drop(properties.insert("partlyLeftOut".to_owned(), json!(partly)));
+    }
+    if let Some(nothing) = crate::left_out::by::nothing() {
+        drop(properties.insert("noFileChecked".to_owned(), json!(nothing)));
     }
     (!properties.is_empty()).then(|| json!(properties))
 }
@@ -959,6 +990,7 @@ pub(crate) fn fmt_report(
         _ = write!(line, ", {} skipped", crate::skipped::count(&report.skipped));
     }
     writeln!(out, "{line}")?;
+    nothing(out, style)?;
     left_out_by_the_project(out, &report.skipped, style)?;
     left_out(out, root, style)?;
     writeln!(

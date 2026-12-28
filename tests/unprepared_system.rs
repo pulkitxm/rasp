@@ -52,13 +52,8 @@ fn a_tool_that_cannot_start_does_not_stop_the_others() {
     assert_eq!(said.matches(reason).count(), 1, "{said}");
 
     for name in ["a.rb", "b.rb"] {
-        fs::write(project.join(name), "a  =  1\n").unwrap();
+        fs::write(project.join(name), "a  = 1\n").unwrap();
     }
-    fs::write(
-        project.join(".rubocop.yml"),
-        "require: rubocop-unknown-gem\n",
-    )
-    .unwrap();
     script(&root.join("formatter"), "#!/nonexistent/loader\n");
     let env = [("RASP_RUBOCOP", root.join("formatter"))];
     let (output, said) = rasp(root, &["fmt"], &env);

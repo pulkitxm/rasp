@@ -82,7 +82,7 @@ fn a_second_check_says_what_the_first_said() {
 }
 
 #[test]
-fn a_second_fmt_leaves_what_ruff_would_move_again() {
+fn a_second_fmt_leaves_what_ruff_alone_would_move_again() {
     let dir = project(&[
         (
             "moves.py",
@@ -94,7 +94,7 @@ fn a_second_fmt_leaves_what_ruff_would_move_again() {
     assert!(rasp(dir.path(), &["fmt"]).status.success());
     let first = read();
     let fresh = rasp(dir.path(), &["fmt", "--check", "--no-cache"]);
-    assert_eq!(fresh.status.code(), Some(1), "{fresh:?}");
+    assert_eq!(fresh.status.code(), Some(0), "{fresh:?}");
     for pause in [0, 0, 2300, 0] {
         std::thread::sleep(std::time::Duration::from_millis(pause));
         assert!(rasp(dir.path(), &["fmt"]).status.success());

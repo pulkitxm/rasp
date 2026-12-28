@@ -107,6 +107,27 @@ fn a_named_python_file_is_formatted_when_no_thread_can_look_for_it() {
 }
 
 #[test]
+fn named_python_files_are_formatted_without_threads_that_look_for_them() {
+    for is_git in [false, true] {
+        let (_dir, root) = project(is_git);
+        std::fs::write(root.join("sub/more.py"), "y=1\n").unwrap();
+        let output = without_threads(&root, &["fmt", "sub/more.py", "main.py"]);
+        assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+        assert_files(&root, &["main.py"]);
+        let more = std::fs::read_to_string(root.join("sub/more.py")).unwrap();
+        assert_eq!(more, "y = 1\n");
+    }
+}
+
+#[test]
+fn python_files_and_folders_are_formatted_when_no_thread_can_look_for_them() {
+    let (_dir, root) = project(true);
+    let output = without_threads(&root, &["fmt", "main.py", "sub"]);
+    assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+    assert_files(&root, &["main.py", "sub/app.js"]);
+}
+
+#[test]
 fn check_and_spell_name_the_threads_they_could_not_start() {
     let word = ["t", "eh"].concat();
     let text = format!("{word} end  \n");

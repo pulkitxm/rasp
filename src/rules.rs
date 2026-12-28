@@ -303,8 +303,6 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
 
 pub(crate) const CUSTOM: &str = "custom/";
 
-const OF_A_KOTLIN_FILE: &str = "ktlint/";
-
 pub(crate) fn names_custom(name: &str, id: &str) -> bool {
     name == id || name.strip_prefix(CUSTOM) == Some(id)
 }
@@ -317,6 +315,8 @@ pub(crate) fn is_of_another_tool(id: &str) -> bool {
     let family = id.split('/').next().unwrap_or(id);
     meta(id).is_none() && (matches!(family, "ruff" | "oxlint") || ENGINE_FAMILIES.contains(&family))
 }
+
+const OF_A_KOTLIN_FILE: &str = "ktlint/";
 
 fn is_known(id: &str, custom: &[&str]) -> bool {
     let is_of_an_engine = id.split_once('/').is_some_and(|(family, rule)| {

@@ -809,7 +809,7 @@ fn the_notes_of_a_command_send_nothing_to_the_terminal() {
     project.git(&["add", "-A"]);
     project.git(&["commit", "-q", "-m", "one"]);
     for (args, words) in [
-        (&["hooks", "migrate", "--dry-run"][..], "is not a command"),
+        (&["hooks", "migrate", "--dry-run"][..], "cannot express"),
         (&["env", "check"], "does not exist yet"),
         (&["ci", "import"], "imported"),
         (&["ci"], "changed while the tasks ran"),

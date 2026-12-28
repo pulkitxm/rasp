@@ -212,9 +212,12 @@ pub(crate) fn check(
 
         Some(result.unwrap_or_else(|(path, message)| failed(path, message)))
     };
-    let linked = Linked::new();
+    let linked = Linked::new(&paths, matches!(fix_mode, flags::FixMode::Apply));
     let diagnostics_per_file = spread::over_files(&paths, |resolved_file| {
-        let unwritten = Unwritten::new();
+        let unwritten = resolved_file.as_ref().map_or_else(
+            |_| Unwritten::default(),
+            |file| linked.unwritten(file.path()),
+        );
         let diagnostics = lint(resolved_file, fix_mode, &unwritten)?;
         let held = linked.hold(unwritten, (resolved_file, diagnostics));
         held.map(|(_, diagnostics)| diagnostics)
@@ -235,7 +238,11 @@ pub(crate) fn check(
         all_diagnostics += match written {
             Ok(()) => fixed,
             Err(error) => {
-                let left = lint(resolved_file, flags::FixMode::Generate, &Unwritten::new());
+                let left = lint(
+                    resolved_file,
+                    flags::FixMode::Generate,
+                    &Unwritten::default(),
+                );
                 crate::undone::unsaved(&fix.path, &error);
                 left.unwrap_or_default() + failed(Some(fix.path), error.to_string())
             }

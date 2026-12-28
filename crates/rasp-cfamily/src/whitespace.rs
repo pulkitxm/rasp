@@ -22,12 +22,16 @@ pub struct WhitespaceManager<'a, 's> {
     replaces: RefCell<Replacements>,
 }
 
+struct Around {
+    previous_line_postfix: Box<str>,
+    current_line_prefix: Box<str>,
+}
+
 struct Change<'a> {
     tok: Tok<'a>,
     aligned_to: Option<Tok<'a>>,
-    previous_line_postfix: Box<str>,
-    current_line_prefix: Box<str>,
-    start_of_block_comment: Option<usize>,
+    around: Option<Box<Around>>,
+    start_of_block_comment: Option<u32>,
     range_start: u32,
     range_end: u32,
     start_of_token_column: u32,
@@ -64,8 +68,14 @@ impl<'a> Change<'a> {
         Self {
             tok,
             aligned_to: spec.aligned_to,
-            previous_line_postfix: spec.previous_line_postfix.into(),
-            current_line_prefix: spec.current_line_prefix.into(),
+            around: (!spec.previous_line_postfix.is_empty()
+                || !spec.current_line_prefix.is_empty())
+            .then(|| {
+                Box::new(Around {
+                    previous_line_postfix: spec.previous_line_postfix.into(),
+                    current_line_prefix: spec.current_line_prefix.into(),
+                })
+            }),
             start_of_block_comment: None,
             range_start: spec.range.0,
             range_end: spec.range.1,
@@ -83,6 +93,18 @@ impl<'a> Change<'a> {
             is_inside_token: spec.is_inside_token,
             is_trailing_comment: false,
         }
+    }
+
+    fn previous_line_postfix(&self) -> &str {
+        self.around
+            .as_ref()
+            .map_or("", |around| &around.previous_line_postfix)
+    }
+
+    fn current_line_prefix(&self) -> &str {
+        self.around
+            .as_ref()
+            .map_or("", |around| &around.current_line_prefix)
     }
 
     fn indent_and_nesting_level(&self) -> (u32, u32, u32) {
@@ -161,6 +183,10 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
             changes: RefCell::default(),
             replaces: RefCell::default(),
         }
+    }
+
+    pub fn expect(&self, changes: usize) {
+        self.changes.borrow_mut().reserve_exact(changes);
     }
 
     pub fn use_crlf(&self) -> bool {
@@ -284,6 +310,7 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                 code: self.code,
                 style: self.style,
                 changes,
+                has_conditional: false,
             };
             let passes: [fn(&mut Layout<'a, 's>); 11] = [
                 Layout::calculate_line_break_information,
@@ -325,15 +352,27 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
             if !change.create_replacement {
                 continue;
             }
+            let indent_level = change.indent_level();
+            let spaces = change.spaces.max(0).cast_unsigned();
+            change
+                .tok
+                .applied_indent_level
+                .set(if change.aligned_to.is_some() {
+                    indent_level
+                } else {
+                    spaces.checked_div(self.style.indent_width).unwrap_or(0)
+                });
+            if let Some(text) = self.plain_text(change) {
+                self.store_replacement(change.range_start, change.range_end, text);
+                continue;
+            }
             text.clear();
-            text.push_str(&change.previous_line_postfix);
+            text.push_str(change.previous_line_postfix());
             if change.continues_pp_directive {
                 self.append_escaped_newline_text(&mut text, change);
             } else {
                 self.append_newline_text(&mut text, change);
             }
-            let indent_level = change.indent_level();
-            let spaces = change.spaces.max(0).cast_unsigned();
             let whitespace_start_column = change
                 .start_of_token_column
                 .cast_signed()
@@ -347,16 +386,21 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                 whitespace_start_column,
                 change.aligned_to.is_some(),
             );
-            change
-                .tok
-                .applied_indent_level
-                .set(if change.aligned_to.is_some() {
-                    indent_level
-                } else {
-                    spaces.checked_div(self.style.indent_width).unwrap_or(0)
-                });
-            text.push_str(&change.current_line_prefix);
+            text.push_str(change.current_line_prefix());
             self.store_replacement(change.range_start, change.range_end, &text);
+        }
+    }
+
+    fn plain_text(&self, change: &Change<'a>) -> Option<&'static str> {
+        let is_plain = change.newlines_before == 0 && change.around.is_none();
+        match change.spaces {
+            ..=0 if is_plain => Some(""),
+            1 if is_plain
+                && matches!(self.style.use_tab, UseTabStyle::Never | UseTabStyle::Always) =>
+            {
+                Some(" ")
+            }
+            _ => None,
         }
     }
 
@@ -469,6 +513,7 @@ struct Layout<'a, 's> {
     code: &'a str,
     style: &'s FormatStyle,
     changes: Vec<Change<'a>>,
+    has_conditional: bool,
 }
 
 impl Layout<'_, '_> {
@@ -478,8 +523,7 @@ impl Layout<'_, '_> {
 
     fn calculate_line_break_information(&mut self) {
         self.calculate_token_lengths();
-        self.calculate_block_comment_offsets();
-        self.calculate_conditionals_levels();
+        self.calculate_offsets_and_levels();
     }
 
     fn calculate_token_lengths(&mut self) {
@@ -499,14 +543,14 @@ impl Layout<'_, '_> {
             let text = code
                 .get(previous_whitespace_end as usize..whitespace_start as usize)
                 .unwrap_or_default();
-            let prefix_length = saturate(previous.current_line_prefix.len());
+            let prefix_length = saturate(previous.current_line_prefix().len());
             let previous_length =
                 if let Some(position) = text.iter().position(|byte| *byte == b'\n') {
                     saturate(position).wrapping_add(prefix_length)
                 } else {
                     let length = whitespace_start
                         .wrapping_sub(previous_whitespace_end)
-                        .wrapping_add(saturate(change.previous_line_postfix.len()))
+                        .wrapping_add(saturate(change.previous_line_postfix().len()))
                         .wrapping_add(prefix_length);
                     if previous.is_inside_token {
                         length
@@ -546,8 +590,13 @@ impl Layout<'_, '_> {
         }
     }
 
-    fn calculate_block_comment_offsets(&mut self) {
+    fn calculate_offsets_and_levels(&mut self) {
+        let is_conditional = |tok: Option<Tok<'_>>| tok.is(TT::ConditionalExpr);
+        let mut has_conditional = false;
+        let mut last_tok: Option<(Tok<'_>, bool)> = None;
         let mut last_block_comment: Option<(usize, u32)> = None;
+        let mut scopes: Vec<bool> = Vec::new();
+        let mut level = 0_u32;
         for (index, change) in self.changes.iter_mut().enumerate() {
             if change.is_inside_token && change.newlines_before == 0 {
                 change.is_trailing_comment = false;
@@ -558,7 +607,7 @@ impl Layout<'_, '_> {
                 if change.tok.is(TT::LineComment) || !change.is_inside_token {
                     last_block_comment = Some((index, change.start_of_token_column));
                 } else if let Some((start, column)) = last_block_comment {
-                    change.start_of_block_comment = Some(start);
+                    change.start_of_block_comment = Some(saturate(start));
                     change.indentation_offset = change
                         .start_of_token_column
                         .wrapping_sub(column)
@@ -567,14 +616,22 @@ impl Layout<'_, '_> {
             } else {
                 last_block_comment = None;
             }
-        }
-    }
-
-    fn calculate_conditionals_levels(&mut self) {
-        let mut scopes: Vec<bool> = Vec::new();
-        let mut level = 0_u32;
-        for change in &mut self.changes {
             let tok = change.tok;
+            if !has_conditional {
+                let follows_conditional = match last_tok {
+                    Some((last, follows)) if last.same(tok) => follows,
+                    Some((last, follows))
+                        if last.is(Kind::Comment)
+                            && tok.prev().is_some_and(|previous| previous.same(last)) =>
+                    {
+                        follows
+                    }
+                    _ => is_conditional(tok.previous_non_comment()),
+                };
+                last_tok = Some((tok, follows_conditional));
+                has_conditional =
+                    is_conditional(Some(tok)) || change.newlines_before > 0 && follows_conditional;
+            }
             for (index, precedence) in tok.fake_l_parens.borrow().iter().rev().enumerate() {
                 let is_nested_conditional = *precedence == Prec::Conditional
                     && !(index == 0
@@ -594,5 +651,6 @@ impl Layout<'_, '_> {
                 }
             }
         }
+        self.has_conditional = has_conditional;
     }
 }

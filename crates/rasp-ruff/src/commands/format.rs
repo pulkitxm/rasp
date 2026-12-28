@@ -17,7 +17,7 @@ use ruff_linter::settings::types::{OutputFormat, PreviewMode};
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
 use ruff_python_ast::script::ScriptTag;
-use ruff_python_parser::{ParseError, ParseErrorType, ParseOptions, parse};
+use ruff_python_parser::{ParseError, ParseErrorType, ParseOptions, Parsed, parse};
 use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 use tracing::debug;
@@ -31,7 +31,7 @@ use ruff_linter::registry::Rule;
 use ruff_linter::rules::flake8_quotes::settings::Quote;
 use ruff_linter::source_kind::{SourceError, SourceKind};
 use ruff_linter::{warn_user_once, warn_user_once_by_message};
-use ruff_python_ast::{PySourceType, SourceType};
+use ruff_python_ast::{Mod, PySourceType, SourceType};
 use ruff_python_formatter::{
     DocstringCode, FormatModuleError, PyFormatOptions, QuoteStyle, format_module_ast,
     format_module_source, format_range,
@@ -52,7 +52,7 @@ use crate::recall::format_key;
 use crate::session::{DepthLimit, Formatted};
 use crate::{spread, tokens};
 
-const DOCSTRING_RUNS: usize = 4;
+const MAX_RUNS: usize = 16;
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
 pub(crate) enum FormatMode {
@@ -131,7 +131,7 @@ pub(crate) fn format(
     };
 
     let start = Instant::now();
-    let linked = Linked::new();
+    let linked = Linked::new(&paths, mode.is_write());
     let mut formatted = spread::over_files(&paths, |entry| {
         match entry {
             Ok(resolved_file) => {
@@ -159,7 +159,7 @@ pub(crate) fn format(
                     .unwrap_or_else(|| path.parent().unwrap_or(path));
                 let cache = caches.get(cache_root);
 
-                let unwritten = Unwritten::new();
+                let unwritten = linked.unwritten(path);
                 let formatted = format_or_leave_out(
                     path,
                     project,
@@ -423,7 +423,7 @@ pub(crate) fn format_path(
                 let reads_the_same = matches!(script_mode, ScriptCacheMode::MetadataDisabled)
                     || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none());
                 if let Some((cache, relative_path, _)) =
-                    caching.filter(|_| reads_the_same && unwritten.get().is_none())
+                    caching.filter(|_| reads_the_same && unwritten.is_written())
                     && let Some(key) =
                         FileCacheKey::of_text(path, &text, script_mode, &project.settings, cache)
                 {
@@ -509,26 +509,39 @@ fn broken_layout(
     })
 }
 
-fn settle_docstrings(
+fn settled(
     unformatted: &str,
-    mut formatted: String,
+    parsed: &Parsed<Mod>,
     options: &PyFormatOptions,
 ) -> Result<String, FormatModuleError> {
-    if options.docstring_code() != DocstringCode::Enabled || !unformatted.contains('\t') {
+    let trivia = parsed.tokens().into();
+    let mut formatted = format_module_ast(parsed, &trivia, unformatted, options.clone())?
+        .print()?
+        .into_code();
+    let has_tabbed_docstrings =
+        options.docstring_code() == DocstringCode::Enabled && unformatted.contains('\t');
+    if formatted == unformatted
+        || !(has_tabbed_docstrings || tokens::may_move(unformatted, parsed.tokens()))
+    {
         return Ok(formatted);
     }
-    for _ in 0..DOCSTRING_RUNS {
+    for _ in 1..MAX_RUNS {
         let again = match format_module_source(&formatted, options.clone()) {
             Ok(again) => again.into_code(),
-            Err(FormatModuleError::ParseError(_)) => break,
+            Err(FormatModuleError::ParseError(_)) => return Ok(formatted),
             Err(error) => return Err(error),
         };
         if again == formatted {
-            break;
+            return Ok(formatted);
         }
         formatted = again;
     }
-    Ok(formatted)
+    Err(FormatModuleError::ParseError(ParseError {
+        error: ParseErrorType::OtherError(format!(
+            "The formatted text still changes after {MAX_RUNS} runs, so the source stays as written"
+        )),
+        location: TextRange::default(),
+    }))
 }
 
 /// Format a [`SourceKind`], returning the transformed [`SourceKind`], or `None` if the source was
@@ -576,10 +589,7 @@ pub(crate) fn format_source(
                 }
                 parsed.map_err(FormatModuleError::from).and_then(|parsed| {
                     may_break = tokens::may_break(unformatted, parsed.tokens());
-                    let trivia = parsed.tokens().into();
-                    let formatted =
-                        format_module_ast(&parsed, &trivia, unformatted, options.clone())?;
-                    settle_docstrings(unformatted, formatted.print()?.into_code(), &options)
+                    settled(unformatted, &parsed, &options)
                 })
             };
 
@@ -640,10 +650,9 @@ pub(crate) fn format_source(
                 };
 
                 // Format the cell.
-                let formatted = format_module_source(unformatted, options.clone())
-                    .and_then(|formatted| {
-                        settle_docstrings(unformatted, formatted.into_code(), &options)
-                    })
+                let formatted = parse(unformatted, ParseOptions::from(options.source_type()))
+                    .map_err(FormatModuleError::from)
+                    .and_then(|parsed| settled(unformatted, &parsed, &options))
                     .map_err(|err| {
                         if let FormatModuleError::ParseError(err) = err {
                             in_cell(err)

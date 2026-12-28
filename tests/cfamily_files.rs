@@ -185,3 +185,18 @@ fn a_file_past_a_limit_fails_the_run_after_the_other_files() {
         assert!(check.text.contains(&failed), "{}", check.text);
     }
 }
+
+#[test]
+fn a_dockerfile_named_like_a_c_file_is_left_alone() {
+    let image = "FROM alpine\nRUN  echo   a\n";
+    let (_dir, root) = project(&[("Dockerfile.c", image), ("b.c", "int  b;\n")]);
+    let run = fmt(&root, &[]);
+    assert_eq!(run.code, Some(0), "{}", run.text);
+    assert!(
+        run.text.contains("Dockerfile.c is a Dockerfile"),
+        "{}",
+        run.text
+    );
+    assert_eq!(read(&root, "Dockerfile.c"), image);
+    assert_eq!(read(&root, "b.c"), "int b;\n");
+}

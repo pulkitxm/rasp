@@ -9,10 +9,9 @@ pub(super) struct Lines {
 
 impl Lines {
     pub(super) fn of(source: &[u8]) -> Self {
-        let breaks = source.iter().enumerate().filter(|&(at, &byte)| {
-            byte == b'\n' || (byte == b'\r' && source.get(at + 1) != Some(&b'\n'))
-        });
-        Self { starts: breaks.map(|(at, _)| at + 1).collect() }
+        let is_break = |at: &usize| source.get(*at..*at + 2) != Some(b"\r\n");
+        let breaks = memchr::memchr2_iter(b'\n', b'\r', source).filter(is_break);
+        Self { starts: breaks.map(|at| at + 1).collect() }
     }
 
     pub(super) fn position(

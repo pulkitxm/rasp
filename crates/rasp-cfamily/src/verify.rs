@@ -1,5 +1,6 @@
 mod comments;
 mod rewrites;
+mod same;
 
 pub use comments::{labels_only_a_namespace, name_parts};
 
@@ -70,21 +71,18 @@ pub fn first_difference(style: &FormatStyle, before: &str, after: &str) -> Optio
         numbers: style.integer_literal_separator != IntegerLiteralSeparatorStyle::default()
             || style.numeric_literal_case != NumericLiteralCaseStyle::default(),
     };
-    let left = rules.scan(before);
-    let right = rules.scan(after);
-    let difference = if left == right {
-        rules
-            .numbers
-            .then(|| changed_names(rules.lang, before, after))
+    let scans = (!same::reads_the_same(&rules, before, after))
+        .then(|| (rules.scan(before), rules.scan(after)))
+        .filter(|(left, right)| left != right);
+    let difference = if let Some((left, right)) = scans {
+        changed_code(&rules, before, left, right)
+            .or_else(|| changed_names(rules.lang, before, after))
+    } else if rules.numbers {
+        changed_names(rules.lang, before, after)
     } else {
-        Some(
-            changed_code(&rules, before, left, right)
-                .or_else(|| changed_names(rules.lang, before, after)),
-        )
+        None
     };
-    difference
-        .flatten()
-        .or_else(|| changed_text(rules.lang, before, after))
+    difference.or_else(|| changed_text(rules.lang, before, after))
 }
 
 fn changed_code<'a>(

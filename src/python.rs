@@ -261,6 +261,9 @@ pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
     {
         return None;
     }
+    if crate::cache::is_turned_off() {
+        return Some(NO_CACHE.to_owned());
+    }
     let dir = crate::cache::ruff_cache(root);
     Some(dir.as_deref().and_then(Path::to_str).map_or_else(
         || NO_CACHE.to_owned(),

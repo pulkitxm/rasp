@@ -1890,3 +1890,47 @@ fn a_header_of_any_length_is_read_without_a_crash() {
         }
     }
 }
+
+#[test]
+fn no_sentence_is_passed_over_for_the_words_it_needs() {
+    let every: Vec<&str> = super::SENTENCES.iter().map(|s| s.text.as_str()).collect();
+    let whole = super::pattern(&every.join("|")).unwrap();
+    let leading = |(rel, text): &(&str, &str)| {
+        let found = super::leading_comments(rel, text, Lang::detect(rel));
+        [found.top, found.below_imports]
+    };
+    let more = [
+        "automatically generated file do not edit",
+        "c++ code produced by gperf version 3.1",
+    ];
+    let headers = HEADERS.iter().chain(TALK).flat_map(leading);
+    let mut said = vec![false; every.len()];
+    for header in headers.chain(more.map(str::to_owned)) {
+        for (said, sentence) in said.iter_mut().zip(&*super::SENTENCES) {
+            let matches = sentence.matches(&header);
+            *said |= matches;
+            assert_eq!(sentence.is_in(&header), matches, "{header:?}");
+        }
+        let is_said = super::SENTENCES.iter().any(|s| s.is_in(&header));
+        assert_eq!(is_said, whole.is_match(&header), "{header:?}");
+    }
+    let unsaid: Vec<&str> = every
+        .iter()
+        .zip(&said)
+        .filter_map(|(text, said)| (!said).then_some(*text))
+        .collect();
+    assert!(unsaid.is_empty(), "{unsaid:#?}");
+}
+
+#[test]
+fn a_header_is_known_without_every_sentence() {
+    let sentences = |header: &str| {
+        super::SENTENCES
+            .iter()
+            .filter(|s| s.may_be_in(header))
+            .count()
+    };
+    assert_eq!(sentences("generated file, do not edit."), 3);
+    assert_eq!(sentences("the parts of this are generated"), 2);
+    assert_eq!(sentences("created by the core team"), 0);
+}

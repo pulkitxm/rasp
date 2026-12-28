@@ -205,7 +205,7 @@ pub fn llvm_style(language: LanguageKind) -> FormatStyle {
     style.allow_short_record_on_a_single_line = ShortRecordStyle::EmptyAndAttached;
     style.always_break_after_definition_return_type = DefinitionReturnTypeBreakingStyle::None;
     style.always_break_before_multiline_strings = false;
-    style.attribute_macros = strings(&["__capability"]);
+    style.attribute_macros = strings(&["__capability"]).into();
     style.bin_pack_long_braced_list = true;
     style.bit_field_colon_spacing = BitFieldColonSpacingStyle::Both;
     style.braced_initializer_indent_width = -1;
@@ -252,8 +252,8 @@ pub fn llvm_style(language: LanguageKind) -> FormatStyle {
     style.enum_trailing_comma = EnumTrailingCommaStyle::Leave;
     style.experimental_auto_detect_bin_packing = false;
     style.fix_namespace_comments = true;
-    style.for_each_macros = strings(&["foreach", "Q_FOREACH", "BOOST_FOREACH"]);
-    style.if_macros = strings(&["KJ_IF_MAYBE"]);
+    style.for_each_macros = strings(&["foreach", "Q_FOREACH", "BOOST_FOREACH"]).into();
+    style.if_macros = strings(&["KJ_IF_MAYBE"]).into();
     style.include_style.include_blocks = IncludeBlocksStyle::Preserve;
     style.include_style.include_categories = include_categories(&[
         ("^\"(llvm|llvm-c|clang|clang-c)/", 2),
@@ -356,8 +356,8 @@ pub fn llvm_style(language: LanguageKind) -> FormatStyle {
     style.spaces_in_parens = SpacesInParensStyle::Never;
     style.spaces_in_square_brackets = false;
     style.standard = LanguageStandard::Latest;
-    style.statement_attribute_like_macros = strings(&["Q_EMIT"]);
-    style.statement_macros = strings(&["Q_UNUSED", "QT_REQUIRE_VERSION"]);
+    style.statement_attribute_like_macros = strings(&["Q_EMIT"]).into();
+    style.statement_macros = strings(&["Q_UNUSED", "QT_REQUIRE_VERSION"]).into();
     style.table_gen_breaking_dag_arg_operators = Vec::new();
     style.table_gen_break_inside_dag_arg = DAGArgStyle::DontBreak;
     style.tab_width = 8;
@@ -369,7 +369,8 @@ pub fn llvm_style(language: LanguageKind) -> FormatStyle {
         "NS_SWIFT_NAME",
         "PP_STRINGIZE",
         "STRINGIZE",
-    ]);
+    ])
+    .into();
     style.wrap_namespace_body_with_empty_lines = WrapNamespaceBodyWithEmptyLinesStyle::Leave;
 
     style.penalty_break_assignment = Prec::Assignment as u32;
@@ -416,7 +417,7 @@ pub fn google_style(language: LanguageKind) -> FormatStyle {
     style.allow_short_if_statements_on_a_single_line = ShortIfStyle::WithoutElse;
     style.allow_short_loops_on_a_single_line = true;
     style.always_break_before_multiline_strings = true;
-    style.attribute_macros.extend(strings(&[
+    style.attribute_macros.to_mut().extend(strings(&[
         "absl_nonnull",
         "absl_nullable",
         "absl_nullability_unknown",

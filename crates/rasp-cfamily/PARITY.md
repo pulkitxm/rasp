@@ -31,7 +31,23 @@ The files of the second set below on 4 cores, three runs each, with an empty ras
 
 rasp does more passes than clang-format: it formats a changed file again until nothing changes and compares the code before and after. The table comes from the state before files with many `#if` branches became faster.
 
-Since then, `scripts/cfamily-parity.py` measures the CPU time of the formatter alone on 8,681 of these files, on 2026-12-24: 91.0 s for rasp, until nothing changes and with its check, and 94.9 s for one run of clang-format. One run of rasp without the check takes 49.5 s. `doctest.h` alone took 35 s of the first number on a busier machine, because its macros need two long searches. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute and now takes 1.6 s. One run of clang-format takes 3.4 s.
+Since then, `scripts/cfamily-parity.py` measures the CPU time of the formatter alone on 8,681 of these files, on 2026-12-24: 91.0 s for rasp, until nothing changes and with its check, and 94.9 s for one run of clang-format. One run of rasp without the check takes 49.5 s. On 2026-12-28, built with LTO, it is 48.3 s for rasp, until nothing changes and with its check, and 108.1 s for one run of clang-format. `doctest.h` alone took 35 s of the first number on a busier machine, because its macros need two long searches. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute and now takes 1.6 s. One run of clang-format takes 3.4 s.
+
+On 2026-12-27 the whole command `rasp fmt --check` on the 2,217 files of `fs` in the Linux kernel, with the `.clang-format` of the kernel, an empty rasp cache and five runs each in turn on 4 cores: 17.9 to 19.6 s of CPU time for rasp, 33.4 to 35.9 s for rasp before that day, and 16.2 to 21.1 s for one run of clang-format, with 4 processes and 32 files per process. On one core it is 14.9 to 16.5 s for rasp and 15.4 to 16.2 s for clang-format.
+
+On 2026-12-28 the whole command `rasp fmt --check`, built with the release profile, against one run of clang-format with 4 processes and 32 files per process. Medians of 20 runs each in turn on 4 cores, with an empty rasp cache:
+
+| Files                | rasp, wall and CPU time | clang-format, wall and CPU time |
+| -------------------- | ----------------------- | ------------------------------- |
+| Linux fs, 700        | 1.58 s, 5.01 s          | 1.87 s, 5.48 s                  |
+| Linux include, 1,200 | 0.90 s, 3.16 s          | 1.19 s, 3.88 s                  |
+| Linux net, 500       | 1.18 s, 3.62 s          | 1.41 s, 4.18 s                  |
+| git, 992             | 1.73 s, 6.59 s          | 1.94 s, 7.35 s                  |
+| rocksdb, 400         | 0.50 s, 1.62 s          | 1.29 s, 4.86 s                  |
+| godot, 900           | 1.67 s, 6.30 s          | 3.99 s, 14.15 s                 |
+| llvm and clang, 500  | 1.62 s, 4.56 s          | 3.65 s, 8.68 s                  |
+
+Without LTO the formatter needs a third more time, and is slower than clang-format on `fs`.
 
 clang-format reads a file once for every combination of its `#if` branches, and so does rasp. `lib/common/xxhash.h` of zstd has 3,360 combinations: one run of clang-format 23.1.8 takes 68 s. Many combinations show the same code, because a nested `#if` is only there in one branch of the outer one. When all runs together would read more than 2,000,000 tokens, rasp does the first run of those that show the same code and leaves out the others. That file takes 1.7 s then, until nothing changes and with its check. In rare cases a run that was left out would have moved a line that goes on in another branch by a column, or laid out a call of a macro from the `Macros` option that starts in one branch and ends in another.
 
@@ -135,11 +151,11 @@ A formatter sees the call of a macro and not the code it stands for. clang-forma
 
 The macros that the style names in `ForEachMacros` and `IfMacros` count as loops and conditions. A macro from a header whose name is written like that of a function, such as `list_add(a, b);`, looks like a function. rasp treats it as one, so its braces can change.
 
-**Quoted text.** `#define S(x) #x` turns its argument into a string, so `S(a+b)` and `S(a + b)` are two different strings. rasp keeps the spaces in the arguments of every macro of the same file that quotes them, and no option that rewrites code, such as `NumericLiteralCase`, touches them. A line may still end where there was a space, since that gives the same string. This holds for `#__VA_ARGS__`, for a macro that hands its argument to one that quotes it, for one that is passed on by name, as in `LIST(NAME)`, for a name such as `#define M CAT(F, _n)` that stands for a quoting macro, and for the body of a macro that is quoted that way. The words after an `#include` that a macro completes are kept in the same way. `SPECSPEC(Normal, non-virtual)` in doxygen is one of these: clang-format makes `non - virtual` of it. A macro from a header that quotes its argument, such as `assert`, cannot be told from a function. The text it prints can change, as it does with clang-format.
+**Quoted text.** `#define S(x) #x` turns its argument into a string, so `S(a+b)` and `S(a + b)` are two different strings. rasp keeps the spaces in the arguments of every macro of the same file that quotes them, and no option that rewrites code, such as `NumericLiteralCase`, touches them. A line may still end where there was a space, since that gives the same string. This holds for `#__VA_ARGS__`, for a macro that hands its argument to one that quotes it, for one that is passed on by name, as in `LIST(NAME)`, for a name such as `#define M CAT(F, _n)` that stands for a quoting macro, and for the body of a macro that is quoted that way. The words after an `#include` that a macro completes are kept in the same way. `SPECSPEC(Normal, non-virtual)` in doxygen is one of these: clang-format makes `non - virtual` of it. Spaces around a `##` in the body of a macro are free, because the parts are joined before the text is made; only after a comma, as in `, ##__VA_ARGS__`, they stay. In `LIST(NAME)` the body of `NAME` gets its own layout, unless a macro of the file calls `NAME` inside of an argument that is quoted. The calls around a name that is passed on keep their arguments too, from the inside outwards, up to the first call that cannot hand a name on, such as one of a plain function. A macro from a header that quotes its argument, such as `assert`, cannot be told from a function. The text it prints can change, as it does with clang-format.
 
 **Joined names.** With `#define REG(n) reg_##n`, the argument of `REG(10000)` becomes a part of a name. No option that rewrites code touches such an argument, also when it reaches the `##` through other macros of the file, and no number in a macro that is handed on to one of them. The same goes for a number beside `##` in the body of a macro, as in `#define V(x) x##10000`.
 
-**Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project. It does not look for `__builtin_LINE()`, `std::source_location::current()` or a `__LINE__` that `##` puts together either. To format such a file all the same, put `// clang-format off` before the first line above the `__LINE__` that formatting would add or remove, and `// clang-format on` after it. Or list the file in `.clang-format-ignore` to have it skipped.
+**Line numbers.** When formatting would move a `__LINE__`, or a call of a macro of the same file that uses it, to another line, the file is reported and left as it is. A directive that only asks for the name of such a macro, as `#ifndef assert`, `#undef assert` and `defined(assert)` do, reads no line number. A macro from a header can use `__LINE__` as well, and most ways to log or to assert something do. rasp does not refuse a file for those, because that would refuse nearly every C++ project. It does not look for `__builtin_LINE()`, `std::source_location::current()` or a `__LINE__` that `##` puts together either. To format such a file all the same, put `// clang-format off` before the first line above the `__LINE__` that formatting would add or remove, and `// clang-format on` after it. Or list the file in `.clang-format-ignore` to have it skipped.
 
 `scripts/cfamily-quoted-text.py` writes random programs of macros that quote, paste and call each other, formats them, and compares the strings that `gcc -E` makes of them. It runs every night.
 
@@ -168,11 +184,11 @@ The table comes from the state before the rules under "Macros" were complete. Of
 
 | Result                                                                                                                            | Files |
 | --------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| Identical to clang-format run until its output no longer changes                                                                  | 8,421 |
+| Identical to clang-format run until its output no longer changes                                                                  | 8,422 |
 | Both tools stop with the same message about the style file                                                                        | 150   |
-| Refused, because a `__LINE__` would move                                                                                          | 53    |
+| Refused, because a `__LINE__` would move                                                                                          | 50    |
 | Emacs files with a form feed before a comment: 21 equal the first run of clang-format without the copied form feeds, 3 the second | 24    |
-| Text or braces of a macro, or a comment after a namespace, kept as written                                                        | 21    |
+| Text or braces of a macro, or a comment after a namespace, kept as written                                                        | 23    |
 | Includes keep their order after an unfinished statement, in a template with `@NAME@` placeholders and in an excerpt               | 2     |
 | Only the layout of comments differs, in files where clang-format does not settle within a few runs                                | 10    |
 

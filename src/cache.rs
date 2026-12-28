@@ -141,9 +141,10 @@ fn trim(base: &Path, keep: &Path, max: u64) -> u64 {
 }
 
 pub(crate) fn disabled() -> bool {
-    if rasp_write::is_holding() {
-        return true;
-    }
+    rasp_write::is_holding() || is_turned_off()
+}
+
+pub(crate) fn is_turned_off() -> bool {
     crate::variables::is_on("RASP_NO_CACHE")
 }
 
@@ -883,7 +884,8 @@ impl ResultCache {
     }
 
     fn prepare(&self, dir: &Path) -> Result<()> {
-        std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+        rasp_write::create_folders(dir)
+            .with_context(|| format!("cannot create {}", dir.display()))?;
         if self.root.as_os_str().is_empty() {
             return Ok(());
         }

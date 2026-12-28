@@ -466,3 +466,43 @@ fn an_access_list_and_a_hidden_file_are_kept() {
     assert_eq!(fs::metadata(path).unwrap().file_attributes() & 2, 2);
     file.assert_all_hold("new");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_and_a_symlink_to_it_wait_for_each_other_and_are_written_in_turn() {
+    use rasp_write::{Twins, update_linked};
+    let folder = tempfile::tempdir().unwrap();
+    let path = |name: &str| folder.path().join(name);
+    let old = "a\nb\nc\nd\ne\n";
+    let all = [path("alone"), path("file"), path("link"), path("gone")];
+    fs::write(&all[0], old).unwrap();
+    std::os::unix::fs::symlink("file", &all[2]).unwrap();
+    let write = |first: &str, second: &str| {
+        fs::write(&all[1], old).unwrap();
+        let twins = Twins::among(all.iter().map(PathBuf::as_path));
+        assert_eq!(
+            all.each_ref().map(|path| twins.has(path)),
+            [false, true, true, false]
+        );
+        let fixes = [
+            Fix::new(&all[2], old, second),
+            Fix::new(&all[1], old, first),
+        ];
+        let written = update_linked(&fixes, all.iter().map(PathBuf::as_path));
+        let written: Vec<_> = written.iter().map(Result::is_ok).collect();
+        (written, fs::read_to_string(&all[1]).unwrap())
+    };
+    let same = "A\nb\nc\nd\ne\n";
+    assert_eq!(write(same, same), (vec![true, true], same.to_owned()));
+    let both = "A\nb\nc\nd\nE\n";
+    assert_eq!(
+        write(same, "a\nb\nc\nd\nE\n"),
+        (vec![true, true], both.to_owned())
+    );
+    assert_eq!(
+        write(same, "x\nb\nc\nd\ne\n"),
+        (vec![false, true], same.to_owned()),
+        "the first name in order wins, the other one is told"
+    );
+    assert!(fs::symlink_metadata(&all[2]).unwrap().is_symlink());
+}

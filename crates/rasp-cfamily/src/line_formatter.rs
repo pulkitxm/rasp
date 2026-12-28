@@ -21,6 +21,7 @@ use crate::token::{BlockKind, MacroRole, OptTok, Tok};
 use crate::whitespace::WhitespaceManager;
 use joiner::LineJoiner;
 use levels::{LevelIndentTracker, MAX_LEVEL};
+use solver::Search;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FormattingAttemptStatus {
@@ -46,6 +47,7 @@ pub struct UnwrappedLineFormatter<'a, 's> {
     status: FormattingAttemptStatus,
     penalty_cache: FxHashMap<(usize, usize, u32), u32>,
     spare_stacks: Vec<Vec<ParenState<'a>>>,
+    search: Search<'a>,
     needs_penalty: bool,
 }
 
@@ -75,6 +77,7 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
             },
             penalty_cache: FxHashMap::default(),
             spare_stacks: Vec::new(),
+            search: Search::default(),
             needs_penalty,
         }
     }
@@ -259,6 +262,14 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
                 0
             }
             LineStrategy::SingleLine => {
+                if !dry_run
+                    && !self.needs_penalty
+                    && self
+                        .indenter
+                        .put_on_one_line(line, first_indent, first_start_column)
+                {
+                    return 0;
+                }
                 let mut penalty = 0;
                 let mut state = self.indenter.get_initial_state(
                     first_indent,

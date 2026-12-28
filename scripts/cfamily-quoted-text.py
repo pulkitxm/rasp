@@ -19,6 +19,7 @@ from pathlib import Path
 
 NAMES = ["S", "S1", "S2", "G1", "AS", "A1", "ID", "B_S", "X2"]
 PIECES = ["S", "A", "B_", "1", "2", "G"]
+PASTES = ["##", "##", " ## ", " ##", "## "]
 TEXTS = ["c+d", "a-b", "1<2", "c*d", "1,c+d", "a+b, 2"]
 QUOTES = [
     "(x) #x",
@@ -73,12 +74,14 @@ class Program:
         if choice == 10 and "__VA_ARGS__" in parameters:
             return f"__VA_OPT__({self.argument(parameters, 1)}){self.maybe_called(parameters, 0.4)}"
         if choice == 9 and "__VA_ARGS__" in parameters:
-            return f"{self.source.choice(list(self.kinds))}(1, ##__VA_ARGS__)"
+            paste = self.source.choice(PASTES)
+            return f"{self.source.choice(list(self.kinds))}(1,{paste}__VA_ARGS__)"
         if choice == 0 and parameters:
             return "#" + self.source.choice(parameters)
         if choice in {1, 2}:
             left = self.source.choice(parameters + PIECES[:3])
-            pasted = f"{left}##{self.source.choice(parameters + PIECES)}"
+            paste = self.source.choice(PASTES)
+            pasted = f"{left}{paste}{self.source.choice(parameters + PIECES)}"
             return pasted + self.maybe_called(parameters, 0.4)
         if choice == 3 and parameters:
             return self.source.choice(parameters) + self.maybe_called(parameters, 0.6)
@@ -95,7 +98,7 @@ class Program:
     def argument(self, parameters, depth):
         choice = self.source.randrange(7)
         if choice < 2 and parameters:
-            return self.source.choice(parameters)
+            return self.pasted(parameters) or self.source.choice(parameters)
         if choice < 5:
             is_name = depth > 2 or self.source.random() < 0.6
             names = list(self.kinds)
@@ -105,6 +108,16 @@ class Program:
                 else self.call(parameters, depth + 1)
             )
         return self.source.choice([*PIECES[:5], ""] if choice == 5 else TEXTS)
+
+    def pasted(self, parameters):
+        if self.source.random() < 0.7:
+            return None
+        paste = self.source.choice(PASTES)
+        right = self.source.choice(parameters + PIECES)
+        text = f"{self.source.choice(parameters)}{paste}{right}"
+        return self.source.choice(
+            [text, f"y[{text}]", f"y {text}+c", f"{text}{paste}_"]
+        )
 
     def call(self, parameters, depth=0):
         name = self.source.choice([*self.kinds, *parameters])

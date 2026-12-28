@@ -10,7 +10,7 @@ use rasp_grep::ignore::{
 };
 
 use crate::cache::{FileState, Stamp, look_into};
-use crate::{config, engine, memory, oxlint, python};
+use crate::{config, engine, look, memory, oxlint, python};
 
 #[derive(Debug)]
 pub(crate) struct Entry {
@@ -65,9 +65,10 @@ fn is_hidden(path: &Path) -> bool {
 }
 
 fn is_locked(entry: &Entry) -> bool {
-    entry.path.symlink_metadata().is_err_and(|error| {
-        crate::skipped::is_closed(entry.path.parent().unwrap_or(&entry.path), &error)
-    })
+    !look::is_real_file(&entry.path)
+        && entry.path.symlink_metadata().is_err_and(|error| {
+            crate::skipped::is_closed(entry.path.parent().unwrap_or(&entry.path), &error)
+        })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,10 +302,18 @@ pub(crate) fn files_below(
     walk: &WalkBuilder,
     is_wanted: impl Fn(&DirEntry) -> bool + Sync,
 ) -> Vec<PathBuf> {
+    files_below_with(walk, is_wanted, |error| crate::skipped::walk_error(&error))
+}
+
+pub(crate) fn files_below_with(
+    walk: &WalkBuilder,
+    is_wanted: impl Fn(&DirEntry) -> bool + Sync,
+    mut failed: impl FnMut(ignore::Error),
+) -> Vec<PathBuf> {
     let is_wanted =
         |entry: &DirEntry| entry.file_type().is_some_and(|kind| !kind.is_dir()) && is_wanted(entry);
-    at_once(walk, &is_wanted).unwrap_or_else(|| {
-        let found = crate::skipped::walked(walk).into_iter();
+    at_once(walk, &is_wanted, &mut failed).unwrap_or_else(|| {
+        let found = crate::skipped::walked_with(walk, failed).into_iter();
         found.filter(is_wanted).map(DirEntry::into_path).collect()
     })
 }
@@ -317,6 +326,7 @@ pub(crate) fn can_walk_at_once() -> bool {
 fn at_once(
     walk: &WalkBuilder,
     is_wanted: &(impl Fn(&DirEntry) -> bool + Sync),
+    name: &mut impl FnMut(ignore::Error),
 ) -> Option<Vec<PathBuf>> {
     if !can_walk_at_once() {
         return None;
@@ -342,9 +352,10 @@ fn at_once(
     if errors.iter().any(|error| error.refusal().is_some()) {
         return None;
     }
-    for error in errors {
-        crate::skipped::walk_error(&crate::skipped::of_our_walk(error));
-    }
+    errors
+        .into_iter()
+        .map(crate::skipped::of_our_walk)
+        .for_each(name);
     Some(files.into_iter().collect())
 }
 
@@ -453,8 +464,10 @@ fn set_aside_kept_texts(files: &mut Vec<Entry>) -> bool {
 
 impl Survey {
     fn take(targets: &[PathBuf], vendored: bool, follow: Follow) -> Self {
-        let (named, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
-            targets.iter().cloned().partition(|target| target.is_file());
+        let (named, dirs): (Vec<PathBuf>, Vec<PathBuf>) = targets
+            .iter()
+            .cloned()
+            .partition(|target| look::is_file(target));
         let wider = matches!(follow, Follow::PastGlobalIgnores)
             && !walking::gitignore::Gitignore::global().0.is_empty();
         let followed = !matches!(follow, Follow::Nothing);
@@ -489,7 +502,7 @@ impl Survey {
                 trail
             });
         seen.files.extend(named.into_iter().map(|path| Entry {
-            regular: !path.is_symlink(),
+            regular: look::is_real_file(&path) || !path.is_symlink(),
             path,
             depth: 0,
         }));
