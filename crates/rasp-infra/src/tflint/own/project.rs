@@ -103,8 +103,13 @@ fn read_whole(path: &Path) -> Option<String> {
 fn read_script(path: &Path) -> String {
     let is_text = || {
         let mut first = Vec::new();
-        let mut file = std::fs::File::open(path).ok()?.take(1024);
-        _ = file.read_to_end(&mut first).ok()?;
+        let read = rasp_write::once_let_go(path, || {
+            first.clear();
+            std::fs::File::open(path)?
+                .take(1024)
+                .read_to_end(&mut first)
+        });
+        _ = read.ok()?;
         Some(!first.contains(&0))
     };
     let is_file = path.metadata().is_ok_and(|data| data.is_file());

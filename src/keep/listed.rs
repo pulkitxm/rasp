@@ -248,7 +248,7 @@ impl List {
         if digests.is_foreign || digests.known.is_empty() {
             return true;
         }
-        let Ok(file) = std::fs::read(file) else {
+        let Ok(file) = rasp_write::read_disk(file) else {
             return true;
         };
         let unix = String::from_utf8_lossy(&file).replace("\r\n", "\n");
@@ -308,9 +308,13 @@ fn digests_in(list: &Path) -> Digests {
 
 fn is_signature(path: &Path) -> bool {
     let mut start = Vec::new();
-    let opened = path.is_file().then(|| std::fs::File::open(path));
-    if let Some(Ok(file)) = opened {
-        drop(file.take(4096).read_to_end(&mut start));
+    if path.is_file() {
+        drop(rasp_write::once_let_go(path, || {
+            start.clear();
+            std::fs::File::open(path)?
+                .take(4096)
+                .read_to_end(&mut start)
+        }));
     }
     let holds = |words: &[u8]| memchr::memmem::find(&start, words).is_some();
     let is_encrypted = matches!(start.first(), Some(0x84..=0x87 | 0x8c..=0x8f | 0xc1 | 0xc3));
@@ -622,7 +626,7 @@ fn contents(path: &Path) -> Option<Vec<u8>> {
     if !about.is_file() || about.len() > LARGEST_LIST {
         return None;
     }
-    std::fs::read(path).ok()
+    rasp_write::read_disk(path).ok()
 }
 
 fn holds_a_digest(path: &Path) -> bool {

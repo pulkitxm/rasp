@@ -204,7 +204,7 @@ fn project_of(file: &Path) -> Option<PathBuf> {
 }
 
 fn above_package(file: &Path) -> Option<PathBuf> {
-    let text = std::fs::read(file).unwrap_or_default();
+    let text = rasp_write::read_disk(file).unwrap_or_default();
     let source = super::proto_names::read(&String::from_utf8_lossy(&text));
     let dir = file.parent()?;
     let above = source.package().and_then(|package| {

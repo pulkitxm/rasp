@@ -55,7 +55,7 @@ pub(crate) struct Folder {
 }
 
 fn kind_of(file: &Path, shown: &str) -> Kind {
-    std::fs::read(file).map_or(Kind::Page, |bytes| {
+    rasp_write::read_disk(file).map_or(Kind::Page, |bytes| {
         markup::kind(&markup::decoded(&bytes), shown)
     })
 }
@@ -211,7 +211,7 @@ fn mount_of(dir: &Path, files: &[PathBuf]) -> String {
     let mut links: BTreeSet<String> = BTreeSet::new();
     let step = files.len().div_ceil(MOUNT_PROBES).max(1);
     for file in files.iter().step_by(step) {
-        let Ok(bytes) = std::fs::read(file) else {
+        let Ok(bytes) = rasp_write::read_disk(file) else {
             continue;
         };
         let source = markup::decoded(&bytes);
@@ -238,8 +238,11 @@ fn regular(path: &Path, limit: u64) -> Result<Vec<u8>> {
         bail!("it is not a regular file");
     }
     let mut bytes = Vec::new();
-    let file = std::fs::File::open(path)?;
-    let read = file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    let read = rasp_write::once_let_go(path, || {
+        bytes.clear();
+        let file = std::fs::File::open(path)?;
+        file.take(limit.saturating_add(1)).read_to_end(&mut bytes)
+    })?;
     if u64::try_from(read).unwrap_or(u64::MAX) > limit {
         bail!("it is larger than {} MB", limit.div_euclid(1 << 20));
     }

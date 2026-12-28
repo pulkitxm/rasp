@@ -38,7 +38,7 @@ impl Lock {
 
 pub(crate) fn read(root: &Path) -> Result<Option<Lock>> {
     let path = root.join(PATH);
-    let text = match std::fs::read_to_string(&path) {
+    let text = match rasp_write::read_disk_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {

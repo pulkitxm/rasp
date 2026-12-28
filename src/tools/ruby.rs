@@ -111,8 +111,10 @@ pub(crate) fn is_script(path: &Path) -> bool {
         && path.is_file()
         && crate::skipped::named(
             path,
-            rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
-                .and_then(|file| file.take(256).read_to_end(&mut start)),
+            rasp_write::once_let_go(path, || {
+                start.clear();
+                std::fs::File::open(path)?.take(256).read_to_end(&mut start)
+            }),
         )
         .is_ok()
         && runs_ruby(&start)

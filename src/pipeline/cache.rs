@@ -852,7 +852,7 @@ impl Cache {
             if let Some(parent) = destination.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            _ = std::fs::copy(&path, &destination)
+            _ = rasp_write::once_let_go(&path, || std::fs::copy(&path, &destination))
                 .with_context(|| format!("cannot cache output {}", path.display()))?;
             record.outputs.push(relative);
         }

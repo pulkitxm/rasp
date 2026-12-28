@@ -413,7 +413,7 @@ pub(crate) struct Assets<'a> {
 }
 
 fn read(path: &Path) -> Option<String> {
-    String::from_utf8(std::fs::read(path).ok()?).ok()
+    String::from_utf8(rasp_write::read_disk(path).ok()?).ok()
 }
 
 fn is_plain_title(tag: &str) -> bool {
@@ -575,7 +575,7 @@ impl Assets<'_> {
             .into_iter()
             .filter(|path| self.only.is_none_or(|only| only.contains(path)))
             .filter_map(|path| {
-                let bytes = std::fs::read(&path).ok()?;
+                let bytes = rasp_write::read_disk(&path).ok()?;
                 let foreign = std::str::from_utf8(&bytes).is_err();
                 let mut text = String::from_utf8_lossy(&bytes).into_owned();
                 if foreign {

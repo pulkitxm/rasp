@@ -116,7 +116,7 @@ pub(crate) fn create(
 
 pub(crate) fn read_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     match std::fs::metadata(path) {
-        Ok(found) if found.is_file() => std::fs::read(path).map(Some),
+        Ok(found) if found.is_file() => rasp_write::read_disk(path).map(Some),
         Err(error) if !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             Err(error)
         }

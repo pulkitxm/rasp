@@ -35,7 +35,7 @@ impl File {
             .unwrap_or("rasp.toml");
         let path = root.join(name);
         let before = if path.is_file() {
-            std::fs::read_to_string(&path).with_context(|| format!("cannot read {name}"))?
+            rasp_write::read_disk_to_string(&path).with_context(|| format!("cannot read {name}"))?
         } else {
             String::new()
         };

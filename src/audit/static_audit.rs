@@ -546,7 +546,7 @@ fn audit_file(
     let display = shown(page, display_root);
     let bytes = std::fs::metadata(page)?.len();
     if is_html(page) {
-        let source = markup::decoded(&std::fs::read(page)?);
+        let source = markup::decoded(&rasp_write::read_disk(page)?);
         let resolve = |reference: &str| {
             local_target(site, mount, page, reference)
                 .and_then(|target| std::fs::metadata(target).ok())

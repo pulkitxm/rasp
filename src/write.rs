@@ -78,7 +78,7 @@ fn undo(path: &Path, trial: &Trial, written: Option<&Blocked>) -> io::Result<()>
         |written| rasp_write::update_while_blocked(written, path, &trial.after, &trial.before),
     );
     undone.or_else(|error| {
-        let is_back = std::fs::read(path).map_or_else(
+        let is_back = rasp_write::read_disk(path).map_or_else(
             |error| error.kind() == io::ErrorKind::NotFound,
             |now| now == trial.before.as_bytes(),
         );
@@ -205,7 +205,7 @@ pub(crate) fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<
 }
 
 pub(crate) fn text_before(path: &Path) -> io::Result<Option<String>> {
-    match std::fs::read_to_string(path) {
+    match rasp_write::read_disk_to_string(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         read => read.map(|text| Some(text.trim_start_matches(MARK).to_owned())),
     }
@@ -251,7 +251,10 @@ impl Seen {
     pub(crate) fn at(path: &Path) -> Self {
         std::fs::read_link(path).map_or_else(
             |_| {
-                let text = path.is_file().then(|| std::fs::read(path).ok()).flatten();
+                let text = path
+                    .is_file()
+                    .then(|| rasp_write::read_disk(path).ok())
+                    .flatten();
                 text.map_or(Self::Unread, |text| Self::Text(digest(&text)))
             },
             Self::Link,
@@ -265,7 +268,7 @@ impl Seen {
                 rasp_write::remove_link(path, target)
             }
             Self::Text(seen) => {
-                let text = std::fs::read(path)?;
+                let text = rasp_write::read_disk(path)?;
                 if digest(&text) == *seen {
                     take_away(path, text)
                 } else {
@@ -308,7 +311,7 @@ pub(crate) fn name_left_texts() {
 }
 
 fn marked(path: &Path, read: &str) -> io::Result<Option<Vec<u8>>> {
-    let now = std::fs::read(path)?;
+    let now = rasp_write::read_disk(path)?;
     let is_marked = now
         .strip_prefix(MARK.as_bytes())
         .is_some_and(|text| text == read.as_bytes());

@@ -36,7 +36,9 @@ impl RuntimeFileSystem for LspFileSystem<'_> {
         if path == self.path {
             Ok(Source::from_str(self.source_text, source_type, allocator))
         } else {
-            Source::read_from_file_with_source_type(path, source_type, allocator)
+            rasp_write::once_let_go(path, || {
+                Source::read_from_file_with_source_type(path, source_type, allocator)
+            })
         }
     }
 

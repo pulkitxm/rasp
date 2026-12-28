@@ -289,8 +289,8 @@ impl Checker<'_> {
     fn check(&self, entry: &Locked) -> Result<&'static str> {
         if entry.signer == LOCAL_SIGNER {
             let path = self.root.join(&entry.url);
-            let bytes =
-                std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+            let bytes = rasp_write::read_disk(&path)
+                .with_context(|| format!("cannot read {}", path.display()))?;
             if sha256_hex(&bytes) != entry.sha256 {
                 bail!("the file changed since the lock was written");
             }

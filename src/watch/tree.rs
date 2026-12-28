@@ -961,7 +961,7 @@ impl Tree {
             return false;
         }
         let end = || -> std::io::Result<Vec<u8>> {
-            let mut file = rasp_write::once_a_file_is_free(|| std::fs::File::open(file))?;
+            let mut file = rasp_write::once_let_go(file, || std::fs::File::open(file))?;
             let from = file.metadata()?.len().saturating_sub(END_OF_AN_OUTPUT);
             _ = file.seek(SeekFrom::Start(from))?;
             let mut end = Vec::new();

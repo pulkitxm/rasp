@@ -46,7 +46,7 @@ pub fn args() -> Vec<OsString> {
 
 fn parse<P: AsRef<Path>>(path: P) -> anyhow::Result<(Vec<OsString>, Vec<anyhow::Error>)> {
     let path = path.as_ref();
-    match std::fs::File::open(path) {
+    match rasp_write::once_let_go(path, || std::fs::File::open(path)) {
         Ok(file) => parse_reader(file),
         Err(err) => anyhow::bail!("{}: {}", path.display(), err),
     }

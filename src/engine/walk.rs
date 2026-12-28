@@ -211,7 +211,7 @@ fn is_of_raspignore(error: &ignore::Error) -> bool {
 
 fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignore {
     let mut builder = GitignoreBuilder::new(dir);
-    let added = rasp_write::once_a_file_is_free(|| match builder.add(file) {
+    let added = rasp_write::once_let_go(file, || match builder.add(file) {
         Some(error) if error.is_io() => error.into_io_error().map_or(Ok(None), Err),
         added => Ok(added),
     });
@@ -223,12 +223,11 @@ fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignor
 }
 
 fn first_line(file: &Path) -> Result<Option<String>, ignore::Error> {
-    rasp_write::once_a_file_is_free(|| File::open(file))
-        .and_then(|open| BufReader::new(open).lines().next().transpose())
-        .map_err(|error| ignore::Error::WithPath {
-            path: file.to_path_buf(),
-            err: Box::new(ignore::Error::Io(error)),
-        })
+    let read = || BufReader::new(File::open(file)?).lines().next().transpose();
+    rasp_write::once_let_go(file, read).map_err(|error| ignore::Error::WithPath {
+        path: file.to_path_buf(),
+        err: Box::new(ignore::Error::Io(error)),
+    })
 }
 
 fn exclude_file(dir: &Path) -> Result<Option<PathBuf>, ignore::Error> {
@@ -454,7 +453,7 @@ impl Inside<'_> {
 
     fn names(&self, dir: &Path) -> std::io::Result<Vec<Found>> {
         let mut names = Vec::new();
-        for entry in rasp_write::once_a_file_is_free(|| std::fs::read_dir(dir))? {
+        for entry in rasp_write::once_let_go(dir, || std::fs::read_dir(dir))? {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {

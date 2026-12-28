@@ -334,7 +334,7 @@ fn run_mago(
         if source.is_file() {
             let target = copied.join(name);
             std::fs::create_dir_all(target.parent().unwrap_or(&copied))?;
-            _ = std::fs::copy(source, target)?;
+            _ = rasp_write::once_let_go(&source, || std::fs::copy(&source, &target))?;
         }
     }
     let mut output = super::run_tool_with(&MAGO, &args, settings, None, Some(&copied), limits)?;
@@ -611,8 +611,7 @@ const fn is_wide(bytes: &[u8]) -> bool {
 
 fn starts_wide(path: &Path) -> bool {
     let mut mark = [0; 2];
-    rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
-        .is_ok_and(|mut file| file.read_exact(&mut mark).is_ok())
+    rasp_write::once_let_go(path, || std::fs::File::open(path)?.read_exact(&mut mark)).is_ok()
         && is_wide(&mark)
 }
 

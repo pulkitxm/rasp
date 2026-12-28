@@ -21,7 +21,7 @@ impl Content {
         if path.is_symlink() {
             fs::read_link(path).ok().map(Self::Link)
         } else {
-            let text = path.is_file().then(|| fs::read(path).ok());
+            let text = path.is_file().then(|| rasp_write::read_disk(path).ok());
             text.flatten().map(Self::Text)
         }
     }
@@ -417,7 +417,7 @@ impl Kept {
         };
         let mut base = tempfile::NamedTempFile::new()?;
         base.write_all(staged)?;
-        let edited = fs::read(at)?;
+        let edited = rasp_write::read_disk(at)?;
         let merged = git::merge(top, [&now, base.path(), at])?;
         if rasp_write::is_linked(at) {
             rasp_write::update(at, edited, merged)?;

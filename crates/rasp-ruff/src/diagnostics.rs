@@ -257,7 +257,7 @@ pub(crate) fn source_at(
         Err(SourceError::Io(error)) => Err(error),
         read => Ok(read),
     };
-    rasp_write::once_a_file_is_free(read)?
+    rasp_write::once_let_go(path, read)?
 }
 
 fn read_source(path: &Path, source_type: SourceType) -> Result<Option<SourceKind>, SourceError> {

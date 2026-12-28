@@ -1064,7 +1064,7 @@ impl<'a> Doctor<'a> {
             late.iter().find_map(|script| {
                 let text = attr(script, "src")
                     .and_then(|src| self.site.local(self.entry, src))
-                    .and_then(|path| std::fs::read(path).ok());
+                    .and_then(|path| rasp_write::read_disk(path).ok());
                 let Some(text) = text else {
                     return Some("rasp cannot read one of the scripts that would run late");
                 };

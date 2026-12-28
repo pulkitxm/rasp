@@ -369,7 +369,7 @@ fn expected(dirs: &[PathBuf]) -> usize {
         if !index.is_file() {
             return None;
         }
-        let mut index = std::fs::File::open(index).ok()?;
+        let mut index = rasp_write::once_let_go(&index, || std::fs::File::open(&index)).ok()?;
         index.read_exact(&mut header).ok()?;
         let [b'D', b'I', b'R', b'C', _, _, _, _, count @ ..] = header else {
             return None;

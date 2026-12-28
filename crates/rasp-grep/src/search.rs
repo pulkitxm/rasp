@@ -189,7 +189,7 @@ impl<W: WriteColor> SearchWorker<W> {
         if haystack.is_stdin() {
             self.search_reader(path, &mut io::stdin().lock())
         } else {
-            rasp_write::once_a_file_is_free(|| self.search_file(path))
+            rasp_write::once_let_go(path, || self.search_file(path))
         }
     }
 

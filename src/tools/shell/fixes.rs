@@ -60,7 +60,7 @@ fn is_ksh_by_settings(path: &Path) -> bool {
     let config = |dir: &Path| {
         [".shellcheckrc", "shellcheckrc"]
             .iter()
-            .find_map(|name| std::fs::read_to_string(dir.join(name)).ok())
+            .find_map(|name| rasp_write::read_disk_to_string(dir.join(name)).ok())
     };
     let nearest = path.ancestors().skip(1).find_map(config);
     let options = std::env::var("SHELLCHECK_OPTS").unwrap_or_default();

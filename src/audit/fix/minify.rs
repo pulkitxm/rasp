@@ -192,7 +192,7 @@ pub(crate) fn turn_on(
     let mut any = false;
     for path in configs(site, root) {
         let shown = relative(&path, root);
-        let Some(text) = std::fs::read(&path)
+        let Some(text) = rasp_write::read_disk(&path)
             .ok()
             .and_then(|bytes| String::from_utf8(bytes).ok())
         else {

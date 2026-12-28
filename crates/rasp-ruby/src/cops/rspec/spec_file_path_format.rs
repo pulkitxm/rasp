@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::Path;
 
 use fancy_regex::Captures;
@@ -43,7 +42,7 @@ impl ActiveSupport {
     fn read(cx: &Cx<'_>) -> Option<Self> {
         let path = cx.config.str("InflectorPath")?;
         let base = cx.all.base_dir_for_path_parameters();
-        let text = fs::read_to_string(Path::new(base).join(path)).ok()?;
+        let text = rasp_write::read_disk_to_string(Path::new(base).join(path)).ok()?;
         let mut acronyms: Vec<_> = ACRONYM
             .captures_iter(&text)
             .filter_map(|found| Some(found.get(1)?.as_str().to_owned()))

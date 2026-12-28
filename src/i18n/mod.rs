@@ -1063,7 +1063,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let mut total = if let Some(file) = &args.apply {
-        let text = std::fs::read_to_string(file)
+        let text = rasp_write::read_disk_to_string(file)
             .with_context(|| format!("cannot read {}", file.display()))?;
         let response = translate::parse_response(&text)?;
         translate::apply(&items, &response, i18n.separator(), args.dry_run, &ctx.root)?

@@ -181,7 +181,7 @@ fn converse(root: &Path, mount: &str, stream: &TcpStream) {
 
 fn answer(root: &Path, mount: &str, request: &Request) -> Vec<u8> {
     let read = |file: PathBuf| {
-        std::fs::read(&file)
+        rasp_write::read_disk(&file)
             .ok()
             .map(|body| (content_type(&file), body))
     };

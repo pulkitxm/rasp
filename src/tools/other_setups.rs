@@ -77,7 +77,7 @@ fn required(dir: &Path, packages: &[Setup]) -> Option<(PathBuf, &'static str)> {
         let folders = COMPOSER_TOOLS.iter().map(|name| dir.join(name));
         let mut tools: Vec<PathBuf> = folders
             .filter_map(|folder| {
-                rasp_write::once_a_file_is_free(|| std::fs::read_dir(&folder)).ok()
+                rasp_write::once_let_go(&folder, || std::fs::read_dir(&folder)).ok()
             })
             .flat_map(Iterator::flatten)
             .map(|entry| entry.path().join("composer.json"))
@@ -382,7 +382,7 @@ fn may_set_up_scripts(dir: &Path) -> bool {
             .flatten()
             .any(|config| config.eq_ignore_ascii_case(name))
     };
-    let Ok(entries) = rasp_write::once_a_file_is_free(|| std::fs::read_dir(dir)) else {
+    let Ok(entries) = rasp_write::once_let_go(dir, || std::fs::read_dir(dir)) else {
         return true;
     };
     entries.enumerate().any(|(at, entry)| {

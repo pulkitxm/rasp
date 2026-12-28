@@ -167,7 +167,7 @@ pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<(Valu
         })
         .collect();
     files.sort();
-    let order: Vec<String> = std::fs::read_to_string(dir.join(ORDER_FILE))
+    let order: Vec<String> = rasp_write::read_disk_to_string(dir.join(ORDER_FILE))
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|v| v.get("order").cloned())

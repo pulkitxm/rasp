@@ -372,10 +372,12 @@ struct Stored {
 type LastSeen = Option<(u64, SystemTime)>;
 
 fn read(path: &Path) -> std::io::Result<(Stamp, Vec<u8>)> {
-    let mut file = File::open(path)?;
-    let state = FileState::of(path, &file.metadata()?);
-    let bytes = crate::engine::read_whole(&mut file, state.len)?;
-    Ok((state.stamp, bytes))
+    rasp_write::once_let_go(path, || {
+        let mut file = File::open(path)?;
+        let state = FileState::of(path, &file.metadata()?);
+        let bytes = crate::engine::read_whole(&mut file, state.len)?;
+        Ok((state.stamp, bytes))
+    })
 }
 
 fn seen(dir: &Path) -> [LastSeen; 2] {

@@ -343,7 +343,7 @@ fn section_places(root: &Path, file: &str) -> Vec<String> {
     };
     let includes_shared = file != SHARED
         && root.join(SHARED).is_file()
-        && std::fs::read_to_string(root.join(file)).is_ok_and(|text| {
+        && rasp_write::read_disk_to_string(root.join(file)).is_ok_and(|text| {
             text.split_whitespace()
                 .any(|word| matches!(word, "@AGENTS.md" | "@./AGENTS.md" | "@../AGENTS.md"))
         });
@@ -365,7 +365,7 @@ fn real_name(root: &Path, file: &str) -> String {
 }
 
 fn holds_section(root: &Path, file: &str) -> bool {
-    std::fs::read_to_string(root.join(file)).is_ok_and(|text| section::is_in(&text))
+    rasp_write::read_disk_to_string(root.join(file)).is_ok_and(|text| section::is_in(&text))
 }
 
 fn editable(root: &Path, file: &str) -> Result<String, String> {
@@ -373,7 +373,7 @@ fn editable(root: &Path, file: &str) -> Result<String, String> {
         return Err("leads outside the project".to_owned());
     }
     let path = root.join(file);
-    match std::fs::read_to_string(&path) {
+    match rasp_write::read_disk_to_string(&path) {
         Ok(_)
             if path
                 .metadata()

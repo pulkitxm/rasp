@@ -1111,7 +1111,10 @@ fn is_video(rel: &str, bytes: &[u8]) -> bool {
 
 fn head(path: &Path) -> Vec<u8> {
     let mut head = Vec::new();
-    let _read = std::fs::File::open(path).and_then(|file| file.take(4096).read_to_end(&mut head));
+    let _read = rasp_write::once_let_go(path, || {
+        head.clear();
+        std::fs::File::open(path)?.take(4096).read_to_end(&mut head)
+    });
     head
 }
 

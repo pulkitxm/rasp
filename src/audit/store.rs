@@ -102,7 +102,7 @@ fn chrome_print(chrome: &Path) -> String {
 
 pub(crate) fn file_print(folder: &Folder, address: &str) -> Option<String> {
     let file = folder.file(address)?;
-    Some(hex(&Sha256::digest(std::fs::read(file).ok()?)))
+    Some(hex(&Sha256::digest(rasp_write::read_disk(file).ok()?)))
 }
 
 pub(crate) fn changed_since(folder: &Folder, address: &str, moment: SystemTime) -> bool {

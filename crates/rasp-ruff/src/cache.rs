@@ -113,7 +113,7 @@ impl FileCacheKey {
         cache: &Cache,
     ) -> Option<FileCacheKey> {
         let key = Self::from_path(path, script_mode, settings, cache).ok()?;
-        (std::fs::read(path).ok()? == text).then_some(key)
+        (rasp_write::read_disk(path).ok()? == text).then_some(key)
     }
 
     pub(crate) fn from_path(
@@ -126,7 +126,7 @@ impl FileCacheKey {
         #[cfg(not(windows))]
         let metadata = path.metadata()?;
         #[cfg(windows)]
-        let metadata = fs::File::open(path)?.metadata()?;
+        let metadata = rasp_write::once_let_go(path, || fs::File::open(path))?.metadata()?;
 
         #[cfg(unix)]
         let permissions = {
@@ -441,7 +441,7 @@ impl Cache {
             None | Some(KnownFormatted::No) => false,
             Some(KnownFormatted::ByStamp) => true,
             Some(KnownFormatted::ByContent(written)) => {
-                let same = fs::read(self.package.package_root.join(path))
+                let same = rasp_write::read_disk(self.package.package_root.join(path))
                     .is_ok_and(|bytes| XxHash3_64::oneshot(&bytes) == written);
                 if same {
                     self.set_formatted(path.to_path_buf(), key);

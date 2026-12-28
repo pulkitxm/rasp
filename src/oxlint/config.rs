@@ -272,7 +272,7 @@ fn cached(slot: &Path, identity: &str) -> Option<Value> {
 }
 
 fn unchanged(read: &Read) -> bool {
-    let Ok(bytes) = rasp_write::once_a_file_is_free(|| std::fs::read(&read.path)) else {
+    let Ok(bytes) = rasp_write::read_disk(&read.path) else {
         return read.content.is_none();
     };
     if read.fingerprint.is_some() && read.fingerprint == cache::fingerprint(&read.path) {
@@ -316,9 +316,7 @@ fn keep(
     let read = paths
         .into_iter()
         .map(|path| {
-            let content = rasp_write::once_a_file_is_free(|| std::fs::read(&path))
-                .ok()
-                .map(|bytes| hex(&bytes));
+            let content = rasp_write::read_disk(&path).ok().map(|bytes| hex(&bytes));
             let fingerprint = content.as_ref().and_then(|_| cache::fingerprint(&path));
             Read {
                 path,

@@ -219,7 +219,7 @@ fn compare(saved: &[u8], text: &str) -> Saved {
 }
 
 fn perform(kind: Kind, job: &Job) -> Trailer {
-    let disk = rasp_write::once_a_file_is_free(|| std::fs::read(&job.file));
+    let disk = rasp_write::read_disk(&job.file);
     let is_marked = disk.as_ref().is_ok_and(|text| text.starts_with(MARK_BYTES));
     let marked = is_marked || job.source == Source::Buffer && job.marked;
     let was_external = is_external(job);

@@ -89,7 +89,7 @@ fn relative(folder: &Path, above: &Path) -> String {
 }
 
 fn build_script(dir: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(dir.join("package.json")).ok()?;
+    let text = rasp_write::read_disk_to_string(dir.join("package.json")).ok()?;
     let package: serde_json::Value = serde_json::from_str(&text).ok()?;
     let scripts = package.get("scripts")?.as_object()?;
     [
@@ -136,7 +136,7 @@ fn generator(dir: &Path, folder: &Path) -> Option<&'static str> {
                         || first == "public"
                             && folders.iter().any(|folder| dir.join(folder).is_dir())
                 })
-                .filter_map(|config| std::fs::read_to_string(dir.join(config)).ok())
+                .filter_map(|config| rasp_write::read_disk_to_string(dir.join(config)).ok())
                 .any(|config| config.to_ascii_lowercase().contains("baseurl"))
                 .then_some("hugo")
         })
@@ -190,7 +190,7 @@ fn is_marked_generated(folder: &Path, top: &Path) -> bool {
     std::iter::once(folder)
         .chain(ancestors(folder, top))
         .any(|dir| {
-            let Ok(text) = std::fs::read_to_string(dir.join(".gitattributes")) else {
+            let Ok(text) = rasp_write::read_disk_to_string(dir.join(".gitattributes")) else {
                 return false;
             };
             let mut marked = ignore::gitignore::GitignoreBuilder::new(dir);
@@ -519,7 +519,7 @@ fn configured(root: &Path, folder: &Path, known: &[(&str, &str)]) -> BTreeSet<St
     let mut found = BTreeSet::new();
     for dir in dirs {
         for (name, pattern) in known {
-            let Ok(mut text) = std::fs::read_to_string(dir.join(name)) else {
+            let Ok(mut text) = rasp_write::read_disk_to_string(dir.join(name)) else {
                 continue;
             };
             if name.ends_with("js") || name.ends_with("ts") {

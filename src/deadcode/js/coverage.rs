@@ -82,7 +82,7 @@ pub(super) fn providers(dir: &Path, script: &str) -> Vec<String> {
         let found = builds::configs_from(config);
         unsure |= !found.is_complete || found.packages.iter().any(|package| !is_known(package));
         for file in &found.files {
-            match std::fs::read_to_string(file) {
+            match rasp_write::read_disk_to_string(file) {
                 Ok(text) => texts.push(text),
                 Err(_) => unsure = true,
             }

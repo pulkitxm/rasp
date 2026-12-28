@@ -516,7 +516,7 @@ impl Scripts {
         if let Some(known) = self.loaded.get(path) {
             return known.clone();
         }
-        let script = std::fs::read(path)
+        let script = rasp_write::read_disk(path)
             .ok()
             .map(|bytes| own_code(path, String::from_utf8_lossy(&bytes).into_owned()))
             .map(|own| Rc::new(Script::from(own)));

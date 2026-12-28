@@ -1029,7 +1029,7 @@ fn without_closed<'a>(
         let reason = if file.to_str().is_none() {
             "its path is not valid UTF-8".to_owned()
         } else {
-            match rasp_write::once_a_file_is_free(|| std::fs::File::open(root.join(&path))) {
+            match rasp_write::once_let_go(file, || std::fs::File::open(root.join(&path))) {
                 Ok(_) => return Either::Right(file),
                 Err(error) => format!("the file cannot be opened: {error}"),
             }

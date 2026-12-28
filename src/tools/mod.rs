@@ -1655,9 +1655,7 @@ impl<'a> Lintable<'a> {
                 .map(|file| Skipped::new(&relative(file), crate::skipped::TURNED_OFF)),
         );
         if linter == Linter::Shellcheck && !files.is_empty() {
-            off.retain(|file| {
-                rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).is_ok()
-            });
+            off.retain(|file| rasp_write::once_let_go(file, || std::fs::File::open(file)).is_ok());
             self.only_sourced.extend(off.iter().map(relative));
             files.append(&mut off);
             files.sort();
@@ -1888,7 +1886,7 @@ fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let why = if TEXT_ONLY.contains(&linter) && !reports_bytes {
         rasp_write::read(file).map(|bytes| engine::why_no_text(&bytes))
     } else {
-        rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).map(|_| None)
+        rasp_write::once_let_go(file, || std::fs::File::open(file)).map(|_| None)
     };
     let reason = match why {
         Ok(None) => return None,
