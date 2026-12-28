@@ -456,6 +456,19 @@ fn conditional_types_match_prettier() {
     assert_all_match_prettier("types.ts", CONDITIONAL_TYPES);
 }
 
+const CONDITIONAL_TYPES_BEHIND_A_LONE_SIGN: &str = "type A = Bbbbbbbbbbbbbbbbbbbbbbbbbbbb extends Ccccccccccccccccccccccccccc ? (| (D extends E ? F : G)) : (& (H extends I ? J : K));
+type B = (| (D extends E ? F : G)) extends (& (H extends I ? J : K)) ? L : M;
+type C = Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa extends (& (Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | Ccccccccccccccccccccccc)) ? D : E;
+type D = A extends (| { [K in T]: V }) ? B : C;
+type E = (| F<G>) extends H ? I : J;
+";
+
+#[test]
+fn conditional_types_behind_a_lone_sign_match_prettier() {
+    assert_all_match_prettier("types.ts", CONDITIONAL_TYPES_BEHIND_A_LONE_SIGN);
+    assert_matches_prettier("types.ts", CONDITIONAL_TYPES_BEHIND_A_LONE_SIGN);
+}
+
 #[test]
 fn jsx_ternaries_match_prettier() {
     assert_all_match_prettier("element.tsx", TERNARIES_IN_JSX);
