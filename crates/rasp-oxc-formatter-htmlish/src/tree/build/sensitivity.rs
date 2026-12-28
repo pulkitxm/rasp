@@ -1,13 +1,29 @@
 //! Whitespace sensitivity: which gaps between nodes render, from CSS display and the options,
 //! past hidden elements and Angular blocks.
 
-use oxc_htmlish_parser::ast::{AstroElement, Element, Namespace, NodeId, NodeKind};
+use std::borrow::Cow;
+
+use oxc_htmlish_parser::{
+    Span,
+    ast::{AstroElement, Element, Namespace, NodeId, NodeKind, Root},
+};
 
 use super::{Builder, is_pre_like, is_whitespace_text};
 use crate::{
     options::WhitespaceSensitivity,
     tree::{Display, display::ua_display},
 };
+
+fn without_comments(mut style: &str) -> String {
+    let mut kept = String::with_capacity(style.len());
+    while let Some((before, comment)) = style.split_once("/*") {
+        kept.push_str(before);
+        kept.push(' ');
+        style = comment.split_once("*/").map_or("", |(_, after)| after);
+    }
+    kept.push_str(style);
+    kept
+}
 
 impl Builder<'_> {
     /// The display from the element's table and the option;
@@ -32,7 +48,10 @@ impl Builder<'_> {
         if self.tree.is_sfc_block(id) {
             return Display::Block;
         }
-        if el.namespace == Namespace::Svg {
+        let own = self.tree.root[id].span;
+        let is_html = el.key != "svg"
+            && self.behind_svgs.iter().any(|span| span.start < own.end && own.start < span.end);
+        if el.namespace == Namespace::Svg && !is_html {
             return if el.key == "svg" {
                 Display::InlineBlock
             } else if self.sensitivity != WhitespaceSensitivity::Ignore && self.in_svg_text(id) {
@@ -67,12 +86,22 @@ impl Builder<'_> {
         }
     }
 
-    fn style_value(&self, id: NodeId, property: &str) -> Option<&str> {
+    /// The value of `property` in the `style` attribute, a space for each comment.
+    fn style_value(&self, id: NodeId, property: &str) -> Option<Cow<'_, str>> {
         if !self.tree.rules.reads_styles {
             return None;
         }
-        self.tree
-            .attribute_value(id, "style")?
+        match self.tree.attribute_value(id, "style")? {
+            style if style.contains("/*") => {
+                Self::declared_value(&without_comments(style), property)
+                    .map(|value| Cow::Owned(value.to_owned()))
+            }
+            style => Self::declared_value(style, property).map(Cow::Borrowed),
+        }
+    }
+
+    fn declared_value<'s>(style: &'s str, property: &str) -> Option<&'s str> {
+        style
             .split(';')
             .filter_map(|declaration| declaration.split_once(':'))
             .rfind(|(name, _)| name.trim().eq_ignore_ascii_case(property))
@@ -101,11 +130,22 @@ impl Builder<'_> {
     }
 
     pub(super) fn styled_white_space(&self, id: NodeId, el: &Element<'_>) -> bool {
+        const KEEPS_WHITE_SPACE: [&str; 7] = [
+            "pre",
+            "pre-wrap",
+            "pre-line",
+            "break-spaces",
+            "preserve",
+            "preserve-breaks",
+            "preserve-spaces",
+        ];
         el.namespace == Namespace::Html
-            && self.style_value(id, "white-space").is_some_and(|value| {
-                ["pre", "pre-wrap", "pre-line", "break-spaces"]
-                    .iter()
-                    .any(|keyword| value.eq_ignore_ascii_case(keyword))
+            && ["white-space", "white-space-collapse"].iter().any(|property| {
+                self.style_value(id, property).is_some_and(|value| {
+                    value.split_ascii_whitespace().any(|word| {
+                        KEEPS_WHITE_SPACE.iter().any(|keyword| word.eq_ignore_ascii_case(keyword))
+                    })
+                })
             })
     }
 
@@ -340,4 +380,84 @@ impl Builder<'_> {
             }
         }
     }
+}
+
+pub(super) fn behind_svgs(root: &Root<'_>) -> Vec<Span> {
+    let mut spans: Vec<Span> = Vec::new();
+    for node in &root.nodes {
+        let NodeKind::Element(el) = &node.kind else { continue };
+        let at = node.span.start;
+        if el.namespace != Namespace::Svg
+            || !ends_svg(el.key)
+            || spans.iter().any(|span| span.start <= at && at < span.end)
+        {
+            continue;
+        }
+        let mut end = node.span.end;
+        for parent in std::iter::successors(node.parent, |&id| root[id].parent) {
+            let NodeKind::Element(el) = &root[parent].kind else { break };
+            match el.key {
+                _ if el.namespace != Namespace::Svg => break,
+                "script" | "style" => {
+                    end = at;
+                    break;
+                }
+                "desc" | "title" => break,
+                _ => end = root[parent].span.end,
+            }
+        }
+        if at < end {
+            spans.push(Span::new(at, end));
+        }
+    }
+    spans
+}
+
+fn ends_svg(name: &str) -> bool {
+    matches!(
+        name,
+        "b" | "big"
+            | "blockquote"
+            | "body"
+            | "br"
+            | "center"
+            | "code"
+            | "dd"
+            | "div"
+            | "dl"
+            | "dt"
+            | "em"
+            | "embed"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "head"
+            | "hr"
+            | "i"
+            | "img"
+            | "li"
+            | "listing"
+            | "menu"
+            | "meta"
+            | "nobr"
+            | "ol"
+            | "p"
+            | "pre"
+            | "ruby"
+            | "s"
+            | "small"
+            | "span"
+            | "strong"
+            | "strike"
+            | "sub"
+            | "sup"
+            | "table"
+            | "tt"
+            | "u"
+            | "ul"
+            | "var"
+    )
 }

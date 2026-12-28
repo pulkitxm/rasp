@@ -1,5 +1,9 @@
 #![cfg(feature = "js")]
 
+#[path = "support/prettier.rs"]
+mod prettier;
+
+use prettier::assert_matches_prettier;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -138,4 +142,25 @@ fn a_subtracted_percentage_stays_a_subtraction() {
 fn a_comment_beside_an_interpolated_media_query_is_kept() {
     let source = "@media screen and #{$b}, /* c */ #{$c} {\n  a {\n    b: c;\n  }\n}\n";
     assert_eq!(rasp("a.scss", source), source);
+}
+
+const DIFFERENT_FROM_PRETTIER: &[&str] = &[
+    "conditions.scss",
+    "comments_beside_items.scss",
+    "fonts_and_percentages.scss",
+    "interpolated_calls.scss",
+    "interpolated_selectors.scss",
+    "interpolated_strings_and_media.scss",
+    "module_configuration.scss",
+    "slashes.css",
+    "slashes_and_percentages.scss",
+];
+
+#[test]
+fn the_other_style_sheets_are_laid_out_like_prettier() {
+    for name in PAGES {
+        if !DIFFERENT_FROM_PRETTIER.contains(name) {
+            assert_matches_prettier(name, &fixture(name));
+        }
+    }
 }

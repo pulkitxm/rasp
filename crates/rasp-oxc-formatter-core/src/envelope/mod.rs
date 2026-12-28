@@ -38,7 +38,8 @@ pub fn write_front_matter<'a, C: FormatContext>(
 ) {
     let language = fm.language();
     if f.session().formats_embedded_languages() && embeddable_languages.contains(&language) {
-        let body = if language == "yaml" { fm.value.trim_start() } else { fm.value.trim() };
+        let body =
+            if language == "yaml" { fm.value.trim_ascii_start() } else { fm.value.trim_ascii() };
         if body.is_empty() {
             write_frame(fm, None, f);
             return;
@@ -50,7 +51,7 @@ pub fn write_front_matter<'a, C: FormatContext>(
         // The body is a Fragment:
         // front matter inside front matter must never acquire envelope semantics
         // (generic FM recursion).
-        let stays_as_written = body.starts_with(fm.start_delimiter)
+        let stays_as_written = body.lines().any(|line| line.starts_with(fm.start_delimiter))
             || body.starts_with(fm.end_delimiter)
             || (language == "yaml" && is_indented(fm.value));
         if !stays_as_written && let Some(ir) = dispatch_fragment_ir(f, language, body, None) {

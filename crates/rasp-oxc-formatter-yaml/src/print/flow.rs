@@ -1,8 +1,8 @@
-use crate::yaml_parser::ast::{FlowMapping, FlowSequence, FlowSequenceEntry};
+use crate::yaml_parser::ast::{FlowMapping, FlowSequence, FlowSequenceEntry, MappingItem};
 use oxc_formatter_core::{
     builders::{
-        align, empty_line, group, hard_line_break, if_group_breaks, soft_line_break,
-        soft_line_break_or_space,
+        align, empty_line, group, hard_line_break, if_group_breaks, if_group_fits_on_line,
+        soft_line_break, soft_line_break_or_space, space,
     },
     write,
 };
@@ -22,7 +22,7 @@ pub fn write_flow_mapping<'a>(flow: &'a FlowMapping<'a>, f: &mut YamlFormatter<'
     let span = Span::new(flow.span.start, flow.span.end);
     let raw = f.context().source_text().text_for(&span);
     if flow.children.len() == 1 && raw.starts_with("{{") && raw.ends_with("}}") {
-        write_suppressed_node(span, f);
+        write_suppressed_node(span, None, f);
         return;
     }
     let is_empty_last_item = flow
@@ -39,7 +39,7 @@ pub fn write_flow_mapping<'a>(flow: &'a FlowMapping<'a>, f: &mut YamlFormatter<'
         for (i, item) in flow.children.iter().enumerate() {
             let start = item.span.start;
             if is_suppressed_last_before(f, start) {
-                write_suppressed_node(Span::new(start, item.span.end), f);
+                write_suppressed_node(Span::new(start, item.span.end), None, f);
             } else {
                 flush_leading_comments(start, f);
                 let entry = format_with(|f| {
@@ -51,6 +51,7 @@ pub fn write_flow_mapping<'a>(flow: &'a FlowMapping<'a>, f: &mut YamlFormatter<'
                     );
                 });
                 write!(f, group(&entry));
+                write_space_behind_colons(item, i + 1 == count, spaced, f);
             }
             if i + 1 < count {
                 write!(f, ",");
@@ -63,9 +64,7 @@ pub fn write_flow_mapping<'a>(flow: &'a FlowMapping<'a>, f: &mut YamlFormatter<'
         write_trailing_comma_and_end_comments(!flow.children.is_empty(), flow.span.end, f);
     });
     write!(f, align(f.options().indent_width.value(), &inner));
-    if !is_empty_last_item {
-        write_bracket_spacing(spaced, f);
-    }
+    write_bracket_spacing(spaced && !is_empty_last_item, f);
     write!(f, "}");
 }
 
@@ -77,7 +76,7 @@ pub fn write_flow_sequence<'a>(flow: &'a FlowSequence<'a>, f: &mut YamlFormatter
         for (i, entry) in flow.children.iter().enumerate() {
             let (start, end) = flow_entry_bounds(entry);
             if is_suppressed_last_before(f, start) {
-                write_suppressed_node(Span::new(start, end), f);
+                write_suppressed_node(Span::new(start, end), None, f);
             } else {
                 flush_leading_comments(start, f);
                 let entry_content = format_with(|f: &mut YamlFormatter<'_, 'a>| match entry {
@@ -92,6 +91,9 @@ pub fn write_flow_sequence<'a>(flow: &'a FlowSequence<'a>, f: &mut YamlFormatter
                     }
                 });
                 write!(f, group(&entry_content));
+                if let FlowSequenceEntry::Pair(item) = entry {
+                    write_space_behind_colons(item, i + 1 == count, false, f);
+                }
             }
             if i + 1 < count {
                 write!(f, ",");
@@ -112,6 +114,28 @@ fn flow_entry_bounds(entry: &FlowSequenceEntry<'_>) -> (u32, u32) {
     match entry {
         FlowSequenceEntry::Item(node) => (node.span.start, node.span.end),
         FlowSequenceEntry::Pair(item) => (item.span.start, item.span.end),
+    }
+}
+
+/// Keeps the space of `a:: ` where neither the bracket spacing nor a line break stands behind the colon.
+fn write_space_behind_colons(
+    item: &MappingItem<'_>,
+    is_last: bool,
+    spaced: bool,
+    f: &mut YamlFormatter<'_, '_>,
+) {
+    if !mapping_item::has_space_behind_two_colons(item, f) {
+        return;
+    }
+    if !is_last {
+        write!(f, space());
+        return;
+    }
+    if !spaced {
+        write!(f, if_group_fits_on_line(&space()));
+    }
+    if f.options().allow_trailing_comma() {
+        write!(f, if_group_breaks(&space()));
     }
 }
 

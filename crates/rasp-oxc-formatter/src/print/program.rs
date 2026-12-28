@@ -2,12 +2,15 @@ use std::ops::Deref;
 
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
     ast_nodes::{AstNode, AstNodes},
-    formatter::{prelude::*, trivia::FormatTrailingComments},
+    formatter::{
+        prelude::*,
+        trivia::{FormatTrailingComments, format_trailing_comments},
+    },
     ir_transform::sort_imports_chunk,
     print::semicolon::{OptionalSemicolon, suppressed_statement_content_end},
     utils::{
@@ -208,7 +211,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Direct
                             OptionalSemicolon,
                             f,
                         );
-                        directive.format_trailing_comments(f);
+                        let span = directive.span;
+                        let end = f.comments().end_of_printed_comments_behind(span.end);
+                        format_trailing_comments(
+                            self.parent().span(),
+                            Span::new(span.start, end),
+                            directive.following_span_start(),
+                        )
+                        .fmt(f);
                     } else {
                         directive.fmt(f);
                     }

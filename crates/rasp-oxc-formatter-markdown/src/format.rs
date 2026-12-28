@@ -2,11 +2,13 @@ use crate::parser::{
     Parser, ParserReturn, Span,
     ast::{Block, Root},
 };
-use oxc_allocator::Allocator;
+use oxc_allocator::{Allocator, ArenaVec};
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
-    Document, EmbeddedIr, Format, FormatSession, FormatState, Formatted, Formatter, InputKind,
+    Document, EmbeddedIr, Format, FormatElement, FormatSession, FormatState, Formatted, Formatter,
+    InputKind,
     builders::{empty_line, hard_line_break, text},
+    map_text_in_ir,
     spec::{FrontMatter, blank_front_matter, parse_page_front_matter},
     write, write_front_matter,
 };
@@ -19,7 +21,7 @@ use crate::{
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
     python_blocks::{nests_python_block, part_python_blocks},
-    tag_lines::{MovedTag, outside_lines, settle_tag_lines},
+    tag_lines::{MovedTag, hide_false_tags, outside_lines, settle_tag_lines},
 };
 
 /// Parse `source_text` as a Markdown document and build its formatter IR.
@@ -77,7 +79,7 @@ pub fn format_with_session<'a>(
 
     write!(&mut buffer, FormatMarkdownRoot { parsed: &parsed });
 
-    let elements = buffer.into_vec();
+    let elements = shown_tags(buffer.into_vec(), &parsed, session.allocator());
     let context = state.into_context();
 
     let ir = Document::new(elements, session.take_sorted_tailwind_classes());
@@ -98,6 +100,7 @@ pub struct ParsedMarkdown<'a> {
     /// The leading `---` / `+++` block (it is not markdown), sliced from the unblanked source.
     pub front_matter: Option<FrontMatter<'a>>,
     has_bom: bool,
+    hidden_tags: Option<char>,
 }
 
 /// Parse `source_text` the way the formatter does, for callers that inspect the AST
@@ -165,7 +168,24 @@ pub fn format_to_ir<'a>(
 
     write!(&mut buffer, FormatMarkdownEmbedded { parsed: &parsed });
 
-    Ok(EmbeddedIr { ir: buffer.into_vec() })
+    let elements = buffer.into_vec();
+    Ok(EmbeddedIr { ir: shown_tags(elements, &parsed, allocator) })
+}
+
+fn shown_tags<'a>(
+    elements: ArenaVec<'a, FormatElement<'a>>,
+    parsed: &ParsedMarkdown<'a>,
+    allocator: &'a Allocator,
+) -> ArenaVec<'a, FormatElement<'a>> {
+    let Some(mark) = parsed.hidden_tags else { return elements };
+    map_text_in_ir(elements, allocator, &mut |text, _, out| {
+        let has_mark = text.contains(mark);
+        if has_mark {
+            let shown = allocator.alloc_str(&text.split(mark).collect::<Vec<_>>().join("<"));
+            out.push(FormatElement::text(shown));
+        }
+        has_mark
+    })
 }
 
 const MASKED_PASSES: usize = 8;
@@ -236,6 +256,7 @@ fn with_nested_python_blocks(
 /// Entries own the BOM strip; this layer assumes BOM-free input (see [`oxc_formatter_core::spec::split_bom`]).
 /// The printer recurses into each level.
 const MAX_NESTED_DIRECTIVES: usize = 2000;
+const MOST_HIDDEN_TAG_ROUNDS: usize = 64;
 
 const EXACT_BYTES: usize = 4 << 20;
 
@@ -300,6 +321,22 @@ fn parse_root<'a>(
         source = allocator.alloc_str(&parted);
         ret = parse_source(allocator, source);
     }
+    let mut hidden_tags = None;
+    let unused = |mark: &char| !unblanked.contains(*mark);
+    if let Some(mark) = ('\u{1}'..='\u{8}').chain('\u{e}'..='\u{1f}').find(unused) {
+        let mut rounds = 0;
+        while let Some(hidden) = hide_false_tags(&ret.root, source, mark) {
+            rounds += 1;
+            if rounds > MOST_HIDDEN_TAG_ROUNDS {
+                return Err(OxcDiagnostic::error(
+                    "Lines such as `<1>` are nested too deep to format",
+                ));
+            }
+            hidden_tags = Some(mark);
+            source = allocator.alloc_str(&hidden);
+            ret = parse_source(allocator, source);
+        }
+    }
     let (source, outside_tags, ret) = settle_tag_lines(allocator, source, ret, EXACT_BYTES);
     if let Some(diagnostic) = ret.diagnostics.first() {
         return Err(OxcDiagnostic::error(format!("Syntax error: {diagnostic}"))
@@ -315,7 +352,16 @@ fn parse_root<'a>(
     let moved_tags: Vec<(usize, &'a str)> = outside_tags.iter().map(moved_tag).collect();
     let moved_tags: &'a [(usize, &'a str)] = allocator.alloc_slice_copy(&moved_tags);
 
-    Ok(ParsedMarkdown { root, blanks, source, outside_lines, moved_tags, front_matter, has_bom })
+    Ok(ParsedMarkdown {
+        root,
+        blanks,
+        source,
+        outside_lines,
+        moved_tags,
+        front_matter,
+        has_bom,
+        hidden_tags,
+    })
 }
 
 /// Emits the front matter and the blocks with the final newline.
@@ -354,7 +400,7 @@ impl<'a> Format<'a, MarkdownFormatContext<'a>> for FormatMarkdownEmbedded<'_, 'a
 /// The front matter (a blank line after it when a body follows) and the blocks.
 fn write_document<'a>(parsed: &ParsedMarkdown<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     if let Some(fm) = &parsed.front_matter {
-        if fm.end_delimiter.is_empty() {
+        if fm.end_delimiter.is_empty() || holds_prose(fm) {
             write!(f, text(fm.raw));
         } else {
             write_front_matter(fm, &["yaml", "toml"], f);
@@ -371,6 +417,32 @@ fn write_document<'a>(parsed: &ParsedMarkdown<'a>, f: &mut MarkdownFormatter<'_,
         }
     }
     print::write_root(parsed.root, f);
+}
+
+fn holds_prose(front_matter: &FrontMatter<'_>) -> bool {
+    let mut lines = front_matter
+        .value
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let is_data = |line: &str| {
+        line.starts_with(['[', '{', '?', '&', '!'])
+            || line.starts_with("- ")
+            || line.ends_with(':')
+            || line.contains(": ")
+            || line.contains(":\t")
+    };
+    let opens_blank = front_matter.value.lines().next().is_some_and(|line| line.trim().is_empty());
+    front_matter.language() == "yaml"
+        && (front_matter
+            .value
+            .lines()
+            .any(|line| line.starts_with("--- ") || line.starts_with("---\t"))
+            || match lines.next() {
+                Some(line) if opens_blank => !starts_with_key(line),
+                Some(line) => !is_data(line),
+                None => opens_blank && front_matter.value.contains('#'),
+            })
 }
 
 fn draft_front_matter(source: &str) -> Option<FrontMatter<'_>> {

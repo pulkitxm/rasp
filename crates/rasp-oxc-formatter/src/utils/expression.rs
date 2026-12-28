@@ -137,7 +137,7 @@ impl<'a> LeftSide<'a> {
     /// as `get_left_side_of_assignment` did.
     ///
     /// The table of the left sides, [ExpressionLeftSide::left_of] follows it with [AstNode]s.
-    fn of(node: &AstNodes<'_, 'a>, assignment: bool) -> Option<Self> {
+    pub fn of(node: &AstNodes<'_, 'a>, assignment: bool) -> Option<Self> {
         let left = match node {
             AstNodes::SequenceExpression(expr) => expr.inner().expressions.first()?,
             AstNodes::StaticMemberExpression(expr) => &expr.inner().object,
@@ -168,6 +168,17 @@ impl<'a> LeftSide<'a> {
             _ => return None,
         };
         Some(Self::Expression(left))
+    }
+
+    pub fn as_member_expression(self) -> Option<&'a MemberExpression<'a>> {
+        match self {
+            Self::Expression(Expression::ChainExpression(chain)) => {
+                chain.expression.as_member_expression()
+            }
+            Self::Expression(expression) => expression.as_member_expression(),
+            Self::AssignmentTarget(target) => target.as_member_expression(),
+            Self::SimpleAssignmentTarget(target) => target.as_member_expression(),
+        }
     }
 
     /// See [Self::of].

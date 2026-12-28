@@ -1,4 +1,4 @@
-use crate::yaml_parser::ast::{Content, Mapping, Sequence};
+use crate::yaml_parser::ast::{BlockScalar, Chomping, Content, Mapping, Sequence};
 use oxc_formatter_core::{
     builders::{align, group},
     write,
@@ -8,15 +8,13 @@ use crate::{
     comments::{
         flush_container_end_comments, flush_leading_comments, gap_upper_bound,
         is_suppressed_last_before, pending_same_line_comment, write_blank_preserving_break,
-        write_trailing_same_line_comment,
+        write_suppressed_node, write_trailing_same_line_comment,
     },
     print::{
         YamlFormatter,
-        block::{
-            item_gap_anchor, last_descendant_block_scalar, last_item_content,
-            write_suppressed_with_block,
-        },
-        column_of, format_with, mapping_item, to_span, write_node,
+        block::{item_gap_anchor, last_descendant_block_scalar, last_item_content},
+        column_of, format_with, mapping_item, source_starts_with_document_marker, to_span,
+        write_node,
     },
 };
 
@@ -74,6 +72,21 @@ fn finish_previous_item(
     }
 }
 
+fn first_item_column(start: Option<u32>, f: &YamlFormatter<'_, '_>) -> u32 {
+    start.map_or(0, |start| column_of(&f.context().source_text(), start))
+}
+
+fn end_of_written(block: Option<&BlockScalar>, end: u32) -> u32 {
+    block.filter(|block| block.chomping != Chomping::Keep).map_or(end, |block| block.content_end)
+}
+
+fn align_beside_block(item_column: u32, block: Option<&BlockScalar>) -> u8 {
+    block.map_or(u8::MAX, |block| {
+        let inside = block.content_indent.saturating_sub(item_column);
+        u8::try_from(inside.saturating_sub(1)).unwrap_or(u8::MAX)
+    })
+}
+
 pub fn write_mapping<'a>(
     mapping: &'a Mapping<'a>,
     parent_tag_is_set: bool,
@@ -81,14 +94,16 @@ pub fn write_mapping<'a>(
 ) {
     let depth = f.context().collection_depth();
     depth.set(depth.get() + 1);
-    let item_column = column_of(&f.context().source_text(), mapping.span.start);
+    let item_column = first_item_column(mapping.children.first().map(|item| item.span.start), f);
     let align_width = f.options().indent_width.value();
+    f.context().open_key().set(false);
     let mut prev_end: Option<u32> = None;
+    let mut end_align = align_width;
     let mut prev_tail = ItemTail::Plain;
     for item in &mapping.children {
         let start = item.span.start;
         if let Some(prev_end) = prev_end {
-            finish_previous_item(item_column, align_width, prev_end, prev_tail, Some(start), f);
+            finish_previous_item(item_column, end_align, prev_end, prev_tail, Some(start), f);
         }
         let last_node = last_item_content(item);
         let last_block = last_node.and_then(last_descendant_block_scalar);
@@ -101,8 +116,19 @@ pub fn write_mapping<'a>(
             _ => ItemTail::Plain,
         };
 
-        if is_suppressed_last_before(f, start) {
-            write_suppressed_with_block(to_span(item.span), last_block, f);
+        end_align = if last_block.is_some() && mapping_item::may_print_explicit(item, f) {
+            align_width.min(EXPLICIT_VALUE_ALIGN)
+        } else {
+            align_width
+        };
+
+        let moves_a_marker = f.context().collection_depth().get() == 1
+            && source_starts_with_document_marker(start, f);
+        if is_suppressed_last_before(f, start) && !moves_a_marker {
+            write_suppressed_node(to_span(item.span), last_block, f);
+            end_align = align_width.min(align_beside_block(item_column, last_block));
+            prev_end = Some(end_of_written(last_block, item.span.end));
+            f.context().open_key().set(item.value.is_none());
             continue;
         }
         flush_leading_comments(start, f);
@@ -117,11 +143,15 @@ pub fn write_mapping<'a>(
         write!(f, group(&entry));
     }
     if let Some(prev_end) = prev_end {
-        finish_previous_item(item_column, align_width, prev_end, prev_tail, None, f);
+        finish_previous_item(item_column, end_align, prev_end, prev_tail, None, f);
     }
+    f.context().open_key().set(false);
     let depth = f.context().collection_depth();
     depth.set(depth.get() - 1);
 }
+
+/// The value after `: ` sits 2 columns in, regardless of the tab width.
+const EXPLICIT_VALUE_ALIGN: u8 = 2;
 
 pub fn write_sequence<'a>(sequence: &'a Sequence<'a>, f: &mut YamlFormatter<'_, 'a>) {
     // Sequence item content sits `- ` (2 columns) in, regardless of the tab width
@@ -130,20 +160,22 @@ pub fn write_sequence<'a>(sequence: &'a Sequence<'a>, f: &mut YamlFormatter<'_, 
     let depth = f.context().collection_depth();
     depth.set(depth.get() + 1);
 
-    let item_column = column_of(&f.context().source_text(), sequence.span.start);
+    let item_column = first_item_column(sequence.children.first().map(|item| item.span.start), f);
     let mut prev_end: Option<u32> = None;
+    let mut end_align = SEQ_CONTENT_ALIGN;
     let mut prev_tail = ItemTail::Plain;
     for item in &sequence.children {
         if let Some(prev_end) = prev_end {
             finish_previous_item(
                 item_column,
-                SEQ_CONTENT_ALIGN,
+                end_align,
                 prev_end,
                 prev_tail,
                 Some(item.span.start),
                 f,
             );
         }
+        end_align = SEQ_CONTENT_ALIGN;
         let last_block = item.content.as_deref().and_then(last_descendant_block_scalar);
         prev_end = Some(item_gap_anchor(last_block, item.span.end, f));
         prev_tail = match item.content.as_ref().map(|node| &node.content) {
@@ -155,7 +187,9 @@ pub fn write_sequence<'a>(sequence: &'a Sequence<'a>, f: &mut YamlFormatter<'_, 
         };
 
         if is_suppressed_last_before(f, item.span.start) {
-            write_suppressed_with_block(to_span(item.span), last_block, f);
+            write_suppressed_node(to_span(item.span), last_block, f);
+            end_align = SEQ_CONTENT_ALIGN.min(align_beside_block(item_column, last_block));
+            prev_end = Some(end_of_written(last_block, item.span.end));
             continue;
         }
         flush_leading_comments(item.span.start, f);
@@ -172,7 +206,7 @@ pub fn write_sequence<'a>(sequence: &'a Sequence<'a>, f: &mut YamlFormatter<'_, 
         }
     }
     if let Some(prev_end) = prev_end {
-        finish_previous_item(item_column, SEQ_CONTENT_ALIGN, prev_end, prev_tail, None, f);
+        finish_previous_item(item_column, end_align, prev_end, prev_tail, None, f);
     }
     let depth = f.context().collection_depth();
     depth.set(depth.get() - 1);

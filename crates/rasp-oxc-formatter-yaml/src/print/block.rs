@@ -9,15 +9,13 @@ use oxc_formatter_core::{
     write,
 };
 
-use oxc_span::Span;
-
 use crate::{
-    comments::{write_comment_text, write_suppressed_node, write_suppressed_text},
+    comments::write_comment_text,
     options::ProseWrap,
     print::{
         YamlFormatter, format_with,
         scalar::{join_lines_for_never_wrap, split_with_single_space},
-        to_span,
+        starts_with_document_marker, to_span,
     },
 };
 
@@ -30,6 +28,79 @@ fn arena_newlines<'a>(count: usize, f: &YamlFormatter<'_, 'a>) -> &'a str {
         &NEWLINES[..count]
     } else {
         f.allocator().alloc_str(&"\n".repeat(count))
+    }
+}
+
+fn indent_of_a_marker(line: &str) -> Option<usize> {
+    let text = line.trim_start_matches(' ');
+    starts_with_document_marker(text).then(|| (line.len() - text.len()).saturating_sub(1))
+}
+
+pub fn write_moved_lines<'a>(raw: &'a str, column: Option<usize>, f: &mut YamlFormatter<'_, 'a>) {
+    let Some(column) = column else {
+        write!(f, text(raw));
+        return;
+    };
+    let column = if f.context().collection_depth().get() <= 1 {
+        raw.split('\n').skip(1).filter_map(indent_of_a_marker).fold(column, usize::min)
+    } else {
+        column
+    };
+    let mut breaks = 0;
+    for (at, line) in raw.split('\n').enumerate() {
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        let line = if at == 0 { line } else { &line[indent.min(column)..] };
+        if !line.is_empty() {
+            if breaks > 0 {
+                write!(f, exact_line_breaks(breaks));
+            }
+            write!(f, text(line));
+            breaks = 0;
+        }
+        breaks += 1;
+    }
+}
+
+pub fn write_block_source<'a>(
+    mut raw: &'a str,
+    column: Option<usize>,
+    block: &BlockScalar,
+    f: &mut YamlFormatter<'_, 'a>,
+) {
+    let mut breaks = 0;
+    while let Some((above, line)) = raw.rsplit_once('\n')
+        && line.len() <= block.content_indent as usize
+        && line.trim_start_matches(' ').is_empty()
+    {
+        raw = above;
+        breaks += 1;
+    }
+    write_moved_lines(raw, column, f);
+    let is_last = block.span.end >= f.context().last_descendant_end();
+    if block.chomping == Chomping::Keep && (breaks > 1 || is_last && breaks == 1) {
+        write!(f, dedent_to_root(&text(arena_newlines(breaks, f))));
+    }
+}
+
+pub fn write_counted_block_source(
+    start: u32,
+    column: usize,
+    block: &BlockScalar,
+    f: &mut YamlFormatter<'_, '_>,
+) {
+    let source = f.context().source_text().as_str();
+    let content = block.content_start as usize - 1;
+    write_moved_lines(&source[start as usize..content], Some(column), f);
+    let raw = &source[content..block.span.end as usize];
+    let lines = format_with(|f| {
+        write_block_source(raw, Some(block.content_indent as usize), block, f);
+    });
+    let width = block.indent.map_or(0, |indent| u8::try_from(indent).unwrap_or(u8::MAX));
+    let lines = align(width, &lines);
+    if f.context().collection_depth().get() == 0 {
+        write!(f, dedent_to_root(&lines));
+    } else {
+        write!(f, dedent(&lines));
     }
 }
 
@@ -100,6 +171,13 @@ pub fn write_block_scalar<'a>(
 
     // Blank runs are the scalar's VALUE
     let chomping_keep = block.chomping == Chomping::Keep;
+    if let ([words], true) = (line_groups.as_slice(), chomping_keep)
+        && words.is_empty()
+        && let Some(spaces) = lone_unterminated_blank_line(block, f)
+    {
+        write!(f, dedent_to_root(&text(spaces)));
+        return;
+    }
     let unterminated = ends_at_file_end(block, f);
     let contents = format_with(move |f: &mut YamlFormatter<'_, 'a>| {
         let mut blanks = 0usize;
@@ -312,44 +390,21 @@ pub fn ends_with_keep_chomped_block(root: &Root<'_>) -> bool {
         })
 }
 
-/// Writes a suppressed node whose last descendant may be a block scalar.
-/// The text of that scalar ends at its last content character, spaces at the end of the line included.
-/// Under keep chomping the line breaks after it are part of the value too.
-/// Otherwise [`item_gap_anchor`] counts one blank line as written by the scalar.
-pub fn write_suppressed_with_block(
-    span: Span,
-    block: Option<&BlockScalar>,
-    f: &mut YamlFormatter<'_, '_>,
-) {
-    let Some(block) = block else {
-        write_suppressed_node(span, f);
-        return;
-    };
-    let has_text = block.content_start < block.content_end;
-    let end = if has_text { block.content_end } else { block.content_start };
-    let source = f.context().source_text();
-    let tail = &source.as_str()[end as usize..block.span.end as usize];
-    let newlines = tail.matches('\n').count() + usize::from(!has_text);
-    write_suppressed_text(Span::new(span.start, end), has_text, f);
-    let _ = f.context().comments().take_before(span.end);
-
-    let is_last_descendant = block.span.end >= f.context().last_descendant_end();
-    let kept = match block.chomping {
-        Chomping::Keep if newlines > 1 || (is_last_descendant && has_text) => newlines,
-        Chomping::Strip | Chomping::Clip if newlines > 1 && !is_last_descendant => 2,
-        _ => 0,
-    };
-    if kept > 0 {
-        write!(f, dedent_to_root(&text(arena_newlines(kept, f))));
-    }
-}
-
 pub fn ends_in_unterminated_block(root: &Root<'_>, f: &YamlFormatter<'_, '_>) -> bool {
     root.children
         .last()
         .and_then(|document| document.body.content.as_deref())
         .and_then(last_descendant_block_scalar)
         .is_some_and(|block| block.chomping == Chomping::Clip && ends_at_file_end(block, f))
+}
+
+fn lone_unterminated_blank_line<'a>(
+    block: &BlockScalar,
+    f: &YamlFormatter<'_, 'a>,
+) -> Option<&'a str> {
+    let source = f.context().source_text();
+    let line = source.slice_range(block.content_start.checked_sub(1)?, block.span.end);
+    (block.span.end as usize == source.len() && line.rfind('\n') == Some(0)).then_some(line)
 }
 
 fn ends_at_file_end(block: &BlockScalar, f: &YamlFormatter<'_, '_>) -> bool {

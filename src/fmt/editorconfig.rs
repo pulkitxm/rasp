@@ -28,7 +28,7 @@ impl EditorConfig {
         Self::parse(text.trim_start_matches('\u{feff}'), file.parent()?)
     }
 
-    fn parse(text: &str, dir: &Path) -> Option<Self> {
+    pub(super) fn parse(text: &str, dir: &Path) -> Option<Self> {
         let mut config = Self {
             dir: dir.to_path_buf(),
             root: false,

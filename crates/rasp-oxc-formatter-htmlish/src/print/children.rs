@@ -98,7 +98,9 @@ fn between(t: &Tree<'_>, prev: NodeId, next: NodeId) -> Between {
     // (an ICU's `{`, lent to text glued before it, is kept glued above): it stays glued to them.
     // After a doctype, which lends none either, a line break is free
     if n.glued_before()
-        && (t.lends_no_closing_end(prev) || (t.is_icu(next) && !n.borrows.prev_closing_end))
+        && (t.lends_no_closing_end(prev)
+            || t.is_fragment(prev)
+            || ((t.is_icu(next) || t.is_fragment(next)) && !n.borrows.prev_closing_end))
     {
         return Between::Nothing;
     }

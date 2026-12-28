@@ -1157,3 +1157,31 @@ fn a_script_that_mentions_more_scripts_than_fit_one_command_is_still_linted() {
     assert_eq!(report["failed"], serde_json::json!([]), "{report}");
     assert_eq!(rules(&report).len(), 2602, "{report}");
 }
+
+#[test]
+fn a_script_that_a_workflow_step_sources_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        ".github/workflows/a.yml",
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          value=1\n          . ./lib.sh\n",
+    );
+    write(dir.path(), ".git/HEAD", "ref: refs/heads/main\n");
+    let run = || {
+        let output = rasp(dir.path())
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .output()
+            .unwrap();
+        let report = serde_json::from_slice(&output.stdout).unwrap();
+        rules(&report)
+            .into_iter()
+            .filter(|(path, _)| path.contains("a.yml"))
+            .count()
+    };
+    write(dir.path(), "lib.sh", "#!/bin/sh\necho \"$value\"\n");
+    let before = run();
+    write(dir.path(), "lib.sh", "#!/bin/sh\necho hi\n");
+    let after = run();
+    assert!(after > before, "{before} {after}");
+}

@@ -1,3 +1,5 @@
+#![cfg(feature = "js")]
+
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
@@ -36,6 +38,8 @@ fn colons_at_the_end_of_a_flow_entry_are_kept() {
         ("a: [&x b::]\n", "a: [&x b::]\n"),
         ("a: [b:]\n", "a: [? b]\n"),
         ("a: [b:: c]\n", "a: [b:: c]\n"),
+        ("a: [b::  , c:: ]\n", "a: [b:: , c:: ]\n"),
+        ("a: {b: 1, c:: }\n", "a: { b: 1, c:: }\n"),
     ] {
         assert_eq!(format(source), expected, "{source:?}");
         assert_eq!(format(expected), expected);

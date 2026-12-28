@@ -177,3 +177,19 @@ fn a_dot_division_in_less_keeps_its_dot_everywhere() {
 ";
     assert_eq!(formatted("input.less", sheet), sheet);
 }
+
+#[test]
+fn a_minus_before_a_name_keeps_its_space() {
+    assert_values(
+        "scss",
+        &[
+            ("1px + - m.$a", "1px + - m.$a"),
+            ("- m.$a", "- m.$a"),
+            ("- null", "- null"),
+            ("- a", "-a"),
+            ("(2 + - not $a)", "(2 + - not $a)"),
+            ("- m.f(1)", "- m.f(1)"),
+            ("-m.f(1)", "-m.f(1)"),
+        ],
+    );
+}

@@ -257,6 +257,7 @@ tikv-jemallocator = "0.6.0"
 [dev-dependencies]
 flate2 = "1.1"
 proptest = "1.12"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 tiny_http = "0.12.0"
 typos-dict = "0.14.6"
 
@@ -386,6 +387,12 @@ debug = 1
 [profile.dev.package."*"]
 debug = 0
 opt-level = 1
+
+[profile.dev.package.ruff_python_formatter]
+debug-assertions = false
+
+[profile.dev.package.sqruff-lib]
+overflow-checks = false
 
 [profile.dev.package.regex-automata]
 opt-level = 2

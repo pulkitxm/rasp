@@ -159,8 +159,9 @@ module.exports = 1;
 /******/ ]);
 ";
 
-const CASTS: &str = "foo /** @type {A} */((x));
-foo.bar /** @type {A} */((x));
+const CASTS: &str = "foo /** @type {A} */((x, y));
+foo.bar /** @type {A} */((x, y));
+new Foo /** @type {A} */((x ? y : z).a);
 ";
 
 fn prettier() -> PathBuf {

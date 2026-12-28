@@ -193,17 +193,13 @@ fn a_comment_in_a_negative_literal_type_stays_without_parentheses() {
     assert_formats_to(
         "negative.ts",
         "type A   = - /* é */ 1 | - // one\n 2n\n",
-        "type A =\n  | - /* é */ 1\n  | - // one\n 2n;\n",
+        "type A = - /* é */ 1 | - // one\n 2n;\n",
     );
 }
 
 #[test]
 fn a_comment_in_front_of_the_type_parameters_of_a_class_without_heritage_prints() {
-    assert_formats_to(
-        "class.ts",
-        "export default abstract class A/* é */<T> {}\n",
-        "export default abstract class A</* é */ T> {}\n",
-    );
+    assert_matches_prettier("class.ts", "export default abstract class A/* é */<T> {}\n");
 }
 
 const COMMENTS_BEHIND_BODYLESS_SIGNATURES: &str = "declare function f(a: B): C /* é */;

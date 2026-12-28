@@ -20,7 +20,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::pmd_level::{Level, Problem};
 use super::tool_key::Key;
-use super::{Crashed, FileFailure, Found, Ran, Split, argument};
+use super::{Crashed, FileFailure, Found, Ran, Split};
 
 #[derive(
     Debug,
@@ -1461,12 +1461,14 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
         .find_map(|line| {
             let line = line.trim_end().replace('\\', "/");
             if let Some((_, path)) = line.split_once(" was thrown while processing ") {
-                return sources.iter().position(|source| argument(source) == path);
+                return sources
+                    .iter()
+                    .position(|source| super::argument(source) == path);
             }
             sources
                 .iter()
                 .enumerate()
-                .filter(|(_, source)| line.ends_with(&format!(" {}", argument(source))))
+                .filter(|(_, source)| line.ends_with(&format!(" {}", super::argument(source))))
                 .max_by_key(|(_, source)| source.len())
                 .map(|(index, _)| index)
         })?;
@@ -1507,7 +1509,7 @@ fn run_checkstyle(
         "-c".to_owned(),
         dunce::simplified(config).to_string_lossy().into_owned(),
     ]);
-    args.extend(sources.iter().map(|path| argument(path)));
+    args.extend(sources.iter().map(|path| super::argument(path)));
     run_java(
         "checkstyle",
         &args,
@@ -1916,7 +1918,7 @@ fn run_pmd(
     );
     args.extend(level.flag());
     args.push("--".to_owned());
-    args.extend(sources.iter().map(|path| argument(path)));
+    args.extend(sources.iter().map(|path| super::argument(path)));
     let output = run_java(
         "pmd",
         &args,
@@ -1947,7 +1949,7 @@ fn run_pmd(
         .collect();
     let gone = sources
         .iter()
-        .filter(|source| not_found.contains(&argument(source).replace('\\', "/")))
+        .filter(|source| not_found.contains(&super::argument(source).replace('\\', "/")))
         .map(|source| PmdError {
             filename: source.clone(),
             message: "PMD did not find it".to_owned(),

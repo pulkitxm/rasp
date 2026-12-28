@@ -39,8 +39,8 @@ pub(crate) struct Blocks;
 impl Blocks {
     pub(crate) const fn skip(&mut self, _: &Path, _: &[Unreadable]) {}
 
-    pub(crate) const fn check(&self, _: &Path, _: &str) -> Result<()> {
-        Ok(())
+    pub(crate) const fn left_in(&self, _: &Path, _: &str) -> Option<String> {
+        None
     }
 
     pub(crate) fn format(
@@ -130,6 +130,10 @@ pub(crate) const fn repeatable_warnings() -> Option<Vec<String>> {
 }
 
 pub(crate) fn is_reached(config: &Unreadable, _: &[OsString], _: &[String]) -> bool {
+    match config.never {}
+}
+
+pub(crate) fn is_linted(config: &Unreadable, _: &[OsString], _: &[String]) -> bool {
     match config.never {}
 }
 

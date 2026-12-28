@@ -12,7 +12,7 @@ use oxc_formatter_core::{
     builders::{
         FormatOnce, embedded_root, exact_line_breaks, hard_line_break, space_align, text, token,
     },
-    dispatch_ir, write,
+    dispatch_ir, expand_unbroken_text, write,
 };
 
 use super::{MarkdownFormatter, fence_run, format_with, join_pieces, max_run, write_code_lines};
@@ -130,6 +130,7 @@ pub fn format_embedded<'a>(
             host_language: false,
         },
     )?;
+    let ir = expand_unbroken_text(ir, f.allocator());
 
     if !any_text_in_ir(&ir, &mut |text| text.as_bytes().contains(&fence_char)) {
         return Some((ir, 0));

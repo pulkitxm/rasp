@@ -8,12 +8,16 @@ use crate::{
     formatter::{
         JsFormatter,
         prelude::*,
-        trivia::{FormatLeadingComments, FormatTrailingComments, format_trailing_comments},
+        trivia::{
+            FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments,
+            format_trailing_comments,
+        },
     },
     options::{FormatTrailingCommas, TrailingSeparator},
     utils::{
         call_expression::{is_angular_test_wrapper, is_test_call_expression},
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        suppressed::{FormatSuppressedNode, is_default_ignored},
     },
     write,
 };
@@ -76,14 +80,27 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
                 if function.this_param.is_none()
                     && function.return_type.is_none()
                     && function.body.as_ref().is_some_and(|body| {
-                        !f.comments().has_comment_in_range(self.span.start, body.span.start)
+                        // It stays in front of another one there
+                        matches!(function.parent(), AstNodes::MethodDefinition(_))
+                            || !f.comments().has_comment_in_range(self.span.start, body.span.start)
                     }));
             let kept_len = comments
                 .iter()
                 .take_while(|comment| !leads_body || !comment.preceded_by_newline())
                 .count();
             let kept = &comments[..kept_len];
-            if !kept.is_empty() {
+            // Behind the return type they would go behind a comment there too
+            let leads_return_type = !self.has_parameter()
+                && kept.iter().all(Comment::is_block)
+                && matches!(self.parent(), AstNodes::Function(function)
+                if function.return_type.is_some()
+                    && function.body.is_some()
+                    && matches!(function.parent(), AstNodes::MethodDefinition(_)));
+            if leads_return_type {
+                for comment in kept {
+                    write!(f, [space(), FormatCommentBeforeContent::new(comment)]);
+                }
+            } else if !kept.is_empty() {
                 write!(f, [space(), FormatTrailingComments::Comments(kept)]);
             }
             // The line break inside such a comment must not break the parentheses behind it
@@ -206,7 +223,7 @@ impl<'a> AstNode<'_, 'a, FormalParameters<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let content = format_with(|f| {
-            let left = format_with(|f| {
+            let modifiers = format_with(|f| {
                 if let Some(accessibility) = self.accessibility() {
                     write!(f, [accessibility.as_str(), space()]);
                 }
@@ -216,6 +233,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
                 if self.readonly {
                     write!(f, ["readonly", space()]);
                 }
+            });
+            let left = format_with(|f| {
+                write!(f, modifiers);
                 let type_annotation = self.type_annotation();
                 if type_annotation.is_some() {
                     write!(f, FormatNodeWithoutTrailingComments(&self.pattern()));
@@ -231,6 +251,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameter<'a>> {
             .memoized();
 
             if let Some(initializer) = self.initializer() {
+                let left_end =
+                    self.type_annotation.as_ref().map_or(self.pattern.span().end, |it| it.span.end);
+                let left_span = Span::new(self.pattern.span().start, left_end);
+                if is_default_ignored(left_span, initializer.span(), f) {
+                    write!(
+                        f,
+                        [modifiers, FormatSuppressedNode(left_span.merge(initializer.span()))]
+                    );
+                    return;
+                }
                 // Format `left` early before writing leading comments, so that comments
                 // inside `left` are not treated as leading comments of `= right`
                 left.inspect(f);

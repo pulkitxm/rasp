@@ -67,3 +67,62 @@ fn a_comment_of_several_lines_behind_the_last_member_breaks_the_union() {
         "type T = (\n  | A\n  | B /* c\n d */\n)[];\n",
     );
 }
+
+#[test]
+fn a_comment_in_the_parentheses_of_a_later_member_stays_there() {
+    for source in [
+        "type T = Q |\n/* k */ (/* j */ B | C);\n",
+        "type T = Q | // k\n/* i */ (/* j */ B | C);\n",
+        "type T = [(A | B) /* c */ ?];\n",
+    ] {
+        assert_matches_prettier("input.ts", source);
+    }
+}
+
+#[test]
+fn a_comment_of_several_lines_goes_before_the_bar_of_a_later_member() {
+    assert_matches_prettier("input.ts", "type T = X |\n /*\n  * d\n  */ A;\n");
+}
+
+#[test]
+fn comments_at_the_end_of_a_parenthesized_member_in_an_extends_clause_are_kept() {
+    assert_formats_to(
+        "input.ts",
+        "type C = X extends (\n  | A\n  | (\n      | B\n      | C // one\n      // two\n    )\n) ? Y : Z;\n",
+        "type C = X extends\n  | A\n  | (\n      | B\n      | C // one\n    )\n  ? // two\n    Y\n  : Z;\n",
+    );
+    assert_formats_to(
+        "input.ts",
+        "type C = X extends (T | (A | B /* a */\n/* b */)) ? Y : Z;\n",
+        "type C = X extends T | (A | B) /* a */ ? /* b */ Y : Z;\n",
+    );
+}
+
+#[test]
+fn comments_on_their_own_line_in_a_nested_member_stay_in_the_parentheses() {
+    assert_formats_to(
+        "input.ts",
+        "type T = (A | (B | C /* a */\n/* b */) /* c */)[];\n",
+        "type T = (\n  A | (B | C) /* a */\n  /* b */ /* c */\n)[];\n",
+    );
+    assert_formats_to(
+        "input.ts",
+        "type T = (A | (B | (C | D\n/* b */)\n/* c */)\n/* d */)[\"x\"];\n",
+        "type T = (\n  A | (B | (C | D))\n  /* b */\n  /* c */\n  /* d */\n)[\"x\"];\n",
+    );
+}
+
+#[test]
+fn a_comment_beside_the_parentheses_of_a_union_goes_inside() {
+    for source in [
+        "type T = (A | B) /* c */ [];\n",
+        "type T = (A | B) /* c */ [\"a\"];\n",
+        "type T = [(A | B) /* c */ ?];\n",
+        "type T = keyof /* c */ (A | B);\n",
+        "type T = keyof // c\n (A | B);\n",
+        "type T = ( // @ts-ignore\n((number | string)))[\"toString\"];\n",
+        "let x: readonly ( // c\n A | null ) [];\n",
+    ] {
+        assert_matches_prettier("input.ts", source);
+    }
+}

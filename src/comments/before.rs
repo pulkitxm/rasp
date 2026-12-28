@@ -252,7 +252,7 @@ const LANGS: [Lang; 15] = [
 #[test]
 fn comments_and_strings_are_found_like_the_old_lexer_did() {
     let (mut comments, mut strings) = (0, 0);
-    for seed in 0..60_000 {
+    for seed in 0..70_000 {
         let random = &mut Random::new(seed);
         let lang = LANGS[random.below(LANGS.len())];
         let found = lex(&random.text(&PIECES, 40), lang);

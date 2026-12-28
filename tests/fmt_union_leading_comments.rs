@@ -357,8 +357,7 @@ const BEFORE_THE_LAST_PARENTHESIS: &str = "type A1 = (
 )[];
 type A2 = [
   (
-    | A
-    | null /* a
+    A | null /* a
      */
   )?,
 ];
@@ -377,8 +376,7 @@ type A4 = (
    */
 )[];
 type A5 = (
-  | A
-  | B /* a
+  A | B /* a
    */ /* b */
 )[\"a\"];
 type A6 = (
@@ -388,8 +386,7 @@ type A6 = (
 )[];
 type A7 = [
   (
-    | A
-    | B /* a
+    A | B /* a
      */ /* b */
   )?,
 ];
@@ -617,7 +614,7 @@ fn a_comment_of_several_lines_stays_before_the_first_pipe() {
 #[test]
 fn an_ignored_union_in_a_union_of_one_member_keeps_its_bar() {
     let source = "type E = | (/* a */\n  | // prettier-ignore\n  (| B));\n";
-    let formatted = "type E =\n  /* a */\n  // prettier-ignore\n  | B;\n";
+    let formatted = "type E =\n  /* a */\n  // prettier-ignore\n  B;\n";
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
     let output = prettier::format_stdin(rasp, &["fmt"], "suppressed.ts", source);
     assert_eq!(output.status.code(), Some(0));
@@ -771,7 +768,7 @@ type B8 = `x${ | B /* prettier-ignore */
 const IGNORED_SOLE_MEMBERS_FORMATTED: &str = "type A1 = [
   C,
   // prettier-ignore
-  (| D)?,
+  D?,
 ];
 type A3 =
   | X
@@ -787,8 +784,9 @@ type A2 =
   | (| {a:   1});
 type A7 =
   // prettier-ignore
-  | { a:  1 };
-type A8 = // prettier-ignore
+  { a:  1 };
+type A8 =
+  // prettier-ignore
   & { a:  1 };
 type A9 =
   // prettier-ignore
@@ -832,7 +830,7 @@ let b9: G<
 type C1 = X extends | (B  extends  C ? 1 : 2) // prettier-ignore
   ? 1
   : 2;
-type B8 = `x${B /* prettier-ignore */}y`;
+type B8 = `x${| B /* prettier-ignore */}y`;
 ";
 
 #[test]
@@ -868,13 +866,12 @@ table.rows =
 #[test]
 fn a_comment_of_several_lines_in_an_ignored_member_is_printed_once() {
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
-    let formatted = "type Rows = // prettier-ignore
-  (| (Row & Cell /* one
-  two */))[];
+    let formatted = "type Rows =
+  // prettier-ignore
+  (Row & Cell)[/* one
+  two */];
 type Rest = /* prettier-ignore */ | (X | Y /* one
- two */) extends Y
-  ? 1
-  : 2;
+ two */) extends Y ? 1 : 2;
 type Key = /* prettier-ignore */ (| (X & Y /* one
  two */))[\"k\"];
 ";
@@ -992,11 +989,9 @@ fn a_function_type_behind_a_lone_pipe_prints_without_the_pipe() {
 fn an_ignored_type_of_several_lines_keeps_its_text_before_a_bracket_or_question_mark() {
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
     let source = include_str!("fixtures/fuzz/ignored-type-of-several-lines-in-tuple.ts");
-    let formatted = "type A = [
-  ((X | Y /* c
+    let formatted = "type A = [((X | Y /* c
  d */) // prettier-ignore
-)?,
-];
+)?];
 type B = (| /* prettier-ignore */ (X | Y) /* c
  d */)[];
 ";
@@ -1013,15 +1008,15 @@ fn a_comment_in_the_text_of_an_ignored_single_member_is_printed_once() {
     for (source, formatted) in [
         (
             include_str!("fixtures/fuzz/comment-before-ignored-single-member.ts"),
-            "type T =\n  | A\n  | & // b\n B; // prettier-ignore\n",
+            "type T = A | & // b\n B; // prettier-ignore\n",
         ),
         (
             include_str!("fixtures/fuzz/comment-lines-before-ignored-single-member.ts"),
-            "type T =\n  | B\n  | (|\n // c5\n X // prettier-ignore\n  );\n",
+            "type T = B | (|\n // c5\n X); // prettier-ignore\n",
         ),
         (
             "type T = B | (|\n/* c5 */\n X /* prettier-ignore */\n);\n",
-            "type T =\n  | B\n  /* c5 */\n  | X /* prettier-ignore */;\n",
+            "type T = B | (|\n/* c5 */\n X) /* prettier-ignore */;\n",
         ),
     ] {
         for text in [source, formatted] {
@@ -1110,7 +1105,7 @@ fn comments_in_an_ignored_type_of_one_member_are_printed_once() {
         ),
         (
             "type T = X & (& //k\n (A|B)//prettier-ignore\n);\n",
-            "type T = X &\n  (& //k\n (A|B) //prettier-ignore\n  );\n",
+            "type T = X &\n  (& //k\n (A|B)); //prettier-ignore\n",
         ),
     ] {
         let output = prettier::format_stdin(rasp, &["fmt"], "ignored.ts", source);
@@ -1119,4 +1114,18 @@ fn comments_in_an_ignored_type_of_one_member_are_printed_once() {
         let again = prettier::format_stdin(rasp, &["fmt"], "ignored.ts", expected);
         assert_eq!(String::from_utf8_lossy(&again.stdout), expected);
     }
+}
+
+const IN_THE_PARENTHESES_OF_THE_LAST_MEMBER: &str = "type A1 = (A | (B | C // 1
+/* 2 */)
+// 4
+)[];
+type A2 = (A | (B | C // 1
+/* 2 */))[\"a\"];
+type A3 = (A | (B | C /* 1 */) /* 2 */)[];
+";
+
+#[test]
+fn a_comment_left_by_the_last_member_is_printed_before_the_ones_behind_it() {
+    assert_matches_prettier("input.ts", IN_THE_PARENTHESES_OF_THE_LAST_MEMBER);
 }

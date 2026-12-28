@@ -19,6 +19,15 @@ use super::{
     parameters::{get_this_param, should_hug_function_parameters},
 };
 
+pub fn has_nested_pattern(pattern: &ObjectPattern<'_>) -> bool {
+    pattern.properties.iter().any(|property| {
+        matches!(
+            &property.value,
+            BindingPattern::ObjectPattern(_) | BindingPattern::ArrayPattern(_)
+        )
+    })
+}
+
 pub enum ObjectPatternLike<'a, 'b> {
     ObjectPattern(&'b AstNode<'b, 'a, ObjectPattern<'a>>),
     ObjectAssignmentTarget(&'b AstNode<'b, 'a, ObjectAssignmentTarget<'a>>),
@@ -72,12 +81,7 @@ impl<'a> ObjectPatternLike<'a, '_> {
                     return false;
                 }
 
-                node.properties.iter().any(|property| {
-                    matches!(
-                        &property.value,
-                        BindingPattern::ObjectPattern(_) | BindingPattern::ArrayPattern(_)
-                    )
-                })
+                has_nested_pattern(node)
             }
             Self::ObjectAssignmentTarget(node) => {
                 node.properties.iter().any(|property| match property {

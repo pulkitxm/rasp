@@ -379,3 +379,33 @@ fn a_space_between_words_around_a_script_or_a_style_stays() {
         "<script>\n  let x = 1;\n</script>\n\nbackground\n",
     );
 }
+
+#[test]
+fn a_space_around_a_moved_script_still_parts_the_words() {
+    check(
+        "{}",
+        "one\n<script>let a</script>two\n",
+        "<script>\n  let a;\n</script>\n\none two\n",
+    );
+    check(
+        "{}",
+        "one<script>let a</script>two\n",
+        "<script>\n  let a;\n</script>\n\nonetwo\n",
+    );
+    check(
+        "{}",
+        "{#if a}b{/if}\n\n<script>let a</script>-\n",
+        "<script>\n  let a;\n</script>\n\n{#if a}b{/if}\n\n-\n",
+    );
+}
+
+#[test]
+fn a_string_in_a_style_directive_keeps_its_spaces() {
+    for page in [
+        "<p style:content=\"'x   y'\">a</p>\n",
+        "<p style:content=\"'x   y{a}'\">a</p>\n",
+        "<p style:content='\"x   y\"'>a</p>\n",
+    ] {
+        check("{}", page, page);
+    }
+}

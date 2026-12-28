@@ -6,7 +6,7 @@ use std::any::Any;
 
 use oxc_allocator::{ArenaVec, StringBuilder};
 use oxc_formatter_core::{
-    Format, FormatElement, FormatOptions,
+    Format, FormatElement,
     builders::{
         embedded_root, exact_line_breaks, expand_parent, group, soft_line_indent_or_space,
         soft_space_or_block_indent, space, text,
@@ -173,12 +173,11 @@ pub fn dispatch_attribute_value<'a>(
         return None;
     }
     let ir = dispatch_fragment_ir(f, language, value, Some(parent_context))?;
-    let indent_width = f.options().indent_width();
     Some(map_text_in_ir(ir, f.allocator(), &mut |text, _, out| {
         if !text.contains('"') {
             return false;
         }
-        out.push(FormatElement::text(quoted_piece(text, f), indent_width));
+        out.push(FormatElement::text(quoted_piece(text, f)));
         true
     }))
 }
@@ -222,6 +221,11 @@ pub fn embedded_content<'a>(
     let embedded_in =
         f.context().embedded_in().filter(|e| language == "html" && e.placeholder.is_some());
     let context = embedded_in.as_ref().map(|e| e as &dyn Any);
+    let ends_script =
+        |at: usize| value.get(at..at + 8).is_some_and(|end| end.eq_ignore_ascii_case("</script"));
+    if t.tag(id) == "script" && memchr::memchr_iter(b'<', value.as_bytes()).any(ends_script) {
+        return None;
+    }
     let ir = dispatch_fragment_ir(f, language, value, context)?;
     let ir = format_ir(if t.tag(id) == "script" { escape_script_end(ir, value, f) } else { ir });
     // The body is dedented above, so the newlines in its texts resume where it prints (a `prettier-ignore`d table)
@@ -257,7 +261,6 @@ fn escape_script_end<'a>(
     }
 
     let allocator = f.allocator();
-    let indent_width = f.options().indent_width();
     map_text_in_ir(ir, allocator, &mut |text, _, out| {
         let bytes = text.as_bytes();
         let is_script_end = |i: usize| {
@@ -277,7 +280,7 @@ fn escape_script_end<'a>(
             run_start = i + 2;
         }
         escaped.push_str(&text[run_start..]);
-        out.push(FormatElement::text(escaped.into_str(), indent_width));
+        out.push(FormatElement::text(escaped.into_str()));
         true
     })
 }

@@ -1160,7 +1160,8 @@ impl Setup {
     }
 
     fn flag(&self, name: &str) -> bool {
-        self.extras.rest.iter().any(|arg| arg == name)
+        let options = self.extras.rest.split(|arg| arg == "--").next();
+        options.is_some_and(|options| options.iter().any(|arg| arg == name))
     }
 
     fn tell_what_to_name(&self) {
@@ -1496,7 +1497,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     rasp_write::has_space_to_work("rasp lint", 42)?;
     let cwd = crate::canonical::working_folder()?;
     let _looked = look::at(&named(&raw, &cwd), &cwd);
-    let setup = match again::lint(&raw, to_file.is_none())? {
+    let mut setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
     };
@@ -1511,6 +1512,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         Err(error) if names_input(&setup.extras.rest) => error.exit(),
         parsed => parsed,
     };
+    setup
+        .unreadable
+        .retain(|config| python::is_linted(config, &ruff_rest, &setup.overrides));
     oxlint::leave_out(setup.home.config.files.vendored);
     let script = oxlint::invocation(&script_rest);
     if let Ok(script) = &script {
@@ -2192,7 +2196,9 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
 fn json_for(rest: &[OsString], flag: &str) -> Vec<OsString> {
     let mut args = rest.to_vec();
     if std::env::var_os(LINT_JSON).is_some() {
-        args.extend([OsString::from(flag), OsString::from("json")]);
+        let end = args.iter().position(|arg| arg == "--");
+        let end = end.unwrap_or(args.len());
+        drop(args.splice(end..end, [flag, "json"].map(OsString::from)));
     }
     args
 }
@@ -4614,6 +4620,7 @@ mod tests {
         for line in [
             &["rasp"][..],
             &["rasp", "fmt", "--", "a.py"],
+            &["rasp", "fmt", "--version", "--", "a.py"],
             &["rasp", "check"],
         ] {
             assert!(

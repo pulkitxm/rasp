@@ -71,6 +71,23 @@ fn build_lines_are_derived() {
 }
 
 #[test]
+fn a_build_line_without_effect_never_takes_effect() {
+    for source in [
+        "package p\n\n// +build linux\n\nvar  a int\n",
+        "package p // +build linux\n",
+        "package p\n\n//go:build linux\n",
+        "// +build linux\npackage p\n",
+        "// A note.\n// +build linux\npackage  p\n",
+    ] {
+        assert_eq!(rejection(source), FormatError::BuildLine, "{source:?}");
+    }
+    assert_eq!(
+        gofmt("//go:build linux\npackage p\n"),
+        "//go:build linux\n\npackage p\n"
+    );
+}
+
+#[test]
 fn numbers_and_line_endings_are_normalized() {
     assert_eq!(
         gofmt("package p\r\nvar x = 0XABp1 + 0B1 + 1E5 + 0XF\r\nvar s = `a\r\nb`\r\n"),

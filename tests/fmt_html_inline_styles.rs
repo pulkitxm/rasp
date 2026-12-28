@@ -25,7 +25,15 @@ fn formatted(source: &str) -> String {
 
 #[test]
 fn text_in_an_element_styled_to_keep_white_space_stays() {
-    for style in ["pre", "pre-wrap", "pre-line", "break-spaces"] {
+    for style in [
+        "pre",
+        "pre-wrap",
+        "pre-line",
+        "break-spaces",
+        "preserve nowrap",
+        "wrap preserve-breaks",
+        "/* a */ pre",
+    ] {
         let source = format!(
             "<p>one   two</p>\n<div style=\"white-space: {style}\">\n  one   <b>two   three</b>\n    four\n</div>\n"
         );
@@ -33,6 +41,8 @@ fn text_in_an_element_styled_to_keep_white_space_stays() {
         assert_eq!(formatted(&source), expected);
         assert_eq!(formatted(&expected), expected);
     }
+    let collapse = "<p style=\"white-space-collapse: preserve\">one   two</p>\n";
+    assert_eq!(formatted(collapse), collapse);
 }
 
 #[test]

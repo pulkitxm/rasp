@@ -25,14 +25,16 @@ mod tag;
 mod text;
 mod vue;
 
+pub use astro::jsx::is_space_expression;
+
 pub use angular::JsInAngularTemplate;
-pub use astro::{AstroExpressionPosition, JsInAstroExpression};
+pub use astro::{AstroExpressionPosition, JsInAstroExpression, JsInAstroFrontmatter};
 pub use embed::{CssInHtmlStyleAttribute, JsInHtmlEventHandler};
 pub use vue::JsInVueTemplate;
 
 use block::write_block;
 use children::write_siblings;
-use element::write_element;
+use element::{has_markup_after_misread_page_text, write_element};
 use tag::{
     after_html_word, closing_end_borrowed, closing_end_marker, closing_tag_suffix,
     opening_start_borrowed, opening_start_marker, opening_tag_prefix, write_closing_tag_end,
@@ -82,6 +84,10 @@ pub fn write_root(f: &mut HtmlishFormatter<'_, '_>) {
         astro::jsx::write_template(t, skip, f);
         return;
     }
+    if has_markup_after_misread_page_text(t) {
+        write!(f, text(t.source().trim_ascii()));
+        return;
+    }
     write!(
         f,
         group(&format_with(|f| {
@@ -111,7 +117,7 @@ fn write_child<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'_, 'a>
 
 /// Where a node's source ends, its content included: an unclosed element extends to its last child.
 fn end_with_content(t: &Tree<'_>, id: NodeId) -> u32 {
-    let end = t.source_end(id);
+    let end = t.source_end(id).max(t.absorbed_end(id));
     match t.kind(id) {
         NodeKind::Element(el) if el.end_tag.is_none() => {
             t[id].last_child.map_or(end, |last| end.max(end_with_content(t, last)))

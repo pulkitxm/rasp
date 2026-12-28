@@ -6,10 +6,10 @@
 //! `crate::parser::attention::pairs`; the result must be the tree being printed.
 //! When it is not, the paragraph is printed again with its markers as written.
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, ops::Range};
 
 use crate::parser::{
-    Constructs,
+    Constructs, Span,
     attention::{Pair, Run, pairs},
     escapes_next,
 };
@@ -102,6 +102,9 @@ fn resolve(flat: &str, marks: &[Mark], rules: Rules) -> bool {
         }
     }
 
+    if matches!(rules, Rules::CommonMark) && prints_a_broken_pair(flat, marks) {
+        return false;
+    }
     if !markers_touch_their_text(bytes, &runs, marks) {
         return false;
     }
@@ -128,7 +131,7 @@ fn resolve(flat: &str, marks: &[Mark], rules: Rules) -> bool {
     }
     members.iter().zip(&mut expected).enumerate().all(|(group, (runs, expected))| {
         expected.sort_unstable();
-        pairs(runs, group != 0) == *expected
+        found_pairs(runs, group != 0, rules) == *expected
     })
 }
 
@@ -153,6 +156,122 @@ fn innermost_groups(groups: &[(u32, u32)]) -> Vec<(u32, usize)> {
     }
     leave(&mut open, &mut changes, u32::MAX);
     changes
+}
+
+fn found_pairs(runs: &[Run], bracketed: bool, rules: Rules) -> Vec<Pair> {
+    match rules {
+        Rules::CommonMark if commonmark_applies(runs) => commonmark_pairs(runs),
+        _ => pairs(runs, bracketed),
+    }
+}
+
+fn commonmark_applies(runs: &[Run]) -> bool {
+    runs.len() <= 64
+}
+
+fn commonmark_pairs(runs: &[Run]) -> Vec<Pair> {
+    let mut left: Vec<usize> = runs.iter().map(|run| run.len).collect();
+    let mut found = Vec::new();
+    let mut closer = 0;
+    while closer < runs.len() {
+        let end = runs[closer];
+        if !end.can_close || left[closer] == 0 {
+            closer += 1;
+            continue;
+        }
+        let opener = (0..closer).rev().find(|&index| {
+            let start = runs[index];
+            start.marker == end.marker
+                && start.can_open
+                && left[index] > 0
+                && if end.marker == b'~' {
+                    start.len == end.len && end.len <= 2
+                } else {
+                    !forbidden_by_three(start, end)
+                }
+        });
+        let Some(opener) = opener else {
+            if !end.can_open {
+                left[closer] = 0;
+            }
+            closer += 1;
+            continue;
+        };
+        let strong = end.marker != b'~' && left[opener] >= 2 && left[closer] >= 2;
+        found.push(Pair { opener, closer, strong });
+        left[opener + 1..closer].fill(0);
+        let used = if strong || end.len == 2 && end.marker == b'~' { 2 } else { 1 };
+        left[opener] -= used;
+        left[closer] -= used;
+    }
+    found.sort_unstable();
+    found
+}
+
+fn forbidden_by_three(opener: Run, closer: Run) -> bool {
+    let either_does_both = opener.can_close || closer.can_open;
+    either_does_both
+        && !(opener.len.is_multiple_of(3) && closer.len.is_multiple_of(3))
+        && (opener.len + closer.len).is_multiple_of(3)
+}
+
+pub fn prints_a_broken_pair(flat: &str, marks: &[Mark]) -> bool {
+    let mut pairs = PairReader::new(flat);
+    marks.iter().any(|mark| match *mark {
+        Mark::Delimiter { open, close, strong } => {
+            flat.as_bytes().get(open as usize).is_some_and(|&marker| {
+                let span = Span::new(open, close + 1 + u32::from(strong));
+                marker != b'~'
+                    && span.end as usize <= flat.len()
+                    && pairs.breaks_rule_of_three(span, marker)
+            })
+        }
+        _ => false,
+    })
+}
+
+pub struct PairReader<'a> {
+    source: &'a str,
+    constructs: Constructs,
+    opener: Option<(Range<usize>, Run)>,
+    closer: Option<(Range<usize>, Run)>,
+}
+
+impl<'a> PairReader<'a> {
+    pub fn new(source: &'a str) -> Self {
+        Self { source, constructs: Constructs::markdown(), opener: None, closer: None }
+    }
+
+    pub fn breaks_rule_of_three(&mut self, span: Span, marker: u8) -> bool {
+        let opener = self.run_around(span.start as usize, marker, self.opener.as_ref());
+        let closer = self.run_around(span.end as usize - 1, marker, self.closer.as_ref());
+        let forbidden = forbidden_by_three(opener.1, closer.1);
+        self.opener = Some(opener);
+        self.closer = Some(closer);
+        forbidden
+    }
+
+    fn run_around(
+        &self,
+        at: usize,
+        marker: u8,
+        last: Option<&(Range<usize>, Run)>,
+    ) -> (Range<usize>, Run) {
+        if let Some((range, run)) = last
+            && range.contains(&at)
+        {
+            return (range.clone(), *run);
+        }
+        let bytes = self.source.as_bytes();
+        let before = bytes[..at].iter().rev().take_while(|&&byte| byte == marker).count();
+        let after = bytes[at..].iter().take_while(|&&byte| byte == marker).count();
+        let (start, end) = (at - before, at + after);
+        let beside = |c: Option<char>| c.map(|c| if matches!(c, '*' | '_') { '!' } else { c });
+        let previous = self.source[..start].chars().next_back();
+        let next = self.source[end..].chars().next();
+        let run = Run::new(marker, end - start, beside(previous), beside(next), &self.constructs);
+        (start..end, run)
+    }
 }
 
 /// How many characters of a run its markers take, and how far they reach from its start and its end.
@@ -257,6 +376,9 @@ mod before {
             }
         }
 
+        if matches!(rules, Rules::CommonMark) && prints_a_broken_pair(flat, marks) {
+            return false;
+        }
         if !old_markers_touch(bytes, &runs, marks) {
             return false;
         }
@@ -277,7 +399,7 @@ mod before {
                 .collect();
             expected.sort_unstable();
             let group_runs: Vec<Run> = members.iter().map(|r| r.run).collect();
-            if pairs(&group_runs, group != 0) != expected {
+            if found_pairs(&group_runs, group != 0, rules) != expected {
                 return false;
             }
         }
