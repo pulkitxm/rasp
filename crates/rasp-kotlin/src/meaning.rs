@@ -6,11 +6,12 @@ use crate::attachment::{Place, Places, comment_content, find_places, is_around_c
 use crate::budget::{Budget, Limit};
 use crate::kind::{
     ANNOTATED_EXPRESSION, ANNOTATION, ANNOTATION_ENTRY, ANNOTATION_TARGET, BLOCK, BLOCK_COMMENT,
-    BODY, BY_KEYWORD, CALL_EXPRESSION, CATCH, CLASS, CLASS_BODY, CLASS_INITIALIZER, CLOSING_QUOTE,
-    COLON, COMMA, COMMENTS, CONSTRUCTOR_CALLEE, DESTRUCTURING_DECLARATION_ENTRY, DOT,
-    DOT_QUALIFIED_EXPRESSION, ELSE, EOL_COMMENT, EQ, EXPECT_KEYWORD, FILE, FILE_ANNOTATION_LIST,
-    FINALLY, FOR_KEYWORD, FUN, FUNCTION_LITERAL, IDENTIFIER, IMPORT_ALIAS, IMPORT_DIRECTIVE,
-    IMPORT_LIST, KDOC, LABEL, LABEL_QUALIFIER, LABELED_EXPRESSION, LAMBDA_ARGUMENT, LBRACE,
+    BODY, BY_KEYWORD, CALL_EXPRESSION, CATCH, CHARACTER_LITERAL, CLASS, CLASS_BODY,
+    CLASS_INITIALIZER, CLOSING_QUOTE, COLON, COMMA, COMMENTS, CONSTRUCTOR_CALLEE,
+    DESTRUCTURING_DECLARATION_ENTRY, DOT, DOT_QUALIFIED_EXPRESSION, ELSE, EOL_COMMENT, EQ,
+    EXPECT_KEYWORD, FILE, FILE_ANNOTATION_LIST, FINALLY, FLOAT_LITERAL, FOR_KEYWORD, FUN,
+    FUNCTION_LITERAL, IDENTIFIER, IMPORT_ALIAS, IMPORT_DIRECTIVE, IMPORT_LIST, INTEGER_LITERAL,
+    KDOC, LABEL, LABEL_QUALIFIER, LABELED_EXPRESSION, LAMBDA_ARGUMENT, LBRACE,
     LITERAL_STRING_TEMPLATE_ENTRY, LONG_STRING_TEMPLATE_ENTRY, LONG_TEMPLATE_ENTRY_END,
     LONG_TEMPLATE_ENTRY_START, LPAR, MODIFIER_LIST, MUL, OBJECT_DECLARATION, OPEN_QUOTE,
     OPERATION_REFERENCE, PACKAGE_DIRECTIVE, PERCEQ, PRIMARY_CONSTRUCTOR, PROPERTY,
@@ -80,6 +81,7 @@ struct Meaning {
     disabled: HashMap<String, Vec<usize>>,
     repeated: Vec<(usize, usize)>,
     super_types: Vec<SuperTypes>,
+    glued: Vec<(usize, bool)>,
     budget: Budget,
 }
 
@@ -491,7 +493,22 @@ impl Meaning {
         self.code.push(0);
     }
 
+    fn literal(&mut self, tree: &Tree, node: Node) {
+        if let Some(before) = tree.prev_leaf(node)
+            && tree.is_glued(before, tree.first_child_leaf_or_self(node))
+        {
+            self.glued.push((self.leaves, false));
+        }
+        let last = tree.last_child_leaf_or_self(node);
+        if let Some(after) = tree.next_leaf(last)
+            && tree.is_glued(last, after)
+        {
+            self.glued.push((self.leaves, true));
+        }
+    }
+
     fn string(&mut self, tree: &Tree, node: Node) {
+        self.literal(tree, node);
         let mut literal = String::new();
         for child in tree.children(node) {
             match tree.kind(child) {
@@ -893,6 +910,10 @@ impl Meaning {
             ANNOTATION_ENTRY => self.annotation(tree, node),
             IMPORT_DIRECTIVE => self.import(tree, node),
             STRING_TEMPLATE => self.string(tree, node),
+            INTEGER_LITERAL | FLOAT_LITERAL | CHARACTER_LITERAL => {
+                self.literal(tree, node);
+                self.code(tree, node);
+            }
             LONG_STRING_TEMPLATE_ENTRY | SHORT_STRING_TEMPLATE_ENTRY => self.template(tree, node),
             RETURN => self.returns(tree, node),
             PROPERTY => self.property(tree, node),
@@ -1142,6 +1163,11 @@ fn parted_from_next_item(before: &[Comment], after: &[Comment]) -> Vec<usize> {
         .collect()
 }
 
+fn glues_a_literal(before: &[(usize, bool)], after: &[(usize, bool)]) -> bool {
+    let known: HashSet<&(usize, bool)> = before.iter().collect();
+    !after.iter().all(|place| known.contains(place))
+}
+
 fn changes_a_comment(before: &[Comment], after: &[Comment]) -> bool {
     let texts = |comments: &[Comment]| {
         let mut texts: Vec<u64> = comments.iter().map(|comment| comment.text).collect();
@@ -1165,7 +1191,7 @@ pub fn difference(
         let is_known = |import: &String| before.imports.binary_search(import).is_ok();
         !after.imports.iter().all(is_known)
     };
-    if before.code != after.code {
+    if before.code != after.code || glues_a_literal(&before.glued, &after.glued) {
         return Ok(Some("change what the code in this file does".into()));
     }
     let mut super_types = before.super_types.iter().zip(&after.super_types);

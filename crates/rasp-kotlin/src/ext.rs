@@ -1,8 +1,9 @@
 use std::ops::ControlFlow;
 
 use crate::kind::{
-    ANNOTATED_EXPRESSION, ANNOTATION_ENTRY, BLOCK, COMMENTS, EOL_COMMENT, FILE,
-    FILE_ANNOTATION_LIST, KDOC_PARTS, Kind, KindSet, MODIFIER_LIST, SCRIPT, SCRIPT_INITIALIZER,
+    ANNOTATED_EXPRESSION, ANNOTATION_ENTRY, BLOCK, CHARACTER_LITERAL, CLOSING_QUOTE, COMMENTS,
+    EOL_COMMENT, FILE, FILE_ANNOTATION_LIST, FLOAT_LITERAL, INTEGER_LITERAL, INTERPOLATION_PREFIX,
+    KDOC_PARTS, Kind, KindSet, MODIFIER_LIST, OPEN_QUOTE, SCRIPT, SCRIPT_INITIALIZER,
     STRING_TEMPLATE, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST, WHITE_SPACE,
 };
 use crate::parser::parse;
@@ -82,6 +83,19 @@ impl Tree {
             leaf = self.prev_leaf_any(current);
         }
         leaf
+    }
+
+    #[must_use]
+    pub fn is_glued(&self, first: Node, second: Node) -> bool {
+        let is_word = |char: char| char.is_alphanumeric() || matches!(char, '_' | '`');
+        let is_literal = |node: Node, quote: Kind| {
+            let kind = self.kind(node);
+            kind == quote || matches!(kind, INTEGER_LITERAL | FLOAT_LITERAL | CHARACTER_LITERAL)
+        };
+        let follows = is_literal(first, CLOSING_QUOTE);
+        let leads = is_literal(second, OPEN_QUOTE) || self.kind(second) == INTERPOLATION_PREFIX;
+        (follows && self.leaf_text(second).starts_with(is_word))
+            || (leads && self.leaf_text(first).ends_with(is_word))
     }
 
     #[must_use]

@@ -879,3 +879,26 @@ fn a_comment_stays_with_its_import() {
         ),
     ]);
 }
+
+#[test]
+fn a_literal_does_not_touch_a_word() {
+    let entry = |code: &str| format!("val a = when {{ b -> {code} -> 2 }}\n");
+    for literal in ["1L", "0x4L", "1.5f", "'c'", "\"d\"", "\"\"\"d\"\"\""] {
+        let glued = entry(&format!("{literal}else"));
+        let apart = entry(&format!("{literal} else"));
+        refused(CODE, &[(&apart, &glued)]);
+        accepted(&[(&glued, &apart), (&glued, &glued)]);
+    }
+    refused(
+        CODE,
+        &[
+            ("val a = b to \"c\"\n", "val a = b to\"c\"\n"),
+            ("val a = b to 'c'\n", "val a = b to'c'\n"),
+            (
+                "val a = `b` to \"${1 to 2}\"\n",
+                "val a = `b` to \"${1to 2}\"\n",
+            ),
+        ],
+    );
+    accepted(&[("val a = b + \"$c\" + 1\n", "val a = b+\"${c}\"+1\n")]);
+}

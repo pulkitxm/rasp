@@ -282,6 +282,20 @@ fn remove_preceding_white_space(tree: &mut Tree, node: Node) {
     }
 }
 
+fn remove_directive(tree: &mut Tree, node: Node, careful: bool) {
+    let is_between_words = careful
+        && tree
+            .prev_leaf(node)
+            .zip(tree.next_leaf(node))
+            .is_some_and(|(before, after)| tree.is_glued(before, after));
+    if is_between_words {
+        let space = tree.new_white_space(" ");
+        tree.replace(node, space);
+    } else {
+        tree.remove(node);
+    }
+}
+
 pub fn remove_space_before_comment(tree: &mut Tree, node: Node) -> bool {
     let space = tree.next_leaf(node).filter(|next| {
         tree.is_white_space_with_newline(tree.prev_leaf(node))
@@ -665,7 +679,7 @@ impl KtlintSuppressionRule {
         } else if !(self.careful && remove_space_before_comment(tree, node)) {
             remove_preceding_white_space(tree, node);
         }
-        tree.remove(node);
+        remove_directive(tree, node, self.careful);
         Ok(())
     }
 }
@@ -708,7 +722,7 @@ impl Rule for KtlintSuppressionRule {
             if !(self.careful && remove_space_before_comment(tree, node)) {
                 remove_preceding_white_space(tree, node);
             }
-            tree.remove(node);
+            remove_directive(tree, node, self.careful);
         }
         Ok(())
     }

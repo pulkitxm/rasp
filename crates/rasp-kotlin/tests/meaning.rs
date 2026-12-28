@@ -777,3 +777,27 @@ fn a_function_without_a_type_keeps_its_body_and_the_others_change() {
     let fixable: Vec<bool> = bodies.map(|finding| finding.fixable).collect();
     assert_eq!(fixable, [true, true, false, false, false]);
 }
+
+#[test]
+fn a_directive_between_a_literal_and_a_word_leaves_a_space() {
+    let inside =
+        |entry: &str| format!("fun a(b: Boolean) =\n    when {{\n        {entry}\n    }}\n");
+    for literal in ["0x4L", "1.5", "'c'", "\"d\""] {
+        for space in ["", " "] {
+            let source = inside(&format!(
+                "b -> {literal}{space}/* ktlint-enable */else -> {literal}"
+            ));
+            let once = format_once(&source, "A.kt", &config()).unwrap();
+            assert!(once.contains(&format!("{literal}else")), "{once}");
+            let text = formatted(&source);
+            assert!(
+                text.contains(&format!("b -> {literal} else -> {literal}")),
+                "{text}"
+            );
+        }
+    }
+    let text = formatted("val a = b to/* ktlint-enable */\"c\"\n");
+    assert_eq!(text, "val a = b to \"c\"\n");
+    let text = formatted("val a = b(/* ktlint-enable */1)\n");
+    assert_eq!(text, "val a = b(1)\n");
+}
