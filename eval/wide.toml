@@ -27254,3 +27254,88 @@ tools = ["clippy"]
 files = ["tools/argument-comment-lint/Cargo.toml"]
 message = "linker `dylint-link` not found"
 reason = "The folder names `dylint-link` as its linker, a program that has to be installed by hand"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+message = "`#![feature]` may not be used on the stable release channel"
+reason = "The compiler and its tools use features of nightly Rust, which its own build turns on with RUSTC_BOOTSTRAP"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["compiler/rustc_llvm/Cargo.toml"]
+message = "REAL_LIBRARY_PATH_VAR"
+reason = "The build script needs variables that only the build program x.py of the project sets"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["compiler/rustc_macros/Cargo.toml"]
+message = "without going through bootstrap"
+reason = "The build script refuses a build without x.py of the project"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["library/compiler-builtins/crates/musl-math-sys/Cargo.toml"]
+message = "musl source not found"
+reason = "The sources of musl are not in the repository, and a script of the project fetches them"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["src/tools/clippy/clippy_dummy/Cargo.toml"]
+message = "Clippy is no longer available via crates.io"
+reason = "A crate whose build script always fails, to send its users to rustup"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = [
+  "src/tools/clippy/tests/ui-cargo/multiple_inherent_impl/config_fail/Cargo.toml",
+]
+message = "expected one of: `crate`, `file`, `module`"
+reason = "A test of clippy with a config that is wrong on purpose"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["src/tools/miri/test-cargo-miri/Cargo.toml"]
+message = "cargo failed to tell us about `--cfg miri`"
+reason = "A test that builds only under Miri"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = [
+  "tests/run-make-cargo/sanitizer-cfi-build-std-clang/cross-lang-integer-normalization-abort/Cargo.toml",
+  "tests/run-make-cargo/sanitizer-cfi-build-std-clang/cross-lang-integer-normalization-not-abort/Cargo.toml",
+]
+message = "missing sanitizer ignorelist"
+reason = "The tests need the clang that the project builds itself, with its list for the sanitizers"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "tool failure"
+command = "lint"
+tools = ["clippy"]
+files = ["tests/run-make-cargo/uefi-qemu/uefi_qemu_test/Cargo.toml"]
+message = "unwinding panics are not supported without std"
+reason = "A test without std that builds only for the UEFI targets"
