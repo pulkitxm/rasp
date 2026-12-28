@@ -87,6 +87,10 @@ impl FileState {
 pub(crate) struct Mark(Option<Stamp>);
 
 impl Mark {
+    pub(super) fn of(path: &Path, meta: &Metadata) -> Self {
+        Self(stamp(path, meta))
+    }
+
     pub(super) const fn is_known(self) -> bool {
         self.0.is_some()
     }

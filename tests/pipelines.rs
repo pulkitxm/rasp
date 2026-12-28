@@ -71,19 +71,6 @@ fn repo() -> tempfile::TempDir {
     dir
 }
 
-fn without_a_late_clock(args: &[&str], fill: impl Fn(&Path)) -> (tempfile::TempDir, String) {
-    let mut left = if cfg!(windows) { 5 } else { 1 };
-    loop {
-        let dir = repo();
-        fill(dir.path());
-        let text = ok(dir.path(), args);
-        left -= 1;
-        if left == 0 || !text.contains("changed during the run (.)") {
-            return (dir, text);
-        }
-    }
-}
-
 fn line_for<'a>(stdout: &'a str, id: &str) -> &'a str {
     stdout
         .lines()
@@ -115,11 +102,11 @@ parallel = 2
 
 #[test]
 fn runs_dependencies_first_and_caches_by_content() {
-    let (dir, first) = without_a_late_clock(&["run", "all"], |root| {
-        write(root, "rasp.toml", CHAIN);
-        write(root, "src/input.txt", "one\n");
-    });
+    let dir = repo();
     let root = dir.path();
+    write(root, "rasp.toml", CHAIN);
+    write(root, "src/input.txt", "one\n");
+    let first = ok(root, &["run", "all"]);
     assert!(line_for(&first, "gen").starts_with('✓'), "{first}");
     assert!(!line_for(&first, "build").contains("cached"), "{first}");
     assert!(first.contains("built"), "task output is shown: {first}");
@@ -174,6 +161,40 @@ fn runs_dependencies_first_and_caches_by_content() {
     let cleaned = ok(root, &["cache", "clean"]);
     assert!(cleaned.starts_with("removed"), "{cleaned}");
     assert!(!root.join(".rasp/cache").exists(), "cache removed");
+}
+
+fn is_in_doubt(said: &str) -> bool {
+    said.contains("changed during the run")
+}
+
+fn project_with_a_task(run: &str) -> tempfile::TempDir {
+    let dir = repo();
+    let task =
+        format!("[tasks.one]\nrun = '{run}'\ninputs = [\"src/**\"]\noutputs = [\"src/made\"]\n");
+    write(dir.path(), "rasp.toml", &task);
+    write(dir.path(), "src/input.txt", "one\n");
+    dir
+}
+
+#[test]
+fn a_file_that_no_task_reads_may_come_and_go_on_every_system() {
+    let dir = project_with_a_task("echo a > passing && rm passing && echo a > src/made");
+    let first = ok(dir.path(), &["run", "one"]);
+    assert!(!is_in_doubt(&first), "{first}");
+    let second = ok(dir.path(), &["run", "one"]);
+    assert!(line_for(&second, "one").contains("cached"), "{second}");
+}
+
+#[test]
+fn a_file_that_came_and_went_behind_a_new_one_is_noticed_on_every_system() {
+    let dir = project_with_a_task(
+        "echo a > src/passing && rm src/passing && sleep 0.2 && echo a > src/made",
+    );
+    for _ in 0..2 {
+        let said = ok(dir.path(), &["run", "one"]);
+        assert!(is_in_doubt(&said), "{said}");
+        assert!(said.contains("src/passing"), "{said}");
+    }
 }
 
 #[cfg(unix)]
