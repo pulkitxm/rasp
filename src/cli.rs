@@ -1160,7 +1160,8 @@ impl Setup {
     }
 
     fn flag(&self, name: &str) -> bool {
-        self.extras.rest.iter().any(|arg| arg == name)
+        let options = self.extras.rest.split(|arg| arg == "--").next();
+        options.is_some_and(|options| options.iter().any(|arg| arg == name))
     }
 
     fn tell_what_to_name(&self) {
@@ -1496,7 +1497,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     rasp_write::has_space_to_work("rasp lint", 42)?;
     let cwd = crate::canonical::working_folder()?;
     let _looked = look::at(&named(&raw, &cwd), &cwd);
-    let setup = match again::lint(&raw, to_file.is_none())? {
+    let mut setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
     };
@@ -1511,6 +1512,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         Err(error) if names_input(&setup.extras.rest) => error.exit(),
         parsed => parsed,
     };
+    setup
+        .unreadable
+        .retain(|config| python::is_linted(config, &ruff_rest, &setup.overrides));
     oxlint::leave_out(setup.home.config.files.vendored);
     let script = oxlint::invocation(&script_rest);
     if let Ok(script) = &script {
@@ -2192,7 +2196,9 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
 fn json_for(rest: &[OsString], flag: &str) -> Vec<OsString> {
     let mut args = rest.to_vec();
     if std::env::var_os(LINT_JSON).is_some() {
-        args.extend([OsString::from(flag), OsString::from("json")]);
+        let end = args.iter().position(|arg| arg == "--");
+        let end = end.unwrap_or(args.len());
+        drop(args.splice(end..end, [flag, "json"].map(OsString::from)));
     }
     args
 }
@@ -2323,7 +2329,7 @@ fn is_unread(root: &Path, found: &Diagnostic) -> bool {
     }
     let path = root.join(&found.path);
     let path = path.canonicalize().unwrap_or(path);
-    let opened = rasp_write::once_a_file_is_free(|| std::fs::File::open(&path));
+    let opened = rasp_write::once_let_go(&path, || std::fs::File::open(&path));
     let closed = opened.err().filter(|error| {
         use std::io::ErrorKind::{NotADirectory, NotFound};
         !matches!(error.kind(), NotFound | NotADirectory) && !path.is_dir()
@@ -2837,7 +2843,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     let files: Vec<PathBuf> = files
         .iter()
         .filter(|file| {
-            rasp_write::once_a_file_is_free(|| std::fs::File::open(file))
+            rasp_write::once_let_go(file, || std::fs::File::open(file))
                 .map_err(|error| crate::skipped::read_error(file, &error))
                 .is_ok()
         })
@@ -3627,9 +3633,10 @@ pub(crate) fn python_script(path: &Path) -> std::io::Result<bool> {
 
 fn interpreter(path: &Path) -> std::io::Result<Option<String>> {
     let mut head = Vec::new();
-    _ = rasp_write::once_a_file_is_free(|| std::fs::File::open(path))?
-        .take(256)
-        .read_to_end(&mut head)?;
+    _ = rasp_write::once_let_go(path, || {
+        head.clear();
+        std::fs::File::open(path)?.take(256).read_to_end(&mut head)
+    })?;
     let Some(command) = head.strip_prefix(b"#!") else {
         return Ok(None);
     };
@@ -4614,6 +4621,7 @@ mod tests {
         for line in [
             &["rasp"][..],
             &["rasp", "fmt", "--", "a.py"],
+            &["rasp", "fmt", "--version", "--", "a.py"],
             &["rasp", "check"],
         ] {
             assert!(

@@ -108,7 +108,7 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
 
 pub(crate) fn tracked<T>(top: &Path, pick: impl Fn(&[u8]) -> Option<T>) -> Option<Vec<T>> {
     let path = index_file(top)?;
-    if let Ok(file) = std::fs::File::open(&path) {
+    if let Ok(file) = rasp_write::once_let_go(&path, || std::fs::File::open(&path)) {
         let mut index = Whole {
             file,
             failed: false,

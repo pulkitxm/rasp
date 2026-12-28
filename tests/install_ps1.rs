@@ -59,6 +59,7 @@ fn install(shell: &Path, version: &str, keep_path: &str) -> (String, String) {
             "-File",
         ])
         .arg(dir.path().join("test.ps1"))
+        .env("XDG_CACHE_HOME", dir.path().join("cache"))
         .env("TEST_FOLDER", dir.path())
         .env(
             "TEST_INSTALLER",
