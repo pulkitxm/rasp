@@ -10,13 +10,19 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-CENTRAL = "https://repo1.maven.org/maven2"
+MIRRORS = (
+    "https://repo1.maven.org/maven2",
+    "https://maven-central.storage-download.googleapis.com/maven2",
+)
 ATTEMPTS = 6
 
 
-def download(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "rasp-java-corpus"})
+def download(path):
     for attempt in range(ATTEMPTS):
+        request = urllib.request.Request(
+            f"{MIRRORS[attempt % len(MIRRORS)]}/{path}",
+            headers={"User-Agent": "rasp-java-corpus"},
+        )
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
                 return response.read()
@@ -31,22 +37,26 @@ def fetch(line, folder):
     coordinate, digest = line.split()
     group, artifact, version = coordinate.split(":")
     name = f"{artifact}-{version}-sources.jar"
-    url = f"{CENTRAL}/{group.replace('.', '/')}/{artifact}/{version}/{name}"
+    path = f"{group.replace('.', '/')}/{artifact}/{version}/{name}"
     target = folder / f"{artifact}-{version}"
     done = folder / f"{artifact}-{version}.done"
     if done.exists():
         return coordinate, int(done.read_text())
-    data = download(url)
+    data = download(path)
     found = hashlib.sha256(data).hexdigest()
     if found != digest:
         raise ValueError(f"{coordinate}: sha256 {found} is not {digest}")
     files = 0
     with zipfile.ZipFile(io.BytesIO(data)) as jar:
         for entry in jar.infolist():
-            path = Path(entry.filename)
-            if path.suffix != ".java" or path.is_absolute() or ".." in path.parts:
+            inside = Path(entry.filename)
+            if (
+                inside.suffix != ".java"
+                or inside.is_absolute()
+                or ".." in inside.parts
+            ):
                 continue
-            place = target / path
+            place = target / inside
             place.parent.mkdir(parents=True, exist_ok=True)
             place.write_bytes(jar.read(entry))
             files += 1

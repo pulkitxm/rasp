@@ -49,6 +49,8 @@ jobs:
         with:
           name: kotlin-sources
           path: ${{ runner.temp }}/kotlin-sources
+      - name: Install the official ktlint, which tells whether it stops at the same file
+        run: scripts/install-parity-tools.sh ktlint
       - name: Format changed files with a new seed
         env:
           MINUTES: ${{ inputs.minutes }}

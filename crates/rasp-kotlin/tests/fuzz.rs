@@ -381,16 +381,19 @@ fn case(random: &mut Random, seeds: &[String]) -> Case {
     }
 }
 
+fn editorconfig(case: &Case) -> String {
+    let lines = case
+        .properties
+        .iter()
+        .fold(String::new(), |lines, (key, value)| {
+            lines + key + " = " + value + "\n"
+        });
+    format!("root = true\n[*.{{kt,kts}}]\n{lines}")
+}
+
 fn config(case: &Case, folder: &Path) -> Option<Config> {
     let mut config = if case.is_read {
-        let lines = case
-            .properties
-            .iter()
-            .fold(String::new(), |lines, (key, value)| {
-                lines + key + " = " + value + "\n"
-            });
-        let text = format!("root = true\n[*.{{kt,kts}}]\n{lines}");
-        std::fs::write(folder.join(".editorconfig"), text).unwrap();
+        std::fs::write(folder.join(".editorconfig"), editorconfig(case)).unwrap();
         Loader::new().load(&folder.join(case.path)).ok()?
     } else {
         Config::from_properties(case.properties.iter().cloned().collect::<HashMap<_, _>>())
@@ -784,6 +787,35 @@ fn is_expected(failure: &Failure) -> bool {
             .any(|rule| failure.message.contains(&format!(":{rule}')")))
 }
 
+fn stopped_rule(message: &str) -> Option<&str> {
+    let (_, rule) = message.split_once("Internal Error (rule '")?;
+    rule.split_once('\'').map(|(rule, _)| rule)
+}
+
+fn ktlint_stops_too(case: &Case, message: &str) -> bool {
+    let formats = message.starts_with("refused, ");
+    let (Some(java), Some(jar), Some(rule)) = (
+        std::env::var_os("RASP_PARITY_JAVA"),
+        std::env::var_os("RASP_PARITY_KTLINT"),
+        stopped_rule(message).filter(|_| formats || message.starts_with("lint stopped, ")),
+    ) else {
+        return false;
+    };
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join(".editorconfig"), editorconfig(case)).unwrap();
+    std::fs::write(folder.path().join(case.path), &case.source).unwrap();
+    let output = std::process::Command::new(java)
+        .arg("-jar")
+        .arg(jar)
+        .args(formats.then_some("--format"))
+        .args(["--log-level=error", case.path])
+        .current_dir(folder.path())
+        .output()
+        .unwrap();
+    let said = [output.stdout, output.stderr].concat();
+    String::from_utf8_lossy(&said).contains(&format!("Internal Error (rule '{rule}')"))
+}
+
 fn problem(case: &Case, folder: &Path) -> Option<String> {
     let config = config(case, folder)?;
     let source = &case.source;
@@ -880,6 +912,36 @@ fn number(name: &str) -> Option<u64> {
 }
 
 #[test]
+fn a_stop_that_ktlint_shares_is_no_fault() {
+    if std::env::var_os("RASP_PARITY_KTLINT").is_none() {
+        return;
+    }
+    let properties = [
+        (
+            "ktlint_chain_method_rule_force_multiline_when_chain_operator_count_greater_or_equal_than",
+            "2",
+        ),
+        ("ktlint_experimental", "always"),
+        ("max_line_length", "1"),
+    ];
+    let case = Case {
+        source: "fun():Int=when{level<other->1override val  BusinessConnectionId}".to_owned(),
+        path: "A.kt",
+        properties: properties
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .into(),
+        is_read: false,
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let message = problem(&case, folder.path()).unwrap();
+    let rule = stopped_rule(&message).unwrap();
+    assert_eq!(rule, "standard:binary-expression-wrapping", "{message}");
+    assert!(ktlint_stops_too(&case, &message), "{message}");
+    let other = message.replace(rule, "standard:filename");
+    assert!(!ktlint_stops_too(&case, &other), "{other}");
+}
+
+#[test]
 fn changed_files_never_crash_or_lose_anything() {
     let mut seeds = Vec::new();
     samples(&mut seeds);
@@ -944,7 +1006,8 @@ fn changed_files_never_crash_or_lose_anything() {
     let cases = next
         .into_inner()
         .saturating_sub(u64::try_from(threads).unwrap());
-    let found = found.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let mut found = found.into_inner().unwrap_or_else(PoisonError::into_inner);
+    found.retain(|(case, message)| !ktlint_stops_too(case, message));
     let summary = format!(
         "{cases} changed files from {} sources in {:.1} thread hours, {} left as they were by the guard, {} problems",
         seeds.len(),
