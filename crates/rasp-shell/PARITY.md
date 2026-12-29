@@ -84,7 +84,7 @@ Pieces of these files with random damage, 62,000 in all, go through both tools a
 
 ## Safety
 
-Each file is formatted, the output is parsed again, and its syntax tree is compared with the one before. A difference, a syntax error or an output that does not settle leaves the file as it was, with a message. Code nested deeper than 10,000 levels is refused, as shfmt does, without an overflow of the stack.
+Each file is formatted, the output is parsed again, and its syntax tree is compared with the one before. A difference, a syntax error or an output that does not settle leaves the file as it was, with a message. Code nested deeper than 10,000 levels is refused, as shfmt does, without an overflow of the stack. Under a memory limit the stack is smaller, so 625 levels or fewer are read, and the message says so.
 
 ## One script, one kind of shell
 

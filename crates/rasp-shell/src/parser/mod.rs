@@ -227,9 +227,15 @@ impl<'s> Parser<'s> {
     pub(crate) fn enter_node(&mut self) -> Res<()> {
         self.open_nodes += 1;
         if self.open_nodes > self.max_nodes {
+            let levels = self.max_nodes;
+            let limit = if levels < MAX_NESTING {
+                " under this memory limit"
+            } else {
+                ""
+            };
             return Err(ParseError::too_deep(
                 self.pos,
-                format!("nesting is deeper than {MAX_NESTING} levels"),
+                format!("nesting is deeper than {levels} levels{limit}"),
             ));
         }
         Ok(())

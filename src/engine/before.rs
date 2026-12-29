@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 use super::{
-    COMMENT_ENDS, ENCLOSING_ENDS, apply_fixes, belongs_to_a_name, is_rule_name, is_suppressed,
-    separates, starts_a_reason, suppressions,
+    COMMENT_ENDS, ENCLOSING_ENDS, apply_fixes, belongs_to_a_name, changes_a_name, is_rule_name,
+    is_suppressed, separates, starts_a_reason, suppressions,
 };
 use crate::diagnostic::{Fix, LineIndex};
 use crate::generate::Random;
@@ -127,7 +127,7 @@ fn old_apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
 const LONG_NAME: &str = "custom/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\
     yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy";
 
-const MARKERS: [&str; 41] = [
+const MARKERS: [&str; 62] = [
     LONG_NAME,
     "rasp-ignore",
     "rasp-ignore",
@@ -163,12 +163,33 @@ const MARKERS: [&str; 41] = [
     "\u{a0}",
     "\u{e9}",
     "\u{2028}",
+    ": ",
+    ":custom/one",
+    "custom/one)",
+    "%>",
+    "--%>",
+    "%}",
+    "#}",
+    "}}",
+    "}",
+    "--]]",
+    "]]",
+    "]",
+    "*)",
     ")",
     "(",
     "\"",
+    "'",
+    "`",
+    "|#",
+    "#>",
+    ">",
+    "=#",
+    "*@",
     "\\",
-    "%}",
+    "_",
     "-",
+    "*",
 ];
 
 #[test]
@@ -179,6 +200,8 @@ fn ignore_comments_are_read_like_the_old_parser_did() {
         "secrets",
         "custom/one",
         "custom/",
+        "custom/one)",
+        "todo-comments",
         LONG_NAME,
         "other",
         "rasp-ignore",
@@ -189,8 +212,23 @@ fn ignore_comments_are_read_like_the_old_parser_did() {
         let index = LineIndex::new(&text);
         let new = suppressions(&text, &index);
         let old = old_suppressions(&text, &index);
-        assert_eq!(new.names, old_names(&old), "seed {seed}: {text:?}");
-        named += new.names.len();
+        let ranges = old_names(&old);
+        named += ranges.len();
+        for start in 0..=text.len() {
+            for end in [start, start + 1, start + 4] {
+                let fix = Fix {
+                    start,
+                    end,
+                    replacement: String::new(),
+                };
+                let changes = |name: &Range<usize>| name.start < end && name.end > start;
+                assert_eq!(
+                    changes_a_name(&new.names, &fix),
+                    ranges.iter().any(changes),
+                    "seed {seed}: {start}..{end} of {text:?}"
+                );
+            }
+        }
         for line in 0..text.lines().count() + 3 {
             for rule in asked {
                 let hidden = old_is_suppressed(&old, line, rule);

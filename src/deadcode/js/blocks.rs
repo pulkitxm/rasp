@@ -445,6 +445,10 @@ pub(super) fn stops_early(ret: &ParserReturn<'_>, text: &str) -> bool {
 }
 
 pub(crate) fn is_too_deep(text: &str) -> bool {
+    has_many_levels(text) || is_chain_longer_than(LONGEST_CHAIN, text)
+}
+
+fn has_many_levels(text: &str) -> bool {
     let bytes = text.as_bytes();
     let opens = |byte| matches!(byte, b'(' | b'[' | b'{' | b'<');
     let has_many = count(bytes, opens) > DEEPEST;
@@ -452,7 +456,6 @@ pub(crate) fn is_too_deep(text: &str) -> bool {
         && [true, false]
             .into_iter()
             .all(|skips| nests_too_deep(bytes, skips))
-        || is_chain_longer_than(LONGEST_CHAIN, text)
 }
 
 pub(crate) fn chain_too_long(text: &str) -> Option<String> {
@@ -506,15 +509,21 @@ fn nests_too_deep(bytes: &[u8], skips: bool) -> bool {
     false
 }
 
+fn is_refused(text: &str) -> bool {
+    let is_too_deep = |jsx| crate::nesting::script_too_deep(text.as_bytes(), jsx).is_some();
+    is_too_deep(true) || is_too_deep(false) || is_chain_longer_than(LONGEST_CHAIN, text)
+}
+
 fn parses(text: &str) -> bool {
-    !is_too_deep(text)
-        && [SourceType::tsx(), SourceType::ts()]
-            .into_iter()
-            .any(|kind| {
-                let allocator = Allocator::default();
-                let ret = Parser::new(&allocator, text, kind).parse();
-                !stops_early(&ret, text)
-            })
+    !has_many_levels(text)
+        && (is_refused(text)
+            || [SourceType::tsx(), SourceType::ts()]
+                .into_iter()
+                .any(|kind| {
+                    let allocator = Allocator::default();
+                    let ret = Parser::new(&allocator, text, kind).parse();
+                    !stops_early(&ret, text)
+                }))
 }
 
 fn component(source: &str, start: usize, syntax: Syntax) -> Vec<Script> {

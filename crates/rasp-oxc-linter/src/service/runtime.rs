@@ -452,6 +452,11 @@ pub trait RuntimeFileSystem {
         allocator: &'a Allocator,
     ) -> Result<Source<'a>, std::io::Error>;
 
+    /// Why the file at `path`, whose text is `source`, must not be linted.
+    fn why_left(&self, _path: &Path, _source: &mut Source<'_>) -> Option<String> {
+        None
+    }
+
     /// write a file to the file system
     ///
     /// # Errors
@@ -528,18 +533,18 @@ impl RuntimeFileSystem for OsFileSystem {
         source_type: SourceType,
         allocator: &'a Allocator,
     ) -> Result<Source<'a>, std::io::Error> {
-        let mut source = if let Some(held) = rasp_write::held(path) {
+        if let Some(held) = rasp_write::held(path) {
             Source::read_from_reader(held.as_slice(), source_type, allocator)
         } else {
             rasp_write::has_space_to_read(path)?;
             rasp_write::once_let_go(path, || {
                 Source::read_from_file_with_source_type(path, source_type, allocator)
             })
-        }?;
-        match WHY_LEFT.get().and_then(|why| why(path, source.as_str().ok()?)) {
-            Some(why) => Err(std::io::Error::other(why)),
-            None => Ok(source),
         }
+    }
+
+    fn why_left(&self, path: &Path, source: &mut Source<'_>) -> Option<String> {
+        WHY_LEFT.get()?(path, source.as_str().ok()?)
     }
 
     fn write_file(&self, path: &Path, read: &str, content: &str) -> Result<(), std::io::Error> {
@@ -1476,6 +1481,12 @@ impl Runtime {
                     return Err(());
                 };
 
+                let source = source.and_then(|mut source| {
+                    match file_system.why_left(Path::new(path), &mut source) {
+                        Some(why) => Err(Self::open_file_error(Path::new(path), why)),
+                        None => Ok(source),
+                    }
+                });
                 let mut source = match source {
                     Ok(source) => source,
                     Err(e) => {
@@ -1585,7 +1596,14 @@ impl Runtime {
         // Sections must be parsed in the order they appear in the file, and must not overlap.
         // `Source::parse_section` panics otherwise. Partial loaders return them in that order.
         for section_source in section_sources {
-            match self.process_source_section(path, source, section_source, check_syntax_errors) {
+            let is_linted = out_sections.is_some();
+            match self.process_source_section(
+                path,
+                source,
+                section_source,
+                check_syntax_errors,
+                is_linted,
+            ) {
                 Ok((record, semantic, parser_tokens)) => {
                     section_module_records.push(Ok(record));
                     if let Some(sections) = &mut out_sections {
@@ -1633,15 +1651,21 @@ impl Runtime {
         source: &mut Source<'a>,
         section_source: JavaScriptSource,
         check_syntax_errors: bool,
+        is_linted: bool,
     ) -> Result<(ResolvedModuleRecord, Semantic<'a>, ArenaBox<'a, [Token]>), Vec<OxcDiagnostic>>
     {
+        let refused = |diagnostic: OxcDiagnostic| {
+            if is_linted {
+                tell_of_unread_file(path, &diagnostic.message);
+            }
+            vec![diagnostic]
+        };
         let section = section_source.start as usize..section_source.end as usize;
         if let Some(refuse) = REFUSE_SCRIPT.get()
             && let Some(reason) =
                 refuse(&source.as_bytes()[section.clone()], section_source.source_type.is_jsx())
         {
-            tell_of_unread_file(path, &reason);
-            return Err(vec![OxcDiagnostic::error(reason).with_label(Span::empty(0))]);
+            return Err(refused(OxcDiagnostic::error(reason).with_label(Span::empty(0))));
         }
 
         let collect_tokens = self.linter.has_external_linter();
@@ -1662,7 +1686,7 @@ impl Runtime {
         }
 
         if let Some(diagnostic) = too_many_cases(&source.as_bytes()[section], &ret.program) {
-            return Err(vec![diagnostic]);
+            return Err(refused(diagnostic));
         }
 
         let semantic_ret = SemanticBuilder::new_linter()

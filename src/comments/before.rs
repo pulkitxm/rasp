@@ -20,6 +20,7 @@ pub(super) fn compare(text: &str, syntax: Syntax, found: &Lexed) {
             found: Lexed::default(),
             last: None,
             braces: Vec::new(),
+            unclosed_regex: None,
         },
         end: 0,
     };

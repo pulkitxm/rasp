@@ -119,6 +119,9 @@ fn a_script_with_such_a_name_is_reported_and_the_others_are_linted() {
         let script = dir.path().join(name(stem, "sh"));
         std::fs::write(script, "#!/bin/sh\necho $1\n").unwrap();
     }
+    let folder = dir.path().join(name(b"d\xff", "d"));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("Makefile"), "a:\n\techo $$b\n").unwrap();
     for _ in 0..3 {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["lint", "--output-format", "concise"])
@@ -130,6 +133,10 @@ fn a_script_with_such_a_name_is_reported_and_the_others_are_linted() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stdout.contains("plain.sh:2:6"), "{stdout}{stderr}");
+        assert!(
+            stdout.contains("d\u{fffd}.d/Makefile:2:7"),
+            "{stdout}{stderr}"
+        );
         assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
         assert!(
             stderr.contains("cannot read n\u{fffd}.sh")

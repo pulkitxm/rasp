@@ -2820,6 +2820,7 @@ fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
                                 | Linter::Buf
                                 | Linter::Swiftlint
                                 | Linter::Rubocop
+                                | Linter::Scripts
                         )
                 })
                 .is_none_or(|linter| readable(root, file, linter.tool()))

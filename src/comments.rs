@@ -319,6 +319,7 @@ fn scan(text: &str, syntax: Syntax) -> Lexed {
         found: Lexed::default(),
         last: None,
         braces: Vec::new(),
+        unclosed_regex: None,
     };
     lexer.code();
     #[cfg(test)]
@@ -334,6 +335,13 @@ struct Lexer<'a> {
     found: Lexed,
     last: Option<usize>,
     braces: Vec<usize>,
+    unclosed_regex: Option<Unclosed>,
+}
+
+#[derive(Clone, Copy)]
+struct Unclosed {
+    hashes: usize,
+    line_end: usize,
 }
 
 impl Lexer<'_> {
@@ -436,7 +444,7 @@ impl Lexer<'_> {
             && (comment.len() < open.len() + close.len() || !comment.ends_with(close.as_bytes()))
     }
 
-    fn literal(&self, i: usize) -> Option<usize> {
+    fn literal(&mut self, i: usize) -> Option<usize> {
         let bytes = self.bytes;
         match self.syntax.literals {
             Literals::Quoted => None,
@@ -446,7 +454,7 @@ impl Lexer<'_> {
                 .or_else(|| triple_string(bytes, i, Fence::Escaped)),
             Literals::Kotlin => hole_string(bytes, i, Hole::Kotlin),
             Literals::Swift => raw_swift_string(bytes, i)
-                .or_else(|| swift_regex(bytes, i, self.last))
+                .or_else(|| swift_regex(bytes, i, self.last, &mut self.unclosed_regex))
                 .or_else(|| hole_string(bytes, i, Hole::Swift)),
             Literals::Css => bare_url(bytes, i),
             Literals::Cpp => cpp_raw_string(bytes, i),
@@ -735,6 +743,11 @@ impl Hole {
     }
 }
 
+fn run_of(bytes: &[u8], from: usize, mark: u8, most: usize) -> usize {
+    let rest = bytes.get(from..).unwrap_or(&[]).iter().take(most);
+    rest.take_while(|byte| **byte == mark).count()
+}
+
 fn hole_string(bytes: &[u8], start: usize, hole: Hole) -> Option<usize> {
     let quote = *bytes.get(start)?;
     let is_quote = quote == b'"' || (quote == b'\'' && hole == Hole::Python);
@@ -744,11 +757,8 @@ fn hole_string(bytes: &[u8], start: usize, hole: Hole) -> Option<usize> {
 fn skip_holes(bytes: &[u8], start: usize, hole: Hole, depth: usize) -> usize {
     let quote = bytes.get(start).copied().unwrap_or(b'"');
     let (open, _, _) = hole.marks();
-    let quotes = |from: usize| {
-        let rest = bytes.get(from..).unwrap_or(&[]);
-        rest.iter().take_while(|byte| **byte == quote).count()
-    };
-    let is_triple = quotes(start) >= 3 && hole != Hole::CSharp;
+    let is_triple = run_of(bytes, start, quote, 3) == 3 && hole != Hole::CSharp;
+    let most = if hole == Hole::Kotlin { usize::MAX } else { 3 };
     let mut i = start + if is_triple { 3 } else { 1 };
     while let Some(&byte) = bytes.get(i) {
         let rest = bytes.get(i..).unwrap_or(&[]);
@@ -763,7 +773,7 @@ fn skip_holes(bytes: &[u8], start: usize, hole: Hole, depth: usize) -> usize {
         } else if byte == b'\\' && !(is_triple && hole == Hole::Kotlin) {
             i += if rest.get(1) == Some(&b'{') { 1 } else { 2 };
         } else if byte == quote && is_triple {
-            let closing = quotes(i);
+            let closing = run_of(bytes, i, quote, most);
             if closing >= 3 {
                 return i + if hole == Hole::Kotlin { closing } else { 3 };
             }
@@ -836,11 +846,17 @@ fn skip_format(bytes: &[u8], from: usize, depth: usize) -> usize {
     bytes.len()
 }
 
-fn swift_regex(bytes: &[u8], start: usize, last: Option<usize>) -> Option<usize> {
-    let rest = bytes.get(start..)?;
-    let hashes = rest.iter().take_while(|byte| **byte == b'#').count();
-    let is_after_hash = start > 0 && bytes.get(start - 1) == Some(&b'#');
-    if rest.get(hashes) != Some(&b'/') || is_after_hash {
+fn swift_regex(
+    bytes: &[u8],
+    start: usize,
+    last: Option<usize>,
+    unclosed: &mut Option<Unclosed>,
+) -> Option<usize> {
+    if start > 0 && bytes.get(start - 1) == Some(&b'#') {
+        return None;
+    }
+    let hashes = run_of(bytes, start, b'#', usize::MAX);
+    if bytes.get(start + hashes) != Some(&b'/') {
         return None;
     }
     let body = start + hashes + 1;
@@ -855,9 +871,17 @@ fn swift_regex(bytes: &[u8], start: usize, last: Option<usize>) -> Option<usize>
             .iter()
             .find(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
             == Some(&b'\n');
+    let is_known = |known: Unclosed| known.hashes <= hashes && body < known.line_end;
+    if !spans_lines && unclosed.is_some_and(is_known) {
+        return None;
+    }
     let mut i = body;
     let end = loop {
         let Some(&byte) = bytes.get(i) else {
+            if !spans_lines {
+                let line_end = bytes.len();
+                *unclosed = Some(Unclosed { hashes, line_end });
+            }
             return spans_lines.then_some(bytes.len());
         };
         if byte == b'\\' {
@@ -865,6 +889,10 @@ fn swift_regex(bytes: &[u8], start: usize, last: Option<usize>) -> Option<usize>
             continue;
         }
         if byte == b'\n' && !spans_lines {
+            *unclosed = Some(Unclosed {
+                hashes,
+                line_end: i,
+            });
             return None;
         }
         let closing = bytes.get(i + 1..i + 1 + hashes);
@@ -949,15 +977,8 @@ enum Fence {
 fn triple_string(bytes: &[u8], start: usize, fence: Fence) -> Option<usize> {
     let rest = bytes.get(start..)?;
     let quote = *rest.first().filter(|byte| matches!(byte, b'"' | b'\''))?;
-    let run = |from: usize| {
-        bytes
-            .get(from..)
-            .unwrap_or(&[])
-            .iter()
-            .take_while(|byte| **byte == quote)
-            .count()
-    };
-    let opening = run(start);
+    let most = |is_whole: bool| if is_whole { usize::MAX } else { 3 };
+    let opening = run_of(bytes, start, quote, most(fence == Fence::Any));
     if opening < 3 {
         return None;
     }
@@ -968,7 +989,7 @@ fn triple_string(bytes: &[u8], start: usize, fence: Fence) -> Option<usize> {
         if is_escaped && byte == b'\\' {
             i += 2;
         } else if byte == quote {
-            let closing = run(i);
+            let closing = run_of(bytes, i, quote, most(!is_escaped));
             if closing >= width {
                 return Some(i + if is_escaped { width } else { closing });
             }

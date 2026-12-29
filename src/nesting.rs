@@ -9,6 +9,7 @@ use crate::fmt::depth::{self, Patterns};
 const MAX_NESTING: usize = 20_000;
 const MAX_PYTHON_NESTING: usize = 10_000;
 const HARMLESS_NESTING: usize = 1000;
+const LEVELS_OF_THE_REST: usize = MAX_NESTING - 2 * HARMLESS_NESTING;
 const STACK_OF_THE_REST: usize = 48 << 20;
 const STACK_OF_A_BRACKET: usize = 2400;
 const STACK_OF_AN_OPERATOR: usize = 1100;
@@ -157,10 +158,8 @@ fn patterns(script: &[u8], most: usize) -> Patterns {
 }
 
 fn start_of_the_rest(script: &[u8], available: usize) -> usize {
-    let rest = levels_on(STACK_OF_THE_REST, available);
-    if script.len().saturating_mul(STACK_OF_A_BRACKET) <= rest {
-        return 0;
-    }
+    let most_stack_left = levels_on(STACK_OF_THE_REST, available);
+    let most_levels_left = levels_on(LEVELS_OF_THE_REST, available);
     let letter = if available > stack::SMALLEST {
         STACK_OF_A_LETTER_IF_LARGE
     } else {
@@ -168,12 +167,19 @@ fn start_of_the_rest(script: &[u8], available: usize) -> usize {
     };
     let mut start = script.len();
     let mut stack = 0;
+    let mut levels = 0;
     for part in script.rchunks(AT_ONCE) {
+        let part_start = start - part.len();
         stack += most_stack(part, letter);
-        if stack > rest {
+        levels += depth::most_levels(
+            script
+                .get(part_start.saturating_sub(1)..start)
+                .unwrap_or(part),
+        );
+        if stack > most_stack_left || levels > most_levels_left {
             break;
         }
-        start -= part.len();
+        start = part_start;
     }
     start
 }

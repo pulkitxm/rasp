@@ -310,7 +310,7 @@ pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)>
 
 fn aliases(path: &Path, source: &str) -> Vec<(String, String)> {
     let allocator = Allocator::default();
-    let source = shallow(path, source);
+    let source = shallow(path, source, &[source_type(path)]);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut finder = AliasFinder::default();
     finder.visit_program(&ret.program);
@@ -564,9 +564,10 @@ fn starts_at_module_scope(expression: &Expression<'_>) -> bool {
     }
 }
 
-fn shallow<'s>(path: &Path, source: &'s str) -> &'s str {
-    let jsx = source_type(path).is_jsx();
-    let reason = crate::nesting::script_too_deep(source.as_bytes(), jsx);
+fn shallow<'s>(path: &Path, source: &'s str, kinds: &[SourceType]) -> &'s str {
+    let too_deep =
+        |kind: &SourceType| crate::nesting::script_too_deep(source.as_bytes(), kind.is_jsx());
+    let reason = kinds.iter().find_map(too_deep);
     let Some(reason) = reason.or_else(|| blocks::chain_too_long(source)) else {
         return source;
     };
@@ -586,7 +587,7 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 
 fn holds_module_code(path: &Path, raw: &str) -> bool {
     let allocator = Allocator::default();
-    let raw = shallow(path, raw);
+    let raw = shallow(path, raw, &[source_type(path)]);
     let ret = Parser::new(&allocator, raw, source_type(path)).parse();
     ret.program.body.iter().any(|statement| match statement {
         Statement::VariableDeclaration(declaration) => declaration
@@ -641,7 +642,7 @@ fn module_of(path: &Path, raw: &str, strings: bool) -> Module {
     let source = if is_too_deep {
         None
     } else {
-        Some(shallow(path, &source)).filter(|shallow| shallow.len() == source.len())
+        Some(shallow(path, &source, &[kind, other])).filter(|shallow| shallow.len() == source.len())
     };
     let Some(source) = source else {
         return Module {
@@ -2353,7 +2354,7 @@ pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
 
 fn exported_object(path: &Path, source: &str) -> Option<Json> {
     let allocator = Allocator::default();
-    let source = shallow(path, source);
+    let source = shallow(path, source, &[source_type(path)]);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let program = &ret.program;
     let mut constants: HashMap<&str, &Expression<'_>> = HashMap::new();
