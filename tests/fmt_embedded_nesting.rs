@@ -76,6 +76,17 @@ fn expressions_nested_too_deep_in_markup_do_not_stop_the_run() {
             format!("<svelte:head><title>{{{lists}}}</title></svelte:head>\n"),
             true,
         ),
+        ("a.hbs", format!("<script>a = {lists}</script>"), false),
+        (
+            "a.hbs",
+            format!("<style>\n  a{{ b: {{{{c}}}} }} {lists}\n</style>"),
+            false,
+        ),
+        (
+            "a.hbs",
+            format!("<script>\n  a(  {{{{b}}}} )\n  c = {lists}\n</script>"),
+            true,
+        ),
         (
             "a.component.html",
             format!("<p>{{{{{lists}}}}}</p>\n"),

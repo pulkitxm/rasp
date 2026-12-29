@@ -14,12 +14,14 @@ use crate::child::Companion;
 pub(crate) const SCRIPT: &str = include_str!("worker.mjs");
 const RESULTS_PER_CHROME: usize = 200;
 const LAST_WORDS: usize = 16 * 1024;
+const WARM_UP: Duration = Duration::from_mins(1);
 
 pub(crate) struct Worker {
     process: Companion,
     replies: Receiver<Vec<u8>>,
     last_words: Option<JoinHandle<Vec<u8>>>,
     results: usize,
+    is_cold: bool,
 }
 
 fn listen(stdout: ChildStdout) -> std::io::Result<Receiver<Vec<u8>>> {
@@ -106,6 +108,7 @@ impl Worker {
             replies,
             last_words: Some(last_words),
             results: 0,
+            is_cold: matches!(runtime.engine, Engine::Managed { .. }),
         })
     }
 
@@ -124,6 +127,16 @@ impl Worker {
     }
 
     pub(crate) fn ask(&mut self, request: &Value, limit: Duration) -> Result<Value> {
+        if self.is_cold {
+            drop(self.exchange(&serde_json::json!({ "warmUp": true }), WARM_UP)?);
+            self.is_cold = false;
+        }
+        let report = self.exchange(request, limit);
+        self.results += 1;
+        report
+    }
+
+    fn exchange(&mut self, request: &Value, limit: Duration) -> Result<Value> {
         let sent = self.process.ask(format!("{request}\n").as_bytes());
         let reply = match sent {
             Ok(()) => self.replies.recv_timeout(limit),
@@ -140,7 +153,6 @@ impl Worker {
             }
             Err(RecvTimeoutError::Disconnected) => bail!("Lighthouse stopped:\n{}", self.died()),
         };
-        self.results += 1;
         let mut reply: Value =
             serde_json::from_slice(&line).context("Lighthouse printed no JSON report")?;
         if let Some(error) = reply.get("error").and_then(Value::as_str) {

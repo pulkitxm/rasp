@@ -644,6 +644,12 @@ const S = {
 
   <h2 id="measured-again">A page that fails is measured again</h2>
   <p>
+    A browser that has just started is slower than one that has shown a page. So
+    rasp measures a small page of its own first in every Chrome it starts, which
+    takes about three seconds. The report leaves that page out, and it does not
+    count towards <code>timeout</code>.
+  </p>
+  <p>
     A busy machine can cost a page a few points. So before a page fails a limit
     on its performance score, LCP, TBT, FCP, CLS or Speed Index, rasp measures
     it once more, with another <code>runs</code> Lighthouse runs. The median of

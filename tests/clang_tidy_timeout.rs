@@ -4,12 +4,24 @@ use std::process::Command;
 #[path = "support/time_limit.rs"]
 mod time_limit;
 
+const FOUND: &str = "fast.cpp:1:5: warning: a finding [bugprone-reserved-identifier]";
+
+#[derive(Clone, Copy)]
+enum Slow {
+    Waits,
+    Works,
+}
+
 #[cfg(unix)]
-fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
+fn fake_tidy(dir: &Path, log: &Path, slow: Slow) -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
     let path = dir.join("clang-tidy");
+    let slow = match slow {
+        Slow::Waits => "sleep 600",
+        Slow::Works => "while :; do :; done",
+    };
     let script = format!(
-        "#!/bin/sh\ncase \"$*\" in *slow.cpp*) echo slow >> '{}'; sleep 600 ;; esac\nexit 0\n",
+        "#!/bin/sh\ncase \"$*\" in\n*slow.cpp*) echo slow >> '{}'; {slow} ;;\n*fast.cpp*) echo '{FOUND}' ;;\nesac\nexit 0\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
@@ -19,10 +31,14 @@ fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
 }
 
 #[cfg(windows)]
-fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
+fn fake_tidy(dir: &Path, log: &Path, slow: Slow) -> PathBuf {
     let path = dir.join("clang-tidy.cmd");
+    let slow = match slow {
+        Slow::Waits => "ping -n 601 127.0.0.1 >nul",
+        Slow::Works => ":again\r\ngoto again",
+    };
     let script = format!(
-        "@echo off\r\necho %* | findstr /C:\"slow.cpp\" >nul || exit /b 0\r\necho slow>> \"{}\"\r\nping -n 601 127.0.0.1 >nul\r\nexit /b 0\r\n",
+        "@echo off\r\necho %* | findstr /C:\"slow.cpp\" >nul && goto slow\r\necho %* | findstr /C:\"fast.cpp\" >nul && echo {FOUND}\r\nexit /b 0\r\n:slow\r\necho slow>> \"{}\"\r\n{slow}\r\nexit /b 0\r\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
@@ -58,13 +74,26 @@ fn failed(value: &serde_json::Value) -> Vec<String> {
     })
 }
 
+fn found(value: &serde_json::Value) -> Vec<String> {
+    let found = value["diagnostics"].as_array().unwrap();
+    let place = |key: &str, found: &serde_json::Value| {
+        let text = found[key].as_str().unwrap_or_default();
+        text.rsplit(['/', '\\']).next().unwrap().to_owned()
+    };
+    found
+        .iter()
+        .map(|found| format!("{} {}", place("path", found), place("rule", found)))
+        .collect()
+}
+
 struct Lab {
     dir: tempfile::TempDir,
     tools: tempfile::TempDir,
+    slow: Slow,
 }
 
 impl Lab {
-    fn new(limit: u64) -> Self {
+    fn new(limit: u64, slow: Slow) -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".git")).unwrap();
         for (rel, text) in [
@@ -75,29 +104,34 @@ impl Lab {
             std::fs::write(dir.path().join(rel), text).unwrap();
         }
         let tools = tempfile::tempdir().unwrap();
-        Self { dir, tools }
+        Self { dir, tools, slow }
     }
 
     fn lint(&self) -> (serde_json::Value, usize) {
         let log = self.tools.path().join("runs.log");
-        let tidy = fake_tidy(self.tools.path(), &log);
+        let tidy = fake_tidy(self.tools.path(), &log, self.slow);
         let value = lint(self.dir.path(), &tidy, &self.tools.path().join("cache"));
         let slow_runs = std::fs::read_to_string(log).map_or(0, |log| log.lines().count());
         (value, slow_runs)
     }
 }
 
-#[test]
-fn a_file_past_the_time_limit_is_reported_alone_and_linted_again() {
+fn slow_file_is_named(slow: Slow, reason: impl Fn(u64) -> String) {
     let (limit, runs) = time_limit::enough(
         2,
         |limit| {
-            let lab = Lab::new(limit);
+            let lab = Lab::new(limit, slow);
             [lab.lint(), lab.lint()]
         },
         |[first, second], limit| {
-            let ran_out = format!("fast.cpp: clang-tidy timed out after {limit}s");
-            failed(&first.0).iter().any(|said| said.ends_with(&ran_out))
+            let ran_out = format!("fast.cpp: {}", reason(limit));
+            let got_no_processor = matches!(slow, Slow::Works)
+                && [first, second]
+                    .iter()
+                    .flat_map(|(value, _)| failed(value))
+                    .any(|said| said.contains("timed out after"));
+            got_no_processor
+                || failed(&first.0).iter().any(|said| said.ends_with(&ran_out))
                 || first.1 == 0
                 || second.1 <= first.1
         },
@@ -106,13 +140,33 @@ fn a_file_past_the_time_limit_is_reported_alone_and_linted_again() {
         assert_eq!(
             failed(&value),
             [format!(
-                "clang-tidy could not lint slow.cpp: clang-tidy timed out after {limit}s"
+                "clang-tidy could not lint slow.cpp: {}",
+                reason(limit)
             )],
+            "run {run}: {value}"
+        );
+        assert_eq!(
+            found(&value),
+            ["fast.cpp bugprone-reserved-identifier"],
             "run {run}: {value}"
         );
         assert_eq!(value["summary"]["complete"], false, "{value}");
         assert_eq!(slow_runs, run, "the timed-out file was cached on run {run}");
     }
+}
+
+#[test]
+fn a_file_past_the_time_limit_is_reported_alone_and_linted_again() {
+    slow_file_is_named(Slow::Waits, |limit| {
+        format!("clang-tidy timed out after {limit}s")
+    });
+}
+
+#[test]
+fn a_file_that_keeps_clang_tidy_busy_past_the_limit_is_reported_alone_and_linted_again() {
+    slow_file_is_named(Slow::Works, |limit| {
+        format!("clang-tidy used more than {limit}s of processor time")
+    });
 }
 
 #[cfg(unix)]

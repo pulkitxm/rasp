@@ -187,6 +187,7 @@ fn a_nested_shell_script_is_formatted_under_a_limit_and_a_deeper_one_is_named() 
 #[test]
 fn a_nested_shell_script_does_not_lower_the_limits_of_other_files() {
     const LIMITS: std::ops::Range<u64> = 45..70;
+    const SPREAD_BETWEEN_RUNS: u64 = 2_000;
     let script = format!("echo {}a{}\n", "$( ".repeat(150), " )".repeat(150));
     let data = format!("{}1{}\n", "[".repeat(700), "]".repeat(700));
     let alone = tempfile::tempdir().unwrap();
@@ -205,10 +206,13 @@ fn a_nested_shell_script_does_not_lower_the_limits_of_other_files() {
     let mut compared = 0;
     for step in LIMITS {
         let limit = Some(step * 10_000);
-        let (code, text) = under_a_limit(alone.path(), cache.path(), limit, command);
+        let less = Some(step * 10_000 - SPREAD_BETWEEN_RUNS);
+        let (code, _) = under_a_limit(alone.path(), cache.path(), less, command);
         if code != Some(1) {
             continue;
         }
+        let (code, text) = under_a_limit(alone.path(), cache.path(), limit, command);
+        assert_eq!(code, Some(1), "{limit:?}: {text}");
         assert!(!is_lowered(&text), "{limit:?}: {text}");
         let (_, text) = under_a_limit(both.path(), cache.path(), limit, command);
         assert!(!is_lowered(&text), "{limit:?}: {text}");

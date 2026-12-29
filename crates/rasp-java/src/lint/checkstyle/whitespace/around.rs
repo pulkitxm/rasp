@@ -7,19 +7,17 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
         if !is_checked(sheet, index, token, marks) {
             continue;
         }
-        let missing = if sheet.touches_before(token.start) && !marks.has(Marks::FREE_BEFORE) {
-            "before"
-        } else if sheet.touches_after(token.end)
+        let before = sheet.touches_before(token.start) && !marks.has(Marks::FREE_BEFORE);
+        let after = sheet.touches_after(token.end)
             && !marks.has(Marks::FREE_AFTER)
-            && !may_touch_next(sheet, index, token)
-        {
-            "after"
-        } else {
-            continue;
-        };
-        let text = sheet.file.token_text(token);
-        let message = format!("Put a space {missing} `{text}`");
-        sheet.report(found, "WhitespaceAround", token.start, &message);
+            && !may_touch_next(sheet, index, token);
+        for (is_missing, place) in [(before, "before"), (after, "after")] {
+            if is_missing {
+                let text = sheet.file.token_text(token);
+                let message = format!("Put a space {place} `{text}`");
+                sheet.report(found, "WhitespaceAround", token.start, &message);
+            }
+        }
     }
 }
 

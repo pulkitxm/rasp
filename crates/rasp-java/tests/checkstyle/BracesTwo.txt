@@ -146,6 +146,7 @@
 172 30 Indentation
 172 30 OneStatementPerLine
 175 13 LeftCurlyEol
+175 13 LeftCurlyEol
 175 15 Indentation
 178 13 LeftCurlyEol
 180 13 GoogleRightCurly

@@ -241,13 +241,13 @@ fn checkstyle_reads(root: &Path, rules: &Prepared) -> Option<Reads> {
 }
 
 fn expand(value: &str, folder: &Path, properties: &[String]) -> String {
-    let start = value.replace("${config_loc}", &folder.to_string_lossy());
-    properties
+    let expanded = properties
         .iter()
         .filter_map(|property| property.strip_prefix("-D")?.split_once('='))
-        .fold(start, |value, (name, with)| {
+        .fold(value.to_owned(), |value, (name, with)| {
             value.replace(&format!("${{{name}}}"), with)
-        })
+        });
+    expanded.replace("${config_loc}", &folder.to_string_lossy())
 }
 
 fn is_unset(value: &str) -> bool {
@@ -334,6 +334,8 @@ mod tests {
         let folder = Path::new("folder");
         let header = ["-Dcheckstyle.header.file=h.txt".to_owned()];
         assert_eq!(expand("${config_loc}/a.xml", folder, &[]), "folder/a.xml");
+        let set = ["-Dconfig_loc=other".to_owned()];
+        assert_eq!(expand("${config_loc}/a.xml", folder, &set), "other/a.xml");
         assert_eq!(
             expand("${checkstyle.header.file}", folder, &header),
             "h.txt"

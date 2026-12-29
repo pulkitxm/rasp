@@ -207,7 +207,7 @@ fn a_quiet_lint_names_the_python_it_could_not_check() {
 
 #[test]
 fn reports_for_machines_name_unchecked_files() {
-    let config = br#"{"overrides": [{"files": "a.hbs.js", "options": {"parser": "glimmer"}}]}"#;
+    let config = br#"{"overrides": [{"files": "a.hbs.js", "options": {"parser": "lwc"}}]}"#;
     let dir = project(&[(".prettierrc", config), ("a.hbs.js", b"let a = 1;\n")]);
     for format in ["json", "sarif"] {
         let output = command(dir.path(), &["fmt", "--check", "--output-format", format])

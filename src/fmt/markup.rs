@@ -67,7 +67,7 @@ pub(super) fn format_svelte(
 }
 
 #[cfg(feature = "js")]
-mod embed {
+pub(super) mod embed {
     use std::sync::Arc;
 
     use anyhow::Result;
@@ -159,14 +159,14 @@ mod embed {
         }
     }
 
-    pub(super) struct Embedder<'a> {
+    pub(in crate::fmt) struct Embedder<'a> {
         settings: Arc<Settings>,
         refused: Refused,
         session: FormatSession<'a>,
     }
 
     impl<'a> Embedder<'a> {
-        pub(super) fn new(options: &Options, text: &str, allocator: &'a Allocator) -> Self {
+        pub(in crate::fmt) fn new(options: &Options, text: &str, allocator: &'a Allocator) -> Self {
             let mut settings = Settings::new(options, text);
             settings.js.arrow_type_parameter_comma = true;
             let settings = Arc::new(settings);
@@ -179,15 +179,32 @@ mod embed {
             }
         }
 
-        pub(super) fn into_refusal(self, text: &str) -> Result<()> {
+        pub(in crate::fmt) fn into_refusal(self, text: &str) -> Result<()> {
             self.refused.into_result(text)
         }
 
-        pub(super) fn refuse_lost_sign(&self, text: &str) -> Result<()> {
+        pub(in crate::fmt) fn refuse_lost_sign(&self, text: &str) -> Result<()> {
             self.settings.refuse_lost_sign(text)
         }
 
-        pub(super) fn format(
+        pub(in crate::fmt) fn plain_script(
+            &self,
+            text: &'a str,
+            module: bool,
+        ) -> Option<Vec<FormatElement<'a>>> {
+            let root = JsRoot::Program {
+                semicolons: ProgramSemicolons::AsOptions,
+                layout: ProgramLayout::Bare,
+            };
+            let kind = if module {
+                SourceType::jsx().with_module(true)
+            } else {
+                SourceType::jsx().with_script(true)
+            };
+            self.js_as(kind, text, false, root)
+        }
+
+        pub(in crate::fmt) fn format(
             &self,
             code: Code<'_>,
             text: &'a str,
@@ -228,7 +245,7 @@ mod embed {
 
         fn js(
             &self,
-            text: &str,
+            text: &'a str,
             typescript: bool,
             single_quote: bool,
             root: JsRoot,
@@ -241,29 +258,39 @@ mod embed {
             } else {
                 [SourceType::jsx(), SourceType::ts()]
             };
-            kinds.into_iter().find_map(|kind| {
-                let mut options = self.settings.js.clone();
-                if single_quote {
-                    options.quote_style = QuoteStyle::Single;
-                }
-                let embedded_in = JsEmbeddedIn::default();
-                let kind = if matches!(root, JsRoot::Expression(_)) {
-                    oxc::without_html_comments(kind, text)
-                } else {
-                    kind
-                };
-                let ir = oxc_formatter::format_to_ir(
-                    &self.session,
-                    text,
-                    kind,
-                    options,
-                    root,
-                    embedded_in,
-                    None,
-                )
-                .inspect_err(|error| self.refused.note(error, text));
-                Some(ir.ok()?.ir.iter().cloned().collect())
-            })
+            kinds
+                .into_iter()
+                .find_map(|kind| self.js_as(kind, text, single_quote, root))
+        }
+
+        fn js_as(
+            &self,
+            kind: SourceType,
+            text: &'a str,
+            single_quote: bool,
+            root: JsRoot,
+        ) -> Option<Vec<FormatElement<'a>>> {
+            let mut options = self.settings.js.clone();
+            if single_quote {
+                options.quote_style = QuoteStyle::Single;
+            }
+            let embedded_in = JsEmbeddedIn::default();
+            let kind = if matches!(root, JsRoot::Expression(_)) {
+                oxc::without_html_comments(kind, text)
+            } else {
+                kind
+            };
+            let ir = oxc_formatter::format_to_ir(
+                &self.session,
+                text,
+                kind,
+                options,
+                root,
+                embedded_in,
+                None,
+            )
+            .inspect_err(|error| self.refused.note(error, text));
+            Some(ir.ok()?.ir.iter().cloned().collect())
         }
     }
 }

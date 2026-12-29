@@ -26,6 +26,7 @@ pub(crate) enum Group {
     Css,
     Html,
     Svelte,
+    Handlebars,
     Markdown,
     Yaml,
     Toml,
@@ -1039,6 +1040,7 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
         (Group::Css, &fmt.css),
         (Group::Html, &fmt.html),
         (Group::Svelte, &fmt.html),
+        (Group::Handlebars, &fmt.html),
         (Group::Yaml, &fmt.yaml),
         (Group::Toml, &fmt.toml),
         (Group::Graphql, &fmt.graphql),
@@ -1385,12 +1387,8 @@ const fn parser_group(parser: Parser) -> Group {
         Parser::Markdown | Parser::Mdx => Group::Markdown,
         Parser::Yaml => Group::Yaml,
         Parser::Graphql => Group::Graphql,
-        Parser::Html
-        | Parser::Vue
-        | Parser::Angular
-        | Parser::Lwc
-        | Parser::Glimmer
-        | Parser::Astro => Group::Html,
+        Parser::Html | Parser::Vue | Parser::Angular | Parser::Lwc | Parser::Astro => Group::Html,
+        Parser::Glimmer => Group::Handlebars,
         Parser::Svelte => Group::Svelte,
     }
 }

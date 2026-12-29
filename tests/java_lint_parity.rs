@@ -1143,6 +1143,50 @@ fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
     );
 }
 
+const REFERS_TO_ITS_FOLDER: &str = "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\">\n  <module name=\"SuppressionFilter\">\n    <property name=\"file\" value=\"${config_loc}/quiet.xml\"/>\n  </module>\n  <module name=\"Header\">\n    <property name=\"headerFile\" value=\"${config_loc}/head.txt\"/>\n  </module>\n  <module name=\"TreeWalker\">\n    <module name=\"MemberName\"/>\n  </module>\n</module>\n";
+const QUIET: &str = "<?xml version=\"1.0\"?>\n<!DOCTYPE suppressions PUBLIC \"-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN\" \"https://checkstyle.org/dtds/suppressions_1_2.dtd\">\n<suppressions>\n  <suppress checks=\"MemberName\" files=\"Box\\.java\"/>\n</suppressions>\n";
+
+#[test]
+fn a_gradle_checkstyle_config_refers_to_the_folder_that_the_build_sets() {
+    let java = Path::new("no-java-here");
+    let elsewhere = "configFile = file(\"gradle/rules/own.xml\")";
+    let cases = [
+        ("config/checkstyle", elsewhere.to_owned()),
+        (
+            "gradle/shared",
+            format!("{elsewhere}\n    configDirectory = file(\"gradle/shared\")"),
+        ),
+        (
+            "gradle/shared",
+            format!("configDirectory.set(file(\"gradle/shared\"))\n    {elsewhere}"),
+        ),
+        ("gradle/rules", elsewhere.to_owned()),
+    ];
+    for (folder, block) in cases {
+        let (_dir, root) = demo(None);
+        let build = format!("plugins {{ id 'checkstyle' }}\ncheckstyle {{\n    {block}\n}}\n");
+        let head = "package demo;\nimport java.util.List;\n";
+        write(
+            &root,
+            &[
+                ("build.gradle", &build),
+                ("gradle/rules/own.xml", REFERS_TO_ITS_FOLDER),
+                (&format!("{folder}/quiet.xml"), QUIET),
+                (&format!("{folder}/head.txt"), head),
+            ],
+        );
+        let rules: BTreeSet<(String, u64, String)> = rasp_findings(&root, java, "checkstyle/")
+            .into_iter()
+            .map(|(path, line, _, rule)| (path, line, rule))
+            .collect();
+        let header = |line| {
+            let path = "src/main/java/demo/Box.java".to_owned();
+            (path, line, "checkstyle/Header".to_owned())
+        };
+        assert_eq!(rules, BTreeSet::from([header(2)]), "{folder} {block}");
+    }
+}
+
 #[test]
 fn a_query_that_rasp_cannot_decide_runs_checkstyle() {
     let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {

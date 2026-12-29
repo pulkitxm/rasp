@@ -1,3 +1,5 @@
 Loud.java 2 5 noEmpty
 Loud.java 3 10 WhitespaceAround
+Loud.java 3 10 WhitespaceAround
+Quiet.java 3 10 WhitespaceAround
 Quiet.java 3 10 WhitespaceAround

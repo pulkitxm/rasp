@@ -108,13 +108,13 @@ pub(crate) fn basedir(config: &str, folder: &Path, properties: &[String]) -> Opt
     let mut missing = false;
     let value = UNSET.replace_all(&item.value, |found: &Captures<'_>| {
         let name = found.get(1).map_or("", |name| name.as_str());
-        if name == "config_loc" {
-            return folder.to_string_lossy().into_owned();
-        }
         let start = format!("-D{name}=");
         let set = properties
             .iter()
             .find_map(|property| property.strip_prefix(&start));
+        if set.is_none() && name == "config_loc" {
+            return folder.to_string_lossy().into_owned();
+        }
         missing |= set.is_none();
         set.unwrap_or_default().to_owned()
     });

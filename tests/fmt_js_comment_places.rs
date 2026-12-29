@@ -21,6 +21,18 @@ x = a.e[ // c
 0];
 ";
 
+const LONG_COMMENTS_BEHIND_NAMES_WITHOUT_VALUES: &str = "var a, b /*
+c */
+;(function () {})()
+let d, e /**
+ * f
+ */
+;[d]
+export let g, h /*
+i */ // j
+;[g]
+";
+
 const LINE_COMMENTS_IN_FRONT_OF_A_GUARD: &str = "if (a) b() // c
 ;[1].forEach(d)
 for (;;) b() // c
@@ -6072,4 +6084,9 @@ fn an_ignore_comment_on_its_own_line_ignores_the_whole_default_value() {
 #[test]
 fn comments_behind_the_last_specifier_stay_with_it_or_lead_the_source() {
     assert_matches_prettier("a.js", COMMENTS_BEHIND_THE_LAST_SPECIFIER);
+}
+
+#[test]
+fn a_long_comment_in_front_of_a_semicolon_leaves_the_names_on_one_line() {
+    assert_matches_prettier("a.js", LONG_COMMENTS_BEHIND_NAMES_WITHOUT_VALUES);
 }

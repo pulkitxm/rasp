@@ -162,8 +162,11 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
         }
         let open = column(file, token.start);
         let quotes = token.end.saturating_sub(3);
-        let aligned = file.is_first_on_line(quotes);
-        if !aligned || column(file, quotes) != open {
+        if !file.is_first_on_line(quotes) {
+            let message = "Put the closing quotes of a text block on their own line";
+            sheet.report(found, RULE, quotes, message);
+        }
+        if column(file, quotes) != open {
             let message = "Align the closing quotes of a text block with the opening quotes";
             sheet.report(found, RULE, quotes, message);
         }

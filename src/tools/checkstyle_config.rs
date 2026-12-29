@@ -12,6 +12,11 @@ const BUILT_IN: [&str; 2] = ["google_checks.xml", "sun_checks.xml"];
 
 const USUAL: &str = "config/checkstyle/checkstyle.xml";
 
+const USUAL_DIR: &str = "config/checkstyle";
+
+pub(super) const CONFIG_LOC: &str = "config_loc";
+pub(super) const SETS_CONFIG_LOC: &str = "-Dconfig_loc=";
+
 const GRADLE_DIRS: [&str; 3] = ["gradle", "buildSrc", "build-logic"];
 
 const MAX_EXPANSIONS: usize = 8;
@@ -21,6 +26,7 @@ pub(crate) struct Declared {
     pub(crate) config: String,
     pub(crate) suppressions: Option<PathBuf>,
     pub(crate) header: Option<PathBuf>,
+    pub(crate) folder: Option<PathBuf>,
 }
 
 pub(crate) struct Prepared {
@@ -53,7 +59,10 @@ impl Prepared {
     }
 
     pub(super) fn with(mut self, build: &super::build_options::Options) -> Self {
-        let own = std::mem::take(&mut self.properties);
+        let mut own = std::mem::take(&mut self.properties);
+        if build.properties.iter().any(|(name, _)| name == CONFIG_LOC) {
+            own.retain(|property| !property.starts_with(SETS_CONFIG_LOC));
+        }
         self.properties = build
             .properties
             .iter()
@@ -215,6 +224,9 @@ pub(super) fn passed_over(root: &Path) -> Option<PassedOver> {
 impl Declared {
     pub(crate) fn prepare(self) -> Result<Prepared> {
         let mut properties = Vec::new();
+        if let Some(folder) = &self.folder {
+            properties.push(property(CONFIG_LOC, folder));
+        }
         if let Some(header) = &self.header {
             properties.push(property("checkstyle.header.file", header));
         }
@@ -329,6 +341,7 @@ fn maven(root: &Path) -> Option<Declared> {
                     config: checks(root, &expand(locations.config?))?,
                     suppressions: file(locations.suppressions),
                     header: file(locations.header),
+                    folder: None,
                 })
             })
     })
@@ -521,7 +534,7 @@ const fn is_plain(part: Component<'_>) -> bool {
 
 fn gradle(root: &Path) -> Option<Declared> {
     checkstyle_scripts(root)
-        .find_map(|text| named_in_gradle(root, &text))
+        .find_map(|text| named_in_gradle(root, root, &text))
         .or_else(|| of_the_modules(root))
 }
 
@@ -541,7 +554,7 @@ fn of_the_modules(root: &Path) -> Option<Declared> {
         scripts.into_iter().filter_map(|script| {
             let text = rasp_write::own_text(&script)?;
             let text = text.contains("heckstyle").then(|| for_all_files(&text))?;
-            named_in_gradle(root, &text).or_else(|| named_in_gradle(module, &text))
+            named_in_gradle(root, root, &text).or_else(|| named_in_gradle(root, module, &text))
         })
     });
     let first = named.next()?;
@@ -657,14 +670,26 @@ fn paths_in_gradle(root: &Path, text: &str) -> Vec<Named> {
     named.collect()
 }
 
-fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
-    let named = paths_in_gradle(root, text);
+fn config_folder(root: &Path, text: &str, named: &[Named]) -> Option<PathBuf> {
+    let mut folders = named.iter().filter(|named| named.is_folder);
+    let folder = match folders.next_back() {
+        Some(set) => set.paths.first()?.parent()?.to_path_buf(),
+        None if text.contains("configDirectory") => return None,
+        None => root.join(USUAL_DIR),
+    };
+    folder.is_dir().then_some(folder)
+}
+
+fn named_in_gradle(root: &Path, project: &Path, text: &str) -> Option<Declared> {
+    let named = paths_in_gradle(project, text);
+    let folder = config_folder(root, text, &named);
     let mut paths = named.into_iter().flat_map(|named| named.paths);
     let config = paths.find(|path| {
         rasp_write::own_text(path)
             .is_some_and(|text| text.contains("<module") && text.contains("Checker"))
     })?;
     Some(Declared {
+        folder: folder.filter(|folder| config.parent().is_none_or(|own| !is_same(own, folder))),
         config: config.to_string_lossy().into_owned(),
         ..Declared::default()
     })

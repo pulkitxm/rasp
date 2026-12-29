@@ -1,0 +1,1020 @@
+[
+  {
+    "name": "errors/0/invalid-2.hbs",
+    "options": {},
+    "input": "<a>\n\n<{@name>\n"
+  },
+  {
+    "name": "errors/0/invalid-3.hbs",
+    "options": {},
+    "input": "<a>\n\n{{}}\n"
+  },
+  {
+    "name": "errors/0/invalid.hbs",
+    "options": {},
+    "input": "<A >\nx, {{@name}\n"
+  },
+  {
+    "name": "errors/0/snippet-0",
+    "options": {},
+    "input": "<area></area>"
+  },
+  {
+    "name": "errors/0/snippet-1",
+    "options": {},
+    "input": "<base></base>"
+  },
+  {
+    "name": "errors/0/snippet-10",
+    "options": {},
+    "input": "<link></link>"
+  },
+  {
+    "name": "errors/0/snippet-11",
+    "options": {},
+    "input": "<meta></meta>"
+  },
+  {
+    "name": "errors/0/snippet-12",
+    "options": {},
+    "input": "<param></param>"
+  },
+  {
+    "name": "errors/0/snippet-13",
+    "options": {},
+    "input": "<source></source>"
+  },
+  {
+    "name": "errors/0/snippet-14",
+    "options": {},
+    "input": "<track></track>"
+  },
+  {
+    "name": "errors/0/snippet-15",
+    "options": {},
+    "input": "<wbr></wbr>"
+  },
+  {
+    "name": "errors/0/snippet-16",
+    "options": {},
+    "input": "<div>"
+  },
+  {
+    "name": "errors/0/snippet-17",
+    "options": {},
+    "input": "<basefont>"
+  },
+  {
+    "name": "errors/0/snippet-18",
+    "options": {},
+    "input": "<bgsound>"
+  },
+  {
+    "name": "errors/0/snippet-19",
+    "options": {},
+    "input": "<frame>"
+  },
+  {
+    "name": "errors/0/snippet-2",
+    "options": {},
+    "input": "<br></br>"
+  },
+  {
+    "name": "errors/0/snippet-20",
+    "options": {},
+    "input": "<image>"
+  },
+  {
+    "name": "errors/0/snippet-21",
+    "options": {},
+    "input": "<isindex>"
+  },
+  {
+    "name": "errors/0/snippet-22",
+    "options": {},
+    "input": "<menuitem>"
+  },
+  {
+    "name": "errors/0/snippet-23",
+    "options": {},
+    "input": "<nextid>"
+  },
+  {
+    "name": "errors/0/snippet-24",
+    "options": {},
+    "input": "<IMG>"
+  },
+  {
+    "name": "errors/0/snippet-25",
+    "options": {},
+    "input": "<INPUT>"
+  },
+  {
+    "name": "errors/0/snippet-26",
+    "options": {},
+    "input": "<imG>"
+  },
+  {
+    "name": "errors/0/snippet-27",
+    "options": {},
+    "input": "<lINk>"
+  },
+  {
+    "name": "errors/0/snippet-3",
+    "options": {},
+    "input": "<col></col>"
+  },
+  {
+    "name": "errors/0/snippet-4",
+    "options": {},
+    "input": "<command></command>"
+  },
+  {
+    "name": "errors/0/snippet-5",
+    "options": {},
+    "input": "<embed></embed>"
+  },
+  {
+    "name": "errors/0/snippet-6",
+    "options": {},
+    "input": "<hr></hr>"
+  },
+  {
+    "name": "errors/0/snippet-7",
+    "options": {},
+    "input": "<img></img>"
+  },
+  {
+    "name": "errors/0/snippet-8",
+    "options": {},
+    "input": "<input></input>"
+  },
+  {
+    "name": "errors/0/snippet-9",
+    "options": {},
+    "input": "<keygen></keygen>"
+  },
+  {
+    "name": "errors/0/tilde-comments-1.hbs",
+    "options": {},
+    "input": "{{~}}\n"
+  },
+  {
+    "name": "errors/0/tilde-comments-2.hbs",
+    "options": {},
+    "input": "{{~~}}\n"
+  },
+  {
+    "name": "attr-node/0/attribute.hbs",
+    "options": {},
+    "input": "<div title='\n\n  a title with random\n\n\n  newlines'></div>\n\n<div TITLE='\n\n  a title with random\n\n\n  newlines'></div>\n\n<div title='\n\n  a title with random\n\n\n  newlines\n  and {{mustaches}}\n\n'></div>\n\n<div TITLE='\n\n  a title with random\n\n\n  newlines\n  and {{mustaches}}\n\n'></div>\n",
+    "output": "<div\n  title=\"\n\n  a title with random\n\n\n  newlines\"\n></div>\n\n<div\n  TITLE=\"\n\n  a title with random\n\n\n  newlines\"\n></div>\n\n<div\n  title=\"\n\n  a title with random\n\n\n  newlines\n  and {{mustaches}}\n\n\"\n></div>\n\n<div\n  TITLE=\"\n\n  a title with random\n\n\n  newlines\n  and {{mustaches}}\n\n\"\n></div>"
+  },
+  {
+    "name": "attr-node/0/class-name.hbs",
+    "options": {},
+    "input": "<div class='class and other'></div>\n<div class=' class and other '></div>\n<div CLASs=' class and other '></div>\n<p class=\" a list of\n\n\nweirdly formatted\n\n\nclasses\">String</p>\n<p class=\" a list of\n\n\nweirdly formatted\n\n\n{{this.classes}}\">String</p>\n<p CLASS=\" a list of\n\n\nweirdly formatted\n\n\n{{this.classes}}\">String</p>\n\n<Foo class=\"\n\"/>\n",
+    "output": "<div class=\"class and other\"></div>\n<div class=\"class and other\"></div>\n<div CLASs=\"class and other\"></div>\n<p class=\"a list of weirdly formatted classes\">String</p>\n<p class=\"a list of weirdly formatted {{this.classes}}\">String</p>\n<p CLASS=\"a list of weirdly formatted {{this.classes}}\">String</p>\n\n<Foo class=\"\" />"
+  },
+  {
+    "name": "attr-node/0/order.hbs",
+    "options": {},
+    "input": "<MyComponent\n  {{! this is a comment for arg 1}}\n  @arg1=\"hello\"\n  {{on \"clik\" this.modify}}\n  @arg2=\"hello\"\n  {{! this is a comment for arg 3}}\n  @arg3=\"hello\"\n  @arg4=\"hello\"\n  {{! this is a comment for arg 5}}\n  @arg5=\"hello\"\n  ...arguments\n/>\n",
+    "output": "<MyComponent\n  {{! this is a comment for arg 1}}\n  @arg1=\"hello\"\n  {{on \"clik\" this.modify}}\n  @arg2=\"hello\"\n  {{! this is a comment for arg 3}}\n  @arg3=\"hello\"\n  @arg4=\"hello\"\n  {{! this is a comment for arg 5}}\n  @arg5=\"hello\"\n  ...arguments\n/>"
+  },
+  {
+    "name": "attr-node/0/quotes.hbs",
+    "options": {},
+    "input": "<div title=\"'' {{ foo }}\"></div>\n<div title='\"\" {{ bar }}'></div>\n",
+    "output": "<div title=\"'' {{foo}}\"></div>\n<div title='\"\" {{bar}}'></div>"
+  },
+  {
+    "name": "basics/0/component.hbs",
+    "options": {},
+    "input": "<UserGreeting @name=\"Ricardo\" @greeting=\"Ol\u00e1\" />\n{{@greeting}}, {{@name}}!\n\n<div>\n  <UserGreeting\n    @aVeryLongArgumentNameThatIsStillGoing={{@alsoAVeryLongArgument}}\n  />\n</div>\n\n<Form as |f|>\n  <f.input @title=\"hello\" />\n  <f.input>hello</f.input>\n</Form>\n\n<this.label @title=\"hello\" />\n\n<button onclick={{action next}}>Next</button>\n\n<button disabled class=\"disabled\"></button>\n\n<button disabled=disabled class=\"disabled\"></button>\n\n<img alt=\"\" />\n\n<div ...attributes>Hello</div>\n\n<ul class=\"list-unstyled\n  one-tab\">\n</ul>",
+    "output": "<UserGreeting @name=\"Ricardo\" @greeting=\"Ol\u00e1\" />\n{{@greeting}},\n{{@name}}!\n\n<div>\n  <UserGreeting\n    @aVeryLongArgumentNameThatIsStillGoing={{@alsoAVeryLongArgument}}\n  />\n</div>\n\n<Form as |f|>\n  <f.input @title=\"hello\" />\n  <f.input>hello</f.input>\n</Form>\n\n<this.label @title=\"hello\" />\n\n<button onclick={{action next}}>Next</button>\n\n<button disabled class=\"disabled\"></button>\n\n<button disabled=\"disabled\" class=\"disabled\"></button>\n\n<img alt=\"\" />\n\n<div ...attributes>Hello</div>\n\n<ul class=\"list-unstyled one-tab\">\n</ul>"
+  },
+  {
+    "name": "basics/0/literals.hbs",
+    "options": {},
+    "input": "{{mustache true}}\n{{mustache 5}}\n{{mustache undefined}}\n{{mustache null}}\n<!-- hello world -->\n{{! Mustache Comment}}\n{{!-- Mustache Comment }} --}}\n",
+    "output": "{{mustache true}}\n{{mustache 5}}\n{{mustache undefined}}\n{{mustache null}}\n<!-- hello world -->\n{{! Mustache Comment}}\n{{!-- Mustache Comment }} --}}"
+  },
+  {
+    "name": "basics/0/named-block.hbs",
+    "options": {},
+    "input": "<ComponentWithNamedBlocks>\n  <:first-named-block></:first-named-block>\n  <:second-named-block> </:second-named-block>\n  <:named-block-with-comment>{{! Do not convert to an empty element}}</:named-block-with-comment>\n  <:named-block-with-content>Hello</:named-block-with-content>\n</ComponentWithNamedBlocks>\n",
+    "output": "<ComponentWithNamedBlocks>\n  <:first-named-block></:first-named-block>\n  <:second-named-block> </:second-named-block>\n  <:named-block-with-comment\n  >{{! Do not convert to an empty element}}</:named-block-with-comment>\n  <:named-block-with-content>Hello</:named-block-with-content>\n</ComponentWithNamedBlocks>"
+  },
+  {
+    "name": "basics/0/nested-path.hbs",
+    "options": {},
+    "input": "<div class=\"entry\">\n  <h1>{{title}}</h1>\n  <h2>By {{author.name}}</h2>\n\n  <div class=\"body\">\n    {{body}}\n  </div>\n</div>\n",
+    "output": "<div class=\"entry\">\n  <h1>{{title}}</h1>\n  <h2>By {{author.name}}</h2>\n\n  <div class=\"body\">\n    {{body}}\n  </div>\n</div>"
+  },
+  {
+    "name": "basics/0/raw.hbs",
+    "options": {},
+    "input": "<p>{{{raw}}}</p>\n",
+    "output": "<p>{{{raw}}}</p>"
+  },
+  {
+    "name": "block-param/0/block-param.hbs",
+    "options": {},
+    "input": "<Foo as\n|bar baz qux|></Foo>{{#Foo as\n|bar baz qux|}}{{/Foo}}\n",
+    "output": "<Foo as |bar baz qux| />{{#Foo as |bar baz qux|}}{{/Foo}}"
+  },
+  {
+    "name": "block-statement/0/block-statement.hbs",
+    "options": {},
+    "input": "{{#block param hashKey=hashValue as |blockParam|}}\n  Hello\n{{/block}}\n\n{{#block almost80CharacterLongPositionalParamThatIsFirstAlmost80Chars helloWorldParam key=here}}\n{{/block}}\n\n{{#block param param param param param param param hashKey=hashValue as |blockParam|}}\n  Hello\n{{/block}}\n\n{{#block param param param param param param param param param param param hashKey=hashValue as |blockParam|}}\n  Hello\n{{/block}}\n\n{{#block param param param param param param param hashKey=HashValue hashKey=hashValue}}\n  Hello\n{{/block}}\n\n{{#block param param param param param param param param param param param param param}}\n  Hello\n{{/block}}\n\n{{#block hashKey=HashValue hashKey=hashValue hashKey=HashValue hashKey=hashValue hashKey=HashValue}}\n  Hello\n{{/block}}\n\n{{#block}}\n  {{#block}}\n   hello\n  {{/block}}\n{{/block}}\n\n{{#block}}\n  {{#block param}}\n    hello\n  {{/block}}\n{{/block}}\n\n{{#block param}}\n  {{#block param}}\n    hello\n  {{/block}}\n{{/block}}\n\n{{#block}}\n  hello\n{{/block}}\n\n<MyComponent as |firstName|>\n  {{firstName}}\n</MyComponent>\n\n<MyComponent as |firstName lastName|>\n  {{firstName}} {{lastName}}\n</MyComponent>\n",
+    "output": "{{#block param hashKey=hashValue as |blockParam|}}\n  Hello\n{{/block}}\n\n{{#block\n  almost80CharacterLongPositionalParamThatIsFirstAlmost80Chars\n  helloWorldParam\n  key=here\n}}{{/block}}\n\n{{#block\n  param param param param param param param hashKey=hashValue\n  as |blockParam|\n}}\n  Hello\n{{/block}}\n\n{{#block\n  param\n  param\n  param\n  param\n  param\n  param\n  param\n  param\n  param\n  param\n  param\n  hashKey=hashValue\n  as |blockParam|\n}}\n  Hello\n{{/block}}\n\n{{#block\n  param param param param param param param hashKey=HashValue hashKey=hashValue\n}}\n  Hello\n{{/block}}\n\n{{#block\n  param param param param param param param param param param param param param\n}}\n  Hello\n{{/block}}\n\n{{#block\n  hashKey=HashValue\n  hashKey=hashValue\n  hashKey=HashValue\n  hashKey=hashValue\n  hashKey=HashValue\n}}\n  Hello\n{{/block}}\n\n{{#block}}\n  {{#block}}\n    hello\n  {{/block}}\n{{/block}}\n\n{{#block}}\n  {{#block param}}\n    hello\n  {{/block}}\n{{/block}}\n\n{{#block param}}\n  {{#block param}}\n    hello\n  {{/block}}\n{{/block}}\n\n{{#block}}\n  hello\n{{/block}}\n\n<MyComponent as |firstName|>\n  {{firstName}}\n</MyComponent>\n\n<MyComponent as |firstName lastName|>\n  {{firstName}}\n  {{lastName}}\n</MyComponent>"
+  },
+  {
+    "name": "block-statement/0/custom-else.hbs",
+    "options": {},
+    "input": "<h1>\n{{#when isAtWork}}\n  Ship that code!\n{{else when isReading}}\n  You can finish War and Peace eventually...\n{{else}}\n  Go to bed!\n{{/when}}\n</h1>\n\n<h2>\n{{#when a}}\n  A\n{{else}}\n  B\n{{/when}}\n</h2>\n\n{{#when a}}\n  b\n{{else when c}}\n  d\n{{else}}\n  e\n{{/when}}\n\n{{#when a}}\n  b\n{{else when c}}\n  d\n{{else}}\n  hello\n  {{#when f}}\n    g\n  {{/when}}\n  e\n{{/when}}\n\n{{#when a}}\n  b\n{{else when c}}\n  d\n{{else when e}}\n  f\n{{else when g}}\n  h\n{{else}}\n  j\n{{/when}}\n\n<div>\n  {{#when a}}\n    b\n  {{else when c}}\n    d\n  {{else}}\n    e\n  {{/when}}\n</div>\n\n<div>\n  <div>\n    {{#when a}}\n      b\n    {{else when c}}\n      d\n    {{else}}\n      e\n    {{/when}}\n  </div>\n</div>\n\n{{#when a}}\n  b\n{{else}}\n  {{#each c as |d|}}\n    e\n  {{/each}}\n{{/when}}\n\n{{#when a}}\n  {{#when b}}\n    ab\n  {{else when c}}\n    ac\n  {{/when}}\n{{/when}}\n\n{{#when a}}\n  a\n  <div>b</div>\n  c\n{{else}}\n  {{#when c}}\n    a\n    b\n    <div>c</div>\n  {{/when}}\n  <div>a</div>\n  b\n  c\n{{/when}}\n\n{{~#when someCondition~}}\n  One thing\n{{~else when anotherCondition~}}\n  Another thing\n{{~/when~}}\n\n{{#when a as |b|}}\n  {{b}}\n{{else when c as |d|}}\n  {{d}}\n{{else when e as |f|}}\n  {{f}}\n{{else when g as |h|}}\n  {{h}}\n{{else}}\n  j\n{{/when}}\n\n{{#when abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrst as |b|}}\n  {{b}}\n{{else when abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnop as |d|}}\n  {{d}}\n{{else when abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz as |f|}}\n  {{f}}\n{{/when}}\n\n{{#when abcdefghijklmnopqrstuvwxy abcdefghijklmnopqrstuvwxy abcdefghijklmnopqrstuvwxy as |b|}}\n  {{b}}\n{{else when abcdefghijklmnopqrstuvwxy abcdefghijklmnopqrstuvwxy abcdefghijklmnopqrstuvwxy as |d|}}\n  {{d}}\n{{/when}}\n\n{{#when abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz as |b|}}\n  {{b}}\n{{else when abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz as |d|}}\n  {{d}}\n{{/when}}\n\n{{#abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrst param param param as |foo|}}\n  1\n{{else abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrst param param param as |bar|}}\n  2\n{{/abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrst}}\n",
+    "output": "<h1>\n  {{#when isAtWork}}\n    Ship that code!\n  {{else when isReading}}\n    You can finish War and Peace eventually...\n  {{else}}\n    Go to bed!\n  {{/when}}\n</h1>\n\n<h2>\n  {{#when a}}\n    A\n  {{else}}\n    B\n  {{/when}}\n</h2>\n\n{{#when a}}\n  b\n{{else when c}}\n  d\n{{else}}\n  e\n{{/when}}\n\n{{#when a}}\n  b\n{{else when c}}\n  d\n{{else}}\n  hello\n  {{#when f}}\n    g\n  {{/when}}\n  e\n{{/when}}\n\n{{#when a}}\n  b\n{{else when c}}\n  d\n{{else when e}}\n  f\n{{else when g}}\n  h\n{{else}}\n  j\n{{/when}}\n\n<div>\n  {{#when a}}\n    b\n  {{else when c}}\n    d\n  {{else}}\n    e\n  {{/when}}\n</div>\n\n<div>\n  <div>\n    {{#when a}}\n      b\n    {{else when c}}\n      d\n    {{else}}\n      e\n    {{/when}}\n  </div>\n</div>\n\n{{#when a}}\n  b\n{{else}}\n  {{#each c as |d|}}\n    e\n  {{/each}}\n{{/when}}\n\n{{#when a}}\n  {{#when b}}\n    ab\n  {{else when c}}\n    ac\n  {{/when}}\n{{/when}}\n\n{{#when a}}\n  a\n  <div>b</div>\n  c\n{{else}}\n  {{#when c}}\n    a b\n    <div>c</div>\n  {{/when}}\n  <div>a</div>\n  b c\n{{/when}}\n\n{{~#when someCondition~}}\n  One thing\n{{~else when anotherCondition~}}\n  Another thing\n{{~/when~}}\n\n{{#when a as |b|}}\n  {{b}}\n{{else when c as |d|}}\n  {{d}}\n{{else when e as |f|}}\n  {{f}}\n{{else when g as |h|}}\n  {{h}}\n{{else}}\n  j\n{{/when}}\n\n{{#when\n  abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrst\n  as |b|\n}}\n  {{b}}\n{{else when\n  abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnop\n  as |d|\n}}\n  {{d}}\n{{else when\n  abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\n  as |f|\n}}\n  {{f}}\n{{/when}}\n\n{{#when\n  abcdefghijklmnopqrstuvwxy abcdefghijklmnopqrstuvwxy abcdefghijklmnopqrstuvwxy\n  as |b|\n}}\n  {{b}}\n{{else when\n  abcdefghijklmnopqrstuvwxy abcdefghijklmnopqrstuvwxy abcdefghijklmnopqrstuvwxy\n  as |d|\n}}\n  {{d}}\n{{/when}}\n\n{{#when\n  abcdefghijklmnopqrstuvwxyz\n  abcdefghijklmnopqrstuvwxyz\n  abcdefghijklmnopqrstuvwxyz\n  as |b|\n}}\n  {{b}}\n{{else when\n  abcdefghijklmnopqrstuvwxyz\n  abcdefghijklmnopqrstuvwxyz\n  abcdefghijklmnopqrstuvwxyz\n  as |d|\n}}\n  {{d}}\n{{/when}}\n\n{{#abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrst\n  param param param\n  as |foo|\n}}\n  1\n{{else abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrst\n  param param param\n  as |bar|\n}}\n  2\n{{/abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrstuvwxyz-abcdefghijklmnopqrst}}"
+  },
+  {
+    "name": "block-statement/0/custome-if-else.hbs",
+    "options": {},
+    "input": "<!-- foo-if -->\n{{#animated-if a}} a {{/animated-if}}\n\n{{#animated-if a}} a {{else}} else {{/animated-if}}\n\n{{#animated-if a}} a {{else if (b)}} b {{/animated-if}}\n{{#animated-if a}} a {{else if (b)}} b {{else if (c)}} c {{/animated-if}}\n\n{{#animated-if a}} a {{else if (b)}} b {{else}} else {{/animated-if}}\n{{#animated-if a}} a {{else if (b)}} b {{else if (c)}} c {{else}} else {{/animated-if}}\n\n<!-- unknown-->\n{{#unknown a}} a {{/unknown}}\n\n{{#unknown a}} a {{else}} else {{/unknown}}\n\n{{#unknown a}} a {{else if (b)}} b {{/unknown}}\n{{#unknown a}} a {{else if (b)}} b {{else if (c)}} c {{/unknown}}\n\n{{#unknown a}} a {{else if (b)}} b {{else}} else {{/unknown}}\n{{#unknown a}} a {{else if (b)}} b {{else if (c)}} c {{else}} else {{/unknown}}\n\n",
+    "output": "<!-- foo-if -->\n{{#animated-if a}} a {{/animated-if}}\n\n{{#animated-if a}} a {{else}} else {{/animated-if}}\n\n{{#animated-if a}} a {{else if (b)}} b {{/animated-if}}\n{{#animated-if a}} a {{else if (b)}} b {{else if (c)}} c {{/animated-if}}\n\n{{#animated-if a}} a {{else if (b)}} b {{else}} else {{/animated-if}}\n{{#animated-if a}} a {{else if (b)}} b {{else if (c)}} c {{else}}\n  else\n{{/animated-if}}\n\n<!-- unknown-->\n{{#unknown a}} a {{/unknown}}\n\n{{#unknown a}} a {{else}} else {{/unknown}}\n\n{{#unknown a}} a {{else if (b)}} b {{/unknown}}\n{{#unknown a}} a {{else if (b)}} b {{else if (c)}} c {{/unknown}}\n\n{{#unknown a}} a {{else if (b)}} b {{else}} else {{/unknown}}\n{{#unknown a}} a {{else if (b)}} b {{else if (c)}} c {{else}} else {{/unknown}}"
+  },
+  {
+    "name": "block-statement/0/each.hbs",
+    "options": {},
+    "input": "<div id=\"comments\">\n  {{#each comments}}\n  <h2><a href=\"/posts/{{permalink}}#{{id}}\">{{title}}</a></h2>\n  <div>{{body}}</div>\n  {{/each}}\n</div>\n",
+    "output": "<div id=\"comments\">\n  {{#each comments}}\n    <h2><a href=\"/posts/{{permalink}}#{{id}}\">{{title}}</a></h2>\n    <div>{{body}}</div>\n  {{/each}}\n</div>"
+  },
+  {
+    "name": "block-statement/0/if-else.hbs",
+    "options": {},
+    "input": "<h1>\n{{#if isAtWork}}\n  Ship that code!\n{{else if isReading}}\n  You can finish War and Peace eventually...\n{{else}}\n  Go to bed!\n{{/if}}\n</h1>\n\n<h2>\n{{#if a}}\n  A\n{{else}}\n  B\n{{/if}}\n</h2>\n\n{{#if a}}\n  b\n{{else if c}}\n  d\n{{else}}\n  e\n{{/if}}\n\n{{#if a}}\n  b\n{{else if c}}\n  d\n{{else}}\n  hello\n  {{#if f}}\n    g\n  {{/if}}\n  e\n{{/if}}\n\n{{#if a}}\n  b\n{{else if c}}\n  d\n{{else if e}}\n  f\n{{else if g}}\n  h\n{{else}}\n  j\n{{/if}}\n\n<div>\n  {{#if a}}\n    b\n  {{else if c}}\n    d\n  {{else}}\n    e\n  {{/if}}\n</div>\n\n<div>\n  <div>\n    {{#if a}}\n      b\n    {{else if c}}\n      d\n    {{else}}\n      e\n    {{/if}}\n  </div>\n</div>\n\n{{#if a}}\n  b\n{{else}}\n  {{#each c as |d|}}\n    e\n  {{/each}}\n{{/if}}\n\n{{#if a}}\n  {{#if b}}\n    ab\n  {{else if c}}\n    ac\n  {{/if}}\n{{/if}}\n\n{{#if a}}\n  a\n  <div>b</div>\n  c\n{{else}}\n  {{#if c}}\n    a\n    b\n    <div>c</div>\n  {{/if}}\n  <div>a</div>\n  b\n  c\n{{/if}}\n\n{{~#if someCondition~}}\n  One thing\n{{~else if anotherCondition~}}\n  Another thing\n{{~/if~}}\n",
+    "output": "<h1>\n  {{#if isAtWork}}\n    Ship that code!\n  {{else if isReading}}\n    You can finish War and Peace eventually...\n  {{else}}\n    Go to bed!\n  {{/if}}\n</h1>\n\n<h2>\n  {{#if a}}\n    A\n  {{else}}\n    B\n  {{/if}}\n</h2>\n\n{{#if a}}\n  b\n{{else if c}}\n  d\n{{else}}\n  e\n{{/if}}\n\n{{#if a}}\n  b\n{{else if c}}\n  d\n{{else}}\n  hello\n  {{#if f}}\n    g\n  {{/if}}\n  e\n{{/if}}\n\n{{#if a}}\n  b\n{{else if c}}\n  d\n{{else if e}}\n  f\n{{else if g}}\n  h\n{{else}}\n  j\n{{/if}}\n\n<div>\n  {{#if a}}\n    b\n  {{else if c}}\n    d\n  {{else}}\n    e\n  {{/if}}\n</div>\n\n<div>\n  <div>\n    {{#if a}}\n      b\n    {{else if c}}\n      d\n    {{else}}\n      e\n    {{/if}}\n  </div>\n</div>\n\n{{#if a}}\n  b\n{{else}}\n  {{#each c as |d|}}\n    e\n  {{/each}}\n{{/if}}\n\n{{#if a}}\n  {{#if b}}\n    ab\n  {{else if c}}\n    ac\n  {{/if}}\n{{/if}}\n\n{{#if a}}\n  a\n  <div>b</div>\n  c\n{{else}}\n  {{#if c}}\n    a b\n    <div>c</div>\n  {{/if}}\n  <div>a</div>\n  b c\n{{/if}}\n\n{{~#if someCondition~}}\n  One thing\n{{~else if anotherCondition~}}\n  Another thing\n{{~/if~}}"
+  },
+  {
+    "name": "block-statement/0/loop.hbs",
+    "options": {},
+    "input": "<ul>\n  {{#each speakers key=\"@index\" as |speaker|}}\n  <li>{{speaker}}</li>\n  {{/each}}\n</ul>\n",
+    "output": "<ul>\n  {{#each speakers key=\"@index\" as |speaker|}}\n    <li>{{speaker}}</li>\n  {{/each}}\n</ul>"
+  },
+  {
+    "name": "comment/0/comments.hbs",
+    "options": {},
+    "input": "<div>\n  {{! Foo }}\n  {{#if @foo}}\n    Foo\n  {{/if}}\n\n  {{! Bar }}\n  {{#if @bar}}\n    Bar\n  {{/if}}\n</div>\n\n<div class=\"entry\">\n  {{! This comment will not be in the output }}\n  {{!-- This comment as }} and will not be in the output --}}\n  {{~! This comment will not be in the output }}\n  {{! This comment will not be in the output ~}}\n  {{~! This comment will not be in the output ~}}\n  {{~!\ncomment\n ~}}\n  {{~! 1 ~}}{{~! 2 ~}}\n  <!-- This comment will be in the output -->\n</div>\n\n<div>\n  {{~!~}}\n  <span></span>\n  {{~!~}}\n</div>\n",
+    "output": "<div>\n  {{! Foo }}\n  {{#if @foo}}\n    Foo\n  {{/if}}\n\n  {{! Bar }}\n  {{#if @bar}}\n    Bar\n  {{/if}}\n</div>\n\n<div class=\"entry\">\n  {{! This comment will not be in the output }}\n  {{!-- This comment as }} and will not be in the output --}}\n  {{~! This comment will not be in the output }}\n  {{! This comment will not be in the output ~}}\n  {{~! This comment will not be in the output ~}}\n  {{~!\ncomment\n ~}}\n  {{~! 1 ~}}{{~! 2 ~}}\n  <!-- This comment will be in the output -->\n</div>\n\n<div>\n  {{~!~}}\n  <span></span>\n  {{~!~}}\n</div>"
+  },
+  {
+    "name": "concat-statement/0/concat-statement.hbs",
+    "options": {},
+    "input": "<div class=\"hello {{if goodbye true}}\">\n  Hello\n</div>\n\n<div class=\"hello {{if goodbye true}} {{if goodbye false}} {{if goodbye true}} {{if goodbye false}} {{if goodbye true}}\">\n  Hello\n</div>\n\n<a href=\"/{{url}}/{{url}}\"></a>\n\n<div class=\"  class-a{{myClass}}\"></div>\n<div class=\" class-b {{myClass}}\"></div>\n<div class=\"    {{myClass}}class-c\"></div>\n<div class=\"  {{myClass}}   class-d\"></div>\n<div class=\" class-e{{myClass}}    class-f\"></div>\n<div class=\"     class-g{{myClass}}class-h    \"></div>\n<div class=\" class-i       {{myClass}}class-j\"></div>\n<div class=\"class-k {{myClass}}   class-l\"></div>\n<div class=\"  class-m   {{myClass}}     class-n {{myClass}}class-o   \"></div>\n<div class=\"  class-p  class-q\"></div>",
+    "output": "<div class=\"hello {{if goodbye true}}\">\n  Hello\n</div>\n\n<div\n  class=\"hello\n    {{if goodbye true}}\n    {{if goodbye false}}\n    {{if goodbye true}}\n    {{if goodbye false}}\n    {{if goodbye true}}\"\n>\n  Hello\n</div>\n\n<a href=\"/{{url}}/{{url}}\"></a>\n\n<div class=\"class-a{{myClass}}\"></div>\n<div class=\"class-b {{myClass}}\"></div>\n<div class=\"{{myClass}}class-c\"></div>\n<div class=\"{{myClass}} class-d\"></div>\n<div class=\"class-e{{myClass}} class-f\"></div>\n<div class=\"class-g{{myClass}}class-h\"></div>\n<div class=\"class-i {{myClass}}class-j\"></div>\n<div class=\"class-k {{myClass}} class-l\"></div>\n<div class=\"class-m {{myClass}} class-n {{myClass}}class-o\"></div>\n<div class=\"class-p class-q\"></div>"
+  },
+  {
+    "name": "concat-statement/0/in-attr-node.hbs",
+    "options": {},
+    "input": "<div class=\"a very long list of classes that exceeds {{eighty}} chars with emtpy spaces\">hey</div>\n<a href=\"a-very-long-href-from-a-third-party-marketing-platform{{id}}longer-than-eighty-chars\">Link</a>\n<button\n  class=\"uk-padding-remove uk-button uk-button-default uk-button-small uk-width-1-{{intl.locales.length}} {{if (contains locale intl.locale) \"uk-button-primary\"}}\"\n>\n  test\n</button>\n",
+    "output": "<div\n  class=\"a very long list of classes that exceeds\n    {{eighty}}\n    chars with emtpy spaces\"\n>hey</div>\n<a\n  href=\"a-very-long-href-from-a-third-party-marketing-platform{{id}}longer-than-eighty-chars\"\n>Link</a>\n<button\n  class=\"uk-padding-remove uk-button uk-button-default uk-button-small uk-width-1-{{intl.locales.length}}\n    {{if (contains locale intl.locale) 'uk-button-primary'}}\"\n>\n  test\n</button>"
+  },
+  {
+    "name": "concat-statement/1/concat-statement.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "<div class=\"hello {{if goodbye true}}\">\n  Hello\n</div>\n\n<div class=\"hello {{if goodbye true}} {{if goodbye false}} {{if goodbye true}} {{if goodbye false}} {{if goodbye true}}\">\n  Hello\n</div>\n\n<a href=\"/{{url}}/{{url}}\"></a>\n\n<div class=\"  class-a{{myClass}}\"></div>\n<div class=\" class-b {{myClass}}\"></div>\n<div class=\"    {{myClass}}class-c\"></div>\n<div class=\"  {{myClass}}   class-d\"></div>\n<div class=\" class-e{{myClass}}    class-f\"></div>\n<div class=\"     class-g{{myClass}}class-h    \"></div>\n<div class=\" class-i       {{myClass}}class-j\"></div>\n<div class=\"class-k {{myClass}}   class-l\"></div>\n<div class=\"  class-m   {{myClass}}     class-n {{myClass}}class-o   \"></div>\n<div class=\"  class-p  class-q\"></div>",
+    "output": "<div class='hello {{if goodbye true}}'>\n  Hello\n</div>\n\n<div\n  class='hello\n    {{if goodbye true}}\n    {{if goodbye false}}\n    {{if goodbye true}}\n    {{if goodbye false}}\n    {{if goodbye true}}'\n>\n  Hello\n</div>\n\n<a href='/{{url}}/{{url}}'></a>\n\n<div class='class-a{{myClass}}'></div>\n<div class='class-b {{myClass}}'></div>\n<div class='{{myClass}}class-c'></div>\n<div class='{{myClass}} class-d'></div>\n<div class='class-e{{myClass}} class-f'></div>\n<div class='class-g{{myClass}}class-h'></div>\n<div class='class-i {{myClass}}class-j'></div>\n<div class='class-k {{myClass}} class-l'></div>\n<div class='class-m {{myClass}} class-n {{myClass}}class-o'></div>\n<div class='class-p class-q'></div>"
+  },
+  {
+    "name": "concat-statement/1/in-attr-node.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "<div class=\"a very long list of classes that exceeds {{eighty}} chars with emtpy spaces\">hey</div>\n<a href=\"a-very-long-href-from-a-third-party-marketing-platform{{id}}longer-than-eighty-chars\">Link</a>\n<button\n  class=\"uk-padding-remove uk-button uk-button-default uk-button-small uk-width-1-{{intl.locales.length}} {{if (contains locale intl.locale) \"uk-button-primary\"}}\"\n>\n  test\n</button>\n",
+    "output": "<div\n  class='a very long list of classes that exceeds\n    {{eighty}}\n    chars with emtpy spaces'\n>hey</div>\n<a\n  href='a-very-long-href-from-a-third-party-marketing-platform{{id}}longer-than-eighty-chars'\n>Link</a>\n<button\n  class='uk-padding-remove uk-button uk-button-default uk-button-small uk-width-1-{{intl.locales.length}}\n    {{if (contains locale intl.locale) \"uk-button-primary\"}}'\n>\n  test\n</button>"
+  },
+  {
+    "name": "element-node/0/element-node.hbs",
+    "options": {},
+    "input": "<div class=\"attribute\" {{modifier}} {{! comment}}>\n  Hello\n</div>\n\n<div>\n  Hello\n</div>\n\n<div>\n  hi\n</div>\n\n<div>\n  A long enough string to trigger a line break that would prevent wrapping.\n</div>\n\n<div>\n  A long enough string to trigger a line break that would prevent wrapping more.\n</div>\n\n<div>\n  A long enough string to trigger a line break that would prevent wrapping more and more.\n</div>\n\n<div>\n  {{#block}}\n    {{hello}}\n  {{/block}}\n</div>\n\n<div>\n  {{hello}}\n</div>\n\n<div></div>\n<img />\n\n<MyComponent @prop={{true}} @prop2={{true}} @prop3={{true}} @prop4={{true}} as |thing|></MyComponent>\n\n<div />\n<div></div>\n<custom-component />\n<custom-component></custom-component>\n<i />\n<i></i>\n<Component />\n<Component></Component>\n",
+    "output": "<div class=\"attribute\" {{modifier}} {{! comment}}>\n  Hello\n</div>\n\n<div>\n  Hello\n</div>\n\n<div>\n  hi\n</div>\n\n<div>\n  A long enough string to trigger a line break that would prevent wrapping.\n</div>\n\n<div>\n  A long enough string to trigger a line break that would prevent wrapping more.\n</div>\n\n<div>\n  A long enough string to trigger a line break that would prevent wrapping more\n  and more.\n</div>\n\n<div>\n  {{#block}}\n    {{hello}}\n  {{/block}}\n</div>\n\n<div>\n  {{hello}}\n</div>\n\n<div></div>\n<img />\n\n<MyComponent\n  @prop={{true}}\n  @prop2={{true}}\n  @prop3={{true}}\n  @prop4={{true}}\n  as |thing|\n/>\n\n<div />\n<div></div>\n<custom-component />\n<custom-component></custom-component>\n<i />\n<i></i>\n<Component />\n<Component />"
+  },
+  {
+    "name": "element-node/0/element-parts.hbs",
+    "options": {},
+    "input": "    <Foo as |bar|>\n<bar.x.y class='bar'/>\n      <bar.x.y class='bar'></bar.x.y>\n    </Foo>\n",
+    "output": "<Foo as |bar|>\n  <bar.x.y class=\"bar\" />\n  <bar.x.y class=\"bar\" />\n</Foo>"
+  },
+  {
+    "name": "element-node/0/snippet-0",
+    "options": {},
+    "input": "<basefont> text </basefont>",
+    "output": "<basefont> text </basefont>"
+  },
+  {
+    "name": "element-node/0/snippet-1",
+    "options": {},
+    "input": "<bgsound> text </bgsound>",
+    "output": "<bgsound> text </bgsound>"
+  },
+  {
+    "name": "element-node/0/snippet-2",
+    "options": {},
+    "input": "<frame> text </frame>",
+    "output": "<frame> text </frame>"
+  },
+  {
+    "name": "element-node/0/snippet-3",
+    "options": {},
+    "input": "<image> text </image>",
+    "output": "<image> text </image>"
+  },
+  {
+    "name": "element-node/0/snippet-4",
+    "options": {},
+    "input": "<isindex> text </isindex>",
+    "output": "<isindex> text </isindex>"
+  },
+  {
+    "name": "element-node/0/snippet-5",
+    "options": {},
+    "input": "<menuitem> text </menuitem>",
+    "output": "<menuitem> text </menuitem>"
+  },
+  {
+    "name": "element-node/0/snippet-6",
+    "options": {},
+    "input": "<nextid> text </nextid>",
+    "output": "<nextid> text </nextid>"
+  },
+  {
+    "name": "element-node/0/void-elements.hbs",
+    "options": {},
+    "input": "<img>\n<input>\n",
+    "output": "<img />\n<input />"
+  },
+  {
+    "name": "escape/0/backslashes-in-attributes.hbs",
+    "options": {},
+    "input": "<p data-attr=\"backslash \\ in an attribute\"></p>\n",
+    "output": "<p data-attr=\"backslash \\ in an attribute\"></p>"
+  },
+  {
+    "name": "escape/0/backslashes.hbs",
+    "options": {},
+    "input": "<p>\\</p>\n<p>\\\\</p>\n<p>\\\\\\</p>\n<p>\\\\\\ \\\\{{non-escaped-moustache}}</p>\n",
+    "output": "<p>\\</p>\n<p>\\\\</p>\n<p>\\\\\\</p>\n<p>\\\\\\ \\\\{{non-escaped-moustache}}</p>"
+  },
+  {
+    "name": "escape/0/html-entities.hbs",
+    "options": {},
+    "input": "<p>Some escaped characters: &lt; &gt; &amp;</p>",
+    "output": "<p>Some escaped characters: &lt; &gt; &amp;</p>"
+  },
+  {
+    "name": "escape/0/mustache.hbs",
+    "options": {},
+    "input": "<div title=\"foo \\{{\"> \\{{ </div>\n<div class=\" bar \\{{\">\\{{</div>\n",
+    "output": "<div title=\"foo \\{{\"> \\{{ </div>\n<div class=\"bar \\{{\">\\{{</div>"
+  },
+  {
+    "name": "escape/0/numeric-entities.hbs",
+    "options": {},
+    "input": "<span class=\"stampFont\" style=\"font-family: 'stampfont'\">&#xf000;</span>\n\n\u03a3: &#931; &#0931; &#x3A3; &#x03A3; &#x3a3;\n\n[&amp;nbsp;] [&amp;#160;]\n\n<div title=\"A &amp; &#931;\"></div>\n\n<a title=\"&#38;#160;\"></a>\n",
+    "output": "<span class=\"stampFont\" style=\"font-family: 'stampfont'\">&#xf000;</span>\n\n\u03a3: &#931; &#0931; &#x3A3; &#x03A3; &#x3a3; [&amp;nbsp;] [&amp;#160;]\n\n<div title=\"A &amp; &#931;\"></div>\n\n<a title=\"&#38;#160;\"></a>"
+  },
+  {
+    "name": "front-matter/0/close.hbs",
+    "options": {},
+    "input": "---\ntitle: An ancient philosophy...\nkeywords:\n- ancient\n- philosophy\n---\n<h1>{{title}}</h1>\n<p>\n  Keywords: {{#each keywords}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}\n</p>\n",
+    "output": "---\ntitle: An ancient philosophy...\nkeywords:\n  - ancient\n  - philosophy\n---\n\n<h1>{{title}}</h1>\n<p>\n  Keywords:\n  {{#each keywords}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}\n</p>",
+    "without_embedded": "---\ntitle: An ancient philosophy...\nkeywords:\n- ancient\n- philosophy\n---\n\n<h1>{{title}}</h1>\n<p>\n  Keywords:\n  {{#each keywords}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}\n</p>"
+  },
+  {
+    "name": "front-matter/0/empty-no-newline.hbs",
+    "options": {},
+    "input": "--- ---\n",
+    "output": "--- ---"
+  },
+  {
+    "name": "front-matter/0/empty.hbs",
+    "options": {},
+    "input": "---\n---\n\n<h1>Uh oh!</h1>\n",
+    "output": "---\n---\n\n<h1>Uh oh!</h1>"
+  },
+  {
+    "name": "front-matter/0/explicit-language.hbs",
+    "options": {},
+    "input": "---yaml\nfoo:    bar\n\"additional information \":\n- Yes\n- No\ndata: {x:1,\n y:100000000}\n---\n\n{{! Some handlebars code can go here.}}\n",
+    "output": "---yaml\nfoo: bar\n\"additional information \":\n  - Yes\n  - No\ndata: { x:1, y:100000000 }\n---\n\n{{! Some handlebars code can go here.}}",
+    "without_embedded": "---yaml\nfoo:    bar\n\"additional information \":\n- Yes\n- No\ndata: {x:1,\n y:100000000}\n---\n\n{{! Some handlebars code can go here.}}"
+  },
+  {
+    "name": "front-matter/0/invalid-yaml.hbs",
+    "options": {},
+    "input": "---\nfirst: Thing\n  second Thing\n---\n\n<div class=\"  class-a\"></div>\n",
+    "output": "---\nfirst: Thing\n  second Thing\n---\n\n<div class=\"class-a\"></div>"
+  },
+  {
+    "name": "front-matter/0/spaced.hbs",
+    "options": {},
+    "input": "---\ntitle: An ancient philosophy...\nkeywords:\n  - ancient\n  - philosophy\n---\n\n<h1>{{title}}</h1>\n<p>\n  Keywords: {{#each keywords}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}\n</p>\n",
+    "output": "---\ntitle: An ancient philosophy...\nkeywords:\n  - ancient\n  - philosophy\n---\n\n<h1>{{title}}</h1>\n<p>\n  Keywords:\n  {{#each keywords}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}\n</p>"
+  },
+  {
+    "name": "front-matter/0/touching.hbs",
+    "options": {},
+    "input": "---\nname: Smith\n--- <head>\n  <title>{{name}}</title>\n</head>\n",
+    "output": "---\nname: Smith\n---\n\n<head>\n  <title>{{name}}</title>\n</head>"
+  },
+  {
+    "name": "front-matter/0/very-ugly-yaml.hbs",
+    "options": {},
+    "input": "---\nfoo:        bar\ntest:       \"   word\"\n\n\nnest  :\n\n  x: 100\n  y:   false\n\"more stuff\":\n  - do\n  -    do\nlong_text: >\n  lots of text\n    content\n  to put here and other\n            places?\n\n---\n",
+    "output": "---\nfoo: bar\ntest: \"   word\"\n\nnest:\n  x: 100\n  y: false\n\"more stuff\":\n  - do\n  - do\nlong_text: >\n  lots of text\n    content\n  to put here and other\n            places?\n---",
+    "without_embedded": "---\nfoo:        bar\ntest:       \"   word\"\n\n\nnest  :\n\n  x: 100\n  y:   false\n\"more stuff\":\n  - do\n  -    do\nlong_text: >\n  lots of text\n    content\n  to put here and other\n            places?\n\n---"
+  },
+  {
+    "name": "front-matter/0/yaml-format.hbs",
+    "options": {},
+    "input": "---\ntitle: \"Example Document\"\ndate: 1993-02-01\nauthor:\n  name: Arthur Mitchell\ntags:\n- tutorial\n- example\nsummary: >\n  A very long example document written for a person other than me, I don't know\n  why this is so long. Very good example... Yes!\n---\n\n<html lang=\"en\">\n<head>\n  <title>{{title}}</title>\n</head>\n<body>\n  {{! comment --- }}\n  {{summary}}\n</body>\n</html>\n",
+    "output": "---\ntitle: \"Example Document\"\ndate: 1993-02-01\nauthor:\n  name: Arthur Mitchell\ntags:\n  - tutorial\n  - example\nsummary: >\n  A very long example document written for a person other than me, I don't know\n  why this is so long. Very good example... Yes!\n---\n\n<html lang=\"en\">\n  <head>\n    <title>{{title}}</title>\n  </head>\n  <body>\n    {{! comment --- }}\n    {{summary}}\n  </body>\n</html>",
+    "without_embedded": "---\ntitle: \"Example Document\"\ndate: 1993-02-01\nauthor:\n  name: Arthur Mitchell\ntags:\n- tutorial\n- example\nsummary: >\n  A very long example document written for a person other than me, I don't know\n  why this is so long. Very good example... Yes!\n---\n\n<html lang=\"en\">\n  <head>\n    <title>{{title}}</title>\n  </head>\n  <body>\n    {{! comment --- }}\n    {{summary}}\n  </body>\n</html>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/0/option.hbs",
+    "options": {
+      "htmlWhitespaceSensitivity": "ignore",
+      "printWidth": 40
+    },
+    "input": "<p>Hi  {{firstName}}  {{lastName}}   , welcome!</p>\n{{#component propA}}\n    for {{propB}}  do {{propC}} f\n{{/component}}\n{{#component propA}}\n    for {{propB}}  <span>name</span>do {{propC}} f\n{{/component}}\n{{propA}} {{propB}}\n{{propC}}{{propD}}\n<span>{{propE}} {{propF}}</span>\n<span>{{propG}}{{propH}}</span>\n\n\n\nhey\n\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n<button>\nClick here! Click here! Click here! Click here! Click here! Click here!\n</button>\n<div>\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button><button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n</div>\n<div>\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n</div>\n<video src=\"brave.webm\"></video>\n\n<SomeComponent />\n{{name}}\n\n\n\nSome sentence with  {{dynamic}}  expressions.\n\nsometimes{{nogaps}}areimportant<Hello></Hello>\n\n\n{{name}}  is your name\n\n\n{{#block}}\n{{/block}}\n\n\n{{#block}}\n  some {{text}}\n{{/block}}\n\n{{#block}}\n\n  some {{text}}\n{{/block}}\n\n<HelloWorld>\n</HelloWorld>\n\n<HelloWorld>\n  some {{text}}\n</HelloWorld>\n\n<HelloWorld>\n\n  some {{text}}\n</HelloWorld>\n\n<div class=\"a list of classes\">\n</div>\n\n<div class=\"a list of classes\">\n\n</div>\n\n<span>This is your name: {{name}}.</span>\n<span>This is your name: {{name}} (employee)</span>\n<span>This is your name: {{name}} ({{role}})</span>\n\n<span>123</span>\n<span>\n123</span>\n<span>123\n</span>\n<span>\n123\n</span>\n\n<div>123</div>\n<div>\n123</div>\n<div>123\n</div>\n<div>\n123\n</div>\n\n<table>\n  <thead>\n    <tr>\n      <th>A</th>\n      <th>B</th>\n      <th>C</th>\n    </tr>\n  </thead>\n</table>\n\n<table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead></table>\n\n<table> <thead> <tr> <th> A </th> <th> B </th> <th> C </th> </tr> </thead> </table>\n\n<table>\n  <thead>\n    <tr>\n    </tr>\n  </thead>\n</table>\n",
+    "output": "<p>\n  Hi {{firstName}} {{lastName}} ,\n  welcome!\n</p>\n{{#component propA}}\n  for {{propB}} do {{propC}} f\n{{/component}}\n{{#component propA}}\n  for {{propB}}\n  <span>\n    name\n  </span>\n  do {{propC}} f\n{{/component}}\n{{propA}} {{propB}}\n{{propC}}{{propD}}\n<span>\n  {{propE}} {{propF}}\n</span>\n<span>\n  {{propG}}{{propH}}\n</span>\n\nhey\n\n<button>\n  Click here! Click here! Click here!\n  Click here! Click here! Click here!\n</button>\n<button>\n  Click here! Click here! Click here!\n  Click here! Click here! Click here!\n</button>\n<div>\n  <button>\n    Click here! Click here! Click here!\n    Click here! Click here! Click here!\n  </button>\n  <button>\n    Click here! Click here! Click here!\n    Click here! Click here! Click here!\n  </button>\n</div>\n<div>\n  <button>\n    Click here! Click here! Click here!\n    Click here! Click here! Click here!\n  </button>\n  <button>\n    Click here! Click here! Click here!\n    Click here! Click here! Click here!\n  </button>\n</div>\n<video src=\"brave.webm\"></video>\n\n<SomeComponent />\n{{name}}\n\nSome sentence with {{dynamic}}\nexpressions. sometimes{{nogaps}}areimportant\n<Hello />\n\n{{name}} is your name\n\n{{#block}}{{/block}}\n\n{{#block}}\n  some {{text}}\n{{/block}}\n\n{{#block}}\n  some {{text}}\n{{/block}}\n\n<HelloWorld />\n\n<HelloWorld>\n  some {{text}}\n</HelloWorld>\n\n<HelloWorld>\n  some {{text}}\n</HelloWorld>\n\n<div class=\"a list of classes\"></div>\n\n<div class=\"a list of classes\"></div>\n\n<span>\n  This is your name: {{name}}.\n</span>\n<span>\n  This is your name: {{name}} (employee)\n</span>\n<span>\n  This is your name: {{name}} ({{role}})\n</span>\n\n<span>\n  123\n</span>\n<span>\n  123\n</span>\n<span>\n  123\n</span>\n<span>\n  123\n</span>\n\n<div>\n  123\n</div>\n<div>\n  123\n</div>\n<div>\n  123\n</div>\n<div>\n  123\n</div>\n\n<table>\n  <thead>\n    <tr>\n      <th>\n        A\n      </th>\n      <th>\n        B\n      </th>\n      <th>\n        C\n      </th>\n    </tr>\n  </thead>\n</table>\n\n<table>\n  <thead>\n    <tr>\n      <th>\n        A\n      </th>\n      <th>\n        B\n      </th>\n      <th>\n        C\n      </th>\n    </tr>\n  </thead>\n</table>\n\n<table>\n  <thead>\n    <tr>\n      <th>\n        A\n      </th>\n\n      <th>\n        B\n      </th>\n\n      <th>\n        C\n      </th>\n    </tr>\n  </thead>\n</table>\n\n<table>\n  <thead>\n    <tr></tr>\n  </thead>\n</table>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/option.hbs",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<p>Hi  {{firstName}}  {{lastName}}   , welcome!</p>\n{{#component propA}}\n    for {{propB}}  do {{propC}} f\n{{/component}}\n{{#component propA}}\n    for {{propB}}  <span>name</span>do {{propC}} f\n{{/component}}\n{{propA}} {{propB}}\n{{propC}}{{propD}}\n<span>{{propE}} {{propF}}</span>\n<span>{{propG}}{{propH}}</span>\n\n\n\nhey\n\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n<button>\nClick here! Click here! Click here! Click here! Click here! Click here!\n</button>\n<div>\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button><button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n</div>\n<div>\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n</div>\n<video src=\"brave.webm\"></video>\n\n<SomeComponent />\n{{name}}\n\n\n\nSome sentence with  {{dynamic}}  expressions.\n\nsometimes{{nogaps}}areimportant<Hello></Hello>\n\n\n{{name}}  is your name\n\n\n{{#block}}\n{{/block}}\n\n\n{{#block}}\n  some {{text}}\n{{/block}}\n\n{{#block}}\n\n  some {{text}}\n{{/block}}\n\n<HelloWorld>\n</HelloWorld>\n\n<HelloWorld>\n  some {{text}}\n</HelloWorld>\n\n<HelloWorld>\n\n  some {{text}}\n</HelloWorld>\n\n<div class=\"a list of classes\">\n</div>\n\n<div class=\"a list of classes\">\n\n</div>\n\n<span>This is your name: {{name}}.</span>\n<span>This is your name: {{name}} (employee)</span>\n<span>This is your name: {{name}} ({{role}})</span>\n\n<span>123</span>\n<span>\n123</span>\n<span>123\n</span>\n<span>\n123\n</span>\n\n<div>123</div>\n<div>\n123</div>\n<div>123\n</div>\n<div>\n123\n</div>\n\n<table>\n  <thead>\n    <tr>\n      <th>A</th>\n      <th>B</th>\n      <th>C</th>\n    </tr>\n  </thead>\n</table>\n\n<table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead></table>\n\n<table> <thead> <tr> <th> A </th> <th> B </th> <th> C </th> </tr> </thead> </table>\n\n<table>\n  <thead>\n    <tr>\n    </tr>\n  </thead>\n</table>\n",
+    "output": "<p>Hi\n  {{firstName}}\n  {{lastName}}\n  , welcome!</p>\n{{#component propA}}\n  for\n  {{propB}}\n  do\n  {{propC}}\n  f\n{{/component}}\n{{#component propA}}\n  for\n  {{propB}}\n  <span>name</span>do\n  {{propC}}\n  f\n{{/component}}\n{{propA}}\n{{propB}}\n{{propC}}{{propD}}\n<span>{{propE}} {{propF}}</span>\n<span>{{propG}}{{propH}}</span>\n\nhey\n\n<button>Click here! Click here! Click\n  here! Click here! Click here! Click\n  here!</button>\n<button>\n  Click here! Click here! Click here!\n  Click here! Click here! Click here!\n</button>\n<div>\n  <button>Click here! Click here! Click\n    here! Click here! Click here! Click\n    here!</button><button>Click here!\n    Click here! Click here! Click here!\n    Click here! Click here!</button>\n</div>\n<div>\n  <button>Click here! Click here! Click\n    here! Click here! Click here! Click\n    here!</button>\n  <button>Click here! Click here! Click\n    here! Click here! Click here! Click\n    here!</button>\n</div>\n<video src=\"brave.webm\"></video>\n\n<SomeComponent />\n{{name}}\n\nSome sentence with\n{{dynamic}}\nexpressions. sometimes{{nogaps}}areimportant<Hello\n/>\n\n{{name}}\nis your name\n\n{{#block}}{{/block}}\n\n{{#block}}\n  some\n  {{text}}\n{{/block}}\n\n{{#block}}\n\n  some\n  {{text}}\n{{/block}}\n\n<HelloWorld />\n\n<HelloWorld>\n  some\n  {{text}}\n</HelloWorld>\n\n<HelloWorld>\n\n  some\n  {{text}}\n</HelloWorld>\n\n<div class=\"a list of classes\">\n</div>\n\n<div class=\"a list of classes\">\n\n</div>\n\n<span>This is your name:\n  {{name}}.</span>\n<span>This is your name:\n  {{name}}\n  (employee)</span>\n<span>This is your name:\n  {{name}}\n  ({{role}})</span>\n\n<span>123</span>\n<span>\n  123</span>\n<span>123\n</span>\n<span>\n  123\n</span>\n\n<div>123</div>\n<div>\n  123</div>\n<div>123\n</div>\n<div>\n  123\n</div>\n\n<table>\n  <thead>\n    <tr>\n      <th>A</th>\n      <th>B</th>\n      <th>C</th>\n    </tr>\n  </thead>\n</table>\n\n<table><thead><tr><th>A</th><th\n      >B</th><th\n      >C</th></tr></thead></table>\n\n<table>\n  <thead>\n    <tr>\n      <th> A </th>\n      <th> B </th>\n      <th> C </th>\n    </tr>\n  </thead>\n</table>\n\n<table>\n  <thead>\n    <tr>\n    </tr>\n  </thead>\n</table>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-0",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div>\t</div>",
+    "output": "<div> </div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-1",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div>\f</div>",
+    "output": "<div> </div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-10",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/>\r<img/>",
+    "output": "<img />\n<img />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-11",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/>\t\n\f\r <img/>",
+    "output": "<img />\n\n<img />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-12",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div>\u2005</div>",
+    "output": "<div>\u2005</div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-13",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div> \u2005        </div>",
+    "output": "<div> \u2005 </div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-14",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div>        \u2005\u2005 </div>",
+    "output": "<div> \u2005\u2005 </div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-15",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div>        \u2005        \u2005 </div>",
+    "output": "<div> \u2005 \u2005 </div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-16",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/>\u2005<img/>",
+    "output": "<img />\u2005<img />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-17",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/> \u2005        <img/>",
+    "output": "<img /> \u2005 <img />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-18",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/>        \u2005\u2005 <img/>",
+    "output": "<img /> \u2005\u2005 <img />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-19",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/>        \u2005        \u2005 <img/>",
+    "output": "<img /> \u2005 \u2005 <img />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-2",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div> </div>",
+    "output": "<div> </div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-20",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<i /> \u2005 | \u2005 <i />",
+    "output": "<i /> \u2005 | \u2005 <i />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-21",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<p><span>X</span> \u2005 or \u2005 <span>Y</span></p><p>X \u2005 or \u2005 Y</p>",
+    "output": "<p><span>X</span>\n  \u2005 or \u2005\n  <span>Y</span></p><p>X \u2005 or \u2005 Y</p>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-22",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<!-- U+2005 -->\n<div>before<span>\\u2005</span>afterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafter</div>\n<!-- U+005F -->\n<div>before<span>\\u005F</span>afterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafter</div>\n<!-- U+0020 -->\n<div>before<span>\\u0020</span>afterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafter</div>",
+    "output": "<!-- U+2005 -->\n<div>before<span\n  >\\u2005</span>afterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafter</div>\n<!-- U+005F -->\n<div>before<span\n  >\\u005F</span>afterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafter</div>\n<!-- U+0020 -->\n<div>before<span\n  >\\u0020</span>afterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafterafter</div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-3",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div>\n</div>",
+    "output": "<div>\n</div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-4",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div>\r</div>",
+    "output": "<div>\n</div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-5",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<div>\t\n\f\r </div>",
+    "output": "<div>\n\n</div>"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-6",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/>\t<img/>",
+    "output": "<img /> <img />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-7",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/>\f<img/>",
+    "output": "<img /> <img />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-8",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/> <img/>",
+    "output": "<img /> <img />"
+  },
+  {
+    "name": "html-whitespace-sensitivity/1/snippet-9",
+    "options": {
+      "htmlWhitespaceSensitivity": "strict",
+      "printWidth": 40
+    },
+    "input": "<img/>\n<img/>",
+    "output": "<img />\n<img />"
+  },
+  {
+    "name": "last-line/0/empty-with-no-trailing-newline.hbs",
+    "options": {},
+    "input": "",
+    "output": ""
+  },
+  {
+    "name": "last-line/0/empty-with-trailing-newline.hbs",
+    "options": {},
+    "input": "\n",
+    "output": ""
+  },
+  {
+    "name": "last-line/0/end-of-line-last.hbs",
+    "options": {},
+    "input": "a bare string to hightlight eol last handling\n",
+    "output": "a bare string to hightlight eol last handling"
+  },
+  {
+    "name": "mustache-statement/0/basics.hbs",
+    "options": {},
+    "input": "<GlimmerComponent @progress={{aPropertyEngdingAfterEightiethColumnToHighlightAWeirdClosingParenIssue}}\n/>\n\n<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or this.aLProp (and this.aProperty (v-get bike \"number\" \"message\"))}}\n  data-test-beneficiary-account-number\n/>\n\n<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or this.aVeryLongProperty (and this.aProperty (v-get bike \"number\" \"message\"))}}\n  data-test-beneficiary-account-number\n/>\n\n<div class=\"a long list of classes more than 80 chars with a complex mustache statement {{if (or this.a this.b) this.c this.d}}\">\n</div>\n\n<div class=\"a multi line list of classes with a complex mustache statement\n           {{if (or this.a this.b) this.c this.d}}\">\n</div>\n\n<div class=\"a-first-class {{if this.optionOne \"optionOne\"}} {{if this.optionTwo \"optionTwo\"}} {{if this.optionThree \"optionThree\"}} {{if this.optionFour \"optionFour\"}} {{if this.optionFive \"optionFive\"}} {{this.class}}\" ...attributes >\n</div>\n\n<div\n  class=\"a-first-class\n    {{if this.optionOne \"optionOne\"}}\n    \n    {{if this.optionTwo \"optionTwo\"}}\n    \n    {{if this.optionThree \"optionThree\"}}\n    \n    {{if this.optionFour \"optionFour\"}}\n    \n    {{if this.optionFive \"optionFive\"}}\n    \n    {{this.class}}\"\n  ...attributes >\n</div>\n\n<div>\n  {{classic-component-with-many-properties\n    class=\"hello\"\n    param=this.someValue\n    secondParam=this.someValue\n    thirdParam=this.someValue\n  }}\n</div>\n\n<div>\n  {{yield (hash\n    title=(component title)\n    header=(component header)\n    language=(component language)\n  )}}\n</div>\n\n<div>\n  {{a-helper \"that takes some arguments\" this.anotherOne \"why not\" @aLastOneLongEnoughToBreak}}\n</div>\n",
+    "output": "<GlimmerComponent\n  @progress={{aPropertyEngdingAfterEightiethColumnToHighlightAWeirdClosingParenIssue}}\n/>\n\n<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or\n    this.aLProp\n    (and this.aProperty (v-get bike \"number\" \"message\"))\n  }}\n  data-test-beneficiary-account-number\n/>\n\n<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or\n    this.aVeryLongProperty\n    (and this.aProperty (v-get bike \"number\" \"message\"))\n  }}\n  data-test-beneficiary-account-number\n/>\n\n<div\n  class=\"a long list of classes more than 80 chars with a complex mustache statement\n    {{if (or this.a this.b) this.c this.d}}\"\n>\n</div>\n\n<div\n  class=\"a multi line list of classes with a complex mustache statement\n    {{if (or this.a this.b) this.c this.d}}\"\n>\n</div>\n\n<div\n  class=\"a-first-class\n    {{if this.optionOne 'optionOne'}}\n    {{if this.optionTwo 'optionTwo'}}\n    {{if this.optionThree 'optionThree'}}\n    {{if this.optionFour 'optionFour'}}\n    {{if this.optionFive 'optionFive'}}\n    {{this.class}}\"\n  ...attributes\n>\n</div>\n\n<div\n  class=\"a-first-class\n    {{if this.optionOne 'optionOne'}}\n    {{if this.optionTwo 'optionTwo'}}\n    {{if this.optionThree 'optionThree'}}\n    {{if this.optionFour 'optionFour'}}\n    {{if this.optionFive 'optionFive'}}\n    {{this.class}}\"\n  ...attributes\n>\n</div>\n\n<div>\n  {{classic-component-with-many-properties\n    class=\"hello\"\n    param=this.someValue\n    secondParam=this.someValue\n    thirdParam=this.someValue\n  }}\n</div>\n\n<div>\n  {{yield\n    (hash\n      title=(component title)\n      header=(component header)\n      language=(component language)\n    )\n  }}\n</div>\n\n<div>\n  {{a-helper\n    \"that takes some arguments\"\n    this.anotherOne\n    \"why not\"\n    @aLastOneLongEnoughToBreak\n  }}\n</div>"
+  },
+  {
+    "name": "mustache-statement/0/element-modifier-statement.hbs",
+    "options": {},
+    "input": "<div {{hello param hash=key}} {{goodbye param}}>\n  Hello\n</div>\n\n<div {{hello param param param param param param param param param param param param}}>\n  Hello\n</div>\n\n<div {{hello hashPair=value hashPair=value hashPair=value hashPair=value hashPair=value}}>\n  Hello\n</div>\n\n<div {{hello param param param param hashPair=value hashPair=value hashPair=value hashPair=value hashPair=value}}>\n  Hello\n</div>\n",
+    "output": "<div {{hello param hash=key}} {{goodbye param}}>\n  Hello\n</div>\n\n<div\n  {{hello\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n  }}\n>\n  Hello\n</div>\n\n<div\n  {{hello\n    hashPair=value\n    hashPair=value\n    hashPair=value\n    hashPair=value\n    hashPair=value\n  }}\n>\n  Hello\n</div>\n\n<div\n  {{hello\n    param\n    param\n    param\n    param\n    hashPair=value\n    hashPair=value\n    hashPair=value\n    hashPair=value\n    hashPair=value\n  }}\n>\n  Hello\n</div>"
+  },
+  {
+    "name": "mustache-statement/0/escaped.hbs",
+    "options": {},
+    "input": "an escaped mustache:\n\\{{my-component}}\na non-escaped mustache:\n\\\\{{my-component}}\nanother non-escaped mustache:\n\\\\\\{{my-component}}\n",
+    "output": "an escaped mustache:\n\\{{my-component}} a non-escaped mustache:\n\\\\{{my-component}}\nanother non-escaped mustache: \\\\\\{{my-component}}"
+  },
+  {
+    "name": "mustache-statement/0/issue-8691.hbs",
+    "options": {},
+    "input": "<li class=\"\n{{if showAsCarousel \"career-interests__pill--slide-item\" \"career-interests__pill\"}}\n\"></li>\n\n{{\n  yield\n  (hash\n    header=(component \"fluid-table/thead\")\n    body=(component \"fluid-table/tbody\")\n    th=(component \"fluid-table/th\")\n    td=(component \"fluid-table/td\")\n  )\n}}\n\n<LinkTo\n  @query={{\n    hash\n    filter=(compute this.computeFilterWithEmail this.filter campaignPic.userEmail)\n  }}\n  class=\"text-xs hover:underline\"\n  data-test-user-email\n>\n  {{campaignPic.userEmail}}\n</LinkTo>\n\n{{if abcdefghijklmnopqrstuvwxyz (t 'abcdefghijklmnopq') (t 'abcdefghijklmnopq')}}\n\n{{#if (eq abcdefghijklmnopqrstuvwxyzabcdefgh abcdefghijklmnopqrstuvwxyzabcdefgh)}}\nfoo{{/if}}\n\n{{some-helper abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijkl}}\n",
+    "output": "<li\n  class=\"{{if\n      showAsCarousel\n      'career-interests__pill--slide-item'\n      'career-interests__pill'\n    }}\n    \"\n></li>\n\n{{yield\n  (hash\n    header=(component \"fluid-table/thead\")\n    body=(component \"fluid-table/tbody\")\n    th=(component \"fluid-table/th\")\n    td=(component \"fluid-table/td\")\n  )\n}}\n\n<LinkTo\n  @query={{hash\n    filter=(compute\n      this.computeFilterWithEmail this.filter campaignPic.userEmail\n    )\n  }}\n  class=\"text-xs hover:underline\"\n  data-test-user-email\n>\n  {{campaignPic.userEmail}}\n</LinkTo>\n\n{{if\n  abcdefghijklmnopqrstuvwxyz\n  (t \"abcdefghijklmnopq\")\n  (t \"abcdefghijklmnopq\")\n}}\n\n{{#if\n  (eq abcdefghijklmnopqrstuvwxyzabcdefgh abcdefghijklmnopqrstuvwxyzabcdefgh)\n}}\n  foo{{/if}}\n\n{{some-helper\n  abcdefghijklmnopqrstuvwxyz\n  abcdefghijklmnopqrstuvwxyz\n  abcdefghijkl\n}}"
+  },
+  {
+    "name": "mustache-statement/1/basics.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "<GlimmerComponent @progress={{aPropertyEngdingAfterEightiethColumnToHighlightAWeirdClosingParenIssue}}\n/>\n\n<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or this.aLProp (and this.aProperty (v-get bike \"number\" \"message\"))}}\n  data-test-beneficiary-account-number\n/>\n\n<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or this.aVeryLongProperty (and this.aProperty (v-get bike \"number\" \"message\"))}}\n  data-test-beneficiary-account-number\n/>\n\n<div class=\"a long list of classes more than 80 chars with a complex mustache statement {{if (or this.a this.b) this.c this.d}}\">\n</div>\n\n<div class=\"a multi line list of classes with a complex mustache statement\n           {{if (or this.a this.b) this.c this.d}}\">\n</div>\n\n<div class=\"a-first-class {{if this.optionOne \"optionOne\"}} {{if this.optionTwo \"optionTwo\"}} {{if this.optionThree \"optionThree\"}} {{if this.optionFour \"optionFour\"}} {{if this.optionFive \"optionFive\"}} {{this.class}}\" ...attributes >\n</div>\n\n<div\n  class=\"a-first-class\n    {{if this.optionOne \"optionOne\"}}\n    \n    {{if this.optionTwo \"optionTwo\"}}\n    \n    {{if this.optionThree \"optionThree\"}}\n    \n    {{if this.optionFour \"optionFour\"}}\n    \n    {{if this.optionFive \"optionFive\"}}\n    \n    {{this.class}}\"\n  ...attributes >\n</div>\n\n<div>\n  {{classic-component-with-many-properties\n    class=\"hello\"\n    param=this.someValue\n    secondParam=this.someValue\n    thirdParam=this.someValue\n  }}\n</div>\n\n<div>\n  {{yield (hash\n    title=(component title)\n    header=(component header)\n    language=(component language)\n  )}}\n</div>\n\n<div>\n  {{a-helper \"that takes some arguments\" this.anotherOne \"why not\" @aLastOneLongEnoughToBreak}}\n</div>\n",
+    "output": "<GlimmerComponent\n  @progress={{aPropertyEngdingAfterEightiethColumnToHighlightAWeirdClosingParenIssue}}\n/>\n\n<GlimmerComponent\n  class='medium'\n  @autocomplete='off'\n  @errors={{or\n    this.aLProp\n    (and this.aProperty (v-get bike 'number' 'message'))\n  }}\n  data-test-beneficiary-account-number\n/>\n\n<GlimmerComponent\n  class='medium'\n  @autocomplete='off'\n  @errors={{or\n    this.aVeryLongProperty\n    (and this.aProperty (v-get bike 'number' 'message'))\n  }}\n  data-test-beneficiary-account-number\n/>\n\n<div\n  class='a long list of classes more than 80 chars with a complex mustache statement\n    {{if (or this.a this.b) this.c this.d}}'\n>\n</div>\n\n<div\n  class='a multi line list of classes with a complex mustache statement\n    {{if (or this.a this.b) this.c this.d}}'\n>\n</div>\n\n<div\n  class='a-first-class\n    {{if this.optionOne \"optionOne\"}}\n    {{if this.optionTwo \"optionTwo\"}}\n    {{if this.optionThree \"optionThree\"}}\n    {{if this.optionFour \"optionFour\"}}\n    {{if this.optionFive \"optionFive\"}}\n    {{this.class}}'\n  ...attributes\n>\n</div>\n\n<div\n  class='a-first-class\n    {{if this.optionOne \"optionOne\"}}\n    {{if this.optionTwo \"optionTwo\"}}\n    {{if this.optionThree \"optionThree\"}}\n    {{if this.optionFour \"optionFour\"}}\n    {{if this.optionFive \"optionFive\"}}\n    {{this.class}}'\n  ...attributes\n>\n</div>\n\n<div>\n  {{classic-component-with-many-properties\n    class='hello'\n    param=this.someValue\n    secondParam=this.someValue\n    thirdParam=this.someValue\n  }}\n</div>\n\n<div>\n  {{yield\n    (hash\n      title=(component title)\n      header=(component header)\n      language=(component language)\n    )\n  }}\n</div>\n\n<div>\n  {{a-helper\n    'that takes some arguments'\n    this.anotherOne\n    'why not'\n    @aLastOneLongEnoughToBreak\n  }}\n</div>"
+  },
+  {
+    "name": "mustache-statement/1/element-modifier-statement.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "<div {{hello param hash=key}} {{goodbye param}}>\n  Hello\n</div>\n\n<div {{hello param param param param param param param param param param param param}}>\n  Hello\n</div>\n\n<div {{hello hashPair=value hashPair=value hashPair=value hashPair=value hashPair=value}}>\n  Hello\n</div>\n\n<div {{hello param param param param hashPair=value hashPair=value hashPair=value hashPair=value hashPair=value}}>\n  Hello\n</div>\n",
+    "output": "<div {{hello param hash=key}} {{goodbye param}}>\n  Hello\n</div>\n\n<div\n  {{hello\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n    param\n  }}\n>\n  Hello\n</div>\n\n<div\n  {{hello\n    hashPair=value\n    hashPair=value\n    hashPair=value\n    hashPair=value\n    hashPair=value\n  }}\n>\n  Hello\n</div>\n\n<div\n  {{hello\n    param\n    param\n    param\n    param\n    hashPair=value\n    hashPair=value\n    hashPair=value\n    hashPair=value\n    hashPair=value\n  }}\n>\n  Hello\n</div>"
+  },
+  {
+    "name": "mustache-statement/1/escaped.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "an escaped mustache:\n\\{{my-component}}\na non-escaped mustache:\n\\\\{{my-component}}\nanother non-escaped mustache:\n\\\\\\{{my-component}}\n",
+    "output": "an escaped mustache:\n\\{{my-component}} a non-escaped mustache:\n\\\\{{my-component}}\nanother non-escaped mustache: \\\\\\{{my-component}}"
+  },
+  {
+    "name": "mustache-statement/1/issue-8691.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "<li class=\"\n{{if showAsCarousel \"career-interests__pill--slide-item\" \"career-interests__pill\"}}\n\"></li>\n\n{{\n  yield\n  (hash\n    header=(component \"fluid-table/thead\")\n    body=(component \"fluid-table/tbody\")\n    th=(component \"fluid-table/th\")\n    td=(component \"fluid-table/td\")\n  )\n}}\n\n<LinkTo\n  @query={{\n    hash\n    filter=(compute this.computeFilterWithEmail this.filter campaignPic.userEmail)\n  }}\n  class=\"text-xs hover:underline\"\n  data-test-user-email\n>\n  {{campaignPic.userEmail}}\n</LinkTo>\n\n{{if abcdefghijklmnopqrstuvwxyz (t 'abcdefghijklmnopq') (t 'abcdefghijklmnopq')}}\n\n{{#if (eq abcdefghijklmnopqrstuvwxyzabcdefgh abcdefghijklmnopqrstuvwxyzabcdefgh)}}\nfoo{{/if}}\n\n{{some-helper abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijkl}}\n",
+    "output": "<li\n  class='{{if\n      showAsCarousel\n      \"career-interests__pill--slide-item\"\n      \"career-interests__pill\"\n    }}\n    '\n></li>\n\n{{yield\n  (hash\n    header=(component 'fluid-table/thead')\n    body=(component 'fluid-table/tbody')\n    th=(component 'fluid-table/th')\n    td=(component 'fluid-table/td')\n  )\n}}\n\n<LinkTo\n  @query={{hash\n    filter=(compute\n      this.computeFilterWithEmail this.filter campaignPic.userEmail\n    )\n  }}\n  class='text-xs hover:underline'\n  data-test-user-email\n>\n  {{campaignPic.userEmail}}\n</LinkTo>\n\n{{if\n  abcdefghijklmnopqrstuvwxyz\n  (t 'abcdefghijklmnopq')\n  (t 'abcdefghijklmnopq')\n}}\n\n{{#if\n  (eq abcdefghijklmnopqrstuvwxyzabcdefgh abcdefghijklmnopqrstuvwxyzabcdefgh)\n}}\n  foo{{/if}}\n\n{{some-helper\n  abcdefghijklmnopqrstuvwxyz\n  abcdefghijklmnopqrstuvwxyz\n  abcdefghijkl\n}}"
+  },
+  {
+    "name": "newline/0/test.hbs",
+    "options": {},
+    "input": "<p>\n  Welcome to the <strong>Ember.js Guides</strong>.\n  This documentation will take you from total beginner to Ember expert.\n</p>\n\n{{!-- newlines text --}}\n<div>\n  hi\n  there\n  how\n\n  are you\n\n\n  are you fine today?\n</div>\n\n{{!-- newlines text spaced --}}\n<div>\n\n  space above\n\n  space below\n\n</div>\n\n{{!-- newlines elems spaced --}}\n<div>\n\n  <span>space above</span>\n\n  <span>space below</span>\n\n</div>\n\n{{!-- newlines mixed --}}\n<div>\n  hi\n  <span>there</span>\n\n  how\n\n  are <strong>you</strong>\n\n\n  are you fine today?\n</div>\n\n{{!-- newlines elems --}}\n<div>\n  <div>\n\n\n    <div></div>\n\n\n  </div>\n\n\n  hi\n\n\n  <div></div>\n\n\n  <Big />\n\n\n</div>\n",
+    "output": "<p>\n  Welcome to the\n  <strong>Ember.js Guides</strong>. This documentation will take you from total\n  beginner to Ember expert.\n</p>\n\n{{! newlines text }}\n<div>\n  hi there how are you are you fine today?\n</div>\n\n{{! newlines text spaced }}\n<div>\n\n  space above space below\n\n</div>\n\n{{! newlines elems spaced }}\n<div>\n\n  <span>space above</span>\n\n  <span>space below</span>\n\n</div>\n\n{{! newlines mixed }}\n<div>\n  hi\n  <span>there</span>\n\n  how are\n  <strong>you</strong>\n\n  are you fine today?\n</div>\n\n{{! newlines elems }}\n<div>\n  <div>\n\n    <div></div>\n\n  </div>\n\n  hi\n\n  <div></div>\n\n  <Big />\n\n</div>"
+  },
+  {
+    "name": "path-expressions/0/keyword-expressions.hbs",
+    "options": {},
+    "input": "<div>\n  {{true.foo}}\n  {{foo.[true]}}\n  {{false.foo}}\n  {{foo.[false]}}\n  {{null.foo}}\n  {{foo.[null]}}\n  {{undefined.foo}}\n  {{foo.[undefined]}}\n</div>\n",
+    "output": "<div>\n  {{true.foo}}\n  {{foo.[true]}}\n  {{false.foo}}\n  {{foo.[false]}}\n  {{null.foo}}\n  {{foo.[null]}}\n  {{undefined.foo}}\n  {{foo.[undefined]}}\n</div>"
+  },
+  {
+    "name": "path-expressions/0/literal-expressions.hbs",
+    "options": {},
+    "input": "<div>\n  {{array.[true]}}\n  {{array.2.[@#].[1]}}\n  {{array.2.[a b]}}\n  {{this.test}}\n  {{@x.y.z}}\n  {{@array.[true]}}\n  {{@array.2.[@#].[1]}}\n  {{@array.2.[a b]}}\n  {{#if @foo}}\n  {{/if}}\n  <!-- legacy path format, which glimmer does not parse - we don't want to wrap with brackets -->\n  {{foo/bar/baz ab=cd}}\n</div>\n",
+    "output": "<div>\n  {{array.[true]}}\n  {{array.[2].[@#].[1]}}\n  {{array.[2].[a b]}}\n  {{this.test}}\n  {{@x.y.z}}\n  {{@array.[true]}}\n  {{@array.[2].[@#].[1]}}\n  {{@array.[2].[a b]}}\n  {{#if @foo}}{{/if}}\n  <!-- legacy path format, which glimmer does not parse - we don't want to wrap with brackets -->\n  {{foo/bar/baz ab=cd}}\n</div>"
+  },
+  {
+    "name": "path-expressions/0/numeric-expressions.hbs",
+    "options": {},
+    "input": "<div>\n  {{people.[1].name}}\n  {{people.[1]}}\n  {{array.[1].barray.[13]}}\n  {{array.[1234]}}\n  {{array.[123].[item-class]}}\n  {{array.[12].item}}\n  {{people.[1a]}}\n</div>\n\n<ul class=\"people_list\">\n  {{#each people}}\n  <li>{{array.[2]}}</li>\n  {{/each}}\n</ul>\n\n<div>\n  {{#if @foo}}\n  {{bar.[1]}}\n  {{bar.1.name}}\n  {{/if}}\n</div>\n",
+    "output": "<div>\n  {{people.[1].name}}\n  {{people.[1]}}\n  {{array.[1].barray.[13]}}\n  {{array.[1234]}}\n  {{array.[123].item-class}}\n  {{array.[12].item}}\n  {{people.[1a]}}\n</div>\n\n<ul class=\"people_list\">\n  {{#each people}}\n    <li>{{array.[2]}}</li>\n  {{/each}}\n</ul>\n\n<div>\n  {{#if @foo}}\n    {{bar.[1]}}\n    {{bar.[1].name}}\n  {{/if}}\n</div>"
+  },
+  {
+    "name": "prettier-ignore/0/prettier-ignore.hbs",
+    "options": {},
+    "input": "{{! prettier-ignore }}\n{{        ugly}}\n\n{{! prettier-ignore }}{{        ugly}}\n\n{{! prettier-ignore }}\n        ugly\n\n{{! prettier-ignore }}          ugly\n\n{{! prettier-ignore }}\n{{#        ugly}}\n{{/        ugly}}\n\n{{! prettier-ignore }}{{#        ugly}}{{/        ugly}}\n\n{{! prettier-ignore }}\n{{!        ugly}}\n\n{{! prettier-ignore }}{{!        ugly}}\n\n{{! prettier-ignore }}\n<div>\n  \"hello! my parent was ignored\"\n  {{#my-crazy-component     \"shall\"     be=\"preserved\"}}\n    <This\n\n      is=\"preserved\"\n    />\n  {{/my-crazy-component}}\n</div>\n\n{{#a-normal-component    isRestoredTo   = \"order\"    }}\n  <ThisWillBeNormal backTo    =   \"normal\" />\n{{/a-normal-component}}\n\n<div     class=\"this should be fixed\"          >\n  <Sibling isFixed   =  {{true}}      />\n  {{! prettier-ignore }}\n  <div  class = \" left in chaos as well as children   \"     >\n\n      <SomeComponent @broken =   {{    true    }}></SomeComponent>\n\n\n  </div>\n  {{#another-sibling    as     |isFixed|}}\n\n    <div class =    \"fixed\"   >{{   isFixed   }}\n\n        All of this should be fixed\n\n    </div>\n\n  {{/another-sibling}}\n</div>\n",
+    "output": "{{! prettier-ignore }}\n{{        ugly}}\n\n{{! prettier-ignore }}{{ugly}}\n\n{{! prettier-ignore }}\nugly\n\n{{! prettier-ignore }}\nugly\n\n{{! prettier-ignore }}\n{{#        ugly}}\n{{/        ugly}}\n\n{{! prettier-ignore }}{{#ugly}}{{/ugly}}\n\n{{! prettier-ignore }}\n{{!        ugly}}\n\n{{! prettier-ignore }}{{!        ugly}}\n\n{{! prettier-ignore }}\n<div>\n  \"hello! my parent was ignored\"\n  {{#my-crazy-component     \"shall\"     be=\"preserved\"}}\n    <This\n\n      is=\"preserved\"\n    />\n  {{/my-crazy-component}}\n</div>\n\n{{#a-normal-component isRestoredTo=\"order\"}}\n  <ThisWillBeNormal backTo=\"normal\" />\n{{/a-normal-component}}\n\n<div class=\"this should be fixed\">\n  <Sibling isFixed={{true}} />\n  {{! prettier-ignore }}\n  <div  class = \" left in chaos as well as children   \"     >\n\n      <SomeComponent @broken =   {{    true    }}></SomeComponent>\n\n\n  </div>\n  {{#another-sibling as |isFixed|}}\n\n    <div class=\"fixed\">{{isFixed}}\n\n      All of this should be fixed\n\n    </div>\n\n  {{/another-sibling}}\n</div>"
+  },
+  {
+    "name": "script-tag/0/script-tag.hbs",
+    "options": {},
+    "input": "<script></script>\n\n<script>   </script>\n\n<script type=\"module\">\n  import    a   from   \"a\"   ;\n</script>\n\n<script>\n  // Should not support TLA in script without `[type=\"module\"]`\n  await shouldNotFormat   (   a   );\n</script>\n<script type=\"module\">\n  // TLA\n  await shouldFormat   (   a   );\n</script>\n\n<script type=\"module\">\n<!--Should not support HTML comment in `script[type=\"module\"]`\n  shouldNotFormat   (   a   );\n-->\n</script>\n<script>\n<!--html comment\n  shouldFormat   (   a   );\n-->\n</script>\n\n<script>\n  const template = html`<div><script>shouldFormat   (   )<\\/script></div>`;\n</script>\n",
+    "output": "<script></script>\n\n<script></script>\n\n<script type=\"module\">\n  import a from \"a\";\n</script>\n\n<script>\n  // Should not support TLA in script without `[type=\"module\"]`\n  await shouldNotFormat   (   a   );\n</script>\n<script type=\"module\">\n  // TLA\n  await shouldFormat(a);\n</script>\n\n<script type=\"module\">\n  <!--Should not support HTML comment in `script[type=\"module\"]`\n    shouldNotFormat   (   a   );\n  -->\n</script>\n<script>\n  <!--html comment\n  shouldFormat(a);\n  -->\n</script>\n\n<script>\n  const template = html`<div>\n    <script>\n      shouldFormat();\n    <\\/script>\n  </div>`;\n</script>",
+    "without_embedded": "<script></script>\n\n<script></script>\n\n<script type=\"module\">\n  import    a   from   \"a\"   ;\n</script>\n\n<script>\n  // Should not support TLA in script without `[type=\"module\"]`\n  await shouldNotFormat   (   a   );\n</script>\n<script type=\"module\">\n  // TLA\n  await shouldFormat   (   a   );\n</script>\n\n<script type=\"module\">\n  <!--Should not support HTML comment in `script[type=\"module\"]`\n    shouldNotFormat   (   a   );\n  -->\n</script>\n<script>\n  <!--html comment\n    shouldFormat   (   a   );\n  -->\n</script>\n\n<script>\n  const template = html`<div><script>shouldFormat   (   )<\\/script></div>`;\n</script>"
+  },
+  {
+    "name": "script-tag/0/type-attribute.hbs",
+    "options": {},
+    "input": "<script>\n   shouldFormat   (   );\n</script>\n\n<script type=\"text/javascript\">\n   shouldFormat   (   );\n</script>\n\n<script type>\n   shouldNotFormat   (   );\n</script>\n<script type=\"\">\n   shouldNotFormat   (   );\n</script>\n<script type=\"unknown\">\n   shouldNotFormat   (   );\n</script>\n\n<script type=\"application/ld+json\">\n  {   \"should\"   :   \"not format\" }\n</script>\n",
+    "output": "<script>\n  shouldFormat();\n</script>\n\n<script type=\"text/javascript\">\n  shouldFormat();\n</script>\n\n<script type>\n  shouldNotFormat   (   );\n</script>\n<script type=\"\">\n  shouldNotFormat   (   );\n</script>\n<script type=\"unknown\">\n  shouldNotFormat   (   );\n</script>\n\n<script type=\"application/ld+json\">\n  {   \"should\"   :   \"not format\" }\n</script>",
+    "without_embedded": "<script>\n  shouldFormat   (   );\n</script>\n\n<script type=\"text/javascript\">\n  shouldFormat   (   );\n</script>\n\n<script type>\n  shouldNotFormat   (   );\n</script>\n<script type=\"\">\n  shouldNotFormat   (   );\n</script>\n<script type=\"unknown\">\n  shouldNotFormat   (   );\n</script>\n\n<script type=\"application/ld+json\">\n  {   \"should\"   :   \"not format\" }\n</script>"
+  },
+  {
+    "name": "script-tag/0/with-mustache.hbs",
+    "options": {},
+    "input": "<script>\n  shouldNotFormat(   {{foo}} )\n</script>\n<script>\n  shouldNotFormat(   '{{user.name}}' )\n  {{#if debug}}shouldNotFormat(   'debug' ){{/if}}\n</script>\n<script>{{foo}}</script>\n",
+    "output": "<script>\n  shouldNotFormat(\n  {{foo}}\n  )\n</script>\n<script>\n  shouldNotFormat( '{{user.name}}' )\n  {{#if debug}}shouldNotFormat( 'debug' ){{/if}}\n</script>\n<script>{{foo}}</script>"
+  },
+  {
+    "name": "script-tag/0/with-src.hbs",
+    "options": {},
+    "input": "<script src=\"main.js\"></script>\n<script src=\"main.js\">shouldNotFormat   (      );</script>\n<script src>shouldNotFormat   (      );</script>\n<script src=\"\">shouldNotFormat   (      );</script>\n",
+    "output": "<script src=\"main.js\"></script>\n<script src=\"main.js\">\n  shouldNotFormat   (      );\n</script>\n<script src>\n  shouldNotFormat   (      );\n</script>\n<script src=\"\">\n  shouldNotFormat   (      );\n</script>"
+  },
+  {
+    "name": "single-quote-option/0/arguments.hbs",
+    "options": {
+      "singleQuote": false
+    },
+    "input": "<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or this.aProp (and this.bProp (get bike \"number\" \"message\"))}}\n/>\n\n<GlimmerComponent\n  class='medium'\n  @autocomplete='off'\n  @errors={{or this.aProp (and this.bProp (get bike 'number' 'message'))}}\n/>\n",
+    "output": "<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or this.aProp (and this.bProp (get bike \"number\" \"message\"))}}\n/>\n\n<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or this.aProp (and this.bProp (get bike \"number\" \"message\"))}}\n/>"
+  },
+  {
+    "name": "single-quote-option/0/attributes.hbs",
+    "options": {
+      "singleQuote": false
+    },
+    "input": "<div title='My title'></div>\n<div title=\"My title\"></div>\n<div title='My \"title\"'></div>\n<div title=\"My other 'title'\"></div>\n\n<div title=\"{{t 'my.title'}}\" />\n<div title='{{t \"my.title\"}}' />\n\n<a href=\"/{{url}}/{{url}}\"></a>\n<a href='/{{url}}/{{url}}'></a>\n\n<button class=\"padding width-{{locales.length}} {{if (has locale) \"uk-button-primary\"}}\"></button>\n<button class=\"padding width-{{locales.length}} {{if (has locale) 'uk-button-primary'}}\"></button>\n<button class='padding width-{{locales.length}} {{if (has locale) \"uk-button-primary\"}}'></button>\n<button class='padding width-{{locales.length}} {{if (has locale) 'uk-button-primary'}}'></button>\n\n<div class=\"padding {{if foo (if fooAgain \"bar\" (if fooAgainAgain \"bar\" \"foo\"))}} baz\" />\n",
+    "output": "<div title=\"My title\"></div>\n<div title=\"My title\"></div>\n<div title='My \"title\"'></div>\n<div title=\"My other 'title'\"></div>\n\n<div title=\"{{t 'my.title'}}\" />\n<div title=\"{{t 'my.title'}}\" />\n\n<a href=\"/{{url}}/{{url}}\"></a>\n<a href=\"/{{url}}/{{url}}\"></a>\n\n<button\n  class=\"padding width-{{locales.length}}\n    {{if (has locale) 'uk-button-primary'}}\"\n></button>\n<button\n  class=\"padding width-{{locales.length}}\n    {{if (has locale) 'uk-button-primary'}}\"\n></button>\n<button\n  class=\"padding width-{{locales.length}}\n    {{if (has locale) 'uk-button-primary'}}\"\n></button>\n<button\n  class=\"padding width-{{locales.length}}\n    {{if (has locale) 'uk-button-primary'}}\"\n></button>\n\n<div\n  class=\"padding\n    {{if foo (if fooAgain 'bar' (if fooAgainAgain 'bar' 'foo'))}}\n    baz\"\n/>"
+  },
+  {
+    "name": "single-quote-option/0/string-literals.hbs",
+    "options": {
+      "singleQuote": false
+    },
+    "input": "{{\"abc\"}}\n{{'abc'}}\n{{\" \\\" \\\" ' more double quote than single quote \"}}\n{{' \\' \\' \" more single quote than double quote '}}\n{{' \" \\' \\\" \\\\ '}}\n{{\" \\\" \\' ' \\\\ \"}}\n",
+    "output": "{{\"abc\"}}\n{{\"abc\"}}\n{{' \" \" \\' more double quote than single quote '}}\n{{\" ' ' \\\" more single quote than double quote \"}}\n{{' \" \\' \\\" \\\\ '}}\n{{\" \\\" \\' ' \\\\ \"}}"
+  },
+  {
+    "name": "single-quote-option/1/arguments.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "<GlimmerComponent\n  class=\"medium\"\n  @autocomplete=\"off\"\n  @errors={{or this.aProp (and this.bProp (get bike \"number\" \"message\"))}}\n/>\n\n<GlimmerComponent\n  class='medium'\n  @autocomplete='off'\n  @errors={{or this.aProp (and this.bProp (get bike 'number' 'message'))}}\n/>\n",
+    "output": "<GlimmerComponent\n  class='medium'\n  @autocomplete='off'\n  @errors={{or this.aProp (and this.bProp (get bike 'number' 'message'))}}\n/>\n\n<GlimmerComponent\n  class='medium'\n  @autocomplete='off'\n  @errors={{or this.aProp (and this.bProp (get bike 'number' 'message'))}}\n/>"
+  },
+  {
+    "name": "single-quote-option/1/attributes.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "<div title='My title'></div>\n<div title=\"My title\"></div>\n<div title='My \"title\"'></div>\n<div title=\"My other 'title'\"></div>\n\n<div title=\"{{t 'my.title'}}\" />\n<div title='{{t \"my.title\"}}' />\n\n<a href=\"/{{url}}/{{url}}\"></a>\n<a href='/{{url}}/{{url}}'></a>\n\n<button class=\"padding width-{{locales.length}} {{if (has locale) \"uk-button-primary\"}}\"></button>\n<button class=\"padding width-{{locales.length}} {{if (has locale) 'uk-button-primary'}}\"></button>\n<button class='padding width-{{locales.length}} {{if (has locale) \"uk-button-primary\"}}'></button>\n<button class='padding width-{{locales.length}} {{if (has locale) 'uk-button-primary'}}'></button>\n\n<div class=\"padding {{if foo (if fooAgain \"bar\" (if fooAgainAgain \"bar\" \"foo\"))}} baz\" />\n",
+    "output": "<div title='My title'></div>\n<div title='My title'></div>\n<div title='My \"title\"'></div>\n<div title=\"My other 'title'\"></div>\n\n<div title='{{t \"my.title\"}}' />\n<div title='{{t \"my.title\"}}' />\n\n<a href='/{{url}}/{{url}}'></a>\n<a href='/{{url}}/{{url}}'></a>\n\n<button\n  class='padding width-{{locales.length}}\n    {{if (has locale) \"uk-button-primary\"}}'\n></button>\n<button\n  class='padding width-{{locales.length}}\n    {{if (has locale) \"uk-button-primary\"}}'\n></button>\n<button\n  class='padding width-{{locales.length}}\n    {{if (has locale) \"uk-button-primary\"}}'\n></button>\n<button\n  class='padding width-{{locales.length}}\n    {{if (has locale) \"uk-button-primary\"}}'\n></button>\n\n<div\n  class='padding\n    {{if foo (if fooAgain \"bar\" (if fooAgainAgain \"bar\" \"foo\"))}}\n    baz'\n/>"
+  },
+  {
+    "name": "single-quote-option/1/string-literals.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "{{\"abc\"}}\n{{'abc'}}\n{{\" \\\" \\\" ' more double quote than single quote \"}}\n{{' \\' \\' \" more single quote than double quote '}}\n{{' \" \\' \\\" \\\\ '}}\n{{\" \\\" \\' ' \\\\ \"}}\n",
+    "output": "{{'abc'}}\n{{'abc'}}\n{{' \" \" \\' more double quote than single quote '}}\n{{\" ' ' \\\" more single quote than double quote \"}}\n{{' \" \\' \\\" \\\\ '}}\n{{\" \\\" \\' ' \\\\ \"}}"
+  },
+  {
+    "name": "style-tag/0/empty.hbs",
+    "options": {},
+    "input": "<div>\n  <style>\n\n\n\n  </style>\n</div>\n\n<style></style>\n",
+    "output": "<div>\n  <style></style>\n</div>\n\n<style></style>"
+  },
+  {
+    "name": "style-tag/0/invalid-css.hbs",
+    "options": {},
+    "input": "\n<div>\n  <style>\n    .a {\n                    color: red;\n    }\n\n    invalid css\n  </style>\n</div>\n",
+    "output": "<div>\n  <style>\n    .a {\n                    color: red;\n    }\n\n    invalid css\n  </style>\n</div>"
+  },
+  {
+    "name": "style-tag/0/test.hbs",
+    "options": {},
+    "input": "\n\n<div>\n  <style>\n\n\n    .a {color: red;\n    }\n\n\n  </style>\n</div>\n\n\n<div>\n  <style>\n    .a {\n\n\n\n      color: red;\n    }\n              .b { color:     blue\n\n};\n  </style>\n</div>\n\n<div>\n  <style>\n    .a { color: red; }\n  </style>\n</div>\n",
+    "output": "<div>\n  <style>\n    .a {\n      color: red;\n    }\n  </style>\n</div>\n\n<div>\n  <style>\n    .a {\n      color: red;\n    }\n    .b {\n      color: blue;\n    }\n  </style>\n</div>\n\n<div>\n  <style>\n    .a {\n      color: red;\n    }\n  </style>\n</div>",
+    "without_embedded": "<div>\n  <style>\n    .a {color: red;\n    }\n  </style>\n</div>\n\n<div>\n  <style>\n        .a {\n\n\n\n          color: red;\n        }\n                  .b { color:     blue\n\n    };\n  </style>\n</div>\n\n<div>\n  <style>\n    .a { color: red; }\n  </style>\n</div>"
+  },
+  {
+    "name": "style-tag/0/with-lang-attribute.hbs",
+    "options": {},
+    "input": "<div>\n  <style lang=\"css\">\n\n\n    .a { color: red;\n    }\n\n\n  </style>\n</div>\n\n<div>\n  <style lang>\n\n\n    .a { color: red;\n    }\n\n\n  </style>\n</div>\n\n<div>\n  <style lang=\"\">\n\n\n    .a {color: red;\n    }\n\n\n  </style>\n</div>\n\n\n  <style lang=\"unknown\">\n\n\n    .a {color: red;\n    }\n\n\n  </style>\n",
+    "output": "<div>\n  <style lang=\"css\">\n    .a {\n      color: red;\n    }\n  </style>\n</div>\n\n<div>\n  <style lang>\n    .a { color: red;\n    }\n  </style>\n</div>\n\n<div>\n  <style lang=\"\">\n    .a {color: red;\n    }\n  </style>\n</div>\n\n<style lang=\"unknown\">\n  .a {color: red;\n  }\n</style>",
+    "without_embedded": "<div>\n  <style lang=\"css\">\n    .a { color: red;\n    }\n  </style>\n</div>\n\n<div>\n  <style lang>\n    .a { color: red;\n    }\n  </style>\n</div>\n\n<div>\n  <style lang=\"\">\n    .a {color: red;\n    }\n  </style>\n</div>\n\n<style lang=\"unknown\">\n  .a {color: red;\n  }\n</style>"
+  },
+  {
+    "name": "style-tag/0/with-mustache.hbs",
+    "options": {},
+    "input": "<style>\n  a {\n    color: {{foo}}\n  }\n</style>\n\n<style>\n  .a { color: {{color}}; }\n  {{#if debug}}.b { color: red; }{{/if}}\n</style>\n\n<style>{{foo}}</style>\n",
+    "output": "<style>\n  a { color:\n  {{foo}}\n  }\n</style>\n\n<style>\n  .a { color:\n  {{color}}; }\n  {{#if debug}}.b { color: red; }{{/if}}\n</style>\n\n<style>{{foo}}</style>"
+  },
+  {
+    "name": "sub-expression/0/sub-expressions.hbs",
+    "options": {},
+    "input": "<div\n  {{mustache\n    (concat\n      (service)\n      (helper param hashPair=Value)\n      (largeNameHelper param param param param hashPair=value hashPair=value hashPair=Value)\n      hashPair=(helper param param param param param param hashPair=value hashPair=value hashPair=value)\n      hashPair=(does not need a line break due to being under 80 chars long)\n    )\n  }}\n></div>\n\n{{#block\n  (concat\n    (service)\n    (helper param hashPair=Value)\n    (largeNameHelper param param param param hashPair=value hashPair=value hashPair=Value)\n    hashPair=(helper param param param param param param hashPair=value hashPair=value hashPair=value)\n    hashPair=(does not need a line break due to being under 80 chars long)\n  )\n}}\n\n{{/block}}\n\n{{foobar-sub-component/foobar-foo \n  hook=\"stringLiteral\"\n  foo=\n    (t\n      (concat \"stringLiteral\" (get blockParam \"stringLiteral\") hash=hash hash=hash)\n      foo=(simple-helper (hash hashKey=blockParam.foo assignParam=blockParam.bar))\n    )\n}}\n",
+    "output": "<div\n  {{mustache\n    (concat\n      (service)\n      (helper param hashPair=Value)\n      (largeNameHelper\n        param param param param hashPair=value hashPair=value hashPair=Value\n      )\n      hashPair=(helper\n        param\n        param\n        param\n        param\n        param\n        param\n        hashPair=value\n        hashPair=value\n        hashPair=value\n      )\n      hashPair=(does not need a line break due to being under 80 chars long)\n    )\n  }}\n></div>\n\n{{#block\n  (concat\n    (service)\n    (helper param hashPair=Value)\n    (largeNameHelper\n      param param param param hashPair=value hashPair=value hashPair=Value\n    )\n    hashPair=(helper\n      param\n      param\n      param\n      param\n      param\n      param\n      hashPair=value\n      hashPair=value\n      hashPair=value\n    )\n    hashPair=(does not need a line break due to being under 80 chars long)\n  )\n}}{{/block}}\n\n{{foobar-sub-component/foobar-foo\n  hook=\"stringLiteral\"\n  foo=(t\n    (concat\n      \"stringLiteral\" (get blockParam \"stringLiteral\") hash=hash hash=hash\n    )\n    foo=(simple-helper (hash hashKey=blockParam.foo assignParam=blockParam.bar))\n  )\n}}"
+  },
+  {
+    "name": "sub-expression/1/sub-expressions.hbs",
+    "options": {
+      "singleQuote": true
+    },
+    "input": "<div\n  {{mustache\n    (concat\n      (service)\n      (helper param hashPair=Value)\n      (largeNameHelper param param param param hashPair=value hashPair=value hashPair=Value)\n      hashPair=(helper param param param param param param hashPair=value hashPair=value hashPair=value)\n      hashPair=(does not need a line break due to being under 80 chars long)\n    )\n  }}\n></div>\n\n{{#block\n  (concat\n    (service)\n    (helper param hashPair=Value)\n    (largeNameHelper param param param param hashPair=value hashPair=value hashPair=Value)\n    hashPair=(helper param param param param param param hashPair=value hashPair=value hashPair=value)\n    hashPair=(does not need a line break due to being under 80 chars long)\n  )\n}}\n\n{{/block}}\n\n{{foobar-sub-component/foobar-foo \n  hook=\"stringLiteral\"\n  foo=\n    (t\n      (concat \"stringLiteral\" (get blockParam \"stringLiteral\") hash=hash hash=hash)\n      foo=(simple-helper (hash hashKey=blockParam.foo assignParam=blockParam.bar))\n    )\n}}\n",
+    "output": "<div\n  {{mustache\n    (concat\n      (service)\n      (helper param hashPair=Value)\n      (largeNameHelper\n        param param param param hashPair=value hashPair=value hashPair=Value\n      )\n      hashPair=(helper\n        param\n        param\n        param\n        param\n        param\n        param\n        hashPair=value\n        hashPair=value\n        hashPair=value\n      )\n      hashPair=(does not need a line break due to being under 80 chars long)\n    )\n  }}\n></div>\n\n{{#block\n  (concat\n    (service)\n    (helper param hashPair=Value)\n    (largeNameHelper\n      param param param param hashPair=value hashPair=value hashPair=Value\n    )\n    hashPair=(helper\n      param\n      param\n      param\n      param\n      param\n      param\n      hashPair=value\n      hashPair=value\n      hashPair=value\n    )\n    hashPair=(does not need a line break due to being under 80 chars long)\n  )\n}}{{/block}}\n\n{{foobar-sub-component/foobar-foo\n  hook='stringLiteral'\n  foo=(t\n    (concat\n      'stringLiteral' (get blockParam 'stringLiteral') hash=hash hash=hash\n    )\n    foo=(simple-helper (hash hashKey=blockParam.foo assignParam=blockParam.bar))\n  )\n}}"
+  },
+  {
+    "name": "text-wrap/0/test.hbs",
+    "options": {},
+    "input": "{{!-- Wrapping text --}}\n<div>\n  Some text that would need to wrap on to a new line in order to display correctly and nicely\n</div>\n\n{{!-- Wrapping tags --}}\n<div>\n  <first>f</first> <first>f</first> <first>f</first> <first>f</first> <first>f</first> <first>f</first>\n</div>\n\n{{!-- Wrapping tags --}}\n<div>\n  <first>f</first><first>f</first><first>f</first><first>f</first><first>f</first><first>f</first>\n</div>\n\n{{!-- Wrapping tags --}}\n<div>\n  <first>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</first> <first>f</first>\n</div>\n\n<div>\n  before<div>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Curabitur at mollis lorem.</div>after\n</div>\n\n<div>\n  before{stuff}after{stuff}after{stuff}after{stuff}after{stuff}after{stuff}{stuff}{stuff}after{stuff}after\n</div>\n\n<div>\n\tbefore {{stuff}} after {{stuff}} after {{stuff}} after {{stuff}} after {{stuff}} after {{stuff}}  {{stuff}}  {{stuff}} after {{stuff}} after\n</div>\n\n<div>\n  Please state your <b>name</b> and <b>occupation</b> for the board of <b>school</b> directors.\n</div>\n\n<div>\n  First second third\n  <div attr=\"a very long string attribute that will overflow because it is very long\">Something</div>\n</div>\n\n<div>\n  <div>\n    First\n  </div>\n  Second\n  <div>\n    Third\n  </div>\n</div>\n\n<div>\n  First&#11;<div>\n    Second\n  </div> Third\n</div>\n\n{{!-- leading whitespace --}}\n<div> First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh Twelfth Thirteenth Fourteenth</div>\n\n{{!-- trailing whitespace --}}\n  <div>First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh Twelfth Thirteenth Fourteenth </div>\n\n{{!-- no leading or trailing whitespace --}}\n<div>First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh Twelfth Thirteenth Fourteenth</div>\n\n{{!-- translation leave text around tag --}}\n<div>\n  <span>\n    First\n  </span>,\n  (<span>\n    Second\n  </span>)\n</div>\n\n<div>\n  <span>\n    First second third fourth fifth sixth seventh\n  </span>,\n  (<span>\n    Second\n  </span>)\n</div>\n\n{{!-- this really should split across lines --}} \n<div>\n  before{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after\n</div>\n\n{{!-- solitary whitespace --}}\n<div first=\"first\" second=\"second\" third=\"third\" fourth=\"fourth\" fifth=\"fifth\" sixth=\"sixth\"> </div>\n\n{{!-- whitespace on newline --}}\n<div>\n  <div>\n    First\n  </div> <div>\n    Second\n  </div> <div>\n    Third\n  </div>\n</div>\n\n{{!-- around multiline element --}}\n<div>Before <div>{\"Enough text to make this element wrap on to multiple lines when formatting\"}</div> After</div>\n\n{{!-- around multiline element second pass --}}\n<div>\n  Before{\" \"}\n  <div>\n    {\n      \"Enough text to make this element wrap on to multiple lines when formatting\"\n    }\n  </div>{\" \"}\n  After\n</div>\n\n{{!-- dont preserve blank lines when contains text --}}\n<div>\n\n  <div>Zeroth</div>\n\n  <div>First</div>\n\n  Second\n\n</div>\n\n{{!-- multiple expressions --}}\n<div>\n  {{header}}\n  {{body}}\n  {{footer}}\n</div>\n\n{{!-- single expression child tags --}}\n<div>\n\tYou currently have <strong>{{dashboardStr}}</strong> and <strong>{{userStr}}</strong>\n</div>\n\n{{!-- expression does not break --}}\n<div>texty text text text text text text text text text text text {{this.props.type}} </div>\n\n// FIXME\n",
+    "output": "{{! Wrapping text }}\n<div>\n  Some text that would need to wrap on to a new line in order to display\n  correctly and nicely\n</div>\n\n{{! Wrapping tags }}\n<div>\n  <first>f</first>\n  <first>f</first>\n  <first>f</first>\n  <first>f</first>\n  <first>f</first>\n  <first>f</first>\n</div>\n\n{{! Wrapping tags }}\n<div>\n  <first>f</first><first>f</first><first>f</first><first>f</first><first\n  >f</first><first>f</first>\n</div>\n\n{{! Wrapping tags }}\n<div>\n  <first>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</first>\n  <first>f</first>\n</div>\n\n<div>\n  before<div>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Curabitur\n    at mollis lorem.</div>after\n</div>\n\n<div>\n  before{stuff}after{stuff}after{stuff}after{stuff}after{stuff}after{stuff}{stuff}{stuff}after{stuff}after\n</div>\n\n<div>\n  before\n  {{stuff}}\n  after\n  {{stuff}}\n  after\n  {{stuff}}\n  after\n  {{stuff}}\n  after\n  {{stuff}}\n  after\n  {{stuff}}\n  {{stuff}}\n  {{stuff}}\n  after\n  {{stuff}}\n  after\n</div>\n\n<div>\n  Please state your\n  <b>name</b>\n  and\n  <b>occupation</b>\n  for the board of\n  <b>school</b>\n  directors.\n</div>\n\n<div>\n  First second third\n  <div\n    attr=\"a very long string attribute that will overflow because it is very long\"\n  >Something</div>\n</div>\n\n<div>\n  <div>\n    First\n  </div>\n  Second\n  <div>\n    Third\n  </div>\n</div>\n\n<div>\n  First&#11;<div>\n    Second\n  </div>\n  Third\n</div>\n\n{{! leading whitespace }}\n<div>\n  First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh\n  Twelfth Thirteenth Fourteenth</div>\n\n{{! trailing whitespace }}\n<div>First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh\n  Twelfth Thirteenth Fourteenth\n</div>\n\n{{! no leading or trailing whitespace }}\n<div>First Second Third Fourth Fifth Sixth Seventh Eighth Ninth Tenth Eleventh\n  Twelfth Thirteenth Fourteenth</div>\n\n{{! translation leave text around tag }}\n<div>\n  <span>\n    First\n  </span>, (<span>\n    Second\n  </span>)\n</div>\n\n<div>\n  <span>\n    First second third fourth fifth sixth seventh\n  </span>, (<span>\n    Second\n  </span>)\n</div>\n\n{{! this really should split across lines }}\n<div>\n  before{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after{{stuff}}after\n</div>\n\n{{! solitary whitespace }}\n<div\n  first=\"first\"\n  second=\"second\"\n  third=\"third\"\n  fourth=\"fourth\"\n  fifth=\"fifth\"\n  sixth=\"sixth\"\n> </div>\n\n{{! whitespace on newline }}\n<div>\n  <div>\n    First\n  </div>\n  <div>\n    Second\n  </div>\n  <div>\n    Third\n  </div>\n</div>\n\n{{! around multiline element }}\n<div>Before\n  <div>{\"Enough text to make this element wrap on to multiple lines when\n    formatting\"}</div>\n  After</div>\n\n{{! around multiline element second pass }}\n<div>\n  Before{\" \"}\n  <div>\n    { \"Enough text to make this element wrap on to multiple lines when\n    formatting\" }\n  </div>{\" \"} After\n</div>\n\n{{! dont preserve blank lines when contains text }}\n<div>\n\n  <div>Zeroth</div>\n\n  <div>First</div>\n\n  Second\n\n</div>\n\n{{! multiple expressions }}\n<div>\n  {{header}}\n  {{body}}\n  {{footer}}\n</div>\n\n{{! single expression child tags }}\n<div>\n  You currently have\n  <strong>{{dashboardStr}}</strong>\n  and\n  <strong>{{userStr}}</strong>\n</div>\n\n{{! expression does not break }}\n<div>texty text text text text text text text text text text text\n  {{this.props.type}}\n</div>\n\n// FIXME"
+  },
+  {
+    "name": "whitespace/0/basics.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "{{!-- after --}}\n<span>\n    foo <span>bar</span>\n</span>\n\n{{!-- before --}}\n<span>\n  <span>bar</span> foo\n</span>\n\n{{!-- within --}}\n<span>\n  foo <span> bar </span>\n</span>\n\n{{!-- break components --}}\n<div>\n  <SuperSelect>\n    <p>foo<span>bar bar bar</span></p><h1><span><em>yep</em></span></h1>\n  </SuperSelect>\n  <h2>nope</h2>\n</div>\n\n<div>\n   hello <strong>hi</strong> <foo>sdkflsdfjk</foo>\n</div>;\n",
+    "output": "{{! after }}\n<span>\n  foo\n  <span>bar</span>\n</span>\n\n{{! before }}\n<span>\n  <span>bar</span>\n  foo\n</span>\n\n{{! within }}\n<span>\n  foo\n  <span> bar </span>\n</span>\n\n{{! break components }}\n<div>\n  <SuperSelect>\n    <p>foo<span>bar bar bar</span></p><h1\n    ><span><em>yep</em></span></h1>\n  </SuperSelect>\n  <h2>nope</h2>\n</div>\n\n<div>\n  hello\n  <strong>hi</strong>\n  <foo>sdkflsdfjk</foo>\n</div>;"
+  },
+  {
+    "name": "whitespace/0/boss.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<p>Hi  {{firstName}}  {{lastName}}   , welcome!</p>\n{{#component propA}}\n    for {{propB}}  do {{propC}} f\n{{/component}}\n{{#component propA}}\n    for {{propB}}  <span>name</span>do {{propC}} f\n{{/component}}\n{{propA}} {{propB}}\n{{propC}}{{propD}}\n<span>{{propE}} {{propF}}</span>\n<span>{{propG}}{{propH}}</span>\n\n  \n\nhey\n",
+    "output": "<p>Hi\n  {{firstName}}\n  {{lastName}}\n  , welcome!</p>\n{{#component propA}}\n  for\n  {{propB}}\n  do\n  {{propC}}\n  f\n{{/component}}\n{{#component propA}}\n  for\n  {{propB}}\n  <span>name</span>do\n  {{propC}}\n  f\n{{/component}}\n{{propA}}\n{{propB}}\n{{propC}}{{propD}}\n<span>{{propE}} {{propF}}</span>\n<span>{{propG}}{{propH}}</span>\n\nhey"
+  },
+  {
+    "name": "whitespace/0/curly.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<p>Your username is @{{name}}</p>\n<p>Hi {{firstName}} {{lastName}}</p>",
+    "output": "<p>Your username is @{{name}}</p>\n<p>Hi {{firstName}} {{lastName}}</p>"
+  },
+  {
+    "name": "whitespace/0/display-inline-block.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n<button>\nClick here! Click here! Click here! Click here! Click here! Click here!\n</button>\n<div>\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button><button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n</div>\n<div>\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n<button>Click here! Click here! Click here! Click here! Click here! Click here!</button>\n</div>\n<video src=\"brave.webm\"></video>\n",
+    "output": "<button>Click here! Click here! Click\n  here! Click here! Click here! Click\n  here!</button>\n<button>\n  Click here! Click here! Click here!\n  Click here! Click here! Click here!\n</button>\n<div>\n  <button>Click here! Click here! Click\n    here! Click here! Click here! Click\n    here!</button><button>Click here!\n    Click here! Click here! Click here!\n    Click here! Click here!</button>\n</div>\n<div>\n  <button>Click here! Click here! Click\n    here! Click here! Click here! Click\n    here!</button>\n  <button>Click here! Click here! Click\n    here! Click here! Click here! Click\n    here!</button>\n</div>\n<video src=\"brave.webm\"></video>"
+  },
+  {
+    "name": "whitespace/0/display-none.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "{{!-- TO FIX --}}\n<HEAD><META CHARSET=\"utf-8\" /><TITLE>My tITlE</TITLE><META NAME=\"description\" content=\"My CoNtEnT\" /></HEAD>\n",
+    "output": "{{! TO FIX }}\n<HEAD><META CHARSET=\"utf-8\" /><TITLE>My\n    tITlE</TITLE><META\n    NAME=\"description\"\n    content=\"My CoNtEnT\"\n  /></HEAD>"
+  },
+  {
+    "name": "whitespace/0/fill.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<p>\n  <img\n    src=\"/images/pansies.jpg\"\n    alt=\"about fedco bottom image\"\n    style=\"float: left;\"\n  /><strong>We are a cooperative</strong>, one of the few seed companies so organized\n  in the United States. Because we do not have an individual owner or beneficiary,\n  profit is not our primary goal. Consumers own 60% of the cooperative and worker\n  members 40%. Consumer and worker members share proportionately in the cooperative&#8217;s\n  profits through our annual patronage dividends.\n</p>\n",
+    "output": "<p>\n  <img\n    src=\"/images/pansies.jpg\"\n    alt=\"about fedco bottom image\"\n    style=\"float: left;\"\n  /><strong>We are a cooperative</strong>,\n  one of the few seed companies so\n  organized in the United States.\n  Because we do not have an individual\n  owner or beneficiary, profit is not\n  our primary goal. Consumers own 60% of\n  the cooperative and worker members\n  40%. Consumer and worker members share\n  proportionately in the\n  cooperative&#8217;s profits through\n  our annual patronage dividends.\n</p>"
+  },
+  {
+    "name": "whitespace/0/inline-element.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "{{!-- TO FIX --}}\n<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Fusce cursus massa vel augue \nvestibulum facilisis in porta turpis. Ut faucibus lectus sit amet urna consectetur dignissim.\nSam vitae neque quis ex dapibus faucibus at sed ligula. Nulla sit amet aliquet nibh.\nVestibulum at congue mi. Suspendisse vitae odio vitae massa hendrerit mattis sed eget dui.\nSed eu scelerisque neque. Donec <b>maximus</b> rhoncus pellentesque. Aenean purus turpis, vehicula \neuismod ante vel, ultricies eleifend dui. Class aptent taciti sociosqu ad litora torquent per \nconubia nostra, per inceptos himenaeos. Donec in ornare velit.</p>\n\n<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Fusce cursus massa vel augue \nvestibulum facilisis in porta turpis. Ut faucibus lectus sit amet urna consectetur dignissim.\nSam vitae neque quis ex dapibus faucibus at sed ligula. Nulla sit amet aliquet nibh.\nVestibulum at congue mi. Suspendisse vitae odio vitae massa hendrerit mattis sed eget dui.\nSed eu scelerisque neque. Donec <a href=\"#\"><b>maximus</b></a> rhoncus pellentesque. Aenean purus turpis, vehicula \neuismod ante vel, ultricies eleifend dui. Class aptent taciti sociosqu ad litora torquent per \nconubia nostra, per inceptos himenaeos. Donec in ornare velit.</p>\n",
+    "output": "{{! TO FIX }}\n<p>Lorem ipsum dolor sit amet,\n  consectetur adipiscing elit. Fusce\n  cursus massa vel augue vestibulum\n  facilisis in porta turpis. Ut faucibus\n  lectus sit amet urna consectetur\n  dignissim. Sam vitae neque quis ex\n  dapibus faucibus at sed ligula. Nulla\n  sit amet aliquet nibh. Vestibulum at\n  congue mi. Suspendisse vitae odio\n  vitae massa hendrerit mattis sed eget\n  dui. Sed eu scelerisque neque. Donec\n  <b>maximus</b>\n  rhoncus pellentesque. Aenean purus\n  turpis, vehicula euismod ante vel,\n  ultricies eleifend dui. Class aptent\n  taciti sociosqu ad litora torquent per\n  conubia nostra, per inceptos\n  himenaeos. Donec in ornare velit.</p>\n\n<p>Lorem ipsum dolor sit amet,\n  consectetur adipiscing elit. Fusce\n  cursus massa vel augue vestibulum\n  facilisis in porta turpis. Ut faucibus\n  lectus sit amet urna consectetur\n  dignissim. Sam vitae neque quis ex\n  dapibus faucibus at sed ligula. Nulla\n  sit amet aliquet nibh. Vestibulum at\n  congue mi. Suspendisse vitae odio\n  vitae massa hendrerit mattis sed eget\n  dui. Sed eu scelerisque neque. Donec\n  <a href=\"#\"><b>maximus</b></a>\n  rhoncus pellentesque. Aenean purus\n  turpis, vehicula euismod ante vel,\n  ultricies eleifend dui. Class aptent\n  taciti sociosqu ad litora torquent per\n  conubia nostra, per inceptos\n  himenaeos. Donec in ornare velit.</p>"
+  },
+  {
+    "name": "whitespace/0/non-breaking-whitespace.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<!-- normal whitespaces -->\n<span>Nihil aut odit omnis. Quam maxime est molestiae. Maxime dolorem dolores voluptas quaerat ut qui sunt vitae error.</span>\n<!-- non-breaking whitespaces -->\n<span>Nihil\u00a0aut\u00a0odit\u00a0omnis.\u00a0Quam\u00a0maxime\u00a0est\u00a0molestiae.\u00a0Maxime\u00a0dolorem\u00a0dolores\u00a0voluptas\u00a0quaerat\u00a0ut\u00a0qui\u00a0sunt\u00a0vitae\u00a0error.</span>\n<!-- non-breaking narrow whitespaces -->\n<span>Prix\u202f:\u202f32\u202f\u20ac</span>\n",
+    "output": "<!-- normal whitespaces -->\n<span>Nihil aut odit omnis. Quam maxime\n  est molestiae. Maxime dolorem dolores\n  voluptas quaerat ut qui sunt vitae\n  error.</span>\n<!-- non-breaking whitespaces -->\n<span\n>Nihil\u00a0aut\u00a0odit\u00a0omnis.\u00a0Quam\u00a0maxime\u00a0est\u00a0molestiae.\u00a0Maxime\u00a0dolorem\u00a0dolores\u00a0voluptas\u00a0quaerat\u00a0ut\u00a0qui\u00a0sunt\u00a0vitae\u00a0error.</span>\n<!-- non-breaking narrow whitespaces -->\n<span>Prix\u202f:\u202f32\u202f\u20ac</span>"
+  },
+  {
+    "name": "whitespace/0/preformatted.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<pre>\n  ls -l\n  cd ..\n  cd /usr/local\n</pre>\n",
+    "output": "<pre>\n  ls -l\n  cd ..\n  cd /usr/local\n</pre>"
+  },
+  {
+    "name": "whitespace/0/preserved-spaces-and-breaks.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<SomeComponent />\n{{name}}\n\n\n\nSome sentence with  {{dynamic}}  expressions.\n\nsometimes{{nogaps}}areimportant<Hello></Hello>\n\n\n{{name}}  is your name\n\n\n{{#block}}\n{{/block}}\n\n\n{{#block}}\n  some {{text}}\n{{/block}}\n\n{{#block}}\n\n  some {{text}}\n{{/block}}\n\n<HelloWorld>\n</HelloWorld>\n\n<HelloWorld>\n  some {{text}}\n</HelloWorld>\n\n<HelloWorld>\n\n  some {{text}}\n</HelloWorld>\n\n<div class=\"a list of classes\">\n</div>\n\n<div class=\"a list of classes\">\n\n</div>\n",
+    "output": "<SomeComponent />\n{{name}}\n\nSome sentence with\n{{dynamic}}\nexpressions. sometimes{{nogaps}}areimportant<Hello\n/>\n\n{{name}}\nis your name\n\n{{#block}}{{/block}}\n\n{{#block}}\n  some\n  {{text}}\n{{/block}}\n\n{{#block}}\n\n  some\n  {{text}}\n{{/block}}\n\n<HelloWorld />\n\n<HelloWorld>\n  some\n  {{text}}\n</HelloWorld>\n\n<HelloWorld>\n\n  some\n  {{text}}\n</HelloWorld>\n\n<div class=\"a list of classes\">\n</div>\n\n<div class=\"a list of classes\">\n\n</div>"
+  },
+  {
+    "name": "whitespace/0/punctuation.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<span>This is your name: {{name}}.</span>\n<span>This is your name: {{name}} (employee)</span>\n<span>This is your name: {{name}} ({{role}})</span>\n",
+    "output": "<span>This is your name:\n  {{name}}.</span>\n<span>This is your name:\n  {{name}}\n  (employee)</span>\n<span>This is your name:\n  {{name}}\n  ({{role}})</span>"
+  },
+  {
+    "name": "whitespace/0/surrounding-linebreak.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<span>123</span>\n<span>\n123</span>\n<span>123\n</span>\n<span>\n123\n</span>\n\n<div>123</div>\n<div>\n123</div>\n<div>123\n</div>\n<div>\n123\n</div>\n",
+    "output": "<span>123</span>\n<span>\n  123</span>\n<span>123\n</span>\n<span>\n  123\n</span>\n\n<div>123</div>\n<div>\n  123</div>\n<div>123\n</div>\n<div>\n  123\n</div>"
+  },
+  {
+    "name": "whitespace/0/table.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<table>\n  <thead>\n    <tr>\n      <th>A</th>\n      <th>B</th>\n      <th>C</th>\n    </tr>\n  </thead>\n</table>\n\n<table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead></table>\n\n<table> <thead> <tr> <th> A </th> <th> B </th> <th> C </th> </tr> </thead> </table>\n\n<table>\n  <thead>\n    <tr>\n    </tr>\n  </thead>\n</table>\n",
+    "output": "<table>\n  <thead>\n    <tr>\n      <th>A</th>\n      <th>B</th>\n      <th>C</th>\n    </tr>\n  </thead>\n</table>\n\n<table><thead><tr><th>A</th><th\n      >B</th><th\n      >C</th></tr></thead></table>\n\n<table>\n  <thead>\n    <tr>\n      <th> A </th>\n      <th> B </th>\n      <th> C </th>\n    </tr>\n  </thead>\n</table>\n\n<table>\n  <thead>\n    <tr>\n    </tr>\n  </thead>\n</table>"
+  },
+  {
+    "name": "whitespace/0/textarea.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "<Textarea />\n{{#if true}}\n  Test\n{{/if}}\n\n<Textarea />\n\n{{#if true}}\n  Test\n{{/if}}\n\n<Textarea />\n\n\n\n\n{{#if true}}\n  Test\n{{/if}}\n",
+    "output": "<Textarea />\n{{#if true}}\n  Test\n{{/if}}\n\n<Textarea />\n\n{{#if true}}\n  Test\n{{/if}}\n\n<Textarea />\n\n{{#if true}}\n  Test\n{{/if}}"
+  },
+  {
+    "name": "whitespace/0/whitespace-control.hbs",
+    "options": {
+      "printWidth": 40
+    },
+    "input": "{{~#if foo~}}\n  abc\n{{~/if~}}\n\n{{~#if foo}}\n  abc\n{{/if~}}\n\n{{foo~}}\n\n{{~foo abc}}\n\n{{~#if bar}}\n  if1\n{{~else~}}\n  else\n{{~/if~}}\n\n{{~#if bar}}\n  if1\n{{~else if foo~}}\n  else if foo\n{{else~}}\n  else\n{{/if~}}\n",
+    "output": "{{~#if foo~}}\n  abc\n{{~/if~}}\n\n{{~#if foo}}\n  abc\n{{/if~}}\n\n{{foo~}}\n\n{{~foo abc}}\n\n{{~#if bar}}\n  if1\n{{~else~}}\n  else\n{{~/if~}}\n\n{{~#if bar}}\n  if1\n{{~else if foo~}}\n  else if foo\n{{else~}}\n  else\n{{/if~}}"
+  }
+]

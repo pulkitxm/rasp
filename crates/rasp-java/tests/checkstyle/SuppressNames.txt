@@ -303,6 +303,7 @@
 134 19 TextBlockGoogleStyleFormatting
 134 22 TextBlockGoogleStyleFormatting
 135 9 TextBlockGoogleStyleFormatting
+135 9 TextBlockGoogleStyleFormatting
 135 19 GoogleNonConstantFieldName
 136 1 Indentation
 136 6 GoogleNonConstantFieldName

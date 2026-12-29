@@ -290,6 +290,24 @@ fn a_good_second_measurement_does_not_replace_a_bad_first_one() {
 }
 
 #[test]
+fn one_bad_result_of_a_page_that_scores_100_does_not_come_back_in_later_runs() {
+    let site = Site::new(
+        &config(1, "performance = 0.8"),
+        &[("/a/", &["performance=0.84", "performance=1"])],
+    );
+    let first = site.step(&[]);
+    assert_eq!((first.code, first.runs), (Some(0), 1), "{first:?}");
+    assert_eq!(first.performance("/a/"), 0.84);
+    site.write("rasp.toml", &config(1, "performance = 0.9"));
+    for runs in [1, 0, 0] {
+        let step = site.step(&[]);
+        assert_eq!((step.code, step.runs), (Some(0), runs), "{step:?}");
+        let between = (step.performance("/a/") - 0.92).abs();
+        assert!(between < 1e-9, "{step:?}");
+    }
+}
+
+#[test]
 fn an_unchanged_page_that_fails_costs_one_measurement_or_none() {
     let slow = ["performance=0.9"];
     let site = Site::new(

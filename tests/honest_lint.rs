@@ -342,6 +342,31 @@ fn a_format_in_the_hadolint_config_does_not_hide_its_findings() {
     assert_eq!(ran.failed(), [""; 0], "{}", ran.text);
 }
 
+#[test]
+fn every_format_that_hadolint_knows_leaves_its_findings() {
+    for format in [
+        "tty",
+        "json",
+        "checkstyle",
+        "codeclimate",
+        "gitlab_codeclimate",
+        "gnu",
+        "codacy",
+        "sonarqube",
+        "sarif",
+    ] {
+        let value = PathBuf::from(format);
+        let config = format!("format: {format}\n");
+        let image = b"FROM debian:12\nRUN cd /tmp && echo hi\n";
+        let project = Project::new(&[("Dockerfile", image), (".hadolint.yaml", config.as_bytes())]);
+        for environment in [None, Some(("HADOLINT_FORMAT", &value))] {
+            let ran = project.lint(environment);
+            assert_eq!(ran.rules(), ["hadolint/DL3003"], "{format} {}", ran.text);
+            assert_eq!(ran.failed(), [""; 0], "{format} {}", ran.text);
+        }
+    }
+}
+
 type Files = &'static [(&'static str, &'static str)];
 
 const LINTERS: [(&str, &str, Files); 13] = [

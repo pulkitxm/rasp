@@ -229,7 +229,7 @@ import a.C;
 class Imports {}
 "#;
     let expected = "\
-CustomImportOrder 5:1 8:1 14:1
+CustomImportOrder 5:1 5:1 8:1 14:1
 ";
     assert_eq!(findings("spaced/a/Imports.java", source), expected);
 }
@@ -433,7 +433,7 @@ class Variables {
 ArrayTypeStyle 8:15 8:24 8:35 12:17 12:20 13:14 13:28
 GoogleMethodName 13:7 14:7 16:8
 GoogleNonConstantFieldName 4:7 4:10 4:17 5:7 5:16 5:27 6:7 7:7 8:14 8:19 9:7 11:7
-MultipleVariableDeclarations 4:3 5:3 5:23 7:3 8:10 17:5 17:54 21:26
+MultipleVariableDeclarations 4:3 4:3 5:3 5:23 7:3 8:10 17:5 17:54 21:26
 OverloadMethodsDeclarationOrder 16:3
 ";
     assert_eq!(findings("variables/a/Variables.java", source), expected);

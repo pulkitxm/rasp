@@ -198,11 +198,11 @@ fn a_removed_export_in_a_refused_file_fails() {
 
 #[test]
 fn a_file_no_formatter_can_read_fails_every_strict_format_run() {
-    let config = br#"{"overrides": [{"files": "a.hbs.js", "options": {"parser": "glimmer"}}]}"#;
+    let config = br#"{"overrides": [{"files": "a.hbs.js", "options": {"parser": "lwc"}}]}"#;
     for (name, bytes, reason, checked) in [
         ("a.ts", &b"const a = '\xe9'\n"[..], "as UTF-8 text", 2),
         ("a.ts", b"const a = '\0'\n", "contains a NUL byte", 2),
-        ("a.hbs.js", b"a   =  1\n", "prettier's `glimmer` parser", 2),
+        ("a.hbs.js", b"a   =  1\n", "prettier's `lwc` parser", 2),
     ] {
         let dir = project(&[
             (name, bytes),
@@ -232,7 +232,7 @@ fn a_file_no_formatter_can_read_fails_every_strict_format_run() {
 
 #[test]
 fn a_check_of_text_from_an_editor_that_is_not_checked_fails() {
-    let config = br#"{"overrides": [{"files": "a.hbs.js", "options": {"parser": "glimmer"}}]}"#;
+    let config = br#"{"overrides": [{"files": "a.hbs.js", "options": {"parser": "lwc"}}]}"#;
     let ignored: &[u8] = b"ignored.ts\n";
     let dir = project(&[(".prettierrc", config), (".prettierignore", ignored)]);
     for (name, bytes, checked, written) in [
@@ -380,7 +380,7 @@ fn scripts_that_are_not_utf8_fail_even_when_findings_are_forgiven() {
     }
 }
 
-const GLIMMER: &str = r#"{"overrides": [{"files": "*.hbs.js", "options": {"parser": "glimmer"}}]}"#;
+const UNSUPPORTED: &str = r#"{"overrides": [{"files": "*.hbs.js", "options": {"parser": "lwc"}}]}"#;
 
 fn ends_the_same_without_a_reader(dir: &Path, arguments: &[&str], input: &[u8], code: i32) {
     let whole = run(dir, arguments, input);
@@ -475,7 +475,7 @@ fn a_reader_that_stops_early_does_not_turn_a_failure_into_a_success() {
         let dir = project(&[
             ("a.ts", b"const a   = 1\n"),
             ("in/a.py", b"a   = 1\n"),
-            (".prettierrc", GLIMMER.as_bytes()),
+            (".prettierrc", UNSUPPORTED.as_bytes()),
             (name, text),
         ]);
         ends_the_same_without_a_reader(dir.path(), arguments, b"", code);

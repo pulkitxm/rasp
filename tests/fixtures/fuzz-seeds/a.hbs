@@ -1,0 +1,15 @@
+{{! a page }}
+<!-- the header -->
+<header class="a  {{if @wide 'b' "c"}}" id={{this.id}} {{on "click" (fn this.open  1)}} ...attributes as |item|>
+{{#if   (and user.name (not admin))}}Hello, <b>{{user.name}}</b>! {{{ raw }}}
+{{else if guest~}}  <Card::Title @text="it's" @on={{true}} />{{else}}<br>none{{/if}}
+</header>
+{{#each items key="id" as |entry index|}}
+  <li>{{index}}: {{format entry.[first name] style='long' limit=10}} &amp; more</li>{{else}}
+
+<input type="text" value="{{value}}" disabled>
+{{/each}}
+{{~#let (hash a=1 b=null) as |h|~}}<pre>  {{h.a}}
+ kept </pre>{{/let}}
+{{!-- prettier-ignore --}}
+<i   a = "b">x</i> \{{escaped}}

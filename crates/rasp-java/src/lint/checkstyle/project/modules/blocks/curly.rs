@@ -118,7 +118,8 @@ pub fn left_curly(options: &mut Options<'_>) -> Check {
             if is_misplaced {
                 let place = if own_line { "previous" } else { "next" };
                 found.node(source, open, format!("Move `{{` to the {place} line"));
-            } else if policy == Left::EndOfLine
+            }
+            if policy == Left::EndOfLine
                 && !(ignores_enums && is_plain_enum(source, at))
                 && !starts_with_initializer(source, at, open)
                 && close.is_none()

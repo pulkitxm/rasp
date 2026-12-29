@@ -34,14 +34,14 @@ pub(super) fn implied_in_interfaces(options: &mut Options<'_>) -> Check {
             };
             for member in source.children(body) {
                 let missing = match source.kind(member) {
-                    Kind::VariableDef => first_missing(source, member, &fields),
+                    Kind::VariableDef => missing_of(source, member, &fields),
                     Kind::ClassDef | Kind::InterfaceDef | Kind::EnumDef => {
-                        first_missing(source, member, &types)
+                        missing_of(source, member, &types)
                     }
                     Kind::MethodDef => method(source, member, needs_public, needs_abstract),
-                    _ => None,
+                    _ => Vec::new(),
                 };
-                if let Some(word) = missing {
+                for word in missing {
                     let message = format!("Write the implied modifier `{word}`");
                     found.node(source, member, message);
                 }
@@ -50,11 +50,11 @@ pub(super) fn implied_in_interfaces(options: &mut Options<'_>) -> Check {
     })
 }
 
-fn first_missing(source: &Source<'_, '_>, member: Ref, needs: &Needs) -> Option<&'static str> {
+fn missing_of(source: &Source<'_, '_>, member: Ref, needs: &Needs) -> Vec<&'static str> {
     let missing = needs
         .iter()
-        .find(|(kind, _)| !source.has_modifier(member, *kind));
-    missing.map(|(_, word)| *word)
+        .filter(|(kind, _)| !source.has_modifier(member, *kind));
+    missing.map(|(_, word)| *word).collect()
 }
 
 fn method(
@@ -62,16 +62,17 @@ fn method(
     method: Ref,
     needs_public: bool,
     needs_abstract: bool,
-) -> Option<&'static str> {
+) -> Vec<&'static str> {
     let has = |kind| source.has_modifier(method, kind);
     if has(Kind::LiteralPrivate) {
-        return None;
-    }
-    if needs_public && !has(Kind::LiteralPublic) {
-        return Some("public");
+        return Vec::new();
     }
     let has_body = has(Kind::LiteralDefault) || has(Kind::LiteralStatic);
-    (needs_abstract && !has_body && !has(Kind::Abstract)).then_some("abstract")
+    let is_public = !needs_public || has(Kind::LiteralPublic);
+    let is_abstract = !needs_abstract || has_body || has(Kind::Abstract);
+    let missing = [(is_public, "public"), (is_abstract, "abstract")];
+    let missing = missing.into_iter().filter(|(is_there, _)| !is_there);
+    missing.map(|(_, word)| word).collect()
 }
 
 pub(super) fn implied_in_classes(options: &mut Options<'_>) -> Check {

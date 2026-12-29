@@ -83,16 +83,24 @@ pub(super) fn import_order(file: &File<'_>, found: &mut Vec<Finding>) {
             || highest
                 .as_ref()
                 .is_none_or(|highest| !is_before(&path, highest));
-        let message = if import.is_static && !in_static {
-            Some("Put the static imports before all other imports")
+        let messages = if import.is_static && !in_static {
+            [
+                Some("Put the static imports before all other imports"),
+                None,
+            ]
         } else if !same_group {
-            (!first && blank != 1).then_some("Put one blank line between the import groups")
-        } else if blank > 0 {
-            Some("Remove the blank line between imports of the same group")
+            let is_apart = first || blank == 1;
+            [
+                (!is_apart).then_some("Put one blank line between the import groups"),
+                None,
+            ]
         } else {
-            (!sorted).then_some("Sort the imports of a group in ASCII order")
+            [
+                (blank > 0).then_some("Remove the blank line between imports of the same group"),
+                (!sorted).then_some("Sort the imports of a group in ASCII order"),
+            ]
         };
-        if let Some(message) = message {
+        for message in messages.into_iter().flatten() {
             found.push(file.token_finding("CustomImportOrder", import.start, message.to_owned()));
         }
         if same_group || in_static {

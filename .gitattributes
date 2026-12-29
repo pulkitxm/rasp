@@ -17,6 +17,7 @@ schema/rasp.schema.json text eol=lf
 crates/rasp-cfamily/tests/layouts/** text eol=lf
 crates/rasp-dart/tests/cases/** -text
 crates/rasp-shell/tests/cases/** -text
+crates/rasp-handlebars/tests/cases/** -text
 crates/rasp-dart/tests/*.txt text eol=lf
 crates/rasp-dart/src/**/*.txt text eol=lf
 scripts/*.sh text eol=lf

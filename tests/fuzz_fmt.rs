@@ -583,6 +583,7 @@ languages! {
     html "html" ("\n<!-- " " -->\n") ("<div>" "</div>");
     vue "vue" ("\n<!-- " " -->\n") ("<div>" "</div>");
     svelte "svelte" ("\n<!-- " " -->\n") ("<div>" "</div>");
+    handlebars "hbs" ("{{! " " }}") ("<div>" "</div>");
     astro "astro" ("\n<!-- " " -->\n") ("<div>" "</div>");
     yaml "yaml" (" # " "\n") ("- " "");
     toml "toml" (" # " "\n") ("a = [\n" "]\n");

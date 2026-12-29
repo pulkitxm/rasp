@@ -16,7 +16,7 @@ fn each_unsupported_prettier_option_is_reported_once() {
             "  \"parser\": \"php\",\n",
             "  \"overrides\": [\n",
             "    { \"files\": \"*.json\", \"options\": { \"plugins\": [\"y\"] } },\n",
-            "    { \"files\": \"c.js\", \"options\": { \"parser\": \"glimmer\" } }\n",
+            "    { \"files\": \"c.js\", \"options\": { \"parser\": \"lwc\" } }\n",
             "  ]\n",
             "}\n",
         ),
@@ -38,7 +38,7 @@ fn each_unsupported_prettier_option_is_reported_once() {
     for warning in [
         "option `plugins` is not supported",
         "option `parser` has an invalid value \"php\"",
-        "failed c.js  the file is set to prettier's `glimmer` parser, which rasp does not support",
+        "failed c.js  the file is set to prettier's `lwc` parser, which rasp does not support",
     ] {
         let warnings = text.lines().filter(|line| line.contains(warning)).count();
         assert_eq!(warnings, 1, "{warning}:\n{text}");
