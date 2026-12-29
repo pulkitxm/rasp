@@ -24,5 +24,8 @@ upstream = { package = "markdown", version = "=1.0.0" }
 
 [lints.clippy]
 box_collection = "allow"
+byte_char_slices = "allow"
+collapsible_else_if = "allow"
+collapsible_if = "allow"
 excessive_nesting = "allow"
 uninlined_format_args = "allow"

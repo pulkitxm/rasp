@@ -633,7 +633,9 @@ fn format_kind(
         #[cfg(feature = "markup")]
         Kind::Handlebars => {
             let _ = path;
-            handlebars::format_handlebars(text, options, &|| kept.set(Kept::Part))
+            handlebars::format_handlebars(text, options, &|| {
+                kept.set(Kept::Part(PARTLY_PARSED));
+            })
         }
     }
 }
