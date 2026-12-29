@@ -122,13 +122,6 @@ pub(crate) fn is_too_deep_to_lint(text: &str, jsx: bool) -> bool {
 }
 
 #[cfg(feature = "js")]
-pub(crate) fn is_script_too_deep(path: &std::path::Path, text: &str) -> bool {
-    let extension = super::extension(&path.to_string_lossy());
-    let is_plain = ["vue", "svelte", "astro", "ts", "mts", "cts"].contains(&extension.as_str());
-    is_too_deep_to_lint(text, !is_plain)
-}
-
-#[cfg(feature = "js")]
 pub(crate) fn needs_room(text: &str) -> bool {
     let bytes = text.as_bytes();
     nests_deeply(bytes)

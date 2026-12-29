@@ -353,9 +353,6 @@ fn guard() {
         oxc_linter::see_messages_with(see);
     }
     oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
-    oxc_linter::leave_files_with(|path, text| {
-        depth::is_script_too_deep(path, text).then(past_the_limit)
-    });
     oxc_linter::refuse_scripts_with(too_deep);
 }
 

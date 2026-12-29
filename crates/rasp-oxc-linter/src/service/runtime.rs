@@ -452,11 +452,6 @@ pub trait RuntimeFileSystem {
         allocator: &'a Allocator,
     ) -> Result<Source<'a>, std::io::Error>;
 
-    /// Why the file at `path`, whose text is `source`, must not be linted.
-    fn why_left(&self, _path: &Path, _source: &mut Source<'_>) -> Option<String> {
-        None
-    }
-
     /// write a file to the file system
     ///
     /// # Errors
@@ -492,14 +487,6 @@ pub fn see_messages() -> Option<SeeMessages> {
 
 pub fn messages_are_seen() -> bool {
     SEE_MESSAGES.get().is_some()
-}
-
-type WhyLeft = fn(&Path, &str) -> Option<String>;
-
-static WHY_LEFT: std::sync::OnceLock<WhyLeft> = std::sync::OnceLock::new();
-
-pub fn leave_files_with(why: WhyLeft) {
-    _ = WHY_LEFT.set(why);
 }
 
 pub struct OsFileSystem;
@@ -541,10 +528,6 @@ impl RuntimeFileSystem for OsFileSystem {
                 Source::read_from_file_with_source_type(path, source_type, allocator)
             })
         }
-    }
-
-    fn why_left(&self, path: &Path, source: &mut Source<'_>) -> Option<String> {
-        WHY_LEFT.get()?(path, source.as_str().ok()?)
     }
 
     fn write_file(&self, path: &Path, read: &str, content: &str) -> Result<(), std::io::Error> {
@@ -1481,12 +1464,6 @@ impl Runtime {
                     return Err(());
                 };
 
-                let source = source.and_then(|mut source| {
-                    match file_system.why_left(Path::new(path), &mut source) {
-                        Some(why) => Err(Self::open_file_error(Path::new(path), why)),
-                        None => Ok(source),
-                    }
-                });
                 let mut source = match source {
                     Ok(source) => source,
                     Err(e) => {
