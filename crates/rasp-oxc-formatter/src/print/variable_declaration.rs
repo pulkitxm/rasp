@@ -41,30 +41,27 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, VariableDeclaration<'a>> {
         }
 
         let declarations = self.declarations();
-        let format_declarations = format_with(|f| {
-            if semicolon {
-                let last_declarator = declarations.as_ref().last();
-                let declarations_end = last_declarator.map_or(self.span().end, |d| d.span().end);
-                let content_end = last_declarator
-                    .and_then(|declarator| declarator.init.as_ref())
-                    .map_or(declarations_end, |init| {
-                        semicolon_terminated_expression_content_end(
-                            f,
-                            init,
-                            declarations_end,
-                            self.span().end,
-                            true,
-                        )
-                    });
-                write!(
-                    f,
-                    FormatContentWithSemicolon::new(&declarations, content_end, self.span().end)
-                );
-            } else {
-                write!(f, declarations);
-            }
+        let content = format_once(|f| {
+            write!(f, group(&format_args!(self.kind().as_str(), space(), declarations)));
         });
-        write!(f, group(&format_args!(self.kind().as_str(), space(), format_declarations)));
+        if !semicolon {
+            return write!(f, content);
+        }
+        let last_declarator = declarations.as_ref().last();
+        let declarations_end = last_declarator.map_or(self.span().end, |d| d.span().end);
+        let content_end = last_declarator.and_then(|declarator| declarator.init.as_ref()).map_or(
+            declarations_end,
+            |init| {
+                semicolon_terminated_expression_content_end(
+                    f,
+                    init,
+                    declarations_end,
+                    self.span().end,
+                    true,
+                )
+            },
+        );
+        write!(f, FormatContentWithSemicolon::new(&content, content_end, self.span().end));
     }
 }
 
