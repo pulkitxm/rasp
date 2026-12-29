@@ -7,7 +7,7 @@ use std::{
 
 use {
     globset::{Candidate, GlobBuilder, GlobSet, GlobSetBuilder},
-    rasp_write::once_a_file_is_free,
+    rasp_write::once_let_go,
     regex_automata::util::pool::Pool,
 };
 
@@ -290,7 +290,7 @@ impl GitignoreBuilder {
 
     pub fn add<P: AsRef<Path>>(&mut self, path: P) -> Option<Error> {
         let path = path.as_ref();
-        let file = match once_a_file_is_free(|| File::open(path)) {
+        let file = match once_let_go(path, || File::open(path)) {
             Err(err) => {
                 rasp_write::name(path, &err);
                 return Some(Error::Io(err).with_path(path));
@@ -426,7 +426,7 @@ pub fn gitconfig_excludes_path() -> Option<PathBuf> {
 }
 
 fn contents(path: &Path) -> Option<Vec<u8>> {
-    rasp_write::named(path, once_a_file_is_free(|| std::fs::read(path)))
+    rasp_write::named(path, rasp_write::read_disk(path))
 }
 
 fn gitconfig_global_env_contents() -> Option<Vec<u8>> {

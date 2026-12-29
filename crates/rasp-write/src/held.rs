@@ -2,7 +2,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use crate::free::once_a_file_is_free;
+use crate::free::once_let_go;
 use crate::preview;
 use crate::turns::Turn;
 use crate::unread::although_replaced;
@@ -79,7 +79,17 @@ pub fn held(path: &Path) -> Option<Vec<u8>> {
 
 fn from_disk<T>(path: &Path, read: impl Fn(&Path) -> io::Result<T>) -> io::Result<T> {
     crate::has_space_to_read(path)?;
-    although_replaced(|| once_a_file_is_free(|| read(path)))
+    although_replaced(|| once_let_go(path, || read(path)))
+}
+
+pub fn read_disk(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+    let path = path.as_ref();
+    once_let_go(path, || std::fs::read(path))
+}
+
+pub fn read_disk_to_string(path: impl AsRef<Path>) -> io::Result<String> {
+    let path = path.as_ref();
+    once_let_go(path, || std::fs::read_to_string(path))
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {

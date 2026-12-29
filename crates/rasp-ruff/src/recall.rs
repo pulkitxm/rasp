@@ -249,7 +249,7 @@ impl Recalled {
         if self.kept.is_none() && !self.findings.iter().any(|finding| finding.fixable) {
             return true;
         }
-        std::fs::read_to_string(path)
+        rasp_write::read_disk_to_string(path)
             .is_ok_and(|text| rasp_write::why_unfixable(path, &text) == self.kept.as_deref())
     }
 }

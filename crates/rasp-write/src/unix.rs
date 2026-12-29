@@ -238,6 +238,17 @@ pub(crate) fn patient<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     act()
 }
 
+pub(crate) fn once_let_go<T>(_: &Path, mut open: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    open()
+}
+
+pub(crate) fn refusals() -> impl Iterator<Item = io::Error> {
+    use nix::errno::Errno;
+    [Errno::EMFILE, Errno::ENFILE]
+        .into_iter()
+        .map(io::Error::from)
+}
+
 pub(crate) fn within_limit(size: usize) -> io::Result<()> {
     let (limit, _) = getrlimit(Resource::RLIMIT_FSIZE)?;
     if u64::try_from(size).is_ok_and(|size| size <= limit) {

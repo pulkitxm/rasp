@@ -100,7 +100,7 @@ fn hash(path: &Path) -> Option<Hash> {
     if !path.symlink_metadata().ok()?.is_file() {
         return None;
     }
-    Some(Sha256::digest(std::fs::read(path).ok()?).into())
+    Some(Sha256::digest(rasp_write::read_disk(path).ok()?).into())
 }
 
 fn is_readable(top: &Path, folder: &str) -> bool {
@@ -280,11 +280,11 @@ fn copy(top: &Path, folder: &Path, kept: &mut [Kept], changed: usize) {
         if size(one) > left {
             return;
         }
-        let copy = place_of(folder, &one.name);
+        let (source, copy) = (top.join(&one.name), place_of(folder, &one.name));
         let is_written = copy
             .parent()
             .is_some_and(|parent| std::fs::create_dir_all(parent).is_ok())
-            && std::fs::copy(top.join(&one.name), &copy).is_ok();
+            && rasp_write::once_let_go(&source, || std::fs::copy(&source, &copy)).is_ok();
         one.copied = is_written.then(|| hash(&copy)).flatten();
         left -= size(one);
     }

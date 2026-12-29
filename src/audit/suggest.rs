@@ -37,7 +37,7 @@ fn named(name: &str, stem: &str) -> bool {
 }
 
 fn compact(path: &Path) -> String {
-    std::fs::read_to_string(path)
+    rasp_write::read_disk_to_string(path)
         .unwrap_or_default()
         .chars()
         .filter(|c| !c.is_whitespace())

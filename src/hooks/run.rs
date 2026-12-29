@@ -425,9 +425,11 @@ impl Script<'_> {
             return Ok(None);
         }
         let mut head = Vec::new();
-        _ = std::fs::File::open(&path)
-            .and_then(|file| file.take(512).read_to_end(&mut head))
-            .with_context(unreadable)?;
+        let read = rasp_write::once_let_go(&path, || {
+            head.clear();
+            std::fs::File::open(&path)?.take(512).read_to_end(&mut head)
+        });
+        _ = read.with_context(unreadable)?;
         Ok(Some(head))
     }
 }

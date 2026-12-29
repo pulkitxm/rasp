@@ -209,8 +209,10 @@ impl ConfigStore {
 fn first_line(file: &str) -> Option<Vec<u8>> {
     let mut line = Vec::new();
     let path = Path::new(file);
-    let read = rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
-        .and_then(|file| BufReader::new(file).read_until(b'\n', &mut line));
+    let read = rasp_write::once_let_go(path, || {
+        line.clear();
+        BufReader::new(std::fs::File::open(path)?).read_until(b'\n', &mut line)
+    });
     rasp_write::named(path, read).map(|_| line)
 }
 

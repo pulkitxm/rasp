@@ -657,7 +657,7 @@ pub(super) fn texts(files: &BTreeSet<PathBuf>) -> Texts {
         .iter()
         .filter_map(|path| {
             let stamp = tree::stamp(path);
-            let content = crate::cache::content(&std::fs::read(path).ok()?);
+            let content = crate::cache::content(&rasp_write::read_disk(path).ok()?);
             Some((path.clone(), Text { content, stamp }))
         })
         .collect()

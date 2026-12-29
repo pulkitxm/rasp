@@ -780,6 +780,10 @@ impl Report {
                 self.skipped.push(skipped);
                 return self.add(root, *outcome, broken);
             }
+            FileOutcome::Unfinished(outcome, failed) => {
+                self.failed.push(failed);
+                return self.add(root, *outcome, broken);
+            }
             FileOutcome::Clean | FileOutcome::Kept => {}
             FileOutcome::Changed(changed) => self.changed.push(changed),
             FileOutcome::Failed(failed) => self.failed.push(failed),
@@ -863,6 +867,7 @@ enum FileOutcome {
     Config(ConfigError),
     Skipped(Skipped),
     Partly(Box<Self>, Skipped),
+    Unfinished(Box<Self>, Failed),
 }
 
 impl FileOutcome {
@@ -1106,7 +1111,10 @@ fn is_video(rel: &str, bytes: &[u8]) -> bool {
 
 fn head(path: &Path) -> Vec<u8> {
     let mut head = Vec::new();
-    let _read = std::fs::File::open(path).and_then(|file| file.take(4096).read_to_end(&mut head));
+    let _read = rasp_write::once_let_go(path, || {
+        head.clear();
+        std::fs::File::open(path)?.take(4096).read_to_end(&mut head)
+    });
     head
 }
 
@@ -1825,7 +1833,7 @@ fn native(
     };
     let settled = stable::settle(text, &printer.format)
         .map(|settled| left_for_template(kind, text, options, settled, kept.get()));
-    match settled {
+    let outcome = match settled {
         Ok(Settled::Clean) => match kept.get().whole_file() {
             Some(reason) => FileOutcome::Skipped(Skipped::new(rel, reason)),
             None if kept.get() == Kept::Part => clean(path, rel, mode).partly(rel),
@@ -1845,6 +1853,23 @@ fn native(
             missing: None,
             unread: false,
         }),
+    };
+    match mode.python_blocks.left_in(path, text) {
+        Some(message)
+            if matches!(
+                outcome,
+                FileOutcome::Clean | FileOutcome::Changed(_) | FileOutcome::Partly(..)
+            ) =>
+        {
+            let failed = Failed {
+                path: rel.to_owned(),
+                message,
+                missing: None,
+                unread: false,
+            };
+            FileOutcome::Unfinished(Box::new(outcome), failed)
+        }
+        _ => outcome,
     }
 }
 
@@ -1888,7 +1913,6 @@ fn format_with_blocks(
     if !matches!(kind.group(), Group::Markdown) {
         return format_or_leave(path, kind, text, options, kept);
     }
-    blocks.check(path, text)?;
     let formatted = format_or_leave(path, kind, text, options, kept)?;
     Ok(blocks
         .format(path, &formatted, verbatim_lines)?
@@ -2394,5 +2418,9 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
     })
 }
 
+#[cfg(feature = "js")]
+#[cfg(test)]
+#[expect(clippy::string_slice, reason = "a wrong cut has to fail the test")]
+mod fuzz;
 #[cfg(test)]
 mod tests;

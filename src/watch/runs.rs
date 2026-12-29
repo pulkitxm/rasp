@@ -466,7 +466,7 @@ fn not_reached(report: &Report, root: &Path) -> BTreeMap<String, BTreeSet<String
     paths
         .into_iter()
         .filter_map(|path| {
-            let text = std::fs::read_to_string(root.join(path)).ok()?;
+            let text = rasp_write::read_disk_to_string(root.join(path)).ok()?;
             let lines = text
                 .lines()
                 .map(|line| crate::rules::shown_line(line).trim().to_owned())

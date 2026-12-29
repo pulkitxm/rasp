@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, OnceLock};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::ExitStatus;
@@ -813,13 +813,10 @@ impl Blocks {
             .map(String::as_str)
     }
 
-    pub(crate) fn check(&self, path: &Path, text: &str) -> Result<()> {
-        match self.unread(path) {
-            Some(cause) if has_blocks(text) => {
-                bail!("its Python blocks were not formatted, because {cause}")
-            }
-            _ => Ok(()),
-        }
+    pub(crate) fn left_in(&self, path: &Path, text: &str) -> Option<String> {
+        self.unread(path)
+            .filter(|_| has_blocks(text))
+            .map(|cause| format!("its Python blocks were not formatted, because {cause}"))
     }
 
     pub(crate) fn format(
@@ -999,24 +996,32 @@ pub(crate) fn is_reached(
     user_args: &[OsString],
     overrides: &[String],
 ) -> bool {
-    let glob = config.glob();
-    let overrides: Vec<String> = overrides
-        .iter()
-        .map(|text| {
-            let Ok(mut table) = text.parse::<toml::Table>() else {
-                return text.clone();
-            };
-            if let Some(toml::Value::Array(globs)) = table.get_mut("extend-exclude")
-                && let Some(at) = globs.iter().position(|other| other.as_str() == Some(&glob))
-            {
-                drop(globs.remove(at));
-            }
-            table.to_string()
-        })
-        .collect();
-    project(user_args, &overrides)
+    project(user_args, &without(config, overrides))
         .and_then(|project| project.find().map(drop))
         .is_err()
+}
+
+pub(crate) fn is_linted(config: &Unreadable, user_args: &[OsString], overrides: &[String]) -> bool {
+    let mut overrides = without(config, overrides);
+    overrides.push("respect-gitignore = false".to_owned());
+    parse(Mode::Check, user_args, &overrides)
+        .is_ok_and(|invocation| resolved(Mode::Check, &invocation).is_err())
+}
+
+fn without(config: &Unreadable, overrides: &[String]) -> Vec<String> {
+    let glob = config.glob();
+    let without = |text: &String| {
+        let Ok(mut table) = text.parse::<toml::Table>() else {
+            return text.clone();
+        };
+        if let Some(toml::Value::Array(globs)) = table.get_mut("extend-exclude")
+            && let Some(at) = globs.iter().position(|other| other.as_str() == Some(&glob))
+        {
+            drop(globs.remove(at));
+        }
+        table.to_string()
+    };
+    overrides.iter().map(without).collect()
 }
 
 fn formatted_blocks(

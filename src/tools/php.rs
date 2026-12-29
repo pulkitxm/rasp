@@ -175,6 +175,26 @@ pub(crate) fn format_identity(files: &[PathBuf]) -> String {
         format!("{:?}", super::other_setups::php_by_mago(path))
     })
 }
+
+#[cfg(feature = "php")]
+pub(super) fn glued_open_tag(text: &str) -> Option<&str> {
+    let is_glued = |tag: &str| {
+        let name = tag.get(.."<?php".len());
+        let after = tag.as_bytes().get("<?php".len());
+        name.is_some_and(|name| name.eq_ignore_ascii_case("<?php"))
+            && after.is_some_and(|byte| !matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+    };
+    let mut glued = text
+        .match_indices("<?")
+        .filter_map(|(at, _)| Some((at, text.get(at..)?)))
+        .filter(|(_, tag)| is_glued(tag))
+        .peekable();
+    _ = glued.peek()?;
+    let lexed = crate::comments::lex(text, Lang::Php);
+    let is_code = |at| !lexed.in_string(at) && lexed.comment_at(at).is_none();
+    glued.find(|(at, _)| is_code(*at)).map(|(_, tag)| tag)
+}
+
 #[derive(Deserialize)]
 struct Report {
     issues: Vec<Issue>,
@@ -314,7 +334,7 @@ fn run_mago(
         if source.is_file() {
             let target = copied.join(name);
             std::fs::create_dir_all(target.parent().unwrap_or(&copied))?;
-            _ = std::fs::copy(source, target)?;
+            _ = rasp_write::once_let_go(&source, || std::fs::copy(&source, &target))?;
         }
     }
     let mut output = super::run_tool_with(&MAGO, &args, settings, None, Some(&copied), limits)?;
@@ -591,8 +611,7 @@ const fn is_wide(bytes: &[u8]) -> bool {
 
 fn starts_wide(path: &Path) -> bool {
     let mut mark = [0; 2];
-    rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
-        .is_ok_and(|mut file| file.read_exact(&mut mark).is_ok())
+    rasp_write::once_let_go(path, || std::fs::File::open(path)?.read_exact(&mut mark)).is_ok()
         && is_wide(&mark)
 }
 

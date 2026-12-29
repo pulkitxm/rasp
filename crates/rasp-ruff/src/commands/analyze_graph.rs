@@ -11,7 +11,6 @@ use ruff_graph::{
     Direction, ImportMap, ModuleDb, ModuleImports, ResolverEnvironment, resolve_search_paths,
 };
 use ruff_linter::package::PackageRoot;
-use ruff_linter::source_kind::SourceKind;
 use ruff_linter::{warn_user, warn_user_once};
 use ruff_python_ast::SourceType;
 use ruff_workspace::resolver::{ResolvedFile, match_exclusion};
@@ -166,17 +165,18 @@ pub(crate) fn analyze_graph(
                 let result = inner_result.clone();
                 scope.spawn(move |_| {
                     // Extract source code (handles both .py and .ipynb files)
-                    let source_kind = match SourceKind::from_path(path.as_std_path(), source_type) {
-                        Ok(Some(source_kind)) => source_kind,
-                        Ok(None) => {
-                            debug!("Skipping non-Python notebook: {path}");
-                            return;
-                        }
-                        Err(err) => {
-                            warn!("Failed to read source for {path}: {err}");
-                            return;
-                        }
-                    };
+                    let source_kind =
+                        match crate::diagnostics::source_at(path.as_std_path(), source_type) {
+                            Ok(Some(source_kind)) => source_kind,
+                            Ok(None) => {
+                                debug!("Skipping non-Python notebook: {path}");
+                                return;
+                            }
+                            Err(err) => {
+                                warn!("Failed to read source for {path}: {err}");
+                                return;
+                            }
+                        };
 
                     let environment = ResolverEnvironment::new(&db, python_version, search_paths);
 

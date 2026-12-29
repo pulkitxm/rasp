@@ -51,17 +51,31 @@ impl<'a> Tree<'a> {
                 vue_script_language: "js",
                 tailwind: tailwind
                     .map(|listed| TailwindAttributes::new(allocator, listed, variant)),
+                copies_style_values: false,
+                misread_texts: ArenaVec::new_in(&allocator),
             },
             sensitivity,
+            behind_svgs: sensitivity::behind_svgs(root),
         };
         if builder.tree.rules.vue_sfc {
             builder.tree.vue_script_language = builder.vue_script_language();
+        }
+        let rules = &builder.tree.rules;
+        if variant == HtmlishVariant::Astro && !rules.jsx_template {
+            builder.tree.copies_style_values = root.nodes.iter().any(|node| {
+                matches!(&node.kind, NodeKind::Element(el)
+                    if el.name.slice(source) == "style"
+                        && el.attributes.iter().any(|a| a.name.slice(source) == "define:vars"))
+            });
         }
         builder.facts(NodeId::DOCUMENT).display = builder.display(NodeId::DOCUMENT);
         builder.children(NodeId::DOCUMENT);
         builder.facts(NodeId::DOCUMENT).borrows = builder.borrows(NodeId::DOCUMENT);
         // Merges push in post-order (children first)
         builder.tree.merged_texts.sort_unstable_by_key(|(text, _)| *text);
+        if builder.tree.rules.misreads_quotes {
+            builder.misread_texts();
+        }
         builder.tree
     }
 }
@@ -69,9 +83,29 @@ impl<'a> Tree<'a> {
 struct Builder<'a> {
     tree: Tree<'a>,
     sensitivity: WhitespaceSensitivity,
+    behind_svgs: Vec<Span>,
 }
 
 impl Builder<'_> {
+    /// See [`Tree::misread_text_in`].
+    fn misread_texts(&mut self) {
+        let t = &mut self.tree;
+        let mut nodes = vec![(NodeId::DOCUMENT, false)];
+        while let Some((id, in_fragment)) = nodes.pop() {
+            if in_fragment && let Some(start) = t.misread_start(id) {
+                t.misread_texts.push(start);
+            }
+            let is_fragment = t.is_fragment(id);
+            if t.element(id).is_none() || is_fragment {
+                // As parsed: a text merged into another is one of its own here, and an expression's markup is among them
+                nodes.extend(
+                    t.root.children(id).map(|(child, _)| (child, in_fragment || is_fragment)),
+                );
+            }
+        }
+        t.misread_texts.sort_unstable();
+    }
+
     /// See [`Tree::vue_script_language`].
     fn vue_script_language(&self) -> &'static str {
         let t = &self.tree;
@@ -328,6 +362,7 @@ impl Builder<'_> {
                 t[last].glued_after()
                     && !jsx(Some(id))
                     && !t[last].ends_in_text_like
+                    && !t.keeps_condition_content(last)
                     && !t.lends_no_marker(last)
                     && lends_closing_end(last)
             }) && !item.pre_like
@@ -388,7 +423,7 @@ impl Builder<'_> {
         let text_like = matches!(
             node.kind,
             NodeKind::Text(_) | NodeKind::Comment(_) | NodeKind::Cdata | NodeKind::EndTag(_)
-        );
+        ) || matches!(&node.kind, NodeKind::ConditionalComment(comment) if !comment.parsed);
         let display = self.display(id);
         let facts = self.facts(id);
         facts.self_closing = self_closing;
@@ -473,8 +508,8 @@ fn is_whitespace_text(node: &Node<'_>) -> bool {
 
 /// An HTML element whose default style is `white-space: pre*`.
 fn is_pre_like(el: &Element<'_>) -> bool {
-    el.namespace != Namespace::Svg
-        && matches!(el.key, "pre" | "textarea" | "listing" | "plaintext" | "xmp")
+    matches!(el.key, "pre" | "listing")
+        || el.namespace != Namespace::Svg && matches!(el.key, "textarea" | "plaintext" | "xmp")
 }
 
 /// A void element, or one written `/>` without an end tag.

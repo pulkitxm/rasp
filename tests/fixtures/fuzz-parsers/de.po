@@ -1,0 +1,13 @@
+msgid ""
+msgstr ""
+"Language: de\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: a.c:1
+#, fuzzy
+msgctxt "menu"
+msgid "one"
+msgid_plural "%d many"
+msgstr[0] "eins"
+msgstr[1] "%d "
+"viele"

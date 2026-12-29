@@ -1,0 +1,5 @@
+<resources>
+  <string name="a">It\'s %1$s <b>x</b></string>
+  <plurals name="p"><item quantity="one">1</item><item quantity="other">%d</item></plurals>
+  <string-array name="l"><item>a</item></string-array>
+</resources>

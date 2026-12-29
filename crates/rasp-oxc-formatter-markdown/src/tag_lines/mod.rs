@@ -35,6 +35,44 @@ pub struct MovedTag<'a> {
     pub depth: Option<usize>,
 }
 
+fn is_false_tag(text: &str) -> bool {
+    text.strip_prefix('<').is_some_and(|name| {
+        !name.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'))
+    })
+}
+
+pub fn hide_false_tags(root: &Root<'_>, source: &str, mark: char) -> Option<String> {
+    let mut hidden = Vec::new();
+    visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
+        let Block::HtmlBlock(html) = block else { return };
+        let mut start = html.span.start as usize;
+        if html.kind != 7 || !is_false_tag(source[start..].trim_start_matches([' ', '\t'])) {
+            return;
+        }
+        let mut in_code = false;
+        for line in html.span.slice(source).split_inclusive('\n') {
+            let text = line.trim_start_matches([' ', '\t', '>']);
+            in_code ^= text.starts_with("```") || text.starts_with("~~~");
+            if !in_code && is_false_tag(text) {
+                hidden.push(start + line.len() - text.len());
+            }
+            start += line.len();
+        }
+    });
+    if hidden.is_empty() {
+        return None;
+    }
+    let mut masked = String::with_capacity(source.len());
+    let mut copied = 0;
+    for at in hidden {
+        masked.push_str(&source[copied..at]);
+        masked.push(mark);
+        copied = at + 1;
+    }
+    masked.push_str(&source[copied..]);
+    Some(masked)
+}
+
 const FOLDS: usize = 16;
 
 struct Joined<'a> {
@@ -193,6 +231,38 @@ pub fn containers_reached(
         }
     }
     None
+}
+
+pub fn may_join(
+    source: &str,
+    line: Range<usize>,
+    tag: usize,
+    quotes: usize,
+    containers: impl Iterator<Item = Container>,
+) -> bool {
+    let before = &source[line.start..tag];
+    let below = source[line.end..].lines().nth(1).unwrap_or_default().trim();
+    let underlines =
+        !below.is_empty() && ['-', '='].iter().any(|&mark| below.chars().all(|c| c == mark));
+    before.matches('>').count() <= quotes && !underlines && !opens_a_quote(before, containers)
+}
+
+fn opens_a_quote(before: &str, containers: impl Iterator<Item = Container>) -> bool {
+    let mut column = 0;
+    for container in containers {
+        let rest = &before[column..];
+        let spaces = rest.len() - rest.trim_start_matches(' ').len();
+        match container {
+            Container::Quote if rest[spaces..].starts_with('>') => {
+                column += spaces + 1;
+                column += usize::from(before[column..].starts_with(' '));
+            }
+            Container::Item(content) if column + spaces >= content => column = content,
+            Container::Other => return false,
+            _ => break,
+        }
+    }
+    before[column..].contains('>')
 }
 
 pub fn content_column(marker: Span, padding: u8, source: &str) -> usize {

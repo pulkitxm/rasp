@@ -107,7 +107,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatOpeningElement<'a, '_> {
         if self.attributes.is_empty()
             && has_line_comment_in_tag_name(&self.element.name, name_end, f)
         {
-            write!(f, FormatSuppressedNode(self.span));
+            write!(f, [FormatSuppressedNode(self.span), expand_parent()]);
             return;
         }
         let layout = self.compute_layout(f);
@@ -116,7 +116,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatOpeningElement<'a, '_> {
 
         let format_open =
             format_with(|f| write!(f, ["<", FormatTagName(&self.name()), self.type_arguments()]));
-        let format_close = format_with(|f| write!(f, [self.is_self_closing.then_some("/"), ">"]));
+        let format_close = format_with(|f| {
+            // Behind the `>`, a line comment in the name or an attribute would be text
+            if f.comments().has_printed_line_comment_after(self.span.start) {
+                write!(f, [line_suffix_boundary()]);
+            }
+            write!(f, [self.is_self_closing.then_some("/"), ">"]);
+        });
 
         match layout {
             OpeningElementLayout::Inline => {

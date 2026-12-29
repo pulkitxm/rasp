@@ -957,7 +957,7 @@ impl Paths {
                     state.stdin_consumed = true;
                     Self::consume_input(state, locked, input, output)?;
                 } else {
-                    let file = std::fs::File::open(path)
+                    let file = rasp_write::once_let_go(path, || std::fs::File::open(path))
                         .map_err(|err| std::io::Error::other(format!("{}: {}", input, err)))?;
                     Self::consume_input(state, file, input, output)?;
                 }

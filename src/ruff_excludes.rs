@@ -319,7 +319,7 @@ impl ConfigurationTransformer for Plain {
 }
 
 fn config_in(dir: &Path) -> Result<Option<PathBuf>> {
-    ruff::once_a_file_is_free(|| settings_toml(dir))
+    ruff::once_let_go(dir, || settings_toml(dir))
 }
 
 fn configured_dirs<'a>(
@@ -381,8 +381,10 @@ fn unreadable_configs<'p>(
             Ok(None) => return None,
             Ok(Some(config)) => {
                 let origin = ConfigurationOrigin::Ancestor;
-                ruff::once_a_file_is_free(|| resolve_scoped_settings(&config, &Plain, origin, None))
-                    .err()?
+                ruff::once_let_go(&config, || {
+                    resolve_scoped_settings(&config, &Plain, origin, None)
+                })
+                .err()?
             }
             Err(error) => error,
         };

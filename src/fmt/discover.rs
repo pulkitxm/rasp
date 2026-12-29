@@ -474,9 +474,10 @@ impl Resolver {
                 let dir = path.parent().unwrap_or(root);
                 let mut builder = GitignoreBuilder::new(dir);
                 _ = builder.case_insensitive(true)?;
-                let added = rasp_write::once_a_file_is_free(|| {
+                let added = rasp_write::once_let_go(&path, || {
                     let error = builder.add(&path);
-                    let refused = error.as_ref().and_then(rasp_write::refusal_in_walk);
+                    let refused = error.as_ref().and_then(ignore::Error::io_error);
+                    let refused = refused.and_then(rasp_write::may_pass);
                     refused.map_or(Ok(error), Err)
                 })?;
                 if let Some(error) = added {

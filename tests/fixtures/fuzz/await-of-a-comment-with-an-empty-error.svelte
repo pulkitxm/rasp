@@ -1,0 +1,1 @@
+{#await /**/}{:catch}{/await}

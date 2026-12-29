@@ -410,7 +410,7 @@ impl SourceFile {
         {
             return None;
         }
-        let text = String::from_utf8(std::fs::read(path).ok()?).ok()?;
+        let text = String::from_utf8(rasp_write::read_disk(path).ok()?).ok()?;
         if !text.contains(['<', '[']) || generated(&text) || has_other_template(&display, &text) {
             return None;
         }
@@ -561,7 +561,7 @@ impl Projects {
 }
 
 fn is_only_a_setting(path: &Path) -> bool {
-    std::fs::read_to_string(path)
+    rasp_write::read_disk_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .is_some_and(|json| {
@@ -578,7 +578,7 @@ fn is_only_a_setting(path: &Path) -> bool {
 }
 
 fn package(path: &Path) -> (String, BTreeSet<String>) {
-    let json: serde_json::Value = std::fs::read_to_string(path)
+    let json: serde_json::Value = rasp_write::read_disk_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
@@ -670,7 +670,7 @@ impl Unread {
             return None;
         }
         let large = std::fs::metadata(path).ok()?.len() > SIZE_LIMIT;
-        let bytes = std::fs::read(path).ok()?;
+        let bytes = rasp_write::read_disk(path).ok()?;
         let broken = std::str::from_utf8(&bytes).is_err();
         let text = crate::audit::markup::decoded(&bytes);
         let closed = if other || has_other_template(&display, &text) {

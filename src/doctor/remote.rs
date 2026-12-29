@@ -146,7 +146,7 @@ pub(crate) fn key(root: &Path, text: &str, options: Option<&UrlPack>) -> Result<
     let pem = if source.contains("-----BEGIN PUBLIC KEY-----") {
         source.to_owned()
     } else {
-        std::fs::read_to_string(root.join(source))
+        rasp_write::read_disk_to_string(root.join(source))
             .with_context(|| format!("pack {text}: cannot read the key {source}"))?
     };
     let raw = super::index::pem_key(&pem)

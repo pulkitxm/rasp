@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::ast::{Kind, NO_OFFSET, Node, Point, Position};
 
-pub const MAX_DEPTH: usize = 64;
+pub const MAX_DEPTH: usize = 1100;
 
 pub struct Parser<'s> {
     pub source: &'s str,

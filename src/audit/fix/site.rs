@@ -91,7 +91,7 @@ fn names_hashes(folders: &[Folder], root: &Path) -> bool {
     }
     dirs.iter()
         .flat_map(|dir| POLICIES.iter().map(|name| below(dir, name)))
-        .filter_map(|path| std::fs::read(path).ok())
+        .filter_map(|path| rasp_write::read_disk(path).ok())
         .any(|bytes| String::from_utf8_lossy(&bytes).contains("'sha"))
 }
 
@@ -115,7 +115,7 @@ fn found_in_texts(root: &Path, outside: &[Folder], wanted: &[String]) -> (usize,
     let found: BTreeSet<(usize, &PathBuf)> = paths
         .par_iter()
         .filter(|path| std::fs::metadata(path).is_ok_and(|about| about.len() <= SIZE_LIMIT))
-        .filter_map(|path| Some((path, std::fs::read(path).ok()?)))
+        .filter_map(|path| Some((path, rasp_write::read_disk(path).ok()?)))
         .filter(|(_, bytes)| !bytes.contains(&0))
         .flat_map_iter(|(path, bytes)| {
             let text = squeeze(&String::from_utf8_lossy(&bytes));
@@ -157,7 +157,7 @@ impl Site {
                 if !seen.insert(path.clone()) {
                     continue;
                 }
-                let bytes = std::fs::read(&path)
+                let bytes = rasp_write::read_disk(&path)
                     .with_context(|| format!("cannot read {}", relative(&path, root)))?;
                 let foreign = std::str::from_utf8(&bytes).is_err();
                 let page = Page::parse(
@@ -339,7 +339,7 @@ impl Site {
 }
 
 fn size_of(path: &Path) -> Option<ImageSize> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = rasp_write::read_disk(path).ok()?;
     let drawing = bytes
         .iter()
         .find(|byte| !byte.is_ascii_whitespace() && !matches!(byte, 0xEF | 0xBB | 0xBF))

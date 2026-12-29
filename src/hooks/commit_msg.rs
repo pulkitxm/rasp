@@ -216,7 +216,7 @@ pub(crate) fn check(
     file: &Path,
     style: Style,
 ) -> Result<usize> {
-    let raw = std::fs::read_to_string(file)
+    let raw = rasp_write::read_disk_to_string(file)
         .with_context(|| format!("cannot read commit message {}", file.display()))?;
     let comment = match git::config(top, "core.commentChar").as_deref() {
         None | Some("auto") => "#".to_owned(),

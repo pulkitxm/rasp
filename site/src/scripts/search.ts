@@ -9,16 +9,27 @@ type Pagefind = {
   debouncedSearch(
     query: string,
   ): Promise<{ results: { data(): Promise<Page> }[] } | null>;
+  destroy(): Promise<void>;
 };
 
 const pagesShown = 8;
 const sectionsShown = 3;
 
+const failure = import.meta.env.DEV
+  ? "Search is available on the built site."
+  : "The search index could not be fetched. Press a key to try again.";
+
+function fetchPagefind(attempt: number): Promise<Pagefind> {
+  const url = `/pagefind/pagefind.js${attempt ? `?attempt=${attempt}` : ""}`;
+  return import(/* @vite-ignore */ url);
+}
+
 export async function startSearch(dialog: HTMLDialogElement) {
   const input = dialog.querySelector("input")!;
   const list = dialog.querySelector<HTMLElement>("[data-search-list]")!;
   const status = dialog.querySelector<HTMLElement>("[data-search-status]")!;
-  const index = "/pagefind/pagefind.js";
+  let index: Promise<Pagefind> | undefined;
+  let attempts = 0;
 
   const row = (url: string, title: string, excerpt: string, sub: boolean) => {
     const link = document.createElement("a");
@@ -51,8 +62,11 @@ export async function startSearch(dialog: HTMLDialogElement) {
 
   dialog.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
-      if (event.key === "Enter" && event.target === input)
-        list.querySelector("a")?.click();
+      if (event.key === "Enter" && event.target === input) {
+        const first = list.querySelector("a");
+        if (first) first.click();
+        else if (!index) search();
+      }
       return;
     }
     const links = [...list.querySelectorAll("a")];
@@ -65,26 +79,36 @@ export async function startSearch(dialog: HTMLDialogElement) {
     if ((event.target as Element).closest("a")) dialog.close();
   });
 
-  let pagefind: Pagefind;
-  try {
-    pagefind = await import(/* @vite-ignore */ index);
-  } catch {
-    status.textContent = "Search is available on the built site.";
-    return;
-  }
+  const giveUp = (failed: Promise<Pagefind>, query: string) => {
+    if (index === failed) {
+      index = undefined;
+      failed.then((pagefind) => pagefind.destroy()).catch(() => {});
+    }
+    if (input.value.trim() !== query) return;
+    list.replaceChildren();
+    status.textContent = failure;
+  };
   const search = async () => {
     const query = input.value.trim();
-    if (!query) {
-      list.replaceChildren();
-      status.textContent = "";
-      return;
+    index ??= fetchPagefind(attempts++);
+    const asked = index;
+    try {
+      const pagefind = await asked;
+      if (!query) {
+        if (input.value.trim()) return;
+        list.replaceChildren();
+        status.textContent = "";
+        return;
+      }
+      const found = await pagefind.debouncedSearch(query);
+      if (!found) return;
+      const pages = await Promise.all(
+        found.results.slice(0, pagesShown).map((result) => result.data()),
+      );
+      if (input.value.trim() === query) show(pages, found.results.length);
+    } catch {
+      giveUp(asked, query);
     }
-    const found = await pagefind.debouncedSearch(query);
-    if (!found) return;
-    const pages = await Promise.all(
-      found.results.slice(0, pagesShown).map((result) => result.data()),
-    );
-    if (input.value.trim() === query) show(pages, found.results.length);
   };
   input.addEventListener("input", search);
   await search();

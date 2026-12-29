@@ -404,7 +404,8 @@ impl Templates {
             .into_iter()
             .filter(|path| std::fs::metadata(path).is_ok_and(|about| about.len() <= SIZE_LIMIT))
             .filter_map(|path| {
-                let text = String::from_utf8_lossy(&std::fs::read(&path).ok()?).into_owned();
+                let text =
+                    String::from_utf8_lossy(&rasp_write::read_disk(&path).ok()?).into_owned();
                 Some((relative(&path, root), text))
             })
             .collect();

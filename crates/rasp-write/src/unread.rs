@@ -3,7 +3,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::free::{innermost, once_a_file_is_free};
+use crate::free::{innermost, once_let_go};
 
 pub type Unread = fn(path: &Path, error: &io::Error);
 
@@ -70,7 +70,7 @@ pub(crate) fn although_replaced<T>(mut read: impl FnMut() -> io::Result<T>) -> i
 }
 
 pub fn own_file(path: &Path) -> Option<Vec<u8>> {
-    match crate::platform::patient(|| crate::read(path)) {
+    match crate::read(path) {
         Err(error) if error.kind() == ErrorKind::PermissionDenied && path.is_dir() => None,
         read => named(path, read),
     }
@@ -87,7 +87,7 @@ pub fn own_utf8(path: &Path) -> Option<String> {
 }
 
 pub fn list(folder: &Path) -> io::Result<Vec<DirEntry>> {
-    although_replaced(|| once_a_file_is_free(|| std::fs::read_dir(folder)?.collect()))
+    although_replaced(|| once_let_go(folder, || std::fs::read_dir(folder)?.collect()))
 }
 
 pub fn own_folder(folder: &Path) -> Vec<DirEntry> {

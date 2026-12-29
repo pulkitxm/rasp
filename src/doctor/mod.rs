@@ -154,7 +154,7 @@ fn kloc(files: &[PathBuf]) -> f64 {
             return None;
         }
         let lang = crate::loc::Lang::from_path(path)?;
-        let bytes = std::fs::read(path).ok()?;
+        let bytes = rasp_write::read_disk(path).ok()?;
         Some(crate::loc::parse(lang, &bytes, options).code)
     });
     let code: usize = counted.into_iter().flatten().sum();

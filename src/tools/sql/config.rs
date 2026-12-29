@@ -50,7 +50,7 @@ const MISFIRES: &[Misfire] = &[
 ];
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
-    let loaded = rasp_write::once_a_file_is_free(|| {
+    let loaded = rasp_write::once_let_go(path, || {
         let loaded = ConfigLoader.try_load_config_up_to_path(dunce::simplified(path), None, false);
         let refused = loaded.as_ref().err();
         let refused = refused.and_then(|error| rasp_write::refusal_in_text(&error.value));

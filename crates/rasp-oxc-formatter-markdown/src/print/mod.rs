@@ -112,7 +112,12 @@ pub fn write_indented_lines<'a>(value: &'a str, f: &mut MarkdownFormatter<'_, 'a
 }
 
 pub fn write_code_lines<'a>(value: &'a str, f: &mut MarkdownFormatter<'_, 'a>) {
-    write_lines(value.split('\n'), exact_line_breaks(1), f);
+    let in_footnote = f.context().in_footnote();
+    let lines = value.split('\n').map(|line| {
+        let is_blank = in_footnote && line.trim_matches([' ', '\t']).is_empty();
+        if is_blank { "" } else { line }
+    });
+    write_lines(lines, exact_line_breaks(1), f);
 }
 
 pub fn ends_in_closing_hashes(content: &str) -> bool {
@@ -190,4 +195,8 @@ pub fn fence_run(ch: u8, n: usize) -> Cow<'static, str> {
     const TILDES: &str = "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~";
     let run = if ch == b'`' { BACKTICKS } else { TILDES };
     if n <= run.len() { Cow::Borrowed(&run[..n]) } else { Cow::Owned(run[..1].repeat(n)) }
+}
+
+pub fn opens_or_underlines(line: &str) -> bool {
+    line_shape::line_opens_block(line, true) || escape::is_fake_setext_underline(line)
 }

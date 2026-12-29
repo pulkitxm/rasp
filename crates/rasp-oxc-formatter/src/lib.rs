@@ -174,7 +174,7 @@ pub fn format_to_ir<'a>(
         move_labels_into(&mut err, prefix, source_text);
         EmbeddedError::Syntax(err)
     })?;
-    let ends_in_line_comment = print::check_root(
+    let needs_own_lines = print::check_root(
         program,
         prefix.len()..prefix.len() + source_text.len(),
         root,
@@ -196,17 +196,38 @@ pub fn format_to_ir<'a>(
     }
 
     let node = AstNode::new(program, AstNodes::Dummy());
-    let content =
-        print::FormatRoot { program: &node, root, ends_in_line_comment, suffix: host_suffix };
+    let content = print::FormatRoot { program: &node, root, needs_own_lines, suffix: host_suffix };
     let (ir, js_context) = formatter::build_ir(
         js_context,
         session,
         oxc_formatter_core::Arguments::new(&[oxc_formatter_core::Argument::new(&content)]),
     );
 
+    let may_end_early = source_text.contains("${")
+        && matches!(root, JsRoot::Expression(root) if root.ends_at_double_brace);
+    let may_take_in = embedded_in.joins_last_line && !needs_own_lines && source_text.contains("//");
+    if may_end_early || may_take_in {
+        let printed = print_copy(&ir, js_context.options(), allocator)?;
+        if may_end_early && printed.contains("}}") {
+            return Err(
+                OxcDiagnostic::error("The host would end the code at its first `}}`").into()
+            );
+        }
+        let last = printed.trim_end();
+        let is_last = |comment: &&Comment| {
+            comment.is_line()
+                && last.ends_with(comment.span.source_text(program.source_text).trim_end())
+        };
+        if may_take_in && program.comments.iter().any(|comment| is_last(&comment)) {
+            return Err(OxcDiagnostic::error("A line comment would take in the host's text").into());
+        }
+    }
+
     if let Some(comment) = js_context.comments().comment_that_can_split_code() {
-        if js_context.host_text().is_some() {
-            // The printed markup is the host's and does not parse: the code with its mask tells the same
+        if js_context.host_text().is_some()
+            || embedded_in.jsx_markup.is_some_and(|markup| markup.in_markdown)
+        {
+            // The printed markup is the host's and need not parse: the code with its mask tells the same
             let masked = format_to_ir(
                 session,
                 code_text,
@@ -350,8 +371,10 @@ pub fn parse_for_format(mut source: Source<'_>) -> ParserReturn<'_> {
 fn parse(mut source: Source<'_>) -> (&str, Result<&Program<'_>, OxcDiagnostic>) {
     let allocator = source.allocator();
     let source_type = source.source_type();
-    let module_first =
-        source_type.is_unambiguous() && source.as_str().is_ok_and(|text| text.contains("await"));
+    let module_first = source_type.is_unambiguous()
+        && source
+            .as_str()
+            .is_ok_and(|text| memchr::memmem::find(text.as_bytes(), b"await").is_some());
     if module_first {
         source.set_source_type(source_type.with_module(true));
     }

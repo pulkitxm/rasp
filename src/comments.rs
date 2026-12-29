@@ -185,20 +185,31 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             ..Lexed::default()
         },
         CommentStyle::MarkupWithScript => {
-            let mut found = Lexed {
-                comments: markup(text),
-                ..Lexed::default()
-            };
+            let mut found = Lexed::default();
+            let mut around = markup(text).into_iter().peekable();
             let mut blocks = script_blocks(text);
             blocks.sort_unstable();
+            let (mut commented, mut scripted) = (0, 0);
             for (start, end) in blocks {
-                if let Some(inner) = text.get(start..end) {
+                while let Some(comment) = around.next_if(|comment| comment.start < start) {
+                    if comment.start >= scripted {
+                        commented = comment.end;
+                        found.comments.push(comment);
+                    }
+                }
+                if start >= commented
+                    && let Some(inner) = text.get(start..end)
+                {
                     let lexed = scan(inner, SCRIPT).shifted(start);
                     found.is_doubtful |= lexed.is_doubtful;
                     found.comments.extend(lexed.comments);
                     found.strings.extend(lexed.strings);
+                    scripted = end;
                 }
             }
+            found
+                .comments
+                .extend(around.filter(|comment| comment.start >= scripted));
             found.comments.sort_by_key(|comment| comment.start);
             found
         }
@@ -561,12 +572,16 @@ const REGEX_KEYWORDS: &[&[u8]] = &[
     b"instanceof",
     b"yield",
     b"await",
+    b"default",
 ];
 
 fn starts_regex(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
-    if matches!(bytes.get(i + 1), Some(b'/' | b'*')) {
-        return false;
-    }
+    let is_next = |set: &[u8]| bytes.get(i + 1).is_some_and(|next| set.contains(next));
+    let closes_a_tag = is_next(b">") && last.and_then(|last| bytes.get(last)) == Some(&b'}');
+    !is_next(b"/*") && !closes_a_tag && starts_value(bytes, i, last)
+}
+
+fn starts_value(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
     let Some(last) = last else {
         return true;
     };
@@ -574,26 +589,45 @@ fn starts_regex(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
     let Some(&previous) = before.get(last) else {
         return true;
     };
-    if matches!(previous, b'+' | b'-')
-        && last.checked_sub(1).and_then(|at| before.get(at)) == Some(&previous)
-    {
-        return false;
+    let ends_value = |at: usize| match before.get(at) {
+        Some(b')' | b']') => true,
+        Some(&byte) if is_word(byte) => {
+            let word = before.get(..=at).unwrap_or(&[]);
+            let start = word
+                .iter()
+                .rposition(|&b| !is_word(b))
+                .map_or(0, |at| at + 1);
+            let is_property = word.get(..start).is_some_and(|ahead| ahead.ends_with(b"."));
+            let is_property = is_property && !word.get(..start).is_some_and(|w| w.ends_with(b".."));
+            is_property
+                || !word
+                    .get(start..)
+                    .is_some_and(|word| REGEX_KEYWORDS.contains(&word))
+        }
+        _ => false,
+    };
+    let run = before.get(..=last).unwrap_or(&[]);
+    let same = run.iter().rev().take_while(|&&byte| byte == previous);
+    let is_postfix = match previous {
+        b'!' => true,
+        b'+' | b'-' => same.clone().nth(1).is_some(),
+        _ => false,
+    };
+    if is_postfix {
+        let marks = if previous == b'!' { same.count() } else { 2 };
+        return !last.checked_sub(marks).is_some_and(ends_value);
     }
-    if b"(,=:[!&|?{};+-*%>~^".contains(&previous) {
-        return true;
+    if previous == b'.' {
+        return !last
+            .checked_sub(1)
+            .and_then(|at| before.get(at))
+            .is_some_and(u8::is_ascii_digit);
     }
-    if !(previous.is_ascii_alphanumeric() || previous == b'_' || previous == b'$') {
-        return false;
-    }
-    let word_start = before
-        .get(..=last)
-        .unwrap_or(&[])
-        .iter()
-        .rposition(|b| !(b.is_ascii_alphanumeric() || *b == b'_' || *b == b'$'))
-        .map_or(0, |at| at + 1);
-    before
-        .get(word_start..=last)
-        .is_some_and(|word| REGEX_KEYWORDS.contains(&word))
+    b"(,=:[!&|?{};+-*%>~^".contains(&previous) || is_word(previous) && !ends_value(last)
+}
+
+const fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
 }
 
 const LONGEST_REGEX: usize = 500;
@@ -1126,6 +1160,17 @@ mod tests {
     fn markup_and_vue_script() {
         let src = "<template><!-- a --></template>\n<script>\n// b\n</script>";
         assert_eq!(bodies(src, Lang::Vue), vec!["<!-- a -->", "// b"], "vue");
+        let src =
+            "<!-- <script>// a</script> -->\n<script>\nb /* <!-- c --> */\n</script>\n<!-- d -->";
+        assert_eq!(
+            bodies(src, Lang::Vue),
+            vec![
+                "<!-- <script>// a</script> -->",
+                "/* <!-- c --> */",
+                "<!-- d -->"
+            ],
+            "comments inside of others"
+        );
     }
 
     #[test]
@@ -1151,6 +1196,36 @@ mod tests {
             strings(src, Lang::JavaScript).contains(&"/x\\/[/]y/"),
             "regex"
         );
+    }
+
+    #[test]
+    fn slashes_behind_values_open_no_regex() {
+        for (code, comments) in [
+            ("const a = b! / 2; // c\nd = 1 / 3;\n", vec!["// c"]),
+            ("a = b()! / 2; // c\n", vec!["// c"]),
+            (
+                "const b = <Foo a={1} />; // c\nconst d = 1 / 2;\n",
+                vec!["// c"],
+            ),
+            ("a = !/\"/.test(b); // c\"\n", vec!["// c\""]),
+            ("a.replace(/>/g, '\"'); // c\n", vec!["// c"]),
+            ("a != /\"/; // c\n", vec!["// c"]),
+            ("return!/\"/.test(b); // c\n", vec!["// c"]),
+            ("return /\"/; // c\n", vec!["// c"]),
+            ("let y = a++ / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("let y = a[0]-- / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("a = b + +/\"/.c; // c\n", vec!["// c"]),
+            ("a = b.in / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("a = b.of! / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("a = b!! / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+            ("a = !!/\"/.test(b); // c\n", vec!["// c"]),
+            ("export default /\"/; // c\n", vec!["// c"]),
+            ("a = [.../\"/.exec(b)]; // c\n", vec!["// c"]),
+            ("a = [...typeof /\"/]; // c\n", vec!["// c"]),
+            ("a = 1. / 2; // c\nb = 1 / 3;\n", vec!["// c"]),
+        ] {
+            assert_eq!(bodies(code, Lang::TypeScript), comments, "{code}");
+        }
     }
 
     #[test]

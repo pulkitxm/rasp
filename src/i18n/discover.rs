@@ -372,7 +372,7 @@ pub(crate) fn code_files(
 
 fn has_android_strings(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == "strings.xml")
-        || std::fs::read_to_string(path)
+        || rasp_write::read_disk_to_string(path)
             .is_ok_and(|t| t.contains("<string") || t.contains("<plurals"))
 }
 
@@ -593,7 +593,7 @@ impl Frameworks {
 
 pub(crate) fn frameworks(root: &Path) -> Vec<&'static str> {
     let mut found = Vec::new();
-    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+    let read = |name: &str| rasp_write::read_disk_to_string(root.join(name)).unwrap_or_default();
     let package = read("package.json");
     let deps = [
         ("\"next-intl\"", "next-intl"),
@@ -662,7 +662,7 @@ fn source_hint(root: &Path, files: &[(PathBuf, String)]) -> Option<String> {
         if !matched || rel.split('/').count() > 4 {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let Ok(text) = rasp_write::read_disk_to_string(path) else {
             continue;
         };
         for re in &regexes {

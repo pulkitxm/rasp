@@ -1102,7 +1102,7 @@ impl Run {
                 rustfix::Filter::MachineApplicableOnly,
             )
             && !(message.code().starts_with("unused")
-                && std::fs::read_to_string(root.join(&path)).is_ok_and(|text| {
+                && rasp_write::read_disk_to_string(root.join(&path)).is_ok_and(|text| {
                     conditional::may_need(&text, message.code(), &message.text, &suggestion)
                 }))
         {
@@ -1154,7 +1154,7 @@ impl Run {
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .filter(|file| !compiled.has(file))
-                .filter_map(|file| std::fs::read_to_string(file).ok())
+                .filter_map(|file| rasp_write::read_disk_to_string(file).ok())
                 .collect()
             });
             let is_needed = texts

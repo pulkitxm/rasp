@@ -954,7 +954,11 @@ impl<'t: 's, 's> Parser<'t, 's> {
             if !dots_ok {
                 return self.fail(pos, "invalid use of ...");
             }
-            if index + 1 < list.len() {
+            let shares_its_type = param.name.is_some()
+                && list[..index]
+                    .last()
+                    .is_some_and(|before| before.typ.is_none());
+            if shares_its_type || index + 1 < list.len() {
                 return self.fail(pos, "can only use ... with final parameter");
             }
         }

@@ -2,11 +2,12 @@ use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::Path;
-use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
 use winapi_util::file::{Information, information};
 
+pub(crate) use crate::locked::is_locked as is_in_use;
+use crate::locked::{BUSY, Limit, WAITS, is_busy, replacing};
 use crate::swap::Exchange;
 
 const FILE_READ_ONLY: u32 = 0x1;
@@ -22,21 +23,8 @@ const SHARE_READ_AND_DELETE: u32 = 0x1 | 0x4;
 
 const INVALID_FUNCTION: i32 = 1;
 const ACCESS_DENIED: i32 = 5;
-const SHARING_VIOLATION: i32 = 32;
-const LOCK_VIOLATION: i32 = 33;
 const NOT_SUPPORTED: i32 = 50;
-const UNABLE_TO_REMOVE_REPLACED: i32 = 1175;
-const UNABLE_TO_MOVE_REPLACEMENT: i32 = 1176;
 const UNABLE_TO_MOVE_REPLACEMENT_2: i32 = 1177;
-const USER_MAPPED_FILE: i32 = 1224;
-
-const WAITS: [Duration; 5] = [
-    Duration::from_millis(10),
-    Duration::from_millis(20),
-    Duration::from_millis(40),
-    Duration::from_millis(80),
-    Duration::from_millis(160),
-];
 
 pub(crate) fn carry_attributes(options: &mut OpenOptions, _: &Path, metadata: &Metadata) {
     _ = options
@@ -119,18 +107,7 @@ impl Seen {
     }
 }
 
-const fn is_busy(code: i32) -> bool {
-    matches!(
-        code,
-        SHARING_VIOLATION
-            | LOCK_VIOLATION
-            | UNABLE_TO_REMOVE_REPLACED
-            | UNABLE_TO_MOVE_REPLACEMENT
-            | USER_MAPPED_FILE
-    )
-}
-
-const fn is_busy_or_denied(code: i32) -> bool {
+fn is_busy_or_denied(code: i32) -> bool {
     is_busy(code) || code == ACCESS_DENIED
 }
 
@@ -148,12 +125,18 @@ pub(crate) fn patient<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     insist(is_busy, act)
 }
 
-pub(crate) const fn within_limit(_: usize) -> io::Result<()> {
-    Ok(())
+static LIMIT: Limit = Limit::of_a_run();
+
+pub(crate) fn once_let_go<T>(path: &Path, open: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    LIMIT.wait(path, open)
 }
 
-pub(crate) fn is_in_use(error: &io::Error) -> bool {
-    error.raw_os_error().is_some_and(is_busy)
+pub(crate) fn refusals() -> impl Iterator<Item = io::Error> {
+    BUSY.into_iter().map(io::Error::from_raw_os_error)
+}
+
+pub(crate) const fn within_limit(_: usize) -> io::Result<()> {
+    Ok(())
 }
 
 pub(crate) fn hold(_: File) -> Option<File> {
@@ -218,7 +201,7 @@ pub(crate) fn exchange(staged: &mut TempPath, target: &Path, old: &Path) -> io::
         |code| is_busy_or_denied(code) || (code == UNABLE_TO_MOVE_REPLACEMENT_2 && !old.exists()),
         || {
             let flags = winsafe::co::REPLACEFILE::default();
-            winsafe::ReplaceFile(to, from, Some(kept), flags)
+            replacing(|| winsafe::ReplaceFile(to, from, Some(kept), flags))
                 .map_err(os_error)
                 .inspect_err(|error| {
                     if error.raw_os_error() == Some(UNABLE_TO_MOVE_REPLACEMENT_2) {

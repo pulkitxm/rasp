@@ -605,7 +605,7 @@ fn copy_settings(files: &[Embedded<'_>], dir: &Path) -> Result<()> {
             .with_context(|| format!("cannot create {}", copy.display()))?;
         for config in CONFIGS.map(|name| folder.join(name)) {
             if let Some(name) = config.file_name().filter(|_| sets_shellcheck(&config)) {
-                _ = std::fs::copy(&config, copy.join(name))
+                _ = rasp_write::once_let_go(&config, || std::fs::copy(&config, copy.join(name)))
                     .with_context(|| format!("cannot copy {}", config.display()))?;
             }
         }

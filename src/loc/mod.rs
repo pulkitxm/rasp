@@ -1,10 +1,10 @@
 mod bytes;
 mod embed;
-mod language;
+pub(crate) mod language;
 mod print;
 mod settings;
 mod stats;
-mod syntax;
+pub(crate) mod syntax;
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -384,7 +384,7 @@ impl LocArgs {
 }
 
 fn read_input(input: &str) -> Option<Languages> {
-    let contents = std::fs::read_to_string(input).ok().or_else(|| {
+    let contents = rasp_write::read_disk_to_string(input).ok().or_else(|| {
         if input == "stdin" {
             let mut buffer = String::new();
             _ = std::io::stdin().read_to_string(&mut buffer).ok()?;

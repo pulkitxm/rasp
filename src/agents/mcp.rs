@@ -793,7 +793,7 @@ fn config_text() -> Result<String, String> {
         .map(|name| loaded.root.join(name))
         .find(|path| path.is_file());
     Ok(match file {
-        Some(path) => std::fs::read_to_string(&path).map_err(|e| e.to_string())?,
+        Some(path) => rasp_write::read_disk_to_string(&path).map_err(|e| e.to_string())?,
         None => "# no rasp.toml in this project; the recommended preset applies\n".to_owned(),
     })
 }

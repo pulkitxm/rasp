@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, RwLock, Weak},
 };
 
-use rasp_write::once_a_file_is_free;
+use rasp_write::once_let_go;
 
 use crate::ignore::{
     gitignore::{self, Gitignore, GitignoreBuilder},
@@ -770,7 +770,7 @@ fn resolve_git_commondir(dir: &Path, git_type: Option<FileType>) -> Result<PathB
     if !git_type.is_some_and(|ft| ft.is_file()) {
         return Ok(git_dir);
     }
-    let file = match once_a_file_is_free(|| File::open(&git_dir)) {
+    let file = match once_let_go(&git_dir, || File::open(&git_dir)) {
         Ok(file) => io::BufReader::new(file),
         Err(err) => {
             return Err(Some(Error::Io(err).with_path(git_dir_path())));
@@ -788,7 +788,8 @@ fn resolve_git_commondir(dir: &Path, git_type: Option<FileType>) -> Result<PathB
     }
     let real_git_dir = PathBuf::from(&dot_git_line["gitdir: ".len()..]);
     let git_commondir_file = || real_git_dir.join("commondir");
-    let file = match once_a_file_is_free(|| File::open(git_commondir_file())) {
+    let commondir = git_commondir_file();
+    let file = match once_let_go(&commondir, || File::open(&commondir)) {
         Ok(file) => io::BufReader::new(file),
         Err(_) => return Err(None),
     };

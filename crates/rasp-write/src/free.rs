@@ -1,9 +1,10 @@
 use std::io;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::has_too_many_open_files;
+use crate::{has_too_many_open_files, platform};
 
 struct Patience {
     once_spent: u64,
@@ -112,31 +113,32 @@ pub fn once_a_file_is_free<T>(open: impl FnMut() -> io::Result<T>) -> io::Result
     UNTIL_A_FILE_IS_FREE.open(open)
 }
 
+pub fn once_let_go<T>(path: &Path, mut open: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    once_a_file_is_free(|| platform::once_let_go(path, &mut open))
+}
+
 pub fn once_a_program_can_start<T>(start: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     UNTIL_A_PROGRAM_STARTS.open(start)
 }
 
 pub fn refusal(error: &io::Error) -> Option<io::Error> {
+    passes(error, has_too_many_open_files)
+}
+
+pub fn may_pass(error: &io::Error) -> Option<io::Error> {
+    passes(error, |error| {
+        has_too_many_open_files(error) || platform::is_in_use(error)
+    })
+}
+
+fn passes(error: &io::Error, is_passing: impl Fn(&io::Error) -> bool) -> Option<io::Error> {
     let error = innermost(error);
     let code = error.raw_os_error()?;
-    has_too_many_open_files(error).then(|| io::Error::from_raw_os_error(code))
+    is_passing(error).then(|| io::Error::from_raw_os_error(code))
 }
 
 pub fn refusal_in_text(text: &str) -> Option<io::Error> {
-    refusals().find(|refused| text.contains(&refused.to_string()))
-}
-
-#[cfg(unix)]
-fn refusals() -> impl Iterator<Item = io::Error> {
-    use nix::errno::Errno;
-    [Errno::EMFILE, Errno::ENFILE]
-        .into_iter()
-        .map(io::Error::from)
-}
-
-#[cfg(not(unix))]
-fn refusals() -> impl Iterator<Item = io::Error> {
-    std::iter::empty()
+    platform::refusals().find(|refused| text.contains(&refused.to_string()))
 }
 
 pub(crate) fn innermost(error: &io::Error) -> &io::Error {

@@ -532,7 +532,7 @@ impl RuntimeFileSystem for OsFileSystem {
             Source::read_from_reader(held.as_slice(), source_type, allocator)
         } else {
             rasp_write::has_space_to_read(path)?;
-            rasp_write::once_a_file_is_free(|| {
+            rasp_write::once_let_go(path, || {
                 Source::read_from_file_with_source_type(path, source_type, allocator)
             })
         }?;

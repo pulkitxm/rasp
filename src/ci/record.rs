@@ -105,7 +105,7 @@ fn hashed(parts: &[&str]) -> String {
 
 fn digest(root: &Path, config: Option<&Path>, place: &str) -> Result<String> {
     let text = match config_file(root, config) {
-        Some(path) => std::fs::read_to_string(&path)
+        Some(path) => rasp_write::read_disk_to_string(&path)
             .with_context(|| format!("cannot read {}", path.display()))?,
         None => String::new(),
     };

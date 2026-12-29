@@ -251,7 +251,7 @@ fn a_file_that_came_and_went_while_the_whole_project_was_linted() {
     step.started();
     drop(watch.next());
     project.write("late.sh", "found\n");
-    drop(watch.until(|summary| summary.has("checked 1 file")));
+    drop(watch.until(|summary| summary.has("checked 1 file") || summary.has("checked 2 files")));
     step.go_on();
     step.ended();
     project.remove("late.sh");

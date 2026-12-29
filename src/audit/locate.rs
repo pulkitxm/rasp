@@ -49,7 +49,7 @@ fn line_of(source: &str, element: &str) -> Option<usize> {
 fn built(place: &Place, home: &Home, root: &Path) -> Option<Source> {
     if let Some(element) = &place.element {
         let file = home.page.as_ref()?;
-        let bytes = std::fs::read(file).ok()?;
+        let bytes = rasp_write::read_disk(file).ok()?;
         return Some(Source {
             line: line_of(&String::from_utf8_lossy(&bytes), element)?,
             file: relative(file, root),

@@ -5,6 +5,8 @@ mod held;
 mod inside;
 mod leftover;
 mod linked;
+#[cfg(any(windows, test))]
+mod locked;
 mod names;
 mod output;
 mod own;
@@ -49,9 +51,13 @@ pub use crate::address_space::{
 };
 pub use crate::filled::{is_explained, is_our_own_change, kept_its_names, take_away};
 pub use crate::free::{
-    once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_text, refusal_in_walk,
+    may_pass, once_a_file_is_free, once_a_program_can_start, once_let_go, refusal, refusal_in_text,
+    refusal_in_walk,
 };
-pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
+pub use crate::held::{
+    held, hold, is_held, is_holding, is_named, names_of, read, read_disk, read_disk_to_string,
+    read_to_string,
+};
 pub use crate::inside::{
     note_followed, refuse_outside, refuse_to_read_outside, stay_in_the_project,
 };

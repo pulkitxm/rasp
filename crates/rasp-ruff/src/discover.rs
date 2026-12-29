@@ -246,10 +246,15 @@ fn refusal(error: &anyhow::Error) -> Option<std::io::Error> {
     causes.find_map(rasp_write::refusal)
 }
 
-pub fn once_a_file_is_free<T>(mut open: impl FnMut() -> Result<T>) -> Result<T> {
+fn may_pass(error: &anyhow::Error) -> Option<std::io::Error> {
+    let mut causes = error.chain().filter_map(|cause| cause.downcast_ref());
+    causes.find_map(rasp_write::may_pass)
+}
+
+pub fn once_let_go<T>(path: &Path, mut open: impl FnMut() -> Result<T>) -> Result<T> {
     let mut done = None;
-    drop(rasp_write::once_a_file_is_free(|| {
-        let refused = done.insert(open()).as_ref().err().and_then(refusal);
+    drop(rasp_write::once_let_go(path, || {
+        let refused = done.insert(open()).as_ref().err().and_then(may_pass);
         refused.map_or(Ok(()), Err)
     }));
     done.unwrap_or_else(open)
@@ -317,7 +322,7 @@ struct Visitor<'w, 'a> {
 
 impl Visitor<'_, '_> {
     fn enter(&mut self, entry: &DirEntry) -> WalkState {
-        match once_a_file_is_free(|| self.walk.project_of(entry.path())) {
+        match once_let_go(entry.path(), || self.walk.project_of(entry.path())) {
             Ok(Some(project)) => {
                 unpoisoned(self.walk.resolver.write()).add(entry.path(), project);
             }
@@ -456,7 +461,7 @@ fn files_below<'a>(
                 if plain.contains(folder) {
                     continue;
                 }
-                if let Some(project) = once_a_file_is_free(|| walk.project_of(folder))? {
+                if let Some(project) = once_let_go(folder, || walk.project_of(folder))? {
                     unpoisoned(walk.resolver.write()).add(folder, project);
                     break;
                 }

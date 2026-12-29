@@ -500,7 +500,7 @@ pub(crate) fn refuse(path: &Path, bytes: &[u8]) -> Result<()> {
 pub(crate) fn refuse_now<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Result<()> {
     for path in paths {
         let path = path.as_ref();
-        match std::fs::read(path) {
+        match rasp_write::read_disk(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             read => refuse(
                 path,

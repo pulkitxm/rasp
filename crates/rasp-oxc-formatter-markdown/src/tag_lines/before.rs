@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 
-use super::{MovedTag, containers_reached, fold_tag_lines, settle_tag_lines, visit};
+use super::{MovedTag, containers_reached, fold_tag_lines, may_join, settle_tag_lines, visit};
 use crate::{
     format::parse_source,
     generate::Rng,
@@ -35,7 +35,13 @@ fn old_join_tag_lines(root: &Root<'_>, source: &str, outside: &[OldTag]) -> Opti
             let before_text = &source[line_start..start];
             let before_tag = &source[next..tag];
             let opens_nothing = before_tag.chars().all(|c| matches!(c, ' ' | '\t' | '>'))
-                && before_tag.matches('>').count() <= before_text.matches('>').count();
+                && may_join(
+                    source,
+                    next..next_end,
+                    tag,
+                    before_text.matches('>').count(),
+                    containers.iter().copied(),
+                );
             if opens_nothing {
                 lines.push((
                     next,

@@ -1566,7 +1566,7 @@ pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> D
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     let path = path.as_ref();
     rasp_write::has_space_to_read(path)?;
-    let mut text = rasp_write::once_a_file_is_free(|| std::fs::read_to_string(path))?;
+    let mut text = rasp_write::once_let_go(path, || std::fs::read_to_string(path))?;
     if text.starts_with('\u{feff}') {
         text.replace_range(..'\u{feff}'.len_utf8(), "");
     }
@@ -1740,7 +1740,7 @@ pub(crate) fn read_known(path: &Path, len: u64) -> Option<Vec<u8>> {
     if let Some(held) = rasp_write::held(path) {
         return Some(held);
     }
-    rasp_write::once_a_file_is_free(|| read_whole(&mut std::fs::File::open(path)?, len))
+    rasp_write::once_let_go(path, || read_whole(&mut std::fs::File::open(path)?, len))
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
 }
@@ -2263,7 +2263,7 @@ fn cached_check(
         Some(Err(())) if oversized.is_some() => Vec::new(),
         Some(Err(())) => return Checked::Skipped(not_text(rel)),
         None => {
-            return match std::fs::read(path) {
+            return match rasp_write::read_disk(path) {
                 Err(error) => unreadable(path, &error),
                 Ok(_) => Checked::Skipped("changed while rasp was running"),
             };

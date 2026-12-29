@@ -678,9 +678,9 @@ fn markdown_markers(mut rest: &str) -> (usize, &str) {
 #[derive(Default)]
 struct Emphasis {
     offset: usize,
-    stars: Vec<usize>,
-    underscores: Vec<usize>,
-    pairs: Vec<(usize, usize)>,
+    stars: Vec<(usize, usize)>,
+    underscores: Vec<(usize, usize)>,
+    pairs: Vec<(usize, usize, usize)>,
 }
 
 impl Emphasis {
@@ -713,11 +713,14 @@ impl Emphasis {
             };
             let position = self.offset + index;
             match stack.pop() {
-                Some(start) if closes => self.pairs.push((start, position)),
+                Some((start, opened)) if closes => {
+                    let levels = opened.min(run).div_ceil(2);
+                    self.pairs.push((start, position, levels));
+                }
                 popped => {
                     stack.extend(popped);
                     if opens {
-                        stack.push(position);
+                        stack.push((position, run));
                     }
                 }
             }
@@ -730,16 +733,53 @@ impl Emphasis {
         let mut pairs = std::mem::take(&mut self.pairs);
         *self = Self::default();
         pairs.sort_unstable();
-        let mut ends: Vec<usize> = Vec::new();
+        let mut ends: Vec<(usize, usize)> = Vec::new();
         let mut deepest = 0;
-        for (start, end) in pairs {
-            while ends.last().is_some_and(|&last| last < start) {
+        for (start, end, levels) in pairs {
+            while ends.last().is_some_and(|&(last, _)| last < start) {
                 ends.truncate(ends.len() - 1);
             }
-            ends.push(end);
-            deepest = deepest.max(ends.len());
+            let depth = levels + ends.last().map_or(0, |&(_, depth)| depth);
+            ends.push((end, depth));
+            deepest = deepest.max(depth);
         }
         deepest
+    }
+}
+
+#[derive(Default)]
+struct Images {
+    open: Vec<(bool, usize)>,
+    deepest: usize,
+}
+
+impl Images {
+    fn open(&mut self, is_image: bool) {
+        self.open.push((is_image, 0));
+    }
+
+    fn close(&mut self) {
+        let Some((is_image, inside)) = self.open.pop() else {
+            return;
+        };
+        let depth = inside + usize::from(is_image);
+        self.deepest = self.deepest.max(depth);
+        if let Some((_, around)) = self.open.last_mut() {
+            *around = depth.max(*around);
+        }
+    }
+
+    fn scan(&mut self, line: &[u8]) {
+        let mut index = 0;
+        while let Some(&byte) = line.get(index) {
+            match byte {
+                b'\\' => index += 1,
+                b'[' => self.open(index.checked_sub(1).and_then(|at| line.get(at)) == Some(&b'!')),
+                b']' => self.close(),
+                _ => {}
+            }
+            index += 1;
+        }
     }
 }
 
@@ -748,6 +788,7 @@ fn markdown(text: &str) -> usize {
     let mut tags = Markup::new(false);
     let mut html_block = false;
     let mut emphasis = Emphasis::default();
+    let mut images = Images::default();
     let mut paragraph = 0_usize;
     let mut deepest = 0_usize;
     let mut fence: Option<(String, Option<Syntax>, usize, String)> = None;
@@ -769,6 +810,7 @@ fn markdown(text: &str) -> usize {
         }
         if body.is_empty() {
             tags.open.clear();
+            images.open.clear();
             html_block = false;
             if markers > 0 {
                 deepest = deepest.max(indents.level(width) + markers);
@@ -810,10 +852,13 @@ fn markdown(text: &str) -> usize {
             Markup::new(false).scan(bytes, 0)
         };
         emphasis.scan(bytes);
+        images.scan(bytes);
         paragraph = paragraph.max(container);
         deepest = deepest.max(container + tag_depth);
     }
-    deepest = deepest.max(paragraph + emphasis.finish());
+    deepest = deepest
+        .max(paragraph + emphasis.finish())
+        .max(images.deepest);
     if let Some((_, Some(syntax), container, code)) = fence {
         deepest = deepest.max(container + nesting(&code, syntax));
     }
@@ -855,6 +900,7 @@ fn mdx(text: &str) -> usize {
         jsx: true,
         open: Vec::new(),
     };
+    let mut images = Images::default();
     let mut deepest = 0;
     let mut index = 0;
     let mut unclosed = 0;
@@ -884,6 +930,18 @@ fn mdx(text: &str) -> usize {
             }
             b'\\' if bytes.get(index + 1).is_some_and(u8::is_ascii_punctuation) => index + 2,
             b'`' => code_span_end(bytes, index),
+            b'!' if bytes.get(index + 1) == Some(&b'[') => {
+                images.open(true);
+                index + 2
+            }
+            b'[' => {
+                images.open(false);
+                index + 1
+            }
+            b']' => {
+                images.close();
+                index + 1
+            }
             b'<' if bytes.get(index + 1..index + 4) == Some(b"!--") => {
                 find(bytes, index + 4, b"-->").map_or(index + 4, |at| at + 3)
             }
@@ -909,7 +967,7 @@ fn mdx(text: &str) -> usize {
             }
             _ => index + 1,
         };
-        deepest = deepest.max(tags.open.len());
+        deepest = deepest.max(tags.open.len()).max(images.deepest);
         if deepest > MAX_NESTING {
             break;
         }

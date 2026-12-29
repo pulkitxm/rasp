@@ -15,6 +15,7 @@ pub struct YamlFormatContext<'a> {
     /// Number of enclosing block collections.
     /// Maintained by `write_mapping` / `write_sequence`.
     collection_depth: Cell<u32>,
+    open_key: Cell<bool>,
     /// End offset of the stream's last descendant node;
     /// block scalars compare against it.
     last_descendant_end: u32,
@@ -32,12 +33,17 @@ impl<'a> YamlFormatContext<'a> {
             source_text: SourceText::new(source_code),
             comments: Comments::new(comments),
             collection_depth: Cell::new(0),
+            open_key: Cell::new(false),
             last_descendant_end,
         }
     }
 
     pub fn collection_depth(&self) -> &Cell<u32> {
         &self.collection_depth
+    }
+
+    pub fn open_key(&self) -> &Cell<bool> {
+        &self.open_key
     }
 
     pub fn last_descendant_end(&self) -> u32 {

@@ -39,15 +39,16 @@ pub fn mask_unread_words(original: &str, variant: CssVariant) -> Option<String> 
             .match_indices(['(', '%', '$'])
             .filter_map(|(at, found)| match found {
                 "(" => interpolated_call(source, at),
-                "%" => listed_step(&code, at),
+                "%" => listed_step(&code, at).or_else(|| remainder(source, at)),
                 _ => signed_variable(source, at),
             })
             .collect(),
         CssVariant::Less => source
-            .match_indices(['[', '%', '~'])
+            .match_indices(['[', '%', '~', ':'])
             .filter_map(|(at, found)| match found {
                 "[" => numbered_lookup(source, at),
                 "%" => interpolated_step(source, at).or_else(|| signed_percentage(source, at)),
+                ":" => numbered_property(source, at),
                 _ => escaped_query(source, at),
             })
             .collect(),
@@ -58,7 +59,11 @@ pub fn mask_unread_words(original: &str, variant: CssVariant) -> Option<String> 
     }
     let mut masked = original.to_owned();
     for word in words {
-        let name = "_".repeat(word.len());
+        let name = if remainder(source, word.start).is_some() {
+            "*".to_owned()
+        } else {
+            "_".repeat(word.len())
+        };
         let is_escaped_string = source[word.start..].starts_with('~');
         masked.replace_range(word.clone(), &name);
         if is_escaped_string {
@@ -66,6 +71,88 @@ pub fn mask_unread_words(original: &str, variant: CssVariant) -> Option<String> 
         }
     }
     Some(masked)
+}
+
+/// `font: {} %name {}`: the parser reads a remainder there, unless a `;` ends the properties.
+pub fn end_nested_properties(source: &str) -> Option<String> {
+    let bytes = source.as_bytes();
+    let names_rule = |at: usize| {
+        let is_apart = at.checked_sub(1).is_some_and(|before| bytes[before].is_ascii_whitespace());
+        is_apart
+            && bytes
+                .get(at + 1)
+                .is_some_and(|&next| next.is_ascii_alphabetic() || b"-_#\\".contains(&next))
+    };
+    if !memchr::memchr_iter(b'%', bytes).any(names_rule) {
+        return None;
+    }
+    let mut ends = Vec::new();
+    let mut follow_colon = Vec::new();
+    let mut last = b' ';
+    let mut properties_end = None;
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let rest = &bytes[at..];
+        if let Some(length) = comment_length(rest) {
+            at += length;
+            continue;
+        }
+        if byte.is_ascii_whitespace() {
+            at += 1;
+            continue;
+        }
+        if byte == b'%'
+            && names_rule(at)
+            && let Some(end) = properties_end
+        {
+            ends.push(end);
+        }
+        properties_end = None;
+        at += match byte {
+            b'{' => {
+                follow_colon.push(last == b':');
+                1
+            }
+            b'}' => {
+                let is_blank = rest.get(1).is_some_and(u8::is_ascii_whitespace);
+                properties_end = (follow_colon.pop() == Some(true) && is_blank).then_some(at + 1);
+                1
+            }
+            b'(' if opens_plain_url(bytes, at) => find(rest, b")").unwrap_or(1),
+            b'"' | b'\'' => string_length(rest),
+            b'\\' => 2,
+            _ => 1,
+        };
+        last = byte;
+    }
+    if ends.is_empty() {
+        return None;
+    }
+    let mut ended = source.to_owned();
+    for end in ends {
+        ended.replace_range(end..=end, ";");
+    }
+    Some(ended)
+}
+
+fn comment_length(rest: &[u8]) -> Option<usize> {
+    let after = |found: Option<usize>, close: usize| found.map_or(rest.len(), |end| end + close);
+    match rest {
+        [b'/', b'*', body @ ..] => Some(after(memchr::memmem::find(body, b"*/"), 4)),
+        [b'/', b'/', ..] => Some(after(memchr::memchr(b'\n', rest), 0)),
+        _ => None,
+    }
+}
+
+fn string_length(rest: &[u8]) -> usize {
+    let mut at = 1;
+    while let Some(&byte) = rest.get(at)
+        && byte != rest[0]
+        && byte != b'\n'
+    {
+        at += if byte == b'\\' { 2 } else { 1 };
+    }
+    at + 1
 }
 
 fn interpolated_call(source: &str, open: usize) -> Option<Range<usize>> {
@@ -133,6 +220,23 @@ fn signed_variable(source: &str, dollar: usize) -> Option<Range<usize>> {
 
 fn is_in_interpolation(before: &str) -> bool {
     before.rfind("#{").is_some_and(|open| !before[open..].contains('}'))
+}
+
+fn remainder(source: &str, percent: usize) -> Option<Range<usize>> {
+    let (before, after) = (&source[..percent], &source[percent..]);
+    let blank = |c: char| c.is_ascii_whitespace();
+    let is_operator = before.ends_with(blank)
+        && after.strip_prefix('%').is_some_and(|rest| rest.starts_with(blank));
+    is_operator.then_some(percent..percent + 1)
+}
+
+fn numbered_property(source: &str, colon: usize) -> Option<Range<usize>> {
+    let before = source[..colon].trim_ascii_end();
+    let name = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || "-_".contains(c));
+    let digits = before[name.len()..].bytes().take_while(u8::is_ascii_digit).count();
+    let starts = name.trim_ascii_end().ends_with(['{', ';', '}']) || name.trim_ascii().is_empty();
+    let names_more = name.len() + digits < before.len();
+    (digits > 0 && names_more && starts).then_some(name.len()..name.len() + digits)
 }
 
 fn listed_step(code: &CodeText, percent: usize) -> Option<Range<usize>> {

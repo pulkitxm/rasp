@@ -165,7 +165,7 @@ impl File {
 }
 
 fn content(path: &Path) -> Option<u128> {
-    std::fs::read(path)
+    rasp_write::read_disk(path)
         .ok()
         .map(|bytes| XxHash3_128::oneshot(&bytes))
 }
@@ -723,7 +723,7 @@ fn exclude_files(dir: &Path) -> Result<Vec<PathBuf>, Refusal> {
         }
         return Ok(found);
     }
-    let text = std::fs::read_to_string(&git).unwrap_or_default();
+    let text = rasp_write::read_disk_to_string(&git).unwrap_or_default();
     let mut found = vec![git];
     if let Some(target) = text
         .lines()
@@ -741,7 +741,7 @@ fn exclude_files(dir: &Path) -> Result<Vec<PathBuf>, Refusal> {
             found.push(link);
             return Ok(found);
         }
-        let common = std::fs::read_to_string(&link).unwrap_or_default();
+        let common = rasp_write::read_disk_to_string(&link).unwrap_or_default();
         found.push(link);
         if let Some(common) = common.lines().next() {
             found.push(target.join(common).join("info/exclude"));

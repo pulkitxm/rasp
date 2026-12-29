@@ -254,6 +254,32 @@ fn a_named_file_that_is_not_unicode_is_never_reported_as_clean() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_is_not_unicode_is_told_beside_the_findings_of_the_others() {
+    use std::os::unix::ffi::OsStrExt as _;
+    for (lost, told) in [
+        (&b"d/\xff.js"[..], None),
+        (b"d/\xff.php", Some("cannot read d/\u{fffd}.php: ")),
+        (b"d/\xff.sh", Some("d/\u{fffd}.sh")),
+    ] {
+        let (_dir, root) = tree(&[("d/a.py", UNUSED), ("d/a.js", "debugger;\n")]);
+        std::fs::write(root.join(std::ffi::OsStr::from_bytes(lost)), "x\n").unwrap();
+        for args in [&["lint"][..], &["lint", "d"]] {
+            let (_, stdout, stderr) = rasp(&root, args);
+            match told {
+                Some(told) => assert!(stderr.contains(told), "{args:?}: {stdout}{stderr}"),
+                None => assert!(
+                    stdout.contains("no-unused-expressions"),
+                    "{args:?}: {stdout}{stderr}"
+                ),
+            }
+            assert!(stdout.contains("no-debugger"), "{args:?}: {stdout}{stderr}");
+            assert!(stdout.contains("F401"), "{args:?}: {stdout}{stderr}");
+        }
+    }
+}
+
 fn tree(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -272,6 +298,7 @@ const WIDE: &str = "x=1\n";
 fn a_name_after_two_dashes_is_never_an_option() {
     let files = [
         ("--fix", "a\n"),
+        ("--quiet", "a\n"),
         ("-a.py", UNUSED),
         ("-d/b.py", UNUSED),
         ("other.py", UNUSED),
@@ -283,6 +310,12 @@ fn a_name_after_two_dashes_is_never_an_option() {
         (&["lint", "--fix", "--", "-a.py"], 0, &["-a.py"], &[]),
         (
             &["lint", "--fix", "--", "--fix", "-a.py"],
+            0,
+            &["-a.py"],
+            &[],
+        ),
+        (
+            &["lint", "--fix", "--", "--quiet", "-a.py"],
             0,
             &["-a.py"],
             &[],
@@ -395,4 +428,41 @@ fn a_link_to_nothing_does_not_stand_for_the_whole_project() {
     assert_eq!(exit, Some(2), "{stdout}{stderr}");
     let now = std::fs::read_to_string(root.join("a.php")).unwrap();
     assert_eq!(now, text, "{stdout}{stderr}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_environment_variable_that_is_not_unicode_does_not_stop_lint() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let (_dir, root) = tree(&[("a.sh", "echo $1\n")]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "concise"])
+        .env("SOME_NAME", std::ffi::OsStr::from_bytes(b"\xff"))
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(shown.contains("a.sh:1:6: "), "{shown}");
+}
+
+#[test]
+fn names_after_two_dashes_stay_names_when_the_report_is_json() {
+    let (_dir, root) = tree(&[("a.py", UNUSED), ("a.js", "debugger;\n")]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "-q", "--", "a.py", "a.js"])
+        .current_dir(&root)
+        .env("RASP_LINT_JSON", "1")
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(shown.contains("F401"), "{shown}");
+    assert!(shown.contains("no-debugger"), "{shown}");
 }

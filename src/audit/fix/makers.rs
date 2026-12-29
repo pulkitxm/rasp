@@ -712,7 +712,11 @@ fn read_small(path: &Path) -> Option<String> {
     if std::fs::metadata(path).ok()?.len() > LARGEST {
         return None;
     }
-    Some(std::fs::read_to_string(path).ok()?.replace("\r\n", "\n"))
+    Some(
+        rasp_write::read_disk_to_string(path)
+            .ok()?
+            .replace("\r\n", "\n"),
+    )
 }
 
 fn cannot_write(name: &str, text: &str) -> bool {

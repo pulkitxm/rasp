@@ -1,7 +1,7 @@
 use crate::parser::pos::Span;
 use crate::{
     parser::block::{build, cursor::Cursor, probe::Start, refdef},
-    tag_lines::{Container, TagLine, containers_reached, content_column, line_start},
+    tag_lines::{Container, TagLine, containers_reached, content_column, line_start, may_join},
 };
 
 use super::{
@@ -47,7 +47,8 @@ impl<'s> Engine<'s> {
         let Some(paragraph) = self.paragraph_start() else { return false };
         let start = line_start(self.source, tag);
         let before = &self.source[start..tag];
-        if before.matches('>').count() > paragraph.quotes {
+        let end = self.source[tag..].find('\n').map_or(self.source.len(), |at| tag + at);
+        if !may_join(self.source, start..end, tag, paragraph.quotes, self.open_containers()) {
             return false;
         }
         if self.tags.lines.last().is_none_or(|last| last.tag < tag) {

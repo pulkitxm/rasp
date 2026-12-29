@@ -781,7 +781,7 @@ impl Loader {
             path: path.to_path_buf(),
             message,
         };
-        let parsed = match rasp_write::once_a_file_is_free(|| std::fs::read(path)) {
+        let parsed = match rasp_write::read_disk(path) {
             Ok(bytes) => File::parse(&String::from_utf8_lossy(&bytes))
                 .map(|file| Some(Arc::new(file)))
                 .map_err(fail),

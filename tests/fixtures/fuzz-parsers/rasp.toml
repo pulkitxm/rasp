@@ -1,0 +1,8 @@
+[lint]
+exclude = ["a/**"]
+
+[lint.rules]
+no-console = "warn"
+
+[fmt]
+width = 100

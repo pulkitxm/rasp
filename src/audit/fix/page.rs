@@ -249,7 +249,7 @@ impl Sheets {
         if let Some(sheet) = known {
             return sheet;
         }
-        let sheet = std::fs::read(path).ok().map(|bytes| {
+        let sheet = rasp_write::read_disk(path).ok().map(|bytes| {
             let css = String::from_utf8_lossy(&bytes);
             Arc::new(Sheet::parse(&css, medium))
         });

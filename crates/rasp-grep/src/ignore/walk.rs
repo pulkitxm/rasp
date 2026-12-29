@@ -11,7 +11,7 @@ use std::{
 
 use {
     crossbeam_deque::{Steal, Stealer, Worker as Deque},
-    rasp_write::once_a_file_is_free,
+    rasp_write::once_let_go,
     same_file::Handle,
     walkdir::WalkDir,
 };
@@ -1117,7 +1117,7 @@ impl Work {
     }
 
     fn read_dir(&mut self) -> Result<ReadDirResult, Error> {
-        let readdir = match once_a_file_is_free(|| fs::read_dir(self.dent.path())) {
+        let readdir = match once_let_go(self.dent.path(), || fs::read_dir(self.dent.path())) {
             Ok(readdir) => readdir,
             Err(err) => {
                 let err = Error::from(err)
@@ -1528,7 +1528,7 @@ fn check_symlink_loop(
     child_depth: usize,
     follow_links_to_parents: bool,
 ) -> Result<(), Error> {
-    let hchild = Handle::from_path(child_path).map_err(|err| {
+    let hchild = once_let_go(child_path, || Handle::from_path(child_path)).map_err(|err| {
         Error::from(err)
             .with_path(child_path)
             .with_depth(child_depth)
@@ -1537,7 +1537,7 @@ fn check_symlink_loop(
         .parents()
         .take_while(|ig| !ig.is_root() && !(follow_links_to_parents && ig.is_absolute_parent()))
     {
-        let h = Handle::from_path(ig.path()).map_err(|err| {
+        let h = once_let_go(ig.path(), || Handle::from_path(ig.path())).map_err(|err| {
             Error::from(err)
                 .with_path(child_path)
                 .with_depth(child_depth)
@@ -1616,7 +1616,7 @@ fn path_equals(dent: &DirEntry, handle: &Handle) -> Result<bool, Error> {
     if dent.is_stdin() || never_equal(dent, handle) {
         return Ok(false);
     }
-    Handle::from_path(dent.path())
+    once_let_go(dent.path(), || Handle::from_path(dent.path()))
         .map(|h| &h == handle)
         .map_err(|err| {
             Error::Io(err)

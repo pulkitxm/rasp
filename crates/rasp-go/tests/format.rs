@@ -71,6 +71,23 @@ fn build_lines_are_derived() {
 }
 
 #[test]
+fn a_build_line_without_effect_never_takes_effect() {
+    for source in [
+        "package p\n\n// +build linux\n\nvar  a int\n",
+        "package p // +build linux\n",
+        "package p\n\n//go:build linux\n",
+        "// +build linux\npackage p\n",
+        "// A note.\n// +build linux\npackage  p\n",
+    ] {
+        assert_eq!(rejection(source), FormatError::BuildLine, "{source:?}");
+    }
+    assert_eq!(
+        gofmt("//go:build linux\npackage p\n"),
+        "//go:build linux\n\npackage p\n"
+    );
+}
+
+#[test]
 fn numbers_and_line_endings_are_normalized() {
     assert_eq!(
         gofmt("package p\r\nvar x = 0XABp1 + 0B1 + 1E5 + 0XF\r\nvar s = `a\r\nb`\r\n"),
@@ -122,6 +139,36 @@ fn syntax_errors_have_a_position() {
         rejection("package p\n//line a:b\n"),
         syntax(2, 10, "invalid line number: b")
     );
+}
+
+#[test]
+fn only_the_last_parameter_takes_dots() {
+    let only_last = "can only use ... with final parameter";
+    for (code, column, message) in [
+        ("func f(a, b ...int) {}", 13, only_last),
+        ("func f(a, b, c ...int) {}", 16, only_last),
+        ("func f(a ...int, b int) {}", 10, only_last),
+        ("func f(a, b ...int, c, d ...int) {}", 13, only_last),
+        ("func f(...int, string) {}", 8, only_last),
+        ("type F func(a, b ...int)", 18, only_last),
+        ("type I interface{ M(a, b ...int) }", 26, only_last),
+        ("var g = func(a, b ...int) {}", 19, only_last),
+        ("func f() (a, b ...int) {}", 16, "invalid use of ..."),
+    ] {
+        let source = format!("package p\n\n{code}\n");
+        assert_eq!(rejection(&source), syntax(3, column, message), "{code}");
+    }
+    for code in [
+        "func f(a int, b ...int) {}",
+        "func f(a, b int, c ...int) {}",
+        "func f(a, ...int) {}",
+        "func f(a, b.c, ...int) {}",
+        "func f(...int) {}",
+        "type F func(a, ...b)",
+    ] {
+        let source = format!("package p\n\n{code}\n");
+        assert_eq!(gofmt(&source), source);
+    }
 }
 
 #[test]

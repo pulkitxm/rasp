@@ -8,7 +8,7 @@ use ruff_workspace::pyproject::settings_toml;
 use ruff_workspace::resolver::ResolvedFile;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{Listed, Resolver, Walk, is_included, is_left_out, once_a_file_is_free, unpoisoned};
+use super::{Listed, Resolver, Walk, is_included, is_left_out, once_let_go, unpoisoned};
 
 const FEW_FOLDERS: usize = 16;
 const FEW_FILES: usize = 128;
@@ -27,7 +27,7 @@ impl Walk<'_> {
         let mut resolver = unpoisoned(self.resolver.write());
         let before = resolver.mark();
         let hierarchical = resolver.is_hierarchical();
-        if hierarchical && let Some(project) = once_a_file_is_free(|| self.project_of(top))? {
+        if hierarchical && let Some(project) = once_let_go(top, || self.project_of(top))? {
             resolver.add(top, project);
         }
         let mut folders = listing.folders();
@@ -55,11 +55,11 @@ impl Walk<'_> {
             entered.insert(folder);
             let config = match configs.remove(folder) {
                 Some(config) => config?,
-                None if hierarchical => once_a_file_is_free(|| settings_toml(folder))?,
+                None if hierarchical => once_let_go(folder, || settings_toml(folder))?,
                 None => None,
             };
             if let Some(config) = config {
-                let project = once_a_file_is_free(|| self.project_at(&config))?;
+                let project = once_let_go(&config, || self.project_at(&config))?;
                 resolver.add(folder, project);
             }
         }
@@ -101,7 +101,7 @@ fn configs_in<'p>(
     entered
         .par_iter()
         .with_min_len(FEW_FOLDERS)
-        .map(|folder| (*folder, once_a_file_is_free(|| settings_toml(folder))))
+        .map(|folder| (*folder, once_let_go(folder, || settings_toml(folder))))
         .collect()
 }
 

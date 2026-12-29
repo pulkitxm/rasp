@@ -69,7 +69,7 @@ pub(crate) fn run(
                 );
             }
             let gitignore = root.join(".gitignore");
-            let read = match std::fs::read_to_string(&gitignore) {
+            let read = match rasp_write::read_disk_to_string(&gitignore) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
                 read => Some(read.context("cannot read .gitignore")?),
             };

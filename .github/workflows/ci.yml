@@ -54,6 +54,7 @@ jobs:
       - run: python3 scripts/test_test_parts.py
       - run: python3 scripts/test_clippy_elsewhere.py
       - run: python3 scripts/test_publish_crates.py
+      - run: python3 scripts/test_kotlin_sources.py
 
   build-ubuntu:
     name: Build the tests (ubuntu-latest)
@@ -190,7 +191,7 @@ jobs:
         id: release
         uses: ./
         with:
-          version: v0.1.6
+          version: v0.1.7
           run: "false"
       - name: The released binary is on PATH
         if: matrix.part == 1
@@ -199,7 +200,7 @@ jobs:
           INSTALLED: ${{ steps.release.outputs.version }}
         run: |
           rasp --version
-          test "$INSTALLED" = 0.1.6
+          test "$INSTALLED" = 0.1.7
       - name: The action runs a pipeline with this build
         if: matrix.part == 1
         uses: ./

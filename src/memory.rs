@@ -650,7 +650,7 @@ fn look_into_git(
     match kind {
         Seen::File(_) => {
             around.push((git.to_path_buf(), kind));
-            let text = std::fs::read_to_string(git).ok()?;
+            let text = rasp_write::read_disk_to_string(git).ok()?;
             let Some(own) = text.lines().next()?.strip_prefix("gitdir: ") else {
                 return Some(());
             };
@@ -658,7 +658,7 @@ fn look_into_git(
                 let common = own.join("commondir");
                 around.push(look(common.clone()));
                 around.push(look(own.join("info/exclude")));
-                if let Ok(text) = std::fs::read_to_string(&common) {
+                if let Ok(text) = rasp_write::read_disk_to_string(&common) {
                     around.push(look(own.join(text.lines().next()?).join("info/exclude")));
                 }
             }
@@ -706,7 +706,10 @@ fn named_by(config: &Path, root: &Path, trail: &Trail) -> Option<Vec<PathBuf>> {
         if !read.insert(config.clone()) {
             continue;
         }
-        let table: toml::Table = std::fs::read_to_string(&config).ok()?.parse().ok()?;
+        let table: toml::Table = rasp_write::read_disk_to_string(&config)
+            .ok()?
+            .parse()
+            .ok()?;
         let ruff = if config.ends_with("pyproject.toml") {
             table
                 .get("tool")

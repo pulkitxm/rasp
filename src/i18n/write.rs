@@ -90,7 +90,7 @@ pub(crate) fn apply(
     }
     let read = path
         .exists()
-        .then(|| std::fs::read(path))
+        .then(|| rasp_write::read_disk(path))
         .transpose()
         .with_context(|| format!("cannot read {}", path.display()))?;
     let existing = read.as_deref().map_or_default(formats::decode);

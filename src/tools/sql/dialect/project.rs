@@ -175,9 +175,11 @@ pub(super) fn read(path: &Path, most: u64) -> Option<String> {
     if !known.is_file() || known.len() > most {
         return None;
     }
-    let read = rasp_write::once_a_file_is_free(|| std::fs::File::open(path)).and_then(|file| {
+    let read = rasp_write::once_let_go(path, || {
         let mut bytes = Vec::new();
-        _ = file.take(most).read_to_end(&mut bytes)?;
+        _ = std::fs::File::open(path)?
+            .take(most)
+            .read_to_end(&mut bytes)?;
         Ok(bytes)
     });
     let bytes = rasp_write::named(path, read)?;

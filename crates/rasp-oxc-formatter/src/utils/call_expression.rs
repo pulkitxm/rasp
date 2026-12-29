@@ -5,7 +5,7 @@ use oxc_span::GetSpan;
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
-    formatter::{Comments, JsFormatter},
+    formatter::{Comments, JsFormatter, JsFormatterExt as _},
 };
 
 /// This is a specialized function that checks if the current [call expression]
@@ -40,6 +40,46 @@ fn has_comment_around_arguments(call: &CallExpression, comments: &Comments) -> b
     let starts = iter::once(first).chain(call.arguments.iter().map(|a| a.span().end));
     let ends = call.arguments.iter().map(|a| a.span().start).chain(iter::once(call.span.end));
     starts.zip(ends).any(|(start, end)| comments.has_any_comment_in_range(start, end))
+        || call
+            .arguments
+            .iter()
+            .filter_map(Argument::as_expression)
+            .any(|argument| has_dangling_comment(argument, comments))
+}
+
+/// Whether a comment has no node around it but the expression itself:
+/// `a(/* c */)`, `{/* c */}`, `(/* c */) => b`, `() /* c */ => b`
+pub fn has_dangling_comment(expression: &Expression<'_>, comments: &Comments<'_>) -> bool {
+    let parameters_without_comment = |parameters: &FormalParameters<'_>| {
+        parameters.has_parameter()
+            || !comments.has_any_comment_in_range(parameters.span.start, parameters.span.end)
+    };
+    let (start, end) = match expression {
+        Expression::CallExpression(call) if call.arguments.is_empty() => {
+            let end = call.type_arguments.as_ref().map_or(call.callee.span().end, |it| it.span.end);
+            return comments.has_comment_in_empty_parentheses(end, call.span.end);
+        }
+        Expression::NewExpression(new) if new.arguments.is_empty() => {
+            let end = new.type_arguments.as_ref().map_or(new.callee.span().end, |it| it.span.end);
+            return comments.has_comment_in_empty_parentheses(end, new.span.end);
+        }
+        Expression::ObjectExpression(object) if object.properties.is_empty() => {
+            (object.span.start, object.span.end)
+        }
+        Expression::ArrayExpression(array) if array.elements.is_empty() => {
+            (array.span.start, array.span.end)
+        }
+        Expression::FunctionExpression(function) => {
+            return !parameters_without_comment(&function.params);
+        }
+        Expression::ArrowFunctionExpression(arrow) => {
+            return !parameters_without_comment(&arrow.params)
+                || comments
+                    .has_comment_before_arrow(arrow.params.span.end, arrow.body.span().start);
+        }
+        _ => return false,
+    };
+    comments.has_any_comment_in_range(start, end)
 }
 
 fn is_test_call_shape(call: &AstNode<CallExpression<'_>>, comments: &Comments) -> bool {
@@ -239,7 +279,17 @@ pub fn comments_kept_by_callee<'a>(
         .context()
         .comments()
         .comments_before_character(call.callee.span().end, callee_opener(call));
+    if before_opener.is_empty() {
+        return before_opener;
+    }
     let argument = call.arguments.first().filter(|_| call.type_arguments.is_none());
+    // In a member chain, the arguments go on the next line
+    if call.callee.is_member_expression()
+        && before_opener.last().is_some_and(Comment::followed_by_newline)
+        && !before_opener.iter().any(Comment::preceded_by_newline)
+    {
+        return before_opener;
+    }
     comments_kept_in_front_of(before_opener, argument, call.optional, f)
 }
 
@@ -251,11 +301,17 @@ pub fn comments_kept_by_constructor<'a>(
     let opener = if new.type_arguments.is_some() { b'<' } else { b'(' };
     let before_opener =
         f.context().comments().comments_before_character(new.callee.span().end, opener);
+    // `new (A⏎// c⏎)` has no arguments that end the search
+    let before_opener =
+        &before_opener[..before_opener.partition_point(|comment| comment.span.end < new.span.end)];
+    if before_opener.is_empty() {
+        return before_opener;
+    }
     let argument = new.arguments.first().filter(|_| new.type_arguments.is_none());
     comments_kept_in_front_of(before_opener, argument, false, f)
 }
 
-fn comments_kept_in_front_of<'a>(
+pub fn comments_kept_in_front_of<'a>(
     before_opener: &'a [Comment],
     argument: Option<&Argument<'_>>,
     optional: bool,
@@ -264,9 +320,11 @@ fn comments_kept_in_front_of<'a>(
     let Some(argument) = argument else {
         return before_opener;
     };
-    let argument_start = argument.span().start;
     let comments = f.context().comments();
-    if before_opener.iter().any(|comment| comments.is_type_cast_comment(comment)) {
+    // Behind the opener, it would cast an argument that starts with parentheses
+    if starts_with_parentheses(argument, f)
+        && before_opener.iter().any(|comment| comments.is_type_cast_comment(comment))
+    {
         return before_opener;
     }
     let same_line_count =
@@ -275,9 +333,19 @@ fn comments_kept_in_front_of<'a>(
     if optional || same_line.last().is_none_or(Comment::is_line) {
         return same_line;
     }
-    let breaks_before_argument =
-        comments.comments_before(argument_start)[same_line_count..].iter().any(|comment| {
+    let breaks_before_argument = comments
+        .all_comments_in_range(before_opener[0].span.start, argument.span().start)
+        .skip(same_line_count)
+        .any(|comment| {
             comment.is_line() || (comment.preceded_by_newline() && comment.followed_by_newline())
         });
     if breaks_before_argument { same_line } else { &[] }
+}
+
+fn starts_with_parentheses(argument: &Argument<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    match argument {
+        Argument::SequenceExpression(_) => true,
+        Argument::ArrowFunctionExpression(_) => false,
+        _ => f.source_text().next_non_whitespace_byte_is(argument.span().start, b'('),
+    }
 }

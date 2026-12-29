@@ -97,7 +97,7 @@ pub(crate) fn add_noqa(
                 return Ok(0);
             }
             let _reading = rasp_crash::reading(crate::diagnostics::ENGINE, path);
-            let source_kind = match SourceKind::from_path(path, source_type) {
+            let source_kind = match crate::diagnostics::source_at(path, source_type) {
                 Ok(Some(source_kind)) => source_kind,
                 Ok(None) => return Ok(0),
                 Err(e) => {

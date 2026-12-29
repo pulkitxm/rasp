@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::ear::{Act, Ear, Manner, Told, covers, roots, was_put_back};
 use super::stamp::{
     CLOCK_TICK, Mark, earliest_change_from_now, link_mark, mark, was_after, was_moved_after,
 };
@@ -22,9 +23,85 @@ pub(crate) struct Quiet {
     since: i64,
     files: FxHashMap<OsString, Mark>,
     folders: FxHashMap<OsString, Folder>,
-    inside: FxHashMap<OsString, Option<Mark>>,
-    listener: Option<listen::Listener>,
+    inside: FxHashMap<OsString, Mark>,
+    listener: Option<Listener>,
     is_lost: bool,
+}
+
+#[derive(Debug)]
+enum Listener {
+    Inotify(listen::Listener),
+    Ear(Box<Nearby>),
+}
+
+impl Listener {
+    fn to<'a>(folders: impl Iterator<Item = &'a Path>) -> Option<Self> {
+        if cfg!(target_os = "linux") {
+            listen::Listener::to(folders).map(Self::Inotify)
+        } else {
+            Nearby::to(Ear::new()?, folders).map(|nearby| Self::Ear(Box::new(nearby)))
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Nearby {
+    ear: Ear,
+    folders: Vec<Vec<PathBuf>>,
+    heard: FxHashSet<OsString>,
+    told_of: FxHashSet<OsString>,
+}
+
+impl Nearby {
+    fn to<'a>(mut ear: Ear, folders: impl Iterator<Item = &'a Path>) -> Option<Self> {
+        let known: Vec<(PathBuf, PathBuf)> = folders
+            .filter(|folder| folder.is_dir())
+            .filter_map(|folder| Some((folder.to_path_buf(), std::fs::canonicalize(folder).ok()?)))
+            .collect();
+        let real: Vec<PathBuf> = known.iter().map(|(_, real)| real.clone()).collect();
+        let here = std::env::current_dir()
+            .and_then(std::fs::canonicalize)
+            .ok()?;
+        let roots = roots(&real, &here, ear.manner());
+        let mut nearby: Vec<Vec<PathBuf>> = Vec::new();
+        let mut heard = FxHashSet::default();
+        for (folder, real) in known {
+            if covers(&roots, &real)
+                && let Some(id) = ear.folder(&real)
+            {
+                if nearby.len() <= id {
+                    nearby.resize_with(id + 1, Vec::new);
+                }
+                _ = heard.insert(folder.as_os_str().to_owned());
+                if let Some(names) = nearby.get_mut(id) {
+                    names.push(folder);
+                }
+            }
+        }
+        ear.listen(roots).then(|| Self {
+            ear,
+            folders: nearby,
+            heard,
+            told_of: FxHashSet::default(),
+        })
+    }
+
+    fn take(&mut self) -> Option<Vec<Told>> {
+        let told = self.ear.take()?;
+        for event in &told {
+            let explains = match event.act {
+                Act::Went | Act::MovedAway | Act::Moved => true,
+                Act::Came | Act::MovedHere => self.ear.manner() != Manner::Merged,
+                Act::Text => false,
+            };
+            if explains {
+                let folders = self.folders.get(event.folder).into_iter().flatten();
+                self.told_of
+                    .extend(folders.map(|folder| folder.as_os_str().to_owned()));
+            }
+        }
+        Some(told)
+    }
 }
 
 #[derive(Default)]
@@ -32,7 +109,7 @@ struct Places {
     seen: FxHashSet<OsString>,
     named: FxHashMap<OsString, FxHashSet<OsString>>,
     files: Vec<OsString>,
-    inside: FxHashMap<OsString, Option<Mark>>,
+    inside: FxHashMap<OsString, Mark>,
     links: usize,
 }
 
@@ -62,7 +139,7 @@ impl Places {
             return;
         };
         if meta.is_dir() {
-            let known = cfg!(not(unix)).then(|| link_mark(path));
+            let known = Mark::of(path, &meta);
             _ = self.inside.insert(path.as_os_str().to_owned(), known);
             return;
         }
@@ -89,12 +166,13 @@ impl Quiet {
                 Err(_) => is_lost = true,
             }
         }
-        let listener = listen::Listener::to(places.named.keys().map(Path::new));
+        let listener = Listener::to(places.named.keys().map(Path::new));
         let since = earliest_change_from_now();
-        if listener
-            .as_ref()
-            .is_none_or(listen::Listener::is_partly_deaf)
-        {
+        let is_partly_deaf = match &listener {
+            Some(Listener::Inotify(inotify)) => inotify.is_partly_deaf(),
+            Some(Listener::Ear(_)) | None => true,
+        };
+        if is_partly_deaf {
             rasp_write::note_own_changes();
         }
         let files = places
@@ -129,21 +207,87 @@ impl Quiet {
         !self.is_lost
     }
 
-    fn still_holds(&self) -> bool {
+    fn still_holds(&mut self) -> bool {
         let same = |(path, before): (&OsString, &Mark)| link_mark(Path::new(path)) == *before;
         if !self.files.iter().all(same) {
             return false;
         }
-        if let Some(listener) = &self.listener
-            && let Some(touched) = listener.touched()
+        if let Some(Listener::Inotify(inotify)) = &self.listener
+            && let Some(touched) = inotify.touched()
         {
             return touched
                 .iter()
                 .all(|(folder, name)| !self.names(folder, name))
-                && (!listener.is_partly_deaf()
-                    || self.kept_their_times(|folder| listener.is_deaf_to(folder)));
+                && (!inotify.is_partly_deaf()
+                    || self.kept_their_times(|folder| inotify.is_deaf_to(folder)));
+        }
+        if let Some(Listener::Ear(nearby)) = &mut self.listener {
+            let manner = nearby.ear.manner();
+            let is_as_before = |(path, folder): (&OsString, &Folder)| {
+                mark(Path::new(path)) == folder.before && !was_after(folder.before, self.since)
+            };
+            let has_waited = manner != Manner::Merged || !self.folders.iter().all(is_as_before);
+            if has_waited
+                && let Some(told) = nearby.take()
+                && let Some(Listener::Ear(nearby)) = &self.listener
+            {
+                return self.held_through(&told, nearby);
+            }
         }
         self.kept_their_times(|_| true)
+    }
+
+    fn held_through(&self, told: &[Told], nearby: &Nearby) -> bool {
+        let manner = nearby.ear.manner();
+        let names_of = |folder: &Path| -> FxHashSet<String> {
+            let known = self.folders.get(folder.as_os_str());
+            let names = known.into_iter().flat_map(|known| &known.names);
+            names
+                .map(|name| manner.alike(&name.to_string_lossy()))
+                .collect()
+        };
+        let mut wanted: FxHashMap<&Path, FxHashSet<String>> = FxHashMap::default();
+        let is_harmless = told.iter().all(|event| {
+            let name = manner.alike(&event.name);
+            let like_it = name.rsplit_once('.').map(|(_, end)| format!("*.{end}"));
+            let folders = nearby.folders.get(event.folder).into_iter().flatten();
+            folders.map(PathBuf::as_path).all(|folder| {
+                let names = wanted.entry(folder).or_insert_with(|| names_of(folder));
+                let is_named = names.contains(&name)
+                    || like_it.as_ref().is_some_and(|all| names.contains(all));
+                !is_named || self.is_settled(folder, event, manner)
+            })
+        });
+        is_harmless
+            && self.kept_their_times(|folder| !nearby.heard.contains(folder.as_os_str()))
+            && self
+                .folders
+                .iter()
+                .filter(|(path, _)| nearby.heard.contains(*path) && !nearby.told_of.contains(*path))
+                .all(|(path, folder)| self.kept_its_names(Path::new(path), folder))
+    }
+
+    fn is_settled(&self, folder: &Path, event: &Told, manner: Manner) -> bool {
+        let path = folder.join(&event.name);
+        let is_text = event.act == Act::Text;
+        let is_merged = manner == Manner::Merged;
+        if let Some(known) = self
+            .files
+            .get(path.as_os_str())
+            .filter(|mark| mark.is_known())
+        {
+            return (is_text || is_merged) && !was_after(*known, self.since);
+        }
+        if let Some(known) = self.inside.get(path.as_os_str()) {
+            let has_moved = matches!(event.act, Act::Moved | Act::MovedAway | Act::MovedHere);
+            return (is_text || is_merged)
+                && path.is_dir()
+                && !was_put_back(&path, *known, moment(self.since), has_moved);
+        }
+        is_merged
+            && self.folders.get(folder.as_os_str()).is_some_and(|known| {
+                mark(folder) == known.before && !was_after(known.before, self.since)
+            })
     }
 
     fn kept_their_times(&self, is_unheard: impl Fn(&Path) -> bool) -> bool {
@@ -174,7 +318,7 @@ impl Quiet {
                 let now = link_mark(&inside);
                 return inside.is_dir()
                     && !inside.is_symlink()
-                    && known.is_none_or(|known| now.was_made_with(known))
+                    && now.was_made_with(*known)
                     && !was_moved_after(now, self.since);
             }
             *is_explained.get_or_insert_with(|| {
@@ -501,23 +645,43 @@ mod tests {
     use super::Later;
     use super::Quiet;
     #[cfg(target_os = "linux")]
-    use super::{link_mark, was_after};
+    use super::{Ear, Listener, Manner, Nearby, link_mark, was_after};
 
     fn held(names: &[&str], before: impl Fn(&Path), during: impl Fn(&Path)) -> [bool; 2] {
-        [true, false].map(|listens| {
-            let dir = tempfile::tempdir().unwrap();
-            let top = dir.path().join("top");
-            fs::create_dir_all(&top).unwrap();
-            before(&top);
-            std::thread::sleep(Duration::from_millis(40));
-            let paths: Vec<_> = names.iter().map(|name| top.join(name)).collect();
-            let mut quiet = Quiet::over(&paths);
-            if !listens {
-                quiet.listener = None;
-            }
-            during(&top);
-            quiet.held()
-        })
+        #[cfg(target_os = "linux")]
+        let through_an_ear = [Manner::Late, Manner::Merged].map(|manner| {
+            held_with(names, &before, &during, &|quiet| {
+                let folders = quiet.folders.keys().map(Path::new);
+                let nearby = Nearby::to(Ear::of(manner).unwrap(), folders).unwrap();
+                quiet.listener = Some(Listener::Ear(Box::new(nearby)));
+                rasp_write::note_own_changes();
+            })
+        });
+        let found = [
+            held_with(names, &before, &during, &|_| {}),
+            held_with(names, &before, &during, &|quiet| quiet.listener = None),
+        ];
+        #[cfg(target_os = "linux")]
+        assert_eq!(through_an_ear, [*found.first().unwrap(); 2]);
+        found
+    }
+
+    fn held_with(
+        names: &[&str],
+        before: &dyn Fn(&Path),
+        during: &dyn Fn(&Path),
+        listen: &dyn Fn(&mut Quiet),
+    ) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().join("top");
+        fs::create_dir_all(&top).unwrap();
+        before(&top);
+        std::thread::sleep(Duration::from_millis(40));
+        let paths: Vec<_> = names.iter().map(|name| top.join(name)).collect();
+        let mut quiet = Quiet::over(&paths);
+        listen(&mut quiet);
+        during(&top);
+        quiet.held()
     }
 
     fn write(path: &Path, text: &str) {
@@ -566,7 +730,7 @@ mod tests {
         };
         assert_eq!(held(&["config"], |_| {}, during), [false; 2]);
         let others = held(&["other"], |_| {}, during);
-        assert_eq!(others.first(), Some(&cfg!(target_os = "linux")));
+        assert_eq!(others.first(), Some(&true));
     }
 
     #[test]
@@ -682,7 +846,7 @@ mod tests {
         let other = closed("project/config", &|top| {
             come_and_go(&top.join("project/other"));
         });
-        assert_eq!(other, cfg!(target_os = "linux"));
+        assert!(other || cfg!(target_vendor = "apple"));
     }
 
     #[test]
