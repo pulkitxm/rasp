@@ -238,6 +238,9 @@ pub fn find(source: &str, lexed: &Lexed, style: Style) -> Result<Vec<Replacement
         text.push_str(separator);
     }
     for (at, import) in imports.iter().enumerate() {
+        if at > 0 && !text.ends_with(['\n', '\r']) {
+            text.push_str(separator);
+        }
         if at > 0 && import.needs_blank_line_after(&imports[at - 1], style) {
             text.push_str(separator);
         }

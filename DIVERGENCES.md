@@ -2142,6 +2142,8 @@ import org.acme.zoo.Writer;
 
 rasp keeps such a comment on its line and formats the rest of the file.
 
+A file can end with a comment after an import, without a line break. rasp ends that line before it sorts another import below it, so the import does not become part of the comment.
+
 ## Java: an import that keeps a class of `java.lang` in sight stays
 
 google-java-format removes every import from `java.lang`. Beside a star import of another package that has a class of the same name, the file no longer compiles, because the name is then ambiguous or means the other class:
