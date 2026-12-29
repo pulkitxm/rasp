@@ -525,10 +525,18 @@ fn settled(
     {
         return Ok(first);
     }
-    let mut formatted = first.clone();
+    let ends_in_a_gap = crate::kept::ends_in_a_gap(unformatted);
+    let without_growth = |text: String| {
+        if ends_in_a_gap {
+            crate::kept::with_source_gaps(unformatted, text)
+        } else {
+            text
+        }
+    };
+    let mut formatted = without_growth(first);
     for _ in 1..MAX_RUNS {
         let again = match format_module_source(&formatted, options.clone()) {
-            Ok(again) => again.into_code(),
+            Ok(again) => without_growth(again.into_code()),
             Err(FormatModuleError::ParseError(_)) => return Ok(formatted),
             Err(error) => return Err(error),
         };
@@ -536,9 +544,6 @@ fn settled(
             return Ok(formatted);
         }
         formatted = again;
-    }
-    if crate::kept::ends_in_a_gap(unformatted) {
-        return Ok(first);
     }
     Err(FormatModuleError::ParseError(ParseError {
         error: ParseErrorType::OtherError(format!(

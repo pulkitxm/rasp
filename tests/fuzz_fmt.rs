@@ -369,9 +369,7 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
             Some("rasp refuses its own output")
         } else if once != twice {
             Some("a second run changed the file again")
-        } else if markers(source).any(|marker| {
-            !(once.contains(marker) || splits_strings(names) && joined(once).contains(marker))
-        }) {
+        } else if markers(source).any(|marker| is_gone(&names[index], once, marker)) {
             Some("a comment is gone")
         } else if markers(source)
             .any(|marker| in_comments(once, marker) > in_comments(source, marker))
@@ -395,18 +393,117 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
     Ok(None)
 }
 
-fn splits_strings(names: &[String]) -> bool {
-    names
+fn splits_strings(name: &str) -> bool {
+    [".c", ".cpp", ".h", ".m", ".mm"]
         .iter()
-        .any(|name| [".c", ".cpp", ".h"].iter().any(|end| name.ends_with(end)))
+        .any(|end| name.ends_with(end))
 }
 
 fn joined(text: &str) -> String {
-    let text: String = text
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '\\')
-        .collect();
-    text.replace("\"\"", "")
+    let mut whole = String::new();
+    let mut rest = text;
+    while let Some((before, behind)) = rest.split_once('"') {
+        whole.push_str(before);
+        rest = next_piece(behind)
+            .or_else(|| next_raw_piece(&mut whole, behind))
+            .unwrap_or_else(|| {
+                whole.push('"');
+                behind
+            });
+    }
+    whole + rest
+}
+
+fn next_piece(behind: &str) -> Option<&str> {
+    if let Some(next) = behind.strip_prefix(')') {
+        return over_blanks(next).strip_prefix("_T(\"");
+    }
+    let next = over_blanks(behind);
+    ["", "@", "L", "u8", "u", "U"]
+        .iter()
+        .find_map(|prefix| next.strip_prefix(prefix)?.strip_prefix('"'))
+}
+
+fn next_raw_piece<'a>(before: &mut String, behind: &'a str) -> Option<&'a str> {
+    let end = before.rfind(')')?;
+    let delimiter = before.get(end + 1..)?;
+    let next = over_blanks(behind);
+    let next = ["R", "LR", "u8R", "uR", "UR"]
+        .iter()
+        .find_map(|prefix| next.strip_prefix(prefix)?.strip_prefix('"'))?;
+    let next = next.strip_prefix(delimiter)?.strip_prefix('(')?;
+    before.truncate(end);
+    Some(next)
+}
+
+fn over_blanks(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    while let Some(next) = rest.strip_prefix('\\')
+        && next.starts_with(['\n', '\r'])
+    {
+        rest = next.trim_start();
+    }
+    rest
+}
+
+#[test]
+fn the_pieces_of_a_broken_string_are_joined() {
+    for (text, whole) in [
+        ("a(\"* \" \"k1000\"\n  \"k*/b\");", "a(\"* k1000k*/b\");"),
+        ("\"* k10\" \\\n  \"00k\"", "\"* k1000k\""),
+        ("\"* k10\" \\\r\n  \"00k\"", "\"* k1000k\""),
+        ("@\"* \"\n  @\"k1000\"\n  @\"k*/b\":", "@\"* k1000k*/b\":"),
+        ("@\"* k1000\" \"k\"", "@\"* k1000k\""),
+        ("L\"* k10\" L\"00k\"", "L\"* k1000k\""),
+        ("u8\"* k10\"\nu8\"00k\"", "u8\"* k1000k\""),
+        ("u\"* k10\" u\"00k\"", "u\"* k1000k\""),
+        ("U\"* k10\" U\"00k\"", "U\"* k1000k\""),
+        ("_T(\"* k10\")\n_T(\"00k\")", "_T(\"* k1000k\")"),
+        ("R\"(* k10)\" R\"(00k)\"", "R\"(* k1000k)\""),
+        ("u8R\"a(* k10)a\"\nu8R\"a(00k)a\"", "u8R\"a(* k1000k)a\""),
+    ] {
+        assert_eq!(joined(text), whole, "{text}");
+    }
+}
+
+#[test]
+fn only_the_pieces_of_a_string_are_joined() {
+    for text in [
+        "k10 00k",
+        "\"k10\", \"00k\"",
+        "\"k10\" a \"00k\"",
+        "@\"k10\" - @\"00k\"",
+        "k10 \\\n00k",
+        "f(\"k10\") f(\"00k\")",
+        "\"k10\\00k\"",
+        "R\"a(k10)a\" R\"b(00k)b\"",
+        "R\"(k10)\" + R\"(00k)\"",
+    ] {
+        assert_eq!(joined(text), text);
+    }
+}
+
+fn is_gone(name: &str, once: &str, marker: &str) -> bool {
+    !(once.contains(marker) || splits_strings(name) && joined(once).contains(marker))
+}
+
+#[test]
+fn a_comment_lost_beside_a_broken_string_is_gone() {
+    for (name, prefix) in [
+        ("a.c", ""),
+        ("a.h", "u8"),
+        ("a.cpp", "L"),
+        ("a.m", "@"),
+        ("a.mm", "@"),
+    ] {
+        let broken = format!("a({prefix}\"* k10\"\n  {prefix}\"00k\");\n");
+        let kept = format!("/* k2000k */\n{broken}");
+        assert!(!is_gone(name, &kept, "k1000k"), "{name}");
+        assert!(!is_gone(name, &kept, "k2000k"), "{name}");
+        assert!(!is_gone(name, &broken, "k1000k"), "{name}");
+        assert!(is_gone(name, &broken, "k2000k"), "{name}");
+    }
+    assert!(is_gone("a.js", "a(\"* k10\" \"00k\")", "k1000k"));
 }
 
 fn markers(source: &str) -> impl Iterator<Item = &str> {

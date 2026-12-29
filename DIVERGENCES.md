@@ -3080,7 +3080,7 @@ With `docstring-code-format`, ruff 0.17.7 measures the code in a docstring that 
 
 ## Python: comments, parentheses and `# fmt: off` settle in one run
 
-`ruff format --no-cache` 0.17.7 changes some of its own output in the next run. That happens with a comment inside an expression, with two parentheses around the value of a `with` or around a string of several lines, and with `# fmt: off`.
+`ruff format --no-cache` 0.17.7 changes some of its own output in the next run. That happens with a comment inside an expression, with parentheses behind `await`, around the value in `with (a) as b`, with two parentheses around the value of a `with` or around a string of several lines, with a string of several pieces behind `for a in`, and with `# fmt: off`.
 
 ```text
 with ((a, b)):
