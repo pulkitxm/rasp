@@ -348,6 +348,9 @@ impl Parser<'_> {
             return Ok(true);
         }
         let pos = self.next_pos();
+        while pe.short && self.r == ESC_NEWL {
+            _ = self.rune();
+        }
         match self.r {
             '?' | '-' if pe.prefix == ParamPrefix::Length && self.peek() != b'}' => {
                 pe.prefix = ParamPrefix::None;
