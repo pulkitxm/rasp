@@ -1,74 +1,157 @@
-use std::cmp::Ordering;
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
+use std::mem;
 
 use crate::config::similar::levenshtein;
 
 const PREFIX: usize = 4;
+const PLACES: usize = 32;
+const LETTERS: usize = 64;
+const FEW: usize = 32;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Letters {
-    once: u64,
-    twice: u64,
-}
-
-impl Letters {
-    fn new(chars: &[char]) -> Self {
-        let mut letters = Self::default();
-        for &c in chars {
-            let bit = 1 << (u32::from(c) % 64);
-            letters.twice |= letters.once & bit;
-            letters.once |= bit;
-        }
-        letters
-    }
-
-    const fn missing_in(self, other: Self) -> usize {
-        ((self.once & !other.once).count_ones() + (self.twice & !other.twice).count_ones()) as usize
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Shape {
+    length: usize,
+    written: usize,
+    kept: usize,
+    letters: usize,
 }
 
 #[derive(Debug)]
 struct Word<'a> {
     text: &'a str,
     order: usize,
-    length: usize,
-    start: [char; PREFIX],
-    letters: Letters,
-    is_normal: bool,
+    chars: Vec<char>,
+    letters: u128,
+}
+
+#[derive(Debug)]
+struct Group<'a> {
+    shape: Shape,
+    words: Vec<Word<'a>>,
+    blocks: usize,
+    bits: Vec<u64>,
+    sizes: Vec<usize>,
 }
 
 #[derive(Debug)]
 pub struct SimilarNames<'a> {
-    words: Vec<Word<'a>>,
+    groups: Vec<Group<'a>>,
 }
 
 struct Query<'q> {
     input: &'q str,
     chars: Vec<char>,
-    start: [char; PREFIX],
-    letters: Letters,
+    letters: u128,
+    places: Vec<usize>,
     threshold: f64,
     distance: usize,
 }
 
-type Best<'a> = Option<(f64, usize, &'a str)>;
+type Found<'a> = Option<(f64, usize, &'a str)>;
+
+#[derive(Default)]
+struct Best<'a> {
+    near: Found<'a>,
+    far: Found<'a>,
+}
+
+#[derive(Clone, Copy)]
+struct Limit {
+    common: usize,
+    swaps: usize,
+    shared: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Reach {
+    score: Option<f64>,
+    is_near: bool,
+    is_far: bool,
+}
+
+struct Counts {
+    always: usize,
+    digits: Vec<Vec<u64>>,
+    blocks: usize,
+}
+
+impl Counts {
+    fn new(blocks: usize, always: usize, rows: impl Iterator<Item = Vec<u64>>) -> Self {
+        let mut digits: Vec<Vec<u64>> = Vec::new();
+        for (before, mut carry) in rows.enumerate() {
+            if (before + 1).is_power_of_two() {
+                digits.push(vec![0; blocks]);
+            }
+            for digit in &mut digits {
+                for (digit, carry) in digit.iter_mut().zip(&mut carry) {
+                    (*digit, *carry) = (*digit ^ *carry, *digit & *carry);
+                }
+            }
+        }
+        Self {
+            always,
+            digits,
+            blocks,
+        }
+    }
+
+    fn at_least(&self, wanted: usize) -> Vec<u64> {
+        let Some(wanted) = wanted.checked_sub(self.always) else {
+            return vec![u64::MAX; self.blocks];
+        };
+        let mut more = vec![0; self.blocks];
+        if wanted >> self.digits.len() > 0 {
+            return more;
+        }
+        let mut same = vec![u64::MAX; self.blocks];
+        for (place, digit) in self.digits.iter().enumerate().rev() {
+            let is_set = wanted >> place & 1 == 1;
+            for ((more, same), digit) in more.iter_mut().zip(&mut same).zip(digit) {
+                if !is_set {
+                    *more |= *same & digit;
+                }
+                *same &= if is_set { *digit } else { !digit };
+            }
+        }
+        more.iter().zip(&same).map(|(a, b)| a | b).collect()
+    }
+}
+
+#[derive(Default)]
+struct Places {
+    in_place: OnceCell<[Vec<u64>; 2]>,
+    nearby: OnceCell<Counts>,
+}
 
 impl<'a> SimilarNames<'a> {
     #[must_use]
     pub fn new(names: impl IntoIterator<Item = &'a str>) -> Self {
-        let words = names.into_iter().enumerate().map(|(order, text)| {
-            let chars: Vec<char> = text.chars().collect();
-            Word {
+        let mut groups: BTreeMap<Shape, Vec<Word<'a>>> = BTreeMap::new();
+        for (order, text) in names.into_iter().enumerate() {
+            let chars = normalize(text);
+            let is_kept = |c: &char| *c != '@' && c.to_lowercase().eq([*c]);
+            let kept: Vec<char> = text.chars().filter(is_kept).collect();
+            let letters = letters(&kept);
+            let shape = Shape {
+                length: chars.len(),
+                written: text.chars().count(),
+                kept: kept.len(),
+                letters: letters.count_ones() as usize,
+            };
+            groups.entry(shape).or_default().push(Word {
                 text,
                 order,
-                length: chars.len(),
-                start: start(&chars),
-                letters: Letters::new(&chars),
-                is_normal: normalize(text) == chars,
-            }
-        });
-        let mut words: Vec<_> = words.collect();
-        words.sort_unstable_by_key(|word| (word.length, word.start, word.order));
-        Self { words }
+                chars,
+                letters,
+            });
+        }
+        let groups = groups.into_iter();
+        Self {
+            groups: groups
+                .map(|(shape, words)| Group::new(shape, words))
+                .collect(),
+        }
     }
 
     #[must_use]
@@ -76,123 +159,336 @@ impl<'a> SimilarNames<'a> {
         let chars = normalize(input);
         let query = Query {
             input,
-            start: start(&chars),
-            letters: Letters::new(&chars),
+            letters: letters(&chars),
+            places: places(&chars).collect(),
             threshold: if chars.len() > 3 { 0.834 } else { 0.77 },
             distance: chars.len().div_ceil(4),
             chars,
         };
-        self.search(&query, true)
-            .or_else(|| self.search(&query, false))
-            .map(|(_, _, name)| name)
+        let mut best = Best::default();
+        let mut groups: Vec<_> = self.groups.iter().collect();
+        groups.sort_by_key(|group| group.shape.length.abs_diff(query.chars.len()));
+        for group in groups {
+            group.search(&query, &mut best);
+        }
+        best.near.or(best.far).map(|(_, _, name)| name)
+    }
+}
+
+impl<'a> Group<'a> {
+    fn new(shape: Shape, words: Vec<Word<'a>>) -> Self {
+        let mut group = Self {
+            shape,
+            blocks: words.len().div_ceil(64),
+            words,
+            bits: Vec::new(),
+            sizes: Vec::new(),
+        };
+        if group.words.len() > FEW {
+            group.add_rows();
+        }
+        group
     }
 
-    fn search(&self, query: &Query<'_>, is_near: bool) -> Best<'a> {
-        let groups = || self.words.chunk_by(|a, b| a.length == b.length);
-        let mut best = None;
-        for shared in (0..=PREFIX).rev() {
-            for group in groups() {
-                let near = with_prefix(group, query, shared);
-                let nearer = if shared < PREFIX {
-                    with_prefix(group, query, shared + 1)
-                } else {
-                    near.end..near.end
-                };
-                query.scan(&group[near.start..nearer.start], shared, is_near, &mut best);
-                query.scan(&group[nearer.end..near.end], shared, is_near, &mut best);
+    fn add_rows(&mut self) {
+        self.sizes = vec![0; LETTERS * (2 + self.shape.length.min(PLACES))];
+        self.bits = vec![0; self.sizes.len() * self.blocks];
+        for (at, word) in self.words.iter().enumerate() {
+            for row in letter_rows(word.letters).chain(places(&word.chars)) {
+                self.bits[row * self.blocks + at / 64] |= 1 << (at % 64);
+                self.sizes[row] += 1;
             }
         }
-        best
     }
-}
 
-fn with_prefix(group: &[Word<'_>], query: &Query<'_>, shared: usize) -> std::ops::Range<usize> {
-    let order = |word: &Word<'_>| word.start[..shared].cmp(&query.start[..shared]);
-    let begin = group.partition_point(|word| order(word) == Ordering::Less);
-    let end = group.partition_point(|word| order(word) != Ordering::Greater);
-    begin..end
-}
+    fn row(&self, row: usize) -> &[u64] {
+        &self.bits[row * self.blocks..][..self.blocks]
+    }
 
-impl Query<'_> {
-    fn scan<'a>(&self, words: &[Word<'a>], shared: usize, is_near: bool, best: &mut Best<'a>) {
-        let Some(length) = words.first().map(|word| word.length) else {
-            return;
-        };
-        let own = self.chars.len();
-        let needed = |floor: f64| {
-            let mut common = own.min(length) + 1;
-            while common > 0 && highest_score(own, length, common - 1, shared) >= floor {
-                common -= 1;
-            }
-            common
-        };
-        let near_floor = own.max(length).saturating_sub(self.distance);
-        let floors = |best: &Best<'a>| {
-            let score = best.as_ref().map_or(0.0, |found| found.0);
-            let normal = needed(score.max(self.threshold));
-            let normal = if is_near {
-                normal.max(near_floor)
-            } else {
-                normal
+    fn search(&self, query: &Query<'_>, best: &mut Best<'a>) {
+        let (own, shape) = (query.chars.len(), self.shape);
+        let letters = query.letters.count_ones() as usize;
+        let unseen = (own - letters).min(shape.kept - shape.letters);
+        let most = letters.min(shape.letters) + unseen;
+        let last = self.words[self.words.len() - 1].order;
+        let is_whole = |common| common == own && common == shape.written;
+        let can_improve = |common, shared, last, best: &Best<'a>| {
+            let is_reordered = is_whole(common) && shared < own.min(PREFIX);
+            let limit = Limit {
+                common,
+                swaps: usize::from(is_reordered),
+                shared,
             };
-            (normal, needed(score))
+            self.reach(query, limit).can_improve(last, best)
         };
-        let (mut normal, mut other) = floors(best);
-        if own.min(length) < normal.min(other) {
+        if !can_improve(most, PREFIX, last, best) {
             return;
         }
-        for word in words {
-            let common = (length.saturating_sub(word.letters.missing_in(self.letters)))
-                .min(own.saturating_sub(self.letters.missing_in(word.letters)));
-            if common < (if word.is_normal { normal } else { other }) {
-                continue;
+        if self.words.len() <= FEW {
+            for word in self.words.iter().rev() {
+                let common = (word.letters & query.letters).count_ones() as usize + unseen;
+                let shared = shared_start(&word.chars, &query.chars);
+                if can_improve(common, shared, word.order, best) {
+                    self.score(query, word, best);
+                }
             }
-            if let Some(score) = self.score(word, is_near)
-                && best
-                    .as_ref()
-                    .is_none_or(|found| (found.0, found.1) < (score, word.order))
-            {
-                *best = Some((score, word.order, word.text));
-                (normal, other) = floors(best);
+            return;
+        }
+        let same_letters = self.count(&letter_rows(query.letters).collect::<Vec<_>>());
+        let mut with_common = vec![Vec::new(); most + 1];
+        let places = Places::default();
+        let starts = self.shared_starts(query);
+        for (shared, mut left) in starts.into_iter().enumerate().rev() {
+            for common in (unseen..=most).rev() {
+                if is_empty(&left) || !can_improve(common, shared, last, best) {
+                    break;
+                }
+                if with_common[common].is_empty() {
+                    with_common[common] = same_letters.at_least(common - unseen);
+                }
+                let mut words = take(&mut left, &with_common[common]);
+                if is_empty(&words) {
+                    continue;
+                }
+                let mut visit = |words, common, swaps| {
+                    let limit = Limit {
+                        common,
+                        swaps,
+                        shared,
+                    };
+                    self.visit(query, &places, words, limit, best);
+                };
+                if is_whole(common) {
+                    let in_place = places.in_place.get_or_init(|| self.in_place(query));
+                    let [unmoved, few_moved] = in_place;
+                    visit(take(&mut words, unmoved), own, 0);
+                    visit(take(&mut words, few_moved), own, 1);
+                    visit(words, own, 2);
+                } else {
+                    visit(words, common, 0);
+                }
             }
         }
     }
 
-    fn score(&self, word: &Word<'_>, is_near: bool) -> Option<f64> {
-        if word.text == self.input {
-            return None;
+    fn count(&self, rows: &[usize]) -> Counts {
+        let is_always = |row: &&usize| self.sizes[**row] == self.words.len();
+        let always = rows.iter().filter(is_always).count();
+        let sometimes = rows
+            .iter()
+            .filter(|row| self.sizes[**row] > 0 && !is_always(row));
+        let sometimes = sometimes.map(|&row| self.row(row).to_vec());
+        Counts::new(self.blocks, always, sometimes)
+    }
+
+    fn visit(
+        &self,
+        query: &Query<'_>,
+        places: &Places,
+        mut words: Vec<u64>,
+        limit: Limit,
+        best: &mut Best<'a>,
+    ) {
+        let last = self.words[self.words.len() - 1].order;
+        let reach = self.reach(query, limit);
+        if !reach.can_improve(last, best) {
+            return;
         }
-        let normal = normalize(word.text);
-        if jaro_winkler(&normal, &self.chars) < self.threshold {
-            return None;
+        let shape = self.shape;
+        let count: usize = words.iter().map(|words| words.count_ones() as usize).sum();
+        if count <= 8 * self.blocks || shape.kept < shape.written || shape.length > PLACES {
+            self.score_all(query, &words, reach, best);
+            return;
         }
-        let distance = levenshtein(&normal, &self.chars);
-        let is_similar = if is_near {
-            distance <= self.distance
-        } else {
-            distance < self.chars.len().min(normal.len())
+        let nearby = places.nearby.get_or_init(|| self.nearby(query));
+        for common in (0..=limit.common).rev() {
+            let swaps = if common == limit.common {
+                limit.swaps
+            } else {
+                0
+            };
+            let nearer = Limit {
+                common,
+                swaps,
+                ..limit
+            };
+            let reach = self.reach(query, nearer);
+            if !reach.can_improve(last, best) {
+                break;
+            }
+            let words = take(&mut words, &nearby.at_least(common));
+            self.score_all(query, &words, reach, best);
+        }
+    }
+
+    fn shared_starts(&self, query: &Query<'_>) -> [Vec<u64>; PREFIX + 1] {
+        let mut starts = [const { Vec::new() }; PREFIX + 1];
+        let mut words = vec![u64::MAX; self.blocks];
+        words[self.blocks - 1] >>= self.blocks * 64 - self.words.len();
+        let rows = query.places.iter().take(PREFIX.min(self.shape.length));
+        let mut shared = 0;
+        for &row in rows {
+            let nearer = take(&mut words, self.row(row));
+            starts[shared] = mem::replace(&mut words, nearer);
+            shared += 1;
+        }
+        starts[shared] = words;
+        starts
+    }
+
+    fn in_place(&self, query: &Query<'_>) -> [Vec<u64>; 2] {
+        let in_place = self.count(&query.places);
+        let all = query.places.len();
+        [all, all.saturating_sub(3)].map(|same| in_place.at_least(same))
+    }
+
+    fn nearby(&self, query: &Query<'_>) -> Counts {
+        let rows = self.shape.length.min(PLACES);
+        let range = (query.chars.len().max(self.shape.length) / 2).saturating_sub(1);
+        let nearby = query.chars.iter().enumerate().map(|(place, &c)| {
+            let mut nearby = vec![0; self.blocks];
+            for place in place.saturating_sub(range)..(place + range + 1).min(rows) {
+                let row = self.row(LETTERS * (2 + place) + letter(c));
+                for (nearby, words) in nearby.iter_mut().zip(row) {
+                    *nearby |= words;
+                }
+            }
+            nearby
+        });
+        Counts::new(self.blocks, 0, nearby)
+    }
+
+    fn reach(&self, query: &Query<'_>, limit: Limit) -> Reach {
+        let Limit {
+            common,
+            swaps,
+            shared,
+        } = limit;
+        let own = query.chars.len();
+        let shape = self.shape;
+        let highest = |length, common, swaps| {
+            let mut score = similarity(own, length, common, swaps);
+            if swaps > 1 {
+                score = score.max(similarity(own, length, common - 1, 0));
+            }
+            with_prefix_bonus(score, shared)
         };
-        let chars: Vec<char> = word.text.chars().collect();
-        is_similar.then(|| jaro_winkler(&chars, &self.chars))
+        let lowered = (common + shape.length - shape.kept)
+            .min(own)
+            .min(shape.length);
+        let distance = own.max(shape.length) - lowered;
+        let is_similar = highest(shape.length, lowered, swaps) >= query.threshold;
+        Reach {
+            score: is_similar.then(|| highest(shape.written, common, swaps)),
+            is_near: distance <= query.distance,
+            is_far: distance < own.min(shape.length),
+        }
+    }
+
+    fn score_all(&self, query: &Query<'_>, words: &[u64], reach: Reach, best: &mut Best<'a>) {
+        for (block, &words) in words.iter().enumerate().rev() {
+            let mut words = words;
+            while words != 0 {
+                let at = 63 - words.leading_zeros() as usize;
+                words &= !(1 << at);
+                let word = &self.words[block * 64 + at];
+                if !reach.can_improve(word.order, best) {
+                    return;
+                }
+                self.score(query, word, best);
+            }
+        }
+    }
+
+    fn score(&self, query: &Query<'_>, word: &Word<'a>, best: &mut Best<'a>) {
+        if word.text == query.input {
+            return;
+        }
+        let is_changed = self.shape.kept < self.shape.written;
+        let score = if is_changed {
+            jaro_winkler(&word.text.chars().collect::<Vec<_>>(), &query.chars)
+        } else {
+            jaro_winkler(&word.chars, &query.chars)
+        };
+        if !improves(best.near, score, word.order) {
+            return;
+        }
+        let normal = if is_changed {
+            jaro_winkler(&word.chars, &query.chars)
+        } else {
+            score
+        };
+        if normal < query.threshold {
+            return;
+        }
+        let distance = levenshtein(&word.chars, &query.chars);
+        let found = if distance <= query.distance {
+            &mut best.near
+        } else if distance < query.chars.len().min(word.chars.len()) {
+            &mut best.far
+        } else {
+            return;
+        };
+        if improves(*found, score, word.order) {
+            *found = Some((score, word.order, word.text));
+        }
     }
 }
 
-fn start(chars: &[char]) -> [char; PREFIX] {
-    let mut start = ['\0'; PREFIX];
-    for (place, &c) in start.iter_mut().zip(chars) {
-        *place = c;
+impl Reach {
+    fn can_improve(self, order: usize, best: &Best<'_>) -> bool {
+        self.score.is_some_and(|score| {
+            (self.is_near && improves(best.near, score, order))
+                || (self.is_far && best.near.is_none() && improves(best.far, score, order))
+        })
     }
-    start
+}
+
+fn take(words: &mut [u64], wanted: &[u64]) -> Vec<u64> {
+    let blocks = words.iter_mut().zip(wanted);
+    let taken = blocks.map(|(words, wanted)| {
+        let taken = *words & wanted;
+        *words &= !wanted;
+        taken
+    });
+    taken.collect()
+}
+
+fn is_empty(words: &[u64]) -> bool {
+    words.iter().all(|&words| words == 0)
+}
+
+fn improves(found: Found<'_>, score: f64, order: usize) -> bool {
+    found.is_none_or(|found| (found.0, found.1) < (score, order))
+}
+
+fn letters(chars: &[char]) -> u128 {
+    chars.iter().fold(0, |letters, &c| {
+        let once = 1 << letter(c);
+        letters
+            | if letters & once == 0 {
+                once
+            } else {
+                once << LETTERS
+            }
+    })
+}
+
+fn letter_rows(letters: u128) -> impl Iterator<Item = usize> {
+    (0..2 * LETTERS).filter(move |row| letters >> row & 1 == 1)
+}
+
+fn places(chars: &[char]) -> impl Iterator<Item = usize> {
+    let chars = chars.iter().take(PLACES).enumerate();
+    chars.map(|(place, &c)| LETTERS * (2 + place) + letter(c))
+}
+
+fn letter(c: char) -> usize {
+    c as usize % LETTERS
 }
 
 fn normalize(text: &str) -> Vec<char> {
     text.to_lowercase().chars().filter(|c| *c != '@').collect()
-}
-
-fn highest_score(own: usize, other: usize, common: usize, shared: usize) -> f64 {
-    let is_reordered = shared < PREFIX && shared < own && common == own && common == other;
-    let swaps = usize::from(is_reordered);
-    with_prefix_bonus(similarity(own, other, common, swaps), shared) + 1e-9
 }
 
 fn similarity(own: usize, other: usize, common: usize, swaps: usize) -> f64 {
@@ -233,48 +529,78 @@ fn jaro(a: &[char], b: &[char]) -> f64 {
 }
 
 fn jaro_winkler(a: &[char], b: &[char]) -> f64 {
-    let shared = a
-        .iter()
-        .zip(b)
-        .take(PREFIX)
-        .take_while(|(a, b)| a == b)
-        .count();
-    with_prefix_bonus(jaro(a, b), shared)
+    with_prefix_bonus(jaro(a, b), shared_start(a, b))
+}
+
+fn shared_start(a: &[char], b: &[char]) -> usize {
+    let start = a.iter().zip(b).take(PREFIX);
+    start.take_while(|(a, b)| a == b).count()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::SimilarNames;
     use crate::config::similar::corrections;
 
-    fn check(names: &[&str]) {
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, limit: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            usize::try_from(self.0 >> 33).unwrap() % limit
+        }
+
+        fn word(&mut self, letters: &str, longest: usize) -> String {
+            let letters: Vec<char> = letters.chars().collect();
+            let length = 1 + self.below(longest);
+            (0..length)
+                .map(|_| letters[self.below(letters.len())])
+                .collect()
+        }
+
+        fn words(&mut self, letters: &str, longest: usize, count: usize) -> Vec<String> {
+            let words: BTreeSet<_> = (0..count).map(|_| self.word(letters, longest)).collect();
+            let mut words: Vec<_> = words.into_iter().collect();
+            self.shuffle(&mut words);
+            words
+        }
+
+        fn shuffle<T>(&mut self, items: &mut [T]) {
+            for last in (1..items.len()).rev() {
+                items.swap(last, self.below(last + 1));
+            }
+        }
+    }
+
+    fn check_some<T: AsRef<str>>(names: &[T], step: usize) {
+        let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
         let index = SimilarNames::new(names.iter().copied());
-        for name in names.iter().copied().chain(["zzz", "Übung", "f"]) {
-            let expected = corrections(name, names).into_iter().next();
+        let others = ["zzz", "Übung", "f", "", "@", "Value12", "value_1"];
+        for name in names.iter().copied().step_by(step).chain(others) {
+            let expected = corrections(name, &names).into_iter().next();
             assert_eq!(index.find(name), expected.as_deref(), "{name}");
         }
+    }
+
+    fn check<T: AsRef<str>>(names: &[T]) {
+        check_some(names, 1);
     }
 
     #[test]
     fn the_index_finds_the_same_name_as_a_comparison_with_every_name() {
         let numbered: Vec<String> = (0..700).map(|i| format!("a{i}")).collect();
-        check(&numbered.iter().map(String::as_str).collect::<Vec<_>>());
-        let mut state = 7_u64;
-        let mut words = std::collections::BTreeSet::new();
+        check(&numbered);
+        let mut random = Random(7);
+        let mut words = BTreeSet::new();
         for letters in ["ab", "abcdeA", "abcdefghijklmnopqrstuvwxyz_", "äöüÄB1"] {
-            for _ in 0..250 {
-                let mut word = String::new();
-                for _ in 0..=state % 11 {
-                    state = state
-                        .wrapping_mul(6_364_136_223_846_793_005)
-                        .wrapping_add(1);
-                    let at = usize::try_from(state >> 33).unwrap() % letters.chars().count();
-                    word.extend(letters.chars().nth(at));
-                }
-                words.insert(word);
-            }
+            words.extend(random.words(letters, 11, 250));
         }
-        check(&words.iter().map(String::as_str).collect::<Vec<_>>());
+        check(&words.into_iter().collect::<Vec<_>>());
         check(&[
             "user",
             "users",
@@ -284,5 +610,85 @@ mod tests {
             "resu",
             "User",
         ]);
+    }
+
+    #[test]
+    fn names_with_the_same_start_and_digits_get_the_same_answer() {
+        let numbered: Vec<String> = (0..4000).map(|i| format!("value{i}")).collect();
+        check_some(&numbered, 97);
+        let mut mixed: Vec<String> = (0..300)
+            .map(|i| format!("item_{}_{}", ["a", "b", "A"][i % 3], i / 3))
+            .chain((0..200).map(|i| format!("n{i}{i}_{}{}", i % 7, i % 7)))
+            .chain((0..200).map(|i| format!("valueName{i}")))
+            .collect();
+        check(&mixed);
+        Random(3).shuffle(&mut mixed);
+        check(&mixed);
+    }
+
+    #[test]
+    fn random_names_get_the_same_answer() {
+        let mut random = Random(11);
+        for (letters, longest) in [
+            ("abcdefghijklmnopqrstuvwxyz", 1),
+            ("aAbBcC@_", 1),
+            ("aAbBcC@_", 6),
+            ("abcABC", 12),
+            ("0123456789", 5),
+            ("abcdefghijklmnopqrstuvwxyz", 12),
+            ("aabbcde_", 45),
+            ("İıſKΣσςßẞ", 6),
+            ("äöüÄÖ日本語a", 7),
+            ("a\u{e1}\u{121}!\u{4e21}", 7),
+        ] {
+            check(&random.words(letters, longest, 200));
+        }
+    }
+
+    #[test]
+    fn names_with_the_same_letters_get_the_same_answer() {
+        let mut random = Random(5);
+        for letters in ["abcdefgh", "aabbccdd", "abcdefghijkl", "abcA@B1"] {
+            let mut letters: Vec<char> = letters.chars().collect();
+            let mut words = BTreeSet::new();
+            for _ in 0..300 {
+                random.shuffle(&mut letters);
+                words.insert(letters.iter().collect::<String>());
+            }
+            let mut words: Vec<_> = words.into_iter().collect();
+            random.shuffle(&mut words);
+            check(&words);
+        }
+    }
+
+    #[test]
+    fn two_swaps_and_a_changed_letter_are_compared_exactly() {
+        let mut random = Random(5);
+        for length in (5..25).cycle().take(1500) {
+            let base: Vec<char> = ('a'..='z').take(length).collect();
+            let mut words = vec![base.iter().collect::<String>()];
+            for _ in 0..4 {
+                let mut word = base.clone();
+                if random.below(2) == 0 {
+                    for _ in 0..2 {
+                        let at = random.below(length - 1);
+                        word.swap(at, at + 1);
+                    }
+                } else {
+                    word[random.below(length)] = 'z';
+                }
+                words.push(word.into_iter().collect());
+            }
+            check(&words);
+        }
+    }
+
+    #[test]
+    fn a_letter_that_can_be_kept_is_not_changed_when_it_is_made_small_again() {
+        for c in '\0'..=char::MAX {
+            for small in c.to_lowercase() {
+                assert!(small.to_lowercase().eq([small]), "{c:?}");
+            }
+        }
     }
 }

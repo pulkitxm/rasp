@@ -37,6 +37,26 @@ fn load(options: Options) -> Arc<Config> {
         .unwrap()
 }
 
+fn scattered_name(number: usize) -> String {
+    let mut state = number as u64 + 1;
+    let letters = (0..6 + number % 7).map(|_| {
+        state = state.wrapping_mul(6_364_136_223_846_793_005) ^ (state >> 29);
+        char::from(b'a' + (state >> 40) as u8 % 26)
+    });
+    letters.chain(['_']).collect()
+}
+
+fn reordered_name(number: usize) -> String {
+    let mut letters: Vec<char> = "abcdefgh".chars().collect();
+    let mut left = number;
+    let taken = (1..=letters.len()).rev().map(|choices| {
+        let letter = letters.remove(left % choices);
+        left /= choices;
+        letter
+    });
+    taken.collect()
+}
+
 fn fastest(config: &Config, cop: &str, text: &str) -> Duration {
     let only = [cop];
     let request = Request {
@@ -72,7 +92,7 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
     let config = config_of("scaling.yml");
     let core = config_of("directive_scaling.yml");
     let unit = |count: usize, unit: fn(usize) -> String| (0..count).map(unit).collect::<String>();
-    let cases: [Case; 27] = [
+    let cases: [Case; 30] = [
         (
             "Lint/DuplicateElsifCondition",
             |i| format!("elsif a == {i}\n  c{i}\n"),
@@ -94,6 +114,24 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
         (
             "Lint/UselessAssignment",
             |i| format!("  value{i} = 1\n"),
+            "def a\n",
+            "end\n",
+        ),
+        (
+            "Lint/UselessAssignment",
+            |i| format!("  valueName{i} = 1\n"),
+            "def a\n",
+            "end\n",
+        ),
+        (
+            "Lint/UselessAssignment",
+            |i| format!("  {} = 1\n", scattered_name(i)),
+            "def a\n",
+            "end\n",
+        ),
+        (
+            "Lint/UselessAssignment",
+            |i| format!("  {} = 1\n", reordered_name(i)),
             "def a\n",
             "end\n",
         ),
