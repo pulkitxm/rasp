@@ -3238,6 +3238,7 @@ After rasp formats a template, it reads the result again and compares it with th
 - a `<script>` or `<style>` with mustaches whose code would change: Prettier fills its lines as if they were prose, so `// a` takes in the next line and two statements without a semicolon end up on one line;
 - `{{true a}}`, of which Prettier drops the arguments;
 - `{{#a.b}}{{else a.c}}{{/a.b}}`, of which Prettier drops the `.c`;
+- a `class` with a space that HTML does not know, such as a no-break space between two letters, which Prettier turns into a plain space, so that one class becomes two;
 - two backslashes in front of `{{! a comment }}` or a block, of which Prettier drops one, so the tag becomes text;
 - `{{^a~}}b{{else}}c{{/a}}`, which Prettier turns around to `{{#a~}}c{{else}}b{{/a}}`, so that the `~` trims the other section;
 - a raw block such as `{{{{raw}}}}`, which Prettier prints as `{{#raw}}`, and a declaration such as `<![if a]>`, which it removes with all that follows.
