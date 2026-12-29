@@ -2,7 +2,7 @@ use oxc_formatter_core::{FormatContext, Placeholder, SourceText};
 
 use crate::{
     comments::{Comments, CssComment},
-    format::CssEmbeddedIn,
+    format::{ClosedCalls, CssEmbeddedIn},
     options::CssFormatOptions,
 };
 
@@ -20,6 +20,7 @@ pub struct CssFormatContext<'a> {
     in_at_rule: std::cell::Cell<bool>,
     in_control_directive: std::cell::Cell<bool>,
     open_interpolation: std::cell::Cell<Option<usize>>,
+    closed_calls: std::cell::RefCell<ClosedCalls>,
     in_address: std::cell::Cell<bool>,
     /// What the part is embedded in (embedded entry point only);
     /// css-in-js gates the printer's placeholder handling.
@@ -42,6 +43,7 @@ impl<'a> CssFormatContext<'a> {
             in_at_rule: std::cell::Cell::new(false),
             in_control_directive: std::cell::Cell::new(false),
             open_interpolation: std::cell::Cell::new(None),
+            closed_calls: std::cell::RefCell::default(),
             in_address: std::cell::Cell::new(false),
             embedded_in,
         }
@@ -66,6 +68,10 @@ impl<'a> CssFormatContext<'a> {
 
     pub fn open_interpolation(&self) -> &std::cell::Cell<Option<usize>> {
         &self.open_interpolation
+    }
+
+    pub fn closed_calls(&self) -> &std::cell::RefCell<ClosedCalls> {
+        &self.closed_calls
     }
 
     pub fn in_address(&self) -> &std::cell::Cell<bool> {

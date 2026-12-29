@@ -1,6 +1,7 @@
 use oxc_formatter_core::spec::parse_front_matter;
 
 use super::{
+    ahead::{Ahead, Mark},
     ast::{Align, Kind, Node, Point},
     chars::{at, find, is_blank, line_end, skip_blank, skip_byte, trim, whitespace_len},
     entity::decode_escaped,
@@ -232,7 +233,7 @@ fn html_block(value: &str) -> Option<(html::BlockClose, bool, usize)> {
     let end = line_end(value, start + 1);
     let (close, interrupts) = html::block_open(&value[start..end]).or_else(|| {
         let tag = tag_end(value, start)?;
-        (paragraph_end(value) < tag && is_blank(&value[tag..line_end(value, tag)]))
+        (is_blank(&value[tag..line_end(value, tag)]) && ends_before(value, tag))
             .then_some((html::BlockClose::EmptyLine, false))
     })?;
     Some((close, interrupts, end))
@@ -331,17 +332,14 @@ struct Definition<'v> {
     title: Option<&'v str>,
 }
 
-fn definition(value: &str) -> Option<Definition<'_>> {
+fn definition<'v>(value: &'v str, ahead: &mut Ahead<'_>) -> Option<Definition<'v>> {
     let start = skip_blank(value, 0);
     if at(value, start) != b'[' || at(value, start + 1) == b'^' {
         return None;
     }
-    let mut index = start + 1;
-    while index < value.len() && at(value, index) != b']' {
-        index += if at(value, index) == b'\\' { 2 } else { 1 };
-    }
-    let label = value.get(start + 1..index)?;
-    if label.is_empty() || at(value, index) != b']' || at(value, index + 1) != b':' {
+    let mut index = ahead.find(value, start + 1, Mark::Unescaped(b']'))?;
+    let label = &value[start + 1..index];
+    if label.is_empty() || at(value, index + 1) != b':' {
         return None;
     }
     let skip_lines = |mut index: usize| {
@@ -427,7 +425,7 @@ fn table(value: &str) -> Option<TableShape<'_>> {
     let mut end = 0;
     while index <= value.len() {
         let stop = line_end(value, index);
-        if find(value, index + 1, b'|').is_none_or(|pipe| pipe > stop) {
+        if value.as_bytes().get(index + 1..stop).is_none_or(|line| !line.contains(&b'|')) {
             break;
         }
         lines.push(&value[index..stop]);
@@ -530,7 +528,7 @@ fn interrupts_footnote(value: &str) -> bool {
         || list_start(value).is_some_and(|(digits, _)| digits.is_none_or(|digits| digits == "1"))
         || setext_heading(value).is_some()
         || html_block(value).is_some_and(|(_, interrupts, _)| interrupts)
-        || definition(value).is_some()
+        || definition(value, &mut Ahead::new(value)).is_some()
         || table(value).is_some()
         || footnote_label(value).is_some()
 }
@@ -819,11 +817,19 @@ fn paragraph_end(value: &str) -> usize {
     paragraph_end_from(value, 0)
 }
 
+fn ends_before(value: &str, limit: usize) -> bool {
+    paragraph_end_between(value, 0, limit).is_some()
+}
+
 fn paragraph_end_from(value: &str, from: usize) -> usize {
+    paragraph_end_between(value, from, value.len()).unwrap_or(value.len())
+}
+
+fn paragraph_end_between(value: &str, from: usize, limit: usize) -> Option<usize> {
     let mut index = find(value, from, b'\n');
-    while let Some(at_newline) = index {
+    while let Some(at_newline) = index.filter(|&newline| newline < limit) {
         if at(value, at_newline + 1) == b'\n' {
-            return at_newline;
+            return Some(at_newline);
         }
         let mut size = 0;
         let mut position = at_newline + 1;
@@ -846,14 +852,14 @@ fn paragraph_end_from(value: &str, from: usize) -> usize {
             continue;
         }
         if interrupts_paragraph(&value[at_newline + 1..]) {
-            return at_newline;
+            return Some(at_newline);
         }
         if next.is_some_and(|next| is_blank(&value[at_newline..next])) {
-            return at_newline;
+            return Some(at_newline);
         }
         index = next;
     }
-    value.len()
+    None
 }
 
 fn es_syntax(value: &str) -> Option<(usize, bool)> {
@@ -871,7 +877,7 @@ fn expression_block(value: &str) -> Option<(usize, usize)> {
     }
     let end = expression_end(value, start, Script::Expression)?;
     let line = line_end(value, end);
-    (paragraph_end(value) < end && is_blank(&value[end..line])).then_some((start, end))
+    (is_blank(&value[end..line]) && ends_before(value, end)).then_some((start, end))
 }
 
 impl Parser<'_> {
@@ -981,7 +987,7 @@ impl Parser<'_> {
             self.footnote_definition(eater, (start, end), out);
             return;
         }
-        if let Some(definition) = definition(value) {
+        if let Some(definition) = definition(value, &mut eater.ahead) {
             let position = self.eat(eater, definition.len);
             let kind = Kind::Definition {
                 label: definition.label.to_string(),
@@ -1056,7 +1062,7 @@ impl Parser<'_> {
         };
         let value = eater.value;
         let (items, len) = list_items(value);
-        let mut probe = Eater { value, line: eater.line, column: eater.column };
+        let mut probe = Eater::new(value, eater.line, eater.column);
         let position = self.eat(&mut probe, len);
         let outer = std::mem::replace(&mut self.in_block, true);
         let mut children = Vec::with_capacity(items.len());
@@ -1128,7 +1134,7 @@ impl Parser<'_> {
     }
 
     fn table(&mut self, eater: &mut Eater<'_>, shape: TableShape<'_>, out: &mut Vec<Node>) {
-        let mut probe = Eater { value: eater.value, line: eater.line, column: eater.column };
+        let mut probe = Eater::new(eater.value, eater.line, eater.column);
         let position = self.eat(&mut probe, shape.len);
         let mut rows = Vec::with_capacity(shape.rows.len());
         for (index, line) in shape.rows.iter().enumerate() {
@@ -1145,7 +1151,7 @@ impl Parser<'_> {
     }
 
     fn table_row(&mut self, eater: &mut Eater<'_>, line: &str) -> Node {
-        let mut probe = Eater { value: eater.value, line: eater.line, column: eater.column };
+        let mut probe = Eater::new(eater.value, eater.line, eater.column);
         let position = self.eat_str(&mut probe, line);
         let mut cells = Vec::new();
         let mut cell_start = None;

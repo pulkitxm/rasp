@@ -4,6 +4,8 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
+use crate::text::Text;
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Report {
     pub(crate) violations: Vec<Violation>,
@@ -20,23 +22,28 @@ pub(crate) enum Reported {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Violation {
-    pub(crate) file: String,
+    pub(crate) file: Text,
     pub(crate) line: usize,
     pub(crate) column: usize,
     pub(crate) level: Reported,
-    pub(crate) message: String,
-    pub(crate) rule: String,
+    pub(crate) message: Text,
+    pub(crate) rule: Text,
     pub(crate) unfinished: bool,
 }
 
 pub(crate) fn read(xml: &str) -> Report {
-    let mut report = Report::default();
-    let mut file = String::new();
+    let count = xml.matches(ERROR).count();
+    let mut report = Report {
+        violations: Vec::with_capacity(count),
+        ..Report::default()
+    };
+    let mut file = Text::from("");
     for line in xml.lines() {
         if let Some(name) = line.strip_prefix("<file name=\"") {
-            file = existing(name.strip_suffix("\">").unwrap_or(name));
-            report.files.push(file.clone());
-        } else if line.starts_with("<error ") {
+            let path = existing(name.strip_suffix("\">").unwrap_or(name));
+            file = path.as_str().into();
+            report.files.push(path);
+        } else if line.starts_with(ERROR) {
             report.violations.push(violation(&file, line));
         } else if line == "</checkstyle>" {
             report.finished = true;
@@ -45,14 +52,14 @@ pub(crate) fn read(xml: &str) -> Report {
     report
 }
 
-fn violation(file: &str, element: &str) -> Violation {
+fn violation(file: &Text, element: &str) -> Violation {
     let mut found = Violation {
-        file: file.to_owned(),
+        file: Text::clone(file),
         line: 1,
         column: 1,
         level: Reported::Warning,
-        message: String::new(),
-        rule: String::new(),
+        message: Text::from(""),
+        rule: Text::from(""),
         unfinished: false,
     };
     let mut text = String::new();
@@ -70,7 +77,7 @@ fn violation(file: &str, element: &str) -> Violation {
             "message" => text = plain(value),
             "source" => {
                 let source = plain(value);
-                found.rule = rule(&source);
+                found.rule = rule(&source).into();
                 found.unfinished = UNFINISHED.contains(&source.as_str());
             }
             _ => {}
@@ -78,12 +85,14 @@ fn violation(file: &str, element: &str) -> Violation {
     }
     found.message = if found.unfinished {
         let first = text.lines().next().unwrap_or_default();
-        cause(&text).unwrap_or(first).to_owned()
+        cause(&text).unwrap_or(first).into()
     } else {
-        one_line(&text)
+        one_line(&text).into()
     };
     found
 }
+
+const ERROR: &str = "<error ";
 
 const UNFINISHED: [&str; 2] = [
     "com.puppycrawl.tools.checkstyle.Checker",
@@ -174,7 +183,7 @@ mod tests {
         );
         let report = read(&xml);
         assert!(!report.finished);
-        report.violations.into_iter().next().unwrap().message
+        report.violations.into_iter().next().unwrap().message.into()
     }
 
     #[test]
@@ -184,21 +193,21 @@ mod tests {
         let want = Report {
             violations: vec![
                 Violation {
-                    file: file.clone(),
+                    file: file.as_str().into(),
                     line: 1,
                     column: 1,
                     level: Reported::Error,
-                    message: "Do <b>".to_owned(),
-                    rule: "no-to.do #1".to_owned(),
+                    message: "Do <b>".into(),
+                    rule: "no-to.do #1".into(),
                     unfinished: false,
                 },
                 Violation {
-                    file,
+                    file: file.into(),
                     line: 2,
                     column: 17,
                     level: Reported::Info,
-                    message: String::new(),
-                    rule: "EmptyStatement".to_owned(),
+                    message: "".into(),
+                    rule: "EmptyStatement".into(),
                     unfinished: false,
                 },
             ],

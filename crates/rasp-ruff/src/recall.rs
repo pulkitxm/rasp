@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::BTreeSet;
 use std::fs::Metadata;
 use std::hash::{Hash, Hasher};
@@ -16,13 +17,14 @@ use ruff_python_ast::{ModModule, Stmt};
 use ruff_python_parser::Parsed;
 use ruff_workspace::Settings;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
+use twox_hash::XxHash3_64;
 
 use crate::diagnostics::Diagnostics;
-use crate::findings::{self, Finding};
+use crate::findings::{self, Packed};
 
 #[derive(Debug, Clone, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
 pub(crate) struct Recalled {
-    pub(crate) findings: Vec<Finding>,
+    pub(crate) findings: Packed,
     kept: Option<String>,
     run: u64,
     place: Place,
@@ -41,7 +43,8 @@ pub(crate) struct Surroundings {
     run: u64,
     src: Vec<PathBuf>,
     folders: RwLock<FxHashMap<String, Vec<usize>>>,
-    sources: RwLock<FxHashMap<String, Option<usize>>>,
+    sources: RwLock<FxHashMap<u64, Option<u32>>>,
+    above: RwLock<FxHashSet<String>>,
     links: Mutex<BTreeSet<PathBuf>>,
     lost_sight: AtomicBool,
     since: SystemTime,
@@ -64,7 +67,12 @@ pub(crate) fn format_key(settings: &Settings) -> u64 {
     hasher.finish()
 }
 
-fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl FnOnce() -> T) -> T {
+fn known<K, Q, T>(map: &RwLock<FxHashMap<K, T>>, name: &Q, find: impl FnOnce() -> T) -> T
+where
+    K: Borrow<Q> + Eq + Hash,
+    Q: ToOwned<Owned = K> + Eq + Hash + ?Sized,
+    T: Clone,
+{
     if let Some(found) = map.read().unwrap_or_else(PoisonError::into_inner).get(name) {
         return found.clone();
     }
@@ -92,6 +100,7 @@ impl Surroundings {
             src: settings.linter.src.clone(),
             folders: RwLock::default(),
             sources: RwLock::default(),
+            above: RwLock::default(),
             links: Mutex::default(),
             lost_sight: AtomicBool::new(false),
             since: SystemTime::now(),
@@ -145,14 +154,10 @@ impl Surroundings {
             return None;
         }
         let folders = self.folders.read().unwrap_or_else(PoisonError::into_inner);
-        let sources = self.sources.read().unwrap_or_else(PoisonError::into_inner);
-        let above: FxHashSet<&str> = sources
-            .keys()
-            .filter_map(|module| Some(module.rsplit_once('.')?.0))
-            .collect();
+        let above = self.above.read().unwrap_or_else(PoisonError::into_inner);
         Some(
             above
-                .into_iter()
+                .iter()
                 .flat_map(|above| {
                     let first = above.split('.').next().unwrap_or(above);
                     let roots = folders.get(first).map_or(&[][..], Vec::as_slice);
@@ -166,18 +171,26 @@ impl Surroundings {
     }
 
     fn source_of(&self, module: &str) -> Option<usize> {
-        known(&self.sources, module, || {
+        let name = XxHash3_64::oneshot(module.as_bytes());
+        let found = known(&self.sources, &name, || {
+            if let Some((above, _)) = module.rsplit_once('.') {
+                self.above
+                    .write()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(above.to_owned());
+            }
             let relative: PathBuf = module.split('.').collect();
             let mut parts = relative.components();
             let first = parts.next()?;
             if parts.next().is_none() {
-                return self
+                let found = self
                     .src
                     .iter()
                     .position(|root| self.is_source(root, &relative));
+                return found.and_then(|root| u32::try_from(root).ok());
             }
             let first = first.as_os_str().to_string_lossy();
-            known(&self.folders, &first, || {
+            let root = known(&self.folders, &*first, || {
                 (0..self.src.len())
                     .filter(|&root| {
                         self.look(self.src[root].join(&*first))
@@ -186,8 +199,10 @@ impl Surroundings {
                     .collect()
             })
             .into_iter()
-            .find(|&root| self.is_source(&self.src[root], &relative))
-        })
+            .find(|&root| self.is_source(&self.src[root], &relative));
+            root.and_then(|root| u32::try_from(root).ok())
+        });
+        found.map(|root| root as usize)
     }
 
     pub(crate) fn place(&self, package: Option<PackageRoot<'_>>, modules: String) -> Place {
@@ -236,7 +251,11 @@ impl Surroundings {
             .iter()
             .any(|found| found.severity() == Severity::Fatal || found.is_invalid_syntax());
         (!looks_above && !fatal).then(|| Recalled {
-            findings: findings::collect(diagnostics, self.preview),
+            findings: findings::pack(
+                &diagnostics.inner,
+                &diagnostics.notebook_indexes,
+                self.preview,
+            ),
             kept: kept.map(str::to_owned),
             run: self.run,
             place,
@@ -246,7 +265,7 @@ impl Surroundings {
 
 impl Recalled {
     fn is_kept_alike(&self, path: &Path) -> bool {
-        if self.kept.is_none() && !self.findings.iter().any(|finding| finding.fixable) {
+        if self.kept.is_none() && !self.findings.has_fixable() {
             return true;
         }
         rasp_write::read_disk_to_string(path)

@@ -238,7 +238,7 @@ pub(crate) struct Linted {
 
 impl Linted {
     pub(crate) fn append(&mut self, other: Self) {
-        self.found.extend(other.found);
+        super::add_to(&mut self.found, other.found);
         self.deps.extend(other.deps);
         self.failed.extend(other.failed);
         self.skipped.extend(other.skipped);
@@ -264,6 +264,19 @@ impl Linted {
     }
 }
 
+impl FromIterator<Self> for Linted {
+    fn from_iter<I: IntoIterator<Item = Self>>(runs: I) -> Self {
+        let runs: Vec<Self> = runs.into_iter().collect();
+        let mut all = Self::default();
+        all.found
+            .reserve_exact(runs.iter().map(|run| run.found.len()).sum());
+        for run in runs {
+            all.append(run);
+        }
+        all
+    }
+}
+
 impl From<Vec<Found>> for Linted {
     fn from(found: Vec<Found>) -> Self {
         Self {
@@ -275,7 +288,7 @@ impl From<Vec<Found>> for Linted {
 
 #[derive(Deserialize)]
 struct Cached {
-    found: Vec<Found>,
+    found: super::kept::Kept,
     deps: Vec<Dependency>,
     #[serde(default)]
     failed: Option<String>,
@@ -283,7 +296,7 @@ struct Cached {
 
 #[derive(Serialize)]
 struct CachedRef<'a> {
-    found: Vec<&'a Found>,
+    found: super::kept::Kept,
     deps: &'a [Dependency],
     #[serde(skip_serializing_if = "Option::is_none")]
     failed: Option<&'a str>,
@@ -360,10 +373,10 @@ impl Prepared {
             .map(|(rel, ..)| (rel.clone(), Vec::new()))
             .collect();
         for item in &fresh.found {
-            if !self.known.contains(&item.path) {
+            if !self.known.contains(item.path.as_str()) {
                 return;
             }
-            if let Some(slot) = by_path.get_mut(&item.path) {
+            if let Some(slot) = by_path.get_mut(item.path.as_str()) {
                 slot.push(item);
             }
         }
@@ -398,7 +411,7 @@ impl Prepared {
                     &file,
                     pending,
                     &CachedRef {
-                        found,
+                        found: found.into_iter().collect(),
                         deps,
                         failed,
                     },
@@ -460,7 +473,11 @@ fn look_up(
             (rel, found)
         })
         .collect();
-    let mut hits = Vec::new();
+    let known_before = looked.iter().map(|(_, found)| match found {
+        Lookup::Hit(cached) => cached.found.len(),
+        Lookup::Miss(_) => 0,
+    });
+    let mut hits = Vec::with_capacity(known_before.sum());
     let mut failed = Vec::new();
     let mut misses = Vec::new();
     let mut pending = Vec::new();
@@ -469,7 +486,7 @@ fn look_up(
         _ = known.insert(rel.clone());
         match found {
             Lookup::Hit(cached) => {
-                hits.extend(cached.found);
+                hits.extend(cached.found.into_found());
                 failed.extend(cached.failed.map(|reason| super::FileFailure {
                     tool,
                     path: rel,

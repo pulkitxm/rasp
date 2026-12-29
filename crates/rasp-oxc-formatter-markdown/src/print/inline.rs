@@ -297,6 +297,12 @@ fn collect_opaque_spans<'a>(children: &'a [Inline<'a>], out: &mut Vec<(Span, boo
     }
 }
 
+/// Whether `at` is inside one of the spans of [`collect_opaque_spans`], which are in source order and apart.
+pub fn is_opaque(opaque: &[(Span, bool)], at: u32) -> bool {
+    let after = opaque.partition_point(|(span, _)| span.start <= at);
+    after.checked_sub(1).is_some_and(|last| opaque[last].0.contains(at))
+}
+
 fn collect_formulas<'a>(
     children: &'a [Inline<'a>],
     opaque: &[(Span, bool)],
@@ -417,10 +423,9 @@ fn wiki_link_risk<'a>(
         return false;
     }
     let Some(last_close) = raw.rfind("]]") else { return false };
-    raw[..last_close].match_indices("[[").any(|(at, _)| {
-        let abs = start + u32::try_from(at).unwrap_or(u32::MAX);
-        !opaque.iter().any(|(span, _)| span.contains(abs))
-    })
+    raw[..last_close]
+        .match_indices("[[")
+        .any(|(at, _)| !is_opaque(opaque, start + u32::try_from(at).unwrap_or(u32::MAX)))
 }
 
 pub fn collect_inlines<'a>(

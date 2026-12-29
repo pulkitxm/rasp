@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::Command;
 
-fn rasp(dir: &Path, text: &str) -> String {
+fn rasp_ends(code: i32, dir: &Path, text: &str) -> String {
     let path = dir.join("a.svelte");
     std::fs::write(&path, text).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -13,19 +13,25 @@ fn rasp(dir: &Path, text: &str) -> String {
         .env("RASP_NO_CACHE", "1")
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(code), "{said}");
+    assert_eq!(said.contains("holds code that does not parse"), code == 2);
     std::fs::read_to_string(&path).unwrap()
 }
 
-fn check(source: &str, expected: &str) {
+fn check_ends(code: i32, source: &str, expected: &str) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-    assert_eq!(rasp(dir.path(), source), expected);
-    assert_eq!(rasp(dir.path(), expected), expected, "second run");
+    assert_eq!(rasp_ends(code, dir.path(), source), expected);
+    assert_eq!(
+        rasp_ends(code, dir.path(), expected),
+        expected,
+        "second run"
+    );
+}
+
+fn check(source: &str, expected: &str) {
+    check_ends(0, source, expected);
 }
 
 #[test]
@@ -67,5 +73,5 @@ fn a_script_in_plain_js_or_with_an_error_prints_as_before() {
         "<script>\n  let a = (b < c) > d;\n</script>\n\n<p>{a}</p>\n",
     );
     let broken = "<script>\n  let a = ;\n  const   b = 1\n</script>\n\n<p>a</p>\n";
-    check(broken, broken);
+    check_ends(2, broken, broken);
 }

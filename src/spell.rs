@@ -911,14 +911,14 @@ mod checker {
         let mut diagnostics: Vec<Diagnostic> = file_name_typos(path, resolved)
             .into_iter()
             .map(|message| Diagnostic {
-                rule: RULE.to_owned(),
+                rule: RULE.into(),
                 severity: level,
-                path: rel.to_owned(),
+                path: rel.into(),
                 line: 1,
                 column: 1,
                 end_line: 1,
                 end_column: 1,
-                message,
+                message: message.into(),
                 source: None,
                 fixable: false,
             })

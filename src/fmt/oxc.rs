@@ -118,6 +118,7 @@ impl Language {
             Self::Toml => Syntax::Toml,
             Self::Graphql => Syntax::Graphql,
             Self::Html(HtmlishVariant::Astro) => Syntax::Astro,
+            Self::Html(HtmlishVariant::Vue) => Syntax::Vue,
             Self::Html(variant) => Syntax::Markup {
                 expressions: !matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml),
             },

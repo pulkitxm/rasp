@@ -20,6 +20,7 @@ pub(crate) mod java;
 mod java_inputs;
 mod java_rules;
 pub(crate) mod jvm;
+pub(crate) mod kept;
 pub(crate) mod kotlin;
 mod ktlint_options;
 mod links;
@@ -116,6 +117,7 @@ use crate::fmt::stable::{Passes, Settled};
 use crate::lang::Lang;
 use crate::lsp::details::Detail;
 use crate::skipped::Skipped;
+use crate::text::Text;
 pub(crate) use settings_keys::SettingsKeys;
 
 pub(crate) fn stops_the_build(rule: &str) -> bool {
@@ -475,16 +477,16 @@ impl std::fmt::Display for ScriptsUnchecked {
 
 impl std::error::Error for ScriptsUnchecked {}
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
-    pub(crate) rule: String,
+    pub(crate) rule: Text,
     pub(crate) severity: Severity,
-    pub(crate) path: String,
+    pub(crate) path: Text,
     pub(crate) line: usize,
     pub(crate) column: usize,
     pub(crate) end_line: usize,
     pub(crate) end_column: usize,
-    pub(crate) message: String,
+    pub(crate) message: Text,
     pub(crate) has_fix: bool,
     pub(crate) fixes: Vec<Fix>,
 }
@@ -1369,19 +1371,19 @@ impl Found {
     }
 
     fn place(&self) -> Place {
-        let path = self.path.clone();
-        (self.rule.clone(), path, self.line, self.column)
+        let path = Text::clone(&self.path);
+        (Text::clone(&self.rule), path, self.line, self.column)
     }
 }
 
-pub(crate) type Place = (String, String, usize, usize);
+pub(crate) type Place = (Text, Text, usize, usize);
 
-fn reported_rule(config: &Config, rule: String) -> String {
+fn reported_rule(config: &Config, rule: &Text) -> Text {
     let Some((family, names)) = rule
         .split_once('/')
         .filter(|(_, names)| names.contains(','))
     else {
-        return rule;
+        return rule.clone();
     };
     let aliases: Vec<String> = names
         .split(',')
@@ -1391,8 +1393,7 @@ fn reported_rule(config: &Config, rule: String) -> String {
         .iter()
         .find(|alias| named(config, alias))
         .or_else(|| aliases.first())
-        .cloned()
-        .unwrap_or(rule)
+        .map_or_else(|| rule.clone(), Text::from)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1453,7 +1454,8 @@ impl Collected {
         if paths.is_empty() {
             return;
         }
-        self.found.retain(|item| !paths.contains(&item.path));
+        self.found
+            .retain(|item| !paths.contains(item.path.as_str()));
         self.skipped.retain(|file| !paths.contains(&file.path));
         self.unlinted.retain(|path| !paths.contains(path));
         self.failures.retain(|(_, error)| {
@@ -1557,7 +1559,7 @@ impl<'a> Plans<'a> {
         })
     }
 
-    fn settle(&self, rule: String, path: &str, own: Severity) -> Result<(String, Severity)> {
+    fn settle(&self, rule: &Text, path: &str, own: Severity) -> Result<(Text, Severity)> {
         let placed = self.place(&self.root.join(path))?;
         let rule = reported_rule(&placed.home.config, rule);
         let severity = if terraform::OPTIONAL.contains(&&*rule) {
@@ -1717,7 +1719,7 @@ impl Collected {
     }
 
     fn take(&mut self, root: &Path, linter: Linter, linted: lint_cache::Linted) {
-        self.found.extend(linted.found);
+        add_to(&mut self.found, linted.found);
         self.skipped.extend(linted.skipped);
         self.unlinted.extend(linted.unlinted);
         self.stopped.extend(linted.stopped);
@@ -1800,7 +1802,7 @@ fn collect(
             Some(key) => lint_cache::prepare(root, *linter, files, key),
             None => lint_cache::Prepared::uncached(files),
         };
-        collected.found.append(&mut ready.hits);
+        add_to(&mut collected.found, std::mem::take(&mut ready.hits));
         for failure in ready.failed.drain(..) {
             if self::linter(&root.join(&failure.path)) == Some(*linter) {
                 _ = collected.unlinted.insert(failure.path.clone());
@@ -2252,19 +2254,17 @@ impl Ran {
 }
 
 fn gather(tool: &'static str, runs: impl IntoIterator<Item = Ran>) -> Result<lint_cache::Linted> {
-    let mut linted = lint_cache::Linted::default();
+    let mut done = Vec::new();
     let mut errors = Vec::new();
-    let mut is_any_done = false;
     for run in runs {
         match run.linted {
-            Ok(one) => {
-                is_any_done = true;
-                linted.append(one);
-            }
+            Ok(one) => done.push(one),
             Err(error) if error.is::<managed::NotInstalled>() => return Err(error),
             Err(error) => errors.push((run.name, run.rels, error)),
         }
     }
+    let is_any_done = !done.is_empty();
+    let mut linted: lint_cache::Linted = done.into_iter().collect();
     let is_stopped = errors
         .iter()
         .any(|(_, _, error)| error.is::<crate::child::Stopped>());
@@ -2524,7 +2524,7 @@ fn ask_fixer(
     let paths: HashSet<&str> = found
         .iter()
         .filter(|item| item.has_fix && item.rule.starts_with(prefix))
-        .map(|item| item.path.as_str())
+        .map(|item| &*item.path)
         .collect();
     let asked: Vec<PathBuf> = paths
         .into_iter()
@@ -2542,8 +2542,8 @@ fn ask_fixer(
         .map(|path| engine::relative(root, path))
         .collect();
     for item in found {
-        if asked.contains(&item.path) && item.rule.starts_with(prefix) {
-            item.has_fix &= made.contains(&(item.path.clone(), item.rule.clone()));
+        if asked.contains(item.path.as_str()) && item.rule.starts_with(prefix) {
+            item.has_fix &= made.contains(&(item.path.to_string(), item.rule.to_string()));
         }
     }
 }
@@ -2592,7 +2592,10 @@ fn without_diff(
         if (!item.fixes.is_empty() || is_fixed_by_its_tool())
             && let Some(linter) = linter(&path)
         {
-            _ = left.entry(linter).or_default().insert(item.path.clone());
+            _ = left
+                .entry(linter)
+                .or_default()
+                .insert(item.path.to_string());
         }
     }
     for files in left.values_mut() {
@@ -2635,12 +2638,12 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeS
         })
         .collect();
     for item in found {
-        let keep = known.get(&item.path).copied();
+        let keep = known.get(item.path.as_str()).copied();
         if let Some(keep) = keep
             && could_change(item)
         {
             item.fixes.clear();
-            item.message = format!("{} ({})", item.message, keep.note());
+            item.message = format!("{} ({})", item.message, keep.note()).into();
         }
     }
 }
@@ -2679,7 +2682,7 @@ fn write_fixes(
     before: &HashMap<PathBuf, u128>,
     unfixed: &mut Vec<EngineFailure>,
 ) -> HashMap<PathBuf, usize> {
-    let mut edits: BTreeMap<String, (usize, Vec<Fix>)> = BTreeMap::new();
+    let mut edits: BTreeMap<Text, (usize, Vec<Fix>)> = BTreeMap::new();
     for item in found.iter_mut().filter(|item| !item.fixes.is_empty()) {
         let (problems, fixes) = edits.entry(item.path.clone()).or_default();
         *problems += 1;
@@ -2874,7 +2877,7 @@ fn behind_hidden(plans: &Plans<'_>, behind: Vec<(Linter, Behind)>) -> Result<Vec
     for (linter, Behind { failure, rules }) in behind {
         let mut is_shown = false;
         for (rule, path) in rules {
-            let (_, severity) = plans.settle(rule, &path, Severity::Error)?;
+            let (_, severity) = plans.settle(&rule.into(), &path, Severity::Error)?;
             is_shown |= severity != Severity::Off;
         }
         if !is_shown {
@@ -2888,11 +2891,11 @@ const TEXTS_KEPT: usize = 256;
 
 #[derive(Default)]
 struct ShownLines {
-    texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)>,
+    texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, Text>)>,
 }
 
 impl ShownLines {
-    fn line(&mut self, root: &Path, path: &str, line: usize) -> String {
+    fn line(&mut self, root: &Path, path: &str, line: usize) -> Text {
         if self.texts.len() >= TEXTS_KEPT && !self.texts.contains_key(path) {
             self.texts.clear();
         }
@@ -2903,8 +2906,16 @@ impl ShownLines {
         });
         lines
             .entry(line)
-            .or_insert_with(|| crate::rules::shown_line(index.line_text(text, line)))
+            .or_insert_with(|| crate::rules::shown_line(index.line_text(text, line)).into())
             .clone()
+    }
+}
+
+pub(crate) fn add_to<T>(all: &mut Vec<T>, mut more: Vec<T>) {
+    if all.capacity() == 0 {
+        *all = more;
+    } else {
+        all.append(&mut more);
     }
 }
 
@@ -2914,19 +2925,17 @@ fn to_diagnostics(
     found: Vec<Found>,
     stopped: &BTreeSet<Place>,
 ) -> Result<Vec<Diagnostic>> {
-    let mut diagnostics = Vec::with_capacity(found.len());
     let mut shown = ShownLines::default();
-    for mut item in found {
+    let mut shown_as = |item: Found| {
         let is_unparsed = item.is_unparsed() || stopped.contains(&item.place());
-        let (rule, severity) = plans.settle(item.rule, &item.path, item.severity)?;
-        item.rule = rule;
+        let (rule, severity) = plans.settle(&item.rule, &item.path, item.severity)?;
         let severity = if is_unparsed { item.severity } else { severity };
         if severity == Severity::Off {
-            continue;
+            return Ok(None);
         }
         let diagnostic = Diagnostic {
             source: Some(shown.line(root, &item.path, item.line)),
-            rule: item.rule,
+            rule,
             severity,
             path: item.path,
             line: item.line,
@@ -2937,8 +2946,13 @@ fn to_diagnostics(
             fixable: !item.fixes.is_empty(),
         };
         crate::lsp::details::record(&diagnostic, || Detail::default().with_fix(item.fixes, true));
-        diagnostics.push(diagnostic);
-    }
+        Ok(Some(diagnostic))
+    };
+    let mut diagnostics = found
+        .into_iter()
+        .filter_map(|item| shown_as(item).transpose())
+        .collect::<Result<Vec<Diagnostic>>>()?;
+    diagnostics.shrink_to_fit();
     diagnostics.sort();
     Ok(diagnostics)
 }
@@ -3057,7 +3071,7 @@ pub(crate) fn lint(
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
     let is_on = |item: &Found| {
-        let level = plans.settle(item.rule.clone(), &item.path, item.severity);
+        let level = plans.settle(&item.rule, &item.path, item.severity);
         level.is_ok_and(|(_, level)| level != Severity::Off)
     };
     let (mut files_of_fixers, mut problems_of_fixers) = (0, 0);
@@ -3636,14 +3650,14 @@ mod tests {
         let tree = crate::config::Tree::new(&root, None).unwrap();
         let found: Vec<Found> = (0..files)
             .map(|number| Found {
-                rule: "a/b".to_owned(),
+                rule: "a/b".into(),
                 severity: Severity::Warn,
-                path: format!("{number}.md"),
+                path: format!("{number}.md").into(),
                 line: 1,
                 column: 1,
                 end_line: 1,
                 end_column: 1,
-                message: "a".to_owned(),
+                message: "a".into(),
                 has_fix: false,
                 fixes: Vec::new(),
             })
@@ -3653,7 +3667,7 @@ mod tests {
         assert_eq!((diagnostics.len(), diagnostics.capacity()), (files, files));
         for told in &diagnostics {
             let number = told.path.trim_end_matches(".md");
-            assert_eq!(told.source, Some(format!("# {number}")));
+            assert_eq!(told.source, Some(format!("# {number}").into()));
         }
 
         let mut shown = ShownLines::default();
@@ -3674,14 +3688,14 @@ mod tests {
         write("a.php", format!("<?php\n// {header}\n").as_bytes()).unwrap();
         write("a.sh", b"#!/bin/sh\necho '\xe9'\n").unwrap();
         let finding = |path: &str, has_fix: bool, has_edit: bool| Found {
-            rule: "a/b".to_owned(),
+            rule: "a/b".into(),
             severity: Severity::Warn,
-            path: path.to_owned(),
+            path: path.into(),
             line: 1,
             column: 1,
             end_line: 1,
             end_column: 1,
-            message: "a".to_owned(),
+            message: "a".into(),
             has_fix,
             fixes: if has_edit {
                 vec![Fix {

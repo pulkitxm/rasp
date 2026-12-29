@@ -11,6 +11,7 @@ use super::lint_cache::{Dependency, Linted};
 use super::shell_scripts::{Embedded, Shellcheck};
 use super::{FileFailure, Found, Linter, begin};
 use crate::diagnostic::Severity;
+use crate::text::Text;
 
 pub(crate) fn is_workflow(path: &Path) -> bool {
     path.extension()
@@ -250,14 +251,14 @@ fn found(
         .findings
         .into_iter()
         .map(|finding| Found {
-            rule: format!("actionlint/{}", finding.rule),
+            rule: format!("actionlint/{}", finding.rule).into(),
             severity: Severity::Error,
-            path: path.clone(),
+            path: Text::from(&path),
             line: finding.line,
             column: finding.column,
             end_line: finding.line,
             end_column: last_shown(finding.line, finding.column).unwrap_or(finding.end_column),
-            message: finding.message,
+            message: finding.message.into(),
             has_fix: false,
             fixes: Vec::new(),
         })

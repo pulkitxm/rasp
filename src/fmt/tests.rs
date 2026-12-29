@@ -1721,3 +1721,84 @@ fn formatter_threads_follow_the_flag_then_the_environment_up_to_64() {
         );
     }
 }
+
+#[cfg(feature = "js")]
+#[test]
+fn links_that_never_close_or_hold_links_are_formatted_in_a_straight_line() {
+    for (unit, end) in [
+        ("[a](", "\n"),
+        ("[a](", "b)\n"),
+        ("[a](\\(", "\n"),
+        ("[[ a ]]", "\n"),
+        ("[[ a ]]\n", "\n"),
+        ("www.a_", "\n"),
+    ] {
+        let text = |count: usize| format!("{}{end}", unit.repeat(count));
+        crate::growth::in_a_straight_line(unit, 6_000, text, |text| {
+            drop(format_default("a.md", text));
+        });
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn mdx_is_formatted_in_a_straight_line() {
+    for (unit, after) in [
+        ("a b\n", ""),
+        ("a b\n\n", ""),
+        ("*a* ", ""),
+        ("*a ", ""),
+        ("~~a ", ""),
+        ("$a ", ""),
+        ("[ ", ""),
+        ("[a](", ""),
+        ("[a][b ", ""),
+        ("[^a ", ""),
+        ("[[ a ", ""),
+        ("[a\n\n", ""),
+        ("a@b.c ", ""),
+        ("a_", ""),
+        ("[a ", "]"),
+        ("<!-- prettier-ignore-start -->\n", ""),
+    ] {
+        let text = |count: usize| format!("{}\n{}\n", unit.repeat(count), after.repeat(count));
+        crate::growth::in_a_straight_line(unit, 4_000, text, |text| {
+            drop(format_default("a.mdx", text));
+        });
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn addresses_in_addresses_are_formatted_in_a_straight_line() {
+    for (name, unit, after) in [
+        ("a.scss", "@import url(", "a)"),
+        ("a.scss", "a{b:url(\"", "c\")}"),
+        ("a.less", "a{b:url(\"", "c\")}"),
+    ] {
+        let text = |count: usize| format!("{}\n{}\n", unit.repeat(count), after.repeat(count));
+        crate::growth::in_a_straight_line(unit, 320, text, |text| {
+            super::on_large_stack(|| drop(format_default(name, text))).unwrap();
+        });
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn vue_elements_that_never_close_are_too_deep_at_once() {
+    let options = Options::default();
+    for tag in ["p", "li", "td"] {
+        let text = format!(
+            "<template>{}</template>\n",
+            format!("<{tag}>a").repeat(100_000)
+        );
+        let error = format_text(
+            Path::new("a.vue"),
+            Kind::detect("a.vue").unwrap(),
+            &text,
+            &options,
+        );
+        let error = format!("{:#}", error.unwrap_err());
+        assert!(error.contains("too deep to format"), "{tag}: {error}");
+    }
+}

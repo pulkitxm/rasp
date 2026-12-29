@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::fs;
 use std::hash::Hasher;
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,6 +14,7 @@ use itertools::Itertools;
 use log::{debug, error};
 use rayon::iter::ParallelIterator;
 use rayon::iter::{IntoParallelIterator, ParallelBridge};
+use rkyv::ser::writer::IoWriter;
 use rustc_hash::FxHashMap;
 use tempfile::NamedTempFile;
 
@@ -32,7 +33,7 @@ use crate::args::ConfigArguments;
 use crate::discover::Resolver;
 use crate::recall::{Recalled, SettingsKey, Surroundings};
 
-const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"), "-3");
+const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"), "-4");
 
 /// [`Path`] that is relative to the package root in [`PackageCache`].
 pub(crate) type RelativePath = Path;
@@ -199,11 +200,50 @@ type AllSurroundings = Arc<FxHashMap<usize, Surroundings>>;
 
 const CHECKSUM: usize = 16;
 
-fn checksum(bytes: &[u8]) -> [u8; CHECKSUM] {
+fn joined(hash: u64, length: u64) -> [u8; CHECKSUM] {
     let mut sum = [0; CHECKSUM];
-    sum[..8].copy_from_slice(&XxHash3_64::oneshot(bytes).to_le_bytes());
-    sum[8..].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
+    sum[..8].copy_from_slice(&hash.to_le_bytes());
+    sum[8..].copy_from_slice(&length.to_le_bytes());
     sum
+}
+
+fn checksum(bytes: &[u8]) -> [u8; CHECKSUM] {
+    joined(XxHash3_64::oneshot(bytes), bytes.len() as u64)
+}
+
+struct Summed<W> {
+    inner: W,
+    hasher: XxHash3_64,
+    length: u64,
+}
+
+impl<W: Write> Summed<W> {
+    fn new(inner: W) -> Self {
+        Self {
+            inner,
+            hasher: XxHash3_64::new(),
+            length: 0,
+        }
+    }
+
+    fn finish(mut self) -> io::Result<()> {
+        let sum = joined(self.hasher.finish(), self.length);
+        self.inner.write_all(&sum)?;
+        self.inner.flush()
+    }
+}
+
+impl<W: Write> Write for Summed<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let written = self.inner.write(bytes)?;
+        self.hasher.write(&bytes[..written]);
+        self.length += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
 }
 
 fn intact(stored: &[u8]) -> Option<&[u8]> {
@@ -326,13 +366,11 @@ impl Cache {
             created => created.context("Failed to create temporary file")?,
         };
 
-        // Serialize to in-memory buffer because hyperfine benchmark showed that it's faster than
-        // using a `BufWriter` and our cache files are small enough that streaming isn't necessary.
-        let serialized = rkyv::to_bytes::<rkyv::rancor::Error>(&self.package)
-            .context("Failed to serialize cache data")?;
-        temp_file
-            .write_all(&serialized)
-            .and_then(|()| temp_file.write_all(&checksum(&serialized)))
+        let writer = IoWriter::new(Summed::new(BufWriter::new(&mut temp_file)));
+        rkyv::api::high::to_bytes_in::<_, rkyv::rancor::Error>(&self.package, writer)
+            .context("Failed to serialize cache data")?
+            .into_inner()
+            .finish()
             .context("Failed to write serialized cache to temporary file.")?;
 
         if let Err(err) = temp_file.persist(&self.path) {

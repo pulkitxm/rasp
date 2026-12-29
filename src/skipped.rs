@@ -115,6 +115,13 @@ pub(crate) const STAGED: &str = "it is staged ";
 pub(crate) const SPOTLESS_EXCLUDES: &str = "is under the Spotless `targetExclude` of ";
 pub(crate) const SPOTLESS_LACKS: &str = "is outside the Spotless `target` of ";
 
+pub(crate) const NOT_PARSED: &str = "could not be parsed";
+pub(crate) const NOT_READ_WITH_CERTAINTY: &str = "could not be read with certainty";
+pub(crate) const PARTLY_PARSED: &str = "holds code that does not parse";
+pub(crate) const POSTCSS_ONLY: &str = "holds PostCSS that does not parse as CSS";
+pub(crate) const UNSAFE: &str = "is not safe to format: ";
+pub(crate) const UNREADABLE: &str = "cannot read it: ";
+
 pub(crate) const NO_PRAGMA: &str = "has no `@format` comment, which `requirePragma` asks for";
 pub(crate) const XML: &str = "holds XML, not TypeScript";
 pub(crate) const MACHINE_DESCRIPTION: &str = "is a GCC machine description, not Markdown";
@@ -178,6 +185,17 @@ impl Skipped {
         [OWNED, STAGED, SPOTLESS_EXCLUDES, SPOTLESS_LACKS]
             .iter()
             .any(|start| self.reason.starts_with(start))
+    }
+
+    pub(crate) fn is_unparsed(&self) -> bool {
+        let unread = self.reason.strip_prefix(UNSAFE).and_then(|reason| {
+            let (_, rest) = reason.split_once(' ')?;
+            rest.strip_prefix(UNREADABLE)
+        });
+        unread.is_some()
+            || [NOT_PARSED, NOT_READ_WITH_CERTAINTY, PARTLY_PARSED]
+                .iter()
+                .any(|start| self.reason.starts_with(start))
     }
 
     pub(crate) fn by_design(path: &str, reason: impl Into<String>) -> Self {

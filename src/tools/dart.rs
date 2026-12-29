@@ -15,6 +15,7 @@ use super::lint_cache::Linted;
 use super::{Corrected, Fixed, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
+use crate::text::Text;
 
 pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.')
@@ -677,18 +678,18 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
     let column: usize = column.parse().ok()?;
     let path = locate(root, file);
     Some(Found {
-        rule: format!("dart/{}", code.to_ascii_lowercase()),
+        rule: format!("dart/{}", code.to_ascii_lowercase()).into(),
         severity: if severity == "INFO" {
             Severity::Warn
         } else {
             Severity::Error
         },
-        path: crate::engine::relative(root, &path),
+        path: crate::engine::relative(root, &path).into(),
         line: line_no,
         column,
         end_line: line_no,
         end_column: column,
-        message: message.replace(['\n', '\r'], " "),
+        message: message.replace(['\n', '\r'], " ").into(),
         has_fix: true,
         fixes: Vec::new(),
     })
@@ -801,14 +802,14 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>> {
         Err((Error::Syntax { offset, message }, _)) => {
             let (line, column) = position(&text, offset);
             return Ok(vec![Found {
-                rule: "dart/syntax_error".to_owned(),
+                rule: "dart/syntax_error".into(),
                 severity: Severity::Error,
-                path: rel.to_owned(),
+                path: rel.into(),
                 line,
                 column,
                 end_line: line,
                 end_column: column,
-                message,
+                message: message.into(),
                 fixes: Vec::new(),
                 has_fix: false,
             }]);
@@ -828,13 +829,13 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>> {
                 rasp_dart::lint::Severity::Info => Severity::Warn,
                 _ => Severity::Error,
             },
-            rule: format!("dart/{}", finding.rule),
-            path: rel.to_owned(),
+            rule: format!("dart/{}", finding.rule).into(),
+            path: rel.into(),
             line: finding.line,
             column: finding.column,
             end_line: finding.end_line,
             end_column: finding.end_column,
-            message: finding.message,
+            message: finding.message.into(),
             fixes: Vec::new(),
             has_fix: true,
         })
@@ -922,7 +923,7 @@ fn corrected_rules(root: &Path, file: &Path) -> Result<Vec<(String, String)>> {
     let admitted = admitted(&text, &settings.options, Work::Linting)?;
     let left = rasp_dart::lint::lint(&text, file, &admitted.options, &settings, &LIBRARIES)?;
     let rel = crate::engine::relative(root, file);
-    let mut before: BTreeMap<String, usize> = BTreeMap::new();
+    let mut before: BTreeMap<Text, usize> = BTreeMap::new();
     for found in syntax_findings(file, &rel)? {
         *before.entry(found.rule).or_default() += 1;
     }
@@ -935,7 +936,7 @@ fn corrected_rules(root: &Path, file: &Path) -> Result<Vec<(String, String)>> {
     Ok(before
         .into_iter()
         .filter(|(rule, count)| still(rule) < *count)
-        .map(|(rule, _)| (rel.clone(), rule))
+        .map(|(rule, _)| (rel.clone(), rule.into()))
         .collect())
 }
 
@@ -1085,7 +1086,7 @@ pub(crate) fn lint(root: &Path, named: &[PathBuf]) -> Result<Linted> {
     let lines = analyzed.texts.iter().flat_map(|text| text.lines());
     let reported: BTreeSet<String> = lines
         .filter(|line| line.starts_with("ERROR|") && line.contains(OPTIONS))
-        .filter_map(|line| Some(finding(root, line)?.path))
+        .filter_map(|line| Some(finding(root, line)?.path.into()))
         .collect();
     let unread: Vec<Target> = options
         .difference(&reported)
@@ -1140,12 +1141,14 @@ fn kept(
         let Some(item) = finding(root, line) else {
             continue;
         };
-        let is_ours = options.contains(&item.path);
+        let is_ours = options.contains(item.path.as_str());
         let is_error = line.starts_with("ERROR|");
         if is_uninstalled(root, &item) && is_met(root, &item, wanted) {
             continue;
         }
-        if wanted.contains(&item.path) || is_ours && (is_error || is_uninstalled(root, &item)) {
+        if wanted.contains(item.path.as_str())
+            || is_ours && (is_error || is_uninstalled(root, &item))
+        {
             found.push(item);
         } else if is_ours {
             super::note(format!(

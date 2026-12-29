@@ -24,7 +24,7 @@ use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
 pub use crate::discover::{Listing, expect_files, may_configure, once_let_go, walkers};
-pub use crate::findings::{Finding, Position, Repair, Replacement};
+pub use crate::findings::{Finding, Packed, Position, Repair, Replacement};
 pub use crate::linked::rehearse;
 pub use crate::logging::repeatable_warnings;
 use crate::poll::{ChangeKind, Poll};
@@ -133,7 +133,7 @@ pub fn run(args: Args) -> Result<ExitStatus> {
 }
 
 pub struct Hooks<'a> {
-    pub findings: Option<&'a mut Option<Vec<Finding>>>,
+    pub findings: Option<&'a mut Option<Vec<Packed>>>,
     pub reach: Option<&'a mut Option<Reach>>,
     pub shown: fn(&str) -> Cow<'_, str>,
     pub escaped: fn(&str) -> Cow<'_, str>,
@@ -502,8 +502,9 @@ fn check_with(
     let clean = diagnostics.inner.is_empty() && diagnostics.recalled.is_empty();
     if let Some(findings) = hooks.findings {
         if printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS) {
-            let mut found = findings::collect(&diagnostics, preview);
-            found.append(&mut diagnostics.recalled);
+            let indexes = &diagnostics.notebook_indexes;
+            let mut found = std::mem::take(&mut diagnostics.recalled);
+            found.push(findings::pack(&diagnostics.inner, indexes, preview));
             *findings = Some(found);
         }
     } else if cli.statistics {

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::path::Path;
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::text::MARK;
 use crate::diagnostic::{Diagnostic, Fix};
+use crate::text::Text;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Repair {
@@ -43,10 +45,10 @@ impl Detail {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct Key {
-    rule: String,
+    rule: Text,
     start: (usize, usize),
     end: (usize, usize),
-    message: String,
+    message: Text,
 }
 
 impl Key {
@@ -184,7 +186,7 @@ pub(crate) fn ruff(
     path: &Path,
     start: (usize, usize),
     end: (usize, usize),
-    repair: Option<ruff::Repair>,
+    repair: Option<ruff::Repair<'_>>,
 ) -> Detail {
     if !rasp_write::is_held(path) {
         return Detail::default();
@@ -205,11 +207,11 @@ pub(crate) fn ruff(
             Some(Fix {
                 start: lines.offset(edit.start.line, edit.start.column)?,
                 end: lines.offset(edit.end.line, edit.end.column)?,
-                replacement: edit.text,
+                replacement: edit.text.to_owned(),
             })
         });
         Some(Repair {
-            title: repair.title,
+            title: repair.title.map(Cow::into_owned),
             safe: repair.safe,
             edits: edits.collect::<Option<Vec<Fix>>>()?,
         })

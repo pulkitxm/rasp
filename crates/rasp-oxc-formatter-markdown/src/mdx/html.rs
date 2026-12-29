@@ -1,7 +1,8 @@
 use crate::parser::unicode::is_whitespace;
 use cow_utils::CowUtils;
 
-use super::chars::{at, line_end, skip_whitespace, whitespace_len};
+use super::ahead::{Ahead, Mark};
+use super::chars::{at, skip_whitespace, whitespace_len};
 
 fn attribute_value(value: &str, index: usize) -> Option<usize> {
     if let quote @ (b'"' | b'\'') = at(value, index) {
@@ -75,7 +76,7 @@ pub fn is_html_comment(value: &str) -> bool {
     value.match_indices("<!--").any(|(start, _)| comment(&value[start..]).is_some())
 }
 
-pub fn tag(value: &str) -> Option<usize> {
+pub fn tag(value: &str, ahead: &mut Ahead<'_>) -> Option<usize> {
     if let Some(end) = open_close_tag(value) {
         return Some(end);
     }
@@ -83,18 +84,19 @@ pub fn tag(value: &str) -> Option<usize> {
         return Some(end);
     }
     if value.starts_with("<?") {
-        let line = &value[..line_end(value, 0)];
-        return line[2..].find("?>").map(|found| found + 4);
+        let end = ahead.find(value, 0, Mark::Byte(b'\n')).unwrap_or(value.len());
+        let close = ahead.find(value, 2, Mark::Text("?>"));
+        return close.map(|close| close + 2).filter(|close| *close <= end);
     }
     let rest = value.strip_prefix("<!")?;
-    if let Some(body) = rest.strip_prefix("[CDATA[") {
-        return body.find("]]>").map(|found| 2 + 7 + found + 3);
+    if rest.starts_with("[CDATA[") {
+        return ahead.find(value, 9, Mark::Text("]]>")).map(|close| close + 3);
     }
     let name = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
     if name == 0 || whitespace_len(rest, name) == 0 {
         return None;
     }
-    super::chars::find(rest, name, b'>').map(|found| found + 3)
+    ahead.find(value, 2 + name, Mark::Byte(b'>')).map(|close| close + 1)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

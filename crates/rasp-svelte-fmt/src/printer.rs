@@ -444,7 +444,7 @@ impl<'a> Printer<'a, '_> {
                 }
             } else {
                 Code::Style(match lang {
-                    "less" | "scss" => lang,
+                    "less" | "scss" | "pcss" | "postcss" => lang,
                     _ => "css",
                 })
             };

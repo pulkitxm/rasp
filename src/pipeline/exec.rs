@@ -2,14 +2,15 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read as _;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
-use serde::Deserialize;
-use serde::de::IgnoredAny;
+use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer as _};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -534,7 +535,7 @@ fn report(value: &Value, rebase: &mut Rebase, dir: &Path) -> Option<Vec<Diagnost
         diagnostics
             .into_iter()
             .map(|mut d| {
-                d.path = rebase.path(&d.path, &child_root);
+                d.path = rebase.path(&d.path, &child_root).into();
                 d
             })
             .collect(),
@@ -595,14 +596,14 @@ fn parse_fmt(output: &str, root: &Path, dir: &Path) -> Vec<Diagnostic> {
         let from_dir = dir.join(path);
         let base = if from_dir.exists() { dir } else { root };
         found.push(Diagnostic {
-            rule: "fmt".to_owned(),
+            rule: "fmt".into(),
             severity: Severity::Error,
-            path: rebase.path(path, base),
+            path: rebase.path(path, base).into(),
             line: position.0,
             column: position.1,
             end_line: position.0,
             end_column: position.1,
-            message: "File is not formatted; run `rasp fmt`".to_owned(),
+            message: "File is not formatted; run `rasp fmt`".into(),
             source: None,
             fixable: true,
         });
@@ -670,8 +671,31 @@ fn number(value: Option<u64>) -> usize {
 pub(crate) fn resolve_links(diagnostics: &mut [Diagnostic], root: &Path) {
     let mut rebase = Rebase::new(root);
     for diagnostic in diagnostics {
-        diagnostic.path = rebase.path(&diagnostic.path, root);
+        diagnostic.path = rebase.path(&diagnostic.path, root).into();
     }
+}
+
+struct Each<T, F>(F, PhantomData<T>);
+
+impl<'de, T: Deserialize<'de>, F: FnMut(T)> Visitor<'de> for Each<T, F> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a list")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(mut self, mut list: A) -> Result<(), A::Error> {
+        while let Some(item) = list.next_element()? {
+            (self.0)(item);
+        }
+        Ok(())
+    }
+}
+
+fn each<'a, T: Deserialize<'a>>(json: &'a str, take: impl FnMut(T)) -> Option<()> {
+    let mut reader = serde_json::Deserializer::from_str(json);
+    reader.deserialize_seq(Each(take, PhantomData)).ok()?;
+    reader.end().ok()
 }
 
 pub(crate) fn parse_lint(
@@ -692,19 +716,17 @@ pub(crate) fn parse_lint(
     for document in documents {
         let text = document.get();
         if text.starts_with('[') {
-            let items: Vec<RuffItem> = serde_json::from_str(text).ok()?;
-            found.extend(items.into_iter().map(|item| ruff(item, root, &mut rebase)));
+            each(text, |item| found.push(ruff(item, root, &mut rebase)))?;
             continue;
         }
         let object: Document<'_> = serde_json::from_str(text).ok()?;
         let diagnostics = object.diagnostics?.get();
         if object.version.is_some() {
             let child_root = object.root.map_or_else(|| dir.to_path_buf(), PathBuf::from);
-            let items: Vec<Diagnostic> = serde_json::from_str(diagnostics).ok()?;
-            found.extend(items.into_iter().map(|mut d| {
-                d.path = rebase.path(&d.path, &child_root);
-                d
-            }));
+            each(diagnostics, |mut d: Diagnostic| {
+                d.path = rebase.path(&d.path, &child_root).into();
+                found.push(d);
+            })?;
             failed.extend(
                 object
                     .failed
@@ -712,8 +734,9 @@ pub(crate) fn parse_lint(
                     .unwrap_or_default(),
             );
         } else {
-            let items: Vec<OxlintItem> = serde_json::from_str(diagnostics).ok()?;
-            found.extend(items.into_iter().map(|item| oxlint(item, &mut rebase, dir)));
+            each(diagnostics, |item| {
+                found.push(oxlint(item, &mut rebase, dir));
+            })?;
         }
     }
     Some((found, failed))
@@ -723,14 +746,16 @@ fn ruff(item: RuffItem, root: &Path, rebase: &mut Rebase) -> Diagnostic {
     let location = item.location.as_ref();
     let end = item.end_location.as_ref();
     Diagnostic {
-        rule: format!("ruff/{}", item.code.as_deref().unwrap_or("syntax")),
+        rule: format!("ruff/{}", item.code.as_deref().unwrap_or("syntax")).into(),
         severity: Severity::Error,
-        path: rebase.path(item.filename.as_deref().unwrap_or_default(), root),
+        path: rebase
+            .path(item.filename.as_deref().unwrap_or_default(), root)
+            .into(),
         line: number(location.and_then(|l| l.row)),
         column: number(location.and_then(|l| l.column)),
         end_line: number(end.and_then(|l| l.row)),
         end_column: number(end.and_then(|l| l.column)),
-        message: item.message.unwrap_or_default(),
+        message: item.message.unwrap_or_default().into(),
         source: None,
         fixable: item.fix.is_some(),
     }
@@ -768,14 +793,17 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         rule: format!(
             "oxlint/{}",
             oxlint_rule(item.code.as_deref().unwrap_or("oxlint"))
-        ),
+        )
+        .into(),
         severity,
-        path: rebase.path(filename.as_deref().unwrap_or_default(), dir),
+        path: rebase
+            .path(filename.as_deref().unwrap_or_default(), dir)
+            .into(),
         line,
         column,
         end_line: line,
         end_column: column + length,
-        message,
+        message: message.into(),
         source: None,
         fixable: false,
     };

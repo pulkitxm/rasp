@@ -238,7 +238,7 @@ impl Analysis {
             places: Places::new(text, Breaks::Newlines),
             returns: Places::new(text, Breaks::Returns),
         };
-        let mut last: Option<(String, bool)> = None;
+        let mut last: Option<(crate::text::Text, bool)> = None;
         for diagnostic in document.diagnostics {
             let detail = recorded
                 .get_mut(&Key::of(&diagnostic))
@@ -310,7 +310,7 @@ fn elsewhere(diagnostic: Diagnostic) -> Found {
             "{}:{}:{}: {}",
             diagnostic.path, diagnostic.line, diagnostic.column, diagnostic.message
         ),
-        rule: diagnostic.rule,
+        rule: diagnostic.rule.into(),
         repairs: Vec::new(),
         fixable: false,
     }
@@ -339,8 +339,8 @@ impl Page<'_> {
             return Found {
                 span: 0..0,
                 severity,
-                rule: diagnostic.rule,
-                message: diagnostic.message,
+                rule: diagnostic.rule.into(),
+                message: diagnostic.message.into(),
                 repairs: Vec::new(),
                 fixable: diagnostic.fixable,
             };
@@ -398,8 +398,8 @@ impl Page<'_> {
         Found {
             span,
             severity,
-            rule: diagnostic.rule,
-            message: diagnostic.message,
+            rule: diagnostic.rule.into(),
+            message: diagnostic.message.into(),
             repairs,
             fixable: (diagnostic.fixable || is_sql) && is_fixable,
         }

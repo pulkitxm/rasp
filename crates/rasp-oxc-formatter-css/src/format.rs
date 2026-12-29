@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use cow_utils::CowUtils;
 use memchr::{memchr_iter, memchr3_iter, memmem};
 use oxc_css_parser::{
@@ -973,7 +975,57 @@ fn broken_string(source: &str, comments: &[CssComment]) -> Option<usize> {
     None
 }
 
+#[derive(Default)]
+pub struct ClosedCalls {
+    start: usize,
+    end: usize,
+    parens: Vec<(usize, usize)>,
+}
+
+impl ClosedCalls {
+    pub fn unclosed(
+        &mut self,
+        source: &str,
+        call: Range<usize>,
+        variant: CssVariant,
+    ) -> Option<(usize, &'static str)> {
+        if self.closes(source, &call) {
+            return None;
+        }
+        let text = &source[call.clone()];
+        if self.start <= call.start && call.end <= self.end {
+            return unclosed(text, variant);
+        }
+        self.parens.clear();
+        (self.start, self.end) = (call.start, call.end);
+        find_unclosed(text, variant, |open, close| {
+            self.parens.push((call.start + close, call.start + open));
+        })
+    }
+
+    fn closes(&self, source: &str, call: &Range<usize>) -> bool {
+        self.parens
+            .binary_search_by_key(&(call.end - 1), |&(close, _)| close)
+            .ok()
+            .map(|index| self.parens[index].1)
+            .filter(|&open| open >= call.start)
+            .is_some_and(|open| {
+                let name = &source.as_bytes()[call.start..open];
+                let whole = name_before(&source.as_bytes()[..open]);
+                name.len() >= whole.len() && !name.contains(&b'(')
+            })
+    }
+}
+
 pub fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static str)> {
+    find_unclosed(source, variant, |_, _| {})
+}
+
+fn find_unclosed(
+    source: &str,
+    variant: CssVariant,
+    mut closes: impl FnMut(usize, usize),
+) -> Option<(usize, &'static str)> {
     let bytes = source.as_bytes();
     let line_comments = variant != CssVariant::Css;
     let mut open: Vec<(usize, u8)> = Vec::new();
@@ -1024,7 +1076,14 @@ pub fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static st
             }
             _ if inner == Some(b'u') => {
                 match byte {
-                    b')' => drop(open.pop()),
+                    b')' => {
+                        let start = open.pop().map_or(at, |(start, _)| start);
+                        if custom_property.is_none()
+                            && open.last().is_none_or(|&(_, opener)| opener != b'u')
+                        {
+                            closes(start, at);
+                        }
+                    }
                     b'(' => open.push((at, b'u')),
                     _ => {}
                 }
@@ -1050,13 +1109,16 @@ pub fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static st
                 at += 1;
             }
             b'(' if opens_address(&bytes[..at])
-                && has_plain_address(rest, variant)
                 && memchr::memchr2(b'(', b')', &rest[1..])
-                    .is_none_or(|next| rest[next + 1] == b')') =>
+                    .is_none_or(|next| rest[next + 1] == b')')
+                && has_plain_address(rest, variant) =>
             {
                 let Some(end) = memmem::find(rest, b")") else {
                     return Some((at, "parenthesis"));
                 };
+                if custom_property.is_none() {
+                    closes(at, at + end);
+                }
                 at += end + 1;
             }
             b'{' if inner == Some(b'#') => break,
@@ -1065,9 +1127,13 @@ pub fn unclosed(source: &str, variant: CssVariant) -> Option<(usize, &'static st
                 at += 1;
             }
             b'}' | b')' | b']' => {
-                let closes: &[u8] = if byte == b'}' { b"#{" } else { b"([" };
-                if inner.is_some_and(|opener| closes.contains(&opener)) {
-                    open.pop();
+                let openers: &[u8] = if byte == b'}' { b"#{" } else { b"([" };
+                if inner.is_some_and(|opener| openers.contains(&opener))
+                    && let Some((start, b'(')) = open.pop()
+                    && byte == b')'
+                    && custom_property.is_none()
+                {
+                    closes(start, at);
                 }
                 at += 1;
             }
@@ -1091,17 +1157,23 @@ fn opens_address(before: &[u8]) -> bool {
 
 fn has_open_address(call: &[u8]) -> bool {
     let address = call[1..].trim_ascii_start();
-    let end = address.iter().position(|&byte| byte == b')').unwrap_or(address.len());
-    memmem::find(&address[..end], b"#{").is_some_and(|interpolation| {
-        !address[..interpolation].iter().any(|&byte| is_quote(byte) || byte == b'(')
-    })
+    let ends = |&at: &usize| {
+        is_quote(address[at])
+            || matches!(address[at], b'(' | b')')
+            || address[at..].starts_with(b"#{")
+    };
+    (0..address.len()).find(ends).is_some_and(|at| address[at] == b'#')
 }
 
 fn has_plain_address(call: &[u8], variant: CssVariant) -> bool {
-    let address = call.split(|&byte| byte == b')').next().unwrap_or_default();
+    let end = call.iter().position(|&byte| byte == b')' || is_quote(byte));
+    if end.is_some_and(|end| is_quote(call[end])) {
+        return false;
+    }
+    let address = &call[..end.unwrap_or(call.len())];
     let interpolates = variant == CssVariant::Scss && memmem::find(address, b"#{").is_some();
     let hides_end = memmem::find(address, b"/*").is_some() && address[1..].contains(&b'(');
-    !interpolates && !hides_end && !address.iter().any(|&byte| is_quote(byte))
+    !interpolates && !hides_end
 }
 
 fn is_quote(byte: u8) -> bool {
@@ -1186,7 +1258,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Result<Vec<usize>, (u3
     let mut in_plain_value = Vec::new();
     let mut in_value = false;
     let mut in_query = false;
-    let broken_extend = |within: std::ops::Range<usize>| {
+    let broken_extend = |within: Range<usize>| {
         let text = if scss { &source[within.clone()] } else { &[] };
         memchr::memchr_iter(b'@', text)
             .map(|at| within.start + at)
@@ -1619,4 +1691,44 @@ fn lone_hyphen_in_extend(
         };
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PARTS: [&str; 26] = [
+        "url(", "url(", "domain(", "f(", ")", ")", ")", "[", "]", "{", "}", "\"", "'", "`", "#{",
+        "\\", "/*", "*/", "//", "\n", " ", ";", "--a:", "a", "$a", "é",
+    ];
+
+    #[test]
+    fn a_call_in_a_call_is_told_as_when_it_is_read_alone() {
+        let mut seed = 1_u64;
+        let mut next = |most: usize| {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(0x1405_7b7e_f767_814f);
+            usize::try_from(seed >> 33).unwrap() % most
+        };
+        let (mut remembered, mut read) = (0, 0);
+        for _ in 0..60_000 {
+            let source: String = (0..4 + next(24)).map(|_| PARTS[next(PARTS.len())]).collect();
+            for variant in [CssVariant::Css, CssVariant::Scss, CssVariant::Less] {
+                let mut calls = ClosedCalls::default();
+                for (start, _) in source.match_indices("url(") {
+                    for (end, _) in source[start..].match_indices(')') {
+                        let call = start..start + end + 1;
+                        let wanted = unclosed(&source[call.clone()], variant);
+                        assert_eq!(
+                            calls.unclosed(&source, call.clone(), variant),
+                            wanted,
+                            "{source:?}"
+                        );
+                        remembered += usize::from(wanted.is_none() && calls.closes(&source, &call));
+                        read += 1;
+                    }
+                }
+            }
+        }
+        assert!(remembered > read / 10, "{remembered} of {read}");
+    }
 }

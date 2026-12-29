@@ -190,7 +190,7 @@ fn a_file_that_cannot_be_parsed_is_named() {
     ]);
     for _ in 0..2 {
         let output = rasp(dir.path(), &["fmt", "."]);
-        assert!(output.status.success(), "{}", stderr(&output));
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
         let message = "broken.sql could not be parsed as ansi SQL at line 1: it looks like a template with `{{` at line 1, so it was left unformatted";
         assert!(stderr(&output).contains(message), "{}", stderr(&output));
         assert!(!stderr(&output).contains("good.sql"));
@@ -205,6 +205,7 @@ fn a_file_that_cannot_be_parsed_is_named() {
         "{output:?}"
     );
     let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", "x.sql"], broken);
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     assert_eq!(String::from_utf8_lossy(&output.stdout), broken);
     assert!(stderr(&output).contains("x.sql could not be parsed"));
 }

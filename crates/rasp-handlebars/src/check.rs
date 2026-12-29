@@ -46,7 +46,7 @@ fn same_value(name: &str, one: &Value<'_>, other: &Value<'_>) -> bool {
     let is_class = name.eq_ignore_ascii_case("class");
     let words = |text: &str| -> String {
         let words: Vec<&str> = text
-            .split(is_js_space)
+            .split(is_html_space)
             .filter(|word| !word.is_empty())
             .collect();
         words.join(" ")

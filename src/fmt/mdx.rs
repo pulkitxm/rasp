@@ -1,7 +1,7 @@
 mod admonitions;
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 use std::sync::Once;
 use std::sync::mpsc::channel;
@@ -11,12 +11,15 @@ use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
 use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
-use oxc_formatter_markdown::mdx::{Marker, Markup, Script, is_balanced, marker, module_end};
+use oxc_formatter_markdown::mdx::{
+    Marker, Markup, Reading, Script, is_balanced, marker, module_end,
+};
 use rasp_write::stack;
 
 use super::Left;
 use super::oxc::Language;
 use super::same_js::{self, Code};
+use crate::skipped::{UNREADABLE, UNSAFE};
 use admonitions::{Admonitions, Line, width_from};
 
 const PASSES: usize = 4;
@@ -89,7 +92,7 @@ pub(crate) fn has_pragma(text: &str) -> bool {
 }
 
 pub(crate) fn kept(reason: impl std::fmt::Display) -> anyhow::Error {
-    Left(format!("is not safe to format: {reason}")).into()
+    Left(format!("{UNSAFE}{reason}")).into()
 }
 
 type FormatCode<'f> = &'f dyn Fn(Language, &str) -> Option<String>;
@@ -269,7 +272,7 @@ fn unreadable(error: &str) -> String {
     } else {
         "MDX"
     };
-    format!("{reader} cannot read it: {error}")
+    format!("{reader} {UNREADABLE}{error}")
 }
 
 struct Reader {
@@ -320,8 +323,15 @@ impl Reader {
     }
 
     fn signal(&self, is_whole: bool, script: Script, code: &str) -> MdxSignal {
-        if is_whole && script.reads(&unmarked(code, self.marks)) {
-            return MdxSignal::Ok;
+        if is_whole {
+            match script.read(&unmarked(code, self.marks)) {
+                Reading::Whole => return MdxSignal::Ok,
+                Reading::Broken if script != Script::Module => {
+                    let reason = "this is not valid JavaScript".to_owned();
+                    return MdxSignal::Error(reason, 0, Box::default(), Box::default());
+                }
+                Reading::Broken | Reading::Unfinished => {}
+            }
         }
         let left = self.left.get().saturating_sub(code.len());
         self.left.set(left);
@@ -632,8 +642,22 @@ struct Outline {
     keeps_lines: bool,
     blank_lines: Vec<bool>,
     source: String,
+    labels: OnceCell<Vec<(usize, usize)>>,
     quotes: usize,
     keeps_breaks: bool,
+}
+
+fn labels(source: &str) -> Vec<(usize, usize)> {
+    let mut open = Vec::new();
+    let mut labels = Vec::new();
+    for (index, mark) in source.match_indices(['[', ']', '\n']) {
+        match mark {
+            "[" => open.push(index),
+            "]" => labels.extend(open.pop().map(|start| (start, index))),
+            _ => open.clear(),
+        }
+    }
+    labels
 }
 
 enum Nested {
@@ -951,22 +975,16 @@ impl Outline {
             .position()
             .and_then(|position| self.source.get(..position.start.offset))
             .unwrap_or_default();
-        let line = before.rsplit('\n').next().unwrap_or_default();
-        let named = line
+        let labels = self.labels.get_or_init(|| labels(&self.source));
+        let named = before
             .strip_suffix(']')
-            .and_then(|labelled| {
-                let mut depth = 1_usize;
-                let (start, _) = labelled.rmatch_indices(['[', ']']).find(|(_, bracket)| {
-                    depth = if *bracket == "[" {
-                        depth - 1
-                    } else {
-                        depth + 1
-                    };
-                    depth == 0
-                })?;
-                labelled.get(..start)
+            .and_then(|label| {
+                labels
+                    .binary_search_by_key(&label.len(), |label| label.1)
+                    .ok()
             })
-            .unwrap_or(line);
+            .and_then(|label| before.get(..labels.get(label)?.0))
+            .unwrap_or(before);
         let head = named.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_'));
         head.len() < named.len() && head.ends_with(':')
     }

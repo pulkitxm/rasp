@@ -480,10 +480,21 @@ fn handlebars_words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     for (index, part) in text.split("{{").enumerate() {
         let is_an_end = index > 0 && part.trim_start_matches('~').starts_with('/');
-        let part = match part.split_once("}}") {
-            Some((_, rest)) if is_an_end => rest,
-            _ => part,
-        };
+        let (tag, rest) = part
+            .split_once("}}")
+            .filter(|_| index > 0)
+            .unwrap_or(("", part));
+        let tag = if is_an_end { "" } else { tag };
+        let is_space = |c: char| c.is_whitespace() || c == '\u{feff}';
+        let tag = tag.replace(is_space, " ");
+        let part = tag
+            .trim_start_matches(['~', ' '])
+            .strip_prefix("else")
+            .filter(|call| !call.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+            .map_or_else(
+                || format!("{tag} {rest}"),
+                |call| format!("else {call} {rest}"),
+            );
         let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii();
         words.extend(
             part.split(|c| !is_word(c))

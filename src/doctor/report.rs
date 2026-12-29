@@ -12,6 +12,7 @@ use super::pack::Category;
 use super::score::{CategoryScore, Scored};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::style::Style;
+use crate::text::Text;
 
 pub(crate) const MARKER: &str = "<!-- rasp-doctor -->";
 const PER_RULE: usize = 5;
@@ -41,15 +42,15 @@ pub(crate) struct Finding {
 impl Finding {
     pub(crate) fn diagnostic(&self) -> Diagnostic {
         Diagnostic {
-            rule: self.rule.clone(),
+            rule: Text::from(&self.rule),
             severity: self.severity,
-            path: self.path.clone(),
+            path: Text::from(&self.path),
             line: self.line,
             column: self.column,
             end_line: self.end_line,
             end_column: self.end_column,
-            message: self.message.clone(),
-            source: self.source.clone(),
+            message: Text::from(&self.message),
+            source: self.source.as_ref().map(Text::from),
             fixable: false,
         }
     }

@@ -28,7 +28,7 @@ use oxc_allocator::{Allocator, ArenaVec};
 use crate::parser::ast::*;
 use crate::parser::block::IrSeg;
 use crate::parser::options::Constructs;
-use crate::parser::syntax;
+use crate::parser::syntax::{self, link_target::UnclosedParens};
 use emphasis::{Delim, Formed};
 use input::Input;
 use link::Bracket;
@@ -134,6 +134,8 @@ pub fn inlines<'a>(
         liquid_exhausted: [false; 2],
         unclosed_html: html::Unclosed::default(),
         wiki_dead: 0,
+        unclosed_parens: UnclosedParens::default(),
+        refused_domain: 0..0,
         email_start: 0,
         at_cursor: 0,
     };
@@ -170,6 +172,8 @@ pub struct Tokenizer<'i, 'r> {
     /// Where a wiki link scan last failed:
     /// every `[[` before it fails at the same place, skip the rescans (quadratic otherwise).
     wiki_dead: usize,
+    unclosed_parens: UnclosedParens,
+    refused_domain: std::ops::Range<usize>,
     /// The next position a literal email may start at ([`gfm_autolink::next_email_start`]);
     /// `usize::MAX` when none is left.
     email_start: usize,
@@ -296,7 +300,11 @@ impl Tokenizer<'_, '_> {
             return false;
         }
         let prev = self.t[..self.pos].chars().next_back();
-        let Some(end) = gfm_autolink::scan(self.t, self.pos, prev, try_email) else { return false };
+        let Some(end) =
+            gfm_autolink::scan(self.t, self.pos, prev, try_email, &mut self.refused_domain)
+        else {
+            return false;
+        };
         self.flush_text(self.pos);
         self.nodes.push(PN::AutolinkLiteral(self.pos..end));
         self.pos = end;

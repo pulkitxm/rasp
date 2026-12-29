@@ -25,6 +25,7 @@ pub(crate) enum Syntax {
     Markdown,
     Mdx,
     Markup { expressions: bool },
+    Vue,
     Astro,
     Python,
 }
@@ -201,6 +202,7 @@ pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
             deepest.max(markdown(text)).max(mdx(body))
         }
         Syntax::Markup { expressions } => Markup::new(expressions).scan(bytes, 0),
+        Syntax::Vue => vue(bytes),
         Syntax::Astro => Markup::new(true).scan(bytes, after_front_matter(bytes)),
         Syntax::Python => python(bytes),
     }
@@ -248,8 +250,9 @@ fn for_language(info: &str) -> Option<Syntax> {
         "mdx" => Syntax::Mdx,
         "py" | "python" | "py3" | "python3" | "pyi" | "pycon" => Syntax::Python,
         "astro" => Syntax::Astro,
-        "html" | "htm" | "vue" | "svelte" => Syntax::Markup {
-            expressions: !matches!(name.as_str(), "html" | "htm"),
+        "vue" => Syntax::Vue,
+        "html" | "htm" | "svelte" => Syntax::Markup {
+            expressions: name == "svelte",
         },
         _ => return None,
     })
@@ -911,10 +914,10 @@ fn is_module_line(line: &str) -> bool {
 fn mdx(text: &str) -> usize {
     let bytes = text.as_bytes();
     let mut tags = Markup {
-        expressions: true,
         jsx: true,
-        open: Vec::new(),
+        ..Markup::new(true)
     };
+    let last_comment_end = memchr::memmem::rfind(bytes, b"-->").unwrap_or(0);
     let mut images = Images::default();
     let mut deepest = 0;
     let mut index = 0;
@@ -958,7 +961,11 @@ fn mdx(text: &str) -> usize {
                 index + 1
             }
             b'<' if bytes.get(index + 1..index + 4) == Some(b"!--") => {
-                find(bytes, index + 4, b"-->").map_or(index + 4, |at| at + 3)
+                if index + 4 <= last_comment_end {
+                    find(bytes, index + 4, b"-->").map_or(index + 4, |at| at + 3)
+                } else {
+                    index + 4
+                }
             }
             b'<' if bytes.get(index + 1) == Some(&b'/') => tags.close_tag(bytes, index + 2),
             b'<' if bytes.get(index + 1) == Some(&b'>') => {
@@ -1155,7 +1162,22 @@ const fn is_name_byte(byte: u8) -> bool {
 struct Markup {
     expressions: bool,
     jsx: bool,
+    closes_implicitly: bool,
+    page_start: Option<usize>,
     open: Vec<String>,
+}
+
+fn vue(bytes: &[u8]) -> usize {
+    let mut blocks = Markup {
+        closes_implicitly: false,
+        ..Markup::new(true)
+    };
+    let deepest = blocks.scan(bytes, 0);
+    if blocks.page_start.is_some() {
+        Markup::new(true).scan(bytes, 0)
+    } else {
+        deepest
+    }
 }
 
 impl Markup {
@@ -1163,6 +1185,8 @@ impl Markup {
         Self {
             expressions,
             jsx: false,
+            closes_implicitly: true,
+            page_start: None,
             open: Vec::new(),
         }
     }
@@ -1171,6 +1195,13 @@ impl Markup {
         let mut deepest = self.open.len();
         while let Some(&byte) = bytes.get(index) {
             let next = bytes.get(index + 1).copied();
+            if byte == b'<'
+                && self.page_start.is_none()
+                && self.open.is_empty()
+                && is_start_of_page(bytes, index + 1)
+            {
+                self.page_start = Some(index);
+            }
             index = match byte {
                 b'<' if bytes.get(index + 1..index + 4) == Some(b"!--") => {
                     find(bytes, index + 4, b"-->").map_or(bytes.len(), |at| at + 3)
@@ -1245,6 +1276,8 @@ impl Markup {
         }
         let mut index = start + length;
         let mut deepest = self.open.len();
+        let mut name_start = index;
+        let mut is_code = false;
         let self_closing = loop {
             let Some(&byte) = bytes.get(index) else {
                 return (start, self.open.len());
@@ -1259,36 +1292,30 @@ impl Markup {
                 b'"' | b'\'' => {
                     let end = find(bytes, index + 1, &[byte]).unwrap_or(bytes.len());
                     let value = bytes.get(index + 1..end).unwrap_or_default();
-                    let script = self.expressions
-                        && bytes
-                            .get(..index)
-                            .and_then(|before| {
-                                let name_end = before.iter().rposition(|c| *c == b'=')?;
-                                let name_start = before
-                                    .get(..name_end)?
-                                    .iter()
-                                    .rposition(u8::is_ascii_whitespace)
-                                    .map_or(0, |at| at + 1);
-                                before.get(name_start..name_end)
-                            })
-                            .is_some_and(|attr| {
-                                attr.first()
-                                    .is_some_and(|c| matches!(c, b':' | b'@' | b'#'))
-                                    || attr.starts_with(b"v-")
-                            });
-                    if script {
+                    if is_code {
                         deepest = deepest.max(
                             self.open.len() + 1 + Script::new(value, 0, true).run(Stop::End).0,
                         );
                     }
                     index = end + 1;
+                    (name_start, is_code) = (index, false);
                 }
                 b'{' if self.expressions => {
                     let (inner, end) = Script::new(bytes, index, true).run(Stop::Root);
                     deepest = deepest.max(self.open.len() + 1 + inner);
                     index = end;
+                    name_start = index;
                 }
-                _ => index += 1,
+                b'=' if self.expressions => {
+                    is_code = bytes.get(name_start..index).is_some_and(names_code);
+                    index += 1;
+                }
+                _ => {
+                    index += 1;
+                    if byte.is_ascii_whitespace() {
+                        name_start = index;
+                    }
+                }
             }
         };
         if self.jsx {
@@ -1298,7 +1325,11 @@ impl Markup {
             }
             return (index, inner);
         }
-        let implied = implied_closes(&name);
+        let implied = if self.closes_implicitly {
+            implied_closes(&name)
+        } else {
+            &[]
+        };
         while self
             .open
             .last()
@@ -1328,6 +1359,28 @@ impl Markup {
         self.open.push(name);
         (index, deepest.max(self.open.len()))
     }
+}
+
+fn names_code(attribute: &[u8]) -> bool {
+    attribute.starts_with(b"v-") || matches!(attribute.first(), Some(b':' | b'@' | b'#'))
+}
+
+fn is_start_of_page(bytes: &[u8], start: usize) -> bool {
+    let word = |from: usize| {
+        let word = bytes.get(from..).unwrap_or_default();
+        let length = word.iter().take_while(|byte| is_name_byte(**byte)).count();
+        (word.get(..length).unwrap_or_default(), from + length)
+    };
+    if bytes.get(start) != Some(&b'!') {
+        return word(start).0.eq_ignore_ascii_case(b"html");
+    }
+    let (name, end) = word(start + 1);
+    let value = bytes.get(end..).unwrap_or_default();
+    name.eq_ignore_ascii_case(b"doctype")
+        && value
+            .trim_ascii_start()
+            .strip_prefix(b"html")
+            .is_some_and(|rest| rest.trim_ascii_start().starts_with(b">"))
 }
 
 fn ends_svelte_block(bytes: &[u8], index: usize) -> bool {

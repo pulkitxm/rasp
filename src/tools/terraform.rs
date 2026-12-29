@@ -407,7 +407,7 @@ impl Project<'_> {
 
     fn silence(&self, found: &mut Vec<Found>) {
         let own = found.iter().filter(|item| item.rule.starts_with(OWN));
-        let paths: BTreeSet<String> = own.map(|item| item.path.clone()).collect();
+        let paths: BTreeSet<String> = own.map(|item| item.path.to_string()).collect();
         let texts: Vec<(String, String)> = paths
             .into_iter()
             .map(|path| {
@@ -521,24 +521,24 @@ impl Project<'_> {
         });
         Found {
             rule: if finding.rule.starts_with(OWN) {
-                finding.rule.to_owned()
+                finding.rule.into()
             } else {
-                format!("tflint/{}", finding.rule)
+                format!("tflint/{}", finding.rule).into()
             },
             severity: match finding.severity {
                 tflint::Severity::Error => Severity::Error,
                 tflint::Severity::Warning | tflint::Severity::Notice => Severity::Warn,
             },
             path: if finding.path.is_empty() {
-                self.config_name.clone()
+                self.config_name.as_str().into()
             } else {
-                finding.path
+                finding.path.into()
             },
             line: finding.line,
             column: finding.column,
             end_line: finding.end_line,
             end_column: finding.end_column,
-            message: finding.message,
+            message: finding.message.into(),
             has_fix: fixes.is_some(),
             fixes: fixes.into_iter().collect(),
         }
@@ -701,18 +701,19 @@ struct Position {
 impl Issue {
     fn found(self, root: &Path, dir: &Path) -> Found {
         Found {
-            rule: format!("tflint/{}", self.rule.name),
+            rule: format!("tflint/{}", self.rule.name).into(),
             severity: if self.rule.severity == "error" {
                 Severity::Error
             } else {
                 Severity::Warn
             },
-            path: crate::engine::relative(root, &tflint::normal(&dir.join(&self.range.filename))),
+            path: crate::engine::relative(root, &tflint::normal(&dir.join(&self.range.filename)))
+                .into(),
             line: self.range.start.line.max(1),
             column: self.range.start.column.max(1),
             end_line: self.range.end.line.max(1),
             end_column: self.range.end.column.max(1),
-            message: self.message,
+            message: self.message.into(),
             has_fix: false,
             fixes: Vec::new(),
         }

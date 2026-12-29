@@ -143,7 +143,7 @@ impl Annotation {
             columns,
             level,
             title: format!("rasp {}", diagnostic.rule),
-            message: diagnostic.message.clone(),
+            message: diagnostic.message.to_string(),
         })
     }
 

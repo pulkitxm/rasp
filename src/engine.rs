@@ -1558,7 +1558,7 @@ pub(crate) fn flattened(mut groups: Vec<Group>) -> Vec<PathBuf> {
 
 pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> Diagnostic {
     if home.base != root {
-        diagnostic.path = home.shown(root, &diagnostic.path);
+        diagnostic.path = home.shown(root, &diagnostic.path).into();
     }
     diagnostic
 }
@@ -1986,7 +1986,7 @@ pub(crate) fn scopes<'a>(
 pub(crate) fn show_from(root: &Path, scope: &Planned<'_>, found: &mut [Diagnostic]) {
     if !scope.at_root {
         for diagnostic in found {
-            diagnostic.path = scope.group.home.shown(root, &diagnostic.path);
+            diagnostic.path = scope.group.home.shown(root, &diagnostic.path).into();
         }
     }
 }
@@ -2288,7 +2288,7 @@ pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) 
     for diagnostic in diagnostics.iter_mut().filter(|d| d.fixable) {
         let found = crate::lsp::details::Key::of(diagnostic);
         diagnostic.fixable = false;
-        diagnostic.message = format!("{} ({})", diagnostic.message, keep.note());
+        diagnostic.message = format!("{} ({})", diagnostic.message, keep.note()).into();
         crate::lsp::details::lose_repairs(&found, diagnostic);
     }
 }
@@ -2311,9 +2311,9 @@ impl FilePlan<'_> {
     fn oversized(&self, rel: &str, len: u64) -> Option<Diagnostic> {
         let severity = self.level("max-file-size");
         (len > self.options.max_bytes && severity != Severity::Off).then(|| Diagnostic {
-            rule: "max-file-size".to_owned(),
+            rule: "max-file-size".into(),
             severity: self.level("max-file-size"),
-            path: rel.to_owned(),
+            path: rel.into(),
             line: 1,
             column: 1,
             end_line: 1,
@@ -2326,7 +2326,8 @@ impl FilePlan<'_> {
                 } else {
                     ""
                 }
-            ),
+            )
+            .into(),
             source: None,
             fixable: false,
         })
@@ -2540,15 +2541,15 @@ pub(crate) fn to_diagnostics(rel: &str, text: &str, found: Vec<Hit>) -> Vec<Diag
             .filter(|fix| !changes_a_name(&suppressed.names, fix));
         let diagnostic = Diagnostic {
             fixable: fix.is_some(),
-            rule,
+            rule: rule.into(),
             severity,
-            path: rel.to_owned(),
+            path: rel.into(),
             line,
             column,
             end_line,
             end_column,
-            message: finding.message,
-            source: Some(shown.1.clone()),
+            message: finding.message.into(),
+            source: Some(shown.1.as_str().into()),
         };
         crate::lsp::details::record(&diagnostic, || {
             Detail::at(finding.start..finding.end).with_fix(fix.into_iter().collect(), true)
@@ -3011,9 +3012,9 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
             };
             let level = plan.level(LOCKFILE_CONFLICT, &path);
             (level != Severity::Off).then(|| Diagnostic {
-                rule: LOCKFILE_CONFLICT.to_owned(),
+                rule: LOCKFILE_CONFLICT.into(),
                 severity: level,
-                path,
+                path: path.into(),
                 line: 1,
                 column: 1,
                 end_line: 1,
@@ -3022,7 +3023,8 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
                     "lockfiles from {} package managers: {}",
                     managers.len(),
                     managers.into_iter().collect::<Vec<_>>().join(", ")
-                ),
+                )
+                .into(),
                 source: None,
                 fixable: false,
             })

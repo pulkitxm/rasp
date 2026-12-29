@@ -12,6 +12,7 @@ use super::fixed::{BYTE_ORDER_MARK, Setup, Unparsed, Use};
 use super::lexer::{self, OtherStrings};
 use super::{pieces, template};
 use crate::fmt::Left;
+use crate::skipped::{NOT_PARSED, NOT_READ_WITH_CERTAINTY};
 
 const MOST_OTHERS: usize = 4;
 const MOST_STRINGS: usize = 8;
@@ -56,7 +57,7 @@ pub(super) fn with_parameters(path: &Path, text: &str, settings: &Settings) -> O
 
 fn ends_strings_elsewhere(dialect: DialectKind) -> Unparsed {
     Unparsed::of(format!(
-        "could not be read with certainty: a string with `\\'` or `\\\"` in it ends elsewhere as {} SQL than in other dialects",
+        "{NOT_READ_WITH_CERTAINTY}: a string with `\\'` or `\\\"` in it ends elsewhere as {} SQL than in other dialects",
         dialect.as_ref()
     ))
 }
@@ -319,8 +320,8 @@ impl Reader<'_> {
         });
         let is_open = shown.is_some_and(|dialect| lexer::leaves_a_comment_open(text, dialect));
         if is_open {
-            let reason = "could not be parsed: a comment starts in a comment and is not closed";
-            _ = failed.get_or_insert_with(|| Unparsed::of(reason.to_owned()));
+            let reason = "a comment starts in a comment and is not closed";
+            _ = failed.get_or_insert_with(|| Unparsed::of(format!("{NOT_PARSED}: {reason}")));
         }
         let mut attempts = Attempts {
             reader: &reader,

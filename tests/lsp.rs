@@ -1879,10 +1879,9 @@ fn sql_that_does_not_parse_is_left_alone_with_a_reason() {
     let mut client = Client::start(dir.path(), &json!({}));
     client.open(&path, text);
     for _ in 0..2 {
-        assert_eq!(client.format(&path), Ok(json!([])));
-        let said = client.wait(|message| message["method"] == "window/showMessage");
-        let said = said["params"]["message"].as_str().unwrap();
-        assert!(said.contains("a.sql"), "{said}");
+        let refused = client.format(&path).unwrap_err();
+        let said = refused["message"].as_str().unwrap();
+        assert!(said.contains("a.sql could not be parsed"), "{said}");
     }
 }
 

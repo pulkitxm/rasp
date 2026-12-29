@@ -2493,17 +2493,12 @@ fn end_the_companions() {
 pub(crate) const fn watch_signals() {}
 
 #[cfg(not(unix))]
-pub(crate) const fn note_signals_in(_: &Path) -> bool {
-    true
-}
-
-#[cfg(not(unix))]
 pub(crate) const fn interrupted() -> bool {
     false
 }
 
 #[cfg(not(unix))]
-pub(crate) const fn end_by_noted_signal(_: &Path) {}
+pub(crate) const fn end_by(_: i32) {}
 
 #[cfg(not(unix))]
 pub(crate) const fn hold_signals() {}
@@ -2615,42 +2610,42 @@ pub(crate) fn interrupted() -> bool {
 }
 
 #[cfg(unix)]
-pub(crate) fn note_signals_in(folder: &Path) -> bool {
-    ending().iter().all(|signal| {
-        std::fs::File::create(folder.join(signal.to_string()))
-            .and_then(|note| signal_hook::low_level::pipe::register(*signal, note))
-            .is_ok()
-    })
+pub(crate) fn note_signals() -> std::io::Result<Vec<(i32, std::os::fd::OwnedFd)>> {
+    let note = |signal: &i32| {
+        let (reader, writer) = std::io::pipe()?;
+        _ = signal_hook::low_level::pipe::register(*signal, writer)?;
+        Ok((*signal, reader.into()))
+    };
+    ending().iter().map(note).collect()
 }
 
 #[cfg(unix)]
-pub(crate) fn end_by_noted_signal(folder: &Path) {
-    let noted = ENDING_SIGNALS.iter().find(|signal| {
-        std::fs::metadata(folder.join(signal.to_string())).is_ok_and(|note| note.len() > 0)
-    });
-    let noted = noted.copied();
-    if folder.is_dir() {
-        let heeded = |signal: &i32| folder.join(signal.to_string()).exists();
-        drop(HEEDED.set(ENDING_SIGNALS.into_iter().filter(heeded).collect()));
-    }
-    for signal in ENDING_SIGNALS {
-        drop(std::fs::remove_file(folder.join(signal.to_string())));
-    }
-    if let Some(signal) = noted {
-        crate::crash::remove_state(folder);
-        end_by(signal);
-    }
+pub(crate) fn heed(signals: Vec<i32>) {
+    drop(HEEDED.set(signals));
 }
 
 #[cfg(unix)]
-fn end_by(signal: i32) {
+pub(crate) fn end_by(signal: i32) {
     if std::process::id() == 1 {
         signal_hook::low_level::exit(128 + signal);
     }
     if stops_whole_projects() {
         kill_own_group();
     }
+    leave_no_memory_image();
     drop(signal_hook::low_level::emulate_default_handler(signal));
+}
+
+#[cfg(target_os = "linux")]
+fn leave_no_memory_image() {
+    use rustix::process::{DumpableBehavior, set_dumpable_behavior};
+    _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn leave_no_memory_image() {
+    use nix::sys::resource::{Resource, setrlimit};
+    _ = setrlimit(Resource::RLIMIT_CORE, 0, 0);
 }
 
 #[cfg(unix)]

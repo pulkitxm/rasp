@@ -97,6 +97,8 @@ fn a_template_that_would_change_is_refused() {
         "{{#> layout}}a{{/layout}}",
         "{{* decorator}}",
         "{{#a.b}}c{{else a.d}}e{{/a.b}}",
+        "<i class=\"a\u{a0}b\"></i>",
+        "<i class=\"\u{2028} {{a}}\"></i>",
         "<pre>\n  {{#if a}}\n b\n   {{/if}}</pre><textarea>\n  a\n    b {{c}}\n</textarea>",
         "<textarea>\n  a\n\n\\{{b}}\t\n\n</textarea>",
         "a \\\\{{! b }}{{c}}",

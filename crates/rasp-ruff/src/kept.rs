@@ -342,7 +342,7 @@ fn comment_only_gaps(lines: &[&str]) -> Vec<Range<usize>> {
     gaps
 }
 
-fn with_source_gaps(source: &str, output: String) -> String {
+pub(crate) fn with_source_gaps(source: &str, output: String) -> String {
     let written: Vec<&str> = source.lines().collect();
     let mut printed: Vec<&str> = output.split_inclusive('\n').collect();
     let (before, after) = (comment_only_gaps(&written), comment_only_gaps(&printed));

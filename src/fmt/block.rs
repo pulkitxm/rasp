@@ -14,7 +14,44 @@ pub(super) struct Own<'a> {
     text: &'a str,
     front: Option<usize>,
     blocks: Vec<Block>,
-    by_code: HashMap<(&'static str, String), Vec<usize>>,
+    by_code: HashMap<(&'static str, Code), Vec<usize>>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+struct Code {
+    length: u32,
+    hash: u64,
+}
+
+impl Code {
+    const BASE: u64 = 0x9e37_79b9_7f4a_7c15;
+
+    fn of(code: &str) -> Self {
+        Self::default().after(code)
+    }
+
+    fn after(self, before: &str) -> Self {
+        before
+            .chars()
+            .rev()
+            .filter(|c| !blank(*c))
+            .fold(self, |code, c| Self {
+                length: code.length.wrapping_add(1),
+                hash: code
+                    .hash
+                    .wrapping_mul(Self::BASE)
+                    .wrapping_add(u64::from(u32::from(c))),
+            })
+    }
+
+    const fn up_to(self, rest: Self) -> Self {
+        let length = self.length.wrapping_sub(rest.length);
+        let shift = Self::BASE.wrapping_pow(length);
+        Self {
+            length,
+            hash: self.hash.wrapping_sub(rest.hash.wrapping_mul(shift)),
+        }
+    }
 }
 
 fn starts_with(text: &str, word: &str) -> bool {
@@ -34,37 +71,81 @@ fn tag_at(rest: &str) -> Option<&'static str> {
     TAGS.into_iter().find(|tag| is_named(name, tag))
 }
 
-fn end_of_open(text: &str) -> Option<usize> {
-    let mut quote = None;
-    let mut braces = 0_usize;
-    let mut comment_end = 0;
-    let mut before = ' ';
-    for (at, c) in text.char_indices() {
-        let follows_blank = std::mem::replace(&mut before, c).is_whitespace();
-        if at < comment_end {
-            continue;
-        }
-        match (quote, c) {
-            (None, '/') if braces > 0 || follows_blank => {
-                let rest = text.get(at..).unwrap_or_default();
-                let length = if rest.starts_with("//") {
-                    rest.find('\n')
-                } else if let Some(comment) = rest.strip_prefix("/*") {
-                    comment.find("*/").map(|length| length + 4)
-                } else {
-                    None
-                };
-                comment_end = length.map_or(0, |length| at + length);
+struct Opens {
+    from: usize,
+    tag: Vec<usize>,
+}
+
+impl Opens {
+    const NEVER: usize = usize::MAX;
+
+    fn of(text: &str, place: Range<usize>) -> Self {
+        let from = place.start;
+        let part = text.get(place).unwrap_or_default();
+        let bytes = part.as_bytes();
+        let mut tag = vec![Self::NEVER; bytes.len() + 1];
+        let mut braces = vec![Self::NEVER; bytes.len() + 1];
+        let known = |ends: &[usize], at: usize| ends.get(at).copied().unwrap_or(Self::NEVER);
+        let mut quotes = [
+            (b'"', Self::NEVER),
+            (b'\'', Self::NEVER),
+            (b'`', Self::NEVER),
+        ];
+        let mut line = Self::NEVER;
+        let mut comment = Self::NEVER;
+        let mut comment_after = Self::NEVER;
+        for (at, byte) in bytes.iter().enumerate().rev() {
+            let next = at + 1;
+            let mut after = (next, next);
+            let mut found = (None, None);
+            match byte {
+                b'/' => {
+                    let end = match bytes.get(next) {
+                        Some(b'/') => line,
+                        Some(b'*') if comment == next => comment_after.saturating_add(2),
+                        Some(b'*') => comment.saturating_add(2),
+                        _ => Self::NEVER,
+                    };
+                    if end != Self::NEVER {
+                        after.1 = end;
+                        let before = part.get(..at).unwrap_or_default().chars().next_back();
+                        if before.is_none_or(char::is_whitespace) {
+                            after.0 = end;
+                        }
+                    }
+                }
+                b'\n' => line = at,
+                b'*' if bytes.get(next) == Some(&b'/') => {
+                    comment_after = std::mem::replace(&mut comment, at);
+                }
+                b'>' => found.0 = Some(from + next),
+                b'}' => found.1 = Some(at),
+                b'{' => {
+                    let end = known(&braces, next).saturating_add(1);
+                    after = (end, end);
+                }
+                _ => {
+                    if let Some((_, place)) = quotes.iter_mut().find(|(quote, _)| quote == byte) {
+                        let end = std::mem::replace(place, at).saturating_add(1);
+                        after = (end, end);
+                    }
+                }
             }
-            (Some(open), _) if open == c => quote = None,
-            (None, '"' | '\'' | '`') => quote = Some(c),
-            (None, '{') => braces += 1,
-            (None, '}') => braces = braces.saturating_sub(1),
-            (None, '>') if braces == 0 => return Some(at + 1),
-            _ => {}
+            let ends = (
+                found.0.unwrap_or_else(|| known(&tag, after.0)),
+                found.1.unwrap_or_else(|| known(&braces, after.1)),
+            );
+            if let (Some(tag), Some(brace)) = (tag.get_mut(at), braces.get_mut(at)) {
+                (*tag, *brace) = ends;
+            }
         }
+        Self { from, tag }
     }
-    None
+
+    fn end(&self, at: usize) -> Option<usize> {
+        let end = self.tag.get(at.checked_sub(self.from)?)?;
+        (*end != Self::NEVER).then_some(*end)
+    }
 }
 
 fn ends(text: &str, tag: &str) -> Vec<usize> {
@@ -98,25 +179,37 @@ fn blocks(text: &str) -> Vec<Block> {
             .and_then(|last| comments.get(last))
             .is_some_and(|comment| comment.contains(&at))
     };
-    let ends = TAGS.map(|tag| (tag, ends(text, tag)));
-    text.match_indices('<')
-        .filter_map(|(at, _)| {
-            let tag = tag_at(text.get(at..)?)?;
-            let (_, ends) = ends.iter().find(|(name, _)| *name == tag)?;
-            let end = *ends.get(ends.partition_point(|end| *end < at))?;
-            let start = at + end_of_open(text.get(at..end)?)?;
-            let open = at..start;
-            if text.get(open.clone())?.ends_with("/>") {
-                return None;
+    let mut found: Vec<Block> = TAGS
+        .into_iter()
+        .flat_map(|tag| {
+            let ends = ends(text, tag);
+            let starts: Vec<(usize, usize)> = text
+                .match_indices('<')
+                .filter(|(at, _)| text.get(*at..).and_then(tag_at) == Some(tag))
+                .map_while(|(at, _)| Some((at, *ends.get(ends.partition_point(|end| *end < at))?)))
+                .collect();
+            let mut found = Vec::new();
+            for same in starts.chunk_by(|a, b| a.1 == b.1) {
+                let Some(&(first, end)) = same.first() else {
+                    continue;
+                };
+                let opens = Opens::of(text, first..end);
+                found.extend(same.iter().filter_map(|&(at, _)| {
+                    let start = opens.end(at)?;
+                    let open = at..start;
+                    (!text.get(open.clone())?.ends_with("/>")).then(|| Block {
+                        tag,
+                        in_comment: is_in_comment(at),
+                        open,
+                        body: start..end,
+                    })
+                }));
             }
-            Some(Block {
-                tag,
-                in_comment: is_in_comment(at),
-                open,
-                body: start..end,
-            })
+            found
         })
-        .collect()
+        .collect();
+    found.sort_unstable_by_key(|block| block.open.start);
+    found
 }
 
 pub(super) const fn blank(c: char) -> bool {
@@ -225,20 +318,40 @@ fn rest_after<'a>(text: &'a str, start: &str) -> Option<&'a str> {
     Some(rest)
 }
 
-fn without_blanks(code: &str) -> String {
-    code.chars().filter(|c| !blank(*c)).collect()
+fn is_same_code(a: &str, b: &str) -> bool {
+    let code = |c: &char| !blank(*c);
+    a.chars().filter(code).eq(b.chars().filter(code))
+}
+
+fn codes(text: &str, blocks: &[Block]) -> HashMap<usize, Code> {
+    let mut places: Vec<usize> = blocks
+        .iter()
+        .flat_map(|block| [block.body.start, block.body.end])
+        .collect();
+    places.sort_unstable();
+    places.dedup();
+    let mut end = text.len();
+    let mut code = Code::default();
+    places
+        .into_iter()
+        .rev()
+        .map(|at| {
+            code = code.after(text.get(at..end).unwrap_or_default());
+            end = at;
+            (at, code)
+        })
+        .collect()
 }
 
 impl<'a> Own<'a> {
     pub(super) fn of(text: &'a str) -> Self {
         let blocks = blocks(text);
+        let codes = codes(text, &blocks);
+        let code_from = |at: usize| codes.get(&at).copied().unwrap_or_default();
         let mut by_code: HashMap<_, Vec<usize>> = HashMap::new();
         for (at, block) in blocks.iter().enumerate() {
-            let body = text.get(block.body.clone()).unwrap_or_default();
-            by_code
-                .entry((block.tag, without_blanks(body)))
-                .or_default()
-                .push(at);
+            let code = code_from(block.body.start).up_to(code_from(block.body.end));
+            by_code.entry((block.tag, code)).or_default().push(at);
         }
         Self {
             text,
@@ -250,10 +363,14 @@ impl<'a> Own<'a> {
 
     fn holding(&self, tag: &'static str, code: &str) -> impl Iterator<Item = (&Block, bool)> {
         self.by_code
-            .get(&(tag, without_blanks(code)))
+            .get(&(tag, Code::of(code)))
             .into_iter()
             .flatten()
             .filter_map(|at| self.blocks.get(*at))
+            .filter(|block| {
+                let body = self.text.get(block.body.clone()).unwrap_or_default();
+                is_same_code(body, code)
+            })
             .map(|block| (block, block.is_foreign(self.text)))
     }
 
@@ -494,6 +611,25 @@ mod tests {
                 assert!(own.body("style", &code(n)).is_none());
             }
         });
+    }
+
+    #[test]
+    fn blocks_that_open_and_never_close_are_read_quickly() {
+        for open in [
+            "<style>a ",
+            "<style \"",
+            "<style '\"",
+            "<style {",
+            "<style {`",
+            "<style /* ",
+            "<style { // ",
+            "<style {}>a ",
+        ] {
+            let page = |count: usize| format!("{}</style>\n", open.repeat(count));
+            crate::growth::in_a_straight_line(open, 4_000, page, |text| {
+                drop(Own::of(text));
+            });
+        }
     }
 
     #[test]

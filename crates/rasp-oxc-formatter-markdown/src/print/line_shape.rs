@@ -13,7 +13,11 @@ use crate::parser::{Constructs, ast::Inline, lexical};
 
 use crate::{context::Raw, options::ProseWrap};
 
-use super::{HTML_WHITESPACE, MarkdownFormatter, inline::print_code_span, is_split_whitespace};
+use super::{
+    HTML_WHITESPACE, MarkdownFormatter,
+    inline::{is_opaque, print_code_span},
+    is_split_whitespace,
+};
 
 /// HTML whitespace: `\t\n\f\r` and space.
 /// Dialect line shapes (see AGENTS.md "Dialects"):
@@ -189,8 +193,7 @@ pub fn line_prefix_opens_block(
     };
     let opaque = f.context().opaque_spans().borrow();
     text.match_indices(is_split_whitespace).any(|(at, _)| {
-        let offset = line.offset(at);
-        !opaque.iter().any(|(span, _)| span.contains(offset))
+        !is_opaque(&opaque, line.offset(at))
             && !glued_tag(&text[..at])
             && line_opens_block(&text[..at], in_paragraph)
     })

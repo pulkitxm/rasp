@@ -1386,10 +1386,10 @@ excuse for a changed column `day` on the same line. A `GO` line, the prefix of a
 string such as `N'a'` and `:new` or `:old` in a trigger mean the same in any
 case, so their case is not compared. With `rasp fmt --range` a
 word may change its case only where formatting the whole file changes it. `rasp
-fmt --check`, `rasp lint` and `rasp lint --fix` also end with exit code 2 for a
-file that could not be parsed or checked. sqruff also turns all line breaks of a
-file with Windows line endings into `\n`, those inside strings too; rasp changes
-only the parts that a rule fixed.
+fmt`, with and without `--check`, `rasp lint` and `rasp lint --fix` also end with
+exit code 2 for a file that could not be parsed. sqruff also turns all line
+breaks of a file with Windows line endings into `\n`, those inside strings too;
+rasp changes only the parts that a rule fixed.
 
 ## SQL: comments and hints stay where they are
 
@@ -3080,7 +3080,7 @@ With `docstring-code-format`, ruff 0.17.7 measures the code in a docstring that 
 
 ## Python: comments, parentheses and `# fmt: off` settle in one run
 
-`ruff format --no-cache` 0.17.7 changes some of its own output in the next run. That happens with a comment inside an expression, with two parentheses around the value of a `with` or around a string of several lines, and with `# fmt: off`.
+`ruff format --no-cache` 0.17.7 changes some of its own output in the next run. That happens with a comment inside an expression, with parentheses behind `await`, around the value in `with (a) as b`, with two parentheses around the value of a `with` or around a string of several lines, with a string of several pieces behind `for a in`, and with `# fmt: off`.
 
 ```text
 with ((a, b)):
@@ -3238,6 +3238,7 @@ After rasp formats a template, it reads the result again and compares it with th
 - a `<script>` or `<style>` with mustaches whose code would change: Prettier fills its lines as if they were prose, so `// a` takes in the next line and two statements without a semicolon end up on one line;
 - `{{true a}}`, of which Prettier drops the arguments;
 - `{{#a.b}}{{else a.c}}{{/a.b}}`, of which Prettier drops the `.c`;
+- a `class` with a space that HTML does not know, such as a no-break space between two letters, which Prettier turns into a plain space, so that one class becomes two;
 - two backslashes in front of `{{! a comment }}` or a block, of which Prettier drops one, so the tag becomes text;
 - `{{^a~}}b{{else}}c{{/a}}`, which Prettier turns around to `{{#a~}}c{{else}}b{{/a}}`, so that the `~` trims the other section;
 - a raw block such as `{{{{raw}}}}`, which Prettier prints as `{{#raw}}`, and a declaration such as `<![if a]>`, which it removes with all that follows.

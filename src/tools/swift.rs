@@ -424,14 +424,14 @@ fn finding(
     message: String,
 ) -> Found {
     Found {
-        rule: format!("swiftlint/{rule}"),
+        rule: format!("swiftlint/{rule}").into(),
         severity,
-        path: path.to_owned(),
+        path: path.into(),
         line,
         column,
         end_line: line,
         end_column: column,
-        message,
+        message: message.into(),
         has_fix: true,
         fixes: Vec::new(),
     }

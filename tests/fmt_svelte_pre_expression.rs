@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::Command;
 
-fn rasp(dir: &Path, text: &str) -> String {
+fn rasp_ends(code: i32, dir: &Path, text: &str) -> String {
     let path = dir.join("a.svelte");
     std::fs::write(&path, text).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -13,12 +13,14 @@ fn rasp(dir: &Path, text: &str) -> String {
         .env("RASP_NO_CACHE", "1")
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(code), "{said}");
+    assert_eq!(said.contains("holds code that does not parse"), code == 2);
     std::fs::read_to_string(&path).unwrap()
+}
+
+fn rasp(dir: &Path, text: &str) -> String {
+    rasp_ends(0, dir, text)
 }
 
 fn check(source: &str, expected: &str) {
@@ -86,14 +88,17 @@ fn expressions_in_preformatted_elements_are_formatted() {
 
 #[test]
 fn text_and_other_code_in_preformatted_elements_stay_as_written() {
-    for source in [
-        "<pre>  a   b\n    {c  d} {e /* f */}\n{g // h\n}  </pre>\n",
-        "<pre>{#if a}  b\n c {/if}</pre>\n",
-        "<pre\n  >a   <!-- b   --></pre\n>\n",
+    for (source, code) in [
+        (
+            "<pre>  a   b\n    {c  d} {e /* f */}\n{g // h\n}  </pre>\n",
+            2,
+        ),
+        ("<pre>{#if a}  b\n c {/if}</pre>\n", 0),
+        ("<pre\n  >a   <!-- b   --></pre\n>\n", 0),
     ] {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-        let formatted = rasp(dir.path(), source);
+        let formatted = rasp_ends(code, dir.path(), source);
         let body = |text: &str| {
             let start = text.find('>').unwrap() + 1;
             let end = text.rfind("</pre").unwrap();

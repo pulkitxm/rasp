@@ -1007,14 +1007,14 @@ pub(super) mod tests {
             ),
         };
         let picture = |path: &str| Diagnostic {
-            rule: "image-alt".to_owned(),
+            rule: "image-alt".into(),
             severity: Severity::Error,
-            path: path.to_owned(),
+            path: path.into(),
             line: 4,
             column: 1,
             end_line: 4,
             end_column: 1,
-            message: "<img src=\"a.png\"> has no alt attribute".to_owned(),
+            message: "<img src=\"a.png\"> has no alt attribute".into(),
             source: None,
             fixable: false,
         };
@@ -1135,7 +1135,7 @@ pub(super) mod tests {
     fn github_annotations() {
         let mut out = Vec::new();
         let mut report = sample();
-        report.static_findings[0].path = "dist/a,b.html".to_owned();
+        report.static_findings[0].path = "dist/a,b.html".into();
         report.findings[0].target = "/50%\n::error::x".to_owned();
         github(&mut out, &report).unwrap();
         let text = String::from_utf8(out).unwrap();

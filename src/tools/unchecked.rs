@@ -12,14 +12,14 @@ pub(super) fn site_link(path: String, line: usize, column: usize) -> Found {
 
 fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {
     Found {
-        rule: rule.to_owned(),
+        rule: rule.into(),
         severity: Severity::Off,
-        path,
+        path: path.into(),
         line,
         column,
         end_line: line,
         end_column: column,
-        message: String::new(),
+        message: String::new().into(),
         has_fix: false,
         fixes: Vec::new(),
     }

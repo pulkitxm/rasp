@@ -12,6 +12,7 @@ use super::missing::Absent;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
+use crate::text::Text;
 use module::{Module, Tidied, WithCgo, built_files, stay_offline, stay_with_this_go, tidy, vet};
 use vet_output::Missing;
 
@@ -63,14 +64,14 @@ fn go_binary() -> Option<PathBuf> {
 
 fn untidy(root: &Path, module: &Path) -> Found {
     Found {
-        rule: "gomod/tidy".to_owned(),
+        rule: "gomod/tidy".into(),
         severity: Severity::Error,
-        path: crate::engine::relative(root, &module.join("go.mod")),
+        path: crate::engine::relative(root, &module.join("go.mod")).into(),
         line: 1,
         column: 1,
         end_line: 1,
         end_column: 1,
-        message: "go.mod or go.sum is not tidy; run `go mod tidy`".to_owned(),
+        message: "go.mod or go.sum is not tidy; run `go mod tidy`".into(),
         has_fix: false,
         fixes: Vec::new(),
     }
@@ -234,14 +235,14 @@ fn vet_package(
         .into_iter()
         .filter(|finding| asked.contains(std::ffi::OsStr::new(&finding.file)))
         .map(|finding| Found {
-            rule: format!("govet/{}", finding.analyzer),
+            rule: format!("govet/{}", finding.analyzer).into(),
             severity: Severity::Error,
-            path: crate::engine::relative(root, &dir.join(&finding.file)),
+            path: crate::engine::relative(root, &dir.join(&finding.file)).into(),
             line: finding.line,
             column: finding.column,
             end_line: finding.line,
             end_column: finding.column,
-            message: finding.message,
+            message: finding.message.into(),
             has_fix: false,
             fixes: Vec::new(),
         })
@@ -285,7 +286,7 @@ pub(super) fn waits_for_the_build(reason: &str) -> bool {
 
 const SYNTAX: &str = "syntax error: ";
 
-fn place(item: &Found) -> (String, usize, usize) {
+fn place(item: &Found) -> (Text, usize, usize) {
     (item.path.clone(), item.line, item.column)
 }
 
@@ -441,7 +442,7 @@ fn vet_without_types(
                 .extend(files.map(|file| crate::engine::relative(root, file)));
         }
     }
-    let broken: HashSet<(String, usize)> = linted
+    let broken: HashSet<(Text, usize)> = linted
         .found
         .iter()
         .filter(|item| item.rule == COMPILE)
@@ -507,7 +508,7 @@ fn is_current(
         .collect();
     move |item| {
         !COMMENTS.contains(&&*item.rule)
-            || !left_out.contains(&item.path) && root.join(&item.path).exists()
+            || !left_out.contains(item.path.as_str()) && root.join(&item.path).exists()
     }
 }
 
@@ -564,7 +565,7 @@ fn lint_module(
         .found
         .iter()
         .filter(|item| item.rule == COMPILE)
-        .map(|item| item.path.clone())
+        .map(|item| item.path.to_string())
         .collect();
     let is_current = is_current(root, sources, built.as_ref());
     linted.found.extend(

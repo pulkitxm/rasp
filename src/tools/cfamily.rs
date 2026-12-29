@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
@@ -12,6 +12,7 @@ use rasp_cfamily::tool::Outcome;
 use twox_hash::XxHash3_128;
 
 use super::batches::Formatted;
+use super::kept::Kept;
 use super::managed::{Archive, Asset, Tool};
 use super::tidy_commands::{
     DATABASE, Database, FLAGS, Flags, Folders, Given, Refusal, flags_file, system_folders,
@@ -32,6 +33,7 @@ pub(crate) struct CppLint {
     checks: Option<String>,
 }
 use crate::diagnostic::{Diagnostic, Severity};
+use crate::text::Text;
 
 pub(crate) static CLANG_TIDY: Tool = Tool {
     name: "clang-tidy",
@@ -270,6 +272,7 @@ pub(crate) fn lint(
         views: Utf8Views::default(),
         includers: Includers::default(),
         whole: Mutex::default(),
+        parts: Mutex::default(),
         without_cuda: Mutex::default(),
     };
     let merged = Merged::default();
@@ -506,7 +509,7 @@ fn shortened(paths: BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Cached {
-    found: Vec<Found>,
+    blocks: Vec<String>,
     watched: Watched,
     includers: Option<Vec<String>>,
     cpp: Option<Cpp>,
@@ -526,6 +529,7 @@ fn lint_cached(
 ) -> Result<Vec<Option<FileFailure>>> {
     let root = tidy.root;
     let stamps = Stamps::default();
+    let mut blocks = Blocks::of(results);
     let mut misses = Vec::new();
     let mut known = Vec::new();
     for (at, file) in files.iter().enumerate() {
@@ -535,16 +539,22 @@ fn lint_cached(
         } else {
             format!("{rel}:unsearched")
         };
-        match results.lookup(file, (&name, 0), |cached: &Cached| {
+        let place = (name.as_str(), 0);
+        let found = match results.lookup(file, place, |cached: &Cached| {
             stamps.digest(&cached.watched) == cached.digest
                 && twin(file) == cached.twin
                 && tidy.has_the_same_includes(&rel, cached)
         }) {
+            Lookup::Hit(cached) if !blocks.add_to(merged, at, &cached.blocks) => {
+                results.lookup(file, place, |_: &Cached| false)
+            }
+            found => found,
+        };
+        match found {
             Lookup::Hit(cached) => {
                 if let Some(refusal) = cached.refusal {
                     tidy.database.refuse(&rel, refusal, false);
                 }
-                merged.add(at, cached.found);
                 known.push(cached.incomplete.map(|reason| FileFailure {
                     tool: CLANG_TIDY.name,
                     path: rel,
@@ -564,6 +574,7 @@ fn lint_cached(
     misses.sort_by_cached_key(|(_, rel, _)| largest_first(&root.join(rel)));
     let quiet = (!misses.is_empty()).then(|| inputs.key.quiet(files));
     let fresh = Mutex::new(Vec::new());
+    let blocks = Mutex::new(blocks);
     let failures = bounded(misses, |(at, rel, pending)| {
         let run = tidy.check(&rel)?;
         let failure = run.file_failure(&rel);
@@ -571,37 +582,40 @@ fn lint_cached(
             merged.add(at, run.found);
             return Ok(failure);
         }
-        let found = match (pending, run.watched) {
-            (Some(pending), Some(watched)) => {
-                let cached = Cached {
-                    digest: String::new(),
-                    found: run.found.clone(),
-                    watched,
-                    tree: (run.includers.is_some() || run.cpp.is_some() || !run.reach.is_empty())
-                        .then(|| tidy.includers.tree(root).to_owned()),
-                    includers: run.includers,
-                    cpp: run.cpp,
-                    reach: run.reach,
-                    refusal: run.refusal,
-                    twin: twin(&root.join(&rel)),
-                    incomplete: run.failure,
-                };
-                fresh.lock().unwrap_or_else(PoisonError::into_inner).push((
-                    root.join(&rel),
-                    pending,
-                    cached,
-                ));
-                run.found
-            }
-            _ => run.found,
-        };
-        merged.add(at, found);
+        if let (Some(pending), Some(watched)) = (pending, run.watched) {
+            let cached = Cached {
+                digest: String::new(),
+                blocks: blocks
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .hold(&run.found),
+                watched,
+                tree: (run.includers.is_some() || run.cpp.is_some() || !run.reach.is_empty())
+                    .then(|| tidy.includers.tree(root).to_owned()),
+                includers: run.includers,
+                cpp: run.cpp,
+                reach: run.reach,
+                refusal: run.refusal,
+                twin: twin(&root.join(&rel)),
+                incomplete: run.failure,
+            };
+            fresh.lock().unwrap_or_else(PoisonError::into_inner).push((
+                root.join(&rel),
+                pending,
+                cached,
+            ));
+        }
+        merged.add(at, run.found);
         Ok(failure)
     })?;
     if quiet.is_some_and(|mut quiet| quiet.held()) && inputs.are_the_same() {
         let fresh = fresh.into_inner().unwrap_or_else(PoisonError::into_inner);
         let same_tree = fresh.iter().all(|(.., cached)| cached.tree.is_none())
             || Includers::held(root, &mut later);
+        blocks
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keep();
         for (file, pending, mut cached) in fresh {
             if cached.twin == twin(&file)
                 && cached.watched.held(&mut later)
@@ -624,6 +638,61 @@ fn lint_cached(
 static NOT_FOUND: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new("^'(.+?)' file not found").expect("valid missing include pattern")
 });
+
+struct Blocks {
+    results: ResultCache,
+    known: HashSet<String>,
+    held: BTreeMap<String, Kept>,
+}
+
+impl Blocks {
+    fn of(results: &ResultCache) -> Self {
+        Self {
+            results: results.fork(0),
+            known: HashSet::new(),
+            held: BTreeMap::new(),
+        }
+    }
+
+    fn add_to(&mut self, merged: &Merged, at: usize, names: &[String]) -> bool {
+        let mut read = Vec::new();
+        for name in names.iter().filter(|name| !self.known.contains(*name)) {
+            let Some(block) = self.results.kept_by_name::<Kept>(name) else {
+                return false;
+            };
+            read.push((name, block));
+        }
+        for (name, block) in read {
+            _ = self.known.insert(name.clone());
+            merged.add(at, block.into_found());
+        }
+        true
+    }
+
+    fn hold(&mut self, found: &[Found]) -> Vec<String> {
+        let mut by_path: BTreeMap<&str, Vec<&Found>> = BTreeMap::new();
+        for item in found {
+            by_path.entry(&item.path).or_default().push(item);
+        }
+        by_path
+            .into_values()
+            .map(|found| {
+                let block: Kept = found.into_iter().collect();
+                let name = block.name();
+                if !self.known.contains(&name) {
+                    _ = self.held.entry(name.clone()).or_insert(block);
+                }
+                name
+            })
+            .collect()
+    }
+
+    fn keep(self) {
+        for (name, block) in &self.held {
+            self.results.keep_by_name(name, block);
+        }
+    }
+}
 
 #[derive(Default)]
 struct Stamps(Mutex<HashMap<PathBuf, Option<u128>>>);
@@ -742,6 +811,7 @@ struct Run {
     first: Option<Box<Self>>,
     reach: BTreeMap<String, Reach>,
     found: Vec<Found>,
+    shared: Vec<Arc<[Found]>>,
     files: BTreeSet<String>,
     search: Vec<PathBuf>,
     watched: Option<Watched>,
@@ -775,6 +845,7 @@ impl Run {
             first: None,
             reach: BTreeMap::new(),
             found: Vec::new(),
+            shared: Vec::new(),
             files: BTreeSet::new(),
             search: Vec::new(),
             watched: None,
@@ -807,7 +878,7 @@ impl Run {
     }
 
     fn is_part_of(&self, other: &Self) -> bool {
-        let errors = |run: &Self| -> BTreeSet<(String, usize, usize, String)> {
+        let errors = |run: &Self| -> BTreeSet<(Text, usize, usize, Text)> {
             let found = run.found.iter().filter(|item| {
                 item.rule == COMPILE_ERROR
                     || item.severity == Severity::Error && is_doubtful(&item.rule)
@@ -998,6 +1069,7 @@ struct Tidy<'a> {
     views: Utf8Views,
     includers: Includers,
     whole: Mutex<Wholes>,
+    parts: Mutex<HashSet<Arc<[Found]>>>,
     without_cuda: Mutex<BTreeSet<PathBuf>>,
 }
 
@@ -1121,10 +1193,14 @@ impl Tidy<'_> {
             } else if whole.files.contains(rel) {
                 own.found.retain(|item| {
                     !lacks_definition(item)
-                        || whole.found.iter().any(|other| {
-                            (&other.rule, &other.path, other.line)
-                                == (&item.rule, &item.path, item.line)
-                        })
+                        || whole
+                            .shared
+                            .iter()
+                            .flat_map(|part| part.iter())
+                            .any(|other| {
+                                (&other.rule, &other.path, other.line)
+                                    == (&item.rule, &item.path, item.line)
+                            })
                 });
                 if !own.found.iter().any(lacks_definition) {
                     break;
@@ -1367,8 +1443,13 @@ impl Tidy<'_> {
             match whole.reads() {
                 Ok(()) if whole.files.contains(rel) => {
                     let fragments = self.includers.fragments(self.root, rel);
-                    let mut found = whole.found.clone();
-                    found.retain(|item| item.path == rel || fragments.contains(&item.path));
+                    let found = whole
+                        .shared
+                        .iter()
+                        .flat_map(|part| part.iter())
+                        .filter(|item| item.path == rel || fragments.contains(item.path.as_str()))
+                        .cloned()
+                        .collect();
                     return Ok(Run {
                         found,
                         failure: own
@@ -1421,6 +1502,20 @@ impl Tidy<'_> {
         Ok(own)
     }
 
+    fn shared(&self, found: &[Found]) -> Vec<Arc<[Found]>> {
+        let mut parts = self.parts.lock().unwrap_or_else(PoisonError::into_inner);
+        found
+            .chunk_by(|one, next| one.path == next.path)
+            .map(|part| {
+                parts.get(part).cloned().unwrap_or_else(|| {
+                    let part: Arc<[Found]> = part.into();
+                    _ = parts.insert(Arc::clone(&part));
+                    part
+                })
+            })
+            .collect()
+    }
+
     fn whole(&self, source: &str, part: &str, flags: Flags) -> Result<Slot> {
         let folder = |rel: &str| {
             let path = self.root.join(rel);
@@ -1446,6 +1541,7 @@ impl Tidy<'_> {
                 reach: None,
             })?;
             run.first = None;
+            run.shared = self.shared(&std::mem::take(&mut run.found));
             drop(slot.whole.set(run));
         }
         drop(running);
@@ -1792,6 +1888,7 @@ impl Tidy<'_> {
             },
             failure,
             found,
+            shared: Vec::new(),
         }
     }
 }
@@ -1991,18 +2088,18 @@ fn finding(root: &Path, folders: &Folders, line: &str) -> Option<Found> {
     let number = |i: usize| text(i).parse().unwrap_or(1);
     let (line, column) = (number(2), number(3));
     Some(Found {
-        rule: format!("clang-tidy/{}", text(6)),
+        rule: format!("clang-tidy/{}", text(6)).into(),
         severity: if text(4) == "error" {
             Severity::Error
         } else {
             Severity::Warn
         },
-        path: crate::engine::relative(root, &folders.find(text(1))),
+        path: crate::engine::relative(root, &folders.find(text(1))).into(),
         line,
         column,
         end_line: line,
         end_column: column,
-        message: text(5).to_owned(),
+        message: text(5).into(),
         has_fix: false,
         fixes: Vec::new(),
     })
@@ -2025,11 +2122,11 @@ fn bounded<T: Send, R: Send>(
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Spot {
-    path: String,
+    path: Text,
     line: usize,
     column: usize,
-    rule: String,
-    message: String,
+    rule: Text,
+    message: Text,
 }
 
 #[derive(Default)]
@@ -2437,14 +2534,14 @@ mod tests {
 
     fn found(line: usize, severity: Severity) -> Found {
         Found {
-            rule: "clang-tidy/bugprone-sizeof-expression".to_owned(),
+            rule: "clang-tidy/bugprone-sizeof-expression".into(),
             severity,
-            path: "include/size.hpp".to_owned(),
+            path: "include/size.hpp".into(),
             line,
             column: 1,
             end_line: line,
             end_column: 1,
-            message: "suspicious".to_owned(),
+            message: "suspicious".into(),
             has_fix: false,
             fixes: Vec::new(),
         }

@@ -579,14 +579,14 @@ impl World {
             text = self.sourced(&text, known, &mut BTreeSet::new());
         }
         Some(Diagnostic {
-            rule: format!("fake/{}", engine.name()),
+            rule: format!("fake/{}", engine.name()).into(),
             severity: Severity::Error,
-            path: self.name(path),
+            path: self.name(path).into(),
             line: 1,
             column: 1,
             end_line: 1,
             end_column: 1,
-            message: format!("{text} under {config}").replace('\n', "|"),
+            message: format!("{text} under {config}").replace('\n', "|").into(),
             source: None,
             fixable: false,
         })
@@ -779,7 +779,7 @@ pub(super) fn world(root: &Path) -> Option<Arc<World>> {
     lock(&WORLDS).get(root).cloned()
 }
 
-type Found = BTreeSet<(String, String, String)>;
+type Found = BTreeSet<(crate::text::Text, crate::text::Text, crate::text::Text)>;
 
 fn found<'a>(all: impl IntoIterator<Item = &'a Diagnostic>) -> Found {
     all.into_iter()

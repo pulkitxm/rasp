@@ -678,14 +678,14 @@ fn diagnostic(
     message: String,
 ) -> Diagnostic {
     Diagnostic {
-        rule: rule.to_owned(),
+        rule: rule.into(),
         severity,
-        path: path.to_owned(),
+        path: path.into(),
         line: line.max(1),
         column: 1,
         end_line: line.max(1),
         end_column: 1,
-        message,
+        message: message.into(),
         source: None,
         fixable: false,
     }

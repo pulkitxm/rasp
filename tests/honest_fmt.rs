@@ -197,7 +197,7 @@ fn assert_broken(ran: &Ran, name: &str, place: &str) {
         .is_some_and(|extension| extension == "svelte");
     let (is_told, wanted) = if is_svelte {
         let kept = format!("{name} holds code that does not parse, so that code stays as written");
-        (ran.code.is_some_and(|code| matches!(code, 0 | 2)), kept)
+        (ran.code == Some(2), kept)
     } else {
         (ran.code == Some(2), place.to_owned())
     };

@@ -59,8 +59,9 @@ fn check_fails_for(files: &[(&str, &[u8])], rel: &str, reason: &str) {
     );
     assert!(text.contains(reason), "{rel}: {text}");
 
+    let is_unparsed = reason == "holds code that does not parse";
     let (code, text) = code_and_text(command(dir.path(), &["fmt"]));
-    assert_eq!(code, Some(0), "{rel}: {text}");
+    assert_eq!(code, Some(if is_unparsed { 2 } else { 0 }), "{rel}: {text}");
     assert!(text.contains(rel), "{rel}: {text}");
     for (name, bytes) in files.iter().filter(|(name, _)| *name != ".prettierrc") {
         assert_eq!(
@@ -137,7 +138,7 @@ fn a_svelte_file_with_code_that_does_not_parse_is_formatted_around_it() {
     assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("a.svelte holds code"), "{text}");
     let (code, text) = code_and_text(command(dir.path(), &["fmt"]));
-    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(code, Some(2), "{text}");
     assert_eq!(
         std::fs::read_to_string(dir.path().join("a.svelte")).unwrap(),
         "<p class=\"a\">b</p>\n<input {1a} />\n"

@@ -95,14 +95,14 @@ mod tests {
 
     fn at(line: usize) -> Diagnostic {
         Diagnostic {
-            rule: "eslint/no-debugger".to_owned(),
+            rule: "eslint/no-debugger".into(),
             severity: Severity::Error,
-            path: "a.js".to_owned(),
+            path: "a.js".into(),
             line,
             column: 1,
             end_line: line,
             end_column: 2,
-            message: String::new(),
+            message: String::new().into(),
             source: None,
             fixable: false,
         }
@@ -142,9 +142,9 @@ mod tests {
         let text = crate::engine::read_text(dir.path().join("a.js")).unwrap();
         let lines: Vec<String> = text.lines().map(normalize).collect();
         let mut gone = at(2);
-        gone.path = "gone.js".to_owned();
+        gone.path = "gone.js".into();
         let mut other = at(1);
-        other.rule = "eslint/no-unused-vars".to_owned();
+        other.rule = "eslint/no-unused-vars".into();
         let found = [
             at(1),
             at(3),
@@ -166,7 +166,7 @@ mod tests {
                     ("a.js", 1..) => lines.get(d.line - 1).cloned().unwrap_or_default(),
                     _ => String::new(),
                 };
-                let key = (d.rule.clone(), d.path.clone(), text);
+                let key = (d.rule.to_string(), d.path.to_string(), text);
                 let repeat = seen.iter().filter(|other| **other == key).count();
                 let whole = format!("{}\0{}\0{}\0\0{repeat}", key.0, key.1, key.2);
                 seen.push(key);

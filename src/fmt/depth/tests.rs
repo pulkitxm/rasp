@@ -3,8 +3,8 @@ use super::{MAX_NESTING, Syntax, nesting};
 const JS: Syntax = Syntax::Script { jsx: true };
 const TS: Syntax = Syntax::Script { jsx: false };
 const HTML: Syntax = Syntax::Markup { expressions: false };
-const VUE: Syntax = Syntax::Markup { expressions: true };
-const SVELTE: Syntax = VUE;
+const VUE: Syntax = Syntax::Vue;
+const SVELTE: Syntax = Syntax::Markup { expressions: true };
 
 fn lines(count: usize, line: &str) -> String {
     format!("{line}\n").repeat(count)
@@ -602,4 +602,43 @@ fn a_chain_with_commas_and_semicolons_is_found() {
     ));
     let text = "a(b, c);\n".repeat(20_000);
     assert!(!super::is_chain_longer_than(1000, &text));
+}
+
+#[test]
+fn vue_closes_no_element_by_itself_outside_of_a_page() {
+    for tag in ["p", "li", "td", "option"] {
+        let many = format!("<{tag}>a").repeat(2000);
+        let blocks = format!("<template>{many}</template>\n");
+        assert_eq!(nesting(&blocks, VUE), MAX_NESTING + 1, "{tag}");
+        for page in [
+            "<!DOCTYPE html>\n",
+            "<!-- a -->\n<!doctype html >\n",
+            "<html>",
+        ] {
+            assert!(nesting(&format!("{page}{many}"), VUE) < 5, "{page}{tag}");
+        }
+        assert!(nesting(&format!("<html>{many}"), HTML) < 5, "{tag}");
+    }
+}
+
+#[test]
+fn marks_that_never_close_are_read_in_a_straight_line() {
+    for unit in ["<script \"", "<p 'a' ", "<p a=\"b\" \"c\" "] {
+        crate::growth::in_a_straight_line(
+            unit,
+            20_000,
+            |count| unit.repeat(count),
+            |text| assert!(nesting(text, VUE) <= 2, "{unit}"),
+        );
+    }
+    for (syntax, unit) in [(Syntax::Mdx, "<!-- a "), (VUE, "<!DOCTYPE a ")] {
+        crate::growth::in_a_straight_line(
+            unit,
+            60_000,
+            |count| unit.repeat(count),
+            |text| assert!(nesting(text, syntax) <= 2, "{unit}"),
+        );
+    }
+    let text = format!("<p a=\"(\" \"b\" :c=\"{}\">d</p>\n", "[".repeat(50));
+    assert!(nesting(&text, VUE) > 50);
 }

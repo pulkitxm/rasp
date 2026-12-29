@@ -144,7 +144,7 @@ fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome
                     .collect();
                 outcome
                     .diagnostics
-                    .retain(|d| d.rule == LOCKFILE_CONFLICT || !names.contains(&d.path));
+                    .retain(|d| d.rule == LOCKFILE_CONFLICT || !names.contains(d.path.as_str()));
                 let skipped_before = outcome.skipped.len();
                 outcome.skipped.retain(|file| !names.contains(&file.path));
                 let kept = outcome.files_checked + skipped_before - outcome.skipped.len();

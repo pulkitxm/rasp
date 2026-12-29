@@ -4,11 +4,13 @@ use rasp_svelte_fmt::{Section, Sensitivity, SvelteOptions, format_svelte as form
 
 use super::options::{EndOfLine, Options, WhitespaceSensitivity};
 use super::sort_order::SveltePart;
+#[cfg(feature = "js")]
+use crate::skipped::{PARTLY_PARSED, POSTCSS_ONLY};
 
 pub(super) fn format_svelte(
     text: &str,
     options: &Options,
-    keeps_code: &dyn Fn(),
+    keeps_code: &dyn Fn(&'static str),
 ) -> Result<String> {
     let svelte = SvelteOptions {
         print_width: options.print_width_or(80),
@@ -49,7 +51,10 @@ pub(super) fn format_svelte(
                     && (text.trim().is_empty() || super::block::is_expression(text));
                 let formatted = embedder.format(code, text);
                 if formatted.is_none() && !is_data {
-                    keeps_code();
+                    keeps_code(match code {
+                        rasp_svelte_fmt::Code::Style("pcss" | "postcss") => POSTCSS_ONLY,
+                        _ => PARTLY_PARSED,
+                    });
                 }
                 formatted
             },

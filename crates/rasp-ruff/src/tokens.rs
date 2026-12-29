@@ -88,6 +88,10 @@ pub(crate) fn may_move(text: &str, tokens: &[Token]) -> bool {
     let mut last = TokenKind::Newline;
     let mut is_commented = false;
     let mut is_target = false;
+    let mut is_looped = false;
+    let mut is_grouped = false;
+    let mut depth = 0_usize;
+    let mut strings = 0_usize;
     for token in tokens {
         let kind = token.kind();
         let written = || text.get(token.range().to_std_range()).unwrap_or_default();
@@ -99,7 +103,7 @@ pub(crate) fn may_move(text: &str, tokens: &[Token]) -> bool {
                 {
                     return true;
                 }
-                if is_target {
+                if is_target || strings > 0 {
                     return true;
                 }
                 is_commented = true;
@@ -107,8 +111,21 @@ pub(crate) fn may_move(text: &str, tokens: &[Token]) -> bool {
             }
             TokenKind::NonLogicalNewline => continue,
             TokenKind::For => is_target = true,
-            TokenKind::In => is_target = false,
+            TokenKind::In => is_looped = std::mem::take(&mut is_target),
+            TokenKind::Newline => (is_looped, is_grouped) = (false, false),
             TokenKind::Lpar if (before, last) == (TokenKind::With, TokenKind::Lpar) => return true,
+            TokenKind::Lpar if last == TokenKind::Await => return true,
+            TokenKind::Lpar if last == TokenKind::With => is_grouped = true,
+            TokenKind::As if is_grouped && (last, depth) == (TokenKind::Rpar, 0) => return true,
+            TokenKind::String | TokenKind::FStringStart | TokenKind::TStringStart
+                if is_looped
+                    && matches!(
+                        last,
+                        TokenKind::String | TokenKind::FStringEnd | TokenKind::TStringEnd
+                    ) =>
+            {
+                return true;
+            }
             TokenKind::String | TokenKind::FStringStart | TokenKind::TStringStart
                 if (before, last) == (TokenKind::Lpar, TokenKind::Lpar)
                     && ["\"\"\"", "'''"]
@@ -119,12 +136,31 @@ pub(crate) fn may_move(text: &str, tokens: &[Token]) -> bool {
             }
             _ => {}
         }
-        if std::mem::take(&mut is_commented) && splits(last, kind) {
+        match kind {
+            TokenKind::Lpar | TokenKind::Lsqb | TokenKind::Lbrace => depth += 1,
+            TokenKind::Rpar | TokenKind::Rsqb | TokenKind::Rbrace => {
+                depth = depth.saturating_sub(1);
+            }
+            TokenKind::FStringStart | TokenKind::TStringStart => strings += 1,
+            TokenKind::FStringEnd | TokenKind::TStringEnd => strings = strings.saturating_sub(1),
+            _ => {}
+        }
+        if std::mem::take(&mut is_commented)
+            && (splits(last, kind) || starts_with_a_group(before, last, kind))
+        {
             return true;
         }
         before = std::mem::replace(&mut last, kind);
     }
     false
+}
+
+const fn starts_with_a_group(before: TokenKind, opener: TokenKind, after: TokenKind) -> bool {
+    let is_called = matches!(
+        before,
+        TokenKind::Identifier | TokenKind::Rpar | TokenKind::Rsqb | TokenKind::Rbrace
+    );
+    matches!((opener, after), (TokenKind::Lpar, TokenKind::Lpar)) && !is_called
 }
 
 const fn splits(before: TokenKind, after: TokenKind) -> bool {
@@ -219,6 +255,12 @@ mod tests {
             "x = [  # a\n    1,  # b\n    # c\n    2,\n    # d\n]\n",
             "x = f((a, b), ('c', 1))\n",
             "with (a, b):\n    pass\n",
+            "with (\n    # a\n    f(b) as c,\n    (d) as e,\n):\n    pass\n",
+            "with f(a) as b:\n    pass\n",
+            "x = f(\n    # a\n    (b) + 1\n)\n",
+            "x = [\n    # a\n    (b, c),\n]\n",
+            "for a in b:\n    c = 'd' 'e'\n",
+            "x = await f((a))  # b\n",
         ] {
             assert!(!moves(text), "{text}");
         }
@@ -233,6 +275,14 @@ mod tests {
             "x = 1 # fmt: skip\n",
             "x = f((\n'''a\n'''))\n",
             "x = f((f'''a\n'''))\n",
+            "x = await (a)\n",
+            "x = await (a for b in c)\n",
+            "x = (\n    # a\n    (b) + 1)\n",
+            "if (  # a\n    (b)) and c:\n    pass\n",
+            "x = f'{  # a\n    b}'\n",
+            "with (a) as b:\n    pass\n",
+            "with (f(a)[1]) as (b):\n    pass\n",
+            "for a in 'b' 'c':\n    pass\n",
         ] {
             assert!(moves(text), "{text}");
         }

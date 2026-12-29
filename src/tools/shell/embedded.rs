@@ -315,7 +315,7 @@ fn found(file: &File, issues: &[Vec<Placed>]) -> Vec<Found> {
             let (line, column) = index.position(&file.text, start);
             let (end_line, end_column) = index.position(&file.text, end);
             all.push(Found {
-                rule: format!("shellcheck/SC{}", finding.code),
+                rule: format!("shellcheck/SC{}", finding.code).into(),
                 severity: if issue.issue.severity == Level::Error
                     && !MAY_BE_MEANT.contains(&finding.code)
                 {
@@ -323,12 +323,12 @@ fn found(file: &File, issues: &[Vec<Placed>]) -> Vec<Found> {
                 } else {
                     Severity::Warn
                 },
-                path: file.rel.clone(),
+                path: file.rel.as_str().into(),
                 line,
                 column,
                 end_line,
                 end_column,
-                message: issue.issue.message.clone(),
+                message: issue.issue.message.as_str().into(),
                 has_fix: false,
                 fixes: Vec::new(),
             });

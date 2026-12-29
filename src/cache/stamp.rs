@@ -13,7 +13,7 @@ pub(super) const CLOCK_TICK: i64 = if cfg!(target_vendor = "apple") {
 };
 const RACY_WINDOW: Duration = Duration::from_secs(2);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Stamp {
     pub(super) size: u64,
     pub(super) modified: i64,

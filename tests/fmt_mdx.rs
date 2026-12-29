@@ -101,15 +101,30 @@ fn formatted(text: &str) -> String {
     formatted_with("{}", text)
 }
 
+fn is_unread(reason: &str) -> bool {
+    [
+        "MDX cannot read it",
+        "its front matter does not end",
+        "the MDX parser failed on it",
+    ]
+    .iter()
+    .any(|start| reason.starts_with(start))
+}
+
 fn assert_kept(text: &str, reason: &str) {
     assert_kept_with("{}", text, reason);
 }
 
 fn assert_kept_with(config: &str, text: &str, reason: &str) {
     let dir = project(&[(".prettierrc", config), ("page.mdx", text)]);
+    let written = if is_unread(reason) { 2 } else { 0 };
     for (args, code, end) in [
-        (&["page.mdx"][..], 0, "so it was left unformatted"),
-        (&["--no-cache", "page.mdx"], 0, "so it was left unformatted"),
+        (&["page.mdx"][..], written, "so it was left unformatted"),
+        (
+            &["--no-cache", "page.mdx"],
+            written,
+            "so it was left unformatted",
+        ),
         (&["--check", "page.mdx"], 2, "so it was not checked"),
     ] {
         let output = rasp(dir.path(), args);
@@ -365,7 +380,7 @@ fn a_file_that_crashes_the_mdx_parser_is_left_alone() {
     assert_kept(text, "the MDX parser failed on it");
     let dir = project(&[("page.mdx", text), ("other.mdx", "*  a\n")]);
     let output = rasp(dir.path(), &[]);
-    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+    assert_eq!(output.status.code(), Some(2), "{}", both(&output));
     assert!(!both(&output).contains("panicked"), "{}", both(&output));
     assert_eq!(
         std::fs::read_to_string(dir.path().join("other.mdx")).unwrap(),
@@ -380,7 +395,7 @@ fn stdin_prints_a_kept_file_unchanged() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "# Title\n");
     let text = "#   Title\n\n<Note>\n\ntext\n";
     let output = rasp_stdin(dir.path(), &[], text);
-    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+    assert_eq!(output.status.code(), Some(2), "{}", both(&output));
     assert_eq!(String::from_utf8_lossy(&output.stdout), text);
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("so it was left unformatted"),
@@ -870,8 +885,14 @@ fn an_admonition_that_would_move_or_break_leaves_the_file_alone() {
         assert_kept(text, "change what MDX reads");
     }
     for (text, reason) in [
-        ("*  x\n\n:::note\n```js\nx\n:::\n", "inside of a code block"),
-        ("-\t  a\n    - b\n", "not in line with the block"),
+        (
+            "*  x\n\n:::note\n```js\nx\n:::\n",
+            "MDX cannot read it: an admonition ends inside of a code block",
+        ),
+        (
+            "-\t  a\n    - b\n",
+            "MDX cannot read it: a list or a footnote is not in line with the block",
+        ),
     ] {
         assert_kept(text, reason);
     }

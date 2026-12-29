@@ -582,6 +582,14 @@ paths = ["crates/rasp-oxc-formatter-markdown"]
 files = ["crates/rasp-oxc-formatter-markdown/LICENSE-oxc-markdown-parser"]
 
 [[component]]
+name = "markdown-rs"
+url = "https://github.com/wooorm/markdown-rs"
+version = "1.0.0"
+license = "MIT"
+paths = ["crates/rasp-markdown"]
+files = ["crates/rasp-markdown/LICENSE"]
+
+[[component]]
 name = "oxc-resolver"
 url = "https://github.com/oxc-project/oxc-resolver"
 license = "MIT"

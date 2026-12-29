@@ -1823,18 +1823,18 @@ impl Offense {
     fn found(self, path: String) -> Found {
         let is_error = matches!(self.severity.as_str(), "fatal" | "error" | "warning");
         Found {
-            rule: format!("rubocop/{}", self.cop_name),
+            rule: format!("rubocop/{}", self.cop_name).into(),
             severity: if is_error {
                 Severity::Error
             } else {
                 Severity::Warn
             },
-            path,
+            path: path.into(),
             line: self.location.start_line,
             column: self.location.start_column,
             end_line: self.location.last_line,
             end_column: self.location.last_column,
-            message: self.message,
+            message: self.message.into(),
             has_fix: self.correctable,
             fixes: Vec::new(),
         }

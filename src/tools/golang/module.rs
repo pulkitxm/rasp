@@ -138,14 +138,14 @@ fn located(root: &Path, module: &Path, file: &str) -> String {
 
 fn compile_error(root: &Path, module: &Path, error: Placed) -> Found {
     Found {
-        rule: "govet/compile".to_owned(),
+        rule: "govet/compile".into(),
         severity: Severity::Error,
-        path: located(root, module, &error.file),
+        path: located(root, module, &error.file).into(),
         line: error.line,
         column: error.column,
         end_line: error.line,
         end_column: error.column,
-        message: error.message,
+        message: error.message.into(),
         has_fix: false,
         fixes: Vec::new(),
     }
@@ -154,14 +154,14 @@ fn compile_error(root: &Path, module: &Path, error: Placed) -> Found {
 fn finding(root: &Path, module: &Path, analyzer: &str, item: &serde_json::Value) -> Option<Found> {
     let (file, line, column) = place(item["posn"].as_str()?)?;
     Some(Found {
-        rule: format!("govet/{analyzer}"),
+        rule: format!("govet/{analyzer}").into(),
         severity: Severity::Error,
-        path: located(root, module, file),
+        path: located(root, module, file).into(),
         line,
         column,
         end_line: line,
         end_column: column,
-        message: item["message"].as_str().unwrap_or_default().to_owned(),
+        message: item["message"].as_str().unwrap_or_default().into(),
         has_fix: false,
         fixes: Vec::new(),
     })

@@ -78,7 +78,13 @@ fn a_script_that_cannot_be_formatted_keeps_its_indentation_on_every_run() {
     ;
 </script>
 ";
-    check(source, source);
+    for _ in 0..2 {
+        let output = run(source);
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(said.contains("does not parse"), "{said}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), source);
+    }
     check(
         "<script>
     interface Entry {

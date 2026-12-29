@@ -131,6 +131,7 @@ pub(crate) struct JavaLint {
 }
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
+use crate::text::Text;
 
 pub(crate) static CHECKSTYLE: Tool = Tool {
     name: "checkstyle",
@@ -999,11 +1000,14 @@ fn replace(root: &Path, linted: &mut Linted, files: &[&PathBuf], mut run: Linted
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    linted.found.retain(|found| !paths.contains(&found.path));
+    linted
+        .found
+        .retain(|found| !paths.contains(found.path.as_str()));
     linted
         .failed
         .retain(|failure| !paths.contains(&failure.path));
-    run.found.retain(|found| paths.contains(&found.path));
+    run.found
+        .retain(|found| paths.contains(found.path.as_str()));
     linted.append(run);
 }
 
@@ -1182,9 +1186,8 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], rules: &Prepared) -> Resu
         |sources| checkstyle(root, sources, rules),
         |sources| {
             run_checkstyle(root, sources, &config, rules).is_ok_and(|output| {
-                let works = audited(root, sources, rules, &output).is_ok();
                 drop(probed.set(unloaded(&output)));
-                works
+                audited(root, sources, rules, output).is_ok()
             })
         },
     ) {
@@ -1224,14 +1227,14 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], rules: &Prepared) -> Resu
 
 fn left_out_finding(path: &str, left_out: &LeftOut) -> Found {
     Found {
-        rule: "checkstyle/config".to_owned(),
+        rule: "checkstyle/config".into(),
         severity: Severity::Warn,
-        path: path.to_owned(),
+        path: path.into(),
         line: left_out.line,
         column: 1,
         end_line: left_out.line,
         end_column: 1,
-        message: left_out.message.clone(),
+        message: Text::from(&left_out.message),
         has_fix: false,
         fixes: Vec::new(),
     }
@@ -1289,11 +1292,7 @@ fn built_in(root: &Path, files: &[&PathBuf], rules: &Rules, chosen: &Chosen) -> 
             })
             .collect()
     })?;
-    let mut linted = Linted::default();
-    for run in runs {
-        linted.append(run);
-    }
-    Ok(linted)
+    Ok(runs.into_iter().collect())
 }
 
 fn slashed(file: &Path) -> String {
@@ -1385,14 +1384,14 @@ fn line_finding(
 ) -> Found {
     let (line, column) = (line as usize, column.unwrap_or(1) as usize);
     Found {
-        rule: format!("checkstyle/{rule}"),
+        rule: format!("checkstyle/{rule}").into(),
         severity,
-        path: path.to_owned(),
+        path: path.into(),
         line,
         column,
         end_line: line,
         end_column: column,
-        message,
+        message: message.into(),
         has_fix: false,
         fixes: Vec::new(),
     }
@@ -1401,14 +1400,14 @@ fn line_finding(
 fn pmd_findings(path: &str, violations: impl Iterator<Item = pmd::Violation>) -> Vec<Found> {
     violations
         .map(|violation| Found {
-            rule: format!("pmd/{}", violation.rule),
+            rule: format!("pmd/{}", violation.rule).into(),
             severity: pmd_severity(violation.priority),
-            path: path.to_owned(),
+            path: path.into(),
             line: violation.start.0 as usize,
             column: violation.start.1 as usize,
             end_line: violation.end.0 as usize,
             end_column: violation.end.1 as usize,
-            message: violation.message,
+            message: violation.message.into(),
             has_fix: false,
             fixes: Vec::new(),
         })
@@ -1428,7 +1427,7 @@ fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linte
     let mut rest = sources;
     loop {
         let (part, stopped) = checkstyle_until_stopped(root, rest, rules)?;
-        linted.found.extend(part.found);
+        super::add_to(&mut linted.found, part.found);
         linted.failed.extend(part.failed);
         let Some(Unparsable { index, reason }) = stopped else {
             return Ok(linted);
@@ -1528,14 +1527,14 @@ fn checkstyle_until_stopped(
     rules: &Prepared,
 ) -> Result<(Linted, Option<Unparsable>)> {
     let output = run_checkstyle(root, sources, Path::new(&rules.config), rules)?;
-    audited(root, sources, rules, &output)
+    audited(root, sources, rules, output)
 }
 
 fn audited(
     root: &Path,
     sources: &[String],
     rules: &Prepared,
-    output: &Output,
+    mut output: Output,
 ) -> Result<(Linted, Option<Unparsable>)> {
     let report = checkstyle_report::read(&String::from_utf8_lossy(&output.stdout));
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1545,14 +1544,14 @@ fn audited(
             if report.finished {
                 None
             } else {
-                uncaught(&stderr).or_else(|| died(output))
+                uncaught(&stderr).or_else(|| died(&output))
             }
         };
         if let Some(crash) = crashed(&stderr).or_else(ended) {
             return Err(crash.into());
         }
         if !report.finished || stderr.contains("CheckstyleException") {
-            bail!("checkstyle failed: {}", super::reason(output));
+            bail!("checkstyle failed: {}", super::reason(&output));
         }
         let ended_main = stderr
             .lines()
@@ -1561,6 +1560,7 @@ fn audited(
             return Err(crash.into());
         }
     }
+    output.stdout = Vec::new();
     let opened = stopped
         .as_ref()
         .and_then(|stopped| sources.get(..stopped.index))
@@ -1570,15 +1570,15 @@ fn audited(
         failed: never_opened(root, opened, &paths, rules)?,
         ..Linted::default()
     };
+    linted.found.reserve_exact(report.violations.len());
     for violation in report.violations {
         let path = paths
             .get(violation.file.as_str())
-            .cloned()
-            .unwrap_or_default();
+            .map_or("", String::as_str);
         linted.found.push(Found {
-            rule: format!("checkstyle/{}", violation.rule),
+            rule: format!("checkstyle/{}", violation.rule).into(),
             severity: checkstyle_severity(violation.level, rules.fails_on),
-            path: path.clone(),
+            path: path.into(),
             line: violation.line,
             column: violation.column,
             end_line: violation.line,
@@ -1590,8 +1590,8 @@ fn audited(
         if violation.unfinished {
             linted.failed.push(FileFailure {
                 tool: CHECKSTYLE.name,
-                path,
-                reason: violation.message,
+                path: path.to_owned(),
+                reason: violation.message.into(),
             });
         }
     }
@@ -1723,14 +1723,14 @@ fn unusable_rules(root: &Path, ruleset: &str, errors: Vec<PmdConfigError>) -> Ve
         .into_iter()
         .filter(|error| own.is_some() || error.rule != RULE_WITHOUT_EFFECT)
         .map(|error| Found {
-            rule: PMD_CONFIG.to_owned(),
+            rule: PMD_CONFIG.into(),
             severity: Severity::Warn,
-            path: path.clone(),
+            path: Text::from(&path),
             line: 1,
             column: 1,
             end_line: 1,
             end_column: 1,
-            message: format!("PMD cannot use the rule {}: {}", error.rule, error.message),
+            message: format!("PMD cannot use the rule {}: {}", error.rule, error.message).into(),
             has_fix: false,
             fixes: Vec::new(),
         })
@@ -1817,14 +1817,14 @@ fn leave_unfinished(linted: &mut Linted, path: String, problem: &Problem) {
     });
     let (line, column) = problem.place.unwrap_or((1, 1));
     linted.found.push(Found {
-        rule: "pmd/processing-error".to_owned(),
+        rule: "pmd/processing-error".into(),
         severity: Severity::Error,
-        path,
+        path: path.into(),
         line,
         column,
         end_line: line,
         end_column: column,
-        message: format!("PMD could not finish this file: {}", problem.reason),
+        message: format!("PMD could not finish this file: {}", problem.reason).into(),
         has_fix: false,
         fixes: Vec::new(),
     });
@@ -1836,14 +1836,14 @@ fn violations(root: &Path, files: Vec<PmdFile>) -> Vec<Found> {
         .flat_map(|file| {
             let path = crate::engine::relative(root, &root.join(&file.filename));
             file.violations.into_iter().map(move |violation| Found {
-                rule: format!("pmd/{}", violation.rule),
+                rule: format!("pmd/{}", violation.rule).into(),
                 severity: pmd_severity(violation.priority),
-                path: path.clone(),
+                path: Text::from(&path),
                 line: violation.beginline,
                 column: violation.begincolumn,
                 end_line: violation.endline,
                 end_column: violation.endcolumn,
-                message: violation.description,
+                message: violation.description.into(),
                 has_fix: false,
                 fixes: Vec::new(),
             })
