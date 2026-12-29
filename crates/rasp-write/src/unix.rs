@@ -1,7 +1,7 @@
 use std::fs::{File, Metadata, OpenOptions, TryLockError};
 use std::io;
 use std::os::unix::fs::{MetadataExt as _, fchown};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -240,6 +240,14 @@ pub(crate) fn patient<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
 
 pub(crate) fn once_let_go<T>(_: &Path, mut open: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     open()
+}
+
+pub(crate) fn once_in_place<T>(_: &Path, mut look: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    look()
+}
+
+pub(crate) fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    std::fs::canonicalize(path)
 }
 
 pub(crate) fn refusals() -> impl Iterator<Item = io::Error> {

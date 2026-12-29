@@ -533,7 +533,7 @@ pub(crate) fn places(files: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn load_layer(path: &Path, visited: &mut HashSet<PathBuf>) -> Result<Value> {
-    if !visited.insert(path.canonicalize()?) {
+    if !visited.insert(rasp_write::canonicalize(path)?) {
         bail!("{} extends itself", path.display());
     }
     let text = rasp_write::read_to_string(path)?;
@@ -561,12 +561,12 @@ fn load_layer(path: &Path, visited: &mut HashSet<PathBuf>) -> Result<Value> {
     let mut merged = Value::Object(Map::new());
     for parent in parents {
         let mut target = dir.join(&parent);
-        let kind = std::fs::metadata(&target)
+        let kind = rasp_write::metadata(&target)
             .with_context(|| format!("cannot extend {}", target.display()))?;
         if kind.is_dir() {
             let Some(found) = shared_names()
                 .map(|name| target.join(name))
-                .find(|path| path.exists())
+                .find(|path| rasp_write::metadata(path).is_ok())
             else {
                 continue;
             };
