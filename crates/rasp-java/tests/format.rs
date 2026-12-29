@@ -158,6 +158,18 @@ fn keeps_the_comments_that_move_with_an_import() {
 }
 
 #[test]
+fn an_import_never_ends_up_in_the_comment_at_the_end_of_the_file() {
+    for end in ["", "\n"] {
+        let source = format!("@B @C package p;\nimport q.C;\nimport q.B; // k{end}");
+        let formatted = format(&source, &Options::default()).unwrap();
+        assert!(
+            formatted.ends_with("import q.B; // k\nimport q.C;\n"),
+            "{formatted}"
+        );
+    }
+}
+
+#[test]
 fn a_class_of_java_lang_stays_imported_beside_a_star_import_that_may_hide_it() {
     let after = |imports: &str| {
         let source = format!("package p;\n\n{imports}\nclass A {{\n  Module m;\n}}\n");

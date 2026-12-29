@@ -89,6 +89,7 @@ const SWIFT: Syntax = Syntax {
     ..C_LIKE
 };
 const DART: Syntax = Syntax {
+    returns_end_lines: true,
     nested_comments: true,
     quotes: &[TRIPLE, SINGLE_TRIPLE, DOUBLE, SINGLE],
     ..C_LIKE
@@ -285,13 +286,76 @@ fn ruby_comments_apart(text: &str) -> (String, bool) {
     (apart, hides_comments)
 }
 
+fn ruby_words(text: &str) -> Vec<String> {
+    const BEHIND_A_NUMBER: [&str; 11] = [
+        "and", "do", "else", "end", "if", "in", "or", "rescue", "then", "unless", "while",
+    ];
+    let is_number = |c: char| c.is_ascii_digit() || c == '_';
+    split_words(text)
+        .flat_map(|word| {
+            let number = word.len() - word.trim_start_matches(is_number).len();
+            let (number, keyword) = word.split_at(number);
+            if number.starts_with(|c: char| c.is_ascii_digit())
+                && BEHIND_A_NUMBER.contains(&keyword)
+            {
+                vec![number.to_owned(), keyword.to_owned()]
+            } else {
+                vec![word.to_owned()]
+            }
+        })
+        .collect()
+}
+
+fn without_do_of_loops(code: &str) -> String {
+    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '@' | '$' | ':' | '.');
+    let mut kept = String::new();
+    let mut rest = code;
+    let mut depth: Option<usize> = None;
+    let mut starts = true;
+    while let Some(first) = rest.chars().next() {
+        let word = rest.find(|c| !is_part(c)).unwrap_or(rest.len());
+        let length = word.max(first.len_utf8());
+        let behind = rest[length..].chars().next();
+        let part = &rest[..length];
+        rest = &rest[length..];
+        if starts && matches!(part, "while" | "until") && behind.is_none_or(char::is_whitespace) {
+            depth = Some(0);
+            starts = false;
+            kept.push_str(part);
+            continue;
+        }
+        let ends = kept.trim_end_matches([' ', '\t', '\r']);
+        let is_done = !ends.ends_with("while")
+            && !ends.ends_with("until")
+            && ends.ends_with(|c: char| c.is_alphanumeric() || "_?!)]}\"'`".contains(c));
+        depth = match (part, depth) {
+            ("do", Some(0)) => {
+                kept.push(';');
+                starts = true;
+                depth = None;
+                continue;
+            }
+            ("(" | "[" | "{", Some(depth)) => Some(depth + 1),
+            (")" | "]" | "}", Some(depth)) => depth.checked_sub(1),
+            (";", Some(0)) => None,
+            ("\n", Some(0)) if is_done => None,
+            (_, depth) => depth,
+        };
+        if !matches!(part, " " | "\t" | "\r") {
+            starts = matches!(part, "\n" | ";") && depth.is_none();
+        }
+        kept.push_str(part);
+    }
+    kept
+}
+
 pub(super) fn ruby(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let (text, hides_comments) = ruby_comments_apart(&text.replace("#{' '}", " "));
         let (code, comments) = without_comments(&text, crate::lang::Lang::Ruby);
         let mut comments = wordy(&comments);
         comments.sort_unstable();
-        let mut words = wordy(&code);
+        let mut words = ruby_words(&without_do_of_loops(&code));
         words.push("and the comments".to_owned());
         words.extend(comments);
         if hides_comments {
@@ -1003,22 +1067,113 @@ pub(super) fn swift(before: &str, after: &str) -> Result<bool, String> {
     })
 }
 
-pub(super) fn dart(before: &str, after: &str) -> Result<bool, String> {
-    lexed(before, after, &DART, |token| without(&[","], token))
+fn with_plain_code_in(text: &str) -> String {
+    let mut plain = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(['\\', '$']) {
+        plain.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let closed = rest.strip_prefix("${").and_then(|inside| {
+            let ends = inside.match_indices('}');
+            ends.map(|(end, _)| inside.split_at(end))
+                .find_map(|(code, behind)| {
+                    let tokens = lex(code, &DART)?;
+                    let count = |sign: &str| {
+                        let is_sign = |token: &&Token| **token == Token::Code(sign.to_owned());
+                        tokens.iter().filter(is_sign).count()
+                    };
+                    (count("{") == count("}")).then_some((tokens, behind))
+                })
+        });
+        if let Some((tokens, behind)) = closed {
+            let mut units = code(&tokens, verbatim);
+            units.extend(comment_words(&tokens));
+            plain.push_str("${");
+            plain.push_str(&units.join(" "));
+            rest = behind;
+            continue;
+        }
+        let length = rest.chars().take(2).map(char::len_utf8).sum();
+        let kept = if rest.starts_with('\\') { length } else { 1 };
+        plain.push_str(&rest[..kept]);
+        rest = &rest[kept..];
+    }
+    plain + rest
 }
 
-fn dedented(text: &str) -> String {
-    let lines = || text.lines().skip(1).filter(|line| !line.trim().is_empty());
-    let indent = |line: &str| line.len() - line.trim_start().len();
-    let shared = lines().map(indent).min().unwrap_or(0);
-    let mut parts = vec![text.lines().next().unwrap_or_default()];
-    let all = text.lines().skip(1);
-    parts.extend(all.map(|line| {
-        let is_blank = line.trim().is_empty();
-        line.get(shared..)
-            .unwrap_or(if is_blank { "" } else { line })
-    }));
-    parts.join("\n")
+fn drop_the_end_of_plain_enums(tokens: &mut Vec<Token>) {
+    let sign = |token: &Token| match token {
+        Token::Code(text) => text.clone(),
+        Token::Number(_) | Token::Text(_) => "a value".to_owned(),
+        Token::Comment(_) => String::new(),
+    };
+    let signs: Vec<String> = tokens.iter().map(sign).collect();
+    let mut dropped = std::collections::BTreeSet::new();
+    for (start, _) in signs.iter().enumerate().filter(|(_, sign)| *sign == "enum") {
+        let mut depth = 0_usize;
+        let end = signs[start..].iter().position(|sign| {
+            match sign.as_str() {
+                "{" | "(" | "[" => depth += 1,
+                "}" | ")" | "]" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            sign == ";" && depth < 2 || sign == "}" && depth == 0
+        });
+        let Some(end) = end.map(|end| start + end) else {
+            continue;
+        };
+        let behind = signs[end + 1..].iter().find(|sign| !sign.is_empty());
+        if signs[end] == ";" && behind.is_some_and(|sign| sign == "}") {
+            _ = dropped.insert(end);
+        }
+    }
+    let mut at = 0;
+    tokens.retain(|_| {
+        at += 1;
+        !dropped.contains(&(at - 1))
+    });
+}
+
+pub(super) fn dart(before: &str, after: &str) -> Result<bool, String> {
+    compare(before, after, |text| {
+        let mut tokens = lex(text, &DART)?;
+        let mut is_raw = false;
+        for token in &mut tokens {
+            if let Token::Text(text) = token {
+                if text.starts_with("\"\"\"") || text.starts_with("'''") {
+                    *text = text.replace("\r\n", "\n").replace('\r', "\n");
+                }
+                if !is_raw {
+                    *text = with_plain_code_in(text);
+                }
+            }
+            is_raw = *token == Token::Code("r".to_owned());
+        }
+        drop_the_end_of_plain_enums(&mut tokens);
+        let mut units = code(&tokens, |token| without(&[","], token));
+        units.push("and the comments".to_owned());
+        units.extend(comment_words(&tokens));
+        Some(units)
+    })
+}
+
+fn without_indent(text: &str) -> String {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let is_blank = |line: &str| line.trim().is_empty();
+    let indent = |line: &&str| line.chars().take_while(|c| c.is_whitespace()).count();
+    let shared = lines
+        .iter()
+        .filter(|line| !is_blank(line))
+        .map(indent)
+        .min()
+        .unwrap_or(0);
+    let kept: Vec<String> = lines
+        .iter()
+        .enumerate()
+        .filter(|&(at, line)| !(is_blank(line) && (at == 0 || at + 1 == lines.len())))
+        .map(|(_, line)| line.chars().skip(shared).collect())
+        .collect();
+    kept.join("\n")
 }
 
 fn with_sorted_imports(text: &str) -> String {
@@ -1088,6 +1243,32 @@ fn take_imports(tokens: Vec<Token>) -> (Vec<Token>, std::collections::BTreeSet<S
     (kept, imports)
 }
 
+fn with_short_templates(text: &str) -> String {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    let has_escapes = !text.starts_with("\"\"\"");
+    let mut short = String::new();
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let name = rest.strip_prefix("${").and_then(|inside| {
+            let (name, behind) = inside.split_once('}')?;
+            let is_name = name.chars().all(is_part)
+                && name.starts_with(|c: char| c.is_alphabetic() || c == '_');
+            (is_name && !behind.starts_with(is_part)).then_some((name, behind))
+        });
+        if let Some((name, behind)) = name {
+            short.push('$');
+            short.push_str(name);
+            rest = behind;
+            continue;
+        }
+        let count = if c == '\\' && has_escapes { 2 } else { 1 };
+        let length: usize = rest.chars().take(count).map(char::len_utf8).sum();
+        short.push_str(&rest[..length]);
+        rest = &rest[length..];
+    }
+    short
+}
+
 pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
     let comments_an_import = before
         .lines()
@@ -1101,13 +1282,15 @@ pub(super) fn kotlin(before: &str, after: &str) -> Result<bool, String> {
             if let Some(Token::Text(text)) = tokens.get_mut(at)
                 && trims
             {
-                let mut value = dedented(text);
-                let quotes = value.trim_end_matches('"').len();
-                let blank = value[..quotes].trim_end_matches(' ').len();
-                if value[..blank].ends_with('\n') {
-                    value.replace_range(blank - 1..quotes, "");
+                let inside = text.strip_prefix("\"\"\"");
+                if let Some(inside) = inside.and_then(|text| text.strip_suffix("\"\"\"")) {
+                    *text = format!("\"\"\"{}\"\"\"", without_indent(inside));
                 }
-                *text = value;
+            }
+        }
+        for token in &mut tokens {
+            if let Token::Text(text) = token {
+                *text = with_short_templates(text);
             }
         }
         let mut units = code(&tokens, |token| without(&[",", ";", "{", "}"], token));
@@ -1199,61 +1382,331 @@ pub(super) fn terraform(before: &str, after: &str) -> Result<bool, String> {
     })
 }
 
-fn end_mark(behind: &str) -> String {
-    let mark = behind.strip_prefix('-').unwrap_or(behind);
-    let line = mark.lines().next().unwrap_or_default();
-    line.trim_start().replace(['"', '\'', '\\'], "")
+struct HereDocument<'text> {
+    mark: String,
+    strips: bool,
+    is_plain: bool,
+    behind: &'text str,
 }
 
-fn with_end_marks(before: &str, after: &str) -> String {
-    let trimmed = |mark: &'_ str| mark.trim_matches([' ', '\t']).to_owned();
-    let mut marks: Vec<&str> = after
-        .lines()
-        .rev()
-        .take_while(|mark| {
-            !before.lines().any(|line| line.trim() == trimmed(mark))
-                && before.split("<<").skip(1).any(|rest| {
-                    !trimmed(mark).is_empty() && end_mark(rest).starts_with(&trimmed(mark))
-                })
-        })
-        .collect();
-    marks.reverse();
-    format!("{before}\n{}", marks.join("\n"))
+impl HereDocument<'_> {
+    fn is_ended_by(&self, line: &str) -> bool {
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        let line = if self.strips {
+            line.trim_start_matches('\t')
+        } else {
+            line
+        };
+        line == self.mark
+    }
 }
 
-fn shell_commands(text: &str) -> Vec<String> {
-    const KEYWORDS: [&str; 10] = [
-        "if", "while", "until", "then", "do", "else", "elif", "fi", "done", "esac",
-    ];
-    let mut commands = vec![Vec::new()];
-    for line in text
-        .replace("\\\n", " ")
-        .split(['\n', ';', '|', '(', ')', '&'])
-    {
-        commands.push(Vec::new());
-        for word in split_words(line) {
-            if KEYWORDS.contains(&word) {
-                commands.push(vec![word.to_owned()]);
-                commands.push(Vec::new());
-            } else if let Some(command) = commands.last_mut() {
-                command.push(word.to_owned());
+fn here_document(text: &str) -> HereDocument<'_> {
+    let word = text.strip_prefix('-').unwrap_or(text);
+    let word = word.trim_start_matches([' ', '\t', '\r', '\n']);
+    let mut mark = String::new();
+    let mut quote = None;
+    let mut is_plain = true;
+    let mut chars = word.char_indices();
+    let mut end = word.len();
+    while let Some((at, c)) = chars.next() {
+        match (c, quote) {
+            ('\n', _)
+            | (' ' | '\t' | '\r' | ';' | '&' | '|' | '(' | ')' | '<' | '>' | '`', None) => {
+                end = at;
+                break;
             }
+            (c, Some(open)) if c == open => quote = None,
+            ('"' | '\'', None) => {
+                quote = Some(c);
+                is_plain = false;
+            }
+            ('\\', None | Some('"')) => match chars.next() {
+                Some((_, '\n')) | None => {}
+                Some((_, c)) => {
+                    mark.push(c);
+                    is_plain = false;
+                }
+            },
+            (c, _) => mark.push(c),
         }
     }
-    for command in &mut commands {
-        command.sort_unstable();
+    HereDocument {
+        mark,
+        strips: text.starts_with('-'),
+        is_plain,
+        behind: &word[end..],
     }
-    commands.concat()
+}
+
+struct Body<'text> {
+    document: HereDocument<'text>,
+    depth: usize,
+    place: Option<std::ops::Range<usize>>,
+    is_open: bool,
+}
+
+impl Body<'_> {
+    fn read(&mut self, text: &str, start: usize) -> usize {
+        let mut end = start;
+        self.is_open = true;
+        for line in text[start..].split_inclusive('\n') {
+            let body = &text[start..end];
+            let is_inside = self.document.is_plain
+                && ([("$(", ')'), ("${", '}')].iter().any(|(open, close)| {
+                    body.matches(open).count() > body.matches(*close).count()
+                }) || !body.matches('`').count().is_multiple_of(2));
+            end += line.len();
+            if !is_inside && self.document.is_ended_by(line) {
+                self.is_open = false;
+                break;
+            }
+        }
+        self.place = Some(start..end);
+        end
+    }
+}
+
+#[derive(Default)]
+struct Outline<'text> {
+    commands: Vec<Vec<String>>,
+    current: Vec<usize>,
+    inside: Vec<char>,
+    word: String,
+    documents: Vec<Body<'text>>,
+}
+
+impl<'text> Outline<'text> {
+    fn of(text: &'text str) -> Self {
+        let mut outline = Self::default();
+        outline.open();
+        let mut rest = text;
+        let mut last = ' ';
+        while let Some(c) = rest.chars().next() {
+            let inside = outline.inside.last().copied();
+            let is_quoted = inside == Some('"');
+            let mut behind = &rest[c.len_utf8()..];
+            match c {
+                '\\' => {
+                    let next = behind.chars().next().unwrap_or_default();
+                    behind = &behind[next.len_utf8().min(behind.len())..];
+                    outline.push(next);
+                }
+                '\'' if !is_quoted => {
+                    let mut is_escaped = false;
+                    let closes = |c: char| {
+                        let closes = c == '\'' && !is_escaped;
+                        is_escaped = c == '\\' && last == '$' && !is_escaped;
+                        closes
+                    };
+                    let (inside, after) = behind.split_once(closes).unwrap_or((behind, ""));
+                    outline.end_word();
+                    inside.chars().for_each(|c| outline.push(c));
+                    outline.end_word();
+                    behind = after;
+                }
+                '"' => {
+                    outline.end_word();
+                    if is_quoted {
+                        _ = outline.inside.pop();
+                    } else {
+                        outline.inside.push('"');
+                    }
+                }
+                ')' | '`' if inside == Some(c) || c == ')' && matches!(inside, Some('(' | '$')) => {
+                    outline.end_word();
+                    _ = outline.inside.pop();
+                    _ = outline.current.pop();
+                }
+                '(' if is_quoted && last != '$' => outline.end_word(),
+                '(' | '`' => {
+                    outline.end_word();
+                    outline.inside.push(if last == '$' { last } else { c });
+                    outline.open();
+                }
+                '&' if matches!(last, '<' | '>') || behind.starts_with('>') => outline.end_word(),
+                '{' if last == '$' => {
+                    outline.end_word();
+                    outline.inside.push(c);
+                }
+                '}' if inside == Some('{') => {
+                    outline.end_word();
+                    _ = outline.inside.pop();
+                }
+                '\n' if !is_quoted && outline.unread().next().is_some() => {
+                    outline.end_word();
+                    outline.next();
+                    behind = outline.read_bodies(text, behind);
+                }
+                '\n' | ';' | '|' | '&' | ')' | '{' | '}' if !is_quoted => {
+                    outline.end_word();
+                    outline.next();
+                }
+                '<' if !is_quoted && behind.starts_with("<<") => {
+                    outline.end_word();
+                    behind = &behind[2..];
+                }
+                '<' if !is_quoted && behind.starts_with('<') => {
+                    outline.end_word();
+                    let document = here_document(&behind[1..]);
+                    "here_document".clone_into(&mut outline.word);
+                    outline.end_word();
+                    behind = document.behind;
+                    let depth = outline.depth();
+                    outline.documents.push(Body {
+                        document,
+                        depth,
+                        place: None,
+                        is_open: true,
+                    });
+                }
+                _ => outline.push(c),
+            }
+            last = c;
+            rest = behind;
+        }
+        outline.end_word();
+        outline
+    }
+
+    fn depth(&self) -> usize {
+        self.inside.iter().filter(|open| **open != '(').count()
+    }
+
+    fn unread(&mut self) -> impl Iterator<Item = &mut Body<'text>> {
+        let depth = self.depth();
+        let is_unread = move |body: &&mut Body<'_>| body.place.is_none() && depth <= body.depth;
+        self.documents.iter_mut().filter(is_unread)
+    }
+
+    fn read_bodies<'rest>(&mut self, text: &str, behind: &'rest str) -> &'rest str {
+        let start = text.len() - behind.len();
+        let read = |end, body: &mut Body<'_>| body.read(text, end);
+        &behind[self.unread().fold(start, read) - start..]
+    }
+
+    fn open(&mut self) {
+        self.current.push(self.commands.len());
+        self.commands.push(Vec::new());
+    }
+
+    fn next(&mut self) {
+        _ = self.current.pop();
+        self.open();
+    }
+
+    fn push(&mut self, c: char) {
+        if c.is_alphanumeric() || c == '_' {
+            self.word.push(c);
+        } else {
+            self.end_word();
+        }
+    }
+
+    fn end_word(&mut self) {
+        const KEYWORDS: [&str; 10] = [
+            "if", "while", "until", "then", "do", "else", "elif", "fi", "done", "esac",
+        ];
+        let word = std::mem::take(&mut self.word);
+        let is_first = self
+            .current
+            .last()
+            .and_then(|at| self.commands.get(*at))
+            .is_none_or(Vec::is_empty);
+        let is_keyword = is_first && KEYWORDS.contains(&word.as_str());
+        if is_keyword {
+            self.next();
+        }
+        if !word.is_empty()
+            && let Some(command) = self
+                .current
+                .last()
+                .and_then(|at| self.commands.get_mut(*at))
+        {
+            command.push(word);
+        }
+        if is_keyword {
+            self.next();
+        }
+    }
+
+    fn marks(&self) -> Vec<String> {
+        let mark = |Body { document, .. }: &Body<'_>| {
+            let strips = if document.strips { "-" } else { " " };
+            format!("{strips}{}", document.mark)
+        };
+        self.documents.iter().map(mark).collect()
+    }
+
+    fn sorted_commands(mut self) -> Vec<Vec<String>> {
+        self.commands.retain(|command| !command.is_empty());
+        for command in &mut self.commands {
+            command.sort_unstable();
+        }
+        self.commands
+    }
+}
+
+fn missing_end_marks(before: &str, after: &str) -> Vec<String> {
+    let mut missing: Vec<String> = Vec::new();
+    let (before, after) = (Outline::of(before).documents, Outline::of(after).documents);
+    let closed = |bodies: &[Body<'_>], mark: &str| {
+        let is_closed = |body: &&Body<'_>| !body.is_open && body.document.mark == mark;
+        bodies.iter().filter(is_closed).count()
+    };
+    for Body { document, .. } in before.iter().filter(|body| body.is_open) {
+        let mark = &document.mark;
+        let added = missing.iter().filter(|line| *line == mark).count();
+        if closed(&after, mark) > closed(&before, mark) + added {
+            missing.push(mark.clone());
+        }
+    }
+    missing
+}
+
+fn with_joined_lines(text: &str) -> String {
+    let text = &text.replace("\r\n", "\n");
+    let lexed = crate::comments::lex(text, crate::lang::Lang::Shell);
+    let comments: Vec<_> = lexed.every_comment().collect();
+    let bodies = Outline::of(text).documents;
+    let mut joined = String::new();
+    let mut from = 0;
+    for (at, _) in text.match_indices('\\') {
+        let is_comment = || {
+            let mut around = comments.iter();
+            around.any(|comment| comment.start <= at && at < comment.end)
+        };
+        let is_verbatim = || {
+            let mut around = bodies.iter();
+            around.any(|body| {
+                !body.document.is_plain
+                    && body.place.as_ref().is_some_and(|place| place.contains(&at))
+            })
+        };
+        let slashes = at - text[..at].trim_end_matches('\\').len();
+        let is_joint = slashes.is_multiple_of(2) && text[at + 1..].starts_with('\n');
+        if is_joint && !is_comment() && !is_verbatim() {
+            joined.push_str(&text[from..at]);
+            from = at + 2;
+        }
+    }
+    joined + &text[from..]
 }
 
 pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
-    let before = &with_end_marks(&before.replace('\0', ""), after);
-    let read = |text: &str| {
-        let mut text = text.replace("\\\n", "");
-        for sign in [")", ";", "&", "|"] {
+    let after = &with_joined_lines(after);
+    let before = with_joined_lines(&before.replace('\0', ""));
+    let apart = |text: &str| {
+        let mut text = text.to_owned();
+        for sign in ["(", ")", ";", "&", "|", "`"] {
             text = text.replace(&format!("{sign}#"), &format!("{sign} #"));
         }
-        let (code, comments) = without_comments(&text, crate::lang::Lang::Shell);
+        without_comments(&text, crate::lang::Lang::Shell)
+    };
+    let missing = missing_end_marks(&apart(&before).0, &apart(after).0);
+    let before = &format!("{before}\n{}", missing.join("\n"));
+    let read = |text: &str| {
+        let (code, comments) = apart(text);
         wordy(&format!("{code}\n{comments}"))
     };
     let mut found = read(after);
@@ -1262,19 +1715,55 @@ pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
         found.sort_unstable();
         expected.sort_unstable();
         found.retain(|word| expected.binary_search(word).is_ok());
+        let count =
+            |words: &[String], wanted: &String| words.iter().filter(|word| *word == wanted).count();
+        if let Some(word) = found
+            .iter()
+            .find(|word| count(&found, word) > count(&expected, word))
+        {
+            return Err(format!("`{word}` is there more often"));
+        }
         found.dedup();
         expected.dedup();
     }
-    let moves_a_redirection = before.contains(['<', '>'])
-        && first_difference(&shell_commands(before), &shell_commands(after)).is_ok();
+    let outline = |text: &str| {
+        let (code, comments) = apart(text);
+        let outline = Outline::of(&code);
+        let mut apart = wordy(&comments);
+        for body in &outline.documents {
+            apart.extend(wordy(
+                code.get(body.place.clone().unwrap_or(0..0)).unwrap_or(""),
+            ));
+            apart.extend(
+                body.is_open
+                    .then(|| wordy(&body.document.mark))
+                    .into_iter()
+                    .flatten(),
+            );
+        }
+        apart.sort_unstable();
+        let mut marks = outline.marks();
+        if before.contains(['`', '(']) {
+            marks.sort_unstable();
+        }
+        (marks, outline.sorted_commands(), apart)
+    };
+    let (ours, theirs) = (outline(before), outline(after));
+    _ = first_difference(&ours.0, &theirs.0)?;
+    let moves_a_redirection = before.contains(['<', '>']) && ours == theirs;
     if !moves_a_redirection {
         _ = first_difference(&expected, &found)?;
     }
-    let strips = |text: &str| vec![text.replace("\\\n", "").matches("<<-").count().to_string()];
-    _ = first_difference(&strips(before), &strips(after))?;
-    let read = |text: &str| signs(&text.replace("\\\n", ""), "\"'<>=!&|+*%^~?@-");
+    let read = |text: &str| {
+        let kept = "\"'<>=!&|+*%^~?@-";
+        let (code, comments) = apart(text);
+        let mut signs = signs(&code, kept);
+        signs.push("and the comments".to_owned());
+        signs.extend(self::signs(&comments, kept));
+        signs
+    };
     let (mut before, mut after) = (read(before), read(after));
-    if moves_a_redirection {
+    if moves_a_redirection || !missing.is_empty() {
         before.sort_unstable();
         after.sort_unstable();
     }
@@ -2551,6 +3040,56 @@ fn the_shell_check_finds_what_changes_a_command() {
         ("<<='s'", "<<='s'\n=s\n"),
         ("<<\\|", "<<\\|\n|\n"),
         ("<<\0~", "<<~\n~\n"),
+        ("-E\n<< -E", "-E\n<< -E\n-E\n"),
+        ("<< -E\n -E", "<< -E\n -E\n-E\n"),
+        ("<< -E\n-E ", "<< -E\n-E \n-E\n"),
+        ("<< -E\n\t-E", "<< -E\n\t-E\n-E\n"),
+        ("<< -\n- ", "<< -\n- \n-\n"),
+        ("<<a <<b\na", "<<a <<b\na\nb\n"),
+        ("()#!\n\"\"", "() \"\" #!\n"),
+        ("<< -%\n-", "<< -%\n-\n-%\n"),
+        ("<< -E\n-", "<< -E\n-\n-E\n"),
+        ("<<\\\nn", "<< \\\n\tn\nn\n"),
+        ("r\\\r\nb", "rb\n"),
+        ("\"$(#k\n)s\"", "\"$( #k\n)s\"\n"),
+        ("<<e;0", "<<e\ne\n0\n"),
+        ("<<< -", "<<<-\n"),
+        ("<<do -E", "-E <<do\ndo\n"),
+        ("#<< -E\n -E", "#<< -E\n-E\n"),
+        ("<<t<< -E\n-E", "<<t << -E\n-E\nt\n-E\n"),
+        ("<<\r-", "<< -\n-\n"),
+        ("(((c\n<<E)))", "(((c <<\nE)))\n"),
+        ("t<<a done", "t done <<a\na\n"),
+        ("<<E\n${r=\nE\n}", "<<E\n${r=\nE\n}\nE\n"),
+        ("`<<''`", "$(\n\t<<''\n\n)\n"),
+        ("\"` #`\"", "\"`#`\"\n"),
+        ("`#h\n{ e\n}`", "$( #h\n\t{\n\t\te\n\t}\n)\n"),
+        ("<<E `\nE\n`", "$(\n\tE\n) <<E\nE\n"),
+        ("<<a `<<''`", "$(\n\t<<''\n\n) <<a\na\n"),
+        ("<<F|`<<'E'`", "<<F | $(\n\t<<'E'\nE\n)\nF\n"),
+        ("<<E\n`\nE\n`", "<<E\n$(\n\tE\n)\nE\n"),
+        ("<<E\n\"\nE\n<<'D'", "<<E\n\"\nE\n<<'D'\nD\n"),
+        ("<<E|${\nE\n}", "<<E | ${\n\tE\n}\nE\n"),
+        ("<<E\n\\", "<<E\n\\\\\nE\n"),
+        ("t(){>l x=;\"\";}", "t() {\n\tx= >l\n\t\"\"\n}\n"),
+        ("<<E \"\"`i`\nE", "\"\"$(i) <<E\nE\n"),
+        ("$() `i`<g v", "$() $(i) v <g\n"),
+        ("<<'E'\no\\\n", "<<'E'\no\\\nE\n"),
+        ("elif((3))then a>b ^", "elif ((3)); then a ^ >b\n"),
+        ("($'\\'')\na<<b", "($'\\'')\na <<b\nb\n"),
+        ("<<E \r\nE\r\n#!i", "<<E\nE\n#!i\n"),
+        ("<< -E\n$(\"\n-E\n\")", "<< -E\n$(\"\n-E\n\")\n-E\n"),
+        ("\\<< -", "\\< <-\n"),
+        ("\"<<\"<E", "\"<<\" <E\n"),
+        ("\"$(\n\"<<\")\"", "\"$(\n\t\"<<\"\n)\"\n"),
+        ("<<\u{a0}E", "<<\u{a0}E\n\u{a0}E\n"),
+        ("1 \"\">1 \")\"", "1 \"\" \")\" >1\n"),
+        ("1 a<s $(\"\")", "1 a $(\"\") <s\n"),
+        (":no;#k\na>b ^", ":no #k\na ^ >b\n"),
+        ("#k\\ \nb", "#k\\\nb\n"),
+        ("- $(((4)))>&2 y", "- $(((4))) y >&2\n"),
+        ("<<t\")\" -E", "-E <<t\")\"\nt)\n"),
+        ("<<h \"k\n\"", "\"k\n\" <<h\nh\n"),
     ] {
         assert_eq!(shell(before, after), Ok(true), "{before:?}");
     }
@@ -2561,6 +3100,42 @@ fn the_shell_check_finds_what_changes_a_command() {
         ("a >b\n", "a <b\n"),
         ("a b >c\n", "a >c\n"),
         ("a <<b\nc\nb\n", "a <<b\nb\n"),
+        ("<< -E\n-E\n", "<< -E\n-E\n-E\n"),
+        ("<<-E\n\tE\n", "<<-E\nE\nE\n"),
+        ("<< -E\n -E", "<< -E\n -E\n-E\n-E\n"),
+        ("<< -E\n -E", "<<-E\n -E\n-E\n"),
+        ("<< -E", "<< -E\n -E\n"),
+        ("()#!\n\"\"", "()#!\"\"\n"),
+        ("<< -E\n-", "<< -E\n-E\n"),
+        ("<< -E\n-", "<< -E\n-\n-\n"),
+        ("r\r\nb", "rb\n"),
+        ("\"$(#k\n)s\"", "\"$( #k)s\"\n"),
+        ("<<e;0", "<<e\ne\ne\n0\n"),
+        ("<< -", "<<-\n"),
+        ("<<do -E", "-E <<do\ndo\ndo\n"),
+        ("<<do -E", "-E <<-do\ndo\n"),
+        ("#<< -E\n -E", "#<< -E\n-E\n-E\n"),
+        ("<<t<< -E\n-E", "<<t << -E\n-E\nt\n-E\n-E\n"),
+        ("<< -E\n<< -K\n-E\n", "<< -E\n<< -K\n-E\n-K\n"),
+        ("#k\\ \nb", "#k\\ b\n"),
+        ("a >&2 b; c", "a; c b >&2\n"),
+        ("(((c\n<<E)))", "(((c <<\nF)))\n"),
+        ("\\<< E", "\\<<E\nE\n"),
+        ("1 \"\">1 \"a;b\"", "1 \"\" \"a\";b >1\n"),
+        ("1 a<s $(b)", "1 a $(b <s)\n"),
+        ("a>b ^ #k\n", "a ^ >b\n"),
+        ("<<a <<b\na\nb\n", "<<b <<a\na\nb\n"),
+        ("<< -E\n$(b)\n-E\n", "<< -E\n$(b)\n-E\n-E\n"),
+        ("$() `i`<g v", "$() $(i v) <g\n"),
+        ("t(){ >l x; y; }", "t() {\n\tx\n\ty >l\n}\n"),
+        ("<<a `<<b`", "$(\n\t<<c\nc\n) <<a\na\n"),
+        ("<<E `b`\nE\n", "$(b) <<E\nE\nE\n"),
+        ("<<E | (\nE\na)", "<<E | (\nE\n\ta\n)\nE\n"),
+        ("\"$\\\n1t\"", "\"$\"\n"),
+        ("<<E\n\\\nE\n", "<<E\n\\\nE\nE\n"),
+        ("<<E\n${r}\nE\n", "<<E\n${r}\nE\nE\n"),
+        ("<<'E'\no\\\np\nE\n", "<<'E'\nop\nE\n"),
+        ("<< '-E'\n$(b\n-E\n", "<< '-E'\n$(b\n-E\n-E\n"),
     ] {
         assert!(shell(before, after).is_err(), "{before:?}");
     }
@@ -2587,6 +3162,37 @@ fn the_php_check_finds_what_changes_the_code() {
 }
 
 const SAME_CODE: &[(Check, &str, &str)] = &[
+    (dart, "enum L{h();}D(){}", "enum L { h() }\n\nD() {}\n"),
+    (
+        dart,
+        "enum L{a,b(1),/*c*/;/*d*/}",
+        "enum L { a, b(1) /*c*/ /*d*/ }\n",
+    ),
+    (dart, "f(){'${/**/()}';}", "f() {\n  '${ /**/ ()}';\n}\n"),
+    (dart, "a//\rb", "a //\nb"),
+    (dart, "a='${{b:c}[ d ]}$e';", "a = '${{b: c}[d]}$e';\n"),
+    (dart, "a=\"\"\"\r\"\"\";", "a = \"\"\"\n\"\"\";\n"),
+    (dart, "a='''b\r\nc\rd''';", "a = '''b\nc\nd''';\n"),
+    (
+        kotlin,
+        "val s=\"\"\"}\n\"\"\".trimIndent()",
+        "val s =\n    \"\"\"\n    }\n    \"\"\".trimIndent()\n",
+    ),
+    (
+        kotlin,
+        "val s=\"\"\" \n\"\"\".trimIndent()",
+        "val s =\n    \"\"\"\n    \"\"\".trimIndent()\n",
+    ),
+    (kotlin, "{\"${e}\"}", "{ \"$e\" }\n"),
+    (kotlin, "a=\"\"\"\\${e}.b\"\"\"", "a = \"\"\"\\$e.b\"\"\"\n"),
+    (ruby, "a = b if 2and c", "a = b if 2 and c\n"),
+    (ruby, "if a then 1end", "if a then 1 end\n"),
+    (ruby, "while\ns do end", "while s\nend\n"),
+    (
+        ruby,
+        "until a(b do c end) do\nd\nend",
+        "until a(b do c end)\n  d\nend\n",
+    ),
     (kotlin, "import a.b  .c\nimport a.b.c\n", "import a.b.c\n"),
     (
         kotlin,
@@ -2748,6 +3354,52 @@ fn the_other_tool_checks_find_what_changes_the_code() {
         assert_eq!(check(before, after), Ok(true), "{before:?}");
     }
     let changed: &[(Check, &str, &str)] = &[
+        (dart, "enum L { h(); }", "enum L { h }"),
+        (dart, "a//\rb", "a //b"),
+        (dart, "enum L { h; int i; }", "enum L { h; int i }"),
+        (dart, "enum L { h; int i; }", "enum L { h int i; }"),
+        (dart, "class L { int i; }", "class L { int i }"),
+        (
+            dart,
+            "enum L { h; } f() { g(); }",
+            "enum L { h } f() { g() }",
+        ),
+        (dart, "a = '${b + c}';", "a = '${b - c}';"),
+        (dart, "a = '${b}';", "a = '${ /**/ b}';\n// c"),
+        (dart, "a = '${ /*b*/ c}';", "a = '${c}';"),
+        (dart, "a = '${b} c';", "a = '${b}  c';"),
+        (dart, "a = '\\${ b }';", "a = '\\${b}';"),
+        (dart, "a = r'${ b }';", "a = r'${b}';"),
+        (dart, "a = '${\"b c\"}';", "a = '${\"b  c\"}';"),
+        (dart, "a = \"\"\"b\rc\"\"\";", "a = \"\"\"bc\"\"\";"),
+        (dart, "a = \"\"\"b\r\nc\"\"\";", "a = \"\"\"b\n\nc\"\"\";"),
+        (
+            kotlin,
+            "a = \"\"\"}\n\"\"\".trimIndent()",
+            "a = \"\"\"\n}\n\n\"\"\".trimIndent()\n",
+        ),
+        (
+            kotlin,
+            "a = \"\"\" b\n  c\"\"\".trimIndent()",
+            "a = \"\"\"\nb\nc\n\"\"\".trimIndent()\n",
+        ),
+        (kotlin, "a = \"${e}f\"", "a = \"$ef\""),
+        (kotlin, "a = \"${e.f}\"", "a = \"$e.f\""),
+        (kotlin, "a = \"\\${e}\"", "a = \"\\$e\""),
+        (kotlin, "a = \"\"\"}\n\"\"\"", "a = \"\"\"\n}\n\"\"\""),
+        (ruby, "a = b if 2and c", "a = b if 2 or c\n"),
+        (ruby, "a = x2and", "a = x2 and\n"),
+        (ruby, "a = 0x2and", "a = 0x2 and\n"),
+        (ruby, "while s do b end", "while s\nend\n"),
+        (
+            ruby,
+            "while a(b do c end) do end",
+            "while a(b c end) do end",
+        ),
+        (ruby, "while a\nb do c end\nend", "while a\nb c end\nend"),
+        (ruby, "while a; b do c end\nend", "while a; b c end\nend"),
+        (ruby, "b do c end", "b c end"),
+        (ruby, "a while b do c end", "a while b c end"),
         (kotlin, "import a.b\nimport a.c", "import a.b\n"),
         (
             kotlin,

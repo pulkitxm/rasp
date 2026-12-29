@@ -70,6 +70,33 @@ fn patterns_that_are_too_deep_are_named_and_the_rest_is_linted() {
 }
 
 #[test]
+fn a_refused_script_that_is_only_imported_changes_no_exit_code() {
+    let deep = format!(
+        "export default {}1{};\n",
+        "[".repeat(LEVELS),
+        "]".repeat(LEVELS)
+    );
+    let cases = "case c: b();\n".repeat(100_000);
+    let large = format!("export default 1;\nswitch (a) {{\n{cases}}}\n");
+    let page = "import deep from \"./deep.js\";\nimport large from \"./large.js\";\n\
+                console.log(deep, large);\n";
+    let config = "{ \"plugins\": [\"import\"], \"rules\": { \"import/default\": \"error\" } }\n";
+    let dir = project(&[
+        ("a.js", page),
+        ("deep.js", &deep),
+        ("large.js", &large),
+        (".oxlintrc.json", config),
+    ]);
+    for (args, code) in [(["lint", "a.js"], 0), (["lint", "."], 2)] {
+        let output = rasp(dir.path(), &args, "");
+        let text = printed(&output);
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {text}");
+        assert_eq!(text.contains("too deep to lint"), code == 2, "{text}");
+        assert_eq!(text.contains("too large to lint"), code == 2, "{text}");
+    }
+}
+
+#[test]
 fn deep_python_is_named_and_the_rest_is_linted() {
     let dir = project(&[
         ("nots.py", &format!("x = {}a\n", "not ".repeat(40_000))),

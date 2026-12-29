@@ -1,9 +1,11 @@
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
+const ACCESS_DENIED: i32 = 5;
 const SHARING_VIOLATION: i32 = 32;
 const LOCK_VIOLATION: i32 = 33;
 const UNABLE_TO_REMOVE_REPLACED: i32 = 1175;
@@ -30,6 +32,8 @@ const MOST_IN_VAIN: Duration = Duration::from_millis(1240);
 const REST: Duration = Duration::from_secs(10);
 
 static REPLACING: RwLock<()> = RwLock::new(());
+static BEGUN: AtomicUsize = AtomicUsize::new(0);
+static ENDED: AtomicUsize = AtomicUsize::new(0);
 
 pub(crate) fn is_busy(code: i32) -> bool {
     BUSY.contains(&code)
@@ -41,7 +45,27 @@ pub(crate) fn is_locked(error: &io::Error) -> bool {
 
 pub(crate) fn replacing<T>(replace: impl FnOnce() -> T) -> T {
     let _replacing = REPLACING.read().unwrap_or_else(PoisonError::into_inner);
-    replace()
+    _ = BEGUN.fetch_add(1, Ordering::SeqCst);
+    let replaced = replace();
+    _ = ENDED.fetch_add(1, Ordering::SeqCst);
+    replaced
+}
+
+fn is_denied(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(ACCESS_DENIED)
+}
+
+fn beside_own_replacements<T>(mut open: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in WAITS {
+        let ended = ENDED.load(Ordering::SeqCst);
+        let opened = open();
+        let is_alone = BEGUN.load(Ordering::SeqCst) == ended;
+        if is_alone || !opened.as_ref().is_err_and(is_denied) {
+            return opened;
+        }
+        let_own_replacements_end();
+    }
+    open()
 }
 
 fn let_own_replacements_end() {
@@ -106,6 +130,7 @@ impl Limit {
         path: &Path,
         mut open: impl FnMut() -> io::Result<T>,
     ) -> io::Result<T> {
+        let mut open = || beside_own_replacements(&mut open);
         match open() {
             Err(error) if is_locked(&error) => {}
             done => return done,
@@ -138,9 +163,8 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
-    use super::{BUSY, Limit, MOST_IN_VAIN, REST, WAITS, is_busy, replacing};
+    use super::{ACCESS_DENIED, BUSY, Limit, MOST_IN_VAIN, REST, WAITS, is_busy, replacing};
 
-    const ACCESS_DENIED: i32 = 5;
     const FILE_NOT_FOUND: i32 = 2;
     const DELETE_PENDING: i32 = 303;
 
@@ -175,11 +199,11 @@ mod tests {
     fn a_file_that_may_not_be_read_or_is_missing_is_told_at_once() {
         for code in [ACCESS_DENIED, FILE_NOT_FOUND, DELETE_PENDING] {
             assert!(!is_busy(code));
-            assert_eq!(
-                tries(&Limit::of_a_run(), "a", |_| Some(code)),
-                (1, false),
-                "{code}"
-            );
+            let started = Instant::now();
+            let (tries, is_read) = tries(&Limit::of_a_run(), "a", |_| Some(code));
+            assert!(!is_read, "{code}");
+            assert!(tries == 1 || code == ACCESS_DENIED, "{code}: {tries}");
+            assert!(started.elapsed() < Duration::from_secs(1), "{code}");
         }
         let removed = |tries: usize| Some(if tries < 3 { BUSY[0] } else { FILE_NOT_FOUND });
         assert_eq!(tries(&Limit::of_a_run(), "a", removed), (3, false));
@@ -259,6 +283,12 @@ mod tests {
 
     #[test]
     fn a_file_that_rasp_itself_replaces_is_read_without_a_limit() {
+        for code in [BUSY[0], ACCESS_DENIED] {
+            read_while_it_is_replaced(code);
+        }
+    }
+
+    fn read_while_it_is_replaced(code: i32) {
         let limit = Limit::new(Duration::ZERO, REST);
         let is_held = AtomicBool::new(false);
         let begun = Barrier::new(2);
@@ -272,7 +302,7 @@ mod tests {
                 });
             });
             _ = begun.wait();
-            let held = |_| is_held.load(Ordering::SeqCst).then_some(BUSY[0]);
+            let held = |_| is_held.load(Ordering::SeqCst).then_some(code);
             assert_eq!(tries(&limit, "a", held), (2, true));
         });
     }

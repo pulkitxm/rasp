@@ -12,6 +12,7 @@ mod output;
 mod own;
 mod pause;
 mod preview;
+mod processor;
 mod room;
 mod spare;
 mod swap;
@@ -73,6 +74,7 @@ use crate::pause::Point;
 pub use crate::pause::pause_at;
 use crate::platform::Seen;
 pub use crate::preview::{Previewed, is_previewing, preview, previewed};
+pub use crate::processor::processor_time;
 use crate::room::Rooms;
 pub use crate::spare::{both, can_start, is_refused};
 use crate::swap::{CHANGED, Swap, Swapped};
@@ -170,12 +172,19 @@ fn resolve(path: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
-fn wait_for_a_replacement(path: &Path) {
-    if let Some(name) = path.file_name()
-        && let Ok(folder) = std::fs::canonicalize(parent(path))
-    {
-        drop(Turn::take(folder.join(name)));
+fn turn_at(path: &Path) -> io::Result<Option<Turn>> {
+    let mut turn = Turn::take(whole(path));
+    for _ in 0..TRIES {
+        let Some(target) = resolve(path)? else {
+            return Ok(None);
+        };
+        if target == turn.path() {
+            break;
+        }
+        drop(turn);
+        turn = Turn::take(target);
     }
+    Ok(Some(turn))
 }
 
 fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
@@ -466,12 +475,9 @@ fn put_now(
         stay_in_the_project(path)?;
     }
     for tries in 1..=TRIES {
-        let Some(target) = resolve(path)? else {
+        let Some(turn) = turn_at(path)? else {
             return match read {
-                Some(_) if tries < TRIES => {
-                    wait_for_a_replacement(path);
-                    continue;
-                }
+                Some(_) if tries < TRIES => continue,
                 Some(_) => Err(deleted()),
                 None => create(path, contents, |staged, path| {
                     changing(&[path], || staged.persist(path)).map_err(|error| error.error)
@@ -479,7 +485,6 @@ fn put_now(
                 .map(|()| Put::Done),
             };
         };
-        let turn = Turn::take(target);
         let (before, held) = match look(turn.path(), read.is_some()) {
             Ok(Found::Plain(before, held)) => (before, held),
             Ok(Found::Special(mut file)) => return file.write_all(contents).map(|()| Put::Done),

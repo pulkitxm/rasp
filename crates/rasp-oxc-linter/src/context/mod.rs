@@ -562,6 +562,13 @@ impl<'a> LintContext<'a> {
         let kept = without_indentation(&fix.content);
         let comments: Vec<String> =
             inside.iter().map(|span| without_indentation(span.source_text(source_text))).collect();
+        let mut rest = kept.as_str();
+        let are_in_order = comments
+            .iter()
+            .all(|text| rest.split_once(text.as_str()).map(|(_, after)| rest = after).is_some());
+        if are_in_order {
+            return false;
+        }
         let lost = comments.iter().any(|text| {
             let before = comments.iter().filter(|other| *other == text);
             kept.matches(text.as_str()).count() < before.count()

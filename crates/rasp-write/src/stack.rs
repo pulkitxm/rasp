@@ -165,8 +165,20 @@ pub fn size(threads: usize) -> usize {
     size
 }
 
+fn note(stack: usize) {
+    _ = SMALLEST_IN_USE.fetch_min(stack, Ordering::Relaxed);
+}
+
 pub fn start<T, E>(
     threads: usize,
+    start: impl FnMut(usize, usize) -> Result<T, E>,
+) -> Result<T, E> {
+    start_with(threads, note, start)
+}
+
+fn start_with<T, E>(
+    threads: usize,
+    mut note: impl FnMut(usize),
     mut start: impl FnMut(usize, usize) -> Result<T, E>,
 ) -> Result<T, E> {
     let threads = threads_or_cores(threads);
@@ -176,7 +188,7 @@ pub fn start<T, E>(
         None => (threads, size(threads)),
     };
     loop {
-        _ = SMALLEST_IN_USE.fetch_min(stack, Ordering::Relaxed);
+        note(stack);
         match start(threads, stack) {
             Ok(started) => return Ok(started),
             Err(_) if threads > 1 => threads /= 2,
@@ -192,10 +204,19 @@ pub fn start_that_fit<T>(
     beside: usize,
     start: impl FnMut(usize, usize) -> io::Result<T>,
 ) -> io::Result<T> {
+    start_that_fit_with(threads, beside, note, start)
+}
+
+fn start_that_fit_with<T>(
+    threads: usize,
+    beside: usize,
+    note: impl FnMut(usize),
+    start: impl FnMut(usize, usize) -> io::Result<T>,
+) -> io::Result<T> {
     let own = SMALLEST;
     let fit = crate::threads_that_fit(threads_or_cores(threads), crate::Stacks { own, beside });
     let threads = *fit.as_ref().unwrap_or(&1);
-    self::start(threads, start).map_err(|error| fit.err().unwrap_or(error))
+    start_with(threads, note, start).map_err(|error| fit.err().unwrap_or(error))
 }
 
 fn has_room(sizes: &[usize]) -> io::Result<()> {
@@ -256,19 +277,31 @@ pub fn run<T: Send>(run: impl FnOnce() -> T + Send) -> io::Result<T> {
 }
 
 pub fn run_on_at_most<T: Send>(most: usize, run: impl FnOnce(usize) -> T + Send) -> io::Result<T> {
+    run_with(most, note, run)
+}
+
+pub fn run_aside<T: Send>(most: usize, run: impl FnOnce(usize) -> T + Send) -> io::Result<T> {
+    run_with(most, |_| {}, run)
+}
+
+fn run_with<T: Send>(
+    most: usize,
+    note: fn(usize),
+    run: impl FnOnce(usize) -> T + Send,
+) -> io::Result<T> {
     let mut run = Some(run);
     let mut result = None;
-    run_once(most, &mut |stack| {
+    run_once(most, note, &mut |stack| {
         result = run.take().map(|run| run(stack));
     })?;
     result.ok_or_else(|| io::Error::other("the thread gave no result"))
 }
 
-fn run_once(most: usize, run: &mut (dyn FnMut(usize) + Send)) -> io::Result<()> {
+fn run_once(most: usize, note: fn(usize), run: &mut (dyn FnMut(usize) + Send)) -> io::Result<()> {
     let stack = if most <= SMALLEST && !*IS_LIMITED {
         most
     } else {
-        start_that_fit(1, 0, |_, stack| {
+        start_that_fit_with(1, 0, note, |_, stack| {
             let stack = stack.min(most);
             probe(1, stack).map(|()| stack)
         })?

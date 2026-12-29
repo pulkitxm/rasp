@@ -47,7 +47,6 @@ fn levels(limit: usize, text: &str, jsx: bool) -> usize {
     script.run(Stop::End).0
 }
 
-#[cfg(feature = "js")]
 #[derive(Clone, Copy, Default)]
 struct Weight {
     levels: u8,
@@ -55,7 +54,6 @@ struct Weight {
     ends: u16,
 }
 
-#[cfg(feature = "js")]
 fn weights() -> [Weight; 256] {
     const TWO_LEVELS: [u8; 2] = *b"([";
     const ONE_LEVEL: [u8; 18] = *b"{`?=.<+-!~:*/%^&|>";
@@ -82,7 +80,6 @@ fn weights() -> [Weight; 256] {
     weights
 }
 
-#[cfg(feature = "js")]
 fn weigh(found: (usize, u16), bytes: &[u8]) -> (usize, u16) {
     static WEIGHTS: LazyLock<[Weight; 256]> = LazyLock::new(weights);
     let weights = &*WEIGHTS;
@@ -92,6 +89,10 @@ fn weigh(found: (usize, u16), bytes: &[u8]) -> (usize, u16) {
         let levels = usize::from(weight.levels) + usize::from(is_keyword);
         (all + levels, weight.begins)
     })
+}
+
+pub(crate) fn most_levels(bytes: &[u8]) -> usize {
+    weigh((0, 0), bytes).0
 }
 
 #[cfg(feature = "js")]
@@ -116,10 +117,14 @@ pub(crate) fn is_chain_longer_than(most: usize, text: &str) -> bool {
 }
 
 #[cfg(feature = "js")]
-pub(crate) fn is_script_too_deep(path: &std::path::Path, text: &str) -> bool {
+pub(crate) fn is_too_deep_to_lint(text: &str, jsx: bool) -> bool {
+    is_script_deeper_than(MOST_NESTED + WEIGHT_OF_A_CALL, text, jsx)
+}
+
+#[cfg(feature = "js")]
+pub(crate) fn is_page_too_deep(path: &std::path::Path, text: &str) -> bool {
     let extension = super::extension(&path.to_string_lossy());
-    let is_plain = ["vue", "svelte", "astro", "ts", "mts", "cts"].contains(&extension.as_str());
-    is_script_deeper_than(MOST_NESTED + WEIGHT_OF_A_CALL, text, !is_plain)
+    ["vue", "svelte", "astro"].contains(&extension.as_str()) && is_too_deep_to_lint(text, false)
 }
 
 #[cfg(feature = "js")]
@@ -212,7 +217,17 @@ pub(crate) fn script(bytes: &[u8], jsx: bool, patterns: Patterns, limit: usize) 
     let mut script = Script::new(bytes, 0, jsx);
     script.patterns = patterns;
     script.scan(Stop::End, limit);
-    (script.deepest, script.total)
+    let saved: usize = script
+        .frames
+        .iter()
+        .map(|frame| match frame {
+            Frame::Code {
+                saved_statement, ..
+            } => *saved_statement,
+            _ => 0,
+        })
+        .sum();
+    (script.deepest, script.total + saved)
 }
 
 fn for_language(info: &str) -> Option<Syntax> {

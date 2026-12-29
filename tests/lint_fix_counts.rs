@@ -29,6 +29,7 @@ fn fix(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
         .env("RASP_NO_CACHE", "1")
         .env("RASP_TOOLS_DIR", root.join(".git/tools"))
         .env("RASP_CACHE_DIR", root.join(".git/cache"))
+        .env_remove("RASP_DART")
         .env_remove("RASP_LINT_JSON")
         .env_remove("GITHUB_ACTIONS");
     for (key, value) in env {
@@ -86,20 +87,57 @@ fn a_fix_of_many_languages_is_told_in_every_report() {
     assert!(text.contains("6 problems"), "{text}");
 }
 
+const LOCALS: &str =
+    "terraform {\n  required_version = \">= 1.2\"\n}\nlocals {\n  one = local.two\n  two = 1\n}\n";
+const PHP: &str = "<?php\n\ndeclare(strict_types=1);\n\n$list = array(1, 2);;\n";
+
 #[test]
 fn a_file_with_two_names_has_the_same_count_in_every_run() {
     for (path, twin, text, problems) in [
         ("a.py", "b.py", "import os\nimport sys\n", 2),
         ("a.js", "b.js", LABELS, 3),
         ("a.swift", "b.swift", "let abc = 1;\n", 1),
+        ("a.sql", "b.sql", "SELECT a  FROM b;\n", 1),
+        ("A.kt", "B.kt", "val a=1\nval b=2\n", 2),
+        ("a.php", "b.php", PHP, 2),
+        ("a.rb", "b.rb", "x  =  1\nputs  x\n", 3),
+        ("one/main.tf", "two/main.tf", LOCALS, 2),
     ] {
-        let dir = project(&[(path, text)]);
+        let config = (".rubocop.yml", "AllCops:\n  NewCops: disable\n");
+        let dir = project(&[config, (path, text)]);
+        std::fs::create_dir_all(dir.path().join(twin).parent().unwrap()).unwrap();
         std::fs::hard_link(dir.path().join(path), dir.path().join(twin)).unwrap();
         assert_eq!(fixed(dir.path(), &[]), problems, "{path}");
         assert_ne!(
             std::fs::read_to_string(dir.path().join(twin)).unwrap(),
             text
         );
+        let dir = project(&[config, (path, text), (twin, text)]);
+        assert_eq!(fixed(dir.path(), &[]), 2 * problems, "{path} and {twin}");
+    }
+}
+
+#[test]
+fn a_dart_file_with_two_names_counts_once_without_the_sdk() {
+    let text = "const name = \"a\";\nconst other = \"b\";\n";
+    for (is_linked, problems) in [(true, 2), (false, 4)] {
+        let dir = project(&[
+            ("pubspec.yaml", PUBSPEC),
+            ("analysis_options.yaml", DART_RULES),
+            ("lib/a.dart", text),
+        ]);
+        let twin = dir.path().join("lib/b.dart");
+        if is_linked {
+            std::fs::hard_link(dir.path().join("lib/a.dart"), &twin).unwrap();
+        } else {
+            std::fs::write(&twin, text).unwrap();
+        }
+        let none = dir.path().join("none");
+        let env = [("PATH", none.as_path())];
+        let output = fix(dir.path(), &["--output-format", "json"], &env);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_ne!(std::fs::read_to_string(&twin).unwrap(), text);
+        assert_eq!(report["summary"]["fixesApplied"], problems, "{report}");
     }
 }
 
@@ -162,6 +200,13 @@ fn a_fix_of_shellcheck_with_two_edits_is_one_problem() {
     let after = std::fs::read_to_string(dir.path().join("a.sh")).unwrap();
     assert_eq!(after, "#!/bin/sh\necho  $(date)\n");
     assert_eq!(count, 1);
+    std::fs::write(dir.path().join("a.sh"), text).unwrap();
+    std::fs::hard_link(dir.path().join("a.sh"), dir.path().join("b.sh")).unwrap();
+    assert_eq!(
+        fixed(dir.path(), &[("RASP_SHELLCHECK", &shellcheck)]),
+        1,
+        "two names"
+    );
 }
 
 #[test]

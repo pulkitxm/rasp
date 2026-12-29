@@ -227,9 +227,15 @@ impl<'s> Parser<'s> {
     pub(crate) fn enter_node(&mut self) -> Res<()> {
         self.open_nodes += 1;
         if self.open_nodes > self.max_nodes {
+            let levels = self.max_nodes;
+            let limit = if levels < MAX_NESTING {
+                " under this memory limit"
+            } else {
+                ""
+            };
             return Err(ParseError::too_deep(
                 self.pos,
-                format!("nesting is deeper than {MAX_NESTING} levels"),
+                format!("nesting is deeper than {levels} levels{limit}"),
             ));
         }
         Ok(())
@@ -311,6 +317,7 @@ impl<'s> Parser<'s> {
             if at > 0 && self.r == '\n' {
                 _ = self.rune();
             }
+            let start = self.bsp.saturating_sub(self.w as usize);
             let word = if hdoc.quoted {
                 self.quoted_hdoc_word()
             } else {
@@ -321,6 +328,7 @@ impl<'s> Parser<'s> {
                 self.hdoc_close_pos
             } else {
                 self.unclosed_hdoc(&hdoc)?;
+                self.split_end_mark(&hdoc, start)?;
                 Pos::NONE
             };
             drop(hdoc.body.set(HdocBody { word, close_pos }));
@@ -332,6 +340,29 @@ impl<'s> Parser<'s> {
     pub(crate) fn drop_nested_hdocs(&mut self) -> Res<()> {
         for hdoc in self.heredocs.split_off(self.buried_hdocs) {
             self.unclosed_hdoc(&hdoc)?;
+        }
+        Ok(())
+    }
+
+    fn split_end_mark(&self, hdoc: &PendingHdoc, start: usize) -> Res<()> {
+        let text = self.src.get(start..).unwrap_or_default();
+        let joined = text.replace("\\\r\n", "").replace("\\\n", "");
+        let is_mark = |line: &str| {
+            let line = if hdoc.op == Token::DashHdoc {
+                line.trim_start_matches('\t')
+            } else {
+                line
+            };
+            line == hdoc.stop
+        };
+        if !hdoc.quoted && joined.lines().any(is_mark) {
+            return Err(fail(
+                hdoc.pos,
+                format!(
+                    "the end mark {} of this here-document is joined to a line that ends with a backslash",
+                    quoted(&hdoc.stop)
+                ),
+            ));
         }
         Ok(())
     }

@@ -236,7 +236,8 @@ pub(crate) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
         return Err(io::ErrorKind::InvalidInput.into());
     };
     insist(is_busy_or_denied, || {
-        winsafe::MoveFileEx(from, Some(to), winsafe::co::MOVEFILE::default()).map_err(os_error)
+        let flags = winsafe::co::MOVEFILE::default();
+        replacing(|| winsafe::MoveFileEx(from, Some(to), flags)).map_err(os_error)
     })
 }
 

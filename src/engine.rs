@@ -2852,7 +2852,13 @@ fn suppressions<'a>(text: &'a str, index: &LineIndex) -> Suppressions<'a> {
     found
         .names
         .sort_unstable_by_key(|name| (name.start, name.end));
-    found.names.dedup();
+    found.names.dedup_by(|next, name| {
+        let overlaps = next.start < name.end;
+        if overlaps {
+            name.end = name.end.max(next.end);
+        }
+        overlaps
+    });
     found
 }
 
@@ -3309,6 +3315,9 @@ mod tests {
             ("rasp-ignore-- one", all, &[]),
             ("rasp-ignore one\u{a0}two", &["one", "two"], &[]),
             ("rasp-ignore (one)", &[], &[]),
+            ("(rasp-ignore one)", &["one"], &[]),
+            ("{% rasp-ignore one%}, two", &["one"], &[]),
+            ("rasp-ignore\\", all, &[]),
             ("rasp-ignore-next-line one", &[], &["one"]),
             ("rasp-ignore-next-line", &[], all),
             (

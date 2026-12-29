@@ -585,9 +585,8 @@ fn a_chain_with_commas_and_semicolons_is_found() {
         assert!(super::is_chain_longer_than(4900, &text), "{part}");
         assert!(!super::is_chain_longer_than(15_100, &text), "{part}");
         assert!(super::needs_room(&text), "{part}");
-        let path = std::path::Path::new("a.js");
         assert!(
-            super::is_script_too_deep(path, &part.repeat(20_100)),
+            super::is_too_deep_to_lint(&part.repeat(20_100), true),
             "{part}"
         );
     }

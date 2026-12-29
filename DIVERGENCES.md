@@ -2142,6 +2142,8 @@ import org.acme.zoo.Writer;
 
 rasp keeps such a comment on its line and formats the rest of the file.
 
+A file can end with a comment after an import, without a line break. rasp ends that line before it sorts another import below it, so the import does not become part of the comment.
+
 ## Java: an import that keeps a class of `java.lang` in sight stays
 
 google-java-format removes every import from `java.lang`. Beside a star import of another package that has a class of the same name, the file no longer compiles, because the name is then ambiguous or means the other class:
@@ -3456,6 +3458,29 @@ EOF
 The first command keeps its line ends. When the lines of the second one end in a real carriage return, rasp leaves the file as it is and says that the script `holds a carriage return in a string or here-document, which formatting would remove`. A script whose first line ends in a carriage return has Windows line ends, which rasp replaces as shfmt does.
 
 `crates/rasp-shell/PARITY.md` lists every case.
+
+## Shell: a line that a backslash continues loses nothing
+
+shfmt 3.15.0 drops the text after a dollar sign when a backslash ends the line and a digit with more text follows, so this becomes `echo "$"`:
+
+```sh
+echo "$\
+1t"
+```
+
+A shell reads `$1` and then `t`. rasp keeps both.
+
+An end mark can also stand behind such a line:
+
+```sh
+cat <<END
+text
+\
+END
+echo done
+```
+
+bash, dash and zsh join the two lines and end the text there. shfmt takes the rest of the file as text and adds a second `END`, which the shell then runs as a command. rasp says that the end mark `is joined to a line that ends with a backslash` and leaves the file as it is.
 
 ## Shell: a script that reads its own lines stays as written
 

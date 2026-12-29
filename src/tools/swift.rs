@@ -451,11 +451,11 @@ mod tests {
         let made = corrected(&file, "a.swift", "let a = 1  \n", &config).unwrap();
         let mut fixed = Fixed::default();
         fixed.save(made);
-        assert_eq!((fixed.files, fixed.failures.len()), (0, 1));
+        assert_eq!((fixed.saves.len(), fixed.failures.len()), (0, 1));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
         let mut fixed = Fixed::default();
         fixed.save(corrected(&file, "a.swift", edited, &config).unwrap());
-        assert_eq!((fixed.files, fixed.failures.len()), (1, 0));
+        assert_eq!((fixed.saves.len(), fixed.failures.len()), (1, 0));
         let saved = "let a = 1\n// my edit\n";
         assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
     }

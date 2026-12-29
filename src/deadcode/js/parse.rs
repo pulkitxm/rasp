@@ -3,6 +3,7 @@
     reason = "AST, glob and graph walks mirror nested node shapes"
 )]
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -565,13 +566,42 @@ fn starts_at_module_scope(expression: &Expression<'_>) -> bool {
 }
 
 fn shallow<'s>(path: &Path, source: &'s str) -> &'s str {
-    let jsx = source_type(path).is_jsx();
-    let reason = crate::nesting::script_too_deep(source.as_bytes(), jsx);
-    let Some(reason) = reason.or_else(|| blocks::chain_too_long(source)) else {
-        return source;
-    };
-    crate::deadcode::too_deep(path, &reason);
-    ""
+    if nests_too_deep(path, source, source_type(path)) || has_too_long_a_chain(path, source) {
+        ""
+    } else {
+        source
+    }
+}
+
+fn nests_too_deep(path: &Path, source: &str, kind: SourceType) -> bool {
+    let reason = crate::nesting::script_too_deep(source.as_bytes(), kind.is_jsx());
+    is_told(path, reason.as_deref())
+}
+
+fn has_too_long_a_chain(path: &Path, source: &str) -> bool {
+    is_told(path, blocks::chain_too_long(source).as_deref())
+}
+
+fn is_told(path: &Path, reason: Option<&str>) -> bool {
+    if let Some(reason) = reason {
+        crate::deadcode::too_deep(path, reason);
+    }
+    reason.is_some()
+}
+
+fn without_gaps(source: &str) -> String {
+    let mut last = ' ';
+    let is_kept = |letter: &char| std::mem::replace(&mut last, *letter) != ' ' || *letter != ' ';
+    source.chars().filter(is_kept).collect()
+}
+
+fn refused(raw: &str, named: Vec<(u32, String)>) -> Module {
+    Module {
+        digest: crate::cache::content(raw.as_bytes()),
+        broken: Some("it is nested too deeply".to_owned()),
+        named,
+        ..Module::default()
+    }
 }
 
 pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
@@ -637,24 +667,28 @@ fn module_of(path: &Path, raw: &str, strings: bool) -> Module {
         named,
     } = code_of(path, raw);
     let is_script = source == raw;
-    let is_too_deep = !is_script && blocks::is_too_deep(&source);
-    let source = if is_too_deep {
-        None
+    let source = source.as_str();
+    let code = if is_script {
+        Cow::Borrowed(source)
     } else {
-        Some(shallow(path, &source)).filter(|shallow| shallow.len() == source.len())
+        Cow::Owned(without_gaps(source))
     };
-    let Some(source) = source else {
-        return Module {
-            digest: crate::cache::content(raw.as_bytes()),
-            broken: Some("it is nested too deeply".to_owned()),
-            named,
-            ..Module::default()
-        };
+    let code = code.trim_ascii();
+    let is_refused = if is_script {
+        nests_too_deep(path, code, kind) || has_too_long_a_chain(path, code)
+    } else {
+        blocks::is_too_deep(code) || nests_too_deep(path, code, kind)
     };
+    if is_refused {
+        return refused(raw, named);
+    }
     let (allocator, spare) = (Allocator::default(), Allocator::default());
     let mut ret = Parser::new(&allocator, source, kind).parse();
     let mut is_broken = blocks::stops_early(&ret, source);
     if is_broken && kind != other {
+        if nests_too_deep(path, code, other) {
+            return refused(raw, named);
+        }
         let again = Parser::new(&spare, source, other).parse();
         if !blocks::stops_early(&again, source) {
             (ret, is_broken) = (again, false);

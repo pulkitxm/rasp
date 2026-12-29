@@ -20,6 +20,7 @@ mod walk;
 
 use std::cell::OnceCell;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 pub use editorconfig::user_file;
 pub use options::{Options, Style};
@@ -32,6 +33,7 @@ use signature::{Signature, signature};
 
 const INLINE_NESTING: u32 = 48;
 const DEEP_STACK: usize = 1 << 30;
+const STACK_OF_A_LEVEL: usize = DEEP_STACK.div_euclid(parser::MAX_NESTING as usize);
 const MAX_ROUNDS: usize = 10;
 const MAX_PADDING_ROUNDS: usize = 300;
 
@@ -45,11 +47,13 @@ pub enum Refusal {
     Syntax(String),
     Settings(String),
     Unsafe(String),
+    NoThread(String),
 }
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::Syntax(text) | Self::Settings(text) | Self::Unsafe(text)) = self;
+        let (Self::Syntax(text) | Self::Settings(text) | Self::Unsafe(text) | Self::NoThread(text)) =
+            self;
         f.write_str(text)
     }
 }
@@ -59,6 +63,7 @@ impl std::error::Error for Refusal {}
 enum Failure {
     Parse(ParseError),
     Unsafe(String),
+    NoThread(std::io::Error),
 }
 
 impl From<ParseError> for Failure {
@@ -106,6 +111,9 @@ impl Formatter {
         };
         outcome.map_err(|failure| match failure {
             Failure::Unsafe(reason) => Refusal::Unsafe(reason),
+            Failure::NoThread(error) => {
+                Refusal::NoThread(format!("cannot start a thread to read this file: {error}"))
+            }
             Failure::Parse(error) => Refusal::Syntax(match chosen_by {
                 Some(chosen_by) if error.is_other_dialect() => {
                     format!("{error} (parsed as {} via {chosen_by})", lang.name())
@@ -118,16 +126,26 @@ impl Formatter {
 
 fn format_text(text: &str, lang: Lang, options: Options) -> Result<String, Failure> {
     match stable(text, lang, options, INLINE_NESTING) {
-        Err(Failure::Parse(error)) if error.is_too_deep() => std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(DEEP_STACK)
-                .spawn_scoped(scope, || stable(text, lang, options, parser::MAX_NESTING))
-                .map_err(|_| Failure::Parse(error))?
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-        }),
+        Err(Failure::Parse(error)) if error.is_too_deep() => {
+            on_a_deep_stack(|nesting| stable(text, lang, options, nesting))
+        }
         outcome => outcome,
     }
+}
+
+fn on_a_deep_stack(
+    format: impl FnOnce(u32) -> Result<String, Failure> + Send,
+) -> Result<String, Failure> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = rasp_write::stack::is_limited()
+        .then(|| ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner));
+    rasp_write::stack::run_aside(DEEP_STACK, |stack| format(nesting_on(stack)))
+        .unwrap_or_else(|error| Err(Failure::NoThread(error)))
+}
+
+fn nesting_on(stack: usize) -> u32 {
+    let levels = u32::try_from(stack.div_euclid(STACK_OF_A_LEVEL)).unwrap_or(u32::MAX);
+    levels.clamp(INLINE_NESTING, parser::MAX_NESTING)
 }
 
 enum Step {
@@ -249,5 +267,18 @@ impl Rounds {
             None => signature(&file, !style.minify, text.len()),
         };
         Ok(Step::Changed(output, meaning))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DEEP_STACK, INLINE_NESTING, nesting_on, parser};
+
+    #[test]
+    fn a_smaller_stack_reads_fewer_levels() {
+        assert_eq!(nesting_on(DEEP_STACK), parser::MAX_NESTING);
+        assert_eq!(nesting_on(64 << 20), 625);
+        assert_eq!(nesting_on(16 << 20), 156);
+        assert_eq!(nesting_on(0), INLINE_NESTING);
     }
 }

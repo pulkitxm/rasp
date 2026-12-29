@@ -10,6 +10,7 @@ use serde_json::Value;
 mod hash;
 
 const SOURCE: &str = "data/languages.json";
+const RESERVE: &str = "src/reserve.c";
 const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
 const DROP_UNWIND_TABLES: &str = "SECTIONS
 {
@@ -296,8 +297,20 @@ fn start_without_relocating() {
     }
 }
 
+fn reserve_no_space_under_a_limit() {
+    println!("cargo:rerun-if-changed={RESERVE}");
+    if is("CARGO_CFG_TARGET_OS", "linux") && is("CARGO_CFG_TARGET_ENV", "gnu") {
+        cc::Build::new()
+            .file(RESERVE)
+            .flag_if_supported("-Wno-prio-ctor-dtor")
+            .link_lib_modifier("+whole-archive")
+            .compile("reserve");
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     drop_unused_frameworks();
+    reserve_no_space_under_a_limit();
     println!("cargo:rerun-if-changed={SOURCE}");
     println!("cargo:rerun-if-changed=src/spell/hash.rs");
     let text = std::fs::read_to_string(SOURCE)?;

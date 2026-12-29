@@ -332,7 +332,8 @@ fn cores() -> usize {
 }
 
 fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
-    crate::nesting::script_too_deep(script, jsx).map(|reason| format!("{reason}, too deep to lint"))
+    crate::nesting::script_too_deep_to_lint(script, jsx)
+        .map(|reason| format!("{reason}, too deep to lint"))
 }
 
 fn guard() {
@@ -342,7 +343,7 @@ fn guard() {
     }
     oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
     oxc_linter::leave_files_with(|path, text| {
-        depth::is_script_too_deep(path, text).then(|| {
+        depth::is_page_too_deep(path, text).then(|| {
             let most = depth::MOST_NESTED;
             format!("nested more than {most} levels deep, too deep to lint")
         })

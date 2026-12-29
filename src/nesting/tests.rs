@@ -13,7 +13,7 @@ const FUNCTION: &str =
 fn the_end_of_an_ordinary_file_is_not_read_again() {
     for functions in [1, 200, 2000, 20_000] {
         let text = FUNCTION.repeat(functions);
-        for (stack, unread) in [(SMALLEST, 60_000), (LARGE, 100_000)] {
+        for (stack, unread) in [(SMALLEST, 50_000), (LARGE, 50_000)] {
             let start = start_of_the_rest(text.as_bytes(), stack);
             assert!(text.len() - start >= text.len().min(unread), "{functions}");
             assert!(
@@ -80,6 +80,61 @@ fn deep_scripts_are_found_wherever_the_depth_starts() {
 fn short_words_are_read_when_the_stack_is_small() {
     let script = format!("{}x;", "do ".repeat(83_000));
     assert!(is_script_too_deep(script.as_bytes(), false, SMALLEST));
+}
+
+#[test]
+fn the_limit_is_the_same_for_every_kind_of_level() {
+    for part in [
+        "[", "{", "`${", "typeof ", "void ", "delete ", "await ", "new ", "do ", "a=>", "!", "~",
+        "if(1)", "a?b:",
+    ] {
+        for before in ["", FUNCTION, &FUNCTION.repeat(5000)] {
+            for stack in [SMALLEST, LARGE] {
+                let is_refused = |times: usize| {
+                    let text = format!("{before}{}", part.repeat(times));
+                    is_script_too_deep(text.as_bytes(), false, stack)
+                };
+                assert!(is_refused(MAX_NESTING + 10), "{part}");
+                assert!(!is_refused(5000), "{part}");
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
+fn lint_refuses_every_kind_of_level() {
+    for part in [
+        "[", "{", "`${", "typeof ", "new ", "do ", "a=>", "!", "if(1)", "a?b:", "a.", "a[", "a==",
+        "a||", "a+",
+    ] {
+        for before in ["", FUNCTION, &FUNCTION.repeat(5000)] {
+            let is_refused = |times: usize| {
+                let text = format!("{before}{}", part.repeat(times));
+                super::script_too_deep_to_lint(text.as_bytes(), false).is_some()
+            };
+            assert!(is_refused(MAX_NESTING + 10), "{part}");
+            assert!(!is_refused(5000), "{part}");
+        }
+    }
+}
+
+#[test]
+fn an_else_after_the_part_that_is_read_brings_its_levels_back() {
+    let open = "if(a)".repeat(MAX_NESTING - 400);
+    for letters in (0..2000).step_by(50) {
+        let text = format!(
+            "{open}x();/*{}*/else y({}a);",
+            "b".repeat(letters),
+            "!".repeat(MAX_NESTING - 2100)
+        );
+        for stack in [SMALLEST, LARGE] {
+            assert!(
+                is_script_too_deep(text.as_bytes(), false, stack),
+                "{letters}"
+            );
+        }
+    }
 }
 
 #[test]

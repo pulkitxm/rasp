@@ -347,3 +347,41 @@ fn a_script_is_read_as_the_shell_that_it_names_when_the_usual_one_refuses_it() {
     let refused = Formatter::default().format(Path::new("a.ksh"), ksh, Some(&asked));
     assert!(refused.is_err(), "{refused:?}");
 }
+
+#[test]
+fn a_parameter_behind_a_line_break_keeps_the_text_that_follows() {
+    for (text, kept) in [
+        ("echo \"$\\\n1t\"\n", "$1t"),
+        ("echo $\\\n1t\n", "$1t"),
+        ("echo \"$\\\n12 b\"\n", "$12 b"),
+        ("echo $\\\n\\\n@x\n", "$@x"),
+        ("echo $\\\nHOME\n", "$HOME"),
+    ] {
+        let output = format("a.sh", text, Options::default()).unwrap();
+        assert!(output.replace("\\\n", "").contains(kept), "{text}{output}");
+        assert_eq!(format("a.sh", &output, Options::default()).unwrap(), output);
+    }
+}
+
+#[test]
+fn an_end_mark_behind_a_continued_line_is_refused() {
+    for text in [
+        "cat <<E\na\n\\\nE\necho b\n",
+        "cat <<E\n\\\nE\necho b\n",
+        "cat <<E\na\n\\\n\\\nE\necho b\n",
+        "cat <<-E\n\ta\n\t\\\n\tE\necho b\n",
+        "cat <<END\na\nE\\\nND\necho b\n",
+        "cat << -E\na\n\\\n-E\necho b\n",
+    ] {
+        let error = format("a.sh", text, Options::default()).unwrap_err();
+        assert!(error.contains("the end mark"), "{text}{error}");
+    }
+    for text in [
+        "cat <<'E'\na\n\\\nE\necho b\n",
+        "cat <<E\na\\\nE\nE\necho b\n",
+        "cat <<E\na\nb\n",
+        "cat <<E\na\n\tE\nb\n",
+    ] {
+        assert!(format("a.sh", text, Options::default()).is_ok(), "{text}");
+    }
+}

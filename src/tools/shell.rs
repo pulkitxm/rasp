@@ -184,7 +184,7 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
                 anyhow!(error)
             }
         }
-        Refusal::Settings(reason) => anyhow!(reason),
+        Refusal::Settings(reason) | Refusal::NoThread(reason) => anyhow!(reason),
         Refusal::Unsafe(reason) => Left(reason).into(),
     })
 }

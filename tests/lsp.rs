@@ -159,6 +159,20 @@ fn an_unsaved_buffer_is_what_gets_checked() {
 }
 
 #[test]
+fn a_deeply_nested_script_is_checked_on_large_stacks() {
+    let dir = project(&[("deep.js", "")]);
+    let mut client = Client::start(dir.path(), &modern());
+    let path = dir.path().join("deep.js");
+    let deep = format!("{}{}", "[".repeat(6_000), "]".repeat(6_000));
+    client.open(&path, &format!("export const deep = {deep};\ndebugger;\n"));
+    let found = client.published(&path, 1);
+    assert_eq!(
+        rules(&found),
+        ["debug-leftovers", "oxlint/eslint/no-debugger"]
+    );
+}
+
+#[test]
 fn typing_quickly_publishes_the_last_version() {
     let dir = project(&[("a.py", "x = 1\n")]);
     let mut client = Client::start(dir.path(), &json!({}));
@@ -602,8 +616,8 @@ fn fake_shellcheck(dir: &Path, found: &str) -> std::path::PathBuf {
     std::fs::write(
         &path,
         format!(
-            "#!/bin/sh\necho run >> '{}'\necho '{found}'\nexit 1\n",
-            dir.join("log").display()
+            "#!/bin/sh\ncd '{}'\necho run >> log\nif mv hold held 2> /dev/null; then\nwhile [ -e held ]; do sleep 0.01; done\nfi\necho '{found}'\nexit 1\n",
+            dir.display()
         ),
     )
     .unwrap();
@@ -644,40 +658,123 @@ fn a_mark_in_only_the_editor_or_only_the_file_moves_no_fix_of_an_outside_tool() 
 }
 
 #[cfg(unix)]
+const EDITED: &str = "#!/bin/sh\n# note\necho $1\n";
+#[cfg(unix)]
+const WHERE_THE_TOOL_ALWAYS_MARKS: &str = "e";
+
+#[cfg(unix)]
+struct Shell {
+    dir: tempfile::TempDir,
+    tools: tempfile::TempDir,
+    path: std::path::PathBuf,
+    client: Client,
+}
+
+#[cfg(unix)]
+impl Shell {
+    fn open() -> Self {
+        let text = "#!/bin/sh\necho $1\n";
+        let dir = project(&[("a.sh", text)]);
+        let path = dir.path().join("a.sh");
+        let tools = tempfile::tempdir().unwrap();
+        let tool = fake_shellcheck(tools.path(), UNQUOTED);
+        let cache = tools.path().join("cache");
+        let mut client = Client::start_with(
+            dir.path(),
+            &json!({}),
+            &[
+                ("RASP_SHELLCHECK", &tool),
+                ("RASP_CACHE_DIR", &cache),
+                ("RASP_PAUSE_SAVES", tools.path()),
+            ],
+        );
+        client.open(&path, text);
+        assert_eq!(Self::unquoted(&client.published(&path, 1)), None);
+        let found = client.published(&path, 1);
+        assert_eq!(slice(text, &Self::unquoted(&found).unwrap()), "$1");
+        Self {
+            dir,
+            tools,
+            path,
+            client,
+        }
+    }
+
+    fn unquoted(found: &[Value]) -> Option<Value> {
+        let is_shellcheck = |item: &&Value| item["code"].as_str().unwrap().contains("SC2086");
+        found
+            .iter()
+            .find(is_shellcheck)
+            .map(|item| item["range"].clone())
+    }
+
+    fn edit_until(&mut self, point: &str) -> std::path::PathBuf {
+        std::fs::write(self.tools.path().join(point), "").unwrap();
+        let start = json!({ "line": 1, "character": 0 });
+        self.client.change(
+            &self.path,
+            2,
+            &json!([{ "range": { "start": start, "end": start }, "text": "# note\n" }]),
+        );
+        assert_eq!(self.marked(), "$1");
+        self.wait_for(&format!("{point}.reached"))
+    }
+
+    fn wait_for(&self, name: &str) -> std::path::PathBuf {
+        let path = self.tools.path().join(name);
+        let started = std::time::Instant::now();
+        while !path.exists() {
+            assert!(started.elapsed() < client::PATIENCE, "never {name}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        path
+    }
+
+    fn marked(&mut self) -> String {
+        let found = self.client.published(&self.path, 2);
+        slice(EDITED, &Self::unquoted(&found).unwrap()).to_owned()
+    }
+
+    fn runs_until_the_end(self) -> usize {
+        assert_eq!(self.client.stop(), Some(0));
+        let log = std::fs::read_to_string(self.tools.path().join("log")).unwrap();
+        drop(self.dir);
+        log.lines().filter(|line| *line == "run").count()
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn an_outside_tool_reads_the_saved_file_and_its_findings_move_with_edits() {
-    let text = "#!/bin/sh\necho $1\n";
-    let dir = project(&[("a.sh", text)]);
-    let path = dir.path().join("a.sh");
-    let tools = tempfile::tempdir().unwrap();
-    let tool = fake_shellcheck(tools.path(), UNQUOTED);
-    let cache = tools.path().join("cache");
-    let mut client = Client::start_with(
-        dir.path(),
-        &json!({}),
-        &[("RASP_SHELLCHECK", &tool), ("RASP_CACHE_DIR", &cache)],
-    );
-    let is_shellcheck = |item: &Value| item["code"].as_str().unwrap().contains("SC2086");
-    client.open(&path, text);
-    assert!(!client.published(&path, 1).iter().any(is_shellcheck));
-    let found = client.published(&path, 1);
-    let warning = found.iter().find(|item| is_shellcheck(item)).unwrap();
-    assert_eq!(slice(text, &warning["range"]), "$1");
-    let start = json!({ "line": 1, "character": 0 });
-    client.change(
-        &path,
-        2,
-        &json!([{ "range": { "start": start, "end": start }, "text": "# note\n" }]),
-    );
-    let found = client.published(&path, 2);
-    let moved = found.iter().find(|item| is_shellcheck(item)).unwrap();
-    assert_eq!(slice("#!/bin/sh\n# note\necho $1\n", &moved["range"]), "$1");
-    std::fs::write(&path, "#!/bin/sh\n# note\necho $1\n").unwrap();
-    client.save(&path);
-    drop(client.published(&path, 2));
-    assert_eq!(client.stop(), Some(0));
-    let runs = std::fs::read_to_string(tools.path().join("log")).unwrap();
-    assert_eq!(runs, "run\nrun\n");
+    let mut shell = Shell::open();
+    let old_file_is_read = shell.edit_until("read a saved file");
+    std::fs::remove_file(old_file_is_read).unwrap();
+    std::fs::write(&shell.path, EDITED).unwrap();
+    shell.client.save(&shell.path);
+    assert_eq!(shell.marked(), WHERE_THE_TOOL_ALWAYS_MARKS);
+    assert_eq!(shell.runs_until_the_end(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_runs_an_outside_tool_again_that_it_stops_but_not_one_that_is_done() {
+    for (is_stopped, runs) in [(false, 2), (true, 3)] {
+        let mut shell = Shell::open();
+        let check_starts = shell.edit_until("reading a saved file");
+        std::fs::write(&shell.path, EDITED).unwrap();
+        if is_stopped {
+            std::fs::write(shell.tools.path().join("hold"), "").unwrap();
+        }
+        std::fs::remove_file(check_starts).unwrap();
+        if is_stopped {
+            drop(shell.wait_for("held"));
+        } else {
+            assert_eq!(shell.marked(), WHERE_THE_TOOL_ALWAYS_MARKS);
+        }
+        shell.client.save(&shell.path);
+        assert_eq!(shell.marked(), WHERE_THE_TOOL_ALWAYS_MARKS);
+        assert_eq!(shell.runs_until_the_end(), runs, "{is_stopped}");
+    }
 }
 
 #[test]
@@ -1692,8 +1789,9 @@ fn a_mark_on_disk_changes_no_finding_and_no_place() {
         let mut client = Client::start(dir.path(), &modern());
         client.open(&path, text);
         let plain = client.published(&path, 1);
-        let marked = format!("{MARK}{text}");
-        std::fs::write(&path, &marked).unwrap();
+        let marked = dir.path().join("marked");
+        std::fs::write(&marked, format!("{MARK}{text}")).unwrap();
+        std::fs::rename(&marked, &path).unwrap();
         client.replace(&path, 2, text);
         assert_eq!(client.published(&path, 2), plain, "{name}");
         let actions = client.actions(&path, &everywhere(), &["source.fixAll"]);
