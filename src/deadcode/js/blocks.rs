@@ -509,21 +509,19 @@ fn nests_too_deep(bytes: &[u8], skips: bool) -> bool {
     false
 }
 
-fn is_refused(text: &str) -> bool {
-    let is_too_deep = |jsx| crate::nesting::script_too_deep(text.as_bytes(), jsx).is_some();
-    is_too_deep(true) || is_too_deep(false) || is_chain_longer_than(LONGEST_CHAIN, text)
-}
-
 fn parses(text: &str) -> bool {
+    let is_code = |kind: SourceType| {
+        if crate::nesting::script_too_deep(text.as_bytes(), kind.is_jsx()).is_some() {
+            return true;
+        }
+        let allocator = Allocator::default();
+        let ret = Parser::new(&allocator, text, kind).parse();
+        !stops_early(&ret, text)
+    };
     !has_many_levels(text)
-        && (is_refused(text)
-            || [SourceType::tsx(), SourceType::ts()]
-                .into_iter()
-                .any(|kind| {
-                    let allocator = Allocator::default();
-                    let ret = Parser::new(&allocator, text, kind).parse();
-                    !stops_early(&ret, text)
-                }))
+        && (is_chain_longer_than(LONGEST_CHAIN, text)
+            || is_code(SourceType::tsx())
+            || is_code(SourceType::ts()))
 }
 
 fn component(source: &str, start: usize, syntax: Syntax) -> Vec<Script> {
