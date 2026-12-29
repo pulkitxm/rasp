@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::free::{innermost, once_let_go};
-use crate::platform::{self, once_in_place};
+use crate::platform::once_in_place;
+use crate::still::while_nothing_moves;
 
 pub type Unread = fn(path: &Path, error: &io::Error);
 
@@ -100,7 +101,7 @@ pub fn metadata(path: &Path) -> io::Result<Metadata> {
 }
 
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
-    platform::canonicalize(path)
+    while_nothing_moves(|| std::fs::canonicalize(path))
 }
 
 pub fn is_file(path: &Path) -> bool {

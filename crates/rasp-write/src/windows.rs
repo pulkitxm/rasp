@@ -1,16 +1,13 @@
 use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tempfile::{NamedTempFile, TempPath};
 use winapi_util::file::{Information, information};
 
 pub(crate) use crate::locked::is_locked as is_in_use;
-use crate::locked::{
-    BUSY, Limit, WAITS, beside_own_replacements, between_own_replacements, is_busy, moving,
-    replacing,
-};
+use crate::locked::{BUSY, Limit, WAITS, beside_own_replacements, is_busy, moving, replacing};
 use crate::swap::Exchange;
 
 const FILE_READ_ONLY: u32 = 0x1;
@@ -136,12 +133,6 @@ pub(crate) fn once_let_go<T>(path: &Path, open: impl FnMut() -> io::Result<T>) -
 
 pub(crate) fn once_in_place<T>(path: &Path, look: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     beside_own_replacements(path, look)
-}
-
-pub(crate) fn canonicalize(path: &Path) -> io::Result<PathBuf> {
-    once_in_place(path, || {
-        between_own_replacements(|| std::fs::canonicalize(path))
-    })
 }
 
 pub(crate) fn refusals() -> impl Iterator<Item = io::Error> {

@@ -119,13 +119,8 @@ pub(crate) fn beside_own_replacements<T>(
     open()
 }
 
-pub(crate) fn between_own_replacements<T>(look: impl FnOnce() -> T) -> T {
-    let _still = REPLACING.write().unwrap_or_else(PoisonError::into_inner);
-    look()
-}
-
 fn let_own_replacements_end() {
-    between_own_replacements(|| {});
+    drop(REPLACING.write().unwrap_or_else(PoisonError::into_inner));
 }
 
 #[derive(Debug)]

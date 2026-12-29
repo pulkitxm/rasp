@@ -15,6 +15,7 @@ mod preview;
 mod processor;
 mod room;
 mod spare;
+mod still;
 mod swap;
 mod tally;
 mod turns;

@@ -11,6 +11,7 @@ use crate::own::changing;
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::{Room, Rooms};
+use crate::still::moving;
 use crate::{Guard, beside, clear, deleted, leftover, parent, platform, settle};
 
 const KEPT: usize = 99;
@@ -124,7 +125,7 @@ impl Swap<'_> {
         let old = leftover::name(&staged, self.read, self.contents);
         let from = staged.to_path_buf();
         let exchanged = changing(&[&from, &old, self.target], || {
-            (self.exchange)(&mut staged, self.target, &old)
+            moving(|| (self.exchange)(&mut staged, self.target, &old))
         });
         match exchanged {
             Ok(Exchange::Done) => {}
@@ -206,7 +207,7 @@ impl Swap<'_> {
             return Err(io::Error::other(CHANGED));
         }
         let moved = changing(&[&staged, self.target], || {
-            std::fs::rename(&staged, self.target)
+            moving(|| std::fs::rename(&staged, self.target))
         });
         match moved {
             Ok(()) => {
@@ -247,7 +248,7 @@ impl Swap<'_> {
         let mut inside = Cow::Borrowed(self.contents);
         for round in 0..TRADES {
             let placed = platform::patient(|| std::fs::read(&edit));
-            match platform::trade(&mut edit, self.target) {
+            match moving(|| platform::trade(&mut edit, self.target)) {
                 Ok(Exchange::Done) => edit.disable_cleanup(true),
                 Ok(Exchange::Gone) => {
                     return Swapped::Displaced(self.keep(edit, crate::DELETED));
