@@ -334,8 +334,17 @@ fn fmt(directory: &Path, names: &[String]) -> Result<Run, String> {
 }
 
 fn in_comments(text: &str, marker: &str) -> usize {
-    let closing_tags = text.matches(&format!("</{marker}")).count();
-    text.matches(marker).count() - closing_tags
+    text.split_inclusive(marker)
+        .filter_map(|piece| piece.strip_suffix(marker))
+        .filter(|before| !is_in_a_closing_tag(before))
+        .count()
+}
+
+fn is_in_a_closing_tag(before: &str) -> bool {
+    before.rsplit_once("</").is_some_and(|(_, name)| {
+        name.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+    })
 }
 
 #[test]
@@ -343,6 +352,8 @@ fn the_end_of_a_tag_named_like_a_marker_is_no_second_comment() {
     let once = "<p><k1000k></k1000k></p>";
     assert_eq!(in_comments("<p><k1000k></p>", "k1000k"), 1);
     assert_eq!(in_comments(once, "k1000k"), 1);
+    assert_eq!(in_comments("<ik1000k></ik1000k>", "k1000k"), 1);
+    assert_eq!(in_comments("<b></b>k1000k<!-- k1000k -->", "k1000k"), 2);
     assert_eq!(in_comments("<!-- k1000k --><!-- k1000k -->", "k1000k"), 2);
 }
 
