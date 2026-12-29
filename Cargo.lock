@@ -4776,6 +4776,7 @@ dependencies = [
  "blake3",
  "bpaf",
  "camino",
+ "cc",
  "clap",
  "configparser",
  "content_inspector",

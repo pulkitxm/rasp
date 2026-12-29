@@ -304,9 +304,13 @@ fn a_rust_project_is_formatted_without_other_threads() {
 }
 
 fn with_limit(root: &Path, mebibytes: usize, args: &[&str]) -> Output {
+    with_exact_limit(root, mebibytes << 10, args)
+}
+
+fn with_exact_limit(root: &Path, kibibytes: usize, args: &[&str]) -> Output {
     Command::new("sh")
         .args(["-c", "ulimit -v \"$1\"; shift; exec \"$@\"", "sh"])
-        .arg((mebibytes << 10).to_string())
+        .arg(kibibytes.to_string())
         .arg(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .env_remove("CI")
@@ -354,6 +358,18 @@ fn a_limit_on_memory_gives_the_right_answer_or_names_the_limit() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn rasp_starts_under_every_limit_that_leaves_room_for_the_first_reserve() {
+    let (_dir, root) = project(false);
+    let start = |kibibytes: usize| with_exact_limit(&root, kibibytes, &["--version"]);
+    let starts = |kibibytes: &usize| start(*kibibytes).status.success();
+    let least = (6..400).map(|at| at << 14).find(starts).unwrap();
+    for limit in (80 * 32..112 * 32).map(|at| least + at * 32) {
+        let output = start(limit);
+        assert!(output.status.success(), "{limit} KiB: {}", printed(&output));
     }
 }
 
