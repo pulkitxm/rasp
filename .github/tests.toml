@@ -7,6 +7,9 @@ opt-level = 1
 [profile.dev.package.rasp-go]
 opt-level = 1
 
+[profile.dev.package.rasp-markdown]
+opt-level = 1
+
 [profile.dev.package.rasp-oxc-formatter]
 opt-level = 1
 

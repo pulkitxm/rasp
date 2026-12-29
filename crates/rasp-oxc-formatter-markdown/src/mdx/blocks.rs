@@ -144,6 +144,9 @@ pub fn write_root(root: &Node, f: &mut Fmt<'_, '_>) {
     let path = Path::root(root);
     let children = &root.children;
     let mut index = 0;
+    let mut ends = (0..children.len())
+        .filter(|&at| ignore_comment(&children[at]) == Some(Ignore::End))
+        .peekable();
     while index < children.len() {
         let child = path.child(index);
         if let Some(previous) = child.previous() {
@@ -152,8 +155,8 @@ pub fn write_root(root: &Node, f: &mut Fmt<'_, '_>) {
         }
         let end = (ignore_comment(child.node) == Some(Ignore::Start))
             .then(|| {
-                (index + 1..children.len())
-                    .find(|&at| ignore_comment(&children[at]) == Some(Ignore::End))
+                while ends.next_if(|&end| end <= index).is_some() {}
+                ends.peek().copied()
             })
             .flatten();
         if let Some(end) = end {

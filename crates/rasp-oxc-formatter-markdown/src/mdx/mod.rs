@@ -1,3 +1,4 @@
+mod ahead;
 mod ast;
 mod block;
 mod blocks;
@@ -25,7 +26,7 @@ use crate::{context::MarkdownFormatContext, options::MarkdownFormatOptions};
 
 pub use blocks::{JSX_ROOT, Markup, MdxCode};
 pub use markers::{Marker, marker};
-pub use script::{Script, is_balanced, module_end};
+pub use script::{Reading, Script, is_balanced, module_end};
 
 #[expect(clippy::missing_errors_doc)]
 pub fn format_with_session<'a>(

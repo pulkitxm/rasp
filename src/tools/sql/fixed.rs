@@ -27,6 +27,7 @@ use super::shapes::Shapes;
 use super::trail::Trail;
 use super::withheld::never_changes_case;
 use crate::fmt::Left;
+use crate::skipped::NOT_PARSED;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const TOO_LARGE: &str = "Maximum parse";
@@ -494,7 +495,7 @@ impl Setup {
 
     pub(super) fn unparsed(&self, violations: &[SQLBaseError]) -> Unparsed {
         let dialect = self.config.dialect_kind();
-        let not_parsed = format!("could not be parsed as {} SQL", dialect.as_ref());
+        let not_parsed = format!("{NOT_PARSED} as {} SQL", dialect.as_ref());
         let problem = violations.iter().find(|violation| violation.rule.is_none());
         match problem {
             None => Unparsed {
@@ -511,7 +512,7 @@ impl Setup {
             },
             Some(problem) => Unparsed {
                 reason: format!(
-                    "could not be parsed: {}",
+                    "{NOT_PARSED}: {}",
                     problem.description.trim_end_matches('.')
                 ),
                 line: None,

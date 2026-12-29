@@ -87,7 +87,7 @@ const BROKEN_SQL: [(&str, &str); 4] = [
 ];
 
 #[test]
-fn sql_that_cannot_be_parsed_fails_the_check_and_is_named_by_fmt() {
+fn sql_that_cannot_be_parsed_fails_the_check_and_fmt() {
     let files: Vec<(&str, &[u8])> = BROKEN_SQL
         .iter()
         .map(|(name, text)| (*name, text.as_bytes()))
@@ -106,7 +106,7 @@ fn sql_that_cannot_be_parsed_fails_the_check_and_is_named_by_fmt() {
         );
     }
     let ran = project.rasp(&["fmt"]);
-    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
     assert!(ran.stdout.contains("4 files skipped"), "{}", ran.both());
     assert!(!ran.stdout.contains('\u{2713}'), "{}", ran.both());
     for (name, text) in BROKEN_SQL {
@@ -147,7 +147,7 @@ fn a_byte_order_mark_does_not_keep_sql_from_being_formatted() {
 }
 
 #[test]
-fn sql_of_another_dialect_is_named_and_fails_only_the_check() {
+fn sql_of_another_dialect_is_named_and_fails_the_check_and_fmt() {
     let text =
         b"CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql;\n";
     let project = Project::new(&[
@@ -157,7 +157,7 @@ fn sql_of_another_dialect_is_named_and_fails_only_the_check() {
     ]);
     for _ in 0..2 {
         let ran = project.rasp(&["fmt"]);
-        assert_eq!(ran.code, Some(0), "{}", ran.both());
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
         assert!(
             ran.stderr
                 .contains("warning: pg.sql could not be parsed as ansi SQL at line 1"),
@@ -237,7 +237,7 @@ fn a_language_without_its_runtime_is_checked_all_the_same() {
 }
 
 #[test]
-fn valid_sql_that_sqruff_cannot_parse_is_named_and_fails_the_check() {
+fn valid_sql_that_sqruff_cannot_parse_is_named_and_fails_the_check_and_fmt() {
     let project = Project::new(&[
         (
             "jt.sql",
@@ -246,7 +246,7 @@ fn valid_sql_that_sqruff_cannot_parse_is_named_and_fails_the_check() {
         (".sqruff", b"[sqruff]\ndialect = postgres\n"),
     ]);
     let ran = project.rasp(&["fmt"]);
-    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
     assert!(
         ran.stderr
             .contains("warning: jt.sql could not be parsed as postgres SQL at line 1"),

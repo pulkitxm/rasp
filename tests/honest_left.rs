@@ -152,7 +152,7 @@ fn a_svelte_file_with_code_that_stays_as_written_is_formatted_and_counted() {
     assert!(said.contains(&note), "{said}");
     for (args, code) in [
         (&["--strict"][..], 2),
-        (&[], 0),
+        (&[], 2),
         (&["--check"], 2),
         (&["--check", "--strict"], 2),
     ] {
@@ -195,7 +195,8 @@ fn standard_input_left_as_written_fails_a_strict_run() {
     for (name, bytes, reason) in LEFT.into_iter().chain(more) {
         let lenient = piped(dir.path(), &[], name, bytes);
         let said = text(&lenient);
-        assert_eq!(lenient.status.code(), Some(0), "{name} {said}");
+        let code = if reason == UNPARSED { 2 } else { 0 };
+        assert_eq!(lenient.status.code(), Some(code), "{name} {said}");
         assert_eq!(lenient.stdout, bytes, "{name}");
         assert!(said.contains(reason), "{name} {said}");
         let strict = piped(dir.path(), &["--strict"], name, bytes);

@@ -1,0 +1,28 @@
+[package]
+name = "rasp-markdown"
+version.workspace = true
+edition = "2024"
+description = "The parser of Markdown and MDX behind rasp, vendored from markdown-rs for rasp"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT"
+rust-version = "1.100"
+authors = ["Titus Wormer <tituswormer@gmail.com>"]
+keywords = ["commonmark", "markdown", "mdx", "parse"]
+categories = ["parser-implementations"]
+
+[lib]
+name = "markdown"
+path = "src/lib.rs"
+doctest = false
+
+[dependencies]
+unicode-id = { version = "0.3", features = ["no_std"] }
+
+[dev-dependencies]
+rasp-write = { version = "=0.1.7", path = "../rasp-write" }
+upstream = { package = "markdown", version = "=1.0.0" }
+
+[lints.clippy]
+box_collection = "allow"
+excessive_nesting = "allow"
+uninlined_format_args = "allow"

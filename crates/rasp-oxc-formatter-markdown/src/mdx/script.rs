@@ -16,16 +16,31 @@ pub enum Script {
     Spread,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    Whole,
+    Unfinished,
+    Broken,
+}
+
 impl Script {
     pub fn reads(self, code: &str) -> bool {
+        self.read(code) == Reading::Whole
+    }
+
+    pub fn read(self, code: &str) -> Reading {
         match self {
-            Self::Module => program(code, |program| {
+            Self::Module => program(["", code, ""], |program| {
                 program.directives.is_empty()
                     && program.body.iter().all(Statement::is_module_declaration)
             }),
-            Self::Expression => is_expression(code) || program(code, holds_no_code),
-            Self::AttributeValue => is_expression(code),
-            Self::Spread => program(&format!("({{{code}\n}})"), |program| {
+            Self::Expression => match expression(code) {
+                Reading::Whole => Reading::Whole,
+                _ if program(["", code, ""], holds_no_code) == Reading::Whole => Reading::Whole,
+                reading => reading,
+            },
+            Self::AttributeValue => expression(code),
+            Self::Spread => program(["({", code, "\n})"], |program| {
                 let [Statement::ExpressionStatement(statement)] = program.body.as_slice() else {
                     return false;
                 };
@@ -40,18 +55,30 @@ fn holds_no_code(program: &Program<'_>) -> bool {
     program.is_empty()
 }
 
-fn program(code: &str, accepts: impl FnOnce(&Program<'_>) -> bool) -> bool {
+fn program(parts: [&str; 3], accepts: impl FnOnce(&Program<'_>) -> bool) -> Reading {
+    let source = parts.concat();
+    let end = parts[0].len() + parts[1].trim_end().len();
     let allocator = Allocator::default();
-    let parsed = Source::from_str(code, SourceType::jsx(), &allocator).parse();
-    parsed.diagnostics.is_empty() && accepts(&parsed.program)
+    let parsed = Source::from_str(&source, SourceType::jsx(), &allocator).parse();
+    let reaches_end = || {
+        let mut labels = parsed.diagnostics.iter().flat_map(|error| &error.labels).peekable();
+        labels.peek().is_none()
+            || labels.any(|label| (label.offset() + label.len()) as usize >= end)
+    };
+    if parsed.diagnostics.is_empty() && accepts(&parsed.program) {
+        Reading::Whole
+    } else if parsed.fatal_error && !reaches_end() {
+        Reading::Broken
+    } else {
+        Reading::Unfinished
+    }
 }
 
-fn is_expression(code: &str) -> bool {
-    let wrapped = format!("({code}\n)");
-    program(&wrapped, |program| {
+fn expression(code: &str) -> Reading {
+    program(["(", code, "\n)"], |program| {
         matches!(program.body.as_slice(), [Statement::ExpressionStatement(statement)]
             if matches!(statement.expression, Expression::ParenthesizedExpression(_))
-                && statement.expression.span().size() as usize == wrapped.len())
+                && statement.expression.span().size() as usize == code.len() + 3)
     })
 }
 
@@ -207,5 +234,34 @@ fn code_span_end(value: &str, mut index: usize, count: usize, limit: usize) -> O
         if index - start == count {
             return Some(index);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Reading, Script};
+
+    #[test]
+    fn code_is_broken_only_where_more_of_it_cannot_help() {
+        for (code, reading) in [
+            ("a", Reading::Whole),
+            ("/* a */", Reading::Whole),
+            ("", Reading::Whole),
+            ("a({b: 1", Reading::Unfinished),
+            ("`a ${b", Reading::Unfinished),
+            ("\"a", Reading::Unfinished),
+            ("/* a", Reading::Unfinished),
+            ("/[", Reading::Unfinished),
+            ("<a>b", Reading::Unfinished),
+            ("a,", Reading::Unfinished),
+            ("% a %", Reading::Broken),
+            ("a b c", Reading::Broken),
+            ("\"a\nb", Reading::Broken),
+        ] {
+            assert!(Script::Expression.read(code) == reading, "{code}");
+        }
+        assert!(Script::Spread.read("...{a: 1") == Reading::Unfinished);
+        assert!(Script::Spread.read("...a b c") == Reading::Broken);
+        assert!(Script::AttributeValue.read("a => {b") == Reading::Unfinished);
     }
 }

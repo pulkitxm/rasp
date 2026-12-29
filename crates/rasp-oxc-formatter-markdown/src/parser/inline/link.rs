@@ -10,7 +10,11 @@
 use std::ops::Range;
 
 use crate::parser::ast::ReferenceKind;
-use crate::parser::syntax::{label, link_target, skip_ws};
+use crate::parser::syntax::{
+    label,
+    link_target::{self, UnclosedParens},
+    skip_ws,
+};
 
 use super::{PLinkKind, PN, Tokenizer};
 
@@ -45,7 +49,8 @@ impl Tokenizer<'_, '_> {
 
         // Inline: `](dest "title")`
         if self.t.as_bytes().get(p + 1) == Some(&b'(')
-            && let Some((dest, angle_bracketed, title, end)) = scan_inline_suffix(self.t, p + 1)
+            && let Some((dest, angle_bracketed, title, end)) =
+                scan_inline_suffix(self.t, p + 1, &mut self.unclosed_parens)
         {
             self.make_link(b, PLinkKind::Inline { dest, angle_bracketed, title }, p, end);
             return;
@@ -172,13 +177,13 @@ impl Tokenizer<'_, '_> {
 /// title range including its quotes, position past `)`).
 type InlineSuffix = (Range<usize>, bool, Option<Range<usize>>, usize);
 
-fn scan_inline_suffix(t: &str, open: usize) -> Option<InlineSuffix> {
+fn scan_inline_suffix(t: &str, open: usize, unclosed: &mut UnclosedParens) -> Option<InlineSuffix> {
     let bytes = t.as_bytes();
     debug_assert_eq!(bytes[open], b'(');
     let mut p = skip_ws(bytes, open + 1, usize::MAX);
 
     // An empty bare destination keeps its (zero-width) position inside the parens
-    let (dest, angle_bracketed) = link_target::destination(t, p)?;
+    let (dest, angle_bracketed) = link_target::destination_beside(t, p, unclosed)?;
     p = dest.end;
 
     // Optional title, requiring whitespace after the destination

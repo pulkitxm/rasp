@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use super::ahead::Ahead;
 use super::ast::{Kind, NO_OFFSET, Node, Point, Position};
 
 pub const MAX_DEPTH: usize = 1100;
@@ -20,6 +21,13 @@ pub struct Eater<'v> {
     pub value: &'v str,
     pub line: usize,
     pub column: usize,
+    pub ahead: Ahead<'v>,
+}
+
+impl<'v> Eater<'v> {
+    pub fn new(value: &'v str, line: usize, column: usize) -> Self {
+        Self { value, line, column, ahead: Ahead::new(value) }
+    }
 }
 
 impl<'s> Parser<'s> {
@@ -74,7 +82,7 @@ impl<'s> Parser<'s> {
     }
 
     pub fn eater<'v>(&self, value: &'v str, at: Point) -> Eater<'v> {
-        let mut eater = Eater { value, line: at.line, column: at.column };
+        let mut eater = Eater::new(value, at.line, at.column);
         self.advance(&mut eater, "");
         eater
     }

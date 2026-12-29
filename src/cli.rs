@@ -4243,10 +4243,19 @@ fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Resul
     let gate = Gate::of(strict, flags.dry());
     let quiet = flags.level() < LogLevel::Error;
     let unchecked = strict::conclude(&report.skipped, gate, gate == Gate::Open || quiet)?;
+    let is_unparsed = gate == Gate::Open && unchecked;
+    if is_unparsed && flags.level() == LogLevel::Error {
+        let mut err = rasp_write::stderr().lock();
+        for file in report.skipped.iter().filter(|file| file.is_unparsed()) {
+            let note = fmt::left_unformatted(&file.path, &file.reason);
+            writeln!(err, "error: {}", visible_but_colored(&note))?;
+        }
+    }
     let left = |failed: &fmt::Failed| failed.missing.is_none() && !failed.unread;
     let stops = flags.dry()
         && report.failed.iter().filter(|failed| left(failed)).count() > report.broken_configs;
-    if !quiet && !unchecked && (stops || crate::keep::has_left()) {
+    let is_told = unchecked && !is_unparsed;
+    if !quiet && !is_told && (stops || is_unparsed || crate::keep::has_left()) {
         strict::name_the_way_out()?;
     }
     Ok(unchecked)

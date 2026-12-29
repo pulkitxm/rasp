@@ -40,7 +40,8 @@ impl Gate {
 }
 
 pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<bool> {
-    conclude_after(skipped, gate, quiet, false)
+    let fails = conclude_after(skipped, gate, quiet, false)?;
+    Ok(fails || skipped.iter().any(Skipped::is_unparsed))
 }
 
 pub(crate) fn conclude_after(
@@ -182,6 +183,18 @@ mod tests {
         assert!(conclude(&other, Gate::Strict, true).unwrap_or(false));
         assert!(conclude(&other, Gate::Check, true).unwrap_or(false));
         assert!(!conclude(&other, Gate::Open, true).unwrap_or(true));
+        for reason in [
+            "could not be parsed as ansi SQL at line 1",
+            "could not be read with certainty at line 1",
+            "is not safe to format: MDX cannot read it: line 1",
+            "holds code that does not parse",
+        ] {
+            let unparsed = [Skipped::new("a.sql", reason)];
+            assert!(conclude(&unparsed, Gate::Open, true).unwrap_or(false));
+        }
+        let unsafe_to_format = "is not safe to format: it would change what MDX reads";
+        let kept = [Skipped::new("a.mdx", unsafe_to_format)];
+        assert!(!conclude(&kept, Gate::Open, true).unwrap_or(true));
         let owned = [Skipped::new(
             "a.swift",
             "belongs to SwiftFormat, which .swiftformat sets up",

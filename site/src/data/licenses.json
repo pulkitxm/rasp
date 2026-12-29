@@ -419,6 +419,12 @@
       "license": "MIT"
     },
     {
+      "name": "markdown-rs",
+      "url": "https://github.com/wooorm/markdown-rs",
+      "version": "1.0.0",
+      "license": "MIT"
+    },
+    {
       "name": "oxc-resolver",
       "url": "https://github.com/oxc-project/oxc-resolver",
       "license": "MIT"

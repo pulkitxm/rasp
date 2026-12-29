@@ -83,7 +83,7 @@ use self::stable::{Passes, Settled};
 use crate::cache::{Lookup, Pending};
 use crate::engine::{self, Request};
 use crate::keep::{Included, Keep};
-use crate::skipped::Skipped;
+use crate::skipped::{PARTLY_PARSED, POSTCSS_ONLY, Skipped};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -419,6 +419,7 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         Group::Markdown if is_mdx(kind) => depth::Syntax::Mdx,
         Group::Markdown => depth::Syntax::Markdown,
         Group::Html if ext == "astro" => depth::Syntax::Astro,
+        Group::Html if ext == "vue" => depth::Syntax::Vue,
         Group::Html => depth::Syntax::Markup {
             expressions: !matches!(ext.as_str(), "html" | "htm" | "hta" | "xhtml" | "xht"),
         },
@@ -464,7 +465,7 @@ enum Kept {
     #[default]
     Nothing,
     Page,
-    Part,
+    Part(&'static str),
     #[cfg(feature = "js")]
     Comments,
 }
@@ -472,7 +473,7 @@ enum Kept {
 impl Kept {
     const fn whole_file(self) -> Option<&'static str> {
         match self {
-            Self::Nothing | Self::Part => None,
+            Self::Nothing | Self::Part(_) => None,
             Self::Page => Some(TEMPLATE),
             #[cfg(feature = "js")]
             Self::Comments => Some(ONLY_COMMENTS),
@@ -483,14 +484,17 @@ impl Kept {
 const TEMPLATE: &str = "holds template code that a new layout could break";
 #[cfg(feature = "js")]
 const ONLY_COMMENTS: &str = "holds only comments";
-const UNPARSED: &str = "holds code that does not parse";
 
 pub(crate) fn is_partly_formatted(file: &Skipped) -> bool {
-    file.reason == UNPARSED
+    keeps_a_part(&file.reason)
 }
 
-fn partly_formatted(path: &str) -> String {
-    format!("{path} {UNPARSED}, so that code stays as written")
+fn keeps_a_part(reason: &str) -> bool {
+    [PARTLY_PARSED, POSTCSS_ONLY].contains(&reason)
+}
+
+fn partly_formatted(path: &str, reason: &str) -> String {
+    format!("{path} {reason}, so that code stays as written")
 }
 
 #[cfg(test)]
@@ -620,7 +624,11 @@ fn format_kind(
         #[cfg(feature = "markup")]
         Kind::Svelte => {
             let _ = path;
-            markup::format_svelte(text, options, &|| kept.set(Kept::Part))
+            markup::format_svelte(text, options, &|reason| {
+                if kept.get() != Kept::Part(PARTLY_PARSED) {
+                    kept.set(Kept::Part(reason));
+                }
+            })
         }
         #[cfg(feature = "markup")]
         Kind::Handlebars => {
@@ -802,7 +810,8 @@ impl Report {
                 return;
             }
             FileOutcome::Partly(outcome, skipped) => {
-                self.notes.push(partly_formatted(&skipped.path));
+                self.notes
+                    .push(partly_formatted(&skipped.path, &skipped.reason));
                 self.skipped.push(skipped);
                 return self.add(root, *outcome, broken);
             }
@@ -897,10 +906,10 @@ enum FileOutcome {
 }
 
 impl FileOutcome {
-    fn partly(self, rel: &str) -> Self {
+    fn partly(self, rel: &str, reason: &str) -> Self {
         match self {
             Self::Clean | Self::Changed(_) => {
-                Self::Partly(Box::new(self), Skipped::new(rel, UNPARSED))
+                Self::Partly(Box::new(self), Skipped::new(rel, reason))
             }
             outcome => outcome,
         }
@@ -1020,9 +1029,9 @@ pub(crate) fn format_file(
         };
         let settled = stable::settle(text, &printer.format)
             .map(|settled| left_for_template(kind, text, &settings.options, settled, kept.get()))?;
-        if kept.get() == Kept::Part {
-            resolver.keep(UNPARSED);
-            resolver.warn(partly_formatted(rel));
+        if let Kept::Part(reason) = kept.get() {
+            resolver.keep(reason);
+            resolver.warn(partly_formatted(rel, reason));
         } else if matches!(settled, Settled::Clean)
             && let Some(reason) = kept.get().whole_file()
         {
@@ -1549,7 +1558,11 @@ fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
 }
 
 pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
-    let note = format!("{path} {reason}, so it was left unformatted");
+    let note = if keeps_a_part(reason) {
+        partly_formatted(path, reason)
+    } else {
+        format!("{path} {reason}, so it was left unformatted")
+    };
     crate::style::visible_lines(&note).into_owned()
 }
 
@@ -1860,15 +1873,15 @@ fn native(
     let settled = stable::settle(text, &printer.format)
         .map(|settled| left_for_template(kind, text, options, settled, kept.get()));
     let outcome = match settled {
-        Ok(Settled::Clean) => match kept.get().whole_file() {
-            Some(reason) => FileOutcome::Skipped(Skipped::new(rel, reason)),
-            None if kept.get() == Kept::Part => clean(path, rel, mode).partly(rel),
-            None => clean(path, rel, mode),
+        Ok(Settled::Clean) => match (kept.get(), kept.get().whole_file()) {
+            (_, Some(reason)) => FileOutcome::Skipped(Skipped::new(rel, reason)),
+            (Kept::Part(reason), None) => clean(path, rel, mode).partly(rel, reason),
+            _ => clean(path, rel, mode),
         },
         Ok(settled) => {
             let outcome = finish(path, rel, text, &settled, mode, &printer);
-            if kept.get() == Kept::Part {
-                outcome.partly(rel)
+            if let Kept::Part(reason) = kept.get() {
+                outcome.partly(rel, reason)
             } else {
                 outcome
             }

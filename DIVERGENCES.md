@@ -1386,10 +1386,10 @@ excuse for a changed column `day` on the same line. A `GO` line, the prefix of a
 string such as `N'a'` and `:new` or `:old` in a trigger mean the same in any
 case, so their case is not compared. With `rasp fmt --range` a
 word may change its case only where formatting the whole file changes it. `rasp
-fmt --check`, `rasp lint` and `rasp lint --fix` also end with exit code 2 for a
-file that could not be parsed or checked. sqruff also turns all line breaks of a
-file with Windows line endings into `\n`, those inside strings too; rasp changes
-only the parts that a rule fixed.
+fmt`, with and without `--check`, `rasp lint` and `rasp lint --fix` also end with
+exit code 2 for a file that could not be parsed. sqruff also turns all line
+breaks of a file with Windows line endings into `\n`, those inside strings too;
+rasp changes only the parts that a rule fixed.
 
 ## SQL: comments and hints stay where they are
 

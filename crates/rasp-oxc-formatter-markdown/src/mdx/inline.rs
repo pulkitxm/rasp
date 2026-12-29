@@ -1,4 +1,5 @@
 use super::{
+    ahead::{Ahead, Mark, Walk, is_email_text},
     ast::{Kind, Node, Point, ReferenceKind},
     chars::{at, find, is_blank, skip_byte, skip_whitespace, trim, whitespace_len},
     entity::{decode, decode_escaped, is_escapable, pieces},
@@ -14,11 +15,7 @@ fn starts_ignoring_case(value: &str, prefix: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
-fn is_email_text(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.' | b'_')
-}
-
-fn char_len(value: &str, index: usize) -> usize {
+pub fn char_len(value: &str, index: usize) -> usize {
     value.get(index..).and_then(|rest| rest.chars().next()).map_or(1, char::len_utf8)
 }
 
@@ -29,44 +26,26 @@ fn is_word_char(value: &str, index: usize) -> bool {
         .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-pub fn next_special(value: &str) -> usize {
+fn next_special(value: &str, ahead: &mut Ahead<'_>) -> usize {
     let bytes = value.as_bytes();
-    let mut index = 1;
-    let mut min = value.len();
-    while index < bytes.len() {
-        let hit = match bytes[index] {
-            b'\\' | b'<' | b'[' | b'*' | b'_' | b'`' | b'$' | b'{' => true,
-            b'!' => bytes.get(index + 1) == Some(&b'['),
-            b'~' => bytes.get(index + 1) == Some(&b'~'),
-            b'w' => bytes[index..].starts_with(b"www."),
-            b'h' => {
-                bytes[index..].starts_with(b"http://") || bytes[index..].starts_with(b"https://")
-            }
-            b'\n' => {
-                while index > 1 && bytes[index - 1] == b' ' {
-                    index -= 1;
-                }
-                true
-            }
-            _ => false,
-        };
-        if hit {
-            min = index;
-            break;
+    let mut min = ahead.find(value, 1, Mark::Special).unwrap_or(value.len());
+    if at(value, min) == b'\n' {
+        while min > 1 && bytes[min - 1] == b' ' {
+            min -= 1;
         }
-        index += 1;
     }
-    let mut limit = min;
-    while limit < bytes.len() && is_email_text(bytes[limit]) {
-        limit += 1;
-    }
+    let limit = ahead.find(value, min, Mark::EmailEnd { behind_text: true }).unwrap_or(value.len());
     let mut from = 1;
-    while let Some(sign) = find(value, from, b'@').filter(|sign| *sign <= limit) {
+    while let Some(sign) = ahead.find(value, from, Mark::Byte(b'@')).filter(|sign| *sign <= limit) {
         let mut start = sign;
+        if ahead.find(value, from, Mark::EmailEnd { behind_text: false }) == Some(sign) {
+            start = from;
+        }
         while start > from && is_email_text(bytes[start - 1]) {
             start -= 1;
         }
-        if start < sign {
+        let is_tried = start == 1 && is_email_text(bytes[0]);
+        if start < sign && !(is_tried && email_end(value, sign + 1, ahead).is_none()) {
             return min.min(start);
         }
         from = sign + 1;
@@ -74,35 +53,22 @@ pub fn next_special(value: &str) -> usize {
     min
 }
 
-fn auto_link(value: &str) -> Option<(usize, bool)> {
-    let mut index = 1;
-    loop {
-        if index >= value.len() || whitespace_len(value, index) > 0 {
-            return None;
-        }
-        match at(value, index) {
-            b'>' => return None,
-            b'@' => break,
-            b':' if at(value, index + 1) == b'/' => break,
-            _ => index += char_len(value, index),
-        }
-    }
-    if index == 1 {
+fn auto_link(value: &str, ahead: &mut Ahead<'_>) -> Option<(usize, bool)> {
+    let stop = ahead.find(value, 1, Mark::AutoLink)?;
+    if stop == 1 {
         return None;
     }
-    let email = at(value, index) == b'@';
-    if !email && at(value, index + 2) != b'/' {
-        return None;
-    }
-    index += if email { 1 } else { 2 };
-    let start = index;
-    while index < value.len() && at(value, index) != b'>' && whitespace_len(value, index) == 0 {
-        index += char_len(value, index);
-    }
-    (index > start && at(value, index) == b'>').then_some((index, email))
+    let email = match at(value, stop) {
+        b'@' => true,
+        b':' if at(value, stop + 2) == b'/' => false,
+        _ => return None,
+    };
+    let start = stop + if email { 1 } else { 2 };
+    let end = ahead.find(value, start, Mark::SpaceOr(b'>'))?;
+    (end > start && at(value, end) == b'>').then_some((end, email))
 }
 
-fn url(value: &str) -> Option<usize> {
+fn url(value: &str, ahead: &mut Ahead<'_>) -> Option<usize> {
     let start = if value.starts_with("www.") {
         4
     } else if starts_ignoring_case(value, "http://") {
@@ -112,32 +78,19 @@ fn url(value: &str) -> Option<usize> {
     } else {
         return None;
     };
-    let mut index = start;
-    let mut previous = Some(start - 1);
-    let mut dots = Vec::new();
-    let mut last = 0;
-    while index < value.len() {
-        last = at(value, index);
-        if last == b'.' {
-            if previous == Some(index - 1) {
-                break;
-            }
-            dots.push(index);
-            previous = Some(index);
-        } else if !last.is_ascii_alphanumeric() && !matches!(last, b'-' | b'_') {
-            break;
-        }
-        index += 1;
-    }
-    if last == b'.' {
-        dots.pop();
+    let stop = ahead.find(value, start, Mark::Host).unwrap_or(value.len());
+    let mut index = match ahead.find(value, start, Mark::Text("..")) {
+        _ if at(value, start) == b'.' => start,
+        Some(dots) if dots < stop => dots + 1,
+        _ => stop,
+    };
+    if at(value, index) == b'.' || (index == value.len() && value.ends_with('.')) {
         index -= 1;
     }
-    if dots.is_empty() {
-        return None;
-    }
-    let tail = if dots.len() < 2 { start } else { dots[dots.len() - 2] + 1 };
-    if value.get(tail..index)?.contains('_') {
+    let host = value.get(start..index)?;
+    let last = host.rfind('.')?;
+    let tail = host[..last].rfind('.').map_or(0, |dot| dot + 1);
+    if host[tail..].contains('_') {
         return None;
     }
     let path = index;
@@ -173,29 +126,22 @@ fn url(value: &str) -> Option<usize> {
     Some(index)
 }
 
-fn email(value: &str) -> Option<usize> {
-    let mut index = value.bytes().take_while(|b| is_email_text(*b)).count();
+fn email(value: &str, ahead: &mut Ahead<'_>) -> Option<usize> {
+    let index = ahead.find(value, 0, Mark::EmailEnd { behind_text: false })?;
     if index == 0 || at(value, index) != b'@' {
         return None;
     }
-    index += 1;
-    let mut first_dot = None;
-    let mut code = b'@';
-    while index < value.len() {
-        code = at(value, index);
-        if !code.is_ascii_alphanumeric() && !matches!(code, b'-' | b'.' | b'_') {
-            break;
-        }
-        index += 1;
-        if code == b'.' {
-            first_dot.get_or_insert(index);
-        }
-    }
-    let dot = first_dot?;
-    if dot == index || matches!(code, b'-' | b'_') {
+    email_end(value, index + 1, ahead)
+}
+
+fn email_end(value: &str, start: usize, ahead: &mut Ahead<'_>) -> Option<usize> {
+    let end = ahead.find(value, start, Mark::Host).unwrap_or(value.len());
+    let dot = ahead.find(value, start, Mark::Byte(b'.')).filter(|dot| *dot < end)?;
+    let last = if end == value.len() { at(value, end - 1) } else { at(value, end) };
+    if dot + 1 == end || matches!(last, b'-' | b'_') {
         return None;
     }
-    Some(if code == b'.' { index - 1 } else { index })
+    Some(if last == b'.' { end - 1 } else { end })
 }
 
 struct Resource<'v> {
@@ -205,28 +151,16 @@ struct Resource<'v> {
     title: Option<&'v str>,
 }
 
-fn resource(value: &str, open: usize) -> Option<Resource<'_>> {
+fn resource<'v>(value: &'v str, open: usize, ahead: &mut Ahead<'_>) -> Option<Resource<'v>> {
     let start = open + 1;
-    let mut index = start;
-    let mut depth = 0usize;
-    let content_end = loop {
-        if index >= value.len() {
-            return None;
-        }
-        match at(value, index) {
-            b'\\' => index += char_len(value, index + 1),
-            b'[' => depth += 1,
-            b']' if depth > 0 => depth -= 1,
-            b']' if at(value, index + 1) == b'(' => break index,
-            b']' => return None,
-            _ => {}
-        }
-        index += 1;
-    };
-    index = skip_whitespace(value, content_end + 2);
+    let content_end = ahead.bracket_end(value, start)?;
+    if at(value, content_end + 1) != b'(' {
+        return None;
+    }
+    let mut index = skip_whitespace(value, content_end + 2);
     let url;
     if at(value, index) == b'<' {
-        let end = index + 1 + memchr::memchr2(b'>', b'\n', &value.as_bytes()[index + 1..])?;
+        let end = ahead.find(value, index + 1, Mark::LineOr(b'>'))?;
         if at(value, end) != b'>' {
             return None;
         }
@@ -234,18 +168,7 @@ fn resource(value: &str, open: usize) -> Option<Resource<'_>> {
         index = end + 1;
     } else {
         let begin = index;
-        let mut depth = 0usize;
-        while index < value.len() && whitespace_len(value, index) == 0 {
-            match at(value, index) {
-                b'(' => depth += 1,
-                b')' if depth == 0 => break,
-                b')' => depth -= 1,
-                b'\\' => index += 1,
-                _ => {}
-            }
-            index += char_len(value, index);
-        }
-        index = index.min(value.len());
+        index = ahead.target_end(value, begin);
         url = value.get(begin..index)?;
     }
     let after = skip_whitespace(value, index);
@@ -256,16 +179,7 @@ fn resource(value: &str, open: usize) -> Option<Resource<'_>> {
     if spaced && matches!(quote, b'"' | b'\'' | b'(') {
         let close = if quote == b'(' { b')' } else { quote };
         let begin = index + 1;
-        index = begin;
-        while index < value.len() && at(value, index) != close {
-            if at(value, index) == b'\\' {
-                index += 1;
-            }
-            index += 1;
-        }
-        if index >= value.len() {
-            return None;
-        }
+        index = ahead.find(value, begin, Mark::Unescaped(close))?;
         title = Some(&value[begin..index]).filter(|title| !title.is_empty());
         index = skip_whitespace(value, index + 1);
     }
@@ -284,31 +198,14 @@ struct Reference<'v> {
     kind: ReferenceKind,
 }
 
-fn reference(value: &str, open: usize) -> Option<Reference<'_>> {
+fn reference<'v>(value: &'v str, open: usize, ahead: &mut Ahead<'_>) -> Option<Reference<'v>> {
     let start = open + 1;
     if at(value, start) == b'^' {
         return None;
     }
-    let mut index = start;
-    let mut depth = 0usize;
-    let mut bracketed = false;
-    while index < value.len() {
-        match at(value, index) {
-            b'[' => {
-                bracketed = true;
-                depth += 1;
-            }
-            b']' if depth == 0 => break,
-            b']' => depth -= 1,
-            b'\\' => index += 1,
-            _ => {}
-        }
-        index += char_len(value, index);
-    }
-    if at(value, index) != b']' {
-        return None;
-    }
+    let mut index = ahead.bracket_end(value, start)?;
     let content = value.get(start..index)?;
+    let bracketed = holds_bracket(content);
     let end = index;
     index += 1;
     let mut kind = ReferenceKind::Shortcut;
@@ -347,6 +244,18 @@ fn reference(value: &str, open: usize) -> Option<Reference<'_>> {
     Some(Reference { len: index, content: (start, end), label, kind })
 }
 
+fn holds_bracket(content: &str) -> bool {
+    let mut index = 0;
+    while index < content.len() {
+        match at(content, index) {
+            b'[' => return true,
+            b'\\' => index += 1 + char_len(content, index + 1),
+            _ => index += 1,
+        }
+    }
+    false
+}
+
 fn strong(value: &str) -> Option<usize> {
     let marker = at(value, 0);
     if at(value, 1) != marker {
@@ -368,7 +277,7 @@ fn strong(value: &str) -> Option<usize> {
     None
 }
 
-fn emphasis(value: &str) -> Option<usize> {
+fn emphasis(value: &str, ahead: &mut Ahead<'_>) -> Option<usize> {
     let marker = at(value, 0);
     let is_spaced = value[1..].starts_with(char::is_whitespace);
     if is_spaced && marker == b'*' {
@@ -376,8 +285,12 @@ fn emphasis(value: &str) -> Option<usize> {
     }
     let mut index = 1;
     let mut character = 0;
+    let walk = Walk::Emphasis { marker, spaced: is_spaced };
     while index < value.len() {
         let previous = character;
+        if ahead.is_walked(value, walk, index, previous == marker) {
+            return None;
+        }
         character = at(value, index);
         if character == marker {
             index += 1;
@@ -405,24 +318,26 @@ fn emphasis(value: &str) -> Option<usize> {
     None
 }
 
-fn deletion(value: &str) -> Option<usize> {
+fn deletion(value: &str, ahead: &mut Ahead<'_>) -> Option<usize> {
     if !value.starts_with("~~") || whitespace_len(value, 2) > 0 {
         return None;
     }
     let mut from = 2;
-    while let Some(found) = value.get(from..).and_then(|rest| rest.find("~~")) {
-        let close = from + found;
+    while let Some(close) = ahead.find(value, from, Mark::Text("~~")) {
         let preceding = value[2..close].chars().next_back();
         if preceding.is_none_or(|c| !crate::parser::unicode::is_whitespace(c)) {
             return Some(close);
+        }
+        if ahead.is_walked(value, Walk::Deletion, close, false) {
+            return None;
         }
         from = close + 1;
     }
     None
 }
 
-fn code_span(value: &str) -> Option<(usize, &str)> {
-    let open = skip_byte(value, 0, b'`');
+fn code_span<'v>(value: &'v str, ahead: &mut Ahead<'_>) -> Option<(usize, &'v str)> {
+    let open = ahead.code_run(value)?;
     let mut index = open;
     let close = loop {
         let start = find(value, index, b'`')?;
@@ -441,14 +356,18 @@ fn code_span(value: &str) -> Option<(usize, &str)> {
     Some((index, if stripped { &content[1..content.len() - 1] } else { content }))
 }
 
-fn inline_math(value: &str) -> Option<(usize, &str)> {
+fn inline_math<'v>(value: &'v str, ahead: &mut Ahead<'_>) -> Option<(usize, &'v str)> {
     let double = at(value, 1) == b'$';
     let start = if double { 2 } else { 1 };
     if matches!(at(value, start), b' ' | b'\t') {
         return None;
     }
     let mut index = start;
+    let walk = Walk::Math { double };
     while index < value.len() {
+        if ahead.is_walked(value, walk, index, false) {
+            return None;
+        }
         let next = at(value, index + 1);
         match at(value, index) {
             b'$' if !matches!(at(value, index - 1), b' ' | b'\t')
@@ -466,31 +385,31 @@ fn inline_math(value: &str) -> Option<(usize, &str)> {
     None
 }
 
-fn es_comment(value: &str) -> Option<(usize, &str)> {
+fn es_comment<'v>(value: &'v str, ahead: &mut Ahead<'_>) -> Option<(usize, &'v str)> {
     let open = skip_whitespace(value, 1);
     if !value[open..].starts_with("/*") {
         return None;
     }
     let start = open + 2;
-    let end = start + value[start..].find("*/")?;
+    let end = ahead.find(value, start, Mark::Text("*/"))?;
     let close = skip_whitespace(value, end + 2);
     (at(value, close) == b'}').then(|| (close + 1, trim(&value[start..end])))
 }
 
-fn liquid(value: &str) -> Option<usize> {
-    let (open, close) = match at(value, 1) {
-        b'%' => (2, "%}"),
-        b'{' => (2, "}}"),
+fn liquid(value: &str, ahead: &mut Ahead<'_>) -> Option<usize> {
+    let close = match at(value, 1) {
+        b'%' => "%}",
+        b'{' => "}}",
         _ => return None,
     };
-    value[open..].find(close).map(|found| open + found + 2)
+    ahead.find(value, 2, Mark::Text(close)).map(|found| found + 2)
 }
 
-fn wiki_link(value: &str) -> Option<(usize, &str)> {
+fn wiki_link<'v>(value: &'v str, ahead: &mut Ahead<'_>) -> Option<(usize, &'v str)> {
     let body = value.strip_prefix("[[")?;
     let first = body.chars().next()?.len_utf8();
-    let end = first + body[first..].find("]]")?;
-    Some((end + 4, trim(&body[..end])))
+    let end = ahead.find(value, 2 + first, Mark::Text("]]"))?;
+    Some((end + 2, trim(&value[2..end])))
 }
 
 impl Parser<'_> {
@@ -516,7 +435,7 @@ impl Parser<'_> {
 
     fn text(&mut self, eater: &mut Eater<'_>, out: &mut Vec<Node>) {
         let value = eater.value;
-        let len = if self.text_only { value.len() } else { next_special(value) };
+        let len = if self.text_only { value.len() } else { next_special(value, &mut eater.ahead) };
         for piece in pieces(&value[..len], true) {
             let position = self.eat(eater, piece.source.len());
             let mergeable = position.start.line != position.end.line
@@ -585,13 +504,13 @@ impl Parser<'_> {
         let value = eater.value;
         let first = at(value, 0);
         if !self.in_link && is_email_text(first) {
-            if let Some(len) = url(value) {
+            if let Some(len) = url(value, &mut eater.ahead) {
                 let decoded = decode(&value[..len], false);
                 let url =
                     if value.starts_with("www.") { format!("http://{decoded}") } else { decoded };
                 return self.link_text(eater, len, (0, len), url, out);
             }
-            if let Some(len) = email(value) {
+            if let Some(len) = email(value, &mut eater.ahead) {
                 let url = format!("mailto:{}", decode(&value[..len], false));
                 return self.link_text(eater, len, (0, len), url, out);
             }
@@ -613,16 +532,16 @@ impl Parser<'_> {
                 if let Some(end) = strong(value) {
                     return self.wrap(eater, end + 2, (2, end), Kind::Strong, out);
                 }
-                match emphasis(value) {
+                match emphasis(value, &mut eater.ahead) {
                     Some(end) => self.wrap(eater, end + 1, (1, end), Kind::Emphasis, out),
                     None => false,
                 }
             }
-            b'~' => match deletion(value) {
+            b'~' => match deletion(value, &mut eater.ahead) {
                 Some(end) => self.wrap(eater, end + 2, (2, end), Kind::Delete, out),
                 None => false,
             },
-            b'`' => match code_span(value) {
+            b'`' => match code_span(value, &mut eater.ahead) {
                 Some((len, code)) => self.push(eater, len, Kind::InlineCode(code.to_string()), out),
                 None => false,
             },
@@ -630,12 +549,12 @@ impl Parser<'_> {
                 let end = skip_byte(value, 0, b' ');
                 end >= 2 && at(value, end) == b'\n' && self.push(eater, end + 1, Kind::Break, out)
             }
-            b'$' => match inline_math(value) {
+            b'$' => match inline_math(value, &mut eater.ahead) {
                 Some((len, math)) => self.push(eater, len, Kind::InlineMath(math.to_string()), out),
                 None => false,
             },
             b'{' => {
-                if let Some((len, comment)) = es_comment(value)
+                if let Some((len, comment)) = es_comment(value, &mut eater.ahead)
                     && !comment.contains('\n')
                 {
                     return self.push(eater, len, Kind::EsComment(comment.to_string()), out);
@@ -644,7 +563,7 @@ impl Parser<'_> {
                     let kind = Kind::Expression(without_indent(&value[..len]));
                     return self.push(eater, len, kind, out);
                 }
-                match liquid(value) {
+                match liquid(value, &mut eater.ahead) {
                     Some(len) => self.push(eater, len, Kind::Liquid(value[..len].to_string()), out),
                     None => false,
                 }
@@ -656,7 +575,7 @@ impl Parser<'_> {
     fn angle(&mut self, eater: &mut Eater<'_>, out: &mut Vec<Node>) -> bool {
         let value = eater.value;
         if !self.in_link
-            && let Some((end, email)) = auto_link(value)
+            && let Some((end, email)) = auto_link(value, &mut eater.ahead)
         {
             let mut start = 1;
             let mut link = value[1..end].to_string();
@@ -670,7 +589,9 @@ impl Parser<'_> {
             let url = decode(&link, false);
             return self.link_text(eater, end + 1, (start, end), url, out);
         }
-        let Some(len) = html::tag(value).or_else(|| tag_end(value, 0)) else { return false };
+        let Some(len) = html::tag(value, &mut eater.ahead).or_else(|| tag_end(value, 0)) else {
+            return false;
+        };
         if !self.in_link && starts_ignoring_case(value, "<a ") {
             self.in_link = true;
         } else if self.in_link && starts_ignoring_case(value, "</a>") {
@@ -682,7 +603,7 @@ impl Parser<'_> {
     fn bracket(&mut self, eater: &mut Eater<'_>, out: &mut Vec<Node>) -> bool {
         let value = eater.value;
         let image = at(value, 0) == b'!';
-        if !image && let Some((len, contents)) = wiki_link(value) {
+        if !image && let Some((len, contents)) = wiki_link(value, &mut eater.ahead) {
             return self.push(eater, len, Kind::WikiLink(contents.to_string()), out);
         }
         let open = usize::from(image);
@@ -690,7 +611,7 @@ impl Parser<'_> {
             return false;
         }
         if (image || !self.in_link)
-            && let Some(found) = resource(value, open)
+            && let Some(found) = resource(value, open, &mut eater.ahead)
         {
             let url = decode_escaped(found.url, false);
             let title = found.title.map(|title| decode_escaped(title, true));
@@ -705,16 +626,13 @@ impl Parser<'_> {
             return true;
         }
         if !image && at(value, 1) == b'^' {
-            let end = value[2..]
-                .bytes()
-                .position(|b| matches!(b, b'\n' | b'\t' | b' ' | b']'))
-                .map(|len| len + 2);
+            let end = eater.ahead.find(value, 2, Mark::NoteLabel);
             if let Some(end) = end.filter(|&end| end > 2 && at(value, end) == b']') {
                 let label = value[2..end].to_string();
                 return self.push(eater, end + 1, Kind::FootnoteReference(label), out);
             }
         }
-        let Some(found) = reference(value, open) else { return false };
+        let Some(found) = reference(value, open, &mut eater.ahead) else { return false };
         if !image && self.in_link {
             return false;
         }

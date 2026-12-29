@@ -42,7 +42,7 @@ use crate::{
     CssFormatOptions, CssVariant,
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent},
     context::CssFormatContext,
-    format::{to_span, unclosed},
+    format::to_span,
     print::{
         CssFormatter, at_rule, block_comment_end, format_with, has_comments_between, is_glued,
         less,
@@ -3668,11 +3668,6 @@ fn closes_unopened(text: &str) -> bool {
 
 fn has_loose_address(call: &str, variant: CssVariant) -> bool {
     let address = call.split_once('(').map_or(call, |(_, address)| address).trim_ascii_start();
-    let is_computed = match variant {
-        CssVariant::Css => false,
-        CssVariant::Scss => address.starts_with('$'),
-        CssVariant::Less => address.contains('@'),
-    };
     let is_quoted = address.starts_with(['"', '\'']);
     if variant == CssVariant::Scss && address.starts_with("//")
         || variant == CssVariant::Css && !is_quoted && address.contains("/*")
@@ -3682,7 +3677,12 @@ fn has_loose_address(call: &str, variant: CssVariant) -> bool {
     {
         return true;
     }
-    !is_computed && !address.contains(['"', '\'', '('])
+    !address.contains(['"', '\'', '('])
+        && match variant {
+            CssVariant::Css => true,
+            CssVariant::Scss => !address.starts_with('$'),
+            CssVariant::Less => !address.contains('@'),
+        }
 }
 
 pub(super) fn write_function<'a>(
@@ -3699,8 +3699,9 @@ pub(super) fn write_function<'a>(
     let spaces_address = holds_spaced_address(func.args, f.context().source_text());
     let open = (is_url || has_open_string)
         .then(|| {
-            let call = f.context().source_text().text_for(&to_span(func.span()));
-            unclosed(call, f.options().variant)
+            let call = func.span().start as usize..func.span().end as usize;
+            let mut calls = f.context().closed_calls().borrow_mut();
+            calls.unclosed(&f.context().source_text(), call, f.options().variant)
         })
         .flatten();
     if let Some((at, "interpolation")) = open {

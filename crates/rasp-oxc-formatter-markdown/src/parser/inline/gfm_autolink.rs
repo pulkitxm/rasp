@@ -6,6 +6,8 @@
 // Non-boundary breaks below use [`is_whitespace`]:
 // micromark checks `markdownLineEndingOrSpace(code) || unicodeWhitespace(code)`,
 // which is exactly JS `\s`, not Rust's `char::is_whitespace`.
+use std::ops::Range;
+
 use crate::parser::syntax::unicode::{is_punctuation, is_whitespace};
 
 /// Bytes a literal attempt is made at: the atext an email starts with
@@ -21,15 +23,22 @@ pub const fn may_start(b: u8, try_email: bool) -> bool {
 }
 
 /// Attempts a literal at `pos`, `prev` is the character before it.
+/// `refused`: the last domain with an underscore too near its end, for which every `www.` in it is refused too.
 /// `try_email`: whether `pos` is where an email may start ([`next_email_start`]), the only place one is tried.
 /// Returns the end position.
-pub fn scan(t: &str, pos: usize, prev: Option<char>, try_email: bool) -> Option<usize> {
+pub fn scan(
+    t: &str,
+    pos: usize,
+    prev: Option<char>,
+    try_email: bool,
+    refused: &mut Range<usize>,
+) -> Option<usize> {
     if try_email && let Some(end) = email(t, pos, prev) {
         return Some(end);
     }
     match t.as_bytes()[pos] {
-        b'h' | b'H' => http(t, pos, prev),
-        b'w' | b'W' => www(t, pos, prev),
+        b'h' | b'H' => http(t, pos, prev, refused),
+        b'w' | b'W' => www(t, pos, prev, refused),
         _ => None,
     }
 }
@@ -101,7 +110,10 @@ fn email(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
     (data && dot && bytes.get(i - 1).copied().is_some_and(|b| b.is_ascii_alphabetic())).then_some(i)
 }
 
-fn www(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
+fn www(t: &str, pos: usize, prev: Option<char>, refused: &mut Range<usize>) -> Option<usize> {
+    if refused.contains(&pos) {
+        return None;
+    }
     // micromark's `previousWww`: a few ASCII punctuation marks
     // or `markdownLineEndingOrSpace` (ASCII space/tab/line ending only, so NBSP blocks the link).
     if !matches!(prev, None | Some('(' | '*' | '_' | '[' | ']' | '~' | ' ' | '\t' | '\n')) {
@@ -114,12 +126,12 @@ fn www(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
     }
     let mut i = pos + 4;
     bytes.get(i)?;
-    domain(t, &mut i)?;
+    domain(t, &mut i, refused)?;
     path(t, &mut i);
     Some(i)
 }
 
-fn http(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
+fn http(t: &str, pos: usize, prev: Option<char>, refused: &mut Range<usize>) -> Option<usize> {
     if prev.is_some_and(|c| c.is_ascii_alphabetic()) {
         return None;
     }
@@ -140,7 +152,7 @@ fn http(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
     if is_whitespace(next) || next.is_ascii_control() || is_punctuation(next) {
         return None;
     }
-    domain(t, &mut i)?;
+    domain(t, &mut i, refused)?;
     path(t, &mut i);
     Some(i)
 }
@@ -148,7 +160,9 @@ fn http(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
 /// Domain run;
 /// fails on an underscore in the last two dot-separated segments
 /// or when nothing substantial was consumed.
-fn domain(t: &str, i: &mut usize) -> Option<()> {
+fn domain(t: &str, i: &mut usize, refused: &mut Range<usize>) -> Option<()> {
+    let start = *i;
+    let mut underscore = start;
     let (mut underscore_last, mut underscore_prev, mut seen) = (false, false, false);
     let mut not_trail_until = 0;
     while let Some(c) = char_at(t, *i) {
@@ -162,6 +176,7 @@ fn domain(t: &str, i: &mut usize) -> Option<()> {
                 }
                 if c == '_' {
                     underscore_last = true;
+                    underscore = *i;
                 } else {
                     underscore_prev = underscore_last;
                     underscore_last = false;
@@ -176,7 +191,11 @@ fn domain(t: &str, i: &mut usize) -> Option<()> {
             }
         }
     }
-    (!underscore_prev && !underscore_last && seen).then_some(())
+    if underscore_prev || underscore_last {
+        *refused = start..underscore;
+        return None;
+    }
+    seen.then_some(())
 }
 
 /// Path run: parens balance;
@@ -253,7 +272,7 @@ mod tests {
 
     /// At an email candidate (the tokenizer's gate)
     fn scan(t: &str, pos: usize, prev: Option<char>) -> Option<usize> {
-        super::scan(t, pos, prev, true)
+        super::scan(t, pos, prev, true, &mut (0..0))
     }
 
     #[test]
@@ -262,7 +281,11 @@ mod tests {
         assert_eq!(scan("http://x.y/p(q)", 0, None), Some(15));
         assert_eq!(scan("http://x.y/p)", 0, None), Some(12), "unbalanced paren excluded");
         assert_eq!(scan("a@b.cd,", 0, None), Some(6));
-        assert_eq!(super::scan("a@b.cd", 0, None, false), None, "no email off a candidate");
+        assert_eq!(
+            super::scan("a@b.cd", 0, None, false, &mut (0..0)),
+            None,
+            "no email off a candidate"
+        );
     }
 
     #[test]
@@ -282,7 +305,7 @@ mod tests {
         for b in (0..0x80u8).filter(|&b| !may_start(b, false)) {
             for rest in ["ttp://x.y", "ww.x.y", "@b.cd"] {
                 let t = format!("{}{rest}", char::from(b));
-                assert_eq!(super::scan(&t, 0, None, false), None, "{t:?}");
+                assert_eq!(super::scan(&t, 0, None, false, &mut (0..0)), None, "{t:?}");
             }
         }
     }
