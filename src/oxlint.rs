@@ -13,6 +13,7 @@ use oxlint::cli::{
 };
 
 use crate::diagnostic::Fix;
+use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
 use crate::style::{Painted, plural};
 use oxc_linter::{FixKind, PossibleFixes};
@@ -341,6 +342,12 @@ fn guard() {
         oxc_linter::see_messages_with(see);
     }
     oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
+    oxc_linter::leave_files_with(|path, text| {
+        depth::is_page_too_deep(path, text).then(|| {
+            let most = depth::MOST_NESTED;
+            format!("nested more than {most} levels deep, too deep to lint")
+        })
+    });
     oxc_linter::refuse_scripts_with(too_deep);
 }
 
