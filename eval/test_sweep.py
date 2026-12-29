@@ -253,6 +253,25 @@ class OutcomeTest(unittest.TestCase):
         )
         self.assertEqual(sweep.outcome("fmt", crash)["classes"], ["error exit"])
 
+    def test_code_that_fmt_left_because_it_does_not_parse_is_not_an_error_exit(self):
+        stderr = (
+            "warning: a.svelte holds code that does not parse, so that code stays as written\n"
+            "warning: my b.sql could not be parsed as ansi SQL at line 1, so it was left unformatted\n"
+            "warning: the same holds for 11 more files; `rasp fmt --check` names each\n"
+            "warning: m.mdx is not safe to format: MDX cannot read it: line 3: Unexpected end\n"
+            "note: no SQL dialect is set, so rasp tried ansi and could not read them\n"
+        )
+        record = sweep.outcome("fmt", self.result(exit=2, stderr=stderr))
+        self.assertNotIn("classes", record)
+        self.assertEqual(record["unformattable"], ["a.svelte", "m.mdx", "my b.sql"])
+        for other in (
+            stderr + "rasp: cannot write ok.sql\n",
+            "error: boom\n" + stderr,
+            "warning: a.ts contains a NUL byte, so it was left unformatted\n",
+        ):
+            record = sweep.outcome("fmt", self.result(exit=2, stderr=other))
+            self.assertEqual(record["classes"], ["error exit"], other)
+
     def test_an_exit_code_comes_with_every_reason_that_rasp_gave(self):
         stderr = (
             "warning: a.kt contains a NUL byte, so it was left unformatted\n"

@@ -563,7 +563,14 @@ def execute(args, cwd, env, track_orphans, limit=None):
 FAILED_FILE = re.compile(r"^failed (\S.*?)  ", re.MULTILINE)
 PARSE_FAILED = re.compile(r"^error: Failed to parse (\S+?):\d+", re.MULTILINE)
 COULD_NOT_FORMAT = re.compile(r"\b\d+ files? could not be formatted")
+UNPARSED_FILE = re.compile(
+    r"^warning: (\S.*?) (?:could not be parsed|could not be read with certainty"
+    r"|holds code that does not parse|is not safe to format: \S+ cannot read it: )",
+    re.MULTILINE,
+)
 PER_FILE_CODES = {"failed-to-format", "invalid-syntax"}
+UNCHECKED = re.compile(r"rasp: [\d,]+ files? (?:was|were) not checked: ")
+SAID = re.compile(r"note: (?=not changed, )|rasp: cannot check |(?=rasp: |error: )")
 
 
 def crashed(result):
@@ -594,15 +601,17 @@ def unformattable(name, result, root=None):
         ]
     elif COULD_NOT_FORMAT.search(stdout + stderr):
         files = FAILED_FILE.findall(stdout) + PARSE_FAILED.findall(stderr)
+    elif not any(
+        SAID.match(line) and not UNCHECKED.match(line) for line in stderr.splitlines()
+    ):
+        files = UNPARSED_FILE.findall(stderr)
+        if not files:
+            return None
     else:
         return None
     if root:
         files = [os.path.relpath(f, root) if os.path.isabs(f) else f for f in files]
     return sorted(set(filter(None, files))) or ["(not listed)"]
-
-
-UNCHECKED = re.compile(r"rasp: [\d,]+ files? (?:was|were) not checked: ")
-SAID = re.compile(r"note: (?=not changed, )|rasp: cannot check |(?=rasp: |error: )")
 
 
 def reasons(stderr):
