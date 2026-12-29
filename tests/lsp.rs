@@ -1789,8 +1789,9 @@ fn a_mark_on_disk_changes_no_finding_and_no_place() {
         let mut client = Client::start(dir.path(), &modern());
         client.open(&path, text);
         let plain = client.published(&path, 1);
-        let marked = format!("{MARK}{text}");
-        std::fs::write(&path, &marked).unwrap();
+        let marked = dir.path().join("marked");
+        std::fs::write(&marked, format!("{MARK}{text}")).unwrap();
+        std::fs::rename(&marked, &path).unwrap();
         client.replace(&path, 2, text);
         assert_eq!(client.published(&path, 2), plain, "{name}");
         let actions = client.actions(&path, &everywhere(), &["source.fixAll"]);
