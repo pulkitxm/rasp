@@ -3,6 +3,10 @@ use std::sync::OnceLock;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::text::Text;
+
+pub(crate) mod rows;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Severity {
@@ -35,7 +39,7 @@ impl Severity {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct Fix {
     pub(crate) start: usize,
     pub(crate) end: usize,
@@ -84,16 +88,16 @@ impl Finding {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Diagnostic {
-    pub(crate) rule: String,
+    pub(crate) rule: Text,
     pub(crate) severity: Severity,
-    pub(crate) path: String,
+    pub(crate) path: Text,
     pub(crate) line: usize,
     pub(crate) column: usize,
     pub(crate) end_line: usize,
     pub(crate) end_column: usize,
-    pub(crate) message: String,
+    pub(crate) message: Text,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) source: Option<String>,
+    pub(crate) source: Option<Text>,
     #[serde(default)]
     pub(crate) fixable: bool,
 }
@@ -220,14 +224,14 @@ mod tests {
 
     fn at_one_place(rule: &str, severity: Severity, message: &str) -> Diagnostic {
         Diagnostic {
-            rule: rule.to_owned(),
+            rule: rule.into(),
             severity,
-            path: "src/a.ts".to_owned(),
+            path: "src/a.ts".into(),
             line: 3,
             column: 7,
             end_line: 3,
             end_column: 9,
-            message: message.to_owned(),
+            message: message.into(),
             source: None,
             fixable: false,
         }

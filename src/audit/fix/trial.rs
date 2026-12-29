@@ -113,7 +113,7 @@ fn statics(report: &Report) -> Counts {
     let mut counts = Counts::new();
     for found in &report.static_findings {
         *counts
-            .entry((found.rule.clone(), found.path.clone()))
+            .entry((found.rule.to_string(), found.path.to_string()))
             .or_default() += 1;
     }
     counts

@@ -236,7 +236,7 @@ fn findings(
         .into_iter()
         .zip(prints)
         .map(|(d, fingerprint)| {
-            let meta = effective.meta.get(&d.rule);
+            let meta = effective.meta.get(d.rule.as_str());
             Finding {
                 category: effective.category(&d.rule),
                 suggestion: meta.and_then(|m| m.hint.clone()),
@@ -244,16 +244,16 @@ fn findings(
                 pack: effective.pack_for(&d.rule, d.source.as_deref()),
                 status: "existing",
                 fingerprint,
-                rule: d.rule,
+                rule: d.rule.into(),
                 severity: d.severity,
-                path: d.path,
+                path: d.path.into(),
                 line: d.line,
                 column: d.column,
                 end_line: d.end_line,
                 end_column: d.end_column,
-                message: d.message,
+                message: d.message.into(),
                 fixable: d.fixable,
-                source: d.source,
+                source: d.source.map(Into::into),
             }
         })
         .collect()

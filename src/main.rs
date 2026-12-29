@@ -98,6 +98,7 @@ mod spell;
 mod strict;
 mod style;
 mod survey;
+mod text;
 mod timings;
 mod tools;
 mod variables;

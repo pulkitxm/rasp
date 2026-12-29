@@ -606,18 +606,19 @@ fn lint_files(replies: Vec<(String, Result<Reply, FileFailure>)>) -> Linted {
 
 fn lint_file(file: &Path, rel: &str, text: &str) -> Result<Reply> {
     let settings = settings(file)?;
-    let found = |rule: String, severity: Severity, (line, column): (usize, usize), message| Found {
-        rule,
-        severity,
-        path: rel.to_owned(),
-        line,
-        column,
-        end_line: line,
-        end_column: column,
-        message,
-        has_fix: false,
-        fixes: Vec::new(),
-    };
+    let found =
+        |rule: String, severity: Severity, (line, column): (usize, usize), message: String| Found {
+            rule: rule.into(),
+            severity,
+            path: rel.into(),
+            line,
+            column,
+            end_line: line,
+            end_column: column,
+            message: message.into(),
+            has_fix: false,
+            fixes: Vec::new(),
+        };
     let used = config::digest(&settings);
     if let Err(error) = Limits::new(&settings, Use::Lint)?.require(text) {
         let rule = LARGE_FILE.to_owned();

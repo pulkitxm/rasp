@@ -226,14 +226,14 @@ fn diagnostic(root: &Path, item: &Value) -> Diagnostic {
         crate::engine::relative(root, Path::new(&filename))
     };
     Diagnostic {
-        rule: format!("fmt/{}", item["code"].as_str().unwrap_or("error")),
+        rule: format!("fmt/{}", item["code"].as_str().unwrap_or("error")).into(),
         severity: Severity::Error,
-        path,
+        path: path.into(),
         line: number(item, "/location/row"),
         column: number(item, "/location/column"),
         end_line: number(item, "/end_location/row"),
         end_column: number(item, "/end_location/column"),
-        message: text(&item["message"]),
+        message: text(&item["message"]).into(),
         source: None,
         fixable: false,
     }

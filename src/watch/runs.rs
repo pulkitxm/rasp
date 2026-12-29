@@ -455,12 +455,12 @@ fn not_reached(report: &Report, root: &Path) -> BTreeMap<String, BTreeSet<String
         .filter(|found| {
             found.severity == Severity::Error && crate::tools::stops_the_build(&found.rule)
         })
-        .map(|found| &found.path);
-    let paths: BTreeSet<&String> = report
+        .map(|found| found.path.as_str());
+    let paths: BTreeSet<&str> = report
         .skipped
         .iter()
         .filter(|file| crate::tools::waits_for_the_build(&file.reason))
-        .map(|file| &file.path)
+        .map(|file| file.path.as_str())
         .chain(broken)
         .collect();
     paths
@@ -471,7 +471,7 @@ fn not_reached(report: &Report, root: &Path) -> BTreeMap<String, BTreeSet<String
                 .lines()
                 .map(|line| crate::rules::shown_line(line).trim().to_owned())
                 .collect();
-            Some((path.clone(), lines))
+            Some((path.to_owned(), lines))
         })
         .collect()
 }
@@ -517,18 +517,18 @@ fn left_out(skipped: &[Skipped], told: &[Failure], certain: bool) -> Vec<Failure
 fn diagnostic(unused: Unused) -> Diagnostic {
     let line = unused.location.lines.begin.max(1);
     Diagnostic {
-        rule: format!("deadcode/{}", unused.check_name),
+        rule: format!("deadcode/{}", unused.check_name).into(),
         severity: if unused.severity == "major" {
             Severity::Error
         } else {
             Severity::Warn
         },
-        path: unused.location.path,
+        path: unused.location.path.into(),
         line,
         column: 1,
         end_line: line,
         end_column: 1,
-        message: unused.description,
+        message: unused.description.into(),
         source: None,
         fixable: false,
     }

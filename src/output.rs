@@ -783,25 +783,26 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
             .iter()
             .filter(|d| d.severity == Severity::Error)
             .count();
-        let body: Vec<String> = diagnostics.iter().map(|d| diagnostic_line(d)).collect();
         writeln!(
             out,
             r#"    <testcase classname="rasp" name="{path}" file="{path}">"#
         )?;
-        if errors > 0 {
-            writeln!(
+        let end = if errors > 0 {
+            write!(
                 out,
-                r#"      <failure message="{}" type="rasp">{}</failure>"#,
-                format_args!("{} in {path}", plural(errors, "error")),
-                xml_escape(&body.join("\n"))
+                r#"      <failure message="{}" type="rasp">"#,
+                format_args!("{} in {path}", plural(errors, "error"))
             )?;
+            "</failure>"
         } else {
-            writeln!(
-                out,
-                "      <system-out>{}</system-out>",
-                xml_escape(&body.join("\n"))
-            )?;
+            write!(out, "      <system-out>")?;
+            "</system-out>"
+        };
+        for (index, d) in diagnostics.iter().enumerate() {
+            let between = if index > 0 { "\n" } else { "" };
+            write!(out, "{between}{}", xml_escape(&diagnostic_line(d)))?;
         }
+        writeln!(out, "{end}")?;
         writeln!(out, "    </testcase>")?;
     }
     writeln!(out, "  </testsuite>")?;

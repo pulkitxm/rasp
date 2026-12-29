@@ -99,14 +99,14 @@ mod tests {
 
     fn finding(n: usize, message: &str) -> Diagnostic {
         Diagnostic {
-            rule: "no-em-dash".to_owned(),
+            rule: "no-em-dash".into(),
             severity: Severity::Error,
-            path: format!("src/file{n}.rs"),
+            path: format!("src/file{n}.rs").into(),
             line: n,
             column: 3,
             end_line: n,
             end_column: 4,
-            message: message.to_owned(),
+            message: message.into(),
             source: None,
             fixable: false,
         }

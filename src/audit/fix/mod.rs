@@ -316,8 +316,10 @@ fn told(
         }
     }
     for found in &first.static_findings {
-        let page = names.get(&found.path).unwrap_or(&found.path);
-        if !gone.contains(&(found.rule.as_str(), page.clone())) {
+        let page = names
+            .get(found.path.as_str())
+            .map_or(found.path.as_str(), |name| name);
+        if !gone.contains(&(found.rule.as_str(), page.to_owned())) {
             told.page(&found.rule, page);
         }
     }

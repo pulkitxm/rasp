@@ -9,6 +9,7 @@ use super::shell_scripts::{Embedded, Shellcheck};
 use super::{FileFailure, Found, Linter, begin};
 use crate::diagnostic::Severity;
 use crate::lang::Lang;
+use crate::text::Text;
 
 pub(crate) fn is_dockerfile(name: &str) -> bool {
     Lang::detect(name) == Lang::Dockerfile
@@ -142,17 +143,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             reason: unchecked.to_string(),
         }));
         found.extend(checked.findings.into_iter().map(|finding| Found {
-            rule: format!("hadolint/{}", finding.rule),
+            rule: format!("hadolint/{}", finding.rule).into(),
             severity: match finding.severity {
                 rasp_ci::Severity::Error | rasp_ci::Severity::Warning => Severity::Error,
                 rasp_ci::Severity::Info | rasp_ci::Severity::Style => Severity::Warn,
             },
-            path: path.clone(),
+            path: Text::from(&path),
             line: finding.line,
             column: finding.column,
             end_line: finding.line,
             end_column: finding.end_column,
-            message: finding.message,
+            message: finding.message.into(),
             has_fix: false,
             fixes: Vec::new(),
         }));

@@ -291,15 +291,15 @@ impl<'a> Sink<'a> {
                 });
                 let source = source.map(Line::shown);
                 Some(Diagnostic {
-                    rule: format!("i18n/{}", pending.rule),
+                    rule: format!("i18n/{}", pending.rule).into(),
                     severity,
-                    path: pending.rel,
+                    path: pending.rel.into(),
                     line,
                     column: column.max(1),
                     end_line: line,
                     end_column: end_column.max(column.max(1)),
-                    message: pending.message,
-                    source,
+                    message: pending.message.into(),
+                    source: source.map(Into::into),
                     fixable: false,
                 })
             })

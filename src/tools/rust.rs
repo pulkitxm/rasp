@@ -15,6 +15,7 @@ use crate::child::Limits;
 use crate::diagnostic::Severity;
 use crate::engine::Unsaved;
 use crate::skipped::Skipped;
+use crate::text::Text;
 use compiled::{
     AS_TEXT, Compiled, NO_FEATURES, NO_HARNESS, NO_TARGET, NO_TESTS, NOT_COMPILED, NOT_REACHED,
     NOT_STARTED, Stop, is_foreign,
@@ -741,7 +742,12 @@ impl CrateError {
 
     fn stopped_at(&self) -> Option<super::Place> {
         let (line, column) = self.place.filter(|_| self.stops)?;
-        Some((self.rule.clone(), self.path.clone(), line, column))
+        Some((
+            self.rule.as_str().into(),
+            self.path.as_str().into(),
+            line,
+            column,
+        ))
     }
 
     fn reason(&self) -> String {
@@ -1118,18 +1124,18 @@ impl Run {
             });
         }
         self.found.push(Found {
-            rule: message.rule(),
+            rule: message.rule().into(),
             severity: if message.level == "error" {
                 Severity::Error
             } else {
                 Severity::Warn
             },
-            path,
+            path: path.into(),
             line: start.0,
             column: start.1,
             end_line: end.0,
             end_column: end.1,
-            message: message.text.clone(),
+            message: Text::from(&message.text),
             fixes: Vec::new(),
             has_fix,
         });
@@ -1181,18 +1187,18 @@ impl Run {
                 .or_default()
                 .extend(targets);
             self.found.push(Found {
-                rule: told.rule,
+                rule: told.rule.into(),
                 severity: if told.is_error {
                     Severity::Error
                 } else {
                     Severity::Warn
                 },
-                path,
+                path: path.into(),
                 line: told.line,
                 column: told.column,
                 end_line: told.line,
                 end_column: told.column,
-                message: told.message.to_owned(),
+                message: told.message.into(),
                 fixes: Vec::new(),
                 has_fix: false,
             });
@@ -1405,14 +1411,14 @@ fn lockfile_refused(stderr: &str) -> bool {
 
 fn stale_lockfile(root: &Path, lock: &Path) -> Found {
     Found {
-        rule: "cargo/lockfile".to_owned(),
+        rule: "cargo/lockfile".into(),
         severity: Severity::Error,
-        path: crate::engine::relative(root, lock),
+        path: crate::engine::relative(root, lock).into(),
         line: 1,
         column: 1,
         end_line: 1,
         end_column: 1,
-        message: "Cargo.lock is out of date with Cargo.toml, so rasp did not lint this workspace; run `cargo update --workspace` here and commit the lockfile".to_owned(),
+        message: "Cargo.lock is out of date with Cargo.toml, so rasp did not lint this workspace; run `cargo update --workspace` here and commit the lockfile".into(),
         has_fix: false,
         fixes: Vec::new(),
     }
@@ -2277,13 +2283,10 @@ fn settle(
 }
 
 fn settle_paths(root: &Path, asked: &AllAsked<'_>, run: &mut Run) {
-    let found = run.found.iter_mut().map(|item| &mut item.path);
-    let errors = run.errors.iter_mut().map(|error| &mut error.path);
-    let mut unknown: Vec<&mut String> = found
-        .chain(errors)
-        .filter(|path| !asked.paths.contains(*path))
-        .collect();
-    if unknown.is_empty() {
+    let is_unknown = |path: &str| !asked.paths.contains(path);
+    if !run.found.iter().any(|item| is_unknown(&item.path))
+        && !run.errors.iter().any(|error| is_unknown(&error.path))
+    {
         return;
     }
     let real_root = canonical(root);
@@ -2295,9 +2298,18 @@ fn settle_paths(root: &Path, asked: &AllAsked<'_>, run: &mut Run) {
             (real, &file.path)
         })
         .collect();
-    for path in &mut unknown {
-        if let Some(link) = links.get(*path) {
-            (*link).clone_into(path);
+    for item in &mut run.found {
+        if is_unknown(&item.path)
+            && let Some(link) = links.get(item.path.as_str())
+        {
+            item.path = (*link).into();
+        }
+    }
+    for error in &mut run.errors {
+        if is_unknown(&error.path)
+            && let Some(link) = links.get(error.path.as_str())
+        {
+            (*link).clone_into(&mut error.path);
         }
     }
 }
@@ -2415,8 +2427,8 @@ fn lint_workspace(
     let included = included_by(root, workspace, asked, run.included);
     linted.found.extend(run.found.into_iter().filter(|item| {
         item.rule == "cargo/lockfile"
-            || wanted.contains(&item.path)
-            || included.contains(&item.path)
+            || wanted.contains(item.path.as_str())
+            || included.contains(item.path.as_str())
     }));
 }
 

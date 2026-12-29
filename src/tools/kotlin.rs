@@ -120,15 +120,15 @@ fn corrected(path: &Path) -> Result<Option<Corrected>> {
 
 fn found(path: &str, line: usize, column: usize, rule: &str, message: String) -> Found {
     Found {
-        rule: format!("ktlint/{}", rule.replace(':', "/")),
+        rule: format!("ktlint/{}", rule.replace(':', "/")).into(),
         severity: Severity::Error,
-        path: path.to_owned(),
+        path: path.into(),
         line: line.max(1),
         column: column.max(1),
         end_line: line.max(1),
         end_column: column.max(1),
         has_fix: message.ends_with("(can be auto-corrected)"),
-        message,
+        message: message.into(),
         fixes: Vec::new(),
     }
 }

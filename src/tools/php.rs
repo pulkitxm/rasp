@@ -637,7 +637,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .found
         .iter()
         .filter(|found| stops_at_a_nul(root, found))
-        .map(|found| found.path.clone())
+        .map(|found| found.path.to_string())
         .collect();
     for path in stopped {
         let reason = crate::engine::HAS_A_NUL;
@@ -723,7 +723,7 @@ fn check(
         };
         let span = &annotation.span;
         found.push(Found {
-            rule: format!("mago/{}", issue.code),
+            rule: format!("mago/{}", issue.code).into(),
             severity: if matches!(issue.level.as_str(), "Error" | "Warning") {
                 Severity::Error
             } else {
@@ -734,13 +734,14 @@ fn check(
                 &crate::engine::without_parents(&dir.join(&span.file_id.path))
                     .components()
                     .collect::<PathBuf>(),
-            ),
+            )
+            .into(),
             line: span.start.line,
             column: span.start.column,
             end_line: span.end.line,
             end_column: span.end.column,
             has_fix: issue.has_fix(),
-            message: issue.message,
+            message: issue.message.into(),
             fixes: Vec::new(),
         });
     }

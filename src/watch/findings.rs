@@ -178,16 +178,16 @@ impl Findings {
             .filter_map(|file| files.remove_entry(&file))
             .collect();
         for diagnostic in found {
-            if skip.contains(&diagnostic.path) {
+            if skip.contains(diagnostic.path.as_str()) {
                 continue;
             }
             if !covered.holds(&diagnostic.path)
-                && !before.contains_key(&diagnostic.path)
-                && let Some(known) = files.remove(&diagnostic.path)
+                && !before.contains_key(diagnostic.path.as_str())
+                && let Some(known) = files.remove(diagnostic.path.as_str())
             {
-                drop(before.insert(diagnostic.path.clone(), known));
+                drop(before.insert(diagnostic.path.to_string(), known));
             }
-            let slot = files.entry(diagnostic.path.clone()).or_default();
+            let slot = files.entry(diagnostic.path.to_string()).or_default();
             if !slot.contains(&diagnostic) {
                 slot.push(diagnostic.clone());
                 difference.after.push(diagnostic);
@@ -201,7 +201,9 @@ impl Findings {
                     .is_none_or(|line| lines.contains(line.trim()))
             };
             let is_waiting = !crate::tools::stops_the_build(&known.rule)
-                && not_reached.get(&known.path).is_some_and(still_there);
+                && not_reached
+                    .get(known.path.as_str())
+                    .is_some_and(still_there);
             is_waiting
                 || failed
                     .iter()
@@ -370,7 +372,7 @@ impl Difference {
         });
         let (mut moved, mut fixed): (Vec<_>, Vec<_>) = fixed
             .into_iter()
-            .partition(|diagnostic| self.gone.contains(&diagnostic.path));
+            .partition(|diagnostic| self.gone.contains(diagnostic.path.as_str()));
         take_equal(&mut new, &mut moved, |d| {
             (None, &d.rule, d.severity, &d.message, d.source.as_deref())
         });
@@ -387,15 +389,15 @@ mod tests {
 
     fn finding(path: &str, line: usize, message: &str) -> Diagnostic {
         Diagnostic {
-            rule: "rule".to_owned(),
+            rule: "rule".into(),
             severity: Severity::Error,
-            path: path.to_owned(),
+            path: path.into(),
             line,
             column: 1,
             end_line: line,
             end_column: 2,
-            message: message.to_owned(),
-            source: Some(format!("source of {message}")),
+            message: message.into(),
+            source: Some(format!("source of {message}").into()),
             fixable: false,
         }
     }
@@ -502,7 +504,7 @@ mod tests {
     fn findings_wait_until_the_code_compiles_again() {
         let mut state = Findings::default();
         let error = |line| Diagnostic {
-            rule: "rustc/E0308".to_owned(),
+            rule: "rustc/E0308".into(),
             ..finding("a", line, "types")
         };
         drop(apply(

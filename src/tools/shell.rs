@@ -463,7 +463,7 @@ impl Run<'_> {
         linted.found.extend(
             together
                 .into_iter()
-                .filter(|found| !settled.contains(&found.path)),
+                .filter(|found| !settled.contains(found.path.as_str())),
         );
         let mut configs = HashSet::new();
         linted.found.retain(|found| {
@@ -852,14 +852,14 @@ fn found(source: &Indexed, comment: Comment) -> Found {
             .collect()
     });
     Found {
-        rule: format!("shellcheck/SC{}", comment.code),
+        rule: format!("shellcheck/SC{}", comment.code).into(),
         severity,
-        path: comment.file,
+        path: comment.file.into(),
         line: comment.line,
         column: comment.column,
         end_line: comment.end_line,
         end_column: comment.end_column,
-        message: comment.message,
+        message: comment.message.into(),
         has_fix: false,
         fixes,
     }

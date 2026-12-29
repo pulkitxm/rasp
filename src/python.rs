@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use anyhow::Result;
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
+use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
 use ruff::ExitStatus;
 use ruff::args::Args;
 pub(crate) use ruff::{Listing, Reach, expect_files, repeatable_warnings, walkers};
@@ -26,7 +27,9 @@ use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Found, ToolFailure, Walked};
 use crate::fmt::depth;
 use crate::lsp::details;
+use crate::pipeline::Rebase;
 use crate::ruff_capture::CHILD;
+use crate::text::Text;
 
 static SOURCE_PREFIX: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r#""file": "[^"]*?ruff_linter-[0-9.]+(/|\\\\)"#).ok()
@@ -1582,7 +1585,7 @@ fn relayed(code: u8, json: &str, root: &Path) -> Option<Found> {
 
 fn check(
     invocation: Invocation,
-    findings: Option<&mut Option<Vec<ruff::Finding>>>,
+    findings: Option<&mut Option<Vec<ruff::Packed>>>,
     reach: Option<&mut Option<Reach>>,
 ) -> Result<ExitStatus> {
     crate::child::watch_signals();
@@ -1617,37 +1620,90 @@ fn note_undone() {
     }
 }
 
-fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
-    let mut rebase = crate::pipeline::Rebase::new(root);
-    found
-        .into_iter()
-        .map(|finding| {
-            let place = |at: Option<ruff::Position>| at.map_or((1, 1), |at| (at.line, at.column));
-            let (line, column) = place(finding.start);
-            let (end_line, end_column) = place(finding.end);
-            let diagnostic = Diagnostic {
-                rule: format!("ruff/{}", finding.code.as_deref().unwrap_or("syntax")),
-                severity: Severity::Error,
-                path: rebase.path(finding.path.as_deref().unwrap_or_default(), root),
-                line,
-                column,
-                end_line,
-                end_column,
-                message: finding.message,
-                source: None,
-                fixable: finding.fixable,
-            };
-            details::record(&diagnostic, || {
-                details::ruff(
-                    Path::new(finding.path.as_deref().unwrap_or_default()),
-                    (line, column),
-                    (end_line, end_column),
-                    finding.repair,
-                )
-            });
-            diagnostic
+const MANY: usize = 8192;
+
+fn findings(mut found: Vec<ruff::Packed>, root: &Path) -> Vec<Diagnostic> {
+    found.sort_by(|one, other| one.path().cmp(&other.path()));
+    let count = found.iter().map(ruff::Packed::count).sum();
+    let mut all = Vec::with_capacity(count);
+    if count > MANY && !details::wanted() {
+        let read = || read_at_once(std::mem::take(&mut found), root, &mut all);
+        if crate::fmt::on_large_stacks(read).is_ok() {
+            return all;
+        }
+    }
+    let mut rebase = Rebase::new(root);
+    for file in found {
+        read(&file, &mut rebase, root, &mut all);
+    }
+    all
+}
+
+fn read_at_once(found: Vec<ruff::Packed>, root: &Path, all: &mut Vec<Diagnostic>) {
+    let mut found = found.into_iter().peekable();
+    while found.peek().is_some() {
+        let mut count = 0;
+        let group: Vec<ruff::Packed> = std::iter::from_fn(|| {
+            let file = found.next_if(|_| count < MANY)?;
+            count += file.count();
+            Some(file)
         })
-        .collect()
+        .collect();
+        let files: Vec<Vec<Diagnostic>> = group
+            .into_par_iter()
+            .map_init(
+                || Rebase::new(root),
+                |rebase, file| {
+                    let mut all = Vec::with_capacity(file.count());
+                    read(&file, rebase, root, &mut all);
+                    all
+                },
+            )
+            .collect();
+        for mut file in files {
+            all.append(&mut file);
+        }
+    }
+}
+
+fn read(file: &ruff::Packed, rebase: &mut Rebase, root: &Path, all: &mut Vec<Diagnostic>) {
+    let mut last: Option<(&str, Text)> = None;
+    for finding in file.findings() {
+        let told = finding.path.unwrap_or_default();
+        let path = match &last {
+            Some((before, path)) if *before == told => path.clone(),
+            _ => rebase.path(told, root).into(),
+        };
+        last = Some((told, Text::clone(&path)));
+        all.push(diagnostic(finding, path));
+    }
+}
+
+fn diagnostic(finding: ruff::Finding<'_>, path: Text) -> Diagnostic {
+    let place = |at: Option<ruff::Position>| at.map_or((1, 1), |at| (at.line, at.column));
+    let (line, column) = place(finding.start);
+    let (end_line, end_column) = place(finding.end);
+    let diagnostic = Diagnostic {
+        rule: format!("ruff/{}", finding.code.unwrap_or("syntax")).into(),
+        severity: Severity::Error,
+        path,
+        line,
+        column,
+        end_line,
+        end_column,
+        message: finding.message.into(),
+        source: None,
+        fixable: finding.fixable,
+    };
+    details::record(&diagnostic, || {
+        details::ruff(
+            Path::new(finding.path.unwrap_or_default()),
+            (line, column),
+            (end_line, end_column),
+            finding.repair,
+        )
+    });
+    diagnostic
 }
 
 fn relay(invocation: &Invocation, args: &[OsString]) -> Result<u8> {

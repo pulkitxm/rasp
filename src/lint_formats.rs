@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::io::Write;
 
 use anyhow::Result;
-use serde_json::json;
+use serde::{Serialize, Serializer};
+use serde_json::{Value, json};
 
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Outcome, ToolFailure};
@@ -119,34 +119,52 @@ pub(crate) fn json_lines(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn rdjson(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
-    let found = outcome.diagnostics.iter().map(|found| {
-        json!({
-            "message": found.message,
-            "location": {
-                "path": found.path,
-                "range": {
-                    "start": { "line": found.line, "column": found.column },
-                    "end": { "line": found.end_line, "column": found.end_column },
-                },
+fn rdjson_finding(found: &Diagnostic) -> Value {
+    json!({
+        "message": found.message,
+        "location": {
+            "path": found.path,
+            "range": {
+                "start": { "line": found.line, "column": found.column },
+                "end": { "line": found.end_line, "column": found.end_column },
             },
-            "severity": level(found.severity).to_uppercase(),
-            "code": { "value": found.rule },
-        })
-    });
-    let failed = outcome.failed.iter().map(|failure| {
-        json!({
-            "message": failure.message,
-            "location": { "path": "." },
-            "severity": "ERROR",
-            "code": { "value": incomplete(failure) },
-        })
-    });
-    let report = json!({
-        "source": { "name": "rasp", "url": "https://rasp.pulkit.page" },
-        "severity": "WARNING",
-        "diagnostics": found.chain(failed).collect::<Vec<_>>(),
-    });
+        },
+        "severity": level(found.severity).to_uppercase(),
+        "code": { "value": found.rule },
+    })
+}
+
+fn rdjson_failure(failure: &ToolFailure) -> Value {
+    json!({
+        "message": failure.message,
+        "location": { "path": "." },
+        "severity": "ERROR",
+        "code": { "value": incomplete(failure) },
+    })
+}
+
+#[derive(Serialize)]
+struct Rdjson<'a> {
+    source: Value,
+    severity: &'a str,
+    diagnostics: RdjsonItems<'a>,
+}
+
+struct RdjsonItems<'a>(&'a Outcome);
+
+impl Serialize for RdjsonItems<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let found = self.0.diagnostics.iter().map(rdjson_finding);
+        serializer.collect_seq(found.chain(self.0.failed.iter().map(rdjson_failure)))
+    }
+}
+
+pub(crate) fn rdjson(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
+    let report = Rdjson {
+        source: json!({ "name": "rasp", "url": "https://rasp.pulkit.page" }),
+        severity: "WARNING",
+        diagnostics: RdjsonItems(outcome),
+    };
     serde_json::to_writer_pretty(&mut *out, &report)?;
     writeln!(out)?;
     Ok(())
@@ -215,13 +233,13 @@ pub(crate) fn checkstyle(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
     for found in &outcome.diagnostics {
         by_file.entry(&found.path).or_default().push(found);
     }
-    let mut xml =
-        String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<checkstyle version=\"4.3\">\n");
+    writeln!(out, "<?xml version=\"1.0\" encoding=\"utf-8\"?>")?;
+    writeln!(out, "<checkstyle version=\"4.3\">")?;
     for (path, found) in by_file {
-        writeln!(xml, "<file name=\"{}\">", attribute(path))?;
+        writeln!(out, "<file name=\"{}\">", attribute(path))?;
         for found in found {
             writeln!(
-                xml,
+                out,
                 "<error line=\"{}\" column=\"{}\" severity=\"{}\" message=\"{}\" source=\"{}\" />",
                 found.line,
                 found.column,
@@ -230,22 +248,21 @@ pub(crate) fn checkstyle(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
                 attribute(&found.rule)
             )?;
         }
-        xml.push_str("</file>\n");
+        writeln!(out, "</file>")?;
     }
     if !outcome.failed.is_empty() {
-        xml.push_str("<file name=\".\">\n");
+        writeln!(out, "<file name=\".\">")?;
         for failure in &outcome.failed {
             writeln!(
-                xml,
+                out,
                 "<error severity=\"error\" message=\"{}\" source=\"{}\" />",
                 attribute(&failure.message),
                 attribute(&incomplete(failure))
             )?;
         }
-        xml.push_str("</file>\n");
+        writeln!(out, "</file>")?;
     }
-    xml.push_str("</checkstyle>\n");
-    out.write_all(xml.as_bytes())?;
+    writeln!(out, "</checkstyle>")?;
     Ok(())
 }
 

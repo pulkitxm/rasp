@@ -41,6 +41,7 @@ pub(crate) struct LinksLint {
     timeout: Option<Setting>,
 }
 use crate::diagnostic::Severity;
+use crate::text::Text;
 
 impl LinksLint {
     pub(crate) const fn online(&self) -> bool {
@@ -374,9 +375,9 @@ pub(crate) fn lint(
                     continue;
                 }
                 found.push(Found {
-                    rule: rule.to_owned(),
+                    rule: rule.into(),
                     severity: Severity::Error,
-                    path: path.clone(),
+                    path: Text::from(&path),
                     line,
                     column,
                     end_line: line,
@@ -385,7 +386,8 @@ pub(crate) fn lint(
                         "{}: {}",
                         entry.status.text.trim_end_matches('.'),
                         target(root, &entry.url)
-                    ),
+                    )
+                    .into(),
                     has_fix: false,
                     fixes: Vec::new(),
                 });

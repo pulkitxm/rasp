@@ -270,12 +270,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
     for (home, files) in by_home(root, files) {
         let mut more = lint_in(&home, &files, options)?;
         if home != root {
-            let found = more.found.iter_mut().map(|found| &mut found.path);
+            let shown = |path: &str| {
+                let whole = path == WHOLE;
+                crate::engine::relative(root, &home.join(if whole { "" } else { path }))
+            };
+            for found in &mut more.found {
+                found.path = shown(&found.path).into();
+            }
             let failed = more.failed.iter_mut().map(|failure| &mut failure.path);
             let skipped = more.skipped.iter_mut().map(|skipped| &mut skipped.path);
-            for path in found.chain(failed).chain(skipped).chain(&mut more.unlinted) {
-                let whole = path == WHOLE;
-                *path = crate::engine::relative(root, &home.join(if whole { "" } else { &**path }));
+            for path in failed.chain(skipped).chain(&mut more.unlinted) {
+                *path = shown(path);
             }
         }
         linted.found.extend(more.found);
@@ -398,14 +403,14 @@ fn needs_the_project(report: &Report) -> bool {
 
 pub(super) fn found(path: String, finding: buf::Finding) -> Found {
     Found {
-        rule: format!("buf/{}", finding.rule),
+        rule: format!("buf/{}", finding.rule).into(),
         severity: Severity::Error,
-        path,
+        path: path.into(),
         line: finding.range.start_line.max(1),
         column: finding.range.start_column.max(1),
         end_line: finding.range.end_line.max(1),
         end_column: finding.range.end_column.max(1),
-        message: finding.message,
+        message: finding.message.into(),
         fixes: Vec::new(),
         has_fix: false,
     }
@@ -690,7 +695,7 @@ fn run_plugins(
             Ok(found) => linted.found.extend(
                 found
                     .into_iter()
-                    .filter(|found| wanted.contains(&found.path)),
+                    .filter(|found| wanted.contains(found.path.as_str())),
             ),
             Err(error) => linted
                 .failed
@@ -774,14 +779,14 @@ fn official(root: &Path, dir: &Path, binary: &Path, limits: Limits) -> Result<Ve
             continue;
         }
         found.push(Found {
-            rule: format!("buf/{}", annotation.kind),
+            rule: format!("buf/{}", annotation.kind).into(),
             severity: Severity::Error,
-            path: crate::engine::relative(root, &dir.join(&annotation.path)),
+            path: crate::engine::relative(root, &dir.join(&annotation.path)).into(),
             line: annotation.start_line.max(1),
             column: annotation.start_column.max(1),
             end_line: annotation.end_line.max(1),
             end_column: annotation.end_column.max(1),
-            message: annotation.message,
+            message: annotation.message.into(),
             has_fix: false,
             fixes: Vec::new(),
         });

@@ -157,14 +157,14 @@ pub(crate) fn finding(
         .map_or(Severity::Warn, |(_, severity, _)| *severity);
     let severity = config.rules.get(rule).copied().unwrap_or(default);
     (severity != Severity::Off).then(|| Diagnostic {
-        rule: rule.to_owned(),
+        rule: rule.into(),
         severity,
-        path: printable(path.to_owned()),
+        path: printable(path.to_owned()).into(),
         line,
         column: 1,
         end_line: line,
         end_column: 1,
-        message: printable(message),
+        message: printable(message).into(),
         source: None,
         fixable: false,
     })
@@ -583,7 +583,7 @@ mod tests {
             Some(80 * 1024)
         })
         .into_iter()
-        .map(|d| (d.rule, d.line))
+        .map(|d| (d.rule.into(), d.line))
         .collect()
     }
 

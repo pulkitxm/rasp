@@ -494,7 +494,7 @@ impl Work {
         if let Some(lint) = lint? {
             let mut lint = lint?;
             lint.found.retain(|found| {
-                names.contains(&found.path)
+                names.contains(found.path.as_str())
                     || !depends::is_script(Path::new(&found.path))
                     || self.root.join(&found.path).is_symlink()
             });
@@ -530,12 +530,14 @@ impl Work {
         }) {
             let mut answer = self.runner().deadcode(unit)?;
             let found = answer.found.iter().map(|found| &found.path);
-            outcome
-                .named
-                .extend(found.filter(|name| !known.contains(*name)).cloned());
+            outcome.named.extend(
+                found
+                    .filter(|name| !known.contains(name.as_str()))
+                    .map(ToString::to_string),
+            );
             answer.found.retain(|found| {
                 is_inside(&self.named, &self.root, &found.path)
-                    && (known.contains(&found.path)
+                    && (known.contains(found.path.as_str())
                         || !self.root.join(&found.path).is_file()
                         || self.root.join(&found.path).is_symlink())
             });

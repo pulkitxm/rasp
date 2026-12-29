@@ -271,6 +271,7 @@ impl Memory {
         trail: Trail,
         reach: &Reach,
         answer: &T,
+        size: usize,
     ) -> Option<Record> {
         rasp_write::pause_at("remembered");
         let watched = self.watched.get()?.as_ref()?;
@@ -368,14 +369,15 @@ impl Memory {
         {
             return None;
         }
-        let mut bytes = postcard::to_stdvec(&Evidence {
+        let mut evidence = postcard::to_stdvec(&Evidence {
             around,
             folders: grouped(trail, unseen, watched.since)?,
             packages,
             environments,
         })
         .ok()?;
-        bytes.extend(postcard::to_stdvec(answer).ok()?);
+        evidence.reserve(size);
+        let bytes = postcard::to_extend(answer, evidence).ok()?;
         let folder = cache::ruff_cache(&self.root)?.join(FOLDER);
         Some(Record {
             file: folder.join(&self.name),
@@ -393,7 +395,7 @@ pub(crate) struct Record {
 
 impl Record {
     pub(crate) fn with<T: Serialize>(mut self, more: &T) -> Option<Self> {
-        self.bytes.extend(postcard::to_stdvec(more).ok()?);
+        self.bytes = postcard::to_extend(more, self.bytes).ok()?;
         Some(self)
     }
 

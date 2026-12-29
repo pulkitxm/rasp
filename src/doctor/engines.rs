@@ -334,9 +334,9 @@ fn native(
             if let Some(id) = diagnostic.rule.strip_prefix("custom/")
                 && effective.custom.iter().any(|rule| rule.id == id)
             {
-                diagnostic.rule = id.to_owned();
+                diagnostic.rule = id.into();
             }
-            diagnostic.source = Some("rasp".to_owned());
+            diagnostic.source = Some("rasp".into());
             diagnostic
         })
         .collect())
@@ -389,9 +389,9 @@ fn oxlint(
     Ok(found
         .into_iter()
         .map(|mut diagnostic| {
-            diagnostic.rule = rule_id(&diagnostic.rule);
-            diagnostic.message = diagnostic.message.replacen(".: ", ". ", 1);
-            diagnostic.source = Some("oxlint".to_owned());
+            diagnostic.rule = rule_id(&diagnostic.rule).into();
+            diagnostic.message = diagnostic.message.replacen(".: ", ". ", 1).into();
+            diagnostic.source = Some("oxlint".into());
             diagnostic
         })
         .filter(|diagnostic| {
@@ -611,10 +611,10 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Linted>
         found.extend(diagnostics.into_iter().filter_map(|mut diagnostic| {
             let code = diagnostic.rule.trim_start_matches("ruff/");
             if code == UNUSED_NOQA {
-                diagnostic.message = unused_for_everyone(&diagnostic.message)?;
+                diagnostic.message = unused_for_everyone(&diagnostic.message)?.into();
             }
             diagnostic.severity = effective.ruff_level(code);
-            diagnostic.source = Some("ruff".to_owned());
+            diagnostic.source = Some("ruff".into());
             Some(diagnostic)
         }));
     }
@@ -636,15 +636,15 @@ fn swiftlint(
 ) -> Result<Vec<Diagnostic>> {
     let linted = crate::tools::swift::lint_with(root, files, &swiftlint_yaml(config)?)?;
     let unread = linted.failed.into_iter().map(|failure| Diagnostic {
-        rule: "swiftlint/syntax_error".to_owned(),
+        rule: "swiftlint/syntax_error".into(),
         severity: Severity::Error,
-        path: failure.path,
+        path: failure.path.into(),
         line: 1,
         column: 1,
         end_line: 1,
         end_column: 1,
-        message: format!("this file was not linted: {}", failure.reason),
-        source: Some("swiftlint".to_owned()),
+        message: format!("this file was not linted: {}", failure.reason).into(),
+        source: Some("swiftlint".into()),
         fixable: false,
     });
     Ok(linted
@@ -659,7 +659,7 @@ fn swiftlint(
             end_line: found.end_line,
             end_column: found.end_column,
             message: found.message,
-            source: Some("swiftlint".to_owned()),
+            source: Some("swiftlint".into()),
             fixable: false,
         })
         .chain(unread)

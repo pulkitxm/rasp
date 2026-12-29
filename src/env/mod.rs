@@ -241,14 +241,14 @@ impl Reporter<'_> {
             crate::engine::relative(self.root, path)
         };
         self.diagnostics.push(Diagnostic {
-            rule: rule.to_owned(),
+            rule: rule.into(),
             severity,
-            path: display,
+            path: display.into(),
             line: line.max(1),
             column: 1,
             end_line: line.max(1),
             end_column: key.chars().count() + 1,
-            message,
+            message: message.into(),
             source: None,
             fixable: false,
         });

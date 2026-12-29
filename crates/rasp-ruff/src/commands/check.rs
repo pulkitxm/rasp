@@ -210,7 +210,12 @@ pub(crate) fn check(
             )),
         };
 
-        Some(result.unwrap_or_else(|(path, message)| failed(path, message)))
+        let found = result.unwrap_or_else(|(path, message)| failed(path, message));
+        Some(if recalls {
+            found.packed(root_project.project.settings.linter.preview)
+        } else {
+            found
+        })
     };
     let linked = Linked::new(&paths, matches!(fix_mode, flags::FixMode::Apply));
     let diagnostics_per_file = spread::over_files(&paths, |resolved_file| {

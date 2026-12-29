@@ -1376,18 +1376,18 @@ fn found(path: &str, offense: Offense) -> Found {
         (offense.last_line, offense.last_column)
     };
     Found {
-        rule: format!("rubocop/{}", offense.cop),
+        rule: format!("rubocop/{}", offense.cop).into(),
         severity: if offense.severity >= CopSeverity::Warning {
             Severity::Error
         } else {
             Severity::Warn
         },
-        path: path.to_owned(),
+        path: path.into(),
         line: offense.line,
         column: offense.column + 1,
         end_line,
         end_column,
-        message: offense.message,
+        message: offense.message.into(),
         has_fix: true,
         fixes: Vec::new(),
     }

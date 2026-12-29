@@ -73,14 +73,14 @@ fn repo(api: String) -> Repo {
 
 fn diagnostic(line: usize, end_line: usize, severity: Severity) -> Diagnostic {
     Diagnostic {
-        rule: "no-debugger".to_owned(),
+        rule: "no-debugger".into(),
         severity,
-        path: "src/app.ts".to_owned(),
+        path: "src/app.ts".into(),
         line,
         column: 3,
         end_line,
         end_column: 11,
-        message: "Unexpected debugger statement".to_owned(),
+        message: "Unexpected debugger statement".into(),
         source: None,
         fixable: false,
     }

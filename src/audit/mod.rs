@@ -416,7 +416,7 @@ fn static_page(
         static_audit::audit_html(&page.url, &source, &web.static_audit, &|_| None)
     };
     for diagnostic in &mut found {
-        diagnostic.message = headers.redact(&diagnostic.message);
+        diagnostic.message = headers.redact(&diagnostic.message).into();
     }
     Ok(found)
 }

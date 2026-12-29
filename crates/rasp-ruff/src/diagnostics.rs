@@ -18,7 +18,7 @@ use ruff_linter::linter::{
 };
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::detect_package_root;
-use ruff_linter::settings::types::UnsafeFixes;
+use ruff_linter::settings::types::{PreviewMode, UnsafeFixes};
 use ruff_linter::settings::{LinterSettings, flags};
 use ruff_linter::source_kind::{SourceError, SourceKind, SourceKindDiff};
 use ruff_linter::toml::{TomlFixerResult, lint_fix_toml, lint_toml};
@@ -33,7 +33,7 @@ use rustc_hash::FxHashMap;
 
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
-use crate::findings::Finding;
+use crate::findings::{self, Packed};
 use crate::linked::Unwritten;
 use crate::reach::Reach;
 use crate::recall;
@@ -47,7 +47,7 @@ use crate::recall;
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Diagnostics {
     pub(crate) inner: Vec<Diagnostic>,
-    pub(crate) recalled: Vec<Finding>,
+    pub(crate) recalled: Vec<Packed>,
     pub(crate) reach: Option<Reach>,
     pub(crate) fixed: FixMap,
     pub(crate) notebook_indexes: FxHashMap<String, NotebookIndex>,
@@ -125,6 +125,27 @@ impl Diagnostics {
                 )
             }
         }
+    }
+}
+
+fn pack_of(findings: &Packed) -> Vec<Packed> {
+    if findings.is_empty() {
+        Vec::new()
+    } else {
+        vec![findings.clone()]
+    }
+}
+
+impl Diagnostics {
+    pub(crate) fn packed(mut self, preview: PreviewMode) -> Self {
+        if self.inner.iter().any(findings::is_plain) {
+            let (plain, inner): (Vec<_>, Vec<_>) =
+                self.inner.into_iter().partition(findings::is_plain);
+            self.inner = inner;
+            self.recalled
+                .push(findings::pack(&plain, &self.notebook_indexes, preview));
+        }
+        self
     }
 }
 
@@ -348,7 +369,7 @@ pub(crate) fn lint_path(
                 });
             if let Some(recalled) = recalled {
                 return Ok(Diagnostics {
-                    recalled: recalled.findings.clone(),
+                    recalled: pack_of(&recalled.findings),
                     ..Diagnostics::default()
                 });
             }
@@ -578,7 +599,7 @@ pub(crate) fn lint_path(
     } else {
         FxHashMap::default()
     };
-    let diagnostics = Diagnostics {
+    let mut diagnostics = Diagnostics {
         notebook_indexes,
         ..Diagnostics::new(diagnostics, FxHashMap::default())
     };
@@ -604,6 +625,10 @@ pub(crate) fn lint_path(
         } else {
             None
         };
+        if recalls && let Some(recalled) = &recalled {
+            diagnostics.inner = Vec::new();
+            diagnostics.recalled = pack_of(&recalled.findings);
+        }
         cache.set_linted(relative_path.to_owned(), &key, recalled);
     }
 

@@ -147,7 +147,8 @@ pub(crate) struct Report {
 
 impl Report {
     pub(crate) fn redact(&mut self, hide: &dyn Fn(&str) -> String) {
-        let hide = |text: &mut String| *text = hide(text);
+        let told = hide;
+        let hide = |text: &mut String| *text = told(text);
         self.sites.iter_mut().for_each(hide);
         self.sitemaps.iter_mut().for_each(hide);
         self.notes.iter_mut().for_each(hide);
@@ -176,8 +177,8 @@ impl Report {
             hide(&mut finding.message);
         }
         for diagnostic in &mut self.static_findings {
-            hide(&mut diagnostic.path);
-            hide(&mut diagnostic.message);
+            diagnostic.path = told(&diagnostic.path).into();
+            diagnostic.message = told(&diagnostic.message).into();
         }
         if let Some(fixes) = &mut self.fixes {
             for repair in &mut fixes.repairs {

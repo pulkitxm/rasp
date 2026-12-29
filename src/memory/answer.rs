@@ -3,26 +3,18 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::Scan;
+use crate::diagnostic::rows::{Rows, Told};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::left_out::State;
 use crate::output::Others;
 use crate::python;
 use crate::ruff_capture::Captured;
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Finding {
-    rule: String,
-    path: String,
-    start: (usize, usize),
-    end: (usize, usize),
-    message: String,
-    fixable: bool,
-}
+use crate::text::Text;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Linted {
     pub(crate) code: u8,
-    found: Vec<Finding>,
+    found: Rows,
     pub(crate) external: Vec<PathBuf>,
     pub(crate) beside_python: usize,
     pub(crate) python_checked: usize,
@@ -40,19 +32,23 @@ impl Linted {
         said: Vec<String>,
         python_checked: usize,
     ) -> Option<Self> {
-        let plain = |found: &Diagnostic| {
-            (found.severity == Severity::Error && found.source.is_none()).then(|| Finding {
-                rule: found.rule.clone(),
-                path: found.path.clone(),
-                start: (found.line, found.column),
-                end: (found.end_line, found.end_column),
-                message: found.message.clone(),
-                fixable: found.fixable,
-            })
+        let is_plain =
+            |found: &Diagnostic| found.severity == Severity::Error && found.source.is_none();
+        if !found.iter().all(is_plain) {
+            return None;
+        }
+        let told = |found: &Diagnostic| Told {
+            rule: Text::clone(&found.rule),
+            path: Text::clone(&found.path),
+            message: Text::clone(&found.message),
+            severity: found.severity,
+            start: (found.line, found.column),
+            end: (found.end_line, found.end_column),
+            fixable: found.fixable,
         };
         Some(Self {
             code,
-            found: found.iter().map(plain).collect::<Option<_>>()?,
+            found: found.iter().map(told).collect(),
             external: scan.external.clone(),
             beside_python: scan.beside_python,
             python_checked,
@@ -63,22 +59,26 @@ impl Linted {
         })
     }
 
+    pub(crate) fn size(&self) -> usize {
+        self.found.size()
+    }
+
     pub(crate) fn take_findings(&mut self) -> Vec<Diagnostic> {
-        std::mem::take(&mut self.found)
-            .into_iter()
-            .map(|found| Diagnostic {
-                rule: found.rule,
-                severity: Severity::Error,
-                path: found.path,
-                line: found.start.0,
-                column: found.start.1,
-                end_line: found.end.0,
-                end_column: found.end.1,
-                message: found.message,
-                source: None,
-                fixable: found.fixable,
-            })
-            .collect()
+        let rows = std::mem::take(&mut self.found);
+        let mut found = Vec::with_capacity(rows.len());
+        found.extend(rows.read().map(|told| Diagnostic {
+            rule: told.rule,
+            severity: told.severity,
+            path: told.path,
+            line: told.start.0,
+            column: told.start.1,
+            end_line: told.end.0,
+            end_column: told.end.1,
+            message: told.message,
+            source: None,
+            fixable: told.fixable,
+        }));
+        found
     }
 }
 

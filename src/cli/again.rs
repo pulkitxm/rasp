@@ -93,7 +93,7 @@ pub(super) fn remember_lint(
     let said = python::repeatable_warnings()?;
     let code = reports.python_code;
     let answer = memory::Linted::new((code, found), scan, scripts, said, reports.python_checked)?;
-    Some(move || memory.record(trail, &reach, &answer))
+    Some(move || memory.record(trail, &reach, &answer, answer.size()))
 }
 
 pub(super) fn say(said: &[String]) -> Result<()> {
@@ -201,7 +201,7 @@ pub(super) fn remember_format(
             return None;
         }
         answer.selected = selected;
-        memory.record(trail, &reach, &answer)
+        memory.record(trail, &reach, &answer, 0)
     })
 }
 

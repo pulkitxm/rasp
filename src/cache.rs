@@ -488,6 +488,17 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    fn of_a_name(name: &str, namespace: u128) -> Self {
+        Self {
+            hash: table::hash(name),
+            rel: name.to_owned(),
+            stamp: Stamp::default(),
+            content: 0,
+            namespace,
+            bytes: Vec::new(),
+        }
+    }
+
     pub(crate) fn take_bytes(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.bytes)
     }
@@ -786,6 +797,20 @@ impl ResultCache {
                 used: now_secs(),
             },
         );
+    }
+
+    pub(crate) fn keep_by_name<T: Serialize>(&self, name: &str, value: &T) {
+        if self.enabled() {
+            self.store(Pending::of_a_name(name, self.namespace), value);
+        }
+    }
+
+    pub(crate) fn kept_by_name<T: DeserializeOwned>(&self, name: &str) -> Option<T> {
+        let pending = Pending::of_a_name(name, self.namespace);
+        let place = (name, pending.namespace);
+        let read = |entry: &Entry<'_>| Some((decoded(entry)?, entry.content));
+        let (value, _) = self.hit(pending.hash, place, pending.stamp, read)?;
+        Some(value)
     }
 
     pub(crate) fn get_or_compute<T, F>(&self, path: &Path, rel: &str, compute: F) -> Option<T>

@@ -2289,7 +2289,7 @@ impl Reports {
         let mut outcome = self.external.unwrap_or_default();
         pipeline::resolve_links(&mut outcome.diagnostics, &setup.root);
         for (found, failed) in [scripts, self.python.unwrap_or_default()] {
-            outcome.diagnostics.extend(found);
+            tools::add_to(&mut outcome.diagnostics, found);
             outcome.failed.extend(failed);
         }
         outcome
@@ -2458,7 +2458,7 @@ fn lint_python(
         all.code = all.code.max(code);
         if let Some((diagnostics, failed)) = found {
             let joined = all.found.get_or_insert_default();
-            joined.0.extend(diagnostics);
+            tools::add_to(&mut joined.0, diagnostics);
             joined.1.extend(failed);
         }
     }
@@ -2479,7 +2479,7 @@ fn scripts_without_diff(setup: &Setup, json: &[u8]) -> Option<tools::WithoutDiff
     let files: BTreeSet<String> = found
         .into_iter()
         .filter(|found| repaired.contains(&details::Key::of(found)))
-        .map(|found| found.path)
+        .map(|found| found.path.into())
         .collect();
     (!files.is_empty()).then_some(tools::WithoutDiff(files))
 }
@@ -2708,17 +2708,22 @@ fn lint_to_file(
     };
     nothing::linted(setup, &outcome)?;
     let root = setup.root.to_string_lossy();
-    let mut report = Vec::new();
-    if matches!(format, Format::Pretty) {
-        output::pretty(&mut report, &outcome, &root, Style { color: false })?;
-    } else {
-        output::render(&mut report, format, &outcome, &root)?;
-    }
+    let render = |out: &mut dyn Write| {
+        if matches!(format, Format::Pretty) {
+            output::pretty(out, &outcome, &root, Style { color: false })
+        } else {
+            output::render(out, format, &outcome, &root)
+        }
+    };
     if let Some(path) = path {
+        let mut report = Vec::new();
+        render(&mut report)?;
         crate::write::replace(&setup.cwd.join(path), report)
             .with_context(|| format!("cannot write {}", path.display()))?;
     } else {
-        rasp_write::stdout().lock().write_all(&report)?;
+        let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
+        render(&mut out)?;
+        out.flush()?;
     }
     if path.is_some() && std::env::var_os(ruff_capture::CHILD).is_none() {
         output::summary(
@@ -2772,41 +2777,23 @@ fn refuse_foreign_format(rest: &[OsString], ruff: bool, script: bool) -> Result<
 
 fn lint_external(setup: &Setup, files: &[PathBuf]) -> Result<(u8, Option<String>)> {
     let format = lint_format(&setup.extras.rest);
-    let mut report = Vec::new();
-    let result = external_into(setup, files, format, &mut report);
-    rasp_write::stdout().lock().write_all(&report)?;
-    result
-}
-
-fn external_into(
-    setup: &Setup,
-    files: &[PathBuf],
-    format: Format,
-    out: &mut dyn Write,
-) -> Result<(u8, Option<String>)> {
     let Some(mut external) = run_external(setup, files)? else {
         let fails = setup.refuses(&crate::skipped::reported(&setup.root), false)?;
         return Ok((if fails { 2 } else { 0 }, None));
     };
     let unread = add_unread(&mut external.outcome.failed, 0)?;
+    let ending = external.ending(setup, format);
     let outcome = &external.outcome;
     let root = setup.root.to_string_lossy();
+    let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
     if setup.flag("--quiet") || setup.flag("-q") {
-        output::render_quiet(out, format, outcome, &root)?;
+        output::render_quiet(&mut out, format, outcome, &root)?;
     } else {
-        output::render(out, format, outcome, &root)?;
+        output::render(&mut out, format, outcome, &root)?;
     }
-    let incomplete = (!outcome.failed.is_empty()
-        && matches!(format, Format::Pretty | Format::Compact | Format::Github))
-    .then(|| engine::describe(&outcome.failed));
-    let code = external.settle(setup)?;
-    let has_failed = code != 0 || !outcome.failed.is_empty();
-    let strict = if setup.refuses(&outcome.skipped, has_failed)? {
-        2
-    } else {
-        0
-    };
-    Ok((code.max(unread).max(strict), incomplete))
+    out.flush()?;
+    let (code, incomplete) = ending?;
+    Ok((code.max(unread), incomplete))
 }
 
 const SHORT_FLAGS: &str = "ehnqsvw";
@@ -2878,6 +2865,17 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
 }
 
 impl External {
+    fn ending(&self, setup: &Setup, format: Format) -> Result<(u8, Option<String>)> {
+        let outcome = &self.outcome;
+        let incomplete = (!outcome.failed.is_empty()
+            && matches!(format, Format::Pretty | Format::Compact | Format::Github))
+        .then(|| engine::describe(&outcome.failed));
+        let code = self.settle(setup)?;
+        let has_failed = code != 0 || !outcome.failed.is_empty();
+        let is_refused = setup.refuses(&outcome.skipped, has_failed)?;
+        Ok((if is_refused { 2 } else { code }, incomplete))
+    }
+
     fn settle(&self, setup: &Setup) -> Result<u8> {
         if !setup.extras.rest.iter().any(|arg| is_quiet(arg)) {
             tools::say_sql_dialects();
