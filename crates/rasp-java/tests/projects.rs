@@ -1,7 +1,9 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use rasp_java::lint::{checkstyle, pmd};
+
+#[path = "support/counts.rs"]
+mod counts;
 
 fn sorted(folder: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(folder).expect("the folder of the cases");
@@ -19,9 +21,8 @@ fn compare(tool: &str, check: impl Fn(&str, &str, &[u8]) -> Vec<String>) {
         let read = |path: PathBuf| std::fs::read_to_string(path).expect("a file of the case");
         let rules = read(case.join("rules.xml"));
         let expected = read(case.join("findings.txt"));
-        let expected: BTreeSet<&str> = expected.lines().collect();
         assert!(!expected.is_empty(), "{} has no findings", case.display());
-        let mut found: BTreeSet<String> = BTreeSet::new();
+        let mut found: Vec<String> = Vec::new();
         for path in sorted(&case) {
             if path
                 .extension()
@@ -34,11 +35,12 @@ fn compare(tool: &str, check: impl Fn(&str, &str, &[u8]) -> Vec<String>) {
             }
         }
         let name = case.file_name().unwrap_or_default().to_string_lossy();
-        let found: BTreeSet<&str> = found.iter().map(String::as_str).collect();
-        let missing = expected.difference(&found);
-        wrong.extend(missing.map(|line| format!("{name}: missing {line}")));
-        let extra = found.difference(&expected);
-        wrong.extend(extra.map(|line| format!("{name}: extra {line}")));
+        if tool == "pmd" {
+            found.sort_unstable();
+            found.dedup();
+        }
+        let found = found.iter().map(String::as_str);
+        wrong.extend(counts::differences(&name, found, expected.lines()));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

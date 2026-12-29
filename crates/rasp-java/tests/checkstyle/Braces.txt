@@ -42,6 +42,7 @@
 31 3 EmptyLineSeparator
 32 3 Indentation
 32 3 LeftCurlyEol
+32 3 LeftCurlyEol
 33 3 AnnotationLocationTypeAndPackageAndMembers
 33 3 EmptyLineSeparator
 34 3 Indentation

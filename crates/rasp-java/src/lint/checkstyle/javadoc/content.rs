@@ -39,13 +39,7 @@ pub fn line_finding(file: &File<'_>, rule: &'static str, at: u32, message: &str)
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct Paragraphs {
-    pub allows_line: bool,
-    pub reports_all: bool,
-}
-
-pub fn paragraphs(file: &File<'_>, doc: &Doc<'_>, options: Paragraphs, found: &mut Vec<Finding>) {
+pub fn paragraphs(file: &File<'_>, doc: &Doc<'_>, allows_line: bool, found: &mut Vec<Finding>) {
     let mut report = |at: u32, message: &str| {
         found.push(file.finding("JavadocParagraph", at, message.to_owned()));
     };
@@ -94,14 +88,11 @@ pub fn paragraphs(file: &File<'_>, doc: &Doc<'_>, options: Paragraphs, found: &m
                     None
                 };
                 let next = after_opening(doc, index);
-                let is_apart = next == Next::Space || next == Next::Line && !options.allows_line;
+                let is_apart = next == Next::Space || next == Next::Line && !allows_line;
                 let space = is_apart.then_some("Put `<p>` directly before the first word");
-                let is_read = options.reports_all || next == Next::Element;
-                let is_block = is_read && precedes_block(doc, index);
-                let block = is_block.then_some("Remove `<p>` before this block element");
-                let messages = [place, space, block].into_iter().flatten();
-                let count = if options.reports_all { 3 } else { 1 };
-                for message in messages.take(count) {
+                let block =
+                    precedes_block(doc, index).then_some("Remove `<p>` before this block element");
+                for message in [place, space, block].into_iter().flatten() {
                     report(node.start, message);
                 }
             }

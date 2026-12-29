@@ -1490,7 +1490,9 @@ fn run_checkstyle(
     rules: &Prepared,
 ) -> Result<Output> {
     let mut args = rules.properties.clone();
-    let is_set = args.iter().any(|arg| arg.starts_with("-Dconfig_loc="));
+    let is_set = args
+        .iter()
+        .any(|arg| arg.starts_with(checkstyle_config::SETS_CONFIG_LOC));
     if let Some(folder) = rules
         .source
         .parent()

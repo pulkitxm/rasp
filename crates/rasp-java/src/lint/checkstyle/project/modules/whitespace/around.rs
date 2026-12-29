@@ -104,13 +104,12 @@ pub fn whitespace_around(options: &mut Options<'_>) -> Check {
             let touches_after = after
                 .is_some_and(|after| !is_space(after) && !may_touch(source, at, after))
                 && !is_empty_constructor(source, at, &allowed);
-            let place = match (touches_before, touches_after) {
-                (true, _) => "before",
-                (_, true) => "after",
-                _ => continue,
-            };
-            let text = source.text(at);
-            found.node(source, at, format!("Put a space {place} `{text}`"));
+            for (touches, place) in [(touches_before, "before"), (touches_after, "after")] {
+                if touches {
+                    let text = source.text(at);
+                    found.node(source, at, format!("Put a space {place} `{text}`"));
+                }
+            }
         }
     })
 }

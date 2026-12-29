@@ -116,12 +116,15 @@ Constructors.java 13 5 byCount
 Constructors.java 14 5 byCount
 Constructors.java 16 3 ConstructorsDeclarationGrouping
 Constructors.java 16 3 byCount
+Constructors.java 16 3 byCount
 Constructors.java 17 38 GoogleRightCurly
 Constructors.java 17 44 GoogleNonConstantFieldName
 Constructors.java 17 47 ConstructorsDeclarationGrouping
 Constructors.java 17 47 byCount
+Constructors.java 17 47 byCount
 Constructors.java 17 57 GoogleRightCurly
 Constructors.java 17 61 ConstructorsDeclarationGrouping
+Constructors.java 17 61 byCount
 Constructors.java 17 61 byCount
 Constructors.java 17 66 GoogleRightCurly
 Constructors.java 17 68 GoogleRightCurly
@@ -150,8 +153,10 @@ Constructors.java 21 53 GoogleRightCurly
 Constructors.java 22 110 GoogleRightCurly
 Constructors.java 22 112 ConstructorsDeclarationGrouping
 Constructors.java 22 112 byCount
+Constructors.java 22 112 byCount
 Constructors.java 22 139 GoogleRightCurly
 Constructors.java 22 141 ConstructorsDeclarationGrouping
+Constructors.java 22 141 byCount
 Constructors.java 22 141 byCount
 Constructors.java 22 153 GoogleRightCurly
 Constructors.java 22 155 GoogleRightCurly
@@ -162,8 +167,10 @@ Constructors.java 22 69 GoogleRightCurly
 Constructors.java 22 75 GoogleNonConstantFieldName
 Constructors.java 22 78 ConstructorsDeclarationGrouping
 Constructors.java 22 78 byCount
+Constructors.java 22 78 byCount
 Constructors.java 22 89 GoogleRightCurly
 Constructors.java 22 91 ConstructorsDeclarationGrouping
+Constructors.java 22 91 byCount
 Constructors.java 22 91 byCount
 Constructors.java 3 3 byCount
 Constructors.java 4 3 byCount
@@ -172,7 +179,9 @@ Constructors.java 6 3 byCount
 Constructors.java 7 8 GoogleMethodName
 Constructors.java 8 3 ConstructorsDeclarationGrouping
 Constructors.java 8 3 byCount
+Constructors.java 8 3 byCount
 Constructors.java 9 3 ConstructorsDeclarationGrouping
+Constructors.java 9 3 byCount
 Constructors.java 9 3 byCount
 Imports.java 2 1 AvoidModuleImport
 Imports.java 3 1 AvoidModuleImport

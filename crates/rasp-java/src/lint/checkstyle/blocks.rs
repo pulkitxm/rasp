@@ -196,17 +196,23 @@ fn left_curly(file: &File<'_>, found: &mut Vec<Finding>) {
         let own_line = file
             .previous(open)
             .is_none_or(|token| file.line(token.start) < line);
-        let (rule, message) = match shape {
+        let mut report = |rule, message: &str| {
+            found.push(file.token_finding(rule, open, message.to_owned()));
+        };
+        match shape {
             Shape::Case { first } => {
-                if own_line || concise || !first {
-                    continue;
+                if !own_line && !concise && first {
+                    report("LeftCurlyNl", "Put `{` on its own line");
                 }
-                ("LeftCurlyNl", "Put `{` on its own line")
+                continue;
             }
             Shape::Instance => continue,
             _ if own_line && !concise => {
-                ("LeftCurlyEol", "Put `{` at the end of the previous line")
+                report("LeftCurlyEol", "Put `{` at the end of the previous line");
             }
+            _ => {}
+        }
+        match shape {
             Shape::Enum {
                 annotated: false, ..
             } => continue,
@@ -218,13 +224,11 @@ fn left_curly(file: &File<'_>, found: &mut Vec<Finding>) {
             _ => {
                 let inside = file.next(open + 1).filter(|token| token.start != close);
                 let inside = inside.map(|token| first_mark(token.start));
-                if inside.is_none_or(|at| file.line(at) != line) {
-                    continue;
+                if inside.is_some_and(|at| file.line(at) == line) {
+                    report("LeftCurlyEol", "Break the line after `{`");
                 }
-                ("LeftCurlyEol", "Break the line after `{`")
             }
-        };
-        found.push(file.token_finding(rule, open, message.to_owned()));
+        }
     }
 }
 

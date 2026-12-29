@@ -122,7 +122,9 @@
 53 5 MultipleVariableDeclarations
 53 12 OneStatementPerLine
 54 5 MultipleVariableDeclarations
+54 5 MultipleVariableDeclarations
 54 15 OneStatementPerLine
+55 5 MultipleVariableDeclarations
 55 5 MultipleVariableDeclarations
 56 12 Indentation
 56 12 OneStatementPerLine

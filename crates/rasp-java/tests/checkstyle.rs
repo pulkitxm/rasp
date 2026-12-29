@@ -1,7 +1,9 @@
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use rasp_java::lint::checkstyle;
+
+#[path = "support/counts.rs"]
+mod counts;
 
 #[test]
 fn findings_are_those_of_the_official_tool() {
@@ -20,8 +22,7 @@ fn findings_are_those_of_the_official_tool() {
             .expect("a name");
         let source = std::fs::read_to_string(&path).expect("the source of the case");
         let expected = std::fs::read_to_string(path.with_extension("txt")).expect("the findings");
-        let expected: BTreeSet<String> = expected.lines().map(str::to_owned).collect();
-        let found: BTreeSet<String> = checkstyle::check(&format!("cases/{name}"), &source)
+        let found: Vec<String> = checkstyle::check(&format!("cases/{name}"), &source)
             .expect("the case parses")
             .iter()
             .map(|found| {
@@ -33,16 +34,8 @@ fn findings_are_those_of_the_official_tool() {
                 )
             })
             .collect();
-        wrong.extend(
-            expected
-                .difference(&found)
-                .map(|line| format!("{name}: missing {line}")),
-        );
-        wrong.extend(
-            found
-                .difference(&expected)
-                .map(|line| format!("{name}: extra {line}")),
-        );
+        let found = found.iter().map(String::as_str);
+        wrong.extend(counts::differences(name, found, expected.lines()));
     }
     assert!(files > 15, "only {files} cases");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

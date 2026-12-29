@@ -104,12 +104,14 @@
 139 1 OneTopLevelClass
 140 1 Indentation
 140 1 LeftCurlyEol
+140 1 LeftCurlyEol
 140 7 GoogleNonConstantFieldName
 141 1 Indentation
 142 1 EmptyLineSeparator
 142 1 OneTopLevelClass
 142 11 LeftCurlyEol
 143 3 Indentation
+143 3 LeftCurlyEol
 143 3 LeftCurlyEol
 144 3 Indentation
 145 3 EmptyLineSeparator

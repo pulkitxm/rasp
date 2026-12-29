@@ -25,9 +25,7 @@ pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<
         let is_followed = comments
             .get(index + 1)
             .is_some_and(|after| file.line(after.start) == file.line(comment.start));
-        if is_followed || !(if is_line { lines } else { blocks }) {
-            continue;
-        }
+        let is_checked = !is_followed && if is_line { lines } else { blocks };
         let Some(next) = file.next(comment.end) else {
             continue;
         };
@@ -37,6 +35,7 @@ pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<
         }
         let column = raw_column(file, comment.start);
         if columns.insert(column)
+            && is_checked
             && file.is_first_on_line(comment.start)
             && !ends.fits(comment.start, next, column)
         {

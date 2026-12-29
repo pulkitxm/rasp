@@ -455,7 +455,13 @@ impl Config {
         if pattern::gave_up() {
             return Err(pattern::too_slow());
         }
-        all.sort_by(|a, b| (a.line, a.column, &a.rule).cmp(&(b.line, b.column, &b.rule)));
+        all.sort_by(|a, b| {
+            let key = |one: &Reported| (one.line, one.column);
+            let words = |a: &Reported, b: &Reported| {
+                a.rule.cmp(&b.rule).then_with(|| a.message.cmp(&b.message))
+            };
+            key(a).cmp(&key(b)).then_with(|| words(a, b))
+        });
         all.dedup();
         Ok(all)
     }

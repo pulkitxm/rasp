@@ -2163,7 +2163,7 @@ When two equal imports differ in the comment behind them, google-java-format dro
 
 ## Java: findings where Checkstyle or PMD stop
 
-The built-in Java rules report the same rule, line and column as Checkstyle 14.5.0 with its Google style and PMD 7.30.0 with its quickstart rules. The text of the Checkstyle findings is rasp's own. rasp differs in these places:
+The built-in Java rules report the same rule, line and column as Checkstyle 14.5.0 with its Google style and PMD 7.30.0 with its quickstart rules. Where Checkstyle has two messages of one rule for the same place, rasp has two as well. The text of the Checkstyle findings is rasp's own. rasp differs in these places:
 
 - PMD stops with an error on some files that compile, such as one that writes `Record<K, V>` for a class `Record` of its own package, which PMD takes for `java.lang.Record`, and reports nothing for them. rasp checks them like any other file.
 - Checkstyle stops with an exception on a doc comment that holds `{@snippet}` or `<!---->`. rasp goes on.

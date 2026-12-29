@@ -8,6 +8,7 @@
 4 10 OneStatementPerLine
 4 14 GoogleNonConstantFieldName
 5 3 MultipleVariableDeclarations
+5 3 MultipleVariableDeclarations
 5 7 GoogleNonConstantFieldName
 5 10 GoogleNonConstantFieldName
 5 13 OneStatementPerLine

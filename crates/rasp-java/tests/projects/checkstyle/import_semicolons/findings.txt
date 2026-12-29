@@ -20,6 +20,7 @@ Between.java 7 1 EmptyStatement
 Between.java 7 1 NoWhitespaceBefore
 Between.java 9 1 CustomImportOrder
 Between.java 9 1 ImportOrder
+Between.java 9 1 ImportOrder
 Between.java 9 1 RedundantImport
 Between.java 10 3 EmptyLineSeparator
 Between.java 10 3 EmptyStatement
