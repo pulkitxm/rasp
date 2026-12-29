@@ -2632,7 +2632,20 @@ pub(crate) fn end_by(signal: i32) {
     if stops_whole_projects() {
         kill_own_group();
     }
+    leave_no_memory_image();
     drop(signal_hook::low_level::emulate_default_handler(signal));
+}
+
+#[cfg(target_os = "linux")]
+fn leave_no_memory_image() {
+    use rustix::process::{DumpableBehavior, set_dumpable_behavior};
+    _ = set_dumpable_behavior(DumpableBehavior::NotDumpable);
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn leave_no_memory_image() {
+    use nix::sys::resource::{Resource, setrlimit};
+    _ = setrlimit(Resource::RLIMIT_CORE, 0, 0);
 }
 
 #[cfg(unix)]

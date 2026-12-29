@@ -1375,6 +1375,7 @@ fn a_run_that_is_killed_at_any_moment_of_a_restart_leaves_nothing_behind() {
         }
         let status = restart.end();
         assert_eq!(in_scratch(&project), Vec::<PathBuf>::new(), "round {round}");
+        assert!(!status.core_dumped(), "round {round}: {status}");
         if status.signal() == Some(signal as i32) {
             ended += 1;
         } else {

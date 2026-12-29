@@ -182,6 +182,7 @@ fn is_temporary(path: &Path) -> bool {
 }
 
 fn crashed(info: &PanicHookInfo<'_>) {
+    crate::child::watch_signals();
     let work = rasp_crash::current();
     let reason = reason(info);
     if std::env::var_os(DETAILS).is_some_and(|value| !value.is_empty()) {
@@ -214,7 +215,6 @@ fn crashed(info: &PanicHookInfo<'_>) {
     if LEADING.swap(true, Ordering::AcqRel) {
         stay_here();
     }
-    crate::child::watch_signals();
     let quiet = restarts.then(stop_printing).flatten();
     rasp_crash::stop_working();
     let idle = crate::child::stop_starting();
