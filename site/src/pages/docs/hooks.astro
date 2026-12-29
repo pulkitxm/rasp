@@ -140,7 +140,7 @@ const sections: Section[] = [
             [
               "`fail_fast`",
               "`true`",
-              "Stop at the first failing command. In parallel mode, the commands still running are killed.",
+              "Stop at the first failing command. In parallel mode, the commands still running are killed with every process they started, and so is a command that ended but left a process that keeps its output open.",
             ],
             [
               "`stash_unstaged`",

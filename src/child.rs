@@ -1325,6 +1325,7 @@ pub(crate) fn converse<T: Send>(
             Watch {
                 answered: Some(&answered),
                 heard: None,
+                output: None,
             },
             &mut Busy::default(),
         );
@@ -1453,19 +1454,22 @@ fn attempt(
     let watch = Watch {
         answered: None,
         heard: heard.as_deref(),
+        output: (!limits.leaves_nothing).then_some([&stdout, &stderr]),
     };
     let started = Instant::now();
     let mut spent = Busy::default();
     let waited = supervise(&mut child, limits, slot, tool, watch, &mut spent);
     let busy = spent.at_most_since(started);
-    if limits.leaves_nothing || !matches!(waited, Ok(Ok(_))) {
+    let is_stopped = !matches!(waited, Ok(Ok(_)));
+    if limits.leaves_nothing || is_stopped {
         child.kill();
     }
+    let stopped = is_stopped.then(Instant::now);
     if let Some(writer) = writer {
-        drop(writer.join());
+        drop(joined(writer, stopped));
     }
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
+    let stdout = joined(stdout, stopped).unwrap_or_default();
+    let stderr = joined(stderr, stopped).unwrap_or_default();
     release(slot);
     Ok(Attempted {
         ended: waited?,
@@ -1473,6 +1477,18 @@ fn attempt(
         stdout,
         stderr,
     })
+}
+
+fn joined<T>(helper: JoinHandle<T>, stopped: Option<Instant>) -> Option<T> {
+    if let Some(stopped) = stopped {
+        while !helper.is_finished() && stopped.elapsed() < GRACE {
+            thread::sleep(pause_after_the_end(stopped));
+        }
+        if !helper.is_finished() {
+            return None;
+        }
+    }
+    helper.join().ok()
 }
 
 struct Attempted {
@@ -1493,10 +1509,17 @@ fn pause(running: Duration) -> Duration {
         .clamp(Duration::from_micros(500), Duration::from_millis(10))
 }
 
+fn pause_after_the_end(ended: Instant) -> Duration {
+    ended
+        .elapsed()
+        .clamp(Duration::from_micros(50), Duration::from_millis(10))
+}
+
 #[derive(Clone, Copy)]
 struct Watch<'a> {
     answered: Option<&'a AtomicBool>,
     heard: Option<&'a Mutex<Instant>>,
+    output: Option<[&'a Drained; 2]>,
 }
 
 impl Watch<'_> {
@@ -1504,6 +1527,11 @@ impl Watch<'_> {
         self.heard.map_or(started, |heard| {
             *heard.lock().unwrap_or_else(PoisonError::into_inner)
         })
+    }
+
+    fn has_all_output(self) -> bool {
+        let mut output = self.output.into_iter().flatten();
+        output.all(JoinHandle::is_finished)
     }
 }
 
@@ -1517,6 +1545,7 @@ fn supervise(
 ) -> std::io::Result<Result<ExitStatus, End>> {
     let started = Instant::now();
     let mut silent = None;
+    let mut ended = None;
     let watched = limits.memory.is_some() || budget().is_some();
     let mut measured = started;
     let mut turn = limits
@@ -1524,7 +1553,10 @@ fn supervise(
         .map(|limit| Turn::new(limit, watch.since(started)));
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok(Ok(status));
+            if watch.has_all_output() {
+                return Ok(Ok(status));
+            }
+            _ = ended.get_or_insert_with(Instant::now);
         }
         if watch
             .answered
@@ -1556,7 +1588,7 @@ fn supervise(
                 return Ok(Err(End::Crowded(rss)));
             }
         }
-        thread::sleep(pause(started.elapsed()));
+        thread::sleep(ended.map_or_else(|| pause(started.elapsed()), pause_after_the_end));
     }
 }
 

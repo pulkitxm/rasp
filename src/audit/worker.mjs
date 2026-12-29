@@ -7,6 +7,7 @@ import {
   readlinkSync,
   rmSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -110,6 +111,12 @@ const PICTURES = [
   "final-screenshot",
   "screenshot-thumbnails",
 ];
+const SETTINGS = {
+  logLevel: "silent",
+  onlyCategories: ["performance", "accessibility", "best-practices", "seo"],
+  skipAudits: PICTURES,
+  disableFullPageScreenshot: true,
+};
 const UNUSED = [
   "i18n",
   "timing",
@@ -119,6 +126,39 @@ const UNUSED = [
   "entities",
 ];
 const STARTUP_MS = 30000;
+const WARM_UP_MS = 10000;
+const AT_ONCE = {
+  pauseAfterFcpMs: 0,
+  pauseAfterLoadMs: 0,
+  networkQuietThresholdMs: 0,
+  cpuQuietThresholdMs: 0,
+};
+const WARM_UP_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Warm-up</title>
+<style>
+h1 { font-family: serif }
+p { font-family: sans-serif; padding: 4px; border-radius: 4px; box-shadow: 0 0 4px #888 }
+pre { font-family: monospace }
+</style>
+</head>
+<body>
+<h1>Warm-up <em>of</em> <strong>the browser</strong></h1>
+<pre>0123456789</pre>
+<script>
+for (let row = 0; row < 500; row++) {
+  const line = document.createElement("p");
+  line.textContent = "Line " + row + " " + Math.sqrt(row).toFixed(3);
+  document.body.append(line);
+}
+document.body.dataset.height = document.body.offsetHeight;
+</script>
+</body>
+</html>
+`;
 
 process.stdout.on("error", () => {});
 const say = (message) =>
@@ -182,6 +222,29 @@ const startChrome = async () => {
     browserWSEndpoint,
     defaultViewport: null,
   });
+};
+
+const warmUp = async (browser) => {
+  const server = createServer((_, answer) => {
+    answer.setHeader("content-type", "text/html");
+    answer.setHeader("connection", "close");
+    answer.end(WARM_UP_PAGE);
+  });
+  let context;
+  const visit = async () => {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    await lighthouse.default(url, { ...SETTINGS, ...AT_ONCE }, undefined, page);
+  };
+  await Promise.race([visit().catch(() => {}), pause(WARM_UP_MS)]);
+  await Promise.race([context?.close().catch(() => {}), pause(WARM_UP_MS)]);
+  server.close();
+  server.closeAllConnections();
 };
 
 const originOf = (url) => {
@@ -264,17 +327,7 @@ const audit = async (browser, { url, desktop, headers, origins }) => {
     await documents.send("Page.enable");
     const { lhr } = await lighthouse.default(
       url,
-      {
-        logLevel: "silent",
-        onlyCategories: [
-          "performance",
-          "accessibility",
-          "best-practices",
-          "seo",
-        ],
-        skipAudits: PICTURES,
-        disableFullPageScreenshot: true,
-      },
+      SETTINGS,
       desktop ? lighthouse.desktopConfig : undefined,
       page,
     );
@@ -294,8 +347,12 @@ let last = Promise.resolve();
 lines.on("line", (line) => {
   last = last.then(async () => {
     try {
+      const request = JSON.parse(line);
       browser ??= await startChrome();
-      await say(await audit(browser, JSON.parse(line)));
+      if (request.warmUp) await warmUp(browser);
+      await say(
+        request.warmUp ? { report: {} } : await audit(browser, request),
+      );
     } catch (error) {
       await say({
         error: String(error?.friendlyMessage ?? error?.message ?? error),

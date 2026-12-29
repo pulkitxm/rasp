@@ -582,15 +582,16 @@ include = ["snapshots", "migrations"]`}</code></pre>
       of the tool and of the processes it starts, not the time on the clock, so
       a busy machine does not change the result. A tool that only waits is
       stopped too: when it has used less than a hundredth of the limit over that
-      many seconds, and in any case after thirty times the limit. A tool that
-      checks a batch of files gets that much time for each file in the batch.
-      Checkstyle, PMD, shellcheck and mago without <code>--fix</code> share the
-      time of a batch instead: one <code>timeout</code> and a 64th of it for
-      each file. When that runs out for a Java linter, the files are linted one
-      at a time, each with the limit of one file. The scripts of one workflow or
-      Dockerfile may take shellcheck four times as long together, and a file
-      over that limit fails the run. Default <code>120</code>; <code>0</code>{" "}
-      turns these limits off.
+      many seconds, and in any case after thirty times the limit. That also
+      holds for a tool that has ended but left a process that keeps its output
+      open. A tool that checks a batch of files gets that much time for each
+      file in the batch. Checkstyle, PMD, shellcheck and mago without{" "}
+      <code>--fix</code> share the time of a batch instead: one{" "}
+      <code>timeout</code> and a 64th of it for each file. When that runs out
+      for a Java linter, the files are linted one at a time, each with the limit
+      of one file. The scripts of one workflow or Dockerfile may take shellcheck
+      four times as long together, and a file over that limit fails the run.
+      Default <code>120</code>; <code>0</code> turns these limits off.
     </dd>
     <dt>
       <code>memory</code>

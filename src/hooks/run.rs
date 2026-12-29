@@ -976,7 +976,25 @@ struct Running {
     left: std::vec::IntoIter<String>,
     output: Vec<u8>,
     failure: Option<ExitStatus>,
+    ended: Option<Instant>,
 }
+
+impl Running {
+    fn holds_its_output(&mut self) -> bool {
+        _ = self.ended.get_or_insert_with(Instant::now);
+        !self
+            .readers
+            .iter()
+            .all(std::thread::JoinHandle::is_finished)
+    }
+
+    fn ended_long_ago(&self) -> bool {
+        self.ended
+            .is_some_and(|ended| ended.elapsed() >= LAST_WORDS)
+    }
+}
+
+const LAST_WORDS: Duration = Duration::from_millis(500);
 
 fn drain<R: Read + Send + 'static>(
     child: &mut ProcessTree,
@@ -1021,6 +1039,7 @@ fn run_parallel(
                     left,
                     output: Vec::new(),
                     failure: None,
+                    ended: None,
                 });
                 Status::NotRun
             }
@@ -1037,8 +1056,15 @@ fn run_parallel(
         let mut jobs = running.into_iter();
         while let Some(mut job) = jobs.next() {
             let interrupted = is_interrupted();
-            match job.child.try_wait()? {
-                None if (failed && fail_fast) || interrupted => {
+            let status = job.child.try_wait()?;
+            let is_held = status.is_some() && job.holds_its_output();
+            if let Some(status) = status.filter(|status| !status.success()) {
+                failed = true;
+                _ = job.failure.get_or_insert(status);
+            }
+            let is_stopped = (failed && fail_fast && job.failure.is_none()) || interrupted;
+            match status.filter(|_| !is_held) {
+                None if is_stopped && (status.is_none() || job.ended_long_ago()) => {
                     job.child.kill();
                     failed |= interrupted;
                     if let Some(outcome) = outcomes.get_mut(job.index) {
@@ -1047,11 +1073,7 @@ fn run_parallel(
                     drop(job.readers);
                 }
                 None => still.push(job),
-                Some(status) => {
-                    if !status.success() {
-                        failed = true;
-                        _ = job.failure.get_or_insert(status);
-                    }
+                Some(_) => {
                     let next = job.left.next().filter(|_| !(failed && fail_fast));
                     if let Some(script) = next {
                         let (child, readers) = match captured(ctx, &job.prepared, &script) {
@@ -1063,6 +1085,7 @@ fn run_parallel(
                             }
                         };
                         job.child = child;
+                        job.ended = None;
                         let before = std::mem::replace(&mut job.readers, readers);
                         job.output.extend(before.into_iter().flat_map(read_whole));
                         still.push(job);
