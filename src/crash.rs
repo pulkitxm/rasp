@@ -18,9 +18,13 @@ use serde_json::{Value, json};
 use crate::engine::{Problem, ToolFailure};
 use crate::skipped::shown;
 
+#[cfg(unix)]
+mod handover;
+#[cfg(not(unix))]
+#[path = "crash/handover_in_a_folder.rs"]
+mod handover;
+
 const STATE: &str = "RASP_CRASH_STATE";
-const STATE_PREFIX: &str = "rasp-crash-";
-const STATE_FILE: &str = "state.json";
 const LEFT: &str = "left";
 const RESTARTED: &str = "RASP_CRASH_RESTARTED";
 const DETAILS: &str = "RASP_CRASH_DETAILS";
@@ -47,7 +51,7 @@ pub(crate) fn watch() {
     if started_again() {
         #[cfg(unix)]
         crate::process_tree::forget_the_ended();
-        match std::env::var_os(STATE).and_then(|path| earlier(Path::new(&path))) {
+        match std::env::var_os(STATE).and_then(|name| earlier(&name)) {
             Some(earlier) => {
                 for kept in earlier.kept.iter().filter(|kept| kept.what == FIXED) {
                     rasp_write::note_fixed(&kept.path, kept.value.parse().unwrap_or_default());
@@ -101,16 +105,12 @@ fn started_by() -> Option<u32> {
     Some(system.process(this)?.parent()?.as_u32())
 }
 
-fn earlier(folder: &Path) -> Option<Earlier> {
-    if !folder.file_name()?.to_str()?.starts_with(STATE_PREFIX) {
-        return None;
-    }
-    crate::child::end_by_noted_signal(folder);
-    let text = std::fs::read(folder.join(STATE_FILE)).ok()?;
-    remove_state(folder);
-    let state: Value = serde_json::from_slice(&text).ok()?;
+fn earlier(name: &OsStr) -> Option<Earlier> {
+    let (text, signal) = handover::take(name)?;
+    let state: Option<Value> = serde_json::from_slice(&text).ok();
     let left = state
-        .get(LEFT)
+        .as_ref()
+        .and_then(|state| state.get(LEFT))
         .and_then(|left| Vec::<PathBuf>::deserialize(left).ok())
         .unwrap_or_default();
     remove_all(
@@ -119,12 +119,10 @@ fn earlier(folder: &Path) -> Option<Earlier> {
             .filter(|path| is_temporary(path))
             .collect::<Vec<_>>(),
     );
-    Earlier::from_json(&state)
-}
-
-pub(crate) fn remove_state(folder: &Path) {
-    drop(std::fs::remove_file(folder.join(STATE_FILE)));
-    drop(std::fs::remove_dir(folder));
+    if let Some(signal) = signal {
+        crate::child::end_by(signal);
+    }
+    Earlier::from_json(&state?)
 }
 
 pub(crate) fn folder() -> std::io::Result<tempfile::TempDir> {
@@ -341,19 +339,19 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
     if let Some(state) = state.as_object_mut() {
         drop(state.insert(LEFT.to_owned(), json!(left)));
     }
-    let folder = save(state.to_string().as_bytes())?;
+    let handover = handover::Handover::new(state.to_string().as_bytes())?;
     let mut command = Command::new(this_program()?);
     _ = command
         .args(std::env::args_os().skip(1))
-        .env(STATE, folder.path())
+        .env(STATE, handover.name())
         .env(RESTARTED, std::process::id().to_string());
     crate::child::hold_signals();
     if crate::child::interrupted() {
-        drop(folder);
+        drop(handover);
         drop(std::mem::ManuallyDrop::into_inner(written));
         stay_here();
     }
-    let error = replace_with(&mut command, folder.path());
+    let error = handover.replace_with(&mut command);
     crate::child::let_signals_through();
     Err(error.into())
 }
@@ -373,21 +371,11 @@ fn everything_done() -> Vec<Kept> {
     kept
 }
 
-fn save(state: &[u8]) -> std::io::Result<tempfile::TempDir> {
-    let save_in = |place: &Path| {
-        let folder = tempfile::Builder::new()
-            .prefix(STATE_PREFIX)
-            .tempdir_in(place)?;
-        if !crate::child::note_signals_in(folder.path()) {
-            return Err(std::io::Error::other("rasp cannot watch for signals"));
-        }
-        std::fs::write(folder.path().join(STATE_FILE), state)?;
-        Ok(folder)
-    };
-    save_in(&std::env::temp_dir()).or_else(|error| {
+fn in_a_temporary_folder<T>(make: impl Fn(&Path) -> std::io::Result<T>) -> std::io::Result<T> {
+    make(&std::env::temp_dir()).or_else(|error| {
         ["/tmp", "/var/tmp", "/dev/shm"]
             .iter()
-            .find_map(|folder| save_in(Path::new(folder)).ok())
+            .find_map(|folder| make(Path::new(folder)).ok())
             .ok_or(error)
     })
 }
@@ -410,18 +398,6 @@ fn this_program() -> std::io::Result<PathBuf> {
 #[cfg(not(target_os = "linux"))]
 fn this_program() -> std::io::Result<PathBuf> {
     std::env::current_exe()
-}
-
-#[cfg(unix)]
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "the other systems start the command"
-)]
-fn replace_with(command: &mut Command, _: &Path) -> std::io::Error {
-    match execute(command) {
-        Ok(never) => match never {},
-        Err(error) => error,
-    }
 }
 
 #[cfg(unix)]
@@ -449,20 +425,6 @@ fn execute(command: &Command) -> std::io::Result<std::convert::Infallible> {
         .collect::<Result<Vec<_>, _>>()?;
     let program = CString::new(program.as_bytes())?;
     nix::unistd::execve(&program, &arguments, &variables).map_err(Into::into)
-}
-
-#[cfg(not(unix))]
-fn replace_with(command: &mut Command, state: &Path) -> std::io::Error {
-    let ended = crate::process_tree::ProcessTree::foreground(command)
-        .and_then(|mut restarted| restarted.wait());
-    match ended {
-        Ok(status) => {
-            remove_state(state);
-            remove_temporary();
-            end(status.code().unwrap_or(2), ())
-        }
-        Err(error) => error,
-    }
 }
 
 const SECTION: &str = "section";

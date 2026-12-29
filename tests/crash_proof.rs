@@ -1283,40 +1283,195 @@ fn send(child: &std::process::Child, signal: nix::sys::signal::Signal) {
 }
 
 #[cfg(unix)]
+struct Restart {
+    child: std::process::Child,
+    said: std::io::BufReader<std::process::ChildStderr>,
+}
+
+#[cfg(unix)]
+impl Restart {
+    fn begin(project: &Project) -> Self {
+        let mut child = project
+            .command(&["fmt", "."])
+            .env("RASP_CRASH_ON", "the CSS formatter=a7.css")
+            .env("RASP_CRASH_DETAILS", "1")
+            .env("RAYON_NUM_THREADS", "16")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = std::io::BufReader::new(child.stderr.take().unwrap());
+        _ = std::io::BufRead::read_line(&mut said, &mut String::new()).unwrap();
+        Self { child, said }
+    }
+
+    fn whole(files: &[(String, &str)]) -> std::time::Duration {
+        let project = Project::new(&borrowed(files));
+        let restart = Self::begin(&project);
+        let begun = std::time::Instant::now();
+        assert_eq!(restart.end().code(), Some(2));
+        begun.elapsed()
+    }
+
+    fn end(mut self) -> std::process::ExitStatus {
+        _ = std::io::copy(&mut self.said, &mut std::io::sink()).unwrap();
+        self.child.wait().unwrap()
+    }
+}
+
+#[cfg(unix)]
+fn in_scratch(project: &Project) -> Vec<PathBuf> {
+    std::fs::read_dir(project.scratch.path())
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_restart_puts_no_name_into_the_temporary_folder() {
+    let files = many_files();
+    for round in 0..10 {
+        let project = Project::new(&borrowed(&files));
+        let mut restart = Restart::begin(&project);
+        while restart.child.try_wait().unwrap().is_none() {
+            let seen = in_scratch(&project);
+            if !seen.is_empty() {
+                send(&restart.child, nix::sys::signal::Signal::SIGKILL);
+                _ = restart.end();
+                let left = in_scratch(&project);
+                panic!("round {round}: saw {seen:?}, and a killed run left {left:?}");
+            }
+        }
+        assert_eq!(restart.end().code(), Some(2), "round {round}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_that_is_killed_at_any_moment_of_a_restart_leaves_nothing_behind() {
+    use nix::sys::signal::Signal::{SIGHUP, SIGINT, SIGKILL, SIGQUIT, SIGTERM};
+    use std::os::unix::process::ExitStatusExt as _;
+    signals::are_heard();
+    let files = many_files();
+    let whole = Restart::whole(&files);
+    let mut ended = 0;
+    let signals = [
+        SIGKILL, SIGTERM, SIGKILL, SIGINT, SIGKILL, SIGHUP, SIGKILL, SIGQUIT,
+    ];
+    for (round, signal) in (0..60).zip(signals.into_iter().cycle()) {
+        let project = Project::new(&borrowed(&files));
+        let restart = Restart::begin(&project);
+        std::thread::sleep(whole * round / 60);
+        send(&restart.child, signal);
+        let status = restart.end();
+        assert_eq!(in_scratch(&project), Vec::<PathBuf>::new(), "round {round}");
+        if status.signal() == Some(signal as i32) {
+            ended += 1;
+        } else {
+            assert_eq!(status.code(), Some(2), "round {round}: {status}");
+        }
+    }
+    assert!(ended >= 20, "only {ended} of 60 signals ended a run");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_long_state_survives_a_restart_with_and_without_a_temporary_folder() {
+    let deep = "a".repeat(200);
+    let files: Vec<(String, &str)> = (0..700)
+        .map(|n| (format!("{deep}/{deep}{n}.css"), "a{b:c;}"))
+        .chain([("z.css".to_owned(), "a{b:c;}")])
+        .collect();
+    for folder in [None, Some("/nonexistent")] {
+        let project = Project::new(&borrowed(&files));
+        let mut command = project.command(&["fmt", "."]);
+        _ = command
+            .env("RASP_CRASH_ON", "the CSS formatter=z.css")
+            .env("RAYON_NUM_THREADS", "1");
+        if let Some(folder) = folder {
+            _ = command.env("TMPDIR", folder);
+        }
+        let output = command.output().unwrap();
+        assert_left_out(&output, "the CSS formatter", "z.css");
+        assert_eq!(in_scratch(&project), Vec::<PathBuf>::new());
+        for (name, _) in &files[..700] {
+            assert_ne!(project.read(name), "a{b:c;}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tool_that_starts_after_a_restart_inherits_no_descriptor_of_it() {
+    let project = Project::new(&[("a.md", "a\n"), ("z.sql", LEFT_OUT)]);
+    let tools = Project::new(&[]);
+    let lychee = script(
+        &tools,
+        "lychee",
+        "echo \"$RASP_CRASH_STATE:\" >> \"$TOOL_LOG\"\n\
+         for n in 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do\n\
+         if test -e /dev/fd/$n; then echo $n >> \"$TOOL_LOG\"; fi\ndone\n",
+    );
+    let open = |crashes: &str| {
+        let log = tools.path(&format!("log{}", crashes.len()));
+        let output = project
+            .command(&["lint", "."])
+            .env("RASP_CRASH_ON", crashes)
+            .env("RASP_LYCHEE", &lychee)
+            .env("TOOL_LOG", &log)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+        let log = std::fs::read_to_string(log).unwrap();
+        let (state, open) = log.rsplit_once(':').unwrap();
+        let is_restarted = !state.is_empty() && !state.ends_with('\n');
+        (is_restarted, open.to_owned())
+    };
+    let (is_restarted, after_a_restart) = open("sqruff=z.sql");
+    assert!(is_restarted);
+    assert_eq!(open(""), (false, after_a_restart));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_descriptor_with_the_state_of_another_process_is_not_read() {
+    let state = r#"{"crashes":[["the CSS formatter","a.css","no"]],"kept":[]}"#;
+    let project = Project::new(&[("a.css", "a{b:c;}"), ("state", state)]);
+    let output = Command::new("sh")
+        .args(["-c", "exec \"$0\" fmt a.css 9< state"])
+        .arg(binary())
+        .current_dir(project.folder.path())
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_CRASH_STATE", "9")
+        .env("RASP_CRASH_RESTARTED", "1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_ne!(project.read("a.css"), "a{b:c;}");
+}
+
+#[cfg(unix)]
 #[test]
 fn a_signal_during_a_restart_ends_the_run_and_leaves_nothing_behind() {
     use std::os::unix::process::ExitStatusExt as _;
     signals::are_heard();
     let files = many_files();
+    let whole = Restart::whole(&files);
     let mut sent = 0;
     let mut ended = 0;
     for round in 0..40 {
         let project = Project::new(&borrowed(&files));
-        let mut child = project
-            .command(&["fmt", "."])
-            .env("RASP_CRASH_ON", "the CSS formatter=a7.css")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let left = || {
-            std::fs::read_dir(project.scratch.path())
-                .unwrap()
-                .flatten()
-                .map(|entry| entry.path())
-                .collect::<Vec<PathBuf>>()
-        };
-        while left().is_empty() && child.try_wait().unwrap().is_none() {
-            std::thread::yield_now();
-        }
-        std::thread::sleep(std::time::Duration::from_micros(round * 40));
-        if child.try_wait().unwrap().is_some() {
+        let mut restart = Restart::begin(&project);
+        std::thread::sleep(whole * round / 80);
+        if restart.child.try_wait().unwrap().is_some() {
             continue;
         }
         sent += 1;
-        send(&child, nix::sys::signal::Signal::SIGTERM);
-        let status = child.wait().unwrap();
-        assert_eq!(left(), Vec::<PathBuf>::new(), "round {round}");
+        send(&restart.child, nix::sys::signal::Signal::SIGTERM);
+        let status = restart.end();
+        assert_eq!(in_scratch(&project), Vec::<PathBuf>::new(), "round {round}");
         if status.signal() == Some(15) {
             ended += 1;
         } else {
