@@ -1666,9 +1666,12 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
         }
     }
     fixed.retain(|path, _| !left.contains_key(path));
-    let saved_now = |path: &&String| !super::saved_before(&root.join(path));
-    result.files = fixed.keys().filter(saved_now).count();
-    result.problems = fixed.values().sum();
+    let saves = fixed.into_iter().map(|(path, problems)| super::Save {
+        path: root.join(path),
+        before: 0,
+        problems,
+    });
+    result.saves.extend(saves);
     for note in notes {
         result.note(note);
     }

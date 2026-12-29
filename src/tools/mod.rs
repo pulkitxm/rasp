@@ -539,10 +539,15 @@ pub(crate) struct Corrected {
     pub(crate) problems: usize,
 }
 
+struct Save {
+    path: PathBuf,
+    before: u128,
+    problems: usize,
+}
+
 #[derive(Default)]
 pub(crate) struct Fixed {
-    files: usize,
-    problems: usize,
+    saves: Vec<Save>,
     failures: Vec<anyhow::Error>,
     notes: Vec<String>,
 }
@@ -569,10 +574,6 @@ fn keep_saved(file: &Path, problems: usize) {
     rasp_crash::keep(SAVED, file, problems.to_string());
 }
 
-fn saved_before(file: &Path) -> bool {
-    problems_before(file).is_some()
-}
-
 impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
         self.save_among(files, crate::write::writers(), &[]);
@@ -592,7 +593,7 @@ impl Fixed {
         writers: crate::write::Writers,
         checked: &[PathBuf],
     ) {
-        let mut problems: HashMap<PathBuf, usize> = HashMap::new();
+        let mut made = Vec::new();
         for file in files.into_iter().filter(|file| file.before != file.after) {
             let (before, after) = (file.before.as_ref(), file.after.as_ref());
             if let Some(error) =
@@ -602,19 +603,38 @@ impl Fixed {
                 continue;
             }
             let count = file.problems.max(1);
-            *problems.entry(file.path.clone()).or_default() += count;
+            made.push(Save {
+                path: file.path.clone(),
+                before: XxHash3_128::oneshot(before),
+                problems: count,
+            });
             let saved = file.path.clone();
             writers.update_and(&file.path, file.before, file.after, move || {
                 keep_saved(&saved, count);
             });
         }
         for unsaved in writers.finish_among(checked.iter().map(PathBuf::as_path)) {
-            _ = problems.remove(&unsaved.path);
+            made.retain(|save: &Save| save.path != unsaved.path);
             self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
-        self.problems += rasp_write::tally(&problems).problems;
-        problems.retain(|path, _| !saved_before(path));
-        self.files += rasp_write::tally(&problems).files;
+        self.saves.append(&mut made);
+    }
+
+    fn tally(&self, mut earlier: HashMap<PathBuf, usize>) -> rasp_write::Tally {
+        let mut problems = rasp_write::tally(&earlier).problems;
+        let mut same_text: BTreeMap<u128, HashMap<PathBuf, usize>> = BTreeMap::new();
+        for save in &self.saves {
+            let names = same_text.entry(save.before).or_default();
+            *names.entry(save.path.clone()).or_default() += save.problems;
+            _ = earlier.entry(save.path.clone()).or_default();
+        }
+        for names in same_text.values() {
+            problems += rasp_write::tally(names).problems;
+        }
+        rasp_write::Tally {
+            files: rasp_write::tally(&earlier).files,
+            problems,
+        }
     }
 
     pub(crate) fn fail(&mut self, error: impl Into<anyhow::Error>) {
@@ -626,8 +646,7 @@ impl Fixed {
     }
 
     fn absorb(&mut self, other: Self) {
-        self.files += other.files;
-        self.problems += other.problems;
+        self.saves.extend(other.saves);
         self.failures.extend(other.failures);
         self.notes.extend(other.notes);
     }
@@ -2772,12 +2791,8 @@ fn run_fixers(
                 .iter()
                 .filter_map(|file| Some((file.clone(), problems_before(file)?)))
                 .collect::<HashMap<_, _>>();
-            let before = rasp_write::tally(&before);
-            let fixed = (
-                result.files + before.files,
-                result.problems + before.problems,
-                result.notes,
-            );
+            let told = result.tally(before);
+            let fixed = (told.files, told.problems, result.notes);
             if result.failures.is_empty() {
                 crate::crash::finish(&section, &fixed);
             }
@@ -3513,6 +3528,46 @@ mod tests {
         let linted = split.lint(&names(40).split_off(1)).unwrap();
         assert_eq!(alone.load(Ordering::Relaxed), 40);
         assert_eq!(linted.failed.len(), 39);
+    }
+
+    #[test]
+    fn a_fix_counts_once_for_every_file_and_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let place = |name: &str| dir.path().join(name);
+        std::fs::write(place("a"), "one").unwrap();
+        std::fs::hard_link(place("a"), place("b")).unwrap();
+        std::fs::write(place("c"), "one").unwrap();
+        let count = |saves: &[(&str, &str, &str)], earlier: &[&str]| {
+            let mut all = super::Fixed::default();
+            for (name, before, after) in saves {
+                let mut fixed = super::Fixed::default();
+                fixed.save([super::Corrected {
+                    path: place(name),
+                    before: before.as_bytes().to_vec(),
+                    after: after.as_bytes().to_vec(),
+                    problems: 2,
+                }]);
+                assert!(fixed.failures.is_empty(), "{name}: {before}");
+                all.absorb(fixed);
+            }
+            let told = all.tally(earlier.iter().map(|name| (place(name), 5)).collect());
+            (told.files, told.problems)
+        };
+        assert_eq!(
+            count(&[("a", "one", "two"), ("b", "one", "two")], &[]),
+            (1, 2)
+        );
+        assert_eq!(
+            count(&[("a", "two", "one"), ("c", "one", "two")], &[]),
+            (2, 4)
+        );
+        assert_eq!(
+            count(&[("a", "one", "two"), ("b", "two", "ten")], &[]),
+            (1, 4)
+        );
+        assert_eq!(count(&[("b", "ten", "one")], &["a"]), (1, 7));
+        assert_eq!(count(&[("b", "one", "two")], &["c"]), (2, 7));
+        assert_eq!(count(&[], &[]), (0, 0));
     }
 
     #[test]

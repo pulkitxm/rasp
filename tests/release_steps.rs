@@ -431,3 +431,60 @@ fn the_rpm_owns_the_folder_that_only_rasp_has() {
         .collect();
     assert_eq!(folders, ["/usr/share/licenses/rasp"]);
 }
+
+fn browsers_installed_after(plan: &[&str]) -> (bool, Vec<String>, String) {
+    const NODE: &str = "#!/bin/sh\necho \"$2 $3\" >> \"$STATE/calls\"\ncase \"$(sed -n \"$(wc -l < \"$STATE/calls\")p\" \"$STATE/plan\")\" in\n  hangs) sleep 60 ;;\n  fails) exit 1 ;;\nesac\n";
+    let release = Release::new();
+    program(&release.path("bin/node"), NODE);
+    program(&release.path("bin/sudo"), "#!/bin/sh\nexec \"$@\"\n");
+    program(&release.path("bin/dpkg"), "#!/bin/sh\nexit 1\n");
+    write(&release.path("plan"), &plan.join("\n"));
+    let mirrors = release.path("mirrors");
+    write(
+        &mirrors,
+        "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://archive.ubuntu.com/ubuntu/\tpriority:2\n",
+    );
+    let output = release.run(&format!(
+        "APT_MIRRORS={} PACKAGES_LIMIT=5 BROWSERS_LIMIT=5 {} webkit",
+        mirrors.display(),
+        root().join("site/scripts/install-browsers.sh").display()
+    ));
+    (
+        output.status.success(),
+        read(&release.path("calls"))
+            .lines()
+            .map(str::to_owned)
+            .collect(),
+        read(&mirrors),
+    )
+}
+
+#[test]
+fn browsers_that_install_at_once_are_installed_once() {
+    let (is_installed, calls, mirrors) = browsers_installed_after(&["works", "works"]);
+    assert!(is_installed);
+    assert_eq!(calls, ["install-deps webkit", "install webkit"]);
+    assert_eq!(mirrors.lines().count(), 2, "{mirrors}");
+}
+
+#[test]
+fn a_browser_install_that_hangs_is_tried_again_from_another_mirror() {
+    for (plan, wanted) in [
+        (&["hangs", "works", "works"][..], 3),
+        (&["works", "hangs", "works", "works"], 4),
+        (&["fails", "hangs", "works", "works"], 4),
+    ] {
+        let (is_installed, calls, mirrors) = browsers_installed_after(plan);
+        assert!(is_installed, "{plan:?}: {calls:?}");
+        assert_eq!(calls.len(), wanted, "{plan:?}: {calls:?}");
+        assert_eq!(mirrors, "https://archive.ubuntu.com/ubuntu/\tpriority:2\n");
+    }
+}
+
+#[test]
+fn a_browser_install_that_never_works_fails_after_three_tries() {
+    let (is_installed, calls, mirrors) = browsers_installed_after(&["fails"; 9]);
+    assert!(!is_installed);
+    assert_eq!(calls, ["install-deps webkit"; 3]);
+    assert_ne!(mirrors, "");
+}

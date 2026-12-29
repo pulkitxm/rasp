@@ -1,4 +1,7 @@
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+static ALONE: Mutex<()> = Mutex::new(());
 
 const PARTS: usize = 16;
 const MOST_TIMES_AS_LONG: u32 = 4;
@@ -18,11 +21,17 @@ pub(crate) fn in_a_straight_line<T>(
     let (part, whole) = (make(count.div_euclid(PARTS)), make(count));
     let time = |input: &T, runs: usize| {
         std::thread::sleep(PAUSE);
-        let start = Instant::now();
+        let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let (start, worked) = (Instant::now(), rasp_write::processor_time());
         for _ in 0..runs {
             run(input);
         }
-        start.elapsed()
+        let elapsed = start.elapsed();
+        rasp_write::processor_time()
+            .zip(worked)
+            .map_or(elapsed, |(now, before)| {
+                elapsed.min(now.saturating_sub(before))
+            })
     };
     let is_straight = |at_once: Duration, in_parts: Duration| {
         at_once < in_parts.saturating_mul(MOST_TIMES_AS_LONG)

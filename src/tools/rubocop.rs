@@ -1318,7 +1318,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
             errors.extend(run(&chunk, &mut fixed).err());
         }
     }
-    if fixed.files == 0 && fixed.failures.is_empty() && !errors.is_empty() {
+    if fixed.saves.is_empty() && fixed.failures.is_empty() && !errors.is_empty() {
         return Err(errors.swap_remove(0));
     }
     fixed.failures.extend(errors);
