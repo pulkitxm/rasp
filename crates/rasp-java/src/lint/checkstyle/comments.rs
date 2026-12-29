@@ -19,26 +19,30 @@ pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<
     let ends = Ends::new(file);
     let mut wrong = Vec::new();
     let mut group = None;
-    let mut columns = HashSet::new();
+    let mut starts_line = HashMap::new();
     for (index, comment) in comments.iter().enumerate().rev() {
         let is_line = file.text(comment.start, comment.end).starts_with("//");
         let is_followed = comments
             .get(index + 1)
             .is_some_and(|after| file.line(after.start) == file.line(comment.start));
-        let is_checked = !is_followed && if is_line { lines } else { blocks };
         let Some(next) = file.next(comment.end) else {
             continue;
         };
         if group != Some(next.start) {
             group = Some(next.start);
-            columns.clear();
+            starts_line.clear();
         }
         let column = raw_column(file, comment.start);
-        if columns.insert(column)
-            && is_checked
-            && file.is_first_on_line(comment.start)
-            && !ends.fits(comment.start, next, column)
-        {
+        let is_first = file.is_first_on_line(comment.start);
+        let equal = starts_line.insert(column, is_first);
+        if is_followed || !is_first || !(if is_line { lines } else { blocks }) {
+            continue;
+        }
+        let fits = match equal {
+            Some(starts_line) => starts_line || ends.argument_column(next) == Some(column),
+            None => ends.fits(comment.start, next, column),
+        };
+        if !fits {
             let message = "Indent the comment like the code next to it".to_owned();
             wrong.push(file.finding("CommentsIndentation", comment.start, message));
         }
