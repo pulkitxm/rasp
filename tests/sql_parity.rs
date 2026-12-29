@@ -209,10 +209,11 @@ fn check_fmt(config: &str) {
     );
     let (_dir, root) = project(Some(config));
     let output = rasp(&root, &["fmt", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(
-        output.status.success(),
-        "rasp fmt failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        stderr.contains("report.sql could not be parsed"),
+        "{stderr}"
     );
     let mut changed = 0;
     for (rel, original) in FILES {

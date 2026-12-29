@@ -146,12 +146,12 @@ fn piped(project: &Project, args: &[&str], input: &[u8]) -> Ran {
 #[test]
 fn strict_fmt_fails_for_standard_input_that_it_did_not_format() {
     let project = Project::new(&[]);
-    for (name, input) in [
-        ("a.js", UNREADABLE_TEXT),
-        ("q.sql", &b"selecx 1 frm (\n"[..]),
+    for (name, input, code) in [
+        ("a.js", UNREADABLE_TEXT, 0),
+        ("q.sql", &b"selecx 1 frm (\n"[..], 2),
     ] {
         let lenient = piped(&project, &["fmt", "--stdin-filepath", name], input);
-        assert_eq!(lenient.code, Some(0), "{name} {}", lenient.both());
+        assert_eq!(lenient.code, Some(code), "{name} {}", lenient.both());
         let strict = piped(
             &project,
             &["fmt", "--strict", "--stdin-filepath", name],

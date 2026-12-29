@@ -7,7 +7,7 @@ mod work;
 
 use std::process::Command;
 
-use svelte::{check as keeps, check_with_prettier as check, rasp};
+use svelte::{check as keeps, check_with_prettier as check, rasp_ends};
 
 #[test]
 fn a_script_body_fits_the_width_left_after_its_indent() {
@@ -1212,16 +1212,16 @@ fn an_ignored_text_at_the_end_of_its_parent_stays_as_written() {
 
 #[test]
 fn code_as_written_that_ends_in_a_line_comment_keeps_its_line_break() {
-    for source in [
-        "{@debug a // c\n}\n",
-        "<h1>x</h1>{a b // c\n}\n",
-        "<p title={a b // c\n}>x</p>\n",
-        "{#if a b // c\n}x{/if}\n",
-        "{@const a b // c\n}\n",
-        "{a b 'http://x'}\n",
+    for (source, code) in [
+        ("{@debug a // c\n}\n", 0),
+        ("<h1>x</h1>{a b // c\n}\n", 2),
+        ("<p title={a b // c\n}>x</p>\n", 2),
+        ("{#if a b // c\n}x{/if}\n", 2),
+        ("{@const a b // c\n}\n", 2),
+        ("{a b 'http://x'}\n", 2),
     ] {
-        let once = rasp("{}", source);
-        assert_eq!(rasp("{}", &once), once, "{source}");
+        let once = rasp_ends(code, "{}", source);
+        assert_eq!(rasp_ends(code, "{}", &once), once, "{source}");
         assert_eq!(
             once.split_whitespace().collect::<String>(),
             source.split_whitespace().collect::<String>()

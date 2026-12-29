@@ -3,7 +3,7 @@
 use std::io::Write as _;
 use std::process::{Command, Stdio};
 
-fn format(name: &str, text: &str) -> String {
+fn format_ends(code: i32, name: &str, text: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "--stdin-filepath", name])
@@ -19,8 +19,12 @@ fn format(name: &str, text: &str) -> String {
         .write_all(text.as_bytes())
         .unwrap();
     let output = child.wait_with_output().unwrap();
-    assert!(output.status.success());
+    assert_eq!(output.status.code(), Some(code), "{text}");
     String::from_utf8(output.stdout).unwrap()
+}
+
+fn format(name: &str, text: &str) -> String {
+    format_ends(0, name, text)
 }
 
 fn assert_formats(name: &str, source: &str, expected: &str) {
@@ -30,12 +34,16 @@ fn assert_formats(name: &str, source: &str, expected: &str) {
 
 #[test]
 fn an_html_comment_mark_in_an_expression_does_not_hide_the_rest_of_the_page() {
-    assert_formats(
-        "a.svelte",
-        "{a<!--}<div c=\"\"></div>\n",
-        "{a<!--}\n<div c=\"\"></div>\n",
-    );
-    assert_formats("a.svelte", "{()=>n<!--()}\n", "{()=>n<!--()}\n");
+    for (source, expected) in [
+        (
+            "{a<!--}<div c=\"\"></div>\n",
+            "{a<!--}\n<div c=\"\"></div>\n",
+        ),
+        ("{()=>n<!--()}\n", "{()=>n<!--()}\n"),
+    ] {
+        assert_eq!(format_ends(2, "a.svelte", source), expected);
+        assert_eq!(format_ends(2, "a.svelte", expected), expected);
+    }
     assert_formats(
         "a.vue",
         "<template>\n  <p :a=\"b<!--c\">{{ a<!--b }}</p>\n</template>\n<script lang=\"ts\"></script>\n",

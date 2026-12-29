@@ -3,7 +3,7 @@
 #[path = "support/svelte.rs"]
 mod svelte;
 
-use svelte::{check_with_prettier, rasp};
+use svelte::{check_with_prettier, rasp, rasp_ends};
 
 fn assert_formats(text: &str, expected: &str) {
     check_with_prettier("{}", text, expected);
@@ -108,5 +108,5 @@ fn an_arrow_that_assigns_keeps_its_code() {
 #[test]
 fn styles_that_do_not_parse_stay_as_written() {
     let page = "<style>\n.a { color: red\n   .b\n     color blue }}\n</style>\n";
-    assert_eq!(rasp("{}", page), page);
+    assert_eq!(rasp_ends(2, "{}", page), page);
 }

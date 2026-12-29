@@ -1355,16 +1355,24 @@ fn a_run_that_is_killed_at_any_moment_of_a_restart_leaves_nothing_behind() {
     use std::os::unix::process::ExitStatusExt as _;
     signals::are_heard();
     let files = many_files();
-    let whole = Restart::whole(&files);
+    let mut whole = Restart::whole(&files);
     let mut ended = 0;
     let signals = [
         SIGKILL, SIGTERM, SIGKILL, SIGINT, SIGKILL, SIGHUP, SIGKILL, SIGQUIT,
     ];
     for (round, signal) in (0..60).zip(signals.into_iter().cycle()) {
         let project = Project::new(&borrowed(&files));
-        let restart = Restart::begin(&project);
-        std::thread::sleep(whole * round / 60);
-        send(&restart.child, signal);
+        let mut restart = Restart::begin(&project);
+        let begun = std::time::Instant::now();
+        let moment = whole * round / 60;
+        while begun.elapsed() < moment && restart.child.try_wait().unwrap().is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        if restart.child.try_wait().unwrap().is_none() {
+            send(&restart.child, signal);
+        } else {
+            whole = whole.min(begun.elapsed());
+        }
         let status = restart.end();
         assert_eq!(in_scratch(&project), Vec::<PathBuf>::new(), "round {round}");
         if status.signal() == Some(signal as i32) {
