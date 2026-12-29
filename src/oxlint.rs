@@ -13,7 +13,6 @@ use oxlint::cli::{
 };
 
 use crate::diagnostic::Fix;
-use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
 use crate::style::{Painted, plural};
 use oxc_linter::{FixKind, PossibleFixes};
@@ -332,19 +331,8 @@ fn cores() -> usize {
 }
 
 fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
-    let has_long_chain = || {
-        std::str::from_utf8(script)
-            .is_ok_and(|text| depth::is_too_deep_to_lint(text, jsx))
-            .then(past_the_limit)
-    };
-    crate::nesting::script_too_deep(script, jsx)
+    crate::nesting::script_too_deep_to_lint(script, jsx)
         .map(|reason| format!("{reason}, too deep to lint"))
-        .or_else(has_long_chain)
-}
-
-fn past_the_limit() -> String {
-    let most = depth::MOST_NESTED;
-    format!("nested more than {most} levels deep, too deep to lint")
 }
 
 fn guard() {

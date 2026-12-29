@@ -102,6 +102,24 @@ fn the_limit_is_the_same_for_every_kind_of_level() {
 }
 
 #[test]
+#[cfg(feature = "js")]
+fn lint_refuses_every_kind_of_level() {
+    for part in [
+        "[", "{", "`${", "typeof ", "new ", "do ", "a=>", "!", "if(1)", "a?b:", "a.", "a[", "a==",
+        "a||", "a+",
+    ] {
+        for before in ["", FUNCTION, &FUNCTION.repeat(5000)] {
+            let is_refused = |times: usize| {
+                let text = format!("{before}{}", part.repeat(times));
+                super::script_too_deep_to_lint(text.as_bytes(), false).is_some()
+            };
+            assert!(is_refused(MAX_NESTING + 10), "{part}");
+            assert!(!is_refused(5000), "{part}");
+        }
+    }
+}
+
+#[test]
 fn an_else_after_the_part_that_is_read_brings_its_levels_back() {
     let open = "if(a)".repeat(MAX_NESTING - 400);
     for letters in (0..2000).step_by(50) {

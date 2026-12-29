@@ -46,11 +46,30 @@ pub(crate) fn script_too_deep(script: &[u8], jsx: bool) -> Option<String> {
     is_script_too_deep(script, jsx, stack).then(|| reason(MAX_NESTING, stack))
 }
 
+#[cfg(feature = "js")]
+pub(crate) fn script_too_deep_to_lint(script: &[u8], jsx: bool) -> Option<String> {
+    let stack = stack::smallest_in_use();
+    let is_too_long =
+        || std::str::from_utf8(script).is_ok_and(|text| depth::is_too_deep_to_lint(text, jsx));
+    let is_counted_in_full = stack >= stack::SMALLEST
+        && has_bytes_for(script, MAX_NESTING)
+        && patterns(script, MAX_NESTING) == Patterns::None;
+    if is_counted_in_full {
+        let is_too_deep = has_brackets_for(script, stack) || is_too_long();
+        return is_too_deep.then(|| reason(MAX_NESTING, stack));
+    }
+    script_too_deep(script, jsx)
+        .or_else(|| is_too_long().then(|| reason(MAX_NESTING, stack::SMALLEST)))
+}
+
 fn is_script_too_deep(script: &[u8], jsx: bool, stack: usize) -> bool {
     let most = levels_on(MAX_NESTING, stack);
-    script.len() > most
-        && bytes_between_words(script) >= most
+    has_bytes_for(script, most)
         && (nesting(script, jsx, stack) > most || has_brackets_for(script, stack))
+}
+
+fn has_bytes_for(script: &[u8], levels: usize) -> bool {
+    script.len() > levels && bytes_between_words(script) >= levels
 }
 
 pub(crate) fn bytes_between_words(text: &[u8]) -> usize {
