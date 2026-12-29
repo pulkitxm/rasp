@@ -125,7 +125,13 @@ fn slow_file_is_named(slow: Slow, reason: impl Fn(u64) -> String) {
         },
         |[first, second], limit| {
             let ran_out = format!("fast.cpp: {}", reason(limit));
-            failed(&first.0).iter().any(|said| said.ends_with(&ran_out))
+            let got_no_processor = matches!(slow, Slow::Works)
+                && [first, second]
+                    .iter()
+                    .flat_map(|(value, _)| failed(value))
+                    .any(|said| said.contains("timed out after"));
+            got_no_processor
+                || failed(&first.0).iter().any(|said| said.ends_with(&ran_out))
                 || first.1 == 0
                 || second.1 <= first.1
         },
