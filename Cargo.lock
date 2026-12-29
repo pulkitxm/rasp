@@ -4846,6 +4846,7 @@ dependencies = [
  "rasp-diff",
  "rasp-go",
  "rasp-grep",
+ "rasp-handlebars",
  "rasp-infra",
  "rasp-java",
  "rasp-kotlin",
@@ -4989,6 +4990,16 @@ dependencies = [
  "textwrap",
  "walkdir",
  "winapi-util",
+]
+
+[[package]]
+name = "rasp-handlebars"
+version = "0.1.7"
+dependencies = [
+ "memchr",
+ "rasp-oxc-formatter-core",
+ "rasp-write",
+ "serde_json",
 ]
 
 [[package]]

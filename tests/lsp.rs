@@ -238,6 +238,8 @@ fn formatting_matches_the_command_line_and_is_stable() {
         ("f.yml", "a:   1\n"),
         ("g.toml", "a   =   1\n"),
         ("sp ace.html", "<div   ><p>a</p>   </div>\n"),
+        ("h.hbs", "<p   >{{a   \"b\"}}</p>"),
+        ("i.handlebars", "<p   >{{#if a}}b{{/if}}</p>\n"),
     ];
     let dir = project(&files);
     let mut client = Client::start(dir.path(), &json!({}));

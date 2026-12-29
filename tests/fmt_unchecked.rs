@@ -154,7 +154,7 @@ fn check_fails_for_a_file_over_the_size_limit() {
 
 #[test]
 fn check_fails_for_a_parser_that_rasp_does_not_have() {
-    let config = br#"{"overrides": [{"files": "*.html", "options": {"parser": "glimmer"}}]}
+    let config = br#"{"overrides": [{"files": "*.html", "options": {"parser": "lwc"}}]}
 "#;
     check_fails_for(
         &[(".prettierrc", config), ("page.html", b"<p>  a  </p>\n")],
@@ -215,7 +215,7 @@ fn piped_text(command: &mut Command, input: &[u8]) -> (Option<i32>, String) {
 #[test]
 fn check_of_piped_text_fails_when_it_was_not_checked() {
     let dir = project();
-    let config = br#"{"overrides": [{"files": "*.html", "options": {"parser": "glimmer"}}]}
+    let config = br#"{"overrides": [{"files": "*.html", "options": {"parser": "lwc"}}]}
 "#;
     write(dir.path(), ".prettierrc", config);
     let (code, text) = piped(dir.path(), "latin.js", b"const a = '\xe9';\n");

@@ -6,6 +6,8 @@ mod printer;
 mod scan;
 mod tree;
 
+pub use code::escape_script_ends;
+
 use std::fmt;
 
 use oxc_allocator::{Allocator, ArenaVec};

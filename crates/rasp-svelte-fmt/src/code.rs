@@ -19,7 +19,7 @@ fn script_ends(text: &str) -> Vec<usize> {
         .collect()
 }
 
-pub(crate) fn escape_script_ends<'a>(
+pub fn escape_script_ends<'a>(
     allocator: &'a Allocator,
     elements: Vec<FormatElement<'a>>,
 ) -> Vec<FormatElement<'a>> {

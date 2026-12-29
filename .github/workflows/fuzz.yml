@@ -7,6 +7,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - "crates/rasp-handlebars/**"
       - "crates/rasp-oxc-formatter*/**"
       - "crates/rasp-svelte-fmt/**"
       - "src/fmt/**"
@@ -55,7 +56,7 @@ jobs:
           PROPTEST_RNG_SEED: ${{ github.run_id }}
         run: >-
           cargo nextest run --config .github/tests.toml --config profile.dev.package.rasp-cli.opt-level=1 --locked --test fuzz_fmt --profile fuzz --test-threads 7 -- --exact
-          markdown javascript typescript tsx css scss less html vue svelte astro yaml toml json
+          markdown javascript typescript tsx css scss less html vue svelte handlebars astro yaml toml json
           saved_cases_stay_fixed
       - name: Format random files with a new seed
         if: github.event_name != 'pull_request'

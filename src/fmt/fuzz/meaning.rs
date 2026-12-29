@@ -424,6 +424,76 @@ pub(super) fn markup_words(text: &str) -> Vec<String> {
     code_words_with_sorted_flags(&text)
 }
 
+pub(super) fn handlebars(before: &str, after: &str) -> Result<bool, String> {
+    let holds_code = |text: &str| {
+        let text = text.to_ascii_lowercase();
+        ["<script", "<style", "---"]
+            .iter()
+            .any(|start| text.contains(start))
+    };
+    if holds_code(before) {
+        return Ok(false);
+    }
+    let ((code, comments), (new_code, new_comments)) = (
+        handlebars_comments_apart(before),
+        handlebars_comments_apart(after),
+    );
+    _ = first_difference(&handlebars_words(&code), &handlebars_words(&new_code))?;
+    first_difference(&wordy(&comments), &wordy(&new_comments))
+}
+
+fn handlebars_comments_apart(text: &str) -> (String, String) {
+    let (mut code, mut comments) = (String::new(), String::new());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let (before, tag) = rest.split_at(start);
+        code.push_str(before);
+        let inner = tag.trim_start_matches('{').trim_start_matches('~');
+        let is_comment = inner.starts_with('!') && !before.ends_with('\\');
+        let close = if inner.starts_with("!--") { "--" } else { "}}" };
+        let length = if is_comment {
+            tag.find(close).map_or(tag.len(), |end| {
+                tag.get(end + 2..)
+                    .and_then(|after| after.find("}}"))
+                    .filter(|_| close == "--")
+                    .map_or(end + 2, |more| end + more + 4)
+            })
+        } else {
+            2
+        };
+        let (tag, after) = tag.split_at(length);
+        if is_comment {
+            comments.push_str(tag);
+            comments.push(' ');
+            code.push(' ');
+        } else {
+            code.push_str(tag);
+        }
+        rest = after;
+    }
+    code.push_str(rest);
+    (code, comments)
+}
+
+fn handlebars_words(text: &str) -> Vec<String> {
+    let text = text.replace("{{^", "{{else ").replace("{{~^", "{{~else ");
+    let mut words = Vec::new();
+    for (index, part) in text.split("{{").enumerate() {
+        let is_an_end = index > 0 && part.trim_start_matches('~').starts_with('/');
+        let part = match part.split_once("}}") {
+            Some((_, rest)) if is_an_end => rest,
+            _ => part,
+        };
+        let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii();
+        words.extend(
+            part.split(|c| !is_word(c))
+                .filter(|word| !word.bytes().all(|byte| byte.is_ascii_digit()))
+                .map(str::to_owned),
+        );
+    }
+    words
+}
+
 pub(super) fn sorted_markup(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let mut words = markup_words(text);

@@ -13,6 +13,11 @@ export const engines = [
   { files: "GraphQL", engine: "oxc_formatter_graphql" },
   { files: "Svelte", engine: "port of prettier-plugin-svelte" },
   {
+    files: "Handlebars: .hbs, .handlebars",
+    engine:
+      "rasp-handlebars, a Rust port of the glimmer printer of Prettier 3.10.3",
+  },
+  {
     files:
       "JS, TS, JSON, CSS and GraphQL in a project configured by biome.json",
     engine:
@@ -64,7 +69,10 @@ export const prettierOptions: { option: string; support: string }[] = [
   { option: "bracketSameLine", support: "JSX, HTML, Vue, Astro, Svelte" },
   { option: "arrowParens", support: "JS, TS" },
   { option: "proseWrap", support: "Markdown, YAML" },
-  { option: "htmlWhitespaceSensitivity", support: "HTML, Vue, Astro, Svelte" },
+  {
+    option: "htmlWhitespaceSensitivity",
+    support: "HTML, Vue, Astro, Svelte, Handlebars (only ignore differs)",
+  },
   {
     option: "astroCompressHTML",
     support:
@@ -98,7 +106,7 @@ export const prettierOptions: { option: string; support: string }[] = [
   {
     option: "embeddedLanguageFormatting",
     support:
-      "code in Markdown fences, HTML and Vue blocks, CSS in JS; TOML in Markdown and Vue is left as written, as Prettier does",
+      "code in Markdown fences, HTML, Vue and Handlebars blocks, CSS in JS; TOML in Markdown and Vue is left as written, as Prettier does",
   },
   {
     option: "singleAttributePerLine",
@@ -115,7 +123,7 @@ export const prettierOptions: { option: string; support: string }[] = [
   {
     option: "parser",
     support:
-      "picks the formatter for files of its own language, and in overrides for any file that one of the web engines formats (json-stringify for lerna.json, scss for a .css file); mdx formats a file as MDX; a file set to lwc or glimmer, or to svelte when it is not a .svelte file, is left as written with a warning",
+      "picks the formatter for files of its own language, and in overrides for any file that one of the web engines formats (json-stringify for lerna.json, scss for a .css file); mdx formats a file as MDX, glimmer as Handlebars; a file set to lwc, or to svelte when it is not a .svelte file, is left as written with a warning",
   },
   { option: "plugins", support: "not supported, reported and ignored" },
 ];

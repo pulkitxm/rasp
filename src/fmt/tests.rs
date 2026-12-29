@@ -42,6 +42,8 @@ const FIXTURES: &[(&str, &str)] = &[
     fixture!("messy.vue"),
     #[cfg(feature = "markup")]
     fixture!("messy.svelte"),
+    #[cfg(feature = "markup")]
+    fixture!("messy.hbs"),
     #[cfg(feature = "js")]
     fixture!("messy.astro"),
     #[cfg(feature = "js")]

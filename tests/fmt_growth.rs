@@ -234,6 +234,34 @@ fn long_svelte_tags_and_code_format_in_linear_time() {
     assert_formats_in_time("pre.svelte", &format!("<pre>{preformatted}</pre>\n"));
 }
 
+#[cfg(feature = "markup")]
+#[test]
+fn long_handlebars_templates_format_in_linear_time() {
+    assert_formats_in_time("siblings.hbs", &"<p>a</p>\n".repeat(80_000));
+    assert_formats_in_time("inline.hbs", &"<b>a</b> <i>{{b}}</i> ".repeat(40_000));
+    assert_formats_in_time("blocks.hbs", &"{{#if a}}{{b}}{{/if}}\n".repeat(20_000));
+    let ignored = "{{! prettier-ignore }}\n<p   >a</p>\n".repeat(20_000);
+    assert_formats_in_time("ignored.hbs", &ignored);
+    let attributes = repeated(40_000, |at| format!(" a{at}={{{{b}}}}"));
+    assert_formats_in_time("attributes.hbs", &format!("<div{attributes}></div>\n"));
+    let classes = "{{a}} b ".repeat(40_000);
+    assert_formats_in_time("classes.hbs", &format!("<div class=\"{classes}\"></div>\n"));
+    let script = "let a = 1;\n".repeat(40_000);
+    assert_formats_in_time("script.hbs", &format!("<script>\n{script}</script>\n"));
+    let mixed = "a({{b}});\n".repeat(20_000);
+    assert_formats_in_time("mixed.hbs", &format!("<style>\n{mixed}</style>\n"));
+    let preformatted = "a {{b}}\n".repeat(80_000);
+    assert_formats_in_time("pre.hbs", &format!("<pre>{preformatted}</pre>\n"));
+    for text in ["{{a ", "<!-- a ", "<a ", "{{! a "] {
+        let text = text.repeat(80_000);
+        let (_dir, root) = project(&[("open.hbs", &text)]);
+        let (is_formatted, said) = finish_in_time(&root, "open.hbs", &["fmt", "."]);
+        assert!(!is_formatted, "{said}");
+        let after = std::fs::read_to_string(root.join("open.hbs")).unwrap();
+        assert!(after == text, "a template that does not parse was written");
+    }
+}
+
 #[test]
 fn many_unclosed_markdown_directives_format_in_linear_time() {
     let quoted = repeated(16_000, |_| "> :::{code} py\n> a\n\nt\n\n".to_owned());

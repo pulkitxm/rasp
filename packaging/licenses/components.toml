@@ -199,6 +199,39 @@ paths = ["crates/rasp-svelte-fmt"]
 files = ["crates/rasp-svelte-fmt/LICENSE"]
 
 [[component]]
+name = "Prettier"
+url = "https://github.com/prettier/prettier"
+version = "3.10.3"
+commit = "bd676aae6a3805672a21d02198e5d17c9cb1a97b"
+license = "MIT"
+paths = ["crates/rasp-handlebars"]
+files = ["crates/rasp-handlebars/LICENSE-prettier"]
+
+[[component]]
+name = "@glimmer/syntax"
+url = "https://github.com/emberjs/ember.js"
+version = "0.97.0"
+license = "MIT"
+paths = ["crates/rasp-handlebars"]
+files = ["crates/rasp-handlebars/LICENSE-glimmer"]
+
+[[component]]
+name = "simple-html-tokenizer"
+url = "https://github.com/emberjs/simple-html-tokenizer"
+version = "1.0.0"
+license = "MIT"
+paths = ["crates/rasp-handlebars"]
+files = ["crates/rasp-handlebars/LICENSE-simple-html-tokenizer"]
+
+[[component]]
+name = "Handlebars"
+url = "https://github.com/handlebars-lang/handlebars.js"
+version = "4.7.8"
+license = "MIT"
+paths = ["crates/rasp-handlebars"]
+files = ["crates/rasp-handlebars/LICENSE-handlebars"]
+
+[[component]]
 name = "clang-format"
 url = "https://github.com/llvm/llvm-project"
 version = "llvmorg-23.1.8"

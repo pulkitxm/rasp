@@ -3202,6 +3202,46 @@ In CSS and Less, Prettier 3.10.3 prints a space after the sign of a percentage t
 
 No CSS value holds `.-` before a digit outside a string, a `url()` or a comment. For `calc(1.-2px + 3px)`, Prettier 3.10.3 prints `calc(1-2px + 3px)`. rasp keeps the dot and does not break a list for it. Before a letter, as in `1.-x`, it removes the dot like Prettier. In SCSS it prints the value like Prettier, and in Less it reports a syntax error.
 
+## Handlebars: the doctype is kept
+
+Prettier 3.10.3 removes `<!DOCTYPE html>` from a Handlebars template, because the parser of Glimmer has no node for it. A browser then shows the page in quirks mode. rasp keeps the doctype as written and formats the rest as Prettier does.
+
+With the source:
+
+```text
+<!DOCTYPE html>
+<html   lang="en"></html>
+```
+
+Prettier prints:
+
+```text
+<html lang="en"></html>
+```
+
+rasp prints:
+
+```text
+<!DOCTYPE html>
+<html lang="en"></html>
+```
+
+## Handlebars: an escaped mustache in an HTML comment stays escaped
+
+Handlebars also runs the mustaches inside an HTML comment. In `<!-- \{{name}} -->` the backslash turns that off. Prettier 3.10.3 removes the backslash, and rasp prints the comment as written. rasp also keeps `<!---a-->`, of which Prettier drops the first character.
+
+## Handlebars: a template that would change is refused
+
+After rasp formats a template, it reads the result again and compares it with the source. Prettier 3.10.3 changes the following templates. rasp leaves the file as it was, names it and exits with `2`:
+
+- a `<pre>` or `<textarea>` whose white space would change: Prettier indents the lines of a `<textarea>` and those of an element or a block inside a `<pre>`;
+- a `<script>` or `<style>` with mustaches whose code would change: Prettier fills its lines as if they were prose, so `// a` takes in the next line and two statements without a semicolon end up on one line;
+- `{{true a}}`, of which Prettier drops the arguments;
+- `{{#a.b}}{{else a.c}}{{/a.b}}`, of which Prettier drops the `.c`;
+- two backslashes in front of `{{! a comment }}` or a block, of which Prettier drops one, so the tag becomes text;
+- `{{^a~}}b{{else}}c{{/a}}`, which Prettier turns around to `{{#a~}}c{{else}}b{{/a}}`, so that the `~` trims the other section;
+- a raw block such as `{{{{raw}}}}`, which Prettier prints as `{{#raw}}`, and a declaration such as `<![if a]>`, which it removes with all that follows.
+
 ## Svelte: a comment after an expression is kept
 
 prettier-plugin-svelte 4.2.0 removes a comment that follows the last token of an expression. rasp keeps it. After a `//` comment it also keeps the line break, as the closing `}` would otherwise be part of the comment. A comment after the last attribute stays inside the tag, where Prettier can move it into the text of the page.

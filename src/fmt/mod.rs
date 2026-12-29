@@ -16,6 +16,8 @@ mod editorconfig;
 #[cfg(feature = "js")]
 mod erb;
 mod external_cache;
+#[cfg(feature = "markup")]
+mod handlebars;
 #[cfg(feature = "js")]
 mod liquid_code;
 #[cfg(feature = "js")]
@@ -91,6 +93,8 @@ pub(crate) enum Kind {
     Oxc(oxc::Language),
     #[cfg(feature = "markup")]
     Svelte,
+    #[cfg(feature = "markup")]
+    Handlebars,
     External(crate::tools::Formatter),
 }
 
@@ -140,6 +144,10 @@ impl Kind {
         if ext == "svelte" {
             return Some(Self::Svelte);
         }
+        #[cfg(feature = "markup")]
+        if matches!(ext.as_str(), "hbs" | "handlebars") {
+            return Some(Self::Handlebars);
+        }
         #[cfg(feature = "js")]
         if let Some(language) = web_language(name, &ext) {
             return Some(Self::Oxc(language));
@@ -150,6 +158,12 @@ impl Kind {
     fn with_parser(self, parser: Option<Parser>) -> Result<Self, Parser> {
         match (self, parser) {
             (kind, None) => Ok(kind),
+            #[cfg(all(feature = "js", feature = "markup"))]
+            (Self::Oxc(_), Some(Parser::Glimmer)) => Ok(Self::Handlebars),
+            #[cfg(all(feature = "js", feature = "markup"))]
+            (Self::Handlebars, Some(parser)) if parser != Parser::Glimmer => {
+                parsed_language(self, parser).map(Self::Oxc)
+            }
             #[cfg(feature = "js")]
             (Self::Oxc(_), Some(parser)) => parsed_language(self, parser).map(Self::Oxc),
             (kind, Some(_)) => Ok(kind),
@@ -177,6 +191,7 @@ impl Kind {
                 Group::Markdown => "the Markdown formatter",
                 Group::Html => "the HTML formatter",
                 Group::Svelte => "the Svelte formatter",
+                Group::Handlebars => "the Handlebars formatter",
                 Group::Python => "ruff format",
                 Group::External => "the formatter",
             },
@@ -189,6 +204,8 @@ impl Kind {
             Self::Python => Group::Python,
             #[cfg(feature = "markup")]
             Self::Svelte => Group::Svelte,
+            #[cfg(feature = "markup")]
+            Self::Handlebars => Group::Handlebars,
             Self::External(_) => Group::External,
             #[cfg(feature = "js")]
             Self::Oxc(language) => match language {
@@ -407,7 +424,7 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
         },
         Group::Svelte => depth::Syntax::Markup { expressions: true },
         Group::Python => depth::Syntax::Python,
-        Group::External => return None,
+        Group::Handlebars | Group::External => return None,
     })
 }
 
@@ -424,6 +441,10 @@ const fn is_mdx(kind: Kind) -> bool {
 }
 
 const fn ignores_require_pragma(kind: Kind) -> bool {
+    #[cfg(feature = "markup")]
+    if matches!(kind, Kind::Handlebars) {
+        return true;
+    }
     #[cfg(feature = "js")]
     {
         matches!(
@@ -600,6 +621,11 @@ fn format_kind(
         Kind::Svelte => {
             let _ = path;
             markup::format_svelte(text, options, &|| kept.set(Kept::Part))
+        }
+        #[cfg(feature = "markup")]
+        Kind::Handlebars => {
+            let _ = path;
+            handlebars::format_handlebars(text, options, &|| kept.set(Kept::Part))
         }
     }
 }

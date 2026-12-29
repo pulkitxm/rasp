@@ -672,6 +672,7 @@ targets! {
     #[cfg(feature = "js")] vue VUE "f.vue" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") vue;
     #[cfg(feature = "js")] astro ASTRO "f.astro" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") astro;
     #[cfg(feature = "markup")] svelte SVELTE "f.svelte" ["<!-- " " -->", "/* " " */"] ("<div>" "</div>") svelte;
+    #[cfg(feature = "markup")] handlebars HANDLEBARS "f.hbs" ["{{! " " }}", "<!-- " " -->"] ("<div>" "</div>") handlebars;
     #[cfg(feature = "js")] graphql GRAPHQL "f.graphql" ["# " "\n"] ("{a" "}") graphql;
     #[cfg(feature = "python")] python PYTHON "f.py" ["  # " "\n"] ("(" ")") python;
     #[cfg(feature = "sql")] sql SQL "f.sql" ["/* " " */", "-- " "\n"] ("(" ")") sql;

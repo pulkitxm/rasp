@@ -154,6 +154,31 @@
       "license": "MIT"
     },
     {
+      "name": "Prettier",
+      "url": "https://github.com/prettier/prettier",
+      "version": "3.10.3",
+      "commit": "bd676aae6a3805672a21d02198e5d17c9cb1a97b",
+      "license": "MIT"
+    },
+    {
+      "name": "@glimmer/syntax",
+      "url": "https://github.com/emberjs/ember.js",
+      "version": "0.97.0",
+      "license": "MIT"
+    },
+    {
+      "name": "simple-html-tokenizer",
+      "url": "https://github.com/emberjs/simple-html-tokenizer",
+      "version": "1.0.0",
+      "license": "MIT"
+    },
+    {
+      "name": "Handlebars",
+      "url": "https://github.com/handlebars-lang/handlebars.js",
+      "version": "4.7.8",
+      "license": "MIT"
+    },
+    {
       "name": "clang-format",
       "url": "https://github.com/llvm/llvm-project",
       "version": "llvmorg-23.1.8",
