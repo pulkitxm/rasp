@@ -105,6 +105,7 @@ fn run(root: &Path, steps: &[Step]) {
         let output = Command::new(RASP)
             .args(words(command).iter().skip(1))
             .current_dir(root)
+            .env_remove("CI")
             .env_remove("GITHUB_ACTIONS")
             .env_remove("DATABASE_URL")
             .env("NO_COLOR", "1")
