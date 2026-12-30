@@ -411,7 +411,7 @@ const guide: CommandGuide = {
                 "`migrate`",
                 "The changes were shown or written, also when something is left to do by hand.",
                 "",
-                "No `package.json`, or a file rasp must not change.",
+                "No `package.json` in this folder.",
               ],
             ],
           },
