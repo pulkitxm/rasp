@@ -16,6 +16,7 @@ pub enum Value {
     Name,
     Nothing,
     Word(Id),
+    Items(Id),
     Array(Option<Id>),
 }
 
@@ -438,7 +439,7 @@ impl<'a> Effects<'_, 'a> {
                     for name in &iter.names {
                         let span = (crate::tree::offset(name.pos), crate::tree::offset(name.end));
                         let action = Action::Write {
-                            value: Value::Unknown,
+                            value: Value::Items(id),
                             append: false,
                         };
                         let name = Cow::Borrowed(words::name(name));

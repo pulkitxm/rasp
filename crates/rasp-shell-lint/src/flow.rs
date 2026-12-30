@@ -33,7 +33,7 @@ impl Shape {
 
     #[must_use]
     pub const fn is_one_word(self) -> bool {
-        self.0 != 0 && !self.may_be(Self::EMPTY) && !self.may_be(Self::ANY)
+        (self.may_be(Self::NUMBER) || self.may_be(Self::NAME)) && !self.may_be(Self::ANY)
     }
 
     #[must_use]
@@ -90,6 +90,27 @@ pub struct Facts {
     pub array: bool,
     pub exported: bool,
 }
+
+const COUNTED_BY_THE_SHELL: &[&str] = &[
+    "BASHPID",
+    "BASH_SUBSHELL",
+    "COLUMNS",
+    "EPOCHREALTIME",
+    "EPOCHSECONDS",
+    "EUID",
+    "HISTFILESIZE",
+    "HISTSIZE",
+    "LINENO",
+    "LINES",
+    "OPTIND",
+    "PPID",
+    "RANDOM",
+    "READLINE_POINT",
+    "SECONDS",
+    "SHLVL",
+    "SRANDOM",
+    "UID",
+];
 
 impl Facts {
     const FRESH: Self = Self {
@@ -339,7 +360,7 @@ impl<'a> Run<'_, 'a> {
             }
         }
         let fresh = State {
-            variables: vec![Facts::FRESH; self.flow.names.len()].into(),
+            variables: self.at_start(),
             functions: Rc::default(),
             switches,
         };
@@ -561,7 +582,7 @@ impl<'a> Run<'_, 'a> {
                 facts.unset = false;
             }
             Action::Declare if local => {
-                facts.shape = Shape::EMPTY;
+                facts.shape = if integer { Shape::NUMBER } else { Shape::EMPTY };
                 facts.assigned = false;
                 facts.unassigned = true;
                 facts.unset = true;
@@ -578,16 +599,58 @@ impl<'a> Run<'_, 'a> {
         facts
     }
 
+    fn at_start(&self) -> Rc<[Facts]> {
+        let mut variables = vec![Facts::FRESH; self.flow.names.len()];
+        for name in COUNTED_BY_THE_SHELL {
+            let at = self
+                .flow
+                .names
+                .get(*name)
+                .and_then(|at| usize::try_from(*at).ok());
+            if let Some(facts) = at.and_then(|at| variables.get_mut(at)) {
+                *facts = Facts {
+                    shape: Shape::NUMBER,
+                    assigned: true,
+                    unassigned: false,
+                    ..Facts::FRESH
+                };
+            }
+        }
+        variables.into()
+    }
+
     fn shape_of(&self, value: Value) -> Shape {
         match value {
             Value::Unknown | Value::Array(_) => Shape::ANY,
             Value::Number => Shape::NUMBER,
             Value::Name => Shape::NAME,
             Value::Nothing => Shape::EMPTY,
+            Value::Items(id) => self
+                .script
+                .tree
+                .children(id)
+                .filter(|id| self.script.tree.role(*id) == Role::ForItem)
+                .filter_map(|id| self.script.word_of(id))
+                .map(|word| self.shape_of_item(word))
+                .reduce(Shape::or)
+                .unwrap_or(Shape::ANY),
             Value::Word(id) => self
                 .script
                 .word_of(id)
                 .map_or(Shape::ANY, |word| self.shape_of_word(word)),
+        }
+    }
+
+    fn shape_of_item(&self, word: &Word) -> Shape {
+        let is_one_item = word.parts.iter().all(|part| match part {
+            WordPart::Lit(text) => !text.value.contains('{'),
+            WordPart::Single(_) | WordPart::Double(_) => true,
+            _ => false,
+        });
+        if is_one_item {
+            self.shape_of_word(word)
+        } else {
+            Shape::ANY
         }
     }
 
@@ -939,7 +1002,7 @@ impl<'a> Run<'_, 'a> {
 #[cfg(test)]
 mod tests {
     use super::Shape;
-    use crate::testing::with_script;
+    use crate::testing::{places, with_script};
     use crate::tree::{Node, Role};
 
     fn shapes(text: &str) -> Vec<bool> {
@@ -969,6 +1032,20 @@ mod tests {
                 .map(|(id, _)| script.source(id).trim_end_matches(';').to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn a_loop_variable_has_the_shape_of_its_items() {
+        for (text, count) in [
+            ("for x in a 'b'; do echo $x; done", 0),
+            ("for x in 'a b' c; do echo $x; done", 1),
+            ("y=a; for x in \"$y\" b; do echo $x; done", 0),
+            ("y=a; for x in $y; do echo $x; done", 1),
+            ("for x in {1..3}; do echo $x; done", 1),
+            ("declare -i x; echo $x $UID", 0),
+        ] {
+            assert_eq!(places(2086, "bash", text).len(), count, "{text}");
+        }
     }
 
     #[test]
