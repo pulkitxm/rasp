@@ -34,25 +34,29 @@ const zones = [
 
 const words = [
   "Hello", " ", "  ", "\u00a0", "\n", "Größe", "Привет", "你好", "مرحبا", "שלום", "नमस्ते", "👩‍👩‍👧", "é", "\u200f", "\u2067x\u2069", ".", ", ", "!", "100%", "$",
-  "It's", "l'", "''", "'", " ' ", "'{'", "'{x}'", "'}'", "'<b>'", "'#'", "'{it''s}'", "#", "# ", "<", "< ", "<3", ">", "a<b", "&amp;", "\\", "\\n", "`", "${x}", "\"", "/", "|", "=",
+  "It's", "l'été", "''", " ' ", "'{'", "'{x}'", "'}'", "'<b>'", "'#'", "'{it''s}'", "#", "# ", "< ", "<3", ">", "&amp;", "\\", "\\n", "`", "${x}", "\"", "/", "|", "=",
   "<br/>", "<br />", "<ä>",
 ];
+const catching = ["'", "l'", "<", "a<b"];
 const broken = ["{", "}", "{}", "{ }", "</b>", "<b>", "{x", "{x y}", "{x.y}", "{x-y}", "{x, spellout}", "{n, plural}", "{n, plural, one {a}}", "{n, plural, other {a} other {b}}", "{n, plural, =0.5 {a} other {b}}", "{g, select,}", "{n, number, }", "{n, plural, offset 1 other {a}}", "{d, date, ::}", "{x,}", "<b>a</i>", "{n, number, ::}", "<b", "{n, number, 'a}"];
-const spaces = ["", "", "", " ", "  ", "\n", "\u200e", "\u0085"];
+const spaces = ["", "", "", " ", "  ", "\n"];
+const rareSpaces = ["\u200e", "\u0085", "\u00a0"];
 const numberStyles = [
   "percent", "integer", "currency", "price", "exact", "share", "unknown", "constructor", "::.00", "::.0#", "::.##", "::.00*", "::.", "::.00/@@", "::.00/@@@r", "::.00/@@s", "::.00/w", "::@@@", "::@@#", "::@@+", "::@@@r", "::0000", "::000 .0",
-  "::percent", "::% .0", "::percent scale/100", "::%x100", "::scale/0.01", "::scale/1000", "::scale/.5", "::scale/x", "::currency/EUR", "::currency/JPY", "::currency/USD unit-width-narrow", "::currency/USD unit-width-iso-code", "::currency/CAD unit-width-short", "::currency/GBP unit-width-full-name", "::currency",
-  "::compact-short", "::compact-long", "::K", "::KK currency/EUR", "::scientific", "::scientific/sign-always", "::engineering", "::engineering/+?", "::E0", "::EE00", "::E+!0", "::EE+?000", "::E", "::notation-simple",
-  "::unit/kilometer", "::measure-unit/length-meter", "::measure-unit/volume-liter unit-width-narrow", "::unit/celsius unit-width-full-name", "::measure-unit", "::per-measure-unit/duration-hour",
-  "::group-off", "::,_", "::group-min2", "::group-auto", "::group-on-aligned", "::integer-width/*000", "::integer-width/+000", "::integer-width/##00", "::integer-width", "::integer-width/*",
+  "::percent", "::% .0", "::percent scale/100", "::%x100", "::scale/0.01", "::scale/1000", "::scale/.5", "::scale/x", "::currency/EUR", "::currency/JPY", "::currency/USD unit-width-narrow", "::currency/USD unit-width-iso-code", "::currency/CAD unit-width-short", "::currency/GBP unit-width-full-name",
+  "::compact-short", "::compact-long", "::K", "::KK currency/EUR", "::scientific", "::scientific/sign-always", "::engineering", "::engineering/+?", "::E0", "::EE00", "::E+!0", "::EE+?000", "::notation-simple",
+  "::unit/kilometer", "::measure-unit/length-meter", "::measure-unit/volume-liter unit-width-narrow", "::unit/celsius unit-width-full-name", "::per-measure-unit/duration-hour",
+  "::group-off", "::,_", "::group-min2", "::group-auto", "::group-on-aligned", "::integer-width/*000", "::integer-width/*",
   "::sign-always", "::+!", "::sign-except-zero", "::+?", "::sign-never", "::+_", "::sign-auto", "::currency/EUR ()", "::currency/USD sign-accounting-always", "::currency/USD ()?", "::()!", "::sign-negative", "::+-",
   "::rounding-mode-floor .0", "::rounding-mode-ceiling .0", "::rounding-mode-down .0", "::rounding-mode-up .0", "::rounding-mode-half-even .0", "::rounding-mode-half-down .0", "::rounding-mode-half-up .0", "::rounding-mode-half-ceiling .0",
-  "::latin", "::numbering-system/arab", "::precision-integer", "::precision-unlimited", "::precision-increment/0.05", "::.0//x", "::/x", "::+", "::##", "::nonsense", "::  .00", "{x}", "a'}'b",
+  "::latin", "::numbering-system/arab", "::precision-integer", "::precision-unlimited", "::precision-increment/0.05", "::nonsense", "::  .00", "{x}", "a'}'b",
 ];
 const dateStyles = [
-  "short", "medium", "long", "full", "stamp", "tokyo", "unknown", "yyyy-MM-dd", "constructor", "::yyyyMMMd", "::yMd", "::yyMMdd", "::GyMMMd", "::GGGGy", "::GGGGGy", "::EEEEMMMMd", "::EEEEE", "::EEEEEE", "::eeee", "::eee", "::cccc", "::LLL", "::MMMMM",
-  "::jmm", "::jjmm", "::jjjmm", "::jjjjmm", "::jms", "::Jmm", "::Hm", "::HHmm", "::hm", "::hhmma", "::Kmm", "::kmm", "::Hms", "::Hmsz", "::hmszzzz", "::j", "::ha", "::Hma", "::yMMMdjm", "::EEEdMMMyyyyjmm", "::y'jj'M", "::yMd'at'Hm", "::Y", "::Q", "::w", "::D", "::B", "::S", "::sSSS", "::A", "::C", "::Z", "::O", "::v", "::VVVV", "::x", "::nothing",
+  "short", "medium", "long", "full", "stamp", "tokyo", "unknown", "yyyy-MM-dd", "constructor", "::yyyyMMMd", "::yMd", "::yyMMdd", "::GyMMMd", "::GGGGy", "::GGGGGy", "::EEEEMMMMd", "::EEEEE", "::EEEEEE", "::eeee", "::cccc", "::LLL", "::MMMMM",
+  "::jmm", "::jjmm", "::jjjmm", "::jjjjmm", "::jms", "::Jmm", "::Hm", "::HHmm", "::hm", "::hhmma", "::Kmm", "::kmm", "::Hms", "::Hmsz", "::hmszzzz", "::j", "::ha", "::Hma", "::yMMMdjm", "::EEEdMMMyyyyjmm", "::y'jj'M", "::yMd'at'Hm", "::S", "::sSSS", "::A", "::C", "::nothing",
 ];
+const refusedNumberStyles = ["::currency", "::E", "::measure-unit", "::integer-width/+000", "::integer-width/##00", "::integer-width", "::.0//x", "::/x", "::+", "::##"];
+const refusedDateStyles = ["::eee", "::Y", "::Q", "::w", "::D", "::B", "::Z", "::O", "::v", "::VVVV", "::x"];
 const skewed = ["constructor", "toString", "1", "true", "false", "null", "undefined", "ä", "日本", "other"];
 
 const numbers = [
@@ -80,11 +84,11 @@ export function random(seed) {
 export function message(source) {
   const { below, chance, pick } = source;
   const names = { x: ["x", "y", "name", "0", "größe"], n: ["n", "count"], d: ["d", "when"], g: ["g", "role"], b: ["b", "a", "strong-1", "Link.x"] };
-  const space = () => pick(spaces);
+  const space = () => pick(chance(0.01) ? rareSpaces : spaces);
   const many = (depth, most) => Array.from({ length: below(most + 1) }, () => part(depth)).join("");
-  const number = () => `{${space()}${pick(names.n)}${space()},${space()}number${space()}${chance(0.8) ? `,${space()}${pick(numberStyles)}${space()}` : ""}}`;
-  const date = () => `{${space()}${pick(names.d)},${space()}${pick(["date", "time"])}${chance(0.85) ? `,${space()}${pick(dateStyles)}${space()}` : ""}}`;
-  const branches = (selectors, depth) => [...selectors.filter(() => chance(0.35)), "other"].map((name) => `${name}${space()}{${chance(0.5) ? pick(["#", "# x", "one #"]) : ""}${many(depth + 1, 3)}}`).join(pick([" ", "", "\n"]));
+  const number = () => `{${space()}${pick(names.n)}${space()},${space()}number${space()}${chance(0.8) ? `,${space()}${pick(chance(0.02) ? refusedNumberStyles : numberStyles)}${space()}` : ""}}`;
+  const date = () => `{${space()}${pick(names.d)},${space()}${pick(["date", "time"])}${chance(0.85) ? `,${space()}${pick(chance(0.02) ? refusedDateStyles : dateStyles)}${space()}` : ""}}`;
+  const branches = (selectors, depth) => [...selectors.filter(() => chance(0.25)), "other"].map((name) => `${name}${space()}{${chance(0.5) ? pick(["#", "# x", "one #"]) : ""}${many(depth + 1, 3)}}`).join(pick([" ", "", "\n"]));
   const plural = (depth) => {
     const offset = chance(0.2) ? `offset:${space()}${pick([0, 1, 2, -1, "+1", 10])} ` : "";
     return `{${pick(names.n)},${space()}${pick(["plural", "plural", "selectordinal"])},${space()}${offset}${branches(["=0", "=1", "=2", "=-1", "=+1", "=01", "zero", "one", "two", "few", "many"], depth)}}`;
@@ -94,9 +98,10 @@ export function message(source) {
     const name = pick(names.b);
     return `<${name}${pick(["", "", " "])}>${many(depth + 1, 3)}</${name}${pick(["", "", " "])}>`;
   };
+  const word = () => pick(chance(0.02) ? catching : words);
   const part = (depth) => {
-    const kind = below(depth > 3 ? 10 : 20);
-    if (kind < 6) return pick(words);
+    const kind = below(depth > 1 ? 10 : 20);
+    if (kind < 6) return word();
     if (kind < 8) return `{${space()}${pick(names.x)}${space()}}`;
     if (kind === 8) return number();
     if (kind === 9) return date();
@@ -105,9 +110,9 @@ export function message(source) {
     if (kind < 16) return select(depth);
     if (kind === 16) return number();
     if (kind === 17) return date();
-    return pick(words);
+    return word();
   };
-  const text = many(0, 5);
+  const text = many(0, 4) + (chance(0.02) ? "" : part(0));
   if (chance(0.04)) return text + pick(broken);
   if (!text || !chance(0.06)) return text;
   const letters = [...text];

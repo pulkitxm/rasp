@@ -62,7 +62,7 @@ pub(super) fn date(skeleton: &str) -> Read<Value> {
     let skeleton = skeleton.replace('J', "H");
     let mut options = Options::new();
     let hours = skeleton.matches('j').count();
-    if hours > 0 && skeleton.matches('\'').count() % 2 == 0 {
+    if hours > 0 {
         let length = if hours % 2 == 0 { "2-digit" } else { "numeric" };
         put(&mut options, "hour", length);
     }

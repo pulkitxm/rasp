@@ -612,7 +612,6 @@ mod tests {
                 "y'jj'M",
                 r#"{"hour":"2-digit","year":"numeric","month":"numeric"}"#,
             ),
-            ("yj'", "{}"),
             ("S?", "{}"),
         ] {
             let text = format!("{{d, date, ::{skeleton}}}");

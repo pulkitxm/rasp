@@ -63,9 +63,11 @@ for (const { locale, plain: texts } of plain) {
   sets.push({ locale, plain: texts, compiled });
 }
 const { different, ...report } = compareAll(ours, { plurals: sets[0].compiled, locales: sets }, { seed, calls, formatterCalls: count });
-for (const each of different.slice(0, 50)) console.log(JSON.stringify(each));
+const step = Math.max(1, Math.ceil(different.length / 50));
+for (let at = 0; at < different.length; at += step) console.log(JSON.stringify(different[at]));
 console.log(`node ${process.version}, CLDR ${process.versions.cldr}, seed ${seed}: ${report.compared} texts in ${locales.length} languages compared`);
-console.log(`${report.same} the same (${report.fallbacks} of them the key, because next-intl refuses the text or its values)`);
+console.log(`${report.same} the same`);
+console.log(`${report.fallbacks} shown as the key by next-intl, because it refuses the text or its values`);
 console.log(`${report.withoutValues} called without any values though the text needs some: known to differ`);
 console.log(`${different.length} different`);
 process.exit(different.length ? 1 : 0);
