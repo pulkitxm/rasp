@@ -117,6 +117,7 @@ export const sections = (started: string, scoped: string): Section[] => {
           code: 'import { useTranslations } from "#i18n";\nimport { setRequestLocale } from "#i18n/server";\nimport { use } from "react";\n\nexport default function Story({ params }: { params: Promise<{ locale: string }> }) {\n  setRequestLocale(use(params).locale);\n  const t = useTranslations("Home");\n  return <h1>{t("title")}</h1>;\n}',
           title: "src/app/[locale]/story/page.tsx",
         },
+        "In a browser or with `curl -I`, the header `x-nextjs-cache: HIT` shows that a page was built before the visit. Next.js 15 marks pages with `●` in the list of `next build` also when a call is missing.",
       ],
     },
     {
