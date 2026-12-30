@@ -99,14 +99,18 @@ class Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request(origin, path, locale):
+def request(origin, path, locale, cookie=None):
     opener = urllib.request.build_opener(Stay)
-    asked = urllib.request.Request(origin + path, headers={"Accept-Language": locale, "User-Agent": "rasp-eval"})
+    headers = {"Accept-Language": locale, "User-Agent": "rasp-eval"}
+    if cookie:
+        headers["Cookie"] = f"{cookie}={locale}"
+    asked = urllib.request.Request(origin + path, headers=headers)
     try:
         with opener.open(asked, timeout=60) as answer:
             return read_page(answer.status, answer.headers, answer.read(), origin)
     except urllib.error.HTTPError as error:
-        return read_page(error.code, error.headers, error.read(), origin)
+        with error:
+            return read_page(error.code, error.headers, error.read(), origin)
 
 
 def inner(link, base):
@@ -119,12 +123,12 @@ def inner(link, base):
 def crawl(origin, project):
     found = {}
     for locale in project["locales"]:
-        starts = ["/", f"/{locale}", *project.get("pages", [])]
+        starts = ["/", *([] if project.get("cookie") else [f"/{locale}"]), *project.get("pages", [])]
         waiting = [(path, 0) for path in dict.fromkeys(starts)]
         known = {path for path, _ in waiting}
         while waiting and len([key for key in found if key[0] == locale]) < project.get("most-pages", 40):
             path, depth = waiting.pop(0)
-            seen = request(origin, path, locale)
+            seen = request(origin, path, locale, project.get("cookie"))
             found[(locale, path)] = seen
             for link in [*seen.links, *seen.headers.get("location", [])]:
                 target = inner(link, path)
@@ -178,7 +182,7 @@ def pages_of(project, folder, env, log):
     run(project.get("build", "npx next build"), folder, env, log)
     with served(project, folder, env, log) as origin:
         first = crawl(origin, project)
-        again = {key: request(origin, key[1], key[0]) for key in first}
+        again = {key: request(origin, key[1], key[0], project.get("cookie")) for key in first}
     steady = {key: seen for key, seen in first.items() if not seen.differences(again[key])}
     return steady, len(first) - len(steady)
 
@@ -189,14 +193,17 @@ def fetch(project, work):
         shutil.copytree(HERE.parent / project["path"], top)
         return top
     top.mkdir(parents=True)
-    for command in (
+    commands = [
         "git init -q",
         f"git remote add origin https://github.com/{project['repo']}.git",
-        f"git fetch -q --depth 1 origin {project['commit']}",
+        f"git fetch -q --depth 1 --filter=blob:none origin {project['commit']}",
         "git checkout -q FETCH_HEAD",
-    ):
+    ]
+    if project.get("alone"):
+        commands.insert(2, f"git sparse-checkout set {project['folder']}")
+    for command in commands:
         run(command, top, os.environ, work / "log.txt")
-    return top
+    return top / project["folder"] if project.get("alone") else top
 
 
 def without_package(folder, top):
@@ -214,7 +221,7 @@ def compare(name, project, rasp, work):
     work.mkdir(parents=True)
     log = work / "log.txt"
     top = fetch(project, work)
-    folder = top / project.get("folder", ".")
+    folder = top if project.get("alone") else top / project.get("folder", ".")
     env = {**os.environ, "NEXT_TELEMETRY_DISABLED": "1", **project.get("env", {})}
     run(project.get("install", "npm install --no-audit --no-fund"), top, env, log)
     for command in project.get("prepare", []):
@@ -231,7 +238,7 @@ def compare(name, project, rasp, work):
     is_free = '"next-intl"' not in (folder / "package.json").read_text("utf-8")
     if is_free:
         without_package(folder, top)
-    after, _ = pages_of({**project}, folder, env, log)
+    after, _ = pages_of(project, folder, env, log)
     changed = []
     for key, seen in sorted(before.items()):
         now = after.get(key, Seen(0))
@@ -272,11 +279,11 @@ def report(result):
     ]
     for each in result["changed"][:20]:
         lines.append(f"- `{each['path']}` asked for in {each['locale']}")
-        for name, (old, new) in each["fields"].items():
+        for name, (before, after) in each["fields"].items():
+            old, new = before, after
             if name == "text":
-                gone = [line for line in old if line not in new][:3]
-                come = [line for line in new if line not in old][:3]
-                old, new = gone, come
+                old = [line for line in before if line not in after][:3]
+                new = [line for line in after if line not in before][:3]
             lines.append(f"  - {name}: `{str(old)[:300]}` became `{str(new)[:300]}`")
     return "\n".join(lines)
 
