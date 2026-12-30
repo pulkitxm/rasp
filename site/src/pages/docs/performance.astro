@@ -119,7 +119,7 @@ Measured the cache in 5ms`;
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, mago or clang-tidy, several at a time: a quarter of the CPU
+    ShellCheck, lychee or clang-tidy, several at a time: a quarter of the CPU
     cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
     change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
     laptop. A value that is not a whole number above 0 prints one warning and
@@ -128,8 +128,9 @@ Measured the cache in 5ms`;
   </p>
   <p>
     Files are handed to the official tools many at a time, split over the CPU
-    cores: ShellCheck, mago, Checkstyle and PMD start once for a batch of files,
-    not once for each. When a batch runs past a{" "}
+    cores: ShellCheck, Checkstyle and PMD start once for a batch of files, not
+    once for each. PHP is checked by mago inside of a second rasp process, which
+    also gets many files at a time. When a batch runs past a{" "}
     <a href="/docs/configuration/#limits">limit</a>, its files are tried again
     alone or in smaller batches, so the others keep their result.
     <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts

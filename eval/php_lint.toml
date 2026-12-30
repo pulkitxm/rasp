@@ -1,0 +1,186 @@
+[[project]]
+name = "tempestphp/tempest-framework"
+commit = "54b2aa8a9bf4d3cc9b555945f333da0ff4b263ee"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "infection/infection"
+commit = "607e24207bc14bf3ebe1ab94b60d0a88bf6769b6"
+license = "BSD-3-Clause"
+has_a_mago_config = true
+
+[[project]]
+name = "koel/koel"
+commit = "e518694cabd4fd98bab247d72603fa2c5e19c824"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "getshlink/shlink"
+commit = "010f4595f4eaaab8a0fa387edb812eea989b00da"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "open-telemetry/opentelemetry-php"
+commit = "844fe6745507c237d90abe020136061542d721f6"
+license = "Apache-2.0"
+has_a_mago_config = true
+
+[[project]]
+name = "getsentry/sentry-php"
+commit = "f2ab5dd4db687b7355f3f976ae36202bb2ffdb5e"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "flow-php/flow"
+commit = "24641173d270412176f28d65f970ef9cdb6852d3"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "cognesy/instructor-php"
+commit = "b8cd1c9106d58208571cb450af3c76f1d2249735"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "tobyzerner/json-api-server"
+commit = "1477c93bd431c078b2ed475145a4f08fe5e2b18e"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "phpvms/phpvms"
+commit = "65e0377096b992146f56475fe220db5a7a5b383e"
+license = "BSD-3-Clause"
+has_a_mago_config = true
+
+[[project]]
+name = "roots/acorn"
+commit = "0292907f94a83ffe0b34f521e4ead41420ecec99"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "nicebooks-com/isbn"
+commit = "3eb03bf275873655825bdacac41a22e1c724ece4"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "overtrue/phplint"
+commit = "53951946a46f830cc411a99da7578a5a9777c0ad"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "craftzing/php-testbench"
+commit = "8b48000bd4c8f8c13c3102816de5920b3f896e40"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "kenshodigital/chart"
+commit = "4d9f245d7f4453465573a04009c5e62c180fea9e"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "sumocoders/FrameworkCoreBundle"
+commit = "3305c85237a99d5d32d1de538163a6eab3cf31ff"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "Kreyu/data-table-bundle"
+commit = "6fb014e8132ffc56b02dc6288b07e92b38c95564"
+license = "MIT"
+has_a_mago_config = true
+
+[[project]]
+name = "laravel/framework"
+commit = "9b9675c0172db37e0f5471649f5933d39cac9e15"
+license = "MIT"
+has_a_mago_config = false
+
+[[project]]
+name = "composer/composer"
+commit = "8784e72c2c422c0ebb52d46609a6f4caebc766b1"
+license = "MIT"
+has_a_mago_config = false
+
+[[project]]
+name = "guzzle/guzzle"
+commit = "69dc6662a952afe802faaf64798b6c3da5697fda"
+license = "MIT"
+has_a_mago_config = false
+
+[[project]]
+name = "Seldaek/monolog"
+commit = "b68d165f6e9fe355967ea5d59da48cb0985b25bd"
+license = "MIT"
+has_a_mago_config = false
+
+[[project]]
+name = "nikic/PHP-Parser"
+commit = "de4244d3d60edae5f385335541c455da9335fefd"
+license = "BSD-3-Clause"
+has_a_mago_config = false
+
+[[project]]
+name = "sebastianbergmann/phpunit"
+commit = "25ef2253e786a6039a4aacc15e90b89b06a51322"
+license = "BSD-3-Clause"
+has_a_mago_config = false
+
+[[project]]
+name = "DesignPatternsPHP/DesignPatternsPHP"
+commit = "54254e0f2a59e27280f81304bce9218e12f97a03"
+license = "MIT"
+has_a_mago_config = false
+
+[[project]]
+name = "codeigniter4/CodeIgniter4"
+commit = "cbd3c17c5b7e890b124de6a9f677f57848eb0699"
+license = "MIT"
+has_a_mago_config = false
+
+[[project]]
+name = "yiisoft/yii2"
+commit = "878359ec7facf76e75108acacab8477a30bd2be4"
+license = "BSD-3-Clause"
+has_a_mago_config = false
+
+[[project]]
+name = "cakephp/cakephp"
+commit = "dd874c14b8cc025d78238ea6b07fcdb3726d73d3"
+license = "MIT"
+has_a_mago_config = false
+
+[[project]]
+name = "twigphp/Twig"
+commit = "97de01a947855d7f2d0a5b6aa171389a231fd71a"
+license = "BSD-3-Clause"
+has_a_mago_config = false
+
+[[project]]
+name = "doctrine/orm"
+commit = "2153ccb10d3891fb2d8c25fab5c625b7621717bb"
+license = "MIT"
+has_a_mago_config = false
+
+[[project]]
+name = "symfony/symfony"
+commit = "57dfcfd439de904e110d3ea69b2ae6508ce2b870"
+license = "MIT"
+has_a_mago_config = false
+
+[[project]]
+name = "carthage-software/mago"
+commit = "022001f1602c17c78972b5346422b4772cda8638"
+license = "MIT OR Apache-2.0"
+has_a_mago_config = true
+worker = "composer/tests/Sdk/worker.php"

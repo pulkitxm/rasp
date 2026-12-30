@@ -21,6 +21,17 @@ const PHP_FORMATTERS: &[Setup] = &[
 
 const MAGO: &str = "mago";
 
+pub(crate) const MAGO_CONFIGS: [&str; 8] = [
+    "mago.toml",
+    "mago.yaml",
+    "mago.yml",
+    "mago.json",
+    "mago.dist.toml",
+    "mago.dist.yaml",
+    "mago.dist.yml",
+    "mago.dist.json",
+];
+
 const PHP_CODESNIFFER: &[Setup] = &[
     ("phpcs.xml", "PHP_CodeSniffer"),
     ("phpcs.xml.dist", "PHP_CodeSniffer"),
@@ -145,6 +156,7 @@ fn compile(pattern: &str) -> regex::Regex {
 
 fn set_up_in_a_build(linter: Linter, dir: &Path) -> Option<PathBuf> {
     match linter {
+        #[cfg(feature = "php")]
         Linter::Mago => required(dir, COMPOSER_LINTERS).map(|(path, _)| path),
         Linter::Ktlint => {
             let mut builds = JVM_BUILDS.iter().map(|name| dir.join(name));
@@ -168,9 +180,7 @@ fn other_php_formatter(known: &mut HashMap<PathBuf, Found>, folder: &Path) -> Fo
         }
     }
     for dir in below.into_iter().rev() {
-        let has_mago = super::php::CONFIG_NAMES
-            .iter()
-            .any(|name| dir.join(name).is_file());
+        let has_mago = MAGO_CONFIGS.iter().any(|name| dir.join(name).is_file());
         other = match other {
             Some((_, MAGO)) => other,
             _ if has_mago => Some((dir.to_path_buf(), MAGO)),
@@ -204,6 +214,7 @@ pub(super) fn php_by_mago(path: &Path) -> Result<(), LeftAlone> {
 
 fn unread(linter: Linter, java: &JavaLint) -> Option<(&'static [Setup], &'static str)> {
     match linter {
+        #[cfg(feature = "php")]
         Linter::Mago => Some((PHP_CODESNIFFER, "PHP files are checked with mago")),
         Linter::Ktlint => Some((DETEKT, "Kotlin files are checked with ktlint")),
         Linter::Java if java.engine == Engine::Checkstyle => Some((

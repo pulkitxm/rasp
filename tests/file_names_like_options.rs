@@ -117,9 +117,6 @@ fn java_files() {
 
 #[test]
 fn php_files() {
-    if official("RASP_PARITY_MAGO").is_none() {
-        return;
-    }
     let text = "<?php\n$a = 1;\nif ($a == 1) { eval('x'); }\n";
     each_name_has_the_findings_of_the_plain_one("php", text, "mago/");
     each_name_is_fixed_like_the_plain_one("php", "<?php\n\n$a = array(1);\n");
@@ -163,9 +160,6 @@ fn markdown_links() {
 
 #[test]
 fn only_the_file_named_after_two_dashes_is_fixed() {
-    if official("RASP_PARITY_MAGO").is_none() {
-        return;
-    }
     let text = "<?php\n\n$a = array(1);\n";
     for name in ["-x.php", "@x.php", "plain.php"] {
         let (_dir, root) = project("php", text);
@@ -184,9 +178,6 @@ fn only_the_file_named_after_two_dashes_is_fixed() {
 #[test]
 fn a_name_that_is_not_unicode_does_not_stand_for_the_whole_project() {
     use std::os::unix::ffi::OsStrExt as _;
-    if official("RASP_PARITY_MAGO").is_none() {
-        return;
-    }
     let text = "<?php\n\n$a = array(1);\n";
     let (_dir, root) = project("php", text);
     let name = std::ffi::OsStr::from_bytes(b"\xff.php");
@@ -389,9 +380,6 @@ fn only_the_files_named_after_two_dashes_are_formatted() {
 
 #[test]
 fn a_name_that_does_not_exist_does_not_stand_for_the_whole_project() {
-    if official("RASP_PARITY_MAGO").is_none() {
-        return;
-    }
     let files = [("a.php", "<?php\n\n$a = array(1);\n"), ("b.py", UNUSED)];
     for args in [
         &["lint", "--fix", "none.js"][..],
@@ -418,9 +406,6 @@ fn a_name_that_does_not_exist_does_not_stand_for_the_whole_project() {
 #[cfg(unix)]
 #[test]
 fn a_link_to_nothing_does_not_stand_for_the_whole_project() {
-    if official("RASP_PARITY_MAGO").is_none() {
-        return;
-    }
     let text = "<?php\n\n$a = array(1);\n";
     let (_dir, root) = tree(&[("a.php", text)]);
     std::os::unix::fs::symlink("nowhere", root.join("link.php")).unwrap();

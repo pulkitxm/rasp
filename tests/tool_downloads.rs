@@ -125,7 +125,6 @@ impl Project {
             "RASP_BUF",
             "RASP_CLANG_TIDY",
             "RASP_CHECKSTYLE",
-            "RASP_MAGO",
             "RASP_OFFLINE",
             "GITHUB_ACTIONS",
         ] {
@@ -212,7 +211,7 @@ fn the_tools_of_a_project_are_asked_for_together() {
     let project = Project::new(&[
         ("run.sh", "echo hi\n"),
         ("main.cpp", "int main() { return 0; }\n"),
-        ("app.php", "<?php\n\necho 1;\n"),
+        ("notes.md", "# a\n"),
     ]);
     let together = Arc::new((Mutex::new(0), Condvar::new()));
     let mirror = Mirror::start(move |stream, _, _, _| {
@@ -234,7 +233,7 @@ fn the_tools_of_a_project_are_asked_for_together() {
     let output = command.env("RASP_LINT_JOBS", "1").output().unwrap();
     let text = all(&output);
     let asked = mirror.asked();
-    for tool in ["shellcheck", "clang_tidy", "mago"] {
+    for tool in ["shellcheck", "clang_tidy", "lychee"] {
         let is_asked = asked.iter().any(|(path, _)| path.contains(tool));
         assert!(is_asked, "{tool}: {asked:?} {text}");
     }

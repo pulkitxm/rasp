@@ -129,16 +129,6 @@ fn shellcheck_that_fails_without_a_comment_is_told() {
 }
 
 #[test]
-fn mago_that_says_nothing_is_told() {
-    let project = project(&[("index.php", b"<?php\n\n$a = 1;\n")]);
-    stand_in(&project, "mago", "exit 0");
-    assert_refused(&rasp(&project, &["lint"]), "mago");
-    stand_in(&project, "mago", "echo 'No files found to lint.' >&2");
-    let ran = rasp(&project, &["lint", "index.php"]);
-    assert_named(&ran, "mago");
-}
-
-#[test]
 fn clang_tidy_that_prints_no_report_is_told() {
     let project = project(&[("main.c", b"int a;\n")]);
     stand_in(&project, "clang-tidy", "echo 'this is no result'");

@@ -743,15 +743,15 @@ mod tests {
             member: "",
         };
         let tool = |url| Tool {
-            name: "mago",
+            name: "clang-tidy",
             version: "1.0",
-            env: "RASP_MAGO",
+            env: "RASP_CLANG_TIDY",
             assets: Box::leak(Box::new([build(url)])),
         };
-        let glibc = tool("https://example.com/mago-unknown-linux-gnu.tar.gz");
+        let glibc = tool("https://example.com/clang-tidy-unknown-linux-gnu.tar.gz");
         assert_eq!(
             glibc.starts_on(system.path()).unwrap_err().to_string(),
-            "it has no build that runs without glibc, which this system does not have; set RASP_MAGO to a local binary"
+            "it has no build that runs without glibc, which this system does not have; set RASP_CLANG_TIDY to a local binary"
         );
         tool("https://example.com/buf-Linux")
             .starts_on(system.path())

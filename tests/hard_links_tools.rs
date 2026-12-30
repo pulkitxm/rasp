@@ -12,7 +12,7 @@ fn official(env: &str) -> Option<PathBuf> {
     None
 }
 
-fn fix(tool: (&str, &Path), files: &[(&str, &str)], name: &str, twin: &str) -> [String; 3] {
+fn fix(tool: Option<(&str, &Path)>, files: &[(&str, &str)], name: &str, twin: &str) -> [String; 3] {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap().join("a project");
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -28,7 +28,7 @@ fn fix(tool: (&str, &Path), files: &[(&str, &str)], name: &str, twin: &str) -> [
         .args(["lint", "--fix", "."])
         .current_dir(&root)
         .env("RASP_CACHE_DIR", dir.path().join("cache"))
-        .env(tool.0, tool.1)
+        .envs(tool)
         .env("NO_COLOR", "1")
         .env_remove("GITHUB_ACTIONS")
         .output()
@@ -98,7 +98,7 @@ fn a_name_that_rubocop_excludes_has_no_say() {
     let config = "AllCops:\n  NewCops: disable\n  Exclude:\n    - gen/**/*\n";
     let files = [(".rubocop.yml", config), ("lib/a.rb", RUBY)];
     for twin in ["gen/a.rb", "lib/b.rb"] {
-        let fixed = fix(tool, &files, "lib/a.rb", twin);
+        let fixed = fix(Some(tool), &files, "lib/a.rb", twin);
         assert!(!fixed[0].contains("x  =  1"), "{}", fixed[2]);
         assert_fixed(fixed.clone(), &fixed[0]);
     }
@@ -118,15 +118,11 @@ fn a_fix_that_rubocop_makes_for_one_name_reaches_every_name() {
         ("own/.rubocop.yml", off),
     ];
     let fixed = "x = 1\nputs x\n";
-    assert_fixed(fix(tool, &files, "lib/a.rb", "own/a.rb"), fixed);
+    assert_fixed(fix(Some(tool), &files, "lib/a.rb", "own/a.rb"), fixed);
 }
 
 #[test]
 fn a_name_that_mago_excludes_has_no_say() {
-    let Some(mago) = official("RASP_PARITY_MAGO") else {
-        return;
-    };
-    let tool = ("RASP_MAGO", mago.as_path());
     let text = "<?php\n\ndeclare(strict_types=1);\n\n$list = array(1);\necho $list[0];\n";
     let fixed = text.replace("array(1)", "[1]");
     for config in [
@@ -134,7 +130,7 @@ fn a_name_that_mago_excludes_has_no_say() {
         "[linter]\nexcludes = [\"gen\"]\n",
     ] {
         let files = [("mago.toml", config), ("lib/a.php", text)];
-        assert_fixed(fix(tool, &files, "lib/a.php", "gen/a.php"), &fixed);
+        assert_fixed(fix(None, &files, "lib/a.php", "gen/a.php"), &fixed);
     }
 }
 
@@ -157,7 +153,7 @@ fn a_name_that_dart_excludes_has_no_say() {
     ];
     for twin in ["app/gen/a.dart", "no_package/a.dart"] {
         assert_fixed(
-            fix(tool, &files, "app/lib/a.dart", twin),
+            fix(Some(tool), &files, "app/lib/a.dart", twin),
             "const name = 'a';\n",
         );
     }

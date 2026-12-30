@@ -1,93 +1,30 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::Output;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use rayon::prelude::*;
 use regex::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::batches;
 use super::lint_cache::Linted;
-use super::managed::{Archive, Asset, Tool};
-use super::{Corrected, Crashed, Fixed, Found, Ran, run_tool};
+use super::other_setups::MAGO_CONFIGS;
+use super::php_format::Given;
+use super::php_lint::{Task, ask};
+use super::{Corrected, Fixed, Found, Ran};
+use crate::child::Limits;
 use crate::diagnostic::Severity;
 use crate::fmt::LeftAlone;
 use crate::lang::Lang;
 use crate::skipped::Skipped;
 
-pub(crate) static MAGO: Tool = Tool {
-    name: "mago",
-    version: "1.66.3",
-    env: "RASP_MAGO",
-    assets: &[
-        Asset {
-            target: "linux-gnu-x86_64",
-            url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-x86_64-unknown-linux-gnu.tar.gz",
-            sha256: "47cb86b2f31a8503580bd0228b409aee09c269378019a0979fab2987225033c8",
-            archive: Archive::TarGz,
-            member: "mago-1.66.3-x86_64-unknown-linux-gnu/mago",
-        },
-        Asset {
-            target: "linux-gnu-aarch64",
-            url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-aarch64-unknown-linux-gnu.tar.gz",
-            sha256: "94361da0f3e572a487ed59964168b9131d1c3028e6bfaa915b632655c71a0c2f",
-            archive: Archive::TarGz,
-            member: "mago-1.66.3-aarch64-unknown-linux-gnu/mago",
-        },
-        Asset {
-            target: "linux-musl-x86_64",
-            url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-x86_64-unknown-linux-musl.tar.gz",
-            sha256: "c70669d844e53373ced08bcfac72a029c630c7beaa9a851bb528c943adc75552",
-            archive: Archive::TarGz,
-            member: "mago-1.66.3-x86_64-unknown-linux-musl/mago",
-        },
-        Asset {
-            target: "linux-musl-aarch64",
-            url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-aarch64-unknown-linux-musl.tar.gz",
-            sha256: "addd585ecb47770f9922485638484752b7fc783cf43d6688b3a781d41b0d13c1",
-            archive: Archive::TarGz,
-            member: "mago-1.66.3-aarch64-unknown-linux-musl/mago",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-x86_64-apple-darwin.tar.gz",
-            sha256: "59580a1267bcbcbeca6e5559d1f3ec93c7b762d39a148f9df9ea252e913c7b02",
-            archive: Archive::TarGz,
-            member: "mago-1.66.3-x86_64-apple-darwin/mago",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-aarch64-apple-darwin.tar.gz",
-            sha256: "df0f2a1c655227de7180c3b4d32d6d76552e39fe168976ca5c8d0b3e0dddb7ce",
-            archive: Archive::TarGz,
-            member: "mago-1.66.3-aarch64-apple-darwin/mago",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-x86_64-pc-windows-msvc.zip",
-            sha256: "1ed2f9ff0eb15a6bf9b35868a9d8a6d45b97c6093e45cafebf57066d3aaf0c02",
-            archive: Archive::Zip,
-            member: "mago-1.66.3-x86_64-pc-windows-msvc/mago.exe",
-        },
-    ],
-};
+pub(super) const MAGO_VERSION: &str = "1.66.3";
+const NAME: &str = "mago";
 
 pub(crate) fn is_php(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "php")
 }
-
-pub(crate) const CONFIG_NAMES: [&str; 8] = [
-    "mago.toml",
-    "mago.yaml",
-    "mago.yml",
-    "mago.json",
-    "mago.dist.toml",
-    "mago.dist.yaml",
-    "mago.dist.yml",
-    "mago.dist.json",
-];
 
 pub(super) const OLDEST_PHP: &str = "7.4";
 
@@ -133,7 +70,7 @@ pub(super) fn project_version(
 ) -> Result<Option<String>, LeftAlone> {
     let configured = std::env::var_os("MAGO_PHP_VERSION").is_some()
         || dir.ancestors().any(|dir| {
-            CONFIG_NAMES
+            MAGO_CONFIGS
                 .iter()
                 .any(|name| rasp_write::is_there(&dir.join(name)))
         });
@@ -143,14 +80,10 @@ pub(super) fn project_version(
     Ok(project_php(dir)?.or_else(|| fallback.map(str::to_owned)))
 }
 
-fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
-    let version = project_version(dir, fallback).unwrap_or_else(|_| fallback.map(str::to_owned));
-    version.map_or_default(|version| {
-        vec![
-            format!("--php-version={version}"),
-            "--allow-unsupported-php-version".to_owned(),
-        ]
-    })
+fn given(dir: &Path, fallback: Option<&str>) -> Result<Given> {
+    let dir = std::path::absolute(dir)?;
+    let version = project_version(&dir, fallback).unwrap_or_else(|_| fallback.map(str::to_owned));
+    Given::read(&dir, version)
 }
 
 fn workspace(root: &Path, folder: &Path) -> PathBuf {
@@ -164,7 +97,7 @@ fn workspace(root: &Path, folder: &Path) -> PathBuf {
                     .any(|name| rasp_write::is_there(&dir.join(name)))
             })
     };
-    nearest(&CONFIG_NAMES)
+    nearest(&MAGO_CONFIGS)
         .or_else(|| nearest(&["composer.json"]))
         .unwrap_or(root)
         .to_path_buf()
@@ -176,7 +109,6 @@ pub(crate) fn format_identity(files: &[PathBuf]) -> String {
     })
 }
 
-#[cfg(feature = "php")]
 pub(super) fn glued_open_tag(text: &str) -> Option<&str> {
     let is_glued = |tag: &str| {
         let name = tag.get(.."<?php".len());
@@ -195,59 +127,39 @@ pub(super) fn glued_open_tag(text: &str) -> Option<&str> {
     glued.find(|(at, _)| is_code(*at)).map(|(_, tag)| tag)
 }
 
-#[derive(Deserialize)]
-struct Report {
-    issues: Vec<Issue>,
-}
-
-#[derive(Deserialize)]
-struct Issue {
-    level: String,
-    code: String,
-    message: String,
-    annotations: Vec<Annotation>,
-    #[serde(default)]
-    edits: Vec<(serde_json::Value, Vec<Change>)>,
-}
-
-#[derive(Deserialize)]
-struct Change {
-    safety: String,
+#[derive(Serialize, Deserialize)]
+pub(super) struct Issue {
+    pub(super) name: String,
+    pub(super) size: usize,
+    pub(super) is_error: bool,
+    pub(super) code: String,
+    pub(super) message: String,
+    pub(super) start: Position,
+    pub(super) end: Position,
+    pub(super) edits: Vec<Edit>,
 }
 
 impl Issue {
-    fn has_fix(&self) -> bool {
-        let mut edits = self.edits.iter().flat_map(|(_, edits)| edits);
-        edits.any(|edit| edit.safety == "safe")
-    }
-
     fn needs_newer_php(&self) -> bool {
         self.code == "semantics" && self.message.contains("available in PHP")
     }
+
+    fn is_unreadable(&self) -> bool {
+        UNREADABLE.contains(&self.code.as_str())
+    }
 }
 
-#[derive(Deserialize)]
-struct Annotation {
-    kind: String,
-    span: Span,
+#[derive(Serialize, Deserialize)]
+pub(super) struct Position {
+    pub(super) line: usize,
+    pub(super) column: usize,
 }
 
-#[derive(Deserialize)]
-struct Span {
-    file_id: FileId,
-    start: Position,
-    end: Position,
-}
-
-#[derive(Deserialize)]
-struct FileId {
-    path: PathBuf,
-}
-
-#[derive(Deserialize)]
-struct Position {
-    line: usize,
-    column: usize,
+#[derive(Serialize, Deserialize)]
+pub(super) struct Edit {
+    pub(super) range: std::ops::Range<usize>,
+    pub(super) new_text: Vec<u8>,
+    pub(super) is_safe: bool,
 }
 
 fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
@@ -263,12 +175,7 @@ fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
     groups
 }
 
-#[derive(Deserialize)]
-struct Rule {
-    code: String,
-}
-
-const SAFE_FIXES: [&str; 20] = [
+pub(super) const SAFE_FIXES: [&str; 20] = [
     "array-style",
     "braced-string-interpolation",
     "combine-consecutive-issets",
@@ -291,59 +198,6 @@ const SAFE_FIXES: [&str; 20] = [
     "sensitive-parameter",
 ];
 
-fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
-    let mut args = version.to_vec();
-    args.extend(["lint", "--list-rules", "--json"].map(str::to_owned));
-    let output = run_tool(
-        &MAGO,
-        &args,
-        None,
-        Some(dir),
-        crate::child::Limits::per_file(1),
-    )?;
-    let Ok(rules) = serde_json::from_slice::<Vec<Rule>>(&output.stdout) else {
-        bail!("mago lint --list-rules failed: {}", super::reason(&output));
-    };
-    Ok(rules
-        .into_iter()
-        .map(|rule| rule.code)
-        .filter(|code| SAFE_FIXES.contains(&code.as_str()))
-        .collect())
-}
-
-fn run_mago(
-    mut args: Vec<String>,
-    settings: &[(&str, &Path)],
-    names: &[String],
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
-    args.extend(names.iter().map(|name| super::argument(name)));
-    if dir.to_str().is_some() {
-        return super::run_tool_with(&MAGO, &args, settings, None, Some(dir), limits);
-    }
-    let copy = crate::child::private_temp_folder()?;
-    let copied = std::fs::canonicalize(copy.path())?;
-    for name in names
-        .iter()
-        .map(String::as_str)
-        .chain(CONFIG_NAMES)
-        .chain(["composer.json"])
-    {
-        let source = dir.join(name);
-        if source.is_file() {
-            let target = copied.join(name);
-            std::fs::create_dir_all(target.parent().unwrap_or(&copied))?;
-            _ = rasp_write::once_let_go(&source, || std::fs::copy(&source, &target))?;
-        }
-    }
-    let mut output = super::run_tool_with(&MAGO, &args, settings, None, Some(&copied), limits)?;
-    output.stdout = String::from_utf8_lossy(&output.stdout)
-        .replace(&format!("{}/", copied.display()), "")
-        .into_bytes();
-    Ok(output)
-}
-
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed = Fixed::default();
     for (dir, files) in grouped(root, files) {
@@ -357,37 +211,19 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 type Texts = BTreeMap<PathBuf, (PathBuf, Vec<u8>)>;
 
 fn fix_group(root: &Path, dir: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
-    let version = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
-    let rules = fixed_rules(dir, &version)?;
-    if rules.is_empty() {
-        return Ok(());
-    }
+    let given = given(dir, Some(OLDEST_PHP))?;
     for chunk in files.chunks(256) {
         super::fix_or_split(
             chunk,
             &|file| crate::engine::relative(root, file),
-            &|files, fixed| fix_files(dir, &version, &rules, files, fixed),
+            &|files, fixed| fix_files(dir, &given, files, fixed),
             fixed,
         );
     }
     Ok(())
 }
 
-fn fix_files(
-    dir: &Path,
-    version: &[String],
-    rules: &[String],
-    files: &[PathBuf],
-    fixed: &mut Fixed,
-) -> Result<()> {
-    let mut args = version.to_vec();
-    args.extend([
-        "lint".to_owned(),
-        "--reporting-format".to_owned(),
-        "json".to_owned(),
-        "--only".to_owned(),
-        rules.join(","),
-    ]);
+fn fix_files(dir: &Path, given: &Given, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
     let names: Vec<String> = files
         .iter()
         .map(|file| crate::engine::relative(dir, file))
@@ -399,16 +235,10 @@ fn fix_files(
             Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
         })
         .collect();
-    let limits = crate::child::Limits::per_file(files.len());
-    let output = run_mago(args, &[], &names, dir, limits)?;
-    if output.status.success() && output.stdout.trim_ascii().is_empty() {
-        return Ok(());
-    }
-    let Ok(offered) = serde_json::from_slice(&output.stdout) else {
-        bail!("mago lint failed: {}", super::reason(&output));
-    };
+    let limits = Limits::per_file(files.len());
+    let offered = ask(Task::Fix, dir, given, &names, limits)?.issues;
     let offers = corrected(dir, offered, texts);
-    let broken = unparsed(&offers)?;
+    let broken = unparsed(given, &offers)?;
     let mut sound = Vec::with_capacity(offers.len());
     for (index, fix) in offers.into_iter().enumerate() {
         if broken.contains(&index) {
@@ -424,61 +254,29 @@ fn fix_files(
     Ok(())
 }
 
-fn unparsed(offers: &[Corrected]) -> Result<BTreeSet<usize>> {
+fn unparsed(given: &Given, offers: &[Corrected]) -> Result<BTreeSet<usize>> {
     if offers.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let dir = crate::crash::folder()?;
-    for (index, fix) in offers.iter().enumerate() {
-        std::fs::write(dir.path().join(format!("{index}.php")), &fix.after)?;
+    let folder = crate::crash::folder()?;
+    let names: Vec<String> = (0..offers.len())
+        .map(|index| format!("{index}.php"))
+        .collect();
+    for (name, fix) in names.iter().zip(offers) {
+        std::fs::write(folder.path().join(name), &fix.after)?;
     }
-    let args = ["lint", "--semantics", "--reporting-format", "json", "."].map(str::to_owned);
-    let limits = crate::child::Limits::per_file(offers.len());
-    let output = run_tool(&MAGO, &args, None, Some(dir.path()), limits)?;
-    if output.status.success() && output.stdout.trim_ascii().is_empty() {
-        return Ok(BTreeSet::new());
-    }
-    let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
-        bail!("mago lint failed: {}", super::reason(&output));
-    };
-    Ok(report
+    let limits = Limits::per_file(offers.len());
+    let given = given.to_parse_in(folder.path());
+    let answer = ask(Task::Parse, folder.path(), &given, &names, limits)?;
+    Ok(answer
         .issues
         .iter()
-        .filter(|issue| UNREADABLE.contains(&issue.code.as_str()))
-        .flat_map(|issue| &issue.annotations)
-        .filter_map(|found| found.span.file_id.path.file_stem()?.to_str()?.parse().ok())
+        .filter(|issue| issue.is_unreadable())
+        .filter_map(|issue| issue.name.strip_suffix(".php")?.parse().ok())
         .collect())
 }
 
 const UNREADABLE: [&str; 2] = ["parse", "syntax"];
-
-#[derive(Deserialize)]
-struct Offered {
-    issues: Vec<OfferedFix>,
-}
-
-#[derive(Deserialize)]
-struct OfferedFix {
-    #[serde(default)]
-    code: String,
-    #[serde(default)]
-    annotations: Vec<Annotation>,
-    #[serde(default)]
-    edits: Vec<(EditedFile, Vec<Edit>)>,
-}
-
-#[derive(Deserialize)]
-struct EditedFile {
-    path: PathBuf,
-    size: usize,
-}
-
-#[derive(Deserialize)]
-struct Edit {
-    range: std::ops::Range<usize>,
-    new_text: Vec<u8>,
-    safety: String,
-}
 
 const fn collide(one: &std::ops::Range<usize>, other: &std::ops::Range<usize>) -> bool {
     let overlap = one.start < other.end && other.start < one.end;
@@ -488,7 +286,7 @@ const fn collide(one: &std::ops::Range<usize>, other: &std::ops::Range<usize>) -
 
 fn accept((problems, chosen): &mut (usize, Vec<Edit>), text: &[u8], offered: Vec<Edit>) {
     let free = |(index, edit): (usize, &Edit)| {
-        edit.safety == "safe"
+        edit.is_safe
             && text.get(edit.range.clone()).is_some()
             && !chosen
                 .iter()
@@ -551,39 +349,33 @@ fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
     is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))
 }
 
-fn corrected(dir: &Path, offered: Offered, texts: Texts) -> Vec<Corrected> {
+fn corrected(dir: &Path, offered: Vec<Issue>, texts: Texts) -> Vec<Corrected> {
     let unparsed: BTreeSet<PathBuf> = offered
-        .issues
         .iter()
-        .filter(|issue| UNREADABLE.contains(&issue.code.as_str()))
-        .flat_map(|issue| &issue.annotations)
-        .filter_map(|found| std::fs::canonicalize(dir.join(&found.span.file_id.path)).ok())
+        .filter(|issue| issue.is_unreadable())
+        .filter_map(|issue| std::fs::canonicalize(dir.join(&issue.name)).ok())
         .collect();
     let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
     let mut oldest: HashMap<PathBuf, Option<(u32, u32)>> = HashMap::new();
-    let edits = offered.issues.into_iter().flat_map(|issue| {
-        let code = issue.code;
-        let named = move |(source, edits)| (code.clone(), source, edits);
-        issue.edits.into_iter().map(named)
-    });
-    for (code, source, edits) in edits {
-        let Ok(path) = std::fs::canonicalize(dir.join(&source.path)) else {
+    for issue in offered.into_iter().filter(|issue| !issue.edits.is_empty()) {
+        let Ok(path) = std::fs::canonicalize(dir.join(&issue.name)) else {
             continue;
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
-            && text.len() == source.size
+            && text.len() == issue.size
             && let Some(folder) = path.parent()
             && oldest
                 .entry(folder.to_path_buf())
                 .or_insert_with(|| {
                     project_php(folder).map_or(Some((0, 0)), |version| oldest_allowed(&version?))
                 })
-                .is_none_or(|version| version >= first_php_that_reads(&code))
-            && edits
+                .is_none_or(|version| version >= first_php_that_reads(&issue.code))
+            && issue
+                .edits
                 .iter()
-                .all(|edit| keeps_the_rest(&code, &path, text, edit))
+                .all(|edit| keeps_the_rest(&issue.code, &path, text, edit))
         {
-            accept(chosen.entry(path).or_default(), text, edits);
+            accept(chosen.entry(path).or_default(), text, issue.edits);
         }
     }
     texts
@@ -632,7 +424,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             linted: lint_folder(root, &dir, &files),
         })
         .collect();
-    let mut linted = super::gather(MAGO.name, runs)?;
+    let mut linted = super::gather(NAME, runs)?;
     let stopped: BTreeSet<String> = linted
         .found
         .iter()
@@ -664,20 +456,30 @@ fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
         .iter()
         .map(|file| crate::engine::relative(dir, file))
         .collect();
-    let version = version_args(&std::path::absolute(dir)?, None);
+    let given = given(dir, None)?;
     let chunks = batches::within_args(names, MOST_LINTED);
     let left_out = std::sync::Mutex::new(Vec::new());
-    let mut linted = super::lint_chunks(MAGO.name, 1, chunks, |names| {
-        let found = check(root, dir, &version, names)?;
-        if found.is_none()
-            && let Ok(mut left_out) = left_out.lock()
-        {
-            left_out.extend(names.iter().map(|name| {
+    let mut linted = super::lint_chunks(NAME, 1, chunks, |names| {
+        let answer = ask(
+            Task::Report,
+            dir,
+            &given,
+            names,
+            Limits::per_batch(names.len()),
+        )?;
+        if let Ok(mut left_out) = left_out.lock() {
+            left_out.extend(answer.left_out.iter().map(|name| {
                 let path = crate::engine::relative(root, &dir.join(name));
                 Skipped::by_design(&path, "left out by mago.toml")
             }));
         }
-        Ok(found.unwrap_or_default())
+        let of_the_project = |issue: &Issue| !(given.sets_php() && issue.needs_newer_php());
+        Ok(answer
+            .issues
+            .into_iter()
+            .filter(of_the_project)
+            .map(|issue| found(root, dir, issue))
+            .collect())
     })?;
     linted.skipped = left_out.into_inner().unwrap_or_default();
     let paths = linted.failed.iter_mut().map(|failed| &mut failed.path);
@@ -687,65 +489,23 @@ fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-const NOTHING_TO_LINT: &str = "No files found to lint";
-
-fn check(
-    root: &Path,
-    dir: &Path,
-    version: &[String],
-    names: &[String],
-) -> Result<Option<Vec<Found>>> {
-    let mut args = version.to_vec();
-    args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
-    let limits = crate::child::Limits::per_batch(names.len());
-    let settings = [("MAGO_LOG", Path::new("info"))];
-    let output = run_mago(args, &settings, names, dir, limits)?;
-    if output.status.code().is_none() {
-        return Err(Crashed(super::reason(&output)).into());
+fn found(root: &Path, dir: &Path, issue: Issue) -> Found {
+    Found {
+        rule: format!("mago/{}", issue.code).into(),
+        severity: if issue.is_error {
+            Severity::Error
+        } else {
+            Severity::Warn
+        },
+        path: crate::engine::relative(root, &dir.join(&issue.name)).into(),
+        line: issue.start.line,
+        column: issue.start.column,
+        end_line: issue.end.line,
+        end_column: issue.end.column,
+        has_fix: issue.edits.iter().any(|edit| edit.is_safe),
+        message: issue.message.into(),
+        fixes: Vec::new(),
     }
-    let is_silent = output.status.success() && output.stdout.trim_ascii().is_empty();
-    if is_silent && String::from_utf8_lossy(&output.stderr).contains(NOTHING_TO_LINT) {
-        return Ok(None);
-    }
-    let report: Report = super::report("mago lint", &output)?;
-    let mut found = Vec::new();
-    for issue in report.issues {
-        if !version.is_empty() && issue.needs_newer_php() {
-            continue;
-        }
-        let Some(annotation) = issue
-            .annotations
-            .iter()
-            .find(|a| a.kind == "Primary")
-            .or_else(|| issue.annotations.first())
-        else {
-            continue;
-        };
-        let span = &annotation.span;
-        found.push(Found {
-            rule: format!("mago/{}", issue.code).into(),
-            severity: if matches!(issue.level.as_str(), "Error" | "Warning") {
-                Severity::Error
-            } else {
-                Severity::Warn
-            },
-            path: crate::engine::relative(
-                root,
-                &crate::engine::without_parents(&dir.join(&span.file_id.path))
-                    .components()
-                    .collect::<PathBuf>(),
-            )
-            .into(),
-            line: span.start.line,
-            column: span.start.column,
-            end_line: span.end.line,
-            end_column: span.end.column,
-            has_fix: issue.has_fix(),
-            message: issue.message.into(),
-            fixes: Vec::new(),
-        });
-    }
-    Ok(Some(found))
 }
 
 #[cfg(test)]
@@ -756,7 +516,7 @@ mod tests {
         Edit {
             range: start..end,
             new_text: b"x".to_vec(),
-            safety: "safe".to_owned(),
+            is_safe: true,
         }
     }
 
@@ -769,7 +529,7 @@ mod tests {
         for refused in [
             vec![fix(8, 9), fix(6, 8)],
             vec![Edit {
-                safety: "potentiallyunsafe".to_owned(),
+                is_safe: false,
                 ..fix(1, 2)
             }],
             vec![fix(1, 2), fix(8, 90)],

@@ -37,7 +37,6 @@ fn rasp(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> std::process::Outp
     _ = command
         .args(args)
         .current_dir(root)
-        .env_remove("RASP_MAGO")
         .env_remove("GITHUB_ACTIONS");
     for (key, value) in env {
         _ = command.env(key, value);
@@ -378,7 +377,6 @@ fn php_layout(
             .env("HOME", home.path())
             .env("USERPROFILE", home.path())
             .env("RASP_NO_CACHE", "1")
-            .env("RASP_MAGO", home.path().join("missing"))
             .env_remove("XDG_CONFIG_HOME")
             .envs(variables.iter().copied())
             .output()

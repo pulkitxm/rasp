@@ -33,18 +33,21 @@ fn a_tool_that_cannot_start_does_not_stop_the_others() {
     let root = dir.path();
     let project = root.join("project");
     fs::create_dir_all(project.join(".git")).unwrap();
-    for name in ["a.php", "b.php"] {
-        fs::write(project.join(name), "<?php\necho 1;\n").unwrap();
+    for name in ["a.sh", "b.sh"] {
+        fs::write(project.join(name), "#!/bin/sh\necho 1\n").unwrap();
     }
     fs::write(project.join("a.js"), "debugger;\nconst  a=1\n").unwrap();
-    script(&root.join("mago"), "#!/nonexistent/loader\n");
-    let env = [("RASP_MAGO", root.join("mago"))];
+    script(&root.join("shellcheck"), "#!/nonexistent/loader\n");
+    let env = [("RASP_SHELLCHECK", root.join("shellcheck"))];
 
     let reason = "it cannot start here, because it was built for another system or the program in its first line is missing";
     let (output, said) = rasp(root, &["lint"], &env);
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(said.contains("no-debugger"), "{said}");
-    assert!(said.contains("incomplete: mago could not run"), "{said}");
+    assert!(
+        said.contains("incomplete: shellcheck could not run"),
+        "{said}"
+    );
     assert_eq!(said.matches(reason).count(), 1, "{said}");
 
     let (output, said) = rasp(root, &["lint", "--fix"], &env);
@@ -171,7 +174,7 @@ fn init_without_a_network_gives_a_short_list_of_what_is_missing() {
     let project = root.join("project");
     fs::create_dir_all(project.join(".git")).unwrap();
     fs::write(project.join("a.sh"), "#!/bin/sh\necho 1\n").unwrap();
-    fs::write(project.join("a.php"), "<?php\necho 1;\n").unwrap();
+    fs::write(project.join("a.c"), "int a;\n").unwrap();
     fs::write(project.join("a.md"), "a\n").unwrap();
     let env = [
         ("HTTPS_PROXY", PathBuf::from("http://127.0.0.1:9")),
@@ -179,13 +182,17 @@ fn init_without_a_network_gives_a_short_list_of_what_is_missing() {
     ];
     let (output, said) = rasp(root, &["init"], &env);
     assert_eq!(output.status.code(), Some(2), "{said}");
-    for tool in ["markdown: lychee ", "shell: shellcheck ", "php: mago "] {
+    for tool in [
+        "markdown: lychee ",
+        "shell: shellcheck ",
+        "c-family: clang-tidy ",
+    ] {
         assert_eq!(said.matches(tool).count(), 1, "{said}");
     }
     assert!(said.contains(" from github.com"), "{said}");
     assert!(!said.contains("https://"), "{said}");
     assert!(
-        said.contains("3 tools are missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as RASP_LYCHEE to your own copy"),
+        said.contains("3 tools are missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as RASP_CLANG_TIDY to your own copy"),
         "{said}"
     );
 }

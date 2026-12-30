@@ -58,17 +58,22 @@ const fn is_built_in(language: Language) -> bool {
     }
 }
 
+#[cfg(feature = "php")]
+const fn is_php(language: Language) -> bool {
+    matches!(language, Language::Other(Linter::Mago))
+}
+
+#[cfg(not(feature = "php"))]
+const fn is_php(_: Language) -> bool {
+    false
+}
+
 const fn answers_at_once(language: Language) -> bool {
     is_built_in(language)
+        || is_php(language)
         || matches!(
             language,
-            Language::Other(
-                Linter::Shellcheck
-                    | Linter::Scripts
-                    | Linter::Hadolint
-                    | Linter::Mago
-                    | Linter::Java
-            )
+            Language::Other(Linter::Shellcheck | Linter::Scripts | Linter::Hadolint | Linter::Java)
         )
 }
 
@@ -143,6 +148,7 @@ fn governs(path: &Path) -> Option<Governs> {
         "config.toml" | "config" if path.parent().is_some_and(|dir| dir.ends_with(".cargo")) => {
             return other(Linter::Clippy);
         }
+        #[cfg(feature = "php")]
         "composer.json" => return other(Linter::Mago),
         ".clang-tidy" | "compile_commands.json" | "compile_flags.txt" | "CMakeLists.txt" => {
             return other(Linter::ClangTidy);
@@ -176,6 +182,7 @@ fn governs(path: &Path) -> Option<Governs> {
     {
         return other(Linter::Rubocop);
     }
+    #[cfg(feature = "php")]
     if name.starts_with("mago.") {
         return other(Linter::Mago);
     }

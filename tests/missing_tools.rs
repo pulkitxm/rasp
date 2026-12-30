@@ -51,7 +51,6 @@ const OVERRIDES: [&str; 27] = [
     "RASP_JAVA",
     "RASP_KTLINT",
     "RASP_LYCHEE",
-    "RASP_MAGO",
     "RASP_PMD",
     "RASP_RUBOCOP",
     "RASP_RUSTUP",
@@ -176,14 +175,6 @@ const LINTERS: &[Lints] = &[
         program: "shellcheck",
         problem: DOWNLOADED,
         off: "actionlint",
-    },
-    Lints {
-        files: &[("a.php", "<?php\n\n$a = 1;\n")],
-        unchecked: &["a.php"],
-        config: "",
-        program: "mago",
-        problem: DOWNLOADED,
-        off: "mago",
     },
     Lints {
         files: &[("a.md", "# a\n")],
@@ -391,7 +382,6 @@ fn a_linter_that_is_turned_off_is_not_run() {
             "RASP_SHELLCHECK",
         ),
         ("a.rb", "x=1\n", "rubocop", "RASP_RUBOCOP"),
-        ("a.php", "<?php\n$a=1;\n", "mago", "RASP_MAGO"),
         ("src/lib.rs", "pub fn a(){}\n", "clippy", "RASP_CARGO"),
         ("main.go", "package main\n", "govet", "RASP_GO"),
     ] {
@@ -506,7 +496,7 @@ fn a_file_from_stdin_does_not_need_the_tools_of_the_project() {
 
 #[test]
 fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
-    let files = [("a.dart", "var a=1;\n"), ("a.php", "<?php\n$a=1;\n")];
+    let files = [("a.dart", "var a=1;\n")];
     let project = Bare::new(&files);
     let ran = project.rasp(&["lint", "--fix", "--output-format", "json"]);
     let both = ran.both();
@@ -518,7 +508,7 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
         .map(|failure| failure["tool"].as_str().unwrap().to_owned())
         .collect();
     tools.sort();
-    assert_eq!(tools, ["mago", "the Dart SDK"], "{both}");
+    assert_eq!(tools, ["the Dart SDK"], "{both}");
     for (path, text) in files {
         assert_eq!(
             std::fs::read_to_string(project.root.join(path)).unwrap(),

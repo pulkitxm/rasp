@@ -901,13 +901,13 @@ mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanc
 
 It also reads the variable in `"Zeile $Ωl"` as text, because the name starts with a letter that is not ASCII, and writes `'Zeile $Ωl'`, which prints another text. rasp reports such a file as failed too. `"Zeile {$Ωl}"` is formatted.
 
-## PHP: only the formatter's part of a mago config is checked
+## PHP: only the parts of a mago config that rasp uses are checked
 
-mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.
+mago 1.66.3 refuses to run when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide its answer, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`, and one in `[formatter]`, `[analyzer]` or `[guard]` does not stop `rasp lint`.
 
 ## PHP: a file mago cannot finish is left as it is
 
-mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is, formats the rest and exits with 2.
+mago 1.66.3 copies some arguments of a call several times, so about twenty calls inside each other need gigabytes of memory, and an expression with many thousands of operators makes it run out of stack. `mago fmt` then ends, and the files it had not written yet stay unformatted. rasp formats PHP in a copy of its own process, with 256 MiB of stack for each file and the [`[limits]`](https://rasp.pulkit.page/docs/configuration/#limits) for time and memory. When that copy ends early, rasp names the file it was working on, leaves it as it is, formats the rest and exits with 2. `rasp lint` checks PHP in such a copy too: a file that ends it is named, the others keep their findings, and the run exits with 2.
 
 ## PHP: the project's oldest PHP version decides the syntax
 

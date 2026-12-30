@@ -87,7 +87,7 @@ const guide: CommandGuide = {
                 "compiled in",
                 "`buf/PACKAGE_DEFINED`",
               ],
-              ["PHP", "mago 1.66.3", "managed", "`mago/strict-types`"],
+              ["PHP", "mago 1.66.3", "compiled in", "`mago/strict-types`"],
               [
                 "Swift",
                 "SwiftLint 0.65.1",

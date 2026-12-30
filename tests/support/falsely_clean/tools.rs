@@ -225,22 +225,6 @@ analyze)
 esac"#,
     },
     Tool {
-        name: "mago",
-        variable: "RASP_MAGO",
-        questions: "",
-        body: r#"found=
-for arg in "$@"; do
-  case "$arg" in
-  *.php)
-    change "$arg"
-    if marked "$arg"; then
-      found="$found${found:+,}{\"level\":\"Error\",\"code\":\"marked\",\"message\":\"marked\",\"notes\":[],\"help\":null,\"link\":null,\"annotations\":[{\"message\":null,\"kind\":\"Primary\",\"span\":{\"file_id\":{\"name\":\"$arg\",\"path\":\"$PWD/$arg\",\"size\":1,\"file_type\":\"Host\"},\"start\":{\"offset\":0,\"line\":0,\"column\":0},\"end\":{\"offset\":1,\"line\":0,\"column\":1}}}],\"edits\":[]}"
-    fi;;
-  esac
-done
-say "{\"issues\": [$found]}""#,
-    },
-    Tool {
         name: "lychee",
         variable: "RASP_LYCHEE",
         questions: "",

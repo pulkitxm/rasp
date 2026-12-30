@@ -88,9 +88,6 @@ fn clippy_leaves_a_listed_file_alone() {
 
 #[test]
 fn mago_leaves_a_listed_file_alone() {
-    if official("RASP_PARITY_MAGO").is_none() {
-        return;
-    }
     only_the_free_file_changes(
         &["lint", "--fix"],
         &[],

@@ -98,13 +98,12 @@ impl Reason {
     }
 }
 
-const LINTERS: [&str; 10] = [
+const LINTERS: [&str; 9] = [
     "shellcheck",
     "go vet",
     "clippy",
     "checkstyle",
     "clang-tidy",
-    "mago",
     "dart",
     "tflint",
     "lychee",
@@ -113,8 +112,7 @@ const LINTERS: [&str; 10] = [
 
 pub(crate) fn is_a_tool(command: Command, engine: &str) -> bool {
     match command {
-        Command::Lint => LINTERS.contains(&engine),
-        Command::Ci => LINTERS.contains(&engine) && engine != "mago",
+        Command::Lint | Command::Ci => LINTERS.contains(&engine),
         Command::Browser => true,
         _ => false,
     }

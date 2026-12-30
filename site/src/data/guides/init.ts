@@ -97,7 +97,7 @@ const guide: CommandGuide = {
               "Never download. A tool that is not installed yet fails with an error that names it.",
             ],
             [
-              "`RASP_SHELLCHECK`, `RASP_MAGO` and the other `RASP_<TOOL>` variables",
+              "`RASP_SHELLCHECK`, `RASP_CLANG_TIDY` and the other `RASP_<TOOL>` variables",
               "Use this local binary instead of the managed one. rasp also tells you to set it when a tool has no official build for your platform.",
             ],
           ],

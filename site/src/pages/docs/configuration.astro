@@ -547,7 +547,7 @@ include = ["snapshots", "migrations"]`}</code></pre>
 
   <h2 id="limits">limits</h2>
   <p>
-    rasp runs official tools such as shellcheck, mago and clang-tidy as child
+    rasp runs official tools such as shellcheck, lychee and clang-tidy as child
     processes. A pathological input can make one of them run for hours or grow
     without bound, so each one is watched and stopped when it passes a limit.{" "}
     <code>rasp fmt</code> then reports the file as failed, for example{" "}
@@ -566,7 +566,9 @@ include = ["snapshots", "migrations"]`}</code></pre>
     <code>timeout</code> and <code>memory</code> for each file. A SQL file that
     passes a limit or crashes sqruff is named, stays as it was and makes{" "}
     <code>rasp fmt</code> and <code>rasp lint</code> end with exit code{" "}
-    <code>2</code>. This process does not count towards{" "}
+    <code>2</code>. mago checks and formats PHP files in such a process too, so
+    a PHP file that crashes it is named and the others keep their findings. This
+    process does not count towards{" "}
     <code>total_memory</code>, and it ends when rasp ends. When rasp itself is
     interrupted or terminated, it stops the other processes and their children
     first. Only <code>go vet</code> and <code>cargo clippy</code> run without
