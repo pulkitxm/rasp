@@ -147,34 +147,33 @@ fn xml(text: &str) -> Vec<Raw> {
             break;
         };
         match event {
-            Event::Start(tag) if matches!(tag.name().as_ref(), b"loc" | b"link") => {
+            Event::Start(tag) if matches!(tag.name().as_ref(), "loc" | "link") => {
                 let at = usize::try_from(reader.buffer_position()).unwrap_or_default();
                 let text = String::new();
                 open = Some(Raw { text, at });
             }
             Event::Text(part) => {
                 if let Some(raw) = &mut open {
-                    raw.text.push_str(&String::from_utf8_lossy(&part));
+                    raw.text.push_str(&part);
                 }
             }
             Event::CData(part) => {
                 if let Some(raw) = &mut open {
-                    raw.text.push_str(&String::from_utf8_lossy(&part));
+                    raw.text.push_str(&part);
                 }
             }
             Event::GeneralRef(part) => {
                 if let Some(raw) = &mut open {
-                    let name = String::from_utf8_lossy(&part);
-                    raw.text.push(if name == "amp" { '&' } else { ' ' });
+                    raw.text.push(if &*part == "amp" { '&' } else { ' ' });
                 }
             }
-            Event::End(tag) if matches!(tag.name().as_ref(), b"loc" | b"link") => {
+            Event::End(tag) if matches!(tag.name().as_ref(), "loc" | "link") => {
                 found.extend(open.take());
             }
-            Event::Empty(tag) if tag.name().as_ref() == b"link" => {
+            Event::Empty(tag) if tag.name().as_ref() == "link" => {
                 let hrefs = tag.attributes().flatten();
-                for href in hrefs.filter(|attribute| attribute.key.as_ref() == b"href") {
-                    let text = String::from_utf8_lossy(&href.value).replace("&amp;", "&");
+                for href in hrefs.filter(|attribute| attribute.key.as_ref() == "href") {
+                    let text = href.value.replace("&amp;", "&");
                     found.push(Raw { text, at });
                 }
             }

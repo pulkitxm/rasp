@@ -204,7 +204,7 @@ struct Round<'a> {
 }
 
 fn origin(url: &Url) -> &str {
-    url.get(..Position::BeforePath).unwrap_or_default()
+    &url[..Position::BeforePath]
 }
 
 fn rejected(code: u16) -> Why {
