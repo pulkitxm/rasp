@@ -64,6 +64,8 @@ for name in newest fifteen fifteen-told plain; do
   git init -q
   "$rasp" i18n generate
   npm install --no-audit --no-fund --silent
-  npm install --no-audit --no-fund --silent --save-dev typescript @types/react @types/node
+  types=typescript
+  case $name in fifteen*) types=typescript@5 ;; esac
+  npm install --no-audit --no-fund --silent --save-dev $types @types/react @types/node
   npx next build 2>&1 | tee build.log
 done

@@ -1,4 +1,4 @@
-name: Try the documented apps
+name: Try the documented apps again
 
 on:
   push:
