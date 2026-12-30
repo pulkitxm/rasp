@@ -966,7 +966,7 @@ mod tests {
                     script.tree.role(*id) != Role::Command
                         && matches!(script.tree.node(*id), Some(Node::Stmt(_)))
                 })
-                .map(|(id, _)| script.source(id).to_owned())
+                .map(|(id, _)| script.source(id).trim_end_matches(';').to_owned())
                 .collect()
         })
     }

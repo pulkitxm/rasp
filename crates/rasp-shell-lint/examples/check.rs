@@ -79,14 +79,14 @@ fn main() -> std::io::Result<()> {
         .unwrap_or(1);
     std::thread::scope(|scope| {
         for _ in 0_usize..threads {
-            _ = scope.spawn(|| {
+            drop(scope.spawn(|| {
                 while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let line = format!("{}\n", answer(&root, name));
                     if let Ok(mut out) = out.lock() {
-                        _ = out.write_all(line.as_bytes());
+                        out.write_all(line.as_bytes()).unwrap_or_default();
                     }
                 }
-            });
+            }));
         }
     });
     Ok(())

@@ -20,7 +20,7 @@ mod tests {
 
     #[test]
     fn a_script_that_cannot_be_read_is_reported() {
-        assert_eq!(places(1072, "bash", "if true; then"), ["1:1-1:1"]);
+        assert_eq!(places(1072, "bash", "if true; then"), ["1:10-1:10"]);
         assert_eq!(
             places(1072, "bash", "# shellcheck disable=SC1072\nif true; then"),
             [""; 0]

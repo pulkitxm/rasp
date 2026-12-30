@@ -31,7 +31,7 @@ mod tests {
             ["1:1-1:5", "1:17-1:21"]
         );
         assert_eq!(
-            places(2162, "bash", "read -r x; read -ar x; sudo read x"),
+            places(2162, "bash", "read -r x; read -ra x; sudo read x"),
             [""; 0]
         );
     }

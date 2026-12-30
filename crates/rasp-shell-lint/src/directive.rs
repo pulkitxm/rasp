@@ -125,7 +125,7 @@ fn value(text: &str) -> Option<(&str, &str)> {
             return quoted.split_once(quote);
         }
     }
-    let end = text.find([' ', '\t']).unwrap_or(text.len());
+    let end = text.find(char::is_whitespace).unwrap_or(text.len());
     Some(text.split_at(end))
 }
 
