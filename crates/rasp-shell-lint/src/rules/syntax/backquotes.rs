@@ -7,15 +7,13 @@ pub(super) fn old(script: &Script<'_>, found: &mut Found) {
     for (id, part) in script.parts() {
         if let WordPart::Cmd(subst) = part
             && subst.form == SubstForm::Backquotes
+            && !subst.stmts.is_empty()
         {
             let (start, end) = script.span(id);
             let inside = script
                 .text
                 .get(start + 1..end.saturating_sub(1))
                 .unwrap_or_default();
-            if inside.is_empty() {
-                continue;
-            }
             let fix = if inside.contains(['\\', '#']) {
                 Vec::new()
             } else {
@@ -40,7 +38,7 @@ mod tests {
 
     #[test]
     fn backquotes_become_parentheses() {
-        assert_eq!(places(2006, "bash", "x=`a` y=$(b)"), ["1:3-1:6"]);
+        assert_eq!(places(2006, "bash", "x=`a` y=$(b) `# c`"), ["1:3-1:6"]);
         assert_eq!(fixed(2006, "bash", "x=\"`a b`\""), "x=\"$(a b)\"");
     }
 }

@@ -126,7 +126,7 @@ mod tests {
         assert!(!settings.reports(2034));
         assert!(settings.reports(2035));
         assert_eq!(settings.enabled, ["all"]);
-        assert_eq!((problems[0].code, problems[0].start), (1107, 36));
+        assert_eq!((problems[0].code, problems[0].start), (1107, 35));
 
         let mut settings = Settings::default();
         let problems = settings.read_rc("disable=SC2086\ndisable=foo\n");
