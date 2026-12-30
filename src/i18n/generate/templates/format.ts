@@ -11,7 +11,8 @@ type Part =
   | readonly [name: string, kind: "select", branches: Branches]
   | readonly [name: string, kind: "number", style?: string | NumberStyle]
   | readonly [name: string, kind: "date" | "time", style?: string | Intl.DateTimeFormatOptions]
-  | readonly [name: string, kind: "tag", inside: Message];
+  | readonly [name: string, kind: "tag", inside: Message]
+  | readonly [bare: string, kind: "source", filled?: string];
 
 export type Message = string | readonly Part[];
 export type Raw = string | number | boolean | null | readonly Raw[] | { readonly [key: string]: Raw };
@@ -24,8 +25,17 @@ export type Formats = {
 };
 
 type Values = { readonly [name: string]: unknown };
-type Language = { readonly locale: string; readonly timeZone: string | undefined };
+type Code = "MISSING_MESSAGE" | "MISSING_FORMAT" | "INSUFFICIENT_PATH" | "INVALID_MESSAGE" | "FORMATTING_ERROR";
+type Failure = Error & { readonly code: Code };
+type Language = {
+  readonly locale: string;
+  readonly timeZone: string | undefined;
+  readonly now?: Date | undefined;
+  readonly onError?: ((error: Failure) => void) | undefined;
+  readonly getMessageFallback?: ((info: { key: string; namespace?: string | undefined; error: Failure }) => string) | undefined;
+};
 type When = Date | number;
+type Group = keyof Formats;
 type NumberFormat = keyof typeof formats.number | NumberStyle;
 type DateFormat = keyof typeof formats.dateTime | Intl.DateTimeFormatOptions;
 type ListFormat = keyof typeof formats.list | Intl.ListFormatOptions;
@@ -36,9 +46,9 @@ type RelativeOptions = {
   numberingSystem?: string;
 };
 
-const usual: Required<Formats> & { time: { readonly [name: string]: Intl.DateTimeFormatOptions } } = {
-  number: { integer: { maximumFractionDigits: 0 }, percent: { style: "percent" } },
-  dateTime: {
+const usual: { readonly [kind in "number" | "date" | "time"]: { readonly [name: string]: object } } = {
+  number: { integer: { maximumFractionDigits: 0 }, percent: { style: "percent" }, currency: { style: "currency" } },
+  date: {
     short: { month: "numeric", day: "numeric", year: "2-digit" },
     medium: { month: "short", day: "numeric", year: "numeric" },
     long: { month: "long", day: "numeric", year: "numeric" },
@@ -50,18 +60,18 @@ const usual: Required<Formats> & { time: { readonly [name: string]: Intl.DateTim
     long: { hour: "numeric", minute: "numeric", second: "numeric", timeZoneName: "short" },
     full: { hour: "numeric", minute: "numeric", second: "numeric", timeZoneName: "short" },
   },
-  list: {},
 };
 
-const units = [
-  ["year", 31536000],
-  ["month", 2628000],
-  ["week", 604800],
-  ["day", 86400],
-  ["hour", 3600],
-  ["minute", 60],
-  ["second", 1],
-] as const;
+const seconds: { readonly [unit: string]: number } = {
+  year: 31536000,
+  quarter: 7884000,
+  month: 2628000,
+  week: 604800,
+  day: 86400,
+  hour: 3600,
+  minute: 60,
+  second: 1,
+};
 
 const made = new Map<string, unknown>();
 
@@ -74,73 +84,127 @@ function once<Options, Made>(Kind: new (locale: string, options: Options) => Mad
   return fresh;
 }
 
-function formatNumber(value: number | bigint, { scale, ...options }: NumberStyle, locale: string): string {
-  const scaled = scale === undefined ? value : Number(value) * scale;
-  return once(Intl.NumberFormat, locale, options).format(scaled);
-}
-
 function dates(options: Intl.DateTimeFormatOptions, { locale, timeZone }: Language): Intl.DateTimeFormat {
-  return once(Intl.DateTimeFormat, locale, timeZone ? { timeZone, ...options } : options);
+  return once(Intl.DateTimeFormat, locale, { ...options, timeZone: options.timeZone ?? timeZone });
 }
 
-function named<Options>(style: string | Options | undefined, ...known: ({ readonly [name: string]: Options } | undefined)[]): Options | undefined {
-  if (typeof style !== "string") return style;
-  for (const styles of known) if (styles && Object.hasOwn(styles, style)) return styles[style];
-  return undefined;
+function failure(code: Code, text: string): Failure {
+  return Object.assign(new Error(text), { code });
 }
 
-function keyed(nodes: readonly ReactNode[]): ReactNode[] {
-  const joined: ReactNode[] = [];
-  for (const node of nodes) {
-    const last = joined.length - 1;
-    if (typeof node === "string" && typeof joined[last] === "string") joined[last] += node;
-    else joined.push(node);
+function attempt<Result>({ onError = console.error }: Language, run: () => Result, instead: (error: Failure) => Result): Result {
+  try {
+    return run();
+  } catch (error) {
+    const failed: Failure = Object.assign(error as Error, { code: (error as Partial<Failure>).code ?? "FORMATTING_ERROR" });
+    onError(failed);
+    return instead(failed);
   }
-  return joined.map((node, at) => (isValidElement(node) && node.key === null ? cloneElement(node, { key: at }) : node));
 }
 
-function branch(branches: Branches, name: string): Message {
-  return (Object.hasOwn(branches, name) ? branches[name] : branches["other"]) ?? "";
+const kept = new WeakMap<object, Map<string, unknown>>();
+
+function keep<Made>(part: object, { locale, timeZone }: Language, make: () => Made): Made {
+  const id = `${locale} ${timeZone}`;
+  const all = (kept.get(part) ?? new Map()) as Map<string, Made>;
+  const known = all.get(id);
+  if (known) return known;
+  const fresh = make();
+  kept.set(part, all.set(id, fresh));
+  return fresh;
 }
 
-function fill(message: Message, values: Values, extra: Formats | undefined, language: Language, wrap: (nodes: ReactNode[]) => ReactNode, count?: number): ReactNode[] {
-  if (typeof message === "string") return [message];
+function add(nodes: unknown[], node: unknown): void {
+  const last = nodes.length - 1;
+  if (typeof node === "string" && typeof nodes[last] === "string") nodes[last] += node;
+  else nodes.push(node);
+}
+
+function keyed(nodes: readonly unknown[]): unknown[] {
+  return nodes.map((node, at) => (isValidElement(node) && node.key === null ? cloneElement(node, { key: at }) : node));
+}
+
+type Filling = { readonly values: Values | undefined; readonly extra: Formats | undefined; readonly language: Language; readonly isRich: boolean };
+type Styled = Extract<Part, readonly [string, "number" | "date" | "time", ...unknown[]]>;
+
+const amounts = {};
+
+function styleOf([, kind, style = kind === "time" ? "medium" : undefined]: Styled, extra: Formats | undefined): object {
+  if (typeof style !== "string") return { ...style };
+  const group = kind === "number" ? kind : "dateTime";
+  return { ...usual[kind][style], ...(extra?.[group]?.[style] ?? (formats as Formats)[group]?.[style]) };
+}
+
+function formatted(part: Styled, value: number | bigint, { extra, language }: Filling): string {
+  const make = () => {
+    const { scale, ...options }: NumberStyle = styleOf(part, extra);
+    const made = part[1] === "number" ? once(Intl.NumberFormat, language.locale, options) : dates(options as Intl.DateTimeFormatOptions, language);
+    return { made, scale };
+  };
+  const { made, scale } = extra ? make() : keep(part, language, make);
+  const scaled = !scale ? value : typeof value === "bigint" ? value * BigInt(scale) : value * scale;
+  return made.format(scaled as number);
+}
+
+function fill(nodes: unknown[], message: Message, filling: Filling, count = 0): unknown[] {
+  if (typeof message === "string") {
+    if (message) add(nodes, message);
+    return nodes;
+  }
+  const { values, language, isRich } = filling;
   const { locale } = language;
-  const inside = (inner: Message, of = count) => fill(inner, values, extra, language, wrap, of);
-  return message.flatMap((part): ReactNode | ReactNode[] => {
-    if (typeof part === "string") return part;
-    if (part === 0) return count === undefined ? "#" : formatNumber(count, {}, locale);
-    const name = part[0];
-    const value = values[name];
-    if (part[1] === "tag") {
-      const content = inside(part[2]);
-      return typeof value === "function" ? (value(wrap(content)) as ReactNode) : [`<${name}>`, ...content, `</${name}>`];
+  for (const part of message) {
+    if (typeof part === "string") {
+      add(nodes, part);
+      continue;
     }
-    if (!Object.hasOwn(values, name)) {
-      console.error(`The text needs a value for {${name}}, and none was given.`);
-      return `{${name}}`;
+    if (part === 0) {
+      add(nodes, keep(amounts, language, () => once(Intl.NumberFormat, locale, {})).format(count));
+      continue;
     }
-    switch (part[1]) {
-      case undefined:
-        if (value === null || value === undefined || value === false) return "";
-        return typeof value === "object" ? (value as ReactNode) : String(value);
+    const [name, kind] = part;
+    if (kind === "source") {
+      const text = values ? part[2] : name;
+      if (!text) throw failure("INVALID_MESSAGE", "The text is not a valid message.");
+      add(nodes, text);
+      continue;
+    }
+    if (!values) {
+      add(nodes, kind === "tag" ? `<${name}>` : `{${name}}`);
+      if (kind === "tag") add(fill(nodes, part[2], filling, count), `</${name}>`);
+      continue;
+    }
+    if (!(name in values)) throw new Error(`The text needs a value for "${name}".`);
+    const value = values[name] as number;
+    switch (kind) {
+      case undefined: {
+        const type = typeof value as string;
+        add(nodes, type === "string" ? value : type === "number" || type === "bigint" ? `${value}` : value || "");
+        break;
+      }
+      case "tag": {
+        if (typeof value !== "function") throw new Error(`The value for <${name}> has to be a function.`);
+        const inside = fill([], part[2], filling, count);
+        const content = (value as (inside: unknown) => unknown)(isRich ? keyed(inside) : inside.join());
+        for (const node of Array.isArray(content) ? content : [content]) add(nodes, node);
+        break;
+      }
       case "select":
-        return inside(branch(part[2], String(value)));
+        fill(nodes, (Object.hasOwn(part[2], value) ? part[2][value] : part[2]["other"]) ?? "", filling);
+        break;
       case "plural":
       case "ordinal": {
-        const exact = part[2][`=${value}`];
-        const amount = Number(value) - (part[3] ?? 0);
-        const type = part[1] === "plural" ? "cardinal" : "ordinal";
-        return inside(exact ?? branch(part[2], once(Intl.PluralRules, locale, { type }).select(amount)), amount);
+        const [, , branches, offset = 0] = part;
+        const amount = Number(value) - offset;
+        const rules = () => keep(part, language, () => once(Intl.PluralRules, locale, { type: kind === "plural" ? "cardinal" : "ordinal" }));
+        fill(nodes, branches[`=${value}`] ?? branches[rules().select(amount)] ?? branches["other"] ?? "", filling, amount);
+        break;
       }
-      case "number":
-        return formatNumber(value as number, named(part[2], extra?.number, formats.number, usual.number) ?? {}, locale);
-      case "date":
-        return dates(named(part[2], extra?.dateTime, formats.dateTime, usual.dateTime) ?? {}, language).format(value as When);
-      case "time":
-        return dates(named(part[2] ?? "medium", extra?.dateTime, formats.dateTime, usual.time) ?? usual.time["medium"] ?? {}, language).format(value as When);
+      default:
+        add(nodes, formatted(part, value, filling));
     }
-  });
+  }
+  return nodes;
 }
 
 export interface Translate<N extends Namespace | undefined = undefined> {
@@ -155,33 +219,44 @@ export type { Rich };
 
 export function translator<N extends Namespace | undefined = undefined>(messages: Messages, language: Language, namespace?: N): Translate<N> {
   const full = (key: string) => (namespace ? `${namespace}.${key}` : key);
-  const missing = (key: string) => {
-    console.error(`There is no text for "${key}" in ${language.locale}. If the key is right, run "rasp i18n generate".`);
-    return key;
-  };
-  const nodes = (key: string, values: Values, extra: Formats | undefined, wrap: (nodes: ReactNode[]) => ReactNode) => {
-    const id = full(key);
-    return Object.hasOwn(messages, id) ? fill(messages[id] as Message, values, extra, language, wrap) : [missing(id)];
-  };
-  const text = (key: string, values: Values = {}, extra?: Formats) => nodes(key, values, extra, (inner) => inner.join("")).join("");
-  const raw = (key: string) => {
-    const id = full(key);
-    const steps = id.split(".");
-    for (let end = steps.length; end > 0; end -= 1) {
-      const stored = `raw:${steps.slice(0, end).join(".")}`;
-      if (!Object.hasOwn(messages, stored)) continue;
-      let value: unknown = messages[stored];
-      for (const step of steps.slice(end)) value = (value as Values | null | undefined)?.[step];
-      if (value !== undefined) return value;
-    }
-    return missing(id);
-  };
-  const rich = (key: string, values: Values = {}, extra?: Formats) => {
-    const content = keyed(nodes(key, values, extra, (inner) => keyed(inner)));
-    return content.length === 1 ? content[0] : content;
-  };
-  const has = (key: string) => Object.hasOwn(messages, full(key));
-  return Object.assign(text, { rich, markup: text, raw, has }) as unknown as Translate<N>;
+  const isAbove = (id: string) => Object.keys(messages).some((known) => known.startsWith(`${id}.`));
+  const checked = (key: string, run: (id: string) => unknown) =>
+    attempt(
+      language,
+      () => run(full(key)),
+      (error) => (language.getMessageFallback ? language.getMessageFallback({ key, namespace, error }) : full(key)),
+    );
+  const missing = (id: string) =>
+    failure(isAbove(id) ? "INSUFFICIENT_PATH" : "MISSING_MESSAGE", `There is no text for "${id}" in ${language.locale}. If the key is right, run "rasp i18n generate".`);
+  const content = (key: string, values: Values | undefined, extra: Formats | undefined, isRich: boolean, isText?: boolean) =>
+    checked(key, (id) => {
+      if (!Object.hasOwn(messages, id)) throw missing(id);
+      const message = messages[id] as Message;
+      if (typeof message === "string") return message;
+      const nodes = keyed(fill([], message, { values, extra, language, isRich }));
+      const node = nodes.length === 1 ? nodes[0] : nodes.length ? nodes : "";
+      if (typeof node === "string") return node;
+      const isNode = isValidElement(node) || Array.isArray(node);
+      if (isText && isNode) throw failure("INVALID_MESSAGE", `"${id}" got a value that is not text. Use t.rich for it.`);
+      return isNode ? node : String(node);
+    });
+  const text = (key: string, values?: Values, extra?: Formats) => content(key, values, extra, false, true);
+  const markup = (key: string, values?: Values, extra?: Formats) => content(key, values, extra, false);
+  const rich = (key: string, values?: Values, extra?: Formats) => content(key, values, extra, true);
+  const raw = (key: string) =>
+    checked(key, (id) => {
+      const steps = id.split(".");
+      for (let end = steps.length; end > 0; end -= 1) {
+        const stored = `raw:${steps.slice(0, end).join(".")}`;
+        if (!Object.hasOwn(messages, stored)) continue;
+        let value: unknown = messages[stored];
+        for (const step of steps.slice(end)) value = (value as Values | null | undefined)?.[step];
+        if (value !== undefined && value !== null) return value;
+      }
+      throw missing(id);
+    });
+  const has = (key: string) => Object.hasOwn(messages, full(key)) || isAbove(full(key));
+  return Object.assign(text, { rich, markup, raw, has }) as unknown as Translate<N>;
 }
 
 export interface Formatter {
@@ -196,29 +271,66 @@ export interface Formatter {
 
 export function formatter(language: Language): Formatter {
   const { locale } = language;
-  const span = (format: DateFormat | undefined, more: Intl.DateTimeFormatOptions | undefined) =>
-    dates({ ...named<Intl.DateTimeFormatOptions>(format, formats.dateTime), ...more }, language);
+  const styled = <Options extends object>(group: Group, format: string | Options | undefined, more: Options | undefined): Options => {
+    const style = typeof format === "string" ? (formats as Formats)[group]?.[format] : format;
+    if (typeof format === "string" && !style) throw failure("MISSING_FORMAT", `There is no ${group} format with the name "${format}".`);
+    return { ...style, ...more } as Options;
+  };
+  const dateTime: Formatter["dateTime"] = (value, format, more) =>
+    attempt(
+      language,
+      () => dates(styled("dateTime", format, more), language).format(value),
+      () => String(value),
+    );
   const list = (values: Iterable<ReactNode>, format?: ListFormat, more?: Intl.ListFormatOptions) => {
     const items = [...values];
-    const options = { ...named<Intl.ListFormatOptions>(format, formats.list), ...more };
-    const parts = once(Intl.ListFormat, locale, options).formatToParts(items.map((_, at) => `${at}`));
-    const joined = keyed(parts.map(({ type, value }) => (type === "element" ? items[Number(value)] : value)));
-    return joined.length < 2 ? (joined[0] ?? "") : joined;
+    const names = items.map((item, at) => `${typeof item === "object" ? at : item}`);
+    return attempt(
+      language,
+      () => {
+        const parts = once(Intl.ListFormat, locale, styled("list", format, more)).formatToParts(names);
+        const joined: unknown[] = [];
+        for (const { type, value } of parts) add(joined, type === "element" && typeof items[+value] === "object" ? items[+value] : value);
+        return joined.length === 1 && typeof joined[0] === "string" ? joined[0] : joined.length ? keyed(joined) : "";
+      },
+      () => names.join(),
+    );
   };
   return {
-    number: (value, format, more) => formatNumber(value, { ...named<NumberStyle>(format, formats.number), ...more }, locale),
-    dateTime: (value, format, more) => span(format, more).format(value),
-    dateTimeRange: (from, to, format, more) => span(format, more).formatRange(from, to),
-    relativeTime: (value, given) => {
-      const { now = Date.now(), unit, ...options } = typeof given === "object" && !(given instanceof Date) ? given : { now: given };
-      const seconds = (Number(value) - Number(now)) / 1000;
-      const size = (name: string) => units.find(([known]) => name === known || name === `${known}s`)?.[1];
-      const [best, length] = unit ? [unit, size(unit) ?? 7884000] : (units.find(([, least]) => Math.abs(seconds) >= least) ?? (["second", 1] as const));
-      const numeric = best === "second" ? "auto" : "always";
-      return once(Intl.RelativeTimeFormat, locale, { numeric, ...options }).format(Math.round(seconds / length), best);
-    },
+    number: (value, format, more) =>
+      attempt(
+      language,
+        () => once(Intl.NumberFormat, locale, styled("number", format, more)).format(value),
+        () => String(value),
+      ),
+    dateTime,
+    dateTimeRange: (from, to, format, more) =>
+      attempt(
+      language,
+        () => dates(styled("dateTime", format, more), language).formatRange(from, to),
+        () => `${dateTime(from)}\u2009\u2013\u2009${dateTime(to)}`,
+      ),
+    relativeTime: (value, given) =>
+      attempt(
+      language,
+        () => {
+          const { now, unit, style, numberingSystem }: RelativeOptions = typeof given === "object" && !(given instanceof Date) ? given : given === undefined ? {} : { now: given };
+          const distance = (Number(new Date(value)) - Number(new Date(now ?? language.now ?? Date.now()))) / 1000;
+          const fits = (name: string) => name !== "quarter" && Math.abs(distance) >= (seconds[name] ?? 0);
+          const best = unit ?? ((Object.keys(seconds).find(fits) ?? "second") as Intl.RelativeTimeFormatUnit);
+          const amount = Math.round(distance / (seconds[best.replace(/s$/, "")] ?? Number.NaN));
+          const options = { numeric: best === "second" ? "auto" : "always", style, numberingSystem } as Intl.RelativeTimeFormatOptions;
+          return once(Intl.RelativeTimeFormat, locale, options).format(amount, best);
+        },
+        () => String(value),
+      ),
     list: list as Formatter["list"],
-    displayName: (value, options) => once(Intl.DisplayNames, locale, options).of(value) ?? value,
+    displayName: (value, options) =>
+      attempt(
+      language,
+        () => once(Intl.DisplayNames, locale, options).of(value) as string,
+        () => value,
+      ),
   };
 }
 
