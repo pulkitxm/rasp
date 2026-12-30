@@ -1,0 +1,16 @@
+---
+import { blocks, slug, type Section } from "../data/markup";
+
+interface Props {
+  sections: Section[];
+}
+
+const { sections } = Astro.props;
+---
+
+{sections.map((section) => (
+  <>
+    <h2 id={slug(section.title)}>{section.title}</h2>
+    <Fragment set:html={blocks(section.blocks)} />
+  </>
+))}

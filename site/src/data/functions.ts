@@ -449,6 +449,22 @@ export const areas: { title: string; entries: Entry[] }[] = [
         tests: ["i18n_projects", "i18n_written_files"],
       },
       {
+        name: "Typed texts, links and the choice of the language for Next.js",
+        command: "rasp i18n generate",
+        href: "/docs/i18n/nextjs/",
+        since: "0.2.0",
+        against: "next-intl, which it replaces",
+        tests: ["i18n_next"],
+      },
+      {
+        name: "Move a Next.js app from next-intl",
+        command: "rasp i18n migrate",
+        href: "/docs/i18n/next-intl/",
+        since: "0.2.0",
+        against: "the same app before the move",
+        tests: ["i18n_next"],
+      },
+      {
         name: "Hold a built site to budgets",
         command: "rasp audit web",
         href: "/docs/audit/",

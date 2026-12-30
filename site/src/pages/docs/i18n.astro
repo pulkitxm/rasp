@@ -56,6 +56,8 @@ const S = {
   annot:
     '::error file=messages/de.json,line=1,col=1,endLine=1,endColumn=1,title=rasp i18n/missing-key::de is missing `cart.checkout` (en: "Check out")\n::error file=messages/de.json,line=4,col=6,endLine=4,endColumn=14,title=rasp i18n/placeholder-mismatch::`home.greeting`: placeholders differ from the source: missing `{name}`',
   task: '[tasks.i18n]\nrun = "rasp i18n check"\ninputs = ["messages/**", "src/**"]\n\n[pipelines.ci]\ntasks = ["check", "fmt", "lint", "i18n"]',
+  generate:
+    '[i18n.generate]\noutput = "src/i18n/generated"\nstrict = true\nprefix = "as-needed"\nprefixes = { de = "/deutsch" }\ndetect-locale = true\ncookie = { name = "language", max-age = 31536000 }\nalternate-links = true\ntime-zone = "Europe/Vienna"\n\n[i18n.generate.formats]\nnumber.price = { style = "currency", currency = "EUR" }',
   config:
     '[i18n]\nsource = "en"\nlocales = ["de", "fr", "ja"]\npaths = ["messages/{locale}.json", "locales/{locale}/{namespace}.json"]\nexclude = ["legacy/**"]\nkey-separator = "."\nallow-untranslated = ["OK", "Email"]\nallow-untranslated-keys = ["brand.*"]\nkey-style = "camelCase"\nkey-pattern = "^[a-z][A-Za-z0-9.]*$"\n\n[i18n.rules]\nunused-key = "error"\nuntranslated = "off"\n\n[i18n.usage]\nenabled = true\ninclude = ["src/**"]\nfunctions = ["translate", "i18n.t"]\nignore-unused = ["errors.*"]\n\n[i18n.extract]\nfunction = "t"\nattributes = ["helperText"]\nkey-style = "camelCase"\nignore = ["src/legacy/**"]\nignore-text = ["^TODO"]\ncatalog = "messages/en.json"\n\n[i18n.translate]\nagent = "codex"\nbatch-size = 150\nglossary = { "Workspace" = "keep in English" }\nglossary-file = "glossary.txt"\ninstructions = "Use the informal register."\n\n[i18n.translate.agents.local]\ncommand = ["my-translator", "--json", "{prompt}"]\nstdin = false',
 };
@@ -72,6 +74,12 @@ const S = {
     text into your catalogs and has a coding agent translate the rest. This
     guide takes a small React app from its first <code>rasp i18n check</code> to
     a clean run in CI, then covers every format and setting.
+  </p>
+  <p>
+    You have a Next.js app?{" "}
+    <a href="/docs/i18n/nextjs/">Translated Next.js apps</a> shows how{" "}
+    <code>rasp i18n generate</code> writes the <code>t()</code> function, the
+    links and the choice of the language for you.
   </p>
 
   <h2>Before you start</h2>
@@ -704,6 +712,97 @@ const S = {
     </dd>
   </dl>
 
+  <h3 id="i18n-generate">[i18n.generate]</h3>
+  <p>
+    What <code>rasp i18n generate</code> writes for a{" "}
+    <a href="/docs/i18n/nextjs/">Next.js app</a>. An app needs none of these to
+    start.
+  </p>
+  <pre><code>{S.generate}</code></pre>
+  <dl>
+    <dt>
+      <code>output</code>
+    </dt>
+    <dd>
+      The folder of the written files. Default: <code>src/i18n/generated</code>,
+      or <code>i18n/generated</code> without a <code>src</code> folder.
+    </dd>
+    <dt>
+      <code>strict</code>
+    </dt>
+    <dd>
+      An unknown key or a missing value is a type error. Default:{" "}
+      <code>true</code>. With <code>false</code>, every key is allowed.
+    </dd>
+    <dt>
+      <code>file-namespaces</code>
+    </dt>
+    <dd>
+      With one file for each part of the site, such as{" "}
+      <code>messages/en/cart.json</code>, the name of the file is the first part
+      of its keys. Default: <code>true</code>.
+    </dd>
+    <dt>
+      <code>segment</code>
+    </dt>
+    <dd>
+      The name of the folder that holds the language. Default: the first of{" "}
+      <code>[locale]</code>, <code>[lang]</code>, <code>[language]</code>,{" "}
+      <code>[lng]</code> and <code>[locales]</code> in the app.
+    </dd>
+    <dt>
+      <code>prefix</code>
+    </dt>
+    <dd>
+      When an address starts with the language: <code>always</code>, which is
+      the default, <code>as-needed</code> or <code>never</code>. See{" "}
+      <a href="/docs/i18n/routing/#three-kinds-of-addresses">
+        Three kinds of addresses
+      </a>
+      .
+    </dd>
+    <dt>
+      <code>prefixes</code>
+    </dt>
+    <dd>Another start of the address for a language. Default: its code.</dd>
+    <dt>
+      <code>detect-locale</code>
+    </dt>
+    <dd>
+      Read the cookie and the languages of the browser when the address names no
+      language. Default: <code>true</code>. <code>"cookie"</code> reads the
+      cookie only.
+    </dd>
+    <dt>
+      <code>cookie</code>
+    </dt>
+    <dd>
+      The cookie that keeps the choice: a name, <code>false</code>, or a table
+      with <code>name</code>, <code>max-age</code>, <code>domain</code>,{" "}
+      <code>path</code>, <code>same-site</code> and <code>secure</code>.
+      Default: <code>NEXT_LOCALE</code>, until the browser is closed.
+    </dd>
+    <dt>
+      <code>alternate-links</code>
+    </dt>
+    <dd>
+      Name the other languages of a page in the header <code>Link</code>.
+      Default: <code>true</code>.
+    </dd>
+    <dt>
+      <code>time-zone</code>
+    </dt>
+    <dd>The time zone of dates and times. Default: the zone of the server.</dd>
+    <dt>
+      <code>formats</code>
+    </dt>
+    <dd>
+      Your own names for formats, in the tables <code>number</code>,{" "}
+      <code>date-time</code> and <code>list</code>. See{" "}
+      <a href="/docs/i18n/texts/#numbers-and-dates">Numbers and dates</a>.
+    </dd>
+  </dl>
+
   <h2>Troubleshooting</h2>
   <ul>
     <li>
@@ -731,6 +830,10 @@ const S = {
 
   <h2>Related</h2>
   <ul>
+    <li>
+      <a href="/docs/i18n/nextjs/">Translated Next.js apps</a>: typed texts, on
+      the server and in the browser.
+    </li>
     <li>
       <a href="/docs/commands/i18n/">rasp i18n</a>: every option of every
       subcommand.

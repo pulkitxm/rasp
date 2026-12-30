@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Translations and audits",
-  lead: "`rasp i18n` keeps every locale of your app in step with the source locale. It finds your locale files on its own, checks them as a CI gate, moves hardcoded strings out of components, splits catalogs that grew too large and hands missing translations to a coding agent CLI, validating every reply before it writes it.",
+  lead: "`rasp i18n` keeps every locale of your app in step with the source locale. It finds your locale files on its own, checks them as a CI gate, moves hardcoded strings out of components, splits catalogs that grew too large and hands missing translations to a coding agent CLI, validating every reply before it writes it. For a Next.js app it also writes the typed code that shows the texts.",
   sections: [
     {
       title: "How it works",
@@ -39,6 +39,14 @@ const guide: CommandGuide = {
               [
                 "`rasp i18n translate`",
                 "Collects what is missing or broken, sends it to a coding agent CLI or prints the prompt, and writes only replies that pass the same checks.",
+              ],
+              [
+                "`rasp i18n generate`",
+                "Writes typed TypeScript for a Next.js app: the texts, the `t()` function, the links and the choice of the language.",
+              ],
+              [
+                "`rasp i18n migrate`",
+                "Moves a Next.js app from next-intl to that code. Shows the change first and writes it with `--write`.",
               ],
             ],
           },
@@ -326,6 +334,35 @@ const guide: CommandGuide = {
       ],
     },
     {
+      title: "rasp i18n generate",
+      blocks: [
+        "`generate` reads the JSON or YAML locale files of a Next.js app with the App Router and writes a typed module into it, `src/i18n/generated`. It adds the names `#i18n`, `#i18n/server`, `#i18n/routing` and `#i18n/proxy` to `imports` in `package.json`, and a proxy file when the app has a `[locale]` folder and no proxy yet. It prints how many texts go to the browser. [Translated Next.js apps](/docs/i18n/nextjs/) starts from an empty app.",
+        {
+          options: [
+            {
+              flag: "--check",
+              text: "Write nothing, and exit `1` when a written file is out of date. Use it in CI.",
+            },
+            { flag: "--config <CONFIG>", text: "Path to a `rasp.toml`." },
+          ],
+        },
+      ],
+    },
+    {
+      title: "rasp i18n migrate",
+      blocks: [
+        "`migrate` moves a Next.js app from next-intl to the code of `rasp i18n generate`. Run it in the folder with the `package.json` of the app. It prints the changes as a diff and lists what it could not move, with file and line. [Move from next-intl](/docs/i18n/next-intl/) goes through a whole move.",
+        {
+          options: [
+            {
+              flag: "--write",
+              text: "Change the files. Without it, the changes are only shown.",
+            },
+          ],
+        },
+      ],
+    },
+    {
       title: "Configuration",
       blocks: [
         "Every setting lives under `[i18n]` in `rasp.toml`. Unknown keys are rejected with exit code `2`. The full list of keys, with an explanation of each, is on the [Translations guide](/docs/i18n/#configuration-reference).",
@@ -363,6 +400,18 @@ const guide: CommandGuide = {
                 "Every translation was written or validated.",
                 "At least one translation was rejected.",
                 "No agent given in CI, an unknown agent, or an unreadable reply.",
+              ],
+              [
+                "`generate`",
+                "The files were written, or `--check` found them up to date.",
+                "`--check` found a file that is out of date.",
+                "No Next.js app, no `app` folder, or locale files rasp cannot read.",
+              ],
+              [
+                "`migrate`",
+                "The changes were shown or written, also when something is left to do by hand.",
+                "",
+                "No `package.json`, or a file rasp must not change.",
               ],
             ],
           },
@@ -422,6 +471,14 @@ const guide: CommandGuide = {
               command: "rasp i18n translate --agent codex --locale fr --yes",
               text: "Translate missing French strings with the codex CLI, without prompts.",
             },
+            {
+              command: "rasp i18n generate --check",
+              text: "Fail CI when somebody changed a text of a Next.js app and did not write the module again.",
+            },
+            {
+              command: "rasp i18n migrate",
+              text: "Preview the move of a Next.js app from next-intl.",
+            },
           ],
         },
       ],
@@ -429,7 +486,8 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp i18n` replaces the hand-written scripts that diff locale files, separate locale linters per framework, and one-off extraction tools. One command covers every catalog format above, and the same checks gate both CI and agent translations. It is not a port of another tool, so there is no parity number; its behavior is covered by rasp's own test suite.",
+        "In a Next.js app, `rasp i18n generate` replaces next-intl. [How it is tested](/docs/i18n/next-intl/#how-it-is-tested) has the comparison.",
+        "`rasp i18n` also replaces the hand-written scripts that diff locale files, separate locale linters per framework, and one-off extraction tools. One command covers every catalog format above, and the same checks gate both CI and agent translations. These parts are not a port of another tool, so there is no parity number; their behavior is covered by rasp's own test suite.",
       ],
     },
     {
@@ -450,6 +508,8 @@ const guide: CommandGuide = {
   ],
   related: [
     { href: "/docs/i18n/", label: "Translations guide" },
+    { href: "/docs/i18n/nextjs/", label: "Translated Next.js apps" },
+    { href: "/docs/i18n/next-intl/", label: "Move from next-intl" },
     { href: "/docs/agents/", label: "Coding agents" },
     { href: "/docs/ci/", label: "CI" },
     { href: "/docs/pipelines/", label: "Pipelines" },
