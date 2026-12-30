@@ -2335,7 +2335,7 @@ fn kill_families(leaders: &BTreeSet<u32>) {
         signal(*leader, Signal::STOP);
     }
     let mut found = leaders.clone();
-    let mut descendants = Vec::new();
+    let mut generations = Vec::new();
     loop {
         let fresh = children_of(&found);
         if fresh.is_empty() {
@@ -2343,12 +2343,48 @@ fn kill_families(leaders: &BTreeSet<u32>) {
         }
         signal_all(&fresh, |pid| is_a_child_of(pid, &found), SIGSTOP);
         found.extend(fresh.iter().map(|pid| pid.as_raw().cast_unsigned()));
-        descendants.extend(fresh);
+        generations.push(fresh);
     }
-    descendants.reverse();
-    signal_all(&descendants, |pid| is_a_child_of(pid, &found), SIGKILL);
+    for children in generations.iter().rev() {
+        let kill = || signal_all(children, |pid| is_a_child_of(pid, &found), SIGKILL);
+        #[cfg(target_os = "macos")]
+        until_they_ended(children, kill);
+        #[cfg(not(target_os = "macos"))]
+        kill();
+    }
     for leader in leaders {
         signal(leader, Signal::KILL);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn until_they_ended(members: &[nix::unistd::Pid], kill: impl FnOnce()) {
+    use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
+    const PATIENCE: Duration = Duration::from_secs(1);
+
+    let ends = Kqueue::new().ok();
+    let end_of = |pid: &nix::unistd::Pid| {
+        let end = KEvent::new(
+            usize::try_from(pid.as_raw()).ok()?,
+            EventFilter::EVFILT_PROC,
+            EvFlags::EV_ADD | EvFlags::EV_ONESHOT,
+            FilterFlag::NOTE_EXIT,
+            0,
+            0,
+        );
+        let watched = ends.as_ref()?.kevent(&[end], &mut [], None);
+        watched.is_ok().then_some(end)
+    };
+    let mut running: Vec<KEvent> = members.iter().filter_map(end_of).collect();
+    kill();
+    let asked = Instant::now();
+    while let Some(ends) = ends.as_ref().filter(|_| !running.is_empty()) {
+        let left = PATIENCE.saturating_sub(asked.elapsed());
+        let left = nix::sys::time::TimeSpec::from_duration(left);
+        let Ok(ended @ 1..) = ends.kevent(&[], &mut running, Some(*left.as_ref())) else {
+            return;
+        };
+        running.truncate(running.len().saturating_sub(ended));
     }
 }
 
