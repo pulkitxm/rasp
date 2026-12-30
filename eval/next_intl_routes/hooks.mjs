@@ -3,8 +3,10 @@ import { createRequire, registerHooks } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export async function resolveFrom(packages, stubs = {}) {
-  const swc = createRequire(`${packages}/package.json`)("next/dist/build/swc");
-  await swc.loadBindings();
+  const hasNext = existsSync(`${packages}/node_modules/next`);
+  const swc =
+    hasNext && createRequire(`${packages}/package.json`)("next/dist/build/swc");
+  if (swc) await swc.loadBindings();
   const above = pathToFileURL(`${packages}/package.json`).href;
   registerHooks({
     resolve(name, context, next) {
