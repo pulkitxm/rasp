@@ -2944,6 +2944,12 @@
             "null"
           ]
         },
+        "handlers": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "formats": {
           "$ref": "#/$defs/NamedFormats"
         }

@@ -380,3 +380,37 @@ fn translated_addresses_and_domains_reach_the_written_settings() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("has ueber, and a path starts with /"), "{out}");
 }
+
+#[test]
+fn own_handlers_are_read_from_the_named_module() {
+    let app = moved();
+    let root = app.path();
+    assert!(read(root, "src/i18n/generated/handlers.ts").contains("handlers: Handlers = {};"));
+    replace(
+        root,
+        "rasp.toml",
+        "[i18n.generate]\n",
+        "[i18n.generate]\nhandlers = \"src/i18n/errors.ts\"\n",
+    );
+    let (code, out) = rasp(root, &["i18n", "generate"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("names src/i18n/errors.ts, which does not exist"),
+        "{out}"
+    );
+    write(
+        root,
+        "src/i18n/errors.ts",
+        "export const onError = () => {};\n",
+    );
+    passes(root, &["i18n", "generate"]);
+    let handlers = read(root, "src/i18n/generated/handlers.ts");
+    assert!(
+        handlers.contains("import * as own from \"../errors\";"),
+        "{handlers}"
+    );
+    assert!(
+        handlers.contains("export const handlers: Handlers = own;"),
+        "{handlers}"
+    );
+}

@@ -4,14 +4,15 @@ import { I18nProvider as ClientProvider, LinkFrom, type LinkProps } from "./clie
 import { clientTexts, type Scope } from "./client-texts";
 import { type Formatter, formatter, type Messages, type Translate, translator } from "./format";
 import { load } from "./messages";
+import { handlers } from "./handlers";
 import { rootLocale } from "./root-locale";
-import { preferredLocale } from "./routing";
-import { cookie, defaultLocale, detectLocale, type Locale, localeHeader, locales, timeZone } from "./settings";
+import { preferredLocale } from "./detect";
+import { cookie, defaultLocale, isRouted, type Locale, localeHeader, locales, timeZone } from "./settings";
 import type { GivenLocale, Namespace } from "./keys";
 
-export type { Formatter, Messages, Rich, Translate } from "./format";
+export type { Formats, Formatter, Messages, Rich, Translate } from "./format";
 export { permanentRedirect, redirect } from "./redirect";
-export { defaultLocale, getPathname, type Href, hasLocale, locales, routing } from "./routing";
+export { defaultLocale, getPathname, type Href, hasLocale, locales, type Route, routing } from "./routing";
 export type { Locale } from "./settings";
 export type { Key, Namespace } from "./keys";
 export type { Texts } from "./texts";
@@ -32,7 +33,7 @@ const requestedLocale = cache(async (): Promise<Locale> => {
   if ((locales as readonly Locale[]).length === 1) return defaultLocale;
   const sent = await headers();
   const passed = known(sent.get(localeHeader));
-  if (passed || !detectLocale) return passed ?? defaultLocale;
+  if (passed || isRouted) return passed ?? defaultLocale;
   const stored = cookie ? (await cookies()).get(cookie.name)?.value : undefined;
   return preferredLocale(stored, sent.get("accept-language")) ?? defaultLocale;
 });
@@ -45,14 +46,16 @@ export async function getTimeZone(): Promise<string> {
   return timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+const now = cache(() => new Date());
+
 export async function getNow(): Promise<Date> {
-  return new Date();
+  return now();
 }
 
 const language = cache(async (named: GivenLocale | undefined) => {
   const locale = known(named) ?? (await getLocale());
   const { default: messages } = await load[locale]();
-  return { locale, messages, timeZone: await getTimeZone() };
+  return { ...handlers, locale, messages, timeZone: await getTimeZone() };
 });
 
 export async function getMessages({ locale, scope = "" }: { locale?: GivenLocale; scope?: Scope } = {}): Promise<Messages> {
@@ -101,13 +104,15 @@ export function useFormatter(): Formatter {
 }
 
 export function useNow(): Date {
-  return new Date();
+  return now();
 }
 
-export async function I18nProvider({ locale, scope = "", children }: { locale?: GivenLocale; scope?: Scope; children?: ReactNode }): Promise<ReactNode> {
+type ProviderProps = { locale?: GivenLocale; scope?: Scope; messages?: Messages; timeZone?: string; now?: Date; children?: ReactNode };
+
+export async function I18nProvider({ locale, scope = "", messages, timeZone: zone, now: time, children }: ProviderProps): Promise<ReactNode> {
   const current = known(locale) ?? (await getLocale());
   return (
-    <ClientProvider locale={current} timeZone={await getTimeZone()} messages={await getMessages({ locale: current, scope })}>
+    <ClientProvider locale={current} timeZone={zone ?? (await getTimeZone())} now={time} messages={messages ?? (await getMessages({ locale: current, scope }))}>
       {children}
     </ClientProvider>
   );

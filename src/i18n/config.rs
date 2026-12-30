@@ -293,6 +293,7 @@ pub(crate) struct Generate {
     #[serde(default = "yes")]
     pub(crate) alternate_links: bool,
     pub(crate) time_zone: Option<String>,
+    pub(crate) handlers: Option<String>,
     #[serde(default)]
     pub(crate) formats: NamedFormats,
 }
@@ -312,6 +313,7 @@ impl Default for Generate {
             cookie: None,
             alternate_links: true,
             time_zone: None,
+            handlers: None,
             formats: NamedFormats::default(),
         }
     }
