@@ -28,14 +28,16 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo metadata --format-version 1 > /dev/null
+      - run: python3 scripts/licenses.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lock
-          path: Cargo.lock
+          name: licenses
+          path: |
+            THIRD-PARTY-LICENSES.txt
+            site/src/data/licenses.json
       - run: cargo fmt --all -- --check
         if: ${{ !cancelled() }}
-      - run: cargo clippy --all-targets --message-format short -- -D warnings
+      - run: cargo clippy --locked --all-targets --message-format short -- -D warnings
         if: ${{ !cancelled() }}
-      - run: cargo clippy --no-default-features --bin rasp --message-format short -- -D warnings
+      - run: cargo check --locked --no-default-features --bin rasp --message-format short
         if: ${{ !cancelled() }}

@@ -35,7 +35,7 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 27] = [
+const OVERRIDES: [&str; 26] = [
     "CI",
     "RASP_ACTIONLINT",
     "RASP_BUF",

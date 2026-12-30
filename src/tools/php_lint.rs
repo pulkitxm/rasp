@@ -23,7 +23,6 @@ use mago_semantics::SemanticsChecker;
 use mago_syntax::parser::parse_file_borrowed_with_settings;
 use mago_text_edit::Safety;
 use rayon::prelude::*;
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -179,12 +178,11 @@ impl Host {
             shutdown_timeout: Duration::from_millis(self.shutdown_timeout_ms),
             stderr_tail_size: self.stderr_tail_size,
         };
-        let pool = match NonZeroUsize::new(self.workers) {
-            Some(workers) => WorkerPool::spawn(command, workers, options),
-            None => {
-                let most = NonZeroUsize::new(threads).unwrap_or(NonZeroUsize::MIN);
-                WorkerPool::spawn_adaptive(command, most, options)
-            }
+        let pool = if let Some(workers) = NonZeroUsize::new(self.workers) {
+            WorkerPool::spawn(command, workers, options)
+        } else {
+            let most = NonZeroUsize::new(threads).unwrap_or(NonZeroUsize::MIN);
+            WorkerPool::spawn_adaptive(command, most, options)
         };
         pool.map(Arc::new)
             .map_err(|error| anyhow!("extension host `{name}`: {error}"))
