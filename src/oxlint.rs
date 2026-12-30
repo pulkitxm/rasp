@@ -435,7 +435,8 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((canonical, plugin))
 }
 
-pub(crate) fn takes(canonical: &str, options: &[serde_json::Value]) -> Result<(), String> {
+pub(crate) fn takes(name: &str, options: &[serde_json::Value]) -> Result<(), String> {
+    let canonical = oxc_linter::normalize_rule_name(name);
     let found = oxc_linter::rules::RULES.iter().find(|rule| {
         let full = format!("{}/{}", rule.plugin_name(), rule.name());
         oxc_linter::normalize_rule_name(&full) == canonical

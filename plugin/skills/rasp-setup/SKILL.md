@@ -1,13 +1,25 @@
 ---
 name: rasp-setup
-description: Set rasp up in a repository, or move a repository to rasp from ESLint, Prettier, Biome, Ruff, Black, isort, Flake8, husky, lint-staged, lefthook or pre-commit. Use when asked to add, adopt or migrate to rasp.
+description: Set rasp up in a project that does not use it yet. Use when asked to add, install, adopt or try rasp, or to give a project one tool for formatting, linting and checks. When the project already has a formatter, a linter or git hooks to replace, use rasp-migrate after the first step.
 ---
 
 # Set rasp up
 
-Do not start by writing a `rasp.toml`: rasp works without one. Do not delete an old tool or its config until rasp gives the same answer and the user agrees.
+rasp works without a config. Do not write one first.
 
-## 1. See what rasp finds
+## 1. Install it
+
+```sh
+rasp --version
+```
+
+When it is not found, ask before you install for the whole machine:
+
+- Node project: add the package `@pulkitxm/rasp` as a dev dependency, then `npx rasp`
+- Python project: `uv add --dev rasp-cli` or `pip install rasp-cli` in its environment
+- any machine: `brew install pulkitxm/tap/rasp`, `cargo install rasp-cli --locked`, or `curl -fsSL https://rasp.pulkit.page/install.sh | sh`
+
+## 2. See what it finds
 
 These change nothing:
 
@@ -17,60 +29,41 @@ rasp lint
 rasp fmt --check
 ```
 
-## 2. Keep the configs rasp reads
+- Exit `0`: nothing to repair. Exit `1`: findings. Exit `2`: something could not be checked. Read the reason first.
+- A `Skipped` line that names a command, such as `go mod download`, means these files were not linted. Run it and lint again.
+- rasp also covers languages the project never checked, such as YAML and Markdown. Ask before you format those.
+- Configs of Prettier, Biome's formatter, EditorConfig, ruff, oxlint and typos are read as they are. Do not copy them.
+- An ESLint, Black, isort or Flake8 config, husky, lint-staged, lefthook or pre-commit: go on with the `rasp-migrate` skill.
 
-Leave these where they are, and do not copy them into `rasp.toml`:
-
-- `rasp fmt` reads Prettier configs, the formatter settings in `biome.json`, and `.editorconfig`
-- `rasp fmt` and `rasp lint` read `ruff.toml` and `[tool.ruff]`
-- `rasp lint` reads `.oxlintrc.json`
-- `rasp spell` reads `typos.toml`
-
-## 3. Import the configs rasp does not read
-
-ESLint settings go to `.oxlintrc.json`. Black, isort and Flake8 settings go to ruff's config:
+## 3. Repair the findings
 
 ```sh
-rasp config migrate --dry-run
-rasp config migrate
+rasp fmt
+rasp lint --fix
+rasp check --fix
 ```
 
-- Tell the user about every line that says `not imported`.
-- An `eslint.config.*` file needs Node and the project's dependencies installed first.
-- Lint rules in `biome.json` are not imported. Add the oxlint rule with the same meaning to `.oxlintrc.json` for each one, and list the ones that have none.
+Commit the first format of a whole repository alone, and only when the user wants it. Fix the rest by hand. When there are too many, tell the user how many and which rules. Do not turn rules off or exclude folders to shorten the list.
 
-## 4. Compare
+## 4. Keep it clean
 
-Run the old tool and rasp on the same commit and explain each difference. Commit a first `rasp fmt` of the whole repository on its own, and only when the user wants it.
-
-## 5. Move git hooks
-
-Only when the project has hooks. Show the user the tables the first command prints. The second one writes them to `rasp.toml` and deletes the old hook config, so run it once the user agrees:
+Offer these:
 
 ```sh
-rasp hooks migrate --dry-run
-rasp hooks migrate --remove-sources
-rasp hooks install
-rasp hooks list
-```
-
-When `.git/hooks` already holds a script that is not from rasp, such as one that husky, pre-commit or lefthook wrote, `rasp hooks install` keeps it and names it, and the hook of rasp does not run. Run `rasp hooks install --force` then: it keeps the old script beside the new one with the ending `.pre-rasp`.
-
-## 6. Move CI
-
-`rasp run ci` runs the `check`, `fmt` and `lint` tasks. Make it pass before you add a workflow for GitHub Actions:
-
-```sh
-rasp run ci
+rasp init --local-ci
+rasp init --agents
 rasp init --ci github
 ```
 
-## 7. Remove the old tools
+- `--local-ci` is for a project that has CI. It turns that into tasks in `rasp.toml` and installs git hooks that run them before a commit and a push. The new `[pipelines.ci]` replaces the built-in one: add `"check"`, `"fmt"` and `"lint"` to its `tasks`.
+- `--agents` gives coding agents hooks and an MCP server.
+- `--ci github` is for a project without CI. It writes a workflow that runs the `ci` pipeline.
 
-When the user agrees, delete the old configs that were fully imported:
+## 5. Check the result
 
 ```sh
-rasp config migrate --remove-sources
+rasp ci
+git status --short
 ```
 
-Then remove the old packages, scripts and CI jobs by hand, and run `rasp run ci` again.
+`rasp ci` must exit `0`. On `1`, repair what failed, or say which tool this machine lacks. Show the user the changed files. `.rasp/cache/` belongs in `.gitignore`.

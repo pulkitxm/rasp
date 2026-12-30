@@ -17,7 +17,7 @@ rasp walks your repository in parallel and checks, formats, lints and spell chec
 - Git hooks, monorepo workspaces and cached, parallel pipelines from one `rasp.toml`
 - Dead code, env and schema validation, translations, and a Lighthouse report for every page of a site
 - A language server, `rasp lsp`, for findings, formatting and fixes as you type in any editor
-- Hooks and an MCP server so coding agents run rasp as they edit
+- Hooks and an MCP server so coding agents run rasp as they edit, and [skills](https://rasp.pulkit.page/docs/agents/#skills) for each job: `npx skills add pulkitxm/rasp`
 
 ## Install
 

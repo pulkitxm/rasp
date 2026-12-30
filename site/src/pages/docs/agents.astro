@@ -2,13 +2,14 @@
 import Docs from "../../layouts/Docs.astro";
 import { inline } from "../../data/markup";
 import { reference } from "../../data/site";
+import { skills } from "../../data/skills";
 
 const agents = [
   {
     name: "Claude Code",
     id: "claude",
     files:
-      "`.claude/settings.json`, `.mcp.json` and three skills in `.claude/skills`",
+      "`.claude/settings.json`, `.mcp.json` and the skills in `.claude/skills`",
     events: "`PostToolUse` on `Edit|Write|MultiEdit`, `Stop`, `SessionStart`",
     reply:
       "post-tool exits `2` with the findings on stderr. stop prints `decision: block`. session-start prints the summary as plain text.",
@@ -221,6 +222,54 @@ rasp init --agents=all`}</code></pre>
     named and left as it is.
   </p>
 
+  <h2 id="skills">Skills</h2>
+  <p>
+    A skill is a short text that an agent reads when a job comes up. It names
+    the commands, says what each exit code means and what to do next, and tells
+    the agent never to hide a finding to get a green result. Pick the ones you
+    want from a list, or take all of them:
+  </p>
+  <pre><code>{`npx skills add pulkitxm/rasp
+npx skills add pulkitxm/rasp --skill rasp-audit --skill rasp-ci
+npx skills add pulkitxm/rasp --all`}</code></pre>
+  <p>
+    They go into the project, for every agent you choose. Add <code>-g</code> to
+    install them for yourself in every project, <code>--list</code> to only look
+    at them, and run <code>npx skills update</code> to bring them up to date.
+    The program is <a href="https://github.com/vercel-labs/skills">skills</a>{" "}
+    and needs Node.js. The skills run the <code>rasp</code> binary, so install
+    rasp too.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Skill</th>
+        <th>What it does</th>
+        <th>When an agent takes it</th>
+      </tr>
+    </thead>
+    <tbody>
+      {skills.map((skill) => (
+        <tr>
+          <td>
+            <a
+              href={`https://github.com/pulkitxm/rasp/blob/main/plugin/skills/${skill.name}/SKILL.md`}
+            >
+              <code>{skill.name}</code>
+            </a>
+          </td>
+          <td>{skill.does}</td>
+          <td>{skill.when}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p>
+    <code>rasp init --agents</code> writes four of them, <code>rasp</code>,{" "}
+    <code>rasp-config</code>, <code>rasp-migrate</code> and{" "}
+    <code>rasp-setup</code>. The Claude Code plugin brings all of them.
+  </p>
+
   <h2>What happens while the agent works</h2>
   <p>
     Each hook runs{" "}
@@ -316,14 +365,9 @@ rasp checks edited files after each write and changed files before stopping; run
   </p>
   <pre data-title=".mcp.json"><code>{reference.init.mcp}</code></pre>
   <p>
-    rasp also writes three skills to <code>.claude/skills</code>, and leaves a
-    skill file that already exists as it is. <code>rasp</code> tells Claude to
-    run <code>rasp lint --fix</code>, <code>rasp check --fix</code> and{" "}
-    <code>rasp fmt</code> on the files it changed, look rules up with{" "}
-    <code>rasp explain</code>, not finish while one of them reports an error,
-    and run <code>rasp ci</code> before a commit. <code>rasp-config</code> is
-    for changing <code>rasp.toml</code>, and <code>rasp-setup</code> for moving
-    a repository to rasp.
+    rasp also writes four <a href="#skills">skills</a> to{" "}
+    <code>.claude/skills</code>, and leaves a skill file that you changed as it
+    is.
   </p>
   <h3>Codex</h3>
   <p>
@@ -465,7 +509,7 @@ autofix = true`}</code></pre>
   <p>
     The rasp repository is also a Claude Code plugin marketplace named{" "}
     <code>rasp</code>. Its <code>rasp</code> plugin bundles the three Claude
-    Code hooks, the MCP server and the three skills, so you get them in every
+    Code hooks, the MCP server and all the skills, so you get them in every
     project without writing files to the repository:
   </p>
   <pre><code>{`claude plugin marketplace add pulkitxm/rasp

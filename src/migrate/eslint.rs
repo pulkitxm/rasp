@@ -152,10 +152,14 @@ fn rule_value(value: &Json) -> Option<(&'static str, Json)> {
 }
 
 fn known(name: &str) -> Option<(String, Option<&'static str>)> {
-    crate::oxlint::rule(name).or_else(|| {
+    let (rule, plugin) = crate::oxlint::rule(name).or_else(|| {
         let base = name.strip_prefix("@typescript-eslint/")?;
         crate::oxlint::rule(base).filter(|(_, plugin)| plugin.is_none())
-    })
+    })?;
+    let rule = rule
+        .strip_prefix("next/")
+        .map_or_else(|| rule.clone(), |base| format!("nextjs/{base}"));
+    Some((rule, plugin))
 }
 
 fn with_defaults_of_eslint(name: &str, value: Json) -> Json {

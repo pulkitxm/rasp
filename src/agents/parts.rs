@@ -7,23 +7,38 @@ use sha2::{Digest as _, Sha256};
 use super::setup::Target;
 
 pub(super) const SKILL: &str = include_str!("../../plugin/skills/rasp/SKILL.md");
-const SKILLS: [(&str, &str); 3] = [
-    ("rasp", SKILL),
+const SKILLS: [(&str, &str); 6] = [
+    ("rasp/SKILL.md", SKILL),
     (
-        "rasp-config",
+        "rasp-config/SKILL.md",
         include_str!("../../plugin/skills/rasp-config/SKILL.md"),
     ),
     (
-        "rasp-setup",
+        "rasp-config/references/settings.md",
+        include_str!("../../plugin/skills/rasp-config/references/settings.md"),
+    ),
+    (
+        "rasp-migrate/SKILL.md",
+        include_str!("../../plugin/skills/rasp-migrate/SKILL.md"),
+    ),
+    (
+        "rasp-migrate/references/tools.md",
+        include_str!("../../plugin/skills/rasp-migrate/references/tools.md"),
+    ),
+    (
+        "rasp-setup/SKILL.md",
         include_str!("../../plugin/skills/rasp-setup/SKILL.md"),
     ),
 ];
 
-const RELEASED: [&str; 4] = [
+const RELEASED: [&str; 7] = [
+    "1989f98e24c45a7f487796ccfee81d00fe806449824951b828fc070911277029",
     "29583953020bedb9fb1ba3e62adda870108e765eabb81b826b13bdb49ac1945b",
+    "4bcfc0de73d96856947deb6f09b862d85b4a31dd7056ef540d3d7f06d97336a5",
     "8269e029c05364bff0ddc6a748766e023722a204724bc1cda328873aed13e4ce",
     "b0a0c9ee1242787e820c7d938e9c1947915c06cd93513c7f877bb42da438bedc",
     "d48efd305ae1516c5273682fbeb01595669f708b1a7cc59222cf41ccd3f5afcb",
+    "fa13808ce5b6be59c7db205825277c3501838dba85e9a8a05862e3bb92f9de29",
 ];
 
 pub(super) fn is_of_an_older_release(text: &str) -> bool {
@@ -496,8 +511,8 @@ fn skills(target: Target) -> impl Iterator<Item = Part> {
         Target::Windsurf | Target::All => None,
     };
     folder.into_iter().flat_map(|folder| {
-        SKILLS.map(|(name, content)| Part::Owned {
-            file: format!("{folder}/skills/{name}/SKILL.md"),
+        SKILLS.map(|(file, content)| Part::Owned {
+            file: format!("{folder}/skills/{file}"),
             content: content.to_owned(),
             executable: false,
         })
