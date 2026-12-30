@@ -1782,6 +1782,11 @@
       "url": "https://github.com/console-rs/indicatif"
     },
     {
+      "name": "indoc",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/dtolnay/indoc"
+    },
+    {
       "name": "inotify",
       "license": "ISC",
       "url": "https://github.com/hannobraun/inotify-rs"
@@ -1987,7 +1992,27 @@
       "url": "https://github.com/carthage-software/mago"
     },
     {
+      "name": "mago-bytes",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-casing",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-collector",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
       "name": "mago-database",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-extension",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/carthage-software/mago"
     },
@@ -2002,12 +2027,32 @@
       "url": "https://github.com/carthage-software/mago"
     },
     {
+      "name": "mago-linter",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-names",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
       "name": "mago-php-version",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/carthage-software/mago"
     },
     {
+      "name": "mago-phpdoc-syntax",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
       "name": "mago-reporting",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-semantics",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/carthage-software/mago"
     },
@@ -2028,6 +2073,11 @@
     },
     {
       "name": "mago-text-edit",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-word",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/carthage-software/mago"
     },

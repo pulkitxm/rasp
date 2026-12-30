@@ -514,9 +514,7 @@ impl Settings {
                 || (!self.no_version_check && drift >= self.version_drift_fail_level)
         });
         if fatal {
-            bail!(
-                "the project is pinned to mago {pin}, but rasp has mago {MAGO_VERSION} built in"
-            );
+            bail!("the project is pinned to mago {pin}, but rasp has mago {MAGO_VERSION} built in");
         }
         Ok(())
     }

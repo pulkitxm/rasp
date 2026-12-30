@@ -367,7 +367,8 @@ fn a_hostile_file_costs_no_other_file_its_fixes() {
         let now = std::fs::read_to_string(root.join(format!("good{at}.php"))).unwrap();
         assert_eq!(now, source.replace("array(1)", "[1]"), "{said}");
     }
-    assert!(std::fs::read_to_string(root.join("deep.php")).unwrap() == deep);
+    let is_kept = std::fs::read_to_string(root.join("deep.php")).unwrap() == deep;
+    assert!(is_kept, "{said}");
 }
 
 #[test]

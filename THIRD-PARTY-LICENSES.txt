@@ -45,6 +45,7 @@ etcetera (https://github.com/lunacookies/etcetera)
 fastrand (https://github.com/smol-rs/fastrand)
 fs-err (https://github.com/andrewhickman/fs-err)
 ident_case (https://github.com/TedDriggs/ident_case)
+indoc (https://github.com/dtolnay/indoc)
 inventory (https://github.com/dtolnay/inventory)
 itoa (https://github.com/dtolnay/itoa)
 lazy_static (https://github.com/rust-lang-nursery/lazy-static.rs)
@@ -1557,6 +1558,55 @@ SOFTWARE.
 
 ==============================================================================
 
+mago 1.66.3 (https://github.com/carthage-software/mago)
+    commit 022001f1602c17c78972b5346422b4772cda8638
+
+mago-allocator (https://github.com/carthage-software/mago)
+mago-bytes (https://github.com/carthage-software/mago)
+mago-casing (https://github.com/carthage-software/mago)
+mago-collector (https://github.com/carthage-software/mago)
+mago-database (https://github.com/carthage-software/mago)
+mago-extension (https://github.com/carthage-software/mago)
+mago-formatter (https://github.com/carthage-software/mago)
+mago-formatter-core (https://github.com/carthage-software/mago)
+mago-linter (https://github.com/carthage-software/mago)
+mago-names (https://github.com/carthage-software/mago)
+mago-php-version (https://github.com/carthage-software/mago)
+mago-phpdoc-syntax (https://github.com/carthage-software/mago)
+mago-reporting (https://github.com/carthage-software/mago)
+mago-semantics (https://github.com/carthage-software/mago)
+mago-span (https://github.com/carthage-software/mago)
+mago-syntax (https://github.com/carthage-software/mago)
+mago-syntax-core (https://github.com/carthage-software/mago)
+mago-text-edit (https://github.com/carthage-software/mago)
+mago-word (https://github.com/carthage-software/mago)
+
+------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2024-present Seifeddine Gmati <azjezz@carthage.software>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+
 aho-corasick (https://github.com/BurntSushi/aho-corasick)
 grep (https://github.com/BurntSushi/ripgrep/tree/master/crates/grep)
 ignore (https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore)
@@ -1822,46 +1872,6 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
    of your accepting any such warranty or additional liability.
 
 END OF TERMS AND CONDITIONS
-
-==============================================================================
-
-mago 1.66.3 (https://github.com/carthage-software/mago)
-    commit 022001f1602c17c78972b5346422b4772cda8638
-
-mago-allocator (https://github.com/carthage-software/mago)
-mago-database (https://github.com/carthage-software/mago)
-mago-formatter (https://github.com/carthage-software/mago)
-mago-formatter-core (https://github.com/carthage-software/mago)
-mago-php-version (https://github.com/carthage-software/mago)
-mago-reporting (https://github.com/carthage-software/mago)
-mago-span (https://github.com/carthage-software/mago)
-mago-syntax (https://github.com/carthage-software/mago)
-mago-syntax-core (https://github.com/carthage-software/mago)
-mago-text-edit (https://github.com/carthage-software/mago)
-
-------------------------------------------------------------------------------
-
-MIT License
-
-Copyright (c) 2024-present Seifeddine Gmati <azjezz@carthage.software>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ==============================================================================
 
