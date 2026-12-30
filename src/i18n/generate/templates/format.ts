@@ -299,20 +299,20 @@ export function formatter(language: Language): Formatter {
   return {
     number: (value, format, more) =>
       attempt(
-      language,
+        language,
         () => once(Intl.NumberFormat, locale, styled("number", format, more)).format(value),
         () => String(value),
       ),
     dateTime,
     dateTimeRange: (from, to, format, more) =>
       attempt(
-      language,
+        language,
         () => dates(styled("dateTime", format, more), language).formatRange(from, to),
         () => `${dateTime(from)}\u2009\u2013\u2009${dateTime(to)}`,
       ),
     relativeTime: (value, given) =>
       attempt(
-      language,
+        language,
         () => {
           const { now, unit, style, numberingSystem }: RelativeOptions = typeof given === "object" && !(given instanceof Date) ? given : given === undefined ? {} : { now: given };
           const distance = (Number(new Date(value)) - Number(new Date(now ?? language.now ?? Date.now()))) / 1000;
@@ -327,7 +327,7 @@ export function formatter(language: Language): Formatter {
     list: list as Formatter["list"],
     displayName: (value, options) =>
       attempt(
-      language,
+        language,
         () => once(Intl.DisplayNames, locale, options).of(value) as string,
         () => value,
       ),
