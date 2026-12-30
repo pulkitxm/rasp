@@ -191,7 +191,7 @@ const TIMED_OUT: &str =
 
 #[test]
 fn every_status_is_told() {
-    let server = Server::with(|asked, _| page(&asked.path.replace('/', " "), "", ""));
+    let server = Server::with(|asked, _| page(asked.path.replace('/', " ").trim(), "", ""));
     for (path, wanted) in [
         ("/200/OK", "fine"),
         ("/204/No", "fine"),
