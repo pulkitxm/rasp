@@ -9,12 +9,16 @@ use super::super::names::{lower_snake_case, pascal_case, quote, upper_snake_case
 use super::super::option::Place;
 use super::super::unit::{MemberKind, integer_of};
 use super::{Analysis, Checker};
+use crate::limit;
 use crate::proto::tree::Def;
 
 impl<'p, 'a> Checker<'p, 'a> {
     pub(super) fn names(&mut self, file: &Analysis<'p, 'a>) {
         let unit = file.unit;
         for (at, ty) in unit.types.iter().enumerate() {
+            if limit::step() {
+                return;
+            }
             let Some(route) = file.locations.types.get(at) else {
                 continue;
             };
@@ -29,6 +33,9 @@ impl<'p, 'a> Checker<'p, 'a> {
             }
         }
         for (at, member) in unit.members.iter().enumerate() {
+            if limit::step() {
+                return;
+            }
             let Some(route) = file.locations.members.get(at) else {
                 continue;
             };
@@ -137,6 +144,9 @@ impl<'p, 'a> Checker<'p, 'a> {
             |def: Option<&Def>| integer_of(unit.tokens(), def.and_then(|def| def.value.as_ref())?);
         let prefix = format!("{}_", upper_snake_case(&ty.name));
         for (at, value) in ty.members.iter().enumerate() {
+            if limit::step() {
+                return;
+            }
             let Some(value) = unit.members.get(*value) else {
                 continue;
             };

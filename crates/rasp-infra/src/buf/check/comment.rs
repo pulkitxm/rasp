@@ -9,6 +9,7 @@ use super::super::names::quote;
 use super::super::suppress::MARK;
 use super::super::unit::MemberKind;
 use super::{Analysis, Checker};
+use crate::limit;
 
 fn is_documented(comment: &str) -> bool {
     comment
@@ -39,6 +40,9 @@ impl<'p, 'a> Checker<'p, 'a> {
     pub(super) fn comments(&mut self, file: &Analysis<'p, 'a>) {
         let unit = file.unit;
         for (ty, route) in unit.types.iter().zip(&file.locations.types) {
+            if limit::step() {
+                return;
+            }
             if ty.map_field.is_some() {
                 continue;
             }
@@ -50,6 +54,9 @@ impl<'p, 'a> Checker<'p, 'a> {
             self.comment(file, rule, noun, &ty.name, route);
         }
         for (member, route) in unit.members.iter().zip(&file.locations.members) {
+            if limit::step() {
+                return;
+            }
             if member.group || member.def.is_none() {
                 continue;
             }

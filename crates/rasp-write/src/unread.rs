@@ -1,9 +1,11 @@
-use std::fs::DirEntry;
+use std::fs::{DirEntry, Metadata};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::free::{innermost, once_let_go};
+use crate::platform::once_in_place;
+use crate::still::while_nothing_moves;
 
 pub type Unread = fn(path: &Path, error: &io::Error);
 
@@ -94,15 +96,27 @@ pub fn own_folder(folder: &Path) -> Vec<DirEntry> {
     named(folder, list(folder)).unwrap_or_default()
 }
 
+pub fn metadata(path: &Path) -> io::Result<Metadata> {
+    once_in_place(path, || std::fs::metadata(path))
+}
+
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    while_nothing_moves(|| std::fs::canonicalize(path))
+}
+
+pub fn is_file(path: &Path) -> bool {
+    metadata(path).is_ok_and(|meta| meta.is_file())
+}
+
 pub fn is_there(path: &Path) -> bool {
-    std::fs::metadata(path).map_or_else(
+    metadata(path).map_or_else(
         |error| !is_out_of_reach(path, &error),
         |meta| meta.is_file(),
     )
 }
 
 pub fn may_exist(path: &Path) -> bool {
-    std::fs::metadata(path).map_or_else(|error| !is_out_of_reach(path, &error), |_| true)
+    metadata(path).map_or_else(|error| !is_out_of_reach(path, &error), |_| true)
 }
 
 pub fn folder_if_allowed(folder: &Path) -> Vec<DirEntry> {

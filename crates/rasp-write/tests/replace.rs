@@ -34,6 +34,30 @@ fn the_old_file_stays_complete_until_the_new_one_takes_its_place() {
 }
 
 #[test]
+fn a_file_is_found_at_every_moment_of_its_replacement() {
+    let (_directory, path) = file("a.json");
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            for round in 0..500 {
+                rasp_write::replace(&path, format!("text {round}")).unwrap();
+            }
+        });
+        let real = fs::canonicalize(path.parent().unwrap()).unwrap();
+        while !writer.is_finished() {
+            let text = rasp_write::read_to_string(&path).unwrap();
+            assert!(text.contains("text"), "{text}");
+            assert!(rasp_write::metadata(&path).unwrap().is_file());
+            assert!(rasp_write::is_file(&path));
+            assert!(rasp_write::is_there(&path));
+            assert_eq!(
+                rasp_write::canonicalize(&path).unwrap(),
+                real.join("a.json")
+            );
+        }
+    });
+}
+
+#[test]
 fn a_missing_file_is_created() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("new.txt");

@@ -4,7 +4,7 @@ use serde_json::Value;
 
 pub(super) fn resolve(dir: &Path, name: &str) -> Option<PathBuf> {
     let beside = dir.join(name);
-    if beside.is_file() {
+    if rasp_write::is_file(&beside) {
         return Some(beside);
     }
     if name.starts_with('.') || Path::new(name).is_absolute() {
@@ -26,7 +26,7 @@ pub(super) fn resolve(dir: &Path, name: &str) -> Option<PathBuf> {
         exported
             .into_iter()
             .chain([package.join(inner.trim_start_matches('/'))])
-            .find(|path| path.is_file())
+            .find(|path| rasp_write::is_file(path))
     })
 }
 

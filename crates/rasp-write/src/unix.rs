@@ -242,6 +242,10 @@ pub(crate) fn once_let_go<T>(_: &Path, mut open: impl FnMut() -> io::Result<T>) 
     open()
 }
 
+pub(crate) fn once_in_place<T>(_: &Path, mut look: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    look()
+}
+
 pub(crate) fn refusals() -> impl Iterator<Item = io::Error> {
     use nix::errno::Errno;
     [Errno::EMFILE, Errno::ENFILE]

@@ -471,7 +471,7 @@ impl Resolver {
             ignore_files(root, ignore_paths)?
         };
         for path in paths {
-            if path.is_file() {
+            if rasp_write::is_file(&path) {
                 let dir = path.parent().unwrap_or(root);
                 let mut builder = GitignoreBuilder::new(dir);
                 _ = builder.case_insensitive(true)?;
@@ -618,7 +618,7 @@ impl Resolver {
         let names = OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files);
         for name in present(dir, names.copied().collect()) {
             let candidate = dir.join(name);
-            if !candidate.is_file() {
+            if !rasp_write::is_file(&candidate) {
                 continue;
             }
             match load(&candidate, &mut notes) {
@@ -1148,7 +1148,7 @@ fn root_biome(dir: &Path) -> Option<PathBuf> {
         .ancestors()
         .skip(1)
         .flat_map(|dir| BIOME_FILES.iter().map(move |name| dir.join(name)))
-        .filter(|path| path.is_file());
+        .filter(|path| rasp_write::is_file(path));
     configs.find(|path| !is_nested(&own_settings(path)))
 }
 
@@ -1195,7 +1195,7 @@ fn editorconfig_of_biome(
         dir.to_path_buf()
     };
     let file = home.join(".editorconfig");
-    if !file.is_file() {
+    if !rasp_write::is_file(&file) {
         return None;
     }
     let Some(config) = EditorConfig::read(&file) else {
@@ -1340,7 +1340,7 @@ fn shared_config(dir: &Path, name: &str) -> Result<PathBuf> {
     }
     for base in dir.ancestors() {
         let package = base.join("node_modules").join(name);
-        if package.is_file() {
+        if rasp_write::is_file(&package) {
             return Ok(package);
         }
         if package.is_dir() {
@@ -1885,7 +1885,7 @@ mod tests {
     fn named(dir: &Path) -> Vec<&'static str> {
         let names = PRETTIER_FILES.iter().chain(BIOME_FILES).copied();
         let mut found = present(dir, names.collect());
-        found.retain(|name| dir.join(name).is_file());
+        found.retain(|name| rasp_write::is_file(&dir.join(name)));
         found
     }
 

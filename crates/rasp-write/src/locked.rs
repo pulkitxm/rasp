@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 const ACCESS_DENIED: i32 = 5;
@@ -34,6 +35,8 @@ const REST: Duration = Duration::from_secs(10);
 static REPLACING: RwLock<()> = RwLock::new(());
 static BEGUN: AtomicUsize = AtomicUsize::new(0);
 static ENDED: AtomicUsize = AtomicUsize::new(0);
+static MOVING: Mutex<Vec<OsString>> = Mutex::new(Vec::new());
+static MOVED: Condvar = Condvar::new();
 
 pub(crate) fn is_busy(code: i32) -> bool {
     BUSY.contains(&code)
@@ -51,19 +54,67 @@ pub(crate) fn replacing<T>(replace: impl FnOnce() -> T) -> T {
     replaced
 }
 
+struct Moving(OsString);
+
+impl Drop for Moving {
+    fn drop(&mut self) {
+        let mut names = names_that_move();
+        if let Some(at) = names.iter().position(|name| *name == self.0) {
+            drop(names.swap_remove(at));
+        }
+        drop(names);
+        MOVED.notify_all();
+    }
+}
+
+fn names_that_move() -> MutexGuard<'static, Vec<OsString>> {
+    MOVING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn name_of(path: &Path) -> OsString {
+    path.file_name().unwrap_or_default().to_ascii_lowercase()
+}
+
+pub(crate) fn moving<T>(target: &Path, exchange: impl FnOnce() -> T) -> T {
+    let name = name_of(target);
+    names_that_move().push(name.clone());
+    let _moving = Moving(name);
+    exchange()
+}
+
+fn wait_until_it_has_moved(path: &Path) -> bool {
+    let name = name_of(path);
+    let mut names = names_that_move();
+    let is_moving = names.contains(&name);
+    while names.contains(&name) {
+        names = MOVED.wait(names).unwrap_or_else(PoisonError::into_inner);
+    }
+    is_moving
+}
+
 fn is_denied(error: &io::Error) -> bool {
     error.raw_os_error() == Some(ACCESS_DENIED)
 }
 
-fn beside_own_replacements<T>(mut open: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn beside_own_replacements<T>(
+    path: &Path,
+    mut open: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
+    let mut was_missing = false;
     for _ in WAITS {
         let ended = ENDED.load(Ordering::SeqCst);
         let opened = open();
         let is_alone = BEGUN.load(Ordering::SeqCst) == ended;
-        if is_alone || !opened.as_ref().is_err_and(is_denied) {
-            return opened;
+        match &opened {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if !wait_until_it_has_moved(path) && (is_alone || was_missing) {
+                    return opened;
+                }
+                was_missing = true;
+            }
+            Err(error) if is_denied(error) && !is_alone => let_own_replacements_end(),
+            _ => return opened,
         }
-        let_own_replacements_end();
     }
     open()
 }
@@ -130,7 +181,7 @@ impl Limit {
         path: &Path,
         mut open: impl FnMut() -> io::Result<T>,
     ) -> io::Result<T> {
-        let mut open = || beside_own_replacements(&mut open);
+        let mut open = || beside_own_replacements(path, &mut open);
         match open() {
             Err(error) if is_locked(&error) => {}
             done => return done,
@@ -159,14 +210,22 @@ impl Limit {
 mod tests {
     use std::io;
     use std::path::Path;
-    use std::sync::Barrier;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Barrier, Mutex, MutexGuard, PoisonError};
     use std::time::{Duration, Instant};
 
-    use super::{ACCESS_DENIED, BUSY, Limit, MOST_IN_VAIN, REST, WAITS, is_busy, replacing};
+    use super::{
+        ACCESS_DENIED, BUSY, Limit, MOST_IN_VAIN, REST, WAITS, is_busy, moving, replacing,
+    };
 
     const FILE_NOT_FOUND: i32 = 2;
     const DELETE_PENDING: i32 = 303;
+
+    static ALONE: Mutex<()> = Mutex::new(());
+
+    fn alone() -> MutexGuard<'static, ()> {
+        ALONE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     fn tries(limit: &Limit, path: &str, answers: impl Fn(usize) -> Option<i32>) -> (usize, bool) {
         let mut tries = 0;
@@ -179,6 +238,7 @@ mod tests {
 
     #[test]
     fn a_file_that_is_let_go_is_read() {
+        let _alone = alone();
         for code in BUSY {
             let let_go_after = |held: usize| {
                 tries(&Limit::of_a_run(), "a", move |tries| {
@@ -192,11 +252,13 @@ mod tests {
 
     #[test]
     fn a_file_that_nobody_holds_is_opened_once() {
+        let _alone = alone();
         assert_eq!(tries(&Limit::of_a_run(), "a", |_| None), (1, true));
     }
 
     #[test]
     fn a_file_that_may_not_be_read_or_is_missing_is_told_at_once() {
+        let _alone = alone();
         for code in [ACCESS_DENIED, FILE_NOT_FOUND, DELETE_PENDING] {
             assert!(!is_busy(code));
             let started = Instant::now();
@@ -219,6 +281,7 @@ mod tests {
 
     #[test]
     fn a_file_that_stays_locked_is_told_with_its_reason_and_waited_for_once() {
+        let _alone = alone();
         let limit = Limit::of_a_run();
         let started = Instant::now();
         let read = limit.wait(Path::new("a"), || -> io::Result<()> {
@@ -236,6 +299,7 @@ mod tests {
 
     #[test]
     fn a_thousand_locked_files_share_one_limit() {
+        let _alone = alone();
         let limit = Limit::of_a_run();
         let whole = WAITS.len() + 2;
         let all: usize = (0..1000)
@@ -249,6 +313,7 @@ mod tests {
 
     #[test]
     fn files_that_threads_wait_for_at_the_same_time_spend_the_limit_once() {
+        let _alone = alone();
         let limit = Limit::of_a_run();
         let start = Barrier::new(16);
         std::thread::scope(|scope| {
@@ -283,8 +348,32 @@ mod tests {
 
     #[test]
     fn a_file_that_rasp_itself_replaces_is_read_without_a_limit() {
+        let _alone = alone();
         for code in [BUSY[0], ACCESS_DENIED] {
             read_while_it_is_replaced(code);
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_missing_while_rasp_moves_it_is_read() {
+        let _alone = alone();
+        for (path, is_found) in [("folder/A.json", true), ("folder/b.json", false)] {
+            let is_gone = AtomicBool::new(false);
+            let begun = Barrier::new(2);
+            std::thread::scope(|scope| {
+                _ = scope.spawn(|| {
+                    moving(Path::new("folder/a.json"), || {
+                        is_gone.store(true, Ordering::SeqCst);
+                        _ = begun.wait();
+                        std::thread::sleep(Duration::from_millis(500));
+                        is_gone.store(false, Ordering::SeqCst);
+                    });
+                });
+                _ = begun.wait();
+                let gone = |_| is_gone.load(Ordering::SeqCst).then_some(FILE_NOT_FOUND);
+                let found = tries(&Limit::of_a_run(), path, gone);
+                assert_eq!(found, (usize::from(is_found) + 1, is_found), "{path}");
+            });
         }
     }
 

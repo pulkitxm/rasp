@@ -12,6 +12,7 @@ use super::super::names::scope_of;
 use super::super::option::{Options, Place};
 use super::super::unit::{Edition, MemberKind, Unit, canonical, integer_of};
 use super::Verifier;
+use crate::limit;
 use crate::proto::tree::{Decl, Expr, Path};
 use crate::proto::{Keyword, Span, TokenKind, Tokens};
 
@@ -335,6 +336,9 @@ impl Verifier<'_, '_> {
         let mut names: HashMap<String, (Span, usize)> = HashMap::new();
         let mut order = Vec::new();
         for decl in ty.def.body.iter().flat_map(|body| &body.decls) {
+            if limit::step() {
+                return;
+            }
             let Decl::Range(range) = decl else { continue };
             for item in &range.ranges {
                 if let Some(name) = super::reserved_name(tokens, &item.value) {
@@ -378,6 +382,9 @@ impl Verifier<'_, '_> {
         let tokens = self.tokens();
         let Some(ty) = unit.types.get(at) else { return };
         for (expr, _, _) in range_exprs(unit, at) {
+            if limit::step() {
+                return;
+            }
             if let Expr::Range(range) = expr {
                 let first = self.number(kind, &range.start, (true, false), &ty.full_name);
                 let last = range
@@ -398,6 +405,9 @@ impl Verifier<'_, '_> {
         let noun = kind.noun();
         let mut before = Spans::default();
         for second in &tags {
+            if limit::step() {
+                return;
+            }
             if before.touches(second.first, second.last) {
                 self.issue(second.span, format!("overlapping {noun} ranges"));
             }
@@ -407,6 +417,9 @@ impl Verifier<'_, '_> {
         let alias = options.sets(tokens, Place::Type(at), "allow_alias");
         let mut seen = HashSet::new();
         for member in &ty.members {
+            if limit::step() {
+                return;
+            }
             let Some((number, span)) = self.member_number(*member, kind) else {
                 continue;
             };
@@ -429,6 +442,9 @@ fn range_exprs<'a>(unit: &Unit<'a>, at: usize) -> Vec<(&'a Expr, bool, usize)> {
     for extensions in [false, true] {
         let decls = def.body.iter().flat_map(|body| &body.decls);
         for (index, decl) in decls.enumerate() {
+            if limit::step() {
+                return output;
+            }
             let Decl::Range(range) = decl else { continue };
             if range.is_reserved(tokens) == extensions {
                 continue;
@@ -456,6 +472,7 @@ pub(in crate::buf) fn tags(unit: &Unit<'_>, at: usize, kind: Numbers) -> Vec<Tag
     };
     range_exprs(unit, at)
         .into_iter()
+        .take_while(|_| !limit::step())
         .filter_map(|(expr, extensions, decl)| {
             let (first, last) = match expr {
                 Expr::Range(range) => {

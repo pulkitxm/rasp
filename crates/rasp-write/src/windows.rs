@@ -7,7 +7,7 @@ use tempfile::{NamedTempFile, TempPath};
 use winapi_util::file::{Information, information};
 
 pub(crate) use crate::locked::is_locked as is_in_use;
-use crate::locked::{BUSY, Limit, WAITS, is_busy, replacing};
+use crate::locked::{BUSY, Limit, WAITS, beside_own_replacements, is_busy, moving, replacing};
 use crate::swap::Exchange;
 
 const FILE_READ_ONLY: u32 = 0x1;
@@ -131,6 +131,10 @@ pub(crate) fn once_let_go<T>(path: &Path, open: impl FnMut() -> io::Result<T>) -
     LIMIT.wait(path, open)
 }
 
+pub(crate) fn once_in_place<T>(path: &Path, look: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    beside_own_replacements(path, look)
+}
+
 pub(crate) fn refusals() -> impl Iterator<Item = io::Error> {
     BUSY.into_iter().map(io::Error::from_raw_os_error)
 }
@@ -193,6 +197,10 @@ pub(crate) fn link_to(_: &Path, _: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn exchange(staged: &mut TempPath, target: &Path, old: &Path) -> io::Result<Exchange> {
+    moving(target, || replace_and_keep(staged, target, old))
+}
+
+fn replace_and_keep(staged: &mut TempPath, target: &Path, old: &Path) -> io::Result<Exchange> {
     let (Some(from), Some(to), Some(kept)) = (staged.to_str(), target.to_str(), old.to_str())
     else {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -246,6 +254,10 @@ fn os_error(error: winsafe::co::ERROR) -> io::Error {
 }
 
 pub(crate) fn trade(edit: &mut TempPath, target: &Path) -> io::Result<Exchange> {
+    moving(target, || trade_names(edit, target))
+}
+
+fn trade_names(edit: &mut TempPath, target: &Path) -> io::Result<Exchange> {
     let other = if edit.extension().is_some_and(|end| end == "old") {
         edit.with_extension("new")
     } else {
