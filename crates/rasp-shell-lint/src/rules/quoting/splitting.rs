@@ -50,12 +50,7 @@ fn is_left_open(script: &Script<'_>, id: Id) -> bool {
     };
     match script.tree.role(word) {
         Role::ForItem => true,
-        Role::Arg(at) => {
-            at == 0
-                || script
-                    .word_of(word)
-                    .is_some_and(|_| script.tree.parent(word).is_none())
-        }
+        Role::Arg(at) => at == 0,
         Role::Value => script
             .tree
             .parent(word)

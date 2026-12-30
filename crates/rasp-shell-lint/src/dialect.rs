@@ -15,8 +15,14 @@ pub struct Shebang<'a> {
 
 impl Shebang<'_> {
     #[must_use]
-    pub const fn is_unsupported(&self) -> bool {
-        self.dialect.is_none() && !self.program.is_empty()
+    pub fn is_unsupported(&self) -> bool {
+        let language = self
+            .program
+            .trim_end_matches(|letter: char| letter.is_ascii_digit() || letter == '.');
+        matches!(
+            language,
+            "zsh" | "fish" | "csh" | "tcsh" | "perl" | "python" | "ruby" | "awk" | "expect"
+        )
     }
 }
 
@@ -119,6 +125,8 @@ mod tests {
         }
         assert_eq!(shebang("#!/bin/zsh -f\n").program, "zsh");
         assert!(shebang("#!/bin/zsh -f\n").is_unsupported());
+        assert!(shebang("#!/usr/bin/env python3.12\n").is_unsupported());
+        assert!(!shebang("#!/usr/bin/env nix-shell\n").is_unsupported());
         assert!(!shebang("echo").is_unsupported());
     }
 }

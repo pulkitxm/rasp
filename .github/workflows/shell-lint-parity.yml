@@ -84,5 +84,6 @@ jobs:
           name: shell-lint-parity
           path: |
             target/shell-lint/report.json
+            target/shell-lint/here.json
             target/shell-lint/official.json
             target/shell-lint/list.txt

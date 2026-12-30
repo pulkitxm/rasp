@@ -243,6 +243,7 @@ def publish(text):
 def compare(args):
     there = json.loads((args.work / "official.json").read_text())
     here = built_in(args)
+    (args.work / "here.json").write_text(json.dumps(here))
     missing = sorted(name for name in there if here.get(name) is None)
     if args.codes:
         wanted = {int(code.removeprefix("SC")) for code in args.codes.split(",")}

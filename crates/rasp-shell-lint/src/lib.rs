@@ -69,7 +69,7 @@ pub struct Source<'a> {
 
 impl Source<'_> {
     #[must_use]
-    pub const fn is_unsupported(&self) -> bool {
+    pub fn is_unsupported(&self) -> bool {
         !self.stated && self.shebang.is_unsupported()
     }
 
