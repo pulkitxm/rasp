@@ -154,7 +154,7 @@ impl Switches {
         }
     }
 
-    fn set_letter(&mut self, letter: char, on: Switch) {
+    const fn set_letter(&mut self, letter: char, on: Switch) {
         match letter {
             'e' => self.errexit = on,
             'u' => self.nounset = on,
@@ -177,13 +177,13 @@ impl Switches {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct State {
-    variables: Rc<Vec<Facts>>,
+    variables: Rc<[Facts]>,
     functions: Rc<BTreeMap<u32, BTreeSet<Id>>>,
     switches: Switches,
 }
 
 impl State {
-    fn or(mut self, other: Self) -> Self {
+    fn or(mut self, other: &Self) -> Self {
         if !Rc::ptr_eq(&self.variables, &other.variables) && self.variables != other.variables {
             let joined = Rc::make_mut(&mut self.variables);
             for (one, two) in joined.iter_mut().zip(other.variables.iter()) {
@@ -203,7 +203,7 @@ impl State {
 
 fn join(one: Option<State>, two: Option<State>) -> Option<State> {
     match (one, two) {
-        (Some(one), Some(two)) => Some(one.or(two)),
+        (Some(one), Some(two)) => Some(one.or(&two)),
         (one, two) => one.or(two),
     }
 }
@@ -217,7 +217,7 @@ pub struct Flow {
     switches: HashMap<Id, Switches>,
     targets: HashMap<Id, BTreeSet<Id>>,
     names: HashMap<String, u32>,
-    at_end: Option<Rc<Vec<Facts>>>,
+    at_end: Option<Rc<[Facts]>>,
 }
 
 const MOST_STEPS: usize = 400_000;
@@ -339,7 +339,7 @@ impl<'a> Run<'_, 'a> {
             }
         }
         let fresh = State {
-            variables: Rc::new(vec![Facts::FRESH; self.flow.names.len()]),
+            variables: vec![Facts::FRESH; self.flow.names.len()].into(),
             functions: Rc::default(),
             switches,
         };
@@ -393,7 +393,7 @@ impl<'a> Run<'_, 'a> {
             let before = self.state.clone();
             self.frames.push(Frame::default());
             self.inside(id);
-            _ = self.frames.pop();
+            drop(self.frames.pop());
             self.state = before;
         } else {
             self.inside(id);
@@ -425,12 +425,7 @@ impl<'a> Run<'_, 'a> {
         match self.script.tree.node(id) {
             Some(Node::Stmt(_)) => self.stmt(id),
             Some(Node::Command(command)) => self.command(id, command),
-            Some(Node::Part(WordPart::Param(_))) => {
-                self.read(id);
-                self.children(id);
-                self.apply(id);
-            }
-            Some(Node::Arithm(_)) => {
+            Some(Node::Part(WordPart::Param(_)) | Node::Arithm(_)) => {
                 self.read(id);
                 self.children(id);
                 self.apply(id);
@@ -652,13 +647,14 @@ impl<'a> Run<'_, 'a> {
             Command::Case(_) => self.case_clause(id),
             Command::While(_) | Command::For(_) | Command::Repeat(_) => self.loop_clause(id),
             Command::TestDecl(_) => self.children(id),
-            _ => match self.script.call(id) {
-                Some(call) => self.call(id, call),
-                None => {
+            _ => {
+                if let Some(call) = self.script.call(id) {
+                    self.call(id, call);
+                } else {
                     self.children(id);
                     self.apply(id);
                 }
-            },
+            }
         }
     }
 
@@ -669,7 +665,7 @@ impl<'a> Run<'_, 'a> {
             body,
         ) {
             let functions = Rc::make_mut(&mut state.functions);
-            _ = functions.insert(at, BTreeSet::from([body]));
+            drop(functions.insert(at, BTreeSet::from([body])));
         }
     }
 
@@ -932,7 +928,7 @@ impl<'a> Run<'_, 'a> {
         if self.active.is_empty() || after.is_some() {
             let runs = self.known.entry(body).or_default();
             if runs.len() >= KEPT_RUNS {
-                _ = runs.remove(0);
+                drop(runs.remove(0));
             }
             runs.push((entry, after.clone()));
         }

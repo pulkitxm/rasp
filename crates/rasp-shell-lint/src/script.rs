@@ -11,7 +11,6 @@ use crate::flow::Flow;
 use crate::settings::Settings;
 use crate::sources::Sourced;
 use crate::tree::{Id, Node, Place, Role, Tree};
-use crate::words;
 
 #[derive(Debug)]
 pub struct Script<'a> {
@@ -249,10 +248,5 @@ impl<'a> Script<'a> {
     pub fn call_of(&self, stmt: Id) -> Option<&Call<'a>> {
         let command = self.tree.children(stmt).next()?;
         self.call(command)
-    }
-
-    #[must_use]
-    pub fn is_name(&self, word: &Word) -> bool {
-        words::literal(word).is_some_and(|text| words::is_name(&text))
     }
 }

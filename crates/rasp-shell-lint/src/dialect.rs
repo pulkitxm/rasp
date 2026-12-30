@@ -8,10 +8,16 @@ pub enum Dialect {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shebang<'a> {
-    Missing,
-    Known(Dialect),
-    Unsupported(&'a str),
+pub struct Shebang<'a> {
+    pub program: &'a str,
+    pub dialect: Option<Dialect>,
+}
+
+impl Shebang<'_> {
+    #[must_use]
+    pub const fn is_unsupported(&self) -> bool {
+        self.dialect.is_none() && !self.program.is_empty()
+    }
 }
 
 impl Dialect {
@@ -62,18 +68,14 @@ impl Dialect {
 
 #[must_use]
 pub fn shebang(text: &str) -> Shebang<'_> {
-    let Some(line) = text
+    let program = text
         .strip_prefix("#!")
         .and_then(|rest| rest.lines().next())
-        .filter(|line| !line.trim().is_empty())
-    else {
-        return Shebang::Missing;
-    };
-    let program = interpreter(line);
-    if program.is_empty() {
-        return Shebang::Missing;
+        .map_or("", interpreter);
+    Shebang {
+        program,
+        dialect: Dialect::from_name(program),
     }
-    Dialect::from_name(program).map_or(Shebang::Unsupported(program), Shebang::Known)
 }
 
 fn interpreter(line: &str) -> &str {
@@ -99,7 +101,7 @@ fn interpreter(line: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dialect, Shebang, shebang};
+    use super::{Dialect, shebang};
 
     #[test]
     fn the_first_line_names_the_dialect() {
@@ -113,9 +115,10 @@ mod tests {
             ("#!/bin/busybox sh", Dialect::Busybox),
             ("#!/bin/ash", Dialect::Dash),
         ] {
-            assert_eq!(shebang(line), Shebang::Known(dialect), "{line}");
+            assert_eq!(shebang(line).dialect, Some(dialect), "{line}");
         }
-        assert_eq!(shebang("#!/bin/zsh -f\n"), Shebang::Unsupported("zsh"));
-        assert_eq!(shebang("echo"), Shebang::Missing);
+        assert_eq!(shebang("#!/bin/zsh -f\n").program, "zsh");
+        assert!(shebang("#!/bin/zsh -f\n").is_unsupported());
+        assert!(!shebang("echo").is_unsupported());
     }
 }

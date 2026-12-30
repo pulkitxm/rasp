@@ -73,9 +73,12 @@ fn main() -> std::io::Result<()> {
     let names: Vec<String> = std::io::stdin().lock().lines().collect::<Result<_, _>>()?;
     let next = AtomicUsize::new(0);
     let out = Mutex::new(std::io::stdout());
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = std::env::args()
+        .nth(2)
+        .and_then(|threads| threads.parse().ok())
+        .unwrap_or(1);
     std::thread::scope(|scope| {
-        for _ in 0..threads {
+        for _ in 0_usize..threads {
             _ = scope.spawn(|| {
                 while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let line = format!("{}\n", answer(&root, name));

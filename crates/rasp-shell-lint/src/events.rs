@@ -529,7 +529,6 @@ impl<'a> Effects<'_, 'a> {
                 self.write(call.id, "OPTARG", Value::Unknown);
                 self.write(call.id, "OPTIND", Value::Number);
             }
-            "let" => {}
             "test" | "[" => {
                 for pair in call.args().windows(2) {
                     if let [op, name] = pair

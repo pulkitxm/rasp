@@ -31,7 +31,7 @@ pub struct Directive {
 
 impl Directive {
     #[must_use]
-    pub fn covers(&self, at: usize) -> bool {
+    pub const fn covers(&self, at: usize) -> bool {
         match self.applies {
             Applies::Everywhere => true,
             Applies::To { start, end } => start <= at && at < end,

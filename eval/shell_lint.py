@@ -143,7 +143,11 @@ def official(args):
 def built_in(args):
     names = read_list(args)
     run = subprocess.run(
-        [str(pathlib.Path(args.program).resolve()), str(args.work / "files")],
+        [
+            str(pathlib.Path(args.program).resolve()),
+            str(args.work / "files"),
+            str(args.jobs),
+        ],
         input="".join(f"{name}\n" for name in names),
         text=True,
         stdout=subprocess.PIPE,

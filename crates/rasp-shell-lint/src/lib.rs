@@ -70,7 +70,7 @@ pub struct Source<'a> {
 impl Source<'_> {
     #[must_use]
     pub const fn is_unsupported(&self) -> bool {
-        !self.stated && matches!(self.shebang, Shebang::Unsupported(_))
+        !self.stated && self.shebang.is_unsupported()
     }
 
     #[must_use]
@@ -126,14 +126,10 @@ fn choose(name: &str, text: &str, settings: &Settings, directives: &[Directive])
             _ => {}
         }
     }
-    let first_line = match dialect::shebang(text) {
-        Shebang::Known(dialect) => Some(dialect),
-        Shebang::Missing | Shebang::Unsupported(_) => None,
-    };
     Chosen {
         settings,
         dialect: chosen
-            .or(first_line)
+            .or_else(|| dialect::shebang(text).dialect)
             .or_else(|| Dialect::of_file(name))
             .unwrap_or(Dialect::Bash),
         stated: chosen.is_some(),
