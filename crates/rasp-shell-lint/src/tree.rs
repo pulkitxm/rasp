@@ -183,7 +183,7 @@ impl<'a> Tree<'a> {
 
     pub fn children(&self, id: Id) -> impl Iterator<Item = Id> {
         let end = self.after(id);
-        let at = |next: u32| (next < end).then_some(Id(next));
+        let at = move |next: u32| (next < end).then_some(Id(next));
         std::iter::successors(at(id.0 + 1), move |id| at(self.after(*id)))
     }
 
@@ -378,13 +378,17 @@ impl<'a> Tree<'a> {
             if let Some(array) = &assign.array {
                 tree.add(Node::Array(array), Role::Array, id, |tree, id| {
                     for elem in &array.elems {
-                        tree.add(Node::Elem(elem), Role::Elem, id, |tree, id| {
-                            tree.ariths(&elem.index, Role::Index, id);
-                            tree.words(&elem.value, Role::Value, id);
-                        });
+                        tree.elem(elem, id);
                     }
                 });
             }
+        });
+    }
+
+    fn elem(&mut self, elem: &'a ArrayElem, parent: Id) {
+        self.add(Node::Elem(elem), Role::Elem, parent, |tree, id| {
+            tree.ariths(&elem.index, Role::Index, id);
+            tree.words(&elem.value, Role::Value, id);
         });
     }
 

@@ -57,7 +57,7 @@ impl Shape {
     const fn then(self, next: Self) -> Self {
         let any = (self.0 | next.0) & Self::ANY.0;
         let empty = self.0 & next.0 & Self::EMPTY.0;
-        let filled = |shape: Self| shape.0 & (Self::NUMBER.0 | Self::NAME.0) != 0;
+        let filled = Self::NUMBER.or(Self::NAME);
         let mut kinds = 0;
         if self.may_be(Self::EMPTY) {
             kinds |= next.0 & (Self::NUMBER.0 | Self::NAME.0);
@@ -65,7 +65,7 @@ impl Shape {
         if next.may_be(Self::EMPTY) {
             kinds |= self.0 & (Self::NUMBER.0 | Self::NAME.0);
         }
-        if filled(self) && filled(next) {
+        if self.may_be(filled) && next.may_be(filled) {
             kinds |= if self.may_be(Self::NAME) || next.may_be(Self::NAME) {
                 Self::NAME.0
             } else {
@@ -210,7 +210,7 @@ fn join(one: Option<State>, two: Option<State>) -> Option<State> {
 
 #[derive(Debug, Default)]
 pub struct Flow {
-    pub gave_up: bool,
+    gave_up: bool,
     reached: Vec<bool>,
     seen: Vec<bool>,
     facts: HashMap<Id, Facts>,
@@ -254,6 +254,11 @@ impl Flow {
         run.whole();
         run.flow.gave_up = run.steps >= MOST_STEPS;
         run.flow
+    }
+
+    #[must_use]
+    pub const fn gave_up(&self) -> bool {
+        self.gave_up
     }
 
     #[must_use]

@@ -59,8 +59,8 @@ pub(crate) fn with_files<T>(
         calls,
         directives: &directives,
         sourced: &sourced,
-        events: OnceCell::new(),
-        flow: OnceCell::new(),
+        known_events: OnceCell::new(),
+        known_flow: OnceCell::new(),
     })
 }
 

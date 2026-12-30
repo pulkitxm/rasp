@@ -117,10 +117,10 @@ fn choose(name: &str, text: &str, settings: &Settings, directives: &[Directive])
         .iter()
         .filter(|directive| directive.applies == Applies::Everywhere)
         .flat_map(|directive| &directive.settings);
-    let mut named = settings.dialect;
+    let mut chosen = settings.dialect;
     for (_, setting) in everywhere {
         match setting {
-            Setting::Shell(shell) if !stated => named = Dialect::from_name(shell).or(named),
+            Setting::Shell(shell) if !stated => chosen = Dialect::from_name(shell).or(chosen),
             Setting::ExtendedAnalysis(on) => settings.extended_analysis = *on,
             Setting::Enable(names) => settings.enabled.extend_from_slice(names),
             _ => {}
@@ -132,11 +132,11 @@ fn choose(name: &str, text: &str, settings: &Settings, directives: &[Directive])
     };
     Chosen {
         settings,
-        dialect: named
+        dialect: chosen
             .or(first_line)
             .or_else(|| Dialect::of_file(name))
             .unwrap_or(Dialect::Bash),
-        stated: named.is_some(),
+        stated: chosen.is_some(),
     }
 }
 
@@ -229,8 +229,8 @@ fn check_file(
         calls,
         directives: &directives,
         sourced: &sourced,
-        events: OnceCell::new(),
-        flow: OnceCell::new(),
+        known_events: OnceCell::new(),
+        known_flow: OnceCell::new(),
     };
     for check in rules::checks() {
         let Run::Script(run) = check.run else {

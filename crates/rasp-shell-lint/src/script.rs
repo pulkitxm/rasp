@@ -23,22 +23,22 @@ pub struct Script<'a> {
     pub calls: Vec<Call<'a>>,
     pub directives: &'a [Directive],
     pub sourced: &'a [Sourced],
-    pub(crate) events: OnceCell<Events<'a>>,
-    pub(crate) flow: OnceCell<Option<Flow>>,
+    pub known_events: OnceCell<Events<'a>>,
+    pub known_flow: OnceCell<Option<Flow>>,
 }
 
 impl<'a> Script<'a> {
     #[must_use]
     pub fn events(&self) -> &Events<'a> {
-        self.events.get_or_init(|| Events::of(self))
+        self.known_events.get_or_init(|| Events::of(self))
     }
 
     #[must_use]
     pub fn flow(&self) -> Option<&Flow> {
-        self.flow
+        self.known_flow
             .get_or_init(|| self.settings.extended_analysis.then(|| Flow::of(self)))
             .as_ref()
-            .filter(|flow| !flow.gave_up)
+            .filter(|flow| !flow.gave_up())
     }
 
     #[must_use]
