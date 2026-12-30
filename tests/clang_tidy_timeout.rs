@@ -4,6 +4,9 @@ use std::process::Command;
 #[path = "support/time_limit.rs"]
 mod time_limit;
 
+#[path = "support/work_time.rs"]
+mod work_time;
+
 const FOUND: &str = "fast.cpp:1:5: warning: a finding [bugprone-reserved-identifier]";
 
 #[derive(Clone, Copy)]
@@ -35,7 +38,7 @@ fn fake_tidy(dir: &Path, log: &Path, slow: Slow) -> PathBuf {
     let path = dir.join("clang-tidy.cmd");
     let slow = match slow {
         Slow::Waits => "ping -n 601 127.0.0.1 >nul",
-        Slow::Works => ":again\r\ngoto again",
+        Slow::Works => "for /L %%i in (0,0,1) do rem",
     };
     let script = format!(
         "@echo off\r\necho %* | findstr /C:\"slow.cpp\" >nul && goto slow\r\necho %* | findstr /C:\"fast.cpp\" >nul && echo {FOUND}\r\nexit /b 0\r\n:slow\r\necho slow>> \"{}\"\r\n{slow}\r\nexit /b 0\r\n",
@@ -117,25 +120,26 @@ impl Lab {
 }
 
 fn slow_file_is_named(slow: Slow, reason: impl Fn(u64) -> String) {
-    let (limit, runs) = time_limit::enough(
-        2,
-        |limit| {
-            let lab = Lab::new(limit, slow);
-            [lab.lint(), lab.lint()]
-        },
-        |[first, second], limit| {
-            let ran_out = format!("fast.cpp: {}", reason(limit));
-            let got_no_processor = matches!(slow, Slow::Works)
-                && [first, second]
-                    .iter()
-                    .flat_map(|(value, _)| failed(value))
-                    .any(|said| said.contains("timed out after"));
-            got_no_processor
-                || failed(&first.0).iter().any(|said| said.ends_with(&ran_out))
-                || first.1 == 0
-                || second.1 <= first.1
-        },
-    );
+    let run = |limit| {
+        let lab = Lab::new(limit, slow);
+        [lab.lint(), lab.lint()]
+    };
+    let ran_out = |[first, second]: &[(serde_json::Value, usize); 2], limit| {
+        let ran_out = format!("fast.cpp: {}", reason(limit));
+        let got_no_processor = matches!(slow, Slow::Works)
+            && [first, second]
+                .iter()
+                .flat_map(|(value, _)| failed(value))
+                .any(|said| said.contains("timed out after"));
+        got_no_processor
+            || failed(&first.0).iter().any(|said| said.ends_with(&ran_out))
+            || first.1 == 0
+            || second.1 <= first.1
+    };
+    let (limit, runs) = match slow {
+        Slow::Waits => time_limit::enough(2, run, ran_out),
+        Slow::Works => time_limit::enough_by(2, |limit| work_time::of(|| run(limit)), ran_out),
+    };
     for (run, (value, slow_runs)) in (1..).zip(runs) {
         assert_eq!(
             failed(&value),

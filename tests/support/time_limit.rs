@@ -9,11 +9,21 @@ pub(crate) fn enough<T>(
     run: impl Fn(u64) -> T,
     ran_out: impl Fn(&T, u64) -> bool,
 ) -> (u64, T) {
+    let timed = |limit| {
+        let started = Instant::now();
+        (run(limit), started.elapsed())
+    };
+    enough_by(waits, timed, ran_out)
+}
+
+pub(crate) fn enough_by<T>(
+    waits: u64,
+    timed: impl Fn(u64) -> (T, Duration),
+    ran_out: impl Fn(&T, u64) -> bool,
+) -> (u64, T) {
     let mut limit = 1;
     loop {
-        let started = Instant::now();
-        let result = run(limit);
-        let took = started.elapsed();
+        let (result, took) = timed(limit);
         let rest = took.saturating_sub(Duration::from_secs(waits * limit));
         let late = rest > REST;
         assert!(
