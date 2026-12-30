@@ -11,6 +11,8 @@ pub(crate) mod generate;
 mod icu;
 mod locate;
 pub(crate) mod message;
+#[cfg(feature = "js")]
+mod migrate;
 pub(crate) mod plural;
 mod splice;
 pub(crate) mod split;
@@ -57,6 +59,8 @@ pub(crate) enum I18nCommand {
         about = "Write typed TypeScript with the texts, the t() function and the Next.js routing"
     )]
     Generate(GenerateArgs),
+    #[command(about = "Move a Next.js app from next-intl to the code of rasp i18n generate")]
+    Migrate(MigrateArgs),
 }
 
 #[derive(Debug, Args, Clone)]
@@ -225,6 +229,12 @@ pub(crate) struct GenerateArgs {
     pub(crate) config: Option<PathBuf>,
 }
 
+#[derive(Debug, Args, Clone)]
+pub(crate) struct MigrateArgs {
+    #[arg(long, help = "Change the files; without it the changes are only shown")]
+    pub(crate) write: bool,
+}
+
 pub(crate) struct Context {
     pub(crate) root: PathBuf,
     pub(crate) config: crate::config::Config,
@@ -266,8 +276,12 @@ pub(crate) fn command(command: I18nCommand) -> Result<ExitCode> {
         I18nCommand::Translate(args) => run_translate(&args),
         #[cfg(feature = "js")]
         I18nCommand::Generate(args) => generate::run(&args),
+        #[cfg(feature = "js")]
+        I18nCommand::Migrate(args) => migrate::run(&args),
         #[cfg(not(feature = "js"))]
-        I18nCommand::Generate(_) => anyhow::bail!("this build of rasp reads no JavaScript"),
+        I18nCommand::Generate(_) | I18nCommand::Migrate(_) => {
+            anyhow::bail!("this build of rasp reads no JavaScript")
+        }
     }
 }
 

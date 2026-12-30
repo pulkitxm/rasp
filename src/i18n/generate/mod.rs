@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use self::browser::Code;
 use self::catalog::{Catalog, Raws};
 use self::next::App;
-use super::config::{Cookie, Generate, NamedFormats};
+use super::config::{Cookie, Detect, DetectFrom, Generate, NamedFormats};
 use super::discover;
 use super::{GenerateArgs, context};
 use crate::migrate::Files;
@@ -37,13 +37,14 @@ const PROXY: &str = include_str!("templates/entry.ts");
 
 pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
     let ctx = context(args.config.as_deref())?;
-    let generated = generate(&ctx.root, &ctx.config)?;
+    let mut files = Files::new(&ctx.root);
+    let generated = generate(&ctx.root, &ctx.config, &mut files)?;
     let style = Style::stdout();
     let mut out = rasp_write::stdout().lock();
     for note in &generated.notes {
         writeln!(out, "{} {}", style.yellow("!"), visible(note))?;
     }
-    let stale = generated.files.changes()?;
+    let stale = files.changes()?;
     let folder = visible(&generated.folder).into_owned();
     if args.check {
         for name in &stale {
@@ -57,7 +58,7 @@ pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
         crate::footer::say(format!("{} out of date", plural(stale.len(), "file")));
         return Ok(ExitCode::from(1));
     }
-    generated.files.save()?;
+    files.save()?;
     for (scope, sent) in &generated.sent {
         let place = if scope.is_empty() {
             "<I18nProvider>"
@@ -88,9 +89,8 @@ pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
 
 #[derive(Debug)]
 pub(crate) struct Generated {
-    files: Files,
-    folder: String,
-    notes: Vec<String>,
+    pub(crate) folder: String,
+    pub(crate) notes: Vec<String>,
     sent: BTreeMap<String, usize>,
     texts: usize,
     languages: usize,
@@ -116,7 +116,11 @@ pub(crate) fn folder_of(root: &Path, config: &Generate) -> String {
     )
 }
 
-fn generate(root: &Path, config: &crate::config::Config) -> Result<Generated> {
+pub(crate) fn generate(
+    root: &Path,
+    config: &crate::config::Config,
+    files: &mut Files,
+) -> Result<Generated> {
     let options = &config.i18n.generate;
     let folder = folder_of(root, options);
     let app = App::find(root, &folder, options)?;
@@ -188,12 +192,10 @@ fn generate(root: &Path, config: &crate::config::Config) -> Result<Generated> {
             ),
         );
     }
-    let mut files = Files::new(root);
-    write(root, &folder, &texts, &mut files)?;
-    app.connect(root, &folder, &mut files, &mut notes)?;
+    write(root, &folder, &texts, files)?;
+    app.connect(root, &folder, files, &mut notes)?;
     let source = catalog.read.get(&catalog.source);
     Ok(Generated {
-        files,
         folder,
         notes,
         sent: picked
@@ -251,6 +253,10 @@ fn settings(catalog: &Catalog, options: &Generate, app: &App) -> Result<String> 
     } else {
         cookie.to_string()
     };
+    let detect = match options.detect_locale {
+        Detect::IsOn(is_on) => json!(is_on),
+        Detect::From(DetectFrom::Cookie) => json!("cookie"),
+    };
     let time_zone = options.time_zone.as_ref();
     let time_zone =
         time_zone.map_or_else(|| "undefined".to_owned(), |zone| json!(zone).to_string());
@@ -272,7 +278,7 @@ export type Locale = (typeof locales)[number];
 export const defaultLocale: Locale = {};
 export const prefix: "always" | "as-needed" | "never" = "{prefix}";
 export const prefixes: {{ readonly [locale in Locale]?: string }} = {};
-export const detectLocale: boolean = {};
+export const detectLocale: boolean | "cookie" = {};
 export const alternateLinks: boolean = {};
 export const cookie: CookieOptions | undefined = {cookie};
 export const localeHeader = "x-i18n-locale";
@@ -291,7 +297,7 @@ type CookieOptions = {{
         json!(catalog.locales),
         json!(catalog.source),
         json!(prefixes),
-        options.detect_locale,
+        detect,
         options.alternate_links,
         formats(&options.formats),
     ))

@@ -7,7 +7,7 @@ import { load } from "./messages";
 import { rootLocale } from "./root-locale";
 import { preferredLocale } from "./routing";
 import { cookie, defaultLocale, detectLocale, type Locale, localeHeader, locales, timeZone } from "./settings";
-import type { Namespace } from "./keys";
+import type { GivenLocale, Namespace } from "./keys";
 
 export type { Formatter, Messages, Rich, Translate } from "./format";
 export { permanentRedirect, redirect } from "./redirect";
@@ -49,30 +49,30 @@ export async function getNow(): Promise<Date> {
   return new Date();
 }
 
-const language = cache(async (named: Locale | undefined) => {
-  const locale = named ?? (await getLocale());
+const language = cache(async (named: GivenLocale | undefined) => {
+  const locale = known(named) ?? (await getLocale());
   const { default: messages } = await load[locale]();
   return { locale, messages, timeZone: await getTimeZone() };
 });
 
-export async function getMessages({ locale, scope = "" }: { locale?: Locale; scope?: Scope } = {}): Promise<Messages> {
+export async function getMessages({ locale, scope = "" }: { locale?: GivenLocale; scope?: Scope } = {}): Promise<Messages> {
   const { messages } = await language(locale);
   return Object.fromEntries(clientTexts[scope].flatMap((key) => (Object.hasOwn(messages, key) ? [[key, messages[key] ?? null]] : [])));
 }
 
-const translate = cache(async (locale: Locale | undefined, namespace: Namespace | undefined) => {
+const translate = cache(async (locale: GivenLocale | undefined, namespace: Namespace | undefined) => {
   const found = await language(locale);
   return translator(found.messages, found, namespace);
 });
 
-export async function getTranslations<const N extends Namespace | undefined = undefined>(given?: N | { locale?: Locale; namespace?: N }): Promise<Translate<N>> {
+export async function getTranslations<const N extends Namespace | undefined = undefined>(given?: N | { locale?: GivenLocale; namespace?: N }): Promise<Translate<N>> {
   const { locale, namespace } = typeof given === "object" ? given : { namespace: given };
   return (await translate(locale, namespace)) as unknown as Translate<N>;
 }
 
-const format = cache(async (locale: Locale | undefined) => formatter(await language(locale)));
+const format = cache(async (locale: GivenLocale | undefined) => formatter(await language(locale)));
 
-export async function getFormatter({ locale }: { locale?: Locale } = {}): Promise<Formatter> {
+export async function getFormatter({ locale }: { locale?: GivenLocale } = {}): Promise<Formatter> {
   return format(locale);
 }
 
@@ -104,8 +104,8 @@ export function useNow(): Date {
   return new Date();
 }
 
-export async function I18nProvider({ locale, scope = "", children }: { locale?: Locale; scope?: Scope; children?: ReactNode }): Promise<ReactNode> {
-  const current = locale ?? (await getLocale());
+export async function I18nProvider({ locale, scope = "", children }: { locale?: GivenLocale; scope?: Scope; children?: ReactNode }): Promise<ReactNode> {
+  const current = known(locale) ?? (await getLocale());
   return (
     <ClientProvider locale={current} timeZone={await getTimeZone()} messages={await getMessages({ locale: current, scope })}>
       {children}

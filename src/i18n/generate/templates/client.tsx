@@ -4,9 +4,9 @@ import NextLink from "next/link";
 import { usePathname as useNextPathname, useRouter as useNextRouter } from "next/navigation";
 import { type ComponentProps, createContext, type MouseEvent, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { type Formatter, formatter, type Messages, type Translate, translator } from "./format";
-import { cookieText, type Href, hrefIn, splitPath } from "./routing";
+import { asLocale, cookieText, type Href, hrefIn, splitPath } from "./routing";
 import type { Locale } from "./settings";
-import type { Namespace } from "./keys";
+import type { GivenLocale, Namespace } from "./keys";
 
 export type { Formatter, Messages, Rich, Translate } from "./format";
 export { permanentRedirect, redirect } from "./redirect";
@@ -25,8 +25,9 @@ function useLanguage(): Language {
   return language;
 }
 
-export function I18nProvider({ locale, timeZone, messages, children }: { locale: Locale; timeZone?: string | undefined; messages: Messages; children?: ReactNode }): ReactNode {
+export function I18nProvider({ locale: given, timeZone, messages, children }: { locale: GivenLocale; timeZone?: string | undefined; messages: Messages; children?: ReactNode }): ReactNode {
   const above = useContext(Current);
+  const locale = asLocale(given);
   const value = useMemo(() => {
     const inherited = above?.locale === locale ? above : undefined;
     return { locale, timeZone: timeZone ?? inherited?.timeZone, messages: { ...inherited?.messages, ...messages } };
@@ -71,9 +72,10 @@ function remember(locale: Locale): void {
   if (text) document.cookie = text;
 }
 
-export type LinkProps = Omit<ComponentProps<typeof NextLink>, "href" | "locale"> & { href: Href; locale?: Locale };
+export type LinkProps = Omit<ComponentProps<typeof NextLink>, "href" | "locale"> & { href: Href; locale?: GivenLocale };
 
-export function LinkFrom({ from, href, locale = from, onClick, prefetch, ...rest }: LinkProps & { from: Locale }): ReactNode {
+export function LinkFrom({ from, href, locale: given = from, onClick, prefetch, ...rest }: LinkProps & { from: Locale }): ReactNode {
+  const locale = asLocale(given);
   const isSwitch = locale !== from;
   const click = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
@@ -91,7 +93,7 @@ export function usePathname(): string {
 }
 
 type Router = ReturnType<typeof useNextRouter>;
-type Go<Move extends "push" | "replace" | "prefetch"> = (href: Href, options?: NonNullable<Parameters<Router[Move]>[1]> & { locale?: Locale }) => void;
+type Go<Move extends "push" | "replace" | "prefetch"> = (href: Href, options?: NonNullable<Parameters<Router[Move]>[1]> & { locale?: GivenLocale }) => void;
 
 export function useRouter(): Omit<Router, "push" | "replace" | "prefetch"> & { push: Go<"push">; replace: Go<"replace">; prefetch: Go<"prefetch"> } {
   const router = useNextRouter();
@@ -100,7 +102,8 @@ export function useRouter(): Omit<Router, "push" | "replace" | "prefetch"> & { p
     const go =
       <Move extends "push" | "replace" | "prefetch">(move: Move): Go<Move> =>
       (href, given) => {
-        const { locale = from, ...options } = given ?? {};
+        const { locale: wanted = from, ...options } = given ?? {};
+        const locale = asLocale(wanted);
         if (locale !== from && move !== "prefetch") remember(locale);
         router[move](hrefIn(locale, href, from), options as never);
       };

@@ -190,6 +190,25 @@ pub(crate) struct CookieOptions {
     pub(crate) secure: Option<bool>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum DetectFrom {
+    Cookie,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum Detect {
+    IsOn(bool),
+    From(DetectFrom),
+}
+
+impl Default for Detect {
+    fn default() -> Self {
+        Self::IsOn(true)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub(crate) enum Cookie {
@@ -232,8 +251,8 @@ pub(crate) struct Generate {
     pub(crate) prefix: Prefix,
     #[serde(default)]
     pub(crate) prefixes: BTreeMap<String, String>,
-    #[serde(default = "yes")]
-    pub(crate) detect_locale: bool,
+    #[serde(default)]
+    pub(crate) detect_locale: Detect,
     pub(crate) cookie: Option<Cookie>,
     #[serde(default = "yes")]
     pub(crate) alternate_links: bool,
@@ -251,7 +270,7 @@ impl Default for Generate {
             segment: None,
             prefix: Prefix::Always,
             prefixes: BTreeMap::new(),
-            detect_locale: true,
+            detect_locale: Detect::default(),
             cookie: None,
             alternate_links: true,
             time_zone: None,

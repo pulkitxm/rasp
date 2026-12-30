@@ -1,4 +1,5 @@
-import { cookie, defaultLocale, type Locale, locales, prefix, prefixes } from "./settings";
+import type { GivenLocale } from "./keys";
+import { cookie, defaultLocale, detectLocale, type Locale, locales, prefix, prefixes } from "./settings";
 
 export { defaultLocale, type Locale, locales };
 
@@ -10,6 +11,10 @@ const named: Partial<Record<string, string>> = prefixes;
 
 export function hasLocale<const L extends string>(known: readonly L[], locale: unknown): locale is L {
   return known.some((each) => each === locale);
+}
+
+export function asLocale(given: GivenLocale): Locale {
+  return locales.find((each) => each === given) ?? defaultLocale;
 }
 
 export function prefixOf(locale: Locale): string {
@@ -46,8 +51,8 @@ export function hrefIn(locale: Locale, href: Href, from: Locale = locale): strin
   return /^\/(?!\/)/.test(text) ? pathIn(locale, text, locale !== from) : text;
 }
 
-export function getPathname({ href, locale }: { href: Href; locale: Locale }): string {
-  return hrefIn(locale, href);
+export function getPathname({ href, locale }: { href: Href; locale: GivenLocale }): string {
+  return hrefIn(asLocale(locale), href);
 }
 
 export function cookieText(locale: Locale): string | undefined {
@@ -65,6 +70,7 @@ export function cookieText(locale: Locale): string | undefined {
 
 export function preferredLocale(stored: string | undefined, accepted: string | null | undefined): Locale | undefined {
   if (hasLocale(locales, stored)) return stored;
+  if (detectLocale === "cookie") return undefined;
   const wanted = (accepted ?? "")
     .split(",")
     .map((entry) => {
