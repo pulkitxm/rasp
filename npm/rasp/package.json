@@ -1,6 +1,6 @@
 {
   "name": "@pulkitxm/rasp",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "One fast binary that keeps any project clean: policy checks, formatters and linters across every language",
   "keywords": [
     "lint",
@@ -33,10 +33,10 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@pulkitxm/rasp-darwin-arm64": "0.1.7",
-    "@pulkitxm/rasp-darwin-x64": "0.1.7",
-    "@pulkitxm/rasp-linux-arm64": "0.1.7",
-    "@pulkitxm/rasp-linux-x64": "0.1.7",
-    "@pulkitxm/rasp-win32-x64": "0.1.7"
+    "@pulkitxm/rasp-darwin-arm64": "0.1.8",
+    "@pulkitxm/rasp-darwin-x64": "0.1.8",
+    "@pulkitxm/rasp-linux-arm64": "0.1.8",
+    "@pulkitxm/rasp-linux-x64": "0.1.8",
+    "@pulkitxm/rasp-win32-x64": "0.1.8"
   }
 }
