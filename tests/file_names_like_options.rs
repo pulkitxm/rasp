@@ -155,9 +155,6 @@ fn ruby_files() {
 
 #[test]
 fn markdown_links() {
-    if official("RASP_PARITY_LYCHEE").is_none() {
-        return;
-    }
     each_name_has_the_findings_of_the_plain_one("md", "# A\n\n[a](nope.md)\n", "links/");
 }
 

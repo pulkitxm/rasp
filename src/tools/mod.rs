@@ -86,7 +86,7 @@ pub(crate) use self::dart::is_left_out;
 pub(crate) use self::golang::GoFormat;
 use self::infra::note;
 pub(crate) use self::java::{JavaFormat, JavaLint};
-pub(crate) use self::links::LinksLint;
+pub(crate) use self::links::{LinksLint, may_hold_settings as may_hold_link_settings};
 pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::proto_base::names_a_folder;
 pub(crate) use self::ruby_follow::RubySettings;
@@ -435,7 +435,7 @@ impl std::error::Error for WithoutDiff {}
 
 impl Linter {
     pub(crate) const fn is_built_in(self) -> bool {
-        matches!(self, Self::Hadolint | Self::Actionlint)
+        matches!(self, Self::Hadolint | Self::Actionlint | Self::Lychee)
     }
 }
 
@@ -1760,9 +1760,13 @@ fn cache_key(
     online: bool,
     groups: Option<&[java::Group]>,
 ) -> Option<tool_key::Key> {
-    let reads_links = *linter == Linter::Lychee && (online || home.config.lint.links.online());
-    if reads_links || crate::cache::disabled() {
+    let link_settings = (*linter == Linter::Lychee).then(|| links::settings_key(root));
+    let asks_the_web = link_settings.is_some() && (online || home.config.lint.links.online());
+    if asks_the_web || crate::cache::disabled() {
         return None;
+    }
+    if let Some(known) = link_settings {
+        return Some(tool_key::Key::new(format!("{settings}{}", known?)));
     }
     if *linter != Linter::Java {
         return Some(tool_key::Key::new(lintable.settings(*linter, settings)));
@@ -1973,6 +1977,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .chain(dart::take_notes())
         .chain(ruby::take_notes())
         .chain(infra::take_notes())
+        .chain(links::take_notes())
         .chain(project_formatter::take_notes())
 }
 
@@ -2455,7 +2460,6 @@ fn linter_tools(
             vec![&shell::SHELLCHECK]
         }
         Linter::Mago => vec![&php::MAGO],
-        Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
         Linter::Java if jvm::available() => java_groups
             .unwrap_or_default()
@@ -3194,10 +3198,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&php::MAGO],
     },
     Ecosystem {
-        name: "markdown",
-        tools: &[&links::LYCHEE],
-    },
-    Ecosystem {
         name: "github-actions",
         tools: &[&shell::SHELLCHECK],
     },
@@ -3241,6 +3241,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
         "rules compiled into rasp, and your Java only for a Checkstyle or PMD file of the project",
     ),
     ("sql", "sqruff, compiled into rasp"),
+    ("markdown", "a link checker, compiled into rasp"),
     (
         "terraform",
         "a Terraform formatter and linter, compiled into rasp",

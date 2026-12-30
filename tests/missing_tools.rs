@@ -35,7 +35,7 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 27] = [
+const OVERRIDES: [&str; 26] = [
     "CI",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -50,7 +50,6 @@ const OVERRIDES: [&str; 27] = [
     "RASP_HADOLINT",
     "RASP_JAVA",
     "RASP_KTLINT",
-    "RASP_LYCHEE",
     "RASP_MAGO",
     "RASP_PMD",
     "RASP_RUBOCOP",
@@ -184,14 +183,6 @@ const LINTERS: &[Lints] = &[
         program: "mago",
         problem: DOWNLOADED,
         off: "mago",
-    },
-    Lints {
-        files: &[("a.md", "# a\n")],
-        unchecked: &["a.md"],
-        config: "",
-        program: "lychee",
-        problem: DOWNLOADED,
-        off: "links",
     },
     Lints {
         files: &[

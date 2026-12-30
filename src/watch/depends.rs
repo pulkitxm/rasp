@@ -743,6 +743,13 @@ impl Search<'_> {
         if pages.is_empty() {
             return;
         }
+        if delta
+            .every()
+            .any(|path| tools::may_hold_link_settings(path))
+        {
+            self.found.lint.extend(pages.into_iter().cloned());
+            return;
+        }
         let mut names = Vec::new();
         for path in delta.every().filter(|path| !is_exclude(path)) {
             let is_page = language(path) == Some(Language::Other(Linter::Lychee));

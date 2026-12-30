@@ -453,13 +453,12 @@ impl Round<'_> {
     fn work(&self) {
         while let Some(mut job) = self.take() {
             let asked = job.ask.url.clone();
-            let (step, pause) = match self.known(&job) {
-                Some(why) => (done(Err(why)), None),
-                None => {
-                    let answer = self.web.send(&job);
-                    let pause = answer.as_ref().ok().and_then(|reply| reply.wait);
-                    (self.web.step(&mut job, answer), pause)
-                }
+            let (step, pause) = if let Some(why) = self.known(&job) {
+                (done(Err(why)), None)
+            } else {
+                let answer = self.web.send(&job);
+                let pause = answer.as_ref().ok().and_then(|reply| reply.wait);
+                (self.web.step(&mut job, answer), pause)
             };
             self.settle(job, &asked, step, pause);
             self.news.notify_all();

@@ -5,9 +5,17 @@ use crate::diagnostic::Severity;
 use crate::style::plural;
 
 const SITE_ROOT: &str = "unchecked/site-root";
+const HOST: &str = "unchecked/host";
 
 pub(super) fn site_link(path: String, line: usize, column: usize) -> Found {
     marker(SITE_ROOT, path, line, column)
+}
+
+pub(super) fn host(name: &str, path: String, line: usize, column: usize) -> Found {
+    Found {
+        message: name.into(),
+        ..marker(HOST, path, line, column)
+    }
 }
 
 fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {

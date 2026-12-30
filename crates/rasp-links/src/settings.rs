@@ -308,10 +308,8 @@ fn parse(file: &str, text: &str) -> Result<Option<Settings>, String> {
     match file {
         "Cargo.toml" => {
             let cargo: Cargo = toml::from_str(text).map_err(toml)?;
-            let sections = [cargo.package, cargo.workspace].into_iter().flatten();
-            Ok(sections
-                .filter_map(|section| section.metadata?.lychee)
-                .next())
+            let mut sections = [cargo.package, cargo.workspace].into_iter().flatten();
+            Ok(sections.find_map(|section| section.metadata?.lychee))
         }
         "pyproject.toml" => {
             let project: Pyproject = toml::from_str(text).map_err(toml)?;

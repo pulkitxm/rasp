@@ -241,25 +241,6 @@ done
 say "{\"issues\": [$found]}""#,
     },
     Tool {
-        name: "lychee",
-        variable: "RASP_LYCHEE",
-        questions: "",
-        body: r#"report=
-found=
-for arg in "$@"; do
-  case "$arg" in
-  --output=*) report=${arg#--output=};;
-  *.md | *.mdx)
-    change "$arg"
-    if marked "$arg"; then
-      found="$found${found:+,}\"$arg\":[{\"url\":\"file:///gone.md\",\"status\":{\"text\":\"marked\"},\"span\":{\"line\":1,\"column\":1}}]"
-    fi;;
-  esac
-done
-say "{\"success_map\":{},\"error_map\":{$found},\"timeout_map\":{}}" > "$report"
-[ -z "$found" ] || exit 2"#,
-    },
-    Tool {
         name: "clang-tidy",
         variable: "RASP_CLANG_TIDY",
         questions: "--dump-config|--version",

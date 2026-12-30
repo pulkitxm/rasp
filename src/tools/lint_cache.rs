@@ -80,10 +80,10 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: false,
         }),
         Linter::Lychee => Some(Policy {
-            tools: vec![&links::LYCHEE],
+            tools: Vec::new(),
             configs: &["lychee.toml", ".lycheeignore"],
             home_configs: &[],
-            env_prefixes: &["LYCHEE_"],
+            env_prefixes: &[],
             whole_run: false,
         }),
         #[cfg(feature = "sql")]
@@ -178,6 +178,11 @@ impl Dependency {
             content: false,
             state,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_unsure(&self) -> bool {
+        self.state == State::Unsure
     }
 
     pub(crate) const fn unknown() -> Self {

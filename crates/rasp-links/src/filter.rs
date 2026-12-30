@@ -128,10 +128,6 @@ impl Filter {
             .map_err(|_| format!("Invalid remap pattern: the result `{new}` is not a valid URL"))
     }
 
-    pub(crate) fn asks_for(&self, url: &Url) -> bool {
-        self.includes.is_match(url.as_str())
-    }
-
     fn is_near(&self, url: &Url) -> bool {
         ip(url).is_some_and(|ip| {
             self.leaves_loopback && ip.is_loopback()

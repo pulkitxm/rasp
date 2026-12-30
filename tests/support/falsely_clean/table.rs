@@ -98,7 +98,7 @@ impl Reason {
     }
 }
 
-const LINTERS: [&str; 10] = [
+const LINTERS: [&str; 9] = [
     "shellcheck",
     "go vet",
     "clippy",
@@ -107,7 +107,6 @@ const LINTERS: [&str; 10] = [
     "mago",
     "dart",
     "tflint",
-    "lychee",
     "pmd",
 ];
 

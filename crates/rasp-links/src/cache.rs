@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -68,7 +69,7 @@ impl Cache {
             } else {
                 url.clone()
             };
-            text.push_str(&format!("{url},{code},{time}\n"));
+            _ = writeln!(text, "{url},{code},{time}");
         }
         rasp_write::replace(&self.file, text)
     }

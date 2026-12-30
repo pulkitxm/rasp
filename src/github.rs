@@ -24,15 +24,24 @@ pub(crate) struct Repo {
     workspace: Option<PathBuf>,
 }
 
+fn var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+pub(crate) fn access() -> (String, Option<String>) {
+    let api = var("GITHUB_API_URL").unwrap_or_else(|| "https://api.github.com".to_owned());
+    let token = var("RASP_GITHUB_TOKEN").or_else(|| var("GITHUB_TOKEN"));
+    (api.trim_end_matches('/').to_owned(), token)
+}
+
 impl Repo {
     pub(crate) fn from_env() -> Option<Self> {
-        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-        let token = var("RASP_GITHUB_TOKEN").or_else(|| var("GITHUB_TOKEN"))?;
+        let (api, token) = access();
+        let token = token?;
         let repository = var("GITHUB_REPOSITORY")?;
         let head_sha = event_head_sha().or_else(|| var("GITHUB_SHA"))?;
-        let api = var("GITHUB_API_URL").unwrap_or_else(|| "https://api.github.com".to_owned());
         Some(Self {
-            api: api.trim_end_matches('/').to_owned(),
+            api,
             token,
             repository,
             head_sha,

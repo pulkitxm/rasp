@@ -86,9 +86,7 @@ fn pattern(directive: &str) -> Option<Regex> {
         let words: Vec<&str> = text.split_whitespace().collect();
         regex::escape(&words.join(" "))
     };
-    let mut pattern = prefix
-        .map(|prefix| format!("{}\\s*", words(prefix)))
-        .unwrap_or_default();
+    let mut pattern = prefix.map_or_else(String::new, |prefix| format!("{}\\s*", words(prefix)));
     pattern.push_str(&words(start));
     if let Some(end) = end {
         pattern.push_str(".+?");
