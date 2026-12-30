@@ -43,7 +43,7 @@ enum Progress {
     Finished(usize, Result<String, Refusal>),
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Refusal {
     config: Option<PathBuf>,
     reason: String,
@@ -71,8 +71,53 @@ impl Refusal {
     }
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+struct Given {
+    root: OsString,
+    config: Option<OsString>,
+    layers: Value,
+    version: Option<String>,
+}
+
+impl Given {
+    fn find(dir: &Path) -> Result<Self> {
+        let root = dir
+            .ancestors()
+            .find(|dir| local_config(dir).is_some())
+            .unwrap_or(dir);
+        let config = local_config(root).or_else(shared_config);
+        let layers = match &config {
+            Some(path) => load_layer(path, &mut HashSet::new())
+                .map_err(|error| ConfigError::new(path.clone(), format!("{error:#}")))?,
+            None => Value::Object(Map::new()),
+        };
+        Ok(Self {
+            root: root.into(),
+            config: config.map(PathBuf::into_os_string),
+            layers,
+            version: project_version(dir, Some(OLDEST_PHP))?,
+        })
+    }
+}
+
+#[derive(Default)]
+struct Found(BTreeMap<PathBuf, Result<Given, Refusal>>);
+
+impl Found {
+    fn for_file(&mut self, path: &Path) -> Result<Given, Refusal> {
+        let path = std::path::absolute(path).map_err(|error| Refusal::new(&error.into()))?;
+        let dir = path.parent().unwrap_or(&path);
+        let given = self.0.entry(dir.to_path_buf());
+        given
+            .or_insert_with(|| Given::find(dir).map_err(|error| Refusal::new(&error)))
+            .clone()
+    }
+}
+
+type Asked<'a> = (&'a OsStr, &'a str, Given);
+
 pub(crate) fn serve() -> Result<()> {
-    let sources: Vec<(OsString, String)> = serde_json::from_reader(std::io::stdin().lock())?;
+    let sources: Vec<(OsString, String, Given)> = serde_json::from_reader(std::io::stdin().lock())?;
     let note = |progress: &Progress| -> Result<()> {
         let mut line = serde_json::to_vec(progress)?;
         line.push(b'\n');
@@ -84,10 +129,10 @@ pub(crate) fn serve() -> Result<()> {
         std::thread::Builder::new()
             .stack_size(STACK)
             .spawn_scoped(scope, || {
-                for (at, (path, text)) in sources.iter().enumerate() {
+                for (at, (path, text, given)) in sources.iter().enumerate() {
                     note(&Progress::Started(at))?;
-                    let formatted =
-                        format_here(Path::new(path), text).map_err(|error| Refusal::new(&error));
+                    let formatted = format_here(Path::new(path), text, given)
+                        .map_err(|error| Refusal::new(&error));
                     note(&Progress::Finished(at, formatted))?;
                 }
                 Ok(())
@@ -132,14 +177,10 @@ struct Attempt {
     ending: Ending,
 }
 
-fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
-    let sources: Vec<(&OsStr, &str)> = files
-        .iter()
-        .map(|(path, text)| (path.as_os_str(), *text))
-        .collect();
+fn attempt(files: &[&Asked<'_>]) -> Result<Attempt> {
     let ended = crate::child::output(
         crate::child::rasp()?.arg(CHILD),
-        Some(&serde_json::to_string(&sources)?),
+        Some(&serde_json::to_string(files)?),
         crate::child::Limits::since_output(),
     );
     let (said, ending) = match ended {
@@ -173,22 +214,25 @@ fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
     let mut results: BTreeMap<usize, Result<String>> = BTreeMap::new();
-    let mut waiting: Vec<usize> = Vec::with_capacity(files.len());
+    let mut asked: BTreeMap<usize, Asked<'_>> = BTreeMap::new();
+    let mut found = Found::default();
     for (at, (path, text)) in files.iter().enumerate() {
-        match super::other_setups::php_by_mago(path) {
-            Err(owner) if !text.is_empty() => {
-                drop(results.insert(at, Err(owner.into())));
+        if text.is_empty() {
+            drop(results.insert(at, Ok(String::new())));
+        } else if let Err(owner) = super::other_setups::php_by_mago(path) {
+            drop(results.insert(at, Err(owner.into())));
+        } else {
+            match found.for_file(path) {
+                Ok(given) => drop(asked.insert(at, (path.as_os_str(), text, given))),
+                Err(refusal) => drop(results.insert(at, Err(refusal.error()))),
             }
-            _ => waiting.push(at),
         }
     }
+    let mut waiting: Vec<usize> = asked.keys().copied().collect();
     let mut at_once = files.len();
     while !waiting.is_empty() {
         let batch: Vec<usize> = waiting.drain(..waiting.len().min(at_once)).collect();
-        let chosen: Vec<(&Path, &str)> = batch
-            .iter()
-            .filter_map(|at| files.get(*at).copied())
-            .collect();
+        let chosen: Vec<&Asked<'_>> = batch.iter().filter_map(|at| asked.get(at)).collect();
         let mut tried = attempt(&chosen)?;
         let settled = tried.finished.len();
         let mut again = Vec::new();
@@ -340,17 +384,11 @@ struct Format {
 }
 
 impl Settings {
-    fn load(root: &Path, dir: &Path) -> Result<Self> {
-        let config = local_config(root).or_else(shared_config);
-        let layers = match &config {
-            Some(path) => load_layer(path, &mut HashSet::new())
-                .map_err(|error| ConfigError::new(path.clone(), format!("{error:#}")))?,
-            None => Value::Object(Map::new()),
-        };
-        let mut settings: Self = serde_json::from_value(layers).map_err(|error| {
-            config.as_ref().map_or_else(
+    fn of(given: &Given) -> Result<Self> {
+        let mut settings = Self::deserialize(&given.layers).map_err(|error| {
+            given.config.as_ref().map_or_else(
                 || anyhow!("invalid mago configuration: {error}"),
-                |path| ConfigError::new(path.clone(), error.to_string()).into(),
+                |path| ConfigError::new(path.into(), error.to_string()).into(),
             )
         })?;
         if let Ok(version) = std::env::var("MAGO_PHP_VERSION") {
@@ -364,7 +402,7 @@ impl Settings {
         if let Ok(value) = std::env::var("MAGO_NO_VERSION_CHECK") {
             settings.no_version_check = parse_bool(&value)?;
         }
-        if let Some(version) = project_version(dir, Some(OLDEST_PHP))? {
+        if let Some(version) = &given.version {
             settings.php_version = version
                 .parse()
                 .map_err(|error| anyhow!("invalid PHP version {version}: {error}"))?;
@@ -379,7 +417,8 @@ impl Settings {
         }
         settings.check_pin()?;
         settings.check_php_version()?;
-        settings.source.workspace = if config.is_none() && !root.exists() {
+        let root = Path::new(&given.root);
+        settings.source.workspace = if given.config.is_none() && !root.exists() {
             root.to_path_buf()
         } else {
             root.join(&settings.source.workspace)
@@ -683,17 +722,9 @@ fn misread_node(node: Node<'_, '_>) -> Option<&'static str> {
     )
 }
 
-fn format_here(path: &Path, text: &str) -> Result<String> {
-    if text.is_empty() {
-        return Ok(String::new());
-    }
+fn format_here(path: &Path, text: &str, given: &Given) -> Result<String> {
     let path = std::path::absolute(path)?;
-    let dir = path.parent().unwrap_or(&path);
-    let root = dir
-        .ancestors()
-        .find(|dir| local_config(dir).is_some())
-        .unwrap_or(dir);
-    let settings = Settings::load(root, dir)?;
+    let settings = Settings::of(given)?;
     let Some(file) = settings.select(&path, text)? else {
         return Ok(text.to_owned());
     };
@@ -881,4 +912,28 @@ fn exit_commas(text: &[u8], settings: LexerSettings) -> Vec<u32> {
         }
     }
     commas
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Given, format_here};
+
+    #[test]
+    fn the_formatter_opens_no_settings_itself() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = [
+            ("mago.toml", "extends = \"common.json\"\n"),
+            ("common.json", "{\"formatter\": {\"tab-width\": 2}}\n"),
+        ];
+        for (name, text) in settings {
+            std::fs::write(folder.path().join(name), text).unwrap();
+        }
+        let given = Given::find(folder.path()).unwrap();
+        for (name, _) in settings {
+            std::fs::remove_file(folder.path().join(name)).unwrap();
+        }
+        let text = "<?php\n\nfunction one()\n{\n    return 1;\n}\n";
+        let formatted = format_here(&folder.path().join("a.php"), text, &given).unwrap();
+        assert!(formatted.contains("\n  return 1;\n"), "{formatted}");
+    }
 }

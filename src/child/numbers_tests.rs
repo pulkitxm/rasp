@@ -130,6 +130,27 @@ fn a_family_ends_down_to_its_last_member() {
     assert!(!shell.wait().unwrap().success());
 }
 
+#[cfg(unix)]
+#[test]
+fn nobody_beside_a_family_is_hung_up_when_it_ends() {
+    use std::io::Read as _;
+    const FAMILIES: usize = 100;
+    let script = "sh -c 'sleep 60 & sleep 60 & echo ready; wait' & sleep 60 & wait";
+    for _ in 0..FAMILIES {
+        let mut shell = Command::new("sh");
+        _ = shell
+            .args(["-c", script])
+            .stdout(std::process::Stdio::piped());
+        let mut shell = ProcessTree::foreground(&mut shell).unwrap();
+        let mut ready = [0; 6];
+        let mut said = shell.take_stdout().unwrap();
+        said.read_exact(&mut ready).unwrap();
+        kill_families(&[shell.id()].into());
+        _ = std::io::copy(&mut said, &mut std::io::sink()).unwrap();
+        assert!(!shell.wait().unwrap().success());
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod given_out_again {
     use std::process::{Command, Stdio};

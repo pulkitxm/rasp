@@ -6,6 +6,9 @@ use std::process::{Command, Output};
 
 use rayon::prelude::*;
 
+#[path = "support/time_limit.rs"]
+mod time_limit;
+
 struct Tool {
     variable: &'static str,
     extension: &'static str,
@@ -18,7 +21,7 @@ const RUBOCOP: Tool = Tool {
     variable: "RASP_RUBOCOP",
     extension: "rb",
     script: r#"
-case "$*" in *Slow.rb*) sleep 30 ;; esac
+case "$*" in *Slow.rb*) sleep 600 ;; esac
 for arg; do
   case "$arg" in
     */corrections.rb) reports="${arg%corrections.rb}corrected" ;;
@@ -38,7 +41,7 @@ const MAGO: Tool = Tool {
 case "$*" in
   *--semantics*) ;;
   *--list-rules*) echo '[{"code":"no-empty-statement"},{"code":"no-trailing-space"},{"code":"no-redundant-parentheses"},{"code":"lowercase-keyword"},{"code":"array-style"}]' ;;
-  *Slow.php*) sleep 30 ;;
+  *Slow.php*) sleep 600 ;;
   *--only*Good.php*) echo '{"issues":[{"edits":[[{"path":"'"$PWD"'/Good.php","size":10},[{"range":{"start":0,"end":9},"new_text":[102,105,120,101,100],"safety":"safe"}]]]}]}' ;;
   *Good.php*) echo '{"issues":[{"level":"Error","code":"x","message":"bad","annotations":[{"kind":"Primary","span":{"file_id":{"path":"Good.php"},"start":{"line":1,"column":1},"end":{"line":1,"column":2}}}]}]}' ;;
 esac
@@ -52,7 +55,7 @@ const CHECKSTYLE: Tool = Tool {
     extension: "java",
     script: r#"
 case "$*" in
-  *Slow.java*) sleep 30 ;;
+  *Slow.java*) sleep 600 ;;
   *Good.java*) printf '<file name="Good.java">\n<error line="1" column="1" severity="error" message="bad" source="XCheck"/>\n</file>\n' ;;
 esac
 echo '</checkstyle>'
@@ -69,7 +72,7 @@ const PMD: Tool = Tool {
     extension: "java",
     script: r#"
 case "$*" in
-  *Slow.java*) sleep 30 ;;
+  *Slow.java*) sleep 600 ;;
   *) echo '{"files":[{"filename":"Good.java","violations":[{"beginline":1,"begincolumn":1,"endline":1,"endcolumn":2,"description":"bad","rule":"X","priority":1}]}]}' ;;
 esac
 "#,
@@ -85,7 +88,7 @@ const DART: Tool = Tool {
     extension: "dart",
     script: r#"
 case "$*" in
-  *Slow.dart*) sleep 30 ;;
+  *Slow.dart*) sleep 600 ;;
   *Good.dart*) echo "ERROR|LINT|X|$PWD/Good.dart|1|1|1|bad" ;;
 esac
 "#,
@@ -96,7 +99,7 @@ esac
 const BUF: Tool = Tool {
     variable: "RASP_BUF",
     extension: "proto",
-    script: "sleep 30\n",
+    script: "sleep 600\n",
     settings: "",
     rules: None,
 };
@@ -115,7 +118,7 @@ const TFLINT: Tool = Tool {
     script: r#"
 case "$PWD" in
   */own) echo '{"issues":[{"rule":{"name":"x","severity":"error"},"message":"bad","range":{"filename":"main.tf","start":{"line":1,"column":1},"end":{"line":1,"column":2}}}],"errors":[]}' ;;
-  *) sleep 30 ;;
+  *) sleep 600 ;;
 esac
 "#,
     settings: "",
@@ -123,7 +126,7 @@ esac
 };
 
 const BREAKS: &str =
-    r#"case "$PWD/ $*" in *Slow[./]*) sleep 30 ;; *Bad[./]*) echo broken >&2; exit 70 ;; esac"#;
+    r#"case "$PWD/ $*" in *Slow[./]*) sleep 600 ;; *Bad[./]*) echo broken >&2; exit 70 ;; esac"#;
 
 fn text_of(file: &str) -> &'static str {
     match Path::new(file).file_name().and_then(|name| name.to_str()) {
@@ -146,7 +149,7 @@ struct Project {
 }
 
 impl Project {
-    fn new(tool: &Tool) -> Self {
+    fn new(tool: &Tool, limit: u64) -> Self {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         std::fs::create_dir_all(dir.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
@@ -158,7 +161,7 @@ impl Project {
         }
         write(
             &dir.path().join("rasp.toml"),
-            &format!("[limits]\ntimeout = 1\n{}", tool.settings),
+            &format!("[limits]\ntimeout = {limit}\n{}", tool.settings),
         );
         if let Some((name, text)) = tool.rules {
             write(&dir.path().join(name), text);
@@ -174,8 +177,8 @@ impl Project {
         }
     }
 
-    fn with_a_broken_file(tool: &Tool, folder: &str, files: &[&str]) -> Self {
-        let project = Self::new(tool);
+    fn with_a_broken_file(tool: &Tool, folder: &str, files: &[&str], limit: u64) -> Self {
+        let project = Self::new(tool, limit);
         let script = format!("#!/bin/sh\n{BREAKS}\n{}", tool.script);
         write(&project.tools.path().join("tool"), &script);
         for name in ["Good", "Slow"] {
@@ -213,8 +216,40 @@ impl Project {
     }
 }
 
+fn text_of_both(output: &Output) -> String {
+    let parts = [&output.stdout, &output.stderr];
+    parts.map(|part| String::from_utf8_lossy(part)).concat()
+}
+
+fn stops_a_quick_file(output: &Output) -> bool {
+    text_of_both(output).lines().any(|line| {
+        line.contains(" timed out after ")
+            && ["Good", "Bad", "own/"]
+                .iter()
+                .any(|name| line.contains(name))
+    })
+}
+
+fn once_quick_files_get_their_time(
+    project: impl Fn(u64) -> Project,
+    args: &[&str],
+) -> (Project, Output) {
+    let run = |limit| {
+        let project = project(limit);
+        let output = project.rasp(args);
+        (project, output)
+    };
+    time_limit::enough(3, run, |(_, output), _| stops_a_quick_file(output)).1
+}
+
+fn lint_beside_a_broken_file(tool: &Tool, folder: &str, files: &[&str]) -> Output {
+    let project = |limit| Project::with_a_broken_file(tool, folder, files, limit);
+    once_quick_files_get_their_time(project, &["lint", "."]).1
+}
+
 fn keeps_the_other_files_findings(tool: &Tool) {
-    let output = Project::new(tool).rasp(&["lint", "--output-format", "json", "."]);
+    let args = ["lint", "--output-format", "json", "."];
+    let (_, output) = once_quick_files_get_their_time(|limit| Project::new(tool, limit), &args);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let report: serde_json::Value =
         serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}"));
@@ -230,8 +265,9 @@ fn keeps_the_other_files_findings(tool: &Tool) {
 }
 
 fn still_fixes_the_other_files(tool: &Tool) {
-    let project = Project::new(tool);
-    let output = project.rasp(&["lint", "--fix", "."]);
+    let args = ["lint", "--fix", "."];
+    let (project, output) =
+        once_quick_files_get_their_time(|limit| Project::new(tool, limit), &args);
     let text = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{text}");
     let slow = format!("could not fix its files: Slow.{}: ", tool.extension);
@@ -304,7 +340,7 @@ fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
     let wrong: Vec<String> = sources
         .par_iter()
         .filter_map(|(tool, folder, files)| {
-            let output = Project::with_a_broken_file(tool, folder, files).rasp(&["lint", "."]);
+            let output = lint_beside_a_broken_file(tool, folder, files);
             let text = String::from_utf8_lossy(&output.stderr);
             let is_named = text
                 .lines()
@@ -319,7 +355,7 @@ fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
 #[test]
 fn a_tool_that_fails_on_one_file_keeps_the_findings_of_the_others() {
     let files = &["Bad/mago.toml", "Bad/a.php", "Good.php"];
-    let output = Project::with_a_broken_file(&MAGO, "", files).rasp(&["lint", "."]);
+    let output = lint_beside_a_broken_file(&MAGO, "", files);
     let text = format!("{output:?}");
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(
@@ -333,15 +369,21 @@ fn a_batch_that_failed_is_not_cached_as_clean() {
     let names: Vec<String> = (0..300).map(|name| format!("{name:03}.sh")).collect();
     let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
     names.push("Bad.sh");
-    let project = Project::with_a_broken_file(&SHELLCHECK, "", &names);
-    let cache = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    for run in 0..3 {
-        let output = project
-            .command(&["lint", "."])
-            .env("RASP_CACHE_DIR", cache.path())
-            .env_remove("RASP_NO_CACHE")
-            .output()
-            .unwrap_or_else(|error| panic!("{error}"));
+    let lint_with_one_cache = |limit| {
+        let project = Project::with_a_broken_file(&SHELLCHECK, "", &names, limit);
+        let cache = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        [(); 3].map(|()| {
+            project
+                .command(&["lint", "."])
+                .env("RASP_CACHE_DIR", cache.path())
+                .env_remove("RASP_NO_CACHE")
+                .output()
+                .unwrap_or_else(|error| panic!("{error}"))
+        })
+    };
+    let is_stopped = |outputs: &[Output; 3], _| outputs.iter().any(stops_a_quick_file);
+    let (_, outputs) = time_limit::enough(3, lint_with_one_cache, is_stopped);
+    for (run, output) in outputs.iter().enumerate() {
         let text = String::from_utf8_lossy(&output.stderr);
         assert!(
             text.contains("could not lint Bad.sh: shellcheck failed: broken"),
@@ -353,7 +395,7 @@ fn a_batch_that_failed_is_not_cached_as_clean() {
 #[test]
 fn a_project_that_stops_buf_fails_the_lint() {
     let files = &["a.proto", "buf.yaml"];
-    let output = Project::with_a_broken_file(&BUF, "", files).rasp(&["lint", "."]);
+    let output = lint_beside_a_broken_file(&BUF, "", files);
     let text = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(
@@ -366,12 +408,8 @@ fn a_project_that_stops_buf_fails_the_lint() {
 #[test]
 fn a_stopped_tflint_names_its_folder_and_lints_the_other_modules() {
     let files = &["shared/main.tf", "own/main.tf", ".tflint.hcl"];
-    let output = Project::with_a_broken_file(&TFLINT, "", files).rasp(&["lint", "."]);
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = lint_beside_a_broken_file(&TFLINT, "", files);
+    let text = text_of_both(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(
         text.lines()
