@@ -1,6 +1,7 @@
 mod browser;
 pub(crate) mod catalog;
 pub(crate) mod next;
+mod routes;
 pub(crate) mod uses;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -238,10 +239,7 @@ fn formats(named: &NamedFormats) -> Value {
 }
 
 fn settings(catalog: &Catalog, options: &Generate, app: &App) -> Result<String> {
-    let known = |locale: &String| catalog.locales.contains(locale);
-    if let Some(locale) = options.prefixes.keys().find(|locale| !known(locale)) {
-        bail!("`prefixes` in [i18n.generate] names {locale}, which no locale file has");
-    }
+    routes::check(options, &catalog.locales)?;
     let cookie = match &options.cookie {
         None | Some(Cookie::IsUsed(true)) => json!({ "name": "NEXT_LOCALE" }),
         Some(Cookie::IsUsed(false)) => Value::Null,
@@ -270,6 +268,16 @@ fn settings(catalog: &Catalog, options: &Generate, app: &App) -> Result<String> 
         .iter()
         .map(|(locale, prefix)| (locale, format!("/{}", prefix.trim_matches('/'))))
         .collect();
+    let pathnames = if options.pathnames.is_empty() {
+        "undefined".to_owned()
+    } else {
+        format!("{} as const", json!(options.pathnames))
+    };
+    let domains = if options.domains.is_empty() {
+        "undefined".to_owned()
+    } else {
+        json!(options.domains).to_string()
+    };
     Ok(format!(
         r#"import type {{ Formats }} from "./format";
 
@@ -278,12 +286,22 @@ export type Locale = (typeof locales)[number];
 export const defaultLocale: Locale = {};
 export const prefix: "always" | "as-needed" | "never" = "{prefix}";
 export const prefixes: {{ readonly [locale in Locale]?: string }} = {};
+export const pathnames = {pathnames};
+export const domains: readonly Domain[] | undefined = {domains};
+export const isRouted: boolean = {};
 export const detectLocale: boolean | "cookie" = {};
 export const alternateLinks: boolean = {};
 export const cookie: CookieOptions | undefined = {cookie};
 export const localeHeader = "x-i18n-locale";
 export const timeZone: string | undefined = {time_zone};
 export const formats = {} as const satisfies Formats;
+
+export type Domain = {{
+  readonly domain: string;
+  readonly defaultLocale: Locale;
+  readonly locales: readonly Locale[];
+  readonly prefix?: "always" | "as-needed" | "never";
+}};
 
 type CookieOptions = {{
   name: string;
@@ -292,11 +310,14 @@ type CookieOptions = {{
   path?: string;
   sameSite?: "lax" | "strict" | "none";
   secure?: boolean;
+  partitioned?: boolean;
+  priority?: "low" | "medium" | "high";
 }};
 "#,
         json!(catalog.locales),
         json!(catalog.source),
         json!(prefixes),
+        app.segment.is_some(),
         detect,
         options.alternate_links,
         formats(&options.formats),

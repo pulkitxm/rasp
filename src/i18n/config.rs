@@ -144,7 +144,7 @@ pub(crate) struct Translate {
     pub(crate) agents: BTreeMap<String, AgentDef>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Prefix {
     #[default]
@@ -171,6 +171,14 @@ pub(crate) enum SameSite {
     None,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum CookiePriority {
+    Low,
+    Medium,
+    High,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(
     deny_unknown_fields,
@@ -188,6 +196,30 @@ pub(crate) struct CookieOptions {
     pub(crate) same_site: Option<SameSite>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) secure: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) partitioned: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) priority: Option<CookiePriority>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum Pathname {
+    Same(String),
+    Translated(BTreeMap<String, String>),
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(
+    deny_unknown_fields,
+    rename_all(deserialize = "kebab-case", serialize = "camelCase")
+)]
+pub(crate) struct Domain {
+    pub(crate) domain: String,
+    pub(crate) default_locale: String,
+    pub(crate) locales: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) prefix: Option<Prefix>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -252,6 +284,10 @@ pub(crate) struct Generate {
     #[serde(default)]
     pub(crate) prefixes: BTreeMap<String, String>,
     #[serde(default)]
+    pub(crate) pathnames: BTreeMap<String, Pathname>,
+    #[serde(default)]
+    pub(crate) domains: Vec<Domain>,
+    #[serde(default)]
     pub(crate) detect_locale: Detect,
     pub(crate) cookie: Option<Cookie>,
     #[serde(default = "yes")]
@@ -270,6 +306,8 @@ impl Default for Generate {
             segment: None,
             prefix: Prefix::Always,
             prefixes: BTreeMap::new(),
+            pathnames: BTreeMap::new(),
+            domains: Vec::new(),
             detect_locale: Detect::default(),
             cookie: None,
             alternate_links: true,
