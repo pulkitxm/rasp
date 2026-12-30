@@ -369,7 +369,7 @@ fn every_format_that_hadolint_knows_leaves_its_findings() {
 
 type Files = &'static [(&'static str, &'static str)];
 
-const LINTERS: [(&str, &str, Files); 13] = [
+const LINTERS: [(&str, &str, Files); 12] = [
     (
         "JAVA",
         "checkstyle",
