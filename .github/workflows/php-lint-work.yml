@@ -37,7 +37,7 @@ jobs:
             site/src/data/licenses.json
       - run: cargo fmt --all -- --check
         if: ${{ !cancelled() }}
-      - run: cargo clippy --locked --all-targets --message-format short -- -D warnings
+      - run: cargo clippy --locked --keep-going --all-targets --message-format short -- -D warnings
         if: ${{ !cancelled() }}
       - run: cargo check --locked --no-default-features --bin rasp --message-format short
         if: ${{ !cancelled() }}

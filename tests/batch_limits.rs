@@ -325,12 +325,17 @@ fn a_tool_that_fails_on_another_file_hides_no_stopped_file() {
 
 #[test]
 fn a_tool_that_fails_on_one_file_keeps_the_findings_of_the_others() {
-    let files = &["Bad/mago.toml", "Bad/a.php", "Good.php"];
-    let output = lint_beside_a_broken_file(&MAGO, "", files);
+    let files = &[
+        "Bad/.tflint.hcl",
+        "Bad/main.tf",
+        "own/.tflint.hcl",
+        "own/main.tf",
+    ];
+    let output = lint_beside_a_broken_file(&TFLINT, "", files);
     let text = format!("{output:?}");
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(
-        text.contains("Good.php") && text.contains("broken"),
+        text.contains("own/main.tf") && text.contains("broken"),
         "{text}"
     );
 }
