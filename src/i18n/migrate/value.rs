@@ -52,8 +52,7 @@ pub(super) fn plain(text: oxc_str::JSStr<'_>) -> String {
 
 impl Place<'_> {
     pub(super) fn find(&self, specifier: &str) -> Option<PathBuf> {
-        let folder = self.path.parent()?;
-        let found = self.resolver.resolve(folder, specifier).ok()?;
+        let found = self.resolver.resolve_file(self.path, specifier).ok()?;
         Some(found.into_path_buf())
     }
 

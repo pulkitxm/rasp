@@ -121,9 +121,8 @@ impl Code {
             } else if !module.scopes.is_empty() {
                 _ = scopes.entry(scope.clone()).or_default();
             }
-            let folder = path.parent().unwrap_or(&path);
             for import in &module.imports {
-                let Ok(found) = resolver.resolve(folder, import) else {
+                let Ok(found) = resolver.resolve_file(&path, import) else {
                     continue;
                 };
                 let found = found.into_path_buf();
