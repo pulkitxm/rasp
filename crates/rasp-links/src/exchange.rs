@@ -261,7 +261,7 @@ mod tests {
             wait_of("Wed, 21 Oct 2015 07:28:00 GMT"),
             Some(Duration::ZERO)
         );
-        let long = wait_of("Fri, 31 Dec 2999 23:59:59 GMT").unwrap();
+        let long = wait_of("Tue, 31 Dec 2999 23:59:59 GMT").unwrap();
         assert!(long > Duration::from_hours(24));
         assert_eq!(wait_of("soon"), None);
     }

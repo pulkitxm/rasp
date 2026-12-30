@@ -59,7 +59,6 @@ struct Walk {
     anchors: Vec<Anchor>,
     element: String,
     attributes: Vec<Attribute>,
-    attribute: String,
     verbatim: Vec<String>,
     style: Option<Raw>,
 }
@@ -90,7 +89,6 @@ impl Walk {
         let is_unasked = |one: &str| matches!(one, "nofollow" | "preconnect" | "dns-prefetch");
         let is_unused_style = relation.contains("stylesheet")
             && (self.value("disabled").is_some()
-                || self.attribute == "disabled"
                 || self
                     .value("href")
                     .is_some_and(|href| href.starts_with("/@") || href.starts_with('@')));
@@ -101,7 +99,8 @@ impl Walk {
 
     fn close_start_tag(&mut self) {
         if !self.is_left_out() && !self.points_nowhere() {
-            for attribute in &self.attributes {
+            let given = self.attributes.iter().filter(|one| !one.value.is_empty());
+            for attribute in given {
                 let (name, value) = (attribute.name.as_str(), attribute.value.as_str());
                 let texts = if name == "srcset" {
                     srcset(value)
@@ -123,7 +122,7 @@ impl Walk {
             }
         }
         for name in ["id", "name"] {
-            if let Some(id) = self.value(name) {
+            if let Some(id) = self.value(name).filter(|id| !id.is_empty()) {
                 let id = Anchor::Id(id.to_owned());
                 self.anchors.push(id);
             }
@@ -175,7 +174,6 @@ impl Callback<(), usize> for &mut Walk {
         match event {
             CallbackEvent::OpenStartTag { name } => {
                 self.element = String::from_utf8_lossy(name).into_owned();
-                self.attribute.clear();
                 if self.element == "style" {
                     let text = String::new();
                     self.style = Some(Raw { text, at: 0 });
@@ -185,20 +183,18 @@ impl Callback<(), usize> for &mut Walk {
                 }
             }
             CallbackEvent::AttributeName { name } => {
-                self.attribute = String::from_utf8_lossy(name).into_owned();
+                self.attributes.push(Attribute {
+                    name: String::from_utf8_lossy(name).into_owned(),
+                    value: String::new(),
+                    at: 0,
+                });
             }
             CallbackEvent::AttributeValue { value } => {
-                let value = String::from_utf8_lossy(value);
-                let name = &self.attribute;
-                let known = self.attributes.iter_mut().find(|known| known.name == *name);
-                if let Some(known) = known {
-                    known.value.push_str(&value);
-                } else {
-                    self.attributes.push(Attribute {
-                        name: name.clone(),
-                        value: value.into_owned(),
-                        at: span.start,
-                    });
+                if let Some(attribute) = self.attributes.last_mut() {
+                    if attribute.value.is_empty() {
+                        attribute.at = span.start;
+                    }
+                    attribute.value.push_str(&String::from_utf8_lossy(value));
                 }
             }
             CallbackEvent::CloseStartTag { self_closing } => {

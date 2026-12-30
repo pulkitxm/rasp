@@ -323,7 +323,7 @@ mod tests {
         let text = "x <a href=\"a.md\">a</a>\n\n<p>\n<img\n  src=\"b.png\">\n</p>\n";
         assert_eq!(
             found(text, Reads::default()),
-            [("a.md".to_owned(), 11), ("b.png".to_owned(), 41)]
+            [("a.md".to_owned(), 11), ("b.png".to_owned(), 40)]
         );
     }
 
@@ -370,7 +370,7 @@ mod tests {
         let text = "<Box>\n## Inside a box\n</Box>\n\n## Named {/* by-hand */}\n```\n## no\n```\n";
         assert_eq!(
             ids(text, true),
-            ["by-hand", "inside-a-box", "named-"].map(String::from)
+            ["by-hand", "inside-a-box", "named"].map(String::from)
         );
         assert!(ids("## Named {/* by-hand */}\n", false).contains(&"by-hand".to_owned()));
     }

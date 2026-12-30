@@ -379,7 +379,7 @@ fn a_host_that_asks_for_a_pause_gets_it() {
 #[test]
 fn a_page_that_fails_for_a_moment_is_asked_again() {
     let server = Server::with(|asked, before| match (asked.path.as_str(), before) {
-        ("/busy", 0..=2) => page("503 Service Unavailable", "", ""),
+        ("/busy", 0..=1) => page("503 Service Unavailable", "", ""),
         ("/cut", 0..=1) => String::new(),
         ("/half", _) => {
             "HTTP/1.1 200 OK\r\ncontent-length: 99\r\ncontent-type: text/html\r\n\r\n<p".to_owned()

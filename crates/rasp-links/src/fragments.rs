@@ -52,7 +52,10 @@ impl Targets {
             return true;
         }
         let decoded = percent_decode_str(id).decode_utf8_lossy();
-        let named = [id.to_owned(), decoded.to_lowercase(), decoded.into_owned()];
+        let is_markdown = self.shown.is_none();
+        let small = is_markdown.then(|| decoded.to_lowercase());
+        let mut named = vec![id.to_owned(), decoded.into_owned()];
+        named.extend(small);
         let is_github = url
             .host_str()
             .is_some_and(|host| host.ends_with("github.com"));

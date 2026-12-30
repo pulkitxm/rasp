@@ -265,13 +265,10 @@ pub struct Settings {
     output: Option<IgnoredAny>,
     skip_missing: Option<bool>,
     suggest: Option<bool>,
-    #[serde(
-        rename = "mode",
-        alias = "no_progress",
-        alias = "threads",
-        alias = "verbose"
-    )]
-    terminal: Option<IgnoredAny>,
+    pub mode: Option<IgnoredAny>,
+    pub no_progress: Option<IgnoredAny>,
+    pub threads: Option<IgnoredAny>,
+    pub verbose: Option<IgnoredAny>,
 
     #[serde(skip)]
     file: Option<&'static str>,
