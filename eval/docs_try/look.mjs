@@ -34,6 +34,7 @@ const watch = async (origin, path) => {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("response", (answer) => answer.status() >= 400 && console.log("not found", answer.status(), answer.url()));
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
   await page.goto(origin + path, { waitUntil: "networkidle" });
   return { context, page, errors };

@@ -1,4 +1,4 @@
-name: Try the translated paths
+name: Name the missing address
 
 on:
   push:
