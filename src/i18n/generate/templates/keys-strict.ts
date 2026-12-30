@@ -8,7 +8,7 @@ export type When = Date | number;
 export type Choice<Known extends string> = Known | number | boolean | (string & {});
 export type Tag = { readonly tag: never };
 
-export type GivenLocale = Locale;
+export type GivenLocale = Locale | (string & {});
 export type Namespace = KnownNamespace;
 export type Joined<N, K extends string> = N extends string ? `${N}.${K}` : K;
 type Below<N extends string, Full> = Full extends `${N}.${infer K}` ? K : never;

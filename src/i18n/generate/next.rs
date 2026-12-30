@@ -31,7 +31,7 @@ impl App {
             .find(|folder| folder.join("package.json").is_file())
             .context("found no package.json above the `output` of [i18n.generate]")?
             .to_path_buf();
-        let text = crate::engine::read_text(&package.join("package.json"))?;
+        let text = crate::engine::read_text(package.join("package.json"))?;
         let json: Value = serde_json::from_str(&text).context("invalid package.json")?;
         let Some((major, minor)) = next_version(&json, &package) else {
             bail!(
@@ -48,7 +48,7 @@ impl App {
             options
                 .segment
                 .as_ref()
-                .map_or(SEGMENTS.contains(&name), |wanted| wanted == name)
+                .map_or_else(|| SEGMENTS.contains(&name), |wanted| wanted == name)
         };
         let found = segment(&folder, &named, false);
         if let (Some(wanted), None) = (&options.segment, &found) {

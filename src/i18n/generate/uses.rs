@@ -5,12 +5,12 @@ use oxc_allocator::Allocator;
 use oxc_ast::AstKind;
 use oxc_ast::ast::{
     Argument, ArrayPatternElement, BindingPattern, CallExpression, Expression, IdentifierReference,
-    ImportDeclaration, ImportOrExportKind, JSXAttributeItem, JSXAttributeName, JSXAttributeValue,
-    JSXElementName, ObjectPropertyKind, Program, PropertyKey,
+    ImportDeclaration, ImportOrExportKind, JSXAttribute, JSXAttributeItem, JSXAttributeName,
+    JSXAttributeValue, JSXElementName, ObjectPropertyKind, Program, PropertyKey,
 };
 use oxc_parser::Parser;
 use oxc_semantic::{NodeId, Semantic, SemanticBuilder, SymbolId};
-use oxc_span::{GetSpan as _, SourceType};
+use oxc_span::GetSpan as _;
 use oxc_str::JSStr;
 
 use crate::i18n::formats::line_at;
@@ -51,7 +51,7 @@ pub(crate) struct Module {
 }
 
 pub(crate) fn read(path: &Path, text: &str) -> Option<Module> {
-    let kind = SourceType::from_path(path).ok()?;
+    let kind = crate::i18n::ast::source_type(path)?;
     if crate::i18n::ast::why_too_deep(text, kind).is_some() {
         return None;
     }
@@ -111,7 +111,15 @@ impl<'a> Reader<'_, 'a> {
                     {
                         let scope = scope_of(&element.attributes);
                         let line = line_at(self.text, element.span.start as usize);
-                        self.module.scopes.extend(scope.map(|scope| (scope, line)));
+                        self.module.scopes.extend(scope.map(|scope| {
+                            let name = match &scope.value {
+                                Some(JSXAttributeValue::StringLiteral(name)) => {
+                                    Some(plain(name.value))
+                                }
+                                _ => None,
+                            };
+                            (name, line)
+                        }));
                     }
                 }
                 AstKind::StaticMemberExpression(member) if member.property.name == "raw" => {
@@ -276,14 +284,12 @@ impl<'a> Reader<'_, 'a> {
     fn translator(&mut self, id: NodeId, namespace: &str) {
         let nodes = self.semantic.nodes();
         let mut at = id;
-        loop {
-            match nodes.parent_kind(at) {
-                AstKind::AwaitExpression(_)
-                | AstKind::ParenthesizedExpression(_)
-                | AstKind::TSAsExpression(_)
-                | AstKind::TSNonNullExpression(_) => at = nodes.parent_id(at),
-                _ => break,
-            }
+        while let AstKind::AwaitExpression(_)
+        | AstKind::ParenthesizedExpression(_)
+        | AstKind::TSAsExpression(_)
+        | AstKind::TSNonNullExpression(_) = nodes.parent_kind(at)
+        {
+            at = nodes.parent_id(at);
         }
         let bound = match nodes.parent_kind(at) {
             AstKind::VariableDeclarator(declarator) => match &declarator.id {
@@ -342,8 +348,7 @@ impl<'a> Reader<'_, 'a> {
         let nodes = self.semantic.nodes();
         let span = nodes.kind(id).span();
         let parent = nodes.parent_id(id);
-        let (called, is_raw) = match nodes.kind(parent) {
-            AstKind::CallExpression(_) => (id, false),
+        let (function, is_raw) = match nodes.kind(parent) {
             AstKind::StaticMemberExpression(member) if member.object.span() == span => {
                 match member.property.name.as_str() {
                     "rich" | "markup" | "has" => (parent, false),
@@ -353,8 +358,8 @@ impl<'a> Reader<'_, 'a> {
             }
             _ => (id, false),
         };
-        let callee = nodes.kind(called).span();
-        match nodes.parent_kind(called) {
+        let callee = nodes.kind(function).span();
+        match nodes.parent_kind(function) {
             AstKind::CallExpression(call) if call.callee.span() == callee => {
                 self.text_call(call, namespace, is_raw);
             }
@@ -399,7 +404,7 @@ fn names_of(properties: &[ObjectPropertyKind<'_>]) -> Given {
     Given::Names(names)
 }
 
-fn scope_of(attributes: &[JSXAttributeItem<'_>]) -> Option<Option<String>> {
+fn scope_of<'a>(attributes: &'a [JSXAttributeItem<'a>]) -> Option<&'a JSXAttribute<'a>> {
     attributes.iter().find_map(|attribute| {
         let JSXAttributeItem::Attribute(attribute) = attribute else {
             return None;
@@ -407,13 +412,7 @@ fn scope_of(attributes: &[JSXAttributeItem<'_>]) -> Option<Option<String>> {
         let JSXAttributeName::Identifier(name) = &attribute.name else {
             return None;
         };
-        if name.name != "scope" {
-            return None;
-        }
-        Some(match &attribute.value {
-            Some(JSXAttributeValue::StringLiteral(text)) => Some(plain(text.value)),
-            _ => None,
-        })
+        (name.name == "scope").then_some(&**attribute)
     })
 }
 

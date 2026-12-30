@@ -43,16 +43,16 @@ pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
     let ctx = context(args.config.as_deref())?;
     let mut files = Files::new(&ctx.root);
     let generated = generate(&ctx.root, &ctx.config, &mut files)?;
-    let style = Style::stdout();
+    let paint = Style::stdout();
     let mut out = rasp_write::stdout().lock();
     for note in &generated.notes {
-        writeln!(out, "{} {}", style.yellow("!"), visible(note))?;
+        writeln!(out, "{} {}", paint.yellow("!"), visible(note))?;
     }
     let stale = files.changes()?;
     let folder = visible(&generated.folder).into_owned();
     if args.check {
         for name in &stale {
-            writeln!(out, "{} {} is out of date", style.red("x"), visible(name))?;
+            writeln!(out, "{} {} is out of date", paint.red("x"), visible(name))?;
         }
         if stale.is_empty() {
             crate::footer::say(format!("{folder} is up to date"));
@@ -72,14 +72,14 @@ pub(crate) fn run(args: &GenerateArgs) -> Result<ExitCode> {
         writeln!(
             out,
             "{} {}",
-            style.dim(&format!("{sent:>5}")),
+            paint.dim(&format!("{sent:>5}")),
             visible(place)
         )?;
     }
     writeln!(
         out,
         "{} {} in {}, {} sent to the browser",
-        style.green("+"),
+        paint.green("+"),
         plural(generated.texts, "text"),
         plural(generated.languages, "language"),
         generated.sent.values().sum::<usize>()

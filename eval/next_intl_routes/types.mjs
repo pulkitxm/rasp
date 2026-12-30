@@ -35,8 +35,8 @@ export function Page() {
   router.push({ pathname: "/users", query: "sort=name" });
   if (path === "/old") redirect({ href: "/new", locale: "en", forcePrefix: true });
   getPathname({ href: "/x", locale: "de" });
-  // @ts-expect-error
-  getPathname({ href: "/x", locale: "fr" });
+  const locale: string = "fr";
+  getPathname({ href: "/x", locale });
   return <Link href={{ pathname: "/x", search: "?a=1" }} locale="de" className="a" />;
 }
 `;

@@ -215,7 +215,8 @@ pub(crate) enum Pathname {
     rename_all(deserialize = "kebab-case", serialize = "camelCase")
 )]
 pub(crate) struct Domain {
-    pub(crate) domain: String,
+    #[serde(rename = "domain")]
+    pub(crate) name: String,
     pub(crate) default_locale: String,
     pub(crate) locales: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

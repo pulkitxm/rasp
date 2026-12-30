@@ -403,7 +403,7 @@ fn own_handlers_are_read_from_the_named_module() {
         "src/i18n/errors.ts",
         "export const onError = () => {};\n",
     );
-    passes(root, &["i18n", "generate"]);
+    drop(passes(root, &["i18n", "generate"]));
     let handlers = read(root, "src/i18n/generated/handlers.ts");
     assert!(
         handlers.contains("import * as own from \"../errors\";"),
@@ -412,5 +412,50 @@ fn own_handlers_are_read_from_the_named_module() {
     assert!(
         handlers.contains("export const handlers: Handlers = own;"),
         "{handlers}"
+    );
+}
+
+#[test]
+fn plain_javascript_files_with_jsx_are_read() {
+    let app = moved();
+    let root = app.path();
+    let folder = root.join("src/components");
+    std::fs::rename(folder.join("menu.tsx"), folder.join("menu.js")).unwrap();
+    write(
+        root,
+        "src/components/menu.js",
+        "\"use client\";\n\nimport { useTranslations } from \"#i18n\";\n\nexport function Menu() {\n  const t = useTranslations(\"Nav\");\n  return <p title={t(\"home\")}>{t(\"nothing\")}</p>;\n}\n",
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    let sent = read(root, "src/i18n/generated/client-texts.ts");
+    assert!(
+        sent.contains("Nav.home") && !sent.contains("Nav.cart"),
+        "{sent}"
+    );
+    let (code, out) = rasp(root, &["i18n", "check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("`Nav.nothing` is used here but not defined"),
+        "{out}"
+    );
+}
+
+#[test]
+fn only_the_types_that_the_texts_need_are_imported() {
+    let app = moved();
+    let root = app.path();
+    for locale in ["en", "de"] {
+        let path = format!("messages/{locale}.json");
+        write(
+            root,
+            &path,
+            "{ \"Nav\": { \"home\": \"Home of {name}\" } }\n",
+        );
+    }
+    let (_, out) = rasp(root, &["i18n", "generate"]);
+    let types = read(root, "src/i18n/generated/texts.ts");
+    assert!(
+        types.contains("import type { Text } from \"./keys\";"),
+        "{out}{types}"
     );
 }

@@ -35,7 +35,7 @@ pub(crate) struct Catalog {
     pub(crate) read: BTreeMap<String, Locale>,
 }
 
-fn is_supported(kind: Kind) -> bool {
+const fn is_supported(kind: Kind) -> bool {
     matches!(kind, Kind::Json | Kind::Yaml)
 }
 
@@ -223,7 +223,7 @@ impl Raws {
     pub(crate) fn of<'u>(uses: impl Iterator<Item = &'u Use>, reads_elsewhere: bool) -> Self {
         let mut found = BTreeSet::new();
         for each in uses {
-            if !each.is_raw && !(each.is_open && reads_elsewhere) {
+            if !(each.is_raw || each.is_open && reads_elsewhere) {
                 continue;
             }
             match &each.key {
@@ -315,7 +315,7 @@ impl Catalog {
         for each in uses.iter().filter(|each| !each.is_raw) {
             match &each.key {
                 Key::Exact(key) => {
-                    picked.extend(every.get(key.as_str()).map(|key| (*key).to_owned()))
+                    picked.extend(every.get(key.as_str()).map(|key| (*key).to_owned()));
                 }
                 Key::Prefix(start) => {
                     let after = every.range(start.as_str()..);
@@ -397,9 +397,8 @@ impl Catalog {
             }
             drop(texts.insert(pattern, arguments));
         }
-        let mut out = String::from(
-            "import type { Choice, Count, Tag, Text, When } from \"./keys\";\n\nexport interface Texts {\n",
-        );
+        let mut out = String::from("export interface Texts {\n");
+        let mut kinds = BTreeSet::new();
         for (pattern, arguments) in &texts {
             let name = quoted(pattern);
             let name = if name.starts_with('`') {
@@ -407,7 +406,11 @@ impl Catalog {
             } else {
                 name
             };
-            _ = writeln!(out, "{name}: {{ {} }};", arguments_type(arguments));
+            _ = writeln!(
+                out,
+                "{name}: {{ {} }};",
+                arguments_type(arguments, &mut kinds)
+            );
         }
         let tree = self.tree(&self.source).cloned().unwrap_or_default();
         let namespaces: Vec<String> = namespaces.into_iter().collect();
@@ -421,7 +424,14 @@ impl Catalog {
             "}}\n\nexport interface Tree {}\n\nexport type KnownNamespace = {namespaces};\n",
             shape(&Value::Object(tree))
         );
-        out
+        if kinds.is_empty() {
+            return out;
+        }
+        let kinds: Vec<_> = kinds.into_iter().collect();
+        format!(
+            "import type {{ {} }} from \"./keys\";\n\n{out}",
+            kinds.join(", ")
+        )
     }
 }
 
@@ -446,17 +456,20 @@ fn merged(
     before
 }
 
-fn arguments_type(arguments: &BTreeMap<String, (Argument, bool)>) -> String {
+fn arguments_type(
+    arguments: &BTreeMap<String, (Argument, bool)>,
+    kinds: &mut BTreeSet<&'static str>,
+) -> String {
     let each = arguments.iter().map(|(name, (argument, is_optional))| {
-        let kind = match argument {
-            Argument { is_tag: true, .. } => "Tag".to_owned(),
+        let (kind, of) = match argument {
+            Argument { is_tag: true, .. } => ("Tag", None),
             Argument {
                 is_count: true,
                 is_time: true,
                 ..
-            } => "number".to_owned(),
-            Argument { is_count: true, .. } => "Count".to_owned(),
-            Argument { is_time: true, .. } => "When".to_owned(),
+            } => ("number", None),
+            Argument { is_count: true, .. } => ("Count", None),
+            Argument { is_time: true, .. } => ("When", None),
             Argument {
                 choices: Some(choices),
                 ..
@@ -465,19 +478,21 @@ fn arguments_type(arguments: &BTreeMap<String, (Argument, bool)>) -> String {
                     .iter()
                     .map(|choice| json!(choice).to_string())
                     .collect();
-                format!(
-                    "Choice<{}>",
-                    if known.is_empty() {
-                        "never".to_owned()
-                    } else {
-                        known.join(" | ")
-                    }
-                )
+                let known = if known.is_empty() {
+                    "never".to_owned()
+                } else {
+                    known.join(" | ")
+                };
+                ("Choice", Some(known))
             }
-            _ => "Text".to_owned(),
+            _ => ("Text", None),
         };
+        if kind != "number" {
+            _ = kinds.insert(kind);
+        }
+        let of = of.map_or_default(|known| format!("<{known}>"));
         let mark = if *is_optional { "?" } else { "" };
-        format!("{}{mark}: {kind}", json!(name))
+        format!("{}{mark}: {kind}{of}", json!(name))
     });
     each.collect::<Vec<_>>().join("; ")
 }
