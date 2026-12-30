@@ -99,7 +99,9 @@ pub use crate::{
         LoadPluginResult, convert_and_merge_js_fixes,
     },
     external_plugin_store::{ExternalOptionsId, ExternalPluginStore, ExternalRuleId},
-    fixer::{Fix, FixKind, Fixer, Message, PossibleFixes, oxc_code_short_canonical_name},
+    fixer::{
+        Fix, FixKind, Fixer, Message, PossibleFixes, may_fix_more, oxc_code_short_canonical_name,
+    },
     frameworks::FrameworkFlags,
     lint_runner::{DirectivesStore, LintRunner, LintRunnerBuilder},
     loader::LINTABLE_EXTENSIONS,
@@ -111,8 +113,8 @@ pub use crate::{
     },
     service::{
         LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem, SeeMessages,
-        leave_files_with, leave_out_unread_files_with, messages_are_seen, on_unread_file,
-        refuse_scripts_with, see_messages_with, tell_of_unread_file,
+        fix_as_oxlint, leave_files_with, leave_out_unread_files_with, messages_are_seen,
+        on_unread_file, refuse_scripts_with, see_messages_with, tell_of_unread_file,
     },
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},

@@ -27,6 +27,8 @@ pub(crate) struct Invocation {
     args: Vec<OsString>,
 }
 
+const FIX_PASSES: usize = 10;
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Finished {
     Linted(u8),
@@ -231,6 +233,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
+    oxc_linter::fix_as_oxlint();
     let mut stdout = Painted(BufWriter::new(rasp_write::stdout()));
     let mut stderr = Painted(BufWriter::new(rasp_write::stderr()));
     let left_out = Arc::default();
@@ -315,7 +318,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     let mut stdout = Vec::new();
     let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
-    let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
+    let result = until_settled(&command, &left_out, &mut stdout, &mut stderr)?;
     stderr.flush()?;
     if could_not_run(&result) {
         anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stdout).trim());
@@ -325,6 +328,37 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
         code: u8::from(result.report() != ExitCode::SUCCESS),
         incomplete: left_out.get().map(incomplete),
     })
+}
+
+fn until_settled(
+    command: &LintCommand,
+    left_out: &Arc<OnceLock<LeftOut>>,
+    stdout: &mut Vec<u8>,
+    stderr: &mut dyn Write,
+) -> std::io::Result<CliRunResult> {
+    let mut noted = Vec::new();
+    let mut fixed = fixes_so_far();
+    let mut passes = 0;
+    _ = oxc_linter::may_fix_more();
+    let result = loop {
+        passes += 1;
+        stdout.clear();
+        noted.clear();
+        let result = lenient(command.clone(), left_out).run(stdout, &mut noted);
+        let now = fixes_so_far();
+        let may_fix_more = oxc_linter::may_fix_more() && now != fixed;
+        let is_settled = !command.fix_options.is_enabled() || !may_fix_more;
+        if is_settled || passes == FIX_PASSES || could_not_run(&result) {
+            break result;
+        }
+        fixed = now;
+    };
+    stderr.write_all(&noted)?;
+    Ok(result)
+}
+
+fn fixes_so_far() -> usize {
+    rasp_write::fixed_so_far().values().sum()
 }
 
 fn cores() -> usize {

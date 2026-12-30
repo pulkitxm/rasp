@@ -55,6 +55,7 @@ pub(crate) type SettingsKey = fn(&Settings) -> u64;
 pub(crate) fn check_key(settings: &Settings) -> u64 {
     let mut hasher = CacheKeyHasher::new();
     settings.cache_key(&mut hasher);
+    crate::careful::is_careful().cache_key(&mut hasher);
     hasher.finish()
 }
 

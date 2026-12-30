@@ -243,7 +243,7 @@ impl Rule for NoUselessUndefined {
                         if has_non_void_return_type(parent_node, ctx) {
                             return;
                         }
-                        ctx.diagnostic_with_fix(
+                        ctx.diagnostic_with_library_fix(
                             no_useless_undefined_diagnostic(undefined_literal.span),
                             |fixer| {
                                 let delete_span = if let Some(comment) = ctx
@@ -266,7 +266,7 @@ impl Rule for NoUselessUndefined {
                         if yield_expr.delegate {
                             return;
                         }
-                        ctx.diagnostic_with_fix(
+                        ctx.diagnostic_with_library_fix(
                             no_useless_undefined_diagnostic(undefined_literal.span),
                             |fixer| {
                                 if ctx.has_comments_between(yield_expr.span) {
@@ -286,7 +286,7 @@ impl Rule for NoUselessUndefined {
                             return;
                         }
 
-                        ctx.diagnostic_with_fix(
+                        ctx.diagnostic_with_library_fix(
                             no_useless_undefined_diagnostic(undefined_literal.span),
                             |fixer| {
                                 if ctx.has_comments_between(arrow.body.span()) {
@@ -310,7 +310,7 @@ impl Rule for NoUselessUndefined {
                         {
                             return;
                         }
-                        ctx.diagnostic_with_fix(
+                        ctx.diagnostic_with_library_fix(
                             no_useless_undefined_diagnostic(undefined_literal.span),
                             |fixer| {
                                 let start = variable_declarator
@@ -335,7 +335,7 @@ impl Rule for NoUselessUndefined {
                         }
                         let left = &assign_pattern.left;
                         let delete_span = Span::new(left.span().end, undefined_span.end);
-                        ctx.diagnostic_with_fix(
+                        ctx.diagnostic_with_library_fix(
                             no_useless_undefined_diagnostic(undefined_literal.span),
                             |fixer| {
                                 if ctx.has_comments_between(delete_span) {
@@ -393,7 +393,7 @@ impl Rule for NoUselessUndefined {
                                     type_annotation.span.end
                                 });
                             let delete_span = Span::new(*left, undefined_span.end);
-                            ctx.diagnostic_with_fix(
+                            ctx.diagnostic_with_library_fix(
                                 no_useless_undefined_diagnostic(undefined_literal.span),
                                 |fixer| {
                                     if ctx.has_comments_between(delete_span) {

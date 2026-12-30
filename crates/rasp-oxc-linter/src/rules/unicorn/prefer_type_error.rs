@@ -81,7 +81,8 @@ impl Rule for PreferTypeError {
         };
 
         if if_stmt.consequent.node_id() == branch_id && is_type_checking_expr(&if_stmt.test) {
-            ctx.diagnostic_with_fix(
+            ctx.diagnostic_with_fix_if(
+                false,
                 prefer_type_error_diagnostic(new_expr.callee.span()),
                 |fixer| fixer.replace(new_expr.callee.span(), "TypeError"),
             );

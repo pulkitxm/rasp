@@ -127,7 +127,7 @@ impl PreferStringReplaceAll {
                 let diagnostic = use_replace_all(static_member_expr.property.span);
 
                 if let Some(k) = get_pattern_replacement(pattern) {
-                    ctx.diagnostic_with_fix(diagnostic, |fixer| {
+                    ctx.diagnostic_with_library_fix(diagnostic, |fixer| {
                         let string_literal = generate_string_literal(fixer, &k);
 
                         let fixer = fixer.for_multifix();
@@ -137,7 +137,7 @@ impl PreferStringReplaceAll {
                         fix.with_message("Replace `replace` with `replaceAll`.")
                     });
                 } else {
-                    ctx.diagnostic_with_fix(diagnostic, |fixer| {
+                    ctx.diagnostic_with_library_fix(diagnostic, |fixer| {
                         fixer.replace(static_member_expr.property.span, "replaceAll")
                     });
                 }

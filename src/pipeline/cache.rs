@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 #[cfg(unix)]
 use std::fs::Metadata;
@@ -483,6 +483,43 @@ fn below_links(entries: &[Entry]) -> Result<Found> {
     Ok(found)
 }
 
+const LOCKS: [(&str, &[&str]); 9] = [
+    ("Cargo.toml", &["Cargo.lock"]),
+    ("Gemfile", &["Gemfile.lock"]),
+    ("Pipfile", &["Pipfile.lock"]),
+    ("composer.json", &["composer.lock"]),
+    ("deno.json", &["deno.lock"]),
+    ("flake.nix", &["flake.lock"]),
+    ("gems.rb", &["gems.locked"]),
+    ("package.json", &LOCKS_OF_NODE),
+    ("pyproject.toml", &["uv.lock", "poetry.lock", "pdm.lock"]),
+];
+
+const LOCKS_OF_NODE: [&str; 9] = [
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "node_modules/.package-lock.json",
+    "node_modules/.pnpm/lock.yaml",
+    "node_modules/.yarn-integrity",
+];
+
+fn ignored_locks(files: &[(String, PathBuf)]) -> Vec<(String, PathBuf)> {
+    let beside = |(name, path): &(String, PathBuf)| {
+        let file = name.rsplit('/').next()?;
+        let (_, locks) = LOCKS.iter().find(|(manifest, _)| *manifest == file)?;
+        let folder = name.strip_suffix(file)?;
+        let lock = locks
+            .iter()
+            .find(|lock| path.with_file_name(lock).is_file())?;
+        Some((format!("{folder}{lock}"), path.with_file_name(lock)))
+    };
+    files.iter().filter_map(beside).collect()
+}
+
 fn own_inputs(dir: &Path, walked: Walked, mut more: Found) -> Found {
     more.files.extend(
         tracked_but_ignored(dir)
@@ -625,10 +662,20 @@ pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> 
     }
     found.folders.extend(in_full.folders);
     found.apart.extend(in_full.apart);
-    let (files, others): (Vec<_>, Vec<_>) = found
+    let (mut files, others): (Vec<_>, Vec<_>) = found
         .files
         .into_iter()
         .partition(|(relative, _)| include.matches(relative));
+    let mut locks = ignored_locks(&files);
+    if inputs.iter().any(|input| input.contains("lock")) {
+        locks.extend(ignored_locks(&others));
+    }
+    locks.retain(|(relative, _)| include.matches(relative));
+    if !locks.is_empty() {
+        files.extend(locks);
+        files.sort();
+        files.dedup();
+    }
     let choosers = others
         .into_iter()
         .filter(|(_, path)| crate::tools::may_choose_sql_dialect(path))
@@ -803,6 +850,21 @@ impl Cache {
     pub(crate) fn load(&self, key: &str) -> Option<Record> {
         let text = crate::cache::read_shared(&self.record_path(key)).ok()?;
         serde_json::from_str(&text).ok()
+    }
+
+    pub(super) fn names(&self, hash: &str) -> Option<BTreeSet<String>> {
+        let text = crate::cache::read_shared(&self.dir.join("names").join(hash)).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    pub(super) fn keep_names(&self, hash: &str, names: &BTreeSet<String>) {
+        let dir = self.dir.join("names");
+        if self.dir.join("runs").is_dir()
+            && std::fs::create_dir_all(&dir).is_ok()
+            && let Ok(text) = serde_json::to_vec(names)
+        {
+            drop(crate::cache::write_shared(&dir, &dir.join(hash), &text));
+        }
     }
 
     pub(crate) fn forget(&self, key: &str) {

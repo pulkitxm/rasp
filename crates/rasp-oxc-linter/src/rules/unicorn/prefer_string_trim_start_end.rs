@@ -78,7 +78,7 @@ impl Rule for PreferStringTrimStartEnd {
             return;
         }
 
-        ctx.diagnostic_with_fix(
+        ctx.diagnostic_with_library_fix(
             prefer_string_trim_start_end_diagnostic(span, replacement, name),
             |fixer| fixer.replace(span, replacement),
         );

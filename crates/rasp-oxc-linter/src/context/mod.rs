@@ -406,6 +406,27 @@ impl<'a> LintContext<'a> {
         self.emit_single_fix(diagnostic, fix);
     }
 
+    pub fn diagnostic_with_library_fix<C, F>(&self, diagnostic: OxcDiagnostic, fix: F)
+    where
+        C: Into<RuleFix>,
+        F: FnOnce(RuleFixer<'_, 'a>) -> C,
+    {
+        self.diagnostic_with_fix_if(!self.source_type().is_typescript(), diagnostic, fix);
+    }
+
+    pub fn diagnostic_with_fix_if<C, F>(&self, is_safe: bool, diagnostic: OxcDiagnostic, fix: F)
+    where
+        C: Into<RuleFix>,
+        F: FnOnce(RuleFixer<'_, 'a>) -> C,
+    {
+        let kind = if is_safe || crate::service::fixes_as_oxlint() {
+            FixKind::SafeFix
+        } else {
+            FixKind::Suggestion
+        };
+        self.diagnostic_with_fix_of_kind(diagnostic, kind, fix);
+    }
+
     /// Non-generic emit tail shared by the `diagnostic_with_fix*` family, kept
     /// out of the generic methods so it is compiled once rather than
     /// monomorphized at every rule call site.

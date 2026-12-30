@@ -20,6 +20,7 @@ import {
 
 import * as release from "../data/release-times";
 import * as sweeps from "../data/sweeps";
+import { effects } from "../data/unseen";
 
 const repo = "https://github.com/pulkitxm/rasp";
 const run = environment.run;
@@ -711,6 +712,69 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         ))}
       </tbody>
     </table>
+    <h3 id="unseen">What fixes do to projects rasp had not seen</h3>
+    <p>
+      <code>eval/fix_effects</code> takes {effects.projects} public projects
+      that no other test of rasp uses, {effects.tested} of them with tests that
+      pass here. It fixes each one with rasp and with the official tool, then
+      builds it, checks its types and runs its tests again. Both are counted by
+      the same rules, and a failure counts only when it happens twice and was
+      not there before.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Fix</th>
+          <th scope="col">Projects</th>
+          <th scope="col">Files changed</th>
+          <th scope="col">Build or types broken</th>
+          <th scope="col">Tests broken</th>
+          <th scope="col">Comments lost</th>
+          <th scope="col">Second run changes more</th>
+          <th scope="col">Said fixed, still there</th>
+        </tr>
+      </thead>
+      <tbody>
+        {effects.rows.flatMap((row) =>
+          [
+            { name: row.command, sums: row.rasp },
+            { name: row.tool, sums: row.official },
+          ].map(({ name, sums }) => (
+            <tr>
+              <td>
+                <code>{name}</code>
+              </td>
+              <td>{row.projects}</td>
+              <td>{count(sums.files)}</td>
+              <td>{sums.broken}</td>
+              <td>{sums.tests}</td>
+              <td>{sums.comments}</td>
+              <td>{sums.again}</td>
+              <td>{count(sums.claims)}</td>
+            </tr>
+          )),
+        )}
+      </tbody>
+    </table>
+    <p>
+      The columns after the files count projects, except for lost comments and
+      findings said to be fixed. <code>rasp lint</code> and{" "}
+      <code>rasp check</code> also fix languages and file types that the tool
+      beside them leaves alone. How the findings compare, before any fix:{" "}
+      {effects.rows
+        .filter((row) => row.findings)
+        .map((row, index) => (
+          <>
+            {index > 0 && "; "}
+            <code>{row.tool}</code>
+            {row.step === "lint-all" && " with every rule on"}:{" "}
+            {count(row.findings!.both)} the same,{" "}
+            {count(row.findings!.rasp_only)} only in rasp,{" "}
+            {count(row.findings!.official_only)} only in the tool
+          </>
+        ))}
+      .
+    </p>
     <h3 id="earlier">Earlier highlights</h3>
     <ul>
       {highlights.map((item) => (

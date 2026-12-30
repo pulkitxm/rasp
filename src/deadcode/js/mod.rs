@@ -465,6 +465,20 @@ impl std::fmt::Debug for Graph<'_> {
     }
 }
 
+const RUNS_COMMANDS: [&str; 4] = ["gitHooks", "lint-staged", "nano-staged", "simple-git-hooks"];
+
+fn is_typescript(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| matches!(extension, "ts" | "tsx" | "mts" | "cts"))
+}
+
+fn is_a_folder_above(specifier: &str) -> bool {
+    specifier
+        .split('/')
+        .all(|part| matches!(part, "" | "." | ".."))
+}
+
 fn is_declaration(path: &Path) -> bool {
     let path = path.to_string_lossy();
     [".d.ts", ".d.mts", ".d.cts"]
@@ -1464,6 +1478,14 @@ fn implied_dependencies(plugin: &str, text: &str) -> Vec<String> {
             };
             vec![format!("@vitest/coverage-{provider}")]
         }
+        "semantic-release" => expression(r#"["']?\bpreset["']?\s*:\s*["']?([\w-]+)"#)
+            .map_or_default(|preset| {
+                preset
+                    .captures_iter(text)
+                    .filter_map(|found| found.get(1))
+                    .map(|name| format!("conventional-changelog-{}", name.as_str()))
+                    .collect()
+            }),
         _ => Vec::new(),
     }
 }
@@ -2298,6 +2320,29 @@ fn shared_configs(ws: &Ws) -> Vec<(&str, PathBuf)> {
     out
 }
 
+fn packaged_configs(ws: &Ws, root: &Path) -> Vec<PathBuf> {
+    let own = ws
+        .plugins
+        .iter()
+        .filter(|plugin| plugin.name == "eslint")
+        .flat_map(|plugin| &plugin.files)
+        .filter(|path| is_script(path));
+    let mut out = Vec::new();
+    for path in own {
+        let source = crate::skipped::text(path).unwrap_or_default();
+        for import in parse::parse(path, &source, false).imports {
+            if import.specifier.starts_with('.') || package_name(&import.specifier).is_none() {
+                continue;
+            }
+            for folder in [&ws.dir, root] {
+                let installed = source_candidates(&folder.join("node_modules"), &import.specifier);
+                out.extend(installed.into_iter().find(|path| is_script(path)));
+            }
+        }
+    }
+    out
+}
+
 fn alias_sources(ws: &Ws) -> Vec<PathBuf> {
     let near = ws.plugins.iter().flat_map(|plugin| {
         let near: Vec<&String> = plugin.config.iter().filter(|p| !p.contains("**")).collect();
@@ -2834,38 +2879,91 @@ fn is_type_export(nodes: &[Node], file: usize, name: &str, depth: u8) -> bool {
 
 const REEXPORTS: u8 = 20;
 
-fn kept_exports(graph: &Graph<'_>, from: usize) -> HashSet<(PathBuf, String)> {
-    let mut out = HashSet::new();
-    let mut keep = |target: &Target, name: &str| {
-        if let Target::File(to) = target
-            && let Some(node) = graph.nodes.get(*to)
-        {
-            _ = out.insert((node.path.clone(), name.to_owned()));
+struct Kept<'a, 'g> {
+    graph: &'a Graph<'g>,
+    names: HashSet<(usize, String)>,
+    whole: HashSet<usize>,
+}
+
+impl Kept<'_, '_> {
+    fn name(&mut self, target: &Target, name: &str) {
+        let Target::File(to) = *target else {
+            return;
+        };
+        let graph = self.graph;
+        let Some(node) = graph.nodes.get(to) else {
+            return;
+        };
+        if !self.names.insert((to, name.to_owned())) {
+            return;
         }
+        for (reexport, target) in node.module.reexports.iter().zip(&node.reexport_targets) {
+            match &reexport.kind {
+                ReExportKind::Named { imported, exported } if exported == name => {
+                    self.name(target, imported);
+                }
+                ReExportKind::Namespace { exported } if exported == name => self.all(target),
+                ReExportKind::Star => self.name(target, name),
+                _ => {}
+            }
+        }
+    }
+
+    fn all(&mut self, target: &Target) {
+        let Target::File(to) = *target else {
+            return;
+        };
+        let graph = self.graph;
+        let Some(node) = graph.nodes.get(to).filter(|_| self.whole.insert(to)) else {
+            return;
+        };
+        for export in &node.module.exports {
+            self.name(target, &export.name);
+        }
+        for (reexport, next) in node.module.reexports.iter().zip(&node.reexport_targets) {
+            match &reexport.kind {
+                ReExportKind::Named { exported, .. } | ReExportKind::Namespace { exported } => {
+                    self.name(target, exported);
+                }
+                ReExportKind::Star => self.all(next),
+            }
+        }
+    }
+}
+
+fn kept_exports(graph: &Graph<'_>, from: usize) -> HashSet<(PathBuf, String)> {
+    let mut kept = Kept {
+        graph,
+        names: HashSet::new(),
+        whole: HashSet::new(),
     };
     for node in &graph.nodes {
         for (reexport, target) in node.module.reexports.iter().zip(&node.reexport_targets) {
             if let ReExportKind::Named { imported, .. } = &reexport.kind {
-                keep(target, imported);
+                kept.name(target, imported);
             }
         }
     }
     for node in graph.nodes.get(from..).unwrap_or_default() {
         for (import, target) in node.module.imports.iter().zip(&node.import_targets) {
             for binding in &import.names {
-                keep(target, &binding.name);
+                kept.name(target, &binding.name);
             }
-            if import.all
-                && let Target::File(to) = target
-                && let Some(names) = graph.nodes.get(*to)
-            {
-                for export in &names.module.exports {
-                    keep(target, &export.name);
-                }
+            if import.all {
+                kept.all(target);
+            }
+        }
+        for (reexport, target) in node.module.reexports.iter().zip(&node.reexport_targets) {
+            if !matches!(reexport.kind, ReExportKind::Named { .. }) {
+                kept.all(target);
             }
         }
     }
-    out
+    let named = |(at, name): (usize, String)| {
+        let node = graph.nodes.get(at)?;
+        Some((node.path.clone(), name))
+    };
+    kept.names.into_iter().filter_map(named).collect()
 }
 
 fn declares_globals(path: &Path) -> bool {
@@ -3302,6 +3400,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         if ws.all.contains("prisma") {
             config_texts.push((index, "@prisma/client".to_owned()));
         }
+        for hook in ["pre-commit", "@fastify/pre-commit"] {
+            if ws.dir == root && ws.all.contains(hook) {
+                config_texts.push((index, hook.to_owned()));
+            }
+        }
         for key in ["dependencies", "devDependencies", "optionalDependencies"] {
             let named = ws.manifest.get(key).and_then(Json::as_object);
             for target in named
@@ -3319,7 +3422,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 entries.extend(found.filter(|path| is_script(path)));
             }
         }
-        for key in ["gitHooks", "lint-staged", "nano-staged", "simple-git-hooks"] {
+        for key in RUNS_COMMANDS {
             if let Some(value) = ws.manifest.get(key) {
                 let mut strings = Vec::new();
                 value_strings(value, &mut strings);
@@ -3348,6 +3451,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 let mut strings = Vec::new();
                 collect_strings(value, &mut strings);
                 config_texts.push((index, strings.join("\n")));
+                if key == "release" {
+                    let named = implied_dependencies("semantic-release", &value.to_string());
+                    config_texts.extend(named.into_iter().map(|name| (index, name)));
+                }
             }
         }
         let named = script_configs(&ws.dir, &ws.manifest);
@@ -3365,12 +3472,21 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                             .into_iter()
                             .map(|d| (index, d)),
                     );
+                    if plugin.name == "karma" && !text.contains("plugins") {
+                        let loaded = ws.all.iter().filter(|name| name.starts_with("karma-"));
+                        config_texts.extend(loaded.map(|name| (index, name.clone())));
+                    }
                     if plugin.name == "mocha" {
                         let settings = mocha_settings(path, &text).unwrap_or_default();
                         config_patterns.push(mocha_tests(root, &ws.dir, &settings));
                     }
                 }
                 if is_script(path) {
+                    if RUNS_COMMANDS.contains(&plugin.name.as_str()) {
+                        let source = crate::skipped::text_in_any_encoding(path).unwrap_or_default();
+                        let strings = parse::parse(path, &source, true).strings;
+                        ws_scripts.extend(strings.into_iter().map(|run| (index, run, false)));
+                    }
                     let named = builds::named_by_plugin(&plugin.name, path, &ws.dir);
                     let is_read = named.as_ref().is_some_and(|(_, is_complete)| *is_complete);
                     entries.extend(named.map(|(files, _)| files).into_iter().flatten());
@@ -3401,6 +3517,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         let (files, patterns) = manifest_inputs(root, ws);
         entries.extend(files);
         config_patterns.extend(patterns);
+        for path in packaged_configs(ws, root) {
+            let source = crate::skipped::text(&path).unwrap_or_default();
+            let strings = parse::parse(&path, &source, true).strings;
+            config_texts.extend(strings.into_iter().map(|text| (index, text)));
+        }
         for (plugin, path) in shared_configs(ws) {
             let source = crate::skipped::text(&path).unwrap_or_default();
             let strings = parse::parse(&path, &source, true).strings;
@@ -3719,6 +3840,17 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
     }
 
+    let no_unused_names: HashSet<&Path> = workspaces
+        .iter()
+        .zip(&tsconfigs)
+        .filter(|(_, configs)| {
+            options.fix
+                && configs
+                    .iter()
+                    .any(|path| tsconfig::forbids_unused_names(path))
+        })
+        .map(|(ws, _)| ws.dir.as_path())
+        .collect();
     for (index, node) in graph.nodes.iter().enumerate() {
         let Some(ws) = ws_of(node) else {
             continue;
@@ -3820,7 +3952,13 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 } else {
                     (Kind::Exports, used.namespaces.iter().next().cloned())
                 };
-                if !export.fix.is_empty() {
+                let is_left_unused = is_typescript(&node.path)
+                    && no_unused_names.contains(ws.dir.as_path())
+                    && export
+                        .local
+                        .as_deref()
+                        .is_some_and(|local| !node.module.local.contains_key(local));
+                if !export.fix.is_empty() && !is_left_unused {
                     plan.exports.push(fix::Removal {
                         path: node.path.clone(),
                         file: node.rel.clone(),
@@ -3890,6 +4028,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
         let mut by_local: BTreeMap<&str, Vec<&parse::Export>> = BTreeMap::new();
         for export in &node.module.exports {
+            if export.list.is_some() {
+                continue;
+            }
             if let Some(local) = export.local.as_deref() {
                 by_local.entry(local).or_default().push(export);
             }
@@ -3914,10 +4055,13 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 });
             }
         }
+        let mut seen_unresolved = HashSet::new();
         for (import, target) in node.module.imports.iter().zip(&node.import_targets) {
             if matches!(target, Target::Unresolved)
+                && !is_a_folder_above(&import.specifier)
                 && !ambient.contains(&node.path)
                 && !matches_name(&ws.scope.ignore_unresolved, &import.specifier)
+                && seen_unresolved.insert(import.specifier.as_str())
             {
                 issues.push(Issue {
                     kind: Kind::Unresolved,
@@ -3933,7 +4077,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
         for (reexport, target) in node.module.reexports.iter().zip(&node.reexport_targets) {
             if matches!(target, Target::Unresolved)
+                && !is_a_folder_above(&reexport.specifier)
                 && !matches_name(&ws.scope.ignore_unresolved, &reexport.specifier)
+                && seen_unresolved.insert(reexport.specifier.as_str())
             {
                 issues.push(Issue {
                     kind: Kind::Unresolved,
@@ -3951,6 +4097,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
 
     let names: BTreeSet<String> = workspaces.iter().map(|w| w.name.clone()).collect();
     let mut unlisted: Vec<(usize, Issue)> = Vec::new();
+    let mocked: HashSet<&str> = graph
+        .nodes
+        .iter()
+        .filter(|node| {
+            let folder = node.path.parent().and_then(Path::file_name);
+            folder.is_some_and(|folder| folder == "__mocks__")
+        })
+        .filter_map(|node| node.path.file_stem()?.to_str())
+        .collect();
     let mut unlisted_binaries: Vec<(usize, String)> = Vec::new();
     {
         let workspaces_scripts: Vec<BTreeSet<String>> = workspaces
@@ -4013,7 +4168,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         .then(|| name.clone()),
                     _ => None,
                 };
-                if let Some(package) = missing {
+                if let Some(package) = missing.filter(|name| !mocked.contains(name.as_str())) {
                     let (line, col) = node.module.line_col(pos);
                     unlisted.push((
                         ws,
@@ -4107,10 +4262,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
     }
+    unlisted.sort_by_key(|(_, issue)| issue.at.as_ref().map(|at| at.pos));
+    let mut seen_unlisted = HashSet::new();
     for (ws, issue) in unlisted {
         let Some(w) = workspaces.get(ws) else {
             continue;
         };
+        if !seen_unlisted.insert((issue.file.clone(), issue.name.clone())) {
+            continue;
+        }
         let inside = rel_path(&w.dir, &root.join(&issue.file));
         if matches_name(&w.scope.ignore_dependencies, &issue.name)
             || root_ignore.matches(&issue.file)
@@ -4256,9 +4416,18 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         .iter()
         .map(|(p, t)| (Patterns::new(std::slice::from_ref(p)), t.clone()))
         .collect();
+    let generated: HashSet<String> = issues
+        .iter()
+        .map(|issue| issue.file.as_str())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .filter(|file| !file.ends_with("package.json") && graph.is_gitignored(&root.join(file)))
+        .map(str::to_owned)
+        .collect();
     issues.retain(|issue| {
         has_workspace
             && enabled.contains(&issue.kind)
+            && !generated.contains(&issue.file)
             && workspace_filter
                 .as_ref()
                 .is_none_or(|w| w.is_empty() || issue.file.starts_with(&format!("{w}/")))

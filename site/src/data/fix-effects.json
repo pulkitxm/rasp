@@ -1,0 +1,455 @@
+{
+  "rasp": "0.1.7",
+  "tools": {
+    "ruff": "0.17.7",
+    "typos": "1.53.0",
+    "pre-commit-hooks": "6.0.0",
+    "oxlint": "1.98.0",
+    "knip": "6.56.2",
+    "pyright": "1.1.414",
+    "typescript": "5.9.3",
+    "rubocop": "1.93.0",
+    "rubocop-minitest": "0.41.0",
+    "rubocop-performance": "1.27.0",
+    "rubocop-rake": "0.7.1",
+    "rubocop-rspec": "3.11.0"
+  },
+  "projects": 137,
+  "tested": 115,
+  "kinds": {
+    "go": 14,
+    "js": 44,
+    "py": 56,
+    "rb": 12,
+    "rs": 11
+  },
+  "compared": [
+    {
+      "step": "check",
+      "tool": "pre-commit-hooks",
+      "projects": 137,
+      "rasp": {
+        "changed": 110,
+        "files": 1437,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 129,
+        "files": 2107,
+        "broken": 0,
+        "tests": 14,
+        "comments": 0,
+        "again": 2,
+        "claims": 0
+      }
+    },
+    {
+      "step": "deadcode",
+      "tool": "knip",
+      "projects": 44,
+      "rasp": {
+        "changed": 28,
+        "files": 192,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 37,
+        "files": 480,
+        "broken": 6,
+        "tests": 7,
+        "comments": 3,
+        "again": 6,
+        "claims": 0
+      },
+      "findings": {
+        "both": 1009,
+        "rasp_only": 33,
+        "official_only": 487
+      }
+    },
+    {
+      "step": "lint",
+      "tool": "biome",
+      "projects": 2,
+      "rasp": {
+        "changed": 0,
+        "files": 0,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 0,
+        "files": 0,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      }
+    },
+    {
+      "step": "lint",
+      "tool": "clippy",
+      "projects": 11,
+      "rasp": {
+        "changed": 5,
+        "files": 1207,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 5,
+        "files": 1366,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 2,
+        "claims": 0
+      }
+    },
+    {
+      "step": "lint",
+      "tool": "eslint",
+      "projects": 28,
+      "rasp": {
+        "changed": 7,
+        "files": 10,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 3,
+        "files": 8,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      }
+    },
+    {
+      "step": "lint",
+      "tool": "oxlint",
+      "projects": 44,
+      "rasp": {
+        "changed": 14,
+        "files": 370,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 14,
+        "files": 32,
+        "broken": 0,
+        "tests": 1,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "findings": {
+        "both": 4539,
+        "rasp_only": 0,
+        "official_only": 1
+      }
+    },
+    {
+      "step": "lint",
+      "tool": "rubocop",
+      "projects": 12,
+      "rasp": {
+        "changed": 8,
+        "files": 549,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 9,
+        "files": 562,
+        "broken": 0,
+        "tests": 1,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "findings": {
+        "both": 11951,
+        "rasp_only": 0,
+        "official_only": 0
+      }
+    },
+    {
+      "step": "lint",
+      "tool": "ruff",
+      "projects": 56,
+      "rasp": {
+        "changed": 28,
+        "files": 627,
+        "broken": 5,
+        "tests": 3,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 28,
+        "files": 679,
+        "broken": 6,
+        "tests": 5,
+        "comments": 3,
+        "again": 0,
+        "claims": 0
+      },
+      "findings": {
+        "both": 8345,
+        "rasp_only": 0,
+        "official_only": 0
+      }
+    },
+    {
+      "step": "lint-all",
+      "tool": "oxlint",
+      "projects": 44,
+      "rasp": {
+        "changed": 44,
+        "files": 5990,
+        "broken": 0,
+        "tests": 2,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 43,
+        "files": 4487,
+        "broken": 17,
+        "tests": 16,
+        "comments": 0,
+        "again": 42,
+        "claims": 137
+      },
+      "findings": {
+        "both": 309622,
+        "rasp_only": 0,
+        "official_only": 8
+      }
+    },
+    {
+      "step": "lint-all",
+      "tool": "ruff",
+      "projects": 56,
+      "rasp": {
+        "changed": 56,
+        "files": 2123,
+        "broken": 10,
+        "tests": 13,
+        "comments": 1,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 56,
+        "files": 2184,
+        "broken": 11,
+        "tests": 15,
+        "comments": 7,
+        "again": 0,
+        "claims": 0
+      },
+      "findings": {
+        "both": 348184,
+        "rasp_only": 0,
+        "official_only": 0
+      }
+    },
+    {
+      "step": "spell",
+      "tool": "typos",
+      "projects": 137,
+      "rasp": {
+        "changed": 33,
+        "files": 93,
+        "broken": 0,
+        "tests": 0,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "official": {
+        "changed": 116,
+        "files": 1242,
+        "broken": 7,
+        "tests": 54,
+        "comments": 0,
+        "again": 0,
+        "claims": 0
+      },
+      "findings": {
+        "both": 8869,
+        "rasp_only": 0,
+        "official_only": 3437
+      }
+    }
+  ],
+  "names": [
+    "go/github.com/BurntSushi/toml",
+    "go/github.com/alecthomas/kong",
+    "go/github.com/gin-gonic/gin",
+    "go/github.com/go-chi/chi/v5",
+    "go/github.com/goccy/go-yaml",
+    "go/github.com/gorilla/mux",
+    "go/github.com/samber/lo",
+    "go/github.com/sirupsen/logrus",
+    "go/github.com/spf13/cobra",
+    "go/github.com/spf13/pflag",
+    "go/github.com/spf13/viper",
+    "go/github.com/stretchr/testify",
+    "go/github.com/yuin/goldmark",
+    "go/go.uber.org/zap",
+    "js/@fastify/cors",
+    "js/@fastify/static",
+    "js/alistairldavidson/validation-enhancer",
+    "js/array-includes",
+    "js/avvio",
+    "js/fast-json-stringify",
+    "js/fast-uri",
+    "js/fastify",
+    "js/find-my-way",
+    "js/giro3d/giro3d",
+    "js/gitlab-org/ai/lazy-mcp",
+    "js/gitlab-org/gitlab-figma-plugin",
+    "js/gitlab-org/gitlab-web-ide",
+    "js/html-validate/html-validate",
+    "js/javallone/regexper-static",
+    "js/john.carroll.p/rschedule",
+    "js/lecarore/breakout71",
+    "js/light-my-request",
+    "js/minimist",
+    "js/nfriend/tree-online",
+    "js/nhayhoc/payment-service",
+    "js/node-ajv",
+    "js/node-commander",
+    "js/node-get-stream",
+    "js/node-handlebars",
+    "js/node-jsonfile",
+    "js/node-postcss-value-parser",
+    "js/node-superagent",
+    "js/node-supertest",
+    "js/object.assign",
+    "js/ouestware/retina",
+    "js/pino",
+    "js/ramiel/caravaggio",
+    "js/resolve",
+    "js/sensmetry/public/sysml-2ls",
+    "js/soapbox-pub/mostr",
+    "js/sonic-boom",
+    "js/storyteller-platform/storyteller",
+    "js/through2",
+    "js/to-be-continuous/kicker",
+    "js/versionlens/vscode-versionlens",
+    "js/vincenttunru/feed-me-up-scotty",
+    "js/vincenttunru/obfuscate",
+    "js/zerkc/whatsdesk",
+    "py/arrow",
+    "py/asgiref",
+    "py/babel",
+    "py/bleach",
+    "py/blinker",
+    "py/boltons",
+    "py/cachetools",
+    "py/cattrs",
+    "py/click",
+    "py/cssselect2",
+    "py/deepdiff",
+    "py/filelock",
+    "py/freezegun",
+    "py/funcy",
+    "py/glom",
+    "py/h11",
+    "py/hpack",
+    "py/httpx",
+    "py/humanize",
+    "py/idna",
+    "py/inflection",
+    "py/itsdangerous",
+    "py/jinja2",
+    "py/lark",
+    "py/markdown",
+    "py/markdown-it-py",
+    "py/marshmallow",
+    "py/mistune",
+    "py/more-itertools",
+    "py/natsort",
+    "py/nox",
+    "py/packaging",
+    "py/parso",
+    "py/platformdirs",
+    "py/pluggy",
+    "py/pyfakefs",
+    "py/pyflakes",
+    "py/responses",
+    "py/soupsieve",
+    "py/sqlparse",
+    "py/starlette",
+    "py/structlog",
+    "py/tabulate",
+    "py/tenacity",
+    "py/tinydb",
+    "py/tomlkit",
+    "py/toolz",
+    "py/tornado",
+    "py/typeguard",
+    "py/typer",
+    "py/uvicorn",
+    "py/wcwidth",
+    "py/wsproto",
+    "py/xmltodict",
+    "py/yarl",
+    "py/zipp",
+    "rb/ruby-dry-core",
+    "rb/ruby-hamster",
+    "rb/ruby-httparty",
+    "rb/ruby-ice-nine",
+    "rb/ruby-money",
+    "rb/ruby-multi-json",
+    "rb/ruby-public-suffix",
+    "rb/ruby-rouge",
+    "rb/ruby-semantic-puppet",
+    "rb/ruby-slop",
+    "rb/ruby-state-machines",
+    "rb/ruby-virtus",
+    "rs/base64",
+    "rs/bitflags",
+    "rs/bytes",
+    "rs/csv",
+    "rs/httparse",
+    "rs/indexmap",
+    "rs/itertools",
+    "rs/pulldown-cmark",
+    "rs/semver",
+    "rs/textwrap",
+    "rs/url"
+  ]
+}

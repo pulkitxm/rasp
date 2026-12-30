@@ -33,6 +33,16 @@ const LOCKS: [&str; 4] = [
     "composer.lock",
 ];
 
+const TASKS: [&str; 7] = ["yml", "yaml", "toml", "sh", "bash", "mk", "just"];
+const TASK_FILES: [&str; 5] = [
+    "makefile",
+    "gnumakefile",
+    "justfile",
+    "dockerfile",
+    "procfile",
+];
+const LISTS: [&str; 3] = ["pnpm-workspace", "dependabot", "renovate"];
+
 struct Candidate {
     path: PathBuf,
     parts: Vec<String>,
@@ -443,10 +453,69 @@ fn imports(text: &str, name: &str) -> bool {
     })
 }
 
+fn holds_tasks(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.to_lowercase();
+    let is_a_task_file = TASKS.contains(&extension(Path::new(&name)))
+        || TASK_FILES
+            .iter()
+            .any(|known| split(&name).0 == *known || name == *known);
+    is_a_task_file && !is_silent(path) && !LISTS.iter().any(|list| name.starts_with(list))
+}
+
+fn runs(text: &str, command: &str) -> bool {
+    text.match_indices(command).any(|(at, _)| {
+        let (before, rest) = text.split_at(at);
+        let after = rest.strip_prefix(command).unwrap_or_default();
+        let starts = before.ends_with(".bin/")
+            || !before.ends_with(|c: char| c.is_alphanumeric() || "_-@/.".contains(c));
+        let next = after.trim_start_matches([' ', '\t']);
+        let ends = after.is_empty() || after.starts_with([' ', '\t', '\r', '\n', '"', '\'', '`']);
+        starts && ends && !next.starts_with([':', '='])
+    })
+}
+
+fn hold_what_tasks_run(plan: &mut Plan, top: &Path) -> (usize, Unread) {
+    if plan.dependencies.is_empty() {
+        return (0, Vec::new());
+    }
+    let (paths, _) = searched(top);
+    let mut texts = Vec::new();
+    let mut unread = Vec::new();
+    for path in paths.into_iter().filter(|path| holds_tasks(path)) {
+        match text_of(&path) {
+            Ok(text) => texts.extend(text),
+            Err(error) => unread.push((path, error)),
+        }
+    }
+    let before = plan.dependencies.len();
+    plan.dependencies.retain(|(manifest, _, name)| {
+        let from = manifest.parent().unwrap_or(top);
+        let commands = super::find_manifest(from, top, name).map_or_else(
+            || BTreeSet::from([super::binaries::last_segment(name)]),
+            |package| super::binaries::binary_names(name, package.get("bin")),
+        );
+        let is_run = |text: &String| commands.iter().any(|command| runs(text, command));
+        !texts.iter().any(is_run)
+    });
+    (before - plan.dependencies.len(), unread)
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Held {
     pub(crate) files: Vec<PathBuf>,
+    pub(crate) run_by_tasks: usize,
     pub(crate) by_unread: bool,
+}
+
+fn remove_nothing(plan: &mut Plan) -> Held {
+    plan.files.clear();
+    plan.exports.clear();
+    plan.dependencies.clear();
+    Held {
+        by_unread: true,
+        ..Held::default()
+    }
 }
 
 pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Held> {
@@ -471,15 +540,8 @@ pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Held> {
     let is_left = |path: &PathBuf| left.get(path) == Some(&true);
     plan.exports.retain(|removal| !is_left(&removal.path));
     plan.dependencies.retain(|(path, _, _)| !is_left(path));
-    if plan.files.is_empty() {
-        return Ok(Held::default());
-    }
-    let unused: HashSet<&PathBuf> = plan.files.iter().map(|(path, _)| path).collect();
-    let mut wanted: BTreeSet<PathBuf> = unused.iter().map(|path| (*path).clone()).collect();
-    wanted.extend(plan.exports.iter().map(|removal| removal.path.clone()));
     let top = top_of(cwd);
-    let names = Names::new(top.clone(), &wanted);
-    let (wanted, unread) = named_in(&top, &names, &unused);
+    let (run_by_tasks, unread) = hold_what_tasks_run(plan, &top);
     let mut by_unread = false;
     for (path, error) in unread {
         if !excluded(&path)? {
@@ -488,13 +550,27 @@ pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Held> {
         }
     }
     if by_unread {
-        plan.files.clear();
-        plan.exports.clear();
-        plan.dependencies.clear();
+        return Ok(remove_nothing(plan));
+    }
+    if plan.files.is_empty() {
         return Ok(Held {
-            files: Vec::new(),
-            by_unread,
+            run_by_tasks,
+            ..Held::default()
         });
+    }
+    let unused: HashSet<&PathBuf> = plan.files.iter().map(|(path, _)| path).collect();
+    let mut wanted: BTreeSet<PathBuf> = unused.iter().map(|path| (*path).clone()).collect();
+    wanted.extend(plan.exports.iter().map(|removal| removal.path.clone()));
+    let names = Names::new(top.clone(), &wanted);
+    let (wanted, unread) = named_in(&top, &names, &unused);
+    for (path, error) in unread {
+        if !excluded(&path)? {
+            crate::skipped::unread(&path, &error);
+            by_unread = true;
+        }
+    }
+    if by_unread {
+        return Ok(remove_nothing(plan));
     }
     let mut stays: BTreeSet<PathBuf> = BTreeSet::new();
     let mut used: BTreeSet<PathBuf> = BTreeSet::new();
@@ -535,5 +611,9 @@ pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Held> {
     plan.exports.retain(|removal| !used.contains(&removal.path));
     plan.dependencies
         .retain(|(_, _, name)| !packages.contains(name));
-    Ok(Held { files, by_unread })
+    Ok(Held {
+        files,
+        run_by_tasks,
+        by_unread,
+    })
 }

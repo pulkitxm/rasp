@@ -291,3 +291,27 @@ fn a_fix_of_clippy_counts_its_suggestions() {
     assert!(!after.contains("return"), "{after}");
     assert_eq!(count, 3, "{after}");
 }
+
+#[test]
+fn a_repair_that_changes_nothing_is_not_counted_and_its_finding_stays() {
+    let source = "export function a() {\n  let loc = b(),\n    column,\n    line;\n  return [loc, column, line];\n}\n";
+    let dir = project(&[
+        ("a.js", source),
+        (
+            ".oxlintrc.json",
+            r#"{ "categories": { "correctness": "off" }, "rules": { "sort-vars": "warn" } }"#,
+        ),
+    ]);
+    let output = fix(dir.path(), &["--output-format", "json"], &[]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.js")).unwrap(),
+        source
+    );
+    assert_eq!(report["summary"]["fixesApplied"], 0, "{report}");
+    assert_eq!(
+        report["diagnostics"].as_array().unwrap().len(),
+        2,
+        "{report}"
+    );
+}

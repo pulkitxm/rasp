@@ -216,7 +216,18 @@ const CONFIG_FLAGS: &[&str] = &[
 ];
 
 const FILE_RUNNERS: &[&str] = &[
-    "ava", "esbuild", "jasmine", "karma", "mocha", "parcel", "stryker", "tsd", "tsdown", "tsup",
+    "ava",
+    "esbuild",
+    "jasmine",
+    "karma",
+    "mocha",
+    "parcel",
+    "playwright-test",
+    "stryker",
+    "tape",
+    "tsd",
+    "tsdown",
+    "tsup",
     "wdio",
 ];
 
@@ -224,7 +235,7 @@ const SHELL: &[&str] = &[
     "if", "then", "else", "elif", "fi", "for", "do", "done", "while", "until", "case", "esac",
     "in", "function", "select", "{", "}", "[", "[[", "]]", "]", "!", "(", ")", "test", "set",
     "unset", "source", ".", "return", "shift", "trap", "wait", "read", "printf", "true", "false",
-    "sleep", "exit", "export", "local", "eval", "cd", "echo",
+    "sleep", "exit", "export", "local", "eval", "cd", "echo", ":",
 ];
 
 const LEADING: &[&str] = &[
@@ -933,6 +944,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             } else {
                 let file = args.iter().find(|arg| is_script_file(arg));
                 parsed.files.extend(file.cloned());
+                let words = args.iter().take_while(|arg| Some(*arg) != file);
+                let words = words.filter(|arg| !arg.starts_with('-'));
+                parsed.optional_binaries.extend(words.cloned());
             }
         }
         "cross-env-shell" => {

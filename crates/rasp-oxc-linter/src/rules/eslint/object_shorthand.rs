@@ -205,7 +205,9 @@ fn make_function_shorthand<'a>(
         Either::Left(func) => func.span(),
         Either::Right(func) => func.span(),
     };
-    ctx.diagnostic_with_fix(expected_method_shorthand(span), |fixer| {
+    let may_be_a_class =
+        matches!(fn_or_arrow_fn, Either::Left(_)) && is_property_key_string_literal(&property.key);
+    ctx.diagnostic_with_fix_if(!may_be_a_class, expected_method_shorthand(span), |fixer| {
         let has_comment = ctx.semantic().has_comments_between(Span::new(
             property.key.span().start,
             property.value.span().start,

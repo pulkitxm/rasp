@@ -13,9 +13,7 @@ use colored::Colorize;
 use log::{debug, error, warn};
 use ruff_db::diagnostic::{Diagnostic, DiagnosticId, LintName, SecondaryCode};
 use ruff_linter::codes::Rule;
-use ruff_linter::linter::{
-    FixTable, FixerResult, ParseSource, lint_fix, lint_only, parse_unchecked_source,
-};
+use ruff_linter::linter::{FixTable, FixerResult, ParseSource, lint_only, parse_unchecked_source};
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::detect_package_root;
 use ruff_linter::settings::types::{PreviewMode, UnsafeFixes};
@@ -33,6 +31,7 @@ use rustc_hash::FxHashMap;
 
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
+use crate::careful::lint_fix;
 use crate::findings::{self, Packed};
 use crate::linked::Unwritten;
 use crate::reach::Reach;
@@ -589,6 +588,7 @@ pub(crate) fn lint_path(
         note_unparsed(&path.to_string_lossy());
     }
     let mut diagnostics = result.diagnostics;
+    crate::careful::mark(path, &transformed, settings, &mut diagnostics);
     let mut kept = None;
     if fixed.is_empty() {
         kept = say_why_not_fixed(path, transformed.source_code(), refused, &mut diagnostics);
@@ -939,6 +939,8 @@ pub(crate) fn lint_stdin(
         note_unparsed(&path.map_or_else(|| "-".into(), Path::to_string_lossy));
     }
     let mut diagnostics = result.diagnostics;
+    let named = path.unwrap_or_else(|| Path::new("-"));
+    crate::careful::mark(named, &transformed, settings, &mut diagnostics);
     if let Some(path) = path.filter(|_| fixed.is_empty()) {
         _ = say_why_not_fixed(path, transformed.source_code(), refused, &mut diagnostics);
     }

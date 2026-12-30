@@ -217,3 +217,88 @@ fn a_list_that_ends_the_statement_above_it_leaves_a_semicolon() {
     let lib = "export const u = 1\nconst a = u;\nexport { a }\n[u].map(String)\n";
     assert_eq!(fixed(index, lib), lib.replace("export { a }\n", ""));
 }
+
+#[test]
+fn a_type_that_only_its_export_uses_keeps_it_where_unused_names_are_errors() {
+    let index = "import { used } from './lib';\nconsole.log(used);\n";
+    let lib = "export const used = 1;\nexport type Alone = 1;\nexport function helps() { return 1; }\nconsole.log(helps());\n";
+    let strict = fix(&[
+        ("tsconfig.json", r#"{"extends":"./base.json"}"#),
+        (
+            "base.json",
+            r#"{"compilerOptions":{"noUnusedLocals":true}}"#,
+        ),
+        ("index.ts", index),
+        ("lib.ts", lib),
+    ]);
+    assert_eq!(
+        read(&strict, "lib.ts"),
+        lib.replace("export function", "function")
+    );
+    let loose = fixed(index, lib);
+    assert!(loose.contains("\ntype Alone"), "{loose}");
+}
+
+#[test]
+fn an_export_that_a_file_that_stays_reaches_through_an_index_stays() {
+    let index = "import { used } from './lib';\nconsole.log(used);\n";
+    let lib = "export * from './cups';\nexport * as Tea from './tea';\nexport { milk as cream } from './milk';\nexport const used = 1;\n";
+    let files = [
+        ("index.ts", index),
+        ("lib/index.ts", lib),
+        (
+            "lib/cups.ts",
+            "export const cup = 1;\nexport const mug = 2;\n",
+        ),
+        ("lib/tea.ts", "export const green = 1;\n"),
+        (
+            "lib/milk.ts",
+            "export const milk = 1;\nexport const oat = 2;\n",
+        ),
+        (
+            "checks/lib.checks.ts",
+            "import { cream, cup, Tea } from '../lib';\nconsole.log(cream, cup, Tea.green);\n",
+        ),
+    ];
+    let dir = fix(&files);
+    assert_eq!(
+        read(&dir, "lib/cups.ts"),
+        "export const cup = 1;\nconst mug = 2;\n"
+    );
+    assert_eq!(read(&dir, "lib/tea.ts"), "export const green = 1;\n");
+    assert_eq!(
+        read(&dir, "lib/milk.ts"),
+        "export const milk = 1;\nconst oat = 2;\n"
+    );
+    assert_eq!(read(&dir, "lib/index.ts"), lib);
+}
+
+#[test]
+fn a_package_whose_command_a_task_file_runs_stays() {
+    let manifest = "{\"name\":\"app\",\"type\":\"module\",\"main\":\"index.ts\",\"devDependencies\":{\"left\":\"1\",\"rimraf\":\"6\",\"sweeper\":\"1\"}}";
+    let installed =
+        |name: &str, bin: &str| format!("{{\"name\":\"{name}\",\"version\":\"1.0.0\"{bin}}}");
+    let files = [
+        ("package.json", manifest),
+        ("index.ts", "console.log(1);\n"),
+        (
+            "tasks.yml",
+            "tasks:\n  clean: rimraf ./dist\n  sweep: [broom -a]\n  left: rimraf x\n",
+        ),
+        ("node_modules/left/package.json", &installed("left", "")),
+        (
+            "node_modules/rimraf/package.json",
+            &installed("rimraf", ",\"bin\":\"r.js\""),
+        ),
+        (
+            "node_modules/sweeper/package.json",
+            &installed("sweeper", ",\"bin\":{\"broom\":\"b.js\"}"),
+        ),
+    ];
+    let left = read(&fix(&files), "package.json");
+    assert!(
+        left.contains("rimraf") && left.contains("sweeper"),
+        "{left}"
+    );
+    assert!(!left.contains("\"left\""), "{left}");
+}

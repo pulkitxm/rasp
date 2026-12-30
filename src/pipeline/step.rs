@@ -93,7 +93,7 @@ fn read_variables() -> String {
     format!("{found:?}")
 }
 
-fn stamp(path: &Path) -> Option<String> {
+pub(super) fn stamp(path: &Path) -> Option<String> {
     let real = path.canonicalize().ok()?;
     let meta = real.metadata().ok()?;
     Some(format!(
@@ -104,21 +104,23 @@ fn stamp(path: &Path) -> Option<String> {
     ))
 }
 
+pub(super) fn of_rustup() -> impl Iterator<Item = String> {
+    let home = std::env::var_os("RUSTUP_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(std::env::home_dir()?.join(".rustup")));
+    home.into_iter()
+        .flat_map(|home| ["settings.toml", "update-hashes"].map(|name| home.join(name)))
+        .filter_map(|path| stamp(&path))
+}
+
 fn tools() -> &'static str {
     static FOUND: OnceLock<String> = OnceLock::new();
     FOUND.get_or_init(|| {
-        let rustup = std::env::var_os("RUSTUP_HOME")
-            .map(PathBuf::from)
-            .or_else(|| Some(std::env::home_dir()?.join(".rustup")));
         TOOLS
             .iter()
             .filter_map(|name| crate::child::on_path(name))
-            .chain(
-                rustup.iter().flat_map(|home| {
-                    ["settings.toml", "update-hashes"].map(|name| home.join(name))
-                }),
-            )
             .filter_map(|path| stamp(&path))
+            .chain(of_rustup())
             .collect::<Vec<_>>()
             .join("\n")
     })

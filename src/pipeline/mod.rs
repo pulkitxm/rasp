@@ -4,6 +4,7 @@ pub(crate) mod config;
 mod exec;
 mod graph;
 pub(crate) mod init;
+mod machine;
 mod report;
 mod scene;
 mod setup;
@@ -366,6 +367,7 @@ fn global_files(graph: &Graph, node: &Node) -> Vec<(String, PathBuf)> {
 struct Keyring<'a> {
     graph: &'a Graph,
     loaded: &'a Loaded,
+    cache: &'a Cache,
     base: Option<&'a String>,
 }
 
@@ -430,6 +432,15 @@ fn compared_files(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec
     crate::tools::proto_breaking::compared_files(&loaded.root, &node.dir, &content.files)
 }
 
+fn of_the_machine(cache: &Cache, node: &Node, content: &Content) -> Vec<String> {
+    if node.spec.run.is_none() {
+        return Vec::new();
+    }
+    let mut parts = machine::variables(cache, node, &content.hash, &content.files);
+    parts.extend(machine::programs(node));
+    parts
+}
+
 fn node_key(
     ring: Keyring<'_>,
     index: usize,
@@ -484,6 +495,7 @@ fn node_key(
             .chain(signs)
             .chain(around.into_iter().flatten())
             .chain(compared)
+            .chain(of_the_machine(ring.cache, node, &content))
             .collect(),
     })?))
 }
@@ -525,6 +537,7 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, cache: &Cache) -> Result<Keys> {
     let ring = Keyring {
         graph,
         loaded,
+        cache,
         base: base.as_ref(),
     };
     let mut hashes = Hashes::new();
@@ -920,6 +933,7 @@ impl Scheduler<'_> {
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
+            cache: &self.cache,
             base: self.base.as_ref(),
         };
         let key = usable_key(ring, index, &self.keys, &mut self.hashes, &self.cache);
@@ -939,6 +953,7 @@ impl Scheduler<'_> {
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
+            cache: &self.cache,
             base,
         };
         let key = node_key(ring, index, &self.keys, &mut self.hashes);
@@ -1282,6 +1297,9 @@ impl Scheduler<'_> {
         let Some(node) = self.graph.nodes.get(message.index) else {
             return Ok(());
         };
+        if node.spec.setup {
+            machine::forget();
+        }
         if let Err(error) = &message.result
             && let Some(why) = refusal(error)
         {

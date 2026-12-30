@@ -494,6 +494,16 @@ pub fn messages_are_seen() -> bool {
     SEE_MESSAGES.get().is_some()
 }
 
+static FIXES_AS_OXLINT: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+pub fn fix_as_oxlint() {
+    _ = FIXES_AS_OXLINT.set(());
+}
+
+pub fn fixes_as_oxlint() -> bool {
+    FIXES_AS_OXLINT.get().is_some()
+}
+
 type WhyLeft = fn(&Path, &str) -> Option<String>;
 
 static WHY_LEFT: std::sync::OnceLock<WhyLeft> = std::sync::OnceLock::new();

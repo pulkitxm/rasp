@@ -576,7 +576,12 @@ impl RuleFixMeta {
     }
 
     pub fn supports_fix(self, kind: FixKind) -> bool {
-        matches!(self, Self::Fixable(fix_kind) | Self::Conditional(fix_kind) if fix_kind.can_apply(kind))
+        matches!(
+            self,
+            Self::Fixable(fix_kind) | Self::Conditional(fix_kind)
+                if fix_kind.can_apply(kind)
+                    || kind == FixKind::Suggestion && fix_kind.can_apply(FixKind::SafeFix)
+        )
     }
 
     pub fn emoji(self) -> Option<&'static str> {

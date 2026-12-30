@@ -123,7 +123,8 @@ impl Rule for ConsistentTypeDefinitions {
                             .map_or(decl.id.span.end, |params| params.span.end);
                         let body_span = type_annotation.span();
 
-                        ctx.diagnostic_with_fix(
+                        ctx.diagnostic_with_fix_if(
+                            false,
                             consistent_type_definitions_diagnostic(
                                 ConsistentTypeDefinitionsConfig::Interface,
                                 Span::sized(start, 4),

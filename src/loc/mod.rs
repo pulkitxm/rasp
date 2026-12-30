@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::io::{IsTerminal, Read, Write};
 use std::process::ExitCode;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::{Context, Result};
 use clap::{ArgAction, Args, ValueEnum};
@@ -297,6 +297,16 @@ fn is_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
+static NOT_SAID: Mutex<Option<std::io::Error>> = Mutex::new(None);
+
+fn all_said() -> std::io::Result<()> {
+    let not_said = NOT_SAID
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    not_said.map_or_else(|| std::io::stdout().flush(), Err)
+}
+
 fn stream(mode: Streaming, lang: Lang, report: &Report) {
     let line = match mode {
         Streaming::Json => {
@@ -314,8 +324,11 @@ fn stream(mode: Streaming, lang: Lang, report: &Report) {
             report.stats.blanks
         ),
     };
-    let mut out = std::io::stdout().lock();
-    drop(writeln!(out, "{line}"));
+    let said = writeln!(std::io::stdout().lock(), "{line}");
+    if let Err(error) = said {
+        let mut kept = NOT_SAID.lock().unwrap_or_else(PoisonError::into_inner);
+        _ = kept.get_or_insert(error);
+    }
 }
 
 fn walk(paths: &[String], plan: &Plan) -> Result<Found> {
@@ -568,6 +581,7 @@ pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
         .map(|language| language.reports.len())
         .sum();
     if plan.streaming.is_some() {
+        all_said()?;
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(format) = args.output {
@@ -576,13 +590,8 @@ pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let style = Style::detect(std::io::stdout().is_terminal());
-    let mut printer = Printer::new(
-        columns,
-        args.files,
-        out,
-        args.num_format.unwrap_or_default(),
-        style,
-    );
+    let numbers = args.num_format.unwrap_or_default();
+    let mut printer = Printer::new(columns, args.files, out, numbers, style);
     if languages.values().any(|l| l.inaccurate) {
         printer.inaccuracy_warning()?;
     }
@@ -603,6 +612,7 @@ pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
         printer.results(&ordered, args.compact, false)?;
     }
     printer.total(&languages)?;
+    printer.flush()?;
     crate::footer::say_beside_data(format!("Counted {}", crate::style::plural(counted, "file")));
     Ok(ExitCode::SUCCESS)
 }

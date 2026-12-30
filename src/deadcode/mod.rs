@@ -775,6 +775,13 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 applied.kept
             )?;
         }
+        if held.run_by_tasks > 0 {
+            writeln!(
+                err,
+                "rasp deadcode: kept {} dependencies because a script or a task file names their command",
+                held.run_by_tasks
+            )?;
+        }
         if held.by_unread {
             writeln!(
                 err,

@@ -106,6 +106,10 @@ impl<W: Write> Printer<W> {
         writeln!(self.writer, "{line}")
     }
 
+    pub(crate) fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
+
     pub(crate) fn header(&mut self) -> io::Result<()> {
         self.row()?;
         let width = self.columns - NO_LANG_HEADER_ROW_LEN;

@@ -1550,6 +1550,7 @@ pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<Linted> {
     if invocation.relays() {
         return lint_notebook_stdin(&invocation, root);
     }
+    ruff::fix_carefully();
     let (mut found, mut reach) = (None, None);
     let status = check(invocation, Some(&mut found), Some(&mut reach))?;
     Ok(Linted {

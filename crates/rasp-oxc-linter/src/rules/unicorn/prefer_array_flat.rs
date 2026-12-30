@@ -131,7 +131,7 @@ fn check_array_flat_map_case<'a>(call_expr: &CallExpression<'a>, ctx: &LintConte
         .map(|v| Span::new(v.0.start, call_expr.span.end));
 
     if let Some(span) = target_fix_span {
-        ctx.diagnostic_with_fix(prefer_array_flat_diagnostic(call_expr.span), |fixer| {
+        ctx.diagnostic_with_library_fix(prefer_array_flat_diagnostic(call_expr.span), |fixer| {
             fixer.replace(span, "flat()")
         });
     } else {
@@ -269,7 +269,7 @@ fn check_array_reduce_case<'a>(call_expr: &CallExpression<'a>, ctx: &LintContext
             return;
         }
 
-        ctx.diagnostic_with_fix(prefer_array_flat_diagnostic(call_expr.span), |fixer| {
+        ctx.diagnostic_with_library_fix(prefer_array_flat_diagnostic(call_expr.span), |fixer| {
             let target_fix_span = call_expr
                 .callee
                 .as_member_expression()
@@ -314,7 +314,7 @@ fn check_array_reduce_case<'a>(call_expr: &CallExpression<'a>, ctx: &LintContext
             return;
         }
 
-        ctx.diagnostic_with_fix(prefer_array_flat_diagnostic(call_expr.span), |fixer| {
+        ctx.diagnostic_with_library_fix(prefer_array_flat_diagnostic(call_expr.span), |fixer| {
             let target_fix_span = call_expr
                 .callee
                 .as_member_expression()
