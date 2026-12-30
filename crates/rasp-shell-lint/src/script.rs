@@ -245,6 +245,11 @@ impl<'a> Script<'a> {
     }
 
     #[must_use]
+    pub fn is_negated(&self, stmt: Id) -> bool {
+        matches!(self.tree.node(stmt), Some(Node::Stmt(stmt)) if stmt.negated)
+    }
+
+    #[must_use]
     pub fn call_of(&self, stmt: Id) -> Option<&Call<'a>> {
         let command = self.tree.children(stmt).next()?;
         self.call(command)

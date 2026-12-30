@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use rasp_shell::Token;
-use rasp_shell::ast::{Command, ParamPrefix, Word, WordPart};
+use rasp_shell::ast::{Command, Word, WordPart};
 
 use crate::commands::Call;
 use crate::dialect::Dialect;
@@ -47,7 +47,7 @@ impl Shape {
             Self::EMPTY
         } else if text.bytes().all(|byte| byte.is_ascii_digit()) {
             Self::NUMBER
-        } else if text.contains([' ', '\t', '\n', '*', '?', '[', '\\']) {
+        } else if text.contains([' ', '\t', '\n', '*', '?', '[']) {
             Self::ANY
         } else {
             Self::NAME
@@ -110,6 +110,9 @@ const COUNTED_BY_THE_SHELL: &[&str] = &[
     "SHLVL",
     "SRANDOM",
     "UID",
+    "FLAGS_ERROR",
+    "FLAGS_FALSE",
+    "FLAGS_TRUE",
 ];
 
 impl Facts {
@@ -326,7 +329,7 @@ fn number(at: usize) -> u32 {
 struct Frame {
     returns: Option<State>,
     exits: Option<State>,
-    locals: BTreeSet<u32>,
+    locals: BTreeMap<u32, Facts>,
     loops: Vec<Jumps>,
 }
 
@@ -359,42 +362,26 @@ impl<'a> Run<'_, 'a> {
                 }
             }
         }
-        let fresh = State {
+        self.state = Some(State {
             variables: self.at_start(),
             functions: Rc::default(),
             switches,
-        };
-        self.state = Some(fresh.clone());
+        });
         self.children(Id::ROOT);
-        let end = self.state.take();
-        self.flow.at_end = end.as_ref().map(|state| Rc::clone(&state.variables));
-        let all: BTreeMap<u32, BTreeSet<Id>> = self
-            .script
-            .events()
-            .functions
-            .iter()
-            .filter_map(|(name, bodies)| {
-                let name = self.flow.names.get(*name)?;
-                Some((*name, bodies.iter().copied().collect()))
-            })
-            .collect();
-        let start = State {
-            functions: Rc::new(all),
-            ..end.unwrap_or(fresh)
+        let Some(end) = self.state.take() else {
+            return;
         };
-        let bodies: Vec<Id> = self
-            .script
-            .events()
+        self.flow.at_end = Some(Rc::clone(&end.variables));
+        let never_called: Vec<Id> = end
             .functions
             .values()
             .flatten()
             .copied()
+            .filter(|body| !self.flow.is_seen(*body))
             .collect();
-        for body in bodies {
-            if !self.flow.is_seen(body) {
-                self.state = Some(start.clone());
-                self.body(body);
-            }
+        for body in never_called {
+            self.state = Some(end.clone());
+            self.body(body);
         }
     }
 
@@ -490,7 +477,19 @@ impl<'a> Run<'_, 'a> {
                 .and_modify(|known| *known = known.or(now))
                 .or_insert(now);
         }
+        if self.script.tree.role(id) == Role::BatsBody {
+            self.know_status();
+        }
         self.children(id);
+    }
+
+    fn know_status(&mut self) {
+        let at = self.flow.names.get("status").copied();
+        if let (Some(at), Some(state)) = (at, &mut self.state)
+            && let Some(facts) = Rc::make_mut(&mut state.variables).get_mut(at as usize)
+        {
+            facts.shape = Shape::NUMBER;
+        }
     }
 
     fn read(&mut self, id: Id) {
@@ -537,7 +536,16 @@ impl<'a> Run<'_, 'a> {
         if event.attributes.local
             && let Some(frame) = self.frames.last_mut()
         {
-            _ = frame.locals.insert(at);
+            _ = frame.locals.entry(at).or_insert(before);
+        }
+        if event.attributes.global
+            && let Some(outer) = self
+                .frames
+                .last_mut()
+                .and_then(|frame| frame.locals.get_mut(&at))
+        {
+            *outer = after;
+            return;
         }
         if after != before
             && let Some(state) = &mut self.state
@@ -565,7 +573,9 @@ impl<'a> Run<'_, 'a> {
         match event.action {
             Action::Write { value, append } => {
                 let mut shape = self.shape_of(value);
-                if append {
+                if value == Value::Kept {
+                    shape = before.shape;
+                } else if append {
                     shape = before.shape.then(shape);
                 }
                 facts.shape = if facts.integer { Shape::NUMBER } else { shape };
@@ -621,7 +631,7 @@ impl<'a> Run<'_, 'a> {
 
     fn shape_of(&self, value: Value) -> Shape {
         match value {
-            Value::Unknown | Value::Array(_) => Shape::ANY,
+            Value::Unknown | Value::Kept | Value::Array(_) => Shape::ANY,
             Value::Number => Shape::NUMBER,
             Value::Name => Shape::NAME,
             Value::Nothing => Shape::EMPTY,
@@ -642,10 +652,11 @@ impl<'a> Run<'_, 'a> {
     }
 
     fn shape_of_item(&self, word: &Word) -> Shape {
-        let is_one_item = word.parts.iter().all(|part| match part {
-            WordPart::Lit(text) => !text.value.contains('{'),
-            WordPart::Single(_) | WordPart::Double(_) => true,
-            _ => false,
+        let is_one_item = word.parts.iter().all(|part| {
+            matches!(
+                part,
+                WordPart::Lit(_) | WordPart::Single(_) | WordPart::Double(_)
+            )
         });
         if is_one_item {
             self.shape_of_word(word)
@@ -655,6 +666,9 @@ impl<'a> Run<'_, 'a> {
     }
 
     fn shape_of_word(&self, word: &Word) -> Shape {
+        if words::has_braces(word) {
+            return Shape::ANY;
+        }
         self.shape_of_parts(&word.parts, false)
     }
 
@@ -674,11 +688,11 @@ impl<'a> Run<'_, 'a> {
                 let Some(name) = words::param_name(param) else {
                     return Shape::ANY;
                 };
-                if param.prefix == ParamPrefix::Length || matches!(name, "#" | "?" | "$" | "!") {
-                    return Shape::NUMBER;
-                }
                 if !param.simple() {
                     return Shape::ANY;
+                }
+                if matches!(name, "#" | "?" | "$" | "!") {
+                    return Shape::NUMBER;
                 }
                 self.current(name).map_or(Shape::ANY, |facts| facts.shape)
             }
@@ -891,6 +905,23 @@ impl<'a> Run<'_, 'a> {
                 after = join(after, self.state.take());
             }
             self.state = after;
+            self.keep_locals(entry);
+        }
+    }
+
+    fn keep_locals(&mut self, entry: Option<State>) {
+        if let (Some(state), Some(entry), Some(frame)) =
+            (&mut self.state, entry, self.frames.last())
+        {
+            for name in frame.locals.keys() {
+                let at = *name as usize;
+                if let Some(before) = entry.variables.get(at)
+                    && state.variables.get(at) != Some(before)
+                    && let Some(facts) = Rc::make_mut(&mut state.variables).get_mut(at)
+                {
+                    *facts = *before;
+                }
+            }
         }
     }
 
@@ -978,10 +1009,9 @@ impl<'a> Run<'_, 'a> {
         let mut after = join(self.state.take(), frame.returns);
         if let Some(state) = &mut after {
             let variables = Rc::make_mut(&mut state.variables);
-            for name in frame.locals {
-                let before = entry.variables.get(name as usize);
-                if let (Some(facts), Some(before)) = (variables.get_mut(name as usize), before) {
-                    *facts = *before;
+            for (name, before) in frame.locals {
+                if let Some(facts) = variables.get_mut(name as usize) {
+                    *facts = before;
                 }
             }
         }
@@ -1080,6 +1110,36 @@ mod tests {
         assert_eq!(shapes("f() { local a; a=$1; }\na=5\nf\necho $a"), [true]);
         assert_eq!(shapes("f() { echo $a; }\na=5\nf\na=$1"), [true]);
         assert_eq!(shapes("f() { echo $a; }\na=5"), [true]);
+        assert_eq!(
+            shapes("f() { a=$1; }\ng() { local a=5; f; echo $a; }\ng\necho $a"),
+            [true, false]
+        );
+        assert_eq!(shapes("f() { a=5; local a; }\nf\necho $a"), [true]);
+        assert_eq!(
+            shapes("f() { local a; declare -g a=5; echo $a; }\nf\necho $a"),
+            [false, true]
+        );
+    }
+
+    #[test]
+    fn functions_that_exist_at_the_end_start_from_there() {
+        assert_eq!(shapes("f() { a=5; echo $a; }\nexit"), [false]);
+        assert_eq!(
+            shapes("f() { a=5; echo $a; }\nf() { b=5; echo $b; }"),
+            [false, true]
+        );
+        assert_eq!(shapes("g() { echo $a; }\nf() { a=5; g; }"), [false]);
+    }
+
+    #[test]
+    fn some_values_are_known_without_an_assignment() {
+        assert_eq!(shapes("a=${#b}; echo $a; a=$#; echo $a"), [false, true]);
+        assert_eq!(shapes("a=x{1,2}; echo $a; a=x{1; echo $a"), [false, true]);
+        assert_eq!(shapes("a=5; : ${a:=$b}; echo $a"), [true, true]);
+        assert_eq!(
+            shapes("@test a {\n [ $status = $FLAGS_TRUE ]\n}\necho $status"),
+            [true, true, false]
+        );
         assert_eq!(shapes("h() { g; echo $x; }\ng() { h; }\nx=1\nh"), [true]);
     }
 
