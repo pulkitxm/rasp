@@ -9,7 +9,7 @@ import { asLocale, cookieText, type Href, type HrefWith, hrefIn, pathIn, type Ro
 import { isRouted, type Locale } from "./settings";
 import type { GivenLocale, Namespace } from "./keys";
 
-export type { Formatter, Messages, Rich, Translate } from "./format";
+export type { Formats, Formatter, Messages, Rich, Translate } from "./format";
 export { permanentRedirect, redirect } from "./redirect";
 export { defaultLocale, getPathname, type Href, hasLocale, locales, type Route, routing } from "./routing";
 export type { Locale } from "./settings";
@@ -94,17 +94,24 @@ function linkHref(locale: Locale, href: AnyHref, isForced: boolean): string | Ne
   return isElsewhere ? rest : { ...rest, pathname: pathIn(locale, { pathname: rest.pathname as string, params }, isForced) };
 }
 
-export function LinkFrom({ from, href, locale: given = from, onClick, prefetch, ...rest }: LinkProps & { from: Locale }): ReactNode {
+function RefreshingLink({ onClick, ...rest }: ComponentProps<typeof NextLink>): ReactNode {
   const router = useNextRouter();
-  const locale = asLocale(given);
-  const isSwitch = locale !== from;
   const click = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
-    if (!isSwitch) return;
-    remember(locale);
-    if (!isRouted) router.refresh();
+    setTimeout(() => router.refresh());
   };
-  return <NextLink {...rest} href={linkHref(locale, href, isSwitch)} hrefLang={isSwitch ? locale : undefined} prefetch={isSwitch ? false : (prefetch ?? null)} onClick={click} />;
+  return <NextLink {...rest} onClick={click} />;
+}
+
+export function LinkFrom({ from, href, locale: given = from, onClick, prefetch, ...rest }: LinkProps & { from: Locale }): ReactNode {
+  const locale = asLocale(given);
+  const isSwitch = locale !== from;
+  const Shown = isSwitch && !isRouted ? RefreshingLink : NextLink;
+  const click = (event: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(event);
+    if (isSwitch) remember(locale);
+  };
+  return <Shown {...rest} href={linkHref(locale, href, isSwitch)} hrefLang={isSwitch ? locale : undefined} prefetch={isSwitch ? false : (prefetch ?? null)} onClick={click} />;
 }
 
 export function Link(props: LinkProps): ReactNode {
@@ -128,11 +135,10 @@ export function useRouter(): Omit<Router, "push" | "replace" | "prefetch"> & { p
         const { locale: wanted = from, ...options } = given ?? {};
         const locale = asLocale(wanted);
         const isSwitch = locale !== from;
-        if (isSwitch && move !== "prefetch") {
-          remember(locale);
-          if (!isRouted) router.refresh();
-        }
+        const isMove = isSwitch && move !== "prefetch";
+        if (isMove) remember(locale);
         router[move](hrefIn(locale, href, isSwitch), options as never);
+        if (isMove && !isRouted) router.refresh();
       };
     return { ...router, push: go("push"), replace: go("replace"), prefetch: go("prefetch") };
   }, [router, from]);
