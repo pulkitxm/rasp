@@ -1497,6 +1497,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     rasp_write::has_space_to_work("rasp lint", 42)?;
     let cwd = crate::canonical::working_folder()?;
     let _looked = look::at(&named(&raw, &cwd), &cwd);
+    let raw = with_real_folders(&raw, &cwd);
     let mut setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
@@ -1846,19 +1847,31 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 }
 
 fn with_real_names(args: Vec<OsString>) -> Vec<OsString> {
-    if !cfg!(windows) {
-        return args;
+    if cfg!(windows) {
+        renamed(&args, |name| {
+            Some(crate::canonical::spelled(name).into_owned())
+        })
+    } else {
+        args
     }
-    let mut names = names_and_options(&args).0.into_iter().peekable();
+}
+
+fn with_real_folders(args: &[OsString], cwd: &Path) -> Vec<OsString> {
+    renamed(args, |name| {
+        let folder = engine::without_parents(&cwd.join(name));
+        let real = look::is_dir(&folder).then(|| dunce::canonicalize(&folder).ok())??;
+        (real != dunce::simplified(&folder)).then_some(real)
+    })
+}
+
+fn renamed(args: &[OsString], new_name: impl Fn(&Path) -> Option<PathBuf>) -> Vec<OsString> {
+    let mut names = names_and_options(args).0.into_iter().peekable();
     args.iter()
         .map(|arg| {
-            if names.next_if(|name| std::ptr::eq(*name, arg)).is_some() {
-                crate::canonical::spelled(Path::new(arg))
-                    .into_owned()
-                    .into()
-            } else {
-                arg.clone()
-            }
+            names
+                .next_if(|name| std::ptr::eq(*name, arg))
+                .and_then(|name| new_name(Path::new(name)))
+                .map_or_else(|| arg.clone(), Into::into)
         })
         .collect()
 }
