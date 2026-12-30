@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, type ReactNode } from "react";
 import { formats, type Locale } from "./settings";
-import type { Args, Joined, Key, Namespace, RawKey, RawOf, Rich } from "./keys";
+import type { Args, Joined, Key, Known, Namespace, RawKey, RawOf, Rich } from "./keys";
 
 type Branches = { readonly [branch: string]: Message };
 type Part =
@@ -144,9 +144,9 @@ function fill(message: Message, values: Values, extra: Formats | undefined, lang
 }
 
 export interface Translate<N extends Namespace | undefined = undefined> {
-  <K extends Key<N>>(key: K, ...rest: Args<Joined<N, K>, string>): string;
-  rich<K extends Key<N>>(key: K, ...rest: Args<Joined<N, K>, ReactNode>): ReactNode;
-  markup<K extends Key<N>>(key: K, ...rest: Args<Joined<N, K>, string>): string;
+  <K extends string>(key: Known<N, K>, ...rest: Args<Joined<N, K>, string>): string;
+  rich<K extends string>(key: Known<N, K>, ...rest: Args<Joined<N, K>, ReactNode>): ReactNode;
+  markup<K extends string>(key: Known<N, K>, ...rest: Args<Joined<N, K>, string>): string;
   raw<const K extends string>(key: RawKey<N, K>): RawOf<N, K>;
   has(key: string): key is Key<N>;
 }

@@ -596,6 +596,7 @@ pub(crate) fn frameworks(root: &Path) -> Vec<&'static str> {
     let read = |name: &str| rasp_write::read_disk_to_string(root.join(name)).unwrap_or_default();
     let package = read("package.json");
     let deps = [
+        ("\"#i18n\"", "rasp"),
         ("\"next-intl\"", "next-intl"),
         ("\"@lingui/", "lingui"),
         ("\"vue-i18n\"", "vue-i18n"),

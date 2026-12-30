@@ -13,6 +13,7 @@ export type Namespace = KnownNamespace | (string & {});
 export type Joined<N, K extends string> = N extends string ? `${N}.${K}` : K;
 type Below<N extends string, Full> = Full extends `${N}.${infer K}` ? K : never;
 export type Key<N extends Namespace | undefined = undefined> = (N extends string ? Below<N, keyof Texts> : keyof Texts) | (string & {});
+export type Known<N extends Namespace | undefined, K extends string> = K | Key<N>;
 
 type NamedFormats = {
   number?: Record<string, Intl.NumberFormatOptions>;
