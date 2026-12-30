@@ -171,14 +171,11 @@ pub fn name(lit: &Lit) -> &str {
 }
 
 #[must_use]
-pub fn is_all_elements(param: &ParamExp) -> bool {
-    match param_name(param) {
-        Some("@" | "*") => true,
-        _ => param.index.as_ref().is_some_and(is_star),
-    }
+pub fn is_every_element(param: &ParamExp) -> bool {
+    param_name(param) == Some("@") || param.index.as_ref().is_some_and(is_every)
 }
 
-fn is_star(index: &rasp_shell::ast::ArithmExpr) -> bool {
+fn is_every(index: &rasp_shell::ast::ArithmExpr) -> bool {
     matches!(index, rasp_shell::ast::ArithmExpr::Word(word)
-        if matches!(literal(word).as_deref(), Some("@" | "*")))
+        if matches!(literal(word).as_deref(), Some("@")))
 }

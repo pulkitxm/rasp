@@ -25,7 +25,7 @@ fn is_risky(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
         || is_left_open(script, id)
         || param.prefix == ParamPrefix::Length
         || param.names.is_some()
-        || words::is_all_elements(param)
+        || words::is_every_element(param)
         || matches!(
             words::param_name(param),
             Some("#" | "?" | "$" | "!" | "-") | None
@@ -41,7 +41,16 @@ fn is_risky(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
         .flow()
         .and_then(|flow| flow.facts(id))
         .is_some_and(|facts| facts.shape.is_one_word());
-    !(is_known && param.simple())
+    !is_known
+}
+
+fn names_command(script: &Script<'_>, word: Id) -> bool {
+    script
+        .tree
+        .parent(word)
+        .and_then(|command| script.call(command))
+        .and_then(|call| call.words.get(call.at))
+        .is_some_and(|name| name.id == word)
 }
 
 fn is_left_open(script: &Script<'_>, id: Id) -> bool {
@@ -50,7 +59,9 @@ fn is_left_open(script: &Script<'_>, id: Id) -> bool {
     };
     match script.tree.role(word) {
         Role::ForItem => true,
-        Role::Arg(at) => at == 0,
+        Role::Arg(_) if names_command(script, word) => script
+            .word_of(word)
+            .is_some_and(|word| word.parts.len() == 1),
         Role::Value => script
             .tree
             .parent(word)
@@ -65,6 +76,7 @@ pub(super) fn substitutions(script: &Script<'_>, found: &mut Found) {
             continue;
         };
         if matches!(subst.form, SubstForm::Parens | SubstForm::Backquotes)
+            && !subst.stmts.is_empty()
             && script.is_split(id)
             && !is_left_open(script, id)
         {
@@ -99,6 +111,19 @@ mod tests {
         assert_eq!(
             places(2086, "bash", "$1 a; b=($1); for x in $1; do :; done"),
             [""; 0]
+        );
+        assert_eq!(places(2086, "bash", "$1/a b; $1 $EUID"), ["1:1-1:3"]);
+        assert_eq!(
+            places(2086, "bash", "exec $1 a; command $1 $*"),
+            ["1:23-1:25"]
+        );
+        assert_eq!(
+            places(
+                2086,
+                "bash",
+                "x=; a && x=-b; echo $x; y=; echo $y; z=1; echo ${z%0}"
+            ),
+            ["1:34-1:36"]
         );
         assert_eq!(fixed(2086, "bash", "echo \"a\"$1"), "echo \"a\"\"$1\"");
     }

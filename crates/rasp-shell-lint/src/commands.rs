@@ -279,10 +279,11 @@ fn inner(found: &[Arg<'_>]) -> usize {
     } else {
         return 0;
     };
-    let runs = found
-        .get(next)
-        .and_then(|arg| arg.literal.as_deref())
-        .is_some_and(|name| !name.starts_with('-'));
+    let runs = found.get(next).is_some_and(|arg| {
+        arg.literal
+            .as_deref()
+            .is_none_or(|name| !name.starts_with('-'))
+    });
     if runs { next } else { 0 }
 }
 
