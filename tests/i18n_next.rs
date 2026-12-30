@@ -1,0 +1,288 @@
+#![cfg(feature = "js")]
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+const APP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/next-intl-app");
+const FOLDER: &str = "src/i18n/generated";
+
+fn rasp(dir: &Path, args: &[&str]) -> (i32, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("CI", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let text = [out.stdout, out.stderr].concat();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8_lossy(&text).into_owned(),
+    )
+}
+
+fn passes(dir: &Path, args: &[&str]) -> String {
+    let (code, out) = rasp(dir, args);
+    assert_eq!(code, 0, "rasp {args:?}: {out}");
+    out
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &target);
+        } else {
+            _ = std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+fn app() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    copy(Path::new(APP), dir.path());
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    dir
+}
+
+fn moved() -> tempfile::TempDir {
+    let dir = app();
+    drop(passes(dir.path(), &["i18n", "migrate", "--write"]));
+    dir
+}
+
+fn read(dir: &Path, path: &str) -> String {
+    std::fs::read_to_string(dir.join(path)).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+fn write(dir: &Path, path: &str, text: &str) {
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn replace(dir: &Path, path: &str, old: &str, new: &str) {
+    let text = read(dir, path);
+    assert!(text.contains(old), "{path} has no {old}:\n{text}");
+    write(dir, path, &text.replace(old, new));
+}
+
+#[test]
+fn migrate_shows_the_move_and_changes_nothing_without_write() {
+    let dir = app();
+    let out = passes(dir.path(), &["i18n", "migrate"]);
+    assert!(out.contains("-import { useTranslations } from \"next-intl\";"));
+    assert!(out.contains("+import { useTranslations } from \"#i18n\";"));
+    assert!(
+        out.contains("Would move 11 files, 0 things to look at"),
+        "{out}"
+    );
+    assert!(!dir.path().join("rasp.toml").exists());
+    assert!(!dir.path().join(FOLDER).exists());
+    assert!(read(dir.path(), "package.json").contains("next-intl"));
+}
+
+#[test]
+fn migrate_moves_every_part_of_the_app() {
+    let dir = moved();
+    let root = dir.path();
+    for gone in ["global.d.ts", "src/i18n/request.ts"] {
+        assert!(!root.join(gone).exists(), "{gone} is still there");
+    }
+    for file in [
+        "package.json",
+        "next.config.ts",
+        "src/proxy.ts",
+        "src/i18n/routing.ts",
+        "src/i18n/navigation.ts",
+        "src/app/[locale]/layout.tsx",
+        "src/app/[locale]/page.tsx",
+        "src/app/[locale]/about/page.tsx",
+        "src/components/menu.tsx",
+        "src/components/counter.tsx",
+    ] {
+        let text = read(root, file).to_lowercase();
+        assert!(
+            !text.contains("next-intl") && !text.contains("nextintl"),
+            "{file}: {text}"
+        );
+    }
+    let config = read(root, "rasp.toml");
+    for line in [
+        "locales = [\"en\", \"de\"]",
+        "prefix = \"as-needed\"",
+        "time-zone = \"Europe/Vienna\"",
+        "price = { style = \"currency\", currency = \"EUR\" }",
+    ] {
+        assert!(config.contains(line), "{line} is not in {config}");
+    }
+    let proxy = read(root, "src/proxy.ts");
+    assert!(proxy.contains("import { proxy } from \"#i18n/proxy\";"));
+    assert!(proxy.contains("matcher: "), "{proxy}");
+    let again = passes(root, &["i18n", "migrate"]);
+    assert!(again.contains("Found no next-intl in package.json"));
+}
+
+#[test]
+fn migrate_names_what_it_cannot_move() {
+    let dir = app();
+    let root = dir.path();
+    write(
+        root,
+        "src/format.ts",
+        "import { createTranslator } from \"next-intl\";\n\nexport const make = createTranslator;\n",
+    );
+    replace(
+        root,
+        "src/i18n/routing.ts",
+        "  localePrefix: \"as-needed\",\n",
+        "  localePrefix: \"as-needed\",\n  pathnames: { \"/about\": { de: \"/ueber\" } },\n",
+    );
+    let out = passes(root, &["i18n", "migrate", "--write"]);
+    assert!(out.contains("src/format.ts:1 `createTranslator` of next-intl has no counterpart"));
+    assert!(out.contains("src/i18n/routing.ts:7 `pathnames` has no counterpart"));
+    assert!(out.contains("kept next-intl in package.json"), "{out}");
+    assert!(read(root, "package.json").contains("\"next-intl\": \"4.17.5\""));
+    assert!(read(root, "src/format.ts").contains("from \"next-intl\""));
+}
+
+#[test]
+fn check_fails_when_the_written_files_are_out_of_date() {
+    let dir = moved();
+    let root = dir.path();
+    let out = passes(root, &["i18n", "generate", "--check"]);
+    assert!(out.contains("src/i18n/generated is up to date"), "{out}");
+    replace(
+        root,
+        "messages/en.json",
+        "Hello {name}",
+        "Welcome back, {name}",
+    );
+    let (code, out) = rasp(root, &["i18n", "generate", "--check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("src/i18n/generated/messages/en.ts is out of date"),
+        "{out}"
+    );
+    assert!(!read(root, "src/i18n/generated/messages/en.ts").contains("Welcome"));
+    drop(passes(root, &["i18n", "generate"]));
+    assert!(read(root, "src/i18n/generated/messages/en.ts").contains("Welcome back"));
+    drop(passes(root, &["i18n", "generate", "--check"]));
+}
+
+#[test]
+fn the_written_files_are_formatted_and_typed() {
+    let dir = moved();
+    let root = dir.path();
+    let types = read(root, "src/i18n/generated/texts.ts");
+    assert!(types.contains("\"Cart.items\": { count: Count; price: Count };"));
+    assert!(types.contains("\"Cart.owner\": { role: Choice<\"admin\"> };"));
+    assert!(types.contains("\"Home.intro\": { b: Tag; guide: Tag; when: When };"));
+    for entry in std::fs::read_dir(root.join(FOLDER)).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let body = text
+                .strip_prefix("// @generated by rasp i18n generate\n/* eslint-disable */\n")
+                .unwrap_or_else(|| panic!("{} has no header", path.display()));
+            let name = path.file_name().unwrap().to_str().unwrap();
+            write(root, &format!("copy/{name}"), body);
+        }
+    }
+    drop(passes(root, &["fmt", "--check", "copy"]));
+}
+
+#[test]
+fn the_browser_gets_only_the_texts_of_client_components() {
+    let dir = moved();
+    let root = dir.path();
+    let sent = read(root, "src/i18n/generated/client-texts.ts");
+    for key in ["Nav.home", "Nav.cart", "Cart.items", "Cart.add"] {
+        assert!(sent.contains(key), "{key} is not in {sent}");
+    }
+    for key in ["Home.", "About."] {
+        assert!(!sent.contains(key), "{key} is in {sent}");
+    }
+    replace(
+        root,
+        "src/app/[locale]/cart/page.tsx",
+        "import { Counter } from \"@/components/counter\";",
+        "import { I18nProvider } from \"#i18n/server\";\nimport { Counter } from \"@/components/counter\";",
+    );
+    replace(
+        root,
+        "src/app/[locale]/cart/page.tsx",
+        "<Counter />",
+        "<I18nProvider scope=\"cart\">\n        <Counter />\n      </I18nProvider>",
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    let sent = read(root, "src/i18n/generated/client-texts.ts");
+    assert!(sent.contains("type Scope = \"\" | \"cart\""), "{sent}");
+    let (main, cart) = sent.split_once("cart: [").unwrap();
+    assert!(!main.contains("Cart.items") && cart.contains("Cart.items"));
+}
+
+#[test]
+fn the_entry_file_follows_the_version_of_next() {
+    let entry = |version: &str| {
+        let dir = moved();
+        let root = dir.path();
+        std::fs::remove_file(root.join("src/proxy.ts")).unwrap();
+        replace(root, "package.json", "\"next\": \"16.5.3\"", version);
+        drop(passes(root, &["i18n", "generate"]));
+        ["src/proxy.ts", "src/middleware.ts"].map(|name| root.join(name).exists())
+    };
+    assert_eq!(entry("\"next\": \"^16.0.0\""), [true, false]);
+    assert_eq!(entry("\"next\": \"15.5.2\""), [false, true]);
+}
+
+#[test]
+fn check_and_extract_read_the_generated_calls() {
+    let dir = moved();
+    let root = dir.path();
+    write(
+        root,
+        "src/components/note.tsx",
+        "\"use client\";\n\nimport { useTranslations } from \"#i18n\";\n\nexport function Note() {\n  const t = useTranslations(\"Cart\");\n  return <p title={t(\"nothing\")}>Free delivery today</p>;\n}\n",
+    );
+    let (code, out) = rasp(root, &["i18n", "check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("`Cart.nothing` is used here but not defined"),
+        "{out}"
+    );
+    assert!(!out.contains(FOLDER), "{out}");
+    drop(passes(root, &["i18n", "extract", "--write"]));
+    let note = read(root, "src/components/note.tsx");
+    assert!(note.contains("{t(\"freeDeliveryToday\")}"), "{note}");
+    assert!(
+        read(root, "messages/en.json").contains("\"freeDeliveryToday\": \"Free delivery today\"")
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    assert!(read(root, "src/i18n/generated/texts.ts").contains("Cart.freeDeliveryToday"));
+}
+
+#[test]
+fn a_text_missing_in_a_language_is_named() {
+    let dir = moved();
+    let root = dir.path();
+    replace(
+        root,
+        "messages/de.json",
+        "    \"add\": \"Hinzufügen\",\n",
+        "",
+    );
+    let out = passes(root, &["i18n", "generate"]);
+    assert!(
+        out.contains("de has no translation of 1 text, so the text in en is shown"),
+        "{out}"
+    );
+    assert!(
+        read(root, "src/i18n/generated/messages/de.ts").contains("\"Cart.add\": \"Add\""),
+        "the text of the source language is missing"
+    );
+}
