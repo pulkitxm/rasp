@@ -748,7 +748,7 @@ pub(crate) fn scan_blocks(
     })
 }
 
-pub(super) fn why_too_deep(source: &str, source_type: SourceType) -> Option<String> {
+pub(crate) fn why_too_deep(source: &str, source_type: SourceType) -> Option<String> {
     crate::nesting::script_too_deep(source.as_bytes(), source_type.is_jsx())
         .or_else(|| crate::deadcode::chain_too_long(source))
 }

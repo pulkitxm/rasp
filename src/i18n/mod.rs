@@ -5,6 +5,10 @@ pub(crate) mod config;
 pub(crate) mod discover;
 pub(crate) mod extract;
 pub(crate) mod formats;
+#[cfg(feature = "js")]
+pub(crate) mod generate;
+#[cfg(feature = "js")]
+mod icu;
 mod locate;
 pub(crate) mod message;
 pub(crate) mod plural;
@@ -49,6 +53,10 @@ pub(crate) enum I18nCommand {
         about = "Hand missing translations to a coding agent, validate its reply and write it"
     )]
     Translate(TranslateArgs),
+    #[command(
+        about = "Write typed TypeScript with the texts, the t() function and the Next.js routing"
+    )]
+    Generate(GenerateArgs),
 }
 
 #[derive(Debug, Args, Clone)]
@@ -206,6 +214,17 @@ pub(crate) struct CheckArgs {
     pub(crate) locales: Vec<String>,
 }
 
+#[derive(Debug, Args, Clone)]
+pub(crate) struct GenerateArgs {
+    #[arg(
+        long,
+        help = "Write nothing and exit non-zero when the written files are out of date"
+    )]
+    pub(crate) check: bool,
+    #[arg(long, help = "Path to a rasp.toml")]
+    pub(crate) config: Option<PathBuf>,
+}
+
 pub(crate) struct Context {
     pub(crate) root: PathBuf,
     pub(crate) config: crate::config::Config,
@@ -245,6 +264,10 @@ pub(crate) fn command(command: I18nCommand) -> Result<ExitCode> {
         I18nCommand::Split(args) => run_split(&args),
         I18nCommand::Merge(args) => run_merge(&args),
         I18nCommand::Translate(args) => run_translate(&args),
+        #[cfg(feature = "js")]
+        I18nCommand::Generate(args) => generate::run(&args),
+        #[cfg(not(feature = "js"))]
+        I18nCommand::Generate(_) => anyhow::bail!("this build of rasp reads no JavaScript"),
     }
 }
 

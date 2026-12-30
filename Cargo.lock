@@ -1936,6 +1936,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "formatjs_icu_skeleton_parser"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68632d548442529f5f17954682871b3ff51d0116845960c6a503f086c3c8a19d"
+dependencies = [
+ "once_cell",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fs-err"
 version = "3.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4790,6 +4802,7 @@ dependencies = [
  "fancy-regex 0.21.0",
  "filedescriptor",
  "flate2",
+ "formatjs_icu_skeleton_parser",
  "globset",
  "grep-searcher",
  "hashbrown 0.17.2",
