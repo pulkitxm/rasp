@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::UNIX_EPOCH;
+
+use twox_hash::XxHash3_128;
 
 use super::cache::Cache;
 use super::graph::Node;
@@ -165,6 +168,13 @@ fn is_a_script(name: &str) -> bool {
         || last == "package.json"
 }
 
+pub(super) fn set(path: &mut OsString, folder: &Path, name: &str) {
+    path.clear();
+    path.push(folder);
+    path.push(MAIN_SEPARATOR_STR);
+    path.push(name);
+}
+
 fn names_in(dir: &Path, files: &[String]) -> BTreeSet<String> {
     const LOOK: usize = 8192;
     let mut names = BTreeSet::new();
@@ -173,8 +183,10 @@ fn names_in(dir: &Path, files: &[String]) -> BTreeSet<String> {
             _ = names.insert(name.to_owned());
         }
     };
+    let mut path = OsString::new();
     for file in files {
-        let Ok(text) = rasp_write::read(&dir.join(file)) else {
+        set(&mut path, dir, file);
+        let Ok(text) = rasp_write::read(Path::new(&path)) else {
             continue;
         };
         let start = text.get(..LOOK).unwrap_or(&text);
@@ -219,7 +231,7 @@ fn is_the_same(left: &str, right: &str) -> bool {
 
 struct Variable {
     name: String,
-    value: String,
+    value: OsString,
     is_read_by_tools: bool,
 }
 
@@ -232,73 +244,62 @@ static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
                 && !name.starts_with("RASP_")
         })
         .map(|(name, value)| Variable {
-            value: crate::output::hex(value.as_encoded_bytes()),
             is_read_by_tools: READ_BY_TOOLS.iter().any(|read| is_the_same(read, &name)),
             name,
+            value,
         })
         .collect();
     set.sort_unstable_by(|left, right| left.name.cmp(&right.name));
     set
 });
 
-pub(super) fn variables(cache: &Cache, node: &Node, hash: &str, files: &[String]) -> Vec<String> {
-    let names = known_names(cache, &node.dir, hash, files);
-    let run = node.spec.run.as_deref().unwrap_or_default();
-    let in_run: Vec<&str> = in_scripts(run.as_bytes()).collect();
-    SET.iter()
-        .filter(|variable| {
-            let name = variable.name.as_str();
-            let is_named = in_run.iter().any(|named| is_the_same(named, name))
-                || names.contains(name)
-                || cfg!(windows) && names.iter().any(|named| is_the_same(named, name));
-            (variable.is_read_by_tools || is_named) && !node.spec.env.contains_key(name)
-        })
-        .map(|Variable { name, value, .. }| format!("{name}={value}"))
-        .collect()
+fn is_seen(path: &Path, seen: &mut Vec<u8>) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    let changed = meta.modified().ok();
+    let changed = changed.and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+    seen.extend(path.as_os_str().as_encoded_bytes());
+    seen.push(0);
+    seen.extend(meta.len().to_le_bytes());
+    seen.extend(changed.unwrap_or_default().as_nanos().to_le_bytes());
+    #[cfg(unix)]
+    seen.extend(std::os::unix::fs::MetadataExt::ino(&meta).to_le_bytes());
+    true
 }
 
-static FOLDERS: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
-    let mut folders = Vec::new();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    for folder in std::env::split_paths(&path) {
-        if !folders.contains(&folder) && folder.is_dir() {
-            folders.push(folder);
-        }
-    }
-    folders
-});
+struct Machine {
+    folders: Vec<PathBuf>,
+    installed: Vec<u8>,
+    named: BTreeMap<String, Vec<u8>>,
+}
 
-fn find(name: &str) -> Option<PathBuf> {
+static MACHINE: Mutex<Option<Machine>> = Mutex::new(None);
+
+pub(super) fn forget() {
+    *MACHINE.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+fn find(folders: &[PathBuf], name: &str, seen: &mut Vec<u8>) -> Option<PathBuf> {
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let mut path = OsString::new();
-    FOLDERS.iter().find_map(|folder| {
-        path.clear();
-        path.push(folder);
-        path.push(std::path::MAIN_SEPARATOR_STR);
-        path.push(name);
-        path.push(std::env::consts::EXE_SUFFIX);
-        Path::new(&path).is_file().then(|| PathBuf::from(&path))
+    folders.iter().find_map(|folder| {
+        set(&mut path, folder, &name);
+        is_seen(Path::new(&path), seen).then(|| PathBuf::from(&path))
     })
 }
 
-fn on_path(name: &str) -> Option<String> {
-    static KNOWN: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::new());
-    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(found) = known().get(name) {
-        return found.clone();
-    }
-    let found =
-        find(name).and_then(|path| Some(format!("{} {}", path.display(), step::stamp(&path)?)));
-    drop(known().insert(name.to_owned(), found.clone()));
-    found
-}
-
-fn packages_of_python() -> Option<Vec<String>> {
+fn packages_of_python(python: Option<&Path>) -> Option<Vec<String>> {
     let home = std::env::var_os("VIRTUAL_ENV")
         .map(PathBuf::from)
         .or_else(|| {
-            let bin = find("python")?;
-            let home = bin.parent()?.parent()?.to_path_buf();
-            home.join("pyvenv.cfg").is_file().then_some(home)
+            let home = python?.parent()?.parent()?;
+            home.join("pyvenv.cfg")
+                .is_file()
+                .then(|| home.to_path_buf())
         })?;
     let mut places = vec![home.join("Lib/site-packages")];
     let versions = rasp_write::list(&home.join("lib")).unwrap_or_default();
@@ -314,37 +315,92 @@ fn packages_of_python() -> Option<Vec<String>> {
     Some(found)
 }
 
-static INSTALLED: Mutex<Option<String>> = Mutex::new(None);
+impl Machine {
+    fn look() -> Self {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let mut known = BTreeSet::new();
+        let folders: Vec<PathBuf> = std::env::split_paths(&path)
+            .filter(|folder| known.insert(folder.clone().into_os_string()) && folder.is_dir())
+            .collect();
+        let mut seen = Vec::new();
+        let mut python = None;
+        for name in PROGRAMS {
+            let found = find(&folders, name, &mut seen);
+            if name == "python" {
+                python = found;
+            }
+        }
+        if let Some(home) = std::env::home_dir() {
+            for name in CHOSEN_AT_HOME {
+                _ = is_seen(&home.join(name), &mut seen);
+            }
+        }
+        for path in step::of_rustup() {
+            _ = is_seen(&path, &mut seen);
+        }
+        for name in packages_of_python(python.as_deref()).unwrap_or_default() {
+            seen.extend(name.as_bytes());
+            seen.push(0);
+        }
+        Self {
+            folders,
+            installed: digest(&seen),
+            named: BTreeMap::new(),
+        }
+    }
 
-pub(super) fn forget() {
-    *INSTALLED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    fn named(&mut self, name: &str) -> &[u8] {
+        if !self.named.contains_key(name) {
+            let mut seen = Vec::new();
+            drop(find(&self.folders, name, &mut seen));
+            drop(self.named.insert(name.to_owned(), seen));
+        }
+        self.named.get(name).map_or(&[], Vec::as_slice)
+    }
 }
 
-fn installed() -> String {
-    let mut known = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
-    known
-        .get_or_insert_with(|| {
-            let home = std::env::home_dir();
-            let chosen = home
-                .iter()
-                .flat_map(|home| CHOSEN_AT_HOME.map(|name| home.join(name)))
-                .filter_map(|path| step::stamp(&path));
-            let found = PROGRAMS.into_iter().filter_map(on_path);
-            let packages = packages_of_python().into_iter().flatten();
-            let all = found.chain(chosen).chain(step::of_rustup()).chain(packages);
-            all.collect::<Vec<_>>().join("\n")
-        })
-        .clone()
+fn digest(bytes: &[u8]) -> Vec<u8> {
+    XxHash3_128::oneshot(bytes).to_le_bytes().to_vec()
 }
 
-pub(super) fn programs(node: &Node) -> Vec<String> {
+fn add_variables(all: &mut Vec<u8>, node: &Node, names: &BTreeSet<String>) {
+    let run = node.spec.run.as_deref().unwrap_or_default();
+    let in_run: Vec<&str> = in_scripts(run.as_bytes()).collect();
+    for variable in SET.iter() {
+        let name = variable.name.as_str();
+        let is_named = in_run.iter().any(|named| is_the_same(named, name))
+            || names.contains(name)
+            || cfg!(windows) && names.iter().any(|named| is_the_same(named, name));
+        if (variable.is_read_by_tools || is_named) && !node.spec.env.contains_key(name) {
+            all.extend(name.as_bytes());
+            all.push(b'=');
+            all.extend(variable.value.as_encoded_bytes());
+            all.push(0);
+        }
+    }
+}
+
+fn add_programs(all: &mut Vec<u8>, node: &Node) {
     let run = node.spec.run.as_deref().unwrap_or_default();
     let words = run.split(|sign: char| !sign.is_alphanumeric() && !"_-+.".contains(sign));
     let named: BTreeSet<&str> = words
         .filter(|word| word.starts_with(char::is_alphabetic) && !PROGRAMS.contains(word))
         .collect();
-    let named = named.into_iter().filter_map(on_path);
-    std::iter::once(installed()).chain(named).collect()
+    let mut known = MACHINE.lock().unwrap_or_else(PoisonError::into_inner);
+    let machine = known.get_or_insert_with(Machine::look);
+    all.extend(&machine.installed);
+    for name in named {
+        all.extend(machine.named(name));
+    }
+    drop(known);
+}
+
+pub(super) fn fingerprint(cache: &Cache, node: &Node, hash: &str, files: &[String]) -> String {
+    let names = known_names(cache, &node.dir, hash, files);
+    let mut all = Vec::new();
+    add_variables(&mut all, node, &names);
+    add_programs(&mut all, node);
+    format!("{:032x}", XxHash3_128::oneshot(&all))
 }
 
 #[cfg(test)]

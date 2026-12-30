@@ -432,13 +432,10 @@ fn compared_files(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec
     crate::tools::proto_breaking::compared_files(&loaded.root, &node.dir, &content.files)
 }
 
-fn of_the_machine(cache: &Cache, node: &Node, content: &Content) -> Vec<String> {
-    if node.spec.run.is_none() {
-        return Vec::new();
-    }
-    let mut parts = machine::variables(cache, node, &content.hash, &content.files);
-    parts.extend(machine::programs(node));
-    parts
+fn of_the_machine(cache: &Cache, node: &Node, content: &Content) -> Option<String> {
+    _ = node.spec.run.as_ref()?;
+    let Content { hash, files, .. } = content;
+    Some(machine::fingerprint(cache, node, hash, files))
 }
 
 fn node_key(

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 #[cfg(unix)]
 use std::fs::Metadata;
 use std::io::ErrorKind;
@@ -85,15 +85,30 @@ fn with_brackets(pattern: &str) -> Option<String> {
 
 #[derive(Debug)]
 struct Patterns {
+    folders: Vec<String>,
     include: GlobSet,
     exclude: GlobSet,
+}
+
+fn whole_folder(pattern: &str) -> Option<&str> {
+    let folder = pattern.strip_suffix("**")?;
+    let mut parts = folder.strip_suffix('/')?.split('/');
+    let is_plain = |sign: u8| sign.is_ascii_alphanumeric() || b"-_.".contains(&sign);
+    parts
+        .all(|part| !matches!(part, "" | "." | "..") && part.bytes().all(is_plain))
+        .then_some(folder)
 }
 
 impl Patterns {
     fn new(patterns: &[String]) -> Result<Self> {
         let mut include = GlobSetBuilder::new();
         let mut exclude = GlobSetBuilder::new();
+        let mut folders = Vec::new();
         for pattern in patterns {
+            if let Some(folder) = whole_folder(pattern) {
+                folders.push(folder.to_owned());
+                continue;
+            }
             let (target, raw) = pattern
                 .strip_prefix('!')
                 .map_or((&mut include, pattern.as_str()), |rest| {
@@ -114,13 +129,16 @@ impl Patterns {
             }
         }
         Ok(Self {
+            folders,
             include: include.build()?,
             exclude: exclude.build()?,
         })
     }
 
     fn matches(&self, relative: &str) -> bool {
-        self.include.is_match(relative) && !self.exclude.is_match(relative)
+        let mut folders = self.folders.iter();
+        (folders.any(|folder| relative.starts_with(folder)) || self.include.is_match(relative))
+            && !self.exclude.is_match(relative)
     }
 }
 
@@ -508,14 +526,17 @@ const LOCKS_OF_NODE: [&str; 9] = [
 ];
 
 fn ignored_locks(files: &[(String, PathBuf)]) -> Vec<(String, PathBuf)> {
+    let mut place = OsString::new();
     let beside = |(name, path): &(String, PathBuf)| {
         let file = name.rsplit('/').next()?;
         let (_, locks) = LOCKS.iter().find(|(manifest, _)| *manifest == file)?;
-        let folder = name.strip_suffix(file)?;
-        let lock = locks
-            .iter()
-            .find(|lock| path.with_file_name(lock).is_file())?;
-        Some((format!("{folder}{lock}"), path.with_file_name(lock)))
+        let folder = path.parent()?;
+        let lock = locks.iter().find(|lock| {
+            super::machine::set(&mut place, folder, lock);
+            Path::new(&place).is_file()
+        })?;
+        let name = format!("{}{lock}", name.strip_suffix(file)?);
+        Some((name, folder.join(lock)))
     };
     files.iter().filter_map(beside).collect()
 }
@@ -1026,7 +1047,49 @@ impl Cache {
 mod tests {
     use std::path::Path;
 
-    use super::{fixed_start, name_below, plain_with_slashes};
+    use super::{Patterns, fixed_start, name_below, plain_with_slashes, whole_folder};
+
+    #[test]
+    fn a_whole_folder_holds_what_its_glob_matches() {
+        let plain = ["src/**", "a/b-c_d.e/**", ".github/**"];
+        let others = [
+            "**",
+            "/**",
+            "./a/**",
+            "a//**",
+            "a/../b/**",
+            "a*/**",
+            "a/b**",
+            "!a/**",
+        ];
+        assert!(others.iter().all(|glob| whole_folder(glob).is_none()));
+        let names = [
+            "src",
+            "src/a",
+            "src/a/b.c",
+            "srcs/a",
+            "a/src/b",
+            "a/b-c_d.e/f",
+            "a/b-c_dxe/f",
+            ".github/x/y",
+            "github/x",
+        ];
+        for pattern in plain {
+            assert!(whole_folder(pattern).is_some(), "{pattern}");
+            let glob = globset::Glob::new(pattern).unwrap().compile_matcher();
+            let patterns = Patterns::new(&[pattern.to_owned()]).unwrap();
+            for name in names {
+                assert_eq!(
+                    patterns.matches(name),
+                    glob.is_match(name),
+                    "{pattern} {name}"
+                );
+            }
+        }
+        let without = ["src/**", "!src/b/**"].map(str::to_owned);
+        let without = Patterns::new(&without).unwrap();
+        assert!(without.matches("src/a") && !without.matches("src/b/c"));
+    }
 
     #[test]
     fn the_name_below_a_folder_is_the_one_of_the_standard_library() {
