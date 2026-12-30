@@ -25,6 +25,32 @@ env:
   WORK: ${{ github.workspace }}/target/shell-lint
 
 jobs:
+  systems:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - env:
+          RUSTFLAGS: --cap-lints=warn
+        run: cargo build --locked --release -p rasp-shell-lint --example check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-${{ matrix.os }}
+          path: |
+            target/release/examples/check
+            target/release/examples/check.exe
+      - env:
+          RUSTFLAGS: --cap-lints=warn
+        run: cargo test --locked -p rasp-shell-lint --lib
+
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
