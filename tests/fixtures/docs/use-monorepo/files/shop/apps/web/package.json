@@ -1,0 +1,12 @@
+{
+  "name": "web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "mkdir -p dist && cp src/index.js dist/",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@shop/price": "*"
+  }
+}

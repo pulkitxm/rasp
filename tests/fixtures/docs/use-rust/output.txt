@@ -1,0 +1,51 @@
+$ rasp check
+src/lib.rs
+       2:5  warn   debug leftover `dbg!(`  debug-leftovers
+         │  dbg!(cents);
+         │  ^^^^^
+
+! 0 errors and 1 warning in 1 file
+Skipped 1 file: 1 lock file
+Checked 4 files in 8ms
+$ rasp lint
+src/lib.rs
+       3:5  warn   unneeded `return` statement  clippy/needless_return
+         │  return format!("{name}: {}.{:02}",cents / 100, cents % 100);
+         │  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+! 0 errors and 1 warning in 1 file
+Checked 1 file in 201ms
+$ rasp fmt --check
+would reformat src/lib.rs  +1 -1
+✗ 1 file needs formatting, 1 file skipped
+Scanned 3 files in 15ms
+$ rasp hooks run pre-commit
+rasp hooks pre-commit
+> format
+formatted src/lib.rs  +1 -1
+✓ formatted 1 file
+Scanned 1 file in 12ms
+> check
+✓ no problems
+Checked 1 file in 22ms
+> lint
+✓ no problems
+Checked 1 file in 296ms
+  pass format 57ms
+  pass check 51ms
+  pass lint 426ms
+  restaged 1 fixed file
+Ran 3 commands in 553ms
+$ rasp ci -j 1
+rasp ci pipeline: 4 tasks, up to 1 at once
+⊘ check 33ms
+⊘ fmt 121ms
+✓ lint 186ms
+✓ test 319ms
+
+summary
+  check  passed   33ms
+  fmt    passed   121ms
+  lint   passed   186ms
+  test   passed   319ms
+⊘ pipeline ci: 4 passed (0 cached), 0 failed, 0 skipped in 738ms

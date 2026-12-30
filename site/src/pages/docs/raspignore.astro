@@ -242,8 +242,10 @@ rasp: cannot read secrets: permission denied; make the folder readable, or add i
         </td>
         <td>
           For Python, yes: ruff skips them as it does in rasp fmt. The other
-          linting engines choose their own files, so configure excludes in their
-          settings.
+          linters read neither <code>.raspignore</code> nor{" "}
+          <code>files.exclude</code>. They skip what git ignores and vendored
+          code, and what their own settings leave out, such as{" "}
+          <code>ignorePatterns</code> of oxlint.
         </td>
       </tr>
     </tbody>

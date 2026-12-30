@@ -1,0 +1,142 @@
+---
+import Docs from "../../layouts/Docs.astro";
+import {
+  areas,
+  hrefOf,
+  proofOf,
+  stateOf,
+  timing,
+  type State,
+} from "../../data/functions";
+import { parity } from "../../data/fmt";
+import { version } from "../../data/site";
+import { repos } from "../../data/sweeps";
+
+const all = areas.flatMap((area) => area.entries);
+const count = (state: State) =>
+  all.filter((entry) => stateOf(entry) === state).length;
+---
+
+<Docs
+  title="What rasp can do"
+  description="Every function of rasp on one page: the command, whether it is stable, new or planned, the proof for it, and the tool it is measured against."
+>
+  <h1>What rasp can do</h1>
+  <p class="lead">
+    This is every function of rasp {version} on one page: {count("stable")} are
+    stable, {count("new")} are new and {count("planned")} are planned. Each line
+    links the proof, so you can judge a function by what was measured.
+  </p>
+
+  <h2 id="read">How to read it</h2>
+  <dl>
+    <dt>Stable</dt>
+    <dd>
+      The function was in a release before {version} and has tests that run on
+      every change. It does not mean that it has no faults: the proof says how
+      close it is.
+    </dd>
+    <dt>New</dt>
+    <dd>
+      The function came with {version} or later. It has the same kind of tests,
+      but fewer people have used it.
+    </dd>
+    <dt>Planned</dt>
+    <dd>
+      It is not built. Do not rely on it. The{" "}
+      <a href="/docs/roadmap/">roadmap</a> says what comes in which order.
+    </dd>
+    <dt>Proof</dt>
+    <dd>
+      A name such as <code>go parity</code> is a test in rasp's repository. A
+      test with <code>parity</code> in its name runs rasp and the official tool
+      on the same files and compares the results. A percentage is the share of
+      Prettier's own test files that rasp prints byte for byte like Prettier{" "}
+      {parity.prettier}. A sweep is a comparison on public repositories,{" "}
+      {repos.toLocaleString("en-US")} in all. The sweeps were made to find
+      faults, on builds from before {version}, and many of the faults are fixed
+      since, so read them as the upper limit. See{" "}
+      <a href="/research/#code">Research</a>.
+    </dd>
+    <dt>Speed</dt>
+    <dd>
+      The median over the pinned public repositories that have such files, out
+      of {timing.repos}, for a whole repository with {timing.rasp}.{" "}
+      <code>2.00x the speed</code> means that rasp needs half the time, and{" "}
+      <code>0.50x</code> means that it needs twice the time. A second run can
+      use the cache of rasp. The <a href="/benchmarks/wide/">benchmark</a> has
+      every number.
+    </dd>
+  </dl>
+
+  {areas.map((area) => (
+    <>
+      <h2>{area.title}</h2>
+      <table data-kind="text">
+        <thead>
+          <tr>
+            <th>Function</th>
+            <th>Command</th>
+            <th>State</th>
+            <th>Measured against</th>
+            <th>Proof</th>
+          </tr>
+        </thead>
+        <tbody>
+          {area.entries.map((entry) => (
+            <tr>
+              <td>{entry.name}</td>
+              <td>
+                {entry.command ? (
+                  <a href={hrefOf(entry)}>
+                    <code>{entry.command}</code>
+                  </a>
+                ) : entry.href ? (
+                  <a href={entry.href}>Guide</a>
+                ) : (
+                  "none yet"
+                )}
+              </td>
+              <td>{stateOf(entry)}</td>
+              <td>{entry.against ?? "nothing yet"}</td>
+              <td>
+                {proofOf(entry).map((proof, index) => (
+                  <>
+                    {index > 0 && ", "}
+                    <a href={proof.href}>{proof.text}</a>
+                  </>
+                ))}
+                {proofOf(entry).length === 0 && "not built"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  ))}
+
+  <h2 id="not">What it does not do</h2>
+  <p>
+    rasp does not check types, and it has no test runner of its own. Keep{" "}
+    <code>tsc</code>, mypy, your compiler and your tests, and let{" "}
+    <a href="/docs/pipelines/">a pipeline</a> run them. rasp runs oxlint's rules
+    for JavaScript and TypeScript. An ESLint plugin that oxlint does not know
+    stays with ESLint.
+  </p>
+
+  <h2 id="next">Next</h2>
+  <ul>
+    <li>
+      <a href="/docs/how/">How rasp works</a>: what happens between the command
+      and the result.
+    </li>
+    <li>
+      <a href="/docs/languages/">Languages</a>: which engine formats and lints
+      each language, and which settings it reads.
+    </li>
+    <li>
+      <a href="/docs/examples/">Use rasp in your project</a>: eight complete
+      examples.
+    </li>
+  </ul>
+</Docs>

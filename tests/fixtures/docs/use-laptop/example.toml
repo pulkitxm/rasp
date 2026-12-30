@@ -1,0 +1,51 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "price"
+
+[[step]]
+git = ["add", "."]
+dir = "price"
+
+[[step]]
+git = ["commit", "-q", "--no-verify", "-m", "start"]
+dir = "price"
+
+[[step]]
+rasp = ["init", "--local-ci"]
+dir = "price"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["grep", "-N", "^", "rasp.toml"]
+dir = "price"
+echo = true
+show = "merged"
+
+[[step]]
+git = ["add", "."]
+dir = "price"
+
+[[step]]
+rasp = ["hooks", "run", "pre-commit"]
+dir = "price"
+echo = true
+show = "merged"
+
+[[step]]
+git = ["commit", "-q", "--no-verify", "-m", "ci on this machine"]
+dir = "price"
+
+[[step]]
+rasp = ["ci", "-j", "1"]
+dir = "price"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["ci", "-j", "1"]
+dir = "price"
+echo = true
+show = "merged"

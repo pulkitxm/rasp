@@ -1,0 +1,42 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "shop"
+
+[[step]]
+git = ["add", "."]
+dir = "shop"
+
+[[step]]
+git = ["commit", "-q", "--no-verify", "-m", "start"]
+dir = "shop"
+
+[[step]]
+rasp = ["workspaces"]
+dir = "shop"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["ci", "-j", "1"]
+dir = "shop"
+echo = true
+show = "merged"
+
+[[step]]
+write = "shop/packages/price/src/price.js"
+text = "// TODO: round half up\nexport const price = (cents) => `${(cents / 100).toFixed(2)} EUR`;\n"
+
+[[step]]
+rasp = ["plan", "ci", "--affected", "HEAD", "--parallel", "4"]
+dir = "shop"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["ci", "--affected", "HEAD", "-j", "1"]
+dir = "shop"
+echo = true
+show = "merged"
+exit = 1

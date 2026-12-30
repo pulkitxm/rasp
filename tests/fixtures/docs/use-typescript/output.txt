@@ -1,0 +1,44 @@
+$ rasp check
+src/cart.ts
+       5:3  error  debug leftover `console.log(`  debug-leftovers
+         │  console.log("items", items);
+         │  ^^^^^^^^^^^^
+
+✗ 1 error and 0 warnings in 1 file
+Checked 6 files in 6ms
+$ rasp lint
+src/cart.ts
+       4:9  warn   Variable 'currency' is declared but never used. Unused variables should start with a '_'.: Consider removing this declaration.  oxlint/eslint/no-unused-vars
+
+! 0 errors and 1 warning in 1 file
+Linted 2 files in 46ms
+$ rasp fmt --check
+would reformat src/cart.ts  +2 -2
+✗ 1 file needs formatting
+Scanned 6 files in 9ms
+$ rasp hooks run pre-commit
+rasp hooks pre-commit
+> format
+formatted src/cart.ts  +1 -1
+✓ formatted 1 file
+Scanned 1 file in 11ms
+> check
+✓ no problems
+Checked 1 file in 2ms
+> lint
+✓ no problems
+Linted 1 file in 53ms
+  pass format 21ms
+  pass check 38ms
+  pass lint 62ms
+  restaged 1 fixed file
+Ran 3 commands in 131ms
+$ rasp plan ci --parallel 4
+pipeline ci: 5 tasks, 5 would run, 0 cached, up to 4 at once
+level 1
+  check  run       rasp check
+  fmt    run       rasp fmt --check
+  lint   run       rasp lint
+  test   run       npm test
+  types  run       npx tsc --noEmit
+Planned 5 tasks in 19ms

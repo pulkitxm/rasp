@@ -1,0 +1,261 @@
+---
+import Docs from "../../layouts/Docs.astro";
+import { inline } from "../../data/markup";
+import { hasPage } from "../../lib/pages";
+import typescript from "../../../../tests/fixtures/docs/use-typescript/files/shop/rasp.toml?raw";
+import typescriptCode from "../../../../tests/fixtures/docs/use-typescript/files/shop/src/cart.ts?raw";
+import typescriptOutput from "../../../../tests/fixtures/docs/use-typescript/output.txt?raw";
+import python from "../../../../tests/fixtures/docs/use-python/files/orders/rasp.toml?raw";
+import pythonCode from "../../../../tests/fixtures/docs/use-python/files/orders/orders/pricing.py?raw";
+import pythonOutput from "../../../../tests/fixtures/docs/use-python/output.txt?raw";
+import go from "../../../../tests/fixtures/docs/use-go/files/stock/rasp.toml?raw";
+import goCode from "../../../../tests/fixtures/docs/use-go/files/stock/cmd/stock/main.go?raw";
+import goOutput from "../../../../tests/fixtures/docs/use-go/output.txt?raw";
+import rust from "../../../../tests/fixtures/docs/use-rust/files/label/rasp.toml?raw";
+import rustCode from "../../../../tests/fixtures/docs/use-rust/files/label/src/lib.rs?raw";
+import rustOutput from "../../../../tests/fixtures/docs/use-rust/output.txt?raw";
+import mobile from "../../../../tests/fixtures/docs/use-mobile/files/tea-app/rasp.toml?raw";
+import mobileCode from "../../../../tests/fixtures/docs/use-mobile/files/tea-app/ios/Tea/Cart.swift?raw";
+import mobileOutput from "../../../../tests/fixtures/docs/use-mobile/output.txt?raw";
+import monorepo from "../../../../tests/fixtures/docs/use-monorepo/files/shop/rasp.toml?raw";
+import monorepoPackage from "../../../../tests/fixtures/docs/use-monorepo/files/shop/packages/price/rasp.toml?raw";
+import monorepoOutput from "../../../../tests/fixtures/docs/use-monorepo/output.txt?raw";
+import page from "../../../../tests/fixtures/docs/use-site/files/site/rasp.toml?raw";
+import pageCode from "../../../../tests/fixtures/docs/use-site/files/site/pages/index.html?raw";
+import pageOutput from "../../../../tests/fixtures/docs/use-site/output.txt?raw";
+import laptopCode from "../../../../tests/fixtures/docs/use-laptop/files/price/package.json?raw";
+import laptopOutput from "../../../../tests/fixtures/docs/use-laptop/output.txt?raw";
+
+type Example = {
+  id: string;
+  title: string;
+  about: string;
+  files: { title: string; text: string }[];
+  run: string;
+  output: string;
+  after: string[];
+};
+
+const examples: Example[] = [
+  {
+    id: "typescript",
+    title: "A web app in TypeScript",
+    about:
+      "The app keeps its `.prettierrc`, and rasp reads it. TypeScript and the tests stay what they are, and run as tasks.",
+    files: [
+      { title: "rasp.toml", text: typescript },
+      { title: "src/cart.ts", text: typescriptCode },
+    ],
+    run: "Look at the project, then repair `src/cart.ts`: the unused name and the `console.log` go out by hand. Stage the file and run the hook, as `git commit` does. The last command shows what CI will run:",
+    output: typescriptOutput,
+    after: [
+      "The unused name is a warning, so `rasp lint` ends with 0. Add `--deny-warnings` to the hook when you want to stop for it.",
+      "`types` and `test` need `npm ci` first. `rasp ci` runs all five.",
+    ],
+  },
+  {
+    id: "python",
+    title: "A Python service",
+    about:
+      "The settings of ruff stay in `pyproject.toml`. You do not need ruff itself: it is inside rasp.",
+    files: [
+      { title: "rasp.toml", text: python },
+      { title: "orders/pricing.py", text: pythonCode },
+    ],
+    run: "Three commands look at the project. Then `breakpoint()` and the shared list go out by hand, and `rasp lint --fix` removes the import that nothing uses:",
+    output: pythonOutput,
+    after: [
+      "`rasp lint --fix` repairs only what cannot change the program. A repair for the default value `seen=[]` can, so it needs `--unsafe-fixes`, or a person.",
+      "For a service with a `.env` file, add an `[env]` table and the `env` step. See [Env validation](/docs/env/).",
+    ],
+  },
+  {
+    id: "go",
+    title: "A Go service",
+    about:
+      "Formatting needs no Go. Linting uses `go vet` from the Go you have, because it needs the compiler.",
+    files: [
+      { title: "rasp.toml", text: go },
+      { title: "cmd/stock/main.go", text: goCode },
+    ],
+    run: "The two values of `Printf` are in the wrong order, which compiles. After the repair, the hook formats the file and `rasp ci` runs the tests and the build too:",
+    output: goOutput,
+    after: [
+      "`bin/**` is an output of the task `build`. When nothing changed, the next `rasp ci` takes the binary from the cache and does not build.",
+    ],
+  },
+  {
+    id: "rust",
+    title: "A Rust project",
+    about:
+      "rasp formats as rustfmt does and reads `rustfmt.toml`. Linting runs `cargo clippy` from your toolchain.",
+    files: [
+      { title: "rasp.toml", text: rust },
+      { title: "src/lib.rs", text: rustCode },
+    ],
+    run: "`rasp check` finds the `dbg!`, clippy finds the `return`, and `rasp fmt` finds the missing blank:",
+    output: rustOutput,
+    after: [
+      "The sign `⊘` in front of `check` and `fmt` means that the task passed and that a file was left out. Here it is `Cargo.lock`, which cargo writes and nobody formats.",
+    ],
+  },
+  {
+    id: "mobile",
+    title: "A mobile app in Swift and Kotlin",
+    about:
+      "One repository with a folder for each system. The rules of SwiftLint and ktlint are inside rasp, so this part runs on Linux too, without Xcode and without Gradle.",
+    files: [
+      { title: "rasp.toml", text: mobile },
+      { title: "ios/Tea/Cart.swift", text: mobileCode },
+    ],
+    run: "rasp finds a forced cast in Swift and a missing blank in Kotlin. After the repair, the hook formats both files. The last command shows the pipeline for a Mac:",
+    output: mobileOutput,
+    after: [
+      "The tests of the two apps need the Android SDK and Xcode, so there are two pipelines: `rasp ci` for every machine, and `rasp run mac` for a Mac.",
+      "`ci-steps` has no command. It gives the three steps one name.",
+    ],
+  },
+  {
+    id: "monorepo",
+    title: "A monorepo",
+    about:
+      "Two apps and one package, with the workspaces of npm. rasp reads them from `package.json`, and works out what depends on what.",
+    files: [
+      { title: "rasp.toml", text: monorepo },
+      { title: "packages/price/rasp.toml", text: monorepoPackage },
+    ],
+    run: "The first run does everything. Then somebody changes the package `@shop/price` and leaves a TODO, which is an error only in this package:",
+    output: monorepoOutput,
+    after: [
+      "`--affected HEAD` compares with the last commit. In CI, compare with the branch you merge into: `--affected origin/main`.",
+      "The app `admin` does not use the package, so it is not built and not tested the second time. See [Monorepos](/docs/monorepos/).",
+    ],
+  },
+  {
+    id: "site",
+    title: "A site that is deployed",
+    about:
+      "The pages are built, checked with the [web audit](/docs/audit/), and only then sent to the host.",
+    files: [
+      { title: "rasp.toml", text: page },
+      { title: "pages/index.html", text: pageCode },
+    ],
+    run: "The audit stops the first run. The language of the page is a decision, so it is written by hand. The other finding is repaired by rasp in the source, and proved with a second build:",
+    output: pageOutput,
+    after: [
+      "`rasp run deploy` sends the site away. It cannot start before `checked` has passed, so a page with an error never goes live.",
+      "`--static-only` needs no browser. Leave it out to hold the pages to the budgets with Lighthouse, which needs Node.js.",
+      hasPage("/docs/deployments/")
+        ? "This example calls the program of the host itself. [Deployments](/docs/deployments/) shows what rasp does for you."
+        : "This example calls the program of the host itself. Deployments as a part of rasp are on the [roadmap](/docs/roadmap/#deployments).",
+    ],
+  },
+  {
+    id: "laptop",
+    title: "A project whose CI runs on the laptop only",
+    about:
+      "A small library without hosted CI. There is no `rasp.toml` at the start: one command writes it, from the scripts in `package.json`.",
+    files: [{ title: "package.json", text: laptopCode }],
+    run: "Write the settings and the hooks, look at the file, and run the CI twice:",
+    output: laptopOutput,
+    after: [
+      "From now on, `git commit` runs the four quick checks on what is staged, and `git push` runs `rasp ci --push`. A push whose tasks passed before takes almost no time.",
+      "Hooks are on the machine where they were installed. Everybody who works on the project runs `rasp hooks install` once.",
+      "Nobody else sees that the checks passed. When others send changes, add [hosted CI](/docs/ci/), or [record the pass](/docs/local-ci/#record) on GitHub.",
+    ],
+  },
+];
+
+const languages: Record<string, string> = {
+  toml: "toml",
+  json: "json",
+  ts: "typescript",
+  py: "python",
+  go: "go",
+  rs: "rust",
+  swift: "swift",
+  html: "html",
+};
+const languageOf = (title: string) => languages[title.split(".").at(-1)!];
+---
+
+<Docs
+  title="Use rasp in your project"
+  description="Eight complete examples with rasp.toml, hooks, commands and output: TypeScript, Python, Go, Rust, a mobile app, a monorepo, a deployed site and CI on a laptop."
+>
+  <h1>Use rasp in your project</h1>
+  <p class="lead">
+    Eight small projects, each with its <code>rasp.toml</code>, its hooks, the
+    commands and what you see. Take the one that is closest to yours and change
+    it. They are real: a test in rasp's repository runs every command on this
+    page and compares the output.
+  </p>
+  <ul>
+    {examples.map((example) => (
+      <li>
+        <a href={`#${example.id}`}>{example.title}</a>
+      </li>
+    ))}
+  </ul>
+
+  <h2 id="same">What is the same in all of them</h2>
+  <ol>
+    <li>
+      <code>[[hooks.pre-commit.commands]]</code> says what runs before a commit:
+      format the staged files, check them, lint them. The formatted files are
+      staged again. Run <code>rasp hooks install</code> once to switch the hooks
+      on, and <code>rasp hooks run pre-commit</code> to try them without a
+      commit.
+    </li>
+    <li>
+      <code>[tasks]</code> has the commands that belong to your project, such as
+      the tests. <code>inputs</code> names the files a task reads, so that rasp
+      can skip it when none of them changed.
+    </li>
+    <li>
+      <code>[pipelines.ci]</code> puts it together. <code>rasp ci</code> runs it
+      on your machine, and <code>rasp init --ci github</code> writes a workflow
+      that runs the same on GitHub.
+    </li>
+  </ol>
+  <p>
+    <code>preset = "recommended"</code> is the default and is written down only
+    so that you see it. The first line lets your editor complete the keys.{" "}
+    <code>-j 1</code> runs one task after the other, to keep the output in order
+    here; leave it out.
+  </p>
+
+  {examples.map((example) => (
+    <>
+      <h2 id={example.id}>{example.title}</h2>
+      <p set:html={inline(example.about)} />
+      {example.files.map((file) => <pre
+        data-title={file.title}
+        data-lang={languageOf(file.title)}
+      ><code>{file.text.trimEnd()}</code></pre>)}
+      <p set:html={inline(example.run)} />
+      <pre data-lang="console"><code>{example.output.trimEnd()}</code></pre>
+      <ul>
+        {example.after.map((text) => (
+          <li set:html={inline(text)} />
+        ))}
+      </ul>
+    </>
+  ))}
+
+  <h2 id="next">Next</h2>
+  <ul>
+    <li>
+      <a href="/docs/switching/">Switch to rasp</a> when the project already has
+      a formatter, a linter and hooks.
+    </li>
+    <li>
+      <a href="/docs/configuration/">Configuration</a> for every key you can
+      add.
+    </li>
+    <li>
+      <a href="/docs/pipelines/">Pipelines</a> for tasks, inputs, outputs and
+      the cache.
+    </li>
+  </ul>
+</Docs>

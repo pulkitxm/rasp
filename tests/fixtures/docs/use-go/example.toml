@@ -1,0 +1,47 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "stock"
+
+[[step]]
+git = ["add", "."]
+dir = "stock"
+
+[[step]]
+git = ["commit", "-q", "--no-verify", "-m", "start"]
+dir = "stock"
+
+[[step]]
+rasp = ["lint"]
+dir = "stock"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+rasp = ["fmt", "--check"]
+dir = "stock"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+write = "stock/cmd/stock/main.go"
+text = "package main\n\nimport (\n	\"fmt\"\n\n	\"example.com/stock/internal/level\"\n)\n\nfunc main() {\n	fmt.Printf(\"%d left of %s\\n\", level.Left(10,3), \"tea\")\n}\n"
+
+[[step]]
+git = ["add", "."]
+dir = "stock"
+
+[[step]]
+rasp = ["hooks", "run", "pre-commit"]
+dir = "stock"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["ci", "-j", "1"]
+dir = "stock"
+echo = true
+show = "merged"

@@ -1,0 +1,132 @@
+---
+interface Exit {
+  when: string;
+  result: string;
+}
+
+interface Step {
+  title: string;
+  text: string;
+  exits?: Exit[];
+}
+
+interface Props {
+  label: string;
+  steps: Step[];
+}
+
+const { label, steps } = Astro.props;
+---
+
+<ol class="flow" aria-label={label}>
+  {steps.map((step) => (
+    <li>
+      <div class="box">
+        <strong>{step.title}</strong>
+        <span set:html={step.text} />
+      </div>
+      {step.exits && (
+        <ul class="exits">
+          {step.exits.map((exit) => (
+            <li>
+              <svg
+                viewBox="0 0 32 12"
+                width="32"
+                height="12"
+                aria-hidden="true"
+              >
+                <path d="M0 6h30M25 1l5 5-5 5" />
+              </svg>
+              <div class="box exit">
+                <strong>{exit.when}</strong>
+                <span set:html={exit.result} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <svg
+        class="down"
+        viewBox="0 0 12 28"
+        width="12"
+        height="28"
+        aria-hidden="true"
+      >
+        <path d="M6 0v26M1 21l5 5 5-5" />
+      </svg>
+    </li>
+  ))}
+</ol>
+
+<style>
+  :global(.prose) .flow,
+  :global(.prose) .exits {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  :global(.prose) .flow {
+    margin: 20px 0 28px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .flow > li {
+    display: grid;
+    margin: 0;
+  }
+  .box {
+    padding: 10px 14px;
+    border: 1px solid var(--input);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+  .box strong,
+  .box span {
+    display: block;
+  }
+  .box span {
+    color: var(--muted-foreground);
+  }
+  .exits > li {
+    display: flex;
+    align-items: center;
+    margin: 0;
+  }
+  :global(.prose) .exits > li + li {
+    margin-top: 8px;
+  }
+  .exit {
+    flex: 1;
+    min-width: 0;
+    border-style: dashed;
+  }
+  svg {
+    flex: none;
+    fill: none;
+    stroke: var(--muted-foreground);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .down {
+    margin-left: 24px;
+  }
+  li:last-child > .down {
+    display: none;
+  }
+  @media (max-width: 639px) {
+    :global(.prose) .exits {
+      padding: 8px 0 0 12px;
+    }
+  }
+  @media (min-width: 640px) {
+    .flow > li {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+    }
+    .down {
+      grid-column: 1;
+    }
+  }
+</style>

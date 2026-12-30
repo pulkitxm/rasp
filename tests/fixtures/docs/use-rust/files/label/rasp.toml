@@ -1,0 +1,21 @@
+#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json
+preset = "recommended"
+
+[[hooks.pre-commit.commands]]
+name = "format"
+run = "rasp fmt {staged_files}"
+
+[[hooks.pre-commit.commands]]
+name = "check"
+run = "rasp check --staged --deny-warnings"
+
+[[hooks.pre-commit.commands]]
+name = "lint"
+run = "rasp lint --staged"
+
+[tasks.test]
+run = "cargo test --locked --quiet"
+inputs = ["src/**", "Cargo.toml", "Cargo.lock"]
+
+[pipelines.ci]
+tasks = ["check", "fmt", "lint", "test"]

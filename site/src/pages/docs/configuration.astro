@@ -478,6 +478,14 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     that holds source, such as a Rust crate or a Python package, is checked.
     Vendored folders are skipped too unless <code>vendored = true</code>.
   </p>
+  <p>
+    <code>rasp lint</code> uses <code>exclude</code> only for Python. Its other
+    linters have ignore settings of their own, see{" "}
+    <a href="/docs/raspignore/#which-commands-read-it">
+      which commands read it
+    </a>
+    .
+  </p>
 
   <h2 id="fix">fix</h2>
   <p>

@@ -1,118 +1,278 @@
 ---
+import repositories from "../../../../eval/repos.toml?raw";
+import { installGroups } from "../../data/install";
+import { settled, rasp as settledRasp } from "../../data/release-times";
+import { sweep } from "../../data/research";
+import { repoUrl, version } from "../../data/site";
+import { measured, runners } from "../../data/wide";
 import Docs from "../../layouts/Docs.astro";
-import { reference } from "../../data/site";
+import { hasPage } from "../../lib/pages";
+import { overview } from "./languages.astro";
 
-const shipped = [
-  {
-    title: "Native checks",
-    body: `${reference.rules.length} rules for secrets, conflict markers, invisible Unicode, debug leftovers, whitespace, budgets and broken JSON or TOML, plus your own regex rules.`,
-    href: "/docs/rules/",
-  },
-  {
-    title: "Formatters and linters",
-    body: "Prettier and Biome compatible formatting, ruff, oxlint and RuboCop parity, ports of gofmt, rustfmt, shfmt, swift-format, SwiftLint, hadolint and actionlint, pinned official linters for shell, C, C++ and PHP, sqruff for SQL, mago's formatter for PHP and a Dart formatter compiled in, the ktlint rules built in for Kotlin, a formatter and linter of its own for Java, formatters and linters of its own for Terraform and Protocol Buffers, and your own toolchain to lint Go, Rust and Dart.",
-    href: "/docs/languages/",
-  },
-  {
-    title: "Search and count",
-    body: "rasp grep, rasp files and rasp loc with ripgrep, fd and tokei parity, checked against the real tools in CI.",
-    href: "/docs/commands/grep/",
-  },
-  {
-    title: "Git hooks",
-    body: "Hooks in rasp.toml with staged-only checks, restaging of fixes and migration from husky, lefthook, pre-commit and simple-git-hooks.",
-    href: "/docs/hooks/",
-  },
-  {
-    title: "Monorepos",
-    body: "The package graph for nine workspace managers, affected-only runs and package templates.",
-    href: "/docs/monorepos/",
-  },
-  {
-    title: "Pipelines and CI",
-    body: "Cached, parallel tasks, a GitHub Action, a reusable workflow and JUnit, SARIF, GitLab, JSON and Markdown reports.",
-    href: "/docs/pipelines/",
-  },
-  {
-    title: "Validation",
-    body: "Typed env files and JSON Schema validation for JSON, YAML and TOML.",
-    href: "/docs/schemas/",
-  },
-  {
-    title: "Translations",
-    body: "Locale checks, string extraction, catalog splitting and agent-driven translation with validation.",
-    href: "/docs/i18n/",
-  },
-  {
-    title: "Web audits",
-    body: "Lighthouse budgets and baselines plus an offline static audit.",
-    href: "/docs/audit/",
-  },
-  {
-    title: "Dead code",
-    body: "Unused files, exports and dependencies for JS and TS, Python and Rust, following knip, vulture, deptry and cargo-machete.",
-    href: "/docs/deadcode/",
-  },
-  {
-    title: "Speed",
-    body: "A per-file result cache for rasp check, rasp spell, rasp fmt and the i18n usage scan, lint engines that run in parallel, a task cache for rasp run, and published benchmarks on pinned corpora.",
-    href: "/docs/performance/",
-  },
-  {
-    title: "Coding agents",
-    body: "Native hooks and MCP config for eight coding agents, and an MCP server with tools, resources and prompts.",
-    href: "/docs/agents/",
-  },
-];
-
-const coming = [
-  {
-    title: "Warm daemon for every command",
-    body: "rasp check already answers from a background process that keeps results warm. rasp fmt --check, rasp lint and Windows come next.",
-  },
-  {
-    title: "Package boundaries",
-    body: "Rules that keep monorepo packages from importing each other's internals, built on the workspace graph rasp already reads.",
-  },
-  {
-    title: "OpenAPI",
-    body: "Lint and validate OpenAPI and AsyncAPI documents on top of rasp schema validate.",
-  },
-];
+const count = (value: number) => value.toLocaleString("en-US");
+const pinned = repositories.match(/^\[\[repo\]\]$/gm)!.length;
+const [runner] = runners;
+const allowed = 5;
+const compared = measured(runner).filter((row) => row.scope === "repo");
+const slow = compared.filter((row) => row.speedup < 100 / (100 + allowed));
+const outside = overview.filter(([, , , source]) =>
+  /managed|toolchain|your SDK|your Java/.test(source),
+);
+const options = installGroups.flatMap((group) => group.options);
+const waiting = options.filter((option) => option.coming);
+const skills = Object.keys(
+  import.meta.glob("../../../../plugin/skills/*/SKILL.md"),
+).length;
+const file = (path: string) => `${repoUrl}/blob/main/${path}`;
 ---
 
 <Docs
   title="Roadmap"
-  description="What rasp does today, from checks and formatting to hooks, pipelines and dead code, and what is being built next."
+  description="Where rasp goes: the goal, what must be true for version 1.0 with a finish line for each point, how far it is today, what is being built now and what comes after."
 >
   <h1>Roadmap</h1>
   <p class="lead">
-    This page lists what rasp does on the main branch today and what is being
-    built next. Shipped items reach you in the next release after they land.
-    Anything under Coming is not built yet, so do not rely on it.
+    One program should keep any project clean, from the first keystroke to the
+    live site, in every language and on every system. You should be able to
+    trust its answer without running a second tool next to it.
+  </p>
+  <p>
+    rasp is at version {version}. This page says what has to be true before it
+    is called 1.0. Every point has a finish line that a run can decide, and the
+    state of today with the place where it was measured. There is no date here,
+    because each point is done when its number says so. What works now is on{" "}
+    <a href="/docs/functions/">What rasp can do</a>.
   </p>
 
-  <h2>Shipped</h2>
-  <div class="items">
-    {shipped.map((item) => (
-      <a class="item" href={item.href}>
-        <h3>{item.title}</h3>
-        <p>{item.body}</p>
-      </a>
-    ))}
-  </div>
+  <h2 id="version-1">What must be true for version 1.0</h2>
 
-  <h2>Coming</h2>
+  <h3 id="twice">1. A second run of rasp fmt changes nothing</h3>
   <dl>
-    {coming.map((item) => (
-      <>
-        <dt>{item.title}</dt>
-        <dd>{item.body}</dd>
-      </>
-    ))}
+    <dt>Finish line</dt>
+    <dd>
+      On all {count(pinned)} pinned public projects, a second{" "}
+      <code>rasp fmt</code> changes 0 files, on Linux, macOS and Windows.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      {settledRasp} formatted {count(settled.repos)} projects twice, and the
+      second run changed {count(settled.second)}{" "}
+      {settled.second === 1 ? "file" : "files"} of the{" "}
+      {count(settled.rewritten)} it had rewritten. See{" "}
+      <a href="/research/#code-release">Research</a>. A{" "}
+      <a href={file(".github/workflows/twice.yml")}>workflow</a> formats a
+      smaller list of projects three times on the three systems.
+    </dd>
+  </dl>
+
+  <h3 id="own-engines">2. No other programs, as far as that is possible</h3>
+  <dl>
+    <dt>Finish line</dt>
+    <dd>
+      <code>rasp fmt</code> and <code>rasp lint</code> start no program that
+      rasp does not bring, except where a linter needs the compiler of the
+      language: <code>cargo clippy</code>, the typed checks of{" "}
+      <code>go vet</code> and <code>dart analyze</code>.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      Every formatter is inside rasp. Linting takes a program from outside for a
+      part of these {outside.length} of {overview.length} groups of languages:{" "}
+      {outside.map(([language]) => language).join("; ")}. The{" "}
+      <a href="/docs/how/#engines">table of engines</a> says which.
+    </dd>
+  </dl>
+
+  <h3 id="systems">3. Every system and every way to install</h3>
+  <dl>
+    <dt>Finish line</dt>
+    <dd>
+      Every install command on this site puts the newest release on a fresh
+      machine, and that rasp then checks, formats and lints a small project: all
+      jobs of the{" "}
+      <a href={`${repoUrl}/actions/workflows/install-check.yml`}>
+        install check
+      </a>{" "}
+      pass, on Linux, macOS and Windows.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      {options.length - waiting.length} of {options.length} install commands are
+      open. Still closed: {waiting.map((option) => option.label).join(", ")}.
+    </dd>
+  </dl>
+
+  <h3 id="repairs">4. A repair for what the web audit finds</h3>
+  <dl>
+    <dt>Finish line</dt>
+    <dd>
+      For every rule of the static audit, <code>rasp audit web --fix</code>{" "}
+      either repairs the source and proves it with a second audit, or says what
+      a person has to decide.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      The repairs that exist are in{" "}
+      <a href="/docs/audit/#fix">Fix the findings</a>, each one safe or unsafe.
+      The share of rules that have one is not measured yet.
+    </dd>
+  </dl>
+
+  <h3 id="green">5. A green run over {count(pinned)} public projects</h3>
+  <dl>
+    <dt>Finish line</dt>
+    <dd>
+      One release goes over all{" "}
+      <a href={file("eval/repos.toml")}>{count(pinned)} pinned projects</a> with
+      0 crashes, 0 runs past a limit and 0 files that a second run changes.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      The last run that is written down covered {count(sweep.repos)} projects,
+      and {count(sweep.clean)} of them had nothing to report. See{" "}
+      <a href="/research/#stability">Research</a>.
+    </dd>
+  </dl>
+
+  <h3 id="speed">
+    6. No command more than {allowed} percent slower than what it replaces
+  </h3>
+  <dl>
+    <dt>Finish line</dt>
+    <dd>
+      In the <a href="/benchmarks/wide/">wide benchmark</a>, no median for a
+      whole repository is more than {allowed} percent slower than the official
+      tool, on a first run and on a second one.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      With {runner.rasp}, {slow.length} of {compared.length} comparisons are
+      over the line. The largest gap is with{" "}
+      {slow.toSorted((a, b) => a.speedup - b.speedup)[0]?.tool ?? "none"}.
+    </dd>
+  </dl>
+
+  <h3 id="honest">7. A file that was not checked is never called clean</h3>
+  <dl>
+    <dt>Finish line</dt>
+    <dd>
+      For every kind of file and every way in which a check can fail, the run
+      names the file and does not end with 0. There is no open issue that shows
+      a case where it does.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      <a href={file("tests/never_falsely_clean.rs")}>A test</a> goes through a
+      table of commands and faults on every change. SQL files that cannot be
+      parsed are the open case, in{" "}
+      <a href={`${repoUrl}/issues/687`}>issue 687</a>.
+    </dd>
+  </dl>
+
+  <h3 id="own-ci">8. CI on your own machine</h3>
+  <dl>
+    <dt>Finish line</dt>
+    <dd>
+      For each pinned project with GitHub Actions or GitLab CI,{" "}
+      <code>rasp ci import</code> turns every job into a task or says why it
+      stays, and <code>rasp ci</code> gives the same verdict as the hosted run
+      on the same commit.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      The import and the hooks work, as <a href="/docs/local-ci/">Local CI</a>{" "}
+      shows. The comparison over the pinned projects has not been made.
+    </dd>
+  </dl>
+
+  <h3 id="deployments">9. Deployments</h3>
+  <dl>
+    <dt>Finish line</dt>
+    <dd>
+      A project goes live from <code>rasp.toml</code> after its checks pass, and
+      goes back to the version before with one command. A test does both for
+      each host that rasp supports.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      {hasPage("/docs/deployments/") ? (
+        <>
+          See <a href="/docs/deployments/">Deployments</a> for what works.
+        </>
+      ) : (
+        <>
+          Not built. A task can call the program of your host, as in{" "}
+          <a href="/docs/examples/#site">the example of a site</a>.
+        </>
+      )}
+    </dd>
+  </dl>
+
+  <h3 id="skills">10. Skills for agents</h3>
+  <dl>
+    <dt>Finish line</dt>
+    <dd>
+      There is a skill for each job this site describes: use rasp, change its
+      settings, move a project to it, run CI and deploy. A coding agent that has
+      only the skill brings each project of{" "}
+      <a href="/docs/examples/">the examples</a> to a passing{" "}
+      <code>rasp ci</code>.
+    </dd>
+    <dt>Today</dt>
+    <dd>
+      There are {skills} skills, which <code>rasp init --agents</code> writes
+      into a project. See{" "}
+      <a href={hasPage("/docs/skills/") ? "/docs/skills/" : "/docs/agents/"}>
+        {hasPage("/docs/skills/") ? "Skills" : "Coding agents"}
+      </a>
+      .
+    </dd>
+  </dl>
+
+  <h2 id="now">What is being built now</h2>
+  <ul>
+    <li>
+      Formatting of Handlebars templates, which rasp skips in {version} (
+      <a href={`${repoUrl}/issues/336`}>issue 336</a>).
+    </li>
+    <li>
+      SQL and MDX files that cannot be read: named as not checked, not passed
+      over.
+    </li>
+    <li>
+      Less memory for lint runs with very many findings (
+      <a href={`${repoUrl}/issues/331`}>issue 331</a>), and firm limits on time
+      and memory for every tool that rasp starts.
+    </li>
+    <li>
+      Prettier's and the linters' own examples, compared one by one, for the
+      cases that still come out differently.
+    </li>
+    <li>Deployments, and more skills for agents.</li>
+  </ul>
+
+  <h2 id="later">What comes after</h2>
+  <dl>
+    <dt>The daemon for more commands</dt>
+    <dd>
+      <code>rasp check</code> can answer from memory.{" "}
+      <code>rasp fmt --check</code>, <code>rasp lint</code> and Windows come
+      next.
+    </dd>
+    <dt>Borders between packages</dt>
+    <dd>
+      Rules for what one package of a monorepo may import from another, on top
+      of the package graph that rasp already reads.
+    </dd>
+    <dt>OpenAPI</dt>
+    <dd>
+      Lint and validate OpenAPI and AsyncAPI documents, on top of{" "}
+      <code>rasp schema validate</code>.
+    </dd>
   </dl>
   <p>
-    Follow progress and open pull requests on{" "}
-    <a href="https://github.com/pulkitxm/rasp">GitHub</a>.
+    Nothing in the last two parts is a promise, so do not plan with it. To say
+    what matters to you, open an{" "}
+    <a href={`${repoUrl}/issues`}>issue on GitHub</a>.
   </p>
 </Docs>

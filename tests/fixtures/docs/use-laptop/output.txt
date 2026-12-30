@@ -1,0 +1,82 @@
+$ rasp init --local-ci
+imported 1 task from package.json into rasp.toml
+  test
+next: read the tasks, then run `rasp ci`
+wrote the hooks to /home/you/price/rasp.toml
+pre-commit runs: rasp fmt --check --staged
+pre-commit runs: rasp lint --staged
+pre-commit runs: rasp spell --staged
+pre-commit runs: rasp schema validate --staged
+pre-push runs: rasp ci --push
+installed pre-commit -> .git/hooks/pre-commit
+installed pre-push -> .git/hooks/pre-push
+Installed 2 hooks in 124ms
+$ rasp grep -N ^ rasp.toml
+[tasks.test]
+source = "package.json#test"
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "npm run test"
+
+[pipelines.ci]
+description = "What the hosted CI runs, on this machine"
+fail_fast = false
+tasks = ["test"]
+
+[hooks.pre-commit]
+fail_fast = false
+stage_fixed = false
+
+[[hooks.pre-commit.commands]]
+name = "format"
+run = "rasp fmt --check --staged"
+
+[[hooks.pre-commit.commands]]
+name = "lint"
+run = "rasp lint --staged"
+
+[[hooks.pre-commit.commands]]
+name = "spell"
+run = "rasp spell --staged"
+
+[[hooks.pre-commit.commands]]
+name = "schema"
+run = "rasp schema validate --staged"
+
+[[hooks.pre-push.commands]]
+name = "local ci"
+run = "rasp ci --push"
+$ rasp hooks run pre-commit
+rasp hooks pre-commit
+> format
+✓ 0 files need formatting
+Scanned 1 file in 3ms
+> lint
+! no file was checked
+Linted 0 files in 39ms
+> spell
+✓ no problems
+Checked 1 file in 30ms
+> schema
+✓ no problems
+Checked 1 file in 9ms
+  pass format 43ms
+  pass lint 25ms
+  pass spell 54ms
+  pass schema 13ms
+Ran 4 commands in 137ms
+$ rasp ci -j 1
+rasp ci pipeline: 1 task, up to 1 at once
+✓ test 321ms
+
+summary
+  test  passed   321ms
+✓ pipeline ci: 1 passed (0 cached), 0 failed, 0 skipped in 378ms
+$ rasp ci -j 1
+rasp ci pipeline: 1 task, up to 1 at once
+✓ test cached
+
+summary
+  test  cached   took 321ms when it ran
+✓ pipeline ci: 1 passed (1 cached), 0 failed, 0 skipped in 14ms

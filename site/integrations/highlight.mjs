@@ -60,6 +60,7 @@ const grammars = [
   "ini",
   "xml",
   "ruby",
+  "swift",
   "sql",
   "dockerfile",
   "make",

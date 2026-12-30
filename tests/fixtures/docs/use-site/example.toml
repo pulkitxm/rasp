@@ -1,0 +1,42 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "site"
+
+[[step]]
+git = ["add", "."]
+dir = "site"
+
+[[step]]
+git = ["commit", "-q", "--no-verify", "-m", "start"]
+dir = "site"
+
+[[step]]
+rasp = ["ci", "-j", "1"]
+dir = "site"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+write = "site/pages/index.html"
+text = "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <title>Tea</title>\n    <meta name=\"description\" content=\"Tea by post, picked this spring.\" />\n  </head>\n  <body>\n    <h1>Tea by post</h1>\n    <a href=\"/orders/\">Orders</a>\n  </body>\n</html>\n"
+
+[[step]]
+rasp = ["audit", "web", "--static-only", "--fix", "--unsafe"]
+dir = "site"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["ci", "-j", "1"]
+dir = "site"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["plan", "deploy", "--parallel", "4"]
+dir = "site"
+echo = true
+show = "merged"

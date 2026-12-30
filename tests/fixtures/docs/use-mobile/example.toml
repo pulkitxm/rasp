@@ -1,0 +1,51 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "tea-app"
+
+[[step]]
+git = ["add", "."]
+dir = "tea-app"
+
+[[step]]
+git = ["commit", "-q", "--no-verify", "-m", "start"]
+dir = "tea-app"
+
+[[step]]
+rasp = ["lint"]
+dir = "tea-app"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+rasp = ["fmt", "--check"]
+dir = "tea-app"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+write = "tea-app/android/app/src/main/java/com/example/tea/Cart.kt"
+text = "package com.example.tea\n\ndata class Item(val name: String, val cents: Int)\n\nfun total(items: List<Item>): Int = items.sumOf{ it.cents }\n"
+
+[[step]]
+write = "tea-app/ios/Tea/Cart.swift"
+text = "struct Item {\n    let name: String\n    let cents: Int\n}\n\nfunc total(_ items: [Item]) -> Int {\n    items.reduce(0) { $0+$1.cents }\n}\n"
+
+[[step]]
+git = ["add", "."]
+dir = "tea-app"
+
+[[step]]
+rasp = ["hooks", "run", "pre-commit"]
+dir = "tea-app"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["plan", "mac", "--parallel", "4"]
+dir = "tea-app"
+echo = true
+show = "merged"
