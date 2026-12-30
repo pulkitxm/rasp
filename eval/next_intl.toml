@@ -1,0 +1,4 @@
+[project.fixture]
+path = "tests/fixtures/next-intl-app"
+locales = ["en", "de"]
+pages = ["/about", "/cart", "/de/about", "/de/cart", "/en/about", "/DE", "/fr/about"]
