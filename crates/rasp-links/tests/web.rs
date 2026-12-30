@@ -33,7 +33,7 @@ fn page(status: &str, headers: &str, body: &str) -> String {
     )
 }
 
-fn read(stream: &mut impl Read) -> Option<Asked> {
+fn read(stream: &mut dyn Read) -> Option<Asked> {
     let mut lines = BufReader::new(stream).lines().map_while(Result::ok);
     let first = lines.next()?;
     let mut parts = first.split(' ');
@@ -117,7 +117,7 @@ fn serve(
     answer: &Answer,
 ) {
     let mut reply = |stream: &mut dyn ReadWrite| {
-        let Some(asked) = read(stream) else {
+        let Some(asked) = read(&mut *stream) else {
             return;
         };
         let before = {
@@ -417,6 +417,10 @@ fn a_host_that_is_not_there_is_told_once() {
 }
 
 #[test]
+#[expect(
+    deprecated,
+    reason = "ring builds on every release target without extra toolchains"
+)]
 fn a_wrong_certificate_is_told() {
     let certificate = CertificateDer::from(include_bytes!("data/cert.der").to_vec());
     let key = PrivateKeyDer::try_from(include_bytes!("data/key.der").to_vec()).unwrap();
