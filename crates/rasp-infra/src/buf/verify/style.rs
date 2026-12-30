@@ -10,6 +10,7 @@ use super::super::names::append;
 use super::super::option::Place;
 use super::super::unit::{Edition, MemberKind};
 use super::Verifier;
+use crate::limit;
 use crate::proto::tree::Path;
 
 const FIELDS_PER_MESSAGE: usize = 1500;
@@ -109,9 +110,15 @@ impl Verifier<'_, '_> {
             }
         }
         for at in 0..unit.types.len() {
+            if limit::step() {
+                return;
+            }
             self.type_style(at, default);
         }
         for at in 0..unit.members.len() {
+            if limit::step() {
+                return;
+            }
             self.member_style(at, default);
         }
     }

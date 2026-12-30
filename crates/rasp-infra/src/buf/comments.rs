@@ -6,6 +6,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::HashMap;
 
+use crate::limit;
 use crate::proto::{TokenId, TokenKind, Tokens};
 
 type Paragraph = Vec<TokenId>;
@@ -34,6 +35,9 @@ impl Leading {
             first_on_same_line: false,
         };
         for token in tokens.ids() {
+            if limit::step() {
+                break;
+            }
             match tokens.kind(token) {
                 TokenKind::Comment => tracker.comment(token),
                 TokenKind::Space => tracker.space(token),

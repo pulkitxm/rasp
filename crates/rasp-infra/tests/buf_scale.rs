@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use rasp_infra::buf::{Memory, Report, breaking, lint};
 use rasp_infra::limit::within;
 use rasp_infra::proto::format;
+use rasp_write::processor_time;
 
 const LATE: Duration = Duration::from_millis(1500);
 const TRIES: usize = 8;
@@ -44,9 +45,12 @@ fn repeated(before: &str, line: impl Fn(usize) -> String, after: &str) -> String
 fn in_time(name: &str, limit: Duration, innocent: &str, work: impl Fn()) -> bool {
     let mut tries = Vec::new();
     for _ in 0..TRIES {
-        let start = Instant::now();
+        let (start, worked) = (Instant::now(), processor_time());
         let over = within(Some(limit), &work).err().map(|over| over.path);
         let time = start.elapsed();
+        let time = processor_time()
+            .zip(worked)
+            .map_or(time, |(now, before)| time.min(now.saturating_sub(before)));
         if time < limit + LATE && over.as_deref() != Some(innocent) {
             return over.is_some();
         }

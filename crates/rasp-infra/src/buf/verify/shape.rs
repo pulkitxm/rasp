@@ -184,6 +184,9 @@ impl Verifier<'_, '_> {
         let unit = self.unit;
         let tokens = self.tokens();
         for (member, found) in unit.members.iter().zip(&self.linked.members) {
+            if limit::step() {
+                return;
+            }
             let Some(ty) = member.def.and_then(|def| def.ty.as_ref()) else {
                 continue;
             };
