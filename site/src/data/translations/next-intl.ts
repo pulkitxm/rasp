@@ -149,7 +149,14 @@ export const sections = (moved: string): Section[] => {
             ],
           },
         },
-        "If your own code picks the language in `getRequestConfig`, for example from the account of the user, compare that carefully. rasp can use the address, a cookie, the browser and the default language, and nothing else.",
+        "The list does not know everything. Look at these places yourself:",
+        {
+          list: [
+            "Your own code picks the language in `getRequestConfig`, for example from the account of the user. rasp uses the address, a cookie, the browser and the default language, and nothing else.",
+            "`getRequestConfig` calls `notFound()` for an unknown language. After the move, such an address shows the default language, unless your layout calls `notFound()` itself.",
+          ],
+        },
+        "The move is for the App Router. Stay with next-intl if a part of your app is in the `pages` folder or uses `useExtracted`.",
       ],
     },
     {
