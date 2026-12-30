@@ -93,7 +93,7 @@ for (const [what, refuse, atFirst = ""] of [
     await tab.evaluate(() => {
       document.querySelector("[role=status]").textContent = "";
     });
-    await tab.locator("input").pressSequentially("quic");
+    await tab.fill("input", "quic");
     await status(tab, failure);
     refused = () => false;
     await tab.locator("input").pressSequentially("k");

@@ -250,7 +250,7 @@ fn every_command_and_option_in_the_skills_exists() {
         "rasp check --fixx",
         "rasp hooks instal",
         "rasp lint --no-such-option",
-        "rasp fmt --chek",
+        "rasp fmt --checks",
         "rasp grep --no-such-option x",
     ] {
         assert!(program.read(wrong).is_err(), "{wrong}");
