@@ -1,0 +1,5 @@
+$ rasp i18n generate
+    0 <I18nProvider>
+    2 basket
++ 4 texts in 2 languages, 2 sent to the browser
+Wrote 16 files in 56ms
