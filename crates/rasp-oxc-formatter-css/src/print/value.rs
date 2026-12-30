@@ -1524,7 +1524,7 @@ fn flush_trailing_comments_while(
             return;
         }
         f.context().comments().take_before(comment.span.end);
-        write!(f, [space(), FormatCommentBeforeContent::new(comment, BlockCommentAfter::None)]);
+        write_trailing_value_comment(comment, f);
         if comment.inline {
             return;
         }
@@ -1683,9 +1683,10 @@ pub(super) fn write_paren_tail_comments(
 ) {
     for (i, &comment) in tail.iter().enumerate() {
         if i > 0 && !tail[i - 1].inline || i == 0 && after_content {
-            write!(f, space());
+            write_trailing_value_comment(comment, f);
+        } else {
+            write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
         }
-        write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
     }
 }
 
@@ -1813,8 +1814,16 @@ pub(super) fn flush_same_line_comments(
 /// (used after the last value component, before `;` / `!important`).
 pub(super) fn flush_trailing_value_comments(upper_bound: u32, f: &mut CssFormatter<'_, '_>) {
     for &comment in f.context().comments().take_before(upper_bound) {
-        write!(f, " ");
-        write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
+        write_trailing_value_comment(comment, f);
+    }
+}
+
+fn write_trailing_value_comment(comment: comments::CssComment, f: &mut CssFormatter<'_, '_>) {
+    if comment.inline {
+        let suffix = comments::FormatLineCommentSuffix::new(comment).with_leading_space();
+        write!(f, [suffix, hard_line_break()]);
+    } else {
+        write!(f, [space(), FormatCommentBeforeContent::new(comment, BlockCommentAfter::None)]);
     }
 }
 

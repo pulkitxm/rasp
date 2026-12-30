@@ -8,8 +8,8 @@ use oxc_span::Span;
 use crate::{
     comments::{
         flush_leading_comments, gap_anchor_after_consumed, gap_upper_bound,
-        is_suppressed_last_before, write_blank_preserving_break, write_end_comments,
-        write_suppressed_node, write_trailing_same_line_comment,
+        is_suppressed_last_before, pending_same_line_comment_over, write_blank_preserving_break,
+        write_end_comments, write_suppressed_node, write_trailing_same_line_comment,
     },
     print::{
         YamlFormatter,
@@ -118,6 +118,7 @@ fn should_print_document_end_marker(document: &Document<'_>, next: Option<&Docum
 
 fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>) {
     let mut needs_line = false;
+    let mut commented_marker = None;
 
     for directive in &document.head.directives {
         if needs_line {
@@ -139,6 +140,8 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
         // Comments before `---` (the head's end comments)
         flush_leading_comments(marker.start, f);
         write!(f, "---");
+        commented_marker =
+            pending_same_line_comment_over(marker.end, &[], f).map(|comment| comment.span.end);
         write_trailing_same_line_comment(marker.end, &[], f);
         needs_line = true;
     }
@@ -175,7 +178,10 @@ fn write_document<'a>(document: &'a Document<'a>, f: &mut YamlFormatter<'_, 'a>)
             write!(f, "---");
             needs_line = true;
         }
-        if needs_line {
+        if let Some(comment_end) = commented_marker.filter(|_| needs_line) {
+            let upper_bound = gap_upper_bound(node.span.start, f);
+            write_blank_preserving_break(comment_end, upper_bound, f);
+        } else if needs_line {
             write!(f, hard_line_break());
         }
         // Whole-body suppression needs the explicit head form (`# oxfmt-ignore` above `---`);

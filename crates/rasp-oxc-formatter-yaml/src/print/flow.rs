@@ -10,8 +10,8 @@ use oxc_span::Span;
 
 use crate::{
     comments::{
-        FormatCommentBeforeContent, Gap, classify_gap, flush_leading_comments, gap_upper_bound,
-        is_suppressed_last_before, write_suppressed_node, write_trailing_same_line_comment,
+        Gap, classify_gap, flush_leading_comments, gap_upper_bound, is_suppressed_last_before,
+        write_comment_text, write_suppressed_node, write_trailing_same_line_comment,
     },
     print::{YamlFormatter, format_with, mapping_item, write_node},
 };
@@ -178,11 +178,23 @@ fn write_trailing_comma_and_end_comments(
     }
     // Comments inside the brackets after the last entry
     let close_start = close_end.saturating_sub(1);
+    let mut above = f.context().comments().last_consumed().map(|comment| comment.span.end);
     let comments = f.context().comments().take_before(close_start);
+    let source = f.context().source_text();
+    for comment in comments {
+        let blank = above.is_some_and(|end| {
+            let gap = source.bytes_range(end, comment.span.start);
+            gap.iter().all(u8::is_ascii_whitespace) && classify_gap(gap) == Gap::Blank
+        });
+        if blank {
+            write!(f, empty_line());
+        } else {
+            write!(f, hard_line_break());
+        }
+        write_comment_text(comment.span, f);
+        above = Some(comment.span.end);
+    }
     if !comments.is_empty() {
         write!(f, hard_line_break());
-    }
-    for comment in comments {
-        write!(f, FormatCommentBeforeContent::new(comment.span));
     }
 }

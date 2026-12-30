@@ -161,6 +161,14 @@ fn last_on_line(children: &[Inline<'_>], i: usize) -> bool {
     matches!(children.get(i + 1), None | Some(Inline::SoftBreak(_) | Inline::HardBreak(_)))
 }
 
+fn opens_or_closes_pre(tag: &str) -> Option<bool> {
+    let name = tag.strip_prefix('<')?;
+    let (opens, name) = name.strip_prefix('/').map_or((true, name), |name| (false, name));
+    let is_pre = name.get(..3).is_some_and(|start| start.eq_ignore_ascii_case("pre"))
+        && !name[3..].starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':'));
+    is_pre.then_some(opens)
+}
+
 fn has_emphasis(children: &[Inline<'_>]) -> bool {
     children.iter().any(|child| match child {
         Inline::Emphasis(_) | Inline::Strong(_) => true,
@@ -380,11 +388,12 @@ fn emphasis_style<'a>(
     let source = if e.marker == b'_' { "_" } else { "*" };
     let beside_mark = || {
         let around = f.context().source_text().as_str();
-        around[..e.span.start as usize].ends_with(['\u{b}', '\u{feff}'])
-            || around[e.span.end as usize..].starts_with(['\u{b}', '\u{feff}'])
+        let marks = ['\u{b}', '\u{feff}', '\u{2028}', '\u{2029}'];
+        around[..e.span.start as usize].ends_with(marks)
+            || around[e.span.end as usize..].starts_with(marks)
     };
     if markers_as_written(f)
-        || (e.marker == b'_' && beside_mark())
+        || beside_mark()
         || in_formula(e.span, f)
         || matches!(e.children.first(), Some(Inline::Autolink(_) | Inline::AutolinkLiteral(_)))
     {
@@ -464,6 +473,7 @@ pub fn collect_inlines<'a>(
     let mut sentence_has_cjk: Option<bool> = None;
     // The previous sibling was a line break that stays in the output
     let mut last_break_kept = false;
+    let mut shows_spaces = false;
     for (i, child) in children.iter().enumerate() {
         if !matches!(child, Inline::Text(_) | Inline::SoftBreak(_)) {
             sentence_has_cjk = None;
@@ -563,7 +573,8 @@ pub fn collect_inlines<'a>(
                     parts.push_str("\\");
                     is_safe = true;
                 }
-                if f.context().raw_text().get() != Raw::No {
+                let shown = shows_spaces && f.context().delimiter_depth().get() == 0;
+                if shown || f.context().raw_text().get() != Raw::No {
                     // A line ending with `\` would be a hard break
                     let before_break = matches!(children.get(i + 1), Some(Inline::SoftBreak(_)));
                     let mut lines = raw.split('\n').peekable();
@@ -675,6 +686,7 @@ pub fn collect_inlines<'a>(
             Inline::SoftBreak(_) => {
                 let next_raw = raw_line(i + 1, f);
                 let keep = breaks_outside
+                    || shows_spaces
                     || f.context().raw_text().get() != Raw::No
                     || next_raw != Raw::No;
                 f.context().raw_text().set(next_raw);
@@ -789,6 +801,9 @@ pub fn collect_inlines<'a>(
                     }
                     Inline::Image(img) => link::collect_image(img, parts, f),
                     Inline::HtmlInline(h) => {
+                        if let Some(opens) = opens_or_closes_pre(raw) {
+                            shows_spaces = opens;
+                        }
                         // Verbatim, continuation indentation included (mdast's `html` value is the source slice)
                         parts.push_lines(without_quoting_tabs(join_pieces(&h.pieces, f), f));
                     }

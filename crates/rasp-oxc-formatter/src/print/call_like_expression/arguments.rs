@@ -178,8 +178,9 @@ impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
         // A sole embedded template expands like a last argument (unlike a verbatim one)
         let group_layout = match arguments.as_slice() {
             [argument]
-                if argument.as_expression().and_then(|expr| embed_hug(expr, call, f))
-                    == Some(true) =>
+                if !f.comments().is_suppressed(argument.span().start)
+                    && argument.as_expression().and_then(|expr| embed_hug(expr, call, f))
+                        == Some(true) =>
             {
                 Some(GroupedCallArgumentLayout::GroupedLastArgument)
             }

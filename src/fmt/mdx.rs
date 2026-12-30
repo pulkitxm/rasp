@@ -95,7 +95,13 @@ pub(crate) fn kept(reason: impl std::fmt::Display) -> anyhow::Error {
     Left(format!("{UNSAFE}{reason}")).into()
 }
 
-type FormatCode<'f> = &'f dyn Fn(Language, &str) -> Option<String>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lines {
+    AsSet,
+    Shortest,
+}
+
+type FormatCode<'f> = &'f dyn Fn(Language, &str, Lines) -> Option<String>;
 
 fn read(text: &str) -> Result<Vec<Item>, String> {
     let text = readable(text);
@@ -197,12 +203,15 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
                 && meta == found_meta
                 && (code == found_code
                     || fence_language(lang.as_deref()).is_some_and(|language| {
-                        format_code(language, code)
-                            .zip(format_code(language, found_code))
-                            .is_some_and(|(expected, found)| {
-                                expected == found
-                                    && (!lost_columns || indents(&found).eq(indents(found_code)))
-                            })
+                        let is_same = |lines| {
+                            format_code(language, code, lines)
+                                .zip(format_code(language, found_code, lines))
+                                .filter(|(expected, found)| expected == found)
+                        };
+                        is_same(Lines::AsSet).map_or_else(
+                            || !lost_columns && is_same(Lines::Shortest).is_some(),
+                            |(_, found)| !lost_columns || indents(&found).eq(indents(found_code)),
+                        )
                     }))
         }
         (Item::Code(kind, expected), Item::Code(found_kind, found)) => {
@@ -242,7 +251,9 @@ fn fence_language(lang: Option<&str>) -> Option<Language> {
 
 fn same_code(code: Code, expected: &str, found: &str, format_code: FormatCode<'_>) -> bool {
     let script = Language::embedded("jsx");
-    same_js::same(code, expected, found, &|code| format_code(script?, code))
+    same_js::same(code, expected, found, &|code| {
+        format_code(script?, code, Lines::AsSet)
+    })
 }
 
 fn same_attribute(expected: &Attribute, found: &Attribute, format_code: FormatCode<'_>) -> bool {

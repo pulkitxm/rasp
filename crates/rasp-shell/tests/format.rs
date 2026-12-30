@@ -185,6 +185,8 @@ fn leaves_a_script_whose_own_lines_it_reads() {
         "one () {\n  b\n}\nsed -n 's/^\\(.*\\) () {/\\1/p' \"$0\"\n",
         "a  b\ndd if=x bs=1 skip=9 <\"$0\"\n",
         "a  b\ntail -c 9 \"$0\"\n",
+        "unzip  -p \"$0\"\nexit\ndata   here\n",
+        "extract  \"$0\"\nexit\ndata   here\n",
     ] {
         let refused = format("a.sh", text, Options::default());
         assert_eq!(refused.unwrap_err(), same, "{text}");
@@ -211,6 +213,18 @@ fn formats_a_script_that_reads_lines_that_stay_the_same() {
             "a\nb\nn=$(awk '/^DATA/ {print NR + 1}' \"$0\")\ntail -n \"+$n\" \"$0\"\nexit 0\nDATA\nx y\n",
         ),
         ("cd  \"$(dirname \"$0\")\"\n", "cd \"$(dirname \"$0\")\"\n"),
+        (
+            "exit 0\ncd  \"$(dirname \"$0\")\"\nb;c\n",
+            "exit 0\ncd \"$(dirname \"$0\")\"\nb\nc\n",
+        ),
+        (
+            "me=\"$0\"\n[ -h \"$me\" ] && ls  \"$me\"\nexec a \"$@\"\nb;c\n",
+            "me=\"$0\"\n[ -h \"$me\" ] && ls \"$me\"\nexec a \"$@\"\nb\nc\n",
+        ),
+        (
+            "ps | grep  -v \"^$0\"\nexit\nb;c\n",
+            "ps | grep -v \"^$0\"\nexit\nb\nc\n",
+        ),
         ("echo   \"usage: $0 -n 3\"\n", "echo \"usage: $0 -n 3\"\n"),
     ] {
         assert_eq!(

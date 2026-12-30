@@ -27,6 +27,8 @@ fn emphasis_beside_a_symbol_keeps_its_stars() {
         "*a*→ b\n",
         "b €*a*\n",
         "a：***｜b：***｜c\n",
+        "*<a b>*\u{2028}c\n",
+        "c\u{2028}*b*\u{2029}c\n",
     ] {
         assert_eq!(formatted(source), source, "{source:?}");
     }

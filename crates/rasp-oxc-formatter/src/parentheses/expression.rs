@@ -768,6 +768,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, SequenceExpression<'_>> {
             | AstNodes::ThrowStatement(_)
             | AstNodes::YieldExpression(_)
             | AstNodes::ArrowFunctionExpression(_)
+            | AstNodes::Decorator(_)
             // There's a precedence for writing `x++, y++`
             | AstNodes::ForStatement(_) => false,
             _ => true,

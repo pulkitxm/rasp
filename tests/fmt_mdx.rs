@@ -649,6 +649,26 @@ fn a_code_block_that_starts_a_list_item_ends_where_mdx_ends_it() {
 }
 
 #[test]
+fn code_that_breaks_only_behind_the_indent_of_its_list_is_formatted() {
+    let object = "{ name: 'Avatar', val: 'https://astro-pure.example.org/favicon/favicon.ico' }";
+    let text = format!("- a\n\n  ```ts\n  x = [{object}]\n  ```\n");
+    let expected = "\
+- a
+
+  ```ts
+  x = [
+    {
+      name: \"Avatar\",
+      val: \"https://astro-pure.example.org/favicon/favicon.ico\",
+    },
+  ];
+  ```
+";
+    assert_eq!(formatted(&text), expected);
+    assert_eq!(formatted(expected), expected);
+}
+
+#[test]
 fn a_quoted_fence_does_not_end_the_code_block_around_it() {
     let code = "md\n> ```js\n> a;\n> ```\n";
     assert_eq!(

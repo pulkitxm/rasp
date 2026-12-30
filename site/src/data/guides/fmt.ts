@@ -6,6 +6,7 @@ import {
   prettierOptions,
   sources,
 } from "../fmt";
+import { battle, causes, changedFaults, costs, plainFaults } from "../battle";
 import fmtUnsupported from "../../../../tests/fixtures/docs/fmt-unsupported/output.txt?raw";
 import fmtParser from "../../../../tests/fixtures/docs/fmt-parser/output.txt?raw";
 import fmtCheck from "../../../../tests/fixtures/docs/fmt-check/output.txt?raw";
@@ -428,6 +429,24 @@ const guide: CommandGuide = {
               },
             ]
           : []),
+      ],
+    },
+    {
+      title: "Compared on projects rasp has not seen",
+      blocks: [
+        `${"`eval/battle.py`"} picks the most starred public projects of each language that none of the other tests of rasp use, ${battle.projects} in all, and formats up to 60 files of each language in each project with rasp and with the formatter the language expects, both with the settings of the project. The files of the projects that have a ${"`biome.json`"} are compared with Biome too. Each formatter runs twice. A parser that belongs to neither reads the code before and after. The numbers below are from ${battle.date}, rasp ${battle.rasp}.`,
+        { h3: `The files as they are: ${battle.files}` },
+        `Stopped is a crash or a hang. Left alone counts files that rasp leaves out on purpose and names, such as minified files and files of another formatter. Refused is a file that is valid and that the formatter could not or would not format. Meaning is code that reads differently afterwards, white space is a space in a page that comes or goes, and lost text is a comment or a word that is gone. Some of these are changes that both formatters make on purpose, such as a second import of the same module that goes away: in ${battle.alike} of the ${battle.content} files that rasp has in these three columns of the two tables, the other formatter prints exactly the same text. Second run counts files that change again when they are formatted once more.`,
+        { table: plainFaults },
+        { h3: `The same files with changes: ${battle.changed}` },
+        "Here the files have other widths, tabs, Windows line ends, no newline at the end, wide letters, broken indentation or comments at random places, or are cut off in the middle. A formatter that refuses such a file keeps it whole.",
+        { table: changedFaults },
+        { h3: "Same output, time and memory" },
+        "The time is the processor time of the first run over all files of a language, and the memory is the most that one process used. SQL files name no dialect: rasp finds one for each file, and sqruff reads them all as `ansi`.",
+        { table: costs },
+        { h3: "Why files differ" },
+        "Each file that the two formatters print differently counts once, under the first cause that fits. The differences on purpose are explained in [DIVERGENCES.md](https://github.com/pulkitxm/rasp/blob/main/DIVERGENCES.md).",
+        { table: causes },
       ],
     },
     {
