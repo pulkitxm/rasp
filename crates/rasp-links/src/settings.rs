@@ -403,6 +403,7 @@ impl Settings {
             ("default_extension", self.default_extension.is_some()),
             ("dump", on(self.dump)),
             ("dump_inputs", on(self.dump_inputs)),
+            ("extensions", self.extensions.is_some()),
             ("files_from", self.files_from.is_some()),
             ("format", self.format.is_some()),
             ("generate", self.generate.is_some()),

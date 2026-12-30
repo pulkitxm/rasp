@@ -62,8 +62,8 @@ export const overview: string[][] = [
   [
     "Markdown, MDX",
     "oxc_formatter_markdown",
-    "lychee 0.24.2, for links",
-    "compiled in, lychee managed",
+    "the checks of lychee 0.24.2, for links",
+    "compiled in",
     "Prettier config, `lychee.toml`, `[fmt.markdown]`, `[lint.links]`",
     "`links/missing-file`, `links/missing-fragment`, `links/broken`",
   ],
@@ -229,7 +229,7 @@ const sections: Section[] = [
               "Never download. Empty, `0`, `false`, `no` and `off` count as not set, as in every variable of rasp that turns something on or off. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
-              "`RASP_SHELLCHECK`, `RASP_CLANG_TIDY`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",
+              "`RASP_SHELLCHECK`, `RASP_CLANG_TIDY`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`",
               "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
             ],
             [
@@ -475,14 +475,15 @@ const sections: Section[] = [
   {
     title: "Markdown links",
     blocks: [
-      "`rasp lint` checks the links in `.md`, `.markdown` and `.mdx` files with lychee 0.24.2, offline by default. Every relative link must point at a file that exists, and every `#fragment` must match a heading in its target. A link that starts with `/` is only checked when `lychee.toml` sets `root_dir`, since it may be a page of a site:",
+      "`rasp lint` checks the links in `.md`, `.markdown` and `.mdx` files itself, as lychee 0.24.2 does, offline by default. Every relative link must point at a file that exists, and every `#fragment` must match a heading in its target. A link that starts with `/` is only checked when `lychee.toml` sets `root_dir`, since it may be a page of a site:",
       {
         code: "README.md:3:5: error [links/missing-file] File not found. Check if file exists and path is correct: setup.md\nREADME.md:3:27: error [links/missing-fragment] Cannot find fragment: README.md#intro",
       },
+      "rasp reads the settings lychee has: `lychee.toml`, the lychee part of `Cargo.toml`, `pyproject.toml` or `package.json`, and `.lycheeignore`. A setting that rasp does not know is an error, and one that has no effect in rasp, such as `output` or `cookie_jar`, is named in a note. `[lint.links]` in rasp.toml comes first.",
       "Two kinds of headings that lychee does not know count as well: an id in a comment, as in `## Usage {/*usage*/}`, and in `.mdx` files a heading directly below a tag such as `<Steps>`.",
-      "`rasp lint --online`, or `online = true` in `[lint.links]`, checks web links too. A dead one is `links/broken`. Responses are cached in `.lycheecache` for a day and requests are rate limited per host. Turn it on with `online = true`; the other settings and their defaults are below:",
+      "`rasp lint --online`, or `online = true` in `[lint.links]`, checks web links too. A dead one is `links/broken`. Answers are kept in `.lycheecache` for a day. rasp sends one request at a time to each host, asks with `HEAD` first and waits as long as `Retry-After` says, up to a minute. When a host asks for a longer pause, its other links are not checked and a warning says how many. Passwords, tokens and headers of your settings go only to the host they are for, also after a redirect, and rasp asks an address in a private network only when a file of the project names it. Mail addresses are checked for their form and, except on Windows, for a domain that takes mail; no mail server is contacted. Turn it on with `online = true`; the other settings and their defaults are below:",
       {
-        code: '[lint.links]\nonline = true\nmax_cache_age = "1d"\nmax_concurrency = 16\nhost_concurrency = 4\nhost_request_interval = "100ms"\nmax_retries = 2\ntimeout = 20',
+        code: '[lint.links]\nonline = true\nmax_cache_age = "1d"\nmax_concurrency = 16\nhost_concurrency = 1\nhost_request_interval = "100ms"\nmax_retries = 2\ntimeout = 20',
       },
     ],
   },

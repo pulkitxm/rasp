@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "a failing test may panic")]
+
 use std::collections::HashMap;
 use std::io::{BufRead as _, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -116,7 +118,7 @@ fn serve(
     log: &Mutex<Vec<Asked>>,
     answer: &Answer,
 ) {
-    let mut reply = |stream: &mut dyn ReadWrite| {
+    let reply = |stream: &mut dyn ReadWrite| {
         let Some(asked) = read(&mut *stream) else {
             return;
         };
@@ -150,12 +152,12 @@ const QUICK: &str = "host_request_interval = \"0\"\nretry_wait_time = 0\ntimeout
 
 fn outcomes_in(folder: &Path, settings: &str, links: &[String]) -> Vec<String> {
     std::fs::write(folder.join("lychee.toml"), format!("{QUICK}{settings}")).unwrap();
-    let text: String = links
+    let text: Vec<String> = links
         .iter()
         .map(|link| format!("[x](<{link}>)\n\n"))
         .collect();
     let file = folder.join("a.md");
-    std::fs::write(&file, text).unwrap();
+    std::fs::write(&file, text.concat()).unwrap();
     let settings = Settings::read(folder).unwrap();
     let net = Net {
         roots: ureq::tls::RootCerts::Specific(Arc::new(Vec::new())),
@@ -189,7 +191,7 @@ const TIMED_OUT: &str =
 
 #[test]
 fn every_status_is_told() {
-    let server = Server::with(|asked, _| page(&asked.path[1..].replace('/', " "), "", ""));
+    let server = Server::with(|asked, _| page(&asked.path.replace('/', " "), "", ""));
     for (path, wanted) in [
         ("/200/OK", "fine"),
         ("/204/No", "fine"),

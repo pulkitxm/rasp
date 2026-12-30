@@ -110,7 +110,7 @@ const guide: CommandGuide = {
         "Plain init in a repository with a shell script, a SQL file and a README prints one line per tool, then the summary:",
         {
           lang: "output",
-          code: "sql: uses sqruff, compiled into rasp\nshell: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: lychee 0.24.2 at /home/you/.cache/rasp/tools/lychee-0.24.2-musl/lychee\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 3 ecosystems in 21ms",
+          code: "sql: uses sqruff, compiled into rasp\nshell: shellcheck 0.12.0 at /home/you/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: uses a link checker, compiled into rasp\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 3 ecosystems in 21ms",
         },
         "In a project with nothing that needs a tool it prints:",
         {

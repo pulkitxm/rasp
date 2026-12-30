@@ -4060,6 +4060,31 @@ both. Test:
 `links_to_headings_behind_a_byte_order_mark_and_in_a_folder_are_checked` in
 `tests/links_parity.rs`.
 
+## Markdown links: more anchors are found
+
+The link checker of rasp does the work of lychee 0.24.2 and finds some anchors
+that lychee reports as missing: headings written in HTML inside of Markdown,
+`id` attributes in a tag that goes over more than one line, ids in a comment as
+in `## Usage {/*usage*/}`, headings directly below a tag in `.mdx` files, and
+the numbers that GitHub gives to headings with the same text. A line of a file
+shown as text, as in `guide.md?plain=1#L3`, is not an anchor.
+`[Site](//example.com/a)` is the web address `https://example.com/a`, not a
+file, and `guide.md/a` is a missing file. Tests: `crates/rasp-links/src/fragments.rs`
+and `crates/rasp-links/src/files.rs`.
+
+## Web links: fewer requests, and a host that asks for a pause gets it
+
+rasp sends one request at a time to each host, where lychee 0.24.2 sends up to
+four, and starts with `HEAD`. It waits as long as `Retry-After` says, up to a
+minute. When a host asks for a longer pause or refuses with 429 again and
+again, rasp stops asking it and warns that its other links were not checked;
+lychee counts each of them as broken. Answers with 500, 502, 503 and 504 are
+asked for again. After a redirect to another host, headers and passwords of the
+first one are not sent, and an address in a private network is only asked when a
+file of the project names it. For a mail address rasp looks at its form and at
+the mail servers of its domain and never talks to one of them. Tests:
+`crates/rasp-links/tests/web.rs`.
+
 ## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
 
 actionlint 1.7.12 gives these steps to pyflakes when it is installed and skips them otherwise, so its findings depend on the machine. rasp checks them with the Pyflakes rules that `rasp lint` uses for `.py` files. The finding names the rule and the place in the script:
