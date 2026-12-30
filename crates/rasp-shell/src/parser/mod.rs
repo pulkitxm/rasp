@@ -146,6 +146,7 @@ pub(crate) struct Parser<'s> {
     pub(crate) rx_open_parens: i32,
     pub(crate) word_cont: bool,
     pub(crate) acc_coms: Vec<Comment>,
+    pub(crate) comments: Vec<(Pos, Pos)>,
     pub(crate) stops: &'static [&'static str],
     pub(crate) unsep_ends: bool,
     pub(crate) line_com: Pos,
@@ -176,7 +177,11 @@ pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
     parser.next()?;
     let (stmts, last) = parser.stmt_list(&[])?;
     parser.do_heredocs()?;
-    Ok(File { stmts, last })
+    Ok(File {
+        stmts,
+        last,
+        comments: parser.comments,
+    })
 }
 
 impl<'s> Parser<'s> {
@@ -216,6 +221,7 @@ impl<'s> Parser<'s> {
             rx_open_parens: 0,
             word_cont: false,
             acc_coms: Vec::new(),
+            comments: Vec::new(),
             stops: &[],
             unsep_ends: false,
             line_com: Pos::NONE,

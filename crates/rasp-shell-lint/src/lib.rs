@@ -1,0 +1,327 @@
+#![forbid(unsafe_code)]
+
+pub mod commands;
+pub mod dialect;
+pub mod directive;
+pub mod events;
+pub mod flow;
+pub mod found;
+pub mod rules;
+pub mod script;
+pub mod settings;
+pub mod sources;
+#[cfg(test)]
+pub(crate) mod testing;
+pub mod tree;
+pub mod words;
+
+use std::cell::OnceCell;
+
+use rasp_shell::ParseError;
+use rasp_shell::ast::File;
+
+pub use dialect::Dialect;
+pub use directive::Setting;
+pub use found::{Edit, Finding, Level};
+pub use settings::{Problem, Settings, find_rc};
+pub use sources::{Files, NoFiles, Unread};
+
+use dialect::Shebang;
+use directive::{Applies, Directive};
+use found::Found;
+use rules::Run;
+use script::Script;
+use sources::{Loaded, Loader, Target};
+use tree::Tree;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub findings: Vec<Finding>,
+    pub sources: Vec<String>,
+    pub followed_flow: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unchecked {
+    TooDeep(String),
+    NoThread(String),
+}
+
+impl std::fmt::Display for Unchecked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::TooDeep(reason) | Self::NoThread(reason)) = self;
+        f.write_str(reason)
+    }
+}
+
+impl std::error::Error for Unchecked {}
+
+#[derive(Debug)]
+pub struct Source<'a> {
+    pub name: &'a str,
+    pub text: &'a str,
+    pub dialect: Dialect,
+    pub stated: bool,
+    pub shebang: Shebang<'a>,
+    pub directives: &'a [Directive],
+    pub error: Option<&'a ParseError>,
+}
+
+impl Source<'_> {
+    #[must_use]
+    pub const fn is_unsupported(&self) -> bool {
+        !self.stated && matches!(self.shebang, Shebang::Unsupported(_))
+    }
+
+    #[must_use]
+    pub fn is_broken(&self) -> bool {
+        self.error.is_some()
+            || self.is_unsupported()
+            || self
+                .directives
+                .iter()
+                .any(|directive| directive.wrong.is_some() || directive.applies == Applies::Nowhere)
+    }
+}
+
+pub fn check(
+    name: &str,
+    text: &str,
+    settings: &Settings,
+    files: &dyn Files,
+) -> Result<Report, Unchecked> {
+    rasp_shell::read(text, rasp_shell::Lang::Bats, |parsed| {
+        let parsed = match parsed {
+            Err(error) if !error.is_too_deep() => sources::parse(text).map_err(|_| error),
+            parsed => parsed,
+        };
+        match parsed {
+            Err(error) if error.is_too_deep() => Err(Unchecked::TooDeep(error.to_string())),
+            Err(error) => Ok(check_broken(name, text, settings, &error)),
+            Ok(file) => Ok(check_file(name, text, settings, files, file)),
+        }
+    })
+    .unwrap_or_else(|error| Err(Unchecked::NoThread(error.to_string())))
+}
+
+struct Chosen {
+    settings: Settings,
+    dialect: Dialect,
+    stated: bool,
+}
+
+fn choose(name: &str, text: &str, settings: &Settings, directives: &[Directive]) -> Chosen {
+    let mut settings = settings.clone();
+    let stated = settings.dialect.is_some();
+    let everywhere = directives
+        .iter()
+        .filter(|directive| directive.applies == Applies::Everywhere)
+        .flat_map(|directive| &directive.settings);
+    let mut named = settings.dialect;
+    for (_, setting) in everywhere {
+        match setting {
+            Setting::Shell(shell) if !stated => named = Dialect::from_name(shell).or(named),
+            Setting::ExtendedAnalysis(on) => settings.extended_analysis = *on,
+            Setting::Enable(names) => settings.enabled.extend_from_slice(names),
+            _ => {}
+        }
+    }
+    let first_line = match dialect::shebang(text) {
+        Shebang::Known(dialect) => Some(dialect),
+        Shebang::Missing | Shebang::Unsupported(_) => None,
+    };
+    Chosen {
+        settings,
+        dialect: named
+            .or(first_line)
+            .or_else(|| Dialect::of_file(name))
+            .unwrap_or(Dialect::Bash),
+        stated: named.is_some(),
+    }
+}
+
+fn check_broken(name: &str, text: &str, settings: &Settings, error: &ParseError) -> Report {
+    let mut directives = Vec::new();
+    let mut start = 0;
+    let mut in_front = true;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        in_front &= trimmed.is_empty() || trimmed.starts_with('#');
+        if let Some(mut directive) = in_front
+            .then(|| directive::parse(trimmed, start + line.len() - line.trim_start().len()))
+            .flatten()
+        {
+            directive.applies = Applies::Everywhere;
+            directives.push(directive);
+        }
+        start += line.len();
+    }
+    let chosen = choose(name, text, settings, &directives);
+    let source = Source {
+        name,
+        text,
+        dialect: chosen.dialect,
+        stated: chosen.stated,
+        shebang: dialect::shebang(text),
+        directives: &directives,
+        error: Some(error),
+    };
+    Report {
+        findings: kept(run_source(&source), &chosen.settings, &directives),
+        sources: Vec::new(),
+        followed_flow: true,
+    }
+}
+
+fn check_file(
+    name: &str,
+    text: &str,
+    settings: &Settings,
+    files: &dyn Files,
+    file: File,
+) -> Report {
+    let mut directives = sources::comments(&file, text);
+    {
+        let tree = Tree::new([&file]);
+        directive::place(&mut directives, &tree, text);
+    }
+    let chosen = choose(name, text, settings, &directives);
+    let settings = &chosen.settings;
+    let source = Source {
+        name,
+        text,
+        dialect: chosen.dialect,
+        stated: chosen.stated,
+        shebang: dialect::shebang(text),
+        directives: &directives,
+        error: None,
+    };
+    let mut drafts = run_source(&source);
+    if source.is_broken() {
+        return Report {
+            findings: kept(drafts, settings, &directives),
+            sources: Vec::new(),
+            followed_flow: true,
+        };
+    }
+    let mut loader = Loader {
+        files,
+        settings,
+        loaded: vec![Loaded {
+            name: name.to_owned(),
+            file,
+        }],
+        sourced: Vec::new(),
+        open: Vec::new(),
+    };
+    loader.follow(0, &directives);
+    let Loader {
+        loaded, sourced, ..
+    } = loader;
+    let tree = Tree::new(loaded.iter().map(|loaded| &loaded.file));
+    let calls = sources::calls(&tree);
+    let script = Script {
+        text,
+        name,
+        dialect: chosen.dialect,
+        settings,
+        tree,
+        calls,
+        directives: &directives,
+        sourced: &sourced,
+        events: OnceCell::new(),
+        flow: OnceCell::new(),
+    };
+    for check in rules::checks() {
+        let Run::Script(run) = check.run else {
+            continue;
+        };
+        let wanted = check.rules.iter().any(|rule| {
+            settings.reports(rule.code)
+                && (settings.enables(rule)
+                    || directives.iter().any(|directive| directive.enables(rule)))
+        });
+        if wanted {
+            let mut found = Found::new(check.rules);
+            run(&script, &mut found);
+            drafts.extend(found.into_findings());
+        }
+    }
+    let tried = sourced.iter().filter_map(|sourced| match &sourced.target {
+        Target::Unread { path, .. } | Target::Broken { path, .. } => Some(path.clone()),
+        _ => None,
+    });
+    let followed_flow = !settings.extended_analysis || script.flow().is_some();
+    let sources = loaded
+        .iter()
+        .skip(1)
+        .map(|loaded| loaded.name.clone())
+        .chain(tried)
+        .collect();
+    Report {
+        findings: kept(drafts, settings, &directives),
+        sources,
+        followed_flow,
+    }
+}
+
+fn run_source(source: &Source<'_>) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for check in rules::checks() {
+        if let Run::Source(run) = check.run {
+            let mut found = Found::new(check.rules);
+            run(source, &mut found);
+            findings.extend(found.into_findings());
+        }
+    }
+    findings
+}
+
+fn kept(mut found: Vec<Finding>, settings: &Settings, directives: &[Directive]) -> Vec<Finding> {
+    found.retain(|finding| {
+        let enabled = rules::rule(finding.code).is_none_or(|rule| {
+            settings.enables(rule)
+                || directives
+                    .iter()
+                    .any(|directive| directive.enables(rule) && directive.covers(finding.start))
+        });
+        enabled
+            && settings.reports(finding.code)
+            && finding.level <= settings.severity
+            && !directives.iter().any(|directive| {
+                directive.disables(finding.code) && directive.covers(finding.start)
+            })
+    });
+    found.sort_by_key(|finding| (finding.start, finding.code, finding.end));
+    found.dedup();
+    found
+}
+
+#[derive(Debug)]
+pub struct Lines<'t> {
+    text: &'t str,
+    starts: Vec<usize>,
+}
+
+impl<'t> Lines<'t> {
+    #[must_use]
+    pub fn new(text: &'t str) -> Self {
+        let after = text.match_indices('\n').map(|(at, _)| at + 1);
+        Self {
+            text,
+            starts: std::iter::once(0).chain(after).collect(),
+        }
+    }
+
+    #[must_use]
+    pub fn place(&self, offset: usize) -> (usize, usize) {
+        let line = self.starts.partition_point(|start| *start <= offset);
+        let start = self
+            .starts
+            .get(line.saturating_sub(1))
+            .copied()
+            .unwrap_or_default();
+        let before = self.text.get(start..offset).unwrap_or_default();
+        (line, before.chars().count() + 1)
+    }
+}

@@ -48,6 +48,7 @@ members = [
   "crates/rasp-ruff",
   "crates/rasp-rustfmt",
   "crates/rasp-shell",
+  "crates/rasp-shell-lint",
   "crates/rasp-swift",
   "crates/rasp-write",
 ]

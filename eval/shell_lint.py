@@ -22,7 +22,23 @@ SHEBANG = re.compile(
     rb"^#![ \t]*\S*/(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:busybox[ \t]+)?(?:sh|bash|dash|ash|ksh|ksh93|mksh|oksh)\b"
 )
 MAX_BYTES = 200_000
-OPTIONAL = {2002, 2230, 2244, 2248, 2249, 2250, 2292, 2310, 2311, 2312}
+OPTIONAL = {
+    2002,
+    2230,
+    2236,
+    2237,
+    2243,
+    2244,
+    2248,
+    2249,
+    2250,
+    2292,
+    2310,
+    2311,
+    2312,
+    2335,
+    2338,
+}
 EXAMPLES = 40
 
 
@@ -92,15 +108,21 @@ def read_list(args):
 
 def official_file(program, files, name):
     folder, _, path = name.partition("/")
-    command = [program, "-x", "--norc", "--enable=all", "--format=json1", "--", path]
-    try:
-        run = subprocess.run(
-            command, cwd=files / folder, capture_output=True, timeout=120
-        )
-        report = json.loads(run.stdout)
-    except (subprocess.TimeoutExpired, ValueError):
-        return name, None
-    return name, [comment for comment in report["comments"] if comment["file"] == path]
+    kept = []
+    for options in ([], ["--enable=all"]):
+        command = [program, "-x", "--norc", *options, "--format=json1", "--", path]
+        try:
+            run = subprocess.run(
+                command, cwd=files / folder, capture_output=True, timeout=120
+            )
+            comments = json.loads(run.stdout)["comments"]
+        except (subprocess.TimeoutExpired, ValueError):
+            return name, None
+        for comment in comments:
+            optional = comment["code"] in OPTIONAL
+            if comment["file"] == path and optional == bool(options):
+                kept.append(comment)
+    return name, kept
 
 
 def official(args):
@@ -128,7 +150,7 @@ def built_in(args):
         check=True,
     )
     return {
-        answer["file"]: answer["comments"]
+        answer["file"]: answer.get("comments")
         for answer in map(json.loads, run.stdout.splitlines())
     }
 

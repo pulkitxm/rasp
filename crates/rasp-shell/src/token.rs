@@ -1,5 +1,5 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum Token {
+pub enum Token {
     Illegal,
     Eof,
     Newl,
@@ -147,7 +147,8 @@ pub(crate) enum Token {
 
 impl Token {
     #[expect(clippy::too_many_lines, reason = "one row per token")]
-    pub(crate) const fn text(self) -> &'static str {
+    #[must_use]
+    pub const fn text(self) -> &'static str {
         match self {
             Self::Illegal => "illegalTok",
             Self::Eof => "EOF",
@@ -295,11 +296,13 @@ impl Token {
         }
     }
 
-    pub(crate) const fn is_lit(self) -> bool {
+    #[must_use]
+    pub const fn is_lit(self) -> bool {
         matches!(self, Self::Lit | Self::LitWord | Self::LitRedir)
     }
 
-    pub(crate) const fn is_real(self) -> bool {
+    #[must_use]
+    pub const fn is_real(self) -> bool {
         !matches!(
             self,
             Self::Illegal | Self::Eof | Self::Newl | Self::Lit | Self::LitWord | Self::LitRedir

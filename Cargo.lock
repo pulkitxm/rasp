@@ -5439,6 +5439,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-shell-lint"
+version = "0.1.8"
+dependencies = [
+ "rasp-shell",
+ "serde_json",
+]
+
+[[package]]
 name = "rasp-svelte-fmt"
 version = "0.1.8"
 dependencies = [

@@ -492,7 +492,9 @@ impl Parser<'_> {
             r = self.rune_after(plain_text);
         }
         let text = self.end_lit();
-        self.acc_coms.push(crate::ast::Comment { hash, text });
+        let comment = crate::ast::Comment { hash, text };
+        self.comments.push((hash, comment.end()));
+        self.acc_coms.push(comment);
         hash
     }
 

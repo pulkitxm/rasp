@@ -7,19 +7,21 @@ use crate::token::Token;
 use compact_str::CompactString;
 
 #[derive(Debug, Default)]
-pub(crate) struct File {
-    pub(crate) stmts: Vec<Stmt>,
-    pub(crate) last: Vec<Comment>,
+pub struct File {
+    pub stmts: Vec<Stmt>,
+    pub last: Vec<Comment>,
+    pub comments: Vec<(Pos, Pos)>,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct Comment {
-    pub(crate) hash: Pos,
-    pub(crate) text: CompactString,
+pub struct Comment {
+    pub hash: Pos,
+    pub text: CompactString,
 }
 
 impl Comment {
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         self.hash.add_len(1 + self.text.len())
     }
 }
@@ -29,27 +31,29 @@ impl Comment {
     clippy::struct_excessive_bools,
     reason = "each bool is one separator or prefix"
 )]
-pub(crate) struct Stmt {
-    pub(crate) comments: Vec<Comment>,
-    pub(crate) cmd: Option<Command>,
-    pub(crate) position: Pos,
-    pub(crate) semicolon: Pos,
-    pub(crate) negated: bool,
-    pub(crate) background: bool,
-    pub(crate) coprocess: bool,
-    pub(crate) disown: bool,
-    pub(crate) redirs: Vec<Redirect>,
+pub struct Stmt {
+    pub comments: Vec<Comment>,
+    pub cmd: Option<Command>,
+    pub position: Pos,
+    pub semicolon: Pos,
+    pub negated: bool,
+    pub background: bool,
+    pub coprocess: bool,
+    pub disown: bool,
+    pub redirs: Vec<Redirect>,
 }
 
 impl Stmt {
-    pub(crate) fn at(position: Pos) -> Self {
+    #[must_use]
+    pub fn at(position: Pos) -> Self {
         Self {
             position,
             ..Self::default()
         }
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         let mut end = if self.semicolon.is_valid() {
             let width = if self.coprocess || self.disown { 2 } else { 1 };
             self.semicolon.add_col(width)
@@ -67,7 +71,8 @@ impl Stmt {
     }
 }
 
-pub(crate) fn stmts_pos(stmts: &[Stmt], last: &[Comment]) -> Pos {
+#[must_use]
+pub fn stmts_pos(stmts: &[Stmt], last: &[Comment]) -> Pos {
     let comment = |coms: &[Comment]| coms.first().map(|com| com.hash);
     let Some(first) = stmts.first() else {
         return comment(last).unwrap_or(Pos::NONE);
@@ -77,7 +82,8 @@ pub(crate) fn stmts_pos(stmts: &[Stmt], last: &[Comment]) -> Pos {
         .unwrap_or(first.position)
 }
 
-pub(crate) fn stmts_end(stmts: &[Stmt], last: &[Comment]) -> Pos {
+#[must_use]
+pub fn stmts_end(stmts: &[Stmt], last: &[Comment]) -> Pos {
     if let Some(comment) = last.last() {
         return comment.end();
     }
@@ -91,7 +97,7 @@ pub(crate) fn stmts_end(stmts: &[Stmt], last: &[Comment]) -> Pos {
 }
 
 #[derive(Debug)]
-pub(crate) enum Command {
+pub enum Command {
     Call(Box<CallExpr>),
     If(Box<IfClause>),
     While(Box<WhileClause>),
@@ -113,7 +119,8 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         match self {
             Self::Call(c) => match (c.assigns.first(), c.args.first()) {
                 (Some(assign), _) => assign.pos(),
@@ -140,7 +147,8 @@ impl Command {
         }
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         match self {
             Self::Call(c) => match (c.args.last(), c.assigns.last()) {
                 (Some(arg), _) => arg.end(),
@@ -173,17 +181,18 @@ impl Command {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Assign {
-    pub(crate) append: bool,
-    pub(crate) naked: bool,
-    pub(crate) name: Option<Lit>,
-    pub(crate) index: Option<ArithmExpr>,
-    pub(crate) value: Option<Word>,
-    pub(crate) array: Option<ArrayExpr>,
+pub struct Assign {
+    pub append: bool,
+    pub naked: bool,
+    pub name: Option<Lit>,
+    pub index: Option<ArithmExpr>,
+    pub value: Option<Word>,
+    pub array: Option<ArrayExpr>,
 }
 
 impl Assign {
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         match (&self.name, &self.value) {
             (Some(name), _) => name.pos,
             (None, Some(value)) => value.pos(),
@@ -191,7 +200,8 @@ impl Assign {
         }
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         if let Some(value) = &self.value {
             return value.end();
         }
@@ -207,61 +217,67 @@ impl Assign {
 }
 
 #[derive(Debug)]
-pub(crate) struct HdocBody {
-    pub(crate) word: Option<Word>,
-    pub(crate) close_pos: Pos,
+pub struct HdocBody {
+    pub word: Option<Word>,
+    pub close_pos: Pos,
 }
 
 #[derive(Debug)]
-pub(crate) struct Redirect {
-    pub(crate) op_pos: Pos,
-    pub(crate) op: Token,
-    pub(crate) fd: Option<Lit>,
-    pub(crate) word: Word,
-    pub(crate) hdoc: Option<Rc<OnceCell<HdocBody>>>,
+pub struct Redirect {
+    pub op_pos: Pos,
+    pub op: Token,
+    pub fd: Option<Lit>,
+    pub word: Word,
+    pub hdoc: Option<Rc<OnceCell<HdocBody>>>,
 }
 
 impl Redirect {
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         self.fd.as_ref().map_or(self.op_pos, |fd| fd.pos)
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         self.body().map_or_else(|| self.word.end(), Word::end)
     }
 
-    pub(crate) fn body(&self) -> Option<&Word> {
+    #[must_use]
+    pub fn body(&self) -> Option<&Word> {
         self.hdoc.as_ref()?.get()?.word.as_ref()
     }
 
-    pub(crate) fn close_pos(&self) -> Pos {
+    #[must_use]
+    pub fn close_pos(&self) -> Pos {
         self.hdoc
             .as_ref()
             .and_then(|hdoc| hdoc.get())
             .map_or(Pos::NONE, |body| body.close_pos)
     }
 
-    pub(crate) const fn is_hdoc(&self) -> bool {
+    #[must_use]
+    pub const fn is_hdoc(&self) -> bool {
         matches!(self.op, Token::Hdoc | Token::DashHdoc)
     }
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct CallExpr {
-    pub(crate) assigns: Vec<Assign>,
-    pub(crate) args: Vec<Word>,
+pub struct CallExpr {
+    pub assigns: Vec<Assign>,
+    pub args: Vec<Word>,
 }
 
 #[derive(Debug)]
-pub(crate) struct Subshell {
-    pub(crate) lparen: Pos,
-    pub(crate) rparen: Pos,
-    pub(crate) stmts: Vec<Stmt>,
-    pub(crate) last: Vec<Comment>,
+pub struct Subshell {
+    pub lparen: Pos,
+    pub rparen: Pos,
+    pub stmts: Vec<Stmt>,
+    pub last: Vec<Comment>,
 }
 
 impl Subshell {
-    pub(crate) fn may_be_arithmetic(&self) -> bool {
+    #[must_use]
+    pub fn may_be_arithmetic(&self) -> bool {
         let [stmt] = self.stmts.as_slice() else {
             return false;
         };
@@ -275,35 +291,35 @@ impl Subshell {
 }
 
 #[derive(Debug)]
-pub(crate) struct Block {
-    pub(crate) lbrace: Pos,
-    pub(crate) rbrace: Pos,
-    pub(crate) stmts: Vec<Stmt>,
-    pub(crate) last: Vec<Comment>,
+pub struct Block {
+    pub lbrace: Pos,
+    pub rbrace: Pos,
+    pub stmts: Vec<Stmt>,
+    pub last: Vec<Comment>,
 }
 
 #[derive(Debug)]
-pub(crate) struct TryClause {
-    pub(crate) body: Block,
-    pub(crate) always_pos: Pos,
-    pub(crate) always: Block,
+pub struct TryClause {
+    pub body: Block,
+    pub always_pos: Pos,
+    pub always: Block,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct IfClause {
-    pub(crate) position: Pos,
-    pub(crate) then_pos: Pos,
-    pub(crate) fi_pos: Pos,
-    pub(crate) cond: Vec<Stmt>,
-    pub(crate) cond_last: Vec<Comment>,
-    pub(crate) then: Vec<Stmt>,
-    pub(crate) then_last: Vec<Comment>,
-    pub(crate) els: Option<Box<Self>>,
-    pub(crate) last: Vec<Comment>,
+pub struct IfClause {
+    pub position: Pos,
+    pub then_pos: Pos,
+    pub fi_pos: Pos,
+    pub cond: Vec<Stmt>,
+    pub cond_last: Vec<Comment>,
+    pub then: Vec<Stmt>,
+    pub then_last: Vec<Comment>,
+    pub els: Option<Box<Self>>,
+    pub last: Vec<Comment>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LoopForm {
+pub enum LoopForm {
     Do,
     Braces,
     Foreach,
@@ -311,12 +327,12 @@ pub(crate) enum LoopForm {
 }
 
 #[derive(Debug)]
-pub(crate) struct LoopBody {
-    pub(crate) do_pos: Pos,
-    pub(crate) done_pos: Pos,
-    pub(crate) form: LoopForm,
-    pub(crate) stmts: Vec<Stmt>,
-    pub(crate) last: Vec<Comment>,
+pub struct LoopBody {
+    pub do_pos: Pos,
+    pub done_pos: Pos,
+    pub form: LoopForm,
+    pub stmts: Vec<Stmt>,
+    pub last: Vec<Comment>,
 }
 
 impl LoopBody {
@@ -331,31 +347,31 @@ impl LoopBody {
 }
 
 #[derive(Debug)]
-pub(crate) struct WhileClause {
-    pub(crate) while_pos: Pos,
-    pub(crate) until: bool,
-    pub(crate) cond: Vec<Stmt>,
-    pub(crate) cond_last: Vec<Comment>,
-    pub(crate) body: LoopBody,
+pub struct WhileClause {
+    pub while_pos: Pos,
+    pub until: bool,
+    pub cond: Vec<Stmt>,
+    pub cond_last: Vec<Comment>,
+    pub body: LoopBody,
 }
 
 #[derive(Debug)]
-pub(crate) struct ForClause {
-    pub(crate) for_pos: Pos,
-    pub(crate) select: bool,
-    pub(crate) header: Loop,
-    pub(crate) body: LoopBody,
+pub struct ForClause {
+    pub for_pos: Pos,
+    pub select: bool,
+    pub header: Loop,
+    pub body: LoopBody,
 }
 
 #[derive(Debug)]
-pub(crate) struct RepeatClause {
-    pub(crate) repeat_pos: Pos,
-    pub(crate) count: Word,
-    pub(crate) body: LoopBody,
+pub struct RepeatClause {
+    pub repeat_pos: Pos,
+    pub count: Word,
+    pub body: LoopBody,
 }
 
 #[derive(Debug)]
-pub(crate) enum Loop {
+pub enum Loop {
     Words(WordIter),
     CStyle(CStyleLoop),
 }
@@ -383,55 +399,58 @@ impl Loop {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct WordIter {
-    pub(crate) names: Vec<Lit>,
-    pub(crate) in_pos: Pos,
-    pub(crate) lparen: Pos,
-    pub(crate) rparen: Pos,
-    pub(crate) items: Vec<Word>,
+pub struct WordIter {
+    pub names: Vec<Lit>,
+    pub in_pos: Pos,
+    pub lparen: Pos,
+    pub rparen: Pos,
+    pub items: Vec<Word>,
 }
 
 #[derive(Debug)]
-pub(crate) struct CStyleLoop {
-    pub(crate) rparen: Pos,
-    pub(crate) init: Option<ArithmExpr>,
-    pub(crate) cond: Option<ArithmExpr>,
-    pub(crate) post: Option<ArithmExpr>,
+pub struct CStyleLoop {
+    pub rparen: Pos,
+    pub init: Option<ArithmExpr>,
+    pub cond: Option<ArithmExpr>,
+    pub post: Option<ArithmExpr>,
 }
 
 #[derive(Debug)]
-pub(crate) struct BinaryCmd {
-    pub(crate) op_pos: Pos,
-    pub(crate) op: Token,
-    pub(crate) x: Stmt,
-    pub(crate) y: Stmt,
+pub struct BinaryCmd {
+    pub op_pos: Pos,
+    pub op: Token,
+    pub x: Stmt,
+    pub y: Stmt,
 }
 
 #[derive(Debug)]
-pub(crate) struct FuncDecl {
-    pub(crate) position: Pos,
-    pub(crate) rsrv_word: bool,
-    pub(crate) parens: bool,
-    pub(crate) names: Vec<Lit>,
-    pub(crate) body: Stmt,
-    pub(crate) args: Vec<Word>,
+pub struct FuncDecl {
+    pub position: Pos,
+    pub rsrv_word: bool,
+    pub parens: bool,
+    pub names: Vec<Lit>,
+    pub body: Stmt,
+    pub args: Vec<Word>,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Word {
-    pub(crate) parts: Vec<WordPart>,
+pub struct Word {
+    pub parts: Vec<WordPart>,
 }
 
 impl Word {
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         self.parts.first().map_or(Pos::NONE, WordPart::pos)
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         self.parts.last().map_or(Pos::NONE, WordPart::end)
     }
 
-    pub(crate) fn lit(&self) -> Option<Cow<'_, str>> {
+    #[must_use]
+    pub fn lit(&self) -> Option<Cow<'_, str>> {
         if let [WordPart::Lit(lit)] = self.parts.as_slice() {
             return Some(Cow::Borrowed(&lit.value));
         }
@@ -447,7 +466,7 @@ impl Word {
 }
 
 #[derive(Debug)]
-pub(crate) enum WordPart {
+pub enum WordPart {
     Lit(Lit),
     Single(SglQuoted),
     Double(DblQuoted),
@@ -459,7 +478,8 @@ pub(crate) enum WordPart {
 }
 
 impl WordPart {
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         match self {
             Self::Lit(p) => p.pos,
             Self::Single(p) => p.left,
@@ -472,7 +492,8 @@ impl WordPart {
         }
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         match self {
             Self::Lit(p) => p.end,
             Self::Single(p) => p.right.add_col(1),
@@ -487,30 +508,30 @@ impl WordPart {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Lit {
-    pub(crate) pos: Pos,
-    pub(crate) end: Pos,
-    pub(crate) value: CompactString,
+pub struct Lit {
+    pub pos: Pos,
+    pub end: Pos,
+    pub value: CompactString,
 }
 
 #[derive(Debug)]
-pub(crate) struct SglQuoted {
-    pub(crate) left: Pos,
-    pub(crate) right: Pos,
-    pub(crate) dollar: bool,
-    pub(crate) value: CompactString,
+pub struct SglQuoted {
+    pub left: Pos,
+    pub right: Pos,
+    pub dollar: bool,
+    pub value: CompactString,
 }
 
 #[derive(Debug)]
-pub(crate) struct DblQuoted {
-    pub(crate) left: Pos,
-    pub(crate) right: Pos,
-    pub(crate) dollar: bool,
-    pub(crate) parts: Vec<WordPart>,
+pub struct DblQuoted {
+    pub left: Pos,
+    pub right: Pos,
+    pub dollar: bool,
+    pub parts: Vec<WordPart>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SubstForm {
+pub enum SubstForm {
     Parens,
     Backquotes,
     TempFile,
@@ -518,16 +539,16 @@ pub(crate) enum SubstForm {
 }
 
 #[derive(Debug)]
-pub(crate) struct CmdSubst {
-    pub(crate) left: Pos,
-    pub(crate) right: Pos,
-    pub(crate) form: SubstForm,
-    pub(crate) stmts: Vec<Stmt>,
-    pub(crate) last: Vec<Comment>,
+pub struct CmdSubst {
+    pub left: Pos,
+    pub right: Pos,
+    pub form: SubstForm,
+    pub stmts: Vec<Stmt>,
+    pub last: Vec<Comment>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum OptState {
+pub enum OptState {
     #[default]
     Unset,
     On,
@@ -535,7 +556,7 @@ pub(crate) enum OptState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum ParamPrefix {
+pub enum ParamPrefix {
     #[default]
     None,
     Excl,
@@ -545,28 +566,29 @@ pub(crate) enum ParamPrefix {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct ParamExp {
-    pub(crate) dollar: Pos,
-    pub(crate) rbrace: Pos,
-    pub(crate) short: bool,
-    pub(crate) flags: Option<Lit>,
-    pub(crate) prefix: ParamPrefix,
-    pub(crate) split: OptState,
-    pub(crate) glob_subst: OptState,
-    pub(crate) rc_expand: OptState,
-    pub(crate) param: Option<Lit>,
-    pub(crate) nested: Option<WordPart>,
-    pub(crate) index: Option<ArithmExpr>,
-    pub(crate) subscripts: Vec<ArithmExpr>,
-    pub(crate) modifiers: Vec<Lit>,
-    pub(crate) slice: Option<Slice>,
-    pub(crate) repl: Option<Replace>,
-    pub(crate) names: Option<Token>,
-    pub(crate) exp: Option<Expansion>,
+pub struct ParamExp {
+    pub dollar: Pos,
+    pub rbrace: Pos,
+    pub short: bool,
+    pub flags: Option<Lit>,
+    pub prefix: ParamPrefix,
+    pub split: OptState,
+    pub glob_subst: OptState,
+    pub rc_expand: OptState,
+    pub param: Option<Lit>,
+    pub nested: Option<WordPart>,
+    pub index: Option<ArithmExpr>,
+    pub subscripts: Vec<ArithmExpr>,
+    pub modifiers: Vec<Lit>,
+    pub slice: Option<Slice>,
+    pub repl: Option<Replace>,
+    pub names: Option<Token>,
+    pub exp: Option<Expansion>,
 }
 
 impl ParamExp {
-    pub(crate) fn simple(&self) -> bool {
+    #[must_use]
+    pub fn simple(&self) -> bool {
         self.param.is_some()
             && self.flags.is_none()
             && self.prefix == ParamPrefix::None
@@ -583,18 +605,21 @@ impl ParamExp {
             && self.exp.is_none()
     }
 
-    pub(crate) const fn naked_index(&self) -> bool {
+    #[must_use]
+    pub const fn naked_index(&self) -> bool {
         self.short && self.index.is_some() && !self.dollar.is_valid()
     }
 
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         if self.dollar.is_valid() {
             return self.dollar;
         }
         self.param.as_ref().map_or(Pos::NONE, |param| param.pos)
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         if !self.short {
             return self.rbrace.add_col(1);
         }
@@ -606,43 +631,43 @@ impl ParamExp {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Slice {
-    pub(crate) offset: Option<ArithmExpr>,
-    pub(crate) length: Option<ArithmExpr>,
+pub struct Slice {
+    pub offset: Option<ArithmExpr>,
+    pub length: Option<ArithmExpr>,
 }
 
 #[derive(Debug)]
-pub(crate) struct Replace {
-    pub(crate) all: bool,
-    pub(crate) orig: Option<Word>,
-    pub(crate) with: Option<Word>,
+pub struct Replace {
+    pub all: bool,
+    pub orig: Option<Word>,
+    pub with: Option<Word>,
 }
 
 #[derive(Debug)]
-pub(crate) struct Expansion {
-    pub(crate) op: Token,
-    pub(crate) word: Option<Word>,
+pub struct Expansion {
+    pub op: Token,
+    pub word: Option<Word>,
 }
 
 #[derive(Debug)]
-pub(crate) struct ArithmExp {
-    pub(crate) left: Pos,
-    pub(crate) right: Pos,
-    pub(crate) bracket: bool,
-    pub(crate) unsigned: bool,
-    pub(crate) x: ArithmExpr,
+pub struct ArithmExp {
+    pub left: Pos,
+    pub right: Pos,
+    pub bracket: bool,
+    pub unsigned: bool,
+    pub x: ArithmExpr,
 }
 
 #[derive(Debug)]
-pub(crate) struct ArithmCmd {
-    pub(crate) left: Pos,
-    pub(crate) right: Pos,
-    pub(crate) unsigned: bool,
-    pub(crate) x: ArithmExpr,
+pub struct ArithmCmd {
+    pub left: Pos,
+    pub right: Pos,
+    pub unsigned: bool,
+    pub x: ArithmExpr,
 }
 
 #[derive(Debug)]
-pub(crate) enum ArithmExpr {
+pub enum ArithmExpr {
     Word(Word),
     Binary(Box<BinaryArithm>),
     Unary(Box<UnaryArithm>),
@@ -652,7 +677,8 @@ pub(crate) enum ArithmExpr {
 }
 
 impl ArithmExpr {
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         match self {
             Self::Word(x) => x.pos(),
             Self::Binary(x) => x.x.pos(),
@@ -669,7 +695,8 @@ impl ArithmExpr {
         }
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         match self {
             Self::Word(x) => x.end(),
             Self::Binary(x) => x.y.end(),
@@ -691,64 +718,65 @@ impl ArithmExpr {
 }
 
 #[derive(Debug)]
-pub(crate) struct BinaryArithm {
-    pub(crate) op: Token,
-    pub(crate) x: ArithmExpr,
-    pub(crate) y: ArithmExpr,
+pub struct BinaryArithm {
+    pub op: Token,
+    pub x: ArithmExpr,
+    pub y: ArithmExpr,
 }
 
 #[derive(Debug)]
-pub(crate) struct UnaryArithm {
-    pub(crate) op_pos: Pos,
-    pub(crate) op: Token,
-    pub(crate) post: bool,
-    pub(crate) x: ArithmExpr,
+pub struct UnaryArithm {
+    pub op_pos: Pos,
+    pub op: Token,
+    pub post: bool,
+    pub x: ArithmExpr,
 }
 
 #[derive(Debug)]
-pub(crate) struct ParenArithm {
-    pub(crate) lparen: Pos,
-    pub(crate) rparen: Pos,
-    pub(crate) x: ArithmExpr,
+pub struct ParenArithm {
+    pub lparen: Pos,
+    pub rparen: Pos,
+    pub x: ArithmExpr,
 }
 
 #[derive(Debug)]
-pub(crate) struct FlagsArithm {
-    pub(crate) flags: Lit,
-    pub(crate) x: Option<Word>,
+pub struct FlagsArithm {
+    pub flags: Lit,
+    pub x: Option<Word>,
 }
 
 #[derive(Debug)]
-pub(crate) struct CallArithm {
-    pub(crate) name: Lit,
-    pub(crate) rparen: Pos,
-    pub(crate) args: Vec<ArithmExpr>,
+pub struct CallArithm {
+    pub name: Lit,
+    pub rparen: Pos,
+    pub args: Vec<ArithmExpr>,
 }
 
 #[derive(Debug)]
-pub(crate) struct CaseClause {
-    pub(crate) case: Pos,
-    pub(crate) in_pos: Pos,
-    pub(crate) esac: Pos,
-    pub(crate) braces: bool,
-    pub(crate) word: Word,
-    pub(crate) items: Vec<CaseItem>,
-    pub(crate) last: Vec<Comment>,
+pub struct CaseClause {
+    pub case: Pos,
+    pub in_pos: Pos,
+    pub esac: Pos,
+    pub braces: bool,
+    pub word: Word,
+    pub items: Vec<CaseItem>,
+    pub last: Vec<Comment>,
 }
 
 #[derive(Debug)]
-pub(crate) struct CaseItem {
-    pub(crate) op: Token,
-    pub(crate) op_pos: Pos,
-    pub(crate) lparen: Pos,
-    pub(crate) comments: Vec<Comment>,
-    pub(crate) patterns: Vec<Word>,
-    pub(crate) stmts: Vec<Stmt>,
-    pub(crate) last: Vec<Comment>,
+pub struct CaseItem {
+    pub op: Token,
+    pub op_pos: Pos,
+    pub lparen: Pos,
+    pub comments: Vec<Comment>,
+    pub patterns: Vec<Word>,
+    pub stmts: Vec<Stmt>,
+    pub last: Vec<Comment>,
 }
 
 impl CaseItem {
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         if self.lparen.is_valid() {
             return self.lparen;
         }
@@ -757,14 +785,14 @@ impl CaseItem {
 }
 
 #[derive(Debug)]
-pub(crate) struct TestClause {
-    pub(crate) left: Pos,
-    pub(crate) right: Pos,
-    pub(crate) x: TestExpr,
+pub struct TestClause {
+    pub left: Pos,
+    pub right: Pos,
+    pub x: TestExpr,
 }
 
 #[derive(Debug)]
-pub(crate) enum TestExpr {
+pub enum TestExpr {
     Word(Word),
     Binary(Box<BinaryTest>),
     Unary(Box<UnaryTest>),
@@ -772,7 +800,8 @@ pub(crate) enum TestExpr {
 }
 
 impl TestExpr {
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         match self {
             Self::Word(x) => x.pos(),
             Self::Binary(x) => x.x.pos(),
@@ -781,7 +810,8 @@ impl TestExpr {
         }
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         match self {
             Self::Word(x) => x.end(),
             Self::Binary(x) => x.y.end(),
@@ -792,50 +822,51 @@ impl TestExpr {
 }
 
 #[derive(Debug)]
-pub(crate) struct BinaryTest {
-    pub(crate) op: Token,
-    pub(crate) x: TestExpr,
-    pub(crate) y: TestExpr,
+pub struct BinaryTest {
+    pub op: Token,
+    pub x: TestExpr,
+    pub y: TestExpr,
 }
 
 #[derive(Debug)]
-pub(crate) struct UnaryTest {
-    pub(crate) op_pos: Pos,
-    pub(crate) op: Token,
-    pub(crate) x: TestExpr,
+pub struct UnaryTest {
+    pub op_pos: Pos,
+    pub op: Token,
+    pub x: TestExpr,
 }
 
 #[derive(Debug)]
-pub(crate) struct ParenTest {
-    pub(crate) lparen: Pos,
-    pub(crate) rparen: Pos,
-    pub(crate) x: TestExpr,
+pub struct ParenTest {
+    pub lparen: Pos,
+    pub rparen: Pos,
+    pub x: TestExpr,
 }
 
 #[derive(Debug)]
-pub(crate) struct DeclClause {
-    pub(crate) variant: Lit,
-    pub(crate) args: Vec<Assign>,
-    pub(crate) assigns: Vec<Assign>,
+pub struct DeclClause {
+    pub variant: Lit,
+    pub args: Vec<Assign>,
+    pub assigns: Vec<Assign>,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct ArrayExpr {
-    pub(crate) lparen: Pos,
-    pub(crate) rparen: Pos,
-    pub(crate) elems: Vec<ArrayElem>,
-    pub(crate) last: Vec<Comment>,
+pub struct ArrayExpr {
+    pub lparen: Pos,
+    pub rparen: Pos,
+    pub elems: Vec<ArrayElem>,
+    pub last: Vec<Comment>,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct ArrayElem {
-    pub(crate) index: Option<ArithmExpr>,
-    pub(crate) value: Option<Word>,
-    pub(crate) comments: Vec<Comment>,
+pub struct ArrayElem {
+    pub index: Option<ArithmExpr>,
+    pub value: Option<Word>,
+    pub comments: Vec<Comment>,
 }
 
 impl ArrayElem {
-    pub(crate) fn pos(&self) -> Pos {
+    #[must_use]
+    pub fn pos(&self) -> Pos {
         match (&self.index, &self.value) {
             (Some(index), _) => index.pos(),
             (None, Some(value)) => value.pos(),
@@ -843,7 +874,8 @@ impl ArrayElem {
         }
     }
 
-    pub(crate) fn end(&self) -> Pos {
+    #[must_use]
+    pub fn end(&self) -> Pos {
         match (&self.value, &self.index) {
             (Some(value), _) => value.end(),
             (None, Some(index)) => index.end().add_col(2),
@@ -853,44 +885,44 @@ impl ArrayElem {
 }
 
 #[derive(Debug)]
-pub(crate) struct ExtGlob {
-    pub(crate) op_pos: Pos,
-    pub(crate) op: Token,
-    pub(crate) pattern: Lit,
+pub struct ExtGlob {
+    pub op_pos: Pos,
+    pub op: Token,
+    pub pattern: Lit,
 }
 
 #[derive(Debug)]
-pub(crate) struct ProcSubst {
-    pub(crate) op_pos: Pos,
-    pub(crate) rparen: Pos,
-    pub(crate) op: Token,
-    pub(crate) stmts: Vec<Stmt>,
-    pub(crate) last: Vec<Comment>,
+pub struct ProcSubst {
+    pub op_pos: Pos,
+    pub rparen: Pos,
+    pub op: Token,
+    pub stmts: Vec<Stmt>,
+    pub last: Vec<Comment>,
 }
 
 #[derive(Debug)]
-pub(crate) struct TimeClause {
-    pub(crate) time: Pos,
-    pub(crate) posix_format: bool,
-    pub(crate) stmt: Option<Stmt>,
+pub struct TimeClause {
+    pub time: Pos,
+    pub posix_format: bool,
+    pub stmt: Option<Stmt>,
 }
 
 #[derive(Debug)]
-pub(crate) struct CoprocClause {
-    pub(crate) coproc: Pos,
-    pub(crate) name: Option<Word>,
-    pub(crate) stmt: Stmt,
+pub struct CoprocClause {
+    pub coproc: Pos,
+    pub name: Option<Word>,
+    pub stmt: Stmt,
 }
 
 #[derive(Debug)]
-pub(crate) struct LetClause {
-    pub(crate) let_pos: Pos,
-    pub(crate) exprs: Vec<ArithmExpr>,
+pub struct LetClause {
+    pub let_pos: Pos,
+    pub exprs: Vec<ArithmExpr>,
 }
 
 #[derive(Debug)]
-pub(crate) struct TestDecl {
-    pub(crate) position: Pos,
-    pub(crate) description: Word,
-    pub(crate) body: Stmt,
+pub struct TestDecl {
+    pub position: Pos,
+    pub description: Word,
+    pub body: Stmt,
 }
