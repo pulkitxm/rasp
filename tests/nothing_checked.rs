@@ -168,13 +168,12 @@ impl Cell {
         let is_python = self.language == Language::Python;
         let is_named = self.target == Target::File;
         match self.way {
-            Way::Gitignore | Way::DotIgnore | Way::GitExclude => !is_named,
-            Way::Raspignore => !is_named && (is_python || self.run != Run::Lint),
+            Way::Gitignore | Way::DotIgnore | Way::GitExclude | Way::Raspignore => !is_named,
             Way::Prettierignore => self.run.formats() && !is_python,
             Way::RaspToml if is_named => {
                 self.run.reads_text() || (self.run.formats() && !is_python)
             }
-            Way::RaspToml => is_python || self.run != Run::Lint,
+            Way::RaspToml => true,
         }
     }
 

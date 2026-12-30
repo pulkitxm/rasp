@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp lint` runs the real linter for every language in your project from one command. Python goes through ruff and JavaScript and TypeScript through oxlint, both compiled into rasp with their full command lines. Shell, Dockerfiles, workflows, Go, Rust, SQL and a dozen other languages go through their official linters or through the rules of these linters built into rasp. All findings are in one report.",
+  lead: "`rasp lint` checks every language in your project with one command and puts all findings in one report. The engines for Python (ruff) and for JavaScript and TypeScript (oxlint) are compiled into rasp with their full command lines. Shell, Dockerfiles, workflows, Go, Rust, SQL and a dozen other languages go through their official linters or through the rules of these linters built into rasp.",
   sections: [
     {
       title: "How it works",

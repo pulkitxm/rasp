@@ -74,7 +74,7 @@ const faults = (part: "plain" | "changed") => ({
     .filter((row) => row[part].files)
     .flatMap((row) =>
       (["rasp", "other"] as const).map((side) => [
-        side === "rasp" ? title(row.kind) : "",
+        title(row.kind),
         side === "rasp" ? "rasp" : `${row.other} ${versions[row.other]}`,
         number(row[part].files),
         ...columns.map(([, pick]) => number(pick(row[part][side]))),
@@ -109,8 +109,8 @@ export const costs = {
 export const causes = {
   head: ["Language", "Cause", "Files", "Why"],
   rows: kinds.flatMap((row) =>
-    row.causes.map(({ cause, files, reason }, at) => [
-      at ? "" : title(row.kind),
+    row.causes.map(({ cause, files, reason }) => [
+      title(row.kind),
       cause,
       number(files),
       reason,

@@ -6,7 +6,7 @@ const verb = ["recie", "ve"].join("");
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp spell` finds misspelled words in code, comments, strings and docs. It uses the dictionary and rules of typos, compiled into rasp, so it is fast enough to run on every commit and quiet enough to trust: it only flags known misspellings, not every word it does not recognize.",
+  lead: "`rasp spell` finds misspelled words in code, comments, strings and docs. It is fast enough to run on every commit and quiet enough to trust: it only flags known misspellings, not every word it does not recognize. It replaces typos and codespell, with the dictionary and rules of typos compiled into rasp.",
   sections: [
     {
       title: "How it works",

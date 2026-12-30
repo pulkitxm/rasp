@@ -2607,6 +2607,19 @@ fn without_diff(
         .collect()
 }
 
+fn leave_out_excluded(root: &Path, files: &[PathBuf], found: &mut Vec<Found>) {
+    let files: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let mut known = HashMap::new();
+    found.retain(|item| {
+        item.rule == golang::COMPILE
+            || item.rule == cfamily::COMPILE_ERROR
+            || *known.entry(item.path.clone()).or_insert_with(|| {
+                let path = root.join(&item.path);
+                files.contains(path.as_path()) || !crate::skipped::is_excluded(&path)
+            })
+    });
+}
+
 fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeSet<PathBuf>) {
     use crate::keep::{Change, of};
 
@@ -3092,6 +3105,7 @@ pub(crate) fn lint(
     );
     let before = digests(wanted.par_iter().flat_map(|(_, (_, files))| files));
     let mut collected = collect(root, &lintable, options, jobs);
+    leave_out_excluded(root, files, &mut collected.found);
     keep_found(root, &mut collected.found, fix, &lenient_ruby);
     if fix {
         keep_locals_of_a_rule_that_is_off(&mut collected.found, is_on);
@@ -3105,6 +3119,7 @@ pub(crate) fn lint(
         if outcome.files_fixed > 0 {
             take_notes().for_each(drop);
             collected = collect(root, &lintable, options, jobs);
+            leave_out_excluded(root, files, &mut collected.found);
             keep_found(root, &mut collected.found, fix, &lenient_ruby);
         }
     }

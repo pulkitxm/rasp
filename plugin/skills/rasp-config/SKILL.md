@@ -56,7 +56,7 @@ Take the narrowest of these, say why in a comment, and tell the user:
 
 1. One line: a comment with `rasp-ignore debug-leftovers -- reason`.
 2. One rule for some paths: an `[[overrides]]` entry.
-3. Files nobody edits by hand, such as generated code or fixtures: `.raspignore`, in `.gitignore` syntax. `rasp lint` reads it for Python only, so list JavaScript and TypeScript files under `ignorePatterns` in `.oxlintrc.json` too.
+3. Files nobody edits by hand, such as generated code or fixtures: `.raspignore`, in `.gitignore` syntax.
 
 Never turn a rule off for the whole project, raise a limit or leave out source files to get a green result. When a rule is wrong for the project, show the user the findings and let them decide.
 

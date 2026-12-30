@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp deadcode` finds code and dependencies that nothing uses: unused files, exports, types and dependencies in JavaScript and TypeScript, dead functions, classes and imports plus undeclared or unused dependencies in Python, and unused crates in Rust. It follows knip, vulture, deptry and cargo-machete, reads their config files, and can remove what it finds.",
+  lead: "`rasp deadcode` finds code and dependencies that nothing uses: unused files, exports, types and dependencies in JavaScript and TypeScript, dead functions, classes and imports plus undeclared or unused dependencies in Python, and unused crates in Rust. It can also remove what it finds. It replaces knip, vulture, deptry and cargo-machete and reads their config files.",
   sections: [
     {
       title: "How it works",

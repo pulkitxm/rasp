@@ -666,13 +666,13 @@ pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> 
         .files
         .into_iter()
         .partition(|(relative, _)| include.matches(relative));
-    let mut locks = ignored_locks(&files);
+    let mut ignored = ignored_locks(&files);
     if inputs.iter().any(|input| input.contains("lock")) {
-        locks.extend(ignored_locks(&others));
+        ignored.extend(ignored_locks(&others));
     }
-    locks.retain(|(relative, _)| include.matches(relative));
-    if !locks.is_empty() {
-        files.extend(locks);
+    ignored.retain(|(relative, _)| include.matches(relative));
+    if !ignored.is_empty() {
+        files.extend(ignored);
         files.sort();
         files.dedup();
     }

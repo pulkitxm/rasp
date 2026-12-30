@@ -56,7 +56,7 @@ const guide: CommandGuide = {
             "Run `rasp i18n translate` to fill gaps with the coding agent CLI you already use, or with `--print-prompt` and `--apply` to work with any tool you like.",
           ],
         },
-        "It does not translate on its own and it does not call a translation API. It does not add imports or hooks such as `useTranslations` to the files `extract` rewrites; you add those once per component.",
+        "It does not translate on its own and it does not call a translation API. It does not add the import of your `t` function, or a framework's hook, to the files `extract` rewrites; you add it once per file.",
       ],
     },
     {
@@ -340,7 +340,7 @@ const guide: CommandGuide = {
       blocks: [
         "`check` prints findings grouped by file, then a coverage line per bundle and locale:",
         {
-          code: 'messages/de.json\n       1:1  error  de is missing `cart.checkout` (en: "Check out")  i18n/missing-key\n         │  {\n         │  ^\n       4:6  error  `home.greeting`: placeholders differ from the source: missing `{name}`  i18n/placeholder-mismatch\n         │  "greeting": "Hallo!"\n         │   ^^^^^^^^\n\nmessages/{locale}.json (next-intl)  source en\n  de           66.7%  2/3 translated\n\n✗ 2 errors and 0 warnings in 1 file\nChecked 2 files in 61ms',
+          code: 'messages/de.json\n       1:1  error  de is missing `cart.checkout` (en: "Check out")  i18n/missing-key\n         │  {\n         │  ^\n       4:6  error  `home.greeting`: placeholders differ from the source: missing `{name}`  i18n/placeholder-mismatch\n         │  "greeting": "Hallo!"\n         │   ^^^^^^^^\n\nmessages/{locale}.json  source en\n  de           66.7%  2/3 translated\n\n✗ 2 errors and 0 warnings in 1 file\nChecked 2 files in 5ms',
         },
         {
           table: {
@@ -442,7 +442,7 @@ const guide: CommandGuide = {
             "Unused keys are reported only once at least one key in code resolves, so a project whose calls rasp cannot read does not report every key as unused. Add custom function names to `[i18n.usage] functions`.",
             "`split` and `merge` work on JSON catalogs only.",
             "A script nested more than 20,000 levels deep is searched for keys as plain text, like a file with a syntax error, and `check` names it on standard error. `extract` skips it and names it.",
-            "`extract` does not add imports or translation hooks. Add `useTranslations` or your framework's equivalent to each component it rewrites.",
+            "`extract` does not add imports or translation hooks. Add the import of your `t` function, or your framework's hook, to each file it rewrites.",
           ],
         },
       ],

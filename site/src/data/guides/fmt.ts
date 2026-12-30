@@ -33,7 +33,7 @@ const biomeParity = (
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, Rust, Swift, Dart, Go, Ruby, Terraform, shell, C, C++, Java and Kotlin through ports of their official formatters, SQL through sqruff and PHP through mago, all compiled into rasp. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
+  lead: "`rasp fmt` formats every supported file in your project in place, with formatters compiled into rasp, so there is nothing else to install. It covers web languages, Python, Rust, Swift, Dart, Go, Ruby, PHP, Terraform, shell, SQL, C, C++, Java and Kotlin. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
   sections: [
     {
       title: "How it works",

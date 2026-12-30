@@ -87,7 +87,7 @@ const comment =
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp doctor` gives a project a health score from 0 to 100 and lists what to fix, grouped into security, correctness, state and effects, accessibility, performance, architecture, maintainability and dead code. It runs rasp's native rules, oxlint, ruff and SwiftLint with strict settings from [rule packs](/docs/doctor/rules/). Packs are data files, so the rules can change without a new rasp release.",
+  lead: "`rasp doctor` gives a project a health score from 0 to 100 and lists what to fix, grouped into security, correctness, state and effects, accessibility, performance, architecture, maintainability and dead code. It runs rasp's own rules and the linters built into rasp with strict settings from [rule packs](/docs/doctor/rules/). Packs are data files, so the rules can change without a new rasp release.",
   sections: [
     {
       title: "How it works",

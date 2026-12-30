@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -498,11 +498,15 @@ pub(crate) fn passed_over_by_ruff(path: &Path) -> &'static str {
 }
 
 pub(crate) fn is_excluded(path: &Path) -> bool {
+    is_excluded_by_config(path) || is_in_raspignore(path)
+}
+
+pub(crate) fn is_excluded_by_config(path: &Path) -> bool {
     let configs = EXCLUDED.lock().unwrap_or_else(PoisonError::into_inner);
-    if configs.is_empty() {
+    if configs.values().all(|(_, globs)| globs.is_empty()) {
         return false;
     }
-    let by_config = configs
+    configs
         .iter()
         .filter(|(folder, _)| path.starts_with(folder))
         .max_by_key(|(folder, _)| folder.components().count())
@@ -514,9 +518,70 @@ pub(crate) fn is_excluded(path: &Path) -> bool {
                     crate::config::covers_folder(globs, &crate::engine::relative(root, dir))
                 })
                 || (path.is_dir() && crate::config::covers_folder(globs, &rel))
-        });
-    drop(configs);
-    by_config || is_in_raspignore(path)
+        })
+}
+
+pub(crate) struct Ignored<'a> {
+    starts: &'a HashSet<&'a Path>,
+    folders: HashMap<PathBuf, bool>,
+    excluded: BTreeSet<&'a Path>,
+}
+
+impl<'a> Ignored<'a> {
+    pub(crate) fn below(starts: &'a HashSet<&'a Path>) -> Self {
+        Self {
+            starts,
+            folders: HashMap::new(),
+            excluded: BTreeSet::new(),
+        }
+    }
+
+    pub(crate) fn leaves_out(&mut self, file: &Path) -> bool {
+        if self.starts.contains(file) {
+            return false;
+        }
+        if file.parent().is_some_and(|folder| self.is_below(folder)) || is_ignored(file, false) {
+            return true;
+        }
+        let excluded = is_excluded_by_config(file);
+        if excluded {
+            let above = self.starts.iter().filter(|start| file.starts_with(start));
+            self.excluded.extend(above);
+        }
+        excluded
+    }
+
+    pub(crate) fn tell(&self) {
+        for folder in &self.excluded {
+            if is_excluded_by_config(folder) {
+                asked(folder, EXCLUDED_FOLDER);
+            }
+        }
+    }
+
+    fn is_below(&mut self, folder: &Path) -> bool {
+        if self.starts.contains(folder) {
+            return false;
+        }
+        if let Some(known) = self.folders.get(folder) {
+            return *known;
+        }
+        let ignored =
+            folder.parent().is_some_and(|above| self.is_below(above)) || is_ignored(folder, true);
+        _ = self.folders.insert(folder.to_path_buf(), ignored);
+        ignored
+    }
+}
+
+fn is_ignored(path: &Path, is_dir: bool) -> bool {
+    path.ancestors()
+        .skip(1)
+        .filter_map(rules_of)
+        .find_map(|rules| {
+            let matched = rules.matched(path, is_dir);
+            (!matched.is_none()).then(|| matched.is_ignore())
+        })
+        .unwrap_or(false)
 }
 
 fn rules_of(dir: &Path) -> Option<Arc<rasp_grep::ignore::gitignore::Gitignore>> {

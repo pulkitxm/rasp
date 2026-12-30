@@ -209,6 +209,14 @@ fn known_names(cache: &Cache, dir: &Path, hash: &str, files: &[String]) -> Names
     names
 }
 
+fn is_the_same(left: &str, right: &str) -> bool {
+    if cfg!(windows) {
+        left.eq_ignore_ascii_case(right)
+    } else {
+        left == right
+    }
+}
+
 struct Variable {
     name: String,
     value: String,
@@ -219,13 +227,13 @@ static SET: LazyLock<Vec<Variable>> = LazyLock::new(|| {
     let mut set: Vec<_> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
         .filter(|(name, _)| {
-            !OF_THE_TERMINAL.contains(&name.as_str())
+            !OF_THE_TERMINAL.iter().any(|own| is_the_same(own, name))
                 && !name.starts_with("GIT_")
                 && !name.starts_with("RASP_")
         })
         .map(|(name, value)| Variable {
             value: crate::output::hex(value.as_encoded_bytes()),
-            is_read_by_tools: READ_BY_TOOLS.contains(&name.as_str()),
+            is_read_by_tools: READ_BY_TOOLS.iter().any(|read| is_the_same(read, &name)),
             name,
         })
         .collect();
@@ -240,8 +248,10 @@ pub(super) fn variables(cache: &Cache, node: &Node, hash: &str, files: &[String]
     SET.iter()
         .filter(|variable| {
             let name = variable.name.as_str();
-            (variable.is_read_by_tools || in_run.contains(&name) || names.contains(name))
-                && !node.spec.env.contains_key(name)
+            let is_named = in_run.iter().any(|named| is_the_same(named, name))
+                || names.contains(name)
+                || cfg!(windows) && names.iter().any(|named| is_the_same(named, name));
+            (variable.is_read_by_tools || is_named) && !node.spec.env.contains_key(name)
         })
         .map(|Variable { name, value, .. }| format!("{name}={value}"))
         .collect()

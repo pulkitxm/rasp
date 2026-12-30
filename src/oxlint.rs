@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use anyhow::{Context as _, Result};
 use oxlint::cli::{
     CliRunResult, CliRunner, LeftOut, LintCommand, init_tracing, lint_command, skip_files_with,
-    skip_folders_with,
+    skip_folders_with, skip_walked_files_with,
 };
 
 use crate::diagnostic::Fix;
@@ -437,6 +437,7 @@ fn lenient(command: LintCommand, left_out: &Arc<OnceLock<LeftOut>>) -> CliRunner
 }
 
 pub(crate) fn leave_out(vendored: bool) {
+    skip_walked_files_with(crate::skipped::is_excluded_by_config);
     skip_folders_with(if vendored {
         crate::engine::is_installed
     } else {

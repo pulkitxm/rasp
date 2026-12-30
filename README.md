@@ -6,16 +6,18 @@
 
 One fast binary that keeps any project clean, written in Rust!
 
-rasp fmt is a median 62.3x faster than prettier and 40.2x faster than Black. rasp lint is a median 40.2x faster than ESLint and 23.5x faster than Flake8. [See the benchmarks](https://rasp.pulkit.page/benchmarks/), with how each number is measured and how to check it.
-
 rasp walks your repository in parallel and checks, formats, lints and spell checks every language in it. It also runs your git hooks and your CI pipeline, so one tool replaces a pile of linters, formatters and hook managers.
 
+rasp fmt is a median 62.3x faster than prettier and 40.2x faster than Black. rasp lint is a median 40.2x faster than ESLint and 23.5x faster than Flake8. [See the benchmarks](https://rasp.pulkit.page/benchmarks/), with how each number is measured and how to check it.
+
 - Native checks for secrets, conflict markers, invisible Unicode, debug leftovers, whitespace, file budgets and broken JSON or TOML
-- `rasp fmt` and `rasp lint` with Prettier, Biome, gofmt and RuboCop compatible formatting, ruff, oxlint, RuboCop's cops and formatters and linters for Java and Kotlin built in, the formatting of Rust, Swift, Dart, Go, shell, PHP, C and C++ and the linting of Dockerfiles, GitHub Actions and Terraform without their toolchains, pinned official linters such as ShellCheck and clang-tidy, and your own toolchain for `cargo clippy`, `go vet` and `dart analyze`
+- `rasp fmt` formats web code, Python, Ruby, Java, Kotlin, Rust, Swift, Dart, Go, shell, PHP, C and C++ with nothing else to install, in the styles of Prettier, Biome, Black, gofmt and RuboCop
+- `rasp lint` checks web code, Python, Ruby, Java, Kotlin, Swift, Dockerfiles, GitHub Actions and Terraform out of the box. It downloads pinned official linters such as ShellCheck and clang-tidy when a project needs them, and uses your own toolchain for `cargo clippy`, `go vet` and `dart analyze`
 - `rasp watch` checks again what changed, and what depends on it, after every save
-- `rasp grep`, `rasp files`, `rasp loc` and `rasp spell` with ripgrep, fd, tokei and typos behavior
+- `rasp grep`, `rasp files`, `rasp loc` and `rasp spell` search code, find files, count lines and catch typos, in place of ripgrep, fd, tokei and typos
 - Git hooks, monorepo workspaces and cached, parallel pipelines from one `rasp.toml`
-- Dead code, env and schema validation, translations, and a Lighthouse report for every page of a site
+- `rasp i18n` finds missing and broken translations, moves hardcoded text into your catalogs and has a coding agent translate the rest
+- Dead code, env and schema validation, and a Lighthouse report for every page of a site
 - A language server, `rasp lsp`, for findings, formatting and fixes as you type in any editor
 - Hooks and an MCP server so coding agents run rasp as they edit, and [skills](https://rasp.pulkit.page/docs/agents/#skills) for each job: `npx skills add pulkitxm/rasp`
 

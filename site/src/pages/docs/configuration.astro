@@ -393,9 +393,9 @@ todo-comments = "error"`}</code></pre>
       <code>lib/*.js</code> matches it. A folder takes everything below it
       along. A file or folder that you name on the command line and that is left
       out here is counted as skipped, with this reason. There are two
-      exceptions: <code>rasp lint</code> uses these globs only for Python, and
-      checks a file that you name, and <code>rasp fmt</code> formats a Python
-      file that you name, unless you pass <code>--force-exclude</code>.
+      exceptions: <code>rasp lint</code> checks a file that you name, and{" "}
+      <code>rasp fmt</code> formats a Python file that you name, unless you pass{" "}
+      <code>--force-exclude</code>.
     </dd>
     <dt>
       <code>vendored</code>
@@ -479,12 +479,13 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     Vendored folders are skipped too unless <code>vendored = true</code>.
   </p>
   <p>
-    <code>rasp lint</code> uses <code>exclude</code> only for Python. Its other
-    linters have ignore settings of their own, see{" "}
+    <code>rasp lint</code> uses <code>exclude</code> for every language, next to
+    the ignore settings of each linter, see{" "}
     <a href="/docs/raspignore/#which-commands-read-it">
       which commands read it
     </a>
-    .
+    . An error in a Go, C or C++ file that keeps other files from being compiled
+    is reported even when that file is left out.
   </p>
 
   <h2 id="fix">fix</h2>

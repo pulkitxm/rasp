@@ -84,7 +84,6 @@ pub(crate) struct Place<'a> {
 }
 
 pub(crate) struct Reader<'a> {
-    pub(crate) follows_rasp: bool,
     pub(crate) wants: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(crate) listed: &'a (dyn Fn(&Path, bool) -> Option<PathBuf> + Sync),
     pub(crate) passed_over: &'a (dyn Fn(&Path) -> Option<&'static str> + Sync),
@@ -139,16 +138,9 @@ impl Place<'_> {
         } else {
             self.paths
         };
-        let kept = engine::walk_again(
-            starts,
-            &within,
-            reader.follows_rasp,
-            self.vendored(),
-            &passes_by,
-            &ignored,
-        );
+        let kept = engine::walk_again(starts, &within, self.vendored(), &passes_by, &ignored);
         for path in kept.iter().filter(|path| (reader.wants)(path)) {
-            if let Some(by) = self.excluded(reader, path) {
+            if let Some(by) = self.excluded(path) {
                 blame(path, false, by);
             } else if let Some(by) = (reader.listed)(path, false) {
                 blame(path, false, file(&by));
@@ -166,10 +158,7 @@ impl Place<'_> {
             .is_ok_and(|home| home.config.files.vendored)
     }
 
-    fn excluded(&self, reader: &Reader<'_>, path: &Path) -> Option<Cause> {
-        if !reader.follows_rasp {
-            return None;
-        }
+    fn excluded(&self, path: &Path) -> Option<Cause> {
         let home = self.tree.home(path.parent().unwrap_or(self.root)).ok()?;
         home.excludes(path).then(|| {
             let file = home.excluding_file(path).or(self.config);

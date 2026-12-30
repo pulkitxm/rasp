@@ -163,9 +163,8 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
     <dt>Today</dt>
     <dd>
       <a href={file("tests/never_falsely_clean.rs")}>A test</a> goes through a
-      table of commands and faults on every change. SQL files that cannot be
-      parsed are the open case, in{" "}
-      <a href={`${repoUrl}/issues/687`}>issue 687</a>.
+      table of commands and faults on every change, and no open issue shows a
+      case that it misses.
     </dd>
   </dl>
 
@@ -232,17 +231,9 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
   <h2 id="now">What is being built now</h2>
   <ul>
     <li>
-      Formatting of Handlebars templates, which rasp skips in {version} (
-      <a href={`${repoUrl}/issues/336`}>issue 336</a>).
-    </li>
-    <li>
-      SQL and MDX files that cannot be read: named as not checked, not passed
-      over.
-    </li>
-    <li>
-      Less memory for lint runs with very many findings (
-      <a href={`${repoUrl}/issues/331`}>issue 331</a>), and firm limits on time
-      and memory for every tool that rasp starts.
+      A battle test on projects that rasp has never seen: formats, fixes, type
+      checks and local CI, side by side with Prettier, Biome, ruff and the other
+      official tools.
     </li>
     <li>
       Prettier's and the linters' own examples, compared one by one, for the
