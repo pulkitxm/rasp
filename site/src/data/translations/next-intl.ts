@@ -116,19 +116,19 @@ export const sections = (moved: string): Section[] => {
             rows: [
               [
                 "`pathnames` has no counterpart",
-                "Translated paths are not there yet. Stay with next-intl if your site has them, because its addresses would change",
+                "Write them into `rasp.toml`, as in [Translated paths](/docs/i18n/routing/#translated-paths). Otherwise your addresses change",
               ],
               [
                 "`domains` has no counterpart",
-                "A domain for each language is not there yet. Stay with next-intl if your site has them",
+                "Write them into `rasp.toml`, as in [A domain for each language](/docs/i18n/routing/#a-domain-for-each-language)",
               ],
               [
                 "`now` is dropped",
-                "Pages use the current time. Where a fixed time matters, give it to `format.relativeTime(date, now)`",
+                "Pages use the current time. For a fixed time, write `<I18nProvider now={date}>`",
               ],
               [
                 "`onError` or `getMessageFallback` is dropped",
-                "A missing text is written to the console, and the text of the source language or the key is shown",
+                "Put both functions into a module and name it in `handlers`, as in [When a text is missing](/docs/i18n/texts/#when-a-text-is-missing)",
               ],
               [
                 "a setting is not a plain value",

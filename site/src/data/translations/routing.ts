@@ -121,9 +121,44 @@ export const sections: Section[] = [
     ],
   },
   {
+    title: "Translated paths",
+    blocks: [
+      "A path can be a word of each language too. The folder keeps its name, here `src/app/[locale]/prices`, and `pathnames` says what a language shows:",
+      {
+        code: '[i18n.generate.pathnames]\n"/" = "/"\n"/prices" = { de = "/preise" }\n"/bread/[name]" = { de = "/brot/[name]" }',
+        title: "rasp.toml",
+      },
+
+      "The German prices are now at `/de/preise`, and `/de/prices` leads there. A language without an entry shows the name of the folder.",
+      "List every page. TypeScript then knows your paths, a link to a page that does not exist is an error, and a path with a part in brackets asks for its value:",
+      {
+        code: 'import { Link } from "#i18n";\n\nexport function Offers() {\n  return (\n    <nav>\n      <Link href="/prices">Prices</Link>\n      <Link href={{ pathname: "/bread/[name]", params: { name: "rye" } }}>\n        Rye bread\n      </Link>\n    </nav>\n  );\n}',
+        title: "src/components/offers.tsx",
+      },
+
+      "On a German page, the second link leads to `/de/brot/rye`. `usePathname()` returns the name from the list, `/bread/[name]`. The switch from above has to pass the value on, and TypeScript says so:",
+      {
+        code: '"use client";\n\nimport { useParams } from "next/navigation";\nimport { locales, usePathname, useRouter } from "#i18n";\n\nexport function Languages() {\n  const router = useRouter();\n  const pathname = usePathname();\n  const { name } = useParams<{ name: string }>();\n  return locales.map((locale) => (\n    <button\n      key={locale}\n      type="button"\n      onClick={() =>\n        router.replace(\n          pathname === "/bread/[name]" ? { pathname, params: { name } } : pathname,\n          { locale },\n        )\n      }\n    >\n      {locale}\n    </button>\n  ));\n}',
+        title: "src/components/languages.tsx",
+      },
+    ],
+  },
+  {
+    title: "A domain for each language",
+    blocks: [
+      "One app can answer for several domains. Each names its languages and the default one:",
+      {
+        code: '[[i18n.generate.domains]]\ndomain = "bakery.example"\ndefault-locale = "en"\nlocales = ["en"]\nprefix = "never"\n\n[[i18n.generate.domains]]\ndomain = "baeckerei.example"\ndefault-locale = "de"\nlocales = ["de"]\nprefix = "never"',
+        title: "rasp.toml",
+      },
+
+      "`https://baeckerei.example/prices` is the German page, and `https://bakery.example/de/prices` leads there. On any other host, such as `localhost`, the language is in the address as `prefix` says.",
+    ],
+  },
+  {
     title: "The cookie",
     blocks: [
-      "The cookie holds the code of a language and nothing about the visitor. The proxy sets it only when the page has another language than the one the browser asks for. It lasts until the browser is closed. Give it another name or a longer life, or turn it off with `cookie = false`:",
+      "The cookie holds the code of a language and nothing about the visitor. The proxy sets it only when somebody opens a page in another language than the one rasp chooses for the browser. It lasts until the browser is closed. Give it another name or a longer life, or turn it off with `cookie = false`:",
       {
         code: '[i18n.generate]\ncookie = { name = "language", max-age = 31536000, secure = true }',
         title: "rasp.toml",
@@ -159,16 +194,7 @@ export const sections: Section[] = [
     title: "Without the language in the address",
     blocks: [
       "Leave out the folder `[locale]` and keep your pages in `src/app`. rasp then writes no proxy. The cookie decides, then the browser, then the default language. Each page is built for each visit, because the language is part of the request.",
-      "To switch, store the choice in the cookie with a server action. Next.js then shows the page again:",
-      {
-        code: '"use server";\n\nimport { cookies } from "next/headers";\nimport type { Locale } from "#i18n";\n\nexport async function chooseLanguage(locale: Locale) {\n  (await cookies()).set("NEXT_LOCALE", locale, { maxAge: 31536000 });\n}',
-        title: "src/app/choose-language.ts",
-      },
-      {
-        code: '"use client";\n\nimport { locales, useLocale } from "#i18n";\nimport { chooseLanguage } from "@/app/choose-language";\n\nexport function Languages() {\n  const current = useLocale();\n  return locales.map((locale) => (\n    <button\n      key={locale}\n      type="button"\n      disabled={locale === current}\n      onClick={() => chooseLanguage(locale)}\n    >\n      {locale}\n    </button>\n  ));\n}',
-        title: "src/components/languages.tsx",
-      },
-      "Do not use `locale` on `Link` or the router in such an app: it adds a language to the path, and no page is there.",
+      "The switch from above works here too. `Link` with `locale` stores the choice in the cookie and loads the page again in that language.",
     ],
   },
 ];

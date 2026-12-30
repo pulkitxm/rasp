@@ -238,7 +238,16 @@ export const sections: Section[] = [
       {
         code: "$ rasp i18n generate\n! de has no translation of 1 text, so the text in en is shown\n    2 <I18nProvider>\n+ 4 texts in 2 languages, 2 sent to the browser\nWrote 1 file in 67ms",
       },
-      "`rasp i18n check` names the key and the file, and fails in CI. A key that exists in no language shows the key itself, and a value that was not given shows its name in braces. Both also write a line to the console.",
+      "`rasp i18n check` names the key and the file, and fails in CI. When a key exists in no language, or a call leaves out a value, the page shows the key and writes a line to the console.",
+      "To send these errors to your own service, or to show something else, write a module and name it:",
+      {
+        code: "export function onError(error: Error) {\n  console.warn(error.message);\n}\n\nexport function getMessageFallback({ key }: { key: string }) {\n  return `(${key})`;\n}",
+        title: "src/i18n/errors.ts",
+      },
+      {
+        code: '[i18n.generate]\nhandlers = "src/i18n/errors.ts"',
+        title: "rasp.toml",
+      },
     ],
   },
 ];

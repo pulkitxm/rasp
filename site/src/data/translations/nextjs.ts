@@ -140,7 +140,6 @@ export const sections = (started: string, scoped: string): Section[] => {
           list: [
             "The written code is for the App Router of Next.js. rasp stops with a message when an app has no `app` folder. It is not for the Pages Router or for React without Next.js.",
             "The texts come from JSON or YAML files, one set for each app. rasp's checks read [more formats](/docs/i18n/#formats).",
-            "A page has the same path in every language, such as `/en/prices` and `/de/prices`. Translated paths, such as `/de/preise`, and a domain of its own for each language are not there.",
             "The `scope` of `I18nProvider` has to be written as plain text, because rasp reads it without running your code.",
           ],
         },

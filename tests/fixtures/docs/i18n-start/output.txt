@@ -1,8 +1,8 @@
 $ rasp i18n generate
     2 <I18nProvider>
 + 4 texts in 2 languages, 2 sent to the browser
-Wrote 16 files in 56ms
+Wrote 18 files in 61ms
 $ rasp i18n generate --check
 x src/i18n/generated/messages/en.ts is out of date
 run `rasp i18n generate` and commit the files
-1 file out of date in 38ms
+1 file out of date in 43ms

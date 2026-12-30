@@ -132,7 +132,7 @@ $ rasp i18n migrate
 not moved, or different after the move:
   src/i18n/request.ts:14 `now` is dropped, so the current time is used
 would write the typed texts to src/i18n/generated
-Would move 8 files, 1 thing to look at; add --write to do it in 63ms
+Would move 8 files, 1 thing to look at; add --write to do it in 131ms
 $ rasp i18n migrate --write
 next.config.ts
 package.json
@@ -147,12 +147,12 @@ src/proxy.ts
 not moved, or different after the move:
   src/i18n/request.ts:14 `now` is dropped, so the current time is used
 wrote the typed texts to src/i18n/generated
-Moved 8 files, 1 thing to look at in 81ms
+Moved 8 files, 1 thing to look at in 106ms
 $ rasp i18n check
 messages/{locale}.json (rasp)  source en
   de          100.0%  4/4 translated
 
 ✓ no problems
-Checked 23 files in 8ms
+Checked 25 files in 77ms
 $ rasp i18n generate --check
-src/i18n/generated is up to date in 41ms
+src/i18n/generated is up to date in 55ms

@@ -766,6 +766,25 @@ const S = {
     </dt>
     <dd>Another start of the address for a language. Default: its code.</dd>
     <dt>
+      <code>pathnames</code>
+    </dt>
+    <dd>
+      The path of a page in each language. See{" "}
+      <a href="/docs/i18n/routing/#translated-paths">Translated paths</a>.
+    </dd>
+    <dt>
+      <code>domains</code>
+    </dt>
+    <dd>
+      A list of domains, each with <code>domain</code>,{" "}
+      <code>default-locale</code>, <code>locales</code> and, if you want,{" "}
+      <code>prefix</code>. See{" "}
+      <a href="/docs/i18n/routing/#a-domain-for-each-language">
+        A domain for each language
+      </a>
+      .
+    </dd>
+    <dt>
       <code>detect-locale</code>
     </dt>
     <dd>
@@ -779,8 +798,9 @@ const S = {
     <dd>
       The cookie that keeps the choice: a name, <code>false</code>, or a table
       with <code>name</code>, <code>max-age</code>, <code>domain</code>,{" "}
-      <code>path</code>, <code>same-site</code> and <code>secure</code>.
-      Default: <code>NEXT_LOCALE</code>, until the browser is closed.
+      <code>path</code>, <code>same-site</code>, <code>secure</code>,{" "}
+      <code>partitioned</code> and <code>priority</code>. Default:{" "}
+      <code>NEXT_LOCALE</code>, until the browser is closed.
     </dd>
     <dt>
       <code>alternate-links</code>
@@ -788,6 +808,17 @@ const S = {
     <dd>
       Name the other languages of a page in the header <code>Link</code>.
       Default: <code>true</code>.
+    </dd>
+    <dt>
+      <code>handlers</code>
+    </dt>
+    <dd>
+      A module of yours that exports <code>onError</code>,{" "}
+      <code>getMessageFallback</code> or both. See{" "}
+      <a href="/docs/i18n/texts/#when-a-text-is-missing">
+        When a text is missing
+      </a>
+      .
     </dd>
     <dt>
       <code>time-zone</code>
