@@ -1,0 +1,56 @@
+name: next-intl move tests
+
+on:
+  push:
+    branches: [typed-move]
+    paths: [.github/workflows/i18n-move.yml, .github/i18n_404.py, "src/i18n/**", tests/i18n_move.rs, tests/i18n_next.rs]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: i18n-move-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Move (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: "false"
+      - run: cargo test --config .github/tests.toml --locked --no-fail-fast --test i18n_move --test i18n_next --test docs_examples --test config_schema --test docs_match
+      - if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
+        run: cargo fmt --check
+      - if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
+        run: cargo clippy --config .github/tests.toml --locked --bin rasp --test i18n_move --test i18n_next -- -D warnings
+  forms:
+    name: Unknown languages before and after
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: "false"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: cargo build --config .github/tests.toml --locked
+      - run: python3 .github/i18n_404.py target/debug/rasp "$RUNNER_TEMP/forms"
