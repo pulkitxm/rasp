@@ -1,0 +1,583 @@
+---
+import Docs from "../../layouts/Docs.astro";
+import Alert from "../../components/ui/Alert.astro";
+
+const envFile = `CLOUDFLARE_API_TOKEN=your-token
+CLOUDFLARE_ACCOUNT_ID=your-account`;
+
+const dryRun = `$ rasp deploy --dry-run
+site (The shop, on Cloudflare Workers): 4be1f0c2 Add the tea of the month, on main
+  out now    no release is known
+  before     pipeline ci: check, fmt, lint
+  command    npm exec --no -- wrangler deploy
+  with       CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, from .env.deploy
+  check      https://shop.example/ answers 200 and has the text \`Welcome to the shop\`, within 60 s
+  way back   none yet, this is the first release rasp knows
+start it with \`rasp deploy site\``;
+
+const failed = `$ rasp deploy
+...
+✗ site went out at 91c07d5e New header, but it does not work: https://shop.example/ answered 500 instead of 200, for 60 seconds (run 8, 1m 21s)
+go back to 4be1f0c2 Add the tea of the month with \`rasp deploy site --rollback\``;
+
+const status = `$ rasp deploy --status
+site  4be1f0c2 Add the tea of the month is out since 2026-03-02 14:10, by run 7, started by hand
+  main has 2 commits that are not out`;
+---
+
+<Docs
+  title="Deployments"
+  description="Deploy a project with one command: checks first, secrets from an env file, a test that it works, and a way back. For people, git hooks and coding agents."
+>
+  <h1>Deployments</h1>
+  <p class="lead">
+    A <code>[deploy.NAME]</code> table in <code>rasp.toml</code> says how a
+    project gets out, once. After that, <code>rasp deploy</code> is all anyone
+    has to know: a person, a git hook or a coding agent. It runs on your own
+    machine, so it uses no minutes of a hosted CI.
+  </p>
+
+  <h2>The first deployment</h2>
+  <p>
+    rasp is one program that checks, builds and deploys a project. If you do not
+    have it yet, start with <a href="/docs/">Getting started</a>. The example is
+    a shop that is a Cloudflare Worker. Any other host works too, see{" "}
+    <a href="#examples">the examples</a>.
+  </p>
+  <ol class="steps">
+    <li>
+      <p>
+        Describe the deployment. If rasp finds a wrangler file or a deploy job
+        in your hosted CI, <code>rasp init</code> and{" "}
+        <code>rasp ci import</code> print a table to start from. They never
+        write or start one themselves.
+      </p>
+      <pre data-title="rasp.toml"><code>{`[deploy.site]
+description = "The shop, on Cloudflare Workers"
+before = "ci"
+recipe = "cloudflare-workers"
+env_file = ".env.deploy"
+needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
+check = { url = "https://shop.example/", text = "Welcome to the shop" }`}</code></pre>
+    </li>
+    <li>
+      <p>
+        Put the secrets in a file that git ignores. rasp refuses a file that git
+        tracks.
+      </p>
+      <pre data-title=".env.deploy"><code>{envFile}</code></pre>
+      <pre><code>{`$ echo .env.deploy >> .gitignore`}</code></pre>
+    </li>
+    <li>
+      <p>
+        Commit both changes and look at the plan. It starts nothing and shows
+        names, never values:
+      </p>
+      <pre><code>{dryRun}</code></pre>
+    </li>
+    <li>
+      <p>Deploy:</p>
+      <pre><code>{`$ rasp deploy`}</code></pre>
+      <p>
+        With one deployment you can leave out its name. With several, write{" "}
+        <code>rasp deploy site</code>. <code>rasp deploy --list</code> shows
+        them.
+      </p>
+    </li>
+  </ol>
+
+  <h2 id="order">What happens, in order</h2>
+  <ol>
+    <li>
+      <strong>Its turn.</strong> Two deployments of the same name never overlap.
+      The second one waits.
+    </li>
+    <li>
+      <strong>The commit.</strong> The branch has to be the one in{" "}
+      <code>branch</code>, and the working tree has to be clean, so that what
+      goes out is a commit you can find again.
+    </li>
+    <li>
+      <strong>The secrets.</strong> Every name that is missing, for the command
+      and for the tasks before it, is listed before anything runs.
+    </li>
+    <li>
+      <strong>What runs before.</strong> The tasks and pipelines in{" "}
+      <code>before</code>. Tasks that passed on the same files come from the{" "}
+      <a href="/docs/pipelines/#caching">cache</a>.
+    </li>
+    <li>
+      <strong>The command.</strong> Its output appears while it runs. A
+      deployment itself is never answered from the cache.
+    </li>
+    <li>
+      <strong>The check.</strong> rasp asks the address again and again until it
+      answers as it should, or the time is up.
+    </li>
+  </ol>
+  <p>
+    A failure in one step stops the rest and says what is out now. The exit code
+    is <code>0</code> when the deployment works, <code>1</code> when a step
+    failed, and <code>2</code> when it was refused and nothing ran.
+  </p>
+
+  <h2 id="back">When it does not work</h2>
+  <p>
+    A failed check is a failure, and the message has the command to go back:
+  </p>
+  <pre><code>{failed}</code></pre>
+  <p>
+    <code>rasp deploy --rollback</code> takes the first of these that is there:
+  </p>
+  <ul>
+    <li>
+      the <code>rollback</code> command of the table;
+    </li>
+    <li>
+      for the <code>cloudflare-workers</code> recipe,{" "}
+      <code>wrangler rollback</code> to the version of the last good release;
+    </li>
+    <li>the last good commit, deployed again from a clean checkout of it.</li>
+  </ul>
+  <p>
+    The check runs after that, too. <code>rasp deploy --if-new</code> does not
+    put the commit you went back from out again; the next commit is new.
+  </p>
+  <p>
+    <code>rasp deploy --status</code> says what is out:
+  </p>
+  <pre><code>{status}</code></pre>
+  <p>
+    rasp keeps this in the <code>.git</code> folder, so all worktrees of a clone
+    share it. It knows only what was deployed from this clone. If several people
+    deploy, agree on one machine: two machines cannot see each other's turn or
+    status.
+  </p>
+
+  <h2 id="complete">A whole site in one pipeline</h2>
+  <p>
+    This <code>rasp.toml</code> installs, builds, measures every page with
+    Lighthouse and insists on 100 in all four categories, deploys, and checks
+    the live site. <code>rasp audit web</code> serves the <code>dist</code>{" "}
+    folder by itself while it measures.
+  </p>
+  <pre data-title="rasp.toml"><code>{`[tasks.install]
+run = "npm ci"
+setup = true
+inputs = ["package.json", "package-lock.json"]
+
+[tasks.build]
+run = "npm run build"
+deps = ["install"]
+inputs = ["src/**", "public/**", "package.json", "astro.config.mjs"]
+outputs = ["dist/**"]
+
+[tasks.lighthouse]
+step = "audit"
+deps = ["build"]
+
+[audit.web]
+dir = "dist"
+
+[audit.web.budgets]
+performance = 1
+accessibility = 1
+best-practices = 1
+seo = 1
+
+[pipelines.ci]
+tasks = ["check", "fmt", "lint", "lighthouse"]
+
+[deploy.site]
+description = "The shop, on Cloudflare Workers"
+before = "ci"
+recipe = "cloudflare-workers"
+env_file = ".env.deploy"
+needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
+branch = "main"
+check = { url = "https://shop.example/", text = "Welcome to the shop" }
+agents = true
+
+[[hooks.post-merge.commands]]
+name = "deploy"
+run = "rasp deploy --if-new"`}</code></pre>
+  <pre data-title="wrangler.toml"><code>{`name = "shop"
+compatibility_date = "2026-03-01"
+
+[assets]
+directory = "./dist"`}</code></pre>
+  <p>
+    <code>rasp ci</code> runs everything up to the deployment, and{" "}
+    <code>rasp deploy</code> runs all of it. Install the hook once with{" "}
+    <code>rasp hooks install</code>.
+  </p>
+  <p>
+    If the pages need your own server, let a task <strong>serve</strong> them. A
+    task with <code>serves</code> starts, the tasks that depend on it wait until
+    the address answers, and rasp stops it when the run is over:
+  </p>
+  <pre data-title="rasp.toml"><code>{`[tasks.preview]
+run = "npm exec --no -- wrangler dev --port 8787"
+deps = ["build"]
+serves = "http://localhost:8787/"
+
+[tasks.lighthouse]
+step = "audit"
+deps = ["preview"]
+
+[audit.web]
+urls = ["http://localhost:8787/"]
+sitemap = true`}</code></pre>
+
+  <h2 id="after-a-merge">After a merge</h2>
+  <p>
+    <code>rasp deploy --if-new</code> deploys only when the checked out commit
+    is not out yet. Otherwise it says why not and exits <code>0</code>, so it is
+    safe in a hook or a script. The <code>post-merge</code> hook above runs it
+    after <code>git merge</code> and <code>git pull</code> on your machine.
+  </p>
+  <Alert warning>
+    <p>
+      A merge on GitHub starts no hook on your laptop. Nothing on your machine
+      knows about it until you fetch. Use <code>--follow</code> for that.
+    </p>
+  </Alert>
+  <pre><code>{`$ rasp deploy --follow`}</code></pre>
+  <p>
+    It stays, fetches the branch once a minute (<code>--every 300</code> for
+    every five minutes), and deploys the newest commit when it is not out yet.
+    Each one comes from a clean checkout in a temporary folder, never from your
+    working tree, so you can go on working. The env files are read from your
+    project, because they are not in the commit. A clean checkout has no{" "}
+    <code>node_modules</code>, so <code>before</code> needs a task that
+    installs, as in the example. A commit that failed is not tried again; the
+    next one is. Leave it open in a terminal, or start it with your system.
+  </p>
+  <p>
+    When rasp deploys, take the deploy job out of your hosted CI, or both will
+    do it.
+  </p>
+
+  <h2 id="secrets">Secrets</h2>
+  <p>
+    <code>env_file</code> names one or more env files, and{" "}
+    <code>needs_env</code> the variables that must be there and not be empty.
+    Both work in <code>[deploy.*]</code> and in every{" "}
+    <a href="/docs/pipelines/#task-keys">task</a>. A name can also come from the
+    environment rasp was started in. The value in the file wins, and a later
+    file wins over an earlier one. When all of <code>needs_env</code> is set
+    already, the files may be missing.
+  </p>
+  <ul>
+    <li>
+      Every value from an env file, and every value of <code>needs_env</code>,
+      is printed as <code>***</code>: in the output of the command, in the tasks
+      before it, in reports, in the cache and in the answers to agents. So are
+      its lines, its JSON, URL and base64 spellings.
+    </li>
+    <li>
+      Values shorter than four characters, and <code>true</code> and{" "}
+      <code>false</code>, are not masked, because they are in every text.
+    </li>
+    <li>
+      rasp cannot know a value that the command changes in another way, or files
+      that a task writes. Do not print secrets on purpose.
+    </li>
+    <li>
+      Put the name into the command, as <code>"$TOKEN"</code>, never the value.
+      Values that are no secret belong in <code>env</code>.
+    </li>
+  </ul>
+
+  <h2 id="agents">Coding agents</h2>
+  <p>
+    An agent uses the same command, or the <code>deploy</code> tool of the{" "}
+    <a href="/docs/agents/">MCP server</a>. It sees the description, the plan
+    and a short result, never a secret. It can start a deployment only when the
+    table says <code>agents = true</code>; the default is that it cannot.
+    Looking at the plan, the list and the status is always allowed.{" "}
+    <code>rasp init --agents</code> writes the one command into the instructions
+    of your agents.
+  </p>
+  <Alert>
+    <p>
+      This keeps an agent from deploying by accident. It is not a wall: an agent
+      that can run any command on your machine can also run wrangler. Keep the
+      token out of its reach if that must not happen.
+    </p>
+  </Alert>
+
+  <h2 id="settings">Settings</h2>
+  <p>
+    Only <code>recipe</code> or <code>run</code> is required. The smallest table
+    is:
+  </p>
+  <pre><code>{`[deploy.site]
+run = "sh scripts/publish.sh"`}</code></pre>
+  <table>
+    <thead>
+      <tr>
+        <th>Key</th>
+        <th>Default</th>
+        <th>What it does</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>description</code>
+        </td>
+        <td>none</td>
+        <td>One line for people and agents.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>before</code>
+        </td>
+        <td>none</td>
+        <td>
+          A task or pipeline that has to pass first, such as <code>"ci"</code>,
+          or a list of them, which run in order.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>recipe</code>
+        </td>
+        <td>none</td>
+        <td>
+          <code>"cloudflare-workers"</code> or <code>"cloudflare-pages"</code>.{" "}
+          <a href="#recipes">What they run</a>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>args</code>
+        </td>
+        <td>none</td>
+        <td>More arguments for the recipe, as a list.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>run</code>
+        </td>
+        <td>none</td>
+        <td>
+          Your own command instead of a recipe. <code>shell</code> picks{" "}
+          <code>"bash"</code> or <code>"pwsh"</code> instead of <code>sh</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>cwd</code>
+        </td>
+        <td>the project</td>
+        <td>
+          The folder to run in. The names in <code>env_file</code> start there.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>env</code>
+        </td>
+        <td>none</td>
+        <td>
+          Variables that are no secret, such as{" "}
+          <code>{`{ NODE_ENV = "production" }`}</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>env_file</code>, <code>needs_env</code>
+        </td>
+        <td>none</td>
+        <td>
+          Where the <a href="#secrets">secrets</a> are and which must be there.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>branch</code>
+        </td>
+        <td>
+          <code>"main"</code>
+        </td>
+        <td>
+          The branch it may be deployed from, or <code>"*"</code> for any.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>clean</code>
+        </td>
+        <td>
+          <code>true</code>
+        </td>
+        <td>
+          Refuse a working tree with changes or new files that are not
+          committed.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>check</code>
+        </td>
+        <td>none</td>
+        <td>
+          <code>url</code>, the <code>status</code> it must answer (200), a{" "}
+          <code>text</code> that must be on the page, and a <code>timeout</code>{" "}
+          in seconds (60).
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>rollback</code>
+        </td>
+        <td>none</td>
+        <td>
+          A command that <a href="#back">goes back</a>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>agents</code>
+        </td>
+        <td>
+          <code>false</code>
+        </td>
+        <td>Let coding agents start it.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Both commands see <code>RASP_DEPLOY_NAME</code>,{" "}
+    <code>RASP_DEPLOY_COMMIT</code> (the commit that goes out, or that{" "}
+    <code>rollback</code> goes back to) and <code>RASP_DEPLOY_PREVIOUS</code>{" "}
+    (the one that is out before that, or nothing). They have no keyboard, so a
+    tool that asks a question fails: log in first, or use a token.
+  </p>
+  <p>
+    Right after a deployment the old version may still answer. To be sure that
+    the new one does, let the page say which commit it is. rasp puts the commit
+    where the check has <code>{"{commit}"}</code>:
+  </p>
+  <pre><code>{`[tasks.build]
+run = "npm run build && git rev-parse HEAD > dist/version.txt"
+cache = false
+
+[deploy.site]
+before = "build"
+recipe = "cloudflare-workers"
+check = { url = "https://shop.example/version.txt", text = "{commit}" }`}</code></pre>
+
+  <h2 id="recipes">Recipes for Cloudflare</h2>
+  <p>
+    Both recipes run the wrangler of your project, in the version your lock file
+    has. rasp installs nothing. It looks for <code>package-lock.json</code>,{" "}
+    <code>pnpm-lock.yaml</code>, <code>yarn.lock</code> or <code>bun.lock</code>{" "}
+    from the folder of the deployment upwards, and runs wrangler through that
+    package manager.
+  </p>
+  <ul>
+    <li>
+      <code>cloudflare-workers</code> runs <code>wrangler deploy</code> with
+      your <code>wrangler.toml</code>, <code>wrangler.json</code> or{" "}
+      <code>wrangler.jsonc</code>. Static files go along when the file has{" "}
+      <code>[assets]</code>. rasp keeps the version, so the way back takes
+      seconds.
+    </li>
+    <li>
+      <code>cloudflare-pages</code> runs <code>wrangler pages deploy</code> and
+      adds the branch and the commit.
+    </li>
+  </ul>
+  <pre data-title="rasp.toml"><code>{`[deploy.docs]
+recipe = "cloudflare-pages"
+args = ["dist", "--project-name", "shop-docs"]
+before = "build"
+env_file = ".env.deploy"
+needs_env = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]`}</code></pre>
+  <p>
+    The token needs only the right to edit Workers or Pages. On a machine where
+    you ran <code>wrangler login</code>, you can leave <code>env_file</code> and{" "}
+    <code>needs_env</code> out.
+  </p>
+
+  <h2 id="examples">Everything else</h2>
+  <p>
+    <code>run</code> takes any command. Copy one of these and change the names.
+    Where there is no <code>rollback</code>, going back deploys the last good
+    commit again.
+  </p>
+  <h3>Vercel</h3>
+  <pre><code>{`[deploy.site]
+before = "ci"
+run = 'npm exec --no -- vercel deploy --prod --yes --token="$VERCEL_TOKEN"'
+rollback = 'npm exec --no -- vercel rollback --yes --token="$VERCEL_TOKEN"'
+env_file = ".env.deploy"
+needs_env = ["VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"]`}</code></pre>
+  <h3>Netlify</h3>
+  <pre><code>{`[deploy.site]
+before = "ci"
+run = "npm exec --no -- netlify deploy --prod --dir=dist"
+env_file = ".env.deploy"
+needs_env = ["NETLIFY_AUTH_TOKEN", "NETLIFY_SITE_ID"]`}</code></pre>
+  <h3>Fly.io</h3>
+  <pre><code>{`[deploy.api]
+before = "ci"
+run = "flyctl deploy --remote-only"
+env_file = ".env.deploy"
+needs_env = "FLY_API_TOKEN"
+check = { url = "https://shop-api.fly.dev/health", timeout = 120 }`}</code></pre>
+  <h3>A Docker registry</h3>
+  <p>
+    <code>set -e</code> stops at the first line that fails.
+  </p>
+  <pre><code>{`[deploy.image]
+before = "ci"
+run = '''
+set -e
+printf %s "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+docker build --tag "ghcr.io/acme/shop:$RASP_DEPLOY_COMMIT" --tag ghcr.io/acme/shop:latest .
+docker push "ghcr.io/acme/shop:$RASP_DEPLOY_COMMIT"
+docker push ghcr.io/acme/shop:latest
+'''
+rollback = '''
+set -e
+docker pull "ghcr.io/acme/shop:$RASP_DEPLOY_COMMIT"
+docker tag "ghcr.io/acme/shop:$RASP_DEPLOY_COMMIT" ghcr.io/acme/shop:latest
+docker push ghcr.io/acme/shop:latest
+'''
+env_file = ".env.deploy"
+needs_env = ["REGISTRY_USER", "REGISTRY_TOKEN"]`}</code></pre>
+  <h3>A server of your own, with rsync over ssh</h3>
+  <p>
+    The key has to be in your ssh agent, or have no passphrase, because nobody
+    can type it in.
+  </p>
+  <pre><code>{`[deploy.site]
+before = "build"
+run = 'rsync --archive --compress --delete dist/ "$DEPLOY_HOST:/srv/www/shop/"'
+env_file = ".env.deploy"
+needs_env = "DEPLOY_HOST"
+check = { url = "https://shop.example/" }`}</code></pre>
+
+  <h2>Related</h2>
+  <ul>
+    <li>
+      <a href="/docs/commands/deploy/">rasp deploy</a>
+    </li>
+    <li>
+      <a href="/docs/local-ci/">Local CI</a>
+    </li>
+    <li>
+      <a href="/docs/pipelines/">Pipelines</a>
+    </li>
+    <li>
+      <a href="/docs/hooks/">Git hooks</a>
+    </li>
+    <li>
+      <a href="/docs/audit/">Web audits</a>
+    </li>
+  </ul>
+</Docs>

@@ -6,7 +6,6 @@ import { sweep } from "../../data/research";
 import { repoUrl, version } from "../../data/site";
 import { measured, runners } from "../../data/wide";
 import Docs from "../../layouts/Docs.astro";
-import { hasPage } from "../../lib/pages";
 import { overview } from "./languages.astro";
 
 const count = (value: number) => value.toLocaleString("en-US");
@@ -194,16 +193,9 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
     </dd>
     <dt>Today</dt>
     <dd>
-      {hasPage("/docs/deployments/") ? (
-        <>
-          See <a href="/docs/deployments/">Deployments</a> for what works.
-        </>
-      ) : (
-        <>
-          Not built. A task can call the program of your host, as in{" "}
-          <a href="/docs/examples/#site">the example of a site</a>.
-        </>
-      )}
+      <a href="/docs/deployments/">Deployments</a> work for Cloudflare Workers
+      and Pages, and for every host whose program you name. The tests use a
+      stand-in for wrangler. No release to a real account has been part of them.
     </dd>
   </dl>
 
@@ -219,12 +211,10 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
     </dd>
     <dt>Today</dt>
     <dd>
-      There are {skills} skills, which <code>rasp init --agents</code> writes
-      into a project. See{" "}
-      <a href={hasPage("/docs/skills/") ? "/docs/skills/" : "/docs/agents/"}>
-        {hasPage("/docs/skills/") ? "Skills" : "Coding agents"}
-      </a>
-      .
+      There are {skills} skills. <code>npx skills add pulkitxm/rasp</code>{" "}
+      brings the ones you pick into a project, and{" "}
+      <code>rasp init --agents</code> writes the four that every project needs.{" "}
+      <a href="/docs/agents/#skills">Skills</a> lists them all.
     </dd>
   </dl>
 
@@ -239,7 +229,6 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
       Prettier's and the linters' own examples, compared one by one, for the
       cases that still come out differently.
     </li>
-    <li>Deployments, and more skills for agents.</li>
   </ul>
 
   <h2 id="later">What comes after</h2>

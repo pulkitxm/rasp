@@ -117,6 +117,15 @@
       },
       "default": {}
     },
+    "deploy": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Deployment"
+      },
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+      }
+    },
     "env": {
       "$ref": "#/$defs/EnvConfig"
     },
@@ -2161,6 +2170,18 @@
         "pass_env": {
           "$ref": "#/$defs/OneOrMany"
         },
+        "env_file": {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        "needs_env": {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        "serves": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "cwd": {
           "type": [
             "string",
@@ -2248,6 +2269,142 @@
           ]
         }
       }
+    },
+    "Deployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before": {
+          "$ref": "#/$defs/OneOrMany",
+          "default": []
+        },
+        "recipe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Recipe"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "run": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shell": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shell"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "env_file": {
+          "$ref": "#/$defs/OneOrMany",
+          "default": []
+        },
+        "needs_env": {
+          "$ref": "#/$defs/OneOrMany",
+          "default": []
+        },
+        "branch": {
+          "type": "string",
+          "default": "main"
+        },
+        "clean": {
+          "type": "boolean",
+          "default": true
+        },
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Check"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rollback": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agents": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "Recipe": {
+      "type": "string",
+      "enum": [
+        "cloudflare-workers",
+        "cloudflare-pages"
+      ]
+    },
+    "Check": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 200
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 60
+        }
+      },
+      "required": [
+        "url"
+      ]
     },
     "EnvConfig": {
       "type": "object",

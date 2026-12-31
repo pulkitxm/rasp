@@ -1,12 +1,14 @@
 mod around;
 pub(crate) mod cache;
 pub(crate) mod config;
-mod exec;
-mod graph;
+pub(crate) mod exec;
+pub(crate) mod graph;
 pub(crate) mod init;
 mod machine;
 mod report;
 mod scene;
+pub(crate) mod secrets;
+mod serve;
 mod setup;
 mod steady;
 mod step;
@@ -20,7 +22,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -34,6 +36,8 @@ use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use self::scene::{Look, Scene, Witness};
+use self::secrets::Secrets;
+pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
 
@@ -63,7 +67,7 @@ pub(crate) struct SelectionOptions {
     pub(crate) config: Option<PathBuf>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent CLI flags map naturally to bools"
@@ -150,6 +154,9 @@ pub(crate) struct Loaded {
     configs: Vec<(PathBuf, Look)>,
     around: around::Around,
     is_strict: bool,
+    pub(crate) secrets: OnceLock<Secrets>,
+    pub(crate) env_root: Option<PathBuf>,
+    pub(crate) deploying: Option<String>,
 }
 
 impl Loaded {
@@ -187,6 +194,9 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
         config_text,
         configs,
         is_strict: false,
+        secrets: OnceLock::new(),
+        env_root: None,
+        deploying: None,
     })
 }
 
@@ -213,6 +223,13 @@ pub(crate) fn build(
 }
 
 impl RunOptions {
+    pub(crate) fn outside_git_hook() -> Self {
+        Self {
+            outside_git_hook: true,
+            ..Self::default()
+        }
+    }
+
     pub(crate) const fn stops_early(&self) -> Option<bool> {
         if self.fail_fast {
             Some(true)
@@ -253,7 +270,7 @@ fn resolve_base(root: &Path, base: &str) -> Result<String> {
 }
 
 fn inputs_for(node: &Node) -> Option<Vec<String>> {
-    if node.spec.cache == Some(false) {
+    if node.spec.cache == Some(false) || node.spec.serves.is_some() {
         return None;
     }
     if node.spec.setup && node.spec.inputs.is_none() {
@@ -367,6 +384,7 @@ fn global_files(graph: &Graph, node: &Node) -> Vec<(String, PathBuf)> {
 struct Keyring<'a> {
     graph: &'a Graph,
     loaded: &'a Loaded,
+    secrets: &'a Secrets,
     cache: &'a Cache,
     base: Option<&'a String>,
 }
@@ -450,6 +468,11 @@ fn node_key(
     let Some(wanted) = Hashed::of(node) else {
         return Ok(None);
     };
+    let has_secrets = !node.spec.env_file.is_empty() || !node.spec.needs_env.is_empty();
+    let fingerprint = ring.secrets.fingerprint(node, ring.cache);
+    if has_secrets && fingerprint.is_none() {
+        return Ok(None);
+    }
     let step = step_of(node);
     if step.is_some() && step::is_outside_the_files(node) {
         return Ok(None);
@@ -489,6 +512,7 @@ fn node_key(
             .chain(shared_by_packages(ring.graph, node, hashes)?)
             .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
+            .chain(fingerprint)
             .chain(signs)
             .chain(around.into_iter().flatten())
             .chain(compared)
@@ -529,11 +553,12 @@ fn without_unreadable(key: Result<Option<String>>) -> Result<(Option<String>, Op
     }
 }
 
-fn compute_keys(graph: &Graph, loaded: &Loaded, cache: &Cache) -> Result<Keys> {
+fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache) -> Result<Keys> {
     let base = affected_base(graph, loaded)?;
     let ring = Keyring {
         graph,
         loaded,
+        secrets,
         cache,
         base: base.as_ref(),
     };
@@ -591,12 +616,25 @@ fn planned(graph: &Graph, keys: &Keys, cache: &Cache, index: usize) -> &'static 
     }
 }
 
+fn secrets_or_none(graph: &Graph, loaded: &Loaded) -> Secrets {
+    Secrets::gather(&graph.nodes, loaded).unwrap_or_else(|error| {
+        let shown = format!("{error:#}");
+        drop(writeln!(
+            std::io::stderr(),
+            "rasp: {}",
+            visible_lines(&shown)
+        ));
+        Secrets::default()
+    })
+}
+
 pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
     let options = &args.selection.options;
     let loaded = load(options.config.as_deref())?;
     let graph = build(&loaded, &args.selection.target, &[], options, None)?;
     let cache = Cache::new(&loaded.root);
-    let keys = compute_keys(&graph, &loaded, &cache)?;
+    let secrets = secrets_or_none(&graph, &loaded);
+    let keys = compute_keys(&graph, &loaded, &secrets, &cache)?;
     let status = |index: usize| planned(&graph, &keys, &cache, index);
     let mut out = std::io::stdout().lock();
     if args.json {
@@ -618,6 +656,9 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
                     "level": level + 1,
                     "inputs": inputs_for(node),
                     "outputs": node.spec.outputs,
+                    "envFile": node.spec.env_file,
+                    "needsEnv": node.spec.needs_env,
+                    "serves": node.spec.serves,
                     "key": keys.keys.get(index).cloned().flatten(),
                     "status": status(index),
                 })
@@ -807,6 +848,7 @@ fn parse_reports(raw: &[String]) -> Result<Vec<(report::Kind, PathBuf)>> {
 struct Scheduler<'a> {
     graph: &'a Graph,
     loaded: &'a Loaded,
+    secrets: &'a Secrets,
     cache: Cache,
     base: Option<String>,
     use_cache: bool,
@@ -930,6 +972,7 @@ impl Scheduler<'_> {
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
+            secrets: self.secrets,
             cache: &self.cache,
             base: self.base.as_ref(),
         };
@@ -950,6 +993,7 @@ impl Scheduler<'_> {
         let ring = Keyring {
             graph: self.graph,
             loaded: self.loaded,
+            secrets: self.secrets,
             cache: &self.cache,
             base,
         };
@@ -1166,6 +1210,8 @@ impl Scheduler<'_> {
             }
         }
         self.note_outputs(index, node, &record);
+        self.secrets.hide(&mut record.log);
+        self.secrets.hide_in(&mut record.diagnostics, &mut []);
         Ok(Some(Outcome {
             id: node.id.clone(),
             command: node.spec.command_label(),
@@ -1308,7 +1354,7 @@ impl Scheduler<'_> {
         let finished = message.result.unwrap_or_else(|error| Finished {
             success: false,
             code: None,
-            log: format!("{error:#}"),
+            log: self.secrets.mask(&format!("{error:#}")).into_owned(),
             diagnostics: Vec::new(),
             failed: Vec::new(),
             waits: false,
@@ -1565,7 +1611,8 @@ fn running(graph: &Graph, loaded: &Loaded) -> Result<String> {
             graph.name
         );
     }
-    Ok(format!("{outer}{own}\n"))
+    let deploying = loaded.deploying.iter().map(|id| format!("{id}\n"));
+    Ok(format!("{outer}{}{own}\n", deploying.collect::<String>()))
 }
 
 pub(crate) fn execute(
@@ -1577,6 +1624,17 @@ pub(crate) fn execute(
 ) -> Result<Done> {
     drop(parse_reports(&options.reports)?);
     let running = running(graph, loaded)?;
+    let gathered = if loaded.secrets.get().is_some() {
+        Secrets::default()
+    } else {
+        Secrets::gather(&graph.nodes, loaded)?
+    };
+    let secrets = loaded.secrets.get().unwrap_or(&gathered);
+    let cache = Cache::new(&loaded.root);
+    if !secrets.is_empty() && !options.no_cache {
+        drop(cache.make_salt());
+    }
+    let servers = Servers::default();
     let started = Instant::now();
     let style = Style::stdout();
     let ctx = exec::Context {
@@ -1588,11 +1646,15 @@ pub(crate) fn execute(
         running,
         is_strict: loaded.is_strict,
         forget_git: options.outside_git_hook && crate::hooks::git::finds_the_same(&loaded.root),
+        secrets,
+        servers: &servers,
+        says: None,
     };
     let mut scheduler = Scheduler {
         graph,
         loaded,
-        cache: Cache::new(&loaded.root),
+        secrets,
+        cache,
         base: affected_base(graph, loaded)?,
         use_cache: !options.no_cache,
         force: options.force,
@@ -1656,6 +1718,14 @@ pub(crate) fn execute(
             scheduler.complete(&mut out, message)?;
         }
     })?;
+    let has_failed = scheduler
+        .outcomes
+        .iter()
+        .flatten()
+        .any(|outcome| outcome.status == Status::Failed);
+    for said in servers.end(has_failed) {
+        writeln!(out, "{}", secrets.mask(&said))?;
+    }
     work.compare(&mut out)?;
     if let Some(why) = scheduler.refused {
         bail!(why);
@@ -1684,6 +1754,28 @@ pub(crate) fn clean(root: &Path) -> Result<(PathBuf, bool)> {
     let cache = Cache::new(root);
     let removed = cache.clean()?;
     Ok((cache.dir, removed))
+}
+
+pub(crate) fn catalog(config: &crate::config::Config) -> Vec<serde_json::Value> {
+    let (pipelines, tasks) = graph::known_targets(config);
+    let pipelines = pipelines.into_iter().filter_map(|name| {
+        let spec = graph::pipeline_spec(config, &name)?;
+        Some(json!({
+            "name": name,
+            "kind": "pipeline",
+            "description": spec.description.unwrap_or_else(|| spec.tasks.join(", ")),
+        }))
+    });
+    let tasks = tasks.into_iter().filter_map(|name| {
+        let spec = graph::task_spec(config, &name)?;
+        let label = spec.command_label();
+        Some(json!({
+            "name": name,
+            "kind": "task",
+            "description": spec.description.unwrap_or(label),
+        }))
+    });
+    pipelines.chain(tasks).collect()
 }
 
 pub(crate) fn list() -> Result<ExitCode> {

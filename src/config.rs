@@ -230,6 +230,9 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) pipelines: BTreeMap<String, crate::pipeline::config::Pipeline>,
     #[serde(default)]
+    #[schemars(extend("propertyNames" = { "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" }))]
+    pub(crate) deploy: BTreeMap<String, crate::deploy::config::Deployment>,
+    #[serde(default)]
     pub(crate) env: crate::env::EnvConfig,
     #[serde(rename = "schema", default)]
     _schema_settings: crate::schema::SchemaConfig,
@@ -371,6 +374,7 @@ impl Config {
         for item in &self.overrides {
             check_rules(&item.rules, " in [[overrides]] rules", &custom)?;
         }
+        crate::deploy::config::validate(&self.deploy)?;
         let hooks = crate::hooks::config::GIT_HOOKS;
         if let Some(name) = self
             .hooks

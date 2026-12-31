@@ -13,6 +13,7 @@ export const pageTitles: Record<string, string> = {
   "/docs/licenses/": "Licenses of rasp and of the code and data inside it",
   "/docs/hooks/": "Git hooks from rasp.toml, replacing husky and lefthook",
   "/docs/pipelines/": "Pipelines: cached, parallel tasks with rasp run",
+  "/docs/deployments/": "Deployments: one command, a check and a way back",
   "/docs/local-ci/":
     "Local CI: import your workflows and run them before a push",
   "/docs/ci/": "Run rasp in CI with GitHub Actions or GitLab",
@@ -57,6 +58,7 @@ export const commandTitles: Record<string, string> = {
   new: "create a workspace package",
   run: "cached, parallel tasks and pipelines",
   ci: "run the project's CI on your machine",
+  deploy: "deploy with one command, a check and a way back",
   plan: "preview a task graph before running it",
   tasks: "list tasks and pipelines",
   deadcode: "unused files, exports and dependencies",

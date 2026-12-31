@@ -1,11 +1,8 @@
 import { commandGroups, commandGuides } from "../data/commands";
 import { reference } from "../data/site";
-import { hasPage } from "./pages";
 
 export type NavItem = { href: string; label: string; section?: string };
 export type NavGroup = { title: string; items: NavItem[] };
-
-const whenBuilt = (item: NavItem) => (hasPage(item.href) ? [item] : []);
 
 export const docsNav: NavGroup[] = [
   {
@@ -30,7 +27,6 @@ export const docsNav: NavGroup[] = [
       { href: "/docs/languages/", label: "Languages" },
       { href: "/docs/monorepos/", label: "Monorepos" },
       { href: "/docs/agents/", label: "Coding agents" },
-      ...whenBuilt({ href: "/docs/skills/", label: "Skills" }),
     ],
   },
   {
@@ -40,7 +36,7 @@ export const docsNav: NavGroup[] = [
       { href: "/docs/pipelines/", label: "Pipelines" },
       { href: "/docs/local-ci/", label: "Local CI" },
       { href: "/docs/ci/", label: "Hosted CI" },
-      ...whenBuilt({ href: "/docs/deployments/", label: "Deployments" }),
+      { href: "/docs/deployments/", label: "Deployments" },
     ],
   },
   {

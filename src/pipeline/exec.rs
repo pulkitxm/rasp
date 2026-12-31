@@ -16,6 +16,8 @@ use serde_json::value::RawValue;
 
 use super::config::{Shell, Step};
 use super::graph::Node;
+use super::secrets::Secrets;
+use super::serve::Servers;
 use crate::canonical::Canonical;
 use crate::child::{Leftover, Session};
 use crate::diagnostic::{Diagnostic, Severity};
@@ -45,13 +47,51 @@ pub(crate) struct Finished {
 
 pub(crate) const RUNNING: &str = "RASP_RUNNING";
 
-#[derive(Debug)]
+pub(crate) type Says<'a> = &'a (dyn Fn(&str) + Sync);
+
 pub(crate) struct Context<'a> {
     pub(crate) root: &'a Path,
     pub(crate) affected: Option<String>,
     pub(crate) running: String,
     pub(crate) is_strict: bool,
     pub(crate) forget_git: bool,
+    pub(crate) secrets: &'a Secrets,
+    pub(crate) servers: &'a Servers,
+    pub(crate) says: Option<Says<'a>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ends {
+    Nothing,
+    AllItStarted,
+    OnlyWhenStopped,
+}
+
+struct Teller<'a> {
+    says: Option<Says<'a>>,
+    told: usize,
+}
+
+impl Teller<'_> {
+    fn tell(&mut self, bytes: &[u8], is_end: bool) {
+        let Some(says) = self.says else {
+            return;
+        };
+        let rest = bytes.get(self.told..).unwrap_or_default();
+        let until = if is_end {
+            rest.len()
+        } else {
+            rest.iter()
+                .rposition(|byte| *byte == b'\n')
+                .map_or(0, |at| at + 1)
+        };
+        if until > 0 {
+            says(&String::from_utf8_lossy(
+                rest.get(..until).unwrap_or_default(),
+            ));
+            self.told += until;
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -94,12 +134,17 @@ fn drain(receiver: &mpsc::Receiver<Vec<u8>>, bytes: &mut Vec<u8>, quiet: Duratio
     }
 }
 
-fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Result<Captured> {
+fn capture(
+    command: Command,
+    notes: Notes<'_>,
+    ends: Ends,
+    says: Option<Says<'_>>,
+) -> Result<Captured> {
     let program = command.get_program().to_owned();
-    let own = ends_what_it_started
+    let own = (ends != Ends::Nothing)
         .then(|| crate::child::in_own_session(&command))
         .flatten();
-    let is_own = own.is_some() || ends_what_it_started && cfg!(windows);
+    let is_own = own.is_some() || ends != Ends::Nothing && cfg!(windows);
     let mut command = own.unwrap_or(command);
     let (mut reader, writer) = std::io::pipe().context("cannot create a pipe")?;
     _ = notes
@@ -123,10 +168,14 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
         .with_context(|| format!("cannot start the task with {}", program.display()))?;
     drop(command);
     let mut bytes = Vec::new();
+    let mut teller = Teller { says, told: 0 };
     let mut looked = Instant::now();
     let status = loop {
         match receiver.recv_timeout(LOOK_EVERY) {
-            Ok(part) => bytes.extend(part),
+            Ok(part) => {
+                bytes.extend(part);
+                teller.tell(&bytes, false);
+            }
             Err(RecvTimeoutError::Disconnected) => break child.wait()?,
             Err(RecvTimeoutError::Timeout) => {}
         }
@@ -137,11 +186,19 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
             }
         }
     };
-    if ends_what_it_started {
-        _ = drain(&receiver, &mut bytes, QUIET);
-    }
-    let was_ended = child.end();
+    let was_ended = match ends {
+        Ends::OnlyWhenStopped => {
+            child.leave();
+            false
+        }
+        Ends::AllItStarted => {
+            _ = drain(&receiver, &mut bytes, QUIET);
+            child.end()
+        }
+        Ends::Nothing => child.end(),
+    };
     let is_still_open = drain(&receiver, &mut bytes, LEFT_BEHIND);
+    teller.tell(&bytes, true);
     let mut output = String::from_utf8_lossy(&bytes).into_owned();
     let said = if is_still_open {
         "rasp: a process this task started in the background is still running\n"
@@ -217,7 +274,7 @@ fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
             .env("RASP_PACKAGE", package)
             .env("RASP_PACKAGE_DIR", &node.dir);
     }
-    for (key, value) in &node.spec.env {
+    for (key, value) in ctx.secrets.of(node).chain(&node.spec.env) {
         _ = command.env(key, value);
     }
 }
@@ -278,7 +335,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         passing: passing_file.path(),
     };
     let mut background = Background::Quiet;
-    let step = match (&node.spec.run, node.spec.step) {
+    let mut step = match (&node.spec.run, node.spec.step) {
         (Some(script), _) => {
             let kind = node.spec.shell.unwrap_or(Shell::Sh);
             let mut command = shell(kind)?;
@@ -288,15 +345,35 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
             } else {
                 crate::hooks::run::give_script(&mut command, script);
             }
-            let captured = capture(command, notes, node.spec.source.is_some())?;
-            if captured.is_still_open {
-                background = Background::StillRunning;
+            if let Some(address) = &node.spec.serves {
+                let (code, log) = ctx.servers.start(node, command, address)?;
+                StepResult::plain(code, log)
+            } else {
+                let ends = if ctx.says.is_some() {
+                    Ends::OnlyWhenStopped
+                } else if node.spec.source.is_some() {
+                    Ends::AllItStarted
+                } else {
+                    Ends::Nothing
+                };
+                let masked = |text: &str| {
+                    if let Some(says) = ctx.says {
+                        says(&ctx.secrets.mask(text));
+                    }
+                };
+                let says: Option<Says<'_>> = ctx.says.is_some().then_some(&masked);
+                let captured = capture(command, notes, ends, says)?;
+                if captured.is_still_open {
+                    background = Background::StillRunning;
+                }
+                StepResult::plain(captured.code, captured.output)
             }
-            StepResult::plain(captured.code, captured.output)
         }
         (None, Some(step)) => builtin(step, node, ctx, notes)?,
         (None, None) => StepResult::plain(Some(0), String::new()),
     };
+    ctx.secrets.hide(&mut step.log);
+    ctx.secrets.hide_in(&mut step.diagnostics, &mut step.failed);
     let errors = step
         .diagnostics
         .iter()
@@ -386,7 +463,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
                 .args(["fmt", "--check"])
                 .args(affected.iter())
                 .args(&node.spec.args);
-            let captured = capture(command, notes, false)?;
+            let captured = capture(command, notes, Ends::Nothing, None)?;
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
             Ok(StepResult {
                 diagnostics,
@@ -422,7 +499,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             _ = command
                 .args(["audit", "web", "--format", "pretty"])
                 .args(&node.spec.args);
-            let captured = capture(command, notes, false)?;
+            let captured = capture(command, notes, Ends::Nothing, None)?;
             Ok(StepResult::plain(captured.code, captured.output))
         }
         Step::Lint | Step::Loc => {
@@ -432,7 +509,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
                 _ = command.args(affected.iter());
             }
             _ = command.args(&node.spec.args);
-            let captured = capture(command, notes, false)?;
+            let captured = capture(command, notes, Ends::Nothing, None)?;
             Ok(StepResult::plain(captured.code, captured.output))
         }
     }

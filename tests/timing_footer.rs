@@ -29,6 +29,7 @@ const ARGUMENTS: &[(&str, &[&str])] = &[
     ("grep", &["cart"]),
     ("files", &["cart"]),
     ("run", &["hello"]),
+    ("deploy", &["--list"]),
     ("doctor packs show", &["rasp/strict"]),
 ];
 

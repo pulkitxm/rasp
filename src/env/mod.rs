@@ -423,6 +423,27 @@ fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
         .collect()
 }
 
+pub(crate) fn read(files: &[(PathBuf, String)]) -> Result<BTreeMap<String, String>> {
+    let mut parsed = Vec::new();
+    for (path, shown) in files {
+        let text =
+            rasp_write::read_to_string(path).with_context(|| format!("cannot read {shown}"))?;
+        let (entries, errors) = dotenv::parse(&text);
+        if let Some(error) = errors.first() {
+            anyhow::bail!("{shown}:{}: {}", error.line, error.message);
+        }
+        parsed.push(Parsed {
+            path: path.clone(),
+            entries,
+        });
+    }
+    let values = values_of(&parsed.iter().collect::<Vec<_>>());
+    Ok(values
+        .into_iter()
+        .map(|(name, (value, _))| (name, value))
+        .collect())
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the checks run in one pass over the parsed files"

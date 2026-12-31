@@ -17,8 +17,6 @@ const ELSEWHERE: [&str; 9] = [
     "third_party",
 ];
 
-const BEFORE_ITS_COMMAND: (&str, &str) = ("rasp-deploy/", "deploy");
-
 fn repository() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -61,17 +59,6 @@ fn documents() -> Vec<(String, String)> {
                 found.push((format!("{name}/SKILL.md"), read(&path)));
             }
         }
-    }
-    found
-}
-
-fn documents_for_this_program() -> Vec<(String, String)> {
-    let (skill, command) = BEFORE_ITS_COMMAND;
-    let folder = tempfile::tempdir().unwrap();
-    let help = rasp(folder.path(), &[command, "--help"].map(str::to_owned));
-    let mut found = documents();
-    if !help.status.success() || !said(&help).contains(&format!("Usage: rasp {command}")) {
-        found.retain(|(file, _)| !file.starts_with(skill));
     }
     found
 }
@@ -258,7 +245,7 @@ fn every_command_and_option_in_the_skills_exists() {
     let mut mistakes = Vec::new();
     let mut count = 0;
     let mut used: BTreeMap<String, BTreeSet<Vec<String>>> = BTreeMap::new();
-    for (file, text) in documents_for_this_program() {
+    for (file, text) in documents() {
         let skill = file.split('/').next().unwrap();
         for command in commands(&text) {
             count += 1;
@@ -270,7 +257,7 @@ fn every_command_and_option_in_the_skills_exists() {
             }
         }
     }
-    for (file, text) in documents_for_this_program() {
+    for (file, text) in documents() {
         let known = &used[file.split('/').next().unwrap()];
         for option in inline(&text).iter().filter(|code| code.starts_with('-')) {
             let name = option.split([' ', '=']).next().unwrap();
@@ -288,7 +275,7 @@ fn every_command_and_option_in_the_skills_exists() {
 
 #[test]
 fn every_config_in_the_skills_is_one_that_rasp_reads() {
-    for (file, text) in documents_for_this_program() {
+    for (file, text) in documents() {
         for (lang, block) in blocks(&text) {
             assert!(
                 ["sh", "toml", "dotenv"].contains(&lang.as_str()),
@@ -384,7 +371,7 @@ fn every_setting_and_rule_named_in_the_skills_exists() {
     let assignment = Regex::new("^([A-Za-z_-]+) = ").unwrap();
     let id = Regex::new("^[a-z]+([_-][a-z]+)+$").unwrap();
     let mut mistakes = Vec::new();
-    for (file, text) in documents_for_this_program() {
+    for (file, text) in documents() {
         for code in inline(&text) {
             let is_table = |name: &str| {
                 let path: Vec<&str> = name.split('.').collect();
