@@ -672,7 +672,10 @@ fn keys_used_in_a_source_folder_named_build_are_used() {
         ("components/build/card.tsx", &of_key("title")),
         ("src/ui/dist/card.tsx", &of_key("text")),
         ("src/ui/dist/wrong.tsx", &of_key("wrong")),
-        ("dist/messages/en.json", "{ \"Card\": { \"copy\": \"Copy\" } }\n"),
+        (
+            "dist/messages/en.json",
+            "{ \"Card\": { \"copy\": \"Copy\" } }\n",
+        ),
         ("dist/card.js", &of_key("old")),
     ]);
     std::fs::remove_dir(folder.path().join(".git")).unwrap();
