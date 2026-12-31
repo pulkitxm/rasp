@@ -159,9 +159,21 @@ struct Job {
     page: usize,
     stage: Stage,
     ask: Ask,
+    start: Option<Url>,
     hops: usize,
     tries: u32,
     before: Option<Answer>,
+}
+
+impl Job {
+    fn start_with_get(&mut self) {
+        self.ask.method = Method::GET;
+        if let Some(start) = self.start.take() {
+            self.ask.url = start;
+            self.ask.has_left = false;
+            self.hops = 0;
+        }
+    }
 }
 
 struct Page {
@@ -240,6 +252,7 @@ impl Web {
                 reads: of.reads,
                 token: None,
             },
+            start: None,
             hops: 0,
             tries: 0,
             before: None,
@@ -301,7 +314,8 @@ impl Web {
             }
             let stays = origin(&job.ask.url) == origin(&next) || is_upgrade(&job.ask.url, &next);
             job.ask.has_left |= !stays;
-            job.ask.url = next;
+            let asked = std::mem::replace(&mut job.ask.url, next);
+            _ = job.start.get_or_insert(asked);
             job.hops += 1;
             return Step::Again(Duration::ZERO);
         }
@@ -320,8 +334,9 @@ impl Web {
             });
         }
         let asks_to_wait = matches!(reply.code, 429 | 503);
-        if self.is_guess(job) {
-            job.ask.method = Method::GET;
+        let host = job.ask.url.host_str().unwrap_or_default().to_owned();
+        if self.is_guess(job) && !is_redirect {
+            job.start_with_get();
             if !asks_to_wait {
                 return Step::Again(Duration::ZERO);
             }
@@ -331,7 +346,6 @@ impl Web {
             return self.again(job, reply.wait);
         }
         if reply.code == 429 {
-            let host = job.ask.url.host_str().unwrap_or_default().to_owned();
             return done(Err(Why::NotAsked(host)));
         }
         done(Err(rejected(reply.code)))
@@ -345,7 +359,7 @@ impl Web {
         if self.is_guess(job)
             && matches!(failure.fault, Fault::Broken | Fault::Refused | Fault::Slow)
         {
-            job.ask.method = Method::GET;
+            job.start_with_get();
             if is_late {
                 job.tries += 1;
             }

@@ -8,17 +8,17 @@ use crate::settings::Settings;
 const EXAMPLES: [&str; 4] = ["example.com", "example.org", "example.net", "example.edu"];
 const RESERVED: [&str; 4] = [".test", ".example", ".invalid", ".localhost"];
 const UNANSWERING: &str = "twitter.com";
-const NAMES: [&str; 9] = [
-    r"^https?://schemas\.openxmlformats\.org",
-    r"^https?://schemas\.microsoft\.com",
-    r"^https?://schemas\.zune\.net",
-    r"^https?://www\.w3\.org/1999/xhtml",
-    r"^https?://www\.w3\.org/1999/xlink",
-    r"^https?://www\.w3\.org/2000/svg",
-    r"^https?://www\.w3\.org/2001/XMLSchema-instance",
-    r"^https?://ogp\.me/ns#",
-    r"^https?://(.*)/xmlrpc\.php$",
+const NAMES: [&str; 8] = [
+    "schemas.openxmlformats.org",
+    "schemas.microsoft.com",
+    "schemas.zune.net",
+    "www.w3.org/1999/xhtml",
+    "www.w3.org/1999/xlink",
+    "www.w3.org/2000/svg",
+    "www.w3.org/2001/XMLSchema-instance",
+    "ogp.me/ns#",
 ];
+const REMOTE_CALLS: &str = "/xmlrpc.php";
 
 #[derive(Debug)]
 #[expect(
@@ -28,7 +28,6 @@ const NAMES: [&str; 9] = [
 pub(crate) struct Filter {
     includes: RegexSet,
     excludes: RegexSet,
-    names: RegexSet,
     schemes: Vec<String>,
     leaves_private: bool,
     leaves_link_local: bool,
@@ -75,6 +74,15 @@ pub(crate) fn ip(url: &Url) -> Option<IpAddr> {
     }
 }
 
+fn is_a_name(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    rest.is_some_and(|rest| {
+        NAMES.iter().any(|name| rest.starts_with(name)) || rest.ends_with(REMOTE_CALLS)
+    })
+}
+
 fn is_example(url: &Url) -> bool {
     if url.scheme() == "mailto" {
         return EXAMPLES.iter().any(|name| url.path().ends_with(name));
@@ -96,7 +104,6 @@ impl Filter {
         Ok(Self {
             includes: patterns("include", &settings.include)?,
             excludes: patterns("exclude", &settings.exclude)?,
-            names: RegexSet::new(NAMES).map_err(|error| error.to_string())?,
             schemes: if is_online {
                 settings.scheme.clone()
             } else {
@@ -154,7 +161,7 @@ impl Filter {
             return false;
         }
         let leaves_the_rest = !self.includes.is_empty() && self.excludes.is_empty();
-        leaves_the_rest || self.names.is_match(text) || self.excludes.is_match(text)
+        leaves_the_rest || is_a_name(text) || self.excludes.is_match(text)
     }
 }
 
@@ -177,6 +184,8 @@ mod tests {
             "http://app.localhost",
             "https://twitter.com/a",
             "http://www.w3.org/2000/svg",
+            "https://ogp.me/ns#article",
+            "http://a.dev/blog/xmlrpc.php",
             "tel:123",
             "mailto:a@b.dev",
         ] {
@@ -187,6 +196,8 @@ mod tests {
             "https://myexample.com",
             "https://a.dev",
             "http://127.0.0.1",
+            "https://ogp.me/",
+            "http://a.dev/www.w3.org/2000/svg",
         ] {
             assert!(!left_out("", url), "{url}");
         }

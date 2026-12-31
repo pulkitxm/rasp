@@ -32,6 +32,11 @@ fn shifted(links: Vec<Raw>, by: usize) -> impl Iterator<Item = Raw> {
     })
 }
 
+fn may_hold_links(text: &str) -> bool {
+    let starts_one = |byte| matches!(byte, b']' | b'<' | b'@' | b'&' | b'\\');
+    text.bytes().any(starts_one) || text.contains("://")
+}
+
 impl Page<'_> {
     fn take(&mut self, text: &str, at: usize) {
         let text = text.to_owned();
@@ -124,6 +129,9 @@ impl Page<'_> {
 }
 
 pub(crate) fn links(text: &str, reads: Reads) -> Vec<Raw> {
+    if !may_hold_links(text) {
+        return Vec::new();
+    }
     let mut page = Page {
         text,
         reads,
