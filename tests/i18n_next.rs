@@ -147,7 +147,11 @@ fn migrate_names_what_it_cannot_move() {
     assert_eq!(code, 1, "{out}");
     assert_eq!(read(root, "src/i18n/routing.ts"), before);
     let out = passes(root, &["i18n", "migrate", "--write", "--force"]);
-    assert!(out.contains("src/format.ts:1 `createTranslator` of next-intl has no counterpart"));
+    assert!(
+        out.contains(
+            "src/format.ts:3 `createTranslator` is passed on here: call it with an object"
+        )
+    );
     assert!(out.contains("src/i18n/routing.ts:7 `localeDetection` is not a plain value"));
     assert!(out.contains("kept next-intl in package.json"), "{out}");
     assert!(read(root, "package.json").contains("\"next-intl\": \"4.17.5\""));

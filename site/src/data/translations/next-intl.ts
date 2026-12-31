@@ -154,6 +154,14 @@ export const sections = (moved: string): Section[] => {
                 "Read this text with `t()` or `t.raw()`",
               ],
               [
+                "`createTranslator` loads its texts and has to be awaited",
+                "Make the function around it `async`, for example the function of the test, and run the command again",
+              ],
+              [
+                "rasp cannot see that `messages` are the same",
+                "`createTranslator` of `#i18n` loads the texts of its `locale` itself. Give it `locale` without `messages`, or keep next-intl where a test needs texts of its own",
+              ],
+              [
                 "another package imports next-intl",
                 "`#i18n` belongs to the app. Pass the texts into the shared package, or move those files to the app",
               ],

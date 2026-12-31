@@ -2,10 +2,12 @@ mod callers;
 mod clients;
 mod code;
 mod imports;
+mod outside;
 mod request;
 mod settings;
 mod shared;
 mod texts;
+mod types;
 mod value;
 mod walk;
 
@@ -21,7 +23,8 @@ use oxc_resolver::Resolver;
 use serde_json::{Map, Value};
 
 use self::callers::Made;
-use self::code::{Maker, Moved};
+use self::code::{Maker, Moved, Project};
+use self::outside::Catalogs;
 use self::request::Request;
 use self::value::Place;
 use super::{MigrateArgs, discover, formats, generate};
@@ -92,8 +95,9 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
     }
     let app = app(&root, &text, &sources)?;
     let resolver = crate::deadcode::js::resolver(false);
+    let project = project(&root, &sources, &resolver)?;
     let mut found = Found::default();
-    found.move_all(&mut files, &sources, &resolver, &root)?;
+    found.move_all(&mut files, &sources, &resolver, &root, &project)?;
     found.check_unknown(&app, &sources);
     let config = settings::write(&root, &mut files, &mut found, &resolver)?;
     let is_free = !found.keeps_package;
@@ -101,10 +105,13 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
         files.write(package, without_next_intl(&text)?);
     }
     let shown: BTreeSet<PathBuf> = files.changed_paths().map(Path::to_path_buf).collect();
-    if app.segment.is_some() && app.entry().is_none() {
-        found.lose(new_entry(&app, &sources));
-    }
+    let entry = app.new_entry();
+    let has_entry = app.entry().is_some();
     let generated = generate::generate(&root, &config, &mut files);
+    if !has_entry && files.changed_paths().any(|path| path == entry) {
+        let what = "this file is new: it chooses the language and sends visitors to the address of their language, which nothing did before";
+        found.lose(Lost::told(&entry, 1, what));
+    }
     let notes = match &generated {
         Ok(generated) => generated.notes.clone(),
         Err(error) => {
@@ -183,6 +190,24 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn project(root: &Path, sources: &[Source], resolver: &Resolver) -> Result<Project> {
+    let mut project = Project {
+        names_locale: types::names_locale(sources),
+        ..Project::default()
+    };
+    if sources
+        .iter()
+        .any(|source| source.text.contains("createTranslator"))
+    {
+        let mut files = Files::new(root);
+        let mut found = Found::default();
+        found.move_all(&mut files, sources, resolver, root, &project)?;
+        let config = settings::write(root, &mut files, &mut found, resolver)?;
+        project.catalogs = Catalogs::new(root, &config.i18n);
+    }
+    Ok(project)
+}
+
 fn sources(root: &Path) -> Result<Vec<Source>> {
     let everything = discover::code_files(root, &crate::config::Config::default())?;
     let read = everything.into_iter().filter_map(|(path, rel)| {
@@ -190,20 +215,6 @@ fn sources(root: &Path) -> Result<Vec<Source>> {
         Some(Source { path, rel, text })
     });
     Ok(read.collect())
-}
-
-fn new_entry(app: &generate::next::App, sources: &[Source]) -> Lost {
-    let is_static = |source: &&Source| {
-        let is_config = source.rel.starts_with("next.config.");
-        let text = source.text.replace([' ', '\''], "").replace('"', "");
-        is_config && text.contains("output:export")
-    };
-    if let Some(config) = sources.iter().find(is_static) {
-        let what = "a static export cannot run the file that rasp writes to choose the language";
-        return Lost::open(&config.path, line_of(&config.text, "output"), what);
-    }
-    let what = "this file is new: it chooses the language and sends visitors to the address of their language, which nothing did before";
-    Lost::told(&app.new_entry(), 1, what)
 }
 
 fn app(root: &Path, package: &str, sources: &[Source]) -> Result<generate::next::App> {
@@ -304,6 +315,7 @@ impl Found {
         sources: &[Source],
         resolver: &Resolver,
         root: &Path,
+        project: &Project,
     ) -> Result<()> {
         let clients = clients::all(sources, resolver);
         for source in sources {
@@ -319,7 +331,9 @@ impl Found {
                 continue;
             }
             let is_client = clients.contains(&source.path);
-            if let Some(moved) = code::moved(&source.path, &source.text, resolver, is_client) {
+            if let Some(moved) =
+                code::moved(&source.path, &source.text, resolver, is_client, project)
+            {
                 self.take(files, &source.path, moved)?;
             } else {
                 let what = "this file cannot be parsed, so next-intl stays in it";
