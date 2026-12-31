@@ -10,7 +10,7 @@ $ rasp i18n migrate
 +export default { reactStrictMode: true };
 --- a/package.json
 +++ b/package.json
-@@ -7,8 +7,17 @@
+@@ -7,8 +7,18 @@
    },
    "dependencies": {
      "next": "16.5.3",
@@ -24,6 +24,7 @@ $ rasp i18n migrate
 +      "default": "./src/i18n/generated/client.tsx"
 +    },
 +    "#i18n/server": "./src/i18n/generated/server.tsx",
++    "#i18n/format": "./src/i18n/generated/format.ts",
 +    "#i18n/routing": "./src/i18n/generated/routing.ts",
 +    "#i18n/proxy": "./src/i18n/generated/proxy.ts",
 +    "#i18n/messages/*": "./src/i18n/generated/messages/*.ts"

@@ -493,5 +493,8 @@ fn a_number_in_place_of_a_text_is_named_and_shows_its_key() {
         "{out}"
     );
     let sent = read(root, "src/i18n/generated/messages/en.ts");
-    assert!(sent.contains("\"Cart.add\": [[\"\", \"source\"]]"), "{sent}");
+    assert!(
+        sent.contains("\"Cart.add\": [[\"\", \"source\"]]"),
+        "{sent}"
+    );
 }

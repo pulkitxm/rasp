@@ -41,7 +41,7 @@ jobs:
           cargo test --config .github/tests.toml --locked --no-fail-fast --test i18n_next --test i18n_move --test i18n_formats --test i18n_routes
           --test config_schema --test docs_match --test skills_match --test skills --test docs_examples --test licenses_cli
       - if: ${{ !cancelled() }}
-        run: python3 eval/next_intl.py fixture --rasp "$PWD/target/debug/rasp" --work "$RUNNER_TEMP/moves" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 eval/next_intl.py fixture --rasp "$PWD/target/debug/rasp" --types "$PWD/eval/next_intl_types.tsx" --work "$RUNNER_TEMP/moves" | tee -a "$GITHUB_STEP_SUMMARY"
 
   lint:
     name: Format and lint
