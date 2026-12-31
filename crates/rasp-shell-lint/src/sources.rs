@@ -1,7 +1,7 @@
-use rasp_shell::ast::File;
+use rasp_shell::ast::{File, WordPart};
 use rasp_shell::{Lang, ParseError};
 
-use crate::commands::Call;
+use crate::commands::{Arg, Call};
 use crate::directive::{self, Directive, Setting};
 use crate::script::Script;
 use crate::settings::Settings;
@@ -194,6 +194,12 @@ pub fn is_source(call: &Call<'_>) -> bool {
     call.at == 0 && call.is(&[".", "source"]) && !call.args().is_empty()
 }
 
+fn starts_at_home(arg: &Arg<'_>) -> bool {
+    arg.word.is_some_and(|word| {
+        matches!(word.parts.first(), Some(WordPart::Lit(lit)) if words::name(lit).starts_with('~'))
+    })
+}
+
 fn named(call: &Call<'_>, directives: &[Directive], tree: &Tree<'_>) -> Result<String, Target> {
     let start = tree.span(call.id).0;
     let stated = directives
@@ -213,6 +219,9 @@ fn named(call: &Call<'_>, directives: &[Directive], tree: &Tree<'_>) -> Result<S
         [arg, ..] => arg,
         [] => return Err(Target::NotConstant),
     };
+    if starts_at_home(arg) {
+        return Err(Target::NotConstant);
+    }
     if let Some(path) = &arg.literal {
         return Ok(path.clone().into_owned());
     }

@@ -242,6 +242,9 @@ pub struct Flow {
     targets: HashMap<Id, BTreeSet<Id>>,
     names: HashMap<String, u32>,
     at_end: Option<Rc<[Facts]>>,
+    defined: BTreeSet<Id>,
+    run_by_script: BTreeSet<Id>,
+    left_at_end: BTreeSet<Id>,
 }
 
 const MOST_STEPS: usize = 400_000;
@@ -315,6 +318,13 @@ impl Flow {
     }
 
     #[must_use]
+    pub fn is_lost(&self, body: Id) -> bool {
+        self.defined.contains(&body)
+            && !self.run_by_script.contains(&body)
+            && !self.left_at_end.contains(&body)
+    }
+
+    #[must_use]
     pub fn at_end(&self, name: &str) -> Option<Facts> {
         let at = *self.names.get(name)?;
         self.at_end.as_ref()?.get(at as usize).copied()
@@ -368,9 +378,21 @@ impl<'a> Run<'_, 'a> {
             switches,
         });
         self.children(Id::ROOT);
-        let Some(end) = self.state.take() else {
-            return;
-        };
+        let returned = self
+            .frames
+            .last_mut()
+            .and_then(|frame| frame.returns.take());
+        self.state = join(self.state.take(), returned);
+        if let Some(end) = self.state.take() {
+            self.never_called(&end);
+        }
+        self.flow.run_by_script = self.flow.targets.values().flatten().copied().collect();
+    }
+
+    fn never_called(&mut self, end: &State) {
+        self.flow
+            .left_at_end
+            .extend(end.functions.values().flatten().copied());
         self.flow.at_end = Some(Rc::clone(&end.variables));
         let never_called: Vec<Id> = end
             .functions
@@ -402,7 +424,12 @@ impl<'a> Run<'_, 'a> {
             self.frames.push(Frame::default());
             self.inside(id);
             drop(self.frames.pop());
-            self.state = before;
+            let after = std::mem::replace(&mut self.state, before);
+            if self.script.tree.role(id) == Role::BatsBody
+                && let (Some(state), Some(after)) = (&mut self.state, after)
+            {
+                state.functions = after.functions;
+            }
         } else {
             self.inside(id);
         }
@@ -741,6 +768,7 @@ impl<'a> Run<'_, 'a> {
             self.state.as_mut(),
             body,
         ) {
+            _ = self.flow.defined.insert(body);
             let functions = Rc::make_mut(&mut state.functions);
             drop(functions.insert(at, BTreeSet::from([body])));
         }
@@ -850,6 +878,20 @@ impl<'a> Run<'_, 'a> {
         self.state = end;
     }
 
+    fn forget_functions(&mut self, call: &Call<'a>) {
+        let [option, names @ ..] = call.args() else {
+            return;
+        };
+        if !option.is("-f") {
+            return;
+        }
+        for name in names.iter().filter_map(|name| name.literal.as_deref()) {
+            if let (Some(at), Some(state)) = (self.flow.names.get(name), &mut self.state) {
+                drop(Rc::make_mut(&mut state.functions).remove(at));
+            }
+        }
+    }
+
     fn apply_loop_names(&mut self, id: Id) {
         for effect in effects(self.script, id) {
             self.change(&effect.event);
@@ -874,6 +916,7 @@ impl<'a> Run<'_, 'a> {
             }
             "break" | "continue" if call.at == 0 => self.jump(call),
             "set" | "shopt" => self.switch(call),
+            "unset" => self.forget_functions(call),
             _ => {}
         }
         if let Some(file) = self.script.sourced_by(call)
@@ -1119,6 +1162,26 @@ mod tests {
             shapes("f() { local a; declare -g a=5; echo $a; }\nf\necho $a"),
             [false, true]
         );
+    }
+
+    #[test]
+    fn functions_that_nothing_can_run_are_lost() {
+        for (text, lost) in [
+            ("f() { a; }\nexit", true),
+            ("f() { a; }", false),
+            ("f() { a; }\nf\nexit", false),
+            ("f() { a; }\nreturn", false),
+            ("f() { a; }\nunset -f f", true),
+            ("@test a {\n f() { a; }\n}", false),
+            ("f() { a; }\nf() { b; }", true),
+            ("f() { a; }\ng() { f; }\nexit", true),
+        ] {
+            let is_lost = with_script("bash", text, |script| {
+                let first = script.events().functions["f"][0];
+                script.flow().unwrap().is_lost(first)
+            });
+            assert_eq!(is_lost, lost, "{text}");
+        }
     }
 
     #[test]
