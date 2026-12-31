@@ -3081,6 +3081,9 @@
         "detect-locale": {
           "$ref": "#/$defs/Detect"
         },
+        "unknown-locale": {
+          "$ref": "#/$defs/UnknownLocale"
+        },
         "cookie": {
           "anyOf": [
             {
@@ -3180,6 +3183,13 @@
       "type": "string",
       "enum": [
         "cookie"
+      ]
+    },
+    "UnknownLocale": {
+      "type": "string",
+      "enum": [
+        "default",
+        "not-found"
       ]
     },
     "Cookie": {

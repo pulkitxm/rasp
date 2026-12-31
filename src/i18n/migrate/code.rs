@@ -363,7 +363,8 @@ impl<'a> Mover<'_, 'a> {
                 self.replace(call.span, name);
             }
             Maker::Request => {
-                let request = request::read(&self.place, self.semantic, call, self.project.is_version_3);
+                let request =
+                    request::read(&self.place, self.semantic, call, self.project.is_version_3);
                 self.moved.request = Some(request);
                 let statement = self.statement(id);
                 self.drop_statement(statement);

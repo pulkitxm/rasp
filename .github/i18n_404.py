@@ -42,7 +42,7 @@ class Stay(urllib.request.HTTPRedirectHandler):
 def run(args, folder):
     done = subprocess.run(args, cwd=folder, capture_output=True, text=True)
     if done.returncode:
-        print(done.stdout[-3500:], done.stderr[-3500:], flush=True)
+        print(done.stdout[-1800:], done.stderr[-1800:], flush=True)
     return done
 
 
@@ -97,6 +97,10 @@ for name, files in FORMS.items():
         text = (folder / LAYOUT).read_text()
         assert CHECK in text
         text = text.replace(CHECK, "")
+        if name.startswith("root-params"):
+            text = text.replace("  setRequestLocale(locale);\n", "").replace(", setRequestLocale", "")
+        else:
+            text = text.replace("setRequestLocale(locale)", 'setRequestLocale(locale as "en")')
         if name == "request-locale-nested":
             text = text.replace("<html lang={locale}>\n      <body>", "<div>").replace("</body>\n    </html>", "</div>")
         (folder / LAYOUT).write_text(text)
@@ -108,7 +112,7 @@ for name, files in FORMS.items():
             (folder / path).write_text(text)
     if name == "version-3":
         package = json.loads((folder / "package.json").read_text())
-        package["dependencies"] = {"next": "14.2.35", "next-intl": "3.20.0", "react": "18.3.1", "react-dom": "18.3.1"}
+        package["dependencies"] = {"next": "14.2.35", "next-intl": "3.26.5", "react": "18.3.1", "react-dom": "18.3.1"}
         package["devDependencies"] = {"@types/node": "20.19.9", "@types/react": "18.3.23", "typescript": "5.9.2"}
         (folder / "package.json").write_text(json.dumps(package, indent=2) + "\n")
         (folder / "next.config.ts").unlink()
@@ -147,7 +151,8 @@ for name, files in FORMS.items():
     for address in ADDRESSES:
         same = before[address] == after[address]
         print("same     " if same else "DIFFERENT", address, before[address], "" if same else after[address], flush=True)
-        if not same:
+        crashed = before[address][-1][0] == 500 and after[address][-1][0] == 404
+        if not same and not crashed:
             bad.append(f"{name}: {address}")
     errors = [line for line in (folder / "server.log").read_text().splitlines() if "rror" in line]
     print("server errors after:", errors[:6], flush=True)
