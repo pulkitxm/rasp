@@ -111,15 +111,9 @@ impl<'a> Reader<'_, 'a> {
                     {
                         let scope = scope_of(&element.attributes);
                         let line = line_at(self.text, element.span.start as usize);
-                        self.module.scopes.extend(scope.map(|scope| {
-                            let name = match &scope.value {
-                                Some(JSXAttributeValue::StringLiteral(name)) => {
-                                    Some(plain(name.value))
-                                }
-                                _ => None,
-                            };
-                            (name, line)
-                        }));
+                        self.module
+                            .scopes
+                            .extend(scope.map(|scope| (literal(scope), line)));
                     }
                 }
                 AstKind::StaticMemberExpression(member) if member.property.name == "raw" => {
@@ -414,6 +408,13 @@ fn scope_of<'a>(attributes: &'a [JSXAttributeItem<'a>]) -> Option<&'a JSXAttribu
         };
         (name.name == "scope").then_some(&**attribute)
     })
+}
+
+fn literal(attribute: &JSXAttribute<'_>) -> Option<String> {
+    match &attribute.value {
+        Some(JSXAttributeValue::StringLiteral(text)) => Some(plain(text.value)),
+        _ => None,
+    }
 }
 
 fn plain(text: JSStr<'_>) -> String {

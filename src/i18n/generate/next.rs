@@ -3,6 +3,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstInputValue, CstRootNode};
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{Expression, ObjectProperty};
+use oxc_ast_visit::{Visit, walk};
+use oxc_parser::Parser;
 use serde_json::Value;
 
 use super::super::config::Generate;
@@ -85,6 +89,13 @@ impl App {
         self.folder.parent().unwrap_or(&self.package).join(name)
     }
 
+    fn is_static_export(&self) -> bool {
+        ["ts", "mts", "js", "mjs", "cjs"].iter().any(|end| {
+            let path = self.package.join(format!("next.config.{end}"));
+            crate::engine::read_text(&path).is_ok_and(|text| exports_files(&path, &text))
+        })
+    }
+
     pub(crate) fn connect(
         &self,
         root: &Path,
@@ -100,7 +111,7 @@ impl App {
         if changed != text {
             files.write(path, changed);
         }
-        if self.segment.is_none() {
+        if self.segment.is_none() || self.is_static_export() {
             return Ok(());
         }
         match self.entry() {
@@ -117,6 +128,34 @@ impl App {
         }
         Ok(())
     }
+}
+
+struct Output(bool);
+
+impl<'a> Visit<'a> for Output {
+    fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
+        self.0 |= property.key.is_specific_static_name("output")
+            && matches!(
+                property.value.get_inner_expression(),
+                Expression::StringLiteral(text) if text.value == "export"
+            );
+        walk::walk_object_property(self, property);
+    }
+}
+
+fn exports_files(path: &Path, text: &str) -> bool {
+    let Some(kind) = crate::i18n::ast::source_type(path) else {
+        return false;
+    };
+    if crate::i18n::ast::why_too_deep(text, kind).is_some() {
+        return false;
+    }
+    crate::deadcode::with_room(text, || {
+        let allocator = Allocator::default();
+        let mut output = Output(false);
+        output.visit_program(&Parser::new(&allocator, text, kind).parse().program);
+        output.0
+    })
 }
 
 fn next_version(package: &Value, folder: &Path) -> Option<(u64, u64)> {
@@ -194,6 +233,7 @@ fn with_imports(text: &str, output: &str) -> Result<String> {
     for (name, value) in [
         ("#i18n", sides),
         ("#i18n/server", text("server.tsx")),
+        ("#i18n/format", text("format.ts")),
         ("#i18n/routing", text("routing.ts")),
         ("#i18n/proxy", text("proxy.ts")),
         ("#i18n/messages/*", text("messages/*.ts")),

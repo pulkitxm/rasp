@@ -459,3 +459,21 @@ fn only_the_types_that_the_texts_need_are_imported() {
         "{out}{types}"
     );
 }
+
+#[test]
+fn a_static_export_gets_no_proxy() {
+    let app = moved();
+    let root = app.path();
+    std::fs::remove_file(root.join("src/proxy.ts")).unwrap();
+    replace(
+        root,
+        "next.config.ts",
+        "NextConfig = {}",
+        "NextConfig = { output: \"export\" as const }",
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    assert!(!root.join("src/proxy.ts").exists());
+    replace(root, "next.config.ts", "\"export\"", "\"standalone\"");
+    drop(passes(root, &["i18n", "generate"]));
+    assert!(root.join("src/proxy.ts").exists());
+}
