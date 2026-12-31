@@ -12,6 +12,7 @@ use crate::words;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Value {
     Unknown,
+    Kept,
     Number,
     Name,
     Nothing,
@@ -326,13 +327,7 @@ impl<'a> Effects<'_, 'a> {
             effect.first = true;
         }
         if matches!(op, Some(Token::Assgn | Token::ColAssgn)) {
-            let value = self
-                .script
-                .tree
-                .children(id)
-                .find(|id| matches!(self.script.tree.role(*id), Role::ParamWord(_)))
-                .map_or(Value::Nothing, Value::Word);
-            self.write(id, name, value);
+            self.write(id, name, Value::Kept);
         }
     }
 

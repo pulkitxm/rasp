@@ -162,8 +162,29 @@ fn check_broken(name: &str, text: &str, settings: &Settings, error: &ParseError)
         directives: &directives,
         error: Some(error),
     };
+    let mut drafts = run_source(&source);
+    if !source.is_unsupported() {
+        let file = rasp_shell::parse_before_error(text, rasp_shell::Lang::Bats);
+        let tree = Tree::new([&file]);
+        let calls = sources::calls(&tree);
+        drafts.extend(run_script(
+            &Script {
+                text,
+                name,
+                dialect: chosen.dialect,
+                settings: &chosen.settings,
+                tree,
+                calls,
+                directives: &directives,
+                sourced: &[],
+                known_events: OnceCell::new(),
+                known_flow: OnceCell::new(),
+            },
+            false,
+        ));
+    }
     Report {
-        findings: kept(run_source(&source), &chosen.settings, &directives),
+        findings: kept(drafts, &chosen.settings, &directives),
         sources: Vec::new(),
         followed_flow: true,
     }
@@ -228,21 +249,7 @@ fn check_file(
         known_events: OnceCell::new(),
         known_flow: OnceCell::new(),
     };
-    for check in rules::checks() {
-        let Run::Script(run) = check.run else {
-            continue;
-        };
-        let wanted = check.rules.iter().any(|rule| {
-            settings.reports(rule.code)
-                && (settings.enables(rule)
-                    || directives.iter().any(|directive| directive.enables(rule)))
-        });
-        if wanted {
-            let mut found = Found::new(check.rules);
-            run(&script, &mut found);
-            drafts.extend(found.into_findings());
-        }
-    }
+    drafts.extend(run_script(&script, true));
     let tried = sourced.iter().filter_map(|sourced| match &sourced.target {
         Target::Unread { path, .. } | Target::Broken { path, .. } => Some(path.clone()),
         _ => None,
@@ -259,6 +266,31 @@ fn check_file(
         sources,
         followed_flow,
     }
+}
+
+fn run_script(script: &Script<'_>, is_whole: bool) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for check in rules::checks() {
+        let run = match check.run {
+            Run::Reading(run) => run,
+            Run::Script(run) if is_whole => run,
+            _ => continue,
+        };
+        let wanted = check.rules.iter().any(|rule| {
+            script.settings.reports(rule.code)
+                && (script.settings.enables(rule)
+                    || script
+                        .directives
+                        .iter()
+                        .any(|directive| directive.enables(rule)))
+        });
+        if wanted {
+            let mut found = Found::new(check.rules);
+            run(script, &mut found);
+            findings.extend(found.into_findings());
+        }
+    }
+    findings
 }
 
 fn run_source(source: &Source<'_>) -> Vec<Finding> {

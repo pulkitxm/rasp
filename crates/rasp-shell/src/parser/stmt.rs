@@ -86,8 +86,25 @@ impl Parser<'_> {
         stops: &'static [&'static str],
     ) -> Res<(Vec<Stmt>, Vec<Comment>)> {
         let old_stops = std::mem::replace(&mut self.stops, stops);
-        let unsep_ends = std::mem::take(&mut self.unsep_ends);
         let mut stmts = Vec::new();
+        if let Err(error) = self.fill_stmts(stops, &mut stmts) {
+            self.finished.append(&mut stmts);
+            return Err(error);
+        }
+        self.stops = old_stops;
+        let split =
+            if self.tok == Token::LitWord && matches!(self.val.as_str(), "elif" | "else" | "fi") {
+                self.aligned_coms_start()
+            } else {
+                self.acc_coms.len()
+            };
+        let rest = self.acc_coms.split_off(split);
+        let last = std::mem::replace(&mut self.acc_coms, rest);
+        Ok((stmts, last))
+    }
+
+    fn fill_stmts(&mut self, stops: &'static [&'static str], stmts: &mut Vec<Stmt>) -> Res<()> {
+        let unsep_ends = std::mem::take(&mut self.unsep_ends);
         let mut got_end = true;
         while self.tok != Token::Eof {
             let new_line = self.got(Token::Newl)?;
@@ -109,16 +126,7 @@ impl Parser<'_> {
             got_end = stmt.semicolon.is_valid();
             stmts.push(stmt);
         }
-        self.stops = old_stops;
-        let split =
-            if self.tok == Token::LitWord && matches!(self.val.as_str(), "elif" | "else" | "fi") {
-                self.aligned_coms_start()
-            } else {
-                self.acc_coms.len()
-            };
-        let rest = self.acc_coms.split_off(split);
-        let last = std::mem::replace(&mut self.acc_coms, rest);
-        Ok((stmts, last))
+        Ok(())
     }
 
     pub(crate) fn aligned_coms_start(&self) -> usize {

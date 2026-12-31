@@ -11,7 +11,7 @@ mod zsh;
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use crate::ast::{Comment, File, HdocBody, Lit, Redirect, Word, WordPart};
+use crate::ast::{Comment, File, HdocBody, Lit, Redirect, Stmt, Word, WordPart};
 use crate::error::{ParseError, Res, quoted};
 use crate::lexer::{EOF, ESC_NEWL};
 use crate::pos::Pos;
@@ -147,6 +147,7 @@ pub(crate) struct Parser<'s> {
     pub(crate) word_cont: bool,
     pub(crate) acc_coms: Vec<Comment>,
     pub(crate) comments: Vec<(Pos, Pos)>,
+    pub(crate) finished: Vec<Stmt>,
     pub(crate) stops: &'static [&'static str],
     pub(crate) unsep_ends: bool,
     pub(crate) line_com: Pos,
@@ -182,6 +183,20 @@ pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
         last,
         comments: parser.comments,
     })
+}
+
+pub(crate) fn before_error(src: &str, lang: Lang, max_nodes: u32) -> File {
+    let mut parser = Parser::new(src, lang, max_nodes);
+    _ = parser.rune();
+    let read = parser.next().and_then(|()| parser.stmt_list(&[]));
+    let mut stmts = read.map_or_else(|_| std::mem::take(&mut parser.finished), |(stmts, _)| stmts);
+    stmts.sort_by_key(|stmt| stmt.position.offset());
+    stmts.dedup_by_key(|stmt| stmt.position.offset());
+    File {
+        stmts,
+        last: Vec::new(),
+        comments: parser.comments,
+    }
 }
 
 impl<'s> Parser<'s> {
@@ -222,6 +237,7 @@ impl<'s> Parser<'s> {
             word_cont: false,
             acc_coms: Vec::new(),
             comments: Vec::new(),
+            finished: Vec::new(),
             stops: &[],
             unsep_ends: false,
             line_com: Pos::NONE,
