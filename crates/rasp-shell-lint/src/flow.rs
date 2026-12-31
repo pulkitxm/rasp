@@ -928,12 +928,10 @@ impl<'a> Run<'_, 'a> {
             _ = self.active.pop();
             return;
         }
-        let bodies = self
-            .flow
-            .names
-            .get(call.name.as_ref())
-            .and_then(|name| self.state.as_ref()?.functions.get(name).cloned())
-            .filter(|_| call.at == 0);
+        let bodies = call
+            .first()
+            .and_then(|name| self.flow.names.get(name))
+            .and_then(|name| self.state.as_ref()?.functions.get(name).cloned());
         if let Some(bodies) = bodies {
             self.flow
                 .targets

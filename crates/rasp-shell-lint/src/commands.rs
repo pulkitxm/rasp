@@ -126,6 +126,11 @@ impl<'a> Call<'a> {
     }
 
     #[must_use]
+    pub fn first(&self) -> Option<&str> {
+        self.words.first()?.literal.as_deref()
+    }
+
+    #[must_use]
     pub fn starts_with(&self, name: &str) -> bool {
         self.words.first().is_some_and(|word| word.is(name))
     }
@@ -138,15 +143,6 @@ impl<'a> Call<'a> {
     #[must_use]
     pub fn runs(&self, names: &[&str]) -> bool {
         self.at == 0 && names.contains(&base(&self.name))
-    }
-
-    #[must_use]
-    pub fn is_plain(&self) -> bool {
-        self.at == 0
-            && self
-                .command()
-                .and_then(|arg| arg.word)
-                .is_none_or(words::is_plain)
     }
 
     #[must_use]

@@ -58,9 +58,9 @@ pub(super) fn called_too_early(script: &Script<'_>, found: &mut Found) {
             _ => None,
         })
         .collect();
-    for call in script.own_calls().filter(|call| call.at == 0) {
-        let mut bodies = defined.iter().filter(|(_, name)| *name == call.name);
-        let Some((first, _)) = bodies.next() else {
+    for call in script.own_calls() {
+        let mut bodies = defined.iter().filter(|(_, name)| call.starts_with(name));
+        let Some((first, name)) = bodies.next() else {
             continue;
         };
         let is_top_level = script
@@ -79,10 +79,7 @@ pub(super) fn called_too_early(script: &Script<'_>, found: &mut Found) {
             found.add(
                 2218,
                 super::folders::span_of(script, call),
-                format!(
-                    "{} is defined further down and does not exist yet at this point",
-                    call.name
-                ),
+                format!("{name} is defined further down and does not exist yet at this point"),
             );
         }
     }

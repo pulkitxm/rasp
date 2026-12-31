@@ -21,10 +21,10 @@ pub(super) fn never_given(script: &Script<'_>, found: &mut Found) {
         let calls: Vec<&Call<'_>> = script
             .calls
             .iter()
-            .filter(|call| call.at == 0 && call.name == name)
+            .filter(|call| call.starts_with(name))
             .collect();
         if calls.is_empty()
-            || calls.iter().any(|call| !call.args().is_empty())
+            || calls.iter().any(|call| call.words.len() > 1)
             || !reads_arguments(script, body)
             || sets_arguments(script, body)
         {

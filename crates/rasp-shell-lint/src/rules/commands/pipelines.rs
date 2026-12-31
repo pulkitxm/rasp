@@ -23,9 +23,7 @@ fn pipelines(script: &Script<'_>) -> Vec<Vec<Id>> {
 }
 
 fn direct<'s, 'a>(script: &'s Script<'a>, stmt: Id, name: &str) -> Option<&'s Call<'a>> {
-    script
-        .call_of(stmt)
-        .filter(|call| call.at == 0 && call.name == name)
+    script.call_of(stmt).filter(|call| call.starts_with(name))
 }
 
 pub(super) fn neighbours(script: &Script<'_>, found: &mut Found) {

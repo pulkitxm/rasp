@@ -6,6 +6,7 @@ use crate::dialect::Dialect;
 use crate::found::Found;
 use crate::script::Script;
 use crate::tree::{Id, Node, Place, Role};
+use crate::words;
 
 pub(super) fn by_declaration(script: &Script<'_>, found: &mut Found) {
     for event in script.events().own(script) {
@@ -52,12 +53,16 @@ pub(super) fn without_errexit(script: &Script<'_>, found: &mut Found) {
             .filter(|call| call.is(&["shopt"]))
             .any(|call| call.args().iter().any(|arg| arg.is("inherit_errexit")));
     for call in script.own_calls() {
-        if !call.is_plain() || !defined.contains_key(call.name.as_ref()) {
-            continue;
-        }
-        let Some(command) = call.command() else {
+        let Some(command) = call.words.first().filter(|name| {
+            name.word.is_none_or(words::is_plain)
+                && name
+                    .literal
+                    .as_deref()
+                    .is_some_and(|name| defined.contains_key(name))
+        }) else {
             continue;
         };
+        let name = script.source(command.id);
         for (at, reason) in reasons(script, call.stmt) {
             let line = script
                 .text
@@ -69,14 +74,14 @@ pub(super) fn without_errexit(script: &Script<'_>, found: &mut Found) {
             found.add(
                 2310,
                 script.span(command.id),
-                format!("set -e does not work in {} here, because of {reason} in line {line}; call it on its own if a failure has to stop the script", call.name),
+                format!("set -e does not work in {name} here, because of {reason} in line {line}; call it on its own if a failure has to stop the script"),
             );
         }
         if !is_inherited && is_in_silent_substitution(script, call.stmt) {
             found.add(
                 2311,
                 script.span(command.id),
-                format!("bash turns set -e off in $( ), so {} goes on after a failure; add set -e inside or turn on inherit_errexit", call.name),
+                format!("bash turns set -e off in $( ), so {name} goes on after a failure; add set -e inside or turn on inherit_errexit"),
             );
         }
     }
@@ -319,6 +324,14 @@ mod tests {
         assert_eq!(
             places(2155, "bash", "f() { local a; a=$(x); local -r b=$(x); }"),
             [""; 0]
+        );
+    }
+
+    #[test]
+    fn a_function_named_run_is_called_like_any_other() {
+        assert_eq!(
+            places(2310, "bash", "set -e\nrun() { a; }\nrun cp a b || c\nrun d"),
+            ["3:1-3:4"]
         );
     }
 
