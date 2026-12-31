@@ -256,10 +256,10 @@ impl Parser<'_> {
             loose.open.truncate(mark.open);
             loose.retries += 1;
         }
+        self.tok = tok;
         self.slip(slip, mark.at);
         let len = i32::try_from(tok.text().len()).unwrap_or(1);
         self.jump(mark.at.add_col(len));
         self.pos = mark.at;
-        self.tok = tok;
     }
 }

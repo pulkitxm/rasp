@@ -12,7 +12,7 @@ mod zsh;
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use crate::ast::{Comment, File, HdocBody, Lit, Redirect, Word, WordPart};
+use crate::ast::{Comment, File, HdocBody, Lit, Redirect, Stmt, Word, WordPart};
 use crate::error::{ParseError, Res, quoted};
 use crate::lexer::{EOF, ESC_NEWL};
 use crate::pos::Pos;
