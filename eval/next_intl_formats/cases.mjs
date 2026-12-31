@@ -87,9 +87,10 @@ export function message(source) {
   const space = () => pick(chance(0.01) ? rareSpaces : spaces);
   const many = (depth, most) => Array.from({ length: below(most + 1) }, () => part(depth)).join("");
   const style = (styles, refused) => {
-    const found = pick(chance(0.02) ? refused : styles);
+    if (chance(0.02)) return pick(refused);
+    const found = pick(styles);
     const at = below(found.length + 1);
-    return chance(0.05) ? found.slice(0, at) + pick([..."0#@*+-/.x>jEaMy1 "]) + found.slice(at) : found;
+    return chance(0.05) ? found.slice(0, at) + pick([..."0#@*+-.x>EaMy1 "]) + found.slice(at) : found;
   };
   const number = () => `{${space()}${pick(names.n)}${space()},${space()}number${space()}${chance(0.8) ? `,${space()}${style(numberStyles, refusedNumberStyles)}${space()}` : ""}}`;
   const date = () => `{${space()}${pick(names.d)},${space()}${pick(["date", "time"])}${chance(0.85) ? `,${space()}${style(dateStyles, refusedDateStyles)}${space()}` : ""}}`;

@@ -131,12 +131,14 @@ fn locale_of(
             } else {
                 format!("{inside}.{key}")
             };
-            if at(&tree, &full).is_some_and(Value::is_null) {
-                continue;
-            }
-            let (parts, broken) = match icu::parse(text) {
-                Ok(parts) => (parts, None),
-                Err(error) => (icu::unreadable(text), Some(error)),
+            let (parts, broken) = match (at(&tree, &full), icu::parse(text)) {
+                (Some(Value::Null), _) => continue,
+                (Some(Value::Number(_) | Value::Bool(_)), _) => (
+                    icu::unreadable(""),
+                    Some(format!("{text} is not a text in quotes")),
+                ),
+                (_, Ok(parts)) => (parts, None),
+                (_, Err(error)) => (icu::unreadable(text), Some(error)),
             };
             let (rel, line) = (located.rel.clone(), located.entry.line);
             let text = Text {

@@ -61,6 +61,10 @@ export const sections = (started: string, scoped: string): Section[] => {
                 "The list `locales`, the `defaultLocale` and `getPathname`",
               ],
               [
+                "`#i18n/format`",
+                "For code outside of pages, such as a script or a test: `createTranslator` and `createFormatter`. It needs no Next.js",
+              ],
+              [
                 "`#i18n/proxy`",
                 "The function that chooses the language of a request",
               ],
@@ -91,7 +95,7 @@ export const sections = (started: string, scoped: string): Section[] => {
             ],
           },
         },
-        'To translate into a language other than the one of the page, for example for a mail, name it: `await getTranslations({ locale: "de", namespace: "Home" })`.',
+        'To translate into a language other than the one of the page, for example for a mail, name it: `await getTranslations({ locale: "de", namespace: "Home" })`. Code that runs without Next.js does the same with `await createTranslator({ locale: "de", namespace: "Home" })` from `#i18n/format`.',
       ],
     },
     {
@@ -118,6 +122,7 @@ export const sections = (started: string, scoped: string): Section[] => {
           title: "src/app/[locale]/story/page.tsx",
         },
         "In a browser or with `curl -I`, the header `x-nextjs-cache: HIT` shows that a page was built before the visit. Next.js 15 marks pages with `●` in the list of `next build` also when a call is missing.",
+        'With `output: "export"` in the config of Next.js, rasp writes no proxy, because an export has no server that could run it. Give `/` a page of its own then, for example one that links to each language.',
       ],
     },
     {
