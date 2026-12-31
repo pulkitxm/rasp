@@ -87,7 +87,7 @@ fn is_apart(script: &Script<'_>, stmt: Id) -> bool {
             matches!(
                 script.tree.role(id),
                 Role::Coprocess | Role::Stmt(Place::ProcessSubst)
-            ) || script.is_pipe(id)
+            ) || script.is_pipe(id) && script.tree.parent(id) != function
                 || is_background(script, id)
         })
 }
