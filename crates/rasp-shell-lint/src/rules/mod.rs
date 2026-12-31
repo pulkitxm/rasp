@@ -25,6 +25,7 @@ impl Rule {
 #[derive(Debug, Clone, Copy)]
 pub enum Run {
     Script(fn(&Script<'_>, &mut Found)),
+    Reading(fn(&Script<'_>, &mut Found)),
     Source(fn(&Source<'_>, &mut Found)),
 }
 
@@ -38,6 +39,13 @@ const fn script(rules: &'static [Rule], run: fn(&Script<'_>, &mut Found)) -> Che
     Check {
         rules,
         run: Run::Script(run),
+    }
+}
+
+const fn reading(rules: &'static [Rule], run: fn(&Script<'_>, &mut Found)) -> Check {
+    Check {
+        rules,
+        run: Run::Reading(run),
     }
 }
 

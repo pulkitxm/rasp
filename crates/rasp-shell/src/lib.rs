@@ -130,6 +130,11 @@ pub fn parse(text: &str, lang: Lang) -> Result<ast::File, ParseError> {
     parser::parse(text, lang, INLINE_NESTING)
 }
 
+#[must_use]
+pub fn parse_before_error(text: &str, lang: Lang) -> ast::File {
+    parser::before_error(text, lang, INLINE_NESTING)
+}
+
 pub fn read<T: Send>(
     text: &str,
     lang: Lang,
