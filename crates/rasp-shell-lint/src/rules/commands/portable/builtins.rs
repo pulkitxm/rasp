@@ -1,4 +1,6 @@
-use super::{Notes, whole};
+use rasp_shell::ast::Command;
+
+use super::{Notes, whole, whole_stmt};
 use crate::commands::{Arg, Call};
 use crate::found::Found;
 use crate::script::Script;
@@ -8,9 +10,8 @@ fn text(arg: &Arg<'_>) -> Option<String> {
     arg.word.map(|word| words::with_holes(word, '\0'))
 }
 
-fn flags<'c, 'a>(call: &'c Call<'a>) -> impl Iterator<Item = (&'c Arg<'a>, String)> {
-    call.args()
-        .iter()
+fn flags<'c, 'a>(args: &'c [Arg<'a>]) -> impl Iterator<Item = (&'c Arg<'a>, String)> {
+    args.iter()
         .map_while(|arg| Some((arg, text(arg)?)))
         .take_while(|(_, text)| text.len() > 1 && text.starts_with('-') && text != "--")
 }
@@ -19,6 +20,15 @@ pub(super) fn options(script: &Script<'_>, found: &mut Found) {
     let Some(mut notes) = Notes::of(script, found) else {
         return;
     };
+    for call in script.own_calls() {
+        if let [name, args @ ..] = call.words.as_slice()
+            && name.is("exec")
+        {
+            for (arg, _) in flags(args) {
+                notes.add(3038, script.span(arg.id), "an option of exec");
+            }
+        }
+    }
     for call in script.own_calls().filter(|call| call.at == 0) {
         match call.name.as_ref() {
             "echo" => echo(&mut notes, call),
@@ -56,11 +66,9 @@ pub(super) fn options(script: &Script<'_>, found: &mut Found) {
             }
             _ => {}
         }
-        for (arg, text) in flags(call) {
+        for (arg, text) in flags(call.args()) {
             let span = script.span(arg.id);
-            if call.name == "exec" {
-                notes.add(3038, span, "an option of exec");
-            } else if let Some(allowed) = allowed(&notes, &call.name)
+            if let Some(allowed) = allowed(&notes, &call.name)
                 && let Some(letter) = text
                     .chars()
                     .skip(1)
@@ -226,6 +234,13 @@ pub(super) fn names(script: &Script<'_>, found: &mut Found) {
     let Some(mut notes) = Notes::of(script, found) else {
         return;
     };
+    for (id, command) in script.commands() {
+        if matches!(command, Command::Let(_))
+            && let Some(stmt) = script.tree.parent(id)
+        {
+            notes.add(3039, whole_stmt(script, stmt), "the command let");
+        }
+    }
     for call in script.own_calls() {
         let span = whole(script, call);
         match call.name.as_ref() {

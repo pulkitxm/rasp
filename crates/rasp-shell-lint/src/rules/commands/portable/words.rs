@@ -177,7 +177,7 @@ mod tests {
     fn lists_in_braces_are_named() {
         assert_eq!(
             places(3009, "sh", "echo {1..3} a{b,$c}d {,.x}"),
-            ["1:6-1:12", "1:14-1:20", "1:22-1:26"]
+            ["1:6-1:12", "1:14-1:20", "1:22-1:27"]
         );
         assert_eq!(
             places(3009, "dash", "echo {a,{b,c}} {{a}}"),

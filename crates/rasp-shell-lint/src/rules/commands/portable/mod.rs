@@ -4,12 +4,10 @@ mod params;
 mod syntax;
 mod words;
 
-use super::{Check, error, script, warning};
-use crate::commands::Call;
+use super::{Check, error, script, warning, whole, whole_stmt};
 use crate::dialect::Dialect;
 use crate::found::{Found, Level};
 use crate::script::Script;
-use crate::tree::{Id, Node, offset};
 
 pub(super) const COMMANDS: Check = script(
     &[
@@ -155,21 +153,4 @@ impl<'s, 'a, 'f> Notes<'s, 'a, 'f> {
             self.add(code, span, what);
         }
     }
-}
-
-fn whole(script: &Script<'_>, call: &Call<'_>) -> (usize, usize) {
-    whole_stmt(script, call.stmt)
-}
-
-fn whole_stmt(script: &Script<'_>, stmt: Id) -> (usize, usize) {
-    let spans = script
-        .tree
-        .children(stmt)
-        .map(|child| match script.tree.node(child) {
-            Some(Node::Redirect(redirect)) => (offset(redirect.pos()), offset(redirect.word.end())),
-            _ => script.span(child),
-        });
-    spans
-        .reduce(|all, next| (all.0.min(next.0), all.1.max(next.1)))
-        .unwrap_or_else(|| script.span(stmt))
 }
