@@ -1,0 +1,31 @@
+---
+import Sections from "../../../components/Sections.astro";
+import Docs from "../../../layouts/Docs.astro";
+import { sections } from "../../../data/translations/texts";
+---
+
+<Docs
+  title="Texts, numbers and dates"
+  description="Write texts with values, plurals, links, prices and dates for a translated Next.js app, and see wrong keys and values as errors in the editor."
+>
+  <h1>Texts, numbers and dates</h1>
+  <p class="lead">
+    A text can hold values, plurals, links, prices and dates. This page shows
+    each form with its result in two languages, and what TypeScript says when a
+    key or a value is wrong. It follows{" "}
+    <a href="/docs/i18n/nextjs/">Translated Next.js apps</a>, where the module{" "}
+    <code>#i18n</code> comes from.
+  </p>
+  <Sections sections={sections} />
+  <h2 id="related">Related</h2>
+  <ul>
+    <li>
+      <a href="/docs/i18n/routing/">Languages in the address</a>: links and the
+      choice of the language.
+    </li>
+    <li>
+      <a href="/docs/i18n/">Check and translate</a>: find what a language lacks
+      and have it translated.
+    </li>
+  </ul>
+</Docs>
