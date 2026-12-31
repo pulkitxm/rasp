@@ -1,6 +1,6 @@
 {
   "name": "rasp-lsp",
-  "displayName": "rasp: lint, format and fix",
+  "displayName": "rasp for every language",
   "description": "Findings, formatting and fixes from rasp as you type, for every language rasp checks",
   "version": "0.1.8",
   "publisher": "pulkitxm",
