@@ -1,15 +1,13 @@
 use rasp_shell::ast::WordPart;
 
+use super::direct;
 use crate::commands::Arg;
 use crate::found::Found;
 use crate::script::Script;
 use crate::words;
 
 pub(super) fn printf(script: &Script<'_>, found: &mut Found) {
-    let calls = script
-        .named(&["printf"])
-        .filter(|call| call.at == 0 || call.words.first().is_some_and(|name| name.is("builtin")));
-    for call in calls {
+    for call in direct(script, &["printf"]) {
         let args = match call.args() {
             [option, _, args @ ..] if option.is("-v") => args,
             args => args,
@@ -47,21 +45,15 @@ fn counted(
     let Some(places) = places(text) else {
         return;
     };
-    let is_open = values
-        .iter()
-        .filter_map(|value| value.word)
-        .any(|word| {
-            words::is_glob(word)
-                || words::with_holes(word, '\0').contains('{')
-                || word
-                    .parts
-                    .iter()
-                    .any(|part| matches!(part, WordPart::Param(_)) || expands_to_many(part))
-        });
-    if places > 0
-        && !is_open
-        && (values.is_empty() || !values.len().is_multiple_of(places))
-    {
+    let is_open = values.iter().filter_map(|value| value.word).any(|word| {
+        words::is_glob(word)
+            || words::with_holes(word, '\0').contains('{')
+            || word
+                .parts
+                .iter()
+                .any(|part| matches!(part, WordPart::Param(_)) || expands_to_many(part))
+    });
+    if places > 0 && !is_open && (values.is_empty() || !values.len().is_multiple_of(places)) {
         found.add(
             2183,
             script.span(format.id),

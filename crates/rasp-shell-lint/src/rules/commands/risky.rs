@@ -32,11 +32,7 @@ pub(super) fn patterns_in_tests(script: &Script<'_>, found: &mut Found) {
             };
             let is_file_test = operator.literal.as_deref().is_some_and(tests_file);
             if is_file_test && file.word.is_some_and(words::is_glob) {
-                found.add(
-                    2144,
-                    script.span(file.id),
-                    PATTERN,
-                );
+                found.add(2144, script.span(file.id), PATTERN);
             }
         }
     }
@@ -75,17 +71,43 @@ fn has_escape(word: &Word) -> bool {
             .skip(1)
             .any(|after| after.starts_with(|next| "abefnrtvx01234567".contains(next)))
     };
-    word.parts.iter().any(|part| match part {
+    word.parts.iter().any(|part| {
+        match part {
         WordPart::Lit(lit) => is_escape(&words::unescaped(&lit.value, false)),
         WordPart::Single(quoted) => !quoted.dollar && is_escape(&quoted.value),
         WordPart::Double(quoted) => quoted.parts.iter().any(|part| {
             matches!(part, WordPart::Lit(lit) if is_escape(&words::unescaped(&lit.value, true)))
         }),
         _ => false,
+    }
     })
 }
 
-const FOLDERS: &[&str] = &["", "*", "bin", "boot", "dev", "etc", "home", "lib", "media", "mnt", "opt", "proc", "root", "run", "sbin", "srv", "sys", "usr", "usr/bin", "usr/lib", "usr/local", "usr/share", "var"];
+const FOLDERS: &[&str] = &[
+    "",
+    "*",
+    "bin",
+    "boot",
+    "dev",
+    "etc",
+    "home",
+    "lib",
+    "media",
+    "mnt",
+    "opt",
+    "proc",
+    "root",
+    "run",
+    "sbin",
+    "srv",
+    "sys",
+    "usr",
+    "usr/bin",
+    "usr/lib",
+    "usr/local",
+    "usr/share",
+    "var",
+];
 
 pub(super) fn removals(script: &Script<'_>, found: &mut Found) {
     for call in script.utilities(&["rm"]) {
@@ -94,7 +116,7 @@ pub(super) fn removals(script: &Script<'_>, found: &mut Found) {
         for arg in call.args() {
             if let Some(word) = arg.word
                 && can_be_root(word)
-                && (removes_folders || script.source(arg.id).ends_with('*'))
+                && (removes_folders || words::is_glob(word))
             {
                 found.add(
                     2115,
@@ -134,9 +156,14 @@ fn can_be_root(word: &Word) -> bool {
         }
     }
     has_value
-        && path
-            .strip_prefix('/')
-            .is_some_and(|rest| FOLDERS.contains(&rest.strip_suffix("/*").unwrap_or(rest).trim_end_matches('/')))
+        && path.strip_prefix('/').is_some_and(|rest| {
+            FOLDERS.contains(
+                &rest
+                    .strip_suffix("/*")
+                    .unwrap_or(rest)
+                    .trim_end_matches('/'),
+            )
+        })
 }
 
 pub(super) fn divisions(script: &Script<'_>, found: &mut Found) {
@@ -154,7 +181,10 @@ pub(super) fn divisions(script: &Script<'_>, found: &mut Found) {
             && by.op == Token::Slash
             && !is_same(script, &by.y, &times.y)
             && !script.tree.with_ancestors(id).any(|around| {
-                matches!(script.tree.role(around), Role::SliceOffset | Role::SliceLength)
+                matches!(
+                    script.tree.role(around),
+                    Role::SliceOffset | Role::SliceLength
+                )
             })
         {
             let start = offset(by.x.end());
@@ -216,7 +246,11 @@ mod tests {
     #[test]
     fn a_test_takes_one_file() {
         assert_eq!(
-            places(2144, "bash", "[ ! -f $a/*.b ]; [ -f \"*.b\" ]; test -f *.b; [[ -e a* ]]"),
+            places(
+                2144,
+                "bash",
+                "[ ! -f $a/*.b ]; [ -f \"*.b\" ]; test -f *.b; [[ -e a* ]]"
+            ),
             ["1:8-1:14", "1:51-1:53"]
         );
     }

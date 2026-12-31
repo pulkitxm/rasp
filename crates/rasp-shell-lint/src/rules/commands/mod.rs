@@ -84,7 +84,9 @@ fn direct<'s, 'a>(
     script: &'s Script<'a>,
     names: &'static [&'static str],
 ) -> impl Iterator<Item = &'s Call<'a>> {
-    script.named(names).filter(|call| call.at == 0)
+    script.named(names).filter(|call| {
+        call.at == 0 || call.at == 1 && call.words.first().is_some_and(|name| name.is("builtin"))
+    })
 }
 
 fn name_end(assign: &Assign) -> Option<usize> {

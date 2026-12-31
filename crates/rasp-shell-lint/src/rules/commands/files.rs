@@ -94,7 +94,10 @@ mod tests {
             ),
             ["1:1-1:5"]
         );
-        assert_eq!(places(2185, "bash", "find; find ! -a; sudo find"), ["1:1-1:5"]);
+        assert_eq!(
+            places(2185, "bash", "find; find ! -a; sudo find"),
+            ["1:1-1:5"]
+        );
         assert_eq!(places(2226, "bash", "ln -s a; ln -s a b"), ["1:1-1:8"]);
         assert_eq!(places(2253, "bash", "chmod -r a; chmod -R a"), ["1:7-1:9"]);
         assert_eq!(

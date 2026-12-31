@@ -16,7 +16,7 @@ pub(super) fn set(script: &Script<'_>, found: &mut Found) {
             && let Some(Word { parts }) = first.word
             && let [WordPart::Lit(lit)] = parts.as_slice()
             && match lit.value.split_once('=') {
-                Some((name, _)) => words::is_name(name),
+                Some((name, _)) => words::is_name(name.strip_suffix('+').unwrap_or(name)),
                 None => !others.is_empty() && words::is_name(&lit.value),
             }
         {
@@ -181,12 +181,12 @@ pub(super) fn privileged(script: &Script<'_>, found: &mut Found) {
             let (start, _) = script.span(child);
             if matches!(
                 redirect.op,
-                Token::RdrOut | Token::AppOut | Token::RdrIn | Token::RdrAll
+                Token::RdrOut | Token::AppOut | Token::RdrIn | Token::RdrAll | Token::AppAll
             ) && target.as_deref() != Some("/dev/null")
             {
                 let (level, start) = match redirect.op {
                     Token::RdrIn => (Level::Info, start),
-                    Token::RdrAll => (Level::Warning, start + 1),
+                    Token::RdrAll | Token::AppAll => (Level::Warning, start + 1),
                     _ => (Level::Warning, start),
                 };
                 let length = redirect.op.text().trim_start_matches('&').len();
@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn builtins_have_their_own_rules() {
         for (code, shell, text, place) in [
-            (2121, "bash", "set a=1; set a; set \"a\" b", "1:5-1:8"),
+            (2121, "bash", "set a+=1; set a; set \"a\" b", "1:5-1:9"),
             (2121, "bash", "set a = 1; set -- a b; set $a b", "1:5-1:6"),
             (2240, "sh", ". a b; . a", "1:5-1:6"),
             (2219, "bash", "let a=1 && b", "1:1-1:8"),
@@ -239,7 +239,7 @@ mod tests {
             (2172, "bash", "trap a 1 2 13 15", "1:12-1:14"),
             (2184, "bash", "unset a[$b] 'c[1]'", "1:7-1:12"),
             (2024, "bash", "sudo a >b 2>c; sudo a >/dev/null", "1:8-1:9"),
-            (2184, "bash", "unset a*; command unset b*", "1:7-1:9"),
+            (2184, "bash", "unset a*; command unset b*; unset 'c*'", "1:7-1:9"),
             (2024, "bash", "doas a &> b; command sudo a > b", "1:9-1:10"),
             (2173, "bash", "trap - KILL; trap a STOP 19", "1:21-1:25"),
             (2142, "bash", "alias a='b $1'; alias c='d $e'", "1:7-1:15"),
