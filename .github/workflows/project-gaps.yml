@@ -1,6 +1,7 @@
 name: project gaps checks
 
 on:
+  workflow_dispatch:
   push:
     branches: [project-gaps]
 
@@ -60,6 +61,8 @@ jobs:
 
   cost:
     name: Cost of the keys
+    needs: [tests, lint]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
