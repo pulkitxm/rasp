@@ -2,6 +2,7 @@ mod arithmetic;
 mod backquotes;
 mod broken;
 mod conditions;
+mod directives;
 mod heredocs;
 mod lists;
 mod negations;
@@ -9,6 +10,7 @@ mod operands;
 mod operators;
 mod patterns;
 mod redirects;
+mod returns;
 mod shebang;
 mod spacing;
 mod subshells;
@@ -30,6 +32,7 @@ pub(super) const CHECKS: &[Check] = &[
             error(1020),
             error(1035),
             error(1036),
+            error(1039),
             error(1054),
             error(1055),
             error(1056),
@@ -69,6 +72,18 @@ pub(super) const CHECKS: &[Check] = &[
     ),
     reading(&[warning(1007)], spacing::after_equals),
     reading(&[error(1039)], heredocs::indented_ends),
+    reading(&[error(1017)], returns::carriage_returns),
+    reading(&[error(1035)], unreadable::missing_spaces),
+    reading(
+        &[
+            error(1103),
+            warning(1107),
+            error(1123),
+            error(1124),
+            error(1126),
+        ],
+        directives::check,
+    ),
     script(&[error(2283), error(2284)], spacing::before_equals),
     script(&[style(2006)], backquotes::old),
     script(&[style(2004)], arithmetic::dollars),

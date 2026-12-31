@@ -346,6 +346,9 @@ impl<'s> Parser<'s> {
             let close_pos = if self.hdoc_stops.pop().flatten().is_none() {
                 self.hdoc_close_pos
             } else {
+                if self.is_loose() && hdoc.op == Token::Hdoc {
+                    self.indented_ends(start, &hdoc.stop);
+                }
                 self.unclosed_hdoc(&hdoc)?;
                 self.split_end_mark(&hdoc, start)?;
                 Pos::NONE
@@ -387,7 +390,7 @@ impl<'s> Parser<'s> {
     }
 
     fn unclosed_hdoc(&self, hdoc: &PendingHdoc) -> Res<()> {
-        if self.lang == Lang::Mksh {
+        if self.lang == Lang::Mksh || self.is_loose() {
             return Err(fail(
                 hdoc.pos,
                 format!("unclosed here-document {}", quoted(&hdoc.stop)),

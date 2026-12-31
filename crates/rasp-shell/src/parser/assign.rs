@@ -167,7 +167,6 @@ impl Parser<'_> {
         if self.tok == Token::LeftBrack {
             let left = self.pos;
             elem.index = Some(self.either_index()?);
-            self.forgive_decimals(left);
             if self.tok == Token::AssgnParen {
                 return Err(self.cur_err("arrays cannot be nested"));
             }

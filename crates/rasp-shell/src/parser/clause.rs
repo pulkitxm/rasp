@@ -47,6 +47,13 @@ impl Parser<'_> {
             args.push(self.decl_arg(&variant)?);
         }
         self.naked_index = false;
+        let is_table = |arg: &Assign| {
+            let option = arg.value.as_ref().and_then(Word::lit);
+            option.is_some_and(|text| text.starts_with('-') && text.contains('A'))
+        };
+        if self.is_loose() && args.iter().any(is_table) {
+            self.forgive_decimals(variant.pos);
+        }
         stmt.cmd = Some(Command::Decl(Box::new(DeclClause {
             variant,
             args,
@@ -162,7 +169,10 @@ impl Parser<'_> {
         let pos = self.pos;
         self.next()?;
         let mut names = Vec::new();
-        while self.tok == Token::LitWord && self.val != "{" {
+        while self.tok == Token::LitWord
+            && self.val != "{"
+            && !(self.is_loose() && names.len() == 1)
+        {
             if !self.valid_func_name(&self.val) {
                 return Err(self.cur_err("invalid func name"));
             }

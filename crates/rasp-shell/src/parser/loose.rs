@@ -7,7 +7,7 @@ use crate::token::Token;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slip {
     GluedBrace,
-    GluedNot,
+    Glued,
     Parameters,
     CallParen,
     NoBody,
@@ -17,6 +17,7 @@ pub enum Slip {
     NestedGroup,
     Decimals,
     GluedBracket,
+    IndentedEnd,
     NoDo,
     ExtraParen,
     ExtraClose,
@@ -46,6 +47,8 @@ pub(crate) struct Loose {
     wants_statement: bool,
     retries: usize,
 }
+
+const NUMERIC: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
 
 const MOST_RETRIES: usize = 200;
 
@@ -100,14 +103,19 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
             (stmts, last, None)
         }
         Err(error) => {
-            if parser.tok == Token::LeftParen && !parser.spaced && parser.quote == quote::TEST_EXPR
+            let mut stop_at = parser.failed_at(loose.wants_statement);
+            let read = src.get(..stop_at).unwrap_or_default().trim_end();
+            if parser.quote == quote::TEST_EXPR && read.ends_with("]]") {
+                stop_at = read.len();
+                slips.push((Slip::GluedBracket, (stop_at, stop_at)));
+            } else if parser.tok == Token::LeftParen && !parser.spaced && parser.quote == quote::TEST_EXPR
             {
                 slips.push((Slip::CallParen, (at(parser.pos), at(parser.pos))));
             }
             let mut stmts = std::mem::take(&mut parser.finished);
             stmts.sort_by_key(|stmt| stmt.position.offset());
             let stop = Stop {
-                at: parser.failed_at(loose.wants_statement),
+                at: stop_at,
                 open: loose.open,
                 text: error.text().to_owned(),
             };
@@ -127,7 +135,9 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
 
 #[must_use]
 pub fn names_function(name: &str) -> bool {
-    !name.contains(['{', '}', '[', ']', '%'])
+    !name.contains([
+        '{', '}', '[', ']', '%', '!', '*', '~', '=', '\\', '"', '\'', '$',
+    ])
 }
 
 fn closing_brace(text: &str, in_quotes: bool) -> Option<usize> {
@@ -228,6 +238,20 @@ impl Parser<'_> {
         from + rest.len() - rest.trim_start_matches([' ', '\t']).len()
     }
 
+    pub(crate) fn indented_ends(&mut self, start: usize, end: &str) {
+        let src = self.src;
+        let mut at = start;
+        for line in src.get(start..).unwrap_or_default().split_inclusive('\n') {
+            let text = line.trim_end_matches('\n');
+            if text != end && text.trim_start_matches([' ', '\t']) == end {
+                if let Some(loose) = &mut self.loose {
+                    loose.slips.push((Slip::IndentedEnd, (at, at)));
+                }
+            }
+            at += line.len();
+        }
+    }
+
     pub(crate) fn forgive_decimals(&mut self, from: Pos) {
         if let Some(loose) = &mut self.loose {
             loose
@@ -274,11 +298,35 @@ impl Parser<'_> {
                 .is_some_and(|rest| rest.starts_with('!'));
         if is_glued {
             let behind = self.pos.add_col(1);
-            self.slip(Slip::GluedNot, behind);
+            self.slip(Slip::Glued, behind);
             self.jump(behind);
             self.tok = Token::LitWord;
             "!".clone_into(&mut self.val);
         }
+    }
+
+    pub(crate) fn split_operator(&mut self) {
+        if !self.is_loose() || !matches!(self.tok, Token::LitWord | Token::Lit) {
+            return;
+        }
+        let word = self.val.as_str();
+        let is_named = |name: &&&str| {
+            word.strip_prefix(**name)
+                .is_some_and(|rest| !rest.starts_with(|letter: char| letter.is_alphabetic()))
+        };
+        let found = ["==", "=~", "!=", "="]
+            .iter()
+            .find(|sign| word.starts_with(**sign))
+            .or_else(|| NUMERIC.iter().find(is_named));
+        let Some(sign) = found.filter(|sign| self.tok == Token::Lit || sign.len() < word.len())
+        else {
+            return;
+        };
+        let behind = self.pos.add_len(sign.len());
+        self.slip(Slip::Glued, behind);
+        self.jump(behind);
+        self.tok = Token::LitWord;
+        (*sign).clone_into(&mut self.val);
     }
 
     pub(crate) fn split_closing_brace(&mut self) {

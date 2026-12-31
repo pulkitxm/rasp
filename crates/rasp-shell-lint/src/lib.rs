@@ -76,12 +76,7 @@ impl Source<'_> {
 
     #[must_use]
     pub fn is_broken(&self) -> bool {
-        self.stop.is_some()
-            || self.is_unsupported()
-            || self
-                .directives
-                .iter()
-                .any(|directive| directive.applies == Applies::Nowhere)
+        self.stop.is_some() || self.is_unsupported()
     }
 }
 
@@ -183,7 +178,7 @@ fn check_broken(
     if !source.is_unsupported() {
         let tree = Tree::new([&reading.file]);
         let calls = sources::calls(&tree);
-        drafts.extend(run_script(
+        let read = run_script(
             &Script {
                 text,
                 name,
@@ -197,7 +192,8 @@ fn check_broken(
                 known_flow: OnceCell::new(),
             },
             false,
-        ));
+        );
+        drafts.extend(read.into_iter().filter(|finding| finding.start < stop.at));
     }
     Report {
         findings: kept(drafts, &chosen.settings, &directives),
@@ -270,33 +266,20 @@ fn check_file(
         known_events: OnceCell::new(),
         known_flow: OnceCell::new(),
     };
-    let wrong = directives.iter().find_map(|directive| {
-        let (at, text) = directive.wrong.clone()?;
-        Some(Unreadable {
-            stop: Stop {
-                at,
-                open: vec![directive.start],
-                text,
-            },
-            slips: Vec::new(),
-        })
-    });
-    let unreadable = rules::unreadable(&script)
-        .into_iter()
-        .chain(wrong)
-        .min_by_key(|unreadable| unreadable.stop.at);
-    if let Some(unreadable) = unreadable {
+    if let Some(Unreadable { until, stop, slips }) = rules::unreadable(&script) {
+        let earlier = source.slips.iter().copied();
+        let slips: Vec<_> = earlier
+            .filter(|(_, (start, _))| *start < until)
+            .chain(slips)
+            .collect();
         let broken = Source {
-            slips: &unreadable.slips,
-            stop: Some(&unreadable.stop),
+            slips: &slips,
+            stop: stop.as_ref(),
             ..source
         };
         let mut drafts = run_source(&broken);
-        let read = run_script(&script, false);
-        drafts.extend(
-            read.into_iter()
-                .filter(|finding| finding.start < unreadable.stop.at),
-        );
+        let read = run_script(&script, stop.is_none());
+        drafts.extend(read.into_iter().filter(|finding| finding.start < until));
         return Report {
             findings: kept(drafts, settings, &directives),
             sources: Vec::new(),

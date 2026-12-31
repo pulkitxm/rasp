@@ -213,6 +213,9 @@ impl Parser<'_> {
         self.next()?;
         let header = self.loop_header(word, for_pos)?;
         let body = self.loop_body(stmt, for_pos, word)?;
+        if matches!(header, Loop::CStyle(_)) {
+            self.closed();
+        }
         self.closed();
         stmt.cmd = Some(Command::For(Box::new(ForClause {
             for_pos,
@@ -309,6 +312,7 @@ impl Parser<'_> {
             return self.word_iter(word, pos).map(Loop::Words);
         }
         let lparen = self.pos;
+        self.opened(lparen);
         let old = self.pre_nested(quote::ARITHM_EXPR_CMD);
         self.next()?;
         let init = self.arithm_expr(false)?;

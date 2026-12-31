@@ -87,6 +87,7 @@ impl Parser<'_> {
 
     fn test_operation(&mut self, x: TestExpr) -> Res<TestExpr> {
         _ = self.got(Token::Newl)?;
+        self.split_operator();
         let op = match self.tok {
             Token::AndAnd | Token::OrOr | Token::RdrIn | Token::RdrOut => self.tok,
             Token::Eof | Token::RightParen => return Ok(x),
@@ -125,6 +126,7 @@ impl Parser<'_> {
     }
 
     fn test_unary(&mut self) -> Res<Option<TestExpr>> {
+        self.split_not();
         let op_pos = self.pos;
         let op = match self.tok {
             Token::Eof | Token::RightParen => return Ok(None),

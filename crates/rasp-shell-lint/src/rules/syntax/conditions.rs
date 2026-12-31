@@ -173,25 +173,24 @@ fn expression<'a>(script: &Script<'a>, id: Id, terms: &mut Vec<Term<'a>>) {
     }
 }
 
+const UNARY: &str = "abcdefghknoprstuvwxzGLNORS";
+
 #[derive(Debug)]
-pub(super) struct Piece {
+pub(super) struct Piece<'a> {
     pub(super) span: (usize, usize),
     pub(super) is_quoted: bool,
+    raw: &'a str,
     text: Option<String>,
     is_word: bool,
 }
 
-impl Piece {
+impl Piece<'_> {
     pub(super) fn is(&self, texts: &[&str]) -> bool {
         !self.is_quoted
             && self
                 .text
                 .as_deref()
                 .is_some_and(|text| texts.contains(&text))
-    }
-
-    pub(super) const fn is_redirect(&self) -> bool {
-        !self.is_word && self.text.is_none()
     }
 
     pub(super) const fn is_word(&self) -> bool {
@@ -207,7 +206,7 @@ impl Piece {
                 letters.next() == Some('-')
                     && letters
                         .next()
-                        .is_some_and(|letter| "abcdefghknoprstuvwxzGLNORS".contains(letter))
+                        .is_some_and(|letter| UNARY.contains(letter))
                     && letters.next().is_none()
             })
     }
@@ -216,6 +215,41 @@ impl Piece {
         self.text
             .as_deref()
             .is_some_and(|text| is_binary(text, self.is_word))
+    }
+
+    pub(super) fn split(&mut self, len: usize) -> usize {
+        self.span.0 += len;
+        self.raw = self.raw.get(len..).unwrap_or_default();
+        self.is_quoted = self.raw.starts_with(['"', '\'']);
+        self.text = self
+            .text
+            .take()
+            .and_then(|text| text.get(len..).map(ToOwned::to_owned));
+        self.span.0
+    }
+
+    pub(super) fn starts_glued(&self, sign: &str) -> bool {
+        self.raw.len() > sign.len() && self.raw.starts_with(sign)
+    }
+
+    pub(super) fn glued_unary(&self) -> Option<usize> {
+        let mut letters = self.raw.chars();
+        let is_unary = letters.next() == Some('-')
+            && letters.next().is_some_and(|letter| UNARY.contains(letter))
+            && letters.next().is_some_and(|letter| "$\"'`".contains(letter));
+        is_unary.then_some(2)
+    }
+
+    pub(super) fn glued_binary(&self) -> Option<usize> {
+        let sign = ["==", "=~", "!=", "="]
+            .iter()
+            .find(|sign| self.starts_glued(sign));
+        let name = ["-eq", "-ne", "-lt", "-le", "-gt", "-ge"].iter().find(|name| {
+            self.raw.strip_prefix(**name).is_some_and(|rest| {
+                !rest.is_empty() && !rest.starts_with(|letter: char| letter.is_alphabetic())
+            })
+        });
+        sign.or(name).map(|sign| sign.len())
     }
 }
 
@@ -231,7 +265,7 @@ fn is_binary(text: &str, is_word: bool) -> bool {
         )
 }
 
-pub(super) fn pieces<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<(Vec<Piece>, usize)> {
+pub(super) fn pieces<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<(Vec<Piece<'a>>, usize)> {
     let mut found = Vec::new();
     let last = call.args().last().filter(|last| last.is("]"))?;
     let end = script.span(last.id).0;
@@ -240,6 +274,7 @@ pub(super) fn pieces<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<(Vec<Pi
         found.push(Piece {
             span: script.span(arg.id),
             is_quoted: raw.starts_with(['"', '\'']),
+            raw,
             text: if raw.starts_with('\\') {
                 Some(raw.to_owned())
             } else {
@@ -265,6 +300,7 @@ pub(super) fn pieces<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<(Vec<Pi
         found.push(Piece {
             span: (start, start + text.len() + glued.len()),
             is_quoted: false,
+            raw: "",
             text: is_operator.then(|| format!("{text}{glued}")),
             is_word: false,
         });
@@ -272,6 +308,7 @@ pub(super) fn pieces<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<(Vec<Pi
             found.push(Piece {
                 span: script.span(word),
                 is_quoted: false,
+                raw: "",
                 text: None,
                 is_word: true,
             });

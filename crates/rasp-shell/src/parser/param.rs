@@ -147,6 +147,7 @@ impl Parser<'_> {
         self.pos = pos;
         _ = self.rune();
         pe.index = Some(self.either_index()?);
+        self.forgive_decimals(pos);
         while self.r == '[' {
             let pos = self.next_pos();
             self.check_lang(pos, ZSH, "multiple subscripts")?;

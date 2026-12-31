@@ -1,14 +1,17 @@
-use rasp_shell::ast::{Command, WordPart};
+use rasp_shell::ast::{Command, TestExpr, WordPart};
 use rasp_shell::{Slip, Stop, Token};
 
 use super::conditions::{self, Piece};
+use super::directives;
 use crate::commands::Call;
+use crate::found::Found;
 use crate::script::Script;
 use crate::tree::{Id, Node, Role, Tree, offset};
 
 #[derive(Debug)]
 pub(crate) struct Unreadable {
-    pub(crate) stop: Stop,
+    pub(crate) until: usize,
+    pub(crate) stop: Option<Stop>,
     pub(crate) slips: Vec<(Slip, (usize, usize))>,
 }
 
@@ -16,24 +19,37 @@ pub(crate) fn find(script: &Script<'_>) -> Option<Unreadable> {
     script
         .named(&["["])
         .filter(|call| call.at == 0)
-        .filter_map(|call| {
-            let glued = glued_bracket(script, call);
-            let at = glued.or_else(|| failure(script, call))?;
-            let start = script.span(call.id).0;
-            Some(Unreadable {
-                stop: Stop {
-                    at,
-                    open: around(script, call.id).into_iter().chain([start]).collect(),
-                    text: "this test cannot be read, an operator or a space may be missing"
-                        .to_owned(),
-                },
-                slips: glued
-                    .map(|at| (Slip::GluedBracket, (at, at)))
-                    .into_iter()
-                    .collect(),
-            })
-        })
-        .min_by_key(|unreadable| unreadable.stop.at)
+        .filter_map(|call| broken_test(script, call))
+        .chain(directives::stops(script))
+        .min_by_key(|unreadable| unreadable.until)
+}
+
+fn broken_test<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<Unreadable> {
+    let args = call.args();
+    let last = args.iter().position(|arg| arg.is("]"));
+    if let Some(extra) = last.and_then(|at| args.get(at + 1)) {
+        let start = script.span(extra.id).0;
+        return Some(Unreadable {
+            until: start,
+            stop: None,
+            slips: vec![(Slip::Extra, (start, start)), (Slip::AfterTest, (start, start))],
+        });
+    }
+    let glued = glued_bracket(script, call);
+    let at = glued.or_else(|| read(script, call).failed)?;
+    let start = script.span(call.id).0;
+    Some(Unreadable {
+        until: at,
+        stop: Some(Stop {
+            at,
+            open: around(script, call.id).into_iter().chain([start]).collect(),
+            text: "this test cannot be read, an operator or a space may be missing".to_owned(),
+        }),
+        slips: glued
+            .map(|at| (Slip::GluedBracket, (at, at)))
+            .into_iter()
+            .collect(),
+    })
 }
 
 pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
@@ -43,22 +59,29 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
             rest.strip_prefix(['{', '!'])
                 .is_some_and(|rest| !rest.starts_with(char::is_whitespace))
         }),
-        Some(Node::Command(Command::Func(function))) if !function.rsrv_word => {
+        Some(Node::Command(Command::Func(function))) => {
             let has_commands = matches!(
                 function.body.cmd,
                 None | Some(Command::Call(_) | Command::Decl(_) | Command::Let(_))
             );
             has_commands
-                || function
+                || !function.rsrv_word && function
                     .names
                     .first()
                     .is_none_or(|name| !rasp_shell::names_function(&name.value))
+        }
+        Some(Node::Test(TestExpr::Word(word))) => {
+            let rest = text.get(offset(word.pos())..).unwrap_or_default();
+            rest.starts_with('!')
+        }
+        Some(Node::Redirect(redirect)) => {
+            redirect.is_hdoc() && !redirect.close_pos().is_valid()
         }
         _ => false,
     })
 }
 
-fn around(script: &Script<'_>, id: Id) -> Option<usize> {
+pub(super) fn around(script: &Script<'_>, id: Id) -> Option<usize> {
     let tree = &script.tree;
     tree.ancestors(id)
         .find(|id| {
@@ -112,36 +135,71 @@ fn glued_bracket<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<usize> {
     }
 }
 
-fn failure<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<usize> {
-    let (pieces, end) = conditions::pieces(script, call)?;
-    if pieces.is_empty() {
-        return None;
-    }
+struct Outcome {
+    glued: Vec<usize>,
+    failed: Option<usize>,
+}
+
+fn read<'a>(script: &Script<'a>, call: &Call<'a>) -> Outcome {
+    let (pieces, end) = conditions::pieces(script, call).unwrap_or_default();
     let mut reader = Reader {
-        pieces: &pieces,
+        pieces,
         at: 0,
+        glued: Vec::new(),
+        is_alone: false,
     };
-    if reader.any() && reader.at == pieces.len() {
-        return None;
+    let is_read =
+        reader.pieces.is_empty() || reader.any() && reader.at == reader.pieces.len();
+    let failed = reader.pieces.get(reader.at).map_or(end, |piece| {
+        piece.span.0 + usize::from(piece.is_quoted && reader.is_alone)
+    });
+    Outcome {
+        glued: reader.glued,
+        failed: (!is_read).then_some(failed),
     }
-    let before = reader.at.checked_sub(1).and_then(|at| pieces.get(at));
-    Some(match (pieces.get(reader.at), before) {
-        (Some(piece), Some(before)) if piece.is_redirect() => before.span.1,
-        (Some(piece), _) => piece.span.0 + usize::from(piece.is_quoted),
-        _ => end,
-    })
 }
 
-struct Reader<'p> {
-    pieces: &'p [Piece],
+pub(super) fn missing_spaces(script: &Script<'_>, found: &mut Found) {
+    let mut add = |span| found.add(1035, span, "a space is missing here");
+    for call in script.own_calls().filter(|call| call.at == 0) {
+        if call.name == "[" {
+            for at in read(script, call).glued {
+                add((at, at));
+            }
+        } else if let [first, .., last] = call.words.as_slice()
+            && first.starts_with("[")
+            && (last.is("]") || last.is("]]"))
+        {
+            let start = script.span(first.id).0;
+            let signs = if script.source(first.id).starts_with("[[") { 2 } else { 1 };
+            add((start, start + signs));
+        }
+    }
+}
+
+struct Reader<'a> {
+    pieces: Vec<Piece<'a>>,
     at: usize,
+    glued: Vec<usize>,
+    is_alone: bool,
 }
 
-impl Reader<'_> {
-    fn takes(&mut self, wanted: impl Fn(&Piece) -> bool) -> bool {
+impl<'a> Reader<'a> {
+    fn takes(&mut self, wanted: impl Fn(&Piece<'a>) -> bool) -> bool {
         let is_there = self.pieces.get(self.at).is_some_and(wanted);
         self.at += usize::from(is_there);
         is_there
+    }
+
+    fn splits(&mut self, len: impl Fn(&Piece<'a>) -> Option<usize>) -> bool {
+        let Some(piece) = self.pieces.get_mut(self.at) else {
+            return false;
+        };
+        let Some(len) = len(piece) else {
+            return false;
+        };
+        self.glued.push(piece.split(len));
+        true
     }
 
     fn any(&mut self) -> bool {
@@ -156,17 +214,36 @@ impl Reader<'_> {
     }
 
     fn one(&mut self) -> bool {
-        while self.takes(|piece| piece.is(&["!"])) {}
-        if self.takes(|piece| piece.is(&["(", "\\("])) {
+        self.is_alone = false;
+        while self.takes(|piece| piece.is(&["!"]))
+            || self.splits(|piece| {
+                (piece.starts_glued("!") && !piece.starts_glued("!=")).then_some(1)
+            })
+        {}
+        if self.takes(|piece| piece.is(&["(", "\\("]))
+            || self.splits(|piece| piece.starts_glued("\\(").then_some(2))
+        {
             return self.any() && self.takes(|piece| piece.is(&[")", "\\)"]));
         }
-        if self.takes(Piece::is_unary) {
+        if self.takes(Piece::is_unary) || self.splits(Piece::glued_unary) {
             return self.takes(Piece::is_word);
         }
         if !self.takes(Piece::is_word) {
             return false;
         }
-        !self.takes(Piece::is_binary) || self.takes(Piece::is_word)
+        if self.splits(Piece::glued_binary) {
+            return self.takes(Piece::is_word);
+        }
+        if !self.takes(Piece::is_binary) {
+            self.is_alone = true;
+            return true;
+        }
+        if let [.., operator, next] = self.pieces.get(..=self.at).unwrap_or_default()
+            && operator.span.1 == next.span.0
+        {
+            self.glued.push(next.span.0);
+        }
+        self.takes(Piece::is_word)
     }
 }
 
@@ -181,13 +258,15 @@ mod tests {
             ("[ -f a b ]", "1:8-1:8"),
             ("[ a = ]", "1:7-1:7"),
             ("[ $a = b -o ]", "1:13-1:13"),
-            ("[ a > b 2>&1 ]", "1:8-1:8"),
+            ("[ a > b 2>&1 ]", "1:9-1:9"),
+            ("[ $a = b 'c' ]", "1:10-1:10"),
+            ("[ $a= b ]", "1:7-1:7"),
         ] {
             assert_eq!(places(1072, "bash", text), [end], "{text}");
             assert_eq!(places(1073, "bash", text), ["1:1-1:1"], "{text}");
         }
         let text = "if $(a) || \\\n  [ $(b | c '-d') > /dev/null 2>&1 ]; then\n  if [ $(e) ]; then f; fi\nfi";
-        assert_eq!(places(1072, "bash", text), ["2:30-2:30"]);
+        assert_eq!(places(1072, "bash", text), ["2:31-2:31"]);
         let text = "if [ $a = b]; then c; fi";
         assert_eq!(places(1020, "bash", text), ["1:13-1:13"]);
         assert_eq!(places(1072, "bash", text), ["1:13-1:13"]);

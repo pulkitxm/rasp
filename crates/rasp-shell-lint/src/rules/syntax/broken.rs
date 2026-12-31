@@ -39,7 +39,7 @@ pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
 const fn meaning(slip: Slip) -> (u16, &'static str) {
     match slip {
         Slip::GluedBrace => (1054, "a group needs a space or a new line behind {"),
-        Slip::GluedNot => (1035, "a space is missing behind !"),
+        Slip::Glued => (1035, "a space is missing here"),
         Slip::Parameters => (
             1065,
             "a function names no parameters, read them as $1 and $2",
@@ -54,6 +54,7 @@ const fn meaning(slip: Slip) -> (u16, &'static str) {
             2079,
             "the shell counts in whole numbers only, use bc or awk",
         ),
+        Slip::IndentedEnd => (1039, super::heredocs::INDENTED_END),
         Slip::NoDo => (1058, "a loop needs do in front of its commands"),
         Slip::GluedBracket => (1020, "a space is missing in front of ]"),
         Slip::ExtraParen => (1088, "the script is read up to this ( only"),
@@ -89,6 +90,11 @@ mod tests {
             ("f() { a", "1:8-1:8", "1:5-1:5", vec!["1:1-1:1"]),
             ("if a; b; fi", "1:12-1:12", "1:1-1:1", vec![]),
             ("(a", "1:3-1:3", "1:1-1:1", vec![]),
+            ("for ((a;b;c)); d; done", "1:16-1:16", "1:5-1:5", vec!["1:1-1:1"]),
+            ("while a; b; done", "1:17-1:17", "1:1-1:1", vec![]),
+            ("function a b { c; }", "1:12-1:12", "1:1-1:1", vec![]),
+            ("a <<X\nb", "2:2-2:2", "1:3-1:3", vec!["1:1-1:1"]),
+            ("[[ $a = b]]; c", "1:12-1:12", "1:1-1:1", vec![]),
             ("() { a; }", "1:4-1:4", "1:1-1:1", vec![]),
             ("a <b> <c>", "1:8-1:8", "1:5-1:5", vec!["1:1-1:1"]),
             ("a 3>#b\nc", "1:7-1:7", "1:4-1:4", vec!["1:1-1:1"]),
@@ -161,6 +167,32 @@ mod tests {
     }
 
     #[test]
+    fn a_test_operator_without_a_space_is_read() {
+        for (text, place) in [
+            ("[[ !$a ]]", "1:5-1:5"),
+            ("[[ !-f a ]]", "1:5-1:5"),
+            ("[[ $a =b ]]", "1:8-1:8"),
+            ("[[ $a =~\"b\" ]]", "1:9-1:9"),
+            ("[[ $a -eq1 ]]", "1:10-1:10"),
+            ("[ !$a ]", "1:4-1:4"),
+            ("[ !-f a ]", "1:4-1:4"),
+            ("[ $a =b ]", "1:7-1:7"),
+            ("[ $a>1 ]", "1:6-1:6"),
+            ("[ -z\"$a\" ]", "1:5-1:5"),
+            ("[ $a -eq\"1\" ]", "1:9-1:9"),
+            ("[ ! \\(a = b \\) ]", "1:7-1:7"),
+            ("[$a = b ]", "1:1-1:2"),
+            ("[[$a = b ]]", "1:1-1:3"),
+        ] {
+            assert_eq!(places(1035, "bash", text), [place], "{text}");
+            assert_eq!(places(1072, "bash", text), [""; 0], "{text}");
+        }
+        for text in ["[ a=b ]", "[ $a != b ]", "[[ a==b ]]", "[a-z] b", "[[ $a -eq 1 && ! -f b ]]"] {
+            assert_eq!(places(1035, "bash", text), [""; 0], "{text}");
+        }
+    }
+
+    #[test]
     fn commands_that_look_like_arithmetic_are_read() {
         assert_eq!(places(1102, "bash", "b $((a; c) | d)"), ["1:3-1:3"]);
         assert_eq!(places(1105, "bash", "((a; c) | d)"), ["1:1-1:1"]);
@@ -186,5 +218,7 @@ mod tests {
         }
         assert_eq!(places(2079, "bash", "a $((b * 1.5))"), ["1:10-1:13"]);
         assert_eq!(places(2079, "ksh", "a $((b * 1.5))"), [""; 0]);
+        assert_eq!(places(2079, "bash", "a[1.5]=b; a=([1.5]=c)"), ["1:3-1:6", "1:15-1:18"]);
+        assert_eq!(places(2079, "bash", "declare -A a=([1.5]=b); b ${a[1.5]}"), [""; 0]);
     }
 }

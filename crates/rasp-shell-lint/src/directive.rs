@@ -67,10 +67,14 @@ const NAME: &str = "shellcheck";
 pub fn parse(comment: &str, start: usize) -> Option<Directive> {
     let text = comment.strip_prefix('#')?;
     let rest = text.trim_start_matches([' ', '\t']).strip_prefix(NAME)?;
-    if !rest.starts_with([' ', '\t']) {
+    if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
         return None;
     }
-    let (settings, wrong) = settings(rest, start + comment.len() - rest.len());
+    let (settings, mut wrong) = settings(rest, start + comment.len() - rest.len());
+    if settings.is_empty() && wrong.is_none() {
+        let reason = "a directive names at least one setting".to_owned();
+        wrong = Some((start + comment.len(), reason));
+    }
     Some(Directive {
         start,
         end: start + comment.len(),
@@ -209,7 +213,7 @@ fn extent(tree: &Tree<'_>, id: Id) -> usize {
         .unwrap_or_default()
 }
 
-fn next_code(text: &str, from: usize) -> usize {
+pub(crate) fn next_code(text: &str, from: usize) -> usize {
     let mut rest = text.get(from..).unwrap_or_default();
     loop {
         rest = rest.trim_start();
@@ -245,7 +249,8 @@ mod tests {
     fn a_remark_without_a_sign_is_a_mistake() {
         let found = parse("# shellcheck disable=2086 because", 0).unwrap();
         assert_eq!(found.wrong.unwrap().0, 33);
-        assert!(parse("# shellcheck", 0).is_none());
+        assert_eq!(parse("# shellcheck", 0).unwrap().wrong.unwrap().0, 12);
+        assert!(parse("# shellchecks", 0).is_none());
         assert!(parse("# Shellcheck disable=2086", 0).is_none());
         assert!(parse("## shellcheck disable=2086", 0).is_none());
     }
