@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage="usage: scripts/build-ppa-sources.sh <tag> <out-dir>"
+usage="usage: scripts/build-ppa-sources.sh <tag> <out-dir> [revision]"
 tag="${1:?$usage}"
 out="${2:?$usage}"
+revision="${3:-1}"
 version="${tag#v}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 maintainer="Pulkit <pulkitxm@users.noreply.github.com>"
@@ -82,7 +83,7 @@ chmod 755 "$source/debian/rules"
 date="$(date -R -u)"
 while read -r series number; do
   cat >"$source/debian/changelog" <<CHANGELOG
-rasp ($version-1~ubuntu$number) $series; urgency=medium
+rasp ($version-$revision~ubuntu$number) $series; urgency=medium
 
   * rasp $version, https://github.com/pulkitxm/rasp/releases/tag/$tag
 
