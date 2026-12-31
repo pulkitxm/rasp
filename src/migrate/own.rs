@@ -8,6 +8,7 @@ use serde_json::Value as Json;
 use super::{Files, Source, remove_source};
 
 pub(super) const SHOWN: usize = 10;
+pub(super) const SKIPPED: &str = "skipped ";
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Proof {
@@ -81,14 +82,13 @@ fn written(existing: Option<&str>, path: &[&str], table: toml::Table) -> Result<
 fn beside_others(existing: &str, path: &[&str], added: &str) -> Result<String> {
     let mut doc: toml_edit::DocumentMut = existing.parse()?;
     let mut more: toml_edit::DocumentMut = added.parse()?;
-    let items: Vec<(String, toml_edit::Item)> = table_at(&mut more, path)
-        .map(|table| {
+    let items: Vec<(String, toml_edit::Item)> =
+        table_at(&mut more, path).map_or_default(|table| {
             table
                 .iter()
                 .map(|(key, item)| (key.to_owned(), item.clone()))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     if let Some(table) = table_at(&mut doc, path) {
         for (key, mut item) in items {
             if let Some(table) = item.as_table_mut() {
@@ -225,24 +225,11 @@ fn one(
     }
     #[cfg(feature = "js")]
     if matches!(proof, Proof::Biome) {
-        let settled = super::biome::settle(&next, &config_path(&next))?;
-        *files = Files::new(&next.top);
-        moved.notes.extend(settled.notes);
-        if let Some(why) = settled.unproven {
-            source.lost("the proof", why);
-        }
-        if remove_sources
-            && source.complete()
-            && !open.contains("fmt")
-            && let Some(removal) = &source.removal
-        {
-            moved.notes.extend(remove_source(files, removal)?);
-            files.save()?;
-            *files = Files::new(&next.top);
-        }
-        moved.sources.push(source);
-        return Ok(());
+        let is_removed = remove_sources && !open.contains("fmt");
+        return settled(files, &next, source, moved, is_removed);
     }
+    #[cfg(not(feature = "js"))]
+    let _ = open;
     match prove(&next, proof)? {
         Verdict::Same(count) => {
             *files = Files::new(&next.top);
@@ -251,20 +238,12 @@ fn one(
                 command_line(proof),
                 crate::style::plural(count, "finding")
             ));
+            if is_draft && source.complete() {
+                return Ok(());
+            }
             moved.notes.extend(removed.filter(|_| !is_draft));
-            if is_draft {
-                if source.complete() {
-                    return Ok(());
-                }
-            } else if remove_sources && !source.complete() {
-                moved.notes.push(format!(
-                    "kept {}: {} not imported",
-                    source.name,
-                    crate::style::plural(
-                        source.skipped.iter().filter(|skip| skip.lost).count(),
-                        "setting"
-                    )
-                ));
+            if !is_draft && remove_sources && !source.complete() {
+                moved.notes.push(kept(&source));
             }
         }
         Verdict::Other(lines) => {
@@ -280,6 +259,41 @@ fn one(
             );
             moved.notes.extend(lines);
         }
+    }
+    moved.sources.push(source);
+    Ok(())
+}
+
+fn kept(source: &Source) -> String {
+    let lost = source.skipped.iter().filter(|skip| skip.lost).count();
+    format!(
+        "kept {}: {} not imported",
+        source.name,
+        crate::style::plural(lost, "setting")
+    )
+}
+
+#[cfg(feature = "js")]
+fn settled(
+    files: &mut Files,
+    next: &Files,
+    mut source: Source,
+    moved: &mut Moved,
+    is_removed: bool,
+) -> Result<()> {
+    let settled = super::biome::settle(next, &config_path(next))?;
+    *files = Files::new(&next.top);
+    moved.notes.extend(settled.notes);
+    if let Some(why) = settled.unproven {
+        source.lost("the proof", why);
+    }
+    if is_removed
+        && source.complete()
+        && let Some(removal) = &source.removal
+    {
+        moved.notes.extend(remove_source(files, removal)?);
+        files.save()?;
+        *files = Files::new(&next.top);
     }
     moved.sources.push(source);
     Ok(())
@@ -320,7 +334,10 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
     next.save()?;
     let after = findings(&next.top, proof);
     match after {
-        Ok(after) if after == before => Ok(Verdict::Same(before.len())),
+        Ok(after) if after == before => {
+            let skipped = before.iter().filter(|row| row.starts_with(SKIPPED));
+            Ok(Verdict::Same(before.len() - skipped.count()))
+        }
         Ok(after) => {
             kept.restore()?;
             let lines = |label: &str, found: &BTreeSet<String>, other: &BTreeSet<String>| {
@@ -407,9 +424,9 @@ fn formatting(top: &Path) -> Result<BTreeSet<String>> {
             change.push_str(line);
         }
         let path = Path::new(&file);
-        let is_config = path.file_name().is_some_and(|name| {
-            crate::config::names_a_file(name) || name == "package.json"
-        });
+        let is_config = path
+            .file_name()
+            .is_some_and(|name| crate::config::names_a_file(name) || name == "package.json");
         if !is_config && !crate::fmt::is_formatter_config(path) {
             _ = found.insert(format!("{file}{change}"));
         }

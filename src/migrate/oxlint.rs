@@ -45,7 +45,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
     Ok(Vec::new())
 }
 
-fn step(source: Source, table: Table) -> Move {
+const fn step(source: Source, table: Table) -> Move {
     Move {
         source,
         path: PATH,
@@ -61,7 +61,6 @@ fn settings(config: &Map<String, Json>, source: &mut Source) -> Table {
     let is_open = config.contains_key("extends") || holds_js_plugins(config);
     for (key, value) in config {
         match key.as_str() {
-            "$schema" => {}
             "options" => {
                 for (key, value) in value.as_object().into_iter().flatten() {
                     option(key, value, &mut table, source);

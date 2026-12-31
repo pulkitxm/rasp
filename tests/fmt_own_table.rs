@@ -10,8 +10,13 @@ impl Repo {
     fn new(files: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("repo");
-        std::fs::create_dir_all(root.join(".git")).unwrap();
-        std::fs::write(root.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
         let repo = Self { _dir: dir, root };
         for (path, text) in files {
             repo.write(path, text);
@@ -87,28 +92,29 @@ fn the_style_of_biome_needs_no_biome_json() {
 
 #[test]
 fn a_file_can_be_left_out_by_language_by_glob_and_by_size() {
-    let config = "[fmt]\nexclude = [\"dist/\", \"*.min.js\", \"!kept.min.js\"]\n\n[fmt.css]\nenabled = false\n\n[[fmt.overrides]]\nfiles = [\"legacy/**\"]\noptions = { enabled = false }\n\n[[fmt.overrides]]\nfiles = [\"big.js\"]\noptions = { max_size = 10 }\n";
+    let config = "[fmt]\nexclude = [\"dist/\", \"*.gen.js\", \"!kept.gen.js\"]\n\n[fmt.css]\nenabled = false\n\n[[fmt.overrides]]\nfiles = [\"legacy/**\"]\noptions = { enabled = false }\n\n[[fmt.overrides]]\nfiles = [\"big.js\"]\noptions = { max_size = 10 }\n";
     let ugly = "const  a = 1\n";
     for (file, is_formatted) in [
         ("a.js", true),
         ("dist/a.js", false),
-        ("a.min.js", false),
-        ("kept.min.js", true),
+        ("a.gen.js", false),
+        ("kept.gen.js", true),
         ("legacy/a.js", false),
         ("big.js", false),
     ] {
         let after = formatted(&[("rasp.toml", config), (file, ugly)], file);
         assert_eq!(after != ugly, is_formatted, "{file}: {after}");
     }
-    let after = formatted(&[("rasp.toml", config), ("a.css", "a{b:c}\n")], "a.css");
-    assert_eq!(after, "a{b:c}\n");
+    let after = formatted(&[("rasp.toml", config), ("a.css", "a{ b:c }\n")], "a.css");
+    assert_eq!(after, "a{ b:c }\n");
 }
 
 #[test]
 fn a_parser_in_an_override_picks_the_formatter() {
     let text = "{\"a\":1,\"b\":[1,2]}\n";
     let prettier = "{ \"overrides\": [{ \"files\": \"a.json\", \"options\": { \"parser\": \"json-stringify\" } }] }\n";
-    let own = "[[fmt.overrides]]\nfiles = [\"a.json\"]\noptions = { parser = \"json-stringify\" }\n";
+    let own =
+        "[[fmt.overrides]]\nfiles = [\"a.json\"]\noptions = { parser = \"json-stringify\" }\n";
     let before = formatted(&[(".prettierrc", prettier), ("a.json", text)], "a.json");
     let after = formatted(&[("rasp.toml", own), ("a.json", text)], "a.json");
     assert_eq!(after, before);
@@ -169,7 +175,10 @@ fn the_settings_for_web_files_do_not_reach_python() {
     let repo = Repo::new(&[
         (".prettierrc", "printWidth: 40\nsingleQuote: true\n"),
         ("a.js", CODE),
-        ("a.py", "name = \"a long line that has more than forty characters\"\n"),
+        (
+            "a.py",
+            "name = \"a long line that has more than forty characters\"\n",
+        ),
     ]);
     let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
     assert_eq!(code, 0, "{out}");
@@ -200,4 +209,37 @@ fn a_biome_json_without_lint_rules_goes_when_everything_moved() {
     assert!(repo.read("a.test.js").contains("    console.log('x');"));
     assert_eq!(repo.read("dist/b.js"), CODE);
     assert_eq!(repo.read("a.md"), "*  one\n");
+}
+
+#[test]
+fn a_biome_json_and_a_prettier_config_become_one_table() {
+    let biome = "{\n  \"files\": { \"includes\": [\"**\", \"!old.ts\"] },\n  \"linter\": { \"enabled\": false },\n  \"formatter\": { \"indentStyle\": \"space\", \"lineWidth\": 100 },\n  \"javascript\": { \"formatter\": { \"quoteStyle\": \"single\", \"semicolons\": \"asNeeded\" } }\n}\n";
+    let long = "word ".repeat(30);
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        (
+            ".prettierrc.json",
+            "{ \"tabWidth\": 2, \"singleQuote\": true, \"proseWrap\": \"always\" }\n",
+        ),
+        ("a.ts", CODE),
+        ("old.ts", CODE),
+        ("a.py", "name = \"x\"\n"),
+        ("a.md", &format!("*  {long}\n")),
+        ("a.yml", "a:   \"b\"\n"),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!repo.exists("biome.json"), "{out}");
+    assert!(!repo.exists(".prettierrc.json"), "{out}");
+    let config = repo.read("rasp.toml");
+    assert!(config.contains("[fmt.markdown]"), "{config}");
+    assert!(config.contains("[fmt.yaml]"), "{config}");
+    let (code, out) = repo.run(&["fmt"]);
+    assert_eq!(code, 0, "{out}");
+    let text = repo.read("a.ts");
+    assert!(text.contains("  console.log('x')\n"), "{text}");
+    assert_eq!(repo.read("old.ts"), CODE);
+    let text = repo.read("a.md");
+    assert!(text.starts_with("- word") && text.lines().count() > 1, "{text}");
+    assert_eq!(repo.read("a.yml"), "a: 'b'\n");
 }

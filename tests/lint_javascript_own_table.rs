@@ -10,8 +10,13 @@ impl Repo {
     fn new(files: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("repo");
-        std::fs::create_dir_all(root.join(".git")).unwrap();
-        std::fs::write(root.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
         let repo = Self { _dir: dir, root };
         for (path, text) in files {
             repo.write(path, text);
@@ -129,8 +134,8 @@ fn overrides_and_excluded_files_follow_their_globs() {
 fn a_mistake_in_the_table_is_an_error_that_names_the_right_word() {
     for (config, said) in [
         (
-            "[lint.javascript.rules]\nno-debuger = \"error\"\n",
-            &["unknown rule `no-debuger`", "no-debugger"][..],
+            "[lint.javascript.rules]\nno-debuggr = \"error\"\n",
+            &["unknown rule `no-debuggr`", "no-debugger"][..],
         ),
         (
             "[lint.javascript]\nplugin = [\"react\"]\n",
@@ -289,6 +294,10 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
     assert_eq!(code, 0, "{out}");
     assert!(
         out.contains("recommended by Biome, and rasp has no equal rule"),
+        "{out}"
+    );
+    assert!(
+        out.contains("correctness/noUnusedImports: no-unused-vars finds it as well"),
         "{out}"
     );
     let config = repo.read("rasp.toml");

@@ -547,6 +547,10 @@ pub(crate) fn report(root: &Path) -> Result<Vec<u8>> {
     let result = lenient(command.command, &Arc::default())
         .with_cwd(root.to_path_buf())
         .run(&mut stdout, &mut stderr);
+    let found_nothing = matches!(result, CliRunResult::LintNoFilesFound);
+    if found_nothing && !stdout.starts_with(b"{") {
+        return Ok(b"{}".to_vec());
+    }
     if could_not_run(&result) || stdout.is_empty() {
         let said = [stdout, stderr].concat();
         anyhow::bail!("{}", String::from_utf8_lossy(&said).trim());

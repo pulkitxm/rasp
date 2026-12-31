@@ -39,6 +39,13 @@ const PARSER_FLAGS: [(&str, &str); 6] = [
     ("tailwindDirectives", "css_tailwind"),
     ("allowWrongLineComments", "css_line_comments"),
 ];
+const PYTHON: &[&str] = &["py", "pyi", "ipynb"];
+const LEFT_BY_BIOME: [(&str, &[&str]); 4] = [
+    ("markdown", &["md", "markdown", "mdx"]),
+    ("yaml", &["yml", "yaml"]),
+    ("toml", &["toml"]),
+    ("html", &["html", "htm"]),
+];
 const READ_OF_BIOME: [&str; 12] = [
     "$schema",
     "root",
@@ -71,10 +78,22 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         };
         let is_off = |place: &str| config.pointer(place) == Some(&Json::Bool(false));
         let mut source = Source::new(format!("the formatter settings of {name}"), TARGET);
+        let mut done = Vec::new();
         if is_off("/linter/enabled") || !cfg!(feature = "js") {
-            source.removal = Some(Removal::Files(vec![files.path(name)]));
+            done.push(files.path(name));
         }
-        let table = biome(files, &config, &mut source);
+        let mut table = biome(files, &config, &mut source);
+        if let Some((prettier, removal, config)) = prettier_config(files)? {
+            source.name = format!("{} and {prettier}", source.name);
+            beside_biome(files, &config, &mut table, &mut source);
+            match removal {
+                Removal::Files(paths) => done.extend(paths),
+                _ => source.lost(prettier, "move it into [fmt] and delete it by hand"),
+            }
+        }
+        if !done.is_empty() {
+            source.removal = Some(Removal::Files(done));
+        }
         return Ok(step(source, table));
     }
     let Some((name, removal, config)) = prettier_config(files)? else {
@@ -149,12 +168,12 @@ fn prettier_config(files: &Files) -> Result<Option<(String, Removal, Json)>> {
     Ok(None)
 }
 
-fn has_python(files: &Files) -> bool {
+fn has_files(files: &Files, extensions: &[&str]) -> bool {
     crate::engine::walk(std::slice::from_ref(&files.top), true)
         .iter()
         .any(|entry| {
             let extension = entry.path.extension().and_then(|it| it.to_str());
-            !entry.is_dir && matches!(extension, Some("py" | "pyi" | "ipynb"))
+            !entry.is_dir && extension.is_some_and(|it| extensions.contains(&it))
         })
 }
 
@@ -208,7 +227,7 @@ fn prettier_options(map: &Map<String, Json>, place: &str, source: &mut Source) -
 }
 
 fn spread(files: &Files, options: Table, sections: &[&str], table: &mut Table) {
-    if !has_python(files) && !options.contains_key("enabled") {
+    if !has_files(files, PYTHON) && !options.contains_key("enabled") {
         table.extend(options);
         return;
     }
@@ -217,6 +236,39 @@ fn spread(files: &Files, options: Table, sections: &[&str], table: &mut Table) {
     }
     for section in sections {
         drop(table.insert((*section).to_owned(), Value::Table(options.clone())));
+    }
+}
+
+fn beside_biome(files: &Files, config: &Json, table: &mut Table, source: &mut Source) {
+    let empty = Map::new();
+    let map = config.as_object().unwrap_or(&empty);
+    let mut options = prettier_options(map, "", source);
+    drop(options.remove("parser"));
+    drop(options.insert("enabled".to_owned(), Value::Boolean(true)));
+    for (section, extensions) in LEFT_BY_BIOME {
+        let is_formatted = |table: &Table| {
+            let enabled = table.get(section).and_then(|own| own.get("enabled"));
+            enabled == Some(&Value::Boolean(true))
+        };
+        if !has_files(files, extensions) || is_formatted(table) {
+            continue;
+        }
+        let mut own = options.clone();
+        if section == "html" {
+            _ = own
+                .entry("use_tabs".to_owned())
+                .or_insert(Value::Boolean(false));
+            _ = own
+                .entry("embedded_language_formatting".to_owned())
+                .or_insert_with(|| Value::String("auto".to_owned()));
+        }
+        drop(table.insert(section.to_owned(), Value::Table(own)));
+    }
+    let more = prettier_overrides(map, source);
+    if let Some(own) = table.get_mut("overrides").and_then(Value::as_array_mut) {
+        own.extend(more);
+    } else if !more.is_empty() {
+        drop(table.insert("overrides".to_owned(), Value::Array(more)));
     }
 }
 
@@ -236,6 +288,15 @@ fn prettier(files: &Files, config: &Json, source: &mut Source) -> Table {
             drop(own.insert("parser".to_owned(), parser));
         }
     }
+    let overrides = prettier_overrides(map, source);
+    if !overrides.is_empty() {
+        drop(table.insert("overrides".to_owned(), Value::Array(overrides)));
+    }
+    table
+}
+
+fn prettier_overrides(map: &Map<String, Json>, source: &mut Source) -> Vec<Value> {
+    let empty = Map::new();
     let list = |value: Option<&Json>| -> Vec<Value> {
         match value {
             Some(Json::String(text)) => vec![Value::String(text.clone())],
@@ -258,10 +319,7 @@ fn prettier(files: &Files, config: &Json, source: &mut Source) -> Table {
         }
         overrides.push(scope(matched, list(entry.get("excludeFiles")), options));
     }
-    if !overrides.is_empty() {
-        drop(table.insert("overrides".to_owned(), Value::Array(overrides)));
-    }
-    table
+    overrides
 }
 
 fn scope(files: Vec<Value>, exclude: Vec<Value>, options: Table) -> Value {
@@ -306,11 +364,9 @@ fn biome_option(key: &str, value: &Json, table: &mut Table) -> bool {
         "lineEnding" => word(table, "end_of_line", text.unwrap_or("lf")),
         "expand" => word(table, "expand", text.unwrap_or("auto")),
         "trailingCommas" | "trailingComma" => word(table, "trailing_comma", text.unwrap_or("all")),
-        "whitespaceSensitivity" => word(
-            table,
-            "html_whitespace_sensitivity",
-            text.unwrap_or("css"),
-        ),
+        "whitespaceSensitivity" => {
+            word(table, "html_whitespace_sensitivity", text.unwrap_or("css"));
+        }
         "quoteProperties" => word(
             table,
             "quote_props",
@@ -449,11 +505,7 @@ fn biome(files: &Files, config: &Json, source: &mut Source) -> Table {
 }
 
 fn biome_override(entry: &Json, place: &str, source: &mut Source) -> Option<Value> {
-    let mut options = biome_options(
-        entry.get("formatter"),
-        &format!("{place}formatter"),
-        source,
-    );
+    let mut options = biome_options(entry.get("formatter"), &format!("{place}formatter"), source);
     for section in OF_BIOME {
         for (key, value) in biome_section(entry, section, place, source) {
             match options.get(&key) {
@@ -479,7 +531,10 @@ fn outside(config: &Json) -> Vec<Value> {
     let off = || Table::from_iter([("enabled".to_owned(), Value::Boolean(false))]);
     let list = |globs: Vec<String>| globs.into_iter().map(Value::String).collect::<Vec<_>>();
     let mut found = Vec::new();
-    for place in ["files", "formatter"].iter().filter_map(|key| config.get(key)) {
+    for place in ["files", "formatter"]
+        .iter()
+        .filter_map(|key| config.get(key))
+    {
         let (only, without) = super::globs::of_biome(std::iter::once(place));
         if !only.is_empty() {
             found.push(scope(

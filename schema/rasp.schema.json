@@ -154,7 +154,10 @@
       "$ref": "#/$defs/Gate"
     },
     "spell": {
-      "$ref": "#/$defs/Gate"
+      "$ref": "#/$defs/Spell"
+    },
+    "deadcode": {
+      "$ref": "#/$defs/Settings"
     }
   },
   "title": "rasp.toml",
@@ -384,6 +387,27 @@
           },
           "default": []
         },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Style2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "whole_components": {
+          "type": "boolean",
+          "default": false
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
         "strict": {
           "type": "boolean",
           "default": false
@@ -597,6 +621,88 @@
           ]
         },
         "insert_pragma": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "parser": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parser"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "max_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "expand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expand"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delimiter_spacing": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "trailing_newline": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "json_comments": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "json_trailing_commas": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "parameter_decorators": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "css_modules": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "css_tailwind": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "css_line_comments": {
           "type": [
             "boolean",
             "null"
@@ -821,6 +927,88 @@
             "boolean",
             "null"
           ]
+        },
+        "parser": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Parser"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "max_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "expand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expand"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delimiter_spacing": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "trailing_newline": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "json_comments": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "json_trailing_commas": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "parameter_decorators": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "css_modules": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "css_tailwind": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "css_line_comments": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       }
     },
@@ -899,6 +1087,39 @@
       "enum": [
         "start",
         "end"
+      ]
+    },
+    "Parser": {
+      "type": "string",
+      "enum": [
+        "babel",
+        "typescript",
+        "json",
+        "json5",
+        "jsonc",
+        "json-stringify",
+        "css",
+        "scss",
+        "less",
+        "markdown",
+        "mdx",
+        "yaml",
+        "graphql",
+        "html",
+        "vue",
+        "angular",
+        "lwc",
+        "glimmer",
+        "astro",
+        "svelte"
+      ]
+    },
+    "Expand": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "always",
+        "never"
       ]
     },
     "ShellFormat": {
@@ -1085,6 +1306,13 @@
         "mago",
         "rubocop",
         "sqruff"
+      ]
+    },
+    "Style2": {
+      "type": "string",
+      "enum": [
+        "prettier",
+        "biome"
       ]
     },
     "LocConfig": {
@@ -1670,6 +1898,26 @@
         },
         "links": {
           "$ref": "#/$defs/LinksLint"
+        },
+        "actions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionsLint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "javascript": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JavascriptLint"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -1829,6 +2077,276 @@
           "type": "number",
           "format": "double"
         }
+      ]
+    },
+    "ActionsLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runner_labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "config_variables": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "ignore": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {}
+        }
+      }
+    },
+    "JavascriptLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "extends": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "plugins": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "js_plugins": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/JsPlugin"
+          }
+        },
+        "categories": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "correctness": {
+              "$ref": "#/$defs/Severity"
+            },
+            "nursery": {
+              "$ref": "#/$defs/Severity"
+            },
+            "pedantic": {
+              "$ref": "#/$defs/Severity"
+            },
+            "perf": {
+              "$ref": "#/$defs/Severity"
+            },
+            "restriction": {
+              "$ref": "#/$defs/Severity"
+            },
+            "style": {
+              "$ref": "#/$defs/Severity"
+            },
+            "suspicious": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "default": {}
+        },
+        "rules": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/RuleSetting"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "default": {}
+        },
+        "globals": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Global"
+          },
+          "default": {}
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/JavascriptOverride"
+          }
+        },
+        "type_aware": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "type_check": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "deny_warnings": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "max_warnings": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "report_unused_disable_directives": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "respect_eslint_disable_directives": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "JsPlugin": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/NamedPlugin"
+        }
+      ]
+    },
+    "NamedPlugin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "specifier": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "specifier"
+      ]
+    },
+    "Global": {
+      "type": "string",
+      "enum": [
+        "readonly",
+        "writable",
+        "off"
+      ]
+    },
+    "JavascriptOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "exclude_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "plugins": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "js_plugins": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/JsPlugin"
+          }
+        },
+        "rules": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/RuleSetting"
+          }
+        },
+        "env": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "globals": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Global"
+          }
+        }
+      },
+      "required": [
+        "files"
       ]
     },
     "SqlConfig": {
@@ -3584,6 +4102,643 @@
         "strict": {
           "type": "boolean",
           "default": false
+        }
+      }
+    },
+    "Spell": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strict": {
+          "type": "boolean",
+          "default": false
+        },
+        "locale": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpellLocale"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "identifiers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "corrections": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "identifier_corrections": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "ignore_patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_word_patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_identifier_patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "check_text": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "check_file_names": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "check_binary": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "unicode": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "hidden": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "no_ignore": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "no_ignore_parent": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "no_ignore_dot": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "no_ignore_vcs": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "types": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/SpellFileType"
+          }
+        }
+      }
+    },
+    "SpellLocale": {
+      "type": "string",
+      "enum": [
+        "en",
+        "en-us",
+        "en-gb",
+        "en-ca",
+        "en-au"
+      ]
+    },
+    "SpellFileType": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "locale": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpellLocale"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "identifiers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "corrections": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "identifier_corrections": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "ignore_patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_word_patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_identifier_patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "check_text": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "check_file_names": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "check_binary": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "unicode": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "Settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "project": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_binaries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_unresolved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_used_in_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsedInFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ignore_issues": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/IssueType"
+            }
+          },
+          "default": {}
+        },
+        "ignore_workspaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "include_entry_exports": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IssueType"
+          },
+          "default": []
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IssueType"
+          },
+          "default": []
+        },
+        "rules": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "binaries": {
+              "$ref": "#/$defs/Severity"
+            },
+            "cycles": {
+              "$ref": "#/$defs/Severity"
+            },
+            "dependencies": {
+              "$ref": "#/$defs/Severity"
+            },
+            "devDependencies": {
+              "$ref": "#/$defs/Severity"
+            },
+            "duplicates": {
+              "$ref": "#/$defs/Severity"
+            },
+            "enumMembers": {
+              "$ref": "#/$defs/Severity"
+            },
+            "exports": {
+              "$ref": "#/$defs/Severity"
+            },
+            "files": {
+              "$ref": "#/$defs/Severity"
+            },
+            "namespaceMembers": {
+              "$ref": "#/$defs/Severity"
+            },
+            "nsExports": {
+              "$ref": "#/$defs/Severity"
+            },
+            "nsTypes": {
+              "$ref": "#/$defs/Severity"
+            },
+            "optionalPeerDependencies": {
+              "$ref": "#/$defs/Severity"
+            },
+            "types": {
+              "$ref": "#/$defs/Severity"
+            },
+            "unlisted": {
+              "$ref": "#/$defs/Severity"
+            },
+            "unresolved": {
+              "$ref": "#/$defs/Severity"
+            }
+          },
+          "default": {}
+        },
+        "paths": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {}
+        },
+        "plugins": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Plugin"
+          }
+        },
+        "workspaces": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Workspace"
+          }
+        }
+      }
+    },
+    "UsedInFile": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExportKind"
+          }
+        }
+      ]
+    },
+    "ExportKind": {
+      "type": "string",
+      "enum": [
+        "class",
+        "enum",
+        "function",
+        "interface",
+        "member",
+        "type",
+        "variable"
+      ]
+    },
+    "IssueType": {
+      "type": "string",
+      "enum": [
+        "files",
+        "dependencies",
+        "devDependencies",
+        "optionalPeerDependencies",
+        "unlisted",
+        "binaries",
+        "unresolved",
+        "exports",
+        "nsExports",
+        "types",
+        "nsTypes",
+        "enumMembers",
+        "namespaceMembers",
+        "duplicates",
+        "cycles"
+      ]
+    },
+    "Plugin": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "#/$defs/PluginFiles"
+        }
+      ]
+    },
+    "PluginFiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "entry": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "project": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "project": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_dependencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_binaries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_unresolved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ignore_used_in_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsedInFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ignore_issues": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/IssueType"
+            }
+          },
+          "default": {}
+        },
+        "include_entry_exports": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "paths": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {}
+        },
+        "plugins": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Plugin"
+          }
         }
       }
     }

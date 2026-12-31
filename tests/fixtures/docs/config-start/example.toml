@@ -18,7 +18,3 @@ echo = true
 [[step]]
 rasp = ["lint"]
 echo = true
-
-[[step]]
-rasp = ["spell"]
-echo = true

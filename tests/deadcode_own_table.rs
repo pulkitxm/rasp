@@ -79,7 +79,7 @@ const SHOP: &[(&str, &str)] = &[
     ),
     (
         "src/price.ts",
-        "export const price = 1;\n\nexport const tax = 2;\n\nexport interface Item {\n  tax: number;\n}\n\nexport const item: Item = { tax };\n\nconsole.log(item);\n",
+        "export const price = 1;\n\nexport const tax = 2;\n\nexport interface Item {\n  tax: number;\n}\n\nconst row: Item = { tax };\n\nexport const item = row.tax;\n\nconsole.log(item);\n",
     ),
     ("src/old/cart.ts", "export const cart = 1;\n"),
 ];
@@ -225,7 +225,7 @@ fn a_project_in_a_folder_follows_the_table_above_it() {
 #[test]
 fn a_mistake_in_the_table_is_named() {
     for (table, error) in [
-        ("[deadcode]\nentrys = []\n", "unknown field `entrys`"),
+        ("[deadcode]\nentryy = []\n", "unknown field `entryy`"),
         (
             "[deadcode.plugins]\nvitst = false\n",
             "unknown plugin `vitst` in [deadcode.plugins] (did you mean `vitest`?)",

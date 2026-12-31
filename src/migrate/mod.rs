@@ -230,7 +230,7 @@ impl Files {
                     .borrow()
                     .get(path)
                     .and_then(Option::as_deref)
-                    .is_some_and(|before| matches!(format(before), Ok(Some(_))));
+                    .is_some_and(|before| matches!(format(before), Ok(Some(after)) if after != before));
             if let (false, Ok(Some(formatted))) = (was_plain, format(text)) {
                 *text = formatted;
             }
@@ -419,7 +419,8 @@ fn diff(files: &Files, out: &mut impl std::io::Write) -> Result<()> {
 }
 
 fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
-    let importers: &[fn(&Files) -> Result<Vec<own::Move>>] = &[
+    type Importer = fn(&Files) -> Result<Vec<own::Move>>;
+    let importers: &[Importer] = &[
         #[cfg(feature = "js")]
         knip::moves,
         typos::moves,
@@ -440,7 +441,7 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
 fn retarget(sources: &mut [Source]) {
     for source in sources {
         if source.target == eslint::TARGET {
-            source.target = "[lint.javascript] in rasp.toml".to_owned();
+            "[lint.javascript] in rasp.toml".clone_into(&mut source.target);
         }
     }
 }

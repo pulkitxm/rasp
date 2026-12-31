@@ -27,22 +27,27 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
+      - uses: ./.github/actions/parity-tools
       - run: cargo build --config .github/tests.toml --locked
       - name: Write the schema
         run: |
           mkdir -p out
           target/debug/rasp schema > out/rasp.schema.json
           diff out/rasp.schema.json schema/rasp.schema.json > out/schema.diff || true
-          cp target/debug/rasp out/rasp
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: own-config
+          name: schema
           path: out
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program
+          path: target/debug/rasp
       - if: ${{ !cancelled() }}
         run: >-
           cargo test --config .github/tests.toml --locked --no-fail-fast
-          --test deadcode_own_table --test spell_own_table --test lint_actions_own_table --test lint_javascript_own_table --test fmt_own_table --test journeys --test skills --test guide_config --test other_setups --test edited_meanwhile_projects --test spell_fix --test deadcode_knip_settings --test deadcode_depcheck --test deadcode_config_scope --test deadcode_workspaces
+          --test deadcode_own_table --test spell_own_table --test lint_actions_own_table --test lint_javascript_own_table --test fmt_own_table --test journeys --test skills --test guide_config --test other_setups --test edited_meanwhile_projects --test hard_links --test oxlint_js_config --test oxlint_parity --test spell_fix --test deadcode_knip_settings --test deadcode_depcheck --test deadcode_config_scope --test deadcode_workspaces
           --test config_migrate --test config_schema --test config_wrong_values --test check_cli --test per_file_config
           --test docs_match --test docs_examples --test skills_match
 
@@ -67,7 +72,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: own-config
+          name: program
       - name: Move the sample app
         run: |
           mkdir bin report app
@@ -146,6 +151,8 @@ jobs:
           name: fmt
           path: fmt.patch
       - if: ${{ !cancelled() }}
+        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
+      - if: ${{ !cancelled() }}
         run: cargo clippy --config .github/tests.toml --all-targets --locked -- -D warnings
 
   projects:
@@ -157,20 +164,26 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: own-config
+          name: program
       - name: Move the configs of public projects
         run: |
           chmod +x rasp
           rasp=$PWD/rasp
           mkdir projects report
-          for name in outline/outline reduxjs/redux-toolkit nestjs/nest vercel/swr vercel/turborepo date-fns/date-fns withastro/astro withastro/starlight colinhacks/zod better-auth/better-auth astral-sh/ruff astral-sh/uv trpc/trpc rolldown/rolldown vuejs/core prisma/prisma pnpm/pnpm directus/directus novuhq/novu triggerdotdev/trigger.dev; do
+          for name in pulkitxm/rasp pulkitxm/pulkit.page KyzenDotSpace/slow.voyage pulkitxm/scoop-bucket outline/outline reduxjs/redux-toolkit nestjs/nest vercel/swr vercel/turborepo date-fns/date-fns withastro/astro withastro/starlight colinhacks/zod better-auth/better-auth astral-sh/ruff astral-sh/uv trpc/trpc rolldown/rolldown vuejs/core prisma/prisma pnpm/pnpm directus/directus novuhq/novu triggerdotdev/trigger.dev; do
             folder=projects/${name//\//-}
             git clone -q --depth 1 "https://github.com/$name.git" "$folder" || continue
+            biome=$(grep -hoE 'biomejs.dev/schemas/[0-9.]+' "$folder"/biome.json* 2> /dev/null | head -1 | sed 's|.*/||')
+            if [ -n "$biome" ]; then
+              mkdir -p "tools/$biome"
+              npm install --silent --ignore-scripts --prefix "tools/$biome" "@biomejs/biome@$biome"
+              cp -R "tools/$biome/node_modules" "$folder/node_modules"
+            fi
             {
               echo "== $name $(git -C "$folder" rev-parse --short HEAD)"
               (cd "$folder" && NO_COLOR=1 timeout 600 "$rasp" config migrate --remove-sources; echo "exit $?"; git status --short | head -20; cat rasp.toml)
             } > "report/${name//\//-}.txt" 2>&1
-            cut -c1-300 "report/${name//\//-}.txt" | head -60
+            cut -c1-600 "report/${name//\//-}.txt" | head -80
             rm -rf "$folder"
           done
       - if: ${{ !cancelled() }}

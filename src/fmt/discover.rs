@@ -363,6 +363,21 @@ struct RaspLayers {
     overrides: Vec<(Matcher, Options)>,
 }
 
+impl RaspLayers {
+    fn options_for(&self, path: &Path, group: Group) -> Options {
+        let mut options = self.global.clone();
+        if let Some(section) = self.sections.get(&group) {
+            options.layer(section);
+        }
+        for (matcher, layer) in &self.overrides {
+            if matcher.matches(path) {
+                options.layer(layer);
+            }
+        }
+        options
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum Discovery {
     Auto,
@@ -812,6 +827,38 @@ impl Resolver {
         Ok(found)
     }
 
+    fn external_of(
+        &self,
+        path: &Path,
+        group: Group,
+        own: Option<&RaspLayers>,
+    ) -> Result<Option<Arc<External>>> {
+        let dir = path.parent().unwrap_or(path);
+        let is_asked_for = own.is_some_and(|own| {
+            !biome_formats(group) && own.options_for(path, group).enabled == Some(true)
+        });
+        Ok(match &self.discovery {
+            Discovery::Off => None,
+            Discovery::Fixed(external) => Some(Arc::clone(external)),
+            Discovery::Auto => {
+                let found = match own.and_then(|own| own.style) {
+                    Some(Style::Biome) if is_asked_for => None,
+                    Some(Style::Biome) => own.map(|own| Arc::clone(&own.biome)),
+                    Some(Style::Prettier) => self.prettier_for(dir)?,
+                    None => self.external_for(dir)?,
+                };
+                match found {
+                    Some(biome)
+                        if biome.origin == Origin::Biome && !biome.biome_formats(path, group) =>
+                    {
+                        self.prettier_for(dir)?.or(Some(biome))
+                    }
+                    other => other,
+                }
+            }
+        })
+    }
+
     pub(crate) fn resolve(&self, path: &Path, kind: Group) -> Result<Resolved> {
         let mut group = kind;
         let mut options = Options::default();
@@ -826,25 +873,7 @@ impl Resolver {
             unless_unread(dir, super::astro::decides)?;
         }
         let own = self.rasp_for(path)?;
-        let external = match &self.discovery {
-            Discovery::Off => None,
-            Discovery::Fixed(external) => Some(Arc::clone(external)),
-            Discovery::Auto => {
-                let found = match own.as_ref().and_then(|own| own.style) {
-                    Some(Style::Biome) => own.as_ref().map(|own| Arc::clone(&own.biome)),
-                    Some(Style::Prettier) => self.prettier_for(dir)?,
-                    None => self.external_for(dir)?,
-                };
-                match found {
-                    Some(biome)
-                        if biome.origin == Origin::Biome && !biome.biome_formats(path, group) =>
-                    {
-                        self.prettier_for(dir)?.or(Some(biome))
-                    }
-                    other => other,
-                }
-            }
-        };
+        let external = self.external_of(path, group, own.as_deref())?;
         let is_a_script = external
             .as_ref()
             .is_some_and(|external| external.formats_the_script_of(path, group));
@@ -911,15 +940,7 @@ impl Resolver {
         }
         if let Some(rasp) = own {
             skip |= ignores(&rasp.excluded, path, false);
-            options.layer(&rasp.global);
-            if let Some(section) = rasp.sections.get(&group) {
-                options.layer(section);
-            }
-            for (matcher, layer) in &rasp.overrides {
-                if matcher.matches(path) {
-                    options.layer(layer);
-                }
-            }
+            options.layer(&rasp.options_for(path, group));
         }
         skip |= !options.enabled.unwrap_or(!is_off);
         options.python_markdown = group == Group::Markdown

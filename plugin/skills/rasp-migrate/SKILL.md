@@ -11,27 +11,27 @@ Start from a clean work tree. Delete nothing until rasp gives the same answer on
 
 ## 1. Know where each config goes
 
-The goal is one `rasp.toml` for the whole project:
+One `rasp.toml` holds everything:
 
 - Prettier and the formatter settings of Biome: `[fmt]`
 - oxlint, ESLint and the lint rules of Biome: `[lint.javascript]`
 - actionlint: `[lint.actions]`
 - typos: `[spell]`
 - knip and depcheck: `[deadcode]`
-- Black, isort and Flake8: ruff's config, which stays in `ruff.toml` or `pyproject.toml`
+- Black, isort and Flake8: ruff's own config
 
-Keep `.editorconfig`: editors read it, and so does `rasp fmt`.
+Keep `.editorconfig`.
 
 ## 2. Move them
 
-The command compares the findings before and after. When they differ, it says how and keeps the old file:
+It compares the findings before and after, and keeps the old file when they differ:
 
 ```sh
 rasp config migrate --dry-run
 rasp config migrate
 ```
 
-Tell the user about every `not imported` line. `Found no` means there is nothing to import. An `eslint.config.*` file needs the project's dependencies installed first. For Biome's lint rules and plugins with no counterpart, read [tools.md](references/tools.md).
+Tell the user about every `not imported` line. An `eslint.config.*` file needs the project's dependencies installed first. For Biome's lint rules and plugins with no counterpart, read [tools.md](references/tools.md).
 
 ## 3. Compare
 

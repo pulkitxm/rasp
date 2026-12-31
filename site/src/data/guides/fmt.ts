@@ -205,7 +205,7 @@ const guide: CommandGuide = {
             ],
             [
               "`style`",
-              '`style = "biome"` under `[fmt]` formats JavaScript, TypeScript, JSON, CSS and GraphQL as Biome does, without a `biome.json`. The options are the same ones, in the names above. `expand`, `delimiter_spacing`, `trailing_newline`, `json_comments`, `json_trailing_commas`, `parameter_decorators`, `css_modules`, `css_tailwind` and `css_line_comments` are the options that only Biome has. HTML files are formatted with `[fmt.html] enabled = true`, and Vue, Svelte and Astro files as a whole with `whole_components = true`. `style = "prettier"` ignores a `biome.json`. With a `style`, the formatter settings of a `biome.json` are not read, and rasp says so.',
+              '`style = "biome"` under `[fmt]` formats JavaScript, TypeScript, JSON, CSS and GraphQL as Biome does, without a `biome.json`. The options are the same ones, in the names above. `expand`, `delimiter_spacing`, `trailing_newline`, `json_comments`, `json_trailing_commas`, `parameter_decorators`, `css_modules`, `css_tailwind` and `css_line_comments` are the options that only Biome has. Biome leaves Markdown, YAML and TOML alone; `[fmt.markdown] enabled = true` formats them in the style of Prettier. HTML files are formatted with `[fmt.html] enabled = true`, and Vue, Svelte and Astro files as a whole with `whole_components = true`. `style = "prettier"` ignores a `biome.json`. With a `style`, the formatter settings of a `biome.json` are not read, and rasp says so.',
             ],
             [
               "`[fmt.javascript]`, `[fmt.json]`, `[fmt.css]`, `[fmt.markdown]`, `[fmt.html]`, `[fmt.yaml]`, `[fmt.toml]`, `[fmt.graphql]`",
