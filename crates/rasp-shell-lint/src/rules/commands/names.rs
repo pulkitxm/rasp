@@ -48,8 +48,14 @@ pub(super) fn values(script: &Script<'_>, found: &mut Found) {
         });
         let command = script.tree.parent(id);
         let started = command.and_then(|command| script.call(command));
-        let is_alone = command.is_some_and(|command| script.tree.children(command).count() == 1);
-        if is_program && (is_alone || started.is_some()) {
+        let is_alone = command.is_some_and(|command| {
+            let assigns = script
+                .tree
+                .children(command)
+                .filter(|child| script.tree.role(*child) == Role::Assign);
+            assigns.count() == 1
+        });
+        if is_program && is_alone {
             let (start, end) = script.span(id);
             let end = assign.index.as_ref().map_or_else(
                 || name_end(assign).unwrap_or(end),
@@ -57,10 +63,7 @@ pub(super) fn values(script: &Script<'_>, found: &mut Found) {
             );
             found.add(
                 2209,
-                started.map_or_else(
-                    || (start, end),
-                    |call| whole(script, call),
-                ),
+                started.map_or((start, end), |call| whole(script, call)),
                 "this keeps the name of a program, $(...) keeps what the program prints",
             );
         }
@@ -149,7 +152,7 @@ mod tests {
         assert_eq!(places(2209, "bash", "a=date; b='date'; c=x"), ["1:1-1:2"]);
         assert_eq!(places(2209, "bash", "a=cat; $a b"), ["1:1-1:2"]);
         assert_eq!(places(2209, "bash", "a=cat b c"), ["1:1-1:10"]);
-        assert_eq!(places(2209, "bash", "export a=cat; a=cat b=c; a=\"cat\""), [""; 0]);
+        assert_eq!(places(2209, "bash", "export a=cat; a=cat b=c; a=cat b=c d; a=\"cat\""), [""; 0]);
         assert_eq!(places(2209, "bash", "a+=cat; b[1]=cat"), ["1:1-1:2", "1:9-1:13"]);
     }
 

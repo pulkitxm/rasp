@@ -217,7 +217,7 @@ mod tests {
     fn a_test_takes_one_file() {
         assert_eq!(
             places(2144, "bash", "[ ! -f $a/*.b ]; [ -f \"*.b\" ]; test -f *.b; [[ -e a* ]]"),
-            ["1:8-1:14", "1:54-1:56"]
+            ["1:8-1:14", "1:51-1:53"]
         );
     }
 
