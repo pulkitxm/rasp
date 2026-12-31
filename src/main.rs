@@ -60,6 +60,7 @@ mod lang;
 mod left_out;
 mod lenient_json;
 mod lint_formats;
+mod lint_javascript;
 mod loc;
 mod look;
 mod lsp;

@@ -1739,6 +1739,7 @@ pub(crate) fn collect(top: &Path) -> Result<Migration> {
         .any(|command| command.run.starts_with("rasp lint"));
     if lints
         && !top.join(".oxlintrc.json").is_file()
+        && crate::lint_javascript::file_in(top).is_none()
         && let Some(eslint) = ESLINT_CONFIGS.iter().find(|name| top.join(name).is_file())
     {
         migration.notes.push(format!(

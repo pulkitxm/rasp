@@ -363,7 +363,21 @@ fn config_in(dir: &Path, names: &[&str], key: &str) -> Option<PathBuf> {
 
 fn oxlint_config(dir: &Path) -> Option<PathBuf> {
     let mut names = OXLINT.iter().map(|name| dir.join(name));
-    names.find(|path| path.is_file())
+    names
+        .find(|path| path.is_file())
+        .or_else(|| crate::lint_javascript::file_in(dir))
+}
+
+fn replaced_oxlint_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let mut own = Nearest::new(root, crate::lint_javascript::file_in);
+    folders(targets)
+        .iter()
+        .filter_map(|(folder, _)| own.above(folder))
+        .filter_map(|file| {
+            let mut names = OXLINT.iter().map(|name| file.with_file_name(name));
+            names.find(|path| path.is_file())
+        })
+        .collect()
 }
 
 const MOST_LISTED: usize = 64;
@@ -578,7 +592,10 @@ pub(crate) fn script_setups_left_unread(root: &Path, targets: &[PathBuf]) -> Vec
             "did not read the lint rules that {configs} sets for Biome; JavaScript and TypeScript files are checked with oxlint"
         )
     });
-    eslint.into_iter().chain(biome).collect()
+    let oxlint = named(replaced_oxlint_configs(root, targets)).map(|configs| {
+        format!("{configs} is no longer read, because rasp.toml has a [lint.javascript] table")
+    });
+    eslint.into_iter().chain(biome).chain(oxlint).collect()
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use toml::{Table, Value};
 use super::own::{Move, Proof};
 use super::{Files, Removal, Source};
 
-const PROOF: Proof = Proof {
+const PROOF: Proof = Proof::Run {
     args: &["spell", "--format", "json"],
     row: |row| {
         let is_config = |name: &&str| row.contains(&format!("\"path\":\"{name}\""));
@@ -117,6 +117,7 @@ fn imported(path: &Path, name: &str, keys: &'static [&'static str], settings: Ta
         beside: &["strict"],
         table,
         proof: PROOF,
+        is_draft: false,
     }
 }
 
@@ -133,11 +134,10 @@ fn walk(own: Table, table: &mut Table, source: &mut Source) {
                     "exclude in rasp.toml cannot take a file back in",
                 );
             }
-            let (comments, plain): (Vec<Value>, Vec<Value>) =
-                plain.into_iter().partition(|item| {
-                    item.as_str()
-                        .is_some_and(|text| text.trim().is_empty() || text.starts_with('#'))
-                });
+            let (comments, plain): (Vec<Value>, Vec<Value>) = plain.into_iter().partition(|item| {
+                item.as_str()
+                    .is_some_and(|text| text.trim().is_empty() || text.starts_with('#'))
+            });
             for comment in comments {
                 source.dropped(format!("{place} {comment}"), "it matches no file");
             }
@@ -206,7 +206,10 @@ fn split(words: Table, accepted: &str, corrected: &str, table: &mut Table) {
             .collect(),
     );
     if !other.is_empty() {
-        drop(table.insert(corrected.to_owned(), Value::Table(other.into_iter().collect())));
+        drop(table.insert(
+            corrected.to_owned(),
+            Value::Table(other.into_iter().collect()),
+        ));
     }
 }
 

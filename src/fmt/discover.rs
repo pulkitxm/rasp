@@ -1608,7 +1608,7 @@ fn merge_biome(base: &mut Value, over: Value) {
     }
 }
 
-fn deep_merge(base: &mut Value, over: Value) {
+pub(crate) fn deep_merge(base: &mut Value, over: Value) {
     match (base, over) {
         (Value::Object(base), Value::Object(over)) => {
             for (key, value) in over {

@@ -40,7 +40,7 @@ jobs:
       - if: ${{ !cancelled() }}
         run: >-
           cargo test --config .github/tests.toml --locked --no-fail-fast
-          --test deadcode_own_table --test spell_own_table --test lint_actions_own_table --test spell_fix --test deadcode_knip_settings --test deadcode_depcheck --test deadcode_config_scope --test deadcode_workspaces
+          --test deadcode_own_table --test spell_own_table --test lint_actions_own_table --test lint_javascript_own_table --test spell_fix --test deadcode_knip_settings --test deadcode_depcheck --test deadcode_config_scope --test deadcode_workspaces
           --test config_migrate --test config_schema --test config_wrong_values --test check_cli --test per_file_config
           --test docs_match --test docs_examples --test skills_match
 

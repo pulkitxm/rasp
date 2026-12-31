@@ -7,7 +7,8 @@ mod no_ignore;
 mod walk;
 
 pub use discovery::{
-    ConfigConflict, ConfigDiscovery, DiscoveredConfigFile, is_js_config_path, vp_version,
+    ConfigConflict, ConfigDiscovery, DiscoveredConfigFile, OwnConfigs, is_js_config_path,
+    own_config, read_own_configs_with, vp_version,
 };
 pub use glob_set::{GlobSet, validate_glob_pattern};
 pub use ignore_patterns::validate_ignore_pattern;

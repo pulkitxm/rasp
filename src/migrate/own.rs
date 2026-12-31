@@ -7,12 +7,18 @@ use serde_json::Value as Json;
 
 use super::{Files, Source, remove_source};
 
-const SHOWN: usize = 10;
+pub(super) const SHOWN: usize = 10;
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Proof {
-    pub(crate) args: &'static [&'static str],
-    pub(crate) row: fn(&str) -> Option<String>,
+pub(crate) enum Proof {
+    Run {
+        args: &'static [&'static str],
+        row: fn(&str) -> Option<String>,
+    },
+    #[cfg(feature = "js")]
+    Scripts,
+    #[cfg(feature = "js")]
+    Biome,
 }
 
 #[derive(Debug)]
@@ -22,6 +28,7 @@ pub(crate) struct Move {
     pub(crate) beside: &'static [&'static str],
     pub(crate) table: toml::Table,
     pub(crate) proof: Proof,
+    pub(crate) is_draft: bool,
 }
 
 #[derive(Debug, Default)]
@@ -36,6 +43,11 @@ pub(crate) fn config_path(files: &Files) -> PathBuf {
         .find(|name| files.has(name))
         .unwrap_or(crate::config::FILE_NAMES[0]);
     files.path(name)
+}
+
+pub(super) fn has_table(files: &Files, path: &[&str]) -> Result<bool> {
+    let text = files.read(&config_path(files))?;
+    Ok(text.is_some_and(|text| at(&text, path).is_some()))
 }
 
 fn at(text: &str, path: &[&str]) -> Option<toml::Value> {
@@ -85,7 +97,7 @@ fn beside_others(existing: &str, path: &[&str], added: &str) -> Result<String> {
     Ok(doc.to_string())
 }
 
-fn table_at<'d>(
+pub(super) fn table_at<'d>(
     doc: &'d mut toml_edit::DocumentMut,
     path: &[&str],
 ) -> Option<&'d mut dyn toml_edit::TableLike> {
@@ -122,6 +134,7 @@ fn one(
         beside,
         table,
         proof,
+        is_draft,
     } = step;
     if table.is_empty() && !source.complete() {
         moved.sources.push(source);
@@ -136,8 +149,11 @@ fn one(
         .and_then(|text| at(text, path))
         .and_then(|known| known.as_table().cloned())
         .unwrap_or_default();
-    known.retain(|key, _| !beside.contains(&key.as_str()));
+    known.retain(|key, _| !beside.contains(&&**key));
     let is_there = !known.is_empty();
+    if is_there && known == table && is_draft {
+        return Ok(());
+    }
     if is_there && known != table {
         source.imported.clear();
         source.lost(
@@ -170,7 +186,7 @@ fn one(
     let removal = source
         .removal
         .as_ref()
-        .filter(|_| remove_sources && source.complete());
+        .filter(|_| is_draft || (remove_sources && source.complete()));
     let removed = removal
         .map(|removal| remove_source(&mut next, removal))
         .transpose()?
@@ -184,6 +200,17 @@ fn one(
         moved.sources.push(source);
         return Ok(());
     }
+    #[cfg(feature = "js")]
+    if matches!(proof, Proof::Biome) {
+        let settled = super::biome::settle(&next, &config_path(&next))?;
+        *files = Files::new(&next.top);
+        moved.notes.extend(settled.notes);
+        if let Some(why) = settled.unproven {
+            source.lost("the proof", why);
+        }
+        moved.sources.push(source);
+        return Ok(());
+    }
     match prove(&next, proof)? {
         Verdict::Same(count) => {
             *files = Files::new(&next.top);
@@ -192,8 +219,12 @@ fn one(
                 command_line(proof),
                 crate::style::plural(count, "finding")
             ));
-            moved.notes.extend(removed);
-            if remove_sources && !source.complete() {
+            moved.notes.extend(removed.filter(|_| !is_draft));
+            if is_draft {
+                if source.complete() {
+                    return Ok(());
+                }
+            } else if remove_sources && !source.complete() {
                 moved.notes.push(format!(
                     "kept {}: {} not imported",
                     source.name,
@@ -223,13 +254,18 @@ fn one(
 }
 
 fn command_line(proof: Proof) -> String {
-    let words = proof
-        .args
-        .iter()
-        .take_while(|word| !word.starts_with('-'))
-        .copied()
-        .collect::<Vec<_>>();
-    format!("`rasp {}`", words.join(" "))
+    match proof {
+        Proof::Run { args, .. } => {
+            let words: Vec<&str> = args
+                .iter()
+                .take_while(|word| !word.starts_with('-'))
+                .copied()
+                .collect();
+            format!("`rasp {}`", words.join(" "))
+        }
+        #[cfg(feature = "js")]
+        Proof::Scripts | Proof::Biome => "`rasp lint`".to_owned(),
+    }
 }
 
 enum Verdict {
@@ -282,8 +318,18 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
 }
 
 fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
+    let (args, row) = match proof {
+        Proof::Run { args, row } => (args, row),
+        #[cfg(feature = "js")]
+        Proof::Scripts | Proof::Biome => {
+            let report = serde_json::from_slice::<Json>(&crate::oxlint::report(top)?)?;
+            let mut found = BTreeSet::new();
+            rows(&report, "", |row| Some(row.to_owned()), &mut found);
+            return Ok(found);
+        }
+    };
     let output = Command::new(std::env::current_exe()?)
-        .args(proof.args)
+        .args(args)
         .current_dir(top)
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
@@ -295,16 +341,11 @@ fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
         anyhow::anyhow!(first)
     })?;
     let mut found = BTreeSet::new();
-    rows(&report, "", proof.row, &mut found);
+    rows(&report, "", row, &mut found);
     Ok(found)
 }
 
-fn rows(
-    value: &Json,
-    place: &str,
-    row: fn(&str) -> Option<String>,
-    found: &mut BTreeSet<String>,
-) {
+fn rows(value: &Json, place: &str, row: fn(&str) -> Option<String>, found: &mut BTreeSet<String>) {
     match value {
         Json::Array(items) => found.extend(
             items

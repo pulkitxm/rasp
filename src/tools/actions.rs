@@ -273,7 +273,10 @@ fn name_rasp_toml(found: &mut Found) {
     let message = found.message.to_string();
     if rules.contains(&found.rule.as_str()) && message.contains("in actionlint.yaml") {
         found.message = message
-            .replace("in actionlint.yaml config file", "under [lint.actions] in rasp.toml")
+            .replace(
+                "in actionlint.yaml config file",
+                "under [lint.actions] in rasp.toml",
+            )
             .replace("in actionlint.yaml", "under [lint.actions] in rasp.toml")
             .into();
     }

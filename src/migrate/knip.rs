@@ -9,7 +9,7 @@ use crate::deadcode::js::{depcheck, plugin_names};
 use crate::deadcode::report::Kind;
 use crate::deadcode::settings::ExportKind;
 
-const PROOF: Proof = Proof {
+const PROOF: Proof = Proof::Run {
     args: &["deadcode", "--reporter", "json", "--no-exit-code"],
     row: |row| Some(row.to_owned()),
 };
@@ -62,6 +62,7 @@ const fn step(source: Source, table: toml::Table) -> Move {
         beside: &[],
         table,
         proof: PROOF,
+        is_draft: false,
     }
 }
 
@@ -85,7 +86,11 @@ fn from_depcheck(files: &Files) -> Option<Move> {
     let mut table = toml::Table::new();
     if !config.root.ignore_dependencies.is_empty() {
         source.imported("ignores");
-        put(&mut table, "ignore_dependencies", list(config.root.ignore_dependencies));
+        put(
+            &mut table,
+            "ignore_dependencies",
+            list(config.root.ignore_dependencies),
+        );
     }
     if !config.exclude.is_empty() {
         source.imported("skip-missing");
@@ -159,7 +164,11 @@ fn scope(settings: &Map<String, Json>, place: &str, source: &mut Source) -> toml
     for (key, value) in settings {
         if let Some((_, own)) = LISTS.iter().find(|(written, _)| written == key) {
             source.imported(format!("{place}{key}"));
-            put(&mut table, own, list(strings(Some(value)).unwrap_or_default()));
+            put(
+                &mut table,
+                own,
+                list(strings(Some(value)).unwrap_or_default()),
+            );
             continue;
         }
         match key.as_str() {
