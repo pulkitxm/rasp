@@ -692,6 +692,11 @@ def row(result, reasons):
     return line
 
 
+def only_status(page):
+    fields = page["fields"]
+    return {**page, "fields": {"status": fields["status"]}} if "status" in fields else page
+
+
 def why(result, reasons):
     parts = []
     if result["stage"] in ("install", "build before"):
@@ -702,12 +707,15 @@ def why(result, reasons):
     if result["stage"] != "compared":
         stopped = {"migrate": "with --force there is nothing it can write", "build after": "the rest alone does not build"}
         parts.append(stopped[result["stage"]] if result.get("refused") else f"stopped at: {result['stage']}")
-    different = row(result, reasons).get("different", [])
+    different = row({**result, "changed": [only_status(page) for page in result["changed"]]}, reasons).get("different", [])
     parts += [entry["why"] for entry in different if entry["why"] != UNKNOWN]
     parts += [
-        f"the {entry['field']} of {entry['example']} was {entry['before']} and is {entry['after']}"
-        if entry["field"] == "status"
-        else f"the {entry['field']} of {entry['example']} changed"
+        f"{entry['pages']} {'address' if entry['pages'] == 1 else 'addresses'} such as {entry['example']} "
+        + (
+            f"answered {entry['before']} and now {entry['after']}"
+            if entry["field"] == "status"
+            else f"with another {entry['field']}"
+        )
         for entry in different
         if entry["why"] == UNKNOWN
     ]

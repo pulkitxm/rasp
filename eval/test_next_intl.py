@@ -140,8 +140,14 @@ class Served(unittest.TestCase):
         ]
         result = finished(changed=changed, groups=next_intl.grouped(changed))
         self.assertEqual(
-            next_intl.why(result, []), "the status of /c.d was 500 and is 404; the status of /a.b was 404 and is 200"
+            next_intl.why(result, []),
+            "2 addresses such as /c.d answered 500 and now 404; 1 address such as /a.b answered 404 and now 200",
         )
+
+    def test_another_text_with_the_same_status_is_named_by_its_field(self):
+        changed = [{"locale": "en", "path": "/cart", "fields": {"text": [["Cart"], ["Basket"]]}}]
+        result = finished(changed=changed, groups=next_intl.grouped(changed))
+        self.assertEqual(next_intl.why(result, []), "1 address such as /cart with another text")
 
     def test_a_crawl_that_stops_early_says_how_many_pages_are_missing(self):
         found, left = next_intl.crawl(self.origin, {"locales": ["en"], "most-pages": 2})
@@ -325,7 +331,7 @@ class Results(unittest.TestCase):
         self.assertEqual(
             entry["why"],
             "1 thing to do by hand, so nothing is written without --force; "
-            "the status of /map was 404 and is 200; the title of /map changed; "
+            "1 address such as /map answered 404 and now 200; "
             "rasp i18n migrate names 1 thing that is different after the move",
         )
 
