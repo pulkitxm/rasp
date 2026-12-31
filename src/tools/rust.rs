@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
-use twox_hash::XxHash3_128;
+use twox_hash::{XxHash3_64, XxHash3_128};
 
 use super::lint_cache::Linted;
 use super::missing::Absent;
@@ -58,7 +58,7 @@ fn manifest_of(path: &Path) -> Option<PathBuf> {
         .find(|manifest| rasp_write::is_there(manifest))
 }
 
-fn keep_going(cargo: &Path, command: &Command) -> Result<Output> {
+fn keep_going(cargo: &Path, command: &Command, checkout: Option<&str>) -> Result<Output> {
     let run = |keep_going: bool| {
         let mut again = Command::new(command.get_program());
         _ = again.args(command.get_args()).envs(
@@ -71,6 +71,9 @@ fn keep_going(cargo: &Path, command: &Command) -> Result<Output> {
         }
         if keep_going {
             _ = again.arg("--keep-going");
+        }
+        if let Some(checkout) = checkout {
+            _ = again.args(["--", "--cfg", checkout]);
         }
         crate::child::whole_project(&mut again)
             .with_context(|| format!("cannot run {}", cargo.display()))
@@ -1381,6 +1384,17 @@ fn private_target(root: &Path, workspace: &Path, target: &Path) -> Option<PathBu
     relative_inside(root, target).and_then(|_| crate::cache::cargo_target(root, workspace))
 }
 
+fn checkout_in_shared_target(workspace: &Workspace) -> Option<String> {
+    std::iter::once(&workspace.target)
+        .chain(&workspace.build_directory)
+        .any(|folder| relative_inside(&workspace.root, folder).is_none())
+        .then(|| {
+            let root = canonical(&workspace.root);
+            let mark = XxHash3_64::oneshot(root.as_os_str().as_encoded_bytes());
+            format!("rasp_checkout=\"{mark:016x}\"")
+        })
+}
+
 fn relative_inside(root: &Path, path: &Path) -> Option<String> {
     let root = dunce::canonicalize(root).ok()?;
     let mut existing = path;
@@ -1498,7 +1512,9 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     };
     let started = SystemTime::now() - Duration::from_secs(1);
     let packages = &workspace.packages;
-    let output = keep_going(cargo, &command(&["--workspace", "--all-targets"]))?;
+    let checkout = checkout_in_shared_target(workspace);
+    let checkout = checkout.as_deref();
+    let output = keep_going(cargo, &command(&["--workspace", "--all-targets"]), checkout)?;
     let has_failed = !output.status.success();
     let no_target = trouble::no_target(&output);
     let mut lacking = if has_failed && no_target.is_none() {
@@ -1507,7 +1523,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         Lacking::default()
     };
     let untested = (!lacking.is_empty())
-        .then(|| keep_going(cargo, &command(&harness::selection(packages))))
+        .then(|| keep_going(cargo, &command(&harness::selection(packages)), checkout))
         .transpose()?;
     crate::cache::passing::take_away(&lock, || drop(made_by_cargo));
     let said = String::from_utf8_lossy(&output.stderr);

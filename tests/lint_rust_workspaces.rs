@@ -3,6 +3,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, SystemTime};
 
 const WARNS: &str = "pub fn size(text: &String) -> usize {\n    text.len()\n}\n";
 
@@ -135,4 +136,44 @@ fn a_workspace_that_cargo_cannot_read_is_named_and_the_others_are_linted() {
     assert!(failed.contains("no lock"), "{report}");
     assert_eq!(report["summary"]["complete"], false, "{report}");
     assert_eq!(output.status.code(), Some(2), "{report}");
+}
+
+#[test]
+fn two_checkouts_that_share_a_target_folder_get_their_own_findings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let long_ago = SystemTime::now() - Duration::from_hours(72);
+    for (checkout, text) in [("clean", "pub fn size() {}\n"), ("warns", WARNS)] {
+        package(&root, checkout, "same", 0, "");
+        write(&root, &format!("{checkout}/src/lib.rs"), text);
+        write(
+            &root,
+            &format!("{checkout}/.gitignore"),
+            "target\nCargo.lock\n",
+        );
+        for file in ["Cargo.toml", "src/lib.rs"] {
+            let path = root.join(checkout).join(file);
+            let file = std::fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(long_ago).unwrap();
+        }
+    }
+    let lint = |checkout: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--format", "json"])
+            .current_dir(root.join(checkout))
+            .env_remove("GITHUB_ACTIONS")
+            .env("CARGO_TARGET_DIR", root.join("shared"))
+            .env("RASP_CARGO", cargo_that_logs(&root, ""))
+            .env("RASP_CACHE_DIR", root.join("cache"))
+            .env("RASP_NO_CACHE", "1")
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for _ in 0..2 {
+        let clean = lint("clean");
+        assert!(!clean.contains("ptr_arg"), "{clean}");
+        let warns = lint("warns");
+        assert!(warns.contains("ptr_arg"), "{warns}");
+    }
 }
