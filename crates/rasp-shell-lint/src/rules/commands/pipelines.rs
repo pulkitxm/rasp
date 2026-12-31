@@ -106,6 +106,84 @@ fn counted(script: &Script<'_>, found: &mut Found, grep: &Call<'_>, next: Id) {
     }
 }
 
+pub(super) fn single_files(script: &Script<'_>, found: &mut Found) {
+    for stages in pipelines(script) {
+        let Some((_, before)) = stages.split_last() else {
+            continue;
+        };
+        for cat in before.iter().filter_map(|stmt| direct(script, *stmt, "cat")) {
+            if let [file] = cat.args()
+                && file.word.is_some_and(|word| !words::is_glob(word))
+                && !file.is_split()
+                && !file.starts_with("-")
+            {
+                found.add(
+                    2002,
+                    script.span(file.id),
+                    "the next command can read this file itself, with < file or as its argument",
+                );
+            }
+        }
+    }
+}
+
+pub(super) fn lists_of_files(script: &Script<'_>, found: &mut Found) {
+    for stages in pipelines(script) {
+        for pair in stages.windows(2) {
+            let [stmt, next] = pair else {
+                continue;
+            };
+            let Some(xargs) = direct(script, *next, "xargs") else {
+                continue;
+            };
+            if xargs.parsed().has(&["0", "null", "d", "delimiter"]) {
+                continue;
+            }
+            if let Some(find) = direct(script, *stmt, "find") {
+                let is_safe = find.args().iter().any(|arg| {
+                    arg.literal.as_deref().is_some_and(|text| {
+                        text == "-print0" || text.starts_with("-printf")
+                    })
+                });
+                if !is_safe {
+                    found.add(
+                        2038,
+                        whole(script, find),
+                        "xargs splits file names at spaces, find -print0 with xargs -0 keeps them whole",
+                    );
+                }
+            } else if let Some(ls) = direct(script, *stmt, "ls") {
+                found.add(
+                    2011,
+                    whole(script, ls),
+                    "xargs splits the names that ls prints at spaces, find -print0 with xargs -0 keeps them whole",
+                );
+            }
+        }
+    }
+}
+
+pub(super) fn lengths(script: &Script<'_>, found: &mut Found) {
+    for stages in pipelines(script) {
+        if let [first, last] = stages.as_slice()
+            && let Some(echo) = direct(script, *first, "echo")
+            && let [text] = echo.args()
+            && text.word.is_some_and(is_one_value)
+            && let Some(wc) = direct(script, *last, "wc")
+            && let [option] = wc.args()
+            && (option.is("-c") || option.is("-m"))
+        {
+            let (start, _) = whole(script, echo);
+            let (_, end) = whole(script, wc);
+            found.add(
+                2000,
+                (start, end),
+                "the shell knows the length of a value, as ${#name}",
+            );
+        }
+    }
+}
+
 pub(super) fn replacements(script: &Script<'_>, found: &mut Found) {
     if script.dialect.is_posix() {
         return;

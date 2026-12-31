@@ -1,3 +1,5 @@
+use rasp_shell::ast::WordPart;
+
 use crate::commands::Arg;
 use crate::found::Found;
 use crate::script::Script;
@@ -5,15 +7,18 @@ use crate::words;
 
 pub(super) fn printf(script: &Script<'_>, found: &mut Found) {
     for call in script.named(&["printf"]).filter(|call| call.at == 0) {
-        let format: Option<&Arg<'_>> = match call.args() {
-            [option, _, format, ..] if option.is("-v") => Some(format),
-            [option, format, ..] if option.is("--") => Some(format),
-            [format, ..] => Some(format),
-            [] => None,
+        let args = match call.args() {
+            [option, _, args @ ..] if option.is("-v") => args,
+            [option, args @ ..] if option.is("--") => args,
+            args => args,
         };
-        let Some(format) = format.filter(|format| format.literal.is_none()) else {
+        let Some((format, values)) = args.split_first() else {
             continue;
         };
+        if let Some(text) = format.literal.as_deref() {
+            counted(script, found, (format, text), values);
+            continue;
+        }
         if format
             .word
             .is_some_and(|word| !words::with_holes(word, '\0').contains('%'))
@@ -25,6 +30,73 @@ pub(super) fn printf(script: &Script<'_>, found: &mut Found) {
             );
         }
     }
+}
+
+fn counted(
+    script: &Script<'_>,
+    found: &mut Found,
+    (format, text): (&Arg<'_>, &str),
+    values: &[Arg<'_>],
+) {
+    let Some(places) = places(text) else {
+        return;
+    };
+    let is_open = values.iter().any(|value| {
+        value.is_split()
+            || value.word.is_some_and(|word| {
+                words::is_glob(word)
+                    || words::with_holes(word, '\0').contains(['{', '\0'])
+                        && word.parts.iter().any(expands_to_many)
+            })
+    });
+    if places > 0
+        && !is_open
+        && (values.is_empty() || values.len() < places && !values.len().is_multiple_of(places))
+    {
+        found.add(
+            2183,
+            script.span(format.id),
+            format!(
+                "this format has {places} places for values, but {} follow",
+                values.len()
+            ),
+        );
+    }
+}
+
+fn expands_to_many(part: &WordPart) -> bool {
+    match part {
+        WordPart::Double(quoted) => quoted.parts.iter().any(expands_to_many),
+        WordPart::Param(param) => words::is_every_element(param),
+        _ => false,
+    }
+}
+
+fn places(format: &str) -> Option<usize> {
+    let mut count = 0;
+    let mut rest = format;
+    while let Some((_, after)) = rest.split_once('%') {
+        if let Some(after) = after.strip_prefix('%') {
+            rest = after;
+            continue;
+        }
+        let options = after.trim_start_matches(|letter: char| {
+            letter.is_ascii_digit() || "-+ #0.*'".contains(letter)
+        });
+        let length = after.len() - options.len();
+        count += after.get(..length)?.matches('*').count();
+        let options = match options.strip_prefix('(') {
+            Some(time) => time.split_once(')')?.1,
+            None => options.trim_start_matches(['h', 'l', 'L', 'j', 'z', 't']),
+        };
+        let mut letters = options.chars();
+        if !letters.next()?.is_ascii_alphabetic() {
+            return None;
+        }
+        count += 1;
+        rest = letters.as_str();
+    }
+    Some(count)
 }
 
 #[cfg(test)]
@@ -41,5 +113,21 @@ mod tests {
             places(2059, "bash", "printf '%s' \"$a\"; printf \"%${b}s\" c; command printf $a"),
             [""; 0]
         );
+    }
+
+    #[test]
+    fn every_place_in_a_format_gets_a_value() {
+        assert_eq!(
+            places(2183, "bash", "printf 'a %s\n'; printf '%s %d' b; printf '%*s' 5"),
+            ["1:8-1:16", "1:25-1:32", "1:43-1:48"]
+        );
+        for text in [
+            "printf '%s %s' $a",
+            "printf '%s %s' \"$@\"",
+            "printf '%s' a b c",
+            "printf '100%%'",
+        ] {
+            assert_eq!(places(2183, "bash", text), [""; 0], "{text}");
+        }
     }
 }

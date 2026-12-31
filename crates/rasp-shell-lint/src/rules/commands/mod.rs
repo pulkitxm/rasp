@@ -1,9 +1,14 @@
 mod appending;
+mod builtins;
+mod characters;
+mod files;
 mod formats;
+mod options;
 mod pipelines;
 mod portable;
 mod reading;
 mod replaced;
+mod risky;
 
 use super::{Check, error, info, optional, script, style, warning};
 use crate::commands::Call;
@@ -33,7 +38,31 @@ pub(super) const CHECKS: &[Check] = &[
     ),
     script(&[style(2001)], pipelines::replacements),
     script(&[style(2129)], appending::repeated),
-    script(&[info(2059)], formats::printf),
+    script(&[info(2059), warning(2183)], formats::printf),
+    script(&[optional(style(2002), "useless-use-of-cat")], pipelines::single_files),
+    script(&[warning(2038), warning(2011)], pipelines::lists_of_files),
+    script(&[style(2000)], pipelines::lengths),
+    script(&[info(2018), info(2019), info(2021)], characters::ranges),
+    script(
+        &[info(2185), warning(2226), warning(2253), warning(2174)],
+        files::arguments,
+    ),
+    script(
+        &[warning(2213), warning(2214), warning(2220)],
+        options::cases,
+    ),
+    script(&[warning(2121)], builtins::set),
+    script(&[warning(2240)], builtins::sourced),
+    script(&[style(2219)], builtins::calculated),
+    script(&[error(2173), warning(2172)], builtins::signals),
+    script(&[warning(2184)], builtins::unset),
+    script(&[warning(2024)], builtins::privileged),
+    script(&[error(2142)], builtins::aliases),
+    script(&[error(2144)], risky::patterns_in_tests),
+    script(&[info(2028)], risky::escapes),
+    script(&[warning(2115)], risky::removals),
+    script(&[info(2017)], risky::divisions),
+    script(&[error(2170)], risky::numbers),
 ];
 
 fn whole(script: &Script<'_>, call: &Call<'_>) -> (usize, usize) {

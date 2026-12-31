@@ -1,0 +1,100 @@
+use crate::found::Found;
+use crate::script::Script;
+use crate::words;
+
+pub(super) fn arguments(script: &Script<'_>, found: &mut Found) {
+    for call in script.own_calls().filter(|call| call.at == 0) {
+        let Some(name) = call.command() else {
+            continue;
+        };
+        let parsed = call.parsed();
+        match call.name.as_ref() {
+            "find" => {
+                let start = call.args().iter().find(|arg| {
+                    !matches!(arg.literal.as_deref(), Some("-L" | "-H" | "-P"))
+                        && !arg.starts_with("-O")
+                });
+                if start.is_some_and(|arg| {
+                    arg.starts_with("-") || arg.is("(") || arg.is("!") || arg.is(")")
+                }) {
+                    found.add(
+                        2185,
+                        script.span(name.id),
+                        "find without a folder to start from works only in some systems, name it: find .",
+                    );
+                }
+            }
+            "ln" => {
+                if let ([only], false) = (parsed.operands.as_slice(), parsed.has(&["t"]))
+                    && only.word.is_some_and(|word| {
+                        !words::is_glob(word) && !words::with_holes(word, '\0').contains('{')
+                    })
+                    && !only.is_split()
+                {
+                    found.add(
+                        2226,
+                        whole_call(script, call.id),
+                        "ln gets one name here, name the place for the link as well",
+                    );
+                }
+            }
+            "chmod" => {
+                if let Some(flag) = call.args().first().filter(|arg| arg.is("-r")) {
+                    found.add(
+                        2253,
+                        script.span(flag.id),
+                        "chmod -r takes away the right to read, -R changes everything below a folder",
+                    );
+                }
+            }
+            "mkdir" => {
+                let mode = parsed.flag(&["m", "mode"]);
+                if parsed.has(&["p", "parents"])
+                    && let Some(mode) = mode
+                    && parsed.operands.iter().any(|folder| {
+                        folder.word.is_some_and(|word| {
+                            words::with_holes(word, '\0')
+                                .trim_end_matches('/')
+                                .trim_start_matches("./")
+                                .contains('/')
+                                || folder.literal.is_none()
+                        })
+                    })
+                {
+                    found.add(
+                        2174,
+                        script.span(mode.arg.id),
+                        "with -p the mode counts only for the last folder, not for the ones above it",
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn whole_call(script: &Script<'_>, id: crate::tree::Id) -> (usize, usize) {
+    script
+        .tree
+        .parent(id)
+        .map_or_else(|| script.span(id), |stmt| super::whole_stmt(script, stmt))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::places;
+
+    #[test]
+    fn programs_need_all_their_names() {
+        assert_eq!(
+            places(2185, "bash", "find -name a; find . -name a; find $a -name b"),
+            ["1:1-1:5"]
+        );
+        assert_eq!(places(2226, "bash", "ln -s a; ln -s a b"), ["1:1-1:8"]);
+        assert_eq!(places(2253, "bash", "chmod -r a; chmod -R a"), ["1:7-1:9"]);
+        assert_eq!(
+            places(2174, "bash", "mkdir -p -m 700 a/b; mkdir -p -m 700 a"),
+            ["1:10-1:12"]
+        );
+    }
+}

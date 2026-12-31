@@ -108,7 +108,7 @@ mod tests {
     fn cp_copies_folders_with_a_capital_r() {
         assert_eq!(
             places(2336, "bash", "cp -v -rf a b; command cp a b -r; sudo cp -r a b"),
-            ["1:7-1:10", "1:30-1:32"]
+            ["1:7-1:10", "1:31-1:33"]
         );
         assert_eq!(places(2336, "sh", "cp -R a b; cp --recursive a b; cp -- -r a"), [""; 0]);
         assert_eq!(fixed(2336, "sh", "cp -rf a b"), "cp -Rf a b");
