@@ -34,7 +34,11 @@ pub(super) fn comparisons(script: &Script<'_>, found: &mut Found) {
             let Term::Binary(left, operator, right) = term else {
                 continue;
             };
-            let is_joined = condition.form == Form::Command && condition.terms.len() > 1;
+            let is_joined = condition.form == Form::Command
+                && condition
+                    .terms
+                    .iter()
+                    .any(|term| matches!(term, Term::Join(_)));
             if operator.is_equality() && !is_joined {
                 prefix(script, *left, *right, found);
             }

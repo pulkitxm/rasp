@@ -50,10 +50,12 @@ pub(super) enum Term<'a> {
     Unary(Operator<'a>, Operand<'a>),
     Binary(Operand<'a>, Operator<'a>, Operand<'a>),
     Join(Operator<'a>),
+    Not(Operator<'a>),
 }
 
 #[derive(Debug)]
 pub(super) struct Condition<'a> {
+    pub(super) id: Id,
     pub(super) form: Form,
     pub(super) terms: Vec<Term<'a>>,
 }
@@ -68,6 +70,7 @@ pub(super) fn all<'a>(script: &Script<'a>) -> Vec<Condition<'a>> {
             Some((
                 id,
                 Condition {
+                    id,
                     form: Form::Double,
                     terms,
                 },
@@ -126,7 +129,15 @@ fn expression<'a>(script: &Script<'a>, id: Id, terms: &mut Vec<Term<'a>>) {
                     },
                     word,
                 )),
-                _ => expression(script, child, terms),
+                _ => {
+                    if text.starts_with('!') && !matches!(unary.x, TestExpr::Paren(_)) {
+                        terms.push(Term::Not(Operator {
+                            text: Cow::Borrowed("!"),
+                            span: (start, start + 1),
+                        }));
+                    }
+                    expression(script, child, terms);
+                }
             }
         }
         TestExpr::Binary(binary) => {
@@ -280,10 +291,13 @@ fn single<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<Condition<'a>> {
         let next = tokens.get(at);
         let after = tokens.get(at + 1);
         if token.is(&["!", "(", ")"]) && next.is_none_or(|next| !next.is_binary()) {
+            if token.is(&["!"]) && next.is_some() {
+                terms.push(Term::Not(operator(token)));
+            }
             continue;
         }
         if token.is(&["-a", "-o"])
-            && matches!(terms.last(), Some(term) if !matches!(term, Term::Join(_)))
+            && matches!(terms.last(), Some(term) if !matches!(term, Term::Join(_) | Term::Not(_)))
         {
             terms.push(Term::Join(operator(token)));
         } else if let Some(word) = next.filter(|_| token.is_unary()).and_then(|next| next.word) {
@@ -301,6 +315,7 @@ fn single<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<Condition<'a>> {
         }
     }
     Some(Condition {
+        id: call.id,
         form: if call.name == "[" {
             Form::Single
         } else {

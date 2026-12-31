@@ -3,6 +3,7 @@ mod backquotes;
 mod broken;
 mod conditions;
 mod lists;
+mod negations;
 mod operands;
 mod operators;
 mod patterns;
@@ -91,6 +92,28 @@ pub(super) const CHECKS: &[Check] = &[
             optional(info(2249), "add-default-case"),
         ],
         patterns::check,
+    ),
+    script(
+        &[
+            style(2236),
+            style(2237),
+            optional(style(2335), "avoid-negated-conditions"),
+        ],
+        negations::turned_around,
+    ),
+    script(
+        &[
+            optional(style(2243), "avoid-nullary-conditions"),
+            optional(style(2244), "avoid-nullary-conditions"),
+        ],
+        negations::implicit,
+    ),
+    script(
+        &[
+            optional(style(2292), "require-double-brackets"),
+            optional(style(2338), "avoid-single-equals"),
+        ],
+        negations::brackets,
     ),
     script(&[warning(2188), error(2189)], redirects::without_command),
     script(
