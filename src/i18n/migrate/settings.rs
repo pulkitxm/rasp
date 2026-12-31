@@ -7,6 +7,7 @@ use serde_json::Value;
 use toml_edit::{DocumentMut, Item, Table, value};
 
 use super::refusal::Refusal;
+use super::request::Request;
 use super::texts;
 use super::{Found, Lost};
 use crate::config::{Config, FILE_NAMES};
@@ -105,19 +106,7 @@ pub(super) fn write(
         };
         set(generate, "detect-locale", detect);
     }
-    if !generate.contains_key("unknown-locale") {
-        match request.refusal {
-            Refusal::Never => {}
-            Refusal::Always if request.reads_segment => {
-                set(generate, "unknown-locale", Some(value("not-found")));
-            }
-            Refusal::Always | Refusal::Unread => {
-                let line = request.exit.unwrap_or(request.line);
-                let what = "rasp cannot read when an unknown language is answered with 404 here: set `unknown-locale` in [i18n.generate] first, to \"not-found\" for a 404 or to \"default\" for the default language";
-                found.lose(Lost::open(&request.path, line, what));
-            }
-        }
-    }
+    unknown(generate, found, &request);
     let zone = request.time_zone.take();
     let zone = zone.or_else(|| text(settings.remove("timeZone")));
     set(generate, "time-zone", zone.map(value));
@@ -144,6 +133,23 @@ pub(super) fn write(
         files.write(path, after);
     }
     Ok(config)
+}
+
+fn unknown(generate: &mut Table, found: &mut Found, request: &Request) {
+    if generate.contains_key("unknown-locale") {
+        return;
+    }
+    match request.refusal {
+        Refusal::Never => {}
+        Refusal::Always if request.reads_segment => {
+            set(generate, "unknown-locale", Some(value("not-found")));
+        }
+        Refusal::Always | Refusal::Unread => {
+            let line = request.exit.unwrap_or(request.line);
+            let what = "rasp cannot read when an unknown language is answered with 404 here: set `unknown-locale` in [i18n.generate] first, to \"not-found\" for a 404 or to \"default\" for the default language";
+            found.lose(Lost::open(&request.path, line, what));
+        }
+    }
 }
 
 fn table<'t>(parent: &'t mut Table, name: &str) -> Result<&'t mut Table> {

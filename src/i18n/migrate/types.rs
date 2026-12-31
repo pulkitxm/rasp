@@ -91,7 +91,7 @@ impl<'a> Mover<'_, 'a> {
     }
 
     pub(super) fn plain_locale(&mut self) {
-        if self.names_locale {
+        if self.project.names_locale {
             return;
         }
         let parts: Vec<(Span, Option<SymbolId>)> = self

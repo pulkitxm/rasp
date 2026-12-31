@@ -64,9 +64,7 @@ pub(super) struct Mover<'s, 'a> {
     pub(super) semantic: &'s Semantic<'a>,
     pub(super) place: Place<'s>,
     pub(super) is_client: bool,
-    is_version_3: bool,
-    pub(super) names_locale: bool,
-    pub(super) catalogs: &'s Catalogs,
+    pub(super) project: &'s Project,
     pub(super) texts: Vec<String>,
     pub(super) stuck: Vec<Span>,
     pub(super) edits: Vec<(usize, usize, String)>,
@@ -116,9 +114,7 @@ pub(super) fn moved(
                 steps: 0,
             },
             is_client,
-            names_locale: project.names_locale,
-            is_version_3: project.is_version_3,
-            catalogs: &project.catalogs,
+            project,
             texts: Vec::new(),
             stuck: Vec::new(),
             edits: Vec::new(),
@@ -367,7 +363,7 @@ impl<'a> Mover<'_, 'a> {
                 self.replace(call.span, name);
             }
             Maker::Request => {
-                let request = request::read(&self.place, self.semantic, call, self.is_version_3);
+                let request = request::read(&self.place, self.semantic, call, self.project.is_version_3);
                 self.moved.request = Some(request);
                 let statement = self.statement(id);
                 self.drop_statement(statement);

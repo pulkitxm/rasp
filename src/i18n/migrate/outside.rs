@@ -337,7 +337,7 @@ impl<'a> Mover<'_, 'a> {
                 };
                 super::value::source_of(self.semantic, symbol)
                     .and_then(|source| self.place.find(&source))
-                    .is_some_and(|path| self.catalogs.holds(&path, locale))
+                    .is_some_and(|path| self.project.catalogs.holds(&path, locale))
             }
             _ => false,
         }
@@ -354,7 +354,7 @@ impl<'a> Mover<'_, 'a> {
                         .expressions
                         .iter()
                         .all(|each| self.text_of(each.get_inner_expression().span()) == name);
-                let Some(locale) = self.catalogs.source.clone().filter(|_| is_same) else {
+                let Some(locale) = self.project.catalogs.source.clone().filter(|_| is_same) else {
                     return false;
                 };
                 let pieces: Vec<String> = path
@@ -368,7 +368,7 @@ impl<'a> Mover<'_, 'a> {
         };
         self.place
             .find(&specifier)
-            .is_some_and(|path| self.catalogs.holds(&path, &locale))
+            .is_some_and(|path| self.project.catalogs.holds(&path, &locale))
     }
 
     fn drop_texts(&mut self, value: &Expression<'a>) {

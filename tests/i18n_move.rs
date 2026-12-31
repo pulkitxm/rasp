@@ -718,13 +718,17 @@ fn a_404_for_unknown_languages_goes_with_the_request_configuration() {
 fn a_language_shown_in_place_of_an_unknown_one_stays() {
     for body in [
         "async ({ requestLocale }) => { const asked = await requestLocale; const locale = hasLocale(routing.locales, asked) ? asked : routing.defaultLocale; return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+        "async ({ requestLocale }) => { const asked = await requestLocale; const locale = isKnown(asked) ? asked : routing.defaultLocale; if (process.env.PLAIN) { return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; } return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
         "async ({ requestLocale }) => { let locale = await requestLocale; if (!locale || !isKnown(locale)) locale = routing.defaultLocale; if (!hasLocale(routing.locales, locale)) notFound(); return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
     ] {
         let app = asks(body);
         drop(app.moves());
         let config = app.read("rasp.toml");
-        assert!(!config.contains("unknown-locale"), "{body}
-{config}");
+        assert!(
+            !config.contains("unknown-locale"),
+            "{body}
+{config}"
+        );
         let settings = app.read("src/i18n/generated/settings.ts");
         assert!(settings.contains("refusesUnknown: boolean = false"));
     }
@@ -804,7 +808,10 @@ export default async function Old({ params }: any) {
         page.contains("if (!hasLocale(routing.locales, locale)) notFound();"),
         "{page}"
     );
-    assert!(page.contains("import { hasLocale } from \"#i18n\""), "{page}");
+    assert!(
+        page.contains("import { hasLocale } from \"#i18n\""),
+        "{page}"
+    );
 }
 
 #[test]

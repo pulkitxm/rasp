@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::value::{Held, Place, plain, source_of, symbol};
 
 const UNKNOWN: &str = "zz-unknown";
-const DEEPEST: usize = 8;
+const DEEPEST: usize = 4;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Refusal {
@@ -38,6 +38,7 @@ struct Run<'r, 'a> {
     is_version_3: bool,
     given: Option<SymbolId>,
     held: HashMap<SymbolId, Option<Value>>,
+    may_answer: bool,
     depth: usize,
 }
 
@@ -55,6 +56,7 @@ pub(super) fn of(
             is_version_3,
             given: None,
             held: HashMap::new(),
+            may_answer: false,
             depth: 0,
         };
         run.main(main)
@@ -72,10 +74,13 @@ pub(super) fn of(
 }
 
 pub(super) fn first_exit(place: &Place<'_>, semantic: &Semantic<'_>) -> Option<usize> {
-    let names = semantic.nodes().iter().filter_map(|node| match node.kind() {
-        AstKind::IdentifierReference(name) => Some(name),
-        _ => None,
-    });
+    let names = semantic
+        .nodes()
+        .iter()
+        .filter_map(|node| match node.kind() {
+            AstKind::IdentifierReference(name) => Some(name),
+            _ => None,
+        });
     let mut exits = names.filter(|name| exit(semantic, name).is_some());
     exits.next().map(|name| place.line(name.span.start))
 }
@@ -88,14 +93,14 @@ fn exit(semantic: &Semantic<'_>, name: &IdentifierReference<'_>) -> Option<bool>
     })
 }
 
-fn truth(value: Option<&Value>) -> Option<bool> {
-    value.map(|value| match value {
+fn is_true(value: &Value) -> bool {
+    match value {
         Value::Null => false,
         Value::Bool(is_true) => *is_true,
         Value::String(text) => !text.is_empty(),
         Value::Number(number) => number.as_f64() != Some(0.0),
         Value::Array(_) | Value::Object(_) => true,
-    })
+    }
 }
 
 fn holds(list: Option<&Value>, wanted: Option<&Value>) -> Option<Value> {
@@ -103,7 +108,7 @@ fn holds(list: Option<&Value>, wanted: Option<&Value>) -> Option<Value> {
     Some(json!(list.contains(wanted?)))
 }
 
-fn is_inside(outer: Span, inner: Span) -> bool {
+const fn is_inside(outer: Span, inner: Span) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
 }
 
@@ -126,7 +131,15 @@ impl<'a> Run<'_, 'a> {
                 .and_then(|()| self.every(function.body.as_ref().map(|body| &body.statements[..]))),
             _ => return End::Unread,
         };
-        ended.err().unwrap_or(End::Returned(None))
+        self.end(ended)
+    }
+
+    fn end(&self, ended: Result<(), End>) -> End {
+        match ended.err().unwrap_or(End::Returned(Some(Value::Null))) {
+            End::Refused if self.may_answer => End::Unread,
+            End::Failed | End::Returned(_) if self.may_answer => End::Returned(None),
+            end => end,
+        }
     }
 
     fn configuration(&mut self, params: &'a FormalParameters<'a>) -> Result<(), End> {
@@ -140,10 +153,9 @@ impl<'a> Run<'_, 'a> {
 
     fn setting(&self, name: &str) -> Read {
         match name {
-            "requestLocale" => Ok(Some(self.asked.clone())),
             "locale" if !self.is_version_3 => Ok(Some(Value::Null)),
             "locale" if self.asked.is_null() => Err(End::Refused),
-            "locale" => Ok(Some(self.asked.clone())),
+            "locale" | "requestLocale" => Ok(Some(self.asked.clone())),
             _ => Ok(None),
         }
     }
@@ -158,11 +170,7 @@ impl<'a> Run<'_, 'a> {
         Ok(())
     }
 
-    fn bind(
-        &mut self,
-        pattern: &'a BindingPattern<'a>,
-        value: Option<Value>,
-    ) -> Result<(), End> {
+    fn bind(&mut self, pattern: &'a BindingPattern<'a>, value: Option<Value>) -> Result<(), End> {
         match pattern {
             BindingPattern::BindingIdentifier(name) => {
                 if let Some(id) = name.symbol_id.get() {
@@ -191,10 +199,9 @@ impl<'a> Run<'_, 'a> {
     fn body(&mut self, body: &'a ArrowFunctionBody<'a>) -> Result<(), End> {
         match body {
             ArrowFunctionBody::FunctionBody(body) => self.every(Some(&body.statements)),
-            body => match body.as_expression() {
-                Some(value) => self.answer(value),
-                None => Err(End::Unread),
-            },
+            body => body
+                .as_expression()
+                .map_or(Err(End::Unread), |value| self.answer(value)),
         }
     }
 
@@ -226,17 +233,17 @@ impl<'a> Run<'_, 'a> {
             }
             Statement::IfStatement(choice) => {
                 let test = self.value(&choice.test)?;
-                match (truth(test.as_ref()), &choice.alternate) {
+                match (test.as_ref().map(is_true), &choice.alternate) {
                     (Some(true), _) => self.statement(&choice.consequent),
                     (Some(false), Some(other)) => self.statement(other),
                     (Some(false), None) => Ok(()),
                     (None, _) => self.skip(choice.span),
                 }
             }
-            Statement::ReturnStatement(statement) => match &statement.argument {
-                Some(value) => self.answer(value),
-                None => Err(End::Returned(Some(Value::Null))),
-            },
+            Statement::ReturnStatement(statement) => statement.argument.as_ref().map_or_else(
+                || Err(End::Returned(Some(Value::Null))),
+                |value| self.answer(value),
+            ),
             Statement::ThrowStatement(_) => Err(End::Failed),
             Statement::TryStatement(attempt) => {
                 match (self.every(Some(&attempt.block.body)), &attempt.handler) {
@@ -256,13 +263,12 @@ impl<'a> Run<'_, 'a> {
         if self.has_exit(span) {
             return Err(End::Unread);
         }
-        let mut leaves = false;
         for node in self.semantic.nodes().iter() {
             if !is_inside(span, node.kind().span()) {
                 continue;
             }
             match node.kind() {
-                AstKind::ReturnStatement(_) => leaves = true,
+                AstKind::ReturnStatement(_) => self.may_answer = true,
                 AstKind::AssignmentExpression(assignment) => {
                     if let AssignmentTarget::AssignmentTargetIdentifier(name) = &assignment.left
                         && let Some(id) = symbol(self.semantic, name)
@@ -273,11 +279,7 @@ impl<'a> Run<'_, 'a> {
                 _ => {}
             }
         }
-        if leaves {
-            Err(End::Unread)
-        } else {
-            Ok(())
-        }
+        Ok(())
     }
 
     fn has_exit(&self, span: Span) -> bool {
@@ -292,7 +294,7 @@ impl<'a> Run<'_, 'a> {
         if let Expression::ObjectExpression(object) = value.get_inner_expression()
             && is_configuration
         {
-            self.other(object.span)?;
+            _ = self.other(object.span)?;
             let locale = match locale_of(object) {
                 Some(value) => self.value(value)?,
                 None => Some(Value::Null),
@@ -343,13 +345,13 @@ impl<'a> Run<'_, 'a> {
             }
             Expression::UnaryExpression(unary) if unary.operator.as_str() == "!" => {
                 let value = self.value(&unary.argument)?;
-                Ok(truth(value.as_ref()).map(|is_true| json!(!is_true)))
+                Ok(value.as_ref().map(|value| json!(!is_true(value))))
             }
             Expression::LogicalExpression(both) => {
                 let left = self.value(&both.left)?;
                 let goes_on = match both.operator.as_str() {
-                    "&&" => truth(left.as_ref()),
-                    "||" => truth(left.as_ref()).map(|is_true| !is_true),
+                    "&&" => left.as_ref().map(is_true),
+                    "||" => left.as_ref().map(|value| !is_true(value)),
                     _ => left.as_ref().map(Value::is_null),
                 };
                 match goes_on {
@@ -360,7 +362,7 @@ impl<'a> Run<'_, 'a> {
             }
             Expression::ConditionalExpression(choice) => {
                 let test = self.value(&choice.test)?;
-                match truth(test.as_ref()) {
+                match test.as_ref().map(is_true) {
                     Some(true) => self.value(&choice.consequent),
                     Some(false) => self.value(&choice.alternate),
                     None => self.other(choice.span),
@@ -419,7 +421,10 @@ impl<'a> Run<'_, 'a> {
                     return Ok(Some(self.asked.clone()));
                 }
                 _ = self.other(call.span)?;
-                let first = call.arguments.first().and_then(|first| first.as_expression());
+                let first = call
+                    .arguments
+                    .first()
+                    .and_then(|first| first.as_expression());
                 let Some(first) = first else {
                     return Ok(None);
                 };
@@ -429,7 +434,9 @@ impl<'a> Run<'_, 'a> {
                         let wanted = self.value(first)?;
                         Ok(holds(list.as_ref(), wanted.as_ref()))
                     }
-                    "some" => Ok(self.picked(list, first)?.map(|found| json!(!found.is_null()))),
+                    "some" => Ok(self
+                        .picked(list, first)?
+                        .map(|found| json!(!found.is_null()))),
                     "find" => self.picked(list, first),
                     _ => Ok(None),
                 }
@@ -452,7 +459,7 @@ impl<'a> Run<'_, 'a> {
         for each in list {
             self.bind(&first.pattern, Some(each.clone()))?;
             let test = self.value(test)?;
-            match truth(test.as_ref()) {
+            match test.as_ref().map(is_true) {
                 Some(true) => return Ok(Some(each)),
                 Some(false) => {}
                 None => return Ok(None),
@@ -463,56 +470,62 @@ impl<'a> Run<'_, 'a> {
 
     fn own(&self, id: SymbolId, arguments: &[Option<Value>]) -> Read {
         if self.depth >= DEEPEST {
-            return Err(End::Unread);
+            return Ok(None);
         }
-        let read = |place: &Place<'_>, semantic: &Semantic<'_>, held: Held<'_>| {
-            Some(self.inside(place, semantic, held, arguments))
-        };
-        match self.place.held(self.semantic, id, &read) {
+        let (asked, is_version_3, depth) = (&self.asked, self.is_version_3, self.depth + 1);
+        let ended = self
+            .place
+            .held(self.semantic, id, &|place, semantic, held| {
+                let run = Run {
+                    place: *place,
+                    semantic,
+                    asked: asked.clone(),
+                    is_version_3,
+                    given: None,
+                    held: HashMap::new(),
+                    may_answer: false,
+                    depth,
+                };
+                Some(run.inside(held, arguments))
+            });
+        match ended {
             None => Ok(None),
-            Some(Err(End::Returned(value))) => Ok(value),
-            Some(ended) => ended.map(|()| Some(Value::Null)),
+            Some(End::Returned(value)) => Ok(value),
+            Some(end) => Err(end),
         }
     }
 
-    fn inside<'b>(
-        &self,
-        place: &Place<'_>,
-        semantic: &Semantic<'b>,
-        held: Held<'b>,
-        arguments: &[Option<Value>],
-    ) -> Result<(), End> {
-        let mut run = Run {
-            place: *place,
-            semantic,
-            asked: self.asked.clone(),
-            is_version_3: self.is_version_3,
-            given: None,
-            held: HashMap::new(),
-            depth: self.depth + 1,
-        };
-        let mut start = |run: &mut Run<'_, 'b>, params: &'b FormalParameters<'b>| {
-            let mut arguments = arguments.iter().cloned();
-            let mut items = params.items.iter();
-            items.try_for_each(|each| {
-                let value = arguments.next().unwrap_or(Some(Value::Null));
-                run.bind(&each.pattern, value)
-            })
-        };
-        let function = match held {
-            Held::Function(function) => function,
+    fn inside(mut self, held: Held<'a>, arguments: &[Option<Value>]) -> End {
+        let (params, body) = match held {
+            Held::Function(function) => (&function.params, function.body.as_ref()),
             Held::Value(value) => match value.get_inner_expression() {
                 Expression::ArrowFunctionExpression(function) => {
-                    start(&mut run, &function.params)?;
-                    return run.body(&function.body);
+                    let started = self.start(&function.params, arguments);
+                    let ended = started.and_then(|()| self.body(&function.body));
+                    return self.end(ended);
                 }
-                Expression::FunctionExpression(function) => function,
-                _ => return Err(End::Returned(None)),
+                Expression::FunctionExpression(function) => {
+                    (&function.params, function.body.as_ref())
+                }
+                _ => return End::Returned(None),
             },
-            Held::Enum(_) => return Err(End::Returned(None)),
+            Held::Enum(_) => return End::Returned(None),
         };
-        start(&mut run, &function.params)?;
-        run.every(function.body.as_ref().map(|body| &body.statements[..]))
+        let started = self.start(params, arguments);
+        let ended = started.and_then(|()| self.every(body.map(|body| &body.statements[..])));
+        self.end(ended)
+    }
+
+    fn start(
+        &mut self,
+        params: &'a FormalParameters<'a>,
+        arguments: &[Option<Value>],
+    ) -> Result<(), End> {
+        let mut arguments = arguments.iter().cloned();
+        params.items.iter().try_for_each(|each| {
+            let value = arguments.next().unwrap_or(Some(Value::Null));
+            self.bind(&each.pattern, value)
+        })
     }
 
     fn other(&mut self, span: Span) -> Read {

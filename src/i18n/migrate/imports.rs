@@ -221,7 +221,7 @@ impl<'a> Mover<'_, 'a> {
             return;
         }
         let quote = self.quote();
-        let is_text = |name: &str| name == "Locale" && !self.names_locale;
+        let is_text = |name: &str| name == "Locale" && !self.project.names_locale;
         if export
             .specifiers
             .iter()
