@@ -6,7 +6,7 @@ use crate::dialect::Dialect;
 use crate::directive::{Applies, Directive, Setting, next_code};
 use crate::found::Found;
 use crate::script::Script;
-use crate::tree::{Id, Node, Role};
+use crate::tree::{Id, Node, Role, offset};
 
 pub(super) fn check(script: &Script<'_>, found: &mut Found) {
     for directive in script.directives {
@@ -205,9 +205,8 @@ fn inside(script: &Script<'_>, start: usize) -> Vec<usize> {
     };
     let from = script.span(holder).0;
     let then = match tree.node(holder) {
-        Some(Node::Command(Command::If(clause))) | Some(Node::Elif(clause)) => {
-            Some(crate::tree::offset(clause.then_pos))
-        }
+        Some(Node::Command(Command::If(clause))) => Some(offset(clause.then_pos)),
+        Some(Node::Elif(clause)) => Some(offset(clause.then_pos)),
         _ => None,
     };
     match then {
