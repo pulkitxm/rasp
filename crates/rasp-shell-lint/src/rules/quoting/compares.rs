@@ -61,7 +61,9 @@ pub(super) fn fixed(script: &Script<'_>, found: &mut Found) {
                 | Token::RdrOut
         );
         let is_pattern = test.op == Token::TsReMatch;
-        if !is_text || !is_fixed(left) || !(is_plain(right) && (is_pattern || !words::is_glob(right)))
+        if !is_text
+            || !is_fixed(left)
+            || !(is_plain(right) && (is_pattern || !words::is_glob(right)))
         {
             continue;
         }

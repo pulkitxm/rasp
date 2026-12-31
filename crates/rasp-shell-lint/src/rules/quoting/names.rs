@@ -129,6 +129,9 @@ mod tests {
             places(2276, "bash", "a-b=c; a=b; a@b=c d; --a=b"),
             ["1:1-1:6", "1:13-1:18"]
         );
-        assert_eq!(places(2288, "bash", "\"a b.\"; . c; \\. c; a d.; {% e"), ["1:1-1:7"]);
+        assert_eq!(
+            places(2288, "bash", "\"a b.\"; . c; \\. c; a d.; {% e"),
+            ["1:1-1:7"]
+        );
     }
 }

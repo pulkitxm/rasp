@@ -227,11 +227,7 @@ pub(super) fn gaps(script: &Script<'_>, found: &mut Found) {
             }
         }
         for three in word.parts.windows(3) {
-            if let [
-                WordPart::Double(before),
-                middle,
-                WordPart::Double(after),
-            ] = three
+            if let [WordPart::Double(before), middle, WordPart::Double(after)] = three
                 && !before.dollar
                 && !after.dollar
             {
@@ -436,7 +432,10 @@ mod tests {
             places(2027, "bash", "a \"b\"$c\"d\" \"b\"$c$d\"e\" \"b\"`c`\"d\""),
             ["1:6-1:8"]
         );
-        assert_eq!(places(2026, "bash", "a 'b'c'd' 'b'/'d' 'e'f.g"), ["1:6-1:7"]);
+        assert_eq!(
+            places(2026, "bash", "a 'b'c'd' 'b'/'d' 'e'f.g"),
+            ["1:6-1:7"]
+        );
     }
 
     #[test]

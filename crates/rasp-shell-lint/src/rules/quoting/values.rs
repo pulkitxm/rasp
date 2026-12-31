@@ -77,8 +77,13 @@ pub(super) fn quotes(script: &Script<'_>, found: &mut Found) {
 }
 
 fn is_assigned(script: &Script<'_>, event: &Event<'_>) -> bool {
-    matches!(event.action, Action::Write { value: Value::Items(_), .. })
-        || matches!(script.tree.node(event.id), Some(Node::Assign(_)))
+    matches!(
+        event.action,
+        Action::Write {
+            value: Value::Items(_),
+            ..
+        }
+    ) || matches!(script.tree.node(event.id), Some(Node::Assign(_)))
 }
 
 fn origin(script: &Script<'_>, value: Value, origins: &BTreeMap<&str, Span>) -> Option<Span> {
@@ -113,13 +118,17 @@ fn quoted_text(parts: &[WordPart], origins: &BTreeMap<&str, Span>) -> Option<Spa
 }
 
 fn holds_quotes(text: &str) -> bool {
-    let opens = |before: Option<char>| before.is_none_or(|letter| letter.is_whitespace() || letter == '=');
+    let opens =
+        |before: Option<char>| before.is_none_or(|letter| letter.is_whitespace() || letter == '=');
     let closes = |after: Option<char>| after.is_none_or(char::is_whitespace);
     text.contains('"')
         || text.contains("\\ ")
         || text.match_indices('\'').any(|(at, quote)| {
             opens(text.get(..at).and_then(|text| text.chars().next_back()))
-                || closes(text.get(at + quote.len()..).and_then(|text| text.chars().next()))
+                || closes(
+                    text.get(at + quote.len()..)
+                        .and_then(|text| text.chars().next()),
+                )
         })
 }
 
@@ -243,8 +252,7 @@ pub(super) fn separators(script: &Script<'_>, found: &mut Found) {
         let Some(word) = script.word_of(value) else {
             continue;
         };
-        let is_escaped = words::literal(word).is_some()
-            && has_backslash(word);
+        let is_escaped = words::literal(word).is_some() && has_backslash(word);
         if is_escaped {
             found.add(
                 2141,
