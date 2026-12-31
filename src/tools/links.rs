@@ -40,34 +40,39 @@ impl LinksLint {
         put(
             &mut settings.max_cache_age,
             "max_cache_age",
-            &self.max_cache_age,
+            self.max_cache_age.as_ref(),
             time,
         )?;
         put(
             &mut settings.host_request_interval,
             "host_request_interval",
-            &self.host_request_interval,
+            self.host_request_interval.as_ref(),
             time,
         )?;
         put(
             &mut settings.max_concurrency,
             "max_concurrency",
-            &self.max_concurrency,
+            self.max_concurrency.as_ref(),
             number,
         )?;
         put(
             &mut settings.host_concurrency,
             "host_concurrency",
-            &self.host_concurrency,
+            self.host_concurrency.as_ref(),
             number,
         )?;
         put(
             &mut settings.max_retries,
             "max_retries",
-            &self.max_retries,
+            self.max_retries.as_ref(),
             number,
         )?;
-        put(&mut settings.timeout, "timeout", &self.timeout, number)
+        put(
+            &mut settings.timeout,
+            "timeout",
+            self.timeout.as_ref(),
+            number,
+        )
     }
 }
 
@@ -88,12 +93,16 @@ fn time(setting: &Setting) -> Option<std::time::Duration> {
 fn put<T>(
     place: &mut Option<T>,
     name: &str,
-    given: &Option<Setting>,
+    given: Option<&Setting>,
     read: impl Fn(&Setting) -> Option<T>,
 ) -> Result<()> {
     if let Some(given) = given {
         let value = read(given).ok_or_else(|| {
-            anyhow!("`{name}` in [lint.links] is {given:?}, which rasp cannot read")
+            let given = match given {
+                Setting::Text(text) => format!("`{text}`"),
+                Setting::Integer(number) => format!("`{number}`"),
+            };
+            anyhow!("`{name}` in [lint.links] is {given}, which rasp cannot read")
         })?;
         *place = Some(value);
     }
@@ -245,7 +254,7 @@ pub(crate) fn lint(
             }
         }
         if track {
-            _ = linted.deps.insert(path, dependencies(page, started));
+            drop(linted.deps.insert(path, dependencies(page, started)));
         }
     }
     Ok(linted)
