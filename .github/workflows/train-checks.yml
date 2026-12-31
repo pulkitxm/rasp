@@ -1,0 +1,210 @@
+name: Train checks
+
+on:
+  push:
+    branches: [built-in-links-and-php]
+    paths: [.github/workflows/train-checks.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: train-checks
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  BEFORE: 47d35c650810a1809ace3ae3ef7a3e049710fb80
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-msvc, aarch64-apple-darwin
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - if: ${{ !cancelled() }}
+        run: cargo fmt --all -- --check
+      - if: ${{ !cancelled() }}
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/licenses.py --check
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/licenses.py && git diff --stat && git diff | head -300
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/test_licenses.py
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/test_test_parts.py
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/test_clippy_elsewhere.py
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/test_publish_crates.py
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/test_kotlin_sources.py
+      - if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s eval -p 'test_*.py'
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/clippy-elsewhere.py
+      - if: ${{ !cancelled() }}
+        run: cargo nextest run --locked --no-default-features --bin rasp --profile parts
+      - if: ${{ !cancelled() }}
+        run: cargo build --config .github/tests.toml --locked --bin rasp
+      - if: ${{ !cancelled() }}
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - if: ${{ !cancelled() }}
+        name: Build the site
+        working-directory: site
+        run: |
+          npm ci --fetch-retries 4 --fetch-timeout 180000
+          RASP_BIN="$GITHUB_WORKSPACE/target/debug/rasp" npm run build
+      - if: ${{ !cancelled() }}
+        name: rasp checks itself
+        run: target/debug/rasp check . && target/debug/rasp fmt --check .
+      - if: ${{ !cancelled() }}
+        name: Links and PHP without a network
+        run: |
+          mkdir -p "$RUNNER_TEMP/plain/src" && cd "$RUNNER_TEMP/plain" && git init -q
+          printf '# Guide\n\n[a](other.md#start) and [web](https://example.net/x)\n' > guide.md
+          printf '# Start\n' > other.md
+          printf '<?php\n\ndeclare(strict_types=1);\n\necho 1;\n' > src/a.php
+          say() { sudo unshare -n sudo -u "$USER" env HOME="$RUNNER_TEMP/home" XDG_CACHE_HOME="$RUNNER_TEMP/cache" "$GITHUB_WORKSPACE/target/debug/rasp" "$@"; }
+          mkdir -p "$RUNNER_TEMP/home"
+          say lint --verbose .
+          say init
+          printf '[gone](gone.md)\n' >> guide.md
+          code=0; say lint . || code=$?
+          test "$code" = 1
+          find "$RUNNER_TEMP/cache" | head -20
+          test ! -d "$RUNNER_TEMP/cache/rasp/tools"
+
+  tests:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: ./.github/actions/parity-tools
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - run: cargo build --config .github/tests.toml --locked --bin rasp
+      - uses: ./.github/actions/managed-tools
+        with:
+          binary: target/debug/rasp
+      - run: cargo fetch --locked
+      - name: Run the tests that the two parts touch
+        shell: bash
+        run: >-
+          cargo nextest run --config .github/tests.toml --locked --profile parts --no-fail-fast
+          -p rasp-cli -p rasp-links -p rasp-java --lib --bins --test web
+          --test batch_limits --test crash_proof --test docs_match --test docs_examples
+          --test file_names_like_options --test fmt_php --test fmt_php_empty --test fmt_php_open_tag
+          --test hard_links_tools --test honest_lint --test infra_lint --test kept_by_language_fixers
+          --test links_parity --test lint_broken_workspaces --test lint_cache --test lint_cache_race
+          --test lint_fix_counts --test lint_json --test lint_left_out_files --test lint_report_formats
+          --test lint_single_engine_formats --test lsp --test mago_excluded_batch --test missing_tools
+          --test never_falsely_clean --test nothing_checked --test odd_folders --test php_fix_keeps_meaning
+          --test php_lint --test php_project_version --test php_ruby_parity --test pipeline_inputs
+          --test ruby_exclude --test ruby_file_names --test ruby_include --test ruby_literals
+          --test shared_format_runs --test tool_downloads --test unprepared_system --test whole_files
+
+  links:
+    name: Compare with lychee online
+    needs: checks
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: cargo build --release --locked -p rasp-links --example links
+      - run: curl -sSfL --retry 4 https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz | tar xz -C "$RUNNER_TEMP"
+      - run: >-
+          python3 crates/rasp-links/compare/compare.py
+          "$RUNNER_TEMP/lychee-x86_64-unknown-linux-gnu/lychee"
+          "$PWD/target/release/examples/links"
+          "$RUNNER_TEMP/pages" --online
+
+  speed:
+    name: Instructions, size and time
+    needs: checks
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      ALIGNED: "SECTIONS { .literals : SUBALIGN(64) { *(.rodata..L* .rodata.str*) } } INSERT BEFORE .eh_frame_hdr;"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt
+      - run: sudo apt-get update && sudo apt-get install -y valgrind hyperfine
+      - name: Build rasp before and after, with every literal aligned
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+        run: |
+          echo "$ALIGNED" > "$RUNNER_TEMP/aligned.ld"
+          git fetch --depth=1 origin "$BEFORE"
+          git worktree add --detach ../base FETCH_HEAD
+          build() { cargo rustc --release --locked --bin rasp --config profile.release.package.rasp-cli.codegen-units=1 -- -C link-arg="-Wl,-T,$RUNNER_TEMP/aligned.ld"; }
+          build
+          cp target/release/rasp "$RUNNER_TEMP/after"
+          (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" build)
+          cp target/release/rasp "$RUNNER_TEMP/before"
+      - run: python3 scripts/bench.py count --base "$RUNNER_TEMP/before" --head "$RUNNER_TEMP/after" --limit 3
+      - if: ${{ !cancelled() }}
+        run: python3 scripts/bench.py count --base "$RUNNER_TEMP/before" --head "$RUNNER_TEMP/after" --limit 3 --repeat 12 --only "lint cold" --only "lint warm"
+      - if: ${{ !cancelled() }}
+        name: Build both as a release does
+        run: |
+          rm -rf target
+          cargo build --release --locked --bin rasp
+          cp target/release/rasp "$RUNNER_TEMP/after"
+          (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --release --locked --bin rasp)
+          cp target/release/rasp "$RUNNER_TEMP/before"
+          for side in before after; do echo "$side $(stat -c %s "$RUNNER_TEMP/$side") bytes, $(xz -T0 -9 -c "$RUNNER_TEMP/$side" | wc -c) packed"; done
+      - if: ${{ !cancelled() }}
+        name: Time rasp lint in projects with Markdown and PHP
+        run: |
+          export RASP_TOOLS_DIR="$RUNNER_TEMP/tools"
+          git clone -q --depth 1 https://github.com/laravel/framework "$RUNNER_TEMP/php"
+          git clone -q --depth 1 https://github.com/github/docs "$RUNNER_TEMP/docs"
+          for project in php docs; do
+            cd "$RUNNER_TEMP/$project"
+            for side in before after; do "$RUNNER_TEMP/$side" lint . 2>&1 | tail -n 4 || true; done
+            hyperfine -i -N --runs 5 --prepare "rm -rf $RUNNER_TEMP/cache" "env RASP_CACHE_DIR=$RUNNER_TEMP/cache $RUNNER_TEMP/before lint ." "env RASP_CACHE_DIR=$RUNNER_TEMP/cache $RUNNER_TEMP/after lint ."
+            for side in before after; do hyperfine -i -N --runs 10 --warmup 2 "env RASP_CACHE_DIR=$RUNNER_TEMP/cache-$side $RUNNER_TEMP/$side lint ."; done
+          done
