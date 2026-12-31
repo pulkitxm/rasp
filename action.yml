@@ -7,9 +7,9 @@ branding:
 
 inputs:
   version:
-    description: Release to install, such as v0.2.0, or latest
+    description: Release to install, such as v0.2.0, or latest. When empty, the release this action is pinned to, by tag or by commit
     required: false
-    default: latest
+    default: ""
   pipeline:
     description: Task or pipeline to run with `rasp run`
     required: false
@@ -102,6 +102,7 @@ runs:
       shell: bash
       env:
         RASP_VERSION: ${{ inputs.version }}
+        RASP_ACTION: ${{ github.action_path }}
         RASP_BINARY: ${{ inputs.binary }}
         RASP_REPOSITORY: ${{ inputs.repository }}
       run: |
@@ -124,6 +125,9 @@ runs:
             *) echo "::error title=rasp::no rasp release for $RUNNER_OS $RUNNER_ARCH"; exit 1 ;;
           esac
           if [ "$RUNNER_OS" = Windows ]; then asset="rasp-$target.zip"; else asset="rasp-$target.tar.xz"; fi
+          if [ -z "$RASP_VERSION" ]; then
+            RASP_VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$RASP_ACTION/Cargo.toml" | head -n 1)
+          fi
           if [ "$RASP_VERSION" = latest ]; then
             base="https://github.com/$RASP_REPOSITORY/releases/latest/download"
           else

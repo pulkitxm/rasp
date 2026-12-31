@@ -40,11 +40,13 @@ rasp fmt is a median 62.3x faster than prettier and 40.2x faster than Black. ras
 | proto            | `proto plugin add rasp https://raw.githubusercontent.com/pulkitxm/rasp/main/packaging/proto.toml --to user && proto install rasp --pin global` |
 | eget, ubi        | `eget pulkitxm/rasp` or `ubi --project pulkitxm/rasp --in ~/.local/bin`                                                                        |
 | Docker           | `docker run --rm -v "$PWD:/work" pulkitxm/rasp` (or `ghcr.io/pulkitxm/rasp`)                                                                   |
+| Linux            | `sudo snap install rasp`                                                                                                                       |
+| Ubuntu           | `sudo add-apt-repository ppa:pulkitxm/rasp && sudo apt install rasp`                                                                           |
 | Arch Linux       | `curl -fsSLO https://github.com/pulkitxm/rasp/releases/latest/download/rasp-x86_64.pkg.tar.zst && sudo pacman -U rasp-x86_64.pkg.tar.zst`      |
 
 pnpm 12 installs a new release only once it is a day old (its `minimumReleaseAge` setting); add `--minimum-release-age=0` to `pnpm add -g` or `pnpm dlx` to get it on its first day.
 
-Coming soon: `winget install Pulkitxm.Rasp`, `sudo snap install rasp`, `yay -S rasp-bin`, `conda install -c conda-forge rasp` and `pixi global install rasp`.
+Coming soon: `winget install Pulkitxm.Rasp`, `yay -S rasp-bin`, `conda install -c conda-forge rasp` and `pixi global install rasp`.
 
 <details>
 <summary>Debian, Ubuntu, Fedora, RHEL, openSUSE and Alpine repositories</summary>

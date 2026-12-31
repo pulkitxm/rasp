@@ -22,9 +22,9 @@ const guide: CommandGuide = {
     {
       title: "VS Code",
       blocks: [
-        "The extension in [editors/vscode](https://github.com/pulkitxm/rasp/tree/main/editors/vscode) starts `rasp lsp` for every file and also works in editors built on VS Code. It is not on the Marketplace yet, so build and install it from a checkout:",
+        "Install [rasp for every language](https://marketplace.visualstudio.com/items?itemName=pulkitxm.rasp-lsp) from the Marketplace. Cursor, Windsurf, VSCodium and other editors built on VS Code get it from [Open VSX](https://open-vsx.org/extension/pulkitxm/rasp-lsp). It starts `rasp lsp` for every file:",
         {
-          code: "cd editors/vscode\nnpm ci\nnpm run package\ncode --install-extension rasp-*.vsix",
+          code: "code --install-extension pulkitxm.rasp-lsp",
         },
         "To format and fix on save:",
         {

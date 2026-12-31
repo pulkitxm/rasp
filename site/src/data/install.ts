@@ -125,10 +125,15 @@ export const installGroups: InstallGroup[] = [
           "curl -fsSLO https://github.com/pulkitxm/rasp/releases/latest/download/rasp-x86_64.pkg.tar.zst\nsudo pacman -U rasp-x86_64.pkg.tar.zst",
       },
       {
+        id: "ppa",
+        label: "ppa",
+        command:
+          "sudo add-apt-repository ppa:pulkitxm/rasp\nsudo apt install rasp",
+      },
+      {
         id: "snap",
         label: "snap",
         command: "sudo snap install rasp",
-        coming: true,
       },
       { id: "aur", label: "aur", command: "yay -S rasp-bin", coming: true },
     ],
