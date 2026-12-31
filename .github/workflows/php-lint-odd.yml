@@ -12,29 +12,39 @@ permissions:
   actions: read
   contents: read
 
+concurrency:
+  group: php-lint-odd
+  cancel-in-progress: true
+
 jobs:
   odd:
     name: Odd files
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       GH_TOKEN: ${{ github.token }}
       MAGO_URL: https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-x86_64-unknown-linux-gnu.tar.gz
       MAGO_SHA256: 47cb86b2f31a8503580bd0228b409aee09c269378019a0979fab2987225033c8
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      CARGO_PROFILE_RELEASE_STRIP: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked --bin rasp
       - run: |
           cd "$RUNNER_TEMP"
           curl -sSfL --retry 4 --retry-all-errors -o mago.tar.gz "$MAGO_URL"
           echo "$MAGO_SHA256  mago.tar.gz" | sha256sum -c -
           tar -xzf mago.tar.gz --strip-components=1
-          gh run download 52913282353 -R "$GITHUB_REPOSITORY" -n rasp-after -D release
-          gh run download 52906745694 -R "$GITHUB_REPOSITORY" -n rasp-of-this-commit -D debug
-          chmod +x mago release/rasp debug/rasp
-      - run: python3 -I eval/php_nul_work.py "$RUNNER_TEMP/one" "$RUNNER_TEMP/release/rasp" "$RUNNER_TEMP/mago"
+          gh run download 52913282353 -R "$GITHUB_REPOSITORY" -n rasp-before -D before
+          chmod +x mago before/rasp
+      - run: python3 -I eval/php_nul_work.py "$RUNNER_TEMP/one" "$PWD/target/release/rasp" "$RUNNER_TEMP/mago"
       - if: ${{ !cancelled() }}
-        run: python3 -I eval/php_hostile_work.py "$RUNNER_TEMP/two" "$RUNNER_TEMP/debug/rasp" 1
+        run: python3 -I eval/php_hostile_work.py "$RUNNER_TEMP/two" "$PWD/target/release/rasp" - 1 10
       - if: ${{ !cancelled() }}
-        run: python3 -I eval/php_hostile_work.py "$RUNNER_TEMP/three" "$RUNNER_TEMP/release/rasp" 1 10
+        run: python3 -I eval/php_hostile_work.py "$RUNNER_TEMP/three" "$RUNNER_TEMP/before/rasp" "$RUNNER_TEMP/mago" 1 10

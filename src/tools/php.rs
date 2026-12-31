@@ -425,13 +425,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         })
         .collect();
     let mut linted = super::gather(NAME, runs)?;
-    let stopped: BTreeSet<String> = linted
-        .found
-        .iter()
-        .filter(|found| stops_at_a_nul(root, found))
-        .map(|found| found.path.to_string())
-        .collect();
-    for path in stopped {
+    for path in stopped_at_a_nul(root, &linted.found) {
         let reason = crate::engine::HAS_A_NUL;
         crate::skipped::unchecked(&root.join(&path), &format!("it {reason}"));
         linted.skipped.push(Skipped::new(&path, reason));
@@ -439,16 +433,33 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-fn stops_at_a_nul(root: &Path, found: &Found) -> bool {
-    let is_unread = |code| UNREADABLE.contains(&code);
-    let byte = |text: Vec<u8>| {
-        let line = text
-            .split(|byte| *byte == b'\n')
-            .nth(found.line.checked_sub(1)?)?;
-        line.get(found.column.checked_sub(1)?).copied()
+fn stopped_at_a_nul(root: &Path, found: &[Found]) -> Vec<String> {
+    let mut unread: BTreeMap<&str, Vec<&Found>> = BTreeMap::new();
+    for one in found {
+        let code = one.rule.strip_prefix("mago/");
+        if code.is_some_and(|code| UNREADABLE.contains(&code)) {
+            unread.entry(&one.path).or_default().push(one);
+        }
+    }
+    unread
+        .into_iter()
+        .filter(|(path, found)| {
+            rasp_write::read(&root.join(path)).is_ok_and(|text| has_a_nul_at(&text, found))
+        })
+        .map(|(path, _)| path.to_owned())
+        .collect()
+}
+
+fn has_a_nul_at(text: &[u8], found: &[&Found]) -> bool {
+    if !text.contains(&0) {
+        return false;
+    }
+    let lines: Vec<&[u8]> = text.split(|byte| *byte == b'\n').collect();
+    let byte = |one: &Found| {
+        let line = lines.get(one.line.checked_sub(1)?)?;
+        line.get(one.column.checked_sub(1)?).copied()
     };
-    found.rule.strip_prefix("mago/").is_some_and(is_unread)
-        && rasp_write::read(&root.join(&found.path)).is_ok_and(|text| byte(text) == Some(0))
+    found.iter().any(|one| byte(one) == Some(0))
 }
 
 fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {

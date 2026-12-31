@@ -42,7 +42,7 @@ for name, text in CASES.items():
             found = sorted((f["path"], f["line"], f["column"], f["rule"].removeprefix("mago/")) for f in report["diagnostics"])
             extra = [f["message"] for f in report.get("failed", [])]
         else:
-            done = subprocess.run([M, "lint", "--reporting-format", "json"], cwd=folder, env=env, capture_output=True, timeout=120)
+            done = subprocess.run([M, "lint", "--reporting-format", "json", "a.php", "good.php"], cwd=folder, env=env, capture_output=True, timeout=120)
             found, extra = [], []
             for issue in json.loads(done.stdout or b"{}").get("issues", []):
                 span = next(a for a in issue["annotations"] if a["kind"] == "Primary")["span"]
@@ -55,7 +55,7 @@ for name, text in CASES.items():
         if who == "rasp":
             fix = subprocess.run([R, "lint", "--no-cache", "--fix", "."], cwd=folder, env=env, capture_output=True, timeout=120)
         else:
-            fix = subprocess.run([M, "lint", "--fix"], cwd=folder, env=env, capture_output=True, timeout=120)
+            fix = subprocess.run([M, "lint", "--fix", "a.php", "good.php"], cwd=folder, env=env, capture_output=True, timeout=120)
         made[who] = (found, done.returncode, extra, (folder / "a.php").read_bytes(), (folder / "good.php").read_bytes(), fix.returncode, took)
     r, m = made["rasp"], made["mago"]
     print(f"{name}: findings {'same' if r[0] == m[0] else 'DIFFERENT'} {len(r[0])}, a.php fix {'same' if r[3] == m[3] else 'DIFFERENT'} changed={r[3] != text}, good fix {'same' if r[4] == m[4] else 'DIFFERENT'} changed={r[4] != H + E}, codes rasp {r[1]}/{r[5]} mago {m[1]}/{m[5]}, {r[6]:.1f}s {m[6]:.1f}s")
