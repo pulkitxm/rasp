@@ -288,7 +288,16 @@ impl Web {
             && job.hops < self.most_hops
         {
             if !matches!(next.scheme(), "http" | "https") {
-                return done(Ok(StatusCode::OK.as_u16()));
+                let opens_an_app = !matches!(next.scheme(), "file" | "data" | "javascript");
+                return done(
+                    opens_an_app
+                        .then_some(StatusCode::OK.as_u16())
+                        .ok_or_else(|| {
+                            Why::Other(format!(
+                                "The page leads to `{next}`, which is no web address"
+                            ))
+                        }),
+                );
             }
             let stays = origin(&job.ask.url) == origin(&next) || is_upgrade(&job.ask.url, &next);
             job.ask.has_left |= !stays;

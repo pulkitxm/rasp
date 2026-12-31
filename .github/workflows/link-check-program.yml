@@ -57,3 +57,5 @@ jobs:
           --test links_parity --test lint_cache --test lint_cache_race --test lint_json
           --test lint_report_formats --test lint_single_engine_formats --test missing_tools
           --test unprepared_system --test honest_lint --test crash_proof --test never_falsely_clean
+          --test config_schema --test docs_examples --test guide_config --test skills_match
+          --test file_names_like_options

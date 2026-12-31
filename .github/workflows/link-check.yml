@@ -31,7 +31,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
-      - run: cargo clippy --locked -p rasp-links --all-targets -- -D warnings
+      - if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p rasp-links --all-targets -- -D warnings
       - if: ${{ !cancelled() }}
         run: cargo test --locked --no-fail-fast -p rasp-links
 
