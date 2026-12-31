@@ -42,7 +42,7 @@ impl Parser<'_> {
         stops: &'static [&'static str],
     ) -> Res<(Vec<Stmt>, Vec<Comment>)> {
         let may_be_empty = matches!(self.lang, Lang::Zsh | Lang::Mksh);
-        if self.got(Token::Semicolon)? {
+        if !self.is_loose() && self.got(Token::Semicolon)? {
             if may_be_empty {
                 return Ok((Vec::new(), Vec::new()));
             }
@@ -556,7 +556,7 @@ impl Parser<'_> {
                 return self.decl_clause(stmt, assigns);
             }
             match self.tok {
-                Token::RightParen if self.quote != quote::SUB_CMD => {
+                Token::RightParen if self.quote != quote::SUB_CMD && !self.is_loose() => {
                     return Err(self.unexpected_in_call(&args));
                 }
                 _ if self.stop_token() => break,
@@ -587,7 +587,7 @@ impl Parser<'_> {
                 _ => return Err(self.unexpected_in_call(&args)),
             }
         }
-        if !args.is_empty() {
+        if !args.is_empty() && !self.is_loose() {
             check_inline_assigns(&assigns)?;
         }
         stmt.cmd = Some(Command::Call(Box::new(CallExpr { assigns, args })));

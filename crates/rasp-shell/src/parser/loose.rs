@@ -105,9 +105,16 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
         Err(error) => {
             let mut stop_at = parser.failed_at(loose.wants_statement);
             let read = src.get(..stop_at).unwrap_or_default().trim_end();
-            if parser.quote == quote::TEST_EXPR && read.ends_with("]]") {
+            let in_test = read
+                .strip_suffix("]]")
+                .filter(|_| parser.quote == quote::TEST_EXPR);
+            if let Some(inside) = in_test {
                 stop_at = read.len();
-                slips.push((Slip::GluedBracket, (stop_at, stop_at)));
+                if inside.ends_with(char::is_whitespace) {
+                    stop_at -= 1;
+                } else {
+                    slips.push((Slip::GluedBracket, (stop_at, stop_at)));
+                }
             } else if parser.tok == Token::LeftParen
                 && !parser.spaced
                 && parser.quote == quote::TEST_EXPR

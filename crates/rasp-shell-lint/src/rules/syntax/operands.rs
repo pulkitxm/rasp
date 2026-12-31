@@ -2,6 +2,7 @@ use rasp_shell::ast::{SubstForm, Word, WordPart};
 
 use super::behind_blanks;
 use super::conditions::{self, Form, Operand, Term};
+use super::unreadable;
 use crate::found::Found;
 use crate::script::Script;
 use crate::tree::{Id, Node, Place, Role};
@@ -9,7 +10,7 @@ use crate::words;
 
 pub(super) fn check(script: &Script<'_>, found: &mut Found) {
     for condition in conditions::all(script) {
-        if condition.form == Form::Command {
+        if condition.form == Form::Command || unreadable::is_glued(script, condition.id) {
             continue;
         }
         for term in &condition.terms {
@@ -252,6 +253,7 @@ mod tests {
             ["1:3-1:4", "1:13-1:16", "1:20-1:21"]
         );
         assert_eq!(places(2078, "bash", "[ 1 ]; test a; [ $a ]"), [""; 0]);
+        assert_eq!(places(2078, "bash", "[ \"a\" =\"b\" ]"), [""; 0]);
         assert_eq!(
             places(2161, "bash", "while [ 1 ]; do a; done"),
             ["1:9-1:10"]

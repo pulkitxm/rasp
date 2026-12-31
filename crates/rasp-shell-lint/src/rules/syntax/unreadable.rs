@@ -1,4 +1,4 @@
-use rasp_shell::ast::{Command, TestExpr, WordPart};
+use rasp_shell::ast::{Command, IfClause, TestExpr, WordPart};
 use rasp_shell::{Slip, Stop, Token};
 
 use super::conditions::{self, Piece};
@@ -74,6 +74,18 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
                         .first()
                         .is_none_or(|name| !rasp_shell::names_function(&name.value))
         }
+        Some(Node::Command(Command::If(clause))) => {
+            clause.cond.is_empty() || has_empty_branch(clause)
+        }
+        Some(Node::Command(Command::While(clause))) => {
+            clause.cond.is_empty() || clause.body.stmts.is_empty()
+        }
+        Some(Node::Command(Command::For(clause))) => clause.body.stmts.is_empty(),
+        Some(Node::Command(Command::Block(block))) => block.stmts.is_empty(),
+        Some(Node::Elem(elem)) if elem.index.is_some() => {
+            let rest = text.get(offset(elem.pos())..).unwrap_or_default();
+            rest.split(']').next().is_some_and(|key| key.contains('.'))
+        }
         Some(Node::Test(TestExpr::Word(word))) => {
             let rest = text.get(offset(word.pos())..).unwrap_or_default();
             rest.starts_with('!')
@@ -84,6 +96,10 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
         Some(Node::Redirect(redirect)) => redirect.is_hdoc() && !redirect.close_pos().is_valid(),
         _ => false,
     })
+}
+
+fn has_empty_branch(clause: &IfClause) -> bool {
+    clause.then.is_empty() || clause.els.as_deref().is_some_and(has_empty_branch)
 }
 
 pub(super) fn around(script: &Script<'_>, id: Id) -> Option<usize> {
@@ -154,13 +170,19 @@ fn read<'a>(script: &Script<'a>, call: &Call<'a>) -> Outcome {
         is_alone: false,
     };
     let is_read = reader.pieces.is_empty() || reader.any() && reader.at == reader.pieces.len();
-    let failed = reader.pieces.get(reader.at).map_or(end, |piece| {
+    let failed = reader.pieces.get(reader.at).map_or(end + 1, |piece| {
         piece.span.0 + usize::from(piece.is_quoted && reader.is_alone)
     });
     Outcome {
         glued: reader.glued,
         failed: (!is_read).then_some(failed),
     }
+}
+
+pub(super) fn is_glued(script: &Script<'_>, test: Id) -> bool {
+    script
+        .named(&["["])
+        .any(|call| call.id == test && !read(script, call).glued.is_empty())
 }
 
 pub(super) fn missing_spaces(script: &Script<'_>, found: &mut Found) {

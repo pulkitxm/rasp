@@ -84,6 +84,11 @@ mod tests {
     use crate::testing::places;
 
     #[test]
+    fn a_space_behind_other_assignments_is_reported() {
+        assert_eq!(places(1007, "bash", "a[1]= b; a+= b"), ["1:6-1:7", "1:13-1:14"]);
+    }
+
+    #[test]
     fn a_space_behind_the_equals_sign_is_reported() {
         assert_eq!(places(1007, "bash", "a= b"), ["1:3-1:4"]);
         assert_eq!(places(1007, "bash", "a=  $b c"), ["1:3-1:5"]);
