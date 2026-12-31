@@ -509,7 +509,7 @@ fn components_in_a_folder_named_build_send_their_texts() {
     let root = dir.path();
     let before = read(root, "src/i18n/generated/client-texts.ts");
     let folder = root.join("src/components/build");
-    std::fs::create_dir(&folder).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
     std::fs::rename(
         root.join("src/components/counter.tsx"),
         folder.join("counter.tsx"),
