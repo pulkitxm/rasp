@@ -564,7 +564,7 @@ fn a_function_of_the_project_named_get_messages_stays() {
 }
 
 #[test]
-fn a_new_proxy_file_is_announced_and_refused_for_a_static_export() {
+fn a_new_proxy_file_is_announced_and_a_static_export_gets_none() {
     let app = App::new();
     std::fs::remove_file(app.0.path().join("src/proxy.ts")).unwrap();
     let out = app.moves();
@@ -576,7 +576,9 @@ fn a_new_proxy_file_is_announced_and_refused_for_a_static_export() {
         "NextConfig = {}",
         "NextConfig = { output: \"export\" }",
     );
-    drop(app.refuses("next.config.ts:4 a static export cannot run the file"));
+    let out = app.moves();
+    assert!(!out.contains("this file is new"), "{out}");
+    assert!(!app.has("src/proxy.ts"));
 }
 
 #[test]
@@ -788,4 +790,125 @@ fn a_file_that_goes_but_is_still_loaded_stops_the_move() {
     drop(app.refuses(
         "src/i18n/request.test.ts:1 ./request held only settings of next-intl, and is removed by the move",
     ));
+}
+
+#[test]
+fn a_language_that_was_any_text_stays_any_text() {
+    let page = "import { type Locale, useTranslations } from \"next-intl\";\n\nexport default function Late({ params }: { params: Promise<{ locale: Locale }> }) {\n  const t = useTranslations(\"Nav\");\n  return <p title={String(params)}>{t(\"home\")}</p>;\n}\n";
+    let late = "src/app/[locale]/late/page.tsx";
+    let app = App::new();
+    app.write(late, page);
+    app.write(
+        "src/lib/names.ts",
+        "export type { Locale, Formats } from \"next-intl\";\n",
+    );
+    app.write(
+        "src/lib/only.ts",
+        "import type { Locale } from \"next-intl\";\n\ndeclare global {\n  type Language = Locale;\n}\n",
+    );
+    drop(app.moves());
+    assert!(
+        app.read(late)
+            .starts_with("import { type Locale, useTranslations } from \"#i18n\";\n")
+    );
+
+    let app = App::new();
+    app.write("global.d.ts", "export {};\n");
+    app.write(late, page);
+    app.write(
+        "src/lib/names.ts",
+        "export type { Locale, Formats } from \"next-intl\";\n",
+    );
+    app.write(
+        "src/lib/only.ts",
+        "import type { Locale } from \"next-intl\";\n\ndeclare global {\n  type Language = Locale;\n}\n",
+    );
+    app.write(
+        "src/lib/last.ts",
+        "import type { Locale as Language } from \"next-intl\";\nimport { useId } from \"react\";\n\nexport const id = (language: Language) => language + useId();\n",
+    );
+    app.write(
+        "src/lib/first.ts",
+        "import { useId } from \"react\";\nimport type { Locale } from \"next-intl\";\n\nexport const id = (language: Locale) => language + useId();\n",
+    );
+    drop(app.moves());
+    let text = app.read(late);
+    assert!(
+        text.starts_with("import { useTranslations } from \"#i18n\";\n\ntype Locale = string;\n\nexport default function Late("),
+        "{text}"
+    );
+    assert_eq!(
+        app.read("src/lib/names.ts"),
+        "export type { Formats } from \"#i18n\";\nexport type Locale = string;\n"
+    );
+    assert_eq!(
+        app.read("src/lib/only.ts"),
+        "export type Locale = string;\n\ndeclare global {\n  type Language = Locale;\n}\n"
+    );
+    assert_eq!(
+        app.read("src/lib/last.ts"),
+        "import { useId } from \"react\";\n\ntype Language = string;\n\nexport const id = (language: Language) => language + useId();\n"
+    );
+    assert_eq!(
+        app.read("src/lib/first.ts"),
+        "import { useId } from \"react\";\n\ntype Locale = string;\n\nexport const id = (language: Locale) => language + useId();\n"
+    );
+}
+
+#[test]
+fn texts_and_formats_outside_of_react_move() {
+    let app = App::new();
+    app.write(
+        "src/lib/mail.ts",
+        "import { createFormatter, createTranslator } from \"next-intl\";\n\ntype Catalog = typeof import(\"../../messages/en.json\");\n\nexport async function mail(locale: \"en\" | \"de\") {\n  const messages = (await import(`../../messages/${locale}.json`)).default as Catalog;\n  const format = createFormatter({ locale, timeZone: \"UTC\" });\n  return {\n    title: createTranslator({ locale, messages, namespace: \"Nav\" })(\"home\"),\n    t: createTranslator({ locale, messages }),\n    price: format.number(3),\n  };\n}\n",
+    );
+    app.write(
+        "src/lib/log.ts",
+        "import { createTranslator } from \"next-intl\";\nimport messages from \"../../messages/en.json\";\n\nconst t = createTranslator({ locale: \"en\", messages, onError: () => {} });\n\nexport type Log = ReturnType<typeof createTranslator>;\nexport const title = t(\"Nav.home\");\n",
+    );
+    app.write(
+        "src/lib/both.ts",
+        "import { createTranslator } from \"next-intl\";\nimport de from \"../../messages/de.json\";\nimport en from \"../../messages/en.json\";\n\nconst all = { en, de };\n\nexport const make = async (locale: \"en\" | \"de\") =>\n  createTranslator({ locale, messages: all[locale], namespace: \"Nav\" });\n",
+    );
+    drop(app.moves());
+    assert_eq!(
+        app.read("src/lib/mail.ts"),
+        "import { createFormatter, createTranslator } from \"#i18n/format\";\n\nexport async function mail(locale: \"en\" | \"de\") {\n  const format = createFormatter({ locale, timeZone: \"UTC\" });\n  return {\n    title: (await createTranslator({ locale, namespace: \"Nav\" }))(\"home\"),\n    t: await createTranslator({ locale }),\n    price: format.number(3),\n  };\n}\n"
+    );
+    assert_eq!(
+        app.read("src/lib/log.ts"),
+        "import { createTranslator } from \"#i18n/format\";\n\nconst t = await createTranslator({ locale: \"en\", onError: () => {} });\n\nexport type Log = Awaited<ReturnType<typeof createTranslator>>;\nexport const title = t(\"Nav.home\");\n"
+    );
+    assert_eq!(
+        app.read("src/lib/both.ts"),
+        "import { createTranslator } from \"#i18n/format\";\n\nexport const make = async (locale: \"en\" | \"de\") =>\n  await createTranslator({ locale, namespace: \"Nav\" });\n"
+    );
+}
+
+#[test]
+fn texts_outside_of_react_that_rasp_cannot_load_stop_the_move() {
+    let start = "import { createTranslator } from \"next-intl\";\nimport messages from \"../../messages/en.json\";\n\n";
+    for (code, expected) in [
+        (
+            "export const make = () => createTranslator({ locale: \"en\", messages });\n",
+            "src/lib/log.ts:4 `createTranslator` loads its texts and has to be awaited: make the function around it async",
+        ),
+        (
+            "export const t = createTranslator({ locale: \"de\", messages });\n",
+            "src/lib/log.ts:4 `createTranslator` loads the texts of its `locale` itself, and rasp cannot see that `messages` are the same",
+        ),
+        (
+            "export const t = createTranslator({ locale: \"en\", messages: { ...messages, more: \"\" } });\n",
+            "src/lib/log.ts:4 `createTranslator` loads the texts of its `locale` itself",
+        ),
+        (
+            "export const t = createTranslator({ locale: \"en\", messages, formats: {} });\n",
+            "src/lib/log.ts:4 `formats` of `createTranslator`: set them in [i18n.generate.formats]",
+        ),
+    ] {
+        let app = App::new();
+        app.write("src/lib/log.ts", &format!("{start}{code}"));
+        let out = app.refuses(expected);
+        assert!(!out.contains("has no counterpart"), "{out}");
+    }
 }

@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use super::Lost;
 use super::callers::{ONLY_OURS, Origin, origin};
 use super::imports::{HOOKS, Import, PROXY, ROUTING};
+use super::outside::Catalogs;
 use super::request::{self, Request};
 use super::value::{Place, plain, with_code};
 
@@ -28,6 +29,12 @@ const NAVIGATION: &[&str] = &[
 ];
 const KEPT_PROPS: &[&str] = &["children", "key", "locale", "now", "timeZone"];
 const KEPT_BY_CLIENTS: &[&str] = &["getMessageFallback", "messages", "onError"];
+
+#[derive(Debug, Default)]
+pub(super) struct Project {
+    pub(super) names_locale: bool,
+    pub(super) catalogs: Catalogs,
+}
 
 #[derive(Debug, Default)]
 pub(super) struct Moved {
@@ -56,6 +63,10 @@ pub(super) struct Mover<'s, 'a> {
     pub(super) semantic: &'s Semantic<'a>,
     pub(super) place: Place<'s>,
     pub(super) is_client: bool,
+    pub(super) names_locale: bool,
+    pub(super) catalogs: &'s Catalogs,
+    pub(super) texts: Vec<String>,
+    pub(super) stuck: Vec<Span>,
     pub(super) edits: Vec<(usize, usize, String)>,
     pub(super) imports: Vec<Import>,
     pub(super) needed: Vec<(&'static str, String)>,
@@ -83,6 +94,7 @@ pub(super) fn moved(
     text: &str,
     resolver: &Resolver,
     is_client: bool,
+    project: &Project,
 ) -> Option<Moved> {
     with_code(path, text, |semantic, program| {
         let mut statements = program.body.iter();
@@ -102,6 +114,10 @@ pub(super) fn moved(
                 steps: 0,
             },
             is_client,
+            names_locale: project.names_locale,
+            catalogs: &project.catalogs,
+            texts: Vec::new(),
+            stuck: Vec::new(),
             edits: Vec::new(),
             imports: Vec::new(),
             needed: Vec::new(),
@@ -183,6 +199,7 @@ impl<'a> Mover<'_, 'a> {
     fn whole(&mut self, program: &'a Program<'a>) {
         self.read_imports(program);
         self.written_types();
+        self.plain_locale();
         self.required();
         for (made, kind) in std::mem::take(&mut self.makers) {
             self.moved.makes.push(kind);
@@ -191,12 +208,14 @@ impl<'a> Mover<'_, 'a> {
             }
         }
         self.providers(program);
+        self.outside();
         self.types(program);
         self.unused(program);
         self.read_messages();
         self.named_elsewhere();
         self.still_used();
         self.write_imports(program);
+        self.write_types(program);
         self.finish(program);
     }
 
@@ -740,36 +759,6 @@ impl<'a> Mover<'_, 'a> {
             self.replace(import.source.span, text);
         }
         true
-    }
-
-    fn types(&mut self, program: &Program<'a>) {
-        for statement in &program.body {
-            match statement {
-                Statement::TSExternalModuleDeclaration(module)
-                    if is_next_intl(&plain(module.id.value)) =>
-                {
-                    self.moved.is_typed |= self.text_of(module.span).contains("Messages");
-                    self.drop_statement(module.span);
-                }
-                Statement::TSInterfaceDeclaration(each) if each.id.name == "IntlMessages" => {
-                    self.moved.is_typed = true;
-                    self.drop_statement(each.span);
-                }
-                Statement::TSGlobalDeclaration(global) => {
-                    let mut inside = global.body.body.iter();
-                    let types = inside.clone().find(|each| {
-                        matches!(each, Statement::TSInterfaceDeclaration(each) if each.id.name == "IntlMessages")
-                    });
-                    let Some(types) = types.map(GetSpan::span) else {
-                        continue;
-                    };
-                    self.moved.is_typed = true;
-                    let is_only = inside.all(|each| each.span() == types);
-                    self.drop_statement(if is_only { global.span } else { types });
-                }
-                _ => {}
-            }
-        }
     }
 
     fn unused(&mut self, program: &Program<'a>) {

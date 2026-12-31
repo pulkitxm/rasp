@@ -15,6 +15,7 @@ pub(super) const HOOKS: &str = "#i18n";
 pub(super) const SERVER: &str = "#i18n/server";
 pub(super) const ROUTING: &str = "#i18n/routing";
 pub(super) const PROXY: &str = "#i18n/proxy";
+pub(super) const FORMAT: &str = "#i18n/format";
 const HELD_BY_SERVER: &[&str] = &[
     "getFormatter",
     "getLocale",
@@ -56,21 +57,21 @@ pub(super) struct Target {
 
 #[derive(Debug)]
 pub(super) struct Part {
-    span: Span,
-    name: String,
+    pub(super) span: Span,
+    pub(super) name: String,
     written: String,
-    symbol: Option<SymbolId>,
+    pub(super) symbol: Option<SymbolId>,
     is_type: bool,
-    package: Option<&'static str>,
+    pub(super) package: Option<&'static str>,
 }
 
 #[derive(Debug)]
 pub(super) struct Import {
     pub(super) span: Span,
     source: Span,
-    package: String,
+    pub(super) package: String,
     is_type: bool,
-    parts: Vec<Part>,
+    pub(super) parts: Vec<Part>,
 }
 
 pub(super) fn target(package: &str, name: &str, is_client: bool) -> Option<Target> {
@@ -151,14 +152,17 @@ impl<'a> Mover<'_, 'a> {
                 self.makers.push((symbol, kind));
             }
             let found = target(&package, &name, self.is_client);
-            let written = found.map_or_else(String::new, |found| {
+            let written = if let Some(found) = found {
                 let is_renamed = name != found.name && local.name == name.as_str();
                 if local.name == found.name || is_renamed && self.rename(symbol, found.name) {
                     found.name.to_owned()
                 } else {
                     format!("{} as {}", found.name, local.name)
                 }
-            });
+            } else {
+                let text = self.text_of(specifier.span());
+                text.trim_start_matches("type ").to_owned()
+            };
             parts.push(Part {
                 span: specifier.span(),
                 name,
@@ -216,6 +220,40 @@ impl<'a> Mover<'_, 'a> {
             self.lose(unknown.span.start, what);
             return;
         }
+        let quote = self.quote();
+        let is_text = |name: &str| name == "Locale" && !self.names_locale;
+        if export
+            .specifiers
+            .iter()
+            .any(|each| is_text(&each.local.name()))
+        {
+            let (types, others): (Vec<_>, Vec<_>) = export
+                .specifiers
+                .iter()
+                .partition(|each| is_text(&each.local.name()));
+            let mut lines: Vec<String> = types
+                .iter()
+                .map(|each| format!("export type {} = string{}", each.exported.name(), self.end))
+                .collect();
+            if !others.is_empty() {
+                let names: Vec<&str> = others.iter().map(|each| self.text_of(each.span)).collect();
+                let keyword = if export.export_kind == ImportOrExportKind::Type {
+                    "export type"
+                } else {
+                    "export"
+                };
+                let names = names.join(", ");
+                lines.insert(
+                    0,
+                    format!(
+                        "{keyword} {{ {names} }} from {quote}{HOOKS}{quote}{}",
+                        self.end
+                    ),
+                );
+            }
+            self.replace(export.span, lines.join("\n"));
+            return;
+        }
         let mut is_server = false;
         for specifier in &export.specifiers {
             let name = specifier.local.name().to_string();
@@ -228,43 +266,8 @@ impl<'a> Mover<'_, 'a> {
                 self.replace(specifier.span, text);
             }
         }
-        let quote = self.quote();
         let target = if is_server { SERVER } else { HOOKS };
         self.replace(export.source.span, format!("{quote}{target}{quote}"));
-    }
-
-    pub(super) fn written_types(&mut self) {
-        let quote = self.quote();
-        let modes = ["always", "as-needed", "never"].map(|mode| format!("{quote}{mode}{quote}"));
-        let nodes = self.semantic.nodes();
-        let parts: Vec<(Span, SymbolId)> = self
-            .imports
-            .iter()
-            .flat_map(|import| &import.parts)
-            .filter(|part| part.name == "LocalePrefixMode")
-            .filter_map(|part| Some((part.span, part.symbol?)))
-            .collect();
-        for (part, symbol) in parts {
-            let places: Vec<NodeId> = self
-                .semantic
-                .symbol_references(symbol)
-                .map(|each| nodes.parent_id(each.node_id()))
-                .collect();
-            let is_plain = |id: &NodeId| {
-                matches!(nodes.kind(*id), AstKind::TSTypeReference(_))
-                    && matches!(
-                        nodes.parent_kind(*id),
-                        AstKind::TSTypeAnnotation(_) | AstKind::TSTypeAliasDeclaration(_)
-                    )
-            };
-            if !places.iter().all(is_plain) {
-                continue;
-            }
-            for place in places {
-                self.replace(nodes.kind(place).span(), modes.join(" | "));
-            }
-            self.dropped.push(part);
-        }
     }
 
     fn is_gone(&self, part: &Part) -> bool {
@@ -299,7 +302,9 @@ impl<'a> Mover<'_, 'a> {
         let is_server = parts.iter().flatten().any(|part| part.0 == Some(SERVER));
         if is_server {
             for part in parts.iter_mut().flatten() {
-                part.0 = part.0.map(|_| SERVER);
+                part.0 = part
+                    .0
+                    .map(|package| if package == HOOKS { SERVER } else { package });
             }
         }
         let holders = |package: &str, needed: &BTreeMap<&str, BTreeSet<String>>| {
@@ -395,6 +400,9 @@ impl<'a> Mover<'_, 'a> {
                 continue;
             }
             self.moved.keeps_package = true;
+            if self.stuck.contains(&part.span) {
+                continue;
+            }
             let what = match part.name.as_str() {
                 "*" => format!("`import *` of {}: import the names you use", import.package),
                 name => format!("`{name}` of {} has no counterpart", import.package),
