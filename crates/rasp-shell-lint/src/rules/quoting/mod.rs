@@ -2,6 +2,7 @@ mod arrays;
 mod braces;
 mod compares;
 mod every;
+mod foreign;
 mod globs;
 mod marks;
 mod names;
@@ -10,7 +11,7 @@ mod single;
 mod splitting;
 mod values;
 
-use super::{Check, error, info, optional, reading, script, style, warning};
+use super::{Check, error, info, optional, reading, script, source, style, warning};
 
 pub(super) const CHECKS: &[Check] = &[
     script(
@@ -76,4 +77,5 @@ pub(super) const CHECKS: &[Check] = &[
         &[optional(style(2250), "require-variable-braces")],
         names::braces,
     ),
+    source(&[error(2296)], foreign::expansion),
 ];
