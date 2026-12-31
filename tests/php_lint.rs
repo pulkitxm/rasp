@@ -352,7 +352,7 @@ fn fixes_keep_a_nul_byte_and_leave_a_file_alone_that_was_read_in_part() {
     ]);
     let output = command(&root, &["--fix", "."]).output().unwrap();
     for (name, wanted) in [
-        ("code.php", code.clone()),
+        ("code.php", code),
         ("good.php", source.replace("array(1)", "[1]")),
         ("string.php", string.replace("array(1)", "[1]")),
     ] {
