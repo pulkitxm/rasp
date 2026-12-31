@@ -44,6 +44,18 @@ jobs:
           --test config_migrate --test config_schema --test config_wrong_values --test check_cli --test per_file_config
           --test docs_match --test docs_examples --test skills_match
 
+      - if: ${{ !cancelled() }}
+        name: Run the examples of the docs again
+        run: |
+          mkdir -p docs-out
+          RASP_UPDATE_DOCS=1 cargo test --config .github/tests.toml --locked --test docs_examples || true
+          git diff tests/fixtures/docs > docs-out/docs.patch
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs
+          path: docs-out
+
   lint:
     name: Format and lint
     runs-on: ubuntu-latest

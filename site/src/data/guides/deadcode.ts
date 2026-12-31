@@ -311,7 +311,7 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "Settings for JavaScript and TypeScript go in the `[deadcode]` table of `rasp.toml`. Python and Rust settings stay in `pyproject.toml` and `Cargo.toml`, next to the packages they describe. The configs of knip and depcheck are read as long as `rasp.toml` has no `[deadcode]` table.",
+        "Settings for JavaScript and TypeScript go in the `[deadcode]` table of `rasp.toml`. Python and Rust settings stay in `pyproject.toml` and `Cargo.toml`, next to the packages they describe. A project that comes from knip or depcheck [moves its config](#moving-from-knip-or-depcheck) with one command.",
         { h3: "The [deadcode] table" },
         {
           title: "rasp.toml",
