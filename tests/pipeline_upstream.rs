@@ -291,7 +291,10 @@ fn kinds_of_other_languages() -> Vec<Kind> {
 
 #[test]
 fn every_kind_of_workspace_follows_its_packages_and_agrees_with_affected() {
-    for (kind, files) in kinds_of_node().into_iter().chain(kinds_of_other_languages()) {
+    for (kind, files) in kinds_of_node()
+        .into_iter()
+        .chain(kinds_of_other_languages())
+    {
         let files: Vec<(&str, &str)> = files
             .iter()
             .map(|(path, text)| (path.as_str(), text.as_str()))

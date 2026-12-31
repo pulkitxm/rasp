@@ -12,6 +12,7 @@ pub(crate) struct Plain {
     operators: bool,
     never: &'static [&'static str],
     prefixes: &'static [u8],
+    holds_settings: bool,
 }
 
 const HASH: Plain = Plain {
@@ -25,6 +26,7 @@ const HASH: Plain = Plain {
     operators: false,
     never: &[],
     prefixes: b"",
+    holds_settings: false,
 };
 
 const SLASHES: Plain = Plain {
@@ -151,6 +153,7 @@ pub(crate) const INI: Plain = Plain {
     line: &["#", ";"],
     stops: &["\\\"", "\\'", "<<"],
     own_line: true,
+    holds_settings: true,
     ..HASH
 };
 
@@ -172,19 +175,40 @@ pub(crate) fn comments(text: &str, plain: &Plain) -> (Vec<Comment>, usize) {
         return (Vec::new(), 0);
     }
     let mut found = Vec::new();
-    let mut at = 0;
-    if read(text, plain, &mut found, &mut at).is_some() {
-        return (found, usize::MAX);
-    }
-    let certain = text
-        .get(..at)
-        .and_then(|before| before.rfind('\n'))
-        .map_or(0, |line| line + 1);
+    let certain = read_certain(text, plain, |comment, is_first| {
+        if is_first {
+            found.push(comment);
+        }
+    });
     found.retain(|comment| comment.end <= certain);
     (found, certain)
 }
 
-fn read(text: &str, plain: &Plain, found: &mut Vec<Comment>, at: &mut usize) -> Option<()> {
+pub(crate) fn every_comment(text: &str, plain: &Plain) -> Vec<Comment> {
+    let mut found = Vec::new();
+    if !plain.holds_settings && !plain.never.iter().any(|mark| text.contains(mark)) {
+        let certain = read_certain(text, plain, |comment, _| found.push(comment));
+        found.retain(|comment| comment.end <= certain);
+    }
+    found
+}
+
+fn read_certain(text: &str, plain: &Plain, add: impl FnMut(Comment, bool)) -> usize {
+    let mut at = 0;
+    if read(text, plain, add, &mut at).is_some() {
+        return usize::MAX;
+    }
+    text.get(..at)
+        .and_then(|before| before.rfind('\n'))
+        .map_or(0, |line| line + 1)
+}
+
+fn read(
+    text: &str,
+    plain: &Plain,
+    mut add: impl FnMut(Comment, bool),
+    at: &mut usize,
+) -> Option<()> {
     let bytes = text.as_bytes();
     let mut is_start = true;
     let mut i = 0;
@@ -201,11 +225,15 @@ fn read(text: &str, plain: &Plain, found: &mut Vec<Comment>, at: &mut usize) -> 
             return None;
         }
         let mut comment = |end: usize| {
-            found.push(Comment {
-                start: i,
-                end,
-                body: text.get(i..end).unwrap_or("").trim_end().to_owned(),
-            });
+            let body = text.get(i..end).unwrap_or("").trim_end().to_owned();
+            add(
+                Comment {
+                    start: i,
+                    end,
+                    body,
+                },
+                is_start,
+            );
         };
         if let Some((open, close)) = plain.block.filter(|(open, _)| opens(open)) {
             let body = i + open.len();
@@ -215,7 +243,7 @@ fn read(text: &str, plain: &Plain, found: &mut Vec<Comment>, at: &mut usize) -> 
                 return None;
             }
             let end = end + close.len();
-            if is_start && !inside.starts_with(b"#") {
+            if !inside.starts_with(b"#") {
                 comment(end);
             }
             i = end;
@@ -226,9 +254,7 @@ fn read(text: &str, plain: &Plain, found: &mut Vec<Comment>, at: &mut usize) -> 
                 return None;
             }
             let end = position(bytes, i, b"\n").unwrap_or(bytes.len());
-            if is_start {
-                comment(end);
-            }
+            comment(end);
             i = end;
         } else if plain.quotes.contains(&byte) {
             let is_prefixed = i.checked_sub(1).and_then(|at| bytes.get(at));
