@@ -213,10 +213,10 @@ mod tests {
 
     #[test]
     fn a_value_for_one_command_is_not_seen_on_its_line() {
-        assert_eq!(places(2097, "bash", "a=1 b=$a c \"${a:-d}\""), ["1:1-1:2"]);
+        assert_eq!(places(2097, "bash", "a=1 b=$a c \"${a-d}\""), ["1:1-1:2"]);
         assert_eq!(
-            places(2098, "bash", "a=1 b=$a c \"${a:-d}\""),
-            ["1:7-1:9", "1:13-1:20"]
+            places(2098, "bash", "a=1 b=$a c \"${a-d}\""),
+            ["1:7-1:9", "1:13-1:19"]
         );
         for text in ["a=$a b", "a=1 b $(c $a)", "a=1 b >$a", "a=1; b $a"] {
             assert_eq!(places(2097, "bash", text), [""; 0], "{text}");

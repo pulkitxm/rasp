@@ -45,7 +45,7 @@ pub(super) fn without_errexit(script: &Script<'_>, found: &mut Found) {
         return;
     }
     let defined = &script.events().functions;
-    let is_inherited = script.dialect != Dialect::Bash
+    let is_inherited = !matches!(script.dialect, Dialect::Bash | Dialect::Ksh)
         || script.calls.iter().filter(|call| call.is(&["shopt"])).any(|call| call.args().iter().any(|arg| arg.is("inherit_errexit")));
     for call in script.own_calls() {
         if call.at != 0 || !defined.contains_key(call.name.as_ref()) {
@@ -91,20 +91,25 @@ fn reasons(script: &Script<'_>, stmt: Id) -> Vec<(usize, &'static str)> {
         if script.is_negated(at) {
             reasons.push((start, "the !"));
         }
-        let mut is_followed = false;
-        while let Some(list) = script
-            .tree
-            .parent(at)
-            .filter(|parent| joins(script, *parent).is_some())
-        {
-            is_followed |= script.tree.role(at) == Role::Left;
-            let Some(outer) = script.tree.parent(list) else {
+        let mut operators = Vec::new();
+        while let Some(list) = script.tree.parent(at) {
+            let (Some(operator), Some(outer)) = (joins(script, list), script.tree.parent(list))
+            else {
                 break;
             };
+            operators.push((script.tree.role(at) == Role::Left, operator));
             at = outer;
         }
-        if is_followed {
-            reasons.push((start, "the && or || after it"));
+        let mut left = operators
+            .iter()
+            .filter(|(is_left, _)| *is_left)
+            .map(|(_, operator)| *operator);
+        let next = left.next();
+        if next == Some(Token::AndAnd) {
+            reasons.push((start, "the && after it"));
+        }
+        if next == Some(Token::OrOr) || left.any(|operator| operator == Token::OrOr) {
+            reasons.push((start, "the || after it"));
         }
         if matches!(
             script.tree.role(at),
@@ -197,7 +202,7 @@ fn is_masked(script: &Script<'_>, stmt: Id, keeps_pipe_status: bool) -> bool {
                     .children(parent)
                     .last()
                     .and_then(|side| script.call_of(side))
-                    .is_some_and(|call| call.is(&["true", ":"]));
+                    .is_some_and(|call| call.is(&["true", ":", "echo"]));
                 if accepts {
                     return false;
                 }
@@ -224,30 +229,22 @@ fn is_command_part(script: &Script<'_>, id: Id) -> bool {
 }
 
 fn hides_status(script: &Script<'_>, subst: Id) -> bool {
+    let mut is_calculated = false;
     for id in script.tree.ancestors(subst) {
         match script.tree.role(id) {
-            Role::Value => {
-                let assign = script.tree.parent(id);
+            Role::Value | Role::Elem => {
+                let assign = script
+                    .tree
+                    .with_ancestors(id)
+                    .find(|id| matches!(script.tree.node(*id), Some(Node::Assign(_))));
                 if assign.is_some_and(|id| matches!(script.tree.role(id), Role::DeclArg(_))) {
-                    return true;
+                    return script.tree.role(id) == Role::Value;
                 }
-                let has_later = script.tree.inside(id).any(|part| {
-                    part > subst
-                        && !script.tree.contains(subst, part)
-                        && is_command_part(script, part)
-                });
-                let command = assign
-                    .filter(|assign| script.tree.role(*assign) == Role::Assign)
-                    .and_then(|assign| script.tree.parent(assign));
-                let is_prefix = command.is_some_and(|command| script.call(command).is_some());
-                let is_replaced = command.into_iter().any(|command| {
-                    script
-                        .tree
-                        .inside(command)
-                        .filter(|part| *part > id && !script.tree.contains(id, *part))
-                        .any(|part| is_command_part(script, part))
-                });
-                return has_later || is_prefix || is_replaced;
+                let Some(command) = assign.and_then(|assign| script.tree.parent(assign)) else {
+                    return false;
+                };
+                return script.call(command).is_some()
+                    || !is_calculated && is_followed(script, command, subst);
             }
             Role::Target => {
                 return script.tree.parent(id).is_some_and(|redirect| {
@@ -255,9 +252,8 @@ fn hides_status(script: &Script<'_>, subst: Id) -> bool {
                         if redirect.op == Token::WordHdoc)
                 });
             }
-            Role::Arg(0) | Role::ForItem | Role::CaseWord | Role::Index | Role::Elem => {
-                return false;
-            }
+            Role::Arg(0) | Role::CaseWord => return is_followed(script, id, subst),
+            Role::ForItem | Role::Index => return false,
             Role::Arg(_) => {
                 return script
                     .tree
@@ -270,11 +266,18 @@ fn hides_status(script: &Script<'_>, subst: Id) -> bool {
         }
         match script.tree.node(id) {
             Some(Node::Command(Command::Arithm(_))) => return true,
+            Some(Node::Part(WordPart::Arithm(_))) => is_calculated = true,
             Some(Node::Stmt(_)) => return false,
             _ => {}
         }
     }
     false
+}
+
+fn is_followed(script: &Script<'_>, outer: Id, subst: Id) -> bool {
+    script.tree.inside(outer).any(|part| {
+        part > subst && !script.tree.contains(subst, part) && is_command_part(script, part)
+    })
 }
 
 #[cfg(test)]
@@ -309,6 +312,8 @@ mod tests {
         }
         let text = format!("{head}if ! f && b; then c; fi");
         assert_eq!(places(2310, "bash", &text), ["3:6-3:7"; 3]);
+        let text = format!("{head}f && a || b");
+        assert_eq!(places(2310, "bash", &text), ["3:1-3:2"; 2]);
         for text in ["b || f", "f", "g() { f; }; if g; then b; fi; f() { g; }; f"] {
             let text = format!("set -e\n{text}");
             assert_eq!(places(2310, "bash", &text).len(), usize::from(text.contains("if g")), "{text}");
@@ -333,10 +338,12 @@ mod tests {
             ("a \"$(b c)\"", "1:6-1:9"),
             ("a | b", "1:1-1:2"),
             ("a <(b)", "1:5-1:6"),
-            ("a <<<\"$(b)\"", "1:8-1:9"),
+            ("a <<<\"$(b)\"", "1:9-1:10"),
             ("(( $(a) > 1 ))", "1:6-1:7"),
             ("local -r a=$(b)", "1:14-1:15"),
             ("a=$(b) c=$(d)", "1:5-1:6"),
+            ("a=($(b) $(c))", "1:6-1:7"),
+            ("case $(a)$(b) in c) ;; esac", "1:8-1:9"),
             ("a \"$([[ b ]])\"", "1:6-1:13"),
             ("a=$(b) c", "1:5-1:6"),
             ("a=\"$(b)$(c)\"", "1:6-1:7"),
@@ -356,6 +363,8 @@ mod tests {
             "a=($(b))",
             "local a=$(b | c)",
             "set | a",
+            "a=$(($(b) + $(c)))",
+            "a \"$([[ b ]] && echo c || echo d)\"",
         ] {
             assert_eq!(places(2312, "bash", text), [""; 0], "{text}");
         }

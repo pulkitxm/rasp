@@ -15,7 +15,11 @@ pub(super) fn unchecked_change(script: &Script<'_>, found: &mut Found) {
         return;
     }
     for call in script.named(&["cd", "pushd", "popd"]) {
-        if cannot_fail(call) || is_checked(script, call.id) || is_at_the_end(script, call.id) {
+        let is_in_test = script
+            .tree
+            .ancestors(call.id)
+            .any(|id| script.tree.role(id) == Role::BatsBody);
+        if is_in_test || cannot_fail(call) || is_checked(script, call.id) || is_at_the_end(script, call.id) {
             continue;
         }
         let span = span_of(script, call);

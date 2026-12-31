@@ -1,17 +1,21 @@
+use std::path::Path;
+
 use rasp_shell::ast::Command;
 
 use crate::commands::Call;
 use crate::script::Script;
 
 pub(super) fn is_bats(script: &Script<'_>) -> bool {
-    script.name.ends_with(".bats")
+    Path::new(script.name)
+        .extension()
+        .is_some_and(|extension| extension == "bats")
         || script
             .commands()
             .any(|(_, command)| matches!(command, Command::TestDecl(_)))
 }
 
 pub(super) fn stops_on_errors(script: &Script<'_>) -> bool {
-    is_ever_on(script, 'e', "errexit") || is_bats(script)
+    is_ever_on(script, 'e', "errexit")
 }
 
 pub(super) fn is_ever_on(script: &Script<'_>, letter: char, name: &str) -> bool {
@@ -38,7 +42,7 @@ pub(super) fn turns_on(call: &Call<'_>, letter: char, name: &str) -> bool {
         if on && text.contains(letter) {
             return true;
         }
-        if text.ends_with('o') && args.next().is_some_and(|arg| on && arg.is(name)) {
+        if text.contains('o') && args.next().is_some_and(|arg| on && arg.is(name)) {
             return true;
         }
     }
@@ -59,6 +63,7 @@ mod tests {
             "set -e -a",
             "set -ea",
             "set -eo allexport",
+            "set -ox allexport",
             "#!/bin/sh -a\n",
         ] {
             assert!(on(text), "{text}");

@@ -278,7 +278,7 @@ mod tests {
             places(
                 2154,
                 "bash",
-                "echo ${a:-1} $a; [ -n \"$b\" ]; echo $b; [[ $c ]]; echo $c"
+                "echo ${a-1} $a; [ -n \"$b\" ]; echo $b; [[ $c ]]; echo $c"
             ),
             [""; 0]
         );
@@ -287,8 +287,8 @@ mod tests {
             ["1:4-1:6", "1:18-1:20", "1:36-1:38"]
         );
         assert_eq!(
-            places(2154, "bash", "echo $a ${a:-1}; echo ${b[@]:+1} ${c-$d} $d"),
-            ["1:6-1:8", "1:23-1:33"]
+            places(2154, "bash", "echo $a ${a-1}; echo ${b[@]:+1} ${c-$d} $d"),
+            ["1:6-1:8", "1:22-1:32"]
         );
     }
 }

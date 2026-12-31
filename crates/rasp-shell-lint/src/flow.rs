@@ -380,11 +380,13 @@ impl<'a> Run<'_, 'a> {
         self.children(Id::ROOT);
         let returned = self.frames.last_mut().and_then(|frame| frame.returns.take());
         self.state = join(self.state.take(), returned);
-        let defined = self.flow.defined.clone();
+        if let Some(end) = self.state.take() {
+            self.never_called(&end);
+        }
         self.flow.run_by_script = self.flow.targets.values().flatten().copied().collect();
-        let Some(end) = self.state.take() else {
-            return;
-        };
+    }
+
+    fn never_called(&mut self, end: &State) {
         self.flow
             .left_at_end
             .extend(end.functions.values().flatten().copied());
@@ -400,7 +402,6 @@ impl<'a> Run<'_, 'a> {
             self.state = Some(end.clone());
             self.body(body);
         }
-        self.flow.defined = defined;
     }
 
     fn children(&mut self, id: Id) {
@@ -499,13 +500,6 @@ impl<'a> Run<'_, 'a> {
             self.know_status();
         }
         self.children(id);
-        if self.script.tree.role(id) == Role::BatsBody
-            && let Some(end) = &self.state
-        {
-            self.flow
-                .left_at_end
-                .extend(end.functions.values().flatten().copied());
-        }
     }
 
     fn know_status(&mut self) {
@@ -885,7 +879,7 @@ impl<'a> Run<'_, 'a> {
         }
         for name in names.iter().filter_map(|name| name.literal.as_deref()) {
             if let (Some(at), Some(state)) = (self.flow.names.get(name), &mut self.state) {
-                _ = Rc::make_mut(&mut state.functions).remove(at);
+                drop(Rc::make_mut(&mut state.functions).remove(at));
             }
         }
     }
@@ -1170,7 +1164,7 @@ mod tests {
             ("f() { a; }\nf\nexit", false),
             ("f() { a; }\nreturn", false),
             ("f() { a; }\nunset -f f", true),
-            ("@test a {\n f() { a; }\n}", false),
+            ("@test a {\n f() { a; }\n}", true),
             ("f() { a; }\nf() { b; }", true),
             ("f() { a; }\ng() { f; }\nexit", true),
         ] {
