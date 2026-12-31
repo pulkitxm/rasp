@@ -8,7 +8,6 @@ use oxc_formatter_core::{
     Format, arena_cow_str, normalize_newlines,
     spec::{is_simple_number, normalize_string},
 };
-use oxc_span::SourceType;
 use oxc_syntax::{identifier::is_identifier_name_patched, number::ToJsString as _};
 
 use crate::{
@@ -23,8 +22,12 @@ use crate::{
 /// A number does so only when JavaScript writes its value the same way:
 /// `{ 0.0000001: 1 }` has the key `1e-7`, and `{ 1.50: 1 }` the key `1.5`.
 /// In TypeScript, a number as a key has another type than a string.
-pub fn is_plain_key(key: &str, source_type: SourceType) -> bool {
-    is_identifier_name_patched(key) || (!source_type.is_typescript() && is_number_key(key))
+pub fn is_plain_key(key: &str, numbers: bool) -> bool {
+    is_identifier_name_patched(key) || (numbers && is_number_key(key))
+}
+
+pub fn unquotes_number_keys(f: &JsFormatter<'_, '_>) -> bool {
+    !f.context().source_type().is_typescript() && !f.options().flow_types
 }
 
 pub fn is_number_key(key: &str) -> bool {
@@ -87,7 +90,6 @@ impl<'a> FormatLiteralStringToken<'a> {
 
     pub fn clean_text(&self, f: &JsFormatter<'_, 'a>) -> CleanedStringLiteralText<'a> {
         let options = f.options();
-        let source_type = f.context().source_type();
 
         // In an HTML attribute, `'` whatever the string holds, but a directive as usual
         let (chosen_quote_style, force_chosen_quote) = if self.jsx {
@@ -112,7 +114,7 @@ impl<'a> FormatLiteralStringToken<'a> {
             allocator: f.allocator(),
         };
 
-        let content = string_cleaner.normalize_text(source_type);
+        let content = string_cleaner.normalize_text(unquotes_number_keys(f));
 
         CleanedStringLiteralText { text: content }
     }
@@ -252,7 +254,7 @@ struct LiteralStringNormalizer<'a> {
 }
 
 impl<'a> LiteralStringNormalizer<'a> {
-    fn normalize_text(&self, source_type: SourceType) -> Cow<'a, str> {
+    fn normalize_text(&self, number_keys: bool) -> Cow<'a, str> {
         // Handle JSX attribute strings specially - they use HTML entity escaping
         if self.token.jsx && self.token.parent_kind == StringLiteralParentKind::Expression {
             return self.normalize_jsx_attribute();
@@ -266,7 +268,7 @@ impl<'a> LiteralStringNormalizer<'a> {
             StringLiteralParentKind::Expression => self.normalize_string_literal(str_info),
             StringLiteralParentKind::Directive => self.normalize_directive(str_info),
             StringLiteralParentKind::ImportAttribute => self.normalize_import_attribute(str_info),
-            StringLiteralParentKind::Member => self.normalize_type_member(str_info, source_type),
+            StringLiteralParentKind::Member => self.normalize_type_member(str_info, number_keys),
         }
     }
 
@@ -342,10 +344,10 @@ impl<'a> LiteralStringNormalizer<'a> {
     fn normalize_type_member(
         &self,
         string_information: StringInformation,
-        source_type: SourceType,
+        number_keys: bool,
     ) -> Cow<'a, str> {
         let quoteless = self.raw_content();
-        let can_remove_quotes = !self.is_quote_needed && is_plain_key(quoteless, source_type);
+        let can_remove_quotes = !self.is_quote_needed && is_plain_key(quoteless, number_keys);
         if can_remove_quotes {
             Cow::Borrowed(quoteless)
         } else {

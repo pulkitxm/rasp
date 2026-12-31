@@ -86,6 +86,26 @@ fn commands_of_psql_stay_and_the_sql_around_them_is_formatted() {
 }
 
 #[test]
+fn variables_of_psql_and_marks_of_an_extension_stay() {
+    for (text, expected) in [
+        (
+            ":RUN  select a,b from :\"t\" where c=:'c';\n:SHOW\nselect 1;\n",
+            ":RUN  select\n    a,\n    b\nfrom :\"t\"\nwhere c = :'c';\n:SHOW\nselect 1;\n",
+        ),
+        (
+            "SET ROLE :WRITER;\nGRANT SELECT ON orders  TO :READER;\n",
+            "SET ROLE :WRITER;\nGRANT SELECT ON orders TO :READER;\n",
+        ),
+        (
+            "SELECT a FROM @extschema@.orders WHERE b=@extschema@.total(1);\n",
+            "SELECT a FROM @extschema@.orders\nWHERE b=@extschema@.total(1);\n",
+        ),
+    ] {
+        assert_eq!(formatted("postgres", text), expected);
+    }
+}
+
+#[test]
 fn commands_of_sqlite_stay_at_the_start_of_their_line() {
     let text = ".mode csv\nCREATE TABLE a (b   INTEGER);\n.import   data.csv a\n.quit\n";
     let after = formatted("sqlite", text);

@@ -1017,6 +1017,7 @@ pub(super) mod tests {
             message: "<img src=\"a.png\"> has no alt attribute".into(),
             source: None,
             fixable: false,
+            unsafe_fix: false,
         };
         Report {
             lighthouse: Some("Lighthouse 13.9.0".to_owned()),

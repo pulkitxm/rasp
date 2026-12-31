@@ -1,0 +1,54 @@
+name: Publish the VS Code extension
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The published release to take the extension from, for example v0.2.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vscode-publish
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+
+jobs:
+  publish:
+    name: Publish to both stores
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - run: npm ci
+      - run: npm run package -- --out rasp.vsix
+      - name: Visual Studio Marketplace
+        run: npx --no-install vsce publish --oidc --skip-duplicate --packagePath rasp.vsix
+      - name: Open VSX
+        if: ${{ !cancelled() }}
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_TOKEN }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::notice::Open VSX skipped: OVSX_TOKEN is not set"
+            exit 0
+          fi
+          npx --yes ovsx@1.5.0 publish rasp.vsix --skip-duplicate

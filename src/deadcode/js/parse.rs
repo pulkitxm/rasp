@@ -14,7 +14,8 @@ use oxc_ast::ast::{
     Expression, ImportDeclarationSpecifier, ImportOrExportKind, JSXMemberExpression,
     JSXMemberExpressionObject, ModuleExportName, ObjectPropertyKind, Program, PropertyKey,
     RegExpFlags, Statement, StaticMemberExpression, TSEnumMemberName, TSModuleReference,
-    TSQualifiedName, TSTypeName, TSTypeQuery, TSTypeQueryExprName, VariableDeclarator,
+    TSQualifiedName, TSType, TSTypeName, TSTypeOperatorOperator, TSTypeQuery, TSTypeQueryExprName,
+    VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -165,6 +166,7 @@ impl Module {
 pub(crate) struct Usage {
     pub(crate) whole: bool,
     pub(crate) typed: bool,
+    pub(crate) queried: bool,
     pub(crate) members: BTreeSet<String>,
 }
 
@@ -706,6 +708,8 @@ fn module_of(path: &Path, raw: &str, strings: bool) -> Module {
     let program = &ret.program;
     let mut collector = Collector {
         uses: HashMap::new(),
+        own_types: BTreeSet::new(),
+        in_export: false,
         urls: Vec::new(),
         imports: Vec::new(),
         globs: Vec::new(),
@@ -724,6 +728,11 @@ fn module_of(path: &Path, raw: &str, strings: bool) -> Module {
         collect_strings: strings,
     };
     collector.visit_program(program);
+    for name in &collector.own_types {
+        if let Some(usage) = collector.uses.get_mut(name) {
+            usage.typed |= usage.queried;
+        }
+    }
     if !is_script {
         outside_scripts(program, raw, source, &mut collector.uses);
     }
@@ -1594,9 +1603,28 @@ fn commonjs_exports(expression: &Expression<'_>) -> Vec<(String, u32)> {
 
 use oxc_span::GetSpan as _;
 
+fn has_a_type_of_its_own(variable: &VariableDeclarator<'_>) -> bool {
+    let is_unique = variable.type_annotation.as_ref().is_some_and(|written| {
+        matches!(&written.type_annotation, TSType::TSTypeOperatorType(operator)
+            if operator.operator == TSTypeOperatorOperator::Unique)
+    });
+    let value = variable.init.as_ref().map(Expression::get_inner_expression);
+    is_unique
+        || match value {
+            Some(Expression::ClassExpression(_)) => true,
+            Some(Expression::CallExpression(call)) => {
+                call.callee.is_specific_id("Symbol")
+                    || call.callee.is_specific_member_access("Symbol", "for")
+            }
+            _ => false,
+        }
+}
+
 #[derive(Debug)]
 struct Collector<'a> {
     uses: HashMap<&'a str, Usage>,
+    own_types: BTreeSet<&'a str>,
+    in_export: bool,
     urls: Vec<(u32, String)>,
     imports: Vec<Import>,
     globs: Vec<ImportGlob>,
@@ -2067,9 +2095,17 @@ impl<'a> Visit<'a> for Collector<'a> {
 
     fn visit_ts_type_query(&mut self, it: &TSTypeQuery<'a>) {
         if let TSTypeQueryExprName::IdentifierReference(id) = &it.expr_name {
-            self.usage(id.name.as_str()).whole = true;
+            let in_export = self.in_export;
+            let usage = self.usage(id.name.as_str());
+            usage.whole = true;
+            usage.queried = true;
+            usage.typed |= in_export;
+            if let Some(arguments) = &it.type_arguments {
+                self.visit_ts_type_parameter_instantiation(arguments);
+            }
+        } else {
+            walk::walk_ts_type_query(self, it);
         }
-        walk::walk_ts_type_query(self, it);
     }
 
     fn visit_jsx_member_expression(&mut self, it: &JSXMemberExpression<'a>) {
@@ -2081,9 +2117,20 @@ impl<'a> Visit<'a> for Collector<'a> {
         }
     }
 
+    fn visit_export_declaration(&mut self, it: &oxc_ast::ast::ExportDeclaration<'a>) {
+        self.in_export = true;
+        walk::walk_export_declaration(self, it);
+        self.in_export = false;
+    }
+
     fn visit_export_named_declaration(&mut self, _it: &oxc_ast::ast::ExportNamedDeclaration<'a>) {}
 
     fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
+        if let BindingPattern::BindingIdentifier(id) = &it.id
+            && has_a_type_of_its_own(it)
+        {
+            _ = self.own_types.insert(id.name.as_str());
+        }
         if let (Some(init), BindingPattern::ObjectPattern(pattern)) = (&it.init, &it.id)
             && pattern.rest.is_none()
             && let Some((specifier, pos)) = module_call(init)

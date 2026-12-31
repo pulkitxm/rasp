@@ -31,6 +31,7 @@ impl<'a> FromIterator<&'a Found> for Kept {
                     start: (item.line, item.column),
                     end: (item.end_line, item.end_column),
                     fixable: item.has_fix,
+                    unsafe_fix: false,
                 }
             })
             .collect();

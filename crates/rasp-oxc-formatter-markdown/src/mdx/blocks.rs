@@ -267,7 +267,15 @@ fn write_jsx(value: &str, path: &Path<'_>, f: &mut Fmt<'_, '_>) {
             && !numbers_items_behind_tabs(value)
             && !is_directly_below_a_container(path)
     });
-    write_code_or_raw(value, &format!("<{JSX_ROOT}>{value}</{JSX_ROOT}>"), code, path, f);
+    let source = format!("<{JSX_ROOT}>{value}</{JSX_ROOT}>");
+    write_code_or_raw(outside_list(value, path.previous()), &source, code, path, f);
+}
+
+fn outside_list<'v>(value: &'v str, previous: Option<&Node>) -> &'v str {
+    let Some(Kind::List { ordered, .. }) = previous.map(|node| &node.kind) else { return value };
+    let item_indent = if *ordered { 3 } else { 2 };
+    let unindented = value.trim_start_matches(' ');
+    if value.len() - unindented.len() >= item_indent { unindented } else { value }
 }
 
 fn is_directly_below_a_container(path: &Path<'_>) -> bool {

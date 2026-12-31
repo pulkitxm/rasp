@@ -301,6 +301,7 @@ impl<'a> Sink<'a> {
                     message: pending.message.into(),
                     source: source.map(Into::into),
                     fixable: false,
+                    unsafe_fix: false,
                 })
             })
             .collect()

@@ -3933,7 +3933,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     .local
                     .as_deref()
                     .and_then(|l| node.module.local.get(l))
-                    .is_some_and(|u| u.typed)
+                    .is_some_and(|u| u.typed || u.queried && export.kind != ExportKind::Variable)
                 {
                     continue;
                 }
@@ -4001,7 +4001,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 let counts = ws.scope.ignore_exports_used_in_file.as_ref();
                 let in_file =
                     counts.is_some_and(|counts| counts.counts(ExportKind::Unknown.label()));
-                if here.is_some_and(|u| u.typed || (in_file || typed) && u.whole) {
+                if here.is_some_and(|u| u.typed || u.queried || (in_file || typed) && u.whole) {
                     continue;
                 }
                 let kind = match (used.namespace_all, typed) {

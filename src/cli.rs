@@ -4461,7 +4461,8 @@ fn format_stdin(
             }
         }
     };
-    let unread = resolver.blocks.problem(&text).filter(|_| !ignored);
+    let is_wanted = |_: &&str| !ignored && fmt::formats_blocks(resolver, &absolute);
+    let unread = resolver.blocks.problem(&text).filter(is_wanted);
     let unread = unread.map(|problem| format!("its Python code was left as written: {problem}"));
     if let Some(reason) = &unread {
         resolver.warn(format!("{rel}: {reason}"));

@@ -1,0 +1,44 @@
+id = "rasp-lsp"
+name = "rasp"
+version = "0.1.0"
+schema_version = 1
+authors = ["Pulkit <65671483+pulkitxm@users.noreply.github.com>"]
+description = "Findings, formatting and fixes from rasp as you type, for every language rasp checks"
+repository = "https://github.com/pulkitxm/rasp"
+
+[language_servers.rasp]
+name = "rasp"
+languages = [
+  "Astro",
+  "C",
+  "C++",
+  "CSS",
+  "Dart",
+  "Dockerfile",
+  "Go",
+  "GraphQL",
+  "HTML",
+  "Java",
+  "JavaScript",
+  "JSON",
+  "JSONC",
+  "Kotlin",
+  "Markdown",
+  "PHP",
+  "Proto",
+  "Python",
+  "Ruby",
+  "Rust",
+  "SCSS",
+  "Shell Script",
+  "SQL",
+  "Svelte",
+  "Swift",
+  "Terraform",
+  "Terraform Vars",
+  "TOML",
+  "TSX",
+  "TypeScript",
+  "Vue.js",
+  "YAML",
+]

@@ -152,10 +152,10 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
         writeln!(out, "{}", style.underline(&style.bold(&visible(path))))?;
         for d in diagnostics {
             let position = format!("{}:{}", d.line, d.column);
-            let fix = if d.fixable {
-                style.dim(" (fixable)")
-            } else {
-                String::new()
+            let fix = match (d.fixable, d.unsafe_fix) {
+                (true, true) => style.dim(" (fixable with --unsafe-fixes)"),
+                (true, false) => style.dim(" (fixable)"),
+                (false, _) => String::new(),
             };
             writeln!(
                 out,
@@ -286,10 +286,24 @@ pub(crate) fn tell_nothing() -> Result<()> {
     Ok(())
 }
 
+fn fixable(found: &[Diagnostic]) -> Option<String> {
+    let count = |unsafe_fix| {
+        let is_counted = |d: &&Diagnostic| d.fixable && d.unsafe_fix == unsafe_fix;
+        found.iter().filter(is_counted).count()
+    };
+    match (count(false), count(true)) {
+        (0, 0) => None,
+        (safe, 0) => Some(format!("{safe} fixable with --fix")),
+        (0, more) => Some(format!("{more} fixable with --fix --unsafe-fixes")),
+        (safe, more) => Some(format!(
+            "{safe} fixable with --fix, {more} more with --fix --unsafe-fixes"
+        )),
+    }
+}
+
 pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
     let errors = outcome.count(Severity::Error);
     let warnings = outcome.count(Severity::Warn);
-    let fixable = outcome.diagnostics.iter().filter(|d| d.fixable).count();
     if outcome.fixes_applied > 0 {
         writeln!(
             out,
@@ -333,8 +347,8 @@ pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Re
             plural(warnings, "warning"),
             plural(outcome.files_with_problems(), "file")
         );
-        if fixable > 0 {
-            line.push_str(&style.dim(&format!(" · {fixable} fixable with --fix")));
+        if let Some(fixable) = fixable(&outcome.diagnostics) {
+            line.push_str(&style.dim(&format!(" · {fixable}")));
         }
         writeln!(out, "{line}")?;
     }

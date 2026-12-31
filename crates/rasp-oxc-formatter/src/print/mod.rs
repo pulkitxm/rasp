@@ -2379,6 +2379,22 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTSSignature<'a, '_> {
 
         write!(f, [FormatNodeWithoutTrailingComments(self.signature)]);
 
+        if f.options().flow_types {
+            let in_literal = matches!(self.signature.parent(), AstNodes::TSTypeLiteral(_));
+            let separator = if in_literal { "," } else { ";" };
+            if self.next_signature.is_some() {
+                write!(f, [token(separator)]);
+            } else if !in_literal || !f.options().trailing_commas.is_none() {
+                write!(f, [if_group_breaks(&token(separator))]);
+            }
+            return format_trailing_comments(
+                self.signature.parent().span(),
+                self.signature.span(),
+                self.signature.following_span_start(),
+            )
+            .fmt(f);
+        }
+
         let untyped = match self.signature.as_ref() {
             TSSignature::TSPropertySignature(property) if property.type_annotation.is_none() => {
                 Some(property)
@@ -2842,14 +2858,30 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInstantiationExpression<'a>> {
     }
 }
 
+fn takes_more_than_flow_would(nullable: &JSDocNullableType<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    let has_operands = match sole_member(&nullable.type_annotation) {
+        TSType::TSUnionType(union) => union.types.len() > 1,
+        TSType::TSIntersectionType(intersection) => intersection.types.len() > 1,
+        TSType::TSConditionalType(_) => true,
+        _ => false,
+    };
+    let before = Span::new(nullable.span.start, nullable.type_annotation.span().start);
+    has_operands && !f.source_text().text_for(&before).contains('(')
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSDocNullableType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        if f.options().flow_types && takes_more_than_flow_would(self, f) {
+            f.context_mut().refuse_loose_nullable(self.span);
+        }
         if self.postfix() {
             if self.needs_parentheses(f) && reads_as_optional_parameter(&self.type_annotation) {
                 write!(f, ["(", self.type_annotation(), ")?"]);
             } else {
                 write!(f, [self.type_annotation(), "?"]);
             }
+        } else if f.options().flow_types && matches!(self.type_annotation, TSType::TSArrayType(_)) {
+            write!(f, ["?(", self.type_annotation(), ")"]);
         } else {
             write!(f, ["?", self.type_annotation()]);
         }

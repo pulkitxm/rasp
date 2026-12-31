@@ -106,7 +106,7 @@ export const prettierOptions: { option: string; support: string }[] = [
   {
     option: "embeddedLanguageFormatting",
     support:
-      "code in Markdown fences, HTML, Vue and Handlebars blocks, CSS in JS; TOML in Markdown and Vue is left as written, as Prettier does",
+      "code in Markdown fences, Python too, HTML, Vue and Handlebars blocks, CSS in JS; TOML in Markdown and Vue is left as written, as Prettier does",
   },
   {
     option: "singleAttributePerLine",
