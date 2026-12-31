@@ -43,7 +43,7 @@ pub(super) fn lost_changes(script: &Script<'_>, found: &mut Found) {
         }
         if reads(event)
             && let Some(change) = lost.get(name).and_then(|change| events.all.get(*change))
-            && is_seen_from(script, change.id, event.id)
+            && is_seen_from(script, change, event.id)
             && script.tree.file_of(event.id) == 0
         {
             if script.tree.file_of(change.id) == 0 && named.insert((change.span, name)) {
@@ -124,10 +124,14 @@ fn is_last(script: &Script<'_>, scope: &Scope) -> bool {
     script.pipeline(scope.id).last() == Some(&scope.id)
 }
 
-fn is_seen_from(script: &Script<'_>, change: Id, read: Id) -> bool {
-    script
-        .function_around(read)
-        .is_none_or(|function| script.tree.contains(function, change))
+fn is_seen_from(script: &Script<'_>, change: &Event<'_>, read: Id) -> bool {
+    let events = script.events();
+    script.function_around(read).is_none_or(|function| {
+        path_to(events, change.scope)
+            .into_iter()
+            .filter_map(|scope| events.scopes.get(scope))
+            .any(|scope| scope.id == function)
+    })
 }
 
 fn turns_on_lastpipe(script: &Script<'_>) -> bool {
@@ -140,7 +144,7 @@ fn turns_on_lastpipe(script: &Script<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::testing::places;
+    use crate::testing::{Folder, places, places_with};
 
     #[test]
     fn a_change_in_a_subshell_is_lost() {
@@ -160,6 +164,15 @@ mod tests {
         assert_eq!(
             places(2031, "bash", "f() { (a=1); echo $a; }"),
             ["1:19-1:21"]
+        );
+        assert_eq!(
+            places_with(
+                2031,
+                "bash",
+                "f() { b=$(. ./names; echo $c); echo $a; }",
+                &Folder(&[("names", "a=1 c=2")])
+            ),
+            ["1:37-1:39"]
         );
     }
 }

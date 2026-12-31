@@ -168,7 +168,7 @@ pub(super) fn by_command(script: &Script<'_>, found: &mut Found) {
     let keeps_pipe_status = switches::is_ever_on(script, '\0', "pipefail");
     for call in script.own_calls() {
         let name = call.name.rsplit('/').next().unwrap_or_default();
-        let is_plain_test = call.is(&["[", "test"]) && !is_substituted(script, call.stmt);
+        let is_plain_test = call.is(&["[", "test"]) && is_stage(script, call.stmt);
         if NEVER_MISSED.contains(&name)
             || is_plain_test
             || !is_masked(script, call.stmt, keeps_pipe_status)
@@ -195,11 +195,11 @@ pub(super) fn by_command(script: &Script<'_>, found: &mut Found) {
     }
 }
 
-fn is_substituted(script: &Script<'_>, stmt: Id) -> bool {
+fn is_stage(script: &Script<'_>, stmt: Id) -> bool {
     script
         .tree
-        .ancestors(stmt)
-        .any(|id| is_command_part(script, id))
+        .parent(stmt)
+        .is_some_and(|parent| script.is_pipe(parent))
 }
 
 fn is_final(script: &Script<'_>, declared: Id) -> bool {
@@ -395,6 +395,7 @@ mod tests {
             ("a=$(b) c", "1:5-1:6"),
             ("a=\"$(b)$(c)\"", "1:6-1:7"),
             ("[[ $(a) = b ]]", "1:6-1:7"),
+            ("{ [ a ] && set; } | b", "1:3-1:8"),
         ] {
             assert_eq!(places(2312, "bash", text), [place], "{text}");
         }
