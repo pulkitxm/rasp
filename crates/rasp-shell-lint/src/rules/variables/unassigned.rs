@@ -27,6 +27,11 @@ pub(super) fn never_set(script: &Script<'_>, found: &mut Found) {
         .map(|event| event.name.as_ref())
         .collect();
     settled.extend(set_by_tools(script));
+    let with_capitals = script
+        .settings
+        .enabled
+        .iter()
+        .any(|name| name == "all" || name == "check-unassigned-uppercase");
     for event in &events.all {
         let name = event.name.as_ref();
         if !event.action.reads()
@@ -41,13 +46,15 @@ pub(super) fn never_set(script: &Script<'_>, found: &mut Found) {
         {
             continue;
         }
-        if name.contains(|c: char| c.is_ascii_lowercase()) {
+        let is_mixed = name.contains(|c: char| c.is_ascii_lowercase());
+        if is_mixed || with_capitals {
             found.add(
                 2154,
                 event.span,
                 format!("{name} is read here, but nothing in this script gives it a value"),
             );
-        } else if let Some(other) = similar(name, &known) {
+        }
+        if let Some(other) = (!is_mixed).then(|| similar(name, &known)).flatten() {
             found.add(
                 2153,
                 event.span,
@@ -222,12 +229,13 @@ fn is_presence_check(call: &Call<'_>, word: Id) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::testing::{Folder, places, places_with};
+    use crate::{Settings, check};
 
     #[test]
     fn a_variable_without_a_value_is_named_once() {
         assert_eq!(
             places(2154, "bash", "echo $a $a $B\nc=1; echo $c; echo $((d + 1))"),
-            ["1:6-1:8", "2:23-2:24"]
+            ["1:6-1:8", "1:12-1:14", "2:23-2:24"]
         );
         assert_eq!(places(2154, "bash", "echo $a; f() { a=1; }"), [""; 0]);
         assert_eq!(places(2154, "bash", "unset a; echo $a"), ["1:15-1:17"]);
@@ -251,6 +259,37 @@ mod tests {
         assert_eq!(
             places(2153, "bash", "INST_TMP=1; echo $ISNT_TMP"),
             ["1:18-1:27"]
+        );
+    }
+
+    #[test]
+    fn a_name_in_capitals_needs_the_setting() {
+        let named = |setting: &str, text: &str| {
+            let settings = Settings {
+                enabled: vec![setting.to_owned()],
+                ..Settings::default()
+            };
+            let report = check("main.sh", text, &settings, &Folder(&[])).unwrap();
+            let codes = report.findings.iter().map(|finding| finding.code);
+            codes
+                .filter(|code| [2153, 2154].contains(code))
+                .collect::<Vec<_>>()
+        };
+        let text = "FOO_BAR=1; echo $FOO_BAZ $FOO_XY $HOME";
+        assert_eq!(named("", text), [2153]);
+        assert_eq!(
+            named("check-unassigned-uppercase", text),
+            [2153, 2154, 2154]
+        );
+        let asked = "#\n# shellcheck enable=check-unassigned-uppercase\necho $B $B";
+        assert_eq!(named("", asked), [2154]);
+        assert_eq!(
+            places(
+                2154,
+                "bash",
+                "echo ${B-1} $B; unset C; echo $C $((X + 1)) ${Y[0]}"
+            ),
+            ["1:31-1:33", "1:37-1:38", "1:44-1:51"]
         );
     }
 

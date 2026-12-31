@@ -164,7 +164,10 @@ pub(super) fn by_command(script: &Script<'_>, found: &mut Found) {
     for call in script.own_calls() {
         let name = call.name.rsplit('/').next().unwrap_or_default();
         let is_plain_test = call.is(&["[", "test"]) && !is_substituted(script, call.stmt);
-        if NEVER_MISSED.contains(&name) || is_plain_test || !is_masked(script, call.stmt, keeps_pipe_status) {
+        if NEVER_MISSED.contains(&name)
+            || is_plain_test
+            || !is_masked(script, call.stmt, keeps_pipe_status)
+        {
             continue;
         }
         found.add(

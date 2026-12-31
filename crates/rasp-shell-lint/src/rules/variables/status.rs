@@ -356,9 +356,8 @@ pub(super) fn of_a_stopped_pipe(script: &Script<'_>, found: &mut Found) {
     for call in script.utilities(&["grep", "egrep", "fgrep"]) {
         let parsed = call.parsed();
         let is_quiet = parsed.has(&["q", "quiet"]);
-        let has_limit =
-            parsed.has(&["m", "max-count"]) && (super::folders::is_checked(script, call.stmt)
-                || switches::stops_on_errors(script));
+        let has_limit = parsed.has(&["m", "max-count"])
+            && (super::folders::is_checked(script, call.stmt) || switches::stops_on_errors(script));
         if !(is_quiet || has_limit) || !reads_pipe(script, call.stmt) {
             continue;
         }

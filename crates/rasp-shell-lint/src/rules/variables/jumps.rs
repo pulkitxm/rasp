@@ -289,7 +289,12 @@ mod tests {
     #[test]
     fn a_not_hides_a_failure() {
         assert_eq!(places(2251, "bash", "set -e\n! a\nb"), ["2:1-2:2"]);
-        for text in ["! a\nb", "set -e; ! a", "set -e; f() { ! a; }", "set -e; (! a)"] {
+        for text in [
+            "! a\nb",
+            "set -e; ! a",
+            "set -e; f() { ! a; }",
+            "set -e; (! a)",
+        ] {
             assert_eq!(places(2251, "bash", text), [""; 0], "{text}");
         }
         for text in ["set -e; { ! a; }", "set -e; if ! a; then ! b; fi"] {

@@ -31,10 +31,10 @@ fn reads_of(script: &Script<'_>, outer: Id, name: &str) -> Vec<Id> {
         })
         .filter(|id| {
             !script
-                    .tree
-                    .ancestors(*id)
-                    .take_while(|id| *id != outer)
-                    .any(|id| matches!(script.tree.node(id), Some(Node::Stmt(_))))
+                .tree
+                .ancestors(*id)
+                .take_while(|id| *id != outer)
+                .any(|id| matches!(script.tree.node(id), Some(Node::Stmt(_))))
         })
         .collect()
 }
@@ -108,9 +108,7 @@ pub(super) fn names(script: &Script<'_>, found: &mut Found) {
     for call in script.own_calls() {
         if call.is(&["read"]) {
             unread_names(script, call, found);
-        } else if call.at == 0
-            && call.is(&["export", "local", "declare", "typeset", "readonly"])
-        {
+        } else if call.at == 0 && call.is(&["export", "local", "declare", "typeset", "readonly"]) {
             for arg in call.args() {
                 declared_name(script, call, arg, found);
             }
@@ -173,7 +171,9 @@ pub(super) fn search_path(script: &Script<'_>, found: &mut Found) {
                 .parent(id)
                 .is_some_and(|command| script.call(command).is_none());
         let is_folder_list = assign.value.as_ref().is_some_and(|word| {
-            words::literal(word).is_none_or(|text| text.contains(':') || ["/bin", "/sbin"].iter().any(|folder| text.contains(folder)))
+            words::literal(word).is_none_or(|text| {
+                text.contains(':') || ["/bin", "/sbin"].iter().any(|folder| text.contains(folder))
+            })
         });
         if is_alone
             && !is_folder_list
