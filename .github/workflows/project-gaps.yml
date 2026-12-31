@@ -36,7 +36,8 @@ jobs:
           cargo test --config .github/tests.toml --locked --no-fail-fast
           --test pipeline_upstream --test pipeline_inputs --test pipelines --test cache_honest --test ci_hooks --test workspaces --test workspace_graph --test lint_written_types --test js_fix_keeps_meaning --test comments_of_other_languages --test native_rules --test check_cli --test check_fix_reviewed --test hard_inputs
       - if: ${{ !cancelled() }}
-        run: cargo test --config .github/tests.toml --locked --bin rasp -- comments:: plain:: rules:: prose:: grammars:: kept_spaces:: quoting:: engine::
+        run: >-
+          cargo test --config .github/tests.toml --locked --bin rasp -- comments:: plain:: rules:: prose:: grammars:: kept_spaces:: quoting:: engine::
 
   lint:
     name: Format and lint
