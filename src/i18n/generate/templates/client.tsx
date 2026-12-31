@@ -9,7 +9,7 @@ import { asLocale, cookieText, type Href, type HrefWith, hrefIn, pathIn, type Ro
 import { isRouted, type Locale } from "./settings";
 import type { GivenLocale, Namespace } from "./keys";
 
-export type { Formats, Formatter, Messages, Rich, Translate } from "./format";
+export { createFormatter, createTranslator, type Formats, type Formatter, type Messages, type Rich, type Translate } from "./format";
 export { permanentRedirect, redirect } from "./redirect";
 export { defaultLocale, getPathname, type Href, hasLocale, locales, type Route, routing } from "./routing";
 export type { Locale } from "./settings";

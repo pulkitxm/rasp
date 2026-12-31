@@ -344,13 +344,13 @@ fn files_of_a_removed_language_go_and_others_stay() {
 }
 
 #[test]
-fn a_message_that_does_not_parse_is_named_and_kept_as_text() {
+fn a_message_that_does_not_parse_is_named_and_shows_its_key() {
     let dir = moved();
     let root = dir.path();
     replace(root, "messages/en.json", "\"Add\"", "\"Add {broken\"");
     let out = passes(root, &["i18n", "generate"]);
     assert!(
-        out.contains("messages/en.json:10 `Cart.add` is shown as it is written"),
+        out.contains("messages/en.json:10 `Cart.add` cannot be read, so its key is shown"),
         "{out}"
     );
     assert!(read(root, "src/i18n/generated/messages/en.ts").contains("Add {broken"));
@@ -462,4 +462,22 @@ fn only_the_types_that_the_texts_need_are_imported() {
         types.contains("import type { Text } from \"./keys\";"),
         "{out}{types}"
     );
+}
+
+#[test]
+fn a_static_export_gets_no_proxy() {
+    let app = moved();
+    let root = app.path();
+    std::fs::remove_file(root.join("src/proxy.ts")).unwrap();
+    replace(
+        root,
+        "next.config.ts",
+        "NextConfig = {}",
+        "NextConfig = { output: \"export\" as const }",
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    assert!(!root.join("src/proxy.ts").exists());
+    replace(root, "next.config.ts", "\"export\"", "\"standalone\"");
+    drop(passes(root, &["i18n", "generate"]));
+    assert!(root.join("src/proxy.ts").exists());
 }

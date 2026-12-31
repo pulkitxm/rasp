@@ -222,7 +222,7 @@ fn broken(catalog: &Catalog, raws: &Raws) -> Vec<String> {
                 && !raws.holds(key)
             {
                 notes.push(format!(
-                    "{}:{} `{key}` is shown as it is written: {error}",
+                    "{}:{} `{key}` cannot be read, so its key is shown: {error}",
                     text.rel, text.line
                 ));
             }

@@ -15,7 +15,7 @@ use oxc_str::JSStr;
 
 use crate::i18n::formats::line_at;
 
-const FACTORIES: &[&str] = &["useTranslations", "getTranslations"];
+const FACTORIES: &[&str] = &["useTranslations", "getTranslations", "createTranslator"];
 const PACKAGES: &[&str] = &["#i18n", "next-intl"];
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -111,15 +111,9 @@ impl<'a> Reader<'_, 'a> {
                     {
                         let scope = scope_of(&element.attributes);
                         let line = line_at(self.text, element.span.start as usize);
-                        self.module.scopes.extend(scope.map(|scope| {
-                            let name = match &scope.value {
-                                Some(JSXAttributeValue::StringLiteral(name)) => {
-                                    Some(plain(name.value))
-                                }
-                                _ => None,
-                            };
-                            (name, line)
-                        }));
+                        self.module
+                            .scopes
+                            .extend(scope.map(|scope| (literal(scope), line)));
                     }
                 }
                 AstKind::StaticMemberExpression(member) if member.property.name == "raw" => {
@@ -416,6 +410,13 @@ fn scope_of<'a>(attributes: &'a [JSXAttributeItem<'a>]) -> Option<&'a JSXAttribu
     })
 }
 
+fn literal(attribute: &JSXAttribute<'_>) -> Option<String> {
+    match &attribute.value {
+        Some(JSXAttributeValue::StringLiteral(text)) => Some(plain(text.value)),
+        _ => None,
+    }
+}
+
 fn plain(text: JSStr<'_>) -> String {
     text.as_str().unwrap_or_default().to_owned()
 }
@@ -488,6 +489,10 @@ mod tests {
             ),
             (
                 "import {useTranslations as useT} from '#i18n'; const t = useT('a'); t('b');",
+                vec!["a.b"],
+            ),
+            (
+                "import {createTranslator} from '#i18n/format'; const t = await createTranslator({locale, namespace: 'a'}); t('b');",
                 vec!["a.b"],
             ),
             (

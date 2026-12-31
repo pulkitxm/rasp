@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use formatjs_icu_skeleton_parser::{
-    NumberSkeletonToken, parse_date_time_skeleton, parse_number_skeleton,
-};
 use serde_json::{Map, Value, json};
 
+use skeleton::is_space;
+
+mod skeleton;
+
 const DEEPEST: usize = 64;
+const LARGEST: i64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Part {
@@ -30,6 +32,10 @@ pub(crate) enum Part {
     Tag {
         name: String,
         inside: Vec<Self>,
+    },
+    Source {
+        bare: String,
+        filled: Option<String>,
     },
 }
 
@@ -65,16 +71,30 @@ pub(crate) fn parse(text: &str) -> Parsed<Vec<Part>> {
     Ok(parts)
 }
 
-fn is_name(c: char) -> bool {
-    c == '_' || !(c.is_whitespace() || c.is_ascii_punctuation() || is_syntax(c))
+pub(crate) fn unreadable(text: &str) -> Vec<Part> {
+    let bare = if has_quotes(text) { "" } else { text };
+    vec![Part::Source {
+        bare: bare.to_owned(),
+        filled: None,
+    }]
 }
 
-fn is_syntax(c: char) -> bool {
-    matches!(c, '\u{a1}'..='\u{a7}' | '\u{a9}' | '\u{ab}' | '\u{ac}' | '\u{ae}' | '\u{b0}' | '\u{b1}' | '\u{b6}' | '\u{bb}' | '\u{bf}' | '\u{d7}' | '\u{f7}' | '\u{2010}'..='\u{203e}' | '\u{2041}'..='\u{2053}' | '\u{2055}'..='\u{205e}' | '\u{2190}'..='\u{245f}' | '\u{2500}'..='\u{2775}' | '\u{2794}'..='\u{2bff}' | '\u{2e00}'..='\u{2e7f}' | '\u{3001}'..='\u{3003}' | '\u{3008}'..='\u{3020}' | '\u{3030}')
+fn has_quotes(text: &str) -> bool {
+    let mut after = text.split('\'').skip(1);
+    text.contains("''") || after.any(|after| after.starts_with(['{', '}', '<', '>']))
 }
 
-fn is_tag_name(c: char) -> bool {
-    matches!(c, '-' | '.' | '_' | '\u{b7}') || c.is_alphanumeric()
+const fn is_name(c: char) -> bool {
+    !matches!(c, '\t'..='\r' | ' '..='/' | ':'..='@' | '['..='^' | '`' | '{'..='~' | '\u{85}' | '\u{a0}'..='\u{a7}' | '\u{a9}' | '\u{ab}' | '\u{ac}' | '\u{ae}' | '\u{b0}' | '\u{b1}' | '\u{b6}' | '\u{bb}' | '\u{bf}' | '\u{d7}' | '\u{f7}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2010}'..='\u{2029}' | '\u{202f}'..='\u{203e}' | '\u{2041}'..='\u{2053}' | '\u{2055}'..='\u{205f}' | '\u{2190}'..='\u{245f}' | '\u{2500}'..='\u{2775}' | '\u{2794}'..='\u{2bff}' | '\u{2e00}'..='\u{2e7f}' | '\u{3000}'..='\u{3003}' | '\u{3008}'..='\u{3020}' | '\u{3030}' | '\u{fd3e}' | '\u{fd3f}' | '\u{fe45}' | '\u{fe46}')
+}
+
+const fn is_tag_name(c: char) -> bool {
+    matches!(c, '-' | '.' | '_' | '\u{b7}' | '\u{c0}'..='\u{d6}' | '\u{d8}'..='\u{f6}' | '\u{f8}'..='\u{37d}' | '\u{37f}'..='\u{1fff}' | '\u{200c}' | '\u{200d}' | '\u{203f}' | '\u{2040}' | '\u{2070}'..='\u{218f}' | '\u{2c00}'..='\u{2fef}' | '\u{3001}'..='\u{d7ff}' | '\u{f900}'..='\u{fdcf}' | '\u{fdf0}'..='\u{fffd}' | '\u{10000}'..='\u{effff}')
+        || c.is_ascii_alphanumeric()
+}
+
+const fn is_trimmed(c: char) -> bool {
+    c == '\u{feff}' || c != '\u{85}' && c.is_whitespace()
 }
 
 impl Reader<'_> {
@@ -105,7 +125,7 @@ impl Reader<'_> {
     }
 
     fn space(&mut self) {
-        drop(self.take_while(char::is_whitespace));
+        drop(self.take_while(is_space));
     }
 
     fn message(&mut self, depth: usize, within: Within, in_tag: bool) -> Parsed<Vec<Part>> {
@@ -116,7 +136,7 @@ impl Reader<'_> {
         while let Some(next) = self.peek() {
             let part = match next {
                 '{' => self.argument(depth)?,
-                '}' if within != Within::Top || depth > 0 && !in_tag => break,
+                '}' if depth > 0 => break,
                 '#' if within == Within::Plural => {
                     self.at += 1;
                     Part::Amount
@@ -127,7 +147,9 @@ impl Reader<'_> {
                     }
                     return Err("`</` closes a tag that is not open".to_owned());
                 }
-                '<' if self.after().is_some_and(char::is_alphabetic) => self.tag(depth, within)?,
+                '<' if self.after().is_some_and(|c| c.is_ascii_alphabetic()) => {
+                    self.tag(depth, within)?
+                }
                 _ => Part::Text(self.literal(within)),
             };
             match (parts.last_mut(), part) {
@@ -172,9 +194,19 @@ impl Reader<'_> {
     fn tag(&mut self, depth: usize, within: Within) -> Parsed<Part> {
         self.at += 1;
         let name = self.take_while(is_tag_name);
+        let before = self.at;
         self.space();
+        let gap = self.text.get(before..self.at).unwrap_or("").to_owned();
         if self.take("/>") {
-            return Ok(Part::Text(format!("<{name}/>")));
+            let filled = format!("<{name}/>");
+            return Ok(if gap.is_empty() || has_quotes(self.text) {
+                Part::Text(filled)
+            } else {
+                Part::Source {
+                    bare: format!("<{name}{gap}/>"),
+                    filled: Some(filled),
+                }
+            });
         }
         if !self.take(">") {
             return Err(format!("the tag `<{name}` has no `>`"));
@@ -214,8 +246,8 @@ impl Reader<'_> {
             "time" => self.formatted(name, "time")?,
             "plural" | "selectordinal" => {
                 self.comma(&name)?;
-                let offset = self.offset()?;
-                let branches = self.branches(&name, depth, Within::Plural)?;
+                let (offset, first) = self.offset()?;
+                let branches = self.branches(&name, first, depth, Within::Plural)?;
                 Part::Plural {
                     name,
                     is_ordinal: kind == "selectordinal",
@@ -225,7 +257,8 @@ impl Reader<'_> {
             }
             "select" => {
                 self.comma(&name)?;
-                let branches = self.branches(&name, depth, Within::Select)?;
+                let first = self.take_while(is_name);
+                let branches = self.branches(&name, first, depth, Within::Select)?;
                 Part::Select { name, branches }
             }
             _ => return Err(format!("`{kind}` is not a type of argument")),
@@ -247,43 +280,51 @@ impl Reader<'_> {
         }
     }
 
-    fn offset(&mut self) -> Parsed<i64> {
-        if !self.rest().starts_with("offset") {
-            return Ok(0);
+    fn offset(&mut self) -> Parsed<(i64, String)> {
+        let first = self.take_while(is_name);
+        if first != "offset" {
+            return Ok((0, first));
         }
-        let before = self.at;
-        self.at += "offset".len();
         if !self.take(":") {
-            self.at = before;
-            return Ok(0);
+            return Err("`offset` needs a `:` after it".to_owned());
         }
         self.space();
         let number = self.whole_number();
+        let number = number.ok_or("`offset:` needs a whole number")?;
         self.space();
-        number.ok_or_else(|| "`offset:` needs a whole number".to_owned())
+        Ok((number, self.take_while(is_name)))
     }
 
     fn whole_number(&mut self) -> Option<i64> {
-        let sign = if self.take("-") { "-" } else { "" };
+        let is_negative = !self.take("+") && self.take("-");
         let digits = self.take_while(|c| c.is_ascii_digit());
-        format!("{sign}{digits}").parse().ok()
+        let number: i64 = digits.parse().ok()?;
+        (number <= LARGEST).then_some(if is_negative { -number } else { number })
+    }
+
+    fn selector(&mut self, within: Within) -> Parsed<String> {
+        let start = self.at;
+        if within != Within::Plural || !self.take("=") {
+            return Ok(String::new());
+        }
+        let number = self.whole_number();
+        _ = number.ok_or("`=` needs a whole number after it")?;
+        Ok(self.text.get(start..self.at).unwrap_or("").to_owned())
     }
 
     fn branches(
         &mut self,
         name: &str,
+        first: String,
         depth: usize,
         within: Within,
     ) -> Parsed<Vec<(String, Vec<Part>)>> {
         let mut branches: Vec<(String, Vec<Part>)> = Vec::new();
+        let mut selector = first;
         loop {
-            let selector = if within == Within::Plural && self.take("=") {
-                let number = self.whole_number();
-                let number = number.ok_or("`=` needs a whole number after it")?;
-                format!("={number}")
-            } else {
-                self.take_while(is_name)
-            };
+            if selector.is_empty() {
+                selector = self.selector(within)?;
+            }
             if selector.is_empty() {
                 break;
             }
@@ -300,6 +341,7 @@ impl Reader<'_> {
             }
             branches.push((selector, parts));
             self.space();
+            selector = self.take_while(is_name);
         }
         if branches.iter().any(|(selector, _)| selector == "other") {
             Ok(branches)
@@ -315,7 +357,6 @@ impl Reader<'_> {
         }
         self.space();
         let start = self.at;
-        let mut open = 0_usize;
         while let Some(next) = self.peek() {
             match next {
                 '\'' => {
@@ -323,44 +364,31 @@ impl Reader<'_> {
                     let end = self.rest().find('\'').ok_or("a quote is not closed")?;
                     self.at += end;
                 }
-                '{' => open += 1,
-                '}' if open == 0 => break,
-                '}' => open -= 1,
+                '}' => break,
                 _ => {}
             }
             self.at += next.len_utf8();
         }
-        let style = self.text.get(start..self.at).unwrap_or("").trim_end();
+        let style = self.text.get(start..self.at).unwrap_or("");
+        let style = style.trim_end_matches(is_trimmed);
         if style.is_empty() {
             return Err(format!(
                 "the argument `{name}` has no format after the comma"
             ));
         }
         let style = match style.strip_prefix("::") {
-            Some(skeleton) if kind == "number" => number_options(skeleton)?,
-            Some(skeleton) => date_options(skeleton)?,
+            Some(skeleton) if kind == "number" => {
+                skeleton::number(skeleton.trim_start_matches(is_trimmed))?
+            }
+            Some(skeleton) => match skeleton.trim_start_matches(is_trimmed) {
+                "" => return Err(format!("the argument `{name}` has an empty skeleton")),
+                skeleton => skeleton::date(skeleton)?,
+            },
             None => Value::String(style.to_owned()),
         };
         let style = Some(style);
         Ok(Part::Formatted { name, kind, style })
     }
-}
-
-fn number_options(skeleton: &str) -> Parsed<Value> {
-    let options = parse_number_skeleton(&NumberSkeletonToken::parse_from_string(skeleton)?)?;
-    serde_json::to_value(options).map_err(|error| error.to_string())
-}
-
-fn date_options(skeleton: &str) -> Parsed<Value> {
-    let local = skeleton.replace('j', "h");
-    let options = parse_date_time_skeleton(&local)?;
-    let mut options = serde_json::to_value(options).map_err(|error| error.to_string())?;
-    if local != skeleton
-        && let Some(options) = options.as_object_mut()
-    {
-        drop(options.shift_remove("hourCycle"));
-    }
-    Ok(options)
 }
 
 pub(crate) fn compiled(parts: &[Part]) -> Value {
@@ -395,11 +423,15 @@ fn compiled_part(part: &Part) -> Value {
             Value::Array(whole)
         }
         Part::Select { name, branches } => json!([name, "select", listed(branches)]),
-        Part::Formatted { name, kind, style } => match style {
-            Some(style) => json!([name, kind, style]),
-            None => json!([name, kind]),
-        },
+        Part::Formatted { name, kind, style } => style
+            .as_ref()
+            .map_or_else(|| json!([name, kind]), |style| json!([name, kind, style])),
         Part::Tag { name, inside } => json!([name, "tag", compiled(inside)]),
+        Part::Source {
+            bare,
+            filled: Some(filled),
+        } => json!([bare, "source", filled]),
+        Part::Source { bare, filled: None } => json!([bare, "source"]),
     }
 }
 
@@ -412,7 +444,7 @@ pub(crate) fn arguments(parts: &[Part]) -> BTreeMap<String, Argument> {
 fn note(parts: &[Part], found: &mut BTreeMap<String, Argument>) {
     for part in parts {
         match part {
-            Part::Text(_) | Part::Amount => {}
+            Part::Text(_) | Part::Amount | Part::Source { .. } => {}
             Part::Argument(name) => drop(found.entry(name.clone()).or_default()),
             Part::Plural { name, branches, .. } => {
                 found.entry(name.clone()).or_default().is_count = true;
@@ -444,7 +476,7 @@ fn note(parts: &[Part], found: &mut BTreeMap<String, Argument>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{arguments, compiled, parse};
+    use super::{arguments, compiled, parse, unreadable};
 
     fn shown(text: &str) -> String {
         match parse(text) {
@@ -481,6 +513,13 @@ mod tests {
             ),
             ("<b>a</b> 1 < 2 <3", r#"[["b","tag","a"]," 1 < 2 <3"]"#),
             ("a<br/>b", r#""a<br/>b""#),
+            ("a<br />b", r#"["a",["<br />","source","<br/>"],"b"]"#),
+            ("''<br />", r#""'<br/>""#),
+            (
+                "{n, plural, offset:+1 =+1 {a} =01 {b} other {c}}",
+                r#"[["n","plural",{"=+1":"a","=01":"b","other":"c"},1]]"#,
+            ),
+            ("{n, number, {x}}", r#"[["n","number","{x"],"}"]"#),
             ("It's '{x}' ''q''", r#""It's {x} 'q'""#),
             ("x}", r#""x}""#),
             ("# '#'", r##""# '#'""##),
@@ -502,6 +541,108 @@ mod tests {
     }
 
     #[test]
+    fn number_skeletons_mean_what_they_mean_in_next_intl() {
+        for (skeleton, expected) in [
+            (
+                ".00/w",
+                r#"{"minimumFractionDigits":2,"maximumFractionDigits":2,"trailingZeroDisplay":"stripIfInteger"}"#,
+            ),
+            (
+                ".0#",
+                r#"{"minimumFractionDigits":1,"maximumFractionDigits":2}"#,
+            ),
+            (".00*", r#"{"minimumFractionDigits":2}"#),
+            (".##", r#"{"maximumFractionDigits":2}"#),
+            ("@@+", r#"{"minimumSignificantDigits":2}"#),
+            (
+                "@@#r",
+                r#"{"roundingPriority":"morePrecision","minimumSignificantDigits":2,"maximumSignificantDigits":3}"#,
+            ),
+            ("percent scale/100", r#"{"style":"percent","scale":100}"#),
+            ("%x100", r#"{"style":"percent","scale":100}"#),
+            ("scale/.5", r#"{"scale":0.5}"#),
+            ("scale/x", "{}"),
+            ("unit-width-iso-code", r#"{"currencyDisplay":"symbol"}"#),
+            (
+                "measure-unit/length-meter",
+                r#"{"style":"unit","unit":"meter"}"#,
+            ),
+            (
+                "EE+!00",
+                r#"{"notation":"engineering","signDisplay":"always","minimumIntegerDigits":2}"#,
+            ),
+            ("integer-width/*00", r#"{"minimumIntegerDigits":2}"#),
+            ("group-min2 latin nonsense", "{}"),
+        ] {
+            let text = format!("{{n, number, ::{skeleton}}}");
+            assert_eq!(
+                shown(&text),
+                format!(r#"[["n","number",{expected}]]"#),
+                "{skeleton}"
+            );
+        }
+        for skeleton in [
+            "E",
+            "+",
+            "##",
+            ".0//w",
+            "integer-width",
+            "integer-width/+00",
+            "measure-unit",
+        ] {
+            let text = format!("{{n, number, ::{skeleton}}}");
+            assert!(shown(&text).starts_with("error: "), "{skeleton}");
+        }
+    }
+
+    #[test]
+    fn date_skeletons_mean_what_they_mean_in_next_intl() {
+        for (skeleton, expected) in [
+            (
+                "GGGGyyMMdd",
+                r#"{"era":"long","year":"2-digit","month":"2-digit","day":"2-digit"}"#,
+            ),
+            ("EEEEE LLLL", r#"{"weekday":"narrow","month":"long"}"#),
+            (
+                "jjmmss",
+                r#"{"hour":"2-digit","minute":"2-digit","second":"2-digit"}"#,
+            ),
+            (
+                "Jm",
+                r#"{"hourCycle":"h23","hour":"numeric","minute":"numeric"}"#,
+            ),
+            (
+                "hmazzzz",
+                r#"{"hourCycle":"h12","hour":"numeric","minute":"numeric","hour12":true,"timeZoneName":"long"}"#,
+            ),
+            ("y'dd'M", r#"{"year":"numeric","month":"numeric"}"#),
+            (
+                "y'jj'M",
+                r#"{"hour":"2-digit","year":"numeric","month":"numeric"}"#,
+            ),
+            ("S?", "{}"),
+        ] {
+            let text = format!("{{d, date, ::{skeleton}}}");
+            assert_eq!(
+                shown(&text),
+                format!(r#"[["d","date",{expected}]]"#),
+                "{skeleton}"
+            );
+        }
+        for skeleton in ["Y", "Q", "w", "D", "eee", "B", "O", "x"] {
+            let text = format!("{{d, date, ::{skeleton}}}");
+            assert!(shown(&text).starts_with("error: "), "{skeleton}");
+        }
+    }
+
+    #[test]
+    fn unreadable_texts_are_shown_only_without_values() {
+        let shown = |text: &str| compiled(&unreadable(text)).to_string();
+        assert_eq!(shown("a {b"), r#"[["a {b","source"]]"#);
+        assert_eq!(shown("it''s {b"), r#"[["","source"]]"#);
+    }
+
+    #[test]
     fn broken_messages_say_what_is_wrong() {
         for (text, expected) in [
             ("{x", "the argument `x` is malformed"),
@@ -511,6 +652,12 @@ mod tests {
             ("<b>hi", "the tag `<b>` is not closed"),
             ("<b>hi</i>", "`</i>` closes `<b>`"),
             ("hi</b>", "`</` closes a tag that is not open"),
+            ("<b>}</b>", "the tag `<b>` is not closed"),
+            ("{\u{a0}n}", "`{` has no argument name after it"),
+            (
+                "{n, plural, offset {a} other {b}}",
+                "`offset` needs a `:` after it",
+            ),
             ("{n, spellout}", "`spellout` is not a type of argument"),
             ("{n, plural, one {a}}", "`n` has no `other` branch"),
             (

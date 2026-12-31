@@ -32,13 +32,13 @@ const STRING: &str = r#"(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\
 
 static BINDING: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
-        r"(?:const|let|var)\s+(?:\{{\s*t\s*(?::\s*(\w+))?\s*\}}|(\w+))\s*(?::\s*[^=;]+?)?=\s*(?:await\s+)?(?:useTranslations|getTranslations|useTranslation|getFixedT|useScopedI18n|getScopedI18n)\(\s*(?:\{{[^}}]*namespace\s*:\s*{STRING}[^}}]*\}}|{STRING})?"
+        r"(?:const|let|var)\s+(?:\{{\s*t\s*(?::\s*(\w+))?\s*\}}|(\w+))\s*(?::\s*[^=;]+?)?=\s*(?:await\s+)?(?:useTranslations|getTranslations|createTranslator|useTranslation|getFixedT|useScopedI18n|getScopedI18n)\(\s*(?:\{{[^}}]*namespace\s*:\s*{STRING}[^}}]*\}}|{STRING})?"
     ))
 });
 
 static NAMESPACE_ARG: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
-        r"(?:useTranslations|getTranslations|useTranslation|getFixedT|useScopedI18n|getScopedI18n)(?:\(\s*|<\s*)(?:\{{[^}}]*namespace\s*:\s*{STRING}[^}}]*\}}|{STRING})"
+        r"(?:useTranslations|getTranslations|createTranslator|useTranslation|getFixedT|useScopedI18n|getScopedI18n)(?:\(\s*|<\s*)(?:\{{[^}}]*namespace\s*:\s*{STRING}[^}}]*\}}|{STRING})"
     ))
 });
 

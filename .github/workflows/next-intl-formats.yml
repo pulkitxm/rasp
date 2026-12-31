@@ -1,0 +1,66 @@
+name: next-intl texts
+
+on:
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Seeds as a JSON list, each its own job
+        default: "[1, 2, 3, 4, 5, 6, 7, 8]"
+      messages:
+        description: Messages for each language and seed
+        default: "600"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build rasp
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: "false"
+      - run: cargo build --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rasp
+          path: target/debug/rasp
+
+  compare:
+    name: Seed ${{ matrix.seed }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rasp
+          path: bin
+      - name: Compare the texts with next-intl
+        shell: bash
+        env:
+          SEED: ${{ matrix.seed }}
+          MESSAGES: ${{ inputs.messages || '600' }}
+        run: |
+          chmod +x bin/rasp
+          node eval/next_intl_formats/run.mjs --rasp bin/rasp --work "$RUNNER_TEMP/formats" --seed "$SEED" --messages "$MESSAGES" | tee -a "$GITHUB_STEP_SUMMARY"
