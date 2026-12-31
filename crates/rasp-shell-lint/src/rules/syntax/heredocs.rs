@@ -3,8 +3,7 @@ use crate::script::Script;
 use crate::tree::{Node, Role};
 use crate::words;
 
-pub(super) const INDENTED_END: &str =
-    "the end of this text must stand at the start of its line";
+pub(super) const INDENTED_END: &str = "the end of this text must stand at the start of its line";
 
 pub(super) fn indented_ends(script: &Script<'_>, found: &mut Found) {
     let tree = &script.tree;

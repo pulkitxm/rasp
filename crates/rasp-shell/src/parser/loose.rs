@@ -108,7 +108,9 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
             if parser.quote == quote::TEST_EXPR && read.ends_with("]]") {
                 stop_at = read.len();
                 slips.push((Slip::GluedBracket, (stop_at, stop_at)));
-            } else if parser.tok == Token::LeftParen && !parser.spaced && parser.quote == quote::TEST_EXPR
+            } else if parser.tok == Token::LeftParen
+                && !parser.spaced
+                && parser.quote == quote::TEST_EXPR
             {
                 slips.push((Slip::CallParen, (at(parser.pos), at(parser.pos))));
             }

@@ -90,7 +90,12 @@ mod tests {
             ("f() { a", "1:8-1:8", "1:5-1:5", vec!["1:1-1:1"]),
             ("if a; b; fi", "1:12-1:12", "1:1-1:1", vec![]),
             ("(a", "1:3-1:3", "1:1-1:1", vec![]),
-            ("for ((a;b;c)); d; done", "1:16-1:16", "1:5-1:5", vec!["1:1-1:1"]),
+            (
+                "for ((a;b;c)); d; done",
+                "1:16-1:16",
+                "1:5-1:5",
+                vec!["1:1-1:1"],
+            ),
             ("while a; b; done", "1:17-1:17", "1:1-1:1", vec![]),
             ("function a b { c; }", "1:12-1:12", "1:1-1:1", vec![]),
             ("a <<X\nb", "2:2-2:2", "1:3-1:3", vec!["1:1-1:1"]),
@@ -187,7 +192,13 @@ mod tests {
             assert_eq!(places(1035, "bash", text), [place], "{text}");
             assert_eq!(places(1072, "bash", text), [""; 0], "{text}");
         }
-        for text in ["[ a=b ]", "[ $a != b ]", "[[ a==b ]]", "[a-z] b", "[[ $a -eq 1 && ! -f b ]]"] {
+        for text in [
+            "[ a=b ]",
+            "[ $a != b ]",
+            "[[ a==b ]]",
+            "[a-z] b",
+            "[[ $a -eq 1 && ! -f b ]]",
+        ] {
             assert_eq!(places(1035, "bash", text), [""; 0], "{text}");
         }
     }
@@ -218,7 +229,13 @@ mod tests {
         }
         assert_eq!(places(2079, "bash", "a $((b * 1.5))"), ["1:10-1:13"]);
         assert_eq!(places(2079, "ksh", "a $((b * 1.5))"), [""; 0]);
-        assert_eq!(places(2079, "bash", "a[1.5]=b; a=([1.5]=c)"), ["1:3-1:6", "1:15-1:18"]);
-        assert_eq!(places(2079, "bash", "declare -A a=([1.5]=b); b ${a[1.5]}"), [""; 0]);
+        assert_eq!(
+            places(2079, "bash", "a[1.5]=b; a=([1.5]=c)"),
+            ["1:3-1:6", "1:15-1:18"]
+        );
+        assert_eq!(
+            places(2079, "bash", "declare -A a=([1.5]=b); b ${a[1.5]}"),
+            [""; 0]
+        );
     }
 }

@@ -204,9 +204,7 @@ impl Piece<'_> {
             .is_some_and(|text| {
                 let mut letters = text.chars();
                 letters.next() == Some('-')
-                    && letters
-                        .next()
-                        .is_some_and(|letter| UNARY.contains(letter))
+                    && letters.next().is_some_and(|letter| UNARY.contains(letter))
                     && letters.next().is_none()
             })
     }
@@ -236,7 +234,9 @@ impl Piece<'_> {
         let mut letters = self.raw.chars();
         let is_unary = letters.next() == Some('-')
             && letters.next().is_some_and(|letter| UNARY.contains(letter))
-            && letters.next().is_some_and(|letter| "$\"'`".contains(letter));
+            && letters
+                .next()
+                .is_some_and(|letter| "$\"'`".contains(letter));
         is_unary.then_some(2)
     }
 
@@ -245,11 +245,13 @@ impl Piece<'_> {
             .iter()
             .find(|sign| self.raw.starts_with(**sign))
             .filter(|sign| self.starts_glued(sign));
-        let name = ["-eq", "-ne", "-lt", "-le", "-gt", "-ge"].iter().find(|name| {
-            self.raw.strip_prefix(**name).is_some_and(|rest| {
-                !rest.is_empty() && !rest.starts_with(|letter: char| letter.is_alphabetic())
-            })
-        });
+        let name = ["-eq", "-ne", "-lt", "-le", "-gt", "-ge"]
+            .iter()
+            .find(|name| {
+                self.raw.strip_prefix(**name).is_some_and(|rest| {
+                    !rest.is_empty() && !rest.starts_with(|letter: char| letter.is_alphabetic())
+                })
+            });
         sign.or(name).map(|sign| sign.len())
     }
 }

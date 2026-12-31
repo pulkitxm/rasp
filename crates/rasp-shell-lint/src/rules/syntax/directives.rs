@@ -22,11 +22,17 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
                     found.add(
                         1103,
                         (at, at),
-                        format!("{name} is not a shell known here, name sh, bash, dash, ksh or busybox"),
+                        format!(
+                            "{name} is not a shell known here, name sh, bash, dash, ksh or busybox"
+                        ),
                     );
                 }
                 Setting::NoSwitch(key) => {
-                    let code = if key == "external-sources" { 1145 } else { 1146 };
+                    let code = if key == "external-sources" {
+                        1145
+                    } else {
+                        1146
+                    };
                     let at = at + key.len() + 1;
                     found.add(code, (at, at), format!("{key} is either true or false"));
                 }
@@ -90,7 +96,9 @@ fn place(script: &Script<'_>, directive: &Directive) -> Place {
     let is_new = line.is_empty() && !code.ends_with('\\')
         || line.ends_with(['{', '(', ';', '`'])
         || line.ends_with('&') && !line.ends_with("&&")
-        || ["then", "do", "else"].iter().any(|word| line.ends_with(word));
+        || ["then", "do", "else"]
+            .iter()
+            .any(|word| line.ends_with(word));
     if !is_new && !line.ends_with(";;") {
         return behind(script, start, line);
     }
@@ -122,7 +130,10 @@ fn behind(script: &Script<'_>, start: usize, line: &str) -> Place {
                 .get(end..start)
                 .is_some_and(|gap| gap.trim_matches([' ', '\t', '\\', '\n']).is_empty())
     };
-    let ended = script.stmts().filter(|(id, stmt)| ends_here(stmt, *id)).last();
+    let ended = script
+        .stmts()
+        .filter(|(id, stmt)| ends_here(stmt, *id))
+        .last();
     match ended {
         Some((id, stmt)) => match &stmt.cmd {
             Some(Command::Call(call)) if call.args.is_empty() => Place::BehindHead,
@@ -152,7 +163,10 @@ fn stop(script: &Script<'_>, directive: &Directive) -> Option<Unreadable> {
     };
     if let Some((at, reason)) = directive.wrong.clone() {
         let rest = script.text.get(at..directive.end).unwrap_or_default();
-        let is_value = script.text.get(..at).is_some_and(|text| text.ends_with('='));
+        let is_value = script
+            .text
+            .get(..at)
+            .is_some_and(|text| text.ends_with('='));
         let value = rest.find(char::is_whitespace).unwrap_or(rest.len());
         let at = at + if is_value { value } else { 0 };
         return ends(at, vec![start], reason);
@@ -178,9 +192,7 @@ fn stop(script: &Script<'_>, directive: &Directive) -> Option<Unreadable> {
                 misplaced,
             )
         }
-        Place::BeforePattern(case) => {
-            ends(start + 2, vec![script.span(case).0, start], misplaced)
-        }
+        Place::BeforePattern(case) => ends(start + 2, vec![script.span(case).0, start], misplaced),
         Place::BeforeKeyword(next) => {
             let rest = script.text.get(next..).unwrap_or_default();
             let word = rest
@@ -198,7 +210,8 @@ fn inside(script: &Script<'_>, start: usize) -> Vec<usize> {
         .ids()
         .filter(|id| {
             let (from, to) = script.span(*id);
-            let is_open = matches!(tree.node(*id), Some(Node::Command(_))) || tree.role(*id) == Role::Elif;
+            let is_open =
+                matches!(tree.node(*id), Some(Node::Command(_))) || tree.role(*id) == Role::Elif;
             is_open && from < start && start < to
         })
         .last();
@@ -225,20 +238,23 @@ mod tests {
         [
             1009, 1070, 1072, 1073, 1103, 1107, 1123, 1124, 1126, 1141, 1145, 1146,
         ]
-            .iter()
-            .flat_map(|code| {
-                places(*code, "bash", text)
-                    .into_iter()
-                    .map(move |place| format!("{code}@{}", place.split('-').next().unwrap()))
-            })
-            .collect()
+        .iter()
+        .flat_map(|code| {
+            places(*code, "bash", text)
+                .into_iter()
+                .map(move |place| format!("{code}@{}", place.split('-').next().unwrap()))
+        })
+        .collect()
     }
 
     #[test]
     fn settings_that_are_not_known_are_reported() {
         assert_eq!(all("# shellcheck foo=bar\na"), ["1107@1:14"]);
         assert_eq!(all("# shellcheck shell=foo\na"), ["1103@1:20"]);
-        assert_eq!(all("# shellcheck disable=foo\na"), ["1072@1:25", "1073@1:1"]);
+        assert_eq!(
+            all("# shellcheck disable=foo\na"),
+            ["1072@1:25", "1073@1:1"]
+        );
         assert_eq!(all("# shellcheck disable\na"), ["1072@1:21", "1073@1:1"]);
         assert_eq!(all("# shellcheck external-sources=x\na"), ["1145@1:31"]);
         assert_eq!(all("# shellcheck extended-analysis=x\na"), ["1146@1:32"]);
@@ -249,17 +265,29 @@ mod tests {
     fn a_comment_behind_a_command_is_reported() {
         let line = "# shellcheck disable=SC2086";
         for (text, wanted) in [
-            (format!("a {line}"), vec!["1072@1:30", "1073@1:1", "1126@1:3"]),
-            (format!("a && {line}\nb"), vec!["1072@1:33", "1073@1:6", "1126@1:6"]),
+            (
+                format!("a {line}"),
+                vec!["1072@1:30", "1073@1:1", "1126@1:3"],
+            ),
+            (
+                format!("a && {line}\nb"),
+                vec!["1072@1:33", "1073@1:6", "1126@1:6"],
+            ),
             (
                 format!("{{ b {line}\n}}"),
                 vec!["1009@1:1", "1072@1:32", "1073@1:3", "1126@1:5"],
             ),
             (format!("{{ b; }} {line}\nc"), vec!["1070@1:8", "1141@1:8"]),
             (format!("a=b {line}"), vec!["1126@1:5"]),
-            (format!("case $a in {line}\nb) c;;\nesac"), vec!["1126@1:12"]),
+            (
+                format!("case $a in {line}\nb) c;;\nesac"),
+                vec!["1126@1:12"],
+            ),
             (format!("a; {line}\n"), vec!["1072@2:1"]),
-            (format!("a {line}\nb"), vec!["1072@1:30", "1073@1:1", "1126@1:3"]),
+            (
+                format!("a {line}\nb"),
+                vec!["1072@1:30", "1073@1:1", "1126@1:3"],
+            ),
             (format!("a & {line}\nb"), vec![]),
         ] {
             assert_eq!(all(&text), wanted, "{text}");

@@ -32,7 +32,10 @@ fn broken_test<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<Unreadable> {
         return Some(Unreadable {
             until: start,
             stop: None,
-            slips: vec![(Slip::Extra, (start, start)), (Slip::AfterTest, (start, start))],
+            slips: vec![
+                (Slip::Extra, (start, start)),
+                (Slip::AfterTest, (start, start)),
+            ],
         });
     }
     let glued = glued_bracket(script, call);
@@ -65,10 +68,11 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
                 None | Some(Command::Call(_) | Command::Decl(_) | Command::Let(_))
             );
             has_commands
-                || !function.rsrv_word && function
-                    .names
-                    .first()
-                    .is_none_or(|name| !rasp_shell::names_function(&name.value))
+                || !function.rsrv_word
+                    && function
+                        .names
+                        .first()
+                        .is_none_or(|name| !rasp_shell::names_function(&name.value))
         }
         Some(Node::Test(TestExpr::Word(word))) => {
             let rest = text.get(offset(word.pos())..).unwrap_or_default();
@@ -77,9 +81,7 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
         Some(Node::Command(Command::TestDecl(declared))) => text
             .get(offset(declared.body.position)..)
             .is_some_and(|rest| rest.starts_with("{\r")),
-        Some(Node::Redirect(redirect)) => {
-            redirect.is_hdoc() && !redirect.close_pos().is_valid()
-        }
+        Some(Node::Redirect(redirect)) => redirect.is_hdoc() && !redirect.close_pos().is_valid(),
         _ => false,
     })
 }
@@ -151,8 +153,7 @@ fn read<'a>(script: &Script<'a>, call: &Call<'a>) -> Outcome {
         glued: Vec::new(),
         is_alone: false,
     };
-    let is_read =
-        reader.pieces.is_empty() || reader.any() && reader.at == reader.pieces.len();
+    let is_read = reader.pieces.is_empty() || reader.any() && reader.at == reader.pieces.len();
     let failed = reader.pieces.get(reader.at).map_or(end, |piece| {
         piece.span.0 + usize::from(piece.is_quoted && reader.is_alone)
     });
@@ -174,7 +175,11 @@ pub(super) fn missing_spaces(script: &Script<'_>, found: &mut Found) {
             && (last.is("]") || last.is("]]"))
         {
             let start = script.span(first.id).0;
-            let signs = if script.source(first.id).starts_with("[[") { 2 } else { 1 };
+            let signs = if script.source(first.id).starts_with("[[") {
+                2
+            } else {
+                1
+            };
             add((start, start + signs));
         }
     }
@@ -219,10 +224,10 @@ impl<'a> Reader<'a> {
     fn one(&mut self) -> bool {
         self.is_alone = false;
         while self.takes(|piece| piece.is(&["!"]))
-            || self.splits(|piece| {
-                (piece.starts_glued("!") && !piece.starts_glued("!=")).then_some(1)
-            })
-        {}
+            || self
+                .splits(|piece| (piece.starts_glued("!") && !piece.starts_glued("!=")).then_some(1))
+        {
+        }
         if self.takes(|piece| piece.is(&["(", "\\("]))
             || self.splits(|piece| piece.starts_glued("\\(").then_some(2))
         {

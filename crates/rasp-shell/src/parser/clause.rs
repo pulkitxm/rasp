@@ -1,6 +1,7 @@
 use super::{Parser, Slip, ZSH, fail, follow_err, follow_err_exp, quote};
 use crate::ast::{
-    Assign, Command, CoprocClause, DeclClause, FuncDecl, LetClause, Lit, Stmt, TestDecl, TimeClause, Word,
+    Assign, Command, CoprocClause, DeclClause, FuncDecl, LetClause, Lit, Stmt, TestDecl,
+    TimeClause, Word,
 };
 use crate::error::Res;
 use crate::lexer::valid_name;
