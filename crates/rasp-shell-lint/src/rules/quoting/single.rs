@@ -98,9 +98,6 @@ fn reads(call: &Call<'_>, text: &str) -> bool {
     };
     let runs = |at: usize| named(at).is_some_and(|name| READS_DOLLARS.contains(&name));
     match named(call.at) {
-        Some("run") => {
-            runs(call.at + 1) || is_given_to_shell(call) || is_sed(named(call.at + 1), text)
-        }
         Some("git") => named(call.at + 1) == Some("filter-branch"),
         Some("find") => runs_after_exec(call, text) || is_given_to_shell(call),
         Some("xargs") => is_given_to_shell(call),

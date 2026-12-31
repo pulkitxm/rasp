@@ -83,10 +83,7 @@ fn names_command(script: &Script<'_>, word: Id) -> bool {
         .tree
         .parent(word)
         .and_then(|command| script.call(command))
-        .and_then(|call| {
-            let at = usize::from(call.at == 0 && call.is(&["run"]));
-            call.words.get(call.at + at)
-        })
+        .and_then(|call| call.words.get(call.at))
         .is_some_and(|name| name.id == word)
 }
 

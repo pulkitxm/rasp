@@ -126,6 +126,11 @@ impl<'a> Call<'a> {
     }
 
     #[must_use]
+    pub fn starts_with(&self, name: &str) -> bool {
+        self.words.first().is_some_and(|word| word.is(name))
+    }
+
+    #[must_use]
     pub fn is(&self, names: &[&str]) -> bool {
         names.contains(&self.name.as_ref())
     }

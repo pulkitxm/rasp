@@ -103,7 +103,7 @@ fn is_set(event: &Event<'_>) -> bool {
 pub(super) fn set_by_tools<'s>(script: &'s Script<'_>) -> BTreeSet<&'s str> {
     let mut names = BTreeSet::new();
     let is_bats = switches::is_bats(script);
-    if is_bats || script.calls.iter().any(|call| call.is(&["run"])) {
+    if is_bats || script.calls.iter().any(|call| call.starts_with("run")) {
         names.extend(["status", "output", "lines"]);
     }
     if is_bats {
