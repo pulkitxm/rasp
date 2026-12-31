@@ -31,6 +31,7 @@ PACKAGES = ("next-intl", "use-intl")
 MOST_PAGES = 60
 MOST_SHOWN = 120
 WAIT = 90
+UNKNOWN = "not explained"
 LISTS = ("to do by hand, because it cannot be moved:", "different after the move:")
 OFFLINE = {
     "NODE_USE_ENV_PROXY": "1",
@@ -452,11 +453,11 @@ def migrate(rasp, folder, top, work):
     return said, is_refused
 
 
-def left_over(said):
+def left_over(said, titles=LISTS):
     left, is_listed = [], False
     for line in said.splitlines():
         if line in LISTS:
-            is_listed = True
+            is_listed = line in titles
         elif is_listed and line.startswith("  "):
             left.append(line.strip())
         else:
@@ -609,7 +610,7 @@ def row(result, reasons):
     explained = {}
     for page in result["changed"]:
         for group in grouped([page]):
-            why = reason_of(group, reasons, result["name"]) or "not explained"
+            why = reason_of(group, reasons, result["name"]) or UNKNOWN
             entry = explained.setdefault((why, group["field"]), {**group, "why": why, "pages": set()})
             entry["pages"].add((page["locale"], page["path"]))
     different = [{**entry, "pages": len(entry["pages"])} for entry in explained.values()]
@@ -632,12 +633,23 @@ def why(result, reasons):
     if result["stage"] in ("install", "build before"):
         return f"does not build before the move either: {result['error'].splitlines()[0]}"
     if result.get("refused"):
-        count = len(result["left"])
+        count = len(result["to do"])
         parts.append(f"{count} {'thing' if count == 1 else 'things'} to do by hand, so nothing is written without --force")
     if result["stage"] != "compared":
         stopped = {"migrate": "with --force there is nothing it can write", "build after": "the rest alone does not build"}
         parts.append(stopped[result["stage"]] if result.get("refused") else f"stopped at: {result['stage']}")
-    parts += [entry["why"] for entry in row(result, reasons).get("different", [])]
+    different = row(result, reasons).get("different", [])
+    parts += [entry["why"] for entry in different if entry["why"] != UNKNOWN]
+    parts += [
+        f"the {entry['field']} of {entry['example']} was {entry['before']} and is {entry['after']}"
+        if entry["field"] == "status"
+        else f"the {entry['field']} of {entry['example']} changed"
+        for entry in different
+        if entry["why"] == UNKNOWN
+    ]
+    if named := result.get("named") if result["stage"] == "compared" else None:
+        count = len(named)
+        parts.append(f"rasp i18n migrate names {count} {'thing that is' if count == 1 else 'things that are'} different after the move")
     return "; ".join(dict.fromkeys(parts))
 
 
@@ -655,6 +667,7 @@ def site(folder, reasons, run):
             "result": outcome(result, reasons),
             "pages": result.get("pages", 0),
             "languages": len(result["locales"]),
+            "browser": result.get("in a browser", 0),
             "equal": result.get("equal", 0),
             "why": why(result, reasons),
         }
@@ -666,7 +679,12 @@ def site(folder, reasons, run):
 
 
 def results_of(folder):
-    return [json.loads(path.read_text("utf-8")) for path in sorted(folder.rglob("result.json"))]
+    results = []
+    for path in sorted(folder.rglob("result.json")):
+        moved = path.with_name("migrate.txt")
+        said = moved.read_text("utf-8") if moved.exists() else ""
+        results.append({**json.loads(path.read_text("utf-8")), "to do": left_over(said, LISTS[:1]), "named": left_over(said, LISTS[1:])})
+    return results
 
 
 def table(folder, reasons, rasp, commit, run=0):

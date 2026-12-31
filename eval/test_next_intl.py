@@ -238,7 +238,7 @@ class Results(unittest.TestCase):
         self.assertFalse(next_intl.is_good(stuck, []))
 
     def test_a_refused_move_is_named_and_is_no_failure(self):
-        stuck = finished(stage="build after", refused=True, left=["a.ts:1 x", "b.ts:2 y"], error="no")
+        stuck = finished(stage="build after", refused=True, error="no", **{"to do": ["a.ts:1 x", "b.ts:2 y"]})
         self.assertEqual(next_intl.outcome(stuck, []), "refused")
         self.assertTrue(next_intl.is_good(stuck, []))
         self.assertEqual(
@@ -252,6 +252,23 @@ class Results(unittest.TestCase):
             "wrote the typed texts\n  c.ts\n"
         )
         self.assertEqual(next_intl.left_over(said), ["a.ts:1 x", "b.ts:2 y"])
+        self.assertEqual(next_intl.left_over(said, next_intl.LISTS[:1]), ["a.ts:1 x"])
+
+    def test_the_site_counts_only_what_is_to_do_by_hand_and_names_a_real_difference(self):
+        changed = [{"locale": "en", "path": "/map", "fields": {"status": [404, 200], "title": [None, "Shop"]}}]
+        said = "to do by hand, because it cannot be moved:\n  a.ts:1 x\ndifferent after the move:\n  b.ts:2 y\n"
+        with tempfile.TemporaryDirectory() as folder:
+            result = finished(refused=True, groups=next_intl.grouped(changed), changed=changed)
+            (Path(folder) / "result.json").write_text(json.dumps(result), "utf-8")
+            (Path(folder) / "migrate.txt").write_text(said, "utf-8")
+            (entry,) = next_intl.site(Path(folder), [], 7)
+        self.assertEqual(entry["result"], "different")
+        self.assertEqual(
+            entry["why"],
+            "1 thing to do by hand, so nothing is written without --force; "
+            "the status of /map was 404 and is 200; the title of /map changed; "
+            "rasp i18n migrate names 1 thing that is different after the move",
+        )
 
     def test_a_page_the_browser_cannot_open_before_the_move_is_compared_without_it(self):
         lost = {"not opened": "net::ERR_NAME_NOT_RESOLVED"}
@@ -277,6 +294,7 @@ class Results(unittest.TestCase):
             first, second = next_intl.site(Path(folder), [], 7)
         self.assertEqual((first["project"], first["equal"], first["why"]), ("acme/shop", 1, ""))
         self.assertEqual(first["scripts"], {"before": 9, "after": 7})
+        self.assertEqual(first["browser"], 1)
         self.assertEqual((first["run"], first["result"], second["result"]), (7, "equal", "build after"))
         self.assertEqual((second["project"], second["why"]), ("acme/stuck", "stopped at: build after"))
         self.assertNotIn("scripts", second)
