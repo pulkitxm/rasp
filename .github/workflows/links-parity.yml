@@ -7,8 +7,6 @@ on:
         description: Ask web servers too, at most three links on each host
         type: boolean
         default: false
-  push:
-    branches: [built-in-link-check]
 
 permissions:
   contents: read
