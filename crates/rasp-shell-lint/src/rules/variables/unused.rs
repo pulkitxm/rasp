@@ -2,26 +2,24 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rasp_shell::ast::Command;
 
-use super::{names, switches};
+use super::{names, switches, tables};
 use crate::events::{Action, Event};
 use crate::found::Found;
 use crate::script::Script;
 use crate::tree::{Node, Role};
-use crate::words;
 
 pub(super) fn never_read(script: &Script<'_>, found: &mut Found) {
     if switches::is_ever_on(script, 'a', "allexport") {
         return;
     }
     let events = script.events();
-    let mut read: BTreeSet<&str> = events
+    let tables = tables::names(script);
+    let read: BTreeSet<&str> = events
         .all
         .iter()
-        .filter(|event| is_use(script, event))
+        .filter(|event| is_use(script, event) && !tables::is_key(script, &tables, event.id))
         .map(|event| event.name.as_ref())
         .collect();
-    let texts = later_texts(script);
-    read.extend(texts.iter().flat_map(|text| words::mentioned(text)));
     let mut last = BTreeMap::new();
     for event in &events.all {
         if is_set(event) {
@@ -62,17 +60,8 @@ fn is_use(script: &Script<'_>, event: &Event<'_>) -> bool {
             .and_then(|id| script.call(id))
             .is_none_or(|call| !call.is(&["test"])),
         Action::Unset => false,
-        Action::Declare if is_printed(script, event) => true,
         action => action.reads() || event.attributes.exported,
     }
-}
-
-fn is_printed(script: &Script<'_>, event: &Event<'_>) -> bool {
-    script
-        .tree
-        .parent(event.id)
-        .and_then(|id| script.call(id))
-        .is_some_and(|call| call.is(&["declare", "typeset"]) && call.parsed().has(&["p"]))
 }
 
 fn is_set(event: &Event<'_>) -> bool {
@@ -89,35 +78,6 @@ fn place(script: &Script<'_>, event: &Event<'_>) -> (usize, usize) {
         }
         _ => event.span,
     }
-}
-
-fn later_texts(script: &Script<'_>) -> Vec<String> {
-    let mut texts = Vec::new();
-    for call in script
-        .calls
-        .iter()
-        .filter(|call| call.is(&["trap", "alias"]))
-    {
-        texts.extend(
-            call.args()
-                .iter()
-                .filter_map(|arg| arg.literal.as_deref().map(ToOwned::to_owned)),
-        );
-    }
-    for id in script.tree.all_ids() {
-        if let Some(Node::Assign(assign)) = script.tree.node(id)
-            && words::assign_name(assign).is_some_and(names::is_expanded_later)
-            && script.tree.role(id) != Role::Elem
-        {
-            texts.extend(
-                assign
-                    .value
-                    .as_ref()
-                    .map(|value| words::with_holes(value, ' ')),
-            );
-        }
-    }
-    texts
 }
 
 #[cfg(test)]

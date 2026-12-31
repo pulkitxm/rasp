@@ -12,7 +12,7 @@ pub(super) fn is_ever_on(script: &Script<'_>, letter: char, name: &str) -> bool 
     by_first_line || script.calls.iter().any(|call| turns_on(call, letter, name))
 }
 
-fn turns_on(call: &Call<'_>, letter: char, name: &str) -> bool {
+pub(super) fn turns_on(call: &Call<'_>, letter: char, name: &str) -> bool {
     if !call.is(&["set"]) {
         return false;
     }

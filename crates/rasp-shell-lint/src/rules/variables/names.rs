@@ -134,9 +134,3 @@ const USED_BY_THE_SHELL: &[&str] = &[
 pub(super) fn is_used_by_the_shell(name: &str) -> bool {
     USED_BY_THE_SHELL.contains(&name)
 }
-
-const EXPANDED_LATER: &[&str] = &["PROMPT_COMMAND", "PS1", "PS2", "PS3", "PS4"];
-
-pub(super) fn is_expanded_later(name: &str) -> bool {
-    EXPANDED_LATER.contains(&name)
-}
