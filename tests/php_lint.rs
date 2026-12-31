@@ -284,6 +284,81 @@ fn a_file_that_cannot_be_parsed_does_not_hide_the_others() {
     }
 }
 
+#[test]
+fn a_nul_byte_in_code_is_named_and_one_in_a_text_is_checked() {
+    let head = "<?php\n\ndeclare(strict_types=1);\n\n";
+    let code = format!("{EVAL}\0\n");
+    let end = format!("{EVAL}\0");
+    let string = format!("{head}$a = 'x\0y';\neval('a();');\n");
+    let comment = format!("{head}// x\0y\neval('a();');\n");
+    let html = format!("<p>\0</p>\n{EVAL}");
+    let late = format!("{head}// {}\n$a = 'x\0y';\neval('a();');\n", "x".repeat(9000));
+    let (_dir, root) = project(&[
+        ("code.php", &code),
+        ("comment.php", &comment),
+        ("end.php", &end),
+        ("good.php", EVAL),
+        ("html.php", &html),
+        ("late.php", &late),
+        ("string.php", &string),
+    ]);
+    let report = report(&root);
+    assert_eq!(
+        told(&report),
+        [
+            "code.php:5:1 mago/no-eval error",
+            "code.php:6:1 mago/syntax error",
+            "comment.php:6:1 mago/no-eval error",
+            "end.php:5:1 mago/no-eval error",
+            "end.php:6:1 mago/syntax error",
+            "good.php:5:1 mago/no-eval error",
+            "html.php:4:1 mago/semantics error",
+            "html.php:6:1 mago/no-eval error",
+            "late.php:7:1 mago/no-eval error",
+            "string.php:6:1 mago/no-eval error",
+        ],
+        "{report}"
+    );
+    let failed: Vec<&str> = report["failed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| one["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        failed,
+        [
+            "cannot check code.php: it contains a NUL byte",
+            "cannot check end.php: it contains a NUL byte",
+        ],
+        "{report}"
+    );
+    let output = command(&root, &["."]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+}
+
+#[test]
+fn fixes_keep_a_nul_byte_and_leave_a_file_alone_that_was_read_in_part() {
+    let source = "<?php\n\ndeclare(strict_types=1);\n\n$list = array(1);\n";
+    let string = format!("{source}$a = 'x\0y';\n");
+    let code = format!("{source}\0\n");
+    let (_dir, root) = project(&[
+        ("code.php", &code),
+        ("good.php", source),
+        ("string.php", &string),
+    ]);
+    let output = command(&root, &["--fix", "."]).output().unwrap();
+    for (name, wanted) in [
+        ("code.php", code.clone()),
+        ("good.php", source.replace("array(1)", "[1]")),
+        ("string.php", string.replace("array(1)", "[1]")),
+    ] {
+        let now = std::fs::read_to_string(root.join(name)).unwrap();
+        assert_eq!(now, wanted, "{name}: {}", text(&output));
+    }
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+}
+
 fn hostile() -> Vec<(String, String)> {
     let nested = |open: &str, close: &str, depth: usize| {
         format!(
@@ -298,9 +373,9 @@ fn hostile() -> Vec<(String, String)> {
     [
         (
             "operators",
-            format!("<?php\n$a = $b{};\n", " . $b".repeat(20_000)),
+            format!("<?php\n$a = $b{};\n", " . $b".repeat(200_000)),
         ),
-        ("calls", format!("<?php\n$a{};\n", "->b()".repeat(20_000))),
+        ("calls", format!("<?php\n$a{};\n", "->b()".repeat(5_000))),
         ("brackets", nested("[", "]", 20_000)),
         ("round", nested("(", ")", 20_000)),
         ("closures", nested("fn($x) => f(", ")", 2_000)),
@@ -332,7 +407,7 @@ fn hostile() -> Vec<(String, String)> {
 #[test]
 fn a_hostile_file_is_named_or_checked_and_costs_no_other_file_its_findings() {
     let hostile = hostile();
-    let (_dir, root) = project(&[("rasp.toml", "[limits]\ntimeout = 5\nmemory = 2000\n")]);
+    let (_dir, root) = project(&[("rasp.toml", "[limits]\ntimeout = 2\nmemory = 2000\n")]);
     for (name, text) in &hostile {
         std::fs::write(root.join(name), text).unwrap();
     }
@@ -346,6 +421,7 @@ fn a_hostile_file_is_named_or_checked_and_costs_no_other_file_its_findings() {
         assert!(told.contains(&wanted), "{wanted}: {report}");
     }
     let failed = report["failed"].to_string();
+    assert!(failed.contains("operators.php"), "{failed}");
     for (name, _) in &hostile {
         assert!(
             failed.contains(name) || told.iter().any(|one| one.starts_with(name)),
