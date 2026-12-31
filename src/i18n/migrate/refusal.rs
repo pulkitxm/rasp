@@ -294,7 +294,7 @@ impl<'a> Run<'_, 'a> {
         if let Expression::ObjectExpression(object) = value.get_inner_expression()
             && is_configuration
         {
-            _ = self.other(object.span)?;
+            self.scan(object.span)?;
             let locale = match locale_of(object) {
                 Some(value) => self.value(value)?,
                 None => Some(Value::Null),
@@ -381,7 +381,7 @@ impl<'a> Run<'_, 'a> {
             Expression::CallExpression(call) => self.call(call),
             Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => Ok(None),
             of => {
-                _ = self.other(of.span())?;
+                self.scan(of.span())?;
                 Ok(self.place.value(self.semantic, of))
             }
         }
@@ -420,7 +420,7 @@ impl<'a> Run<'_, 'a> {
                 {
                     return Ok(Some(self.asked.clone()));
                 }
-                _ = self.other(call.span)?;
+                self.scan(call.span)?;
                 let first = call
                     .arguments
                     .first()
@@ -529,6 +529,10 @@ impl<'a> Run<'_, 'a> {
     }
 
     fn other(&mut self, span: Span) -> Read {
+        self.scan(span).map(|()| None)
+    }
+
+    fn scan(&mut self, span: Span) -> Result<(), End> {
         if self.has_exit(span) {
             return Err(End::Unread);
         }
@@ -543,12 +547,12 @@ impl<'a> Run<'_, 'a> {
                 AstKind::CallExpression(call)
                     if call.span != span && matches!(call.callee, Expression::Identifier(_)) =>
                 {
-                    _ = self.call(call)?;
+                    drop(self.call(call)?);
                 }
                 _ => {}
             }
         }
-        Ok(None)
+        Ok(())
     }
 
     fn misses(&self, source: Span) -> bool {
