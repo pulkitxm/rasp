@@ -56,6 +56,69 @@ jobs:
           name: docs
           path: docs-out
 
+  switching:
+    name: Outputs of the switching page
+    needs: tests
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: own-config
+      - name: Move the sample app
+        run: |
+          mkdir bin report app
+          cp rasp bin/rasp
+          chmod +x bin/rasp
+          export PATH="$PWD/bin:$PATH" NO_COLOR=1
+          git config --global user.name you
+          git config --global user.email you@example.com
+          git config --global init.defaultBranch main
+          cd app
+          git init -q
+          mkdir -p src .husky
+          printf '{\n  "singleQuote": true\n}\n' > .prettierrc
+          printf '{\n  "rules": { "no-debugger": "error" }\n}\n' > .eslintrc.json
+          printf 'npx lint-staged\n' > .husky/pre-commit
+          printf 'node_modules/\n' > .gitignore
+          printf 'export const label = (cents: number) => "$" + (cents / 100).toFixed(2)\n' > src/price.ts
+          printf '{\n  "name": "shop",\n  "private": true,\n  "scripts": {\n    "prepare": "husky",\n    "lint": "eslint src"\n  },\n  "lint-staged": {\n    "*.{ts,tsx}": ["eslint --fix", "prettier --write"]\n  },\n  "devDependencies": {\n    "eslint": "9.0.0",\n    "husky": "9.0.0",\n    "lint-staged": "15.0.0",\n    "prettier": "3.0.0"\n  }\n}\n' > package.json
+          git add .
+          git commit -q -m start
+          show() { echo "\$ $*"; "$@"; echo "[exit $?]"; echo; }
+          {
+            show rasp config migrate --dry-run
+            show rasp config migrate
+            show cat rasp.toml
+            show rasp fmt --check
+            show rasp fmt
+            show git diff src/price.ts
+            git add .
+            git commit -q --no-verify -m "adopt rasp"
+            show rasp hooks migrate --dry-run
+            show rasp hooks migrate --remove-sources
+            show git status --short
+            show cat rasp.toml
+            show rasp hooks install --force
+            git add .
+            git commit -q --no-verify -m hooks
+            printf 'export function total(items: number[]): number {\n  debugger;\n  return items.reduce((a, b) => a + b, 0)\n}\n' > src/cart.ts
+            git add .
+            show git commit -m "add cart"
+            printf 'export function total(items: number[]): number {\n  return items.reduce((a, b) => a + b, 0)\n}\n' > src/cart.ts
+            git add .
+            show git commit -m "add cart"
+            show rasp config migrate --remove-sources
+            show git status --short
+          } > ../report/switching.txt 2>&1 || true
+          cat ../report/switching.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: switching
+          path: report
+
   lint:
     name: Format and lint
     runs-on: ubuntu-latest

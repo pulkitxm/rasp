@@ -417,7 +417,7 @@ fn a_typescript_app_moves_from_prettier_eslint_husky_and_lint_staged() {
     app.formats_cleanly();
     assert!(
         app.read("src/price.ts").contains("'$'"),
-        "the .prettierrc applies"
+        "the setting of .prettierrc applies"
     );
 
     app.write("src/notes.ts", "export const notes = 'none'; \n");
@@ -431,10 +431,11 @@ fn a_typescript_app_moves_from_prettier_eslint_husky_and_lint_staged() {
     let removed = app.rasp(&["config", "migrate", "--remove-sources"], 0);
     assert!(removed.contains("removed .eslintrc.json"), "{removed}");
     assert!(!app.exists(".eslintrc.json"), "{removed}");
+    assert!(!app.exists(".prettierrc"), "{removed}");
     assert_eq!(
         app.outputs(),
         kept,
-        "removing .eslintrc.json changed rasp's output"
+        "removing the old configs changed rasp's output"
     );
 }
 

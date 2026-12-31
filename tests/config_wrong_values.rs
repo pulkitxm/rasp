@@ -242,3 +242,23 @@ fn a_value_that_may_have_two_shapes_is_refused_with_both() {
         assert!(!text.contains("unit variant"), "{text}");
     }
 }
+
+#[test]
+fn an_unknown_key_names_the_one_that_was_meant() {
+    for (config, meant) in [
+        ("[deadcode]\nentrys = []", "entry"),
+        ("[spell]\nword = []", "words"),
+        ("[fmt]\nprint-width = 80", "print_width"),
+        ("[lint.javascript]\nrule = {}", "rules"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+        let (code, text) = rasp(dir.path(), &["check"]);
+        assert_eq!(code, Some(2), "{text}");
+        assert!(text.contains("unknown field"), "{text}");
+        assert!(
+            text.contains(&format!("(did you mean `{meant}`?)")),
+            "{text}"
+        );
+    }
+}
