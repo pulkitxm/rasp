@@ -11,7 +11,7 @@ const guide: CommandGuide = {
     {
       title: "How it works",
       blocks: [
-        "rasp starts from the same walk as [rasp check](/docs/commands/check/): everything git would track, minus `.gitignore`, `.raspignore` and `files.exclude` in `rasp.toml`, minus binary and encrypted files. It then applies typos' file policy, so hidden files such as `.github/` are skipped unless a `!` pattern in `.gitignore` brings them back, and the `ignore-*` keys in the `files` table of the typos config decide which ignore files count. Each file is split into words, and identifiers are split too, so `" +
+        "rasp starts from the same walk as [rasp check](/docs/commands/check/): everything git would track, minus `.gitignore`, `.raspignore` and `files.exclude` in `rasp.toml`, minus binary and encrypted files. It then applies typos' file policy, so hidden files such as `.github/` are skipped unless a `!` pattern in `.gitignore` brings them back, and the keys for ignored files under `[spell]` decide which ignore files count. Each file is split into words, and identifiers are split too, so `" +
           verb +
           "Order` is read as two words. Every word is looked up in typos' list of known misspellings for English.",
         "A word in that list is reported with its correction. When there are several, rasp lists them and leaves the choice to you. When there is exactly one, `--fix` can write it, but only where a wrong guess cannot break anything: a plain word in a paragraph of Markdown, or in a comment that has its line for itself, in a language whose comments rasp reads.",
@@ -120,7 +120,53 @@ const guide: CommandGuide = {
           ],
         },
         "To keep one line as it is, add a `rasp-ignore typos` comment on it, or `rasp-ignore-next-line typos` on the line above.",
-        "rasp also honors the project's typos config: `_typos.toml`, `typos.toml`, `.typos.toml` or `[tool.typos]` in `pyproject.toml`, with `extend-exclude`, `extend-words` and `extend-ignore-re`. It follows typos' file policy too, so hidden files and lock or certificate files are skipped and misspelled file names are reported, and an existing typos setup gives the same findings under `rasp spell`.",
+        { h3: "The [spell] table" },
+        {
+          title: "rasp.toml",
+          lang: "toml",
+          code: '[spell]\nlocale = "en-us"\nwords = ["mosaique"]\nidentifiers = ["ORD3R"]\nexclude = ["vendor/", "*.csv"]\nignore_patterns = ["sku-[a-z0-9]+"]\n\n[spell.corrections]\nwhitelist = "allowlist"\n\n[spell.types.po]\nfiles = ["*.po"]\ncheck_text = false',
+        },
+        {
+          defs: [
+            [
+              "`locale`",
+              '`"en"` accepts every English spelling (the default). `"en-us"`, `"en-gb"`, `"en-ca"` and `"en-au"` accept one of them.',
+            ],
+            ["`words`", "Words that are right in this project."],
+            [
+              "`identifiers`",
+              "Whole names that are right, such as `ORD3R`, without accepting their parts elsewhere.",
+            ],
+            [
+              "`corrections`, `identifier_corrections`",
+              "A word or name and what it should be. An empty text forbids it without a suggestion.",
+            ],
+            ["`exclude`", "Globs that only `rasp spell` skips."],
+            [
+              "`ignore_patterns`, `ignore_word_patterns`, `ignore_identifier_patterns`",
+              "Regular expressions for text, words and names to leave out.",
+            ],
+            [
+              "`check_text`, `check_file_names`, `check_binary`",
+              "What is checked: the text of files, their names, and binary files. The first two are on.",
+            ],
+            [
+              "`unicode`",
+              "`false` ends a word at the first letter outside ASCII.",
+            ],
+            [
+              "`hidden`, `no_ignore`, `no_ignore_vcs`, `no_ignore_dot`, `no_ignore_parent`",
+              "Check hidden files, and files that ignore files leave out. They mean the same as under `[loc]`.",
+            ],
+            [
+              "`[spell.types.<name>]`",
+              "Settings for one type of file, such as `py` or `md`. `files` adds globs to a type or defines a new one. It takes every key above except `exclude` and those for hidden and ignored files.",
+            ],
+          ],
+        },
+        "The table of a nested `rasp.toml` adds its lists to the ones above it, for the files in its folder.",
+        "Without spelling settings in `rasp.toml`, rasp follows the project's typos config: `_typos.toml`, `typos.toml`, `.typos.toml`, `[tool.typos]` in `pyproject.toml` or the `typos` metadata in `Cargo.toml`. `strict` alone does not count as a spelling setting. Once there is one, the typos config is no longer read and a warning says so. `rasp config migrate --remove-sources` moves it over and checks that the findings stay the same.",
+        "rasp follows typos' file policy too, so hidden files and lock or certificate files are skipped and misspelled file names are reported.",
       ],
     },
     {

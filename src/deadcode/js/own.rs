@@ -53,7 +53,7 @@ fn other_files(root: &Path) -> Vec<String> {
         .filter(|name| rasp_write::is_there(&root.join(name)))
         .map(|name| (*name).to_owned())
         .collect();
-    let package = crate::engine::read_text(&root.join("package.json"))
+    let package = crate::engine::read_text(root.join("package.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
     if package.is_some_and(|package| package.get("knip").is_some()) {

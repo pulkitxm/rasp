@@ -16,8 +16,12 @@ pub(crate) fn run(
     Ok(crate::engine::Outcome::default())
 }
 
+pub(crate) mod settings;
+
 #[cfg(feature = "spell")]
 mod dictionary;
+#[cfg(feature = "spell")]
+mod own;
 #[cfg(feature = "spell")]
 mod prose;
 
@@ -36,7 +40,7 @@ mod checker {
     use ignore::gitignore::{Gitignore, GitignoreBuilder};
     use rayon::prelude::*;
 
-    use crate::config::Group;
+    use crate::config::{Group, Home, Tree};
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, IgnoreRules, Outcome, Request};
     use crate::keep::Scope;
@@ -45,6 +49,7 @@ mod checker {
 
     use super::RULE;
     use super::dictionary::Spelling;
+    use super::own;
 
     use typos_cli::config::Locale;
 
@@ -63,6 +68,7 @@ mod checker {
         locales: Locales,
         ignores: IgnoreRules,
         config: u128,
+        is_own: bool,
     }
 
     impl Place {
@@ -84,7 +90,19 @@ mod checker {
                 locales,
                 ignores,
                 config: config_key(dir)?,
+                is_own: false,
             })
+        }
+
+        fn own(dir: &Path, settings: &super::settings::Settings) -> Self {
+            Self {
+                dir: dir.to_path_buf(),
+                excluded: Vec::new(),
+                locales: Locales::default(),
+                ignores: own::ignores(settings),
+                config: 0,
+                is_own: true,
+            }
         }
 
         fn excludes(&self, anchor: &Path) -> Result<Gitignore> {
@@ -99,10 +117,25 @@ mod checker {
     #[derive(Default)]
     struct Places {
         nearest: HashMap<PathBuf, usize>,
+        own: HashMap<PathBuf, usize>,
         all: Vec<Place>,
     }
 
     impl Places {
+        fn of(&mut self, dir: &Path, tree: &Tree) -> Result<usize> {
+            let home = tree.home(dir)?;
+            let Some(settings) = own::settings(&home) else {
+                return self.nearest(dir);
+            };
+            if let Some(known) = self.own.get(home.key()) {
+                return Ok(*known);
+            }
+            let number = self.all.len();
+            self.all.push(Place::own(dir, settings));
+            _ = self.own.insert(home.key().to_path_buf(), number);
+            Ok(number)
+        }
+
         fn nearest(&mut self, dir: &Path) -> Result<usize> {
             let mut passed = Vec::new();
             let mut found = None;
@@ -250,7 +283,7 @@ mod checker {
     }
 
     impl Starts {
-        fn new(root: &Path, paths: &[PathBuf]) -> Result<Self> {
+        fn new(root: &Path, paths: &[PathBuf], tree: &Tree) -> Result<Self> {
             let later = crate::cache::Later::from_now();
             let explicit = if paths.is_empty() {
                 vec![root.to_path_buf()]
@@ -272,7 +305,7 @@ mod checker {
                 } else {
                     (path, None)
                 };
-                let number = places.nearest(&dir)?;
+                let number = places.of(&dir, tree)?;
                 let Some(place) = places.all.get(number) else {
                     continue;
                 };
@@ -305,6 +338,14 @@ mod checker {
                 folders,
                 later,
             })
+        }
+
+        fn no_longer_read(&self, root: &Path) -> BTreeSet<String> {
+            self.places
+                .iter()
+                .filter(|place| place.is_own)
+                .filter_map(|place| own::no_longer_read(root, &place.dir))
+                .collect()
         }
 
         fn are_in_doubt(&self) -> bool {
@@ -358,27 +399,71 @@ mod checker {
     }
 
     struct Speller<'s> {
-        engines: Vec<typos_cli::policy::ConfigEngine<'s>>,
+        engines: Vec<Option<typos_cli::policy::ConfigEngine<'s>>>,
+        own: HashMap<PathBuf, (own::Own<'s>, Locales)>,
         starts: &'s Starts,
     }
 
     impl<'s> Speller<'s> {
         fn new(storage: &'s typos_cli::policy::ConfigStorage, starts: &'s Starts) -> Result<Self> {
             let engine = |place: &Place| {
+                if place.is_own {
+                    return Ok(None);
+                }
                 let mut engine = typos_cli::policy::ConfigEngine::new(storage);
                 with_configs(&place.dir, || engine.init_dir(&place.dir))?;
                 rasp_write::pause_at("spelling");
-                Ok(engine)
+                Ok(Some(engine))
             };
             let engines = starts.places.iter().map(engine).collect::<Result<_>>()?;
-            Ok(Self { engines, starts })
+            Ok(Self {
+                engines,
+                own: HashMap::new(),
+                starts,
+            })
+        }
+
+        fn add_own<'h>(
+            &mut self,
+            storage: &'s typos_cli::policy::ConfigStorage,
+            homes: impl Iterator<Item = &'h Home>,
+        ) -> Result<()> {
+            for home in homes {
+                if let Some(settings) = own::settings(home)
+                    && !self.own.contains_key(home.key())
+                {
+                    let own = own::Own::new(storage, home, settings)?;
+                    let locales = Locales::new(&own.config);
+                    drop(self.own.insert(home.key().to_path_buf(), (own, locales)));
+                }
+            }
+            Ok(())
+        }
+
+        fn policy_in(&self, home: &Home, path: &Path) -> Option<Resolved<'_>> {
+            let Some((own, locales)) = self.own.get(home.key()) else {
+                return self.policy(path);
+            };
+            let explicit = self.starts.named.contains_key(path);
+            if own::is_a_config(path) || (!explicit && own.excludes(path)) {
+                return None;
+            }
+            let policy = own.policy(path);
+            let locale = locales.of(policy.file_type);
+            Some(Resolved {
+                policy,
+                locale,
+                explicit,
+                config: own.key,
+            })
         }
 
         fn resolved(&self, path: &Path, place: usize, explicit: bool) -> Resolved<'_> {
             let configured = path
                 .ancestors()
                 .find_map(|dir| self.starts.dirs.get(dir))
-                .and_then(|place| self.engines.get(*place).zip(self.starts.places.get(*place)));
+                .and_then(|place| self.engines.get(*place).zip(self.starts.places.get(*place)))
+                .and_then(|(engine, place)| engine.as_ref().zip(Some(place)));
             let (policy, locale) = configured.map_or_else(
                 || (Policy::new(), Locale::default()),
                 |(engine, place)| {
@@ -599,13 +684,15 @@ mod checker {
         let started = Instant::now();
         rasp_write::start_workers(None)?;
         let storage = typos_cli::policy::ConfigStorage::new();
-        let starts = Starts::new(request.root, &request.paths)?;
+        let starts = Starts::new(request.root, &request.paths, request.tree)?;
         rasp_write::pause_at("spelling places");
         let (speller, groups) = rayon::join(
             || Speller::new(&storage, &starts),
             || starts.groups(request),
         );
-        let (speller, groups) = (speller?, groups?);
+        let (mut speller, groups) = (speller?, groups?);
+        speller.add_own(&storage, groups.iter().map(|group| group.home.as_ref()))?;
+        let speller = speller;
         let shared = if starts.are_in_doubt() {
             crate::cache::ResultCache::off()
         } else {
@@ -659,7 +746,7 @@ mod checker {
                     found
                 };
                 from_root((|| {
-                    let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off)
+                    let Some(resolved) = speller.policy_in(home, path).filter(|_| level != Severity::Off)
                     else {
                         leave_out(crate::skipped::TURNED_OFF);
                         return Vec::new();
@@ -738,7 +825,9 @@ mod checker {
             .iter()
             .filter(|(scope, path)| {
                 let level = scope.plan.engine_level(RULE, &scope.group.home.rel(path));
-                let resolved = speller.policy(path).filter(|_| level != Severity::Off);
+                let resolved = speller
+                    .policy_in(&scope.group.home, path)
+                    .filter(|_| level != Severity::Off);
                 resolved.is_some_and(|resolved| resolved.policy.check_files)
             })
             .map(|(_, path)| path.as_path());
@@ -759,6 +848,7 @@ mod checker {
         diagnostics.sort();
         let mut notes = unlocked(too_big);
         notes.sort();
+        notes.extend(starts.no_longer_read(request.root));
         if let Some(rule) = request.rule_filter.first()
             && !request.rule_filter.iter().any(|rule| rule == RULE)
         {
@@ -957,14 +1047,18 @@ mod checker {
 
     #[cfg(test)]
     mod tests {
-        use super::{Locale, Policy, Resolved, Speller, Starts, find};
+        use super::{Locale, Policy, Resolved, Speller, Starts, Tree, find};
+
+        fn tree(root: &std::path::Path) -> Tree {
+            Tree::new(root, None).unwrap()
+        }
 
         #[test]
         fn files_are_looked_for_while_the_types_are_read() {
             let dir = tempfile::tempdir().unwrap();
             let config = "[files]\nignore-hidden = false\nextend-exclude = [\"b\"]\n\n[type.none]\ncheck-file = false\n";
             std::fs::write(dir.path().join("typos.toml"), config).unwrap();
-            let starts = Starts::new(dir.path(), &[]).unwrap();
+            let starts = Starts::new(dir.path(), &[], &tree(dir.path())).unwrap();
             let ([start], [place]) = (starts.list.as_slice(), starts.places.as_slice()) else {
                 panic!("one start");
             };
@@ -1014,7 +1108,7 @@ mod checker {
             let mut paths: Vec<_> = files.iter().map(|name| root.join(name)).collect();
             paths.push(root.join("b/deep"));
             let storage = typos_cli::policy::ConfigStorage::new();
-            let starts = Starts::new(&root, &paths).unwrap();
+            let starts = Starts::new(&root, &paths, &tree(&root)).unwrap();
             let speller = Speller::new(&storage, &starts).unwrap();
             assert_eq!(starts.places.len(), 2);
             let locales = [
@@ -1029,7 +1123,7 @@ mod checker {
                 let found = policy.map(|found| (format!("{:?}", found.locale), found.explicit));
                 assert_eq!(found, expected, "{name}");
             }
-            let starts = Starts::new(&root, &[root.join("a"), root.join("b/deep")]).unwrap();
+            let starts = Starts::new(&root, &[root.join("a"), root.join("b/deep")], &tree(&root)).unwrap();
             let above = Speller::new(&storage, &starts).unwrap();
             let other = above.policy(&root.join("a/other/x.txt")).unwrap();
             assert_eq!(format!("{:?}", other.locale), "EnUs");

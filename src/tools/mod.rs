@@ -1685,7 +1685,7 @@ impl<'a> Lintable<'a> {
 
     fn settings(&self, linter: Linter, settings: &str) -> String {
         if linter == Linter::Actionlint && !self.without_shellcheck.is_empty() {
-            format!("{:?}", self.without_shellcheck)
+            format!("{settings}{:?}", self.without_shellcheck)
         } else {
             settings.to_owned()
         }

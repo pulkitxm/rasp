@@ -50,7 +50,7 @@ pub(crate) fn lint(
             }
         };
         let path = crate::engine::relative(root, file);
-        let checked = project_of(&mut projects, file).and_then(|project| {
+        let checked = project_of(&mut projects, file, settings.as_ref()).and_then(|project| {
             let source = rasp_write::read(file).map_err(|error| error.to_string())?;
             let analysis = analyze(&source, file, &path, project);
             Ok(Workflow {
@@ -107,7 +107,13 @@ pub(crate) fn lint(
         .collect();
     let mut all = Vec::new();
     for ((workflow, issues), python) in workflows.into_iter().zip(checked.issues).zip(python) {
-        all.extend(found(workflow, &issues, &python, &mut failed));
+        let mut found = found(workflow, &issues, &python, &mut failed);
+        if own.is_some() {
+            for found in &mut found {
+                name_rasp_toml(found);
+            }
+        }
+        all.extend(found);
     }
     Linted {
         deps,
@@ -205,6 +211,7 @@ fn dependencies(
 fn project_of<'a, 'f>(
     projects: &'a mut BTreeMap<Option<&'f Path>, Option<Project>>,
     file: &'f Path,
+    settings: Option<&Settings>,
 ) -> Result<Option<&'a Project>, String> {
     match projects.entry(file.parent()) {
         Entry::Occupied(slot) => Ok(slot.into_mut().as_ref()),
