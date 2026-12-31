@@ -1,7 +1,7 @@
 use rasp_shell::Token;
 use rasp_shell::ast::{ArithmExpr, Command, TestExpr, WordPart};
 
-use super::switches;
+use super::{ahead, switches};
 use crate::found::Found;
 use crate::script::Script;
 use crate::tree::{Id, Node, Place, Role};
@@ -22,13 +22,15 @@ pub(super) fn of_the_wrong_command(script: &Script<'_>, found: &mut Found) {
         let Some(stmt) = stmt_around(script, id) else {
             continue;
         };
+        if script.flow().is_some_and(|flow| !flow.is_reached(stmt)) {
+            continue;
+        }
         let before = before(script, stmt);
         if before.is_unknown || before.stmts.is_empty() {
             continue;
         }
-        let is_reached = script.flow().is_none_or(|flow| flow.is_reached(stmt));
         if before.stmts.iter().all(|stmt| is_test(script, *stmt)) {
-            if !(before.is_sibling && is_reached) {
+            if !before.is_sibling || ahead::always_meets_a_subshell(script, id, stmt) {
                 found.add(
                     2319,
                     script.span(id),
@@ -46,14 +48,20 @@ pub(super) fn of_the_wrong_command(script: &Script<'_>, found: &mut Found) {
 }
 
 fn is_kept(script: &Script<'_>, id: Id) -> bool {
-    script
-        .tree
-        .ancestors(id)
-        .take_while(|id| !matches!(script.tree.node(*id), Some(Node::Stmt(_))))
-        .any(|id| {
-            matches!(script.tree.role(id), Role::Value)
-                || matches!(script.tree.node(id), Some(Node::Part(WordPart::Param(_))))
-        })
+    let is_assigned = script.tree.ancestors(id).any(
+        |id| matches!(script.tree.node(id), Some(Node::Assign(assign)) if !assign.naked),
+    );
+    is_assigned
+        || script
+            .tree
+            .ancestors(id)
+            .take_while(|id| !matches!(script.tree.node(*id), Some(Node::Stmt(_))))
+            .any(|id| {
+                matches!(
+                    script.tree.node(id),
+                    Some(Node::Part(WordPart::Param(_)))
+                )
+            })
 }
 
 fn stmt_around(script: &Script<'_>, id: Id) -> Option<Id> {
@@ -413,6 +421,7 @@ mod tests {
                 "1:42-1:44",
             ),
             ("[ a ]; (exit $?)", "1:14-1:16"),
+            ("e \"$([ a ] || c $?)\"", "1:17-1:19"),
         ] {
             assert_eq!(places(2319, "bash", text), [place], "{text}");
         }
@@ -421,6 +430,53 @@ mod tests {
             "a && exit $?",
             "[ a ] && b; echo $?",
             "if ! [ a ]; then echo $?; fi",
+            "exit; [ a ] || c $?",
+            "x=$([ a ] || c $?)",
+            "export x=$([ a ] || c $?)",
+            "x=($([ a ] || c $?))",
+        ] {
+            assert_eq!(places(2319, "bash", text), [""; 0], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_test_beside_its_reader_counts_before_a_subshell() {
+        for text in [
+            "[ a ]; c $?; x=$(d)",
+            "[ a ]; c $? `d`",
+            "[ a ]; c $?; if y; then x=$(d); else ( z ); fi",
+            "[ a ]; c $?; case x in x) y=$(d);; *) z=$(d);; esac",
+            "[ a ]; c $?; for i in $(d); do y; done",
+            "[ a ]; c $?; e > $(d)",
+            "[ a ]; c $?; die; x=$(d)",
+            "f() { [ a ]; c $?; x=$(d); }",
+            "( [ a ]; c $? ); x=$(d)",
+            "( [ a ]; c $? ) &",
+            "{ [ a ]; c $?; } | e",
+            "e <([ a ]; c $?)",
+            "e $([ a ]; c $?) $(d)",
+            "while x=$(d); do [ a ]; c $?; done",
+            "for ((i=0;i<$(d);i++)); do [ a ]; c $?; done",
+            "while y; do [ a ]; c $?; z && break; x=$(d); done",
+            "if [ a ]; c $?; then b; fi; x=$(d)",
+        ] {
+            assert_eq!(places(2319, "bash", text).len(), 1, "{text}");
+        }
+        for text in [
+            "x=$(d); [ a ]; c $(e) $?",
+            "[ a ]; c $?; y && x=$(d)",
+            "[ a ]; c $?; if y; then x=$(d); fi",
+            "[ a ]; c $?; case x in x) y=$(d);; esac",
+            "[ a ]; c $?; while y; do x=$(d); done",
+            "[ a ]; c $?; ( d ) &",
+            "[ a ]; c $?; x=$(d) | e",
+            "[ a ]; c $?; e <(d)",
+            "[ a ]; c $?; [[ a && $(d) ]]",
+            "[ a ]; c $?; y || exit 1; x=$(d)",
+            "f() { [ a ]; c $?; }; f; x=$(d)",
+            "( [ a ]; c $? )",
+            "for i in $(d); do [ a ]; c $?; done",
+            "exit; [ a ]; c $?; x=$(d)",
         ] {
             assert_eq!(places(2319, "bash", text), [""; 0], "{text}");
         }
@@ -435,6 +491,7 @@ mod tests {
         );
         assert_eq!(places(2320, "bash", "echo a >b; exit $?"), [""; 0]);
         assert_eq!(places(2320, "bash", "echo a; b=$?"), [""; 0]);
+        assert_eq!(places(2320, "bash", "b=$(echo a; c $?)"), [""; 0]);
     }
 
     #[test]
