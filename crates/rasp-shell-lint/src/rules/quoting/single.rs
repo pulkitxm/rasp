@@ -168,7 +168,7 @@ fn starts_edit(text: &str) -> bool {
     let mut letters = text.chars();
     letters
         .next()
-        .is_some_and(|first| !first.is_alphanumeric() && !matches!(first, '_' | '(') || "acdgGilpsxy".contains(first))
+        .is_some_and(|first| !first.is_alphanumeric() && !matches!(first, '_' | '(' | '\\') || "acdgGilpsxy".contains(first))
         && !letters.next().is_some_and(|next| next.is_ascii_alphabetic())
 }
 

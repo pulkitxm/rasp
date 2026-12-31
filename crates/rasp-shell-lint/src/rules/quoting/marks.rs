@@ -270,7 +270,7 @@ fn between_double(before: &DblQuoted, middle: &WordPart, after: &DblQuoted, foun
     }
 }
 
-fn are_values(before: &DblQuoted, after: &DblQuoted) -> bool {
+const fn are_values(before: &DblQuoted, after: &DblQuoted) -> bool {
     is_value(before) && is_value(after)
 }
 
