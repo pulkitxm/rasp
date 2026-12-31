@@ -698,6 +698,7 @@ def verify(installed, version, demo):
             }
         )
         if result.returncode != code:
+            print(output)
             raise RuntimeError(
                 f"rasp {' '.join(args)} exited {result.returncode}, expected {code}"
             )
