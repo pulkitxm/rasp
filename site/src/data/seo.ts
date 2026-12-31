@@ -1,5 +1,9 @@
 export const pageTitles: Record<string, string> = {
   "/docs/": "Getting started with rasp",
+  "/docs/start/": "Start here: what rasp is and where to read on",
+  "/docs/how/": "How rasp works, from the command to the exit code",
+  "/docs/functions/": "What rasp can do: every function, its state and proof",
+  "/docs/examples/": "Use rasp in your project: eight complete examples",
   "/docs/overview/": "What is rasp? One binary that keeps a repository clean",
   "/docs/configuration/": "rasp.toml configuration reference",
   "/docs/maintaining-config/":
@@ -24,7 +28,7 @@ export const pageTitles: Record<string, string> = {
   "/docs/schemas/": "Validate JSON, YAML and TOML against JSON Schema",
   "/docs/performance/":
     "Performance: the parallel walk, result cache and task cache",
-  "/docs/roadmap/": "rasp roadmap: shipped and coming next",
+  "/docs/roadmap/": "rasp roadmap: what must be true for version 1.0",
   "/docs/commands/": "All rasp commands",
   "/docs/rules/": "All rasp rules and their levels",
 };

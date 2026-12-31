@@ -121,9 +121,11 @@ impl Rule for SortKeys {
             if let Some((replace_span, replacement)) =
                 build_object_fix(dec, ctx, sort_order, options)
             {
-                ctx.diagnostic_with_fix(sort_properties_diagnostic(node.span()), |fixer| {
-                    fixer.replace(replace_span, replacement)
-                });
+                ctx.diagnostic_with_fix_if(
+                    false,
+                    sort_properties_diagnostic(node.span()),
+                    |fixer| fixer.replace(replace_span, replacement),
+                );
 
                 return;
             }

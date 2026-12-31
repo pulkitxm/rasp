@@ -99,7 +99,8 @@ impl<'a> VisitJs<'a> for ThrowFinder<'a, '_> {
             return;
         }
 
-        self.ctx.diagnostic_with_fix(preserve_caught_error_diagnostic(throw_stmt.span), |fixer| {
+        let diagnostic = preserve_caught_error_diagnostic(throw_stmt.span);
+        self.ctx.diagnostic_with_library_fix(diagnostic, |fixer| {
             let ident = catch_ident.name;
             // Keep the catch binding unchanged as part of each fix, so removing or renaming it
             // conflicts with inserting a reference to it (e.g. `prefer-optional-catch-binding`).

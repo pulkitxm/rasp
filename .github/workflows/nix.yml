@@ -45,6 +45,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
+        with:
+          extra_nix_config: |
+            connect-timeout = 60
       - name: Let the Nix daemon run builds at full speed
         if: runner.os == 'macOS'
         run: |
@@ -60,6 +63,8 @@ jobs:
             sleep 1
           done
           sudo launchctl print system/org.nixos.nix-daemon | grep "spawn type" || true
+      - name: Wait until the Nix cache answers
+        run: curl --fail --silent --show-error --connect-timeout 10 --max-time 20 --retry 40 --retry-delay 15 --retry-all-errors https://cache.nixos.org/nix-cache-info
       - name: Install and run
         run: |
           nix profile install --print-build-logs .

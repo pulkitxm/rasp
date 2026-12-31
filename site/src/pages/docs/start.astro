@@ -1,0 +1,243 @@
+---
+import Install from "../../components/Install.astro";
+import Docs from "../../layouts/Docs.astro";
+import { hasPage } from "../../lib/pages";
+
+const readers = [
+  {
+    title: "You are new to it",
+    text: "You want to know what it is and try it on one project.",
+    path: [
+      ["/docs/overview/", "What is rasp", "the problem and the parts"],
+      ["/docs/", "Getting started", "from install to a passing CI run"],
+      ["/docs/examples/", "Use rasp in your project", "find your language"],
+      ["/docs/how/", "How rasp works", "when you want to know why"],
+    ],
+  },
+  {
+    title: "You switch from Prettier, ESLint, Biome, ruff or husky",
+    text: "You have a setup that works, and nothing may change by surprise.",
+    path: [
+      [
+        "/docs/functions/",
+        "What rasp can do",
+        "find your tool, and how close rasp is to it",
+      ],
+      [
+        "/docs/switching/",
+        "Switch to rasp",
+        "import settings, compare, then delete the old tools",
+      ],
+      ["/docs/languages/", "Languages", "which of your settings rasp reads"],
+      ["/docs/hooks/", "Git hooks", "move husky, lefthook or pre-commit"],
+    ],
+  },
+  {
+    title: "You set up a team",
+    text: "You want the same result on every laptop and in CI.",
+    path: [
+      ["/docs/configuration/", "Configuration", "every key of rasp.toml"],
+      [
+        "/docs/maintaining-config/",
+        "Keeping config healthy",
+        "how it stays short",
+      ],
+      ["/docs/pipelines/", "Pipelines", "tests and builds with a cache"],
+      ["/docs/local-ci/", "Local CI", "run it before each push"],
+      ["/docs/ci/", "Hosted CI", "the same run on pull requests"],
+      ["/docs/monorepos/", "Monorepos", "check only what a change affects"],
+      ...(hasPage("/docs/deployments/")
+        ? [["/docs/deployments/", "Deployments", "from a pass to a live site"]]
+        : []),
+    ],
+  },
+  {
+    title: "You are an agent, or you work with one",
+    text: "You need commands, a way to read the result, and the limits.",
+    path: [
+      [
+        "/docs/agents/",
+        "Coding agents",
+        "hooks, skills and tools, set up by one command",
+      ],
+      ...(hasPage("/docs/skills/")
+        ? [["/docs/skills/", "Skills", "what each skill teaches"]]
+        : []),
+      [
+        "/docs/how/#exit-codes",
+        "Exit codes",
+        "1 means repair the code, 2 means it was not checked",
+      ],
+      ["/docs/commands/", "All commands", "every option of every command"],
+      ["/docs/rules/", "All rules", "what each finding means"],
+      ["/docs/doctor/rules/", "Doctor rules", "what lowers the health score"],
+    ],
+  },
+];
+
+const replaces = [
+  [
+    "Formatters",
+    "Prettier, Biome, Black, ruff format, gofmt, rustfmt, shfmt, clang-format, google-java-format, ktlint",
+    "/docs/commands/fmt/",
+    "rasp fmt",
+  ],
+  [
+    "Linters",
+    "oxlint, most ESLint setups, ruff, Flake8, ShellCheck, hadolint, actionlint, SwiftLint, RuboCop",
+    "/docs/commands/lint/",
+    "rasp lint",
+  ],
+  [
+    "Small checks",
+    "pre-commit-hooks for blanks, conflicts, keys and broken JSON",
+    "/docs/commands/check/",
+    "rasp check",
+  ],
+  ["Spelling", "typos", "/docs/commands/spell/", "rasp spell"],
+  [
+    "Unused code",
+    "knip, vulture, deptry, cargo-machete",
+    "/docs/deadcode/",
+    "rasp deadcode",
+  ],
+  [
+    "Git hooks",
+    "husky, lint-staged, lefthook, pre-commit, simple-git-hooks",
+    "/docs/hooks/",
+    "rasp hooks",
+  ],
+  [
+    "Task runners",
+    "the task graph and cache of Turborepo or Nx, simple Makefiles",
+    "/docs/pipelines/",
+    "rasp run",
+  ],
+  ["Page checks", "a Lighthouse CI setup", "/docs/audit/", "rasp audit web"],
+];
+---
+
+<Docs
+  title="Start here"
+  description="What rasp is in three sentences, which tools it replaces, the first ten minutes in a project, and a reading path for four kinds of readers."
+>
+  <h1>Start here</h1>
+  <p class="lead">
+    rasp is one program that formats, lints and checks the code of a project, in
+    more than twenty languages. It runs these checks before a commit, before a
+    push and in CI, from one file, <code>rasp.toml</code>. You install one
+    binary in place of a formatter, a linter and a hook manager for each
+    language.
+  </p>
+
+  <h2 id="replaces">What it replaces</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Job</th>
+        <th>What you may use today</th>
+        <th>With rasp</th>
+      </tr>
+    </thead>
+    <tbody>
+      {replaces.map(([job, tools, href, command]) => (
+        <tr>
+          <td>{job}</td>
+          <td>{tools}</td>
+          <td>
+            <a href={href}>
+              <code>{command}</code>
+            </a>
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p>
+    It keeps the settings of these tools where it can: a{" "}
+    <code>.prettierrc</code> or a <code>ruff.toml</code> goes on working. It
+    does not replace your type checker, your tests or your compiler, but it can
+    run them. <a href="/docs/functions/">What rasp can do</a> lists every
+    function, and how close it is to the tool it replaces.
+  </p>
+
+  <h2 id="ten-minutes">The first ten minutes</h2>
+  <p>
+    Take a project that is in git, with your work committed, so that you can
+    look at every change and take it back.
+  </p>
+  <ol class="steps">
+    <li>
+      <p>
+        <strong>Install it.</strong> One binary, and no runtime next to it.
+      </p>
+      <Install />
+    </li>
+    <li>
+      <p>
+        <strong>Look, and change nothing.</strong> These three only read. You
+        need no settings.
+      </p>
+      <pre data-lang="bash"><code>{`rasp
+rasp fmt --check
+rasp lint`}</code></pre>
+      <p>
+        The first looks for keys, leftovers of a merge, debug calls and blanks.
+        The second lists files that are not formatted. The third is the linters;
+        for a few languages it downloads an official one the first time.
+      </p>
+    </li>
+    <li>
+      <p>
+        <strong>Let it repair, then look at the diff.</strong> Take back what
+        you do not like with <code>git restore</code>.
+      </p>
+      <pre data-lang="bash"><code>{`rasp --fix
+rasp fmt
+git diff`}</code></pre>
+    </li>
+    <li>
+      <p>
+        <strong>Keep it that way.</strong> This writes hooks into{" "}
+        <code>rasp.toml</code>: quick checks before each commit, and the CI of
+        the project before each push.
+      </p>
+      <pre data-lang="bash"><code>rasp init --local-ci</code></pre>
+    </li>
+    <li>
+      <p>
+        <strong>Run everything once.</strong> The second time, what has not
+        changed comes from the cache.
+      </p>
+      <pre data-lang="bash"><code>rasp ci</code></pre>
+    </li>
+  </ol>
+  <p>
+    When a command ends with an error, the last lines say what to do. The exit
+    code says which kind it is: 1 is a problem in the code, and 2 means that
+    something could not be checked. <a href="/docs/">Getting started</a> shows
+    the same steps with the output of each one.
+  </p>
+
+  <h2 id="paths">Where to go from here</h2>
+  {readers.map((reader) => (
+    <>
+      <h3>{reader.title}</h3>
+      <p>{reader.text}</p>
+      <ol>
+        {reader.path.map(([href, label, why]) => (
+          <li>
+            <a href={href}>{label}</a>: {why}.
+          </li>
+        ))}
+      </ol>
+    </>
+  ))}
+
+  <h2 id="direction">Where rasp is going</h2>
+  <p>
+    rasp has not reached version 1.0. The <a href="/docs/roadmap/">roadmap</a>{" "}
+    says what has to be true for it, with a finish line that can be measured for
+    each point, and how far rasp is today.
+  </p>
+</Docs>

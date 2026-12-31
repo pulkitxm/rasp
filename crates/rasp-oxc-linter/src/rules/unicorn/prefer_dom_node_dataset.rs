@@ -138,7 +138,7 @@ impl Rule for PreferDomNodeDataset {
 
         match method {
             AttributeMethod::Set => {
-                ctx.diagnostic_with_fix(set(span), |fixer| {
+                ctx.diagnostic_with_library_fix(set(span), |fixer| {
                     if call_uses_optional_chain(call_expr) {
                         return fixer.noop();
                     }
@@ -167,7 +167,7 @@ impl Rule for PreferDomNodeDataset {
                 ctx.diagnostic(get(span));
             }
             AttributeMethod::Remove => {
-                ctx.diagnostic_with_fix(remove(string_lit.span), |fixer| {
+                ctx.diagnostic_with_library_fix(remove(string_lit.span), |fixer| {
                     if call_expr.optional {
                         return fixer.noop();
                     }
@@ -192,7 +192,7 @@ impl Rule for PreferDomNodeDataset {
                 });
             }
             AttributeMethod::Has => {
-                ctx.diagnostic_with_fix(has(span), |fixer| {
+                ctx.diagnostic_with_library_fix(has(span), |fixer| {
                     if call_uses_optional_chain(call_expr) {
                         return fixer.noop();
                     }

@@ -172,13 +172,13 @@ fn init_agents_merges_and_is_idempotent() {
     let first = rasp(dir.path(), &["init", "--agents"], "");
     assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
     let printed = text(&first.stdout);
-    assert_eq!(printed.lines().count(), 9, "{printed}");
+    assert_eq!(printed.lines().count(), 12, "{printed}");
     assert!(
         printed
             .lines()
             .last()
             .unwrap()
-            .starts_with("Wrote 8 agent settings in "),
+            .starts_with("Wrote 11 agent settings in "),
         "{printed}"
     );
     assert!(
@@ -612,8 +612,15 @@ fn init_agents_all_writes_every_agent_config() {
         );
     }
     for folder in [".agents", ".claude", ".cline", ".opencode", ".qwen"] {
-        for skill in ["rasp", "rasp-config", "rasp-setup"] {
-            let file = format!("{folder}/skills/{skill}/SKILL.md");
+        for skill in [
+            "rasp/SKILL.md",
+            "rasp-config/SKILL.md",
+            "rasp-config/references/settings.md",
+            "rasp-migrate/SKILL.md",
+            "rasp-migrate/references/tools.md",
+            "rasp-setup/SKILL.md",
+        ] {
+            let file = format!("{folder}/skills/{skill}");
             assert!(dir.path().join(&file).is_file(), "{file}");
             assert_eq!(text(&output.stdout).matches(&file).count(), 1, "{file}");
         }
@@ -1112,9 +1119,10 @@ fn undo_keeps_hooks_and_servers_the_user_changed() {
 
 #[test]
 fn the_skills_of_an_older_release_are_brought_up_to_date_and_can_be_undone() {
-    const OLD: [(&str, &str); 4] = [
+    const OLD: [(&str, &str); 7] = [
         ("rasp", include_str!("fixtures/agents/skill-0.1.5.md")),
         ("rasp", include_str!("fixtures/agents/skill-0.1.6.md")),
+        ("rasp", include_str!("fixtures/agents/skill-0.1.7.md")),
         (
             "rasp-config",
             include_str!("fixtures/agents/skill-config-0.1.6.md"),
@@ -1122,6 +1130,14 @@ fn the_skills_of_an_older_release_are_brought_up_to_date_and_can_be_undone() {
         (
             "rasp-setup",
             include_str!("fixtures/agents/skill-setup-0.1.6.md"),
+        ),
+        (
+            "rasp-config",
+            include_str!("fixtures/agents/skill-config-0.1.7.md"),
+        ),
+        (
+            "rasp-setup",
+            include_str!("fixtures/agents/skill-setup-0.1.7.md"),
         ),
     ];
     for (name, old) in OLD {
@@ -2369,4 +2385,53 @@ fn many_missing_translations_are_counted_and_not_all_listed() {
     assert_eq!(found["omitted"], 3000 - listed, "{listed} listed");
     assert_eq!(found["locales"][0]["missing"], 3000, "{listed} listed");
     assert!(output.stdout.len() < 200_000, "{}", output.stdout.len());
+}
+
+fn write_own_skill(root: &Path, folder: &str) {
+    let skill = include_str!("../plugin/skills/rasp/SKILL.md");
+    std::fs::create_dir_all(root.join(folder)).unwrap();
+    std::fs::write(root.join(folder).join("SKILL.md"), skill).unwrap();
+}
+
+#[test]
+fn undo_keeps_a_skill_that_the_skills_program_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_own_skill(root, ".claude/skills/rasp");
+    write_own_skill(root, ".agents/skills/rasp");
+    std::fs::write(
+        root.join("skills-lock.json"),
+        "{\"version\": 1, \"skills\": {\"rasp\": {\"source\": \"pulkitxm/rasp\"}}}\n",
+    )
+    .unwrap();
+    let added = rasp(root, &["init", "--agents"], "");
+    assert_eq!(added.status.code(), Some(0), "{}", text(&added.stderr));
+    let undone = rasp(root, &["init", "--agents", "--undo"], "");
+    let said = text(&undone.stdout);
+    assert_eq!(undone.status.code(), Some(0), "{}", text(&undone.stderr));
+    for folder in [".claude", ".agents"] {
+        let skill = format!("{folder}/skills/rasp/SKILL.md");
+        assert!(root.join(&skill).is_file(), "{said}");
+        assert!(
+            said.contains(&format!("{skill}: kept, because `npx skills` installed it")),
+            "{said}"
+        );
+    }
+    assert!(
+        !root.join(".claude/skills/rasp-setup").exists(),
+        "a skill that rasp wrote goes: {said}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn undo_removes_a_skill_once_that_two_folders_share() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_own_skill(root, ".agents/skills/rasp");
+    std::fs::create_dir_all(root.join(".claude")).unwrap();
+    std::os::unix::fs::symlink("../.agents/skills", root.join(".claude/skills")).unwrap();
+    let undone = rasp(root, &["init", "--agents", "--undo"], "");
+    assert_eq!(undone.status.code(), Some(0), "{}", text(&undone.stderr));
+    assert!(!root.join(".agents/skills/rasp/SKILL.md").exists(), "gone");
 }

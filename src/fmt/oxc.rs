@@ -32,6 +32,7 @@ use oxc_span::Span;
 
 use super::block::{Own, Place};
 use super::depth::{Syntax, is_too_deep};
+use super::mdx::Lines;
 use super::options::{EndOfLine, Options};
 use super::template;
 
@@ -247,7 +248,17 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
         return super::mdx::format(
             text,
             &|text, markup| format_mdx(&Arc::new(Settings::new(options, text)), text, markup),
-            &|language, code| format(options, language, code).ok(),
+            &|language, code, lines| {
+                let print_width = match lines {
+                    Lines::AsSet => options.print_width,
+                    Lines::Shortest => Some(1),
+                };
+                let options = Options {
+                    print_width,
+                    ..*options
+                };
+                format(&options, language, code).ok()
+            },
         );
     }
     let mut settings = Settings::new(options, text);
@@ -271,7 +282,7 @@ fn changes_meaning(settings: &Arc<Settings>, code: mdx::MdxCode, text: &str) -> 
     !part.is_some_and(|part| {
         format_mdx(settings, part, mdx::Markup::Formatted)
             .and_then(|formatted| {
-                super::mdx::check(part, &formatted, &|language, code| {
+                super::mdx::check(part, &formatted, &|language, code, _| {
                     format_with(settings, language, code).ok()
                 })
             })

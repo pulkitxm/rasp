@@ -88,11 +88,14 @@ impl Rule for PreferBigintLiterals {
         };
 
         if argument_expression.is_big_int_literal() {
-            ctx.diagnostic_with_fix(prefer_bigint_literals_diagnostic(arg.span()), |fixer| {
-                let mut replacement = ctx.source_range(argument_expression.span()).to_string();
-                pad_fix_with_token_boundary(ctx.source_text(), call.span, &mut replacement);
-                fixer.replace(call.span, replacement)
-            });
+            ctx.diagnostic_with_library_fix(
+                prefer_bigint_literals_diagnostic(arg.span()),
+                |fixer| {
+                    let mut replacement = ctx.source_range(argument_expression.span()).to_string();
+                    pad_fix_with_token_boundary(ctx.source_text(), call.span, &mut replacement);
+                    fixer.replace(call.span, replacement)
+                },
+            );
             return;
         }
 
@@ -101,7 +104,7 @@ impl Rule for PreferBigintLiterals {
                 if let Some(mut replacement) =
                     string_literal.value.as_str().and_then(bigint_literal_from_string)
                 {
-                    ctx.diagnostic_with_fix(
+                    ctx.diagnostic_with_library_fix(
                         prefer_bigint_literals_diagnostic(arg.span()),
                         |fixer| {
                             pad_fix_with_token_boundary(
@@ -127,7 +130,7 @@ impl Rule for PreferBigintLiterals {
                             .with_note("Integer literal loses precision"),
                     );
                 } else if let Some(mut replacement) = bigint_literal_from_numeric(raw_text) {
-                    ctx.diagnostic_with_fix(
+                    ctx.diagnostic_with_library_fix(
                         prefer_bigint_literals_diagnostic(arg.span()),
                         |fixer| {
                             pad_fix_with_token_boundary(

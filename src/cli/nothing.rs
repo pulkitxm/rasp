@@ -21,7 +21,6 @@ fn by_ruff(path: &Path) -> Option<&'static str> {
 }
 
 const PYTHON: Reader<'_> = Reader {
-    follows_rasp: true,
     wants: &python::is_python,
     listed: &not_listed,
     passed_over: &by_ruff,
@@ -39,7 +38,6 @@ pub(super) fn checked(request: &Request<'_>, config: Option<&Path>, outcome: &Ou
         only: request.only.as_ref(),
     };
     let reader = Reader {
-        follows_rasp: true,
         wants: &|path| engine::name_skip(&engine::relative(request.root, path)).is_none(),
         listed: &not_listed,
         passed_over: &|_| None,
@@ -68,7 +66,6 @@ pub(super) fn linted(setup: &Setup, outcome: &Outcome) -> Result<()> {
     let ignore_file = oxlint_ignore_file(setup);
     let rules = Gitignore::new(&ignore_file).0;
     let others = Reader {
-        follows_rasp: false,
         wants: &|path| {
             !python::is_python(path) && (oxlint::is_lintable(path) || tools::linter(path).is_some())
         },
@@ -123,7 +120,6 @@ pub(super) fn formatted(
     }
     let resolver = Choice::of(prepared, flags).resolver()?;
     let native = Reader {
-        follows_rasp: true,
         wants: &|path| {
             !python::is_python(path) && fmt::has_formatter(&engine::relative(&prepared.root, path))
         },

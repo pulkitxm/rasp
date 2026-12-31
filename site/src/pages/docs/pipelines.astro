@@ -465,11 +465,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Names of variables from your environment whose values join the cache
-          key. Name each one: with a pattern such as <code>API_*</code> the task
-          is not cached. The command sees your whole environment either way,
-          except <code>RASP_GITHUB_TOKEN</code>, which it sees only when it is
-          listed here. In CI that token changes with every job, so such a task
-          runs every time.
+          key. rasp finds the variables that the input files name by itself;
+          list one here that only a dependency reads, or whose name the code
+          puts together. Name each one: with a pattern such as{" "}
+          <code>API_*</code> the task is not cached. The command sees your whole
+          environment either way, except <code>RASP_GITHUB_TOKEN</code>, which
+          it sees only when it is listed here. In CI that token changes with
+          every job, so such a task runs every time.
         </td>
       </tr>
       <tr>
@@ -719,6 +721,20 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>CGO_ENABLED</code> and <code>RUSTFLAGS</code>, or how strict rasp
       is, <code>RASP_STRICT</code>;
     </li>
+    <li>
+      for a <code>run</code> task, the values of the variables that its input
+      files or its command read by name, such as{" "}
+      <code>process.env.API_URL</code> or <code>os.environ["API_URL"]</code>,
+      and of variables that toolchains read, such as <code>NODE_OPTIONS</code>,{" "}
+      <code>PYTHONPATH</code> and <code>TZ</code>;
+    </li>
+    <li>
+      for a <code>run</code> task, which file each toolchain on your{" "}
+      <code>PATH</code> is, with its size and time, such as <code>node</code>,{" "}
+      <code>python</code>, <code>go</code> and <code>cargo</code>, the programs
+      that the command names, the versions that tools such as mise and rustup
+      choose, and the packages of the active Python environment;
+    </li>
     <li>the keys of every dependency;</li>
     <li>
       with <code>--affected</code>, for the built-in steps that receive it, the
@@ -730,11 +746,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <code>.gitignore</code> are skipped unless git tracks them, as are{" "}
     <code>.git</code> and <code>.rasp</code>, and anything matching{" "}
     <code>outputs</code>. Hidden files are included. An ignored file joins when{" "}
-    <code>inputs</code> names it in full, such as <code>.env</code>. A path may
-    lead above the directory, such as <code>../shared/**</code>, and a linked
-    folder counts with the files behind it. A pass is stored only when the files
-    are the same after the run as before it. A file that cannot be read is
-    named, and the task runs without the cache.
+    <code>inputs</code> names it in full, such as <code>.env</code>, or when it
+    is the lockfile beside a manifest. A path may lead above the directory, such
+    as <code>../shared/**</code>, and a linked folder counts with the files
+    behind it. A pass is stored only when the files are the same after the run
+    as before it. A file that cannot be read is named, and the task runs without
+    the cache.
   </p>
   <p>
     When the key matches a stored passing run, the task is marked{" "}
@@ -757,10 +774,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </p>
   <Alert>
     <p>
-      The key of a <code>run</code> task does not cover tools outside the
-      project, such as your Node or compiler version. Add the version to a{" "}
-      <code>pass_env</code> variable, or run <code>rasp run --force</code> after
-      an upgrade.
+      The key of a <code>run</code> task does not cover a program that only
+      another program starts, such as a database, nor what the task reads over
+      the network or from a file that is not an input. Run{" "}
+      <code>rasp run --force</code> after such a change.
     </p>
   </Alert>
 

@@ -1,0 +1,44 @@
+$ rasp lint
+cmd/stock/main.go
+     10:14  error  fmt.Printf format %d has arg "tea" of wrong type string  govet/printf
+         │  fmt.Printf("%d left of %s\n", "tea", level.Left(10,3))
+         │              ^
+
+✗ 1 error and 0 warnings in 1 file
+Checked 4 files in 6.55s
+$ rasp fmt --check
+would reformat cmd/stock/main.go  +1 -1
+✗ 1 file needs formatting
+Scanned 4 files in 1ms
+$ rasp hooks run pre-commit
+rasp hooks pre-commit
+> format
+formatted cmd/stock/main.go  +1 -1
+✓ formatted 1 file
+Scanned 1 file in 3ms
+> check
+✓ no problems
+Checked 1 file in 1ms
+> lint
+✓ no problems
+Checked 1 file in 97ms
+  pass format 7ms
+  pass check 12ms
+  pass lint 120ms
+  restaged 1 fixed file
+Ran 3 commands in 144ms
+$ rasp ci -j 1
+rasp ci pipeline: 5 tasks, up to 1 at once
+✓ check 6ms
+✓ fmt 10ms
+✓ lint 95ms
+✓ test 3.09s
+✓ build 149ms
+
+summary
+  build  passed   149ms
+  check  passed   6ms
+  fmt    passed   10ms
+  lint   passed   95ms
+  test   passed   3.09s
+✓ pipeline ci: 5 passed (0 cached), 0 failed, 0 skipped in 3.37s

@@ -1,0 +1,47 @@
+$ rasp lint
+android/app/src/main/java/com/example/tea/Cart.kt
+      7:48  error  Missing spacing before '{' (can be auto-corrected)  ktlint/standard/curly-spacing
+         │  fun total(items: List<Item>): Int = items.sumOf{ it.cents }
+         │                                                 ^
+
+ios/Tea/Cart.swift
+      7:29  error  Force casts should be avoided  swiftlint/force_cast
+         │  let first = items.first as! Item
+         │                          ^
+
+✗ 2 errors and 0 warnings in 2 files
+Checked 2 files in 10ms
+$ rasp fmt --check
+would reformat android/app/src/main/java/com/example/tea/Cart.kt  +1 -1
+would reformat ios/Tea/Cart.swift  +1 -1
+✗ 2 files need formatting
+Scanned 3 files in 28ms
+$ rasp hooks run pre-commit
+rasp hooks pre-commit
+> format
+formatted android/app/src/main/java/com/example/tea/Cart.kt  +1 -1
+formatted ios/Tea/Cart.swift  +1 -1
+✓ formatted 2 files
+Scanned 2 files in 34ms
+> check
+✓ no problems
+Checked 2 files in 18ms
+> lint
+✓ no problems
+Checked 2 files in 46ms
+  pass format 95ms
+  pass check 44ms
+  pass lint 123ms
+  restaged 2 fixed files
+Ran 3 commands in 269ms
+$ rasp plan mac --parallel 4
+pipeline mac: 6 tasks, 6 would run, 0 cached, up to 4 at once
+level 1
+  android   run       ./gradlew testDebugUnitTest
+  check     run       rasp check
+  fmt       run       rasp fmt --check
+  ios       run       xcodebuild test -scheme Tea -destination 'platform=iOS Simulator,name=iPhone 17'
+  lint      run       rasp lint
+level 2
+  ci-steps  run         <- check, fmt, lint
+Planned 6 tasks in 8ms

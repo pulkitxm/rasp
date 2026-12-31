@@ -242,7 +242,7 @@ const ALIASES_OF_A_HEADER: &str = "-misc-unused-alias-decls";
 
 const MACROS_OF_A_HEADER: [&str; 2] = ["--extra-arg=-Xclang", "--extra-arg=-Wno-unused-macros"];
 
-const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
+pub(super) const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 
 pub(crate) fn lint(
     root: &Path,

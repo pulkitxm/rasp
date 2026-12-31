@@ -187,6 +187,28 @@ fn an_ignored_file_below_a_glob_is_still_left_out() {
     assert!(is_cached(&after, "show"), "{after}");
 }
 
+#[test]
+fn a_task_runs_again_when_a_lockfile_that_git_ignores_changes() {
+    for (manifest, lock) in [
+        ("Cargo.toml", "Cargo.lock"),
+        ("fuzz/Cargo.toml", "fuzz/Cargo.lock"),
+        ("package.json", "package-lock.json"),
+        ("package.json", "node_modules/.package-lock.json"),
+    ] {
+        let dir = repo();
+        let dir = dir.path();
+        write(dir, ".gitignore", "*lock*\nnode_modules\n");
+        write(dir, manifest, "{}\n");
+        write(dir, lock, "one\n");
+        write(
+            dir,
+            "rasp.toml",
+            "[tasks.unit]\nrun = \"true\"\ncache = true\n",
+        );
+        runs_again(dir, "unit", || write(dir, lock, "two\n"));
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn files_behind_a_linked_folder_are_inputs() {
@@ -584,4 +606,133 @@ fn an_output_folder_that_cannot_be_listed_is_named_and_nothing_is_kept() {
             assert!(!is_cached(&shown, "t"), "{shown}");
         }
     }
+}
+
+#[test]
+fn a_task_runs_again_when_a_variable_that_its_files_read_changes() {
+    for (file, text) in [
+        ("app.js", "module.exports = process.env.TEA_HOUSE;\n"),
+        (
+            "app.py",
+            "import os\nhouse = os.environ.get(\"TEA_HOUSE\")\n",
+        ),
+        (
+            "app.go",
+            "package app\n\nvar house = os.Getenv(\"TEA_HOUSE\")\n",
+        ),
+        ("app.rb", "HOUSE = ENV.fetch('TEA_HOUSE', nil)\n"),
+        (
+            "app.rs",
+            "const HOUSE: Option<&str> = option_env!(\"TEA_HOUSE\");\n",
+        ),
+        ("Makefile", "all:\n\t@echo $(TEA_HOUSE)\n"),
+        ("run.sh", "echo \"${TEA_HOUSE:-none}\"\n"),
+    ] {
+        let dir = repo();
+        write(dir.path(), file, text);
+        write(
+            dir.path(),
+            "rasp.toml",
+            "[tasks.unit]\nrun = \"true\"\ncache = true\n",
+        );
+        let args = ["run", "unit"];
+        let green = [("TEA_HOUSE", "green"), ("TEA_OTHER", "one")];
+        assert!(!is_cached(&run(dir.path(), &args), "unit"), "{file}");
+        assert!(is_cached(&run(dir.path(), &args), "unit"), "{file}");
+        let first = run_env(dir.path(), &args, &green);
+        assert!(!is_cached(&first, "unit"), "{file}: {first}");
+        let other = [("TEA_HOUSE", "green"), ("TEA_OTHER", "two")];
+        let same = run_env(dir.path(), &args, &other);
+        assert!(is_cached(&same, "unit"), "{file}: {same}");
+        let black = run_env(dir.path(), &args, &[("TEA_HOUSE", "black")]);
+        assert!(!is_cached(&black, "unit"), "{file}: {black}");
+    }
+}
+
+#[test]
+fn a_dependent_task_runs_again_when_a_variable_changes_what_it_needs() {
+    let dir = repo();
+    write(dir.path(), "build.sh", "echo \"$TEA_HOUSE\" > out.txt\n");
+    write(dir.path(), "check.txt", "green\n");
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.build]\nrun = \"sh build.sh\"\ninputs = [\"build.sh\"]\noutputs = [\"out.txt\"]\n\n[tasks.unit]\nrun = \"cmp out.txt check.txt\"\ninputs = [\"check.txt\"]\ndeps = [\"build\"]\n",
+    );
+    let args = ["run", "unit"];
+    let green = run_env(dir.path(), &args, &[("TEA_HOUSE", "green")]);
+    assert!(green.contains("2 passed"), "{green}");
+    let black = run_env(dir.path(), &args, &[("TEA_HOUSE", "black")]);
+    assert!(black.contains("1 failed"), "{black}");
+}
+
+#[cfg(unix)]
+fn program(dir: &Path, name: &str, text: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = dir.join(name);
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(&path, text).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+fn with_first_on_path(dir: &Path) -> String {
+    let rest = std::env::var("PATH").unwrap();
+    format!("{}:{rest}", dir.display())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_runs_again_with_another_version_of_a_program() {
+    for (name, command) in [("node", "sh test.sh"), ("teapot", "teapot test")] {
+        let dir = repo();
+        let homes = tempfile::tempdir().unwrap();
+        write(dir.path(), "test.sh", "node --version\n");
+        write(
+            dir.path(),
+            "rasp.toml",
+            &format!("[tasks.unit]\nrun = \"{command}\"\ncache = true\n"),
+        );
+        let old = homes.path().join("old");
+        let new = homes.path().join("new");
+        program(&old, name, "#!/bin/sh\necho 1.0\n");
+        program(&new, name, "#!/bin/sh\necho 2.0\nexit 3\n");
+        let args = ["run", "unit"];
+        let with = |folder: &Path| {
+            let path = with_first_on_path(folder);
+            run_env(dir.path(), &args, &[("PATH", path.as_str())])
+        };
+        assert!(!is_cached(&with(&old), "unit"), "{name}");
+        assert!(is_cached(&with(&old), "unit"), "{name}");
+        let said = with(&new);
+        assert!(said.contains("1 failed"), "{name}: {said}");
+        program(&old, name, "#!/bin/sh\necho 1.0.1\nexit 4\n");
+        let said = with(&old);
+        assert!(said.contains("1 failed"), "{name}: {said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_runs_again_with_another_version_of_an_installed_package() {
+    let dir = repo();
+    let home = tempfile::tempdir().unwrap();
+    let packages = home.path().join("lib/python3.12/site-packages");
+    std::fs::create_dir_all(packages.join("tea-1.0.dist-info")).unwrap();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"true\"\ncache = true\n",
+    );
+    let args = ["run", "unit"];
+    let env = [("VIRTUAL_ENV", home.path().to_str().unwrap())];
+    assert!(!is_cached(&run_env(dir.path(), &args, &env), "unit"));
+    std::fs::create_dir_all(packages.join("__pycache__")).unwrap();
+    assert!(is_cached(&run_env(dir.path(), &args, &env), "unit"));
+    std::fs::rename(
+        packages.join("tea-1.0.dist-info"),
+        packages.join("tea-2.0.dist-info"),
+    )
+    .unwrap();
+    assert!(!is_cached(&run_env(dir.path(), &args, &env), "unit"));
 }

@@ -1242,7 +1242,7 @@ fn import_locals(program: &Program<'_>) -> HashMap<String, (String, String, u32,
 
 fn binding_for(local: &str, imported: String, uses: &HashMap<&str, Usage>) -> Binding {
     let members = match uses.get(local) {
-        Some(usage) if usage.whole => None,
+        Some(usage) if usage.whole || usage.typed => None,
         Some(usage) => Some(usage.members.clone()),
         None => Some(BTreeSet::new()),
     };

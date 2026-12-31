@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp deadcode` finds code and dependencies that nothing uses: unused files, exports, types and dependencies in JavaScript and TypeScript, dead functions, classes and imports plus undeclared or unused dependencies in Python, and unused crates in Rust. It follows knip, vulture, deptry and cargo-machete, reads their config files, and can remove what it finds.",
+  lead: "`rasp deadcode` finds code and dependencies that nothing uses: unused files, exports, types and dependencies in JavaScript and TypeScript, dead functions, classes and imports plus undeclared or unused dependencies in Python, and unused crates in Rust. It can also remove what it finds. It replaces knip, vulture, deptry and cargo-machete and reads their config files.",
   sections: [
     {
       title: "How it works",
@@ -496,7 +496,7 @@ const guide: CommandGuide = {
             "`--fix` rewrites `package.json` with each object on its own lines, so a compact manifest comes back expanded. Run `rasp fmt package.json` afterwards if your formatter prefers another layout.",
         },
         "Unlisted dependencies, unresolved imports and Python findings are never changed. Files are deleted only with `--allow-remove-files`, and `--fix-type files --allow-remove-files` deletes them without the other JavaScript fixes. Rust fixes still apply; add `--lang js` to leave `Cargo.toml` alone.",
-        "`--fix` never changes a file that `[files] exclude` or `.raspignore` leaves out. It also keeps an unused file whose path is written in another file of the repository, for example in a `Dockerfile`, a `Makefile`, a script or a workflow, together with the files, exports and dependencies that such a file uses. rasp names what it kept: `rasp deadcode: kept 1 unused file that other files name: scripts/seed.js`. While it cannot read a file that could name one, it removes nothing and exits with `2`. Prose, lockfiles, ignore files, `tsconfig.json` and the knip config do not count, and neither does a glob or a path that a program puts together.",
+        "`--fix` never changes a file that `[files] exclude` or `.raspignore` leaves out. It also keeps an unused file whose path is written in another file of the repository, for example in a `Dockerfile`, a `Makefile`, a script or a workflow, together with the files, exports and dependencies that such a file uses. rasp names what it kept: `rasp deadcode: kept 1 unused file that other files name: scripts/seed.js`. While it cannot read a file that could name one, it removes nothing and exits with `2`. A dependency whose command a script or a task file such as a `Makefile` or `tasks.yml` runs stays too. Prose, lockfiles, ignore files, `tsconfig.json` and the knip config do not count, and neither does a glob or a path that a program puts together.",
       ],
     },
     {
@@ -582,7 +582,7 @@ const guide: CommandGuide = {
               [
                 "knip",
                 "`rasp deadcode --lang js`",
-                "CI runs knip 6.56.2 with `--reporter json` on a single package and on a monorepo fixture and requires the same set of issues, with nothing reported by only one side.",
+                "CI runs knip 6.56.2 with `--reporter json` on a single package and on a monorepo fixture and requires the same set of issues, with nothing reported by only one side. On other projects rasp reports less on purpose: not a type that its own file uses, since a declaration file may need the export, not the exports of a module whose `require` result a function returns or passes on, and not a test file that a script hands to `tape`.",
               ],
               [
                 "vulture",

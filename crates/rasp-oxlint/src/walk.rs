@@ -10,6 +10,7 @@ use oxc_config::{all_paths_have_vcs_boundary, configure_walk_builder};
 use oxc_linter::LINTABLE_EXTENSIONS;
 use rasp_grep::ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 
 use crate::cli::IgnoreOptions;
 
@@ -40,6 +41,45 @@ pub fn skip_folders_with(skip: SkipFolder) {
     _ = SKIP_FOLDER.set(skip);
 }
 
+pub type SkipWalkedFile = fn(&Path) -> bool;
+
+static SKIP_WALKED_FILE: OnceLock<SkipWalkedFile> = OnceLock::new();
+
+pub fn skip_walked_files_with(skip: SkipWalkedFile) {
+    _ = SKIP_WALKED_FILE.set(skip);
+}
+
+#[derive(Clone)]
+struct SkipWalked {
+    skip: SkipWalkedFile,
+    real_starts: Arc<FxHashMap<PathBuf, PathBuf>>,
+}
+
+impl SkipWalked {
+    fn new(skip: SkipWalkedFile, starts: &[PathBuf]) -> Self {
+        let real_starts = starts
+            .iter()
+            .filter_map(|start| Some((start.clone(), start.canonicalize().ok()?)))
+            .filter(|(start, real)| start != real)
+            .collect();
+        Self { skip, real_starts: Arc::new(real_starts) }
+    }
+
+    fn skips(&self, entry: &DirEntry) -> bool {
+        let path = entry.path();
+        (self.skip)(path)
+            || self.real_name(path, entry.depth()).is_some_and(|real| (self.skip)(&real))
+    }
+
+    fn real_name(&self, path: &Path, depth: usize) -> Option<PathBuf> {
+        if self.real_starts.is_empty() {
+            return None;
+        }
+        let start = path.ancestors().nth(depth)?;
+        Some(self.real_starts.get(start)?.join(path.strip_prefix(start).ok()?))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Extensions(pub Vec<&'static str>);
 
@@ -55,6 +95,7 @@ pub struct Walk {
     /// The file extensions to include during the traversal.
     extensions: Extensions,
     skip_folder: Option<SkipFolder>,
+    skip_file: Option<SkipWalked>,
 }
 
 type Refused = Vec<rasp_grep::ignore::Error>;
@@ -65,6 +106,7 @@ struct WalkBuilder {
     sender: mpsc::Sender<Collected>,
     extensions: Extensions,
     skip_folder: Option<SkipFolder>,
+    skip_file: Option<SkipWalked>,
 }
 
 impl<'s> rasp_grep::ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
@@ -75,6 +117,7 @@ impl<'s> rasp_grep::ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
             sender: self.sender.clone(),
             extensions: self.extensions.clone(),
             skip_folder: self.skip_folder,
+            skip_file: self.skip_file.clone(),
         })
     }
 }
@@ -85,6 +128,7 @@ struct WalkCollector {
     sender: mpsc::Sender<Collected>,
     extensions: Extensions,
     skip_folder: Option<SkipFolder>,
+    skip_file: Option<SkipWalked>,
 }
 
 impl Drop for WalkCollector {
@@ -117,7 +161,10 @@ impl rasp_grep::ignore::ParallelVisitor for WalkCollector {
                 {
                     return rasp_grep::ignore::WalkState::Skip;
                 }
-                if Walk::is_wanted_entry(&entry, &self.extensions) {
+                if Walk::is_wanted_entry(&entry, &self.extensions)
+                    && !(entry.depth() > 0
+                        && self.skip_file.as_ref().is_some_and(|skip| skip.skips(&entry)))
+                {
                     self.paths.push(entry.path().as_os_str().into());
                 }
                 rasp_grep::ignore::WalkState::Continue
@@ -168,6 +215,7 @@ impl Walk {
 
         if !options.no_ignore.cli {
             inner.add_custom_ignore_filename(&options.ignore_path);
+            inner.add_custom_ignore_filename(".raspignore");
 
             if let Some(override_builder) = override_builder {
                 inner.overrides(override_builder);
@@ -180,7 +228,11 @@ impl Walk {
         configure_walk_builder(&mut inner, has_vcs_boundary, respect_gitignore).follow_links(true);
         let names_only_files = paths.iter().all(|path| path.is_file());
         let skip_folder = SKIP_FOLDER.get().copied().filter(|_| !options.no_ignore.cli);
-        Self { inner, names_only_files, extensions: Extensions::default(), skip_folder }
+        let skip_file = SKIP_WALKED_FILE
+            .get()
+            .filter(|_| !options.no_ignore.cli && !names_only_files)
+            .map(|skip| SkipWalked::new(*skip, paths));
+        Self { inner, names_only_files, extensions: Extensions::default(), skip_folder, skip_file }
     }
 
     pub fn paths(mut self) -> std::io::Result<Vec<Arc<OsStr>>> {
@@ -205,7 +257,12 @@ impl Walk {
     fn collect(&mut self, threads: usize, paths: &mut Vec<Arc<OsStr>>) -> Refused {
         let (sender, receiver) = mpsc::channel::<Collected>();
         let extensions = self.extensions.clone();
-        let mut builder = WalkBuilder { sender, extensions, skip_folder: self.skip_folder };
+        let mut builder = WalkBuilder {
+            sender,
+            extensions,
+            skip_folder: self.skip_folder,
+            skip_file: self.skip_file.clone(),
+        };
         if self.names_only_files {
             let mut collector = builder.build();
             for entry in self.inner.build() {

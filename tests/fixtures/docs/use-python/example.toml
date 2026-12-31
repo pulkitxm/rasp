@@ -1,0 +1,60 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "orders"
+
+[[step]]
+git = ["add", "."]
+dir = "orders"
+
+[[step]]
+git = ["commit", "-q", "--no-verify", "-m", "start"]
+dir = "orders"
+
+[[step]]
+rasp = ["check"]
+dir = "orders"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+rasp = ["lint"]
+dir = "orders"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+rasp = ["fmt", "--check"]
+dir = "orders"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+write = "orders/orders/pricing.py"
+text = "import json\n\n\ndef total(lines):\n    return sum(line[\"cents\"]*line[\"count\"] for line in lines)\n"
+
+[[step]]
+rasp = ["lint", "--fix"]
+dir = "orders"
+echo = true
+show = "merged"
+
+[[step]]
+git = ["add", "."]
+dir = "orders"
+
+[[step]]
+rasp = ["hooks", "run", "pre-commit"]
+dir = "orders"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["ci", "-j", "1"]
+dir = "orders"
+echo = true
+show = "merged"

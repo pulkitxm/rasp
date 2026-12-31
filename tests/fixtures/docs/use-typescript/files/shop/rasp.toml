@@ -1,0 +1,28 @@
+#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json
+preset = "recommended"
+
+[rules]
+debug-leftovers = "error"
+
+[[hooks.pre-commit.commands]]
+name = "format"
+run = "rasp fmt {staged_files}"
+
+[[hooks.pre-commit.commands]]
+name = "check"
+run = "rasp check --staged --deny-warnings"
+
+[[hooks.pre-commit.commands]]
+name = "lint"
+run = "rasp lint --staged"
+
+[tasks.types]
+run = "npx tsc --noEmit"
+inputs = ["src/**", "tsconfig.json", "package-lock.json"]
+
+[tasks.test]
+run = "npm test"
+inputs = ["src/**", "package.json", "package-lock.json"]
+
+[pipelines.ci]
+tasks = ["check", "fmt", "lint", "types", "test"]

@@ -27,6 +27,7 @@ pub mod cli {
         result::CliRunResult,
         walk::skip_files_with,
         walk::skip_folders_with,
+        walk::skip_walked_files_with,
     };
 }
 

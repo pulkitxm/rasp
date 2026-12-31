@@ -24,6 +24,11 @@ const BYTE_READERS: [&str; 9] = [
     "sum",
 ];
 
+const NAME_READERS: [&str; 11] = [
+    "[", "basename", "cd", "dirname", "echo", "ls", "printf", "readlink", "realpath", "sudo",
+    "test",
+];
+
 fn may_read_itself(text: &str) -> bool {
     ["$0", "${0", "BASH_SOURCE"]
         .iter()
@@ -42,9 +47,10 @@ impl OwnLines {
         }
         let mut finder = Finder::default();
         walk_stmts(&file.stmts, &file.last, &mut finder);
+        let data = data(file, text).filter(|_| finder.hands_itself_on);
         Some(Self {
+            data: data.map(str::to_owned),
             reads: finder.reads,
-            data: data(file, text).map(str::to_owned),
         })
     }
 
@@ -84,6 +90,7 @@ fn ends_the_script(stmt: &Stmt) -> bool {
 struct Finder {
     names: BTreeSet<String>,
     reads: Vec<Read>,
+    hands_itself_on: bool,
 }
 
 struct Read {
@@ -102,6 +109,7 @@ impl Visitor for Finder {
                 }
             }
             Node::Stmt(stmt) => {
+                self.hands_itself_on |= self.goes_to_a_command(stmt);
                 let mut commands = Vec::new();
                 let commands = if matches!(stmt.cmd, Some(Command::Binary(_))) {
                     pipeline(stmt, &mut commands);
@@ -156,6 +164,12 @@ fn name(stmt: &Stmt) -> Option<Cow<'_, str>> {
 }
 
 impl Finder {
+    fn goes_to_a_command(&self, stmt: &Stmt) -> bool {
+        self.reads_itself(stmt)
+            || (name(stmt).is_none_or(|name| !NAME_READERS.contains(&&*name))
+                && args(stmt).iter().skip(1).any(|word| self.is_itself(word)))
+    }
+
     fn reads_itself(&self, stmt: &Stmt) -> bool {
         let from = |redir: &Redirect| {
             matches!(redir.op, Token::RdrIn | Token::RdrInOut) && self.is_itself(&redir.word)
@@ -168,17 +182,21 @@ impl Finder {
     }
 
     fn is_itself(&self, word: &Word) -> bool {
-        word.parts
-            .last()
-            .is_some_and(|part| self.part_is_itself(part))
+        self.ends_with_itself(&word.parts)
+    }
+
+    fn ends_with_itself(&self, parts: &[WordPart]) -> bool {
+        let is_pattern = parts
+            .iter()
+            .rev()
+            .nth(1)
+            .is_some_and(|part| matches!(part, WordPart::Lit(lit) if lit.value.ends_with('^')));
+        !is_pattern && parts.last().is_some_and(|part| self.part_is_itself(part))
     }
 
     fn part_is_itself(&self, part: &WordPart) -> bool {
         match part {
-            WordPart::Double(quoted) => quoted
-                .parts
-                .last()
-                .is_some_and(|part| self.part_is_itself(part)),
+            WordPart::Double(quoted) => self.ends_with_itself(&quoted.parts),
             WordPart::Param(param) => param.param.as_ref().is_some_and(|name| {
                 matches!(name.value.as_str(), "0" | "BASH_SOURCE")
                     || self.names.contains(name.value.as_str())

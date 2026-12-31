@@ -463,7 +463,15 @@ impl Place {
         if crate::cli::formats_as_python(file) {
             return self.is_python_skipped(project, Mode::Check, by_git);
         }
-        if is_vendored(base, file, vendored) {
+        if is_vendored(base, file, vendored)
+            || project.excludes(file)
+            || crate::engine::is_left_out(base, file, |builder| {
+                _ = builder
+                    .standard_filters(false)
+                    .parents(true)
+                    .add_custom_ignore_filename(RASPIGNORE);
+            })
+        {
             return true;
         }
         if crate::oxlint::is_lintable(file) {

@@ -94,7 +94,7 @@ fn report_coercion<'a>(
         format!("{prefix}{}({operand_text})", wrapper.as_str())
     };
     if matches!(kind, CoercionKind::Boolean) {
-        ctx.diagnostic_with_fix(diagnostic, |fixer| fixer.replace(span, replacement));
+        ctx.diagnostic_with_library_fix(diagnostic, |fixer| fixer.replace(span, replacement));
     } else {
         ctx.diagnostic_with_suggestion(diagnostic, |fixer| fixer.replace(span, replacement));
     }

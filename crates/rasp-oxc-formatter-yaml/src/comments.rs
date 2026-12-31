@@ -211,7 +211,7 @@ pub fn pending_same_line_comment(pos: u32, f: &YamlFormatter<'_, '_>) -> Option<
 
 /// [pending_same_line_comment], additionally allowing the caller's
 /// `gap_punctuation` bytes in the gap (see [write_trailing_same_line_comment]).
-fn pending_same_line_comment_over(
+pub fn pending_same_line_comment_over(
     pos: u32,
     gap_punctuation: &[u8],
     f: &YamlFormatter<'_, '_>,

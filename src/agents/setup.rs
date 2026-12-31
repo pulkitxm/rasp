@@ -181,6 +181,12 @@ impl Plan {
                     ));
                     return Ok(());
                 }
+                if is_in_the_skills_lock(root, &file) {
+                    self.kept.push(format!(
+                        "{file}: kept, because `npx skills` installed it; `npx skills remove` takes it out"
+                    ));
+                    return Ok(());
+                }
                 self.changes.push(format!("{file}: removed"));
                 self.push(root, file, Some(text), None, false)
             }
@@ -282,6 +288,9 @@ pub(crate) fn run(root: &Path, requested: &[Target], undo: bool) -> Result<ExitC
         }
     }
     if undo {
+        for file in links_to_others(root, &parts) {
+            parts.retain(|part| part.file() != file);
+        }
         for file in used_by_others(root, &targets, &parts) {
             parts.retain(|part| part.file() != file);
             plan.kept
@@ -317,6 +326,33 @@ pub(crate) fn run(root: &Path, requested: &[Target], undo: bool) -> Result<ExitC
         )?;
     }
     Ok(ExitCode::from(u8::from(plan.is_incomplete)))
+}
+
+fn is_in_the_skills_lock(root: &Path, file: &str) -> bool {
+    let name = file
+        .split_once("/skills/")
+        .and_then(|(_, rest)| rest.split('/').next());
+    let lock = std::fs::read(root.join("skills-lock.json")).ok();
+    let lock = lock.and_then(|lock| serde_json::from_slice::<serde_json::Value>(&lock).ok());
+    name.zip(lock)
+        .is_some_and(|(name, lock)| lock.pointer(&format!("/skills/{name}")).is_some())
+}
+
+fn links_to_others(root: &Path, parts: &[Part]) -> Vec<String> {
+    let Ok(root) = root.canonicalize() else {
+        return Vec::new();
+    };
+    parts
+        .iter()
+        .filter(|part| matches!(part, Part::Owned { .. }))
+        .filter(|part| {
+            let path = root.join(part.file());
+            path.canonicalize().is_ok_and(|real| {
+                real != path && parts.iter().any(|other| root.join(other.file()) == real)
+            })
+        })
+        .map(|part| part.file().to_owned())
+        .collect()
 }
 
 fn parts_of(root: &Path, target: Target, undo: bool) -> Vec<Part> {

@@ -19,7 +19,7 @@ use oxc_diagnostics::{DiagnosticSender, DiagnosticService, NamedSource, OxcDiagn
 use oxc_span::{SourceType, Span};
 
 use super::{AllowWarnDeny, ConfigStore, DisableDirectives, ResolvedLinterState, read_to_string};
-use crate::fixer::note_fixed;
+use crate::fixer::note_fixed_by_type;
 use crate::service::may_fix;
 
 use crate::{
@@ -417,7 +417,7 @@ impl TsGoLintRun {
                     };
                     match written {
                         Ok(true) => {
-                            note_fixed(&path, &unfixed, &fix_result.messages);
+                            note_fixed_by_type(&path, &unfixed, &fix_result.messages);
                             report(&path, fixed_code, fix_result.messages);
                         }
                         Ok(false) => {
@@ -435,7 +435,7 @@ impl TsGoLintRun {
                 for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
                     let (text, messages) = match written {
                         Ok(()) => {
-                            note_fixed(&fix.path, &unfixed, &left);
+                            note_fixed_by_type(&fix.path, &unfixed, &left);
                             (&fix.contents, left)
                         }
                         Err(error) => {

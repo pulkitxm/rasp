@@ -60,9 +60,6 @@ fn is_identifier_or_non_computed_member_only(callee: &Expression) -> bool {
             Expression::StaticMemberExpression(static_member) => {
                 expr = &static_member.object;
             }
-            Expression::PrivateFieldExpression(private_field) => {
-                expr = &private_field.object;
-            }
             _ => break,
         }
     }
@@ -80,8 +77,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, Decorator<'a>> {
             Expression::CallExpression(call) => {
                 !is_identifier_or_non_computed_member_only(&call.callee)
             }
-            // `@decorator`, `@obj.prop` and `@obj.#prop` need no parens,
-            // all other expressions need parens: `@(complex[key])`, `@(a + b)`
+            // `@decorator` and `@obj.prop` need no parens,
+            // all other expressions need parens: `@(obj.#prop)`, `@(complex[key])`, `@(a + b)`
             expression => !is_identifier_or_non_computed_member_only(expression),
         };
 

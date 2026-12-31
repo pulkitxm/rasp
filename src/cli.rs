@@ -1497,6 +1497,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     rasp_write::has_space_to_work("rasp lint", 42)?;
     let cwd = crate::canonical::working_folder()?;
     let _looked = look::at(&named(&raw, &cwd), &cwd);
+    let raw = with_real_folders(&raw, &cwd);
     let mut setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
@@ -1846,19 +1847,31 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 }
 
 fn with_real_names(args: Vec<OsString>) -> Vec<OsString> {
-    if !cfg!(windows) {
-        return args;
+    if cfg!(windows) {
+        renamed(&args, |name| {
+            Some(crate::canonical::spelled(name).into_owned())
+        })
+    } else {
+        args
     }
-    let mut names = names_and_options(&args).0.into_iter().peekable();
+}
+
+fn with_real_folders(args: &[OsString], cwd: &Path) -> Vec<OsString> {
+    renamed(args, |name| {
+        let folder = engine::without_parents(&cwd.join(name));
+        let real = look::is_dir(&folder).then(|| dunce::canonicalize(&folder).ok())??;
+        (real != dunce::simplified(&folder)).then_some(real)
+    })
+}
+
+fn renamed(args: &[OsString], new_name: impl Fn(&Path) -> Option<PathBuf>) -> Vec<OsString> {
+    let mut names = names_and_options(args).0.into_iter().peekable();
     args.iter()
         .map(|arg| {
-            if names.next_if(|name| std::ptr::eq(*name, arg)).is_some() {
-                crate::canonical::spelled(Path::new(arg))
-                    .into_owned()
-                    .into()
-            } else {
-                arg.clone()
-            }
+            names
+                .next_if(|name| std::ptr::eq(*name, arg))
+                .and_then(|name| new_name(Path::new(name)))
+                .map_or_else(|| arg.clone(), Into::into)
         })
         .collect()
 }
@@ -1963,6 +1976,23 @@ fn remember_home(setup: &Setup, path: &Path) {
     }
 }
 
+fn name_to_lint(
+    canonical: &mut crate::canonical::Canonical,
+    path: PathBuf,
+    real: PathBuf,
+) -> PathBuf {
+    let renamed = real != path && tools::is_built_in(&path) && !tools::is_built_in(&real);
+    match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) if renamed => canonical
+            .path(folder)
+            .map(|folder| folder.join(name))
+            .ok()
+            .filter(|link| tools::is_built_in(link))
+            .unwrap_or(path),
+        _ => real,
+    }
+}
+
 fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     if setup.stdin {
         return Ok(Scan {
@@ -1987,11 +2017,15 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     let mut script_files = 0;
     let mut canonical = crate::canonical::Canonical::default();
     let survey = setup.survey(&targets);
+    for file in survey.files_within_reach() {
+        remember_home(setup, file.path());
+    }
     let found = survey
         .files_within_reach()
         .map(|entry| (entry.path().to_path_buf(), entry.is_regular()));
     let mut installed = BTreeSet::new();
     let (mut last_parent, mut install) = (PathBuf::new(), None);
+    let mut ignored = crate::skipped::Ignored::below(&starts);
     let mut last_folder = crate::left_out::LastFolder::default();
     let mut folders = homes::Folders::below(&setup.root);
     let mut nested = python::may_list_ignored(&setup.cwd, &setup.home.config, &setup.extras.rest)
@@ -2009,7 +2043,6 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             || folders.hold_a_config_above(&path)
             || walks && is_link;
         let parent = path.parent().unwrap_or_else(|| Path::new(""));
-        remember_home(setup, &path);
         if parent.as_os_str() != last_parent.as_os_str() {
             parent.clone_into(&mut last_parent);
             install = installed_above(parent, |dir| starts.contains(dir));
@@ -2032,6 +2065,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         if !(lintable || has_unusable_name)
             || !(regular || path.is_file())
             || tools::is_left_out(&starts, &path)
+            || ignored.leaves_out(&path)
             || (is_link && tools::ruby::excludes_link(&setup.root, &path))
         {
             continue;
@@ -2053,16 +2087,10 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             }
             continue;
         }
-        let renamed =
-            linted && real != path && tools::is_built_in(&path) && !tools::is_built_in(&real);
-        let path = match (path.parent(), path.file_name()) {
-            (Some(folder), Some(name)) if renamed => canonical
-                .path(folder)
-                .map(|folder| folder.join(name))
-                .ok()
-                .filter(|link| tools::is_built_in(link))
-                .unwrap_or(path),
-            _ => real,
+        let path = if linted {
+            name_to_lint(&mut canonical, path, real)
+        } else {
+            real
         };
         if linted {
             external.push(path.clone());
@@ -2074,6 +2102,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             script_files += 1;
         }
     }
+    ignored.tell();
     installed.extend(survey.left_out().iter().cloned());
     crate::left_out::of_lint(installed, &targets);
     external.sort();

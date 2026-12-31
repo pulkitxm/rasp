@@ -1,0 +1,63 @@
+$ rasp ci -j 1
+rasp ci pipeline: 6 tasks, up to 1 at once
+✓ check 26ms
+✓ fmt 55ms
+✓ lint 77ms
+✓ build 821ms
+✗ audit failed, exit 1, 49ms
+  dist/index.html:2 error html-lang <html> has no lang attribute; add one like lang="en"
+  dist/index.html:3 error meta-viewport no <meta name="viewport">; mobile browsers will render the desktop layout
+  ✗ 2 static error(s), 0 static warning(s)
+  Ran the static audit on 2 pages in 33ms
+- checked skipped, audit did not pass
+
+summary
+  build    passed   821ms
+  check    passed   26ms
+  fmt      passed   55ms
+  lint     passed   77ms
+  audit    failed   49ms
+  checked  skipped  skipped, audit did not pass
+run one again with `rasp ci --job audit`
+✗ pipeline ci: 4 passed (0 cached), 1 failed, 1 skipped in 1.06s
+$ rasp audit web --static-only --fix --unsafe
+rasp audit: running npm run build
+rasp audit: applying 1 fix
+rasp audit: running npm run build
+rasp audit: auditing again with 1 fix
+
+fixed  pages/index.html:4 meta-viewport add the viewport meta tag
+1 fix made and checked, 0 findings not fixed
+✓ 0 static error(s), 0 static warning(s)
+Ran the static audit on 2 pages in 568ms
+$ rasp ci -j 1
+rasp ci pipeline: 6 tasks, up to 1 at once
+✓ check 6ms
+✓ fmt 20ms
+✓ lint 28ms
+✓ build 129ms
+✓ audit 15ms
+✓ checked 149µs
+
+summary
+  build    passed   129ms
+  check    passed   6ms
+  fmt      passed   20ms
+  lint     passed   28ms
+  audit    passed   15ms
+  checked  passed   149µs
+✓ pipeline ci: 6 passed (0 cached), 0 failed, 0 skipped in 217ms
+$ rasp plan deploy --parallel 4
+pipeline deploy: 7 tasks, 3 would run, 4 cached, up to 4 at once
+level 1
+  build    cached    npm run build
+  check    cached    rasp check
+  fmt      cached    rasp fmt --check
+  lint     cached    rasp lint
+level 2
+  audit    uncached  rasp audit web --static-only  <- build
+level 3
+  checked  uncached    <- check, fmt, lint, audit
+level 4
+  publish  uncached  npx wrangler deploy --assets dist  <- checked
+Planned 7 tasks in 12ms

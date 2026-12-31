@@ -95,6 +95,14 @@ pub(super) fn chain(path: &Path) -> Vec<Json> {
     out
 }
 
+pub(super) fn forbids_unused_names(path: &Path) -> bool {
+    chain(path)
+        .iter()
+        .find_map(|config| config.pointer("/compilerOptions/noUnusedLocals"))
+        .and_then(Json::as_bool)
+        .unwrap_or_default()
+}
+
 fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
     let mut options = Options::default();
     let path = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());

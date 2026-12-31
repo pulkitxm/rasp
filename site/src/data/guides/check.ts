@@ -54,7 +54,7 @@ const guide: CommandGuide = {
             "Lock files, Git LFS pointers, patches, emails and files in another encoding than UTF-8.",
             "Database migrations, which tools such as Flyway compare by checksum: `.sql` files whose name starts with a number in a folder such as `migrations`, `migrate` or `drizzle`, the `migration.sql` files of Prisma, Flyway names such as `V1__init.sql` and `R__view.sql` in any folder, and Liquibase changelogs in SQL, YAML, JSON and XML.",
             "Golden files, snapshots and recorded responses, such as `.snap` files and the JSON, YAML, text and HTML files in a `__snapshots__` or `cassettes` folder. In a path with `test`, `spec` or `snapshot` in it, `*.approved.*`, `*.received.*`, `*.verified.*` and `*.expected.*` count too. Source code in such a folder is fixed like any other code.",
-            "Generated files, licence texts and test data such as `fixtures` and `testdata` folders. `rasp fmt` still formats these.",
+            "Generated files, licence texts and test data such as `fixtures` and `testdata` folders, or `invalid`, `data`, `resources`, `files` and `issue_files` folders inside of `tests`, and text, Markdown and HTML files anywhere below `tests`, except a readme. `rasp fmt` still formats these.",
             "Minified JavaScript and CSS, source maps, and files that end in a `sourceMappingURL` comment, known by their content. `rasp fmt` skips these and names them, and still exits `0`.",
           ],
         },

@@ -1,6 +1,8 @@
 ---
 import Docs from "../../layouts/Docs.astro";
+import { inline } from "../../data/markup";
 import { reference } from "../../data/site";
+import { localCi } from "../../data/unseen";
 import imported from "../../../../tests/fixtures/docs/ci-import/output.txt?raw";
 import ran from "../../../../tests/fixtures/docs/ci-run/output.txt?raw";
 import workflow from "../../../../tests/fixtures/docs/ci-import/files/.github/workflows/ci.yml?raw";
@@ -339,6 +341,45 @@ allow = ["grove", "cargo frobnicate", "./tools/report"]`}</code></pre>
     never installs into the Python of your system. Activate the project's
     virtual environment first.
   </p>
+
+  <h2 id="measured">Does it say the same as the tools?</h2>
+  <p>
+    <code>eval/local_ci.py</code> runs the tests, type checks and builds of{" "}
+    {localCi.projects} public projects twice: directly, and through{" "}
+    <code>rasp ci</code>. Of {localCi.tasks} such tasks, {localCi.failing_tasks}{" "}
+    of them failing, {localCi.same_exit} ended with the same exit code and{" "}
+    {localCi.same_log} with the same log. <code>rasp ci import</code> read the
+    CI of {localCi.imported} of {localCi.imports} projects that have one, and{" "}
+    {localCi.imported_same} of the {localCi.imported_ran} imported tasks that
+    ran here ended as their commands do without rasp.
+  </p>
+  <p>
+    Then it changes something after a run that passed, and looks whether the
+    cache hides the failure. A task that changes files it reads is never cached,
+    so it always runs again:
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">What changed or happened</th>
+        <th scope="col">Right</th>
+        <th scope="col">Hidden</th>
+        <th scope="col">Wrong</th>
+        <th scope="col">Never cached</th>
+      </tr>
+    </thead>
+    <tbody>
+      {localCi.rows.map((row) => (
+        <tr>
+          <td set:html={inline(row.name)} />
+          <td>{row.right}</td>
+          <td>{row.hidden}</td>
+          <td>{row.wrong}</td>
+          <td>{row.never_cached}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
 
   <h2 id="record">Let hosted CI skip what passed here</h2>
   <p>

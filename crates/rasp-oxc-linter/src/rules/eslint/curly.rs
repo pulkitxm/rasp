@@ -515,7 +515,10 @@ fn report_if_needed<'a>(
         return;
     }
 
-    ctx.diagnostic_with_fix(curly_diagnostic(body.span(), keyword, should_have_braces), |fixer| {
+    let is_cast = ctx.source_range(body.span()).starts_with('(')
+        && ctx.source_text()[..body.span().start as usize].trim_end().ends_with("*/");
+    let diagnostic = curly_diagnostic(body.span(), keyword, should_have_braces);
+    ctx.diagnostic_with_fix_if(!is_cast, diagnostic, |fixer| {
         apply_rule_fix(&fixer, body, should_have_braces, keyword == "do", ctx)
     });
 }

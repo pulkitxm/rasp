@@ -894,10 +894,10 @@ fn a_file_shows_what_a_run_on_the_whole_project_finds_in_it() {
     for (name, count) in [
         ("left.py", 0),
         ("left.ts", 1),
-        ("own/a.js", 1),
+        ("own/a.js", 0),
         ("own/a.py", 0),
         ("back.py", 1),
-        ("gen/a.js", 1),
+        ("gen/a.js", 0),
         ("gen/a.py", 0),
         ("dist/a.py", 0),
         ("old.js", 2),
@@ -906,7 +906,7 @@ fn a_file_shows_what_a_run_on_the_whole_project_finds_in_it() {
         ("vendor/a.js", 0),
         ("node_modules/a/b.js", 0),
         ("nested/kept.js", 3),
-        ("nested/a.js", 1),
+        ("nested/a.js", 0),
     ] {
         let found = open(name);
         assert_eq!(found, from_project_runs(dir.path(), name), "{name}");
@@ -970,10 +970,10 @@ fn a_file_that_the_config_excludes_says_so() {
     let path = dir.path().join("gen/a.js");
     let mut client = Client::start(dir.path(), &json!({}));
     client.open(&path, "debugger; \n");
-    let found = from_server(&client.published(&path, 1));
-    assert_eq!(found, from_cli(dir.path(), "gen/a.js"));
-    assert_eq!(rules_of(&found), ["oxlint/eslint/no-debugger"]);
-    for command in ["rasp check", "rasp spell"] {
+    assert_eq!(client.published(&path, 1), Vec::<Value>::new());
+    let named = from_cli(dir.path(), "gen/a.js");
+    assert_eq!(rules_of(&named), ["oxlint/eslint/no-debugger"]);
+    for command in ["rasp lint", "rasp check", "rasp spell"] {
         let said = client.wait(|message| {
             let said = message["params"]["message"].as_str();
             said.is_some_and(|said| said.contains(command) && said.contains("skip"))

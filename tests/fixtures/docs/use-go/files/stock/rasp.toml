@@ -1,0 +1,26 @@
+#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json
+preset = "recommended"
+
+[[hooks.pre-commit.commands]]
+name = "format"
+run = "rasp fmt {staged_files}"
+
+[[hooks.pre-commit.commands]]
+name = "check"
+run = "rasp check --staged --deny-warnings"
+
+[[hooks.pre-commit.commands]]
+name = "lint"
+run = "rasp lint --staged"
+
+[tasks.test]
+run = "go test ./..."
+inputs = ["**/*.go", "go.mod", "go.sum"]
+
+[tasks.build]
+run = "go build -o bin/stock ./cmd/stock"
+inputs = ["**/*.go", "go.mod", "go.sum"]
+outputs = ["bin/**"]
+
+[pipelines.ci]
+tasks = ["check", "fmt", "lint", "test", "build"]

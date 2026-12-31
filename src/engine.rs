@@ -1186,7 +1186,6 @@ pub(crate) fn walk_noting(
 pub(crate) fn walk_again(
     starts: &[PathBuf],
     within: &[PathBuf],
-    raspignore: bool,
     vendored: bool,
     passes_by: PassesBy<'_>,
     ignored: Ignored<'_>,
@@ -1203,7 +1202,7 @@ pub(crate) fn walk_again(
             rules: ALL_FILES,
             is_whole: false,
             looks_at: walk::Entries::Files,
-            raspignore,
+            raspignore: true,
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
             passes_by,

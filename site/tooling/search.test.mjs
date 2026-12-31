@@ -81,15 +81,19 @@ test("finds pages and clears them with the text", async () => {
   await tab.close();
 }, 60_000);
 
-for (const [what, refuse] of [
-  ["the program", (path) => path.endsWith("/pagefind.js")],
+for (const [what, refuse, atFirst = ""] of [
+  ["the program", (path) => path.endsWith("/pagefind.js"), failure],
   ["the list of indexes", (path) => path.endsWith("/pagefind-entry.json")],
   ["the index", (path) => path.endsWith(".pf_meta")],
   ["a page", (path) => path.includes("/fragment/")],
 ])
   test(`says when ${what} cannot be fetched, and tries again`, async () => {
     const tab = await open(refuse);
-    await tab.locator("input").pressSequentially("quic");
+    await status(tab, atFirst);
+    await tab.evaluate(() => {
+      document.querySelector("[role=status]").textContent = "";
+    });
+    await tab.fill("input", "quic");
     await status(tab, failure);
     refused = () => false;
     await tab.locator("input").pressSequentially("k");

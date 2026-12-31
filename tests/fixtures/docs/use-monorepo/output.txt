@@ -1,0 +1,59 @@
+$ rasp workspaces
+npm workspace at /home/you/shop
+  admin        apps/admin      npm
+  web          apps/web        npm  -> @shop/price
+  @shop/price  packages/price  npm
+Found 3 packages in 12ms
+$ rasp ci -j 1
+rasp ci pipeline: 8 tasks, up to 1 at once
+✓ check 18ms
+✓ fmt 111ms
+✓ lint 628ms
+✓ build#admin 707ms
+✓ build#@shop/price 138ms
+✓ build#web 126ms
+✓ test#admin 171ms
+✓ test#web 195ms
+
+summary
+  build#@shop/price  passed   138ms
+  build#admin        passed   707ms
+  check              passed   18ms
+  fmt                passed   111ms
+  lint               passed   628ms
+  build#web          passed   126ms
+  test#admin         passed   171ms
+  test#web           passed   195ms
+✓ pipeline ci: 8 passed (0 cached), 0 failed, 0 skipped in 2.19s
+$ rasp plan ci --affected HEAD --parallel 4
+pipeline ci: 6 tasks, 6 would run, 0 cached, up to 4 at once
+affected since HEAD: @shop/price, web
+level 1
+  build#@shop/price  run       npm run build
+  check              run       rasp check
+  fmt                run       rasp fmt --check
+  lint               run       rasp lint
+level 2
+  build#web          run       npm run build  <- build#@shop/price
+level 3
+  test#web           run       npm test  <- build#web
+Planned 6 tasks in 23ms
+$ rasp ci --affected HEAD -j 1
+rasp ci pipeline: 6 tasks, up to 1 at once
+✗ check failed, exit 1, 22ms
+  packages/price/src/price.js:1:1: error [todo-comments] TODO marker
+- fmt skipped after an earlier failure
+- lint skipped after an earlier failure
+- build#@shop/price skipped after an earlier failure
+- build#web skipped, build#@shop/price did not pass
+- test#web skipped, build#web did not pass
+
+summary
+  build#@shop/price  skipped  skipped after an earlier failure
+  check              failed   22ms
+  fmt                skipped  skipped after an earlier failure
+  lint               skipped  skipped after an earlier failure
+  build#web          skipped  skipped, build#@shop/price did not pass
+  test#web           skipped  skipped, build#web did not pass
+run one again with `rasp ci --job check`
+✗ pipeline ci: 0 passed (0 cached), 1 failed, 5 skipped in 33ms

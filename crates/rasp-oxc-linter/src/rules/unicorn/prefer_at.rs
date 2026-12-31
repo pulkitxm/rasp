@@ -154,7 +154,7 @@ impl PreferAt {
         // Check for object.length - N pattern
         if let Some((object, negative_value)) = extract_length_minus_pattern(&computed.expression) {
             if is_same_expression(computed.object.get_inner_expression(), object, ctx) {
-                ctx.diagnostic_with_fix(
+                ctx.diagnostic_with_library_fix(
                     prefer_at_diagnostic(computed.span(), "[index]"),
                     |fixer| {
                         if is_made_by_new || is_arguments_object(&computed.object) {
@@ -174,25 +174,28 @@ impl PreferAt {
             && let Some(index) = get_positive_index(&computed.expression)
             && !is_obviously_non_array_receiver(&computed.object, ctx)
         {
-            ctx.diagnostic_with_fix(prefer_at_diagnostic(computed.span(), "[index]"), |fixer| {
-                if is_made_by_new || is_arguments_object(&computed.object) {
-                    return fixer.noop();
-                }
+            ctx.diagnostic_with_library_fix(
+                prefer_at_diagnostic(computed.span(), "[index]"),
+                |fixer| {
+                    if is_made_by_new || is_arguments_object(&computed.object) {
+                        return fixer.noop();
+                    }
 
-                create_at_fix(
-                    &fixer,
-                    computed.object.span(),
-                    computed.span(),
-                    index,
-                    computed.optional,
-                )
-            });
+                    create_at_fix(
+                        &fixer,
+                        computed.object.span(),
+                        computed.span(),
+                        index,
+                        computed.optional,
+                    )
+                },
+            );
         } else if self.check_all_index_access
             && is_addition_index_expression(&computed.expression)
             && !is_obviously_non_array_receiver(&computed.object, ctx)
         {
             if is_static_positive_index_expression(&computed.expression) {
-                ctx.diagnostic_with_fix(
+                ctx.diagnostic_with_library_fix(
                     prefer_at_diagnostic(computed.span(), "[index]"),
                     |fixer| {
                         if is_made_by_new || is_arguments_object(&computed.object) {
@@ -401,7 +404,7 @@ impl PreferAt {
         if let Some(value) = get_negative_integer(first_arg, Some(5))
             && value == -1
         {
-            ctx.diagnostic_with_fix(
+            ctx.diagnostic_with_library_fix(
                 prefer_at_diagnostic(call_expr.span, "slice().pop/shift"),
                 |fixer| {
                     if is_arguments_object(&slice_static.object) {
@@ -428,7 +431,7 @@ impl PreferAt {
         }
 
         if static_member.property.name == "shift" {
-            ctx.diagnostic_with_fix(
+            ctx.diagnostic_with_library_fix(
                 prefer_at_diagnostic(call_expr.span, "slice().pop/shift"),
                 |fixer| {
                     if is_arguments_object(&slice_static.object) {
@@ -448,7 +451,7 @@ impl PreferAt {
             // case the element is at `start`. For a multi-element slice `.at()` cannot replicate
             // `.pop()` (which takes the last element), so skip reporting in this case.
             if second_negative == first_negative + 1 {
-                ctx.diagnostic_with_fix(
+                ctx.diagnostic_with_library_fix(
                     prefer_at_diagnostic(call_expr.span, "slice().pop/shift"),
                     |fixer| {
                         if is_arguments_object(&slice_static.object) {
@@ -510,20 +513,23 @@ impl PreferAt {
         };
 
         if let Some(value) = negative_value {
-            ctx.diagnostic_with_fix(prefer_at_diagnostic(computed.span(), "slice()[0]"), |fixer| {
-                if is_arguments_object(&static_member.object) {
-                    return fixer.noop();
-                }
-                // `array?.slice(-1)[0]` must become `array?.at(-1)`, preserving
-                // the optional chaining on the slice member.
-                create_at_fix(
-                    &fixer,
-                    static_member.object.span(),
-                    computed.span(),
-                    value,
-                    static_member.optional,
-                )
-            });
+            ctx.diagnostic_with_library_fix(
+                prefer_at_diagnostic(computed.span(), "slice()[0]"),
+                |fixer| {
+                    if is_arguments_object(&static_member.object) {
+                        return fixer.noop();
+                    }
+                    // `array?.slice(-1)[0]` must become `array?.at(-1)`, preserving
+                    // the optional chaining on the slice member.
+                    create_at_fix(
+                        &fixer,
+                        static_member.object.span(),
+                        computed.span(),
+                        value,
+                        static_member.optional,
+                    )
+                },
+            );
             return true;
         }
 
@@ -851,7 +857,7 @@ fn check_lodash_last<'a>(
             && call_expr.arguments.len() == 1
             && let Some(arg) = call_expr.arguments[0].as_expression()
         {
-            ctx.diagnostic_with_fix(
+            ctx.diagnostic_with_library_fix(
                 prefer_at_diagnostic(call_expr.span, &format!("{name}.last()")),
                 |fixer| {
                     if is_arguments_object(arg) {

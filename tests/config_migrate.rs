@@ -229,6 +229,32 @@ fn eslint_settings_that_oxlint_cannot_read_are_named_and_left_out() {
 }
 
 #[test]
+fn rules_of_next_get_the_name_that_oxlint_reads() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "rules": { "@next/next/no-img-element": "warn", "@next/next/no-head-element": "off" } }"#,
+        ),
+        (
+            "src/app.jsx",
+            "export const App = () => <img src=\"/a.png\" alt=\"\" />;\n",
+        ),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(
+        written["rules"],
+        serde_json::json!({
+            "nextjs/no-head-element": "off",
+            "nextjs/no-img-element": "warn"
+        })
+    );
+    let out = repo.rasp(&["lint", "src"]);
+    assert!(out.contains("no-img-element"), "{out}");
+    assert!(!out.contains("not found"), "{out}");
+}
+
+#[test]
 fn a_react_version_with_only_numbers_is_kept() {
     let repo = Repo::new(&[(
         ".eslintrc.json",

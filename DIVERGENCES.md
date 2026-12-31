@@ -152,6 +152,17 @@ token: |
 
 and no line break after `abc`, the token is `abc`. Prettier 3.10.3 ends every file with a line break, which makes the token `abc` and a line break. rasp leaves the end of such a file as it is. Every other YAML file ends with a line break.
 
+## YAML: an empty line in front of `---` stays
+
+```yaml
+port: 48080
+
+--- # database
+url: x
+```
+
+Prettier 3.10.3 removes the empty line in front of `---` after some values and keeps it after others. rasp keeps it everywhere, as one empty line, and never adds one.
+
 ## YAML: an ignored block text keeps the blank lines at its end
 
 A `|+` or `>+` block keeps the blank lines after its text as part of the value. With the source:
@@ -684,6 +695,17 @@ function load() {
   /* cached */ read ( );
 }
 ```
+
+## TypeScript: in a Biome project, a union that breaks has one type on each line
+
+Biome 2.6.11 writes a union that fits below its name on one line:
+
+```text
+type Kind =
+  "none" | "any" | "null" | "bool" | "integer" | "double" | "string" | "date" | "time";
+```
+
+The newest formatter crates that Biome has published are 0.7.3, and rasp uses those. They write one type on each line, as Prettier 3.10.3 does.
 
 ## TypeScript: a comment does not split a class member
 
@@ -1679,6 +1701,19 @@ A browser reads `<!--` anywhere in the code of an attribute such as `onclick` as
 ## HTML: a reference to a line break at the start of a `<pre>` or `<textarea>` stays alone
 
 Prettier writes a line break after the tag of a `<textarea>` or a `<pre>` that starts with `&#10;`. The browser drops the first line break only, so the value would grow by one. rasp writes none.
+
+## HTML: an end tag that is left out stays left out
+
+HTML allows a page without the end tags of `<li>`, `<p>`, `<td>`, `<body>` and some others:
+
+```html
+<ul>
+  <li>One
+  <li>Two
+</ul>
+```
+
+Prettier 3.10.3 writes the missing `</li>`. rasp only changes the white space and leaves the page as it is here. In Svelte files, where the end tags are part of the syntax, rasp adds them as prettier-plugin-svelte does.
 
 ## HTML: a script whose end tag is cut short is refused
 
@@ -2689,6 +2724,14 @@ When indented text follows such a line below a list, rasp prints the list and th
 
 One case is left as Prettier has it: when the next line is a lone `-`, `+` or `*`, or starts with a number and `)` other than `1)`, it only counts as text because the attribute line above it does, so rasp joins both lines.
 
+## Markdown: Python in a code block is formatted
+
+Prettier 3.10.3 has no formatter for Python and leaves a block of ` ```python ` as it is. rasp formats it with the formatter of ruff, with the settings of the project. `embeddedLanguageFormatting` of Prettier has no effect on these blocks.
+
+## Markdown: Svelte in a code block stays as written
+
+In a project that uses prettier-plugin-svelte, Prettier 3.10.3 also formats the ` ```svelte ` blocks of Markdown files. rasp leaves them as they are.
+
 ## Markdown: code keeps the spaces at the end of its lines
 
 Spaces at the end of a line can count in code: a line of context in a diff may hold only a space, and a backslash before a space means something else than one at the end of the line. Prettier 3.10.3 removes them from every code block that it does not format itself. rasp keeps the code as it is, in Markdown and in MDX.
@@ -3453,6 +3496,10 @@ a {
 }
 ```
 
+## Less: a lookup in the result of a mixin has no space
+
+Prettier 3.10.3 writes `#lib.rgbify(@accent) []` for `#lib.rgbify(@accent)[]`, and two semicolons behind the call of a mixin in a namespace: `#gradient > .vertical(#fff, #000);;`. Less 4.9.1 gives the same CSS for both. rasp adds neither the space nor the second semicolon.
+
 ## Less: the dot of a division stays
 
 In Less 4, `./` divides everywhere and `/` divides only in parentheses. Prettier 3.10.3 takes the dot in `3./2` for the end of a number and drops it, so `.box(3./2)` passes `3/2` instead of `1.5`. rasp keeps the dot.
@@ -3534,7 +3581,7 @@ exit
 aGVs   bG8=
 ```
 
-shfmt formats those lines too, or moves them to another line number. rasp formats such a script only when the lines it reads stay the same. Otherwise it leaves the file as it is and says that the script `reads its own lines, which formatting would change`.
+shfmt formats those lines too, or moves them to another line number. A script that only asks for its own name, as in `cd "$(dirname "$0")"`, reads no lines and is formatted like any other. rasp formats a script that reads itself only when the lines it reads stay the same. Otherwise it leaves the file as it is and says that the script `reads its own lines, which formatting would change`.
 
 ## Shell: `lint --fix` leaves out fixes that can change the script
 
@@ -3714,6 +3761,10 @@ becomes
 ```
 
 rasp changes only a comment that says nothing but which namespace ends, such as `// namespace old`. Every other comment stays as written.
+
+## C and C++: the text that a macro quotes stays as written
+
+`#define CHECK(x) check(x, #x)` turns the code between its parentheses into a text that the program can print. clang-format 23.1.8 formats that code, so `CHECK(f(1,2))` prints another text afterwards. rasp keeps the arguments of a macro of the same file that quotes them, and adds no braces around the call of a macro.
 
 ## C and C++: code that clang-format would change is left alone
 
@@ -4928,6 +4979,14 @@ Prettier 3.10.3 removes the line with only `>`, and `b` continues the quote. ras
 ## Markdown: emphasis that readers pair differently stays as written
 
 `**t*>*>` holds one emphasis for CommonMark and GitHub and two for the parser of Prettier 3.10.3, which prints `_*t*>_>`. After that every reader finds two. rasp prints the paragraph as written when the rule for runs of three applies to the length of a whole run.
+
+## Markdown: an emphasis beside a line separator keeps its stars
+
+For CommonMark the line separator (U+2028) is no space. Prettier 3.10.3 turns `*a*` in front of it into `_a_`, which is shown with its underscores. rasp keeps the stars.
+
+## Markdown: a `<pre>` inside a line keeps its spaces
+
+A browser shows every space between `<pre>` and `</pre>`, also in a table cell, as terraform-docs writes them for the type of a variable. Prettier 3.10.3 joins them, so `<pre>object({<br>    a  = b<br>})</pre>` loses its indent and its columns on the page. rasp keeps them.
 
 ## Markdown: a link in the brackets of an open link keeps its backslashes
 

@@ -91,7 +91,7 @@ impl Rule for PreferObjectHasOwn {
             if ctx.has_comments_between(replace_target_span) {
                 ctx.diagnostic(diagnostic);
             } else {
-                ctx.diagnostic_with_fix(diagnostic, |fixer| {
+                ctx.diagnostic_with_library_fix(diagnostic, |fixer| {
                     let needs_space = replace_target_span.start > 1
                         && !ctx
                             .source_range(Span::new(0, replace_target_span.start))

@@ -1,0 +1,52 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "label"
+
+[[step]]
+git = ["add", "."]
+dir = "label"
+
+[[step]]
+git = ["commit", "-q", "--no-verify", "-m", "start"]
+dir = "label"
+
+[[step]]
+rasp = ["check"]
+dir = "label"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["lint"]
+dir = "label"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["fmt", "--check"]
+dir = "label"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+write = "label/src/lib.rs"
+text = "pub fn label(name: &str, cents: u32) -> String {\n    format!(\"{name}: {}.{:02}\",cents / 100, cents % 100)\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn shows_two_digits() {\n        assert_eq!(super::label(\"tea\", 405), \"tea: 4.05\");\n    }\n}\n"
+
+[[step]]
+git = ["add", "."]
+dir = "label"
+
+[[step]]
+rasp = ["hooks", "run", "pre-commit"]
+dir = "label"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["ci", "-j", "1"]
+dir = "label"
+echo = true
+show = "merged"

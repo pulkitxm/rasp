@@ -1,0 +1,54 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "shop"
+
+[[step]]
+git = ["add", "."]
+dir = "shop"
+
+[[step]]
+git = ["commit", "-q", "--no-verify", "-m", "start"]
+dir = "shop"
+
+[[step]]
+rasp = ["check"]
+dir = "shop"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+rasp = ["lint"]
+dir = "shop"
+echo = true
+show = "merged"
+exit = 0
+
+[[step]]
+rasp = ["fmt", "--check"]
+dir = "shop"
+echo = true
+show = "merged"
+exit = 1
+
+[[step]]
+write = "shop/src/cart.ts"
+text = "export type Item = { name: string; cents: number };\n\nexport function total(items: Item[]) {\n  return items.reduce((sum, item) => sum+item.cents, 0);\n}\n"
+
+[[step]]
+git = ["add", "."]
+dir = "shop"
+
+[[step]]
+rasp = ["hooks", "run", "pre-commit"]
+dir = "shop"
+echo = true
+show = "merged"
+
+[[step]]
+rasp = ["plan", "ci", "--parallel", "4"]
+dir = "shop"
+echo = true
+show = "merged"

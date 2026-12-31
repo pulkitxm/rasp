@@ -1,0 +1,60 @@
+$ rasp check
+orders/pricing.py
+       6:5  error  debug leftover `breakpoint()`  debug-leftovers
+         │  breakpoint()
+         │  ^^^^^^^^^^^^
+
+✗ 1 error and 0 warnings in 1 file
+Checked 6 files in 21ms
+$ rasp lint
+orders/pricing.py
+       1:1  error  Import block is un-sorted or un-formatted (fixable)  ruff/I001
+       1:8  error  `os` imported but unused (fixable)  ruff/F401
+       2:8  error  `json` imported but unused (fixable)  ruff/F401
+      5:23  error  Do not use mutable data structures for parameter defaults (fixable)  ruff/B006
+
+✗ 4 errors and 0 warnings in 1 file · 4 fixable with --fix
+Linted 4 files in 29ms
+$ rasp fmt --check
+unformatted: File would be reformatted
+ --> orders/pricing.py:7:29
+  |
+6 |     breakpoint()
+  -     return sum(line["cents"]*line["count"] for line in lines)
+7 +     return sum(line["cents"] * line["count"] for line in lines)
+  |
+
+✗ 1 file needs formatting
+Scanned 6 files in 3ms
+$ rasp lint --fix
+✓ fixed 1 problem in 1 file
+✓ no problems
+Linted 4 files in 46ms
+$ rasp hooks run pre-commit
+rasp hooks pre-commit
+> format
+1 file reformatted
+> check
+✓ no problems
+Checked 1 file in 6ms
+> lint
+✓ no problems
+Linted 1 file in 58ms
+  pass format 65ms
+  pass check 33ms
+  pass lint 61ms
+  restaged 1 fixed file
+Ran 3 commands in 174ms
+$ rasp ci -j 1
+rasp ci pipeline: 4 tasks, up to 1 at once
+✓ check 19ms
+✓ fmt 51ms
+✓ lint 73ms
+✓ test 141ms
+
+summary
+  check  passed   19ms
+  fmt    passed   51ms
+  lint   passed   73ms
+  test   passed   141ms
+✓ pipeline ci: 4 passed (0 cached), 0 failed, 0 skipped in 369ms

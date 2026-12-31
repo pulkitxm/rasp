@@ -1,0 +1,47 @@
+#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json
+preset = "recommended"
+
+[[hooks.pre-commit.commands]]
+name = "format"
+run = "rasp fmt {staged_files}"
+
+[[hooks.pre-commit.commands]]
+name = "check"
+run = "rasp check --staged --deny-warnings"
+
+[[hooks.pre-commit.commands]]
+name = "lint"
+run = "rasp lint --staged"
+
+[audit.web]
+dir = "dist"
+build = "npm run build"
+
+[audit.web.budgets]
+performance = 0.95
+accessibility = 1
+seo = 1
+
+[tasks.build]
+run = "npm run build"
+inputs = ["pages/**", "build.mjs", "package.json"]
+outputs = ["dist/**"]
+
+[tasks.audit]
+step = "audit"
+args = ["--static-only"]
+deps = ["build"]
+
+[tasks.publish]
+run = "npx wrangler deploy --assets dist"
+deps = ["checked"]
+cache = false
+
+[tasks.checked]
+deps = ["check", "fmt", "lint", "audit"]
+
+[pipelines.ci]
+tasks = ["checked"]
+
+[pipelines.deploy]
+tasks = ["publish"]

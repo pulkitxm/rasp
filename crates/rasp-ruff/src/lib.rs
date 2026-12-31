@@ -23,6 +23,7 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
+pub use crate::careful::fix_carefully;
 pub use crate::discover::{Listing, expect_files, may_configure, once_let_go, walkers};
 pub use crate::findings::{Finding, Packed, Position, Repair, Replacement};
 pub use crate::linked::rehearse;
@@ -36,6 +37,7 @@ pub use crate::diagnostics::refuse_sources_with;
 
 pub mod args;
 mod cache;
+mod careful;
 mod commands;
 mod diagnostics;
 mod diffs;

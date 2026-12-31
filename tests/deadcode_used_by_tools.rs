@@ -24,7 +24,8 @@ fn findings(files: &[(&str, &str)]) -> Vec<String> {
     for issue in report["js"]["issues"].as_array().unwrap() {
         for (kind, found) in issue.as_object().unwrap() {
             for one in found.as_array().into_iter().flatten() {
-                out.push(format!("{kind} {}", one["name"].as_str().unwrap()));
+                let name = one["name"].as_str().or_else(|| one[0]["name"].as_str());
+                out.push(format!("{kind} {}", name.unwrap()));
             }
         }
     }
@@ -615,4 +616,216 @@ fn a_manifest_names_no_file_outside_of_the_project() {
         !String::from_utf8_lossy(&output.stderr).contains("out"),
         "{output:?}"
     );
+}
+
+#[test]
+fn a_runner_that_a_coverage_tool_starts_is_used() {
+    for script in [
+        "nyc tape 'test/**/*.js'",
+        "c8 --reporter lcov tap",
+        "c8 --100 tap",
+    ] {
+        let runner = if script.contains("tape") {
+            "tape"
+        } else {
+            "tap"
+        };
+        let manifest = format!(
+            r#"{{"private":true,"main":"index.js","scripts":{{"test":"{script}"}},"devDependencies":{{"{runner}":"1.0.0","nyc":"1.0.0","c8":"1.0.0"}}}}"#
+        );
+        let found = findings(&[
+            ("package.json", &manifest),
+            ("index.js", "console.log(1);\n"),
+        ]);
+        let other = if script.contains("nyc") { "c8" } else { "nyc" };
+        assert_eq!(found, [format!("devDependencies {other}")], "{script}");
+    }
+}
+
+#[test]
+fn the_tests_that_a_script_hands_to_a_runner_are_used() {
+    for script in [
+        "tape 'test/**/*.js'",
+        "nyc tape 'test/**/*.js'",
+        "playwright-test ./test/* --runner tape --browser=chromium",
+    ] {
+        let manifest =
+            format!(r#"{{"private":true,"main":"index.js","scripts":{{"test":"{script}"}}}}"#);
+        let found = findings(&[
+            ("package.json", &manifest),
+            ("index.js", "console.log(1);\n"),
+            ("test/a.js", "require('node:assert');\n"),
+        ]);
+        assert!(
+            !found.iter().any(|one| one.starts_with("files")),
+            "{script}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_package_that_sets_up_its_own_hook_is_used() {
+    for hook in ["pre-commit", "@fastify/pre-commit"] {
+        let manifest = format!(
+            r#"{{"private":true,"main":"index.js","devDependencies":{{"{hook}":"1.0.0"}}}}"#
+        );
+        let files = [
+            ("package.json", manifest.as_str()),
+            ("index.js", "console.log(1);\n"),
+        ];
+        assert_eq!(findings(&files), <[String; 0]>::default(), "{hook}");
+    }
+}
+
+#[test]
+fn a_missing_package_or_module_is_named_once_for_a_file() {
+    let found = findings(&[
+        ("package.json", r#"{"private":true,"main":"index.js"}"#),
+        (
+            "index.js",
+            "require('foo');\nrequire('foo');\nrequire('foo/x');\nrequire('./b');\nrequire('./c');\nrequire('./c');\n",
+        ),
+        ("b.js", "require('foo');\n"),
+    ]);
+    assert_eq!(found, ["unlisted foo", "unlisted foo", "unresolved ./c"]);
+}
+
+#[test]
+fn a_member_of_an_enum_that_is_the_type_of_a_value_is_not_judged() {
+    let members = |index: &str| {
+        findings(&[
+            ("package.json", r#"{"private":true,"main":"index.ts"}"#),
+            ("code.ts", "export enum Code { A = \"a\", B = \"b\" }\n"),
+            ("index.ts", index),
+        ])
+        .iter()
+        .filter(|one| one.starts_with("enumMembers"))
+        .count()
+    };
+    assert_eq!(
+        members("import { Code } from \"./code\";\nconsole.log(Code.A);\n"),
+        1
+    );
+    assert_eq!(
+        members(
+            "import { Code } from \"./code\";\nconst code: Code = JSON.parse(\"1\");\nconsole.log(code === Code.A);\n"
+        ),
+        0
+    );
+}
+
+#[test]
+fn a_command_in_a_script_of_lint_staged_is_used() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","scripts":{"prepare":"lint-staged"},"devDependencies":{"lint-staged":"1","xo":"1"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+        (
+            ".lintstagedrc.js",
+            "module.exports = { '*.js': 'xo --fix' };\n",
+        ),
+    ]);
+    assert!(!found.iter().any(|one| one.contains("xo")), "{found:?}");
+}
+
+#[test]
+fn the_folder_above_and_a_command_that_does_nothing_are_not_missing() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"lib/index.js","scripts":{"test":"node test/a.js ||:"}}"#,
+        ),
+        (
+            "test/a.js",
+            "console.log(require('..'), require('./'), require('./gone'));\n",
+        ),
+    ]);
+    assert_eq!(found, ["unresolved ./gone"]);
+}
+
+#[test]
+fn a_name_that_a_list_gives_a_second_time_is_no_duplicate() {
+    let duplicates = |lib: &str| {
+        findings(&[
+            ("package.json", r#"{"private":true,"main":"index.ts"}"#),
+            (
+                "index.ts",
+                "import * as lib from './lib';\nconsole.log(lib);\n",
+            ),
+            ("lib.ts", lib),
+        ])
+        .iter()
+        .filter(|one| one.starts_with("duplicates"))
+        .count()
+    };
+    assert_eq!(duplicates("export class A {}\nexport { A as Old };\n"), 0);
+    assert_eq!(duplicates("export class A {}\nexport default A;\n"), 1);
+}
+
+#[test]
+fn packages_that_a_config_names_in_its_own_way_are_used() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","scripts":{"test":"karma start && eslint . && semantic-release"},
+            "release":{"plugins":[["@semantic-release/commit-analyzer",{"preset":"conventionalcommits"}]]},
+            "devDependencies":{"karma":"1","karma-mocha":"1","karma-chrome-launcher":"1","mocha":"1","eslint":"1","eslint-config-prettier":"1","shared":"1","semantic-release":"1","conventional-changelog-conventionalcommits":"1"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+        (
+            "karma.conf.js",
+            "module.exports = (config) => config.set({ frameworks: ['mocha'], browsers: ['ChromeHeadless'] });\n",
+        ),
+        (
+            ".eslintrc.js",
+            "module.exports = { overrides: [require('shared/config/.eslintrc')] };\n",
+        ),
+        (
+            "node_modules/shared/package.json",
+            r#"{"name":"shared","version":"1.0.0"}"#,
+        ),
+        (
+            "node_modules/shared/config/.eslintrc.js",
+            "module.exports = { extends: ['prettier'] };\n",
+        ),
+    ]);
+    let unused = found
+        .iter()
+        .filter(|one| one.starts_with("devDependencies"));
+    assert_eq!(unused.count(), 0, "{found:?}");
+}
+
+#[test]
+fn a_package_that_only_exists_as_a_mock_is_not_missing() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","devDependencies":{"jest":"1"},"scripts":{"test":"jest"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+        (
+            "index.test.js",
+            "console.log(require('only-mocked'), require('gone'));\n",
+        ),
+        ("__mocks__/only-mocked.js", "module.exports = 1;\n"),
+    ]);
+    let missing = found.iter().filter(|one| one.starts_with("unlisted"));
+    assert_eq!(missing.collect::<Vec<_>>(), ["unlisted gone"]);
+}
+
+#[test]
+fn files_that_git_ignores_have_no_findings_of_their_own() {
+    let manifest = r#"{"private":true,"main":"index.js"}"#;
+    let built = "export const used = 1;\nexport const spare = 2;\n";
+    let index = "import { used } from './dist/tea.js';\nconsole.log(used);\n";
+    let files = [
+        ("package.json", manifest),
+        ("index.js", index),
+        ("dist/tea.js", built),
+    ];
+    assert_eq!(findings(&files), ["exports spare"]);
+    let ignored = [&files[..], &[(".gitignore", "dist/\n")]].concat();
+    assert_eq!(findings(&ignored), Vec::<String>::new());
 }

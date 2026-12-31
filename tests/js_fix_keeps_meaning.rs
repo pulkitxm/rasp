@@ -384,3 +384,115 @@ fn a_comment_that_only_moves_to_another_column_does_not_stop_a_repair() {
     let rule = "unicorn/no-useless-length-check";
     assert_eq!(fixed_by(rule, "a.js", source), expected);
 }
+
+#[test]
+fn a_fix_that_can_change_what_the_program_does_is_only_offered() {
+    for (rule, source) in [
+        (
+            "unicorn/prefer-node-protocol",
+            "import os from \"os\";\nconsole.log(os);\n",
+        ),
+        (
+            "object-shorthand",
+            "export const a = { \"sonic-boom\": function () { return {}; } };\n",
+        ),
+        (
+            "curly",
+            "export const a = (b) => {\n  while (b.length) /** @type {() => void} */ (b.shift())();\n};\n",
+        ),
+        (
+            "sort-keys",
+            "export const a = { b: 1, a: 2 };\nconsole.log(Object.keys(a));\n",
+        ),
+        (
+            "unicorn/prefer-type-error",
+            "export function a(b) {\n  if (b === undefined || Array.isArray(b)) {\n    throw new Error(\"no\");\n  }\n}\n",
+        ),
+    ] {
+        assert_eq!(fixed_by(rule, "a.js", source), source, "{rule}");
+    }
+}
+
+#[test]
+fn a_double_negation_that_narrows_a_type_stays() {
+    let source = "export const a = (b: string | null) => (!!b ? b.length : 0);\n";
+    assert_eq!(fixed_by("no-implicit-coercion", "a.ts", source), source);
+    assert_eq!(
+        fixed_by("no-implicit-coercion", "a.js", "export const a = !!b;\n"),
+        "export const a = Boolean(b);\n"
+    );
+}
+
+#[test]
+fn a_fix_does_not_ask_for_a_newer_library_of_types() {
+    for (rule, source) in [
+        (
+            "prefer-object-has-own",
+            "export const a = (b: object) => Object.prototype.hasOwnProperty.call(b, \"c\");\n",
+        ),
+        (
+            "unicorn/prefer-at",
+            "export const a = (b: string[]): string => b[b.length - 1];\n",
+        ),
+        (
+            "unicorn/prefer-string-replace-all",
+            "export const a = (b: string) => b.replace(/\"/g, \"c\");\n",
+        ),
+        (
+            "unicorn/prefer-string-trim-start-end",
+            "export const a = (b: string) => b.trimLeft();\n",
+        ),
+        (
+            "unicorn/prefer-array-flat-map",
+            "export const a = (b: string[]) => b.map((c) => [c]).flat();\n",
+        ),
+        (
+            "unicorn/prefer-string-raw",
+            "const a: \"b\\\\c\" = \"b\\\\c\";\nexport { a };\n",
+        ),
+        (
+            "unicorn/prefer-dom-node-dataset",
+            "export const a = (b: Element) => b.setAttribute(\"data-c\", \"d\");\n",
+        ),
+        (
+            "typescript/consistent-type-definitions",
+            "export type A = { b: string };\n",
+        ),
+        (
+            "unicorn/prefer-bigint-literals",
+            "export const a = BigInt(0);\n",
+        ),
+        (
+            "unicorn/no-useless-undefined",
+            "export const a = (b: boolean) => {\n  if (b) return undefined;\n  return 1;\n};\n",
+        ),
+        (
+            "preserve-caught-error",
+            "export function a(b: () => void) {\n  try {\n    b();\n  } catch (error) {\n    throw new Error(\"no\");\n  }\n}\n",
+        ),
+    ] {
+        assert_eq!(fixed_by(rule, "a.ts", source), source, "{rule}");
+    }
+    assert_eq!(
+        fixed_by(
+            "prefer-object-has-own",
+            "a.js",
+            "export const a = (b) => Object.prototype.hasOwnProperty.call(b, \"c\");\n"
+        ),
+        "export const a = (b) => Object.hasOwn(b, \"c\");\n"
+    );
+}
+
+#[test]
+fn a_function_keeps_the_name_it_can_be_asked_for() {
+    let source = "export const a = (b) => b(function named() { return 1; });\n";
+    assert_eq!(fixed_by("prefer-arrow-callback", "a.js", source), source);
+    assert_eq!(
+        fixed_by(
+            "prefer-arrow-callback",
+            "a.js",
+            "export const a = (b) => b(function () { return 1; });\n"
+        ),
+        "export const a = (b) => b(() => { return 1; });\n"
+    );
+}

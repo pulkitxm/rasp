@@ -1,15 +1,15 @@
 ---
 name: rasp
-description: Keep code clean with rasp. Use after editing files, before finishing a task, when asked to lint, format, spell check or fix code, or when a rasp hook reports findings.
+description: Format, lint and check the files you changed with rasp and repair what it finds. Use after editing files in a project that uses rasp, before you finish a task, when asked to lint, format, spell check or fix code, or when a rasp hook reports findings. Not for setting rasp up or changing its rules.
 ---
 
-# rasp
+# Clean up what changed
 
-rasp is one binary that checks, formats and lints every language in this project. Prefer it over separate linters and formatters.
+No `rasp` on the `PATH`? Use `npx @pulkitxm/rasp`. When it does not know a command below, update it.
 
 ## When you edit files
 
-Run these on the files you changed, with their paths in place of `--changed`, or as they are for everything changed since HEAD:
+Run these, or give them paths in place of `--changed`:
 
 ```sh
 rasp lint --fix --changed
@@ -17,27 +17,24 @@ rasp check --fix --changed
 rasp fmt --changed
 ```
 
-All three write files, apply only safe fixes and print what is left.
+They write files, apply only safe fixes and print what is left. `--changed` means since the last commit.
 
 ## Fix what is left
 
-Findings read `path:line:column rule message`. The rule id says which command found it and how to look it up:
+Findings end with a rule id. It says which command found it:
 
-- `ruff/F401` comes from `rasp lint`. Explain it with `rasp lint --explain F401`.
-- `oxlint/eslint/no-debugger` comes from `rasp lint`. The message says what to change.
-- An id with no slash, such as `debug-leftovers`, comes from `rasp check`. Explain it with `rasp explain debug-leftovers`.
+- `ruff/F401` or a bare `F401`: `rasp lint`. Explain it with `rasp lint --explain F401`.
+- `oxlint/eslint/no-debugger` and other ids with a slash: `rasp lint`. The message says what to change.
+- An id with no slash, such as `debug-leftovers`: `rasp check`. Explain it with `rasp explain debug-leftovers`.
+- `rasp spell --changed` lists misspelled words.
 
-Fix the code by hand. If a finding is a deliberate exception, silence that one line and that one rule, and tell the user:
+Fix the code by hand. Never turn a rule off, exclude a file or loosen a limit to get a green result. Only for a deliberate exception, silence that one line and rule, and tell the user:
 
 - `rasp check`: a comment with `rasp-ignore debug-leftovers`
 - `ruff`: `# noqa: F401`
 - `oxlint`: `// oxlint-disable-next-line no-debugger` on the line above
 
-To change a rule for more than one line, use the `rasp-config` skill. Do not turn a rule off to finish a task.
-
 ## Before you finish
-
-Do not finish while any of these reports an error:
 
 ```sh
 rasp fmt --check --changed
@@ -45,7 +42,12 @@ rasp lint --changed
 rasp check --changed
 ```
 
-rasp hooks report the same findings, and end with `+N more` when the list is cut. Fix every listed error, then run these commands again.
+- Exit `0`: no errors. Warnings, such as a `debugger` you forgot, do not fail: read them, and fix those in lines you wrote.
+- Exit `1`: errors, or files to format. Fix them and run it again.
+- Exit `2`: something was not checked, such as a file that does not parse. This is not a pass: repair the reason, or tell the user.
+- A `Skipped` or `warning` line names files that were not checked and why. When it names a command, such as `go mod download`, run it and lint again.
+
+A rasp hook that ends with `+N more` has cut the list. Findings in code you did not touch are not yours to fix in the same change: name them.
 
 ## Before a commit, a push or a release
 
@@ -55,6 +57,4 @@ rasp ci
 
 This runs the project's CI here. When a task fails, fix the cause and run it again.
 
-## MCP
-
-When the `rasp` MCP server is connected, use its tools instead of the commands above. Call `context` for a project summary. After edits call `check`, `lint` and `format` with the `paths` you changed, or with `changed: true`. `fix`, `format`, `lint` and `spell` with `fix: true` write files: pass `dry_run: true` first for the diff. Call `spell` and `deadcode` when asked about misspellings or unused code, `audit` when asked about the speed, accessibility or SEO of a site (build it first), `audit_fix` to repair what it finds in the source (pass `dry_run: true` first), `ci` before a commit, push or release, and `explain` for a rule. Read `rasp://rules` and `rasp://config` for the rule catalog and the active configuration.
+The `rasp` MCP server, when connected, has the tools `check`, `lint`, `format`, `explain` and `ci`. Pass `changed: true`.

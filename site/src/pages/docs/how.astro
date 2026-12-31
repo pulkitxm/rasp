@@ -1,0 +1,536 @@
+---
+import Flow from "../../components/Flow.astro";
+import { parity } from "../../data/fmt";
+import { inline } from "../../data/markup";
+import Docs from "../../layouts/Docs.astro";
+import { overview } from "./languages.astro";
+
+const from = (word: RegExp) =>
+  overview
+    .filter(([, , , source]) => word.test(source))
+    .map(([language]) => language);
+const downloads = from(/managed/);
+const toolchain = overview.filter(
+  ([, , lint, source]) => lint && /toolchain|your SDK|your Java/.test(source),
+);
+
+const whole = [
+  {
+    title: "1. Read the settings",
+    text: "rasp looks for <code>rasp.toml</code> from your folder up to the folder with <code>.git</code> and merges what it finds. Without one, the defaults apply.",
+    exits: [
+      {
+        when: "A key that rasp does not know",
+        result: "rasp stops, names the valid keys and ends with 2.",
+      },
+    ],
+  },
+  {
+    title: "2. Find the files",
+    text: "It walks the project on all cores and keeps the files that belong to you.",
+    exits: [
+      {
+        when: "Ignored, vendored, built or binary",
+        result: "Left out on purpose, and counted.",
+      },
+      {
+        when: "Cannot be read",
+        result: "Named. The rest is checked, and the run ends with 2.",
+      },
+    ],
+  },
+  {
+    title: "3. Ask the cache",
+    text: "A file that has not changed since the last run keeps its result.",
+    exits: [
+      {
+        when: "Nothing changed",
+        result: "The stored result is printed at once.",
+      },
+    ],
+  },
+  {
+    title: "4. Run the engines",
+    text: "Each file goes to the engine of its language. Most engines are inside rasp, a few are official tools.",
+    exits: [
+      {
+        when: "An engine is missing, crashes or runs too long",
+        result:
+          "Its files count as not checked. The others go on, and the run ends with 2.",
+      },
+    ],
+  },
+  {
+    title: "5. Write, if you asked for it",
+    text: "Only <code>rasp fmt</code> and <code>--fix</code> change files, each in one step.",
+    exits: [
+      {
+        when: "You saved the file meanwhile",
+        result: "Your text stays. rasp names the file.",
+      },
+    ],
+  },
+  {
+    title: "6. Report",
+    text: "Findings for a person, for GitHub, for an editor or for another program, and one exit code.",
+  },
+];
+
+const cached = [
+  {
+    title: "Is there a daemon with an answer?",
+    text: "Only for <code>rasp check</code> of a whole project, on macOS and Linux.",
+    exits: [
+      {
+        when: "Yes, and no file changed",
+        result: "Print the answer it kept in memory.",
+      },
+    ],
+  },
+  {
+    title: "Are size, times and inode the same?",
+    text: "Asked for each file, without opening it.",
+    exits: [{ when: "Yes", result: "Take the stored result." }],
+  },
+  {
+    title: "Is the content the same?",
+    text: "rasp reads the file and compares a hash.",
+    exits: [
+      {
+        when: "Yes, for example after a change of branch",
+        result: "Take the stored result.",
+      },
+    ],
+  },
+  {
+    title: "Check the file",
+    text: "Run the engine and store the result for the next run.",
+  },
+];
+
+const write = [
+  {
+    title: "Read the file and work out the new text",
+    text: "Only rules whose repair is safe take part.",
+    exits: [
+      {
+        when: "A lock file, a key, a signed or a generated file",
+        result: "Left alone and named, because a changed blank could break it.",
+      },
+      {
+        when: "The new text would not mean the same",
+        result: "Left alone and named. The run does not end with 0.",
+      },
+    ],
+  },
+  {
+    title: "Write the new text to a file of its own",
+    text: "Inside <code>.git</code>, or beside the file when there is no git folder, with the same owner and permissions.",
+    exits: [
+      {
+        when: "The disk is full, or rasp is stopped",
+        result: "Your file still has its old text.",
+      },
+    ],
+  },
+  {
+    title: "Swap the two files",
+    text: "One step for the system: there is never half a file.",
+  },
+  {
+    title: "Look at the text that came out",
+    text: "It has to be the text that rasp read in the first step.",
+    exits: [
+      {
+        when: "It is another one: you saved meanwhile",
+        result: "Swap back, name the file and ask you to run it again.",
+      },
+    ],
+  },
+  { title: "Done", text: "The file has the new text." },
+];
+---
+
+<Docs
+  title="How rasp works"
+  description="From the command to the result: how rasp finds files, picks an engine, uses its cache and daemon, writes fixes, ends with an exit code, and what it sends over the network."
+>
+  <h1>How rasp works</h1>
+  <p class="lead">
+    This page follows one command from the moment you press Enter to the exit
+    code. You need it to trust rasp, not to use it. Each part ends with the page
+    that has the details.
+  </p>
+
+  <h2 id="whole">From the command to the result</h2>
+  <p>
+    <code>rasp check</code>, <code>rasp fmt</code>, <code>rasp lint</code> and{" "}
+    <code>rasp spell</code> take the same six steps. Solid boxes are the way of
+    a normal run, and dashed boxes are where a file or a run leaves it.
+  </p>
+  <Flow label="The six steps of a run" steps={whole} />
+
+  <h2 id="files">How files are found and left out</h2>
+  <p>
+    You do not list your files. rasp starts at the root of the project, or at
+    the paths you name, and leaves out:
+  </p>
+  <ul>
+    <li>
+      what git ignores, and what a{" "}
+      <a href="/docs/raspignore/">
+        <code>.raspignore</code>
+      </a>{" "}
+      or <code>exclude</code> under <code>[files]</code> names;
+    </li>
+    <li>
+      folders that a tool fills, such as <code>node_modules</code>,{" "}
+      <code>target</code> and <code>dist</code>, unless they hold source;
+    </li>
+    <li>
+      copies of other projects in folders such as <code>vendor</code>, unless
+      you set <code>vendored = true</code>;
+    </li>
+    <li>
+      for <code>rasp check</code> and <code>rasp spell</code>, lock files,
+      minified files, source maps, snapshots and binary files.
+    </li>
+  </ul>
+  <p>
+    The summary counts what was left out and why. <code>--staged</code>,{" "}
+    <code>--changed</code> and <code>--affected</code> start from git instead of
+    the folder, so they look only at your change. A file that you name is
+    checked even when an ignore file would skip it.
+  </p>
+  <p>
+    <code>rasp lint</code> is the exception. It leaves out what git ignores and
+    copies of other projects, but only its Python part reads{" "}
+    <code>.raspignore</code> and <code>exclude</code>. For the other languages,
+    use the ignore settings of the linter, such as <code>ignorePatterns</code>{" "}
+    of oxlint.{" "}
+    <a href="/docs/raspignore/#how-rasp-chooses-files">
+      How rasp chooses files
+    </a>{" "}
+    has the full list and the exceptions.
+  </p>
+
+  <h2 id="engines">Which engine does which language</h2>
+  <p>
+    An engine is the part that knows a language. There are three kinds, and the
+    difference matters only for what has to be on the machine.
+  </p>
+  <div class="lanes">
+    <section>
+      <h3>Inside rasp</h3>
+      <p>Nothing to install, and works without a network.</p>
+      <p>
+        Every formatter, and the linters for JavaScript, TypeScript, Python,
+        SQL, Swift, Kotlin, Java, Ruby, Terraform, Protocol Buffers, Dockerfiles
+        and GitHub Actions.
+      </p>
+    </section>
+    <section>
+      <h3>Downloaded by rasp</h3>
+      <p>
+        The official program in a fixed version. It is fetched once, checked
+        against a SHA-256 that is built into rasp, and kept in your user cache.
+      </p>
+      <p>Takes part in linting: {downloads.join("; ")}.</p>
+    </section>
+    <section>
+      <h3>From your toolchain</h3>
+      <p>
+        Linters that come with the language and need its compiler. rasp runs the
+        one you have.
+      </p>
+      <p>
+        Takes part in linting:{" "}
+        {toolchain.map(([language]) => language).join("; ")}.
+      </p>
+    </section>
+  </div>
+  <p>
+    Many engines are the official code, compiled into rasp, such as ruff, oxlint
+    and sqruff. Others are written again in Rust to do what the official tool
+    does, such as the formatters for Go and Java. For those, tests compare rasp
+    with the official tool. Against Prettier {parity.prettier}, the share of
+    files that come out the same is measured for each language on the{" "}
+    <a href="/docs/commands/fmt/#what-it-replaces">rasp fmt</a> page.
+  </p>
+  <p>These languages need something from outside for a part of the linting:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Language</th>
+        <th>Linter</th>
+        <th>Where it comes from</th>
+      </tr>
+    </thead>
+    <tbody>
+      {overview
+        .filter(([, , , source]) =>
+          /managed|toolchain|your SDK|your Java/.test(source),
+        )
+        .map(([language, , lint, source]) => (
+          <tr>
+            <td>{language}</td>
+            <td set:html={inline(lint)} />
+            <td set:html={inline(source)} />
+          </tr>
+        ))}
+    </tbody>
+  </table>
+  <p>
+    An engine reads the settings your project already has:{" "}
+    <code>.prettierrc</code>, <code>biome.json</code>, <code>ruff.toml</code>,{" "}
+    <code>.clang-format</code> and so on. What you write in{" "}
+    <code>rasp.toml</code> wins. <a href="/docs/languages/">Languages</a> has
+    every engine, its version and its settings.
+  </p>
+  <p>
+    Some linters run code of the project, as they do on their own:{" "}
+    <code>cargo clippy</code> runs a <code>build.rs</code>, for example. So lint
+    only projects that you trust.
+  </p>
+
+  <h2 id="cache">The cache and the daemon</h2>
+  <p>
+    A second run should cost only what changed. For each file, rasp asks these
+    questions in order and stops at the first yes:
+  </p>
+  <Flow label="How rasp decides whether to check a file again" steps={cached} />
+  <p>
+    A stored result counts only for the same rasp, the same command and the same
+    settings. Change a rule or update rasp, and the files are checked again. The
+    results are in your user cache, not in the project.
+  </p>
+  <p>
+    The daemon is a small process that rasp starts by itself when a check takes{" "}
+    60 ms or longer, and that ends after 30 minutes without work. It never runs
+    in CI. A run with it prints exactly what a run without it prints.{" "}
+    <code>rasp run</code> and <code>rasp ci</code> have a cache of their own,
+    for whole tasks, in <code>.rasp/cache</code> of the project.
+  </p>
+  <p>
+    <a href="/docs/performance/">Performance</a> explains each layer and how to
+    turn it off, and{" "}
+    <a href="/docs/commands/daemon/">
+      <code>rasp daemon</code>
+    </a>{" "}
+    says when the daemon does not take part.
+  </p>
+
+  <h2 id="writes">How a fix is written</h2>
+  <p>
+    <code>rasp check</code>, <code>rasp lint</code> and{" "}
+    <code>rasp fmt --check</code> never change a file. When you ask for a
+    change, each file takes this way:
+  </p>
+  <Flow label="How rasp writes one file" steps={write} />
+  <p>
+    A file with more than one hard link is written in place, after a copy of the
+    old text was saved.{" "}
+    <a href="/docs/overview/#writes">How rasp writes a file</a> has this case
+    and the limits, for example on network drives. What a fix leaves alone, and
+    how to allow it, is on the{" "}
+    <a href="/docs/commands/check/#what-a-fix-leaves-alone">rasp check</a> page.
+  </p>
+
+  <h2 id="exit-codes">Exit codes, and what incomplete means</h2>
+  <p>A script, a hook and CI read only one number:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Exit code</th>
+        <th>Meaning</th>
+        <th>What to do</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>0</code>
+        </td>
+        <td>
+          Checked, and no errors. Warnings do not change it, unless you pass{" "}
+          <code>--deny-warnings</code>.
+        </td>
+        <td>Nothing.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>1</code>
+        </td>
+        <td>
+          Checked, and something is wrong with the code: an error, or a file
+          that is not formatted.
+        </td>
+        <td>
+          Run <code>rasp fmt</code> or <code>--fix</code>, and repair the rest
+          by hand.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>2</code>
+        </td>
+        <td>
+          Not checked, or only a part: a wrong key in <code>rasp.toml</code>, a
+          file that cannot be read, a linter that is missing or crashed.
+        </td>
+        <td>Read the line that names the cause. The code may still be fine.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    The difference between 1 and 2 is the point. A linter that did not run finds
+    nothing, and nothing looks like success. So rasp prints a line such as{" "}
+    <code>✗ incomplete: Java is not installed</code> in place of{" "}
+    <code>✓ no problems</code>, sets <code>complete</code> to <code>false</code>{" "}
+    in its JSON report, and ends with 2. The findings of the other files are
+    still printed.
+  </p>
+  <p>
+    A file that should have been checked and was skipped, for example source
+    with a NUL byte, is counted in the summary. With <code>--strict</code>, or{" "}
+    <code>RASP_STRICT=1</code>, it also makes the run end with 2. The GitHub
+    Action is strict from the start. <code>rasp run</code> and{" "}
+    <code>rasp ci</code> end with 1 when a task fails for any reason, and name
+    it.
+  </p>
+
+  <h2 id="network">What goes over the network</h2>
+  <p>
+    rasp has no account and sends no usage data. Your code stays on your
+    machine. A run of <code>rasp check</code>, <code>rasp fmt</code> or{" "}
+    <code>rasp spell</code> needs no network. These are the times when rasp
+    connects:
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>When</th>
+        <th>Where to</th>
+        <th>What for</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>rasp lint</code> or <code>rasp init</code> needs an official
+          linter for the first time
+        </td>
+        <td>
+          github.com, or files.pythonhosted.org for clang-tidy, or{" "}
+          <a href="/docs/languages/#environment-variables">your mirror</a>
+        </td>
+        <td>To download it once.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>rasp lint --online</code>
+        </td>
+        <td>Every site that your Markdown links to</td>
+        <td>To see whether the link still works. Off by default.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>rasp schema validate</code> with a schema that has a web address
+        </td>
+        <td>That address, or schemastore.org</td>
+        <td>To download it once into the project's cache.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>rasp doctor update</code>, or a rule pack with a web address
+        </td>
+        <td>rasp.pulkit.page, or that address</td>
+        <td>To fetch rule packs, with a signature or a hash.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>rasp audit web</code> without <code>--static-only</code>
+        </td>
+        <td>registry.npmjs.org and storage.googleapis.com</td>
+        <td>To download Lighthouse, and Chrome when you have none.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>rasp i18n translate</code>
+        </td>
+        <td>The coding agent that you choose, as its own program connects</td>
+        <td>To translate the messages that are missing.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>rasp config migrate</code> with a JavaScript config of ESLint
+        </td>
+        <td>registry.npmjs.org, through npx</td>
+        <td>To run the official converter.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>--post github</code>, the action, or{" "}
+          <code>rasp ci --record</code>
+        </td>
+        <td>The API of GitHub</td>
+        <td>To write a check, a comment or a status that you asked for.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    The linters from your toolchain can connect on their own, as{" "}
+    <code>cargo</code> does for a crate that is missing. So can the commands
+    that you write in <code>rasp.toml</code>. A page that Lighthouse opens loads
+    what the page asks for. <code>RASP_OFFLINE=1</code> forbids rasp to download
+    linters, schemas, rule packs and Lighthouse, and a check that needs one then
+    ends with 2.
+  </p>
+
+  <h2 id="next">Next</h2>
+  <ul>
+    <li>
+      <a href="/docs/functions/">What rasp can do</a>: every function, its state
+      and its proof.
+    </li>
+    <li>
+      <a href="/docs/examples/">Use rasp in your project</a>: complete examples.
+    </li>
+    <li>
+      <a href="/docs/configuration/">Configuration</a>: every key of{" "}
+      <code>rasp.toml</code>.
+    </li>
+  </ul>
+</Docs>
+
+<style>
+  .lanes {
+    display: grid;
+    gap: 12px;
+    margin: 20px 0 24px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .lanes section {
+    padding: 14px 16px;
+    border: 1px solid var(--input);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+  .lanes h3 {
+    margin: 0 0 6px;
+    font-size: 15px;
+  }
+  .lanes p {
+    margin: 0 0 8px;
+  }
+  .lanes p:last-child {
+    margin: 0;
+    color: var(--muted-foreground);
+  }
+  @media (min-width: 768px) {
+    .lanes {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+</style>

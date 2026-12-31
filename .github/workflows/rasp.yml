@@ -98,7 +98,7 @@ jobs:
           message="Not acting as your GitHub App: $why. rasp annotates the findings and posts no check run."
           echo "::$level title=GitHub App not used::$message"
           printf '> [!WARNING]\n> %s\n\n' "$message" >> "$GITHUB_STEP_SUMMARY"
-      - uses: pulkitxm/rasp@v0.1.7
+      - uses: pulkitxm/rasp@v0.1.8
         env:
           RASP_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
           RASP_STRICT: ${{ inputs.strict }}

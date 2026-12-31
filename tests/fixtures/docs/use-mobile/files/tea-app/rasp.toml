@@ -1,0 +1,33 @@
+#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json
+preset = "recommended"
+
+[[hooks.pre-commit.commands]]
+name = "format"
+run = "rasp fmt {staged_files}"
+
+[[hooks.pre-commit.commands]]
+name = "check"
+run = "rasp check --staged --deny-warnings"
+
+[[hooks.pre-commit.commands]]
+name = "lint"
+run = "rasp lint --staged"
+
+[tasks.android]
+run = "./gradlew testDebugUnitTest"
+cwd = "android"
+inputs = ["**/*.kt", "**/*.kts", "gradle/**"]
+
+[tasks.ios]
+run = "xcodebuild test -scheme Tea -destination 'platform=iOS Simulator,name=iPhone 17'"
+cwd = "ios"
+inputs = ["**/*.swift", "Tea.xcodeproj/**"]
+
+[pipelines.ci]
+tasks = ["check", "fmt", "lint", "android"]
+
+[pipelines.mac]
+tasks = ["ci-steps", "android", "ios"]
+
+[tasks.ci-steps]
+deps = ["check", "fmt", "lint"]

@@ -143,7 +143,9 @@ impl Rule for PreferArrowCallback {
         let first_param_not_this = !first_param_is_this(func);
 
         if can_fix_this && can_remove_bind && no_dup_params && first_param_not_this {
-            ctx.diagnostic_with_fix(diagnostic, |fixer| build_fix(fixer, ctx, node, func, &info));
+            ctx.diagnostic_with_fix_if(func.id.is_none(), diagnostic, |fixer| {
+                build_fix(fixer, ctx, node, func, &info)
+            });
         } else {
             ctx.diagnostic(diagnostic);
         }

@@ -240,7 +240,21 @@ fn format_replace_message(target_text: &str, replacement_text: &str) -> String {
     }
 }
 
+static MAY_FIX_MORE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn may_fix_more() -> bool {
+    MAY_FIX_MORE.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn note_fixed(path: &std::path::Path, before: &[Message], left: &[Message]) {
+    MAY_FIX_MORE.store(true, std::sync::atomic::Ordering::Relaxed);
+    rasp_write::note_fixed(path, before.len().saturating_sub(left.len()));
+}
+
+pub fn note_fixed_by_type(path: &std::path::Path, before: &[Message], left: &[Message]) {
+    if left.iter().any(|message| !message.fixes.is_empty()) {
+        MAY_FIX_MORE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     rasp_write::note_fixed(path, before.len().saturating_sub(left.len()));
 }
 
@@ -384,7 +398,9 @@ impl<'a> Fixer<'a> {
             let start = span.start;
             let end = span.end;
             debug_assert!(start <= end, "Negative range is invalid: {span:?}");
-            if start > end {
+            let changes_nothing = !crate::service::fixes_as_oxlint()
+                && source_text.get(start as usize..end as usize) == Some(content.as_ref());
+            if start > end || changes_nothing {
                 filtered_messages.push(m);
                 continue;
             }

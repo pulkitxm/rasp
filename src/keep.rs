@@ -620,6 +620,27 @@ const DATA_FOLDERS: &[&str] = &[
     "test-fixtures",
     "test_fixtures",
 ];
+const CASE_FOLDERS: &[&str] = &["valid", "invalid", "corpus", "files"];
+const CASE_ENDS: &[&str] = &["cases", "data", "files", "fixtures", "samples"];
+const INPUT_FOLDERS: &[&str] = &[
+    "good",
+    "bad",
+    "pass",
+    "passing",
+    "fail",
+    "failing",
+    "cases",
+    "testcases",
+    "test-cases",
+    "test_cases",
+    "data",
+    "input",
+    "inputs",
+    "output",
+    "outputs",
+    "resources",
+    "samples",
+];
 const LOCK_NAMES: &[&str] = &[
     "package.resolved",
     "cartfile.resolved",
@@ -887,7 +908,36 @@ fn placed(scope: &Scope, rel: &str) -> Option<Keep> {
             let licences = folders.last() == Some(&"LICENSES");
             is(Keep::Licence, licences && is_text())
         })
-        .or_else(|| is(Keep::TestData, data))
+        .or_else(|| is(Keep::TestData, data || is_test_case(&folders, name)))
+}
+
+fn is_test_case(folders: &[&str], name: &str) -> bool {
+    let is_one_of = |names: &[&str], folder: &str| {
+        let mut names = names.iter();
+        names.any(|name| folder.eq_ignore_ascii_case(name))
+    };
+    let is_page = || matches!(Lang::detect(name), Lang::Text | Lang::Markdown | Lang::Html);
+    let is_in_tests = |folder: &&str| is_one_of(&["test", "tests", "__tests__"], folder);
+    if folders.iter().any(is_in_tests) && !is_readme(name) && is_page() {
+        return true;
+    }
+    let mut below = folders.iter();
+    if !below.any(|folder| is_one_of(TEST_FOLDERS, folder)) {
+        return false;
+    }
+    let is_input = || {
+        let is_program = is_source(name) && Lang::detect(name) != Lang::Sql;
+        !is_program && !is_readme(name)
+    };
+    let ends_as_cases = |folder: &str| {
+        let (_, end) = folder.rsplit_once(['_', '-']).unwrap_or_default();
+        is_one_of(CASE_ENDS, end)
+    };
+    below.any(|folder| {
+        is_one_of(CASE_FOLDERS, folder)
+            || ends_as_cases(folder)
+            || is_one_of(INPUT_FOLDERS, folder) && is_input()
+    })
 }
 
 fn is_migration(folders: &[&str], name: &str) -> bool {
