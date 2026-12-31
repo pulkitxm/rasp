@@ -1,0 +1,311 @@
+use std::borrow::Cow;
+
+use rasp_shell::ast::{Command, TestExpr, Word};
+
+use crate::commands::Call;
+use crate::script::Script;
+use crate::tree::{Id, Node, Role, offset};
+use crate::words;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    Single,
+    Double,
+    Command,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Operand<'a> {
+    pub(super) id: Id,
+    pub(super) word: &'a Word,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Operator<'a> {
+    pub(super) text: Cow<'a, str>,
+    pub(super) span: (usize, usize),
+}
+
+impl Operator<'_> {
+    pub(super) fn is(&self, texts: &[&str]) -> bool {
+        texts.contains(&self.text.as_ref())
+    }
+
+    pub(super) fn is_equality(&self) -> bool {
+        self.is(&["=", "==", "!="])
+    }
+
+    pub(super) fn is_numeric(&self) -> bool {
+        self.is(&["-eq", "-ne", "-lt", "-le", "-gt", "-ge"])
+    }
+
+    pub(super) fn is_order(&self) -> bool {
+        self.is(&["<", ">", "<=", ">=", "\\<", "\\>", "\\<=", "\\>="])
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum Term<'a> {
+    Word(Operand<'a>),
+    Unary(Operator<'a>, Operand<'a>),
+    Binary(Operand<'a>, Operator<'a>, Operand<'a>),
+    Join(Operator<'a>),
+}
+
+#[derive(Debug)]
+pub(super) struct Condition<'a> {
+    pub(super) form: Form,
+    pub(super) terms: Vec<Term<'a>>,
+}
+
+pub(super) fn all<'a>(script: &Script<'a>) -> Vec<Condition<'a>> {
+    let doubles = script.commands().filter_map(|(id, command)| match command {
+        Command::Test(_) => {
+            let mut terms = Vec::new();
+            for child in script.tree.children(id) {
+                expression(script, child, &mut terms);
+            }
+            Some((
+                id,
+                Condition {
+                    form: Form::Double,
+                    terms,
+                },
+            ))
+        }
+        _ => None,
+    });
+    let singles = script
+        .named(&["[", "test"])
+        .filter_map(|call| Some((call.id, single(script, call)?)));
+    let mut found: Vec<_> = doubles.chain(singles).collect();
+    found.sort_by_key(|(id, _)| *id);
+    found.into_iter().map(|(_, condition)| condition).collect()
+}
+
+fn operand<'a>(script: &Script<'a>, id: Id) -> Option<Operand<'a>> {
+    script.word_of(id).map(|word| Operand { id, word })
+}
+
+fn expression<'a>(script: &Script<'a>, id: Id, terms: &mut Vec<Term<'a>>) {
+    let Some(Node::Test(test)) = script.tree.node(id) else {
+        return;
+    };
+    let mut children = script.tree.children(id);
+    match test {
+        TestExpr::Word(_) => {
+            terms.extend(
+                children
+                    .next()
+                    .and_then(|id| operand(script, id))
+                    .map(Term::Word),
+            );
+        }
+        TestExpr::Paren(_) => children.for_each(|id| expression(script, id, terms)),
+        TestExpr::Unary(unary) => {
+            let Some(child) = children.next() else {
+                return;
+            };
+            let start = offset(unary.op_pos);
+            let text = script
+                .text
+                .get(start..)
+                .and_then(|rest| rest.split([' ', '\t', '\n', '(', '\\']).next())
+                .unwrap_or_default();
+            let word = script
+                .tree
+                .children(child)
+                .next()
+                .and_then(|id| operand(script, id))
+                .filter(|_| matches!(unary.x, TestExpr::Word(_)));
+            match word {
+                Some(word) if text.starts_with('-') => terms.push(Term::Unary(
+                    Operator {
+                        text: Cow::Borrowed(text),
+                        span: (start, start + text.len()),
+                    },
+                    word,
+                )),
+                _ => expression(script, child, terms),
+            }
+        }
+        TestExpr::Binary(binary) => {
+            let (Some(left), Some(right)) = (children.next(), children.next()) else {
+                return;
+            };
+            let text = binary.op.text();
+            let from = script.span(left).1;
+            let gap = script
+                .text
+                .get(from..script.span(right).0)
+                .and_then(|gap| gap.find(text));
+            let start = from + gap.unwrap_or_default();
+            let operator = Operator {
+                text: Cow::Borrowed(text),
+                span: (start, start + text.len()),
+            };
+            let word = |side: Id| {
+                script
+                    .tree
+                    .children(side)
+                    .next()
+                    .and_then(|id| operand(script, id))
+            };
+            if matches!(text, "&&" | "||") {
+                expression(script, left, terms);
+                terms.push(Term::Join(operator));
+                expression(script, right, terms);
+            } else if let (Some(left), Some(right)) = (word(left), word(right)) {
+                terms.push(Term::Binary(left, operator, right));
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Token<'a> {
+    span: (usize, usize),
+    word: Option<Operand<'a>>,
+    text: Option<Cow<'a, str>>,
+}
+
+impl Token<'_> {
+    fn is(&self, texts: &[&str]) -> bool {
+        self.text
+            .as_deref()
+            .is_some_and(|text| texts.contains(&text))
+    }
+
+    fn is_unary(&self) -> bool {
+        self.text.as_deref().is_some_and(|text| {
+            text.len() > 1
+                && text.starts_with('-')
+                && text.bytes().skip(1).all(|byte| byte.is_ascii_alphabetic())
+        })
+    }
+
+    fn is_binary(&self) -> bool {
+        self.is(&[
+            "=", "==", "!=", "=~", "<", ">", "<=", ">=", "\\<", "\\>", "\\<=", "\\>=",
+        ]) || (self.is_unary() && !self.is(&["-a", "-o"]))
+    }
+}
+
+fn tokens<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<Vec<Token<'a>>> {
+    let mut found = Vec::new();
+    for arg in call.args() {
+        let raw = script.source(arg.id);
+        let text = if raw.starts_with('\\') && raw.contains(['<', '>']) {
+            Some(Cow::Borrowed(raw))
+        } else {
+            arg.literal.clone()
+        };
+        found.push(Token {
+            span: script.span(arg.id),
+            word: Some(Operand {
+                id: arg.id,
+                word: arg.word?,
+            }),
+            text,
+        });
+    }
+    if call.name == "[" {
+        let last = found.pop()?;
+        if !last.is(&["]"]) {
+            return None;
+        }
+        for (id, redirect) in redirects(script, call) {
+            let (start, end) = script.span(id);
+            if start > last.span.0 {
+                continue;
+            }
+            let text = redirect.op.text();
+            if redirect.fd.is_some() || !matches!(text, "<" | ">") {
+                return None;
+            }
+            let word = script
+                .tree
+                .children(id)
+                .next()
+                .and_then(|id| operand(script, id))?;
+            let glued = words::literal(word.word).is_some_and(|text| text == "=")
+                && script.span(word.id).0 == start + 1;
+            if glued {
+                found.push(Token {
+                    span: (start, end),
+                    word: None,
+                    text: Some(Cow::Owned(format!("{text}="))),
+                });
+                continue;
+            }
+            found.push(Token {
+                span: (start, start + 1),
+                word: None,
+                text: Some(Cow::Borrowed(text)),
+            });
+            found.push(Token {
+                span: script.span(word.id),
+                word: Some(word),
+                text: words::literal(word.word),
+            });
+        }
+        found.sort_by_key(|token| token.span);
+    }
+    Some(found)
+}
+
+fn redirects<'a>(script: &Script<'a>, call: &Call<'a>) -> Vec<(Id, &'a rasp_shell::ast::Redirect)> {
+    script
+        .tree
+        .children(call.stmt)
+        .filter_map(|id| match script.tree.node(id)? {
+            Node::Redirect(redirect) if script.tree.role(id) == Role::Redirect => {
+                Some((id, redirect))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn single<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<Condition<'a>> {
+    let tokens = tokens(script, call)?;
+    let mut terms = Vec::new();
+    let mut at = 0;
+    let operator = |token: &Token<'a>| Operator {
+        text: token.text.clone().unwrap_or_default(),
+        span: token.span,
+    };
+    while let Some(token) = tokens.get(at) {
+        at += 1;
+        let next = tokens.get(at);
+        let after = tokens.get(at + 1);
+        if token.is(&["!", "(", ")"]) && next.is_none_or(|next| !next.is_binary()) {
+            continue;
+        }
+        if token.is(&["-a", "-o"])
+            && matches!(terms.last(), Some(term) if !matches!(term, Term::Join(_)))
+        {
+            terms.push(Term::Join(operator(token)));
+        } else if let Some(word) = next.filter(|_| token.is_unary()).and_then(|next| next.word) {
+            terms.push(Term::Unary(operator(token), word));
+            at += 1;
+        } else if let (Some(left), Some(next), Some(right)) = (
+            token.word,
+            next.filter(|next| next.is_binary()),
+            after.and_then(|after| after.word),
+        ) {
+            terms.push(Term::Binary(left, operator(next), right));
+            at += 2;
+        } else {
+            terms.push(Term::Word(token.word?));
+        }
+    }
+    Some(Condition {
+        form: if call.name == "[" {
+            Form::Single
+        } else {
+            Form::Command
+        },
+        terms,
+    })
+}

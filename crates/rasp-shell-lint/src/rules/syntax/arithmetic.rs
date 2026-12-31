@@ -1,0 +1,153 @@
+use rasp_shell::ast::{ParamExp, ParamPrefix, WordPart};
+
+use crate::found::Found;
+use crate::script::Script;
+use crate::tree::{Id, Node, Role};
+use crate::words;
+
+pub(super) fn dollars(script: &Script<'_>, found: &mut Found) {
+    for (id, param) in script.params() {
+        if is_plain(script, id, param) && needs_no_dollar(script, id) {
+            found.add(
+                2004,
+                script.span(id),
+                "a name stands for its value here, $ and ${ } are not needed",
+            );
+        }
+    }
+}
+
+fn is_plain(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
+    let changes = param.prefix != ParamPrefix::None
+        || param.slice.is_some()
+        || param.repl.is_some()
+        || param.exp.is_some()
+        || param.names.is_some()
+        || param.nested.is_some();
+    let index_is_plain = param.index.is_none()
+        || (!param.short
+            && !script.source(id).get(2..).unwrap_or_default().contains([
+                '/', '.', ':', '#', '%', '?', '*', '@', '$', '-', '!', '+', '=', '^', ',',
+            ]));
+    param.dollar.is_valid()
+        && words::param_name(param).is_some_and(words::is_name)
+        && !changes
+        && index_is_plain
+}
+
+fn needs_no_dollar(script: &Script<'_>, id: Id) -> bool {
+    let tree = &script.tree;
+    let Some(word) = tree.parent(id) else {
+        return false;
+    };
+    let is_whole = matches!(tree.node(word), Some(Node::Word(word)) if word.parts.len() == 1);
+    let Some(mut at) = tree.parent(word).filter(|_| is_whole) else {
+        return false;
+    };
+    while let Some(Node::Arithm(_)) = tree.node(at) {
+        match tree.role(at) {
+            Role::Index => {
+                return tree
+                    .parent(at)
+                    .is_some_and(|parent| !is_table(script, parent));
+            }
+            Role::ParamIndex => {
+                let Some(param) = tree.parent(at) else {
+                    return false;
+                };
+                if !is_name_in_arithmetic(script, param) || has_table_name(script, param) {
+                    return false;
+                }
+                let around = tree.parent(param).and_then(|word| tree.parent(word));
+                let Some(around) = around else {
+                    return false;
+                };
+                at = around;
+            }
+            Role::Arithm | Role::Left | Role::Right => {
+                let Some(parent) = tree.parent(at) else {
+                    return false;
+                };
+                match tree.node(parent) {
+                    Some(Node::Part(WordPart::Arithm(expansion))) => return !expansion.bracket,
+                    Some(Node::Command(command)) => {
+                        return !matches!(command, rasp_shell::ast::Command::Let(_));
+                    }
+                    _ => at = parent,
+                }
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn is_name_in_arithmetic(script: &Script<'_>, part: Id) -> bool {
+    matches!(script.tree.node(part), Some(Node::Part(WordPart::Param(param))) if param.naked_index())
+}
+
+fn has_table_name(script: &Script<'_>, part: Id) -> bool {
+    matches!(script.tree.node(part), Some(Node::Part(WordPart::Param(param)))
+        if words::param_name(param).is_some_and(|name| is_table_name(script, name)))
+}
+
+fn is_table(script: &Script<'_>, holder: Id) -> bool {
+    script
+        .tree
+        .with_ancestors(holder)
+        .find_map(|id| match script.tree.node(id) {
+            Some(Node::Assign(assign)) => {
+                Some(words::assign_name(assign).is_some_and(|name| is_table_name(script, name)))
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn is_table_name(script: &Script<'_>, name: &str) -> bool {
+    script
+        .events()
+        .all
+        .iter()
+        .any(|event| event.attributes.table && event.name == name)
+}
+
+pub(super) fn old_brackets(script: &Script<'_>, found: &mut Found) {
+    for (id, part) in script.parts() {
+        if matches!(part, WordPart::Arithm(expansion) if expansion.bracket) {
+            found.add(2007, script.span(id), "write $((..)) in place of $[..]");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::places;
+
+    #[test]
+    fn a_name_needs_no_dollar_in_arithmetic() {
+        for (text, places_of) in [
+            ("echo $(($a+${b}))", vec!["1:9-1:11", "1:12-1:16"]),
+            ("(( ($a) + b[$i] ))", vec!["1:5-1:7", "1:13-1:15"]),
+            ("for ((i=$a;;)); do b; done", vec!["1:9-1:11"]),
+            ("a[$i+1]=1; a=([$i]=1)", vec!["1:3-1:5", "1:16-1:18"]),
+            ("echo $((${a[1]}))", vec!["1:9-1:16"]),
+            ("echo ${a:$((${b}))}", vec!["1:13-1:17"]),
+        ] {
+            assert_eq!(places(2004, "bash", text), places_of, "{text}");
+        }
+        for text in [
+            "echo $(($1 + $# + $? + ${a:-1} + ${#a} + $a$b + 10#$a))",
+            "echo $((${a[$i]} + \"$a\"))",
+            "echo ${a[$i]} ${a:$b} $[$a]; let a=$b; [[ $a -eq $b ]]",
+            "declare -A a; a[$i]=1; ((a[$i]++)); a=([$i]=1)",
+        ] {
+            assert_eq!(places(2004, "bash", text), [""; 0], "{text}");
+        }
+    }
+
+    #[test]
+    fn old_brackets_are_reported() {
+        assert_eq!(places(2007, "bash", "echo $[a+1] $((a))"), ["1:6-1:12"]);
+    }
+}

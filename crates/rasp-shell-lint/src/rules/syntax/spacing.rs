@@ -1,0 +1,106 @@
+use rasp_shell::ast::WordPart;
+
+use crate::found::Found;
+use crate::script::Script;
+use crate::tree::{Node, Role, offset};
+use crate::words;
+
+pub(super) fn check(script: &Script<'_>, found: &mut Found) {
+    after_equals(script, found);
+    before_equals(script, found);
+}
+
+fn after_equals(script: &Script<'_>, found: &mut Found) {
+    for (id, assign) in script.assigns() {
+        if assign.naked
+            || assign.value.is_some()
+            || assign.array.is_some()
+            || script.tree.role(id) == Role::Elem
+            || words::assign_name(assign) == Some("IFS")
+        {
+            continue;
+        }
+        let end = script.span(id).1;
+        let rest = script.text.get(end..).unwrap_or_default();
+        let next = next_on_line(rest);
+        let goes_on = rest
+            .get(next..)
+            .and_then(|rest| rest.chars().next())
+            .is_some_and(|letter| {
+                !matches!(letter, '\n' | '\r' | ';' | '&' | '|' | '#' | ')' | '`')
+            });
+        if next > 0 && goes_on {
+            found.add(
+                1007,
+                (end, end + next),
+                "remove the space behind =, or write name='' to set an empty value",
+            );
+        }
+    }
+}
+
+fn next_on_line(rest: &str) -> usize {
+    let mut at = 0;
+    loop {
+        let left = rest.get(at..).unwrap_or_default();
+        if left.starts_with([' ', '\t']) {
+            at += 1;
+        } else if left.starts_with("\\\n") {
+            at += 2;
+        } else {
+            return at;
+        }
+    }
+}
+
+fn before_equals(script: &Script<'_>, found: &mut Found) {
+    for call in script.own_calls().filter(|call| call.at == 0) {
+        let Some(second) = call.args().first() else {
+            continue;
+        };
+        let first_part = script.tree.children(second.id).next();
+        let Some((id, Node::Part(WordPart::Lit(lit)))) =
+            first_part.and_then(|id| Some((id, script.tree.node(id)?)))
+        else {
+            continue;
+        };
+        if lit.value == "==" {
+            found.add(
+                2284,
+                script.span(id),
+                "== compares inside [ ] only, write name=value to assign",
+            );
+        } else if lit.value.starts_with('=') {
+            found.add(
+                2283,
+                (script.span(id).0, offset(lit.end)),
+                "write name=value without spaces, or [ a = b ] to compare",
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::places;
+
+    #[test]
+    fn a_space_behind_the_equals_sign_is_reported() {
+        assert_eq!(places(1007, "bash", "a= b"), ["1:3-1:4"]);
+        assert_eq!(places(1007, "bash", "a=  $b c"), ["1:3-1:5"]);
+        assert_eq!(places(1007, "bash", "local a= b"), ["1:9-1:10"]);
+        assert_eq!(places(1007, "bash", "a= >b"), ["1:3-1:4"]);
+        for text in ["IFS= read a", "a=", "a= ; b", "a= # b", "a= && b", "a='' b", "x=$(a= )"] {
+            assert_eq!(places(1007, "bash", text), [""; 0], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_space_before_the_equals_sign_is_reported() {
+        assert_eq!(places(2283, "bash", "a = b"), ["1:3-1:4"]);
+        assert_eq!(places(2283, "bash", "a =$b"), ["1:3-1:4"]);
+        assert_eq!(places(2283, "bash", "$a = b"), ["1:4-1:5"]);
+        assert_eq!(places(2283, "bash", "a '=' b; a b = c; a=b"), [""; 0]);
+        assert_eq!(places(2284, "bash", "a == b"), ["1:3-1:5"]);
+    }
+}

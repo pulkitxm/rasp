@@ -1,9 +1,84 @@
+mod arithmetic;
 mod backquotes;
 mod broken;
+mod conditions;
+mod lists;
+mod operands;
+mod operators;
+mod patterns;
+mod redirects;
+mod shebang;
+mod spacing;
+mod subshells;
 
-use super::{Check, error, script, source, style};
+use super::{Check, error, info, optional, script, source, style, warning};
 
 pub(super) const CHECKS: &[Check] = &[
     source(&[error(1072), error(1073)], broken::syntax),
+    source(
+        &[
+            error(1008),
+            error(1071),
+            error(1084),
+            error(1104),
+            error(1113),
+            error(1114),
+            error(1115),
+            error(1128),
+            error(2096),
+            error(2148),
+            warning(2187),
+            error(2239),
+            error(2246),
+        ],
+        shebang::check,
+    ),
+    script(
+        &[warning(1007), error(2283), error(2284)],
+        spacing::check,
+    ),
     script(&[style(2006)], backquotes::old),
+    script(&[style(2004)], arithmetic::dollars),
+    script(&[style(2007)], arithmetic::old_brackets),
+    script(&[info(2015)], lists::not_an_if),
+    script(
+        &[
+            error(2070),
+            error(2077),
+            error(2078),
+            style(2143),
+            error(2157),
+            error(2158),
+            error(2159),
+            style(2160),
+            style(2161),
+        ],
+        operands::check,
+    ),
+    script(&[warning(2166)], operators::joins),
+    script(
+        &[
+            error(2071),
+            error(2074),
+            warning(2076),
+            style(2268),
+            warning(2309),
+        ],
+        operators::comparisons,
+    ),
+    script(
+        &[
+            error(2127),
+            warning(2194),
+            warning(2221),
+            warning(2222),
+            optional(info(2249), "add-default-case"),
+        ],
+        patterns::check,
+    ),
+    script(&[warning(2188), error(2189)], redirects::without_command),
+    script(
+        &[style(2233), style(2234), style(2235)],
+        subshells::around_tests,
+    ),
 ];
