@@ -1,0 +1,10 @@
+{
+  "Home": {
+    "title": "Jeden Morgen frisches Brot",
+    "price": "Ein Brot kostet {price, number, price}",
+    "story": "Unsere Geschichte"
+  },
+  "Basket": {
+    "count": "{count, plural, one {# Brot} other {# Brote}}"
+  }
+}

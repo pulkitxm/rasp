@@ -1,0 +1,32 @@
+[[step]]
+git = ["init", "-q", "-b", "main"]
+dir = "bakery"
+
+[[step]]
+rasp = ["i18n", "generate"]
+dir = "bakery"
+echo = true
+show = "merged"
+
+[[step]]
+write = "messages/en.json"
+dir = "bakery"
+text = '''
+{
+  "Home": {
+    "title": "Warm bread every morning",
+    "greeting": "Good morning, {name}!"
+  },
+  "Basket": {
+    "count": "{count, plural, =0 {Your basket is empty} one {# loaf in your basket} other {# loaves in your basket}}",
+    "add": "Add a loaf"
+  }
+}
+'''
+
+[[step]]
+rasp = ["i18n", "generate", "--check"]
+dir = "bakery"
+exit = 1
+echo = true
+show = "merged"

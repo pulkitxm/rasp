@@ -1,0 +1,30 @@
+---
+import Sections from "../../../components/Sections.astro";
+import Docs from "../../../layouts/Docs.astro";
+import { sections } from "../../../data/translations/next-intl";
+import moved from "../../../../../tests/fixtures/docs/i18n-move/output.txt?raw";
+---
+
+<Docs
+  title="Move a Next.js app to rasp i18n"
+  description="Move a Next.js app from next-intl to rasp with one command: what it changes, what it lists for you to do by hand, and how the result is tested."
+>
+  <h1>Move a Next.js app to rasp i18n</h1>
+  <p class="lead">
+    <code>rasp i18n generate</code> replaces next-intl in a Next.js app with the
+    App Router. One command moves the code. It first shows every change, and it
+    lists what it could not move, with file and line.
+  </p>
+  <Sections sections={sections(moved)} />
+  <h2 id="related">Related</h2>
+  <ul>
+    <li>
+      <a href="/docs/i18n/nextjs/">Translated Next.js apps</a>: how the written
+      module works.
+    </li>
+    <li>
+      <a href="/docs/switching/">Switch to rasp</a>: move formatters, linters
+      and git hooks too.
+    </li>
+  </ul>
+</Docs>

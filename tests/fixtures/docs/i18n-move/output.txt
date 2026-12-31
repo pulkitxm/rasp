@@ -1,0 +1,160 @@
+$ rasp i18n migrate
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -1,5 +1 @@
+-import createNextIntlPlugin from "next-intl/plugin";
+-
+-const withNextIntl = createNextIntlPlugin();
+-
+-export default withNextIntl({ reactStrictMode: true });
++export default { reactStrictMode: true };
+--- a/package.json
++++ b/package.json
+@@ -7,8 +7,17 @@
+   },
+   "dependencies": {
+     "next": "16.5.3",
+-    "next-intl": "4.17.5",
+     "react": "19.3.1",
+     "react-dom": "19.3.1"
++  },
++  "imports": {
++    "#i18n": {
++      "react-server": "./src/i18n/generated/server.tsx",
++      "default": "./src/i18n/generated/client.tsx"
++    },
++    "#i18n/server": "./src/i18n/generated/server.tsx",
++    "#i18n/routing": "./src/i18n/generated/routing.ts",
++    "#i18n/proxy": "./src/i18n/generated/proxy.ts",
++    "#i18n/messages/*": "./src/i18n/generated/messages/*.ts"
+   }
+ }
+--- a/rasp.toml
++++ b/rasp.toml
+@@ -0,0 +1,12 @@
++[i18n]
++source = "en"
++locales = ["en", "de"]
++paths = ["messages/{locale}.json"]
++
++[i18n.generate]
++strict = false
++prefix = "as-needed"
++time-zone = "Europe/Vienna"
++
++[i18n.generate.formats.number]
++price = { style = "currency", currency = "EUR" }
+--- a/src/app/[locale]/layout.tsx
++++ b/src/app/[locale]/layout.tsx
+@@ -1,12 +1,11 @@
+-import { NextIntlClientProvider } from "next-intl";
+-import { getLocale } from "next-intl/server";
++import { getLocale, I18nProvider } from "#i18n/server";
+ import type { ReactNode } from "react";
+
+ export default async function Layout({ children }: { children: ReactNode }) {
+   return (
+     <html lang={await getLocale()}>
+       <body>
+-        <NextIntlClientProvider>{children}</NextIntlClientProvider>
++        <I18nProvider>{children}</I18nProvider>
+       </body>
+     </html>
+   );
+--- a/src/app/[locale]/page.tsx
++++ b/src/app/[locale]/page.tsx
+@@ -1,4 +1,4 @@
+-import { useTranslations } from "next-intl";
++import { useTranslations } from "#i18n";
+ import { Basket } from "@/components/basket";
+ import { Link } from "@/i18n/navigation";
+
+--- a/src/components/basket.tsx
++++ b/src/components/basket.tsx
+@@ -1,6 +1,6 @@
+ "use client";
+
+-import { useTranslations } from "next-intl";
++import { useTranslations } from "#i18n";
+
+ export function Basket() {
+   const t = useTranslations("Basket");
+--- a/src/i18n/navigation.ts
++++ b/src/i18n/navigation.ts
+@@ -1,4 +1 @@
+-import { createNavigation } from "next-intl/navigation";
+-import { routing } from "./routing";
+-
+-export const { Link, usePathname, useRouter } = createNavigation(routing);
++export { Link, usePathname, useRouter } from "#i18n";
+--- a/src/i18n/request.ts
++++ b/src/i18n/request.ts
+@@ -1,17 +0,0 @@
+-import { hasLocale } from "next-intl";
+-import { getRequestConfig } from "next-intl/server";
+-import { routing } from "./routing";
+-
+-export default getRequestConfig(async ({ requestLocale }) => {
+-  const requested = await requestLocale;
+-  const locale = hasLocale(routing.locales, requested)
+-    ? requested
+-    : routing.defaultLocale;
+-  return {
+-    locale,
+-    messages: (await import(`../../messages/${locale}.json`)).default,
+-    timeZone: "Europe/Vienna",
+-    now: new Date("2027-03-01T10:00:00Z"),
+-    formats: { number: { price: { style: "currency", currency: "EUR" } } },
+-  };
+-});
+--- a/src/i18n/routing.ts
++++ b/src/i18n/routing.ts
+@@ -1,7 +1 @@
+-import { defineRouting } from "next-intl/routing";
+-
+-export const routing = defineRouting({
+-  locales: ["en", "de"],
+-  defaultLocale: "en",
+-  localePrefix: "as-needed",
+-});
++export { routing } from "#i18n/routing";
+--- a/src/proxy.ts
++++ b/src/proxy.ts
+@@ -1,6 +1,5 @@
+-import createMiddleware from "next-intl/middleware";
+-import { routing } from "./i18n/routing";
++import { proxy } from "#i18n/proxy";
+
+-export default createMiddleware(routing);
++export default proxy;
+
+ export const config = { matcher: "/((?!api|_next|.*\\..*).*)" };
+different after the move:
+  src/i18n/request.ts:14 `now` is dropped, so the current time is used
+would write the typed texts to src/i18n/generated
+next-intl leaves package.json: run `npm install` afterwards
+Would move 8 files, 1 thing to look at; add --write to do it in 53ms
+$ rasp i18n migrate --write
+next.config.ts
+package.json
+rasp.toml
+src/app/[locale]/layout.tsx
+src/app/[locale]/page.tsx
+src/components/basket.tsx
+src/i18n/navigation.ts
+src/i18n/request.ts
+src/i18n/routing.ts
+src/proxy.ts
+different after the move:
+  src/i18n/request.ts:14 `now` is dropped, so the current time is used
+wrote the typed texts to src/i18n/generated
+next-intl leaves package.json: run `npm install` afterwards
+Moved 8 files, 1 thing to look at in 137ms
+$ rasp i18n check
+messages/{locale}.json (rasp)  source en
+  de          100.0%  4/4 translated
+
+✓ no problems
+Checked 25 files in 8ms
+$ rasp i18n generate --check
+src/i18n/generated is up to date in 46ms

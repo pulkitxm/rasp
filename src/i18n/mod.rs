@@ -233,6 +233,12 @@ pub(crate) struct GenerateArgs {
 pub(crate) struct MigrateArgs {
     #[arg(long, help = "Change the files; without it the changes are only shown")]
     pub(crate) write: bool,
+    #[arg(
+        long,
+        requires = "write",
+        help = "Move the rest when something has to be moved by hand; without it nothing is written then"
+    )]
+    pub(crate) force: bool,
 }
 
 pub(crate) struct Context {

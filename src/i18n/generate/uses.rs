@@ -15,7 +15,7 @@ use oxc_str::JSStr;
 
 use crate::i18n::formats::line_at;
 
-const FACTORIES: &[&str] = &["useTranslations", "getTranslations"];
+const FACTORIES: &[&str] = &["useTranslations", "getTranslations", "createTranslator"];
 const PACKAGES: &[&str] = &["#i18n", "next-intl"];
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -489,6 +489,10 @@ mod tests {
             ),
             (
                 "import {useTranslations as useT} from '#i18n'; const t = useT('a'); t('b');",
+                vec!["a.b"],
+            ),
+            (
+                "import {createTranslator} from '#i18n/format'; const t = await createTranslator({locale, namespace: 'a'}); t('b');",
                 vec!["a.b"],
             ),
             (
