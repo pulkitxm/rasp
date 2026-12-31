@@ -80,6 +80,13 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[warning(2217)], names::unread),
 ];
 
+fn direct<'s, 'a>(
+    script: &'s Script<'a>,
+    names: &'static [&'static str],
+) -> impl Iterator<Item = &'s Call<'a>> {
+    script.named(names).filter(|call| call.at == 0)
+}
+
 fn name_end(assign: &Assign) -> Option<usize> {
     Some(offset(assign.name.as_ref()?.end))
 }

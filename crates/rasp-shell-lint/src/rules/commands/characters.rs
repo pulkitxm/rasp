@@ -28,9 +28,9 @@ pub(super) fn ranges(script: &Script<'_>, found: &mut Found) {
                     if is_quoted
                         && inner.is_some_and(|inner| {
                             inner.starts_with("[:")
-                                || inner.len() > 1
+                                || !inner.is_empty()
                                     && !inner.starts_with([':', '='])
-                                    && inner.contains('-')
+                                    && !inner.contains('*')
                         })
                     {
                         found.add(

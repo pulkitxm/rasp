@@ -144,16 +144,13 @@ pub(super) fn lists_of_files(script: &Script<'_>, found: &mut Found) {
             let Some(xargs) = direct(script, *next, "xargs") else {
                 continue;
             };
-            if xargs.parsed().has(&["0", "null", "d", "delimiter"]) {
-                continue;
-            }
             if let Some(find) = direct(script, *stmt, "find") {
                 let is_safe = find.args().iter().any(|arg| {
                     arg.literal
                         .as_deref()
                         .is_some_and(|text| text == "-print0" || text.starts_with("-printf"))
                 });
-                if !is_safe {
+                if !is_safe && !xargs.parsed().has(&["0", "null"]) {
                     found.add(
                         2038,
                         whole(script, find),

@@ -23,6 +23,10 @@ pub(super) fn cases(script: &Script<'_>, found: &mut Found) {
 
 fn case_of(script: &Script<'_>, call: &Call<'_>, name: &str) -> Option<Id> {
     let around = script.tree.parent(call.stmt)?;
+    if matches!(script.tree.node(around), Some(Node::Command(Command::While(clause))) if clause.until)
+    {
+        return None;
+    }
     script.tree.children(around).find_map(|stmt| {
         if script.tree.role(stmt) != Role::Stmt(Place::LoopBody) {
             return None;

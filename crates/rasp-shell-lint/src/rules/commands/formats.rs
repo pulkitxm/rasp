@@ -47,17 +47,20 @@ fn counted(
     let Some(places) = places(text) else {
         return;
     };
-    let is_open = values.iter().any(|value| {
-        value.is_split()
-            || value.word.is_some_and(|word| {
-                words::is_glob(word)
-                    || words::with_holes(word, '\0').contains(['{', '\0'])
-                        && word.parts.iter().any(expands_to_many)
-            })
-    });
+    let is_open = values
+        .iter()
+        .filter_map(|value| value.word)
+        .any(|word| {
+            words::is_glob(word)
+                || words::with_holes(word, '\0').contains('{')
+                || word
+                    .parts
+                    .iter()
+                    .any(|part| matches!(part, WordPart::Param(_)) || expands_to_many(part))
+        });
     if places > 0
         && !is_open
-        && (values.is_empty() || values.len() < places && !values.len().is_multiple_of(places))
+        && (values.is_empty() || !values.len().is_multiple_of(places))
     {
         found.add(
             2183,
@@ -144,10 +147,16 @@ mod tests {
             ),
             ["1:8-1:16", "1:25-1:32", "1:43-1:48"]
         );
+        assert_eq!(
+            places(2183, "bash", "printf '%s %s' a b c; printf '%s %s' $(a)"),
+            ["1:8-1:15", "1:30-1:37"]
+        );
         for text in [
             "printf '%s %s' $a",
             "printf '%s %s' \"$@\"",
             "printf '%s' a b c",
+            "printf '%s %s' {a,b}",
+            "command printf '%s'",
             "printf '100%%'",
         ] {
             assert_eq!(places(2183, "bash", text), [""; 0], "{text}");

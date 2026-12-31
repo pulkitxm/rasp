@@ -8,7 +8,7 @@ pub(super) fn arguments(script: &Script<'_>, found: &mut Found) {
             continue;
         };
         let parsed = call.parsed();
-        match call.name.as_ref() {
+        match call.name.rsplit('/').next().unwrap_or_default() {
             "find" => {
                 let start = call.args().iter().find(|arg| {
                     !arg.starts_with("-O")
@@ -16,12 +16,7 @@ pub(super) fn arguments(script: &Script<'_>, found: &mut Found) {
                             matches!(text.as_bytes(), [b'-', letter] if letter.is_ascii_alphabetic())
                         })
                 });
-                if start.is_some_and(|arg| {
-                    arg.starts_with("-") && !arg.starts_with("--")
-                        || arg.is("(")
-                        || arg.is("!")
-                        || arg.is(")")
-                }) {
+                if start.is_none_or(|arg| arg.starts_with("-") && !arg.starts_with("--")) {
                     found.add(
                         2185,
                         script.span(name.id),
@@ -59,7 +54,7 @@ pub(super) fn arguments(script: &Script<'_>, found: &mut Found) {
                     && parsed.operands.iter().any(|folder| {
                         folder.word.is_some_and(|word| {
                             words::with_holes(word, '\0')
-                                .trim_end_matches('/')
+                                .trim_start_matches("../")
                                 .trim_start_matches("./")
                                 .contains('/')
                                 || folder.literal.is_none()
@@ -99,10 +94,11 @@ mod tests {
             ),
             ["1:1-1:5"]
         );
+        assert_eq!(places(2185, "bash", "find; find ! -a; sudo find"), ["1:1-1:5"]);
         assert_eq!(places(2226, "bash", "ln -s a; ln -s a b"), ["1:1-1:8"]);
         assert_eq!(places(2253, "bash", "chmod -r a; chmod -R a"), ["1:7-1:9"]);
         assert_eq!(
-            places(2174, "bash", "mkdir -p -m 700 a/b; mkdir -p -m 700 a"),
+            places(2174, "bash", "mkdir -p -m 700 a/b; mkdir -p -m 700 ../a"),
             ["1:10-1:12"]
         );
     }

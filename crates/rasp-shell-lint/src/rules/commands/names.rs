@@ -16,11 +16,11 @@ pub(super) fn functions(script: &Script<'_>, found: &mut Found) {
             continue;
         }
         let (code, message) = match (script.dialect, func.parens) {
-            (Dialect::Sh | Dialect::Dash, true) => (
+            (Dialect::Sh | Dialect::Dash | Dialect::Busybox, true) => (
                 2112,
                 "sh does not know the word function, name() { ...; } is enough",
             ),
-            (Dialect::Sh | Dialect::Dash, false) => (
+            (Dialect::Sh | Dialect::Dash | Dialect::Busybox, false) => (
                 2113,
                 "sh does not know the word function, write name() { ...; }",
             ),
@@ -35,30 +35,30 @@ pub(super) fn functions(script: &Script<'_>, found: &mut Found) {
 }
 
 const PROGRAMS: &[&str] = &[
-    "awk", "basename", "cat", "cp", "cut", "date", "dirname", "echo", "egrep", "env", "eval",
-    "exec", "expr", "find", "grep", "head", "kill", "ln", "ls", "mkdir", "mv", "printf", "read",
-    "rm", "sed", "set", "sh", "sort", "split", "tail", "tee", "test", "touch", "tr", "type",
-    "uniq", "unset", "wc", "which", "xargs",
+    "admin", "alias", "ar", "asa", "at", "awk", "basename", "batch", "bc", "bg", "break", "c99", "cal", "cat", "cd", "cflow", "chgrp", "chmod", "chown", "cksum", "cmp", "colon", "comm", "command", "compress", "continue", "cp", "crontab", "csplit", "ctags", "cut", "cxref", "date", "dd", "delta", "df", "diff", "dirname", "dot", "du", "echo", "ed", "env", "eval", "ex", "exec", "exit", "expand", "export", "expr", "fc", "fg", "file", "find", "fold", "fuser", "gencat", "get", "getconf", "getopts", "grep", "hash", "head", "iconv", "ipcrm", "ipcs", "jobs", "join", "kill", "lex", "link", "ln", "locale", "localedef", "logger", "logname", "lp", "ls", "m4", "mailx", "make", "man", "mesg", "mkdir", "mkfifo", "more", "mv", "newgrp", "nice", "nl", "nm", "nohup", "od", "paste", "patch", "pathchk", "pax", "pr", "printf", "prs", "ps", "pwd", "read", "readlink", "readonly", "realpath", "renice", "return", "rm", "rmdel", "rmdir", "sact", "sccs", "sed", "set", "sh", "shift", "sleep", "sort", "split", "strings", "strip", "stty", "tabs", "tail", "talk", "tee", "test", "time", "timeout", "times", "touch", "tput", "tr", "trap", "tsort", "tty", "type", "ulimit", "umask", "unalias", "uname", "uncompress", "unexpand", "unget", "uniq", "unlink", "unset", "uucp", "uudecode", "uuencode", "uustat", "uux", "val", "vi", "wait", "wc", "what", "who", "write", "xargs", "yacc", "zcat",
 ];
 
 pub(super) fn values(script: &Script<'_>, found: &mut Found) {
     for (id, assign) in script.assigns() {
-        if script.tree.role(id) != Role::Assign || assign.append {
+        if script.tree.role(id) != Role::Assign {
             continue;
         }
         let is_program = assign.value.as_ref().is_some_and(|value| {
             matches!(value.parts.as_slice(), [WordPart::Lit(lit)] if PROGRAMS.contains(&lit.value.as_str()))
         });
-        if is_program {
+        let command = script.tree.parent(id);
+        let started = command.and_then(|command| script.call(command));
+        let is_alone = command.is_some_and(|command| script.tree.children(command).count() == 1);
+        if is_program && (is_alone || started.is_some()) {
             let (start, end) = script.span(id);
-            let started = script
-                .tree
-                .parent(id)
-                .and_then(|command| script.call(command));
+            let end = assign.index.as_ref().map_or_else(
+                || name_end(assign).unwrap_or(end),
+                |_| start + script.source(id).find("]=").unwrap_or_default() + 1,
+            );
             found.add(
                 2209,
                 started.map_or_else(
-                    || (start, name_end(assign).unwrap_or(end)),
+                    || (start, end),
                     |call| whole(script, call),
                 ),
                 "this keeps the name of a program, $(...) keeps what the program prints",
@@ -95,6 +95,7 @@ pub(super) fn joined_tests(script: &Script<'_>, found: &mut Found) {
 pub(super) fn options_alone(script: &Script<'_>, found: &mut Found) {
     for call in script.own_calls().filter(|call| call.at == 0) {
         if let Some(name) = call.command()
+            && script.tree.role(call.stmt) != Role::Right
             && name.word.is_some_and(|word| {
                 matches!(word.parts.first(), Some(WordPart::Lit(lit)) if lit.value.starts_with('-'))
             })
@@ -110,14 +111,7 @@ pub(super) fn options_alone(script: &Script<'_>, found: &mut Found) {
 
 pub(super) fn unread(script: &Script<'_>, found: &mut Found) {
     for call in script.own_calls().filter(|call| call.at == 0) {
-        if !call.is(&[
-            "basename", "chmod", "chown", "cp", "date", "dirname", "echo", "exit", "find", "kill",
-            "ln", "ls", "mkdir", "mv", "printf", "pwd", "rm", "rmdir", "touch", "true", "false",
-        ]) || call
-            .args()
-            .iter()
-            .any(|arg| arg.is("-") || arg.is("/dev/stdin"))
-        {
+        if !call.runs(&["chmod", "cp", "echo", "ls", "mv", "rm"]) {
             continue;
         }
         for child in script.tree.children(call.stmt) {
@@ -155,14 +149,15 @@ mod tests {
         assert_eq!(places(2209, "bash", "a=date; b='date'; c=x"), ["1:1-1:2"]);
         assert_eq!(places(2209, "bash", "a=cat; $a b"), ["1:1-1:2"]);
         assert_eq!(places(2209, "bash", "a=cat b c"), ["1:1-1:10"]);
-        assert_eq!(places(2209, "bash", "export a=cat; a+=cat"), [""; 0]);
+        assert_eq!(places(2209, "bash", "export a=cat; a=cat b=c; a=\"cat\""), [""; 0]);
+        assert_eq!(places(2209, "bash", "a+=cat; b[1]=cat"), ["1:1-1:2", "1:9-1:13"]);
     }
 
     #[test]
     fn commands_are_cut_in_two() {
         assert_eq!(places(2107, "bash", "[ a && b ]"), ["1:5-1:7"]);
         assert_eq!(places(2107, "bash", "[ a ] && [ b ]"), [""; 0]);
-        assert_eq!(places(2215, "bash", "a\n--b c"), ["2:1-2:4"]);
-        assert_eq!(places(2217, "bash", "echo < a; cat < a"), ["1:1-1:9"]);
+        assert_eq!(places(2215, "bash", "a\n--b c; a || -f b"), ["2:1-2:4"]);
+        assert_eq!(places(2217, "bash", "echo < a; cat < a; true < a"), ["1:1-1:9"]);
     }
 }

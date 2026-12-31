@@ -1,27 +1,41 @@
 use rasp_shell::Token;
-use rasp_shell::ast::{ArithmExpr, Word, WordPart};
+use rasp_shell::ast::{ArithmExpr, TestExpr, Word, WordPart};
 
+use super::direct;
 use crate::commands::Call;
 use crate::dialect::Dialect;
 use crate::found::Found;
 use crate::script::Script;
-use crate::tree::{Node, offset};
+use crate::tree::{Node, Role, offset};
 use crate::words;
 
+const PATTERN: &str = "this test takes one file, a pattern can stand for none or many";
+
+fn tests_file(operator: &str) -> bool {
+    matches!(operator.as_bytes(), [b'-', letter] if b"abcdefghknprstuwxzLOGSN".contains(letter))
+}
+
 pub(super) fn patterns_in_tests(script: &Script<'_>, found: &mut Found) {
-    for call in script.named(&["[", "test"]) {
+    for (_, test) in script.tests() {
+        if let TestExpr::Unary(unary) = test
+            && let TestExpr::Word(word) = &unary.x
+            && tests_file(unary.op.text())
+            && words::is_glob(word)
+        {
+            found.add(2144, (offset(word.pos()), offset(word.end())), PATTERN);
+        }
+    }
+    for call in direct(script, &["["]) {
         for pair in call.args().windows(2) {
             let [operator, file] = pair else {
                 continue;
             };
-            let tests_file = operator.literal.as_deref().is_some_and(|text| {
-                matches!(text.as_bytes(), [b'-', letter] if b"abcdefghkprstuwxLOGSN".contains(letter))
-            });
-            if tests_file && file.word.is_some_and(words::is_glob) {
+            let is_file_test = operator.literal.as_deref().is_some_and(tests_file);
+            if is_file_test && file.word.is_some_and(words::is_glob) {
                 found.add(
                     2144,
                     script.span(file.id),
-                    "this test takes one file, a pattern can stand for none or many",
+                    PATTERN,
                 );
             }
         }
@@ -29,10 +43,10 @@ pub(super) fn patterns_in_tests(script: &Script<'_>, found: &mut Found) {
 }
 
 pub(super) fn escapes(script: &Script<'_>, found: &mut Found) {
-    if script.dialect == Dialect::Dash {
+    if matches!(script.dialect, Dialect::Dash | Dialect::Busybox) {
         return;
     }
-    for call in script.named(&["echo"]).filter(|call| call.at == 0) {
+    for call in direct(script, &["echo"]) {
         let expands = call
             .args()
             .iter()
@@ -57,45 +71,30 @@ pub(super) fn escapes(script: &Script<'_>, found: &mut Found) {
 
 fn has_escape(word: &Word) -> bool {
     let is_escape = |text: &str| {
-        let mut letters = text.chars();
-        while let Some(letter) = letters.next() {
-            if letter == '\\'
-                && letters
-                    .next()
-                    .is_some_and(|next| "abefnrtv0x".contains(next))
-            {
-                return true;
-            }
-        }
-        false
+        text.split('\\')
+            .skip(1)
+            .any(|after| after.starts_with(|next| "abefnrtvx01234567".contains(next)))
     };
-    word.parts.iter().any(|part| {
-        match part {
+    word.parts.iter().any(|part| match part {
+        WordPart::Lit(lit) => is_escape(&words::unescaped(&lit.value, false)),
         WordPart::Single(quoted) => !quoted.dollar && is_escape(&quoted.value),
         WordPart::Double(quoted) => quoted.parts.iter().any(|part| {
             matches!(part, WordPart::Lit(lit) if is_escape(&words::unescaped(&lit.value, true)))
         }),
         _ => false,
-    }
     })
 }
 
-const FOLDERS: &[&str] = &[
-    "", "*", "bin", "boot", "dev", "etc", "home", "lib", "media", "mnt", "opt", "proc", "root",
-    "run", "sbin", "srv", "sys", "usr", "var",
-];
+const FOLDERS: &[&str] = &["", "*", "bin", "boot", "dev", "etc", "home", "lib", "media", "mnt", "opt", "proc", "root", "run", "sbin", "srv", "sys", "usr", "usr/bin", "usr/lib", "usr/local", "usr/share", "var"];
 
 pub(super) fn removals(script: &Script<'_>, found: &mut Found) {
-    for call in script.named(&["rm"]) {
+    for call in script.utilities(&["rm"]) {
         let parsed = call.parsed();
         let removes_folders = parsed.has(&["r", "R", "recursive"]);
-        if !removes_folders && !parsed.has(&["f", "force"]) {
-            continue;
-        }
         for arg in call.args() {
             if let Some(word) = arg.word
                 && can_be_root(word)
-                && (removes_folders || words::is_glob(word))
+                && (removes_folders || script.source(arg.id).ends_with('*'))
             {
                 found.add(
                     2115,
@@ -130,16 +129,20 @@ fn can_be_root(word: &Word) -> bool {
             {
                 has_value = true;
             }
+            WordPart::Cmd(_) => has_value = true,
             _ => return false,
         }
     }
     has_value
         && path
             .strip_prefix('/')
-            .is_some_and(|rest| FOLDERS.contains(&rest.trim_end_matches('*').trim_end_matches('/')))
+            .is_some_and(|rest| FOLDERS.contains(&rest.strip_suffix("/*").unwrap_or(rest).trim_end_matches('/')))
 }
 
 pub(super) fn divisions(script: &Script<'_>, found: &mut Found) {
+    if script.dialect == Dialect::Ksh {
+        return;
+    }
     for id in script.tree.ids() {
         let Some(Node::Arithm(ArithmExpr::Binary(times))) = script.tree.node(id) else {
             continue;
@@ -150,6 +153,9 @@ pub(super) fn divisions(script: &Script<'_>, found: &mut Found) {
         if let ArithmExpr::Binary(by) = &times.x
             && by.op == Token::Slash
             && !is_same(script, &by.y, &times.y)
+            && !script.tree.with_ancestors(id).any(|around| {
+                matches!(script.tree.role(around), Role::SliceOffset | Role::SliceLength)
+            })
         {
             let start = offset(by.x.end());
             let between = script.text.get(start..offset(by.y.pos()));
@@ -170,7 +176,7 @@ fn is_same(script: &Script<'_>, left: &ArithmExpr, right: &ArithmExpr) -> bool {
 }
 
 pub(super) fn numbers(script: &Script<'_>, found: &mut Found) {
-    for call in script.named(&["[", "test"]) {
+    for call in direct(script, &["["]) {
         numeric(script, found, call);
     }
 }
@@ -187,10 +193,11 @@ fn numeric(script: &Script<'_>, found: &mut Found, call: &Call<'_>) {
             continue;
         }
         for side in [left, right] {
-            let is_number = side
-                .literal
-                .as_deref()
-                .is_none_or(|text| text.ends_with(']') || text.trim().parse::<i64>().is_ok());
+            let text = side.word.map(|word| words::with_holes(word, '\0'));
+            let is_number = text.is_none_or(|text| {
+                let text = text.replace('\0', "");
+                text.is_empty() || text.ends_with(']') || text.trim().parse::<f64>().is_ok()
+            });
             if !is_number {
                 found.add(
                     2170,
@@ -209,8 +216,8 @@ mod tests {
     #[test]
     fn a_test_takes_one_file() {
         assert_eq!(
-            places(2144, "bash", "[ ! -f $a/*.b ]; [ -f \"*.b\" ]; [ -n *.b ]"),
-            ["1:8-1:14"]
+            places(2144, "bash", "[ ! -f $a/*.b ]; [ -f \"*.b\" ]; test -f *.b; [[ -e a* ]]"),
+            ["1:8-1:14", "1:54-1:56"]
         );
     }
 
@@ -233,6 +240,10 @@ mod tests {
             places(2115, "bash", "rm -rf \"$a\"/* \"$a/$b\" \"$a/c\" ${a:?x}/*"),
             ["1:8-1:14", "1:15-1:22"]
         );
+        assert_eq!(
+            places(2115, "bash", "rm $(a)/* $a/$b; rm -r $a/lib* $a/usr/lib"),
+            ["1:4-1:10", "1:32-1:42"]
+        );
     }
 
     #[test]
@@ -250,8 +261,8 @@ mod tests {
     #[test]
     fn texts_are_not_numbers() {
         assert_eq!(
-            places(2170, "bash", "[ \"$a\" -eq \"b\" ]; [ $a -eq 1 ]"),
-            ["1:12-1:15"]
+            places(2170, "bash", "[ \"$a\" -eq \"b\" ]; [ ${a}b -eq 1.5 ]"),
+            ["1:12-1:15", "1:21-1:26"]
         );
     }
 }
