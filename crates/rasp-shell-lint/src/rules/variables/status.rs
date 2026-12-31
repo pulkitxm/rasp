@@ -48,20 +48,16 @@ pub(super) fn of_the_wrong_command(script: &Script<'_>, found: &mut Found) {
 }
 
 fn is_kept(script: &Script<'_>, id: Id) -> bool {
-    let is_assigned = script.tree.ancestors(id).any(
-        |id| matches!(script.tree.node(id), Some(Node::Assign(assign)) if !assign.naked),
-    );
+    let is_assigned = script
+        .tree
+        .ancestors(id)
+        .any(|id| matches!(script.tree.node(id), Some(Node::Assign(assign)) if !assign.naked));
     is_assigned
         || script
             .tree
             .ancestors(id)
             .take_while(|id| !matches!(script.tree.node(*id), Some(Node::Stmt(_))))
-            .any(|id| {
-                matches!(
-                    script.tree.node(id),
-                    Some(Node::Part(WordPart::Param(_)))
-                )
-            })
+            .any(|id| matches!(script.tree.node(id), Some(Node::Part(WordPart::Param(_)))))
 }
 
 fn stmt_around(script: &Script<'_>, id: Id) -> Option<Id> {
