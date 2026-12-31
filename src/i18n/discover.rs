@@ -347,16 +347,22 @@ fn configured(templates: &[String]) -> Result<Vec<(Regex, String)>> {
         .collect()
 }
 
-fn is_skipped(_: &Path, name: &str) -> bool {
+fn is_skipped(root: &Path, folder: &Path, name: &str) -> bool {
     SKIPPED_DIRS.contains(&name)
+        && (!crate::engine::asks_git(folder) || crate::engine::is_pruned_name(root, folder, false))
 }
 
-fn holds_no_source(folder: &Path, name: &str) -> bool {
+fn is_below_skipped(rel: &str) -> bool {
+    rel.rsplit_once('/')
+        .is_some_and(|(dirs, _)| dirs.split('/').any(|dir| SKIPPED_DIRS.contains(&dir)))
+}
+
+fn holds_no_source(_: &Path, folder: &Path, name: &str) -> bool {
     let is_output = || {
         let parent = folder.parent();
         parent.is_some_and(|parent| parent.join("package.json").is_file())
     };
-    is_skipped(folder, name)
+    SKIPPED_DIRS.contains(&name)
         && !TEST_DIRS.contains(&name)
         && (!OUTPUT_DIRS.contains(&name) || is_output())
 }
@@ -364,8 +370,9 @@ fn holds_no_source(folder: &Path, name: &str) -> bool {
 fn walk(
     root: &Path,
     excluded: &globset::GlobSet,
-    is_left_out: fn(&Path, &str) -> bool,
+    is_left_out: fn(&Path, &Path, &str) -> bool,
 ) -> Vec<(PathBuf, String)> {
+    let top = root.to_path_buf();
     let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
     _ = walk
         .hidden(false)
@@ -374,7 +381,8 @@ fn walk(
         .require_git(false)
         .filter_entry(move |entry| {
             let name = entry.file_name().to_string_lossy();
-            !(entry.file_type().is_some_and(|t| t.is_dir()) && is_left_out(entry.path(), &name))
+            !(entry.file_type().is_some_and(|t| t.is_dir())
+                && is_left_out(&top, entry.path(), &name))
         });
     let found = crate::survey::files_below(&walk, |entry| {
         entry.file_name() != super::split::ORDER_FILE && !crate::engine::is_special(entry)
@@ -416,7 +424,7 @@ pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Pr
     let templates = configured(&i18n.paths)?;
     let mut groups: Groups = BTreeMap::new();
     for (path, rel) in &files {
-        let Some(kind) = Kind::from_path(path) else {
+        let Some(kind) = Kind::from_path(path).filter(|_| !is_below_skipped(rel)) else {
             continue;
         };
         let candidate = if templates.is_empty() {

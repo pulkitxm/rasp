@@ -452,7 +452,7 @@ export const areas: { title: string; entries: Entry[] }[] = [
         command: "rasp i18n generate",
         href: "/docs/i18n/nextjs/",
         since: "0.2.0",
-        against: "next-intl, which it replaces",
+        against: "next-intl in the App Router",
         tests: ["i18n_next"],
       },
       {

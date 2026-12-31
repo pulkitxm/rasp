@@ -490,7 +490,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "In a Next.js app, `rasp i18n generate` replaces next-intl. [How it is tested](/docs/i18n/next-intl/#how-it-is-tested) has the comparison.",
+        "In a Next.js app with the App Router, `rasp i18n generate` replaces next-intl, except for `useExtracted`. [How it is tested](/docs/i18n/next-intl/#how-it-is-tested) has the comparison.",
         "`rasp i18n` also replaces the hand-written scripts that diff locale files, separate locale linters per framework, and one-off extraction tools. One command covers every catalog format above, and the same checks gate both CI and agent translations. These parts are not a port of another tool, so there is no parity number; their behavior is covered by rasp's own test suite.",
       ],
     },
