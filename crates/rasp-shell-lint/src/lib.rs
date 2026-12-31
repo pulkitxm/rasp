@@ -29,7 +29,7 @@ pub use sources::{Files, NoFiles, Unread};
 use dialect::Shebang;
 use directive::{Applies, Directive};
 use found::Found;
-use rules::Run;
+use rules::{Run, Unreadable};
 use script::Script;
 use sources::{Loaded, Loader, Target};
 use tree::Tree;
@@ -81,7 +81,7 @@ impl Source<'_> {
             || self
                 .directives
                 .iter()
-                .any(|directive| directive.wrong.is_some() || directive.applies == Applies::Nowhere)
+                .any(|directive| directive.applies == Applies::Nowhere)
     }
 }
 
@@ -98,17 +98,22 @@ pub fn check(
         };
         match parsed {
             Err(error) if error.is_too_deep() => Err(Unchecked::TooDeep(error.to_string())),
-            Err(_) => {
-                let reading = rasp_shell::read_loosely(text, rasp_shell::Lang::Bats);
-                Ok(match &reading.stop {
-                    Some(stop) => check_broken(name, text, settings, &reading, stop),
-                    None => check_file(name, text, settings, files, reading.file, &reading.slips),
-                })
-            }
-            Ok(file) => Ok(check_file(name, text, settings, files, file, &[])),
+            Err(_) => Ok(check_loosely(name, text, settings, files)),
+            Ok(file) => Ok(check_file(name, text, settings, files, file, None)),
         }
     })
     .unwrap_or_else(|error| Err(Unchecked::NoThread(error.to_string())))
+}
+
+fn check_loosely(name: &str, text: &str, settings: &Settings, files: &dyn Files) -> Report {
+    let reading = rasp_shell::read_loosely(text, rasp_shell::Lang::Bats);
+    match &reading.stop {
+        Some(stop) => check_broken(name, text, settings, &reading, stop),
+        None => {
+            let slips = Some(reading.slips.as_slice());
+            check_file(name, text, settings, files, reading.file, slips)
+        }
+    }
 }
 
 struct Chosen {
@@ -209,11 +214,14 @@ fn check_file(
     settings: &Settings,
     files: &dyn Files,
     file: File,
-    slips: &[(Slip, (usize, usize))],
+    slips: Option<&[(Slip, (usize, usize))]>,
 ) -> Report {
     let mut directives = sources::comments(&file, text);
     {
         let tree = Tree::new([&file]);
+        if slips.is_none() && rules::reads_differently(&tree, text) {
+            return check_loosely(name, text, settings, files);
+        }
         directive::place(&mut directives, &tree, text);
     }
     let chosen = choose(name, text, settings, &directives);
@@ -225,7 +233,7 @@ fn check_file(
         stated: chosen.stated,
         shebang: dialect::shebang(text),
         directives: &directives,
-        slips,
+        slips: slips.unwrap_or_default(),
         stop: None,
     };
     let mut drafts = run_source(&source);
@@ -264,7 +272,22 @@ fn check_file(
         known_events: OnceCell::new(),
         known_flow: OnceCell::new(),
     };
-    if let Some(unreadable) = rules::unreadable(&script) {
+    let wrong = directives.iter().find_map(|directive| {
+        let (at, text) = directive.wrong.clone()?;
+        Some(Unreadable {
+            stop: Stop {
+                at,
+                open: vec![directive.start],
+                text,
+            },
+            slips: Vec::new(),
+        })
+    });
+    let unreadable = rules::unreadable(&script)
+        .into_iter()
+        .chain(wrong)
+        .min_by_key(|unreadable| unreadable.stop.at);
+    if let Some(unreadable) = unreadable {
         let broken = Source {
             slips: &unreadable.slips,
             stop: Some(&unreadable.stop),

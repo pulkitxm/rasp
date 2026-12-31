@@ -69,11 +69,17 @@ mod tests {
             ("f() { a", "1:8-1:8", "1:5-1:5", vec!["1:1-1:1"]),
             ("if a; b; fi", "1:12-1:12", "1:1-1:1", vec![]),
             ("(a", "1:3-1:3", "1:1-1:1", vec![]),
+            ("() { a; }", "1:4-1:4", "1:1-1:1", vec![]),
+            ("a <b> <c>", "1:8-1:8", "1:5-1:5", vec!["1:1-1:1"]),
+            ("a 3>#b\nc", "1:7-1:7", "1:4-1:4", vec!["1:1-1:1"]),
         ] {
             assert_eq!(places(1072, "bash", text), [end], "{text}");
             assert_eq!(places(1073, "bash", text), [inner], "{text}");
             assert_eq!(places(1009, "bash", text), outer, "{text}");
         }
+        let wrong = "a\n# shellcheck why: b\nc";
+        assert_eq!(places(1072, "bash", wrong), ["2:17-2:17"]);
+        assert_eq!(places(1073, "bash", wrong), ["2:1-2:1"]);
         assert_eq!(
             places(1072, "bash", "# shellcheck disable=SC1072\nif true; then"),
             [""; 0]
@@ -88,6 +94,7 @@ mod tests {
         );
         assert_eq!(places(1054, "bash", "{{ a\n}}"), ["1:2-1:2"]);
         assert_eq!(places(1072, "bash", "{{ a\n}}"), [""; 0]);
+        assert_eq!(places(1054, "bash", "{# a\nb; }"), [""; 0]);
         assert_eq!(places(1055, "bash", "{}"), ["1:2-1:2"]);
         assert_eq!(places(1072, "bash", "{}"), ["1:3-1:3"]);
     }
@@ -97,6 +104,8 @@ mod tests {
         assert_eq!(places(1065, "bash", "f(a) { b; }"), ["1:3-1:3"]);
         assert_eq!(places(1064, "bash", "f() a"), ["1:5-1:5"]);
         assert_eq!(all("a b(c)", &[1036, 1088]), [["1:4-1:4"], ["1:4-1:4"]]);
+        assert_eq!(all("a%b() { c; }", &[1036, 1088]), [["1:4-1:4"], ["1:4-1:4"]]);
+        assert_eq!(all("[[ a == {1}(b) ]]", &[1036, 1072]), [["1:12-1:12"], ["1:12-1:12"]]);
         assert_eq!(places(1072, "bash", "a b(c)"), [""; 0]);
         assert_eq!(places(1089, "bash", "a\nfi"), ["2:1-2:1"]);
         assert_eq!(places(1070, "bash", "{ a; } b"), ["1:8-1:8"]);

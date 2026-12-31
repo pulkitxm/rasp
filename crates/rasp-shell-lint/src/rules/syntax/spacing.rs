@@ -65,7 +65,7 @@ pub(super) fn before_equals(script: &Script<'_>, found: &mut Found) {
                 script.span(id),
                 "== compares inside [ ] only, write name=value to assign",
             );
-        } else if lit.value.starts_with('=') {
+        } else if lit.value.starts_with('=') && !lit.value.starts_with("===") {
             found.add(
                 2283,
                 (script.span(id).0, offset(lit.end)),
@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(places(2283, "bash", "a = b"), ["1:3-1:4"]);
         assert_eq!(places(2283, "bash", "a =$b"), ["1:3-1:4"]);
         assert_eq!(places(2283, "bash", "$a = b"), ["1:4-1:5"]);
-        assert_eq!(places(2283, "bash", "a '=' b; a b = c; a=b"), [""; 0]);
+        assert_eq!(places(2283, "bash", "a '=' b; a b = c; a=b; echo ====="), [""; 0]);
         assert_eq!(places(2284, "bash", "a == b"), ["1:3-1:5"]);
     }
 }

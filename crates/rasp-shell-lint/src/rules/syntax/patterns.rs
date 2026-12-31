@@ -27,7 +27,10 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
         }
         let (start, end) = script.span(id);
         let rest = script.text.get(end..).unwrap_or_default();
-        let blanks = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        let mut blanks = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        if let Some(comment) = rest.get(blanks..).filter(|rest| rest.starts_with('#')) {
+            blanks += comment.find('\n').unwrap_or(comment.len());
+        }
         let span = (start, end + blanks);
         ends(script, span, clause, found);
         if !patterns(script, id, clause)

@@ -168,8 +168,8 @@ impl Parser<'_> {
     }
 
     pub(crate) fn do_redirect(&mut self, stmt: &mut Stmt) -> Res<()> {
-        self.opened(self.pos);
         let fd = self.get_lit()?;
+        self.opened(self.pos);
         if let Some(fd) = &fd
             && fd.value.starts_with('{')
         {
@@ -369,7 +369,7 @@ impl Parser<'_> {
                 self.closed();
                 Ok(())
             }
-            Token::LeftParen if self.r == ')' => {
+            Token::LeftParen if self.r == ')' && !self.is_loose() => {
                 _ = self.rune();
                 let pos = self.pos;
                 self.next()?;
@@ -397,7 +397,8 @@ impl Parser<'_> {
         }
         let name = self.new_literal(self.pos, self.val.as_str());
         self.next()?;
-        if self.tok == Token::LeftParen && (!self.is_zsh() || self.r == ')') {
+        let names_function = !self.is_loose() || super::loose::names_function(&name.value);
+        if names_function && self.tok == Token::LeftParen && (!self.is_zsh() || self.r == ')') {
             self.next()?;
             self.skip_parameters()?;
             self.follow(name.pos, "foo(", Token::RightParen)?;

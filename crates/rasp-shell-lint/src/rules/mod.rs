@@ -3,7 +3,7 @@ mod quoting;
 mod syntax;
 mod variables;
 
-pub(crate) use syntax::unreadable::find as unreadable;
+pub(crate) use syntax::unreadable::{Unreadable, find as unreadable, reads_differently};
 
 use crate::Source;
 use crate::found::{Found, Level};

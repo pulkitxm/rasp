@@ -20,7 +20,7 @@ use crate::token::Token;
 use compact_str::CompactString;
 
 pub(crate) use loose::read;
-pub use loose::{Reading, Slip, Stop};
+pub use loose::{Reading, Slip, Stop, names_function};
 
 pub(crate) const MAX_NESTING: u32 = 10_000;
 const LARGEST_LEAD: u8 = 0xf4;

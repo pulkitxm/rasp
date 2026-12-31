@@ -24,13 +24,16 @@ fn is_plain(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
         || param.exp.is_some()
         || param.names.is_some()
         || param.nested.is_some();
+    let source = script.source(id);
+    let is_name_only = |name: &str| param.short || source.len() == name.len() + 3;
     let index_is_plain = param.index.is_none()
         || (!param.short
-            && !script.source(id).get(2..).unwrap_or_default().contains([
+            && !source.get(2..).unwrap_or_default().contains([
                 '/', '.', ':', '#', '%', '?', '*', '@', '$', '-', '!', '+', '=', '^', ',',
             ]));
     param.dollar.is_valid()
-        && words::param_name(param).is_some_and(words::is_name)
+        && words::param_name(param)
+            .is_some_and(|name| words::is_name(name) && (param.index.is_some() || is_name_only(name)))
         && !changes
         && index_is_plain
 }
@@ -69,7 +72,7 @@ fn needs_no_dollar(script: &Script<'_>, id: Id) -> bool {
                     return false;
                 };
                 match tree.node(parent) {
-                    Some(Node::Part(WordPart::Arithm(expansion))) => return !expansion.bracket,
+                    Some(Node::Part(WordPart::Arithm(_))) => return true,
                     Some(Node::Command(command)) => {
                         return !matches!(command, rasp_shell::ast::Command::Let(_));
                     }
@@ -133,13 +136,15 @@ mod tests {
             ("a[$i+1]=1; a=([$i]=1)", vec!["1:3-1:5", "1:16-1:18"]),
             ("echo $((${a[1]}))", vec!["1:9-1:16"]),
             ("echo ${a:$((${b}))}", vec!["1:13-1:17"]),
+            ("echo $[$a+1]", vec!["1:8-1:10"]),
         ] {
             assert_eq!(places(2004, "bash", text), places_of, "{text}");
         }
         for text in [
             "echo $(($1 + $# + $? + ${a-1} + ${#a} + $a$b + 10#$a))",
             "echo $((${a[$i]} + \"$a\"))",
-            "echo ${a[$i]} ${a:$b} $[$a]; let a=$b; [[ $a -eq $b ]]",
+            "echo $((${#a:-0}))",
+            "echo ${a[$i]} ${a:$b}; let a=$b; [[ $a -eq $b ]]",
             "declare -A a; a[$i]=1; ((a[$i]++)); a=([$i]=1)",
         ] {
             assert_eq!(places(2004, "bash", text), [""; 0], "{text}");

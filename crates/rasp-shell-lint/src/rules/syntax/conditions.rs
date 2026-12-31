@@ -176,15 +176,18 @@ fn expression<'a>(script: &Script<'a>, id: Id, terms: &mut Vec<Term<'a>>) {
 #[derive(Debug)]
 pub(super) struct Piece {
     pub(super) start: usize,
+    pub(super) is_quoted: bool,
     text: Option<String>,
     is_word: bool,
 }
 
 impl Piece {
     pub(super) fn is(&self, texts: &[&str]) -> bool {
-        self.text
-            .as_deref()
-            .is_some_and(|text| texts.contains(&text))
+        !self.is_quoted
+            && self
+                .text
+                .as_deref()
+                .is_some_and(|text| texts.contains(&text))
     }
 
     pub(super) const fn is_word(&self) -> bool {
@@ -192,7 +195,7 @@ impl Piece {
     }
 
     pub(super) fn is_unary(&self) -> bool {
-        self.text.as_deref().is_some_and(|text| {
+        self.text.as_deref().filter(|_| !self.is_quoted).is_some_and(|text| {
             let mut letters = text.chars();
             letters.next() == Some('-')
                 && letters
@@ -232,13 +235,11 @@ pub(super) fn pieces<'a>(
         let raw = script.source(arg.id);
         found.push(Piece {
             start: script.span(arg.id).0,
+            is_quoted: raw.starts_with(['"', '\'']),
             text: if raw.starts_with('\\') {
                 Some(raw.to_owned())
             } else {
-                arg.literal
-                    .as_deref()
-                    .filter(|text| *text == raw)
-                    .map(ToOwned::to_owned)
+                arg.literal.as_deref().map(ToOwned::to_owned)
             },
             is_word: true,
         });
@@ -251,13 +252,14 @@ pub(super) fn pieces<'a>(
         let text = redirect.op.text();
         found.push(Piece {
             start,
-            text: Some(text.to_owned())
-                .filter(|_| redirect.fd.is_none() && matches!(text, "<" | ">")),
+            is_quoted: false,
+            text: (redirect.fd.is_none() && matches!(text, "<" | ">")).then(|| text.to_owned()),
             is_word: false,
         });
         if let Some(word) = script.tree.children(id).next() {
             found.push(Piece {
                 start: script.span(word).0,
+                is_quoted: false,
                 text: None,
                 is_word: true,
             });

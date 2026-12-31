@@ -4,7 +4,7 @@ use rasp_shell::{Slip, Stop, Token};
 use super::conditions::{self, Piece};
 use crate::commands::Call;
 use crate::script::Script;
-use crate::tree::{Id, Node, Role};
+use crate::tree::{Id, Node, Role, Tree, offset};
 
 #[derive(Debug)]
 pub(crate) struct Unreadable {
@@ -16,7 +16,7 @@ pub(crate) fn find(script: &Script<'_>) -> Option<Unreadable> {
     script
         .named(&["["])
         .filter(|call| call.at == 0)
-        .find_map(|call| {
+        .filter_map(|call| {
             let glued = glued_bracket(script, call);
             let at = glued.or_else(|| failure(script, call))?;
             let start = script.span(call.id).0;
@@ -33,6 +33,25 @@ pub(crate) fn find(script: &Script<'_>) -> Option<Unreadable> {
                     .collect(),
             })
         })
+        .min_by_key(|unreadable| unreadable.stop.at)
+}
+
+pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
+    tree.ids().any(|id| match tree.node(id) {
+        Some(Node::Command(Command::Call(call))) => call.args.first().is_some_and(|word| {
+            let rest = text.get(offset(word.pos())..).unwrap_or_default();
+            rest.strip_prefix('{')
+                .is_some_and(|rest| !rest.starts_with(char::is_whitespace))
+        }),
+        Some(Node::Command(Command::Func(function))) => {
+            !function.rsrv_word
+                && function
+                    .names
+                    .first()
+                    .is_none_or(|name| !rasp_shell::names_function(&name.value))
+        }
+        _ => false,
+    })
 }
 
 fn around(script: &Script<'_>, id: Id) -> Option<usize> {
@@ -73,7 +92,7 @@ fn glued_bracket<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<usize> {
             && !lit.value.ends_with("\\]")
             && !lit.value.contains('[')
         {
-            return Some(end - 1);
+            return Some(end).filter(|_| lit.value != "]" || word.parts.len() > 1);
         }
         let command = script.tree.parent(stmt)?;
         let is_joined = matches!(script.tree.node(command), Some(Node::Command(Command::Binary(binary)))
@@ -101,7 +120,9 @@ fn failure<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<usize> {
     if reader.any() && reader.at == pieces.len() {
         return None;
     }
-    Some(pieces.get(reader.at).map_or(end, |piece| piece.start))
+    Some(pieces.get(reader.at).map_or(end, |piece| {
+        piece.start + usize::from(piece.is_quoted)
+    }))
 }
 
 struct Reader<'p> {
@@ -159,10 +180,12 @@ mod tests {
             assert_eq!(places(1073, "bash", text), ["1:1-1:1"], "{text}");
         }
         let text = "if [ $a = b]; then c; fi";
-        assert_eq!(places(1020, "bash", text), ["1:12-1:12"]);
-        assert_eq!(places(1072, "bash", text), ["1:12-1:12"]);
+        assert_eq!(places(1020, "bash", text), ["1:13-1:13"]);
+        assert_eq!(places(1072, "bash", text), ["1:13-1:13"]);
         assert_eq!(places(1009, "bash", text), ["1:1-1:1"]);
-        assert_eq!(places(1020, "bash", "[ $a = b && $c = d]"), ["1:19-1:19"]);
+        assert_eq!(places(1020, "bash", "[ $a = b && $c = d]"), ["1:20-1:20"]);
+        assert_eq!(places(1072, "bash", "[ $a \"$b\" c ]"), ["1:7-1:7"]);
+        assert_eq!(places(1072, "bash", "[ a ] && $(a) || [ b c ]; [ d e ]"), ["1:23-1:23"]);
         for text in [
             "[ ]",
             "[ a ]",
@@ -174,6 +197,8 @@ mod tests {
             "[ -n a ] && b[1]=c",
             "[ $a = [b] ]",
             "[ -t 1 ]",
+            "[ $a \">\" b ]",
+            "[ a == b && c == d ]",
         ] {
             assert_eq!(places(1072, "bash", text), [""; 0], "{text}");
         }

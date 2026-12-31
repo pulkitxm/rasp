@@ -25,7 +25,7 @@ use std::sync::{Mutex, PoisonError};
 pub use editorconfig::user_file;
 pub use error::ParseError;
 pub use options::{Options, Style};
-pub use parser::{Lang, Reading, Slip, Stop};
+pub use parser::{Lang, Reading, Slip, Stop, names_function};
 pub use pos::Pos;
 pub use token::Token;
 

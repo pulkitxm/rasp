@@ -1,4 +1,5 @@
 use super::conditions::{self, Form, Operand, Term};
+use crate::dialect::Dialect;
 use crate::found::{Edit, Found};
 use crate::script::Script;
 use crate::tree::{Node, offset};
@@ -8,7 +9,12 @@ pub(super) fn turned_around(script: &Script<'_>, found: &mut Found) {
     for condition in conditions::all(script) {
         for pair in condition.terms.windows(2) {
             if let [Term::Not(not), term] = pair {
-                simpler(term, not.span, 2236, found);
+                let span = if condition.form == Form::Command {
+                    script.span(condition.id)
+                } else {
+                    not.span
+                };
+                simpler(term, condition.form, span, 2236, found);
             }
         }
         let outer = script.tree.parent(condition.id);
@@ -18,12 +24,24 @@ pub(super) fn turned_around(script: &Script<'_>, found: &mut Found) {
         ) && stmt.negated
         {
             let start = offset(stmt.position);
-            simpler(term, (start, start + 1), 2237, found);
+            simpler(
+                term,
+                condition.form,
+                (start, start + 1),
+                2237,
+                found,
+            );
         }
     }
 }
 
-fn simpler(term: &Term<'_>, span: (usize, usize), code: u16, found: &mut Found) {
+fn simpler(
+    term: &Term<'_>,
+    form: Form,
+    span: (usize, usize),
+    code: u16,
+    found: &mut Found,
+) {
     match term {
         Term::Unary(operator, _) if operator.is(&["-n", "-z"]) => {
             let instead = if operator.is(&["-n"]) { "-z" } else { "-n" };
@@ -33,7 +51,7 @@ fn simpler(term: &Term<'_>, span: (usize, usize), code: u16, found: &mut Found) 
                 format!("{instead} says the same as ! {}", operator.text),
             );
         }
-        Term::Binary(_, operator, _) => {
+        Term::Binary(_, operator, _) if form != Form::Command => {
             let instead = match operator.text.as_ref() {
                 "=" | "==" => "!=",
                 "!=" => "=",
@@ -108,6 +126,7 @@ pub(super) fn brackets(script: &Script<'_>, found: &mut Found) {
         for term in &condition.terms {
             if let Term::Binary(_, operator, _) = term
                 && operator.is(&["="])
+                && script.dialect != Dialect::Ksh
             {
                 found.add(
                     2338,
@@ -155,6 +174,8 @@ mod tests {
             places(2335, "bash", "[ ! $a = b ]; ! [[ $a -eq 1 ]]"),
             ["1:3-1:4", "1:15-1:16"]
         );
+        assert_eq!(places(2236, "bash", "test ! -z $a"), ["1:1-1:13"]);
+        assert_eq!(places(2335, "bash", "test ! $a = b; ! test $a = b"), [""; 0]);
         for code in [2236, 2237, 2335] {
             assert_eq!(
                 places(code, "bash", "[ ! -f $a ]; ! [ -n $a -a -n $b ]; [ -z $a ]"),
@@ -178,6 +199,7 @@ mod tests {
             "[ $a -o $b ]"
         );
         assert_eq!(places(2292, "sh", "[ $a ]"), [""; 0]);
+        assert_eq!(places(2338, "ksh", "[ $a = b ]"), [""; 0]);
         assert_eq!(
             places(2338, "bash", "[ $a = b ]; [[ $a = b ]]; [ $a == b ]; test $a = b"),
             ["1:6-1:7", "1:19-1:20"]

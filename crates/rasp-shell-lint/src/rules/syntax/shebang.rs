@@ -24,7 +24,7 @@ pub(super) fn check(source: &Source<'_>, found: &mut Found) {
         return;
     }
     let path = inside.trim_start();
-    if !path.starts_with(['/', '@']) {
+    if !path.starts_with('/') {
         found.add(
             2239,
             span,

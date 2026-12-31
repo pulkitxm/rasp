@@ -87,6 +87,10 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
             (stmts, last, None)
         }
         Err(error) => {
+            if parser.tok == Token::LeftParen && !parser.spaced && parser.quote == quote::TEST_EXPR
+            {
+                slips.push((Slip::CallParen, (at(parser.pos), at(parser.pos))));
+            }
             let mut stmts = std::mem::take(&mut parser.finished);
             stmts.sort_by_key(|stmt| stmt.position.offset());
             let stop = Stop {
@@ -106,6 +110,10 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
         slips,
         stop,
     }
+}
+
+pub fn names_function(name: &str) -> bool {
+    !name.contains(['{', '}', '[', ']', '%'])
 }
 
 fn closing_brace(text: &str, in_quotes: bool) -> Option<usize> {
@@ -192,9 +200,26 @@ impl Parser<'_> {
                 Token::LitWord => self.val.len(),
                 tok => tok.text().len(),
             };
-            return start + len;
+            return self.past_blanks(start + len);
         }
-        start
+        let rest = self.src.get(start..).unwrap_or_default();
+        if rest.starts_with('#') {
+            return start + rest.find('\n').unwrap_or(rest.len());
+        }
+        start + usize::from(rest.starts_with(['<', '>']))
+    }
+
+    fn past_blanks(&self, from: usize) -> usize {
+        let rest = self.src.get(from..).unwrap_or_default();
+        from + rest.len() - rest.trim_start_matches([' ', '\t']).len()
+    }
+
+    pub(crate) fn forgive_decimals(&mut self, from: Pos) {
+        if let Some(loose) = &mut self.loose {
+            loose
+                .slips
+                .retain(|(slip, (start, _))| *slip != Slip::Decimals || *start < at(from));
+        }
     }
 
     pub(crate) fn jump(&mut self, pos: Pos) {
@@ -214,7 +239,9 @@ impl Parser<'_> {
             && !self.is_word("{");
         if is_glued {
             let inside = self.pos.add_col(1);
-            self.slip(Slip::GluedBrace, inside);
+            if !self.val.starts_with("{#") {
+                self.slip(Slip::GluedBrace, inside);
+            }
             self.jump(inside);
             self.tok = Token::LitWord;
             "{".clone_into(&mut self.val);
