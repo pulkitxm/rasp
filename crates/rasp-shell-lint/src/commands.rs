@@ -271,7 +271,7 @@ fn inner(found: &[Arg<'_>]) -> usize {
     let is = |at: usize, name| found.get(at).is_some_and(|arg| arg.is(name));
     let next = if is(0, "exec") && is(1, "-a") {
         3
-    } else if ["command", "builtin", "exec", "busybox"]
+    } else if ["command", "builtin", "exec", "busybox", "run"]
         .iter()
         .any(|name| is(0, name))
     {
@@ -629,6 +629,8 @@ mod tests {
             ("/bin/read x", "/bin/read"),
             ("command read x", "read"),
             ("command command read x", "command"),
+            ("run read x", "read"),
+            ("run -1 read x", "run"),
             ("exec -a foo read x", "read"),
             ("command -v read", "command"),
             ("sudo read x", "sudo"),
