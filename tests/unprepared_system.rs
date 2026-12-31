@@ -184,7 +184,7 @@ fn init_without_a_network_gives_a_short_list_of_what_is_missing() {
     assert!(said.contains(" from github.com"), "{said}");
     assert!(!said.contains("https://"), "{said}");
     assert!(
-        said.contains("2 tools are missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as RASP_SHELLCHECK to your own copy"),
+        said.contains("2 tools are missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as RASP_MAGO to your own copy"),
         "{said}"
     );
 }

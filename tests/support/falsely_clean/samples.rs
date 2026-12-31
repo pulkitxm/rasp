@@ -267,7 +267,7 @@ pub(crate) const SAMPLES: &[Sample] = &[
         "# T\n\n",
         "a\n",
         "<!-- ".." -->",
-        "",
+        "\n[x](gone.md)\n",
         "\n\n\n*  b\n",
         ""
     ),
@@ -279,7 +279,7 @@ pub(crate) const SAMPLES: &[Sample] = &[
         "# T\n\n",
         "a\n",
         "{/* ".." */}",
-        "",
+        "\n[x](gone.md)\n",
         "\n\n\n*  b\n",
         "\n<A\n"
     ),
