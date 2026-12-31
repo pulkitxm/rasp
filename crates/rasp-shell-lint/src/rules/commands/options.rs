@@ -54,8 +54,7 @@ fn compare(script: &Script<'_>, found: &mut Found, options: &str, id: Id) {
         };
         _ = handled.entry(text).or_insert(pattern);
     }
-    let start = script.span(id).0;
-    let case_word = (start, start + 4);
+    let whole = script.span(id);
     let wanted: Vec<String> = options
         .chars()
         .filter(|letter| *letter != ':')
@@ -65,14 +64,14 @@ fn compare(script: &Script<'_>, found: &mut Found, options: &str, id: Id) {
         for option in wanted.iter().filter(|option| !handled.contains_key(*option)) {
             found.add(
                 2213,
-                case_word,
+                whole,
                 format!("getopts knows the option -{option}, but no branch here takes it"),
             );
         }
         if !handled.contains_key("?") {
             found.add(
                 2220,
-                case_word,
+                whole,
                 "a wrong option is passed over here without a word, a branch for *) can name it",
             );
         }
@@ -100,10 +99,10 @@ mod tests {
         let text = |branches| {
             format!("while getopts a:b x; do case \"$x\" in {branches} esac; done")
         };
-        assert_eq!(places(2213, "sh", &text("a) ;; ?) ;;")), ["1:25-1:29"]);
+        assert_eq!(places(2213, "sh", &text("a) ;; ?) ;;")), ["1:25-1:54"]);
         assert_eq!(places(2213, "sh", &text("a) ;; *) ;;")), [""; 0]);
         assert_eq!(places(2214, "sh", &text("a|b) ;; c) ;;")), ["1:46-1:47"]);
-        assert_eq!(places(2220, "sh", &text("a|b) ;;")), ["1:25-1:29"]);
+        assert_eq!(places(2220, "sh", &text("a|b) ;;")), ["1:25-1:50"]);
         assert_eq!(places(2220, "sh", &text("a|b) ;; \\?) ;;")), [""; 0]);
     }
 }

@@ -86,12 +86,13 @@ pub(super) fn traps(script: &Script<'_>, found: &mut Found) {
         let Some(action) = call.args().first() else {
             continue;
         };
-        let quoted = script.tree.children(action.id).filter(|part| {
-            matches!(
-                script.tree.node(*part),
-                Some(Node::Part(WordPart::Double(_)))
-            )
-        });
+        if !action
+            .word
+            .is_some_and(|word| matches!(word.parts.as_slice(), [WordPart::Double(_)]))
+        {
+            continue;
+        }
+        let quoted = script.tree.children(action.id);
         for part in quoted.flat_map(|part| script.tree.children(part)) {
             if matches!(
                 script.tree.node(part),
@@ -133,6 +134,9 @@ pub(super) fn privileged(script: &Script<'_>, found: &mut Found) {
             let Some(Node::Redirect(redirect)) = script.tree.node(child) else {
                 continue;
             };
+            if redirect.fd.is_some() {
+                continue;
+            }
             let target = words::literal(&redirect.word);
             let (start, _) = script.span(child);
             if matches!(
@@ -186,7 +190,7 @@ mod tests {
             (2173, "bash", "trap a INT SIGKILL", "1:12-1:19"),
             (2172, "bash", "trap a 1 2 13 15", "1:12-1:14"),
             (2184, "bash", "unset a[$b] 'c[1]'", "1:7-1:12"),
-            (2024, "bash", "sudo a >b; sudo a >/dev/null", "1:8-1:9"),
+            (2024, "bash", "sudo a >b 2>c; sudo a >/dev/null", "1:8-1:9"),
             (2142, "bash", "alias a='b $1'; alias c='d $e'", "1:7-1:15"),
         ] {
             assert_eq!(places(code, shell, text), [place], "{text}");
@@ -198,7 +202,7 @@ mod tests {
     #[test]
     fn a_trap_reads_its_values_when_it_runs() {
         assert_eq!(
-            places(2064, "bash", "trap \"rm $a $(b)\" EXIT; trap 'rm $a' EXIT"),
+            places(2064, "bash", "trap \"rm $a $(b)\" EXIT; trap 'rm $a'\"$b\" EXIT"),
             ["1:10-1:12", "1:13-1:17"]
         );
     }

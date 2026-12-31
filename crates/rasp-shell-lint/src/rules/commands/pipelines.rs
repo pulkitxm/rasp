@@ -157,10 +157,12 @@ pub(super) fn lists_of_files(script: &Script<'_>, found: &mut Found) {
                         "xargs splits file names at spaces, find -print0 with xargs -0 keeps them whole",
                     );
                 }
-            } else if let Some(ls) = direct(script, *stmt, "ls") {
+            } else if let Some(ls) = direct(script, *stmt, "ls")
+                && let Some(name) = ls.command()
+            {
                 found.add(
                     2011,
-                    whole(script, ls),
+                    script.span(name.id),
                     "xargs splits the names that ls prints at spaces, find -print0 with xargs -0 keeps them whole",
                 );
             }

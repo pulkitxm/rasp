@@ -11,6 +11,8 @@ mod reading;
 mod replaced;
 mod risky;
 
+use rasp_shell::ast::{Assign, Command};
+
 use super::{Check, error, info, optional, script, style, warning};
 use crate::commands::Call;
 use crate::script::Script;
@@ -75,6 +77,10 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[warning(2217)], names::unread),
 ];
 
+fn name_end(assign: &Assign) -> Option<usize> {
+    Some(offset(assign.name.as_ref()?.end))
+}
+
 fn whole(script: &Script<'_>, call: &Call<'_>) -> (usize, usize) {
     whole_stmt(script, call.stmt)
 }
@@ -85,6 +91,11 @@ fn whole_stmt(script: &Script<'_>, stmt: Id) -> (usize, usize) {
         .children(stmt)
         .map(|child| match script.tree.node(child) {
             Some(Node::Redirect(redirect)) => (offset(redirect.pos()), offset(redirect.word.end())),
+            Some(Node::Command(Command::Decl(decl))) => {
+                let (start, end) = script.span(child);
+                let name = decl.args.last().filter(|last| !last.naked);
+                (start, name.and_then(name_end).unwrap_or(end))
+            }
             _ => script.span(child),
         });
     spans

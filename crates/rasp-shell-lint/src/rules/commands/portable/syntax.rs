@@ -164,9 +164,7 @@ fn is_plain_arithmetic(script: &Script<'_>, id: Id) -> bool {
     !matches!(
         tree.role(top),
         Role::ParamIndex | Role::SliceOffset | Role::SliceLength
-    ) && !tree
-        .parent(top)
-        .is_some_and(|parent| matches!(tree.node(parent), Some(Node::Command(Command::Let(_)))))
+    )
 }
 
 fn arithmetic(notes: &mut Notes<'_, '_, '_>, expr: &ArithmExpr) {
@@ -255,6 +253,7 @@ mod tests {
     fn values_of_bash_are_named() {
         for (code, text, place) in [
             (3018, "echo $((a++)) ${a:i++}", "1:10-1:12"),
+            (3018, "let a++", "1:6-1:8"),
             (3019, "echo $((a ** 2))", "1:11-1:13"),
             (3024, "a[1]+=2; a=1", "1:1-1:5"),
             (3030, "a=(1 2)", "1:3-1:8"),

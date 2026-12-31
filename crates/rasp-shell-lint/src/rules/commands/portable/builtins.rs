@@ -315,6 +315,7 @@ mod tests {
             places(3043, "sh", "f() { command local a; }; local b >c"),
             ["1:7-1:22", "1:27-1:37"]
         );
+        assert_eq!(places(3043, "sh", "f() { local a=1 b=2; }"), ["1:7-1:18"]);
         assert_eq!(places(3043, "dash", "local b"), [""; 0]);
         assert_eq!(places(3039, "sh", "let a=1"), ["1:1-1:8"]);
         assert_eq!(places(3044, "sh", "declare a; builtin cd"), ["1:1-1:10"]);
