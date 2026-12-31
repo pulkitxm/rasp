@@ -88,7 +88,9 @@ pub fn check(
 ) -> Result<Report, Unchecked> {
     rasp_shell::read(text, rasp_shell::Lang::Bats, |parsed| {
         let parsed = match parsed {
-            Err(error) if !error.is_too_deep() => sources::parse(text).map_err(|_| error),
+            Err(error) if !error.is_too_deep() => {
+                rasp_shell::parse(text, rasp_shell::Lang::Mksh).map_err(|_| error)
+            }
             parsed => parsed,
         };
         match parsed {

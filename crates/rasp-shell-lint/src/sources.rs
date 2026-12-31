@@ -1,8 +1,12 @@
+use std::cell::OnceCell;
+
 use rasp_shell::ast::File;
 use rasp_shell::{Lang, ParseError};
 
 use crate::commands::Call;
+use crate::dialect::Dialect;
 use crate::directive::{self, Directive, Setting};
+use crate::rules;
 use crate::script::Script;
 use crate::settings::Settings;
 use crate::tree::{Id, Tree};
@@ -115,22 +119,51 @@ impl Loader<'_> {
                 reason: Unread::NotGiven,
             };
         }
-        match parse(&text) {
-            Ok(file) => {
+        match self.parsed(&found, &text) {
+            Ok((file, directives)) => {
                 let at = self.loaded.len();
-                let tree = Tree::new([&file]);
-                let mut directives = comments(&file, &text);
-                directive::place(&mut directives, &tree, &text);
-                drop(tree);
                 self.loaded.push(Loaded { name: found, file });
                 self.follow(at, &directives);
                 Target::Followed(at)
             }
-            Err(error) => Target::Broken {
+            Err(reason) => Target::Broken {
                 path: found,
-                reason: error.to_string(),
+                reason,
             },
         }
+    }
+
+    fn parsed(&self, name: &str, text: &str) -> Result<(File, Vec<Directive>), String> {
+        let whole = parse(text)
+            .ok()
+            .filter(|file| !rules::reads_differently(&Tree::new([file]), text));
+        let file = if let Some(file) = whole {
+            file
+        } else {
+            let reading = rasp_shell::read_loosely(text, Lang::Bats);
+            if let Some(stop) = reading.stop {
+                return Err(stop.text);
+            }
+            reading.file
+        };
+        let mut directives = comments(&file, text);
+        let tree = Tree::new([&file]);
+        directive::place(&mut directives, &tree, text);
+        let calls = calls(&tree);
+        let stop = rules::unreadable(&Script {
+            text,
+            name,
+            dialect: Dialect::Bash,
+            settings: self.settings,
+            tree,
+            calls,
+            directives: &directives,
+            sourced: &[],
+            known_events: OnceCell::new(),
+            known_flow: OnceCell::new(),
+        })
+        .and_then(|unreadable| unreadable.stop);
+        stop.map_or(Ok((file, directives)), |stop| Err(stop.text))
     }
 
     fn read(
@@ -245,6 +278,29 @@ impl<'a> Script<'a> {
         match self.target(call)? {
             Target::Followed(file) => self.tree.file(*file),
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Target;
+    use crate::testing::{Folder, with_files};
+
+    fn is_followed(text: &'static str) -> bool {
+        let files = Folder(Box::leak(Box::new([("a", text)])));
+        with_files("bash", ". ./a", &files, |script| {
+            matches!(script.sourced[0].target, Target::Followed(_))
+        })
+    }
+
+    #[test]
+    fn a_sourced_script_is_read_like_the_script_itself() {
+        for text in ["a=1", "if !a; then b; fi", "{a; }", "[ $a =b ]"] {
+            assert!(is_followed(text), "{text}");
+        }
+        for text in ["if a; then", "[ $a = b && $c = d ]", "[ a b ]", "if a; then fi"] {
+            assert!(!is_followed(text), "{text}");
         }
     }
 }
