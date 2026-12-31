@@ -2957,6 +2957,7 @@ fn to_diagnostics(
             end_column: item.end_column,
             message: item.message,
             fixable: !item.fixes.is_empty(),
+            unsafe_fix: false,
         };
         crate::lsp::details::record(&diagnostic, || Detail::default().with_fix(item.fixes, true));
         Ok(Some(diagnostic))
@@ -3370,13 +3371,16 @@ pub(crate) fn detect(root: &Path) -> Vec<&'static str> {
     found
 }
 
-fn suggest_audit(root: &Path, out: &mut impl std::io::Write) -> Result<()> {
+fn suggest(root: &Path, out: &mut impl std::io::Write) -> Result<()> {
     if let Ok(web) = crate::config::load(root, None).map(|loaded| loaded.config.audit.web)
         && web.dir.is_none()
         && web.urls.is_empty()
         && web.urls_from.is_empty()
         && let Some(text) = crate::audit::suggest::suggestion(root)
     {
+        write!(out, "{text}")?;
+    }
+    if let Some(text) = crate::deploy::suggest::advice(root) {
         write!(out, "{text}")?;
     }
     Ok(())
@@ -3432,7 +3436,7 @@ pub(crate) fn init(root: &Path, home: &Home) -> Result<ExitCode> {
             "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow"
         )?;
         crate::first_look::print(root, false, &mut out)?;
-        suggest_audit(root, &mut out)?;
+        suggest(root, &mut out)?;
         crate::footer::say("Looked for ecosystems");
         return Ok(ExitCode::SUCCESS);
     }
@@ -3508,7 +3512,7 @@ pub(crate) fn init(root: &Path, home: &Home) -> Result<ExitCode> {
         )?;
     }
     crate::first_look::print(root, true, &mut out)?;
-    suggest_audit(root, &mut out)?;
+    suggest(root, &mut out)?;
     Ok(ExitCode::from(if missing.is_empty() { 0 } else { 2 }))
 }
 

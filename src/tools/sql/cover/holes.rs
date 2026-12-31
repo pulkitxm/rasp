@@ -35,6 +35,49 @@ fn is_hole(token: &Token<'_>) -> bool {
     }
 }
 
+const fn is_of_psql(dialect: DialectKind) -> bool {
+    use DialectKind as Kind;
+    matches!(
+        dialect,
+        Kind::Postgres | Kind::Greenplum | Kind::Redshift | Kind::Materialize
+    )
+}
+
+fn is_variable(token: &Token<'_>, dialect: DialectKind) -> bool {
+    let name = token.text.strip_prefix(':').unwrap_or_default();
+    is_of_psql(dialect)
+        && token.kind == Kind::Quoted
+        && name.starts_with(|first: char| first.is_alphabetic() || "_'\"".contains(first))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Name,
+    Text,
+    Query,
+}
+
+fn role_of_a_variable(statement: &[Token<'_>], at: usize) -> Role {
+    let creates = |kinds: &[&str]| {
+        let mut words = statement.iter().take(4);
+        words.next().is_some_and(|word| is_among(word, &["create"]))
+            && words.any(|word| is_among(word, kinds))
+    };
+    let next = statement.get(at + 1);
+    let ends = || next.is_none_or(|token| token.text == ";" || is_among(token, &["with"]));
+    let Some((token, before)) = statement.get(at).zip(statement.get(at.wrapping_sub(1))) else {
+        return Role::Name;
+    };
+    let is_library = is_among(before, &["as"]) && creates(&["function", "procedure"]);
+    if token.text.starts_with(":'") || is_library || is_among(before, &["location"]) {
+        Role::Text
+    } else if is_among(before, &["as"]) && creates(&["table", "view"]) && ends() {
+        Role::Query
+    } else {
+        Role::Name
+    }
+}
+
 const fn touch(left: &Token<'_>, right: &Token<'_>) -> bool {
     left.start + left.text.len() == right.start
 }
@@ -80,12 +123,12 @@ fn braced(tokens: &[Token<'_>], at: usize) -> Option<Range<usize>> {
     let [open, name, close] = tokens.get(at..at + 3)? else {
         return None;
     };
-    let is_name = open.text == "{"
+    let is_marked = open.kind != Kind::Quoted && open.text.ends_with('@') && close.text == "@";
+    let is_name = (is_marked || open.text == "{" && close.text == "}")
         && name.kind == Kind::Word
-        && close.text == "}"
         && touch(open, name)
         && touch(name, close);
-    is_name.then(|| open.start..close.start + 1)
+    is_name.then(|| span(open).end - 1..close.start + 1)
 }
 
 fn tag_word<'a>(token: &Token<'a>) -> &'a str {
@@ -207,6 +250,7 @@ pub(super) fn cover<'a>(
     let mut names = Names::default();
     let mut at = 0;
     let mut opens = true;
+    let mut first = 0;
     while let Some(token) = tokens.get(at) {
         if let Some(end) = branches.get(&at).copied() {
             let stop = tokens.get(end).map_or(text.len(), |tag| tag.start);
@@ -234,7 +278,7 @@ pub(super) fn cover<'a>(
         }
         let (hole, width) = match braced(tokens, at) {
             Some(hole) => (hole, 3),
-            None if is_hole(token) => (span(token), 1),
+            None if is_hole(token) || is_variable(token, dialect) => (span(token), 1),
             None => {
                 if token.kind == Kind::Quoted {
                     for tag in tags_that_split(token) {
@@ -245,8 +289,16 @@ pub(super) fn cover<'a>(
                 }
                 opens = token.text == ";" || token.kind == Kind::Raw;
                 at += 1;
+                if opens {
+                    first = at;
+                }
                 continue;
             }
+        };
+        let role = if is_variable(token, dialect) {
+            role_of_a_variable(tokens.get(first..).unwrap_or_default(), at - first)
+        } else {
+            Role::Name
         };
         let before = |back: usize| at.checked_sub(back).and_then(|at| tokens.get(at));
         let opened_by = before(2).filter(|word| {
@@ -266,7 +318,8 @@ pub(super) fn cover<'a>(
         });
         let line_end = text.get(hole.end..).unwrap_or_default();
         let line_end = line_end.trim_start_matches([' ', '\t', '\r']);
-        let is_alone = opens && (line_end.is_empty() || line_end.starts_with('\n'));
+        let is_alone = opens
+            && (line_end.is_empty() || line_end.starts_with('\n') || is_variable(token, dialect));
         covers.holes.push(hole.clone());
         covers.add(if let Some(word) = opened_by {
             let is_lower = word.text.chars().any(char::is_lowercase);
@@ -278,8 +331,12 @@ pub(super) fn cover<'a>(
             Cover::new(hole, query)
         } else if is_alone {
             Cover::hiding(hole, text)
+        } else if role == Role::Query {
+            Cover::new(hole, QUERY.to_owned())
         } else {
-            let mark = if is_glued(text, &hole) {
+            let mark = if role == Role::Text {
+                "'"
+            } else if is_glued(text, &hole) {
                 ""
             } else {
                 name_mark(dialect)
@@ -289,6 +346,9 @@ pub(super) fn cover<'a>(
         });
         at += width;
         opens = is_alone;
+        if opens {
+            first = at;
+        }
     }
 }
 
@@ -302,7 +362,7 @@ fn places(text: &str, dialect: DialectKind) -> Vec<(&str, bool, bool)> {
     (0..tokens.len())
         .filter_map(|at| {
             let token = tokens.get(at)?;
-            let is_template = is_tag(token) || is_hole(token);
+            let is_template = is_tag(token) || is_hole(token) || is_variable(token, dialect);
             let hole = braced(&tokens, at).or_else(|| is_template.then(|| span(token)))?;
             let before = text.get(..hole.start)?.chars().next_back();
             let after = text.get(hole.end..)?.chars().next();

@@ -100,6 +100,8 @@ pub(crate) struct Diagnostic {
     pub(crate) source: Option<Text>,
     #[serde(default)]
     pub(crate) fixable: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) unsafe_fix: bool,
 }
 
 impl Diagnostic {
@@ -234,6 +236,7 @@ mod tests {
             message: message.into(),
             source: None,
             fixable: false,
+            unsafe_fix: false,
         }
     }
 

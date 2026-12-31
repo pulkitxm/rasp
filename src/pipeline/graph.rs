@@ -105,6 +105,11 @@ pub(crate) fn known_targets(config: &Config) -> (Vec<String>, Vec<String>) {
     (pipelines.into_iter().collect(), tasks.into_iter().collect())
 }
 
+pub(crate) fn is_a_variable(name: &str) -> bool {
+    !name.is_empty()
+        && !name.contains(|c: char| c.is_whitespace() || matches!(c, '=' | '#' | '*' | '$'))
+}
+
 pub(crate) fn validate(config: &Config) -> Result<()> {
     for (name, task) in &config.tasks {
         if task.run.is_some() && task.step.is_some() {
@@ -132,6 +137,23 @@ pub(crate) fn validate(config: &Config) -> Result<()> {
             bail!(
                 "task `{name}` sets both `setup` and `outputs`; a setup task is never restored from the cache"
             );
+        }
+        if let Some(address) = &task.serves {
+            if task.run.is_none()
+                || task.setup
+                || task.cache == Some(true)
+                || !task.outputs.is_empty()
+                || task.inputs.is_some()
+            {
+                bail!(
+                    "task `{name}` sets `serves`, which needs a `run` that keeps running, and takes no `setup`, `inputs`, `outputs` or `cache = true`"
+                );
+            }
+            crate::deploy::check::address(address)
+                .with_context(|| format!("`serves` of task `{name}`"))?;
+        }
+        if let Some(bad) = task.needs_env.iter().find(|name| !is_a_variable(name)) {
+            bail!("`{bad}` in `needs_env` of task `{name}` is not the name of a variable");
         }
         if task.step.is_none() && !task.args.is_empty() {
             bail!("task `{name}` sets `args` without a `step`");

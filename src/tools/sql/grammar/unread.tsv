@@ -120,6 +120,7 @@ mysql	GRANT REPLICATION ON *.* TO u
 mysql	SHOW FOO
 mysql	LOCK TABLES a
 mysql	COMMIT AND
+mysql	CREATE PROCEDURE p() MODIFIES SQL BEGIN SELECT 1; END;
 redshift	CREATE TABLE a (b dec(18,2)
 redshift	);
 ansi	CREATE TABLE t (a INT ON UPDATE);
@@ -149,5 +150,10 @@ sparksql	BEGIN IF a THEN SELECT 1; END; END
 sparksql	BEGIN WHILE a DO SELECT 1; END LOOP; END
 sparksql	SELECT v:[0 FROM t
 postgres	UPDATE a SET b = 1 DELETE FROM a;
+postgres	SELECT f('a', verbose => );
+postgres	ALTER TABLE t SET ACCESS METHOD
+postgres	DROP TABLESPACE t, u
+postgres	ALTER SYSTEM SET a.b;
+postgres	DROP SCHEMA a b;
 duckdb	UPDATE a SET b = 1 DELETE FROM a;
 redshift	UPDATE a SET b = 1 DELETE FROM a;

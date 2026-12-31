@@ -45,6 +45,7 @@ impl Linted {
             start: (found.line, found.column),
             end: (found.end_line, found.end_column),
             fixable: found.fixable,
+            unsafe_fix: found.unsafe_fix,
         };
         Some(Self {
             code,
@@ -77,6 +78,7 @@ impl Linted {
             message: told.message,
             source: None,
             fixable: told.fixable,
+            unsafe_fix: told.unsafe_fix,
         }));
         found
     }

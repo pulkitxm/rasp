@@ -100,6 +100,23 @@ fn every_linter_leaves_out_what_the_config_excludes() {
     assert_eq!(linted(nested.path(), &[]), all_in(&["keep", "skip"]));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_second_name_leaves_out_the_same_files() {
+    let dir = project(&[("rasp.toml", "[files]\nexclude = [\"skip\"]\n")]);
+    let place = tempfile::tempdir().unwrap();
+    let link = place.path().join("link");
+    std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+    let link = [link.to_str().unwrap()];
+    assert_eq!(linted(dir.path(), &link), all_in(&["keep"]));
+    let from_outside = linted(place.path(), &link);
+    assert_eq!(from_outside.len(), FILES.len(), "{from_outside:?}");
+    assert!(
+        from_outside.iter().all(|path| path.contains("keep/")),
+        "{from_outside:?}"
+    );
+}
+
 #[test]
 fn a_tool_that_reads_whole_packages_says_nothing_about_a_left_out_file() {
     let call = "import \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\\n\", \"x\") }\n";

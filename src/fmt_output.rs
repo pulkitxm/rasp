@@ -236,6 +236,7 @@ fn diagnostic(root: &Path, item: &Value) -> Diagnostic {
         message: text(&item["message"]).into(),
         source: None,
         fixable: false,
+        unsafe_fix: false,
     }
 }
 

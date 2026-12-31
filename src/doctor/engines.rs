@@ -646,6 +646,7 @@ fn swiftlint(
         message: format!("this file was not linted: {}", failure.reason).into(),
         source: Some("swiftlint".into()),
         fixable: false,
+        unsafe_fix: false,
     });
     Ok(linted
         .found
@@ -661,6 +662,7 @@ fn swiftlint(
             message: found.message,
             source: Some("swiftlint".into()),
             fixable: false,
+            unsafe_fix: false,
         })
         .chain(unread)
         .collect())

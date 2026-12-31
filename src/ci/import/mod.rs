@@ -953,7 +953,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     let kept_own = jobs - found.jobs.len();
     let mut out = Shown(std::io::stdout().lock());
     if imported.tasks.is_empty() && kept_own > 0 && !target.has_owned() {
-        report(&found, &mut out)?;
+        report(root, &found, &mut out)?;
         writeln!(
             out,
             "nothing to import: rasp.toml has its own task for each job"
@@ -961,7 +961,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
         return Ok(ExitCode::SUCCESS);
     }
     if imported.tasks.is_empty() && !target.has_owned() {
-        report(&found, &mut out)?;
+        report(root, &found, &mut out)?;
         if found.files.is_empty() {
             bail!(
                 "found no CI to import; rasp reads .github/workflows, .gitlab-ci.yml, Makefile, justfile, Taskfile.yml and package.json scripts"
@@ -1006,7 +1006,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
             job.name
         )?;
     }
-    report(&found, &mut out)?;
+    report(root, &found, &mut out)?;
     writeln!(
         out,
         "{}",
@@ -1030,7 +1030,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     Ok(ExitCode::SUCCESS)
 }
 
-fn report<W: std::io::Write>(found: &Found, out: &mut Shown<W>) -> Result<()> {
+fn report<W: std::io::Write>(root: &Path, found: &Found, out: &mut Shown<W>) -> Result<()> {
     if !found.left_out.is_empty() {
         writeln!(out, "left out, these stay on your hosted CI:")?;
         for item in &found.left_out {
@@ -1055,6 +1055,9 @@ fn report<W: std::io::Write>(found: &Found, out: &mut Shown<W>) -> Result<()> {
     }
     for note in &found.notes {
         writeln!(out, "note: {note}")?;
+    }
+    if let Some(text) = crate::deploy::suggest::advice(root) {
+        write!(out, "{text}")?;
     }
     Ok(())
 }

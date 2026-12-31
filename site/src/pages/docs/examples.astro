@@ -1,7 +1,6 @@
 ---
 import Docs from "../../layouts/Docs.astro";
 import { inline } from "../../data/markup";
-import { hasPage } from "../../lib/pages";
 import typescript from "../../../../tests/fixtures/docs/use-typescript/files/shop/rasp.toml?raw";
 import typescriptCode from "../../../../tests/fixtures/docs/use-typescript/files/shop/src/cart.ts?raw";
 import typescriptOutput from "../../../../tests/fixtures/docs/use-typescript/output.txt?raw";
@@ -145,9 +144,7 @@ const examples: Example[] = [
     after: [
       "`rasp run deploy` sends the site away. It cannot start before `checked` has passed, so a page with an error never goes live.",
       "`--static-only` needs no browser. Leave it out to hold the pages to the budgets with Lighthouse, which needs Node.js.",
-      hasPage("/docs/deployments/")
-        ? "This example calls the program of the host itself. [Deployments](/docs/deployments/) shows what rasp does for you."
-        : "This example calls the program of the host itself. Deployments as a part of rasp are on the [roadmap](/docs/roadmap/#deployments).",
+      "This example calls the program of the host itself. [Deployments](/docs/deployments/) shows how rasp keeps the secrets, checks the live site and goes back.",
     ],
   },
   {

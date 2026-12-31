@@ -28,7 +28,6 @@ use oxc_formatter_json::{JsonFormatOptions, JsonVariant};
 use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock, mdx};
 use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::YamlFormatOptions;
-use oxc_span::Span;
 
 use super::block::{Own, Place};
 use super::depth::{Syntax, is_too_deep};
@@ -332,6 +331,43 @@ fn format_mdx(settings: &Arc<Settings>, text: &str, markup: mdx::Markup) -> Resu
     print(formatted.map_err(super::mdx::kept)?).map_err(|error| anyhow!(describe(&error, text)))
 }
 
+fn format_js(
+    settings: &Settings,
+    session: &FormatSession<'_>,
+    text: &str,
+    source_type: SourceType,
+) -> Result<String, OxcDiagnostic> {
+    let is_flow = source_type.is_javascript() && has_flow_pragma(text);
+    let source_type = if is_flow {
+        source_type.with_typescript(true).with_jsx(true)
+    } else {
+        source_type
+    };
+    let format = |source_type| {
+        let source = Source::from_str(text, source_type, session.allocator());
+        let options = JsFormatOptions {
+            flow_types: is_flow,
+            ..settings.js.clone()
+        };
+        let formatted = oxc_formatter::format_with_session(session, source, options).result?;
+        let statements = StatementCheck::new(&formatted, text, source_type);
+        let printed = print(formatted)?;
+        statements.check(&printed)?;
+        Ok(printed)
+    };
+    let result = format(source_type);
+    let result = if source_type.is_commonjs() {
+        result.or_else(|error| format(source_type.with_module(true)).map_err(|_| error))
+    } else {
+        result
+    };
+    if is_flow {
+        result.map_err(|error| unread_flow(&error))
+    } else {
+        result
+    }
+}
+
 fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {
     let blank = |c: char| match language {
         Language::Js(_) | Language::Mdx => c.is_whitespace(),
@@ -365,30 +401,7 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
     let broken = Broken::default();
     let session = || session_noting(settings, &refused, &allocator, &broken);
     let result = match language {
-        Language::Js(source_type) if source_type.is_javascript() && has_flow_pragma(text) => {
-            let at = u32::try_from(header_start(text)).unwrap_or(u32::MAX);
-            Err(OxcDiagnostic::error("Flow is not supported").with_label(Span::new(at, at)))
-        }
-        Language::Js(source_type) => {
-            let format = |source_type| {
-                let source = Source::from_str(text, source_type, &allocator);
-                oxc_formatter::format_with_session(&session(), source, settings.js.clone())
-                    .result
-                    .and_then(|formatted| {
-                        let statements = StatementCheck::new(&formatted, text, source_type);
-                        let printed = print(formatted)?;
-                        statements.check(&printed)?;
-                        Ok(printed)
-                    })
-            };
-            format(source_type).or_else(|error| {
-                if source_type.is_commonjs() {
-                    format(source_type.with_module(true)).map_err(|_| error)
-                } else {
-                    Err(error)
-                }
-            })
-        }
+        Language::Js(source_type) => format_js(settings, &session(), text, source_type),
         Language::Json(variant) => {
             oxc_formatter_json::format(&allocator, text, settings.json_options(variant))
                 .and_then(print)
@@ -548,11 +561,6 @@ fn body_start(text: &str) -> usize {
     }
 }
 
-fn header_start(text: &str) -> usize {
-    let body = text.get(body_start(text)..).unwrap_or_default();
-    text.len() - body.trim_start().len()
-}
-
 fn header(text: &str) -> &str {
     let body = text.get(body_start(text)..).unwrap_or_default();
     let mut end = 0;
@@ -568,6 +576,11 @@ fn header(text: &str) -> &str {
             return body.get(..end).unwrap_or_default();
         }
     }
+}
+
+fn unread_flow(error: &OxcDiagnostic) -> OxcDiagnostic {
+    let message = format!("Flow is only partly supported: {}", error.message);
+    OxcDiagnostic::error(message).with_labels(error.labels.to_vec())
 }
 
 pub(super) fn has_flow_pragma(text: &str) -> bool {

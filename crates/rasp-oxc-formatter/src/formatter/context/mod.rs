@@ -114,6 +114,8 @@ pub struct JsFormatContext<'ast> {
     /// The first `?` that stands for a whole type: only documentation comments have it, but the parser accepts it in `{ a: ?, b: B }`.
     unknown_type: Option<Span>,
 
+    loose_nullable: Option<Span>,
+
     chain_answers: ChainAnswers,
 }
 
@@ -163,6 +165,7 @@ impl<'ast> JsFormatContext<'ast> {
             embedding: embedding::Embedding::default(),
             type_outside_braces: None,
             unknown_type: None,
+            loose_nullable: None,
             chain_answers: ChainAnswers::default(),
         }
     }
@@ -177,12 +180,19 @@ impl<'ast> JsFormatContext<'ast> {
         self.unknown_type.get_or_insert(span);
     }
 
+    pub(crate) fn refuse_loose_nullable(&mut self, span: Span) {
+        self.loose_nullable.get_or_insert(span);
+    }
+
     /// The syntax error that the parser missed. The caller must not use the output then.
     pub(crate) fn syntax_error(&self) -> Option<OxcDiagnostic> {
         let error = |message, span: Span| OxcDiagnostic::error(message).with_label(span);
         self.type_outside_braces
             .map(|span| error("Expected `}`", span))
             .or_else(|| self.unknown_type.map(|span| error("Expected a type but found `?`", span)))
+            .or_else(|| {
+                self.loose_nullable.map(|span| error("Expected parentheses behind `?`", span))
+            })
     }
 
     pub(crate) fn chain_answers(&self) -> &ChainAnswers {

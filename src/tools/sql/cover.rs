@@ -275,7 +275,7 @@ impl Covers {
         let before = self.spans.range(..place.start).rev().take(2);
         let after = self.spans.range(place.start..).take(2);
         let near = before.chain(after).map(|(_, cover)| cover);
-        near.filter(|cover| cover.shown.contains(['"', '_', '`']))
+        near.filter(|cover| cover.shown.contains(['"', '_', '`', '\'']))
             .fold(message.to_owned(), |message, cover| {
                 let source = text.get(cover.source.clone()).unwrap_or_default();
                 let escaped = cover.shown.escape_debug().to_string();

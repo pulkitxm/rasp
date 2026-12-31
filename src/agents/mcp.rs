@@ -6,7 +6,7 @@ use std::sync::{PoisonError, RwLock};
 use anyhow::anyhow;
 use serde_json::{Value, json};
 
-use super::{audit, changed_files, check, commands, context, local_ci};
+use super::{audit, changed_files, check, commands, context, local_ci, tasks};
 use crate::config;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
@@ -14,7 +14,7 @@ use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
 use crate::write::Fix;
 
-pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. Call `ci` before every commit, push and release; it runs the project's CI on this machine. `spell`, `deadcode` and `audit` (Lighthouse on every page of a built site, with `audit_fix` to repair the source) are for when you need them, `explain` is for any rule id.";
+pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. Call `ci` before every commit, push and release; it runs the project's CI on this machine. `tasks` lists what else the project can run, `run` starts one of these, and `deploy` puts the project out, only when you are asked to or the project's rules say so. `spell`, `deadcode` and `audit` (Lighthouse on every page of a built site, with `audit_fix` to repair the source) are for when you need them, `explain` is for any rule id.";
 pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get";
 
 const MOST_ITEMS: usize = 50;
@@ -111,16 +111,17 @@ fn every_tool() -> Vec<Value> {
     let Value::Array(mut listed) = tools() else {
         return Vec::new();
     };
-    drop(
-        listed.splice(
-            1..1,
-            commands::tools().into_iter().chain([
-                audit::tool(),
-                audit::fix_tool(),
-                local_ci::tool(),
-            ]),
-        ),
-    );
+    drop(listed.splice(
+        1..1,
+        commands::tools().into_iter().chain([
+            audit::tool(),
+            audit::fix_tool(),
+            local_ci::tool(),
+            tasks::list_tool(),
+            tasks::run_tool(),
+            tasks::deploy_tool(),
+        ]),
+    ));
     listed
 }
 
@@ -372,6 +373,9 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "audit" => audit::audit(&args, cancelled),
         "audit_fix" => audit::fix(&args, cancelled),
         "ci" => local_ci::run(&args, cancelled),
+        "tasks" => tasks::list(&args, cancelled),
+        "run" => tasks::run(&args, cancelled),
+        "deploy" => tasks::deploy(&args, cancelled),
         "explain" => tool_explain(&args),
         "rules" => Ok(json!({ "rules": CATALOG.iter().map(rule_json).collect::<Vec<_>>() })),
         "context" => tool_context(),
@@ -380,7 +384,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "i18n_apply" => tool_i18n_apply(&args, cancelled),
         other => {
             return Err(format!(
-                "unknown tool `{other}`; available: check, lint, format, spell, deadcode, audit, audit_fix, ci, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
+                "unknown tool `{other}`; available: check, lint, format, spell, deadcode, audit, audit_fix, ci, tasks, run, deploy, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
             ));
         }
     };
@@ -1016,7 +1020,7 @@ mod tests {
     fn every_tool_has_schemas_and_annotations() {
         let value = reply(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
         let tools = value["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 15, "tool count");
+        assert_eq!(tools.len(), 18, "tool count");
         for tool in tools {
             assert!(tool["inputSchema"].is_object(), "{tool}");
             assert!(tool["outputSchema"].is_object(), "{tool}");

@@ -11,9 +11,9 @@ orders/pricing.py
        1:1  error  Import block is un-sorted or un-formatted (fixable)  ruff/I001
        1:8  error  `os` imported but unused (fixable)  ruff/F401
        2:8  error  `json` imported but unused (fixable)  ruff/F401
-      5:23  error  Do not use mutable data structures for parameter defaults (fixable)  ruff/B006
+      5:23  error  Do not use mutable data structures for parameter defaults (fixable with --unsafe-fixes)  ruff/B006
 
-✗ 4 errors and 0 warnings in 1 file · 4 fixable with --fix
+✗ 4 errors and 0 warnings in 1 file · 3 fixable with --fix, 1 more with --fix --unsafe-fixes
 Linted 4 files in 29ms
 $ rasp fmt --check
 unformatted: File would be reformatted

@@ -621,6 +621,16 @@ fn text_below_a_table_wraps_into_no_new_row() {
 }
 
 #[test]
+fn a_closing_tag_below_a_list_ends_up_outside_of_its_last_item() {
+    for (item, printed) in [("  - ", "- "), ("  1. ", "1. ")] {
+        let text = format!("<Tabs>\n  <Tab>\n\n{item}one   two\n\n   </Tab>\n</Tabs>\n");
+        let expected = format!("<Tabs>\n  <Tab>\n\n{printed}one two\n\n</Tab>\n</Tabs>\n");
+        assert_eq!(formatted(&text), expected);
+        assert_eq!(formatted(&expected), expected);
+    }
+}
+
+#[test]
 fn an_item_with_a_wide_marker_is_formatted() {
     assert_eq!(
         formatted("*      a\n  b\n*      c\n"),

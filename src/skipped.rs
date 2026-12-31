@@ -508,11 +508,12 @@ pub(crate) fn is_excluded_by_config(path: &Path) -> bool {
     }
     configs
         .iter()
-        .filter(|(folder, _)| path.starts_with(folder))
+        .filter(|(folder, _)| crate::engine::below(folder, path).is_some())
         .max_by_key(|(folder, _)| folder.components().count())
         .is_some_and(|(_, (root, globs))| {
             let rel = crate::engine::relative(root, path);
-            let above = path.parent().filter(|dir| dir.starts_with(root));
+            let above = path.parent();
+            let above = above.filter(|dir| crate::engine::below(root, dir).is_some());
             globs.is_match(&rel)
                 || above.is_some_and(|dir| {
                     crate::config::covers_folder(globs, &crate::engine::relative(root, dir))

@@ -2329,6 +2329,7 @@ impl FilePlan<'_> {
             .into(),
             source: None,
             fixable: false,
+            unsafe_fix: false,
         })
     }
 
@@ -2540,6 +2541,7 @@ pub(crate) fn to_diagnostics(rel: &str, text: &str, found: Vec<Hit>) -> Vec<Diag
             .filter(|fix| !changes_a_name(&suppressed.names, fix));
         let diagnostic = Diagnostic {
             fixable: fix.is_some(),
+            unsafe_fix: false,
             rule: rule.into(),
             severity,
             path: rel.into(),
@@ -3026,6 +3028,7 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
                 .into(),
                 source: None,
                 fixable: false,
+                unsafe_fix: false,
             })
         })
         .collect()

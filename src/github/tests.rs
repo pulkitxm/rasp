@@ -83,6 +83,7 @@ fn diagnostic(line: usize, end_line: usize, severity: Severity) -> Diagnostic {
         message: "Unexpected debugger statement".into(),
         source: None,
         fixable: false,
+        unsafe_fix: false,
     }
 }
 

@@ -46,10 +46,28 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSType<'_>> {
     }
 }
 
+fn flow_ends_a_nullable_function(parent: &AstNodes<'_, '_>) -> bool {
+    match parent {
+        AstNodes::TSUnionType(_)
+        | AstNodes::TSIntersectionType(_)
+        | AstNodes::TSArrayType(_)
+        | AstNodes::JSDocNullableType(_) => false,
+        AstNodes::TSTypeAnnotation(annotation) => {
+            !matches!(annotation.parent(), AstNodes::ArrowFunctionExpression(_))
+        }
+        _ => true,
+    }
+}
+
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSFunctionType<'_>> {
     #[inline]
     fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
         let parent = effective_parent(self.parent());
+        if f.options().flow_types
+            && let AstNodes::JSDocNullableType(nullable) = parent
+        {
+            return !flow_ends_a_nullable_function(effective_parent(nullable.parent()));
+        }
 
         // TSFunctionType needs parens when used as an arrow function's return type
         // to resolve syntactic ambiguity: `(): () => void => ...` is ambiguous without parens.
@@ -135,7 +153,8 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, JSDocNullableType<'_>> {
             let end = OpenEnd::QuestionMark(&self.type_annotation);
             return end.meets_other_syntax(self.span, self.parent(), f);
         }
-        matches!(effective_parent(self.parent()), AstNodes::JSDocNullableType(_))
+        (!f.options().flow_types
+            && matches!(effective_parent(self.parent()), AstNodes::JSDocNullableType(_)))
             || OpenEnd::Nullable(&self.type_annotation).meets_other_syntax(
                 self.span,
                 self.parent(),

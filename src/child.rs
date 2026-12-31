@@ -223,6 +223,20 @@ impl Session {
         was_running
     }
 
+    #[cfg(unix)]
+    pub(crate) fn leave(self) {
+        _ = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.tree.id());
+        stop_if_rasp_ends();
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn leave(self) {
+        drop(self);
+    }
+
     #[cfg(windows)]
     pub(crate) fn end(mut self) -> bool {
         if self.is_own {

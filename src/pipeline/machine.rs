@@ -172,7 +172,11 @@ pub(super) fn set(path: &mut OsString, folder: &Path, name: &str) {
     path.clear();
     path.push(folder);
     path.push(MAIN_SEPARATOR_STR);
-    path.push(name);
+    if cfg!(windows) {
+        path.push(name.replace('/', MAIN_SEPARATOR_STR));
+    } else {
+        path.push(name);
+    }
 }
 
 fn names_in(dir: &Path, files: &[String]) -> BTreeSet<String> {

@@ -27,7 +27,7 @@ REFUSED = (
         "rasp refuses, because a new layout would change the code",
         PURPOSE,
     ),
-    (r"Flow is not supported", "rasp does not read Flow", LIMIT),
+    (r"Flow is (?:not|only partly) supported", "rasp does not read Flow", LIMIT),
     (r"Objective-C", "rasp does not format Objective-C with this config", LIMIT),
     (r"UTF-8", "file that is not UTF-8", PURPOSE),
 )

@@ -31,6 +31,7 @@ mod crash;
 mod daemon;
 mod deadcode;
 mod deep_json;
+mod deploy;
 mod diagnostic;
 mod doctor;
 mod engine;

@@ -105,6 +105,7 @@ mod tests {
             message: String::new().into(),
             source: None,
             fixable: false,
+            unsafe_fix: false,
         }
     }
 
