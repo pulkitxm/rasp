@@ -5,6 +5,8 @@ use std::path::Path;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::script::Script;
+
 #[derive(Debug)]
 pub(crate) struct Definition {
     pub(crate) key: &'static str,
@@ -96,7 +98,7 @@ impl Lang {
             }
         }
         path.extension().map_or_else(
-            || Self::from_shebang(path),
+            || Self::from_shebang(path).or_else(|| Self::from_program(path)),
             |ext| Self::from_extension(&ext.to_string_lossy().to_lowercase()),
         )
     }
@@ -119,6 +121,16 @@ impl Lang {
         }
         let program = words.next()?;
         first(ENVS, |env| program.starts_with(env))
+    }
+
+    fn from_program(path: &Path) -> Option<Self> {
+        Self::from_extension(match Script::of_file(path)? {
+            Script::Shell => "sh",
+            Script::Python => "py",
+            Script::Ruby => "rb",
+            Script::JavaScript => "js",
+            Script::Php => "php",
+        })
     }
 }
 

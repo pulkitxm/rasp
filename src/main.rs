@@ -92,6 +92,7 @@ mod ruff_excludes;
 mod ruff_reports;
 mod rules;
 mod schema;
+mod script;
 mod selection;
 mod skipped;
 mod slash;

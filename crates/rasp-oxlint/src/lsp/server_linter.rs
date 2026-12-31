@@ -803,6 +803,7 @@ impl ServerLinter {
         path.extension()
             .and_then(std::ffi::OsStr::to_str)
             .is_some_and(|ext| wanted_exts.contains(ext))
+            || rasp_write::Script::of_file(path) == Some(rasp_write::Script::JavaScript)
     }
 
     fn is_ignored(&self, uri_path: &Path) -> bool {

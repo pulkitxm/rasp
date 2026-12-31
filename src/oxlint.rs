@@ -221,6 +221,7 @@ pub(crate) fn is_lintable(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| oxc_linter::loader::LINTABLE_EXTENSIONS.contains(&ext))
+        || crate::script::of_file(path) == Some(crate::script::Script::JavaScript)
 }
 
 pub(crate) fn run(invocation: Invocation) -> Result<Finished> {

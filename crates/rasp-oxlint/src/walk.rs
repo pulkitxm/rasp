@@ -8,6 +8,7 @@ use std::{
 
 use oxc_config::{all_paths_have_vcs_boundary, configure_walk_builder};
 use oxc_linter::LINTABLE_EXTENSIONS;
+use rasp_write::Script;
 use rasp_grep::ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -306,7 +307,10 @@ impl Walk {
         if [".min.", "-min.", "_min."].iter().any(|e| file_name.contains(e)) {
             return false;
         }
-        let Some(extension) = path.extension() else { return false };
+        let Some(extension) = path.extension() else {
+            return extensions.0.contains(&"js")
+                && Script::of_file(path) == Some(Script::JavaScript);
+        };
         let extension = extension.to_string_lossy();
         extensions.0.contains(&extension.as_ref())
     }

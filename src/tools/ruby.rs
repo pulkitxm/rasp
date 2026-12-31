@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -83,45 +82,12 @@ pub(crate) fn is_ruby(name: &str) -> bool {
         || name.ends_with("Fastfile")
 }
 
-const INTERPRETERS: &[&str] = &["ruby", "rake", "jruby"];
-
-fn may_be_script(path: &Path) -> bool {
-    path.extension().is_none()
-        && path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| !name.starts_with('.'))
-}
-
-fn runs_ruby(start: &[u8]) -> bool {
-    let line = start.split(|byte| *byte == b'\n').next().unwrap_or(start);
-    let line = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
-    line.strip_prefix(b"#!").is_some_and(|command| {
-        String::from_utf8_lossy(command)
-            .split_whitespace()
-            .map(|word| word.rsplit('/').next().unwrap_or(word))
-            .any(|word| INTERPRETERS.iter().any(|name| word.contains(name)))
-    })
-}
-
 pub(crate) fn is_script(path: &Path) -> bool {
-    let mut start = Vec::new();
-    may_be_script(path)
-        && !crate::engine::is_stream(path)
-        && path.is_file()
-        && crate::skipped::named(
-            path,
-            rasp_write::once_let_go(path, || {
-                start.clear();
-                std::fs::File::open(path)?.take(256).read_to_end(&mut start)
-            }),
-        )
-        .is_ok()
-        && runs_ruby(&start)
+    crate::script::of_file(path) == Some(crate::script::Script::Ruby)
 }
 
 pub(crate) fn is_script_text(path: &Path, text: &str) -> bool {
-    may_be_script(path) && runs_ruby(text.as_bytes())
+    crate::script::of_text(&path.to_string_lossy(), text) == Some(crate::script::Script::Ruby)
 }
 
 const TOOL: &str = "rubocop";

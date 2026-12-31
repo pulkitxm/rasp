@@ -1,0 +1,153 @@
+use std::fs::File;
+use std::io::{self, Read as _};
+use std::path::Path;
+
+const LONGEST_FIRST_LINE: u64 = 256;
+const WRAPPERS: [&str; 2] = ["gradlew", "mvnw"];
+const RUBY_PROGRAMS: [&str; 2] = ["ruby", "rake"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Script {
+    Shell,
+    Python,
+    Ruby,
+    JavaScript,
+    Php,
+}
+
+impl Script {
+    #[must_use]
+    pub fn may_be(path: &Path) -> bool {
+        path.extension().is_none()
+            && path
+                .file_name()
+                .is_some_and(|name| WRAPPERS.iter().all(|wrapper| name != *wrapper))
+    }
+
+    pub fn read(path: &Path) -> io::Result<Option<Self>> {
+        if !Self::may_be(path) {
+            return Ok(None);
+        }
+        let mut start = Vec::new();
+        _ = crate::once_let_go(path, || {
+            start.clear();
+            File::open(path)?
+                .take(LONGEST_FIRST_LINE)
+                .read_to_end(&mut start)
+        })?;
+        Ok(Self::of_text(path, &start))
+    }
+
+    #[must_use]
+    pub fn of_file(path: &Path) -> Option<Self> {
+        if !Self::may_be(path) || !path.is_file() {
+            return None;
+        }
+        Self::read(path).ok().flatten()
+    }
+
+    #[must_use]
+    pub fn of_text(path: &Path, text: &[u8]) -> Option<Self> {
+        if !Self::may_be(path) {
+            return None;
+        }
+        let line = text.split(|byte| *byte == b'\n').next()?;
+        let line = line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line);
+        let command = String::from_utf8_lossy(line.strip_prefix(b"#!")?);
+        let is_hidden = path
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."));
+        Self::run_by(&command).filter(|script| *script != Self::Ruby || !is_hidden)
+    }
+
+    #[must_use]
+    pub fn program(command: &str) -> Option<&str> {
+        words(command).find(|word| *word != "env" && !word.starts_with('-') && !word.contains('='))
+    }
+
+    fn run_by(command: &str) -> Option<Self> {
+        match Self::program(command)?.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.') {
+            "sh" | "bash" | "dash" | "ash" | "ksh" | "mksh" | "bats" => Some(Self::Shell),
+            "python" | "pypy" | "uv" => Some(Self::Python),
+            "node" | "nodejs" | "deno" => Some(Self::JavaScript),
+            "php" => Some(Self::Php),
+            _ => words(command)
+                .any(|word| RUBY_PROGRAMS.iter().any(|name| word.contains(name)))
+                .then_some(Self::Ruby),
+        }
+    }
+}
+
+fn words(command: &str) -> impl Iterator<Item = &str> {
+    command
+        .split_whitespace()
+        .map(|word| word.rsplit('/').next().unwrap_or(word))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Script;
+    use std::path::Path;
+
+    fn of(name: &str, line: &str) -> Option<Script> {
+        Script::of_text(Path::new(name), format!("{line}\nrest\n").as_bytes())
+    }
+
+    #[test]
+    fn the_first_line_names_the_language() {
+        for (line, script) in [
+            ("#!/bin/sh", Script::Shell),
+            ("#! /bin/bash -eu", Script::Shell),
+            ("#!/usr/bin/env bash\r", Script::Shell),
+            ("#!/usr/bin/env -S bash -eu", Script::Shell),
+            ("#!/usr/bin/ksh93", Script::Shell),
+            ("#!/usr/bin/env bats", Script::Shell),
+            ("#!/usr/bin/python3.12", Script::Python),
+            ("#!/usr/bin/env -S uv run --script", Script::Python),
+            ("#!/usr/bin/env -S A=1 python3 -u", Script::Python),
+            ("#!/usr/bin/env ruby", Script::Ruby),
+            ("#!/usr/bin/env jruby", Script::Ruby),
+            ("#!/usr/bin/env -S bundle exec ruby", Script::Ruby),
+            ("\u{feff}#!/usr/bin/env node", Script::JavaScript),
+            (
+                "#!/usr/bin/env -S deno run --allow-net",
+                Script::JavaScript,
+            ),
+            ("#!/usr/bin/php8.4", Script::Php),
+        ] {
+            assert_eq!(of("tool", line), Some(script), "{line}");
+        }
+    }
+
+    #[test]
+    fn other_files_are_no_scripts() {
+        for line in [
+            "",
+            "#!",
+            "#!/usr/bin/env",
+            "#!/usr/bin/env zsh",
+            "#!/usr/bin/perl",
+            "# /bin/sh",
+            " #!/bin/sh",
+        ] {
+            assert_eq!(of("tool", line), None, "{line}");
+        }
+        for name in ["tool.txt", "gradlew", "mvnw"] {
+            assert_eq!(of(name, "#!/bin/sh"), None, "{name}");
+        }
+        assert_eq!(of(".tool", "#!/usr/bin/env ruby"), None);
+        assert_eq!(of(".tool", "#!/bin/sh"), Some(Script::Shell));
+    }
+
+    #[test]
+    fn a_folder_and_a_missing_file_are_no_scripts() {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(Script::of_file(folder.path()), None);
+        assert_eq!(Script::of_file(&folder.path().join("tool")), None);
+        std::fs::write(folder.path().join("tool"), "#!/bin/sh\n").unwrap();
+        assert_eq!(
+            Script::of_file(&folder.path().join("tool")),
+            Some(Script::Shell)
+        );
+    }
+}
