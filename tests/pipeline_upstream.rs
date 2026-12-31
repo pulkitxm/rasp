@@ -66,6 +66,8 @@ const WEB: (&str, &str) = (
     r#"{"name": "web", "dependencies": {"ui": "*"}}"#,
 );
 
+const NONE: [&str; 0] = [];
+
 fn shop(config: &str) -> tempfile::TempDir {
     project(&[ROOT, UTILS, UI, DOCS, WEB, ("rasp.toml", config)])
 }
@@ -148,7 +150,7 @@ fn the_same_inputs_and_outputs_choose_the_files_of_every_package() {
     assert_eq!(after("packages/utils/src/a.js"), ["ui", "utils", "web"]);
     assert_eq!(after("packages/ui/src/a.js"), ["ui", "web"]);
     for path in ["readme.txt", "src/a.md", "src/made/a.js"] {
-        assert!(after(&format!("packages/utils/{path}")).is_empty());
+        assert_eq!(after(&format!("packages/utils/{path}")), NONE);
     }
     assert_eq!(after("shared/a.js"), ["docs", "ui", "utils", "web"]);
 }
@@ -156,8 +158,7 @@ fn the_same_inputs_and_outputs_choose_the_files_of_every_package() {
 #[test]
 fn an_input_above_the_package_is_not_looked_for_above_the_others() {
     let config = "[tasks.test]\nrun = \"true\"\nworkspaces = [\"web\"]\ninputs = [\"src/**\", \"../../../notes/**\"]\n";
-    let workspaces =
-        r#"{"name": "shop", "private": true, "workspaces": ["lib", "apps/shop/web"]}"#;
+    let workspaces = r#"{"name": "shop", "private": true, "workspaces": ["lib", "apps/shop/web"]}"#;
     let web = r#"{"name": "web", "dependencies": {"lib": "*"}}"#;
     let dir = project(&[
         ("shop/package.json", workspaces),
@@ -169,17 +170,12 @@ fn an_input_above_the_package_is_not_looked_for_above_the_others() {
     let after = |path: &str| rerun_after(&root, "test", || write(&root, path, "a\n"));
     assert_eq!(after("notes/a.md"), ["web"]);
     assert_eq!(after("lib/src/a.js"), ["web"]);
-    assert!(after("../../notes/a.md").is_empty());
+    assert_eq!(after("../../notes/a.md"), NONE);
 }
 
-#[test]
-fn every_kind_of_workspace_follows_its_packages_and_agrees_with_affected() {
-    let cargo = |name: &str, needs: &str| {
-        format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\n{needs}")
-    };
-    let python = |name: &str, needs: &str| {
-        format!("[project]\nname = \"{name}\"\nversion = \"1.0.0\"\ndependencies = [{needs}]\n")
-    };
+type Kind = (&'static str, Vec<(String, String)>);
+
+fn kinds_of_node() -> Vec<Kind> {
     let of_node = |root: &'static str, more: &[(&'static str, &'static str)]| {
         let mut files = vec![
             ("package.json".to_owned(), root.to_owned()),
@@ -200,7 +196,7 @@ fn every_kind_of_workspace_follows_its_packages_and_agrees_with_affected() {
     };
     let listed = r#"{"name": "shop", "private": true, "workspaces": ["a", "b", "c", "d"]}"#;
     let pnpm = "packages:\n  - a\n  - b\n  - c\n  - d\n";
-    let kinds: Vec<(&str, Vec<(String, String)>)> = vec![
+    vec![
         (
             "pnpm",
             of_node(r#"{"name": "shop"}"#, &[("pnpm-workspace.yaml", pnpm)]),
@@ -212,6 +208,17 @@ fn every_kind_of_workspace_follows_its_packages_and_agrees_with_affected() {
             "turbo",
             of_node(listed, &[("turbo.json", "{}"), ("package-lock.json", "{}")]),
         ),
+    ]
+}
+
+fn kinds_of_other_languages() -> Vec<Kind> {
+    let cargo = |name: &str, needs: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\n{needs}")
+    };
+    let python = |name: &str, needs: &str| {
+        format!("[project]\nname = \"{name}\"\nversion = \"1.0.0\"\ndependencies = [{needs}]\n")
+    };
+    vec![
         (
             "cargo",
             vec![
@@ -279,8 +286,12 @@ fn every_kind_of_workspace_follows_its_packages_and_agrees_with_affected() {
                 ("d/project.json".to_owned(), r#"{"name": "d"}"#.to_owned()),
             ],
         ),
-    ];
-    for (kind, files) in kinds {
+    ]
+}
+
+#[test]
+fn every_kind_of_workspace_follows_its_packages_and_agrees_with_affected() {
+    for (kind, files) in kinds_of_node().into_iter().chain(kinds_of_other_languages()) {
         let files: Vec<(&str, &str)> = files
             .iter()
             .map(|(path, text)| (path.as_str(), text.as_str()))
@@ -328,7 +339,7 @@ fn a_package_that_holds_others_counts_without_them() {
     git(root, &["add", "-A"]);
     git(root, &["commit", "-qm", "start"]);
     let after = |path: &str| rerun_after(root, "test", || write(root, path, "a\n"));
-    assert!(after("base/inner/a.rs").is_empty());
+    assert_eq!(after("base/inner/a.rs"), NONE);
     assert_eq!(after("base/a.rs"), ["web"]);
     assert_eq!(after("src/lib.rs"), ["web"]);
 }
@@ -360,8 +371,7 @@ fn packages_that_depend_on_each_other_are_both_read() {
 
 #[test]
 fn a_variable_that_a_package_below_reads_counts() {
-    let dir =
-        shop("[tasks.test]\nrun = \"git --version\"\nworkspaces = [\"web\"]\ncache = true\n");
+    let dir = shop("[tasks.test]\nrun = \"git --version\"\nworkspaces = [\"web\"]\ncache = true\n");
     let root = dir.path();
     write(
         root,
