@@ -292,7 +292,10 @@ fn a_nul_byte_in_code_is_named_and_one_in_a_text_is_checked() {
     let string = format!("{head}$a = 'x\0y';\neval('a();');\n");
     let comment = format!("{head}// x\0y\neval('a();');\n");
     let html = format!("<p>\0</p>\n{EVAL}");
-    let late = format!("{head}// {}\n$a = 'x\0y';\neval('a();');\n", "x".repeat(9000));
+    let late = format!(
+        "{head}// {}\n$a = 'x\0y';\neval('a();');\n",
+        "x".repeat(9000)
+    );
     let (_dir, root) = project(&[
         ("code.php", &code),
         ("comment.php", &comment),
