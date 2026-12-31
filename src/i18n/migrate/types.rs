@@ -1,7 +1,7 @@
 use oxc_ast::AstKind;
 use oxc_ast::ast::{Program, Statement, TSSignature};
 use oxc_semantic::{NodeId, SymbolId};
-use oxc_span::{GetSpan as _, Span};
+use oxc_span::{GetSpan, Span};
 
 use super::Source;
 use super::code::{Mover, is_next_intl};

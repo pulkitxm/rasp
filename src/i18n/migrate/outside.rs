@@ -284,14 +284,17 @@ impl<'a> Mover<'_, 'a> {
             }
             _ => false,
         };
-        let is_fixed = declarator.kind.is_const();
+        let is_fixed = matches!(
+            self.semantic.nodes().parent_kind(declaration.id()),
+            AstKind::VariableDeclaration(each) if each.kind.is_const()
+        );
         (is_whole && is_fixed).then_some((symbol, declaration.id(), declarator.init.as_ref()?))
     }
 
     fn are_texts(&self, value: &Expression<'a>, wanted: &Wanted) -> bool {
         let value = value.get_inner_expression();
         match value {
-            Expression::AwaitExpression(waited) => self.are_texts(&waited.argument, wanted),
+            Expression::AwaitExpression(each) => self.are_texts(&each.argument, wanted),
             Expression::StaticMemberExpression(member) if member.property.name == "default" => {
                 self.are_texts(&member.object, wanted)
             }
