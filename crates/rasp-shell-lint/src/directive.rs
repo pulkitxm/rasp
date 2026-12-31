@@ -10,6 +10,7 @@ pub enum Setting {
     SourcePath(String),
     ExternalSources(bool),
     ExtendedAnalysis(bool),
+    NoSwitch(String),
     Unknown(String),
 }
 
@@ -140,17 +141,16 @@ pub(crate) fn known(key: &str, value: &str) -> Result<Setting, String> {
         "shell" => Setting::Shell(value.to_owned()),
         "source" => Setting::Source(value.to_owned()),
         "source-path" => Setting::SourcePath(value.to_owned()),
-        "external-sources" => Setting::ExternalSources(switch(key, value)?),
-        "extended-analysis" => Setting::ExtendedAnalysis(switch(key, value)?),
+        "external-sources" | "extended-analysis" => switch(key, value),
         _ => Setting::Unknown(key.to_owned()),
     })
 }
 
-fn switch(key: &str, value: &str) -> Result<bool, String> {
-    match value {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(format!("{key} is either true or false")),
+fn switch(key: &str, value: &str) -> Setting {
+    match (key, value) {
+        ("external-sources", "true" | "false") => Setting::ExternalSources(value == "true"),
+        (_, "true" | "false") => Setting::ExtendedAnalysis(value == "true"),
+        _ => Setting::NoSwitch(key.to_owned()),
     }
 }
 

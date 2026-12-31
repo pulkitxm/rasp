@@ -81,6 +81,8 @@ pub(super) const CHECKS: &[Check] = &[
             error(1123),
             error(1124),
             error(1126),
+            error(1145),
+            error(1146),
         ],
         directives::check,
     ),

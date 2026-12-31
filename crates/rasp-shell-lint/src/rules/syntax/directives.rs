@@ -25,6 +25,11 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
                         format!("{name} is not a shell known here, name sh, bash, dash, ksh or busybox"),
                     );
                 }
+                Setting::NoSwitch(key) => {
+                    let code = if key == "external-sources" { 1145 } else { 1146 };
+                    let at = at + key.len() + 1;
+                    found.add(code, (at, at), format!("{key} is either true or false"));
+                }
                 _ => {}
             }
         }
@@ -220,7 +225,9 @@ mod tests {
     use crate::testing::places;
 
     fn all(text: &str) -> Vec<String> {
-        [1009, 1070, 1072, 1073, 1103, 1107, 1123, 1124, 1126, 1141]
+        [
+            1009, 1070, 1072, 1073, 1103, 1107, 1123, 1124, 1126, 1141, 1145, 1146,
+        ]
             .iter()
             .flat_map(|code| {
                 places(*code, "bash", text)
@@ -236,6 +243,8 @@ mod tests {
         assert_eq!(all("# shellcheck shell=foo\na"), ["1103@1:20"]);
         assert_eq!(all("# shellcheck disable=foo\na"), ["1072@1:25", "1073@1:1"]);
         assert_eq!(all("# shellcheck disable\na"), ["1072@1:21", "1073@1:1"]);
+        assert_eq!(all("# shellcheck external-sources=x\na"), ["1145@1:31"]);
+        assert_eq!(all("# shellcheck extended-analysis=x\na"), ["1146@1:32"]);
         assert_eq!(all("# shellcheck enable=foo\na"), [""; 0]);
     }
 

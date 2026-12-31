@@ -49,7 +49,7 @@ impl Settings {
             Setting::SourcePath(path) => self.source_paths.push(path.clone()),
             Setting::ExternalSources(on) => self.external_sources = *on,
             Setting::ExtendedAnalysis(on) => self.extended_analysis = *on,
-            Setting::Source(_) | Setting::Unknown(_) => {}
+            Setting::Source(_) | Setting::NoSwitch(_) | Setting::Unknown(_) => {}
         }
     }
 
@@ -58,7 +58,13 @@ impl Settings {
         let mut start = 0;
         for line in text.split_inclusive('\n') {
             let (settings, wrong) = directive::settings(line, start);
-            if let Some((at, reason)) = wrong {
+            let no_switch = settings.iter().find_map(|(at, setting)| match setting {
+                Setting::NoSwitch(key) => {
+                    Some((at + key.len() + 1, format!("{key} is either true or false")))
+                }
+                _ => None,
+            });
+            if let Some((at, reason)) = no_switch.or(wrong) {
                 return vec![Problem {
                     code: 1134,
                     level: Level::Error,
@@ -132,5 +138,8 @@ mod tests {
         let problems = settings.read_rc("disable=SC2086\ndisable=foo\n");
         assert_eq!((problems[0].code, problems[0].start), (1134, 23));
         assert!(settings.reports(2086));
+
+        let problems = settings.read_rc("external-sources=x\n");
+        assert_eq!((problems[0].code, problems[0].start), (1134, 17));
     }
 }
