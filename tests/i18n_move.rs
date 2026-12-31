@@ -936,3 +936,14 @@ fn code_in_folders_with_the_name_of_an_output_moves_too() {
     assert_eq!(app.read("build/card.tsx"), card);
     assert_eq!(app.read("node_modules/cards/card.tsx"), card);
 }
+
+#[test]
+fn the_other_cookie_of_version_3_is_named() {
+    let line = "package.json:11 next-intl 3 set the language cookie on each visit";
+    let app = App::new();
+    assert!(!app.moves().contains(line));
+    let app = App::new();
+    app.replace("package.json", "\"next-intl\": \"4.17.5\"", "\"next-intl\": \"^3.26.3\"");
+    let out = app.moves();
+    assert!(out.contains(line), "{out}");
+}

@@ -194,6 +194,10 @@ export const sections = (moved: string): Section[] => {
                 "Your app had no proxy. The new one sends visitors to the address of their language",
               ],
               [
+                "next-intl 3 set the language cookie on each visit",
+                "Now it is set only when a visitor uses another language than the one of the browser, as in next-intl 4. To keep it longer than the session, give `cookie` a `max-age`",
+              ],
+              [
                 "`now` is dropped",
                 "Pages use the current time. For a fixed time, write `<I18nProvider now={date}>`",
               ],

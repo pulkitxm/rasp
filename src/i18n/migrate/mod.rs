@@ -100,6 +100,9 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
     found.move_all(&mut files, &sources, &resolver, &root, &project)?;
     found.check_unknown(&app, &sources);
     let config = settings::write(&root, &mut files, &mut found, &resolver)?;
+    if app.segment.is_some() {
+        found.check_version(&package, &text);
+    }
     let is_free = !found.keeps_package;
     if is_free {
         files.write(package, without_next_intl(&text)?);
@@ -358,6 +361,18 @@ impl Found {
             }
         }
         Ok(())
+    }
+
+    fn check_version(&mut self, path: &Path, package: &str) {
+        let json: Option<Value> = serde_json::from_str(package).ok();
+        let range = LISTS.iter().find_map(|list| {
+            let range = json.as_ref()?.get(list)?.get("next-intl")?.as_str()?;
+            Some(range.trim_start_matches(|each: char| !each.is_ascii_digit()).to_owned())
+        });
+        if range.is_some_and(|range| range.starts_with("3.") || range == "3") {
+            let what = "next-intl 3 set the language cookie on each visit and kept it for a year: as in next-intl 4, it is now set only when the language is not the one of the browser, and ends with the session unless `cookie` has a `max-age`";
+            self.lose(Lost::told(path, line_of(package, "\"next-intl\""), what));
+        }
     }
 
     fn check_unknown(&mut self, app: &generate::next::App, sources: &[Source]) {
