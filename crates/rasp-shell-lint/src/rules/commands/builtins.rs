@@ -239,7 +239,12 @@ mod tests {
             (2172, "bash", "trap a 1 2 13 15", "1:12-1:14"),
             (2184, "bash", "unset a[$b] 'c[1]'", "1:7-1:12"),
             (2024, "bash", "sudo a >b 2>c; sudo a >/dev/null", "1:8-1:9"),
-            (2184, "bash", "unset a*; command unset b*; unset 'c*'", "1:7-1:9"),
+            (
+                2184,
+                "bash",
+                "unset a*; command unset b*; unset 'c*'",
+                "1:7-1:9",
+            ),
             (2024, "bash", "doas a &> b; command sudo a > b", "1:9-1:10"),
             (2173, "bash", "trap - KILL; trap a STOP 19", "1:21-1:25"),
             (2142, "bash", "alias a='b $1'; alias c='d $e'", "1:7-1:15"),
