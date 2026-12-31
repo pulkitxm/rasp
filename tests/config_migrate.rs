@@ -350,7 +350,7 @@ fn a_repo_without_old_configs_has_nothing_to_migrate() {
     let repo = Repo::new(&[("README.md", "# shop\n")]);
     let out = repo.rasp(&["config", "migrate"]);
     assert!(
-        out.starts_with("Found no knip, depcheck, typos, ESLint, Black, isort or Flake8 config to migrate in "),
+        out.starts_with("Found no knip, depcheck, typos, actionlint, ESLint, Black, isort or Flake8 config to migrate in "),
         "{out}"
     );
     assert_eq!(out.lines().count(), 1, "{out}");

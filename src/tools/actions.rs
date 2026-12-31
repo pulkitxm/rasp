@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use rasp_ci::actions::{Analysis, Input, Project, analyze};
+use rasp_ci::actions::{Analysis, Input, Project, Settings, analyze};
 use rasp_ci::shell::{Issue, PythonIssue, Script};
 use regex::Regex;
 
@@ -21,6 +21,47 @@ pub(crate) fn is_workflow(path: &Path) -> bool {
             .is_some_and(|dir| dir.ends_with(".github/workflows"))
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ActionsLint {
+    #[serde(default)]
+    runner_labels: Vec<String>,
+    config_variables: Option<Vec<String>>,
+    #[serde(default)]
+    ignore: BTreeMap<String, Vec<String>>,
+}
+
+impl ActionsLint {
+    fn settings(&self) -> Settings {
+        Settings {
+            labels: self.runner_labels.clone(),
+            variables: self.config_variables.clone(),
+            ignore: self.ignore.clone().into_iter().collect(),
+        }
+    }
+
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        self.settings()
+            .check()
+            .map_err(|error| anyhow::anyhow!("{error} in [lint.actions]"))
+    }
+}
+
+const CONFIGS: [&str; 2] = [".github/actionlint.yaml", ".github/actionlint.yml"];
+
+pub(super) fn no_longer_read(root: &Path, files: &[PathBuf]) -> Option<String> {
+    let file = files.iter().find(|file| is_workflow(file))?;
+    let project = file.parent()?.parent()?.parent()?;
+    let found = CONFIGS
+        .iter()
+        .map(|name| project.join(name))
+        .find(|path| path.is_file())?;
+    Some(format!(
+        "{} is no longer read, because rasp.toml has a [lint.actions] table",
+        crate::engine::relative(root, &found)
+    ))
+}
+
 struct Workflow<'a> {
     file: &'a Path,
     path: String,
@@ -35,8 +76,10 @@ pub(super) const SHELLCHECK_RULE: &str = "actionlint/shellcheck";
 pub(crate) fn lint(
     root: &Path,
     files: &[PathBuf],
+    own: Option<&ActionsLint>,
     without_shellcheck: &BTreeSet<PathBuf>,
 ) -> Linted {
+    let settings = own.map(ActionsLint::settings);
     let mut projects: BTreeMap<Option<&Path>, Option<Project>> = BTreeMap::new();
     let mut failed = Vec::new();
     let mut workflows = Vec::new();
@@ -215,7 +258,24 @@ fn project_of<'a, 'f>(
 ) -> Result<Option<&'a Project>, String> {
     match projects.entry(file.parent()) {
         Entry::Occupied(slot) => Ok(slot.into_mut().as_ref()),
-        Entry::Vacant(slot) => Ok(slot.insert(Project::find(file)?).as_ref()),
+        Entry::Vacant(slot) => {
+            let project = settings.map_or_else(
+                || Project::find(file),
+                |settings| Project::find_with(file, settings),
+            )?;
+            Ok(slot.insert(project).as_ref())
+        }
+    }
+}
+
+fn name_rasp_toml(found: &mut Found) {
+    let rules = ["actionlint/runner-label", "actionlint/expression"];
+    let message = found.message.to_string();
+    if rules.contains(&found.rule.as_str()) && message.contains("in actionlint.yaml") {
+        found.message = message
+            .replace("in actionlint.yaml config file", "under [lint.actions] in rasp.toml")
+            .replace("in actionlint.yaml", "under [lint.actions] in rasp.toml")
+            .into();
     }
 }
 

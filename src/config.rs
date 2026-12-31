@@ -333,6 +333,7 @@ pub(crate) struct LintConfig {
     pub(crate) protobuf: crate::tools::ProtobufLint,
     #[serde(default)]
     pub(crate) links: crate::tools::LinksLint,
+    pub(crate) actions: Option<crate::tools::ActionsLint>,
 }
 
 #[derive(Debug)]
@@ -378,6 +379,10 @@ impl Config {
         }
         crate::deploy::config::validate(&self.deploy)?;
         self.deadcode.validate()?;
+        self.spell.validate()?;
+        if let Some(actions) = &self.lint.actions {
+            actions.validate()?;
+        }
         let hooks = crate::hooks::config::GIT_HOOKS;
         if let Some(name) = self
             .hooks
@@ -1221,6 +1226,8 @@ const TABLES: &[&str] = &[
     "i18n.usage",
     "limits",
     "lint",
+    "lint.actions",
+    "lint.actions.ignore",
     "lint.cpp",
     "lint.java",
     "lint.links",

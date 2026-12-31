@@ -81,6 +81,7 @@ pub(crate) use threads::largest_first;
 pub(crate) mod tool_key;
 mod unchecked;
 
+pub(crate) use self::actions::ActionsLint;
 pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::dart::is_left_out;
 pub(crate) use self::golang::GoFormat;
@@ -1832,7 +1833,12 @@ fn collect(
         let timer = crate::timings::Timer::start();
         let _patience = crate::child::patience(linter.tool(), files.len());
         let linted = match linter {
-            Linter::Actionlint => Ok(actions::lint(root, &files, &lintable.without_shellcheck)),
+            Linter::Actionlint => Ok(actions::lint(
+                root,
+                &files,
+                home.config.lint.actions.as_ref(),
+                &lintable.without_shellcheck,
+            )),
             Linter::Java => {
                 let groups = java_groups.get(share).map(Vec::as_slice);
                 java::lint(root, &files, &home.config.lint.java, groups)
@@ -2374,6 +2380,11 @@ fn lint_settings(linter: Linter, config: &Config) -> String {
         Linter::Shellcheck => format!("{:?}", crate::child::Limits::per_file(1)),
         Linter::ClangTidy => format!("{:?}", config.lint.cpp),
         Linter::Java => format!("{:?}", config.lint.java),
+        Linter::Actionlint => config
+            .lint
+            .actions
+            .as_ref()
+            .map_or_else(String::new, |own| format!("{own:?}")),
         Linter::Tflint => format!(
             "{:?} {:?}",
             config.lint.terraform,
@@ -2388,13 +2399,24 @@ fn lint_settings(linter: Linter, config: &Config) -> String {
 fn unread_setups(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<Vec<String>> {
     let mut parts: BTreeMap<String, (Arc<Home>, Vec<PathBuf>)> = BTreeMap::new();
     for Group { home, files } in tree.partition(files.to_vec())? {
-        let settings = format!("{:?}", home.config.lint.java);
+        let settings = format!(
+            "{:?} {}",
+            home.config.lint.java,
+            home.config.lint.actions.is_some()
+        );
         let (_, all) = parts.entry(settings).or_insert_with(|| (home, Vec::new()));
         all.extend(files);
     }
     let mut warnings: Vec<String> = Vec::new();
     for (home, files) in parts.into_values() {
-        for warning in other_setups::unread_by_lint(root, &files, &home.config.lint.java) {
+        let actions = home
+            .config
+            .lint
+            .actions
+            .as_ref()
+            .and_then(|_| actions::no_longer_read(root, &files));
+        let java = other_setups::unread_by_lint(root, &files, &home.config.lint.java);
+        for warning in java.into_iter().chain(actions) {
             if !warnings.contains(&warning) {
                 warnings.push(warning);
             }
