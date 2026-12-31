@@ -110,6 +110,7 @@ mod tests {
             message: message.into(),
             source: None,
             fixable: false,
+            unsafe_fix: false,
         }
     }
 

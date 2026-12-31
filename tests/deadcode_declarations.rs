@@ -61,6 +61,57 @@ fn a_script_beside_its_declaration_is_used_when_the_pair_is_imported() {
 }
 
 #[test]
+fn a_constant_that_only_typeof_in_its_file_reads_is_an_unused_export() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            (
+                "package.json",
+                "{\"name\":\"shop\",\"main\":\"src/index.ts\"}\n",
+            ),
+            (
+                "src/index.ts",
+                "import type { Item, Key, Mark, Maker, Order, Role, Shape } from './order';\n\
+                 export type All = [Item, Key, Mark, Maker, Order, Role, Shape];\n",
+            ),
+            (
+                "src/order.ts",
+                "export const orderShape = { id: 1 };\n\
+                 const itemShape = { name: 'pen' };\n\
+                 export const keySymbol = Symbol('key');\n\
+                 export declare const markSymbol: unique symbol;\n\
+                 export const MakerClass = class {};\n\
+                 export class ShapeClass {}\n\
+                 export const roles = ['buyer', 'seller'] as const;\n\
+                 type Order = typeof orderShape;\n\
+                 type Item = Readonly<typeof itemShape>;\n\
+                 export type Role = (typeof roles)[number];\n\
+                 type Key = typeof keySymbol;\n\
+                 type Mark = typeof markSymbol;\n\
+                 type Maker = typeof MakerClass;\n\
+                 type Shape = typeof ShapeClass;\n\
+                 export { itemShape };\n\
+                 export type { Item, Key, Maker, Mark, Order, Shape };\n",
+            ),
+        ],
+    );
+    let (out, err, _) = deadcode(dir.path(), &["--reporter", "json"]);
+    for unused in ["orderShape", "itemShape"] {
+        assert!(out.contains(unused), "{unused}: {out}{err}");
+    }
+    for needed in [
+        "keySymbol",
+        "markSymbol",
+        "MakerClass",
+        "ShapeClass",
+        "roles",
+    ] {
+        assert!(!out.contains(needed), "{needed}: {out}{err}");
+    }
+}
+
+#[test]
 fn matches_knip_on_declaration_files_in_tsconfig() {
     knip_parity("js-types-entry");
 }

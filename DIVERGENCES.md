@@ -1346,7 +1346,9 @@ and with the same additions, and shows sqruff something of the same width in
 place of each tag and client command. That happens only when the config has no
 templater but `raw`, and when the plain text cannot be parsed or a string holds a
 template with the same quotes, such as `'{{ a('b') }}'`. The tags are `{{ a }}`,
-`{% if a %}`, `${a}`, `$(a)`, `$a$`, `%s`, `%(a)s` and `{a}`.
+`{% if a %}`, `${a}`, `$(a)`, `$a$`, `%s`, `%(a)s` and `{a}`. In the dialects that
+`psql` runs they are also its variables, `:a`, `:'a'` and `:"a"`, and `@a@`, which
+Postgres fills in when it runs the script of an extension.
 
 Those parts keep every byte. A fix that would change one, or move one away from
 its neighbours, is left out, and so is a rule that would do so. The warning
@@ -2726,7 +2728,7 @@ One case is left as Prettier has it: when the next line is a lone `-`, `+` or `*
 
 ## Markdown: Python in a code block is formatted
 
-Prettier 3.10.3 has no formatter for Python and leaves a block of ` ```python ` as it is. rasp formats it with the formatter of ruff, with the settings of the project. `embeddedLanguageFormatting` of Prettier has no effect on these blocks.
+Prettier 3.10.3 has no formatter for Python and leaves a block of ` ```python ` as it is. rasp formats it with the formatter of ruff, with the settings of the project. With `embeddedLanguageFormatting` set to `"off"` rasp leaves these blocks as written too.
 
 ## Markdown: Svelte in a code block stays as written
 
@@ -2852,6 +2854,7 @@ rasp also differs from prettier in these cases:
 - A `{/* comment */}` over several lines is kept as written. prettier reads it as text, so `*/` becomes `_/` or `\*/` and the file no longer compiles.
 - Backslashes in the label of a link definition are printed as written. prettier adds another one on every run.
 - A list stays as tight or as loose as MDX 2 and 3 read it, as in a Markdown file. prettier drops a blank line between two items when it holds spaces, and adds one between all items when only a nested item has one, which removes or adds the `<p>` in every item.
+- A closing tag below a list moves to the start of its line when its spaces would put it into the last item of the printed list. prettier keeps the spaces, so MDX 2 and 3 look for the opening tag inside that item and stop with an error.
 - The printed file is the one a second run leaves alone. prettier needs several runs for some files.
 - A file that MDX 3 cannot read, such as one with an unclosed component, is left as it was. The warning names the line, also when formatting would not have changed the file.
 

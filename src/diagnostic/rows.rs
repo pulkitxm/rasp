@@ -40,6 +40,7 @@ pub(crate) struct Told {
     pub(crate) start: (usize, usize),
     pub(crate) end: (usize, usize),
     pub(crate) fixable: bool,
+    pub(crate) unsafe_fix: bool,
 }
 
 const LENGTH: usize = 2;
@@ -47,6 +48,7 @@ const ROW: usize = 16;
 const LEAST: usize = 64;
 const MOST: usize = 4096;
 const FIXABLE: u8 = 4;
+const UNSAFE_FIX: u8 = 8;
 
 const fn number_of(severity: Severity) -> u8 {
     match severity {
@@ -96,7 +98,9 @@ impl FromIterator<Told> for Rows {
                 let words = [told.rule, told.path, told.message].map(&mut number);
                 let place = [told.start.0, told.start.1, told.end.0, told.end.1].map(small);
                 let fixable = if told.fixable { FIXABLE } else { 0 };
-                (words, place, number_of(told.severity) + fixable)
+                let unsafe_fix = if told.unsafe_fix { UNSAFE_FIX } else { 0 };
+                let signs = number_of(told.severity) + fixable + unsafe_fix;
+                (words, place, signs)
             })
             .collect();
         Self { texts, rows }
@@ -126,7 +130,8 @@ impl Rows {
                     severity: severity_of(*signs),
                     start: (line, column),
                     end: (end_line, end_column),
-                    fixable: signs / FIXABLE != 0,
+                    fixable: signs & FIXABLE != 0,
+                    unsafe_fix: signs & UNSAFE_FIX != 0,
                 })
             })
     }
@@ -146,6 +151,7 @@ mod tests {
             start: (line, 2),
             end: (line + 1, 4),
             fixable,
+            unsafe_fix: fixable && line.is_multiple_of(2),
         }
     }
 

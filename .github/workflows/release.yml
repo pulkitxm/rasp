@@ -375,47 +375,12 @@ jobs:
           exit 1
 
   snap:
-    name: Snap (${{ matrix.platform }})
+    name: Snap
     needs: release
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {
-              os: ubuntu-24.04,
-              platform: amd64,
-              target: x86_64-unknown-linux-musl,
-            }
-          - {
-              os: ubuntu-24.04-arm,
-              platform: arm64,
-              target: aarch64-unknown-linux-musl,
-            }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build, install and upload the snap
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          TARGET: ${{ matrix.target }}
-          PLATFORM: ${{ matrix.platform }}
-          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
-        run: |
-          if [ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
-            echo "::notice::Snap skipped: SNAPCRAFT_STORE_CREDENTIALS is not set"
-            echo "Snap ($PLATFORM): skipped, SNAPCRAFT_STORE_CREDENTIALS is not set" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          scripts/fetch-binaries.sh "$TAG" bin
-          sudo snap install snapcraft --classic
-          sudo env "PATH=$PATH" scripts/build-snap.sh "$TAG" "bin/$TARGET/rasp" "$PLATFORM" snaps
-          sudo snap install --dangerous snaps/*.snap
-          rasp --version
-          snapcraft upload --release=stable snaps/*.snap
-          echo "Snap ($PLATFORM): uploaded to stable" >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/snap.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
 
   aur:
     name: AUR

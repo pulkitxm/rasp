@@ -329,8 +329,9 @@ fn format_program_with_session<'a>(
 ) -> Formatted<'a, JsFormatContext<'a>> {
     let node = AstNode::new(program, AstNodes::Dummy());
     // The only site that invokes the IR `formatter::format`
+    let source_type = if options.flow_types { SourceType::jsx() } else { program.source_type };
     let context =
-        JsFormatContext::new(program.source_text, program.source_type, &program.comments, options);
+        JsFormatContext::new(program.source_text, source_type, &program.comments, options);
     formatter::format(
         context,
         session,

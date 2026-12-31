@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
-use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::de::{SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer as _};
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -683,6 +683,7 @@ fn parse_fmt(output: &str, root: &Path, dir: &Path) -> Vec<Diagnostic> {
             message: "File is not formatted; run `rasp fmt`".into(),
             source: None,
             fixable: true,
+            unsafe_fix: false,
         });
     }
     found
@@ -706,7 +707,12 @@ struct RuffItem {
     location: Option<Position>,
     end_location: Option<Position>,
     message: Option<String>,
-    fix: Option<IgnoredAny>,
+    fix: Option<RuffFix>,
+}
+
+#[derive(Deserialize)]
+struct RuffFix {
+    applicability: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -822,6 +828,7 @@ pub(crate) fn parse_lint(
 fn ruff(item: RuffItem, root: &Path, rebase: &mut Rebase) -> Diagnostic {
     let location = item.location.as_ref();
     let end = item.end_location.as_ref();
+    let applies = |fix: &RuffFix, name| fix.applicability.as_deref() == Some(name);
     Diagnostic {
         rule: format!("ruff/{}", item.code.as_deref().unwrap_or("syntax")).into(),
         severity: Severity::Error,
@@ -834,7 +841,11 @@ fn ruff(item: RuffItem, root: &Path, rebase: &mut Rebase) -> Diagnostic {
         end_column: number(end.and_then(|l| l.column)),
         message: item.message.unwrap_or_default().into(),
         source: None,
-        fixable: item.fix.is_some(),
+        fixable: item
+            .fix
+            .as_ref()
+            .is_some_and(|fix| !applies(fix, "display")),
+        unsafe_fix: item.fix.as_ref().is_some_and(|fix| applies(fix, "unsafe")),
     }
 }
 
@@ -883,6 +894,7 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         message: message.into(),
         source: None,
         fixable: false,
+        unsafe_fix: false,
     };
     details::record(&diagnostic, || {
         details::script(offset, length, &diagnostic.message)

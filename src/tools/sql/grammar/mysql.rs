@@ -1,4 +1,6 @@
 pub(super) const RULES: super::Rules = &[
+    "CharacteristicStatement = { COMMENT QuotedLiteralSegment | LANGUAGE SQL | [ NOT ] DETERMINISTIC | CONTAINS SQL | NO SQL \
+     | { READS | MODIFIES } SQL DATA | SQL SECURITY { DEFINER | INVOKER } } ...",
     "UserName = { NakedIdentifierSegment | QuotedIdentifierSegment | SingleQuotedIdentifierSegment \
      | DoubleQuotedLiteralSegment }",
     "UserHost = { '@' UserName | AtSignLiteralSegment - '@' }",

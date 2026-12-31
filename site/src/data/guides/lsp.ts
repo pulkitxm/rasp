@@ -66,10 +66,11 @@ const guide: CommandGuide = {
     {
       title: "Zed",
       blocks: [
-        "Zed starts a language server only through an extension, and rasp has none yet. Until then, Zed can format with rasp:",
+        "The extension in [editors/zed](https://github.com/pulkitxm/rasp/tree/main/editors/zed) starts `rasp lsp`. It is not in Zed's list of extensions yet, so install it from a checkout: open Extensions in Zed, choose Install Dev Extension and pick the folder `editors/zed`. Zed builds it with the Rust toolchain of [rustup](https://rustup.rs). It runs the `rasp` on your `PATH`, or downloads the latest one from npm if there is none.",
+        "To format with rasp on save:",
         {
           title: "~/.config/zed/settings.json",
-          code: '{\n  "formatter": {\n    "external": {\n      "command": "rasp",\n      "arguments": ["fmt", "--stdin-filepath", "{buffer_path}"]\n    }\n  },\n  "format_on_save": "on"\n}',
+          code: '{\n  "formatter": { "language_server": { "name": "rasp" } },\n  "format_on_save": "on"\n}',
         },
         "[Coding agents](/docs/agents/) shows how to give Zed's agent rasp as an MCP server.",
       ],

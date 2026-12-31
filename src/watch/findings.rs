@@ -399,6 +399,7 @@ mod tests {
             message: message.into(),
             source: Some(format!("source of {message}").into()),
             fixable: false,
+            unsafe_fix: false,
         }
     }
 

@@ -11,8 +11,8 @@ use anyhow::Result;
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
-use ruff::ExitStatus;
 use ruff::args::Args;
+use ruff::{Applicability, ExitStatus};
 pub(crate) use ruff::{Listing, Reach, expect_files, repeatable_warnings, walkers};
 
 pub(crate) use crate::ruff_excludes::Unreadable;
@@ -1586,7 +1586,7 @@ fn relayed(code: u8, json: &str, root: &Path) -> Option<Found> {
 
 fn check(
     invocation: Invocation,
-    findings: Option<&mut Option<Vec<ruff::Packed>>>,
+    findings: Option<&mut Option<ruff::Findings>>,
     reach: Option<&mut Option<Reach>>,
 ) -> Result<ExitStatus> {
     crate::child::watch_signals();
@@ -1623,24 +1623,30 @@ fn note_undone() {
 
 const MANY: usize = 8192;
 
-fn findings(mut found: Vec<ruff::Packed>, root: &Path) -> Vec<Diagnostic> {
+fn findings(found: ruff::Findings, root: &Path) -> Vec<Diagnostic> {
+    let applied = found.applied;
+    let mut found = found.files;
     found.sort_by(|one, other| one.path().cmp(&other.path()));
     let count = found.iter().map(ruff::Packed::count).sum();
     let mut all = Vec::with_capacity(count);
     if count > MANY && !details::wanted() {
-        let read = || read_at_once(std::mem::take(&mut found), root, &mut all);
+        let read = || read_at_once((std::mem::take(&mut found), applied), root, &mut all);
         if crate::fmt::on_large_stacks(read).is_ok() {
             return all;
         }
     }
     let mut rebase = Rebase::new(root);
     for file in found {
-        read(&file, &mut rebase, root, &mut all);
+        read((&file, applied), &mut rebase, root, &mut all);
     }
     all
 }
 
-fn read_at_once(found: Vec<ruff::Packed>, root: &Path, all: &mut Vec<Diagnostic>) {
+fn read_at_once(
+    (found, applied): (Vec<ruff::Packed>, Applicability),
+    root: &Path,
+    all: &mut Vec<Diagnostic>,
+) {
     let mut found = found.into_iter().peekable();
     while found.peek().is_some() {
         let mut count = 0;
@@ -1656,7 +1662,7 @@ fn read_at_once(found: Vec<ruff::Packed>, root: &Path, all: &mut Vec<Diagnostic>
                 || Rebase::new(root),
                 |rebase, file| {
                     let mut all = Vec::with_capacity(file.count());
-                    read(&file, rebase, root, &mut all);
+                    read((&file, applied), rebase, root, &mut all);
                     all
                 },
             )
@@ -1667,7 +1673,12 @@ fn read_at_once(found: Vec<ruff::Packed>, root: &Path, all: &mut Vec<Diagnostic>
     }
 }
 
-fn read(file: &ruff::Packed, rebase: &mut Rebase, root: &Path, all: &mut Vec<Diagnostic>) {
+fn read(
+    (file, applied): (&ruff::Packed, Applicability),
+    rebase: &mut Rebase,
+    root: &Path,
+    all: &mut Vec<Diagnostic>,
+) {
     let mut last: Option<(&str, Text)> = None;
     for finding in file.findings() {
         let told = finding.path.unwrap_or_default();
@@ -1676,11 +1687,11 @@ fn read(file: &ruff::Packed, rebase: &mut Rebase, root: &Path, all: &mut Vec<Dia
             _ => rebase.path(told, root).into(),
         };
         last = Some((told, Text::clone(&path)));
-        all.push(diagnostic(finding, path));
+        all.push(diagnostic(finding, path, applied));
     }
 }
 
-fn diagnostic(finding: ruff::Finding<'_>, path: Text) -> Diagnostic {
+fn diagnostic(finding: ruff::Finding<'_>, path: Text, applied: Applicability) -> Diagnostic {
     let place = |at: Option<ruff::Position>| at.map_or((1, 1), |at| (at.line, at.column));
     let (line, column) = place(finding.start);
     let (end_line, end_column) = place(finding.end);
@@ -1694,7 +1705,8 @@ fn diagnostic(finding: ruff::Finding<'_>, path: Text) -> Diagnostic {
         end_column,
         message: finding.message.into(),
         source: None,
-        fixable: finding.fixable,
+        fixable: finding.fix.is_some_and(|fix| fix >= Applicability::Unsafe),
+        unsafe_fix: finding.fix == Some(Applicability::Unsafe) && applied == Applicability::Safe,
     };
     details::record(&diagnostic, || {
         details::ruff(

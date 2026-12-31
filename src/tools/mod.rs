@@ -2957,6 +2957,7 @@ fn to_diagnostics(
             end_column: item.end_column,
             message: item.message,
             fixable: !item.fixes.is_empty(),
+            unsafe_fix: false,
         };
         crate::lsp::details::record(&diagnostic, || Detail::default().with_fix(item.fixes, true));
         Ok(Some(diagnostic))
