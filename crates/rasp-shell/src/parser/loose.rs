@@ -243,10 +243,11 @@ impl Parser<'_> {
         let mut at = start;
         for line in src.get(start..).unwrap_or_default().split_inclusive('\n') {
             let text = line.trim_end_matches('\n');
-            if text != end && text.trim_start_matches([' ', '\t']) == end {
-                if let Some(loose) = &mut self.loose {
-                    loose.slips.push((Slip::IndentedEnd, (at, at)));
-                }
+            if text != end
+                && text.trim_start_matches([' ', '\t']) == end
+                && let Some(loose) = &mut self.loose
+            {
+                loose.slips.push((Slip::IndentedEnd, (at, at)));
             }
             at += line.len();
         }
