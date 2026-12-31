@@ -47,6 +47,14 @@ mod tests {
     use crate::testing::places;
 
     #[test]
+    fn a_bats_test_with_carriage_returns_is_not_read() {
+        let text = "@test \"a\" {\r\n  b\r\n}\r\n";
+        assert_eq!(places(1017, "bash", text), ["1:12-1:12"]);
+        assert_eq!(places(1072, "bash", text), ["1:13-1:13"]);
+        assert_eq!(places(1073, "bash", text), ["1:11-1:11"]);
+    }
+
+    #[test]
     fn a_carriage_return_outside_of_text_is_reported() {
         assert_eq!(
             places(1017, "bash", "if a; then\r\nb\r\nfi\r"),

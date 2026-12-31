@@ -63,7 +63,7 @@ enum Place {
 
 fn place(script: &Script<'_>, directive: &Directive) -> Place {
     let tree = &script.tree;
-    if directive.applies != Applies::Nowhere || directive.wrong.is_some() {
+    if directive.wrong.is_some() {
         return Place::Fine;
     }
     let start = directive.start;
@@ -83,10 +83,14 @@ fn place(script: &Script<'_>, directive: &Directive) -> Place {
     let code = before.trim_end();
     let next = next_code(script.text, directive.end);
     let is_new = line.is_empty() && !code.ends_with('\\')
-        || line.ends_with(['{', '(', ';'])
+        || line.ends_with(['{', '(', ';', '`'])
+        || line.ends_with('&') && !line.ends_with("&&")
         || ["then", "do", "else"].iter().any(|word| line.ends_with(word));
     if !is_new && !line.ends_with(";;") {
         return behind(script, start, line);
+    }
+    if directive.applies != Applies::Nowhere {
+        return Place::Fine;
     }
     let case = tree
         .ids()
@@ -120,7 +124,8 @@ fn behind(script: &Script<'_>, start: usize, line: &str) -> Place {
             Some(Command::Call(_) | Command::Decl(_) | Command::Let(_)) | None => Place::Behind(id),
             Some(_) => Place::BehindGroup,
         },
-        None => Place::BehindHead,
+        None if line.ends_with(" in") => Place::BehindHead,
+        None => Place::Fine,
     }
 }
 
@@ -249,6 +254,8 @@ mod tests {
             (format!("a=b {line}"), vec!["1126@1:5"]),
             (format!("case $a in {line}\nb) c;;\nesac"), vec!["1126@1:12"]),
             (format!("a; {line}\n"), vec!["1072@2:1"]),
+            (format!("a {line}\nb"), vec!["1072@1:30", "1073@1:1", "1126@1:3"]),
+            (format!("a & {line}\nb"), vec![]),
         ] {
             assert_eq!(all(&text), wanted, "{text}");
         }

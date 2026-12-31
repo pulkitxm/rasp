@@ -74,6 +74,9 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
             let rest = text.get(offset(word.pos())..).unwrap_or_default();
             rest.starts_with('!')
         }
+        Some(Node::Command(Command::TestDecl(declared))) => text
+            .get(offset(declared.body.position)..)
+            .is_some_and(|rest| rest.starts_with("{\r")),
         Some(Node::Redirect(redirect)) => {
             redirect.is_hdoc() && !redirect.close_pos().is_valid()
         }

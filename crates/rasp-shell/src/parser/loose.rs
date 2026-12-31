@@ -287,6 +287,10 @@ impl Parser<'_> {
         is_glued
     }
 
+    pub(crate) fn is_before_return(&self) -> bool {
+        self.src.as_bytes().get(at(self.pos) + 1) == Some(&b'\r')
+    }
+
     pub(crate) fn split_not(&mut self) {
         let start = at(self.pos);
         let is_glued = self.is_loose()

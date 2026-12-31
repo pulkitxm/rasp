@@ -199,6 +199,11 @@ impl Parser<'_> {
         let Some(description) = self.get_word()? else {
             return Err(follow_err(position, "@test", "a description word"));
         };
+        if self.is_loose() && self.is_word("{") && self.is_before_return() {
+            self.opened(self.pos);
+            self.pos = self.pos.add_col(2);
+            return Err(self.cur_err("a carriage return is no space"));
+        }
         let Some(body) = self.get_stmt(false, false, true)? else {
             return Err(follow_err(position, "@test \"desc\"", "a statement"));
         };
