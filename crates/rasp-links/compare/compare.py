@@ -194,7 +194,7 @@ def online(lychee, rasp, work, web):
 
 def main():
     lychee, rasp, work = sys.argv[1], sys.argv[2], Path(sys.argv[3]).resolve()
-    names = sys.argv[4:]
+    names = [name for name in sys.argv[4:] if name != "--online"]
     if not names:
         names = Path(__file__).with_name("repos.txt").read_text().split()
     work.mkdir(parents=True, exist_ok=True)
@@ -204,7 +204,10 @@ def main():
         links, same, explained, others = offline(lychee, rasp, name, work, web)
         total.update(links=links, same=same, known=explained, other=others)
     print(f"offline: {dict(total)}")
-    online(lychee, rasp, work, web)
+    if "--online" in sys.argv:
+        online(lychee, rasp, work, web)
+    if total["other"]:
+        sys.exit(1)
 
 
 main()

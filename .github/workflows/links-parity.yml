@@ -1,16 +1,17 @@
-name: Link checker comparison
+name: Link checker parity
 
 on:
+  workflow_dispatch:
+    inputs:
+      online:
+        description: Ask web servers too, at most three links on each host
+        type: boolean
+        default: false
   push:
     branches: [built-in-link-check]
-    paths: [.github/workflows/link-check-compare.yml, crates/rasp-links/compare/**]
 
 permissions:
   contents: read
-
-concurrency:
-  group: link-check-compare-${{ github.ref }}
-  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: never
@@ -35,4 +36,4 @@ jobs:
           python3 crates/rasp-links/compare/compare.py
           "$RUNNER_TEMP/lychee-x86_64-unknown-linux-gnu/lychee"
           "$PWD/target/release/examples/links"
-          "$RUNNER_TEMP/pages"
+          "$RUNNER_TEMP/pages" ${{ inputs.online && '--online' || '' }}
