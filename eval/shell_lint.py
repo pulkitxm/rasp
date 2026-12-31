@@ -132,7 +132,9 @@ def official(args):
         check = functools.partial(official_file, program, files)
         answers = dict(pool.map(check, read_list(args)))
     failed = sorted(name for name, found in answers.items() if found is None)
-    print(f"{len(answers) - len(failed)} files checked, {len(failed)} without an answer")
+    print(
+        f"{len(answers) - len(failed)} files checked, {len(failed)} without an answer"
+    )
     for name in failed:
         print(f"  {name}")
     (args.work / "official.json").write_text(json.dumps(answers))
@@ -217,14 +219,24 @@ def count(there, here):
 
 
 def table(rows):
-    parts = ("there", "both", "only there", "only here", "other end", "other level", "other fix")
+    parts = (
+        "there",
+        "both",
+        "only there",
+        "only here",
+        "other end",
+        "other level",
+        "other fix",
+    )
     lines = [
         "| code | " + " | ".join(parts) + " | share of all |",
         "| --- " * (len(parts) + 2) + "|",
     ]
     whole = sum(row["there"] for code, row in rows.items() if code not in OPTIONAL) or 1
     so_far = 0
-    for code, row in sorted(rows.items(), key=lambda item: (-item[1]["there"], item[0])):
+    for code, row in sorted(
+        rows.items(), key=lambda item: (-item[1]["there"], item[0])
+    ):
         optional = code in OPTIONAL
         so_far += 0 if optional else row["there"]
         share = "optional" if optional else f"{100 * so_far / whole:.2f}%"

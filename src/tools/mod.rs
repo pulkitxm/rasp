@@ -1779,7 +1779,7 @@ fn collect(
     }
     managed::prefetch(work.iter().flat_map(|(share, home, files, _)| {
         let groups = java_groups.get(share).map(Vec::as_slice);
-        linter_tools(share.0, (root, &home.config), files, groups)
+        linter_tools(share.0, (root, &home.config), groups)
     }));
     let engines: Vec<_> = work
         .iter()
@@ -1804,7 +1804,7 @@ fn collect(
         let linter = share.0;
         let result = result.map(|linted| {
             linted.map_err(|error| {
-                missing::with_way_out(error, linter, || lintable.way_out(linter, &files))
+                missing::with_way_out(error, || lintable.way_out(linter, &files))
             })
         });
         if let Ok(Err(error)) = &result
@@ -2392,7 +2392,6 @@ fn run_linter(
 fn linter_tools(
     linter: Linter,
     (root, config): (&Path, &Config),
-    files: &[PathBuf],
     java_groups: Option<&[java::Group]>,
 ) -> Vec<&'static managed::Tool> {
     match linter {

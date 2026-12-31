@@ -40,7 +40,10 @@ impl<'a> Given<'a> {
             seen: Mutex::default(),
         };
         let report = check(name, text, settings, &read).map_err(|error| error.to_string());
-        let seen = read.seen.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let seen = read
+            .seen
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
         Checked {
             report,
             sources: seen.into_values().flatten().collect(),
@@ -53,12 +56,12 @@ pub(super) struct Checked {
     pub(super) sources: Vec<Dependency>,
 }
 
-struct Read<'a> {
-    given: &'a Given<'a>,
+struct Read<'r, 'a> {
+    given: &'r Given<'a>,
     seen: Mutex<BTreeMap<PathBuf, Vec<Dependency>>>,
 }
 
-impl Files for Read<'_> {
+impl Files for Read<'_, '_> {
     fn read(&self, path: &str, external: bool) -> Result<String, Unread> {
         let place = self.given.root.join(path);
         let (read, dependencies) = if place.is_file() {

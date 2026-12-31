@@ -181,14 +181,13 @@ pub(super) fn turn_off(kept_on: &KeptOn) -> String {
 
 pub(super) fn with_way_out(
     error: anyhow::Error,
-    linter: Linter,
     way_out: impl FnOnce() -> String,
 ) -> anyhow::Error {
-    let way_out = match error.downcast_ref::<managed::NotInstalled>() {
-        None => return error,
-        Some(_) => way_out(),
-    };
-    explained(&error, &way_out).unwrap_or(error)
+    if error.is::<managed::NotInstalled>() {
+        explained(&error, &way_out()).unwrap_or(error)
+    } else {
+        error
+    }
 }
 
 pub(crate) fn with_formatter_way_out(
