@@ -43,6 +43,7 @@ const fn meaning(slip: Slip) -> (u16, &'static str) {
         Slip::NestedCommand => (1102, "write $( ( with a space, this is no arithmetic"),
         Slip::NestedGroup => (1105, "write ( ( with a space, this is no arithmetic"),
         Slip::Decimals => (2079, "the shell counts in whole numbers only, use bc or awk"),
+        Slip::NoDo => (1058, "a loop needs do in front of its commands"),
         Slip::GluedBracket => (1020, "a space is missing in front of ]"),
         Slip::ExtraParen => (1088, "the script is read up to this ( only"),
         Slip::ExtraClose => (1089, "nothing is open that this could end, the script is read up to here only"),
@@ -109,6 +110,11 @@ mod tests {
         assert_eq!(places(1072, "bash", "a b(c)"), [""; 0]);
         assert_eq!(places(1089, "bash", "a\nfi"), ["2:1-2:1"]);
         assert_eq!(places(1070, "bash", "{ a; } b"), ["1:8-1:8"]);
+        assert_eq!(
+            all("{ a\nb(c={d}, e)\n}", &[1036, 1056, 1065, 1072]),
+            [["2:2-2:2"], ["2:2-2:2"], ["2:3-2:3"], ["2:2-2:2"]]
+        );
+        assert_eq!(all("for a ($b); do c; done", &[1058, 1072]), [["1:7-1:7"], ["1:7-1:7"]]);
     }
 
     #[test]

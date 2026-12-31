@@ -399,8 +399,20 @@ impl Parser<'_> {
         self.next()?;
         let names_function = !self.is_loose() || super::loose::names_function(&name.value);
         if names_function && self.tok == Token::LeftParen && (!self.is_zsh() || self.r == ')') {
+            let paren = self.pos;
             self.next()?;
-            self.skip_parameters()?;
+            if !self.skip_parameters()? {
+                self.slip(Slip::CallParen, paren);
+                self.tok = Token::LeftParen;
+                self.pos = paren;
+                let parts = vec![WordPart::Lit(name)];
+                stmt.cmd = Some(Command::Call(Box::new(CallExpr {
+                    assigns: Vec::new(),
+                    args: vec![Word { parts }],
+                })));
+                self.closed();
+                return Ok(());
+            }
             self.follow(name.pos, "foo(", Token::RightParen)?;
             if !self.valid_func_name(&name.value) {
                 return Err(fail(name.pos, "invalid func name"));

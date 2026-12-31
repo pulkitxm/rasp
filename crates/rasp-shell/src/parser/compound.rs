@@ -254,6 +254,7 @@ impl Parser<'_> {
             } else {
                 format!("{word} foo [in words]")
             };
+            self.slip(Slip::NoDo, self.pos);
             return Err(follow_err(pos, &header, "`do`"));
         } else if word == "foreach" {
             (LoopForm::Foreach, Pos::NONE)
@@ -377,6 +378,7 @@ impl Parser<'_> {
             } else {
                 "`in`, `do`, `;`, or a newline"
             };
+            self.slip(Slip::NoDo, self.pos);
             return Err(follow_err(pos, &format!("{word} foo"), want));
         }
         Ok(iter)

@@ -16,6 +16,7 @@ pub enum Slip {
     NestedGroup,
     Decimals,
     GluedBracket,
+    NoDo,
     ExtraParen,
     ExtraClose,
     Extra,
@@ -112,6 +113,7 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
     }
 }
 
+#[must_use]
 pub fn names_function(name: &str) -> bool {
     !name.contains(['{', '}', '[', ']', '%'])
 }
@@ -261,15 +263,20 @@ impl Parser<'_> {
         }
     }
 
-    pub(crate) fn skip_parameters(&mut self) -> Res<()> {
+    pub(crate) fn skip_parameters(&mut self) -> Res<bool> {
         if !self.is_loose() || self.tok == Token::RightParen {
-            return Ok(());
+            return Ok(true);
         }
         self.slip(Slip::Parameters, self.pos);
+        let rest = self.src.get(at(self.pos)..).unwrap_or_default();
+        let end = rest.find(['(', ')', '{', '}', '\n']);
+        if end.is_none_or(|end| rest.as_bytes().get(end) != Some(&b')')) {
+            return Ok(false);
+        }
         while !matches!(self.tok, Token::RightParen | Token::Eof) {
             self.next()?;
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(crate) fn mark(&self) -> Option<Mark> {

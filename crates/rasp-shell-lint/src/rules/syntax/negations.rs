@@ -116,7 +116,7 @@ fn kind(operand: Operand<'_>) -> Option<u16> {
 }
 
 pub(super) fn brackets(script: &Script<'_>, found: &mut Found) {
-    if script.dialect.is_posix() {
+    if matches!(script.dialect, Dialect::Sh | Dialect::Dash) {
         return;
     }
     for condition in conditions::all(script) {
@@ -126,7 +126,7 @@ pub(super) fn brackets(script: &Script<'_>, found: &mut Found) {
         for term in &condition.terms {
             if let Term::Binary(_, operator, _) = term
                 && operator.is(&["="])
-                && script.dialect != Dialect::Ksh
+                && script.dialect == Dialect::Bash
             {
                 found.add(
                     2338,

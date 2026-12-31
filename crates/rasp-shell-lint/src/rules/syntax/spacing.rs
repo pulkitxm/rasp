@@ -49,7 +49,7 @@ fn next_on_line(rest: &str) -> usize {
 }
 
 pub(super) fn before_equals(script: &Script<'_>, found: &mut Found) {
-    for call in script.own_calls().filter(|call| call.at == 0) {
+    for call in script.own_calls().filter(|call| call.at == 0 && call.args().last().is_none_or(|last| !last.is("]"))) {
         let Some(second) = call.args().first() else {
             continue;
         };

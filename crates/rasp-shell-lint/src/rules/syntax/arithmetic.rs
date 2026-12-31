@@ -72,7 +72,9 @@ fn needs_no_dollar(script: &Script<'_>, id: Id) -> bool {
                     return false;
                 };
                 match tree.node(parent) {
-                    Some(Node::Part(WordPart::Arithm(_))) => return true,
+                    Some(Node::Part(WordPart::Arithm(expansion))) => {
+                        return !expansion.bracket || is_assigned(script, parent);
+                    }
                     Some(Node::Command(command)) => {
                         return !matches!(command, rasp_shell::ast::Command::Let(_));
                     }
@@ -83,6 +85,18 @@ fn needs_no_dollar(script: &Script<'_>, id: Id) -> bool {
         }
     }
     false
+}
+
+fn is_assigned(script: &Script<'_>, part: Id) -> bool {
+    script
+        .tree
+        .ancestors(part)
+        .find_map(|id| match script.tree.node(id) {
+            Some(Node::Assign(_)) => Some(true),
+            Some(Node::Command(_)) => Some(false),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 fn is_name_in_arithmetic(script: &Script<'_>, part: Id) -> bool {
@@ -136,7 +150,7 @@ mod tests {
             ("a[$i+1]=1; a=([$i]=1)", vec!["1:3-1:5", "1:16-1:18"]),
             ("echo $((${a[1]}))", vec!["1:9-1:16"]),
             ("echo ${a:$((${b}))}", vec!["1:13-1:17"]),
-            ("echo $[$a+1]", vec!["1:8-1:10"]),
+            ("b=$[$a+1]; echo $[$a]", vec!["1:5-1:7"]),
         ] {
             assert_eq!(places(2004, "bash", text), places_of, "{text}");
         }

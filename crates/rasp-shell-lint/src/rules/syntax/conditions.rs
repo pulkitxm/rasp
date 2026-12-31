@@ -175,7 +175,7 @@ fn expression<'a>(script: &Script<'a>, id: Id, terms: &mut Vec<Term<'a>>) {
 
 #[derive(Debug)]
 pub(super) struct Piece {
-    pub(super) start: usize,
+    pub(super) span: (usize, usize),
     pub(super) is_quoted: bool,
     text: Option<String>,
     is_word: bool,
@@ -188,6 +188,10 @@ impl Piece {
                 .text
                 .as_deref()
                 .is_some_and(|text| texts.contains(&text))
+    }
+
+    pub(super) const fn is_redirect(&self) -> bool {
+        !self.is_word && self.text.is_none()
     }
 
     pub(super) const fn is_word(&self) -> bool {
@@ -220,7 +224,7 @@ fn is_binary(text: &str, is_word: bool) -> bool {
         || !is_word
         || matches!(
             text,
-            "=" | "==" | "!=" | "=~" | "\\<" | "\\>" | "\\<=" | "\\>="
+            "<" | ">" | "=" | "==" | "!=" | "=~" | "\\<" | "\\>" | "\\<=" | "\\>="
         )
 }
 
@@ -234,7 +238,7 @@ pub(super) fn pieces<'a>(
     for arg in call.args().iter().filter(|arg| arg.id != last.id) {
         let raw = script.source(arg.id);
         found.push(Piece {
-            start: script.span(arg.id).0,
+            span: script.span(arg.id),
             is_quoted: raw.starts_with(['"', '\'']),
             text: if raw.starts_with('\\') {
                 Some(raw.to_owned())
@@ -245,27 +249,31 @@ pub(super) fn pieces<'a>(
         });
     }
     for (id, redirect) in redirects(script, call) {
-        let start = script.span(id).0;
+        let (start, _) = script.span(id);
         if start > end {
             continue;
         }
+        let word = script.tree.children(id).next();
+        let is_glued = |id: &Id| script.source(*id) == "=" && script.span(*id).0 == start + 1;
+        let glued = if word.as_ref().is_some_and(is_glued) { "=" } else { "" };
         let text = redirect.op.text();
+        let is_operator = redirect.fd.is_none() && matches!(text, "<" | ">");
         found.push(Piece {
-            start,
+            span: (start, start + text.len() + glued.len()),
             is_quoted: false,
-            text: (redirect.fd.is_none() && matches!(text, "<" | ">")).then(|| text.to_owned()),
+            text: is_operator.then(|| format!("{text}{glued}")),
             is_word: false,
         });
-        if let Some(word) = script.tree.children(id).next() {
+        if let Some(word) = word.filter(|_| glued.is_empty()) {
             found.push(Piece {
-                start: script.span(word).0,
+                span: script.span(word),
                 is_quoted: false,
                 text: None,
                 is_word: true,
             });
         }
     }
-    found.sort_by_key(|piece| piece.start);
+    found.sort_by_key(|piece| piece.span);
     Some((found, end))
 }
 

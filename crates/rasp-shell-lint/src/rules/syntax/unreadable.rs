@@ -43,9 +43,13 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
             rest.strip_prefix('{')
                 .is_some_and(|rest| !rest.starts_with(char::is_whitespace))
         }),
-        Some(Node::Command(Command::Func(function))) => {
-            !function.rsrv_word
-                && function
+        Some(Node::Command(Command::Func(function))) if !function.rsrv_word => {
+            let has_commands = matches!(
+                function.body.cmd,
+                None | Some(Command::Call(_) | Command::Decl(_) | Command::Let(_))
+            );
+            has_commands
+                || function
                     .names
                     .first()
                     .is_none_or(|name| !rasp_shell::names_function(&name.value))
@@ -120,9 +124,12 @@ fn failure<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<usize> {
     if reader.any() && reader.at == pieces.len() {
         return None;
     }
-    Some(pieces.get(reader.at).map_or(end, |piece| {
-        piece.start + usize::from(piece.is_quoted)
-    }))
+    let before = reader.at.checked_sub(1).and_then(|at| pieces.get(at));
+    Some(match (pieces.get(reader.at), before) {
+        (Some(piece), Some(before)) if piece.is_redirect() => before.span.1,
+        (Some(piece), _) => piece.span.0 + usize::from(piece.is_quoted),
+        _ => end,
+    })
 }
 
 struct Reader<'p> {
@@ -174,18 +181,20 @@ mod tests {
             ("[ -f a b ]", "1:8-1:8"),
             ("[ a = ]", "1:7-1:7"),
             ("[ $a = b -o ]", "1:13-1:13"),
-            ("[ a > b 2>&1 ]", "1:9-1:9"),
+            ("[ a > b 2>&1 ]", "1:8-1:8"),
         ] {
             assert_eq!(places(1072, "bash", text), [end], "{text}");
             assert_eq!(places(1073, "bash", text), ["1:1-1:1"], "{text}");
         }
+        let text = "if $(a) || \\\n  [ $(b | c '-d') > /dev/null 2>&1 ]; then\n  if [ $(e) ]; then f; fi\nfi";
+        assert_eq!(places(1072, "bash", text), ["2:30-2:30"]);
         let text = "if [ $a = b]; then c; fi";
         assert_eq!(places(1020, "bash", text), ["1:13-1:13"]);
         assert_eq!(places(1072, "bash", text), ["1:13-1:13"]);
         assert_eq!(places(1009, "bash", text), ["1:1-1:1"]);
         assert_eq!(places(1020, "bash", "[ $a = b && $c = d]"), ["1:20-1:20"]);
         assert_eq!(places(1072, "bash", "[ $a \"$b\" c ]"), ["1:7-1:7"]);
-        assert_eq!(places(1072, "bash", "[ a ] && $(a) || [ b c ]; [ d e ]"), ["1:23-1:23"]);
+        assert_eq!(places(1072, "bash", "[ a ] && $(a) || [ b c ]; [ d e ]"), ["1:22-1:22"]);
         for text in [
             "[ ]",
             "[ a ]",
