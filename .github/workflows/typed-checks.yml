@@ -36,10 +36,13 @@ jobs:
       - name: The schema is up to date
         run: target/debug/rasp schema | diff - schema/rasp.schema.json
       - if: ${{ !cancelled() }}
+        name: rasp checks itself
+        run: target/debug/rasp --deny-warnings
+      - if: ${{ !cancelled() }}
         run: "cargo test --config .github/tests.toml --locked --bin rasp i18n::"
       - if: ${{ !cancelled() }}
         run: >-
-          cargo test --config .github/tests.toml --locked --no-fail-fast --test i18n --test i18n_projects --test i18n_kept_files --test i18n_same_key --test i18n_written_files --test i18n_next --test i18n_move --test i18n_formats --test i18n_routes
+          cargo test --config .github/tests.toml --locked --no-fail-fast --test config_wrong_values --test timing_footer --test i18n --test i18n_projects --test i18n_kept_files --test i18n_same_key --test i18n_written_files --test i18n_next --test i18n_move --test i18n_formats --test i18n_routes
           --test config_schema --test docs_match --test skills_match --test skills --test docs_examples --test licenses_cli
       - if: ${{ !cancelled() }}
         run: python3 eval/next_intl.py fixture --rasp "$PWD/target/debug/rasp" --types "$PWD/eval/next_intl_types.tsx" --work "$RUNNER_TEMP/moves" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -73,3 +76,62 @@ jobs:
         run: python3 scripts/licenses.py --check
       - if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s eval -p 'test_next*.py'
+
+  speed:
+    name: No command gets slower
+    needs: lint
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+      ONE_UNIT: profile.release.package.rasp-cli.codegen-units=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          ref: typed-translations-on-main
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: speed
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - name: Build rasp before and after this change, with every literal aligned
+        env:
+          BEFORE: 57997f14cb046de3c714712c3e939be0623dd48d
+          ALIGNED: "SECTIONS { .literals : SUBALIGN(64) { *(.rodata..L* .rodata.str*) } } INSERT BEFORE .eh_frame_hdr;"
+        run: |
+          echo "$ALIGNED" > "$RUNNER_TEMP/aligned.ld"
+          if [ "$BEFORE" != "HEAD^1" ]; then
+            git fetch --depth=1 origin "$BEFORE"
+            BEFORE=FETCH_HEAD
+          fi
+          git worktree add --detach ../base "$BEFORE"
+          mkdir -p target
+          cp -a target ../base/target
+          build() { cargo rustc --release --locked --bin rasp --config "$ONE_UNIT" -- -C link-arg="-Wl,-T,$RUNNER_TEMP/aligned.ld"; }
+          (cd ../base && build) > "$RUNNER_TEMP/base.log" 2>&1 &
+          base=$!
+          code=0
+          build || code=$?
+          wait "$base" || code=$?
+          cat "$RUNNER_TEMP/base.log"
+          exit "$code"
+      - run: stat -c '%s bytes %n' ../base/target/release/rasp target/release/rasp
+      - name: Compare instructions and size
+        shell: bash
+        run: |
+          code=0
+          python3 scripts/bench.py count --base ../base/target/release/rasp --head target/release/rasp --limit 3 > "$RUNNER_TEMP/speed.txt" || code=$?
+          cat "$RUNNER_TEMP/speed.txt"
+          sed 's/^/    /' "$RUNNER_TEMP/speed.txt" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Hard inputs take instructions in proportion to their size
+        env:
+          RASP_LINEAR_TIME: ${{ github.workspace }}/target/release/rasp
+        run: cargo test --locked --test hard_inputs -- --ignored --skip every_case
