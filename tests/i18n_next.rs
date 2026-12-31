@@ -502,3 +502,25 @@ fn a_number_in_place_of_a_text_is_named_and_shows_its_key() {
         "{sent}"
     );
 }
+
+#[test]
+fn components_in_a_folder_named_build_send_their_texts() {
+    let dir = moved();
+    let root = dir.path();
+    let before = read(root, "src/i18n/generated/client-texts.ts");
+    let folder = root.join("src/components/build");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::rename(
+        root.join("src/components/counter.tsx"),
+        folder.join("counter.tsx"),
+    )
+    .unwrap();
+    replace(
+        root,
+        "src/app/[locale]/cart/page.tsx",
+        "@/components/counter",
+        "@/components/build/counter",
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    assert_eq!(read(root, "src/i18n/generated/client-texts.ts"), before);
+}
