@@ -9,8 +9,6 @@ on:
       messages:
         description: Messages for each language and seed
         default: "600"
-  push:
-    branches: [typed-formats]
 
 permissions:
   contents: read

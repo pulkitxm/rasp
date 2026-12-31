@@ -286,3 +286,194 @@ fn a_text_missing_in_a_language_is_named() {
         "the text of the source language is missing"
     );
 }
+
+#[test]
+fn a_scope_that_is_not_a_plain_string_is_refused() {
+    let dir = moved();
+    let root = dir.path();
+    replace(
+        root,
+        "src/app/[locale]/layout.tsx",
+        "<I18nProvider>",
+        "<I18nProvider scope={locale}>",
+    );
+    let (code, out) = rasp(root, &["i18n", "generate"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("src/app/[locale]/layout.tsx:")
+            && out.contains("the `scope` of <I18nProvider> has to be a plain string"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_prefix_for_an_unknown_language_is_refused() {
+    let dir = moved();
+    let root = dir.path();
+    replace(
+        root,
+        "rasp.toml",
+        "prefix = \"as-needed\"\n",
+        "prefix = \"as-needed\"\nprefixes = { fr = \"/fr\" }\n",
+    );
+    let (code, out) = rasp(root, &["i18n", "generate"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("`prefixes` in [i18n.generate] names fr"),
+        "{out}"
+    );
+}
+
+#[test]
+fn files_of_a_removed_language_go_and_others_stay() {
+    let dir = moved();
+    let root = dir.path();
+    let old = "src/i18n/generated/messages/de.ts";
+    let own = "src/i18n/generated/messages/notes.ts";
+    write(root, own, "export const note = 1;\n");
+    std::fs::remove_file(root.join("messages/de.json")).unwrap();
+    replace(root, "rasp.toml", "[\"en\", \"de\"]", "[\"en\"]");
+    drop(passes(root, &["i18n", "generate"]));
+    assert!(!root.join(old).exists());
+    assert!(root.join(own).exists());
+    assert!(read(root, "src/i18n/generated/settings.ts").contains("locales = [\"en\"]"));
+}
+
+#[test]
+fn a_message_that_does_not_parse_is_named_and_shows_its_key() {
+    let dir = moved();
+    let root = dir.path();
+    replace(root, "messages/en.json", "\"Add\"", "\"Add {broken\"");
+    let out = passes(root, &["i18n", "generate"]);
+    assert!(
+        out.contains("messages/en.json:10 `Cart.add` cannot be read, so its key is shown"),
+        "{out}"
+    );
+    assert!(read(root, "src/i18n/generated/messages/en.ts").contains("Add {broken"));
+}
+
+#[test]
+fn translated_addresses_and_domains_reach_the_written_settings() {
+    let dir = moved();
+    let root = dir.path();
+    let config = read(root, "rasp.toml");
+    write(
+        root,
+        "rasp.toml",
+        &format!(
+            "{config}\n[i18n.generate.pathnames]\n\"/about\" = {{ de = \"/ueber\" }}\n\n[[i18n.generate.domains]]\ndomain = \"example.de\"\ndefault-locale = \"de\"\nlocales = [\"de\"]\nprefix = \"never\"\n"
+        ),
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    let settings = read(root, "src/i18n/generated/settings.ts");
+    for part in [
+        "export const pathnames = { \"/about\": { de: \"/ueber\" } } as const;",
+        "domain: \"example.de\"",
+        "defaultLocale: \"de\"",
+        "prefix: \"never\"",
+        "export const isRouted: boolean = true;",
+    ] {
+        assert!(settings.contains(part), "{part} is not in {settings}");
+    }
+    replace(root, "rasp.toml", "\"/ueber\"", "\"ueber\"");
+    let (code, out) = rasp(root, &["i18n", "generate"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("has ueber, and a path starts with /"), "{out}");
+}
+
+#[test]
+fn own_handlers_are_read_from_the_named_module() {
+    let app = moved();
+    let root = app.path();
+    assert!(read(root, "src/i18n/generated/handlers.ts").contains("handlers: Handlers = {};"));
+    replace(
+        root,
+        "rasp.toml",
+        "[i18n.generate]\n",
+        "[i18n.generate]\nhandlers = \"src/i18n/errors.ts\"\n",
+    );
+    let (code, out) = rasp(root, &["i18n", "generate"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("names src/i18n/errors.ts, which does not exist"),
+        "{out}"
+    );
+    write(
+        root,
+        "src/i18n/errors.ts",
+        "export const onError = () => {};\n",
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    let handlers = read(root, "src/i18n/generated/handlers.ts");
+    assert!(
+        handlers.contains("import * as own from \"../errors\";"),
+        "{handlers}"
+    );
+    assert!(
+        handlers.contains("export const handlers: Handlers = own;"),
+        "{handlers}"
+    );
+}
+
+#[test]
+fn plain_javascript_files_with_jsx_are_read() {
+    let app = moved();
+    let root = app.path();
+    let folder = root.join("src/components");
+    std::fs::rename(folder.join("menu.tsx"), folder.join("menu.js")).unwrap();
+    write(
+        root,
+        "src/components/menu.js",
+        "\"use client\";\n\nimport { useTranslations } from \"#i18n\";\n\nexport function Menu() {\n  const t = useTranslations(\"Nav\");\n  return <p title={t(\"home\")}>{t(\"nothing\")}</p>;\n}\n",
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    let sent = read(root, "src/i18n/generated/client-texts.ts");
+    assert!(
+        sent.contains("Nav.home") && !sent.contains("Nav.cart"),
+        "{sent}"
+    );
+    let (code, out) = rasp(root, &["i18n", "check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("`Nav.nothing` is used here but not defined"),
+        "{out}"
+    );
+}
+
+#[test]
+fn only_the_types_that_the_texts_need_are_imported() {
+    let app = moved();
+    let root = app.path();
+    for locale in ["en", "de"] {
+        let path = format!("messages/{locale}.json");
+        write(
+            root,
+            &path,
+            "{ \"Nav\": { \"home\": \"Home of {name}\" } }\n",
+        );
+    }
+    let (_, out) = rasp(root, &["i18n", "generate"]);
+    let types = read(root, "src/i18n/generated/texts.ts");
+    assert!(
+        types.contains("import type { Text } from \"./keys\";"),
+        "{out}{types}"
+    );
+}
+
+#[test]
+fn a_static_export_gets_no_proxy() {
+    let app = moved();
+    let root = app.path();
+    std::fs::remove_file(root.join("src/proxy.ts")).unwrap();
+    replace(
+        root,
+        "next.config.ts",
+        "NextConfig = {}",
+        "NextConfig = { output: \"export\" as const }",
+    );
+    drop(passes(root, &["i18n", "generate"]));
+    assert!(!root.join("src/proxy.ts").exists());
+    replace(root, "next.config.ts", "\"export\"", "\"standalone\"");
+    drop(passes(root, &["i18n", "generate"]));
+    assert!(root.join("src/proxy.ts").exists());
+}

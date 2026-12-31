@@ -193,7 +193,7 @@ fn scan_ast(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Option
         let block = Block {
             offset: 0,
             source: text,
-            source_type: source_type(ext)?,
+            source_type: source_type(Path::new(rel))?,
         };
         return scan_blocks(
             rel,
@@ -214,7 +214,11 @@ fn scan_ast(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Option
             Some(Block {
                 offset: *start,
                 source: text.get(*start..*end)?,
-                source_type: source_type(if *typescript { "ts" } else { "js" })?,
+                source_type: source_type(Path::new(if *typescript {
+                    "block.ts"
+                } else {
+                    "block.js"
+                }))?,
             })
         })
         .collect();

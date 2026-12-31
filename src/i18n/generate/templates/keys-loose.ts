@@ -19,9 +19,9 @@ type NamedFormats = {
   number?: Record<string, Intl.NumberFormatOptions>;
   dateTime?: Record<string, Intl.DateTimeFormatOptions>;
 };
-// biome-ignore lint/suspicious/noExplicitAny: values of any type are allowed here
+// biome-ignore lint/suspicious/noExplicitAny: raw values can have any type
 type Anything = any;
-export type Args<K extends string, Out> = [values?: Record<K extends string ? string : never, Anything | Out>, formats?: NamedFormats];
+export type Args<K extends string, Out> = [values?: Record<K extends string ? string : never, Text | boolean | Date | null | undefined | Out | ((inside: Out) => Out)>, formats?: NamedFormats];
 export type RawOf<N, K extends string> = Joined<N, K> extends string ? Anything : never;
 export type RawKey<N, K extends string> = N extends undefined ? K : K;
 

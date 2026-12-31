@@ -71,6 +71,14 @@ pub(crate) fn parse(text: &str) -> Parsed<Vec<Part>> {
     Ok(parts)
 }
 
+pub(crate) fn unreadable(text: &str) -> Vec<Part> {
+    let bare = if has_quotes(text) { "" } else { text };
+    vec![Part::Source {
+        bare: bare.to_owned(),
+        filled: None,
+    }]
+}
+
 fn has_quotes(text: &str) -> bool {
     let mut after = text.split('\'').skip(1);
     text.contains("''") || after.any(|after| after.starts_with(['{', '}', '<', '>']))
@@ -468,7 +476,7 @@ fn note(parts: &[Part], found: &mut BTreeMap<String, Argument>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{arguments, compiled, parse};
+    use super::{arguments, compiled, parse, unreadable};
 
     fn shown(text: &str) -> String {
         match parse(text) {
@@ -625,6 +633,13 @@ mod tests {
             let text = format!("{{d, date, ::{skeleton}}}");
             assert!(shown(&text).starts_with("error: "), "{skeleton}");
         }
+    }
+
+    #[test]
+    fn unreadable_texts_are_shown_only_without_values() {
+        let shown = |text: &str| compiled(&unreadable(text)).to_string();
+        assert_eq!(shown("a {b"), r#"[["a {b","source"]]"#);
+        assert_eq!(shown("it''s {b"), r#"[["","source"]]"#);
     }
 
     #[test]

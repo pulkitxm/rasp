@@ -638,6 +638,12 @@
       "url": "https://github.com/ec4j/ec4j",
       "version": "1.2.0",
       "license": "Apache-2.0"
+    },
+    {
+      "name": "CLDR",
+      "url": "https://github.com/unicode-org/cldr",
+      "version": "release-49-1",
+      "license": "Unicode-3.0"
     }
   ],
   "crates": [

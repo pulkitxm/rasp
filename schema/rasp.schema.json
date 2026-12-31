@@ -2712,6 +2712,9 @@
         },
         "translate": {
           "$ref": "#/$defs/Translate"
+        },
+        "generate": {
+          "$ref": "#/$defs/Generate"
         }
       }
     },
@@ -2868,6 +2871,302 @@
           "default": false
         }
       }
+    },
+    "Generate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "output": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strict": {
+          "type": "boolean",
+          "default": true
+        },
+        "file-namespaces": {
+          "type": "boolean",
+          "default": true
+        },
+        "segment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix": {
+          "$ref": "#/$defs/Prefix",
+          "default": "always"
+        },
+        "prefixes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "pathnames": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Pathname"
+          },
+          "default": {}
+        },
+        "domains": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Domain"
+          },
+          "default": []
+        },
+        "detect-locale": {
+          "$ref": "#/$defs/Detect"
+        },
+        "cookie": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cookie"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "alternate-links": {
+          "type": "boolean",
+          "default": true
+        },
+        "time-zone": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "handlers": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "formats": {
+          "$ref": "#/$defs/NamedFormats"
+        }
+      }
+    },
+    "Prefix": {
+      "type": "string",
+      "enum": [
+        "always",
+        "as-needed",
+        "never"
+      ]
+    },
+    "Pathname": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "Domain": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "type": "string"
+        },
+        "default-locale": {
+          "type": "string"
+        },
+        "locales": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "prefix": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Prefix"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "domain",
+        "default-locale",
+        "locales"
+      ]
+    },
+    "Detect": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/DetectFrom"
+        }
+      ]
+    },
+    "DetectFrom": {
+      "type": "string",
+      "enum": [
+        "cookie"
+      ]
+    },
+    "Cookie": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/CookieOptions"
+        }
+      ]
+    },
+    "CookieOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "max-age": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "domain": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "same-site": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SameSite"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "secure": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "partitioned": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CookiePriority"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "SameSite": {
+      "type": "string",
+      "enum": [
+        "lax",
+        "strict",
+        "none"
+      ]
+    },
+    "CookiePriority": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "NamedFormats": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/FormatValue"
+            }
+          },
+          "default": {}
+        },
+        "date-time": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/FormatValue"
+            }
+          },
+          "default": {}
+        },
+        "list": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/FormatValue"
+            }
+          },
+          "default": {}
+        }
+      }
+    },
+    "FormatValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "string"
+        }
+      ]
     },
     "AuditConfig": {
       "type": "object",

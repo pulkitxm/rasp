@@ -4,18 +4,20 @@ import NextLink from "next/link";
 import { usePathname as useNextPathname, useRouter as useNextRouter } from "next/navigation";
 import { type ComponentProps, createContext, type MouseEvent, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { type Formatter, formatter, type Messages, type Translate, translator } from "./format";
-import { asLocale, cookieText, type Href, hrefIn, splitPath } from "./routing";
-import type { Locale } from "./settings";
+import { type Handlers, handlers } from "./handlers";
+import { asLocale, cookieText, type Href, type HrefWith, hrefIn, pathIn, type Route, routeAt } from "./routing";
+import { isRouted, type Locale } from "./settings";
 import type { GivenLocale, Namespace } from "./keys";
 
-export type { Formatter, Messages, Rich, Translate } from "./format";
+export type { Formats, Formatter, Messages, Rich, Translate } from "./format";
 export { permanentRedirect, redirect } from "./redirect";
-export { defaultLocale, getPathname, type Href, hasLocale, locales, routing } from "./routing";
+export { defaultLocale, getPathname, type Href, hasLocale, locales, type Route, routing } from "./routing";
 export type { Locale } from "./settings";
 export type { Key, Namespace } from "./keys";
 export type { Texts } from "./texts";
 
-type Language = { locale: Locale; timeZone: string | undefined; messages: Messages };
+type Language = Handlers & { locale: Locale; timeZone: string | undefined; now: Date | undefined; messages: Messages };
+type ProviderProps = Handlers & { locale: GivenLocale; timeZone?: string | undefined; now?: Date | undefined; messages: Messages; children?: ReactNode };
 
 const Current = createContext<Language | undefined>(undefined);
 
@@ -25,13 +27,20 @@ function useLanguage(): Language {
   return language;
 }
 
-export function I18nProvider({ locale: given, timeZone, messages, children }: { locale: GivenLocale; timeZone?: string | undefined; messages: Messages; children?: ReactNode }): ReactNode {
+export function I18nProvider({ locale: given, timeZone, now, messages, onError, getMessageFallback, children }: ProviderProps): ReactNode {
   const above = useContext(Current);
   const locale = asLocale(given);
   const value = useMemo(() => {
     const inherited = above?.locale === locale ? above : undefined;
-    return { locale, timeZone: timeZone ?? inherited?.timeZone, messages: { ...inherited?.messages, ...messages } };
-  }, [above, locale, timeZone, messages]);
+    return {
+      locale,
+      timeZone: timeZone ?? above?.timeZone,
+      now: now ?? above?.now,
+      onError: onError ?? above?.onError ?? handlers.onError,
+      getMessageFallback: getMessageFallback ?? above?.getMessageFallback ?? handlers.getMessageFallback,
+      messages: { ...inherited?.messages, ...messages },
+    };
+  }, [above, locale, timeZone, now, messages, onError, getMessageFallback]);
   return <Current value={value}>{children}</Current>;
 }
 
@@ -58,7 +67,8 @@ export function useFormatter(): Formatter {
 }
 
 export function useNow({ updateInterval }: { updateInterval?: number } = {}): Date {
-  const [now, setNow] = useState(() => new Date());
+  const shared = useContext(Current)?.now;
+  const [now, setNow] = useState(() => shared ?? new Date());
   useEffect(() => {
     if (!updateInterval) return undefined;
     const timer = setInterval(() => setNow(new Date()), updateInterval);
@@ -72,24 +82,44 @@ function remember(locale: Locale): void {
   if (text) document.cookie = text;
 }
 
-export type LinkProps = Omit<ComponentProps<typeof NextLink>, "href" | "locale"> & { href: Href; locale?: GivenLocale };
+type NextHref = Exclude<ComponentProps<typeof NextLink>["href"], string>;
+type AnyHref = string | (NextHref & { params?: Parameters<typeof pathIn>[1]["params"] });
+
+export type LinkProps = Omit<ComponentProps<typeof NextLink>, "href" | "locale"> & { href: HrefWith<Omit<NextHref, "pathname">>; locale?: GivenLocale };
+
+function linkHref(locale: Locale, href: AnyHref, isForced: boolean): string | NextHref {
+  if (typeof href === "string") return pathIn(locale, { pathname: href }, isForced);
+  const { params, ...rest } = href;
+  const isElsewhere = typeof rest.pathname !== "string" || Boolean(rest.host ?? rest.hostname);
+  return isElsewhere ? rest : { ...rest, pathname: pathIn(locale, { pathname: rest.pathname as string, params }, isForced) };
+}
+
+function RefreshingLink({ onClick, ...rest }: ComponentProps<typeof NextLink>): ReactNode {
+  const router = useNextRouter();
+  const click = (event: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(event);
+    setTimeout(() => router.refresh());
+  };
+  return <NextLink {...rest} onClick={click} />;
+}
 
 export function LinkFrom({ from, href, locale: given = from, onClick, prefetch, ...rest }: LinkProps & { from: Locale }): ReactNode {
   const locale = asLocale(given);
   const isSwitch = locale !== from;
+  const Shown = isSwitch && !isRouted ? RefreshingLink : NextLink;
   const click = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
     if (isSwitch) remember(locale);
   };
-  return <NextLink {...rest} href={hrefIn(locale, href, from)} hrefLang={isSwitch ? locale : undefined} prefetch={isSwitch ? false : (prefetch ?? null)} onClick={click} />;
+  return <Shown {...rest} href={linkHref(locale, href, isSwitch)} hrefLang={isSwitch ? locale : undefined} prefetch={isSwitch ? false : (prefetch ?? null)} onClick={click} />;
 }
 
 export function Link(props: LinkProps): ReactNode {
   return <LinkFrom from={useLocale()} {...props} />;
 }
 
-export function usePathname(): string {
-  return splitPath(useNextPathname()).rest;
+export function usePathname(): Route {
+  return routeAt(useNextPathname(), useLocale());
 }
 
 type Router = ReturnType<typeof useNextRouter>;
@@ -104,8 +134,11 @@ export function useRouter(): Omit<Router, "push" | "replace" | "prefetch"> & { p
       (href, given) => {
         const { locale: wanted = from, ...options } = given ?? {};
         const locale = asLocale(wanted);
-        if (locale !== from && move !== "prefetch") remember(locale);
-        router[move](hrefIn(locale, href, from), options as never);
+        const isSwitch = locale !== from;
+        const isMove = isSwitch && move !== "prefetch";
+        if (isMove) remember(locale);
+        router[move](hrefIn(locale, href, isSwitch), options as never);
+        if (isMove && !isRouted) router.refresh();
       };
     return { ...router, push: go("push"), replace: go("replace"), prefetch: go("prefetch") };
   }, [router, from]);
