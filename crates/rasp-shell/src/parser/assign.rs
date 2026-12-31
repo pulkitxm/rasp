@@ -60,7 +60,9 @@ impl Parser<'_> {
             return Ok(assign);
         }
         if assign.value.is_none() && self.tok == Token::LeftParen {
+            self.opened(assign.pos());
             assign.array = Some(self.array()?);
+            self.closed();
         } else if let Some(mut word) = self.get_word()? {
             match &mut assign.value {
                 Some(value) => value.parts.append(&mut word.parts),

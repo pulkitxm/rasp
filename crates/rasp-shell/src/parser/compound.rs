@@ -135,9 +135,14 @@ impl Parser<'_> {
     fn if_branch(&mut self, position: Pos, word: &str) -> Res<IfClause> {
         let (cond, cond_last) = self.follow_stmts(word, position, &["then"])?;
         let then_pos = self.follow_rsrv(position, &format!("{word} <cond>"), "then")?;
-        self.opened(then_pos);
+        let is_first = word == "if";
+        if is_first {
+            self.opened(then_pos);
+        }
         let (then, then_last) = self.follow_stmts("then", then_pos, &["fi", "elif", "else"])?;
-        self.closed();
+        if is_first {
+            self.closed();
+        }
         Ok(IfClause {
             position,
             then_pos,

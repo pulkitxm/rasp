@@ -346,8 +346,11 @@ impl<'s> Parser<'s> {
             let close_pos = if self.hdoc_stops.pop().flatten().is_none() {
                 self.hdoc_close_pos
             } else {
-                if self.is_loose() && hdoc.op == Token::Hdoc {
-                    self.indented_ends(start, &hdoc.stop);
+                if self.is_loose() {
+                    self.tok = Token::Eof;
+                    if hdoc.op == Token::Hdoc {
+                        self.indented_ends(start, &hdoc.stop);
+                    }
                 }
                 self.unclosed_hdoc(&hdoc)?;
                 self.split_end_mark(&hdoc, start)?;

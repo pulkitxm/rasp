@@ -82,6 +82,7 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
         }
         Some(Node::Command(Command::For(clause))) => clause.body.stmts.is_empty(),
         Some(Node::Command(Command::Block(block))) => block.stmts.is_empty(),
+        Some(Node::Command(Command::Subshell(group))) => group.stmts.is_empty(),
         Some(Node::Elem(elem)) => {
             let rest = text.get(offset(elem.pos())..).unwrap_or_default();
             let key = rest.trim_start_matches('[').split(']').next();
@@ -174,7 +175,7 @@ fn read<'a>(script: &Script<'a>, call: &Call<'a>) -> Outcome {
     };
     let is_read = reader.pieces.is_empty() || reader.any() && reader.at == reader.pieces.len();
     let failed = reader.pieces.get(reader.at).map_or_else(
-        || end + usize::from(reader.is_alone),
+        || end + 1,
         |piece| piece.span.0 + usize::from(piece.is_quoted && reader.is_alone),
     );
     Outcome {
@@ -248,6 +249,7 @@ impl<'a> Reader<'a> {
     }
 
     fn one(&mut self) -> bool {
+        self.is_alone = false;
         while self.takes(|piece| piece.is(&["!"]))
             || self
                 .splits(|piece| (piece.starts_glued("!") && !piece.starts_glued("!=")).then_some(1))
@@ -259,13 +261,11 @@ impl<'a> Reader<'a> {
             return self.any() && self.takes(|piece| piece.is(&[")", "\\)"]));
         }
         if self.takes(Piece::is_unary) || self.splits(Piece::glued_unary) {
-            self.is_alone = !self.takes(Piece::is_word);
-            return !self.is_alone;
+            return self.takes(Piece::is_word);
         }
         if !self.takes(Piece::is_word) {
             return false;
         }
-        self.is_alone = false;
         if self.splits(Piece::glued_binary) {
             return self.takes(Piece::is_word);
         }
@@ -291,8 +291,8 @@ mod tests {
         for (text, end) in [
             ("[ a b ]", "1:5-1:5"),
             ("[ -f a b ]", "1:8-1:8"),
-            ("[ a = ]", "1:7-1:7"),
-            ("[ $a = b -o ]", "1:13-1:13"),
+            ("[ a = ]", "1:8-1:8"),
+            ("[ $a = b -o ]", "1:14-1:14"),
             ("[ $a -a ]", "1:10-1:10"),
             ("[ -f \"a\" \"b\" ]", "1:10-1:10"),
             ("[ a > b 2>&1 ]", "1:9-1:9"),

@@ -219,15 +219,10 @@ fn inside(script: &Script<'_>, start: usize) -> Vec<usize> {
         return Vec::new();
     };
     let from = script.span(holder).0;
-    let then = match tree.node(holder) {
-        Some(Node::Command(Command::If(clause))) => Some(offset(clause.then_pos)),
-        Some(Node::Elif(clause)) => Some(offset(clause.then_pos)),
-        _ => None,
-    };
-    then.map_or_else(
-        || around(script, holder).into_iter().chain([from]).collect(),
-        |then| vec![from, then],
-    )
+    if let Some(Node::Command(Command::If(clause))) = tree.node(holder) {
+        return vec![from, offset(clause.then_pos)];
+    }
+    around(script, holder).into_iter().chain([from]).collect()
 }
 
 #[cfg(test)]
