@@ -43,7 +43,7 @@ pub(super) fn commands(script: &Script<'_>, found: &mut Found) {
                 "this is run as a command, but a name that ends with / is a folder",
             ),
             Some('.' | ',' | '\'' | '"' | ')' | ']' | '}' | '>' | '%' | '\\')
-                if raw != "." && !raw.starts_with('[') =>
+                if !name.is(".") && !raw.starts_with('[') =>
             {
                 found.add(
                     2288,
@@ -129,6 +129,6 @@ mod tests {
             places(2276, "bash", "a-b=c; a=b; a@b=c d; --a=b"),
             ["1:1-1:6", "1:13-1:18"]
         );
-        assert_eq!(places(2288, "bash", "\"a b.\"; . c; a d."), ["1:1-1:7"]);
+        assert_eq!(places(2288, "bash", "\"a b.\"; . c; \\. c; a d."), ["1:1-1:7"]);
     }
 }

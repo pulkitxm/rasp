@@ -70,7 +70,13 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[info(2029)], compares::remote),
     script(&[error(2066)], compares::one_word),
     script(
-        &[warning(2211), error(2276), error(2286), warning(2288)],
+        &[
+            warning(2211),
+            error(2276),
+            error(2286),
+            error(2287),
+            warning(2288),
+        ],
         names::commands,
     ),
     script(

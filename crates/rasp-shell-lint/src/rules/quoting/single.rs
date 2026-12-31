@@ -168,7 +168,7 @@ fn starts_edit(text: &str) -> bool {
     let mut letters = text.chars();
     letters
         .next()
-        .is_some_and(|first| !first.is_alphanumeric() && first != '_' || "acdgGilpsxy".contains(first))
+        .is_some_and(|first| !first.is_alphanumeric() && !matches!(first, '_' | '(') || "acdgGilpsxy".contains(first))
         && !letters.next().is_some_and(|next| next.is_ascii_alphabetic())
 }
 
@@ -181,8 +181,8 @@ mod tests {
         assert_eq!(places(2016, "bash", "echo '$a' 'a$' '$?'"), ["1:6-1:10"]);
         assert_eq!(places(2016, "bash", "x='`a`' PS1='$b'"), ["1:3-1:8"]);
         assert_eq!(
-            places(2016, "bash", "sed 's/a$/$b/' '$!d' '${p}'"),
-            ["1:5-1:15"]
+            places(2016, "bash", "sed 's/a$/$b/' '$!d' '${p}' 's/[$(]/a/'"),
+            ["1:5-1:15", "1:29-1:40"]
         );
     }
 

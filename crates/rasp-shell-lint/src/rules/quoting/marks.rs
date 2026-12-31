@@ -55,7 +55,8 @@ pub(super) fn long(script: &Script<'_>, found: &mut Found) {
                 WordPart::Lit(lit) => lit
                     .value
                     .starts_with(|letter: char| letter.is_alphanumeric() || letter == '_'),
-                WordPart::Param(_) | WordPart::Cmd(_) => true,
+                WordPart::Param(_) => true,
+                WordPart::Cmd(subst) => subst.form == SubstForm::Parens,
                 _ => false,
             };
             let starts_below = matches!(quoted.parts.first(), Some(WordPart::Lit(lit))
@@ -216,7 +217,7 @@ pub(super) fn gaps(script: &Script<'_>, found: &mut Found) {
                     .value
                     .chars()
                     .all(|letter| letter.is_alphanumeric() || letter == '\\')
-                && lit.value.starts_with(char::is_alphanumeric)
+                && lit.value.contains(char::is_alphanumeric)
             {
                 found.add(
                     2026,
@@ -273,7 +274,7 @@ fn are_values(before: &DblQuoted, after: &DblQuoted) -> bool {
     is_value(before) && is_value(after)
 }
 
-fn is_value(quoted: &DblQuoted) -> bool {
+const fn is_value(quoted: &DblQuoted) -> bool {
     matches!(
         quoted.parts.as_slice(),
         [WordPart::Param(_) | WordPart::Cmd(_)]
