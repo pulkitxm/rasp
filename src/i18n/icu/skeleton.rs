@@ -224,10 +224,15 @@ fn put_given(options: &mut Options, name: &str, given: Option<&str>) {
 }
 
 fn scale(text: &str) -> Option<Value> {
-    let written = serde_json::from_str(text).ok().filter(Value::is_number);
-    written.or_else(|| {
-        let number = text.parse::<f64>().ok()?;
-        number.is_finite().then(|| json!(number))
+    let is_digit = |c: char| c.is_ascii_digit() || "+-.eE".contains(c);
+    let end = text.find(|c| !is_digit(c)).unwrap_or(text.len());
+    (1..=end).rev().find_map(|end| {
+        let text = text.get(..end)?;
+        let written = serde_json::from_str(text).ok().filter(Value::is_number);
+        written.or_else(|| {
+            let number = text.parse::<f64>().ok()?;
+            number.is_finite().then(|| json!(number))
+        })
     })
 }
 

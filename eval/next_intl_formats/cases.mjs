@@ -43,7 +43,7 @@ const spaces = ["", "", "", " ", "  ", "\n"];
 const rareSpaces = ["\u200e", "\u0085", "\u00a0"];
 const numberStyles = [
   "percent", "integer", "currency", "price", "exact", "share", "unknown", "constructor", "::.00", "::.0#", "::.##", "::.00*", "::.", "::.00/@@", "::.00/@@@r", "::.00/@@s", "::.00/w", "::@@@", "::@@#", "::@@+", "::@@@r", "::0000", "::000 .0",
-  "::percent", "::% .0", "::percent scale/100", "::%x100", "::scale/0.01", "::scale/1000", "::scale/.5", "::scale/x", "::currency/EUR", "::currency/JPY", "::currency/USD unit-width-narrow", "::currency/USD unit-width-iso-code", "::currency/CAD unit-width-short", "::currency/GBP unit-width-full-name",
+  "::percent", "::% .0", "::percent scale/100", "::%x100", "::scale/0.01", "::scale/1000", "::scale/.5", "::scale/x", "::scale/1000>", "::scale/1.5e", "::scale/-2", "::currency/EUR", "::currency/JPY", "::currency/USD unit-width-narrow", "::currency/USD unit-width-iso-code", "::currency/CAD unit-width-short", "::currency/GBP unit-width-full-name",
   "::compact-short", "::compact-long", "::K", "::KK currency/EUR", "::scientific", "::scientific/sign-always", "::engineering", "::engineering/+?", "::E0", "::EE00", "::E+!0", "::EE+?000", "::notation-simple",
   "::unit/kilometer", "::measure-unit/length-meter", "::measure-unit/volume-liter unit-width-narrow", "::unit/celsius unit-width-full-name", "::per-measure-unit/duration-hour",
   "::group-off", "::,_", "::group-min2", "::group-auto", "::group-on-aligned", "::integer-width/*000", "::integer-width/*",
