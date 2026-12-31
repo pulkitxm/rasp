@@ -11,11 +11,13 @@ pub(super) fn arguments(script: &Script<'_>, found: &mut Found) {
         match call.name.as_ref() {
             "find" => {
                 let start = call.args().iter().find(|arg| {
-                    !matches!(arg.literal.as_deref(), Some("-L" | "-H" | "-P"))
-                        && !arg.starts_with("-O")
+                    !arg.starts_with("-O")
+                        && !arg.literal.as_deref().is_some_and(|text| {
+                            matches!(text.as_bytes(), [b'-', letter] if letter.is_ascii_alphabetic())
+                        })
                 });
                 if start.is_some_and(|arg| {
-                    arg.starts_with("-") || arg.is("(") || arg.is("!") || arg.is(")")
+                    arg.starts_with("-") && !arg.starts_with("--") || arg.is("(") || arg.is("!") || arg.is(")")
                 }) {
                     found.add(
                         2185,

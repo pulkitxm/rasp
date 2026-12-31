@@ -30,6 +30,9 @@ pub(super) fn options(script: &Script<'_>, found: &mut Found) {
         }
     }
     for call in script.own_calls().filter(|call| call.at == 0) {
+        if call.runs(&["echo"]) && !call.is(&["echo"]) {
+            echo(&mut notes, call);
+        }
         match call.name.as_ref() {
             "echo" => echo(&mut notes, call),
             "printf" => {

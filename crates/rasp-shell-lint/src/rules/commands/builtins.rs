@@ -38,6 +38,9 @@ pub(super) fn sourced(script: &Script<'_>, found: &mut Found) {
 }
 
 pub(super) fn calculated(script: &Script<'_>, found: &mut Found) {
+    if script.dialect.is_posix() {
+        return;
+    }
     let message = "((...)) calculates without the quoting that let needs";
     for (id, command) in script.commands() {
         if matches!(command, Command::Let(_))
@@ -59,19 +62,47 @@ pub(super) fn signals(script: &Script<'_>, found: &mut Found) {
             };
             let upper = name.to_ascii_uppercase();
             let plain = upper.strip_prefix("SIG").unwrap_or(&upper);
-            if matches!(plain, "KILL" | "STOP" | "9" | "17" | "19") && plain != "17" {
+            if matches!(plain, "KILL" | "STOP" | "9" | "19") {
                 found.add(
                     2173,
                     script.span(arg.id),
                     "no process can catch or ignore this signal",
                 );
-            } else if name.parse::<u32>().is_ok_and(|number| {
+            } else if !call.args().first().is_some_and(|action| action.is("-")) && name.parse::<u32>().is_ok_and(|number| {
                 !matches!(number, 0 | 1 | 2 | 3 | 6 | 9 | 14 | 15)
             }) {
                 found.add(
                     2172,
                     script.span(arg.id),
                     "this signal number differs between systems, its name does not",
+                );
+            }
+        }
+    }
+}
+
+pub(super) fn traps(script: &Script<'_>, found: &mut Found) {
+    for call in script.named(&["trap"]) {
+        let Some(action) = call.args().first() else {
+            continue;
+        };
+        let quoted = script.tree.children(action.id).filter(|part| {
+            matches!(
+                script.tree.node(*part),
+                Some(Node::Part(WordPart::Double(_)))
+            )
+        });
+        for part in quoted.flat_map(|part| script.tree.children(part)) {
+            if matches!(
+                script.tree.node(part),
+                Some(Node::Part(
+                    WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_)
+                ))
+            ) {
+                found.add(
+                    2064,
+                    script.span(part),
+                    "this is replaced now and not when the signal comes, single quotes wait for the signal",
                 );
             }
         }
@@ -161,5 +192,14 @@ mod tests {
             assert_eq!(places(code, shell, text), [place], "{text}");
         }
         assert_eq!(places(2240, "bash", ". a b"), [""; 0]);
+        assert_eq!(places(2219, "sh", "let a=1"), [""; 0]);
+    }
+
+    #[test]
+    fn a_trap_reads_its_values_when_it_runs() {
+        assert_eq!(
+            places(2064, "bash", "trap \"rm $a $(b)\" EXIT; trap 'rm $a' EXIT"),
+            ["1:10-1:12", "1:13-1:17"]
+        );
     }
 }

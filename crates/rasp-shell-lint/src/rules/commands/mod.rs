@@ -56,6 +56,7 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[warning(2240)], builtins::sourced),
     script(&[style(2219)], builtins::calculated),
     script(&[error(2173), warning(2172)], builtins::signals),
+    script(&[warning(2064)], builtins::traps),
     script(&[warning(2184)], builtins::unset),
     script(&[warning(2024)], builtins::privileged),
     script(&[error(2142)], builtins::aliases),

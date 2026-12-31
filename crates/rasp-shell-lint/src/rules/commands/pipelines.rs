@@ -115,6 +115,7 @@ pub(super) fn single_files(script: &Script<'_>, found: &mut Found) {
             if let [file] = cat.args()
                 && file.word.is_some_and(|word| !words::is_glob(word))
                 && !file.is_split()
+                && !file.word.is_some_and(is_many)
                 && !file.starts_with("-")
             {
                 found.add(
@@ -125,6 +126,10 @@ pub(super) fn single_files(script: &Script<'_>, found: &mut Found) {
             }
         }
     }
+}
+
+fn is_many(word: &Word) -> bool {
+    words::only_param(word).is_some_and(words::is_every_element)
 }
 
 pub(super) fn lists_of_files(script: &Script<'_>, found: &mut Found) {

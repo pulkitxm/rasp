@@ -29,14 +29,13 @@ pub(super) fn patterns_in_tests(script: &Script<'_>, found: &mut Found) {
 
 pub(super) fn escapes(script: &Script<'_>, found: &mut Found) {
     for call in script.named(&["echo"]).filter(|call| call.at == 0) {
-        let expands = call.args().first().is_some_and(|first| {
-            first.literal.as_deref().is_some_and(|text| {
-                text.strip_prefix('-').is_some_and(|letters| {
-                    letters.contains('e') && letters.bytes().all(|letter| b"neE".contains(&letter))
-                })
-            })
-        });
-        if expands || script.dialect.is_posix() {
+        let expands = call
+            .args()
+            .iter()
+            .map_while(|arg| arg.literal.as_deref()?.strip_prefix('-'))
+            .take_while(|letters| letters.bytes().all(|letter| b"neE".contains(&letter)))
+            .any(|letters| letters.contains('e'));
+        if expands {
             continue;
         }
         for arg in call.args() {
@@ -53,9 +52,13 @@ pub(super) fn escapes(script: &Script<'_>, found: &mut Found) {
 
 fn has_escape(word: &Word) -> bool {
     let is_escape = |text: &str| {
-        text.split('\\')
-            .skip(1)
-            .any(|after| after.starts_with(['a', 'b', 'e', 'f', 'n', 'r', 't', 'v', '0', 'x']))
+        let mut letters = text.chars();
+        while let Some(letter) = letters.next() {
+            if letter == '\\' && letters.next().is_some_and(|next| "abefnrtv0x".contains(next)) {
+                return true;
+            }
+        }
+        false
     };
     word.parts.iter().any(|part| match part {
         WordPart::Single(quoted) => !quoted.dollar && is_escape(&quoted.value),
@@ -73,7 +76,7 @@ const FOLDERS: &[&str] = &[
 
 pub(super) fn removals(script: &Script<'_>, found: &mut Found) {
     for call in script.named(&["rm"]) {
-        if !call.parsed().has(&["r", "R", "f", "recursive"]) {
+        if !call.parsed().has(&["r", "R", "recursive"]) {
             continue;
         }
         for arg in call.args() {
@@ -132,6 +135,7 @@ pub(super) fn divisions(script: &Script<'_>, found: &mut Found) {
         }
         if let ArithmExpr::Binary(by) = &times.x
             && by.op == Token::Slash
+            && !is_same(script, &by.y, &times.y)
         {
             let start = offset(by.x.end());
             let between = script.text.get(start..offset(by.y.pos()));
@@ -144,6 +148,11 @@ pub(super) fn divisions(script: &Script<'_>, found: &mut Found) {
             }
         }
     }
+}
+
+fn is_same(script: &Script<'_>, left: &ArithmExpr, right: &ArithmExpr) -> bool {
+    let text = |side: &ArithmExpr| script.text.get(offset(side.pos())..offset(side.end()));
+    text(left) == text(right)
 }
 
 pub(super) fn numbers(script: &Script<'_>, found: &mut Found) {
@@ -167,7 +176,7 @@ fn numeric(script: &Script<'_>, found: &mut Found, call: &Call<'_>) {
             let is_number = side
                 .literal
                 .as_deref()
-                .is_none_or(|text| text.trim().parse::<i64>().is_ok());
+                .is_none_or(|text| text.ends_with(']') || text.trim().parse::<i64>().is_ok());
             if !is_number {
                 found.add(
                     2170,
@@ -210,7 +219,7 @@ mod tests {
     #[test]
     fn a_division_comes_last() {
         assert_eq!(
-            places(2017, "bash", "echo $((a / b * c)) $((a * b / c))"),
+            places(2017, "bash", "echo $((a / b * c)) $((a * b / c)) $((a / 8 * 8))"),
             ["1:11-1:12"]
         );
     }

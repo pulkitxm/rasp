@@ -1,5 +1,6 @@
 use crate::found::Found;
 use crate::script::Script;
+use crate::words;
 
 pub(super) fn ranges(script: &Script<'_>, found: &mut Found) {
     for call in script.utilities(&["tr"]) {
@@ -7,6 +8,7 @@ pub(super) fn ranges(script: &Script<'_>, found: &mut Found) {
             let Some(text) = arg.literal.as_deref() else {
                 continue;
             };
+            let is_quoted = !arg.word.is_some_and(words::is_glob);
             let span = script.span(arg.id);
             match text {
                 "a-z" => found.add(
@@ -23,9 +25,14 @@ pub(super) fn ranges(script: &Script<'_>, found: &mut Found) {
                     let inner = text
                         .strip_prefix('[')
                         .and_then(|text| text.strip_suffix(']'));
-                    if inner.is_some_and(|inner| {
-                        inner.len() > 1 && !inner.starts_with([':', '=']) && inner.contains('-')
-                    }) {
+                    if is_quoted
+                        && inner.is_some_and(|inner| {
+                            inner.starts_with("[:")
+                                || inner.len() > 1
+                                    && !inner.starts_with([':', '='])
+                                    && inner.contains('-')
+                        })
+                    {
                         found.add(
                             2021,
                             span,

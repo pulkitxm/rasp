@@ -91,7 +91,9 @@ pub(super) fn joined_tests(script: &Script<'_>, found: &mut Found) {
 pub(super) fn options_alone(script: &Script<'_>, found: &mut Found) {
     for call in script.own_calls().filter(|call| call.at == 0) {
         if let Some(name) = call.command()
-            && name.starts_with("-")
+            && name.word.is_some_and(|word| {
+                matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value.starts_with('-'))
+            })
         {
             found.add(
                 2215,
