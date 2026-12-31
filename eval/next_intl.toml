@@ -1,8 +1,20 @@
 [[reason]]
 projects = ["compose-yogi"]
 fields = ["headers"]
-change = '[^:]+: (\["link: [^\]]*\] -> \[\]|\[\] -> \["set-cookie: NEXT_LOCALE=\w+; Path=/; SameSite=lax"\])'
+change = '[^:]+: (\[\]|\["link on a redirect: ([^"\\]|\\.)*"(, "link on a redirect: ([^"\\]|\\.)*")*\]) -> (\[\]|\["set-cookie: NEXT_LOCALE=\w+; Path=/; SameSite=lax"\])'
 why = "next-intl 4 does the same: no alternate links on a redirect, and the cookie is set with detection off; the project uses next-intl 3"
+
+[[reason]]
+projects = ["resume-builder"]
+fields = ["headers"]
+change = '[^:]+: \["(link on a redirect|set-cookie): ([^"\\]|\\.)*"(, "(link on a redirect|set-cookie): ([^"\\]|\\.)*")*\] -> \[\]'
+why = "next-intl 4 does the same: no alternate links on a redirect, and no cookie when the browser already asks for this language; the project uses next-intl 3"
+
+[[reason]]
+projects = ["stickerly"]
+fields = ["shown text"]
+change = '[^:]+: \["\d\d"\] -> \["\d\d"\]'
+why = "a countdown shows the seconds that are left"
 
 [[reason]]
 projects = ["mown"]

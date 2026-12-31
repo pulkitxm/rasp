@@ -31,6 +31,7 @@ PACKAGES = ("next-intl", "use-intl")
 MOST_PAGES = 60
 MOST_SHOWN = 120
 WAIT = 90
+LISTS = ("to do by hand, because it cannot be moved:", "different after the move:")
 OFFLINE = {
     "NODE_USE_ENV_PROXY": "1",
     "HTTP_PROXY": "http://127.0.0.1:9",
@@ -152,7 +153,8 @@ def read_page(status, headers, body, origin):
     if headers.get("location"):
         seen.location = headers["location"].replace(origin, "") or "/"
     links = ",".join(headers.get_all("link") or []).replace(origin, "")
-    seen.headers += [f"link: {each}" for each in re.split(r",\s*(?=<)", links) if each and "rel=preload" not in each]
+    name = "link on a redirect" if 300 <= status < 400 else "link"
+    seen.headers += [f"{name}: {each}" for each in re.split(r",\s*(?=<)", links) if each and "rel=preload" not in each]
     seen.headers += sorted(f"set-cookie: {value}" for value in headers.get_all("set-cookie") or [])
     return seen
 
@@ -254,6 +256,10 @@ class Failed(Exception):
     pass
 
 
+class Refused(Failed):
+    pass
+
+
 @contextmanager
 def served(project, folder, env, log):
     port = browser.free_port()
@@ -341,6 +347,8 @@ def is_same(first, second, now):
 
 def changes(first, second, now):
     old, control, new = first.values(), second.values(), now.values()
+    if "not opened" in {**first.shown, **second.shown}:
+        old = {name: value for name, value in old.items() if name not in {**first.shown, **second.shown}}
     return {name: [old[name], new.get(name)] for name in old if not is_same(old[name], control.get(name), new.get(name))}
 
 
@@ -439,13 +447,21 @@ def migrate(rasp, folder, top, work):
     (work / "migrate.txt").write_text(said, "utf-8")
     (work / "moved.diff").write_text(diff, "utf-8")
     if done.returncode or not diff:
-        raise Failed(f"rasp i18n migrate ended with {done.returncode} and changed {'something' if diff else 'nothing'}\n{said}")
+        stopped = Refused if is_refused else Failed
+        raise stopped(f"rasp i18n migrate ended with {done.returncode} and changed {'something' if diff else 'nothing'}\n{said}")
     return said, is_refused
 
 
 def left_over(said):
-    lines = said.partition("not moved, or different after the move:\n")[2].splitlines()
-    return [line.strip() for line in lines if line.startswith("  ")]
+    left, is_listed = [], False
+    for line in said.splitlines():
+        if line in LISTS:
+            is_listed = True
+        elif is_listed and line.startswith("  "):
+            left.append(line.strip())
+        else:
+            is_listed = False
+    return left
 
 
 def average(pages, name):
@@ -471,6 +487,8 @@ def compare(name, project, rasp, work, types=None):
     }
     try:
         steps(result, project, rasp, work, types)
+    except Refused as error:
+        result |= {"refused": True, "left": left_over(str(error)), "error": str(error)}
     except Failed as error:
         result["error"] = str(error)
     (work / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), "utf-8")
@@ -494,7 +512,9 @@ def steps(result, project, rasp, work, types):
     control, _ = pages_of(project, folder, env, log, before)
     result |= {
         "pages": len(before),
-        "in a browser": sum(bool(seen.shown) for seen in before.values()),
+        "in a browser": sum(
+            bool(seen.shown) and "not opened" not in {**seen.shown, **control[key].shown} for key, seen in before.items()
+        ),
         "texts": sum(len(seen.text) for seen in before.values()),
         "noise": sorted({name for key, seen in before.items() for name in noise(seen, control[key])}),
         "stage": "migrate",
@@ -595,6 +615,7 @@ def row(result, reasons):
     different = [{**entry, "pages": len(entry["pages"])} for entry in explained.values()]
     line |= {
         "pages": result["pages"],
+        "notFetched": result["not fetched"],
         "inBrowser": result["in a browser"],
         "texts": result["texts"],
         "equal": result["equal"],
@@ -608,26 +629,31 @@ def row(result, reasons):
 
 def why(result, reasons):
     parts = []
+    if result["stage"] in ("install", "build before"):
+        return f"does not build before the move either: {result['error'].splitlines()[0]}"
     if result.get("refused"):
         count = len(result["left"])
         parts.append(f"{count} {'thing' if count == 1 else 'things'} to do by hand, so nothing is written without --force")
     if result["stage"] != "compared":
-        parts.append("the rest alone does not build" if result.get("refused") else f"stopped at: {result['stage']}")
+        stopped = {"migrate": "with --force there is nothing it can write", "build after": "the rest alone does not build"}
+        parts.append(stopped[result["stage"]] if result.get("refused") else f"stopped at: {result['stage']}")
     parts += [entry["why"] for entry in row(result, reasons).get("different", [])]
     return "; ".join(dict.fromkeys(parts))
 
 
-def site(folder, reasons):
+def site(folder, reasons, run):
     entries = []
     for result in results_of(folder):
-        if not result["repo"] or "pages" not in result:
+        if not result["repo"]:
             continue
         entry = {
             "project": result["repo"],
             "folder": result["folder"] or "",
             "commit": result["commit"],
             "kind": result["kind"],
-            "pages": result["pages"],
+            "run": run,
+            "result": outcome(result, reasons),
+            "pages": result.get("pages", 0),
             "languages": len(result["locales"]),
             "equal": result.get("equal", 0),
             "why": why(result, reasons),
@@ -643,12 +669,13 @@ def results_of(folder):
     return [json.loads(path.read_text("utf-8")) for path in sorted(folder.rglob("result.json"))]
 
 
-def table(folder, reasons, rasp, commit):
+def table(folder, reasons, rasp, commit, run=0):
     results = results_of(folder)
     unusable = [result for result in results if result["stage"] in ("install", "build before")]
     return {
         "rasp": rasp,
         "commit": commit,
+        "run": run,
         "projects": [row(result, reasons) for result in results if result not in unusable],
         "unusable": [row(result, reasons) for result in unusable],
     }
@@ -666,6 +693,7 @@ def main():
     parser.add_argument("--table", type=Path, help="write one table from all result.json files below --work")
     parser.add_argument("--site", type=Path, help="write the entries of the site from all result.json files below --work")
     parser.add_argument("--commit", default="", help="the commit rasp was built from, for the table")
+    parser.add_argument("--run", type=int, default=0, help="the run on GitHub the results come from")
     args = parser.parse_args()
     if args.list:
         print(json.dumps(list(projects)))
@@ -673,12 +701,12 @@ def main():
     if not args.work:
         parser.error("--work is missing")
     if args.site:
-        entries = json.dumps(site(args.work, reasons), indent=2, ensure_ascii=False)
+        entries = json.dumps(site(args.work, reasons, args.run), indent=2, ensure_ascii=False)
         args.site.write_text(entries + "\n", "utf-8")
         return 0
     if args.table:
         version = subprocess.run([args.rasp, "--version"], capture_output=True, text=True, check=True).stdout.strip()
-        whole = table(args.work, reasons, version, args.commit)
+        whole = table(args.work, reasons, version, args.commit, args.run)
         args.table.write_text(json.dumps(whole, indent=2, ensure_ascii=False) + "\n", "utf-8")
         return 0
     unknown = [name for name in args.names if name not in projects]

@@ -175,6 +175,10 @@ class Moves(unittest.TestCase):
         said, is_refused, text = self.moved('[ "$4" = --force ] || exit 1; printf new > a.ts; echo moved')
         self.assertEqual((said, is_refused, text), ("moved\n", True, "new"))
 
+    def test_a_move_that_is_refused_with_force_too_is_a_refusal(self):
+        with self.assertRaises(next_intl.Refused):
+            self.moved("echo nothing; exit 1")
+
     def test_a_refusal_that_changes_files_is_a_failure(self):
         with self.assertRaises(next_intl.Failed):
             self.moved("printf broken > a.ts; exit 1")
@@ -242,15 +246,38 @@ class Results(unittest.TestCase):
             "2 things to do by hand, so nothing is written without --force; the rest alone does not build",
         )
 
+    def test_both_lists_of_a_move_are_read(self):
+        said = (
+            "+  code\nto do by hand, because it cannot be moved:\n  a.ts:1 x\ndifferent after the move:\n  b.ts:2 y\n"
+            "wrote the typed texts\n  c.ts\n"
+        )
+        self.assertEqual(next_intl.left_over(said), ["a.ts:1 x", "b.ts:2 y"])
+
+    def test_a_page_the_browser_cannot_open_before_the_move_is_compared_without_it(self):
+        lost = {"not opened": "net::ERR_NAME_NOT_RESOLVED"}
+        old, control = seen(text=["Sign in"], shown={"shown text": ["Sign in"]}), seen(text=["Sign in"], shown=lost)
+        self.assertEqual(next_intl.changes(old, control, seen(text=["Sign in"], shown=lost)), {})
+        self.assertEqual(list(next_intl.changes(old, control, seen(text=["Login"], shown=lost))), ["text"])
+        self.assertEqual(list(next_intl.changes(old, old, seen(text=["Sign in"], shown=lost))), ["shown text"])
+
+    def test_a_link_header_is_only_explained_on_a_redirect(self):
+        reasons = next_intl.tomllib.loads(next_intl.PROJECTS.read_text("utf-8"))["reason"]
+        for name, is_explained in (("link on a redirect", True), ("link", False)):
+            before = [f'{name}: </en>; rel="alternate"', "set-cookie: NEXT_LOCALE=en; Path=/"]
+            group = {"field": "headers", "before": before, "after": [], "locale": "en"}
+            with self.subTest(name):
+                self.assertEqual(bool(next_intl.reason_of(group, reasons, "resume-builder")), is_explained)
+
     def test_the_site_gets_every_public_project_and_sizes_only_when_both_are_known(self):
         stuck = finished(repo="acme/stuck", stage="build after", error="no")
         with tempfile.TemporaryDirectory() as folder:
             for name, result in (("a", finished(equal=1)), ("b", stuck), ("c", finished(repo=None))):
                 (Path(folder) / name).mkdir()
                 (Path(folder) / name / "result.json").write_text(json.dumps(result), "utf-8")
-            first, second = next_intl.site(Path(folder), [])
+            first, second = next_intl.site(Path(folder), [], 7)
         self.assertEqual((first["project"], first["equal"], first["why"]), ("acme/shop", 1, ""))
         self.assertEqual(first["scripts"], {"before": 9, "after": 7})
+        self.assertEqual((first["run"], first["result"], second["result"]), (7, "equal", "build after"))
         self.assertEqual((second["project"], second["why"]), ("acme/stuck", "stopped at: build after"))
         self.assertNotIn("scripts", second)
 

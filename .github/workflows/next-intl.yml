@@ -33,6 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: python3 -m unittest eval/test_next_intl.py
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -68,7 +69,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 7
       matrix:
         project: ${{ fromJSON(needs.build.outputs.projects) }}
     steps:
@@ -102,6 +103,37 @@ jobs:
             ${{ runner.temp }}/moves/*/moved.diff
             ${{ runner.temp }}/moves/*/log.txt
 
+  routes:
+    name: Compare routing with next-intl
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RASP_REF }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - shell: bash
+        run: |
+          packages="$RUNNER_TEMP/packages"
+          mkdir "$packages"
+          npm install --prefix "$packages" --no-audit --no-fund next@16.5.3 next-intl@4.17.5 react@19.3.1 react-dom@19.3.1 typescript@5 @types/react@19 @types/node@24
+          failed=0
+          compare() {
+            echo "== $*" | tee -a "$GITHUB_STEP_SUMMARY"
+            node "eval/next_intl_routes/$1.mjs" --packages "$packages" "${@:2}" | tee -a "$GITHUB_STEP_SUMMARY" || failed=1
+          }
+          compare requests --configs 400 --requests 200 --seed 7
+          compare links --configs 400 --links 200 --seed 7
+          compare languages --count 200000 --seed 7
+          compare provider
+          compare types
+          exit "$failed"
+
   table:
     name: Write the table
     needs: [build, compare]
@@ -124,9 +156,12 @@ jobs:
           COMMIT: ${{ needs.build.outputs.commit }}
         run: |
           chmod +x bin/rasp
-          python3 eval/next_intl.py --rasp "$PWD/bin/rasp" --work moves --commit "$COMMIT" --table next-intl.json
-          cat next-intl.json
+          python3 eval/next_intl.py --rasp "$PWD/bin/rasp" --work moves --run "$GITHUB_RUN_ID" --commit "$COMMIT" --table next-intl.json
+          python3 eval/next_intl.py --run "$GITHUB_RUN_ID" --work moves --site projects.json
+          cat next-intl.json projects.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: next-intl-table
-          path: next-intl.json
+          path: |
+            next-intl.json
+            projects.json
