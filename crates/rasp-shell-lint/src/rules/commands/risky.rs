@@ -2,6 +2,7 @@ use rasp_shell::Token;
 use rasp_shell::ast::{ArithmExpr, Word, WordPart};
 
 use crate::commands::Call;
+use crate::dialect::Dialect;
 use crate::found::Found;
 use crate::script::Script;
 use crate::tree::{Node, offset};
@@ -28,17 +29,21 @@ pub(super) fn patterns_in_tests(script: &Script<'_>, found: &mut Found) {
 }
 
 pub(super) fn escapes(script: &Script<'_>, found: &mut Found) {
+    if script.dialect == Dialect::Dash {
+        return;
+    }
     for call in script.named(&["echo"]).filter(|call| call.at == 0) {
         let expands = call
             .args()
             .iter()
-            .map_while(|arg| arg.literal.as_deref()?.strip_prefix('-'))
-            .take_while(|letters| letters.bytes().all(|letter| b"neE".contains(&letter)))
-            .any(|letters| letters.contains('e'));
+            .filter_map(|arg| arg.literal.as_deref()?.strip_prefix('-'))
+            .any(|letters| {
+                letters.contains('e') && letters.bytes().all(|letter| b"neE".contains(&letter))
+            });
         if expands {
             continue;
         }
-        for arg in call.args() {
+        for arg in call.args().iter().filter(|arg| !arg.starts_with("-")) {
             if arg.word.is_some_and(has_escape) {
                 found.add(
                     2028,
@@ -71,17 +76,20 @@ fn has_escape(word: &Word) -> bool {
 
 const FOLDERS: &[&str] = &[
     "", "*", "bin", "boot", "dev", "etc", "home", "lib", "media", "mnt", "opt", "proc", "root",
-    "run", "sbin", "srv", "sys", "tmp", "usr", "var",
+    "run", "sbin", "srv", "sys", "usr", "var",
 ];
 
 pub(super) fn removals(script: &Script<'_>, found: &mut Found) {
     for call in script.named(&["rm"]) {
-        if !call.parsed().has(&["r", "R", "recursive"]) {
+        let parsed = call.parsed();
+        let removes_folders = parsed.has(&["r", "R", "recursive"]);
+        if !removes_folders && !parsed.has(&["f", "force"]) {
             continue;
         }
         for arg in call.args() {
             if let Some(word) = arg.word
                 && can_be_root(word)
+                && (removes_folders || words::is_glob(word))
             {
                 found.add(
                     2115,
@@ -206,6 +214,8 @@ mod tests {
             places(2028, "bash", "echo \"a\\n\"; echo -e \"a\\n\"; echo 'b\\t'"),
             ["1:6-1:11", "1:33-1:38"]
         );
+        assert_eq!(places(2028, "sh", "echo '- a\\n'; echo a -e 'b\\n'"), [""; 0]);
+        assert_eq!(places(2028, "dash", "echo 'a\\n'"), [""; 0]);
     }
 
     #[test]

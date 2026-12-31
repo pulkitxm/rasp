@@ -6,7 +6,10 @@ use crate::script::Script;
 use crate::words;
 
 pub(super) fn printf(script: &Script<'_>, found: &mut Found) {
-    for call in script.named(&["printf"]) {
+    let calls = script.named(&["printf"]).filter(|call| {
+        call.at == 0 || call.words.first().is_some_and(|name| name.is("builtin"))
+    });
+    for call in calls {
         let args = match call.args() {
             [option, _, args @ ..] if option.is("-v") => args,
             args => args,
@@ -88,9 +91,11 @@ fn places(format: &str) -> Option<usize> {
         });
         let length = after.len() - options.len();
         count += after.get(..length)?.matches('*').count();
-        let mut letters = options
-            .trim_start_matches(['h', 'l', 'L', 'j', 'z', 't'])
-            .chars();
+        let options = match options.strip_prefix('(') {
+            Some(named) => named.split_once(')').filter(|(_, kind)| !kind.starts_with('T'))?.1,
+            None => options.trim_start_matches(['h', 'l', 'L', 'j', 'z', 't']),
+        };
+        let mut letters = options.chars();
         if !letters.next()?.is_ascii_alphabetic() {
             return None;
         }
