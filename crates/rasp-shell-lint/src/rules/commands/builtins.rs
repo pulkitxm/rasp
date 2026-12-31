@@ -1,5 +1,5 @@
 use rasp_shell::Token;
-use rasp_shell::ast::Command;
+use rasp_shell::ast::{Command, WordPart};
 
 use super::{whole, whole_stmt};
 use crate::dialect::Dialect;
@@ -81,8 +81,10 @@ pub(super) fn signals(script: &Script<'_>, found: &mut Found) {
 pub(super) fn unset(script: &Script<'_>, found: &mut Found) {
     for call in script.named(&["unset"]) {
         for arg in call.args() {
-            let is_element = arg.word.is_some_and(words::is_glob)
-                && script.source(arg.id).ends_with(']');
+            let is_element = arg.word.is_some_and(|word| {
+                matches!(word.parts.first(), Some(WordPart::Lit(lit)) if lit.value.contains('['))
+                    && matches!(word.parts.last(), Some(WordPart::Lit(lit)) if lit.value.ends_with(']'))
+            });
             if is_element {
                 found.add(
                     2184,

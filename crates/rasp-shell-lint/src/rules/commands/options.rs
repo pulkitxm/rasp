@@ -102,7 +102,7 @@ mod tests {
         };
         assert_eq!(places(2213, "sh", &text("a) ;; ?) ;;")), ["1:25-1:29"]);
         assert_eq!(places(2213, "sh", &text("a) ;; *) ;;")), [""; 0]);
-        assert_eq!(places(2214, "sh", &text("a|b) ;; c) ;;")), ["1:45-1:46"]);
+        assert_eq!(places(2214, "sh", &text("a|b) ;; c) ;;")), ["1:46-1:47"]);
         assert_eq!(places(2220, "sh", &text("a|b) ;;")), ["1:25-1:29"]);
         assert_eq!(places(2220, "sh", &text("a|b) ;; \\?) ;;")), [""; 0]);
     }

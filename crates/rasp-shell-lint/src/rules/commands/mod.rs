@@ -3,6 +3,7 @@ mod builtins;
 mod characters;
 mod files;
 mod formats;
+mod names;
 mod options;
 mod pipelines;
 mod portable;
@@ -63,6 +64,14 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[warning(2115)], risky::removals),
     script(&[info(2017)], risky::divisions),
     script(&[error(2170)], risky::numbers),
+    script(
+        &[error(2111), warning(2112), warning(2113)],
+        names::functions,
+    ),
+    script(&[warning(2209)], names::values),
+    script(&[error(2107)], names::joined_tests),
+    script(&[warning(2215)], names::options_alone),
+    script(&[warning(2217)], names::unread),
 ];
 
 fn whole(script: &Script<'_>, call: &Call<'_>) -> (usize, usize) {

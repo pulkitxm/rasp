@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn every_place_in_a_format_gets_a_value() {
         assert_eq!(
-            places(2183, "bash", "printf 'a %s\n'; printf '%s %d' b; printf '%*s' 5"),
+            places(2183, "bash", "printf 'a %s\\n'; printf '%s %d' b; printf '%*s' 5"),
             ["1:8-1:16", "1:25-1:32", "1:43-1:48"]
         );
         for text in [
