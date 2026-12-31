@@ -95,20 +95,7 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
     }
     let app = app(&root, &text, &sources)?;
     let resolver = crate::deadcode::js::resolver(false);
-    let mut project = Project {
-        names_locale: types::names_locale(&sources),
-        ..Project::default()
-    };
-    if sources
-        .iter()
-        .any(|source| source.text.contains("createTranslator"))
-    {
-        let mut files = Files::new(&root);
-        let mut found = Found::default();
-        found.move_all(&mut files, &sources, &resolver, &root, &project)?;
-        let config = settings::write(&root, &mut files, &mut found, &resolver)?;
-        project.catalogs = Catalogs::new(&root, &config.i18n);
-    }
+    let project = project(&root, &sources, &resolver)?;
     let mut found = Found::default();
     found.move_all(&mut files, &sources, &resolver, &root, &project)?;
     found.check_unknown(&app, &sources);
@@ -201,6 +188,24 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
         ),
     });
     Ok(ExitCode::SUCCESS)
+}
+
+fn project(root: &Path, sources: &[Source], resolver: &Resolver) -> Result<Project> {
+    let mut project = Project {
+        names_locale: types::names_locale(sources),
+        ..Project::default()
+    };
+    if sources
+        .iter()
+        .any(|source| source.text.contains("createTranslator"))
+    {
+        let mut files = Files::new(root);
+        let mut found = Found::default();
+        found.move_all(&mut files, sources, resolver, root, &project)?;
+        let config = settings::write(root, &mut files, &mut found, resolver)?;
+        project.catalogs = Catalogs::new(root, &config.i18n);
+    }
+    Ok(project)
 }
 
 fn sources(root: &Path) -> Result<Vec<Source>> {

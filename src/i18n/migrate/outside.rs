@@ -6,11 +6,12 @@ use oxc_ast::ast::{
     ObjectProperty,
 };
 use oxc_semantic::{NodeId, SymbolId};
-use oxc_span::{GetSpan as _, Span};
+use oxc_span::{GetSpan, Span};
 
 use super::callers::{Origin, origin};
 use super::code::Mover;
 use super::imports::FORMAT;
+use super::texts::{LOCALE, NAMESPACE};
 use super::value::{plain, symbol};
 use crate::i18n::config::I18nConfig;
 
@@ -41,9 +42,9 @@ impl Catalogs {
         let mut paths = self
             .paths
             .iter()
-            .filter(|path| !path.contains("{namespace}"));
+            .filter(|path| !path.contains(NAMESPACE));
         paths.any(|each| {
-            let each = self.root.join(each.replace("{locale}", locale));
+            let each = self.root.join(each.replace(LOCALE, locale));
             each.canonicalize().is_ok_and(|each| each == path)
         })
     }
@@ -251,7 +252,7 @@ impl<'a> Mover<'_, 'a> {
     }
 
     fn take_out(&mut self, options: &ObjectExpression<'a>, span: Span) {
-        let spans: Vec<Span> = options.properties.iter().map(|each| each.span()).collect();
+        let spans: Vec<Span> = options.properties.iter().map(GetSpan::span).collect();
         let at = spans.iter().position(|each| *each == span).unwrap_or(0);
         let gone = match (
             spans.get(at + 1),

@@ -145,7 +145,7 @@ impl<'a> Mover<'_, 'a> {
             .body
             .iter()
             .filter(|each| matches!(each, Statement::ImportDeclaration(_)))
-            .map(|each| each.span());
+            .map(GetSpan::span);
         let count = imports.clone().count();
         let Some(last) = imports.next_back() else {
             return;

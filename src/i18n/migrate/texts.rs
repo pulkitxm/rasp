@@ -31,8 +31,8 @@ pub(super) struct Texts {
     pub(super) lost: Vec<Lost>,
 }
 
-const NAMESPACE: &str = "{namespace}";
-const LOCALE: &str = "{locale}";
+pub(super) const NAMESPACE: &str = "{namespace}";
+pub(super) const LOCALE: &str = "{locale}";
 
 fn names_language(hole: &str) -> bool {
     let hole = hole.to_ascii_lowercase();
