@@ -48,9 +48,16 @@ pub(super) fn values(script: &Script<'_>, found: &mut Found) {
         });
         if is_program {
             let (start, end) = script.span(id);
+            let started = script
+                .tree
+                .parent(id)
+                .and_then(|command| script.call(command));
             found.add(
                 2209,
-                (start, name_end(assign).unwrap_or(end)),
+                started.map_or_else(
+                    || (start, name_end(assign).unwrap_or(end)),
+                    |call| whole(script, call),
+                ),
                 "this keeps the name of a program, $(...) keeps what the program prints",
             );
         }
@@ -141,6 +148,7 @@ mod tests {
     fn a_program_name_is_not_its_output() {
         assert_eq!(places(2209, "bash", "a=date; b='date'; c=x"), ["1:1-1:2"]);
         assert_eq!(places(2209, "bash", "a=cat; $a b"), ["1:1-1:2"]);
+        assert_eq!(places(2209, "bash", "a=cat b c"), ["1:1-1:10"]);
         assert_eq!(places(2209, "bash", "export a=cat; a+=cat"), [""; 0]);
     }
 
