@@ -147,8 +147,8 @@ fn is_in_silent_substitution(script: &Script<'_>, stmt: Id) -> bool {
 }
 
 const NEVER_MISSED: &[&str] = &[
-    "echo", "printf", "basename", "dirname", "set", "declare", "typeset", "local", "export",
-    "readonly",
+    "echo", "printf", "basename", "dirname", "set", "shopt", "type", "declare", "typeset",
+    "local", "export", "readonly",
 ];
 
 pub(super) fn by_command(script: &Script<'_>, found: &mut Found) {
@@ -182,7 +182,7 @@ fn is_final(script: &Script<'_>, declared: Id) -> bool {
         .tree
         .parent(declared)
         .and_then(|command| script.call(command))
-        .filter(|call| call.is(&["local", "declare", "typeset"]))
+        .filter(|call| call.is(&["local"]))
         .map(|call| call.args().iter().map_while(|arg| arg.literal.as_deref()));
     options.is_some_and(|mut options| {
         options.any(|option| option.starts_with('-') && option.contains('r'))
@@ -259,7 +259,7 @@ fn hides_status(script: &Script<'_>, subst: Id) -> bool {
                     .tree
                     .parent(id)
                     .and_then(|command| script.call(command))
-                    .is_some();
+                    .is_some_and(|call| !call.is(&["let"]));
             }
             Role::Heredoc | Role::TestWord => return true,
             _ => {}

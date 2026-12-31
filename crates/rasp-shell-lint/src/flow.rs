@@ -421,7 +421,12 @@ impl<'a> Run<'_, 'a> {
             self.frames.push(Frame::default());
             self.inside(id);
             drop(self.frames.pop());
-            self.state = before;
+            let after = std::mem::replace(&mut self.state, before);
+            if self.script.tree.role(id) == Role::BatsBody
+                && let (Some(state), Some(after)) = (&mut self.state, after)
+            {
+                state.functions = after.functions;
+            }
         } else {
             self.inside(id);
         }
@@ -1164,7 +1169,7 @@ mod tests {
             ("f() { a; }\nf\nexit", false),
             ("f() { a; }\nreturn", false),
             ("f() { a; }\nunset -f f", true),
-            ("@test a {\n f() { a; }\n}", true),
+            ("@test a {\n f() { a; }\n}", false),
             ("f() { a; }\nf() { b; }", true),
             ("f() { a; }\ng() { f; }\nexit", true),
         ] {

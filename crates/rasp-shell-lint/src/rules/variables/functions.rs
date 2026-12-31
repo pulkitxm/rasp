@@ -1,8 +1,5 @@
-use std::collections::BTreeSet;
-
 use rasp_shell::ast::Command;
 
-use super::switches;
 use crate::dialect::Dialect;
 use crate::found::Found;
 use crate::script::Script;
@@ -13,7 +10,6 @@ pub(super) fn never_run(script: &Script<'_>, found: &mut Found) {
     let Some(flow) = script.flow() else {
         return;
     };
-    let handed_on = handed_on(script);
     for (id, command) in script.commands() {
         let Command::Func(func) = command else {
             continue;
@@ -21,7 +17,6 @@ pub(super) fn never_run(script: &Script<'_>, found: &mut Found) {
         if let Some(body) = script.tree.children(id).next()
             && flow.is_lost(body)
             && let Some(name) = func.names.first()
-            && !handed_on.contains(words::name(name))
         {
             found.add(
                 2329,
@@ -33,36 +28,6 @@ pub(super) fn never_run(script: &Script<'_>, found: &mut Found) {
             );
         }
     }
-}
-
-fn handed_on<'s>(script: &'s Script<'_>) -> BTreeSet<&'s str> {
-    let functions = &script.events().functions;
-    let mut open: Vec<&str> = script
-        .calls
-        .iter()
-        .filter(|call| {
-            switches::is_bats(script) && call.words.first().is_some_and(|word| word.is("run"))
-                || call.is(&["export"]) && call.args().first().is_some_and(|arg| arg.is("-f"))
-        })
-        .flat_map(|call| &call.words)
-        .filter_map(|word| word.literal.as_deref())
-        .collect();
-    let mut names = BTreeSet::new();
-    while let Some(name) = open.pop() {
-        let Some(bodies) = functions.get(name) else {
-            continue;
-        };
-        if names.insert(name) {
-            open.extend(
-                script
-                    .calls
-                    .iter()
-                    .filter(|call| bodies.iter().any(|body| script.tree.contains(*body, call.id)))
-                    .map(|call| call.name.as_ref()),
-            );
-        }
-    }
-    names
 }
 
 pub(super) fn local_outside(script: &Script<'_>, found: &mut Found) {
@@ -155,15 +120,9 @@ mod tests {
     }
 
     #[test]
-    fn a_function_can_be_handed_on() {
-        for text in [
-            "@test a {\n f() { b; }\n run f\n}",
-            "@test a {\n f() { g; }\n g() { b; }\n run f\n}",
-            "f() { a; }\nexport -f f\nb\nexit",
-        ] {
-            assert_eq!(places(2329, "bash", text), [""; 0], "{text}");
-        }
-        assert_eq!(places(2329, "bash", "@test a {\n f() { b; }\n}"), ["2:2-2:12"]);
+    fn a_later_test_replaces_a_function() {
+        let text = "@test a {\n f() { b; }\n}\n@test b {\n f() { c; }\n}";
+        assert_eq!(places(2329, "bash", text), ["2:2-2:12"]);
     }
 
     #[test]
