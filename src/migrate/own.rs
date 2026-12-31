@@ -15,6 +15,7 @@ pub(crate) enum Proof {
         args: &'static [&'static str],
         row: fn(&str) -> Option<String>,
     },
+    Format,
     #[cfg(feature = "js")]
     Scripts,
     #[cfg(feature = "js")]
@@ -117,19 +118,40 @@ pub(crate) fn apply(
     remove_sources: bool,
 ) -> Result<Moved> {
     let mut moved = Moved::default();
+    let mode = Mode {
+        dry_run,
+        remove_sources,
+    };
+    let mut open = BTreeSet::new();
     for step in steps {
-        one(files, step, dry_run, remove_sources, &mut moved)?;
+        let place = step.path.join(".");
+        let count = moved.sources.len();
+        one(files, step, &mut moved, mode, &open)?;
+        let mut added = moved.sources.iter().skip(count);
+        if added.any(|source| !source.complete()) {
+            _ = open.insert(place);
+        }
     }
     Ok(moved)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Mode {
+    dry_run: bool,
+    remove_sources: bool,
 }
 
 fn one(
     files: &mut Files,
     step: Move,
-    dry_run: bool,
-    remove_sources: bool,
     moved: &mut Moved,
+    mode: Mode,
+    open: &BTreeSet<String>,
 ) -> Result<()> {
+    let Mode {
+        dry_run,
+        remove_sources,
+    } = mode;
     let Move {
         mut source,
         path,
@@ -151,7 +173,7 @@ fn one(
         .and_then(|text| at(text, path))
         .and_then(|known| known.as_table().cloned())
         .unwrap_or_default();
-    known.retain(|key, _| !beside.contains(&&**key));
+    known.retain(|key, _| !beside.contains(&key));
     let is_there = !known.is_empty();
     if is_there && known != table {
         source.imported.clear();
@@ -209,6 +231,15 @@ fn one(
         if let Some(why) = settled.unproven {
             source.lost("the proof", why);
         }
+        if remove_sources
+            && source.complete()
+            && !open.contains("fmt")
+            && let Some(removal) = &source.removal
+        {
+            moved.notes.extend(remove_source(files, removal)?);
+            files.save()?;
+            *files = Files::new(&next.top);
+        }
         moved.sources.push(source);
         return Ok(());
     }
@@ -264,6 +295,7 @@ fn command_line(proof: Proof) -> String {
                 .collect();
             format!("`rasp {}`", words.join(" "))
         }
+        Proof::Format => "`rasp fmt`".to_owned(),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => "`rasp lint`".to_owned(),
     }
@@ -321,6 +353,7 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
 fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     let (args, row) = match proof {
         Proof::Run { args, row } => (args, row),
+        Proof::Format => return formatting(top),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => {
             let report = serde_json::from_slice::<Json>(&crate::oxlint::report(top)?)?;
@@ -343,6 +376,44 @@ fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     })?;
     let mut found = BTreeSet::new();
     rows(&report, "", row, &mut found);
+    Ok(found)
+}
+
+fn formatting(top: &Path) -> Result<BTreeSet<String>> {
+    let output = Command::new(std::env::current_exe()?)
+        .args(["fmt", "--diff"])
+        .current_dir(top)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .stdin(Stdio::null())
+        .output()
+        .context("cannot start rasp again")?;
+    let said = String::from_utf8_lossy(&output.stdout);
+    if output.status.code().is_none_or(|code| code > 1) && said.is_empty() {
+        let error = String::from_utf8_lossy(&output.stderr);
+        let first = error.lines().next().unwrap_or("no report").to_owned();
+        anyhow::bail!(first);
+    }
+    let mut found = BTreeSet::new();
+    let mut lines = said.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some(file) = line.strip_prefix("--- ") else {
+            continue;
+        };
+        let file = file.trim_start_matches("a/").to_owned();
+        let mut change = String::new();
+        while let Some(line) = lines.next_if(|line| !line.starts_with("--- ")) {
+            change.push('\n');
+            change.push_str(line);
+        }
+        let path = Path::new(&file);
+        let is_config = path.file_name().is_some_and(|name| {
+            crate::config::names_a_file(name) || name == "package.json"
+        });
+        if !is_config && !crate::fmt::is_formatter_config(path) {
+            _ = found.insert(format!("{file}{change}"));
+        }
+    }
     Ok(found)
 }
 

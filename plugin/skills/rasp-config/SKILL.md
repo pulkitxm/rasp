@@ -16,7 +16,7 @@ rasp works without a config. Add a key only when a default does not fit.
 - ruff rules: `ruff.toml`, or `[tool.ruff]` in `pyproject.toml`
 - JavaScript and TypeScript rules: `[lint.javascript]` in `rasp.toml`, or an `.oxlintrc.json` the project has. rasp does not read ESLint configs
 - formatting: the Prettier config, `biome.json` or `.editorconfig` the project has. `[fmt]` in `rasp.toml` wins over them
-- spelling: `typos.toml`
+- spelling: `[spell]` in `rasp.toml`, or the `typos.toml` the project has
 
 ## Write it
 
