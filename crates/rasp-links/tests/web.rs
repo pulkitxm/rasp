@@ -264,11 +264,13 @@ fn a_server_without_head_is_asked_with_get() {
 
 #[test]
 fn a_head_that_leads_astray_is_asked_again_from_the_start() {
-    let server = Server::with(|asked, _| match (asked.path.as_str(), asked.method.as_str()) {
-        ("/x", "HEAD") => page("302 Found", "location: /gone\r\n", ""),
-        ("/x", _) => page("200 OK", "", ""),
-        _ => page("404 Not Found", "", ""),
-    });
+    let server = Server::with(
+        |asked, _| match (asked.path.as_str(), asked.method.as_str()) {
+            ("/x", "HEAD") => page("302 Found", "location: /gone\r\n", ""),
+            ("/x", _) => page("200 OK", "", ""),
+            _ => page("404 Not Found", "", ""),
+        },
+    );
     assert_eq!(outcome("cache = false\n", server.at("/x")), "fine");
     let asked = [("HEAD", "/x"), ("HEAD", "/gone"), ("GET", "/x")];
     let asked = asked.map(|(method, path)| (method.to_owned(), path.to_owned()));
