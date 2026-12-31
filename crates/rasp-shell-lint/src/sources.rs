@@ -296,10 +296,21 @@ mod tests {
 
     #[test]
     fn a_sourced_script_is_read_like_the_script_itself() {
-        for text in ["a=1", "if !a; then b; fi", "{a; }", "[ $a =b ]"] {
+        for text in [
+            "a=1",
+            "if !a; then b; fi",
+            "{a; }",
+            "[ $a =b ]",
+            "[ $a = b && $c = d ]",
+        ] {
             assert!(is_followed(text), "{text}");
         }
-        for text in ["if a; then", "[ $a = b && $c = d ]", "[ a b ]", "if a; then fi"] {
+        for text in [
+            "if a; then",
+            "[ $a = b && $c = d]",
+            "[ a b ]",
+            "if a; then fi",
+        ] {
             assert!(!is_followed(text), "{text}");
         }
     }
