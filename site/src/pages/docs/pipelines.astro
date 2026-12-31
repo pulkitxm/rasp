@@ -274,6 +274,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     Each instance is named <code>task#package</code>. Pass one as the target to
     run a single package and what it needs: <code>rasp run build#web</code>.
   </p>
+  <p>
+    A cached task also runs again when a package it depends on changes. Here a
+    change in <code>packages/ui</code> runs the tests of <code>web</code> again,
+    with or without <code>^build</code> in <code>deps</code>, so{" "}
+    <code>inputs</code> never has to list other packages. These are the same
+    packages that <code>--affected</code> would run.
+  </p>
 
   <h2>Run only what changed</h2>
   <p>
@@ -390,7 +397,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>
           Globs, relative to the task directory, whose files make up the cache
           key. A leading <code>!</code> excludes. A plain name such as{" "}
-          <code>src</code> also matches everything under it.
+          <code>src</code> also matches everything under it. In a task with{" "}
+          <code>workspaces</code> the same globs also choose the files of every
+          package this one depends on.
         </td>
       </tr>
       <tr>
@@ -444,7 +453,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>
           <code>false</code> never caches the task. <code>true</code> caches a{" "}
           <code>run</code> task that has no <code>inputs</code> by hashing its
-          whole directory.
+          whole directory, and with <code>workspaces</code> also that of every
+          package it depends on.
         </td>
       </tr>
       <tr>
@@ -720,6 +730,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>env</code>;
     </li>
     <li>the path and contents of every input file;</li>
+    <li>
+      for a task with <code>workspaces</code>, the same for every package it
+      depends on, directly or through others: the files that the task's{" "}
+      <code>inputs</code> choose there, or all of them without{" "}
+      <code>inputs</code>;
+    </li>
     <li>
       for a task with <code>workspaces</code>, the directory of the package and
       the <a href="/docs/monorepos/">workspace-wide files</a> at the root, such

@@ -206,7 +206,7 @@ const sections: Section[] = [
       {
         code: "$ rasp plan build\ntask build: 3 tasks, 3 would run, 0 cached, up to 14 at once\nlevel 1\n  build#@acme/utils  uncached  npm run build\nlevel 2\n  build#@acme/ui     uncached  npm run build  <- build#@acme/utils\nlevel 3\n  build#@acme/web    uncached  npm run build  <- build#@acme/ui\nPlanned 3 tasks in 11ms",
       },
-      "See [Pipelines](/docs/pipelines/) for caching, `--affected` runs and reports.",
+      "The cache follows the graph too: when utils changes, the cached tasks of ui and web run again, also without `^build`. See [Pipelines](/docs/pipelines/) for caching, `--affected` runs and reports.",
     ],
   },
   {
