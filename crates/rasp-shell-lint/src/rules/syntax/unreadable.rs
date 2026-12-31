@@ -82,9 +82,12 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
         }
         Some(Node::Command(Command::For(clause))) => clause.body.stmts.is_empty(),
         Some(Node::Command(Command::Block(block))) => block.stmts.is_empty(),
-        Some(Node::Elem(elem)) if elem.index.is_some() => {
+        Some(Node::Elem(elem)) => {
             let rest = text.get(offset(elem.pos())..).unwrap_or_default();
-            rest.split(']').next().is_some_and(|key| key.contains('.'))
+            let key = rest.trim_start_matches('[').split(']').next();
+            key.is_some_and(|key| {
+                key.contains('.') && key.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'.'))
+            })
         }
         Some(Node::Test(TestExpr::Word(word))) => {
             let rest = text.get(offset(word.pos())..).unwrap_or_default();
@@ -170,9 +173,10 @@ fn read<'a>(script: &Script<'a>, call: &Call<'a>) -> Outcome {
         is_alone: false,
     };
     let is_read = reader.pieces.is_empty() || reader.any() && reader.at == reader.pieces.len();
-    let failed = reader.pieces.get(reader.at).map_or(end + 1, |piece| {
-        piece.span.0 + usize::from(piece.is_quoted && reader.is_alone)
-    });
+    let failed = reader.pieces.get(reader.at).map_or_else(
+        || end + usize::from(reader.is_alone),
+        |piece| piece.span.0 + usize::from(piece.is_quoted && reader.is_alone),
+    );
     Outcome {
         glued: reader.glued,
         failed: (!is_read).then_some(failed),
@@ -244,7 +248,6 @@ impl<'a> Reader<'a> {
     }
 
     fn one(&mut self) -> bool {
-        self.is_alone = false;
         while self.takes(|piece| piece.is(&["!"]))
             || self
                 .splits(|piece| (piece.starts_glued("!") && !piece.starts_glued("!=")).then_some(1))
@@ -256,11 +259,13 @@ impl<'a> Reader<'a> {
             return self.any() && self.takes(|piece| piece.is(&[")", "\\)"]));
         }
         if self.takes(Piece::is_unary) || self.splits(Piece::glued_unary) {
-            return self.takes(Piece::is_word);
+            self.is_alone = !self.takes(Piece::is_word);
+            return !self.is_alone;
         }
         if !self.takes(Piece::is_word) {
             return false;
         }
+        self.is_alone = false;
         if self.splits(Piece::glued_binary) {
             return self.takes(Piece::is_word);
         }
@@ -288,6 +293,8 @@ mod tests {
             ("[ -f a b ]", "1:8-1:8"),
             ("[ a = ]", "1:7-1:7"),
             ("[ $a = b -o ]", "1:13-1:13"),
+            ("[ $a -a ]", "1:10-1:10"),
+            ("[ -f \"a\" \"b\" ]", "1:10-1:10"),
             ("[ a > b 2>&1 ]", "1:9-1:9"),
             ("[ $a = b 'c' ]", "1:10-1:10"),
             ("[ $a= b ]", "1:7-1:7"),

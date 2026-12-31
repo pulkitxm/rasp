@@ -165,7 +165,9 @@ impl Parser<'_> {
             self.closed();
         }
         if let Some(position) = self.got_rsrv("else")? {
+            self.opened(position);
             let (then, then_last) = self.follow_stmts("else", position, &["fi"])?;
+            self.closed();
             clauses.push(IfClause {
                 position,
                 then,
