@@ -1,6 +1,8 @@
 import { cloneElement, isValidElement, type ReactNode } from "react";
-import { formats, type Locale } from "./settings";
-import type { Args, Joined, Key, Known, Namespace, RawKey, RawOf, Rich } from "./keys";
+import { handlers } from "./handlers";
+import { load } from "./messages";
+import { defaultLocale, formats, type Locale, locales, timeZone } from "./settings";
+import type { Args, GivenLocale, Joined, Key, Known, Namespace, RawKey, RawOf, Rich } from "./keys";
 
 type Branches = { readonly [branch: string]: Message };
 type Part =
@@ -332,6 +334,18 @@ export function formatter(language: Language): Formatter {
         () => value,
       ),
   };
+}
+
+type Outside = Partial<Language> & { readonly locale: GivenLocale };
+
+export async function createTranslator<const N extends Namespace | undefined = undefined>({ locale: given, namespace, ...more }: Outside & { readonly namespace?: N }): Promise<Translate<N>> {
+  const locale = locales.find((each) => each === given) ?? defaultLocale;
+  const { default: messages } = await load[locale]();
+  return translator(messages, { ...handlers, timeZone, ...more, locale }, namespace);
+}
+
+export function createFormatter(given: Outside): Formatter {
+  return formatter({ ...handlers, timeZone, ...given });
 }
 
 export type { Locale };
