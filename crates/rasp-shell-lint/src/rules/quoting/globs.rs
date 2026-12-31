@@ -1,5 +1,5 @@
 use rasp_shell::Token;
-use rasp_shell::ast::{Command, Loop, TestExpr, Word, WordPart};
+use rasp_shell::ast::{Command, Loop, SubstForm, TestExpr, Word, WordPart};
 
 use crate::commands::Arg;
 use crate::found::{Edit, Found};
@@ -127,7 +127,7 @@ fn looks_like_glob(arg: &Arg<'_>) -> bool {
         (None, Some(word)) => words::with_holes(word, '\0'),
         _ => return false,
     };
-    text.starts_with('*') || text.starts_with("^*") || {
+    text.starts_with('*') || text == "^*" || {
         let mut letters = text.chars();
         letters
             .next()
@@ -151,10 +151,8 @@ pub(super) fn matched(script: &Script<'_>, found: &mut Found) {
         let TestExpr::Binary(test) = test else {
             continue;
         };
-        if matches!(
-            test.op,
-            Token::Assgn | Token::Equal | Token::Nequal
-        ) && let TestExpr::Word(word) = &test.y
+        if matches!(test.op, Token::Assgn | Token::Equal | Token::Nequal)
+            && let TestExpr::Word(word) = &test.y
             && let [WordPart::Param(param)] = word.parts.as_slice()
         {
             found.add(
@@ -236,7 +234,7 @@ pub(super) fn loops(script: &Script<'_>, found: &mut Found) {
         };
         if let [WordPart::Cmd(_)] = word.parts.as_slice() {
             output(script, item, found);
-        } else if is_fixed(&word.parts) && !is_other_list(word) {
+        } else if stays_whole(&word.parts) && !is_other_list(word) {
             found.add(
                 2043,
                 script.span(item),
@@ -252,18 +250,22 @@ fn is_other_list(word: &Word) -> bool {
         || match word.parts.as_slice() {
             [WordPart::Lit(lit)] => lit.value.contains(','),
             [WordPart::Single(_)] => true,
-            [WordPart::Double(quoted)] => quoted
-                .parts
-                .iter()
-                .any(|part| matches!(part, WordPart::Lit(lit) if words::has_glob(&lit.value))),
+            [WordPart::Double(quoted)] => quoted.parts.iter().any(|part| match part {
+                WordPart::Lit(lit) => lit.value.contains('*'),
+                WordPart::Param(_) | WordPart::Cmd(_) => true,
+                _ => false,
+            }),
             _ => false,
         }
 }
 
-fn is_fixed(parts: &[WordPart]) -> bool {
+fn stays_whole(parts: &[WordPart]) -> bool {
     parts.iter().all(|part| match part {
         WordPart::Lit(_) | WordPart::Single(_) | WordPart::Arithm(_) => true,
-        WordPart::Double(quoted) => is_fixed(&quoted.parts),
+        WordPart::Double(quoted) => !quoted.parts.iter().any(|part| {
+            matches!(part, WordPart::Param(param)
+                if words::is_every_element(param) || param.names.is_some())
+        }),
         _ => false,
     })
 }
@@ -327,37 +329,48 @@ fn output(script: &Script<'_>, item: Id, found: &mut Found) {
 const RUNS: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
 
 pub(super) fn run_too_early(script: &Script<'_>, found: &mut Found) {
-    for call in script.utilities(&["find"]) {
+    for call in script.named(&["find"]) {
         let mut is_run = false;
         for arg in call.args() {
             if RUNS.iter().any(|name| arg.is(name)) {
                 is_run = true;
             } else if arg.is(";") || arg.is("+") {
                 is_run = false;
-            } else if is_run
-                && let Some([WordPart::Cmd(_)]) = arg.word.map(|word| word.parts.as_slice())
-            {
-                found.add(
-                    2014,
-                    script.span(arg.id),
-                    "this runs once, before find starts, and not for each file: use -exec sh -c for that",
-                );
+            } else if is_run {
+                for part in script.tree.children(arg.id) {
+                    if let Some(Node::Part(WordPart::Cmd(_))) = script.tree.node(part) {
+                        found.add(
+                            2014,
+                            script.span(part),
+                            "this runs once, before find starts, and not for each file: use -exec sh -c for that",
+                        );
+                    }
+                }
             }
         }
     }
 }
 
 pub(super) fn ranges(script: &Script<'_>, found: &mut Found) {
-    for (_, word) in script.words() {
+    for (id, word) in script.words() {
+        let is_evaluated = matches!(script.tree.role(id), Role::Arg(_))
+            && script
+                .tree
+                .parent(id)
+                .and_then(|command| script.call(command))
+                .is_some_and(|call| call.is(&["eval"]));
+        if is_evaluated {
+            continue;
+        }
         let mut open = None;
         let mut dots = false;
         let mut is_changing = false;
         for part in &word.parts {
             let WordPart::Lit(lit) = part else {
-                is_changing |= matches!(
-                    part,
-                    WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_)
-                );
+                is_changing |= match part {
+                    WordPart::Cmd(subst) => subst.form != SubstForm::Backquotes,
+                    _ => true,
+                };
                 continue;
             };
             let base = offset(lit.pos);
@@ -453,8 +466,14 @@ mod tests {
 
     #[test]
     fn values_come_too_late_or_too_early() {
-        assert_eq!(places(2014, "bash", "find $(a) -exec b $(c {}) \\; -name $(d)"), ["1:19-1:26"]);
-        assert_eq!(places(2051, "bash", "a {1..$b} {1..5} {$c,d} \"{1..$b}\""), ["1:3-1:10"]);
+        assert_eq!(
+            places(2014, "bash", "find $(a) -exec b $(c {}) \\; -name $(d)"),
+            ["1:19-1:26"]
+        );
+        assert_eq!(
+            places(2051, "bash", "a {1..$b} {1..5} {$c,d} \"{1..$b}\""),
+            ["1:3-1:10"]
+        );
     }
 
     #[test]

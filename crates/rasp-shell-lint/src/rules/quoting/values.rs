@@ -12,7 +12,10 @@ type Span = (usize, usize);
 
 pub(super) fn home(script: &Script<'_>, found: &mut Found) {
     for (id, word) in script.words() {
-        if matches!(script.tree.role(id), Role::Heredoc | Role::Arithm | Role::Name) {
+        if matches!(
+            script.tree.role(id),
+            Role::Heredoc | Role::Arithm | Role::Name
+        ) {
             continue;
         }
         let span = match word.parts.first() {
@@ -41,11 +44,12 @@ pub(super) fn quotes(script: &Script<'_>, found: &mut Found) {
     for event in &script.events().all {
         let name = event.name.as_ref();
         match event.action {
-            Action::Write { value, append } => match origin(script, value, &origins) {
-                Some(span) => _ = origins.insert(name, span),
-                None if !append => _ = origins.remove(name),
-                None => {}
-            },
+            Action::Write { value, .. } if is_assigned(script, event) => {
+                match origin(script, value, &origins) {
+                    Some(span) => _ = origins.insert(name, span),
+                    None => _ = origins.remove(name),
+                }
+            }
             Action::Read => {
                 let Some(origin) = origins.get(name) else {
                     continue;
@@ -72,6 +76,11 @@ pub(super) fn quotes(script: &Script<'_>, found: &mut Found) {
     }
 }
 
+fn is_assigned(script: &Script<'_>, event: &Event<'_>) -> bool {
+    matches!(event.action, Action::Write { value: Value::Items(_), .. })
+        || matches!(script.tree.node(event.id), Some(Node::Assign(_)))
+}
+
 fn origin(script: &Script<'_>, value: Value, origins: &BTreeMap<&str, Span>) -> Option<Span> {
     let (Value::Word(id) | Value::Items(id)) = value else {
         return None;
@@ -94,8 +103,9 @@ fn quoted_text(parts: &[WordPart], origins: &BTreeMap<&str, Span>) -> Option<Spa
     parts.iter().find_map(|part| match part {
         WordPart::Lit(lit) => holds_quotes(&words::unescaped(&lit.value, true))
             .then(|| (offset(lit.pos), offset(lit.end))),
-        WordPart::Single(quoted) => holds_quotes(&quoted.value)
-            .then(|| (offset(quoted.left), offset(quoted.right) + 1)),
+        WordPart::Single(quoted) if !quoted.dollar => {
+            holds_quotes(&quoted.value).then(|| (offset(quoted.left), offset(quoted.right) + 1))
+        }
         WordPart::Double(quoted) => quoted_text(&quoted.parts, origins),
         WordPart::Param(param) => origins.get(words::param_name(param)?).copied(),
         _ => None,
@@ -103,14 +113,14 @@ fn quoted_text(parts: &[WordPart], origins: &BTreeMap<&str, Span>) -> Option<Spa
 }
 
 fn holds_quotes(text: &str) -> bool {
-    let mut before = ' ';
-    text.chars().any(|letter| {
-        let is_quote = letter == '"'
-            || letter == '\'' && !before.is_alphanumeric()
-            || letter.is_whitespace() && before == '\\';
-        before = letter;
-        is_quote
-    })
+    let opens = |before: Option<char>| before.is_none_or(|letter| letter.is_whitespace() || letter == '=');
+    let closes = |after: Option<char>| after.is_none_or(char::is_whitespace);
+    text.contains('"')
+        || text.contains("\\ ")
+        || text.match_indices('\'').any(|(at, quote)| {
+            opens(text.get(..at).and_then(|text| text.chars().next_back()))
+                || closes(text.get(at + quote.len()..).and_then(|text| text.chars().next()))
+        })
 }
 
 fn takes_quotes_literally(script: &Script<'_>, event: &Event<'_>) -> bool {
@@ -166,7 +176,10 @@ pub(super) fn keys(script: &Script<'_>, found: &mut Found) {
 }
 
 fn joins_equals(word: &Word) -> bool {
-    word.parts.iter().skip(1).any(|part| matches!(part, WordPart::Lit(lit) if lit.value.starts_with('=')))
+    word.parts
+        .iter()
+        .skip(1)
+        .any(|part| matches!(part, WordPart::Lit(lit) if lit.value.starts_with('=')))
 }
 
 pub(super) fn commas(script: &Script<'_>, found: &mut Found) {
@@ -193,7 +206,8 @@ pub(super) fn commas(script: &Script<'_>, found: &mut Found) {
 
 fn is_joined_by_comma(word: &Word) -> bool {
     let mut depth = 0_i32;
-    word.parts.iter().any(|part| {
+    let mut is_inside = false;
+    let is_outside = word.parts.iter().any(|part| {
         let WordPart::Lit(lit) = part else {
             return false;
         };
@@ -204,11 +218,14 @@ fn is_joined_by_comma(word: &Word) -> bool {
                 '}' => depth -= 1,
                 _ => {}
             }
-            let is_comma = letter == ',' && (is_escaped || depth <= 0);
+            let is_comma = letter == ',';
+            let is_joined = is_comma && (is_escaped || depth <= 0);
+            is_inside |= is_comma;
             is_escaped = letter == '\\' && !is_escaped;
-            is_comma
+            is_joined
         })
-    })
+    });
+    is_outside || is_inside && depth > 0
 }
 
 pub(super) fn separators(script: &Script<'_>, found: &mut Found) {
@@ -227,8 +244,7 @@ pub(super) fn separators(script: &Script<'_>, found: &mut Found) {
             continue;
         };
         let is_escaped = words::literal(word).is_some()
-            && has_backslash(word)
-            && !matches!(word.parts.as_slice(), [WordPart::Single(quoted)] if quoted.dollar);
+            && has_backslash(word);
         if is_escaped {
             found.add(
                 2141,
@@ -248,10 +264,11 @@ fn has_backslash(word: &Word) -> bool {
                 is_kept |= letter == '\\'
                     && letters
                         .next()
-                        .is_some_and(|next| next.is_ascii_alphanumeric());
+                        .is_some_and(|next| next.is_ascii_alphanumeric() || next == '\\');
             }
             is_kept
         }
+        WordPart::Single(quoted) if quoted.dollar => quoted.value.contains("\\\\"),
         WordPart::Single(quoted) => quoted.value.contains('\\'),
         WordPart::Double(quoted) => quoted
             .parts
@@ -278,7 +295,10 @@ mod tests {
         let text = "x=\"a 'b c'\"; d $x \"$x\"; y=$x; e $y; x=f; g $x; eval $y";
         assert_eq!(places(2089, "bash", text), ["1:4-1:11"]);
         assert_eq!(places(2090, "bash", text), ["1:16-1:18", "1:33-1:35"]);
-        assert_eq!(places(2090, "bash", "x=\"it's\"; a $x; x='\\n'; a $x"), [""; 0]);
+        assert_eq!(
+            places(2090, "bash", "x=\"it's\"; a $x; x='\\n'; a $x"),
+            [""; 0]
+        );
     }
 
     #[test]

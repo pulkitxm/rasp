@@ -1,5 +1,5 @@
 use rasp_shell::Token;
-use rasp_shell::ast::{DblQuoted, TestExpr, Word, WordPart};
+use rasp_shell::ast::{DblQuoted, SubstForm, TestExpr, WordPart};
 
 use crate::found::Found;
 use crate::script::Script;
@@ -48,19 +48,24 @@ pub(super) fn single(script: &Script<'_>, found: &mut Found) {
 pub(super) fn long(script: &Script<'_>, found: &mut Found) {
     for (_, word) in script.words() {
         for pair in word.parts.windows(2) {
-            let [WordPart::Double(quoted), WordPart::Lit(lit)] = pair else {
+            let [WordPart::Double(quoted), next] = pair else {
                 continue;
             };
-            let (start, end) = (offset(quoted.left), offset(quoted.right));
-            let is_long = script
-                .text
-                .get(start..end)
-                .is_some_and(|text| text.contains('\n'));
-            if is_long
-                && lit
+            let goes_on = match next {
+                WordPart::Lit(lit) => lit
                     .value
-                    .starts_with(|letter: char| letter.is_ascii_alphanumeric())
-            {
+                    .starts_with(|letter: char| letter.is_alphanumeric() || letter == '_'),
+                WordPart::Param(_) | WordPart::Cmd(_) => true,
+                _ => false,
+            };
+            let starts_below = matches!(quoted.parts.first(), Some(WordPart::Lit(lit))
+                if lit.value.starts_with('\n'));
+            let is_long = quoted
+                .parts
+                .iter()
+                .any(|part| matches!(part, WordPart::Lit(lit) if lit.value.contains('\n')));
+            if goes_on && is_long && !starts_below {
+                let (start, end) = (offset(quoted.left), offset(quoted.right));
                 found.add(
                     1078,
                     (start, start),
@@ -82,7 +87,12 @@ pub(super) fn keywords(script: &Script<'_>, found: &mut Found) {
     for (id, word) in script.words() {
         if matches!(
             script.tree.role(id),
-            Role::Arg(0) | Role::Pattern | Role::Heredoc | Role::Arithm | Role::ParamWord(_) | Role::Name
+            Role::Arg(0)
+                | Role::Pattern
+                | Role::Heredoc
+                | Role::Arithm
+                | Role::ParamWord(_)
+                | Role::Name
         ) {
             continue;
         }
@@ -199,32 +209,35 @@ pub(super) fn gaps(script: &Script<'_>, found: &mut Found) {
         if script.tree.role(id) == Role::TestWord && is_regex(script, id) {
             continue;
         }
+        for pair in word.parts.windows(2) {
+            if let [WordPart::Single(before), WordPart::Lit(lit)] = pair
+                && !before.dollar
+                && lit
+                    .value
+                    .chars()
+                    .all(|letter| letter.is_alphanumeric() || letter == '\\')
+                && lit.value.starts_with(char::is_alphanumeric)
+            {
+                found.add(
+                    2026,
+                    (offset(lit.pos), offset(lit.end)),
+                    "this text is outside the single quotes: is a quote missing or one too many?",
+                );
+            }
+        }
         for three in word.parts.windows(3) {
-            match three {
-                [WordPart::Double(before), middle, WordPart::Double(after)]
-                    if !before.dollar && !after.dollar =>
-                {
-                    between_double(before, middle, after, found);
-                }
-                [
-                    WordPart::Single(before),
-                    WordPart::Lit(lit),
-                    WordPart::Single(after),
-                ] if !before.dollar && !after.dollar && is_text(word, &lit.value) => {
-                    found.add(
-                        2026,
-                        (offset(lit.pos), offset(lit.end)),
-                        "this text is outside the single quotes: is a quote missing or one too many?",
-                    );
-                }
-                _ => {}
+            if let [
+                WordPart::Double(before),
+                middle,
+                WordPart::Double(after),
+            ] = three
+                && !before.dollar
+                && !after.dollar
+            {
+                between_double(before, middle, after, found);
             }
         }
     }
-}
-
-fn is_text(word: &Word, text: &str) -> bool {
-    !words::has_glob(text) && !words::has_braces(word) && !matches!(text, "=" | ":" | "/")
 }
 
 fn between_double(before: &DblQuoted, middle: &WordPart, after: &DblQuoted, found: &mut Found) {
@@ -234,7 +247,7 @@ fn between_double(before: &DblQuoted, middle: &WordPart, after: &DblQuoted, foun
             (offset(param.pos()), offset(param.end())),
             "the quotes around this value end before it and leave it unquoted: remove them, or escape them",
         ),
-        WordPart::Cmd(subst) if subst.form == rasp_shell::ast::SubstForm::Parens => found.add(
+        WordPart::Cmd(subst) if subst.form == SubstForm::Parens => found.add(
             2027,
             (offset(middle.pos()), offset(middle.end())),
             "the quotes around this output end before it and leave it unquoted: remove them, or escape them",
@@ -243,7 +256,8 @@ fn between_double(before: &DblQuoted, middle: &WordPart, after: &DblQuoted, foun
             if !words::has_glob(&lit.value)
                 && !lit.value.contains(['{', ' '])
                 && !matches!(lit.value.as_str(), "=" | ":" | "/")
-                && !(is_value(before) && is_value(after)) =>
+                && !lit.value.ends_with("$@")
+                && !are_values(before, after) =>
         {
             found.add(
                 2140,
@@ -255,7 +269,11 @@ fn between_double(before: &DblQuoted, middle: &WordPart, after: &DblQuoted, foun
     }
 }
 
-const fn is_value(quoted: &DblQuoted) -> bool {
+fn are_values(before: &DblQuoted, after: &DblQuoted) -> bool {
+    is_value(before) && is_value(after)
+}
+
+fn is_value(quoted: &DblQuoted) -> bool {
     matches!(
         quoted.parts.as_slice(),
         [WordPart::Param(_) | WordPart::Cmd(_)]
@@ -304,7 +322,10 @@ pub(super) fn brackets(script: &Script<'_>, found: &mut Found) {
             while let Some((start, end)) = bracket(text, from) {
                 from = end;
                 let inside = text.get(start + 1..end - 1).unwrap_or_default();
-                if repeats(inside) {
+                let is_key = start == 0
+                    && text.get(end..).is_some_and(|rest| rest.starts_with('='))
+                    && script.tree.role(id) == Role::Value;
+                if repeats(inside) && !is_key {
                     let base = offset(lit.pos);
                     found.add(
                         2102,
@@ -328,11 +349,14 @@ fn is_exempt(script: &Script<'_>, id: Id) -> bool {
 
 fn bracket(text: &str, from: usize) -> Option<(usize, usize)> {
     let mut open = None;
+    let mut is_nested = false;
     let mut letters = text.char_indices().skip_while(|(at, _)| *at < from);
     while let Some((at, letter)) = letters.next() {
         match (letter, open) {
             ('\\', _) => _ = letters.next(),
-            ('[', _) => open = Some(at),
+            ('[', Some(_)) => is_nested = true,
+            ('[', None) => open = Some(at),
+            (']', Some(_)) if is_nested => (open, is_nested) = (None, false),
             (']', Some(start)) if at > start + 1 => return Some((start, at + 1)),
             _ => {}
         }
@@ -366,10 +390,7 @@ mod tests {
     #[test]
     fn a_quote_may_end_too_early() {
         assert_eq!(places(1003, "bash", "a 'b\\' 'c'"), ["1:5-1:5"]);
-        assert_eq!(
-            places(1011, "bash", "a 'don't 'b.'c 'd'\"e\""),
-            ["1:7-1:7"]
-        );
+        assert_eq!(places(1011, "bash", "a 'don't 'b.'c 'd'\"e\""), ["1:7-1:7"]);
         assert_eq!(
             places(1112, "bash", "a 'b\u{2019}c' \"\u{2019}\""),
             ["1:5-1:5"]
@@ -414,7 +435,7 @@ mod tests {
             places(2027, "bash", "a \"b\"$c\"d\" \"b\"$c$d\"e\" \"b\"`c`\"d\""),
             ["1:6-1:8"]
         );
-        assert_eq!(places(2026, "bash", "a 'b'c'd' 'b'/'d'"), ["1:6-1:7"]);
+        assert_eq!(places(2026, "bash", "a 'b'c'd' 'b'/'d' 'e'f.g"), ["1:6-1:7"]);
     }
 
     #[test]

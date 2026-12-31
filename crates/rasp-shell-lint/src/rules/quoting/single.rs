@@ -8,6 +8,8 @@ use crate::words;
 
 const PROMPTS: &[&str] = &["PS1", "PS2", "PS3", "PS4", "PROMPT_COMMAND"];
 
+const SHELLS: &[&str] = &["sh", "bash", "dash", "ksh", "zsh"];
+
 const READS_DOLLARS: &[&str] = &[
     "alias",
     "awk",
@@ -60,8 +62,7 @@ fn looks_expanded(text: &str) -> bool {
             .is_some_and(|next| next.is_ascii_alphanumeric() || matches!(next, '_' | '{' | '('))
     });
     let mut quotes = text.match_indices('`').map(|(at, _)| at);
-    let has_command =
-        matches!((quotes.next(), quotes.next_back()), (Some(start), Some(end)) if text.get(start..end).is_some_and(|inside| inside.contains(|letter| letter != '`')));
+    let has_command = matches!((quotes.next(), quotes.next_back()), (Some(start), Some(end)) if text.get(start..end).is_some_and(|inside| inside.contains(|letter| letter != '`')));
     has_dollar || has_command
 }
 
@@ -72,7 +73,13 @@ fn is_wanted(script: &Script<'_>, id: Id, text: &str) -> bool {
                 return assign.index.is_none()
                     && words::assign_name(assign).is_some_and(|name| PROMPTS.contains(&name));
             }
-            Some(Node::Redirect(_)) => return false,
+            Some(Node::Redirect(_)) => {
+                return script
+                    .tree
+                    .parent(id)
+                    .and_then(|stmt| script.call_of(stmt))
+                    .is_some_and(|call| call.is(SHELLS));
+            }
             Some(Node::Command(_)) => {
                 return script.call(id).is_some_and(|call| reads(call, text));
             }
@@ -91,7 +98,11 @@ fn reads(call: &Call<'_>, text: &str) -> bool {
     };
     let runs = |at: usize| named(at).is_some_and(|name| READS_DOLLARS.contains(&name));
     match named(call.at) {
-        Some("run") => runs(call.at + 1) || is_sed(named(call.at + 1), text),
+        Some("run") => {
+            runs(call.at + 1)
+                || is_given_to_shell(call)
+                || is_sed(named(call.at + 1), text)
+        }
         Some("git") => named(call.at + 1) == Some("filter-branch"),
         Some("find") => runs_after_exec(call, text) || is_given_to_shell(call),
         Some("xargs") => is_given_to_shell(call),
@@ -118,14 +129,14 @@ fn runs_after_exec(call: &Call<'_>, text: &str) -> bool {
 fn is_given_to_shell(call: &Call<'_>) -> bool {
     call.words.windows(2).any(|pair| {
         matches!(pair, [shell, option] if is_script_option(option)
-            && is_one_of(shell, &["sh", "bash", "dash", "ksh", "zsh"]))
+            && is_one_of(shell, SHELLS))
     })
 }
 
 fn is_script_option(arg: &Arg<'_>) -> bool {
-    arg.literal.as_deref().is_some_and(|text| {
-        text.starts_with('-') && !text.starts_with("--") && text.ends_with('c')
-    })
+    arg.literal
+        .as_deref()
+        .is_some_and(|text| text.starts_with('-') && !text.starts_with("--") && text.ends_with('c'))
 }
 
 fn is_one_of(arg: &Arg<'_>, names: &[&str]) -> bool {
@@ -153,15 +164,12 @@ fn is_sed(name: Option<&str>, text: &str) -> bool {
 }
 
 fn starts_edit(text: &str) -> bool {
+    let text = text.strip_prefix('{').unwrap_or(text);
     let mut letters = text.chars();
-    letters.next().is_some_and(|first| {
-        matches!(
-            first,
-            '{' | 'a' | 'c' | 'd' | 'g' | 'i' | 'l' | 'p' | 's' | 'x' | 'y'
-        )
-    }) && !letters
+    letters
         .next()
-        .is_some_and(|next| next.is_ascii_alphabetic())
+        .is_some_and(|first| !first.is_alphanumeric() && first != '_' || "acdgGilpsxy".contains(first))
+        && !letters.next().is_some_and(|next| next.is_ascii_alphabetic())
 }
 
 #[cfg(test)]

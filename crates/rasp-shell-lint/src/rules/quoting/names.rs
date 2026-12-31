@@ -1,8 +1,8 @@
-use rasp_shell::ast::WordPart;
+use rasp_shell::ast::{Word, WordPart};
 
-use crate::commands::Arg;
 use crate::found::{Edit, Found};
 use crate::script::Script;
+use crate::tree::{Role, offset};
 use crate::words;
 
 pub(super) fn commands(script: &Script<'_>, found: &mut Found) {
@@ -28,55 +28,67 @@ pub(super) fn commands(script: &Script<'_>, found: &mut Found) {
                 span,
                 "an empty word is no command: use true or : to do nothing",
             );
-        } else if is_split_assignment(raw) {
+        }
+        if is_split_assignment(word, raw) {
             found.add(
                 2276,
                 span,
                 "this is run as a command, because the part before = is no valid variable name",
             );
-        } else if ends_like_text(name) {
-            found.add(
-                2288,
+        }
+        match last_letter(word) {
+            Some('/') => found.add(
+                2287,
                 span,
-                "this is run as a command, but its last character looks like text",
-            );
+                "this is run as a command, but a name that ends with / is a folder",
+            ),
+            Some('.' | ',' | '\'' | '"' | ')' | ']' | '}' | '>' | '%' | '\\')
+                if raw != "." && !raw.starts_with('[') =>
+            {
+                found.add(
+                    2288,
+                    span,
+                    "this is run as a command, but its last character looks like text",
+                );
+            }
+            _ => {}
         }
     }
 }
 
-fn is_split_assignment(raw: &str) -> bool {
-    let Some((name, _)) = raw.split_once('=') else {
-        return false;
-    };
-    let name = name.strip_suffix('+').unwrap_or(name);
-    let is_plain = |letter: char| letter.is_ascii_alphanumeric() || letter == '_';
-    name.contains(|letter: char| !is_plain(letter))
-        && !name.contains(['+', '`'])
-        && !name.contains("$(")
-        && !name.starts_with(['-', '!', '{', '['])
-        && (!name.contains('$') || name.contains(['[', '"']))
+fn is_split_assignment(word: &Word, raw: &str) -> bool {
+    let start = offset(word.pos());
+    let equals = word.parts.iter().find_map(|part| match part {
+        WordPart::Lit(lit) => lit.value.find('=').map(|at| offset(lit.pos) + at - start),
+        _ => None,
+    });
+    equals.and_then(|at| raw.get(..at)).is_some_and(|name| {
+        name.contains(['-', '.', '/', '@', '[', '"', '%', '?', ':'])
+            && !name.starts_with(['-', '!', '{', '['])
+            && !name.contains("$(")
+            && !name.contains('`')
+    })
 }
 
-fn ends_like_text(name: &Arg<'_>) -> bool {
-    let Some(word) = name.word else {
-        return false;
-    };
-    let last = match word.parts.last() {
-        Some(WordPart::Lit(lit)) => lit.value.chars().last(),
-        Some(WordPart::Single(quoted)) => quoted.value.chars().last(),
-        Some(WordPart::Double(quoted)) => match quoted.parts.last() {
-            Some(WordPart::Lit(lit)) => lit.value.chars().last(),
+fn last_letter(word: &Word) -> Option<char> {
+    match word.parts.last()? {
+        WordPart::Lit(lit) => lit.value.chars().last(),
+        WordPart::Single(quoted) => quoted.value.chars().last(),
+        WordPart::Double(quoted) => match quoted.parts.last()? {
+            WordPart::Lit(lit) => lit.value.chars().last(),
             _ => None,
         },
         _ => None,
-    };
-    matches!(last, Some('.' | ',' | '\'' | '"')) && !name.is(".")
+    }
 }
 
 pub(super) fn braces(script: &Script<'_>, found: &mut Found) {
     for (id, param) in script.params() {
         if !param.short
             || !script.source(id).starts_with('$')
+            || script
+                .enclosing_word(id)
+                .is_some_and(|word| script.tree.role(word) == Role::Name)
             || !words::param_name(param).is_some_and(words::is_name)
         {
             continue;
@@ -87,7 +99,10 @@ pub(super) fn braces(script: &Script<'_>, found: &mut Found) {
             2250,
             (start, end),
             format!("write ${{{name}}}: braces show where the name ends"),
-            vec![Edit::replace((start, start + 1), "${"), Edit::insert(end, "}")],
+            vec![
+                Edit::replace((start, start + 1), "${"),
+                Edit::insert(end, "}"),
+            ],
         );
     }
 }
@@ -102,8 +117,18 @@ mod tests {
             places(2211, "bash", "./*.sh a; [ b ]; c *; x=1 d?"),
             ["1:1-1:7", "1:27-1:29"]
         );
-        assert_eq!(places(2286, "bash", "\"\"; a \"\"; '' b"), ["1:1-1:3", "1:11-1:13"]);
-        assert_eq!(places(2276, "bash", "a-b=c; a=b; a@b=c d; --a=b"), ["1:1-1:6", "1:13-1:18"]);
+        assert_eq!(
+            places(2286, "bash", "\"\"; a \"\"; '' b"),
+            ["1:1-1:3", "1:11-1:13"]
+        );
+        assert_eq!(
+            places(2287, "bash", "a/; ./b/ c; d/e; \"$f/\""),
+            ["1:1-1:3", "1:5-1:9", "1:18-1:23"]
+        );
+        assert_eq!(
+            places(2276, "bash", "a-b=c; a=b; a@b=c d; --a=b"),
+            ["1:1-1:6", "1:13-1:18"]
+        );
         assert_eq!(places(2288, "bash", "\"a b.\"; . c; a d."), ["1:1-1:7"]);
     }
 }

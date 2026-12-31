@@ -10,11 +10,21 @@ const COMPARES: &[&str] = &[
     "=", "==", "!=", "\\<", "\\>", "<", ">", "-eq", "-ne", "-lt", "-le", "-gt", "-ge",
 ];
 
-const MESSAGE: &str = "both sides of this are fixed text, so the answer never changes: is a $ missing?";
+const MESSAGE: &str =
+    "both sides of this are fixed text, so the answer never changes: is a $ missing?";
+
+fn is_plain(word: &Word) -> bool {
+    let is_decoded = word
+        .parts
+        .iter()
+        .any(|part| matches!(part, WordPart::Single(quoted) if quoted.dollar));
+    !is_decoded
+        && !words::has_braces(word)
+        && words::literal(word).is_some_and(|text| !text.starts_with('~'))
+}
 
 fn is_fixed(word: &Word) -> bool {
-    words::literal(word).is_some_and(|text| !words::has_braces(word) && !text.starts_with('~'))
-        && !words::is_glob(word)
+    is_plain(word) && !words::is_glob(word)
 }
 
 pub(super) fn fixed(script: &Script<'_>, found: &mut Found) {
@@ -50,11 +60,15 @@ pub(super) fn fixed(script: &Script<'_>, found: &mut Found) {
                 | Token::RdrIn
                 | Token::RdrOut
         );
-        if !is_text || !is_fixed(left) || !is_fixed(right) {
+        let is_pattern = test.op == Token::TsReMatch;
+        if !is_text || !is_fixed(left) || !(is_plain(right) && (is_pattern || !words::is_glob(right)))
+        {
             continue;
         }
         let base = script.span(id).0;
-        let gap = script.source(id).get(offset(left.end()) - base..offset(right.pos()) - base);
+        let gap = script
+            .source(id)
+            .get(offset(left.end()) - base..offset(right.pos()) - base);
         if let Some(gap) = gap {
             let operator = gap.trim();
             let start = offset(left.end()) + gap.len() - gap.trim_start().len();
@@ -64,10 +78,18 @@ pub(super) fn fixed(script: &Script<'_>, found: &mut Found) {
 }
 
 pub(super) fn numbers(script: &Script<'_>, found: &mut Found) {
-    for (_, redirect) in script.redirects() {
+    for (id, redirect) in script.redirects() {
         if redirect.is_hdoc()
             || matches!(redirect.op, Token::WordHdoc | Token::DplIn | Token::DplOut)
         {
+            continue;
+        }
+        let is_test = script
+            .tree
+            .parent(id)
+            .and_then(|stmt| script.call_of(stmt))
+            .is_some_and(|call| call.is(&["["]));
+        if is_test {
             continue;
         }
         let [WordPart::Lit(lit)] = redirect.word.parts.as_slice() else {
@@ -96,9 +118,7 @@ pub(super) fn remote(script: &Script<'_>, found: &mut Found) {
         let Some([WordPart::Double(quoted)]) = last.word.map(|word| word.parts.as_slice()) else {
             continue;
         };
-        let is_every = matches!(quoted.parts.as_slice(), [WordPart::Param(param)]
-            if words::is_every_element(param));
-        if quoted.dollar || is_every {
+        if quoted.dollar {
             continue;
         }
         let value = quoted
@@ -135,7 +155,7 @@ pub(super) fn one_word(script: &Script<'_>, found: &mut Found) {
             matches!(script.tree.node(part), Some(Node::Part(WordPart::Param(param))) if words::is_every_element(param))
         });
         let is_list = quoted.parts.iter().any(|part| match part {
-            WordPart::Lit(lit) => words::has_glob(&lit.value),
+            WordPart::Lit(lit) => lit.value.contains('*'),
             WordPart::Param(param) => param.names.is_none(),
             WordPart::Cmd(_) => true,
             _ => false,
@@ -157,16 +177,27 @@ mod tests {
     #[test]
     fn a_comparison_needs_a_value() {
         assert_eq!(
-            places(2050, "bash", "[ a = b ]; [ $a = b ]; [[ a != b* ]]; [[ a =~ b ]]; [ 1 -eq 1 ]"),
+            places(
+                2050,
+                "bash",
+                "[ a = b ]; [ $a = b ]; [[ a != b* ]]; [[ a =~ b ]]; [ 1 -eq 1 ]"
+            ),
             ["1:5-1:6", "1:44-1:46", "1:57-1:60"]
         );
-        assert_eq!(places(2210, "bash", "[ $a > 5 ]; a > 5; b 2>&1; c 2>1"), ["1:15-1:18", "1:31-1:33"]);
+        assert_eq!(
+            places(2210, "bash", "[ $a > 5 ]; a > 5; b 2>&1; c 2>1"),
+            ["1:15-1:18", "1:31-1:33"]
+        );
     }
 
     #[test]
     fn ssh_gets_the_finished_text() {
         assert_eq!(
-            places(2029, "bash", "ssh a \"b $c\"; ssh a 'b $c'; ssh a \"b \\$c\"; ssh -p 1 a \"b $c\""),
+            places(
+                2029,
+                "bash",
+                "ssh a \"b $c\"; ssh a 'b $c'; ssh a \"b \\$c\"; ssh -p 1 a \"b $c\""
+            ),
             ["1:10-1:12"]
         );
     }
@@ -174,7 +205,11 @@ mod tests {
     #[test]
     fn quotes_make_one_word() {
         assert_eq!(
-            places(2066, "bash", "for i in \"$a\"; do :; done; for i in \"$@\" ; do :; done; for i in \"$a\" b; do :; done"),
+            places(
+                2066,
+                "bash",
+                "for i in \"$a\"; do :; done; for i in \"$@\" ; do :; done; for i in \"$a\" b; do :; done"
+            ),
             ["1:10-1:14"]
         );
     }

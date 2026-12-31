@@ -42,17 +42,17 @@ pub(super) fn params(script: &Script<'_>, found: &mut Found) {
 fn is_open(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
     script.is_split(id)
         && !(is_left_open(script, id)
-        || param.prefix == ParamPrefix::Length
-        || param.names.is_some()
-        || words::is_every_element(param)
-        || matches!(
-            words::param_name(param),
-            Some("#" | "?" | "$" | "!" | "-") | None
-        )
-        || param
-            .exp
-            .as_ref()
-            .is_some_and(|expansion| matches!(expansion.op, Token::Plus | Token::ColPlus)))
+            || param.prefix == ParamPrefix::Length
+            || param.names.is_some()
+            || words::is_every_element(param)
+            || matches!(
+                words::param_name(param),
+                Some("#" | "?" | "$" | "!" | "-") | None
+            )
+            || param
+                .exp
+                .as_ref()
+                .is_some_and(|expansion| matches!(expansion.op, Token::Plus | Token::ColPlus)))
 }
 
 fn is_known(script: &Script<'_>, id: Id) -> bool {
