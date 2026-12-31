@@ -41,6 +41,19 @@ const SKIPPED_DIRS: &[&str] = &[
     "storybook-static",
 ];
 
+const OUTPUT_DIRS: &[&str] = &[
+    "vendor",
+    "dist",
+    "build",
+    "target",
+    "Pods",
+    "coverage",
+    "compiled-lang",
+    "out",
+];
+
+const TEST_DIRS: &[&str] = &["__tests__", "__fixtures__", "__mocks__", "fixtures"];
+
 const I18N_DIRS: &[&str] = &[
     "locales",
     "locale",
@@ -334,17 +347,34 @@ fn configured(templates: &[String]) -> Result<Vec<(Regex, String)>> {
         .collect()
 }
 
-fn walk(root: &Path, excluded: &globset::GlobSet) -> Vec<(PathBuf, String)> {
+fn is_skipped(_: &Path, name: &str) -> bool {
+    SKIPPED_DIRS.contains(&name)
+}
+
+fn holds_no_source(folder: &Path, name: &str) -> bool {
+    let is_output = || {
+        let parent = folder.parent();
+        parent.is_some_and(|parent| parent.join("package.json").is_file())
+    };
+    is_skipped(folder, name)
+        && !TEST_DIRS.contains(&name)
+        && (!OUTPUT_DIRS.contains(&name) || is_output())
+}
+
+fn walk(
+    root: &Path,
+    excluded: &globset::GlobSet,
+    is_left_out: fn(&Path, &str) -> bool,
+) -> Vec<(PathBuf, String)> {
     let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
     _ = walk
         .hidden(false)
         .git_ignore(true)
         .add_custom_ignore_filename(".raspignore")
         .require_git(false)
-        .filter_entry(|entry| {
+        .filter_entry(move |entry| {
             let name = entry.file_name().to_string_lossy();
-            !(entry.file_type().is_some_and(|t| t.is_dir())
-                && SKIPPED_DIRS.contains(&name.as_ref()))
+            !(entry.file_type().is_some_and(|t| t.is_dir()) && is_left_out(entry.path(), &name))
         });
     let found = crate::survey::files_below(&walk, |entry| {
         entry.file_name() != super::split::ORDER_FILE && !crate::engine::is_special(entry)
@@ -367,7 +397,11 @@ pub(crate) fn code_files(
     let mut patterns = config.files.exclude.clone();
     patterns.extend(config.i18n.exclude.iter().cloned());
     let excluded = crate::config::globset(&patterns)?;
-    Ok(walk(root, &excluded))
+    Ok(walk(root, &excluded, is_skipped))
+}
+
+pub(crate) fn source_files(root: &Path) -> Vec<(PathBuf, String)> {
+    walk(root, &globset::GlobSet::empty(), holds_no_source)
 }
 
 fn has_android_strings(path: &Path) -> bool {
@@ -596,6 +630,7 @@ pub(crate) fn frameworks(root: &Path) -> Vec<&'static str> {
     let read = |name: &str| rasp_write::read_disk_to_string(root.join(name)).unwrap_or_default();
     let package = read("package.json");
     let deps = [
+        ("\"#i18n\"", "rasp"),
         ("\"next-intl\"", "next-intl"),
         ("\"@lingui/", "lingui"),
         ("\"vue-i18n\"", "vue-i18n"),

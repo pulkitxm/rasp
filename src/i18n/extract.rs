@@ -393,7 +393,7 @@ mod jsx {
         function: &str,
     ) -> Vec<super::Translator> {
         let allocator = Allocator::default();
-        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        let source_type = crate::i18n::ast::source_type(path).unwrap_or_default();
         if why_too_deep(source, source_type).is_some() {
             return Vec::new();
         }
@@ -423,7 +423,7 @@ mod jsx {
         ignore: &[regex::Regex],
     ) -> anyhow::Result<Vec<Candidate>> {
         let allocator = Allocator::default();
-        let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
+        let source_type = crate::i18n::ast::source_type(path).unwrap_or_default();
         if let Some(reason) = why_too_deep(source, source_type) {
             anyhow::bail!("{} is {reason}", path.display());
         }

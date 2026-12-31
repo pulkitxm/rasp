@@ -1,6 +1,6 @@
 ---
 name: rasp-i18n
-description: Check, complete and extend the translations of an app with rasp i18n - missing or unused keys, broken placeholders and plurals, hardcoded text, and a new language. Use when a project has locale files such as messages/en.json, .po, .arb, .xliff or strings.xml and the task touches text that users see.
+description: Check, complete and extend the translations of an app with rasp i18n - missing or unused keys, broken placeholders and plurals, hardcoded text, and a new language. Use when a project has locale files such as messages/en.json, .po, .arb, .xliff or strings.xml and the task touches text that users see, or next-intl.
 ---
 
 # Translations
@@ -26,6 +26,8 @@ It covers the whole repository. `--locale de` picks one language, `-q` prints on
 source = "en"
 paths = ["src/lang/{locale}.json"]
 ```
+
+`#i18n` or next-intl: read [nextjs.md](references/nextjs.md).
 
 ## Add or change text
 

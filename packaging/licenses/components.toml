@@ -910,3 +910,11 @@ version = "1.2.0"
 license = "Apache-2.0"
 paths = ["crates/rasp-kotlin"]
 files = ["crates/rasp-kotlin/LICENSE-APACHE", "crates/rasp-kotlin/NOTICE"]
+
+[[component]]
+name = "CLDR"
+url = "https://github.com/unicode-org/cldr"
+version = "release-49-1"
+license = "Unicode-3.0"
+paths = ["src/i18n/generate/templates"]
+files = ["packaging/licenses/cldr.txt"]

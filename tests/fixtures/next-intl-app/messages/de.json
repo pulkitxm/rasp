@@ -1,0 +1,25 @@
+{
+  "Home": {
+    "title": "Hallo {name}",
+    "intro": "Lies <guide>unsere Anleitung</guide> oder <b>beginne am {when, date, long}</b>.",
+    "points": ["Schnelle Lieferung", "Einfache Rückgabe", "Guter Service"],
+    "rank": "Du bist der {place, selectordinal, other {#.}} Besucher"
+  },
+  "Cart": {
+    "items": "{count, plural, =0 {Dein Warenkorb ist leer} one {# Artikel} other {# Artikel}} für {price, number, price}",
+    "add": "Hinzufügen",
+    "owner": "{role, select, admin {Verwalter} other {Kunde}}"
+  },
+  "Nav": {
+    "home": "Start",
+    "cart": "Warenkorb",
+    "about": "Über uns",
+    "language": "Sprache"
+  },
+  "About": {
+    "title": "Über uns",
+    "body": "Wir verfolgen dich nicht. Nutze '{'Klammern'}' frei.",
+    "legal": "<p>Roh &amp; fertig</p>",
+    "opened": "Eröffnet {ago}"
+  }
+}

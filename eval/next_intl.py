@@ -1,0 +1,696 @@
+#!/usr/bin/env python3
+import argparse
+import gzip
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from html.parser import HTMLParser
+from pathlib import Path
+
+import next_intl_browser as browser
+
+HERE = Path(__file__).resolve().parent
+PROJECTS = HERE / "next_intl.toml"
+SKIPPED = {"script", "style", "template", "noscript", "svg"}
+INLINE = {"a", "abbr", "b", "bdi", "bdo", "code", "em", "i", "kbd", "mark", "s", "small", "span", "strong", "sub", "sup", "time", "u"}
+SPOKEN = ("aria-label", "alt", "placeholder", "title")
+PACKAGES = ("next-intl", "use-intl")
+MOST_PAGES = 60
+MOST_SHOWN = 120
+WAIT = 90
+OFFLINE = {
+    "NODE_USE_ENV_PROXY": "1",
+    "HTTP_PROXY": "http://127.0.0.1:9",
+    "HTTPS_PROXY": "http://127.0.0.1:9",
+    "NO_PROXY": "localhost,127.0.0.1",
+}
+
+
+class Page(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.seen = Seen(0)
+        self.parts = []
+        self.hidden = []
+        self.in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        values = {name: value or "" for name, value in attrs}
+        seen = self.seen
+        if tag not in INLINE:
+            self.parts.append("\n")
+        if tag == "html":
+            seen.lang, seen.dir = values.get("lang"), values.get("dir")
+        elif tag == "title" and not self.hidden and seen.title is None:
+            self.in_title, seen.title = True, ""
+        elif tag == "a" and "href" in values:
+            seen.links.append(values["href"])
+        elif tag == "script" and values.get("src") and "nomodule" not in values:
+            seen.scripts.append(values["src"])
+        elif tag == "link" and values.get("hreflang"):
+            seen.alternates.append(f"{values['hreflang']} {values.get('href')}")
+        elif tag == "link" and values.get("rel") == "canonical":
+            seen.canonical = values.get("href")
+        elif tag == "meta":
+            self.meta(values)
+        for name in SPOKEN:
+            if values.get(name) and not self.hidden:
+                self.parts.append(f"\n[{name}] {' '.join(values[name].split())}\n")
+        if tag in SKIPPED:
+            self.hidden.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag in SKIPPED:
+            self.hidden.pop()
+
+    def meta(self, values):
+        name = values.get("name") or values.get("property") or values.get("http-equiv") or ""
+        content = values.get("content", "")
+        if name == "description":
+            self.seen.description = content
+        elif name == "refresh":
+            self.seen.location = content
+        elif name.startswith(("og:", "twitter:")) and "image" not in name:
+            self.seen.cards.append(f"{name} {content}")
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
+        if tag in self.hidden:
+            while self.hidden.pop() != tag:
+                continue
+        if tag not in INLINE:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.seen.title += data
+        elif not self.hidden:
+            self.parts.append(data)
+
+    def handle_comment(self, _):
+        return
+
+
+@dataclass
+class Seen:
+    status: int
+    location: str | None = None
+    lang: str | None = None
+    dir: str | None = None
+    title: str | None = None
+    description: str | None = None
+    canonical: str | None = None
+    text: list = field(default_factory=list)
+    alternates: list = field(default_factory=list)
+    cards: list = field(default_factory=list)
+    links: list = field(default_factory=list)
+    headers: list = field(default_factory=list)
+    shown: dict = field(default_factory=dict)
+    scripts: list = field(default_factory=list)
+    size: int = 0
+
+    def values(self):
+        names = (
+            "status", "location", "lang", "dir", "title", "description", "canonical",
+            "text", "alternates", "cards", "links", "headers",
+        )  # fmt: skip
+        return {**{name: getattr(self, name) for name in names}, **self.shown}
+
+
+def packed(data):
+    return len(gzip.compress(data, 9, mtime=0))
+
+
+def read_page(status, headers, body, origin):
+    kind = headers.get("content-type") or ""
+    content = body.decode("utf-8", "replace").replace(origin, "") if re.search("html|xml|text|json", kind) else ""
+    if "html" in kind:
+        page = Page()
+        page.feed(content)
+        page.close()
+        seen = page.seen
+        seen.text = browser.lines_of("".join(page.parts))
+    else:
+        seen = Seen(status, text=browser.lines_of(content.replace("><", ">\n<")))
+    seen.status = status
+    seen.size = packed(body)
+    if headers.get("location"):
+        seen.location = headers["location"].replace(origin, "") or "/"
+    links = ",".join(headers.get_all("link") or []).replace(origin, "")
+    seen.headers += [f"link: {each}" for each in re.split(r",\s*(?=<)", links) if each and "rel=preload" not in each]
+    seen.headers += sorted(f"set-cookie: {value}" for value in headers.get_all("set-cookie") or [])
+    return seen
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+def ask(address, headers):
+    opener = urllib.request.build_opener(Stay)
+    try:
+        with opener.open(urllib.request.Request(address, headers=headers), timeout=60) as answer:
+            return answer.status, answer.headers, answer.read()
+    except urllib.error.HTTPError as error:
+        with error:
+            return error.code, error.headers, error.read()
+
+
+def request(origin, path, locale, cookie=None):
+    headers = {"Accept-Language": locale, "User-Agent": "rasp-eval"}
+    if cookie:
+        headers["Cookie"] = f"{cookie}={locale}"
+    return read_page(*ask(origin + path, headers), origin)
+
+
+def inner(link, base):
+    joined = urllib.parse.urlsplit(urllib.parse.urljoin("http://here" + base, link))
+    is_file = re.search(r"\.[A-Za-z0-9]{2,5}$", joined.path)
+    if joined.netloc != "here" or is_file or joined.path.startswith(("/api/", "/_next/")):
+        return None
+    path = urllib.parse.quote(joined.path, safe="/%:@!$&'()*+,;=~-._[]")
+    return path + (f"?{joined.query}" if joined.query else "")
+
+
+def local(address):
+    parts = urllib.parse.urlsplit(address)
+    return parts.path + (f"?{parts.query}" if parts.query else "")
+
+
+def language_of(path, project):
+    first = path.removeprefix(project.get("base", "")).split("?")[0].strip("/").split("/")[0].lower()
+    return next((locale for locale in project["locales"] if locale.lower() == first), None)
+
+
+def starts_of(origin, project, locale):
+    cookie, base = project.get("cookie"), project.get("base", "")
+    own = "" if cookie else f"/{locale}"
+    asked = ["/", own or "/", f"{own}/no-such-page", *project.get("pages", []), "/robots.txt", "/sitemap.xml"]
+    starts = [(base + path).removesuffix("/") if base else path for path in asked]
+    sitemap = request(origin, f"{base}/sitemap.xml", locale, cookie)
+    named = re.findall(r"<loc>([^<]+)</loc>", "".join(sitemap.text))
+    return [*starts, *(local(each) for each in named)]
+
+
+def next_pages(seen, path, locale):
+    for link in [*seen.links, *([seen.location] if seen.location else [])]:
+        yield inner(link, path)
+    for alternate in seen.alternates:
+        language, _, link = alternate.partition(" ")
+        if language.lower() == locale.lower():
+            yield inner(local(link), path)
+
+
+def crawl(origin, project):
+    found, left = {}, set()
+    most = project.get("most-pages", MOST_PAGES)
+    for locale in project["locales"]:
+        starts = starts_of(origin, project, locale)
+        waiting = [path for path in dict.fromkeys(starts) if language_of(path, project) in (None, locale)]
+        known = set(waiting)
+        count = 0
+        while waiting:
+            path = waiting.pop(0)
+            if count >= most:
+                left.add((locale, path))
+                continue
+            seen = request(origin, path, locale, project.get("cookie"))
+            found[(locale, path)] = seen
+            count += 1
+            for target in next_pages(seen, path, locale):
+                if target and target not in known and language_of(target, project) in (None, locale):
+                    known.add(target)
+                    waiting.append(target)
+    return found, len(left)
+
+
+def run(command, folder, env, log):
+    with log.open("ab") as out:
+        out.write(f"\n$ {command}\n".encode())
+        out.flush()
+        done = subprocess.run(command, shell=True, cwd=folder, env=env, stdout=out, stderr=out, check=False)
+    if done.returncode:
+        tail = log.read_text("utf-8", "replace").splitlines()[-60:]
+        raise Failed(f"`{command}` ended with {done.returncode}\n" + "\n".join(tail))
+
+
+class Failed(Exception):
+    pass
+
+
+@contextmanager
+def served(project, folder, env, log):
+    port = browser.free_port()
+    command = project.get("start", "npx next start -p {port}").replace("{port}", str(port))
+    env = {**env, "PORT": str(port), **({} if project.get("online") else OFFLINE)}
+    with log.open("ab") as out:
+        server = subprocess.Popen(
+            command, shell=True, cwd=folder, env=env, stdout=out, stderr=out, start_new_session=True
+        )
+    try:
+        for _ in range(WAIT * 2):
+            if server.poll() is not None:
+                raise Failed(f"the server ended with {server.returncode}\n{log.read_text('utf-8', 'replace')[-3000:]}")
+            with socket.socket() as probe:
+                probe.settimeout(1)
+                if probe.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.5)
+        else:
+            raise Failed(f"the server did not start in {WAIT} seconds")
+        yield f"http://localhost:{port}"
+    finally:
+        if server.poll() is None:
+            os.killpg(server.pid, signal.SIGTERM)
+            server.wait(timeout=30)
+
+
+def to_show(pages, project):
+    by_locale = {locale: [] for locale in project["locales"]}
+    for (locale, path), seen in pages.items():
+        if not re.search(r"\.(xml|txt)$", path):
+            by_locale[locale].append((locale, path))
+    each = max(1, project.get("most-shown", MOST_SHOWN) // len(by_locale))
+    return {locale: keys[:each] for locale, keys in by_locale.items()}
+
+
+def show(pages, project, origin, log):
+    if not browser.driver():
+        return
+    with browser.chrome(log) as address:
+        for locale, keys in to_show(pages, project).items():
+            with browser.opened(address, origin, locale, project.get("cookie")) as tab:
+                for key in keys:
+                    pages[key].shown = tab.look(origin, key[1])
+
+
+def weigh(pages, origin):
+    sizes = {}
+    for (_, path), seen in pages.items():
+        addresses = {urllib.parse.urljoin(origin + path, script) for script in seen.scripts}
+        for address in addresses - sizes.keys():
+            is_own = address.startswith(origin + "/")
+            sizes[address] = packed(ask(address, {})[2]) if is_own else 0
+        seen.scripts = sum(sizes[address] for address in addresses)
+
+
+def pages_of(project, folder, env, log, keys=None):
+    shutil.rmtree(folder / ".next", ignore_errors=True)
+    run(project.get("build", "npx next build"), folder, env, log)
+    left = 0
+    with served(project, folder, env, log) as origin:
+        if keys is None:
+            pages, left = crawl(origin, project)
+        else:
+            pages = {key: request(origin, key[1], key[0], project.get("cookie")) for key in keys}
+        weigh(pages, origin)
+        show(pages, project, origin, log)
+    return pages, left
+
+
+def is_same(first, second, now):
+    if first == second:
+        return now == first
+    if not isinstance(first, list) or not isinstance(second, list) or not isinstance(now, list):
+        return True
+    pattern = ""
+    for kind, start, end, other, last in SequenceMatcher(None, first, second, autojunk=False).get_opcodes():
+        if kind == "equal":
+            pattern += "".join(re.escape(json.dumps(line) + "\n") for line in first[start:end])
+        else:
+            low, high = sorted((end - start, last - other))
+            pattern += rf"(?:[^\n]*\n){{{low},{high}}}"
+    return re.fullmatch(pattern, "".join(json.dumps(line) + "\n" for line in now)) is not None
+
+
+def changes(first, second, now):
+    old, control, new = first.values(), second.values(), now.values()
+    return {name: [old[name], new.get(name)] for name in old if not is_same(old[name], control.get(name), new.get(name))}
+
+
+def noise(first, second):
+    old, control = first.values(), second.values()
+    return [name for name in old if old[name] != control.get(name)]
+
+
+def parts(before, after):
+    if not isinstance(before, list) or not isinstance(after, list):
+        yield before, after
+        return
+    for kind, start, end, other, last in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+        if kind != "equal":
+            yield before[start:end], after[other:last]
+
+
+def grouped(changed):
+    groups = {}
+    for each in changed:
+        for name, (before, after) in each["fields"].items():
+            for old, new in parts(before, after):
+                key = json.dumps([name, old, new, each["locale"]], ensure_ascii=False)
+                group = groups.setdefault(
+                    key, {"field": name, "before": old, "after": new, "pages": 0, "example": each["path"], "locale": each["locale"]}
+                )
+                group["pages"] += 1
+    return sorted(groups.values(), key=lambda group: -group["pages"])
+
+
+def git(folder, *words):
+    who = ["-c", "user.name=eval", "-c", "user.email=eval@example.com", "-c", "core.hooksPath=/dev/null"]
+    done = subprocess.run(["git", *who, *words], cwd=folder, capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise Failed(f"git {words[0]} ended with {done.returncode}\n{done.stderr}")
+    return done.stdout
+
+
+def fetch(project, work, log):
+    top = work / "code"
+    if project.get("path"):
+        shutil.copytree(HERE.parent / project["path"], top)
+        git(top, "init", "-q")
+        return top
+    top.mkdir(parents=True)
+    commands = [
+        "git init -q",
+        f"git remote add origin https://github.com/{project['repo']}.git",
+        f"git fetch -q --depth 1 --filter=blob:none origin {project['commit']}",
+        "git checkout -q FETCH_HEAD",
+    ]
+    if project.get("alone"):
+        commands.insert(2, f"git sparse-checkout set {project['folder']}")
+    for command in commands:
+        run(command, top, os.environ, log)
+    if project.get("alone"):
+        folder = work / "alone"
+        shutil.move(top / project["folder"], folder)
+        git(folder, "init", "-q")
+        return folder
+    return top
+
+
+def edit(folder, edits):
+    for each in edits:
+        path = folder / each["file"]
+        text = path.read_text("utf-8")
+        if each["find"] not in text:
+            raise Failed(f"{each['file']} does not contain {each['find']!r}")
+        path.write_text(text.replace(each["find"], each["replace"]), "utf-8")
+
+
+def without_package(folder, top):
+    for place in {folder, top}:
+        for name in PACKAGES:
+            path = place / "node_modules" / name
+            if path.is_symlink():
+                path.unlink()
+            else:
+                shutil.rmtree(path, ignore_errors=True)
+
+
+def migrate(rasp, folder, top, work):
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "--allow-empty", "-m", "before the move")
+    asked = [rasp, "i18n", "migrate", "--write"]
+    done = subprocess.run(asked, cwd=folder, capture_output=True, text=True, check=False)
+    is_refused = done.returncode != 0
+    if is_refused:
+        if git(top, "status", "--porcelain"):
+            raise Failed(f"rasp i18n migrate refused the move and still changed files\n{done.stdout}{done.stderr}")
+        done = subprocess.run([*asked, "--force"], cwd=folder, capture_output=True, text=True, check=False)
+    said = done.stdout + done.stderr
+    git(top, "add", "-A")
+    diff = git(top, "diff", "--cached", "HEAD")
+    (work / "migrate.txt").write_text(said, "utf-8")
+    (work / "moved.diff").write_text(diff, "utf-8")
+    if done.returncode or not diff:
+        raise Failed(f"rasp i18n migrate ended with {done.returncode} and changed {'something' if diff else 'nothing'}\n{said}")
+    return said, is_refused
+
+
+def left_over(said):
+    lines = said.partition("not moved, or different after the move:\n")[2].splitlines()
+    return [line.strip() for line in lines if line.startswith("  ")]
+
+
+def average(pages, name):
+    values = [getattr(seen, name) for seen in pages.values() if seen.status == 200 and seen.scripts]
+    return round(sum(values) / len(values)) if values else 0
+
+
+def total(pages):
+    return sum(seen.scripts for seen in pages.values() if seen.scripts)
+
+
+def compare(name, project, rasp, work, types=None):
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    result = {
+        "name": name,
+        **{key: project.get(key) for key in ("repo", "commit", "folder", "license", "kind")},
+        "locales": project["locales"],
+        "stage": "install",
+        "left": [],
+        "by hand": [each["why"] for each in project.get("by-hand", [])],
+        "changed": [],
+    }
+    try:
+        steps(result, project, rasp, work, types)
+    except Failed as error:
+        result["error"] = str(error)
+    (work / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), "utf-8")
+    return result
+
+
+def steps(result, project, rasp, work, types):
+    log = work / "log.txt"
+    top = fetch(project, work, log)
+    folder = top if project.get("alone") else top / project.get("folder", ".")
+    env = {**os.environ, "NEXT_TELEMETRY_DISABLED": "1", "TZ": "UTC", **project.get("env", {})}
+    edit(folder, project.get("edits", []))
+    run(project.get("install", "npm install --no-audit --no-fund"), top, env, log)
+    for command in project.get("prepare", []):
+        run(command, folder, env, log)
+    result["stage"] = "build before"
+    before, result["not fetched"] = pages_of(project, folder, env, log)
+    if not any(seen.status == 200 and seen.scripts for seen in before.values()):
+        statuses = sorted({f"{path} {seen.status}" for (_, path), seen in before.items()})
+        raise Failed(f"no page answered with 200: {', '.join(statuses[:20])}")
+    control, _ = pages_of(project, folder, env, log, before)
+    result |= {
+        "pages": len(before),
+        "in a browser": sum(bool(seen.shown) for seen in before.values()),
+        "texts": sum(len(seen.text) for seen in before.values()),
+        "noise": sorted({name for key, seen in before.items() for name in noise(seen, control[key])}),
+        "stage": "migrate",
+    }
+    said, result["refused"] = migrate(rasp, folder, top, work)
+    result["left"] = left_over(said)
+    edit(folder, project.get("by-hand", []))
+    result["next-intl removed"] = '"next-intl"' not in (folder / "package.json").read_text("utf-8")
+    if result["next-intl removed"]:
+        without_package(folder, top)
+    if types and project.get("types"):
+        shutil.copy(types, folder / project["types"])
+    result["stage"] = "build after"
+    after, _ = pages_of(project, folder, env, log, before)
+    changed = []
+    for key, seen in before.items():
+        fields = changes(seen, control[key], after[key])
+        if fields:
+            changed.append({"locale": key[0], "path": key[1], "fields": fields})
+    result |= {
+        "stage": "compared",
+        "equal": len(before) - len(changed),
+        "javascript": [average(before, "scripts"), average(after, "scripts")],
+        "all javascript": [total(before), total(after)],
+        "html": [average(before, "size"), average(after, "size")],
+        "groups": grouped(changed),
+        "changed": changed,
+    }
+
+
+def reason_of(group, reasons, name):
+    before, after = (json.dumps(group[side], ensure_ascii=False) for side in ("before", "after"))
+    change = f"{group['locale']}: {before} -> {after}"
+    for reason in reasons:
+        is_here = name in reason.get("projects", [name]) and group["field"] in reason["fields"]
+        if is_here and re.fullmatch(reason["change"], change):
+            return reason["why"]
+    return None
+
+
+def unexplained(result, reasons):
+    return [group for group in result.get("groups", []) if not reason_of(group, reasons, result["name"])]
+
+
+def is_good(result, reasons):
+    return outcome(result, reasons) in ("equal", "explained", "refused")
+
+
+def outcome(result, reasons):
+    if result["stage"] != "compared":
+        return "refused" if result.get("refused") else result["stage"]
+    if not result["groups"]:
+        return "equal"
+    return "different" if unexplained(result, reasons) else "explained"
+
+
+def report(result, reasons=()):
+    lines = [f"## {result['name']}", ""]
+    if result["stage"] != "compared":
+        lines += [f"Stopped at: {result['stage']}", "", "```", result["error"][-6000:], "```"]
+        return "\n".join(lines)
+    old, new = result["javascript"]
+    lines += [
+        f"{result['equal']} of {result['pages']} pages in {len(result['locales'])} languages are equal, "
+        f"{result['in a browser']} of them also opened in a browser, {result['texts']} texts. "
+        f"JavaScript per page {old} to {new} bytes, HTML {result['html'][0]} to {result['html'][1]} bytes, gzipped. "
+        f"Refused without --force: {'yes' if result['refused'] else 'no'}. next-intl removed: {'yes' if result['next-intl removed'] else 'no'}. "
+        f"Changes by itself: {', '.join(result['noise']) or 'nothing'}. Not fetched: {result['not fetched']}.",
+        "",
+    ]
+    lines += [f"- left: {each}" for each in result["left"]]
+    for group in result["groups"][:60]:
+        why = reason_of(group, reasons, result["name"])
+        lines.append(
+            f"- {group['field']} on {group['pages']} pages, such as `{group['example']}` in {group['locale']}: "
+            f"`{str(group['before'])[:300]}` became `{str(group['after'])[:300]}`" + (f" ({why})" if why else "")
+        )
+    return "\n".join(lines)
+
+
+def row(result, reasons):
+    kept = ("name", "repo", "commit", "folder", "license", "kind")
+    line = {key: result[key] for key in kept if result.get(key)}
+    line["languages"] = len(result["locales"])
+    line["result"] = outcome(result, reasons)
+    line["left"] = result["left"]
+    line["byHand"] = result["by hand"]
+    line["refused"] = result.get("refused", False)
+    if result["stage"] != "compared":
+        line["error"] = result["error"].splitlines()[0]
+        return line
+    explained = {}
+    for page in result["changed"]:
+        for group in grouped([page]):
+            why = reason_of(group, reasons, result["name"]) or "not explained"
+            entry = explained.setdefault((why, group["field"]), {**group, "why": why, "pages": set()})
+            entry["pages"].add((page["locale"], page["path"]))
+    different = [{**entry, "pages": len(entry["pages"])} for entry in explained.values()]
+    line |= {
+        "pages": result["pages"],
+        "inBrowser": result["in a browser"],
+        "texts": result["texts"],
+        "equal": result["equal"],
+        "different": sorted(different, key=lambda entry: -entry["pages"]),
+        "nextIntlRemoved": result["next-intl removed"],
+        "javascript": dict(zip(("before", "after"), result["javascript"], strict=True)),
+        "html": dict(zip(("before", "after"), result["html"], strict=True)),
+    }
+    return line
+
+
+def why(result, reasons):
+    parts = []
+    if result.get("refused"):
+        count = len(result["left"])
+        parts.append(f"{count} {'thing' if count == 1 else 'things'} to do by hand, so nothing is written without --force")
+    if result["stage"] != "compared":
+        parts.append("the rest alone does not build" if result.get("refused") else f"stopped at: {result['stage']}")
+    parts += [entry["why"] for entry in row(result, reasons).get("different", [])]
+    return "; ".join(dict.fromkeys(parts))
+
+
+def site(folder, reasons):
+    entries = []
+    for result in results_of(folder):
+        if not result["repo"] or "pages" not in result:
+            continue
+        entry = {
+            "project": result["repo"],
+            "folder": result["folder"] or "",
+            "commit": result["commit"],
+            "kind": result["kind"],
+            "pages": result["pages"],
+            "languages": len(result["locales"]),
+            "equal": result.get("equal", 0),
+            "why": why(result, reasons),
+        }
+        if result["stage"] == "compared":
+            before, after = (round(size / 1000) for size in result["all javascript"])
+            entry["scripts"] = {"before": before, "after": after}
+        entries.append(entry)
+    return sorted(entries, key=lambda entry: (-entry["equal"], entry["project"], entry["folder"]))
+
+
+def results_of(folder):
+    return [json.loads(path.read_text("utf-8")) for path in sorted(folder.rglob("result.json"))]
+
+
+def table(folder, reasons, rasp, commit):
+    results = results_of(folder)
+    unusable = [result for result in results if result["stage"] in ("install", "build before")]
+    return {
+        "rasp": rasp,
+        "commit": commit,
+        "projects": [row(result, reasons) for result in results if result not in unusable],
+        "unusable": [row(result, reasons) for result in unusable],
+    }
+
+
+def main():
+    listed = tomllib.loads(PROJECTS.read_text("utf-8"))
+    projects, reasons = listed["project"], listed.get("reason", [])
+    parser = argparse.ArgumentParser(description="Compare a next-intl project before and after rasp i18n migrate")
+    parser.add_argument("names", nargs="*", help="projects of next_intl.toml, all of them when empty")
+    parser.add_argument("--rasp", default="rasp", help="the rasp to run")
+    parser.add_argument("--work", type=Path, help="an empty folder for the projects")
+    parser.add_argument("--types", type=Path, help="a file of type checks to build into projects that name a place for it")
+    parser.add_argument("--list", action="store_true", help="print the names as JSON")
+    parser.add_argument("--table", type=Path, help="write one table from all result.json files below --work")
+    parser.add_argument("--site", type=Path, help="write the entries of the site from all result.json files below --work")
+    parser.add_argument("--commit", default="", help="the commit rasp was built from, for the table")
+    args = parser.parse_args()
+    if args.list:
+        print(json.dumps(list(projects)))
+        return 0
+    if not args.work:
+        parser.error("--work is missing")
+    if args.site:
+        entries = json.dumps(site(args.work, reasons), indent=2, ensure_ascii=False)
+        args.site.write_text(entries + "\n", "utf-8")
+        return 0
+    if args.table:
+        version = subprocess.run([args.rasp, "--version"], capture_output=True, text=True, check=True).stdout.strip()
+        whole = table(args.work, reasons, version, args.commit)
+        args.table.write_text(json.dumps(whole, indent=2, ensure_ascii=False) + "\n", "utf-8")
+        return 0
+    unknown = [name for name in args.names if name not in projects]
+    if unknown:
+        parser.error(f"unknown project {', '.join(unknown)}")
+    failed = False
+    for name in args.names or projects:
+        result = compare(name, projects[name], args.rasp, args.work.resolve() / name, args.types)
+        print(report(result, reasons))
+        failed |= not is_good(result, reasons)
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

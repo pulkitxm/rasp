@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::diagnostic::Severity;
 
@@ -144,6 +144,182 @@ pub(crate) struct Translate {
     pub(crate) agents: BTreeMap<String, AgentDef>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Prefix {
+    #[default]
+    Always,
+    AsNeeded,
+    Never,
+}
+
+impl Prefix {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Always => "always",
+            Self::AsNeeded => "as-needed",
+            Self::Never => "never",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum SameSite {
+    Lax,
+    Strict,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum CookiePriority {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(
+    deny_unknown_fields,
+    rename_all(deserialize = "kebab-case", serialize = "camelCase")
+)]
+pub(crate) struct CookieOptions {
+    pub(crate) name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) max_age: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) domain: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) same_site: Option<SameSite>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) secure: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) partitioned: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) priority: Option<CookiePriority>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum Pathname {
+    Same(String),
+    Translated(BTreeMap<String, String>),
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(
+    deny_unknown_fields,
+    rename_all(deserialize = "kebab-case", serialize = "camelCase")
+)]
+pub(crate) struct Domain {
+    #[serde(rename = "domain")]
+    pub(crate) name: String,
+    pub(crate) default_locale: String,
+    pub(crate) locales: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) prefix: Option<Prefix>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum DetectFrom {
+    Cookie,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum Detect {
+    IsOn(bool),
+    From(DetectFrom),
+}
+
+impl Default for Detect {
+    fn default() -> Self {
+        Self::IsOn(true)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum Cookie {
+    IsUsed(bool),
+    Named(String),
+    Options(CookieOptions),
+}
+
+type Formats = BTreeMap<String, BTreeMap<String, FormatValue>>;
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum FormatValue {
+    Switch(bool),
+    Digits(i64),
+    Name(String),
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub(crate) struct NamedFormats {
+    #[serde(default)]
+    pub(crate) number: Formats,
+    #[serde(default)]
+    pub(crate) date_time: Formats,
+    #[serde(default)]
+    pub(crate) list: Formats,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub(crate) struct Generate {
+    pub(crate) output: Option<String>,
+    #[serde(default = "yes")]
+    pub(crate) strict: bool,
+    #[serde(default = "yes")]
+    pub(crate) file_namespaces: bool,
+    pub(crate) segment: Option<String>,
+    #[serde(default)]
+    pub(crate) prefix: Prefix,
+    #[serde(default)]
+    pub(crate) prefixes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(crate) pathnames: BTreeMap<String, Pathname>,
+    #[serde(default)]
+    pub(crate) domains: Vec<Domain>,
+    #[serde(default)]
+    pub(crate) detect_locale: Detect,
+    pub(crate) cookie: Option<Cookie>,
+    #[serde(default = "yes")]
+    pub(crate) alternate_links: bool,
+    pub(crate) time_zone: Option<String>,
+    pub(crate) handlers: Option<String>,
+    #[serde(default)]
+    pub(crate) formats: NamedFormats,
+}
+
+impl Default for Generate {
+    fn default() -> Self {
+        Self {
+            output: None,
+            strict: true,
+            file_namespaces: true,
+            segment: None,
+            prefix: Prefix::Always,
+            prefixes: BTreeMap::new(),
+            pathnames: BTreeMap::new(),
+            domains: Vec::new(),
+            detect_locale: Detect::default(),
+            cookie: None,
+            alternate_links: true,
+            time_zone: None,
+            handlers: None,
+            formats: NamedFormats::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub(crate) struct I18nConfig {
@@ -169,6 +345,8 @@ pub(crate) struct I18nConfig {
     pub(crate) extract: Extract,
     #[serde(default)]
     pub(crate) translate: Translate,
+    #[serde(default)]
+    pub(crate) generate: Generate,
 }
 
 const fn yes() -> bool {
