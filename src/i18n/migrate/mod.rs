@@ -85,7 +85,7 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
     let text = files
         .read(&package)?
         .context("found no package.json here; run this in the folder of the Next.js app")?;
-    let sources = sources(&root)?;
+    let sources = sources(&root);
     let is_used = sources
         .iter()
         .any(|source| code::names_package(&source.text));
@@ -208,13 +208,13 @@ fn project(root: &Path, sources: &[Source], resolver: &Resolver) -> Result<Proje
     Ok(project)
 }
 
-fn sources(root: &Path) -> Result<Vec<Source>> {
-    let everything = discover::code_files(root, &crate::config::Config::default())?;
+fn sources(root: &Path) -> Vec<Source> {
+    let everything = discover::source_files(root);
     let read = everything.into_iter().filter_map(|(path, rel)| {
         let text = code_of(&path)?;
         Some(Source { path, rel, text })
     });
-    Ok(read.collect())
+    read.collect()
 }
 
 fn app(root: &Path, package: &str, sources: &[Source]) -> Result<generate::next::App> {
@@ -342,7 +342,7 @@ impl Found {
             }
         }
         self.check_callers(sources, resolver);
-        for package in shared::packages(root)? {
+        for package in shared::packages(root) {
             let name = discover::normalize(
                 package
                     .folder

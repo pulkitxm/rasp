@@ -912,3 +912,27 @@ fn texts_outside_of_react_that_rasp_cannot_load_stop_the_move() {
         assert!(!out.contains("has no counterpart"), "{out}");
     }
 }
+
+#[test]
+fn code_in_folders_with_the_name_of_an_output_moves_too() {
+    let app = App::new();
+    let card = "import { useTranslations } from \"next-intl\";\n\nexport function Card() {\n  return <p>{useTranslations(\"Nav\")(\"home\")}</p>;\n}\n";
+    let places = [
+        "src/components/build/card.tsx",
+        "src/lib/out/card.tsx",
+        "src/__tests__/card.tsx",
+        "src/lib/__mocks__/card.tsx",
+    ];
+    for place in places {
+        app.write(place, card);
+    }
+    app.write("build/card.tsx", card);
+    app.write("node_modules/cards/card.tsx", card);
+    drop(app.moves());
+    for place in places {
+        let text = app.read(place);
+        assert!(text.contains("from \"#i18n\""), "{place}: {text}");
+    }
+    assert_eq!(app.read("build/card.tsx"), card);
+    assert_eq!(app.read("node_modules/cards/card.tsx"), card);
+}
