@@ -182,7 +182,7 @@ fn is_read(script: &Script<'_>, word: Id) -> bool {
     match script.tree.role(word) {
         Role::Target => matches!(script.tree.node(parent), Some(Node::Redirect(redirect))
             if matches!(redirect.op, Token::RdrIn | Token::WordHdoc)),
-        Role::Arg(at) => at > 0
+        Role::Arg(at) => at > 0,
         Role::ForItem | Role::CaseWord => matches!(
             script.tree.node(parent),
             Some(Node::Command(Command::For(_) | Command::Case(_)))

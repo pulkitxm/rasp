@@ -153,7 +153,7 @@ fn sets_only(script: &Script<'_>, stmt: Id) -> bool {
 
 pub(super) fn ignored_not(script: &Script<'_>, found: &mut Found) {
     let stops_on_errors = switches::is_ever_on(script, 'e', "errexit");
-    for (id, stmt) in script.stmts().filter(|(_, stmt)| stmt.negated) {
+    for (id, _) in script.stmts().filter(|(_, stmt)| stmt.negated) {
         let (start, end) = script.span(id);
         let end = script
             .tree
