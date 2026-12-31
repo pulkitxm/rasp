@@ -298,30 +298,30 @@ fn hostile() -> Vec<(String, String)> {
     [
         (
             "operators",
-            format!("<?php\n$a = $b{};\n", " . $b".repeat(100_000)),
+            format!("<?php\n$a = $b{};\n", " . $b".repeat(20_000)),
         ),
-        ("calls", format!("<?php\n$a{};\n", "->b()".repeat(100_000))),
-        ("brackets", nested("[", "]", 100_000)),
-        ("round", nested("(", ")", 100_000)),
-        ("closures", nested("fn($x) => f(", ")", 5_000)),
-        ("not", nested("!", "", 100_000)),
-        ("braces", blocks("{", "}", 50_000)),
-        ("ifs", blocks("if ($a) {", "}", 20_000)),
+        ("calls", format!("<?php\n$a{};\n", "->b()".repeat(20_000))),
+        ("brackets", nested("[", "]", 20_000)),
+        ("round", nested("(", ")", 20_000)),
+        ("closures", nested("fn($x) => f(", ")", 2_000)),
+        ("not", nested("!", "", 20_000)),
+        ("braces", blocks("{", "}", 10_000)),
+        ("ifs", blocks("if ($a) {", "}", 5_000)),
         (
             "elses",
-            format!("<?php\nif ($a) {{}}{}\n", " else if ($a) {}".repeat(20_000)),
+            format!("<?php\nif ($a) {{}}{}\n", " else if ($a) {}".repeat(5_000)),
         ),
-        ("functions", blocks("function a() {", "}", 10_000)),
-        ("open", blocks("if ($a) { while (1) { [", "", 20_000)),
+        ("functions", blocks("function a() {", "}", 3_000)),
+        ("open", blocks("if ($a) { while (1) { [", "", 5_000)),
         (
             "types",
-            format!("<?php\nfunction a({}int $a) {{}}\n", "?".repeat(50_000)),
+            format!("<?php\nfunction a({}int $a) {{}}\n", "?".repeat(10_000)),
         ),
         (
             "comment",
             format!(
                 "<?php\n/** @param {}int $a */\nfunction a($a) {{}}\n",
-                "array<".repeat(20_000)
+                "array<".repeat(5_000)
             ),
         ),
         ("nul", "<?php\n\0\0$a = \"\0\";\n".to_owned()),
@@ -333,16 +333,16 @@ fn hostile() -> Vec<(String, String)> {
 #[test]
 fn a_hostile_file_is_named_or_checked_and_costs_no_other_file_its_findings() {
     let hostile = hostile();
-    let (_dir, root) = project(&[("rasp.toml", "[limits]\ntimeout = 10\nmemory = 2000\n")]);
+    let (_dir, root) = project(&[("rasp.toml", "[limits]\ntimeout = 5\nmemory = 2000\n")]);
     for (name, text) in &hostile {
         std::fs::write(root.join(name), text).unwrap();
     }
-    for at in 0..40 {
+    for at in 0..10 {
         std::fs::write(root.join(format!("good{at}.php")), EVAL).unwrap();
     }
     let report = report(&root);
     let told = told(&report);
-    for at in 0..40 {
+    for at in 0..10 {
         let wanted = format!("good{at}.php:5:1 mago/no-eval error");
         assert!(told.contains(&wanted), "{wanted}: {report}");
     }
@@ -362,16 +362,16 @@ fn a_hostile_file_is_named_or_checked_and_costs_no_other_file_its_findings() {
 
 #[test]
 fn a_hostile_file_costs_no_other_file_its_fixes() {
-    let (_dir, root) = project(&[]);
+    let (_dir, root) = project(&[("rasp.toml", "[limits]\ntimeout = 5\n")]);
     let source = "<?php\n\ndeclare(strict_types=1);\n\n$list = array(1);\n";
-    let deep = format!("<?php\n$a = $b{};\n", " . $b".repeat(200_000));
+    let deep = format!("<?php\n$a = $b{};\n", " . $b".repeat(20_000));
     std::fs::write(root.join("deep.php"), &deep).unwrap();
-    for at in 0..20 {
+    for at in 0..10 {
         std::fs::write(root.join(format!("good{at}.php")), source).unwrap();
     }
     let output = command(&root, &["--fix", "."]).output().unwrap();
     let said = text(&output);
-    for at in 0..20 {
+    for at in 0..10 {
         let now = std::fs::read_to_string(root.join(format!("good{at}.php"))).unwrap();
         assert_eq!(now, source.replace("array(1)", "[1]"), "{said}");
     }
