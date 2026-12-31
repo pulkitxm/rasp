@@ -119,8 +119,7 @@ impl<'c, 'a> Search<'c, 'a> {
 
     fn is_sought_name(&self, name: &str) -> bool {
         TEXT_TYPES.contains(&name)
-            || (self.sought == Sought::AnythingButAnArray
-                && BYTES_AND_ITERATORS.contains(&name))
+            || (self.sought == Sought::AnythingButAnArray && BYTES_AND_ITERATORS.contains(&name))
     }
 
     fn value(&self, expr: &Expression<'a>) -> bool {
@@ -163,7 +162,10 @@ impl<'c, 'a> Search<'c, 'a> {
 
     fn result(&self, call: &CallExpression<'a>) -> bool {
         let Some(member) = call.callee.get_member_expr() else {
-            return call.callee.get_identifier_reference().is_some_and(|callee| callee.name == "String");
+            return call
+                .callee
+                .get_identifier_reference()
+                .is_some_and(|callee| callee.name == "String");
         };
         let Some(method) = member.static_property_name().and_then(JSStr::as_str) else {
             return false;
@@ -210,7 +212,9 @@ impl<'c, 'a> Search<'c, 'a> {
             Expression::TSAsExpression(cast) if !cast.type_annotation.is_const_type_reference() => {
                 Some(&cast.type_annotation)
             }
-            Expression::TSTypeAssertion(cast) if !cast.type_annotation.is_const_type_reference() => {
+            Expression::TSTypeAssertion(cast)
+                if !cast.type_annotation.is_const_type_reference() =>
+            {
                 Some(&cast.type_annotation)
             }
             Expression::ParenthesizedExpression(inner) => self.written(&inner.expression),
@@ -253,21 +257,19 @@ impl<'c, 'a> Search<'c, 'a> {
             BindingPattern::AssignmentPattern(assignment) => {
                 self.type_in_pattern(&assignment.left, written, symbol)
             }
-            BindingPattern::ObjectPattern(object) => object.properties.iter().find_map(|property| {
-                let name =
-                    property.key.static_name().and_then(StaticPropertyName::into_cow_str)?;
-                let member = self.type_of_member(written, &name)?;
-                self.type_in_pattern(&property.value, member, symbol)
-            }),
+            BindingPattern::ObjectPattern(object) => {
+                object.properties.iter().find_map(|property| {
+                    let name =
+                        property.key.static_name().and_then(StaticPropertyName::into_cow_str)?;
+                    let member = self.type_of_member(written, &name)?;
+                    self.type_in_pattern(&property.value, member, symbol)
+                })
+            }
             BindingPattern::ArrayPattern(_) => None,
         }
     }
 
-    fn type_of_field(
-        &self,
-        this: NodeId,
-        name: &str,
-    ) -> Option<&'a TSType<'a>> {
+    fn type_of_field(&self, this: NodeId, name: &str) -> Option<&'a TSType<'a>> {
         let class = self.ctx.nodes().ancestors(this).find_map(|node| match node.kind() {
             AstKind::Class(class) => Some(class),
             _ => None,
@@ -312,9 +314,7 @@ impl<'c, 'a> Search<'c, 'a> {
                 all.types.iter().find_map(|member| self.type_of_member(member, name))
             }
             TSType::TSTypeReference(reference) => match self.type_declaration(reference)? {
-                AstKind::TSInterfaceDeclaration(interface) => {
-                    signature(&interface.body.body, name)
-                }
+                AstKind::TSInterfaceDeclaration(interface) => signature(&interface.body.body, name),
                 AstKind::TSTypeAliasDeclaration(alias) => {
                     self.type_of_member(&alias.type_annotation, name)
                 }
@@ -338,7 +338,10 @@ impl<'c, 'a> Search<'c, 'a> {
         match written {
             TSType::TSStringKeyword(_) | TSType::TSTemplateLiteralType(_) => true,
             TSType::TSLiteralType(literal) => {
-                matches!(literal.literal, TSLiteral::StringLiteral(_) | TSLiteral::TemplateLiteral(_))
+                matches!(
+                    literal.literal,
+                    TSLiteral::StringLiteral(_) | TSLiteral::TemplateLiteral(_)
+                )
             }
             TSType::TSParenthesizedType(inner) => self.matches(&inner.type_annotation),
             TSType::TSUnionType(union) => union.types.iter().any(|member| self.matches(member)),

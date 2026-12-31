@@ -400,11 +400,9 @@ pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> a
                 [] => "it takes only `level`".to_owned(),
                 [(name, _)] => format!("it takes `level` and `{name}`"),
                 [others @ .., (last, _)] => {
-                    let others: String = others
-                        .iter()
-                        .map(|(name, _)| format!(", `{name}`"))
-                        .collect();
-                    format!("it takes `level`{others} and `{last}`")
+                    let others: Vec<String> =
+                        others.iter().map(|(name, _)| format!("`{name}`")).collect();
+                    format!("it takes `level`, {} and `{last}`", others.join(", "))
                 }
             };
             anyhow::bail!("unknown option `{key}` of rule `{rule}`{place}; {known}");
@@ -537,7 +535,10 @@ static DIRECTIVE_SET: LazyLock<regex::RegexSet> =
     LazyLock::new(|| regex::RegexSet::new(DIRECTIVES).unwrap_or_else(|_| regex::RegexSet::empty()));
 
 fn directive(body: &str) -> bool {
-    if ["/*!", "#!", "--!"].iter().any(|mark| body.starts_with(mark)) {
+    if ["/*!", "#!", "--!"]
+        .iter()
+        .any(|mark| body.starts_with(mark))
+    {
         return true;
     }
     let inner = body

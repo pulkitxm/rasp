@@ -278,7 +278,10 @@ fn as_shown(source: &str) -> String {
 }
 
 fn entity(text: &str) -> Option<(&'static str, usize)> {
-    let end = text.bytes().take(LONGEST_ENTITY).position(|byte| byte == b';')?;
+    let end = text
+        .bytes()
+        .take(LONGEST_ENTITY)
+        .position(|byte| byte == b';')?;
     let shape = match text.get(1..end)? {
         "lt" => "<",
         "gt" => ">",

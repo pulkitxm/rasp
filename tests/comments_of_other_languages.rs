@@ -108,7 +108,11 @@ fn lua_shows_its_comments() {
 #[test]
 fn other_languages_show_their_comments() {
     for (name, text, expected) in [
-        ("a.dart", "// a\nvar b = '// c'; // d\n// ignore: e\n", ["1", "2"]),
+        (
+            "a.dart",
+            "// a\nvar b = '// c'; // d\n// ignore: e\n",
+            ["1", "2"],
+        ),
         ("a.scala", "/* a */\nval b = \"// c\" // d\n", ["1", "2"]),
         ("a.jl", "# a\nb = \"# c\" # d\n", ["1", "2"]),
         ("a.zig", "// a\nconst b = \"// c\"; // d\n", ["1", "2"]),

@@ -79,7 +79,9 @@ impl JsxNoNewArrayAsProp {
     ) -> Option<(/* decl */ Span, /* init */ Option<Span>)> {
         match kind {
             AstKind::VariableDeclarator(decl) => {
-                if let Some(init_span) = decl.init.as_ref().and_then(|init| check_expression(init, ctx)) {
+                if let Some(init_span) =
+                    decl.init.as_ref().and_then(|init| check_expression(init, ctx))
+                {
                     return Some((decl.id.span(), Some(init_span)));
                 }
                 None
@@ -151,9 +153,8 @@ fn check_expression<'a>(expr: &Expression<'a>, ctx: &LintContext<'a>) -> Option<
         Expression::LogicalExpression(expr) => {
             check_expression(&expr.left, ctx).or_else(|| check_expression(&expr.right, ctx))
         }
-        Expression::ConditionalExpression(expr) => {
-            check_expression(&expr.consequent, ctx).or_else(|| check_expression(&expr.alternate, ctx))
-        }
+        Expression::ConditionalExpression(expr) => check_expression(&expr.consequent, ctx)
+            .or_else(|| check_expression(&expr.alternate, ctx)),
         _ => None,
     }
 }
