@@ -270,10 +270,20 @@ struct Placed {
     unheard: Vec<String>,
 }
 
-fn place(ear: &mut Ear, dir: &Path, apart: &[String], wanted: &[&String]) -> Option<Placed> {
+fn place(
+    ear: &mut Ear,
+    dir: &Path,
+    above: Option<&Path>,
+    apart: &[String],
+    wanted: &[&String],
+) -> Option<Placed> {
     let top = std::fs::canonicalize(dir).ok()?;
+    let whole = above
+        .and_then(|above| std::fs::canonicalize(above).ok())
+        .filter(|above| top.starts_with(above))
+        .unwrap_or_else(|| top.clone());
     let mut placed = Placed::default();
-    let mut roots = vec![top.clone()];
+    let mut roots = vec![whole.clone()];
     for folder in wanted {
         let real = if is_apart(folder, apart) {
             std::fs::canonicalize(dir.join(folder)).ok()
@@ -286,15 +296,15 @@ fn place(ear: &mut Ear, dir: &Path, apart: &[String], wanted: &[&String]) -> Opt
         };
         let names = placed.folders.entry(id).or_default();
         names.push((*folder).clone());
-        if !real.starts_with(&top) {
+        if !real.starts_with(&whole) {
             roots.push(real);
         }
     }
-    let whole = |path| Root {
+    let deep = |path| Root {
         path,
         is_deep: true,
     };
-    ear.listen(roots.into_iter().map(whole).collect())
+    ear.listen(roots.into_iter().map(deep).collect())
         .then_some(placed)
 }
 
@@ -310,6 +320,7 @@ impl Witness {
     pub(super) fn begin(
         &mut self,
         dir: &Path,
+        top: Option<&Path>,
         content: Arc<Content>,
         reads: Reads,
         others: Vec<(PathBuf, Look)>,
@@ -344,7 +355,7 @@ impl Witness {
                 }
             }
             Some(Listener::Ear(ear)) if !self.is_lost => {
-                match place(ear, dir, &content.apart, &wanted) {
+                match place(ear, dir, top, &content.apart, &wanted) {
                     Some(found) => placed = found,
                     None => self.is_lost = true,
                 }
@@ -702,7 +713,7 @@ impl Vigil {
         let content = Arc::new(Content::unread(top)?);
         let reads = Reads::new(&["**".to_owned()], &[], false)?;
         let mut witness = Witness::default();
-        let scene = witness.begin(top, content, reads, loaded.configs.clone());
+        let scene = witness.begin(top, None, content, reads, loaded.configs.clone());
         Ok(Self { witness, scene })
     }
 
@@ -904,7 +915,7 @@ mod tests {
         };
         let reads = Reads::new(&inputs, &[], false).unwrap();
         let content = Arc::new(hash_inputs(top, &inputs, &[]).unwrap());
-        let scene = witness.begin(top, content, reads, looks([top.join("rasp.toml")]));
+        let scene = witness.begin(top, None, content, reads, looks([top.join("rasp.toml")]));
         std::thread::sleep(Duration::from_millis(20));
         during(top);
         let now = hash_inputs(top, &inputs, &[]).unwrap();
@@ -1204,9 +1215,9 @@ mod tests {
         let told: Says<'_> = &[(CAME, "src/x.txt"), (WENT, "src/x.txt")];
         let content = || Arc::new(hash_inputs(top, &inputs, &[]).unwrap());
         let reads = || Reads::new(&inputs, &[], false).unwrap();
-        let first = witness.begin(top, content(), reads(), Vec::new());
+        let first = witness.begin(top, None, content(), reads(), Vec::new());
         script.say(top, told);
-        let second = witness.begin(top, content(), reads(), Vec::new());
+        let second = witness.begin(top, None, content(), reads(), Vec::new());
         let now = content();
         assert_eq!(witness.doubt(&second, &now, &[]), None);
         assert!(witness.doubt(&first, &now, &[]).is_some());

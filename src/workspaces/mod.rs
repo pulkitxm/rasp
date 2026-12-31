@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
@@ -27,6 +28,12 @@ pub(crate) struct Package {
     pub(crate) aliases: Vec<String>,
     pub(crate) dependencies: Vec<String>,
     pub(crate) dependents: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Upstream {
+    pub(crate) dir: PathBuf,
+    pub(crate) others: Vec<String>,
 }
 
 type Merged = (String, BTreeSet<Kind>, BTreeSet<String>, Vec<String>);
@@ -158,15 +165,60 @@ impl Workspace {
     }
 
     pub(crate) fn with_dependents(&self, start: &BTreeSet<usize>) -> BTreeSet<usize> {
+        self.reached(&self.index_by_name(), start, |package| &package.dependents)
+    }
+
+    pub(crate) fn upstream(&self) -> BTreeMap<String, Arc<[Arc<Upstream>]>> {
         let names = self.index_by_name();
+        let folders: Vec<Arc<Upstream>> = self
+            .packages
+            .iter()
+            .map(|package| Arc::new(self.folder_of(package)))
+            .collect();
+        let below = |(index, package): (usize, &Package)| {
+            let start = BTreeSet::from([index]);
+            let reached = self.reached(&names, &start, |package| &package.dependencies);
+            let others = reached.into_iter().filter(|other| *other != index);
+            let found = others.filter_map(|other| folders.get(other).cloned());
+            (package.name.clone(), found.collect())
+        };
+        self.packages.iter().enumerate().map(below).collect()
+    }
+
+    fn folder_of(&self, package: &Package) -> Upstream {
+        let start = if package.path == "." {
+            String::new()
+        } else {
+            format!("{}/", package.path)
+        };
+        let nested = self
+            .packages
+            .iter()
+            .filter(|other| other.path != "." && other.path != package.path)
+            .filter_map(|other| other.path.strip_prefix(&start))
+            .filter(|inner| !inner.starts_with("../"));
+        Upstream {
+            dir: self.abs(package),
+            others: nested
+                .map(|inner| format!("!{}/**", globset::escape(inner)))
+                .collect(),
+        }
+    }
+
+    fn reached(
+        &self,
+        names: &BTreeMap<&str, usize>,
+        start: &BTreeSet<usize>,
+        follow: impl Fn(&Package) -> &[String],
+    ) -> BTreeSet<usize> {
         let mut seen = start.clone();
         let mut queue: VecDeque<usize> = start.iter().copied().collect();
         while let Some(index) = queue.pop_front() {
             let Some(package) = self.packages.get(index) else {
                 continue;
             };
-            for dependent in &package.dependents {
-                if let Some(next) = names.get(dependent.as_str())
+            for name in follow(package) {
+                if let Some(next) = names.get(name.as_str())
                     && seen.insert(*next)
                 {
                     queue.push_back(*next);

@@ -1,0 +1,387 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn run_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    let _ = command
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_DAEMON", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .env_remove("RASP_CACHE_DIR")
+        .envs(env.iter().copied());
+    let out = command.output().unwrap();
+    text(&out.stdout) + &text(&out.stderr)
+}
+
+fn run(dir: &Path, args: &[&str]) -> String {
+    run_env(dir, args, &[])
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(["-c", "user.email=dev@example.com", "-c", "user.name=Dev"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", text(&out.stderr));
+}
+
+fn write(dir: &Path, path: &str, content: &str) {
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q", "-b", "main"]);
+    for (path, content) in files {
+        write(dir.path(), path, content);
+    }
+    dir
+}
+
+const ROOT: (&str, &str) = (
+    "package.json",
+    r#"{"name": "shop", "private": true, "workspaces": ["packages/*", "apps/*"]}"#,
+);
+const UTILS: (&str, &str) = ("packages/utils/package.json", r#"{"name": "utils"}"#);
+const UI: (&str, &str) = (
+    "packages/ui/package.json",
+    r#"{"name": "ui", "dependencies": {"utils": "*"}}"#,
+);
+const DOCS: (&str, &str) = ("packages/docs/package.json", r#"{"name": "docs"}"#);
+const WEB: (&str, &str) = (
+    "apps/web/package.json",
+    r#"{"name": "web", "dependencies": {"ui": "*"}}"#,
+);
+
+fn shop(config: &str) -> tempfile::TempDir {
+    project(&[ROOT, UTILS, UI, DOCS, WEB, ("rasp.toml", config)])
+}
+
+fn keys(dir: &Path, task: &str) -> BTreeMap<String, String> {
+    let said = run(dir, &["plan", task, "--json"]);
+    let plan: serde_json::Value =
+        serde_json::from_str(&said).unwrap_or_else(|error| panic!("{error}: {said}"));
+    let nodes = plan["nodes"].as_array().unwrap();
+    nodes
+        .iter()
+        .map(|node| {
+            let id = node["id"].as_str().unwrap();
+            let key = node["key"].as_str().unwrap_or_else(|| panic!("{said}"));
+            (id.rsplit('#').next().unwrap().to_owned(), key.to_owned())
+        })
+        .collect()
+}
+
+fn rerun_after(dir: &Path, task: &str, change: impl FnOnce()) -> Vec<String> {
+    let before = keys(dir, task);
+    change();
+    let after = keys(dir, task);
+    assert_eq!(before.len(), after.len(), "{before:?} {after:?}");
+    let changed = after
+        .into_iter()
+        .filter(|(id, key)| before.get(id) != Some(key));
+    changed.map(|(id, _)| id).collect()
+}
+
+fn affected(dir: &Path) -> Vec<String> {
+    let said = run(dir, &["workspaces", "--affected", "--json"]);
+    let found: serde_json::Value = serde_json::from_str(&said).unwrap();
+    let packages = found["affected"]["packages"].as_array().unwrap();
+    let mut names: Vec<String> = packages
+        .iter()
+        .map(|name| name.as_str().unwrap().to_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn is_cached(said: &str, id: &str) -> bool {
+    let mut lines = said.lines();
+    let line = lines.find(|line| line.split_whitespace().nth(1) == Some(id));
+    line.unwrap_or_else(|| panic!("no line for {id} in:\n{said}"))
+        .ends_with("cached")
+}
+
+#[test]
+fn a_task_runs_again_when_a_package_it_depends_on_changes() {
+    for (task, file) in [
+        ("cache = true", "index.js"),
+        ("inputs = [\"src/**\"]", "src/index.js"),
+        ("inputs = [\"src/**\"]\ndeps = [\"^test\"]", "src/index.js"),
+    ] {
+        let dir = shop(&format!(
+            "[tasks.test]\nrun = \"git --version\"\nworkspaces = true\n{task}\n"
+        ));
+        let root = dir.path();
+        assert!(!is_cached(&run(root, &["run", "test"]), "test#web"));
+        assert!(is_cached(&run(root, &["run", "test"]), "test#web"));
+        for package in ["ui", "utils"] {
+            write(root, &format!("packages/{package}/{file}"), "let a = 1;\n");
+            let said = run(root, &["run", "test"]);
+            assert!(!is_cached(&said, "test#web"), "{task} {package}: {said}");
+            assert!(is_cached(&said, "test#docs"), "{task} {package}: {said}");
+            assert!(is_cached(&run(root, &["run", "test"]), "test#web"));
+        }
+    }
+}
+
+#[test]
+fn the_same_inputs_and_outputs_choose_the_files_of_every_package() {
+    let dir = shop(
+        "[tasks.test]\nrun = \"true\"\nworkspaces = true\ninputs = [\"src/**\", \"!src/*.md\", \"../../shared/**\"]\noutputs = [\"src/made/**\"]\n",
+    );
+    let root = dir.path();
+    let after = |path: &str| rerun_after(root, "test", || write(root, path, "a\n"));
+    assert_eq!(after("packages/utils/src/a.js"), ["ui", "utils", "web"]);
+    assert_eq!(after("packages/ui/src/a.js"), ["ui", "web"]);
+    for path in ["readme.txt", "src/a.md", "src/made/a.js"] {
+        assert!(after(&format!("packages/utils/{path}")).is_empty());
+    }
+    assert_eq!(after("shared/a.js"), ["docs", "ui", "utils", "web"]);
+}
+
+#[test]
+fn an_input_above_the_package_is_not_looked_for_above_the_others() {
+    let config = "[tasks.test]\nrun = \"true\"\nworkspaces = [\"web\"]\ninputs = [\"src/**\", \"../../../notes/**\"]\n";
+    let workspaces =
+        r#"{"name": "shop", "private": true, "workspaces": ["lib", "apps/shop/web"]}"#;
+    let web = r#"{"name": "web", "dependencies": {"lib": "*"}}"#;
+    let dir = project(&[
+        ("shop/package.json", workspaces),
+        ("shop/lib/package.json", r#"{"name": "lib"}"#),
+        ("shop/apps/shop/web/package.json", web),
+        ("shop/rasp.toml", config),
+    ]);
+    let root = dir.path().join("shop");
+    let after = |path: &str| rerun_after(&root, "test", || write(&root, path, "a\n"));
+    assert_eq!(after("notes/a.md"), ["web"]);
+    assert_eq!(after("lib/src/a.js"), ["web"]);
+    assert!(after("../../notes/a.md").is_empty());
+}
+
+#[test]
+fn every_kind_of_workspace_follows_its_packages_and_agrees_with_affected() {
+    let cargo = |name: &str, needs: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\n{needs}")
+    };
+    let python = |name: &str, needs: &str| {
+        format!("[project]\nname = \"{name}\"\nversion = \"1.0.0\"\ndependencies = [{needs}]\n")
+    };
+    let of_node = |root: &'static str, more: &[(&'static str, &'static str)]| {
+        let mut files = vec![
+            ("package.json".to_owned(), root.to_owned()),
+            (
+                "a/package.json".to_owned(),
+                r#"{"name": "a", "devDependencies": {"b": "*"}}"#.to_owned(),
+            ),
+            (
+                "b/package.json".to_owned(),
+                r#"{"name": "b", "peerDependencies": {"c": "*"}}"#.to_owned(),
+            ),
+            ("c/package.json".to_owned(), r#"{"name": "c"}"#.to_owned()),
+            ("d/package.json".to_owned(), r#"{"name": "d"}"#.to_owned()),
+        ];
+        let more = more.iter();
+        files.extend(more.map(|(path, text)| ((*path).to_owned(), (*text).to_owned())));
+        files
+    };
+    let listed = r#"{"name": "shop", "private": true, "workspaces": ["a", "b", "c", "d"]}"#;
+    let pnpm = "packages:\n  - a\n  - b\n  - c\n  - d\n";
+    let kinds: Vec<(&str, Vec<(String, String)>)> = vec![
+        (
+            "pnpm",
+            of_node(r#"{"name": "shop"}"#, &[("pnpm-workspace.yaml", pnpm)]),
+        ),
+        ("npm", of_node(listed, &[("package-lock.json", "{}")])),
+        ("yarn", of_node(listed, &[("yarn.lock", "")])),
+        ("bun", of_node(listed, &[("bun.lock", "{}")])),
+        (
+            "turbo",
+            of_node(listed, &[("turbo.json", "{}"), ("package-lock.json", "{}")]),
+        ),
+        (
+            "cargo",
+            vec![
+                (
+                    "Cargo.toml".to_owned(),
+                    "[workspace]\nmembers = [\"a\", \"b\", \"c\", \"d\"]\n".to_owned(),
+                ),
+                (
+                    "a/Cargo.toml".to_owned(),
+                    cargo("a", "[dev-dependencies]\nb = { path = \"../b\" }\n"),
+                ),
+                (
+                    "b/Cargo.toml".to_owned(),
+                    cargo("b", "[build-dependencies]\nc = { path = \"../c\" }\n"),
+                ),
+                ("c/Cargo.toml".to_owned(), cargo("c", "")),
+                ("d/Cargo.toml".to_owned(), cargo("d", "")),
+            ],
+        ),
+        (
+            "go",
+            vec![
+                (
+                    "go.work".to_owned(),
+                    "go 1.22\n\nuse (\n\t./a\n\t./b\n\t./c\n\t./d\n)\n".to_owned(),
+                ),
+                (
+                    "a/go.mod".to_owned(),
+                    "module a\n\nrequire b v0.0.0\n".to_owned(),
+                ),
+                (
+                    "b/go.mod".to_owned(),
+                    "module b\n\nrequire c v0.0.0\n".to_owned(),
+                ),
+                ("c/go.mod".to_owned(), "module c\n".to_owned()),
+                ("d/go.mod".to_owned(), "module d\n".to_owned()),
+            ],
+        ),
+        (
+            "uv",
+            vec![
+                (
+                    "pyproject.toml".to_owned(),
+                    "[tool.uv.workspace]\nmembers = [\"a\", \"b\", \"c\", \"d\"]\n".to_owned(),
+                ),
+                ("a/pyproject.toml".to_owned(), python("a", "\"b\"")),
+                ("b/pyproject.toml".to_owned(), python("b", "\"c>=1\"")),
+                ("c/pyproject.toml".to_owned(), python("c", "")),
+                ("d/pyproject.toml".to_owned(), python("d", "")),
+            ],
+        ),
+        (
+            "nx",
+            vec![
+                ("nx.json".to_owned(), "{}".to_owned()),
+                (
+                    "a/project.json".to_owned(),
+                    r#"{"name": "a", "implicitDependencies": ["b"]}"#.to_owned(),
+                ),
+                (
+                    "b/project.json".to_owned(),
+                    r#"{"name": "b", "implicitDependencies": ["c"]}"#.to_owned(),
+                ),
+                ("c/project.json".to_owned(), r#"{"name": "c"}"#.to_owned()),
+                ("d/project.json".to_owned(), r#"{"name": "d"}"#.to_owned()),
+            ],
+        ),
+    ];
+    for (kind, files) in kinds {
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        let dir = project(&files);
+        let root = dir.path();
+        write(
+            root,
+            "rasp.toml",
+            "[tasks.test]\nrun = \"true\"\ncache = true\nworkspaces = true\n",
+        );
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "start"]);
+        for (package, expected) in [
+            ("a", vec!["a"]),
+            ("b", vec!["a", "b"]),
+            ("c", vec!["a", "b", "c"]),
+            ("d", vec!["d"]),
+        ] {
+            let again = rerun_after(root, "test", || {
+                write(root, &format!("{package}/new.txt"), "new\n");
+            });
+            assert_eq!(again, expected, "{kind}: {package}");
+            assert_eq!(affected(root), again, "{kind}: {package}");
+            std::fs::remove_file(root.join(package).join("new.txt")).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_package_that_holds_others_counts_without_them() {
+    let config = "[tasks.test]\nrun = \"true\"\ncache = true\nworkspaces = [\"web\"]\n";
+    let root_manifest = "[workspace]\nmembers = [\"web\", \"tool[s]\", \"base/inner\"]\n\n[package]\nname = \"base\"\nversion = \"1.0.0\"\n";
+    let dir = project(&[
+        ("Cargo.toml", root_manifest),
+        ("rasp.toml", config),
+        (
+            "web/Cargo.toml",
+            "[package]\nname = \"web\"\n\n[dependencies]\nbase = { path = \"..\" }\n",
+        ),
+        ("tool[s]/Cargo.toml", "[package]\nname = \"tools\"\n"),
+        ("base/inner/Cargo.toml", "[package]\nname = \"inner\"\n"),
+    ]);
+    let root = dir.path();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "start"]);
+    let after = |path: &str| rerun_after(root, "test", || write(root, path, "a\n"));
+    assert!(after("base/inner/a.rs").is_empty());
+    assert_eq!(after("base/a.rs"), ["web"]);
+    assert_eq!(after("src/lib.rs"), ["web"]);
+}
+
+#[test]
+fn packages_that_depend_on_each_other_are_both_read() {
+    let dir = project(&[
+        ROOT,
+        (
+            "packages/a/package.json",
+            r#"{"name": "a", "dependencies": {"b": "*"}}"#,
+        ),
+        (
+            "packages/b/package.json",
+            r#"{"name": "b", "devDependencies": {"a": "*"}}"#,
+        ),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"true\"\ncache = true\nworkspaces = true\n",
+        ),
+    ]);
+    let root = dir.path();
+    for package in ["a", "b"] {
+        let path = format!("packages/{package}/a.js");
+        let again = rerun_after(root, "test", || write(root, &path, "a\n"));
+        assert_eq!(again, ["a", "b"], "{package}");
+    }
+}
+
+#[test]
+fn a_variable_that_a_package_below_reads_counts() {
+    let dir =
+        shop("[tasks.test]\nrun = \"git --version\"\nworkspaces = [\"web\"]\ncache = true\n");
+    let root = dir.path();
+    write(
+        root,
+        "packages/utils/index.js",
+        "export const url = process.env.TEA_URL;\n",
+    );
+    let with = |value: &str| run_env(root, &["run", "test"], &[("TEA_URL", value)]);
+    assert!(!is_cached(&with("green"), "test#web"));
+    assert!(is_cached(&with("green"), "test#web"));
+    assert!(!is_cached(&with("black"), "test#web"));
+}
+
+#[test]
+fn a_package_that_changes_during_the_run_leaves_nothing_in_the_cache() {
+    let dir = shop(
+        "[tasks.test]\nrun = \"git config --file ../../packages/utils/state tea.is green\"\nworkspaces = [\"web\"]\ncache = true\n",
+    );
+    let said = run(dir.path(), &["run", "test"]);
+    assert!(
+        said.contains("test#web is not cached: files it reads changed during the run"),
+        "{said}"
+    );
+}
