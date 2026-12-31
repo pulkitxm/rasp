@@ -4,7 +4,7 @@
 | ---------------------------------------------- | ---------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------- |
 | Prettier                                       | `rasp fmt`                   | Reads it as it is                                    | Plugins, except those rasp has built in. rasp warns for each one it ignores |
 | Biome formatter                                | `rasp fmt`                   | Reads the formatter settings in `biome.json`         | Nothing                                                                     |
-| Biome linter                                   | `rasp lint`                  | Not read                                             | Every lint rule: see below                                                  |
+| Biome linter                                   | `rasp lint`                  | `rasp config migrate` writes `[lint.javascript]`      | Rules with no equal in rasp, each named: see below                          |
 | ESLint                                         | `rasp lint`                  | `rasp config migrate` writes `.oxlintrc.json`        | Rules and plugins that oxlint does not have                                 |
 | ruff                                           | `rasp fmt`, `rasp lint`      | Reads it as it is                                    | Nothing                                                                     |
 | Black                                          | `rasp fmt`                   | `rasp config migrate` writes ruff's config           | Exclude patterns that are real regular expressions                          |
@@ -15,7 +15,7 @@
 
 ## Biome lint rules
 
-For each rule that `biome.json` sets under `linter.rules`, add the oxlint rule with the same meaning to `.oxlintrc.json`. The rule `noDebugger` is `no-debugger` there, for example. List the rules that have no counterpart, and keep Biome for them until the user decides.
+`rasp config migrate` writes every rule that `biome.json` turns on, also the recommended ones, to `[lint.javascript]` in `rasp.toml` when rasp has the same rule: `noDebugger` becomes `no-debugger`. It names each rule that has no counterpart. When Biome is installed, it also compares what both find and names each difference. Show the user that list, and keep Biome for those rules until the user decides.
 
 ## A rule or plugin that rasp does not have
 

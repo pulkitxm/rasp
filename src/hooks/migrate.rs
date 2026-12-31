@@ -1743,7 +1743,7 @@ pub(crate) fn collect(top: &Path) -> Result<Migration> {
         && let Some(eslint) = ESLINT_CONFIGS.iter().find(|name| top.join(name).is_file())
     {
         migration.notes.push(format!(
-            "rasp lint reads .oxlintrc.json, not {eslint}; run `rasp config migrate` to import its rules"
+            "rasp lint reads [lint.javascript] in rasp.toml, not {eslint}; run `rasp config migrate` to import its rules"
         ));
     }
     let formats = migration

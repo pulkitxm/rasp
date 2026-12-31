@@ -431,11 +431,46 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
     Ok(moves)
 }
 
-fn steps_ran(files: &Files, draft: &Path) -> bool {
-    match files.changed.get(draft) {
-        Some(text) => text.is_none(),
-        None => !draft.is_file(),
+fn retarget(sources: &mut [Source]) {
+    for source in sources {
+        if source.target == eslint::TARGET {
+            source.target = "[lint.javascript] in rasp.toml".to_owned();
+        }
     }
+}
+
+#[cfg(not(feature = "js"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the signature of the oxlint-enabled function"
+)]
+const fn is_draft(_: &mut Files, _: &mut [Source]) -> Result<bool> {
+    Ok(false)
+}
+
+#[cfg(feature = "js")]
+fn is_draft(files: &mut Files, sources: &mut [Source]) -> Result<bool> {
+    let draft = files.path(eslint::TARGET);
+    if !files.changed.contains_key(&draft) || draft.is_file() {
+        return Ok(false);
+    }
+    let Some(known) = own::table(files, oxlint::PATH)? else {
+        return Ok(true);
+    };
+    let is_same = oxlint::moves(files)?.iter().all(|step| step.table == known);
+    if !is_same {
+        let written = sources.iter_mut();
+        for source in written.filter(|source| source.target == eslint::TARGET) {
+            source.imported.clear();
+            source.lost(
+                source.name.clone(),
+                "rasp.toml already has a [lint.javascript] table with other settings",
+            );
+        }
+    }
+    retarget(sources);
+    drop(files.changed.remove(&draft));
+    Ok(false)
 }
 
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
@@ -443,6 +478,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let mut files = Files::new(&top);
     let mut sources = Vec::new();
     eslint::import(&mut files, &mut sources)?;
+    let is_draft = is_draft(&mut files, &mut sources)?;
     python::import(&mut files, &mut sources)?;
     let notes: Vec<String> = unread(&files).into_iter().collect();
     let mut out = std::io::stdout().lock();
@@ -468,27 +504,16 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     files.format();
     let mut steps = own_moves(&files)?;
-    let draft = files.path(eslint::TARGET);
-    let is_draft = files.changed.contains_key(&draft) && !draft.is_file();
-    if is_draft {
-        for step in &mut steps {
-            step.is_draft = step.source.name == eslint::TARGET;
-        }
-        if own::has_table(&files, &["lint", "javascript"])? {
-            drop(files.changed.remove(&draft));
-        }
+    for step in &mut steps {
+        step.is_draft = is_draft && step.source.name == eslint::TARGET;
     }
     if !dry_run {
         files.save()?;
         files = Files::new(&top);
     }
     let moved = own::apply(&mut files, steps, dry_run, remove_sources)?;
-    if is_draft && steps_ran(&files, &draft) {
-        for source in &mut sources {
-            if source.target == eslint::TARGET {
-                source.target = "[lint.javascript] in rasp.toml".to_owned();
-            }
-        }
+    if is_draft && !files.has(eslint::TARGET) {
+        retarget(&mut sources);
     }
     sources.extend(moved.sources);
     if sources.is_empty() {

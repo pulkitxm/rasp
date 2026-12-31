@@ -789,3 +789,24 @@ fn a_comment_of_an_eslintrc_does_not_end_with_its_own_star() {
     let written = repo.javascript();
     assert_eq!(written["rules"]["no-var"], "error", "{written}");
 }
+
+#[test]
+fn an_eslintrc_does_not_change_a_table_that_is_already_there() {
+    let config = "[lint.javascript.rules]\nno-var = \"error\"\n";
+    let old = r#"{ "rules": { "no-debugger": "error" } }"#;
+    let repo = Repo::new(&[(".eslintrc.json", old), ("rasp.toml", config)]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(
+        out.contains("not imported .eslintrc.json: rasp.toml already has a [lint.javascript] table with other settings"),
+        "{out}"
+    );
+    assert_eq!(repo.read("rasp.toml"), config, "{out}");
+    assert!(repo.exists(".eslintrc.json"), "{out}");
+    assert!(!repo.exists(".oxlintrc.json"), "{out}");
+    let same = r#"{ "rules": { "no-var": "error" } }"#;
+    let repo = Repo::new(&[(".eslintrc.json", same), ("rasp.toml", config)]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(repo.read("rasp.toml"), config, "{out}");
+    assert!(!repo.exists(".eslintrc.json"), "{out}");
+    assert!(!repo.exists(".oxlintrc.json"), "{out}");
+}

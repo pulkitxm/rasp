@@ -45,9 +45,11 @@ pub(crate) fn config_path(files: &Files) -> PathBuf {
     files.path(name)
 }
 
-pub(super) fn has_table(files: &Files, path: &[&str]) -> Result<bool> {
+#[cfg(feature = "js")]
+pub(super) fn table(files: &Files, path: &[&str]) -> Result<Option<toml::Table>> {
     let text = files.read(&config_path(files))?;
-    Ok(text.is_some_and(|text| at(&text, path).is_some()))
+    let found = text.and_then(|text| at(&text, path));
+    Ok(found.and_then(|found| found.as_table().cloned()))
 }
 
 fn at(text: &str, path: &[&str]) -> Option<toml::Value> {
@@ -151,9 +153,6 @@ fn one(
         .unwrap_or_default();
     known.retain(|key, _| !beside.contains(&&**key));
     let is_there = !known.is_empty();
-    if is_there && known == table && is_draft {
-        return Ok(());
-    }
     if is_there && known != table {
         source.imported.clear();
         source.lost(
@@ -197,7 +196,9 @@ fn one(
             command_line(proof)
         ));
         files.changed = next.changed;
-        moved.sources.push(source);
+        if !is_draft || !source.complete() {
+            moved.sources.push(source);
+        }
         return Ok(());
     }
     #[cfg(feature = "js")]

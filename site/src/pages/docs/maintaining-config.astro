@@ -123,6 +123,7 @@ jobs:
       </tr>
       <tr>
         <td>
+          <code>[lint.javascript]</code> in <code>rasp.toml</code> or{" "}
           <code>.oxlintrc.json</code>
         </td>
         <td>
@@ -179,7 +180,7 @@ preset = "recommended"`}</code></pre>
     A repository that still lints with ESLint and formats Python with Black and
     isort has settings rasp would ignore. <code>rasp config migrate</code>{" "}
     imports them into the configs rasp does read: ESLint into{" "}
-    <code>.oxlintrc.json</code>, Black and isort into ruff's config. Here the
+    <code>rasp.toml</code>, Black and isort into ruff's config. Here the
     shop has an <code>.eslintrc.json</code> and Black and isort in{" "}
     <code>pyproject.toml</code>:
   </p>
@@ -195,9 +196,9 @@ preset = "recommended"`}</code></pre>
     the report, or with <code>--dry-run</code> to see the diff.
   </p>
   <p>
-    Migrating writes no <code>rasp.toml</code>: the settings belong to the tools
-    that read them. <code>.prettierrc</code> and <code>.typos.toml</code> stay
-    as they are, because rasp reads them directly.
+    The rules of ESLint are now in <code>[lint.javascript]</code> of{" "}
+    <code>rasp.toml</code>, next to the settings of everything else that rasp
+    checks.
   </p>
   <p>
     An <code>eslint.config.js</code> or other flat config is JavaScript, so{" "}
@@ -205,7 +206,7 @@ preset = "recommended"`}</code></pre>
     <code>npx @oxlint/migrate</code>, which loads the file with Node. Install
     the project's dependencies first, since the config imports packages such as{" "}
     <code>@eslint/js</code>. rasp does not delete a JavaScript config; remove it
-    once you have checked <code>.oxlintrc.json</code>.
+    once you have checked <code>rasp.toml</code>.
   </p>
 
   <h3 id="remove-replaced">Remove the configs and jobs rasp replaces</h3>
