@@ -41,6 +41,23 @@ pub(super) fn without_command(script: &Script<'_>, found: &mut Found) {
     }
 }
 
+pub(super) fn instead_of_operator(script: &Script<'_>, found: &mut Found) {
+    for call in script.named(&["test"]) {
+        for id in script.tree.children(call.stmt) {
+            if let Some(Node::Redirect(redirect)) = script.tree.node(id)
+                && redirect.fd.is_none()
+                && matches!(redirect.op.text(), "<" | ">")
+            {
+                found.add(
+                    2065,
+                    script.span(id),
+                    "this names a file and compares nothing, use -lt or -gt or \\< and \\>",
+                );
+            }
+        }
+    }
+}
+
 fn is_file_read(script: &Script<'_>, stmt: Id) -> bool {
     script.tree.role(stmt) == Role::Stmt(Place::CommandSubst)
         && script.tree.parent(stmt).is_some_and(|parent| {
@@ -55,6 +72,12 @@ const fn is_single(subst: &CmdSubst) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::testing::places;
+
+    #[test]
+    fn a_redirection_is_no_comparison() {
+        assert_eq!(places(2065, "bash", "test $a > 1"), ["1:9-1:12"]);
+        assert_eq!(places(2065, "bash", "test $a 2>b; [ $a > 1 ]"), [""; 0]);
+    }
 
     #[test]
     fn a_redirection_needs_a_command() {

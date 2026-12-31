@@ -34,12 +34,8 @@ pub(super) fn comparisons(script: &Script<'_>, found: &mut Found) {
             let Term::Binary(left, operator, right) = term else {
                 continue;
             };
-            let is_joined = condition.form == Form::Command
-                && condition
-                    .terms
-                    .iter()
-                    .any(|term| matches!(term, Term::Join(_)));
-            if operator.is_equality() && !is_joined {
+            let is_simple = condition.form != Form::Command || condition.terms.len() == 1;
+            if operator.is_equality() && is_simple {
                 prefix(script, *left, *right, found);
             }
             if condition.form == Form::Command {
@@ -230,6 +226,7 @@ mod tests {
             ("[ \"x$a\" = x ]", "[ \"$a\" = \"\" ]"),
             ("test 'x' != X\"$a\"", "test '' != \"$a\""),
             ("test x$a = x -a $b", "test x$a = x -a $b"),
+            ("test ! x$a = x", "test ! x$a = x"),
             ("[[ x = \"x$b\" && $c ]]", "[[ \"\" = \"$b\" && $c ]]"),
         ] {
             assert_eq!(fixed(2268, "bash", text), clean);

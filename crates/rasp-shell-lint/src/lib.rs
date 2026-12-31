@@ -17,8 +17,8 @@ pub mod words;
 
 use std::cell::OnceCell;
 
-use rasp_shell::{Reading, Slip, Stop};
 use rasp_shell::ast::File;
+use rasp_shell::{Reading, Slip, Stop};
 
 pub use dialect::Dialect;
 pub use directive::Setting;
@@ -107,13 +107,11 @@ pub fn check(
 
 fn check_loosely(name: &str, text: &str, settings: &Settings, files: &dyn Files) -> Report {
     let reading = rasp_shell::read_loosely(text, rasp_shell::Lang::Bats);
-    match &reading.stop {
-        Some(stop) => check_broken(name, text, settings, &reading, stop),
-        None => {
-            let slips = Some(reading.slips.as_slice());
-            check_file(name, text, settings, files, reading.file, slips)
-        }
+    if let Some(stop) = &reading.stop {
+        return check_broken(name, text, settings, &reading, stop);
     }
+    let slips = Some(reading.slips.as_slice());
+    check_file(name, text, settings, files, reading.file, slips)
 }
 
 struct Chosen {

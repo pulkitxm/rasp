@@ -20,6 +20,8 @@ pub enum Slip {
     ExtraParen,
     ExtraClose,
     Extra,
+    ExtraWord,
+    AfterTest,
 }
 
 #[derive(Debug)]
@@ -83,7 +85,16 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
                     _ if parser.ends_a_list() => Slip::ExtraClose,
                     _ => Slip::Extra,
                 };
-                slips.push((slip, (at(parser.pos), at(parser.pos))));
+                let start = at(parser.pos);
+                slips.push((slip, (start, start)));
+                if slip == Slip::Extra {
+                    let before = src.get(..start).unwrap_or_default();
+                    if before.trim_end().ends_with("]]") {
+                        slips.push((Slip::AfterTest, (start, start)));
+                    } else if let Ok(Some(word)) = parser.get_word() {
+                        slips.push((Slip::ExtraWord, (start, at(word.end()))));
+                    }
+                }
             }
             (stmts, last, None)
         }

@@ -199,14 +199,17 @@ impl Piece {
     }
 
     pub(super) fn is_unary(&self) -> bool {
-        self.text.as_deref().filter(|_| !self.is_quoted).is_some_and(|text| {
-            let mut letters = text.chars();
-            letters.next() == Some('-')
-                && letters
-                    .next()
-                    .is_some_and(|letter| "abcdefghknoprstuvwxzGLNORS".contains(letter))
-                && letters.next().is_none()
-        })
+        self.text
+            .as_deref()
+            .filter(|_| !self.is_quoted)
+            .is_some_and(|text| {
+                let mut letters = text.chars();
+                letters.next() == Some('-')
+                    && letters
+                        .next()
+                        .is_some_and(|letter| "abcdefghknoprstuvwxzGLNORS".contains(letter))
+                    && letters.next().is_none()
+            })
     }
 
     pub(super) fn is_binary(&self) -> bool {
@@ -228,10 +231,7 @@ fn is_binary(text: &str, is_word: bool) -> bool {
         )
 }
 
-pub(super) fn pieces<'a>(
-    script: &Script<'a>,
-    call: &Call<'a>,
-) -> Option<(Vec<Piece>, usize)> {
+pub(super) fn pieces<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<(Vec<Piece>, usize)> {
     let mut found = Vec::new();
     let last = call.args().last().filter(|last| last.is("]"))?;
     let end = script.span(last.id).0;
@@ -255,7 +255,11 @@ pub(super) fn pieces<'a>(
         }
         let word = script.tree.children(id).next();
         let is_glued = |id: &Id| script.source(*id) == "=" && script.span(*id).0 == start + 1;
-        let glued = if word.as_ref().is_some_and(is_glued) { "=" } else { "" };
+        let glued = if word.as_ref().is_some_and(is_glued) {
+            "="
+        } else {
+            ""
+        };
         let text = redirect.op.text();
         let is_operator = redirect.fd.is_none() && matches!(text, "<" | ">");
         found.push(Piece {

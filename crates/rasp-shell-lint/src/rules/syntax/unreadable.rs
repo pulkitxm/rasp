@@ -96,7 +96,7 @@ fn glued_bracket<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<usize> {
             && !lit.value.ends_with("\\]")
             && !lit.value.contains('[')
         {
-            return Some(end).filter(|_| lit.value != "]" || word.parts.len() > 1);
+            return (lit.value != "]" || word.parts.len() > 1).then_some(end);
         }
         let command = script.tree.parent(stmt)?;
         let is_joined = matches!(script.tree.node(command), Some(Node::Command(Command::Binary(binary)))
@@ -194,7 +194,10 @@ mod tests {
         assert_eq!(places(1009, "bash", text), ["1:1-1:1"]);
         assert_eq!(places(1020, "bash", "[ $a = b && $c = d]"), ["1:20-1:20"]);
         assert_eq!(places(1072, "bash", "[ $a \"$b\" c ]"), ["1:7-1:7"]);
-        assert_eq!(places(1072, "bash", "[ a ] && $(a) || [ b c ]; [ d e ]"), ["1:22-1:22"]);
+        assert_eq!(
+            places(1072, "bash", "[ a ] && $(a) || [ b c ]; [ d e ]"),
+            ["1:22-1:22"]
+        );
         for text in [
             "[ ]",
             "[ a ]",

@@ -28,26 +28,44 @@ pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
         );
     }
     if let Some(at) = open.next() {
-        found.add(1009, (*at, *at), "the part that cannot be read is inside this");
+        found.add(
+            1009,
+            (*at, *at),
+            "the part that cannot be read is inside this",
+        );
     }
 }
 
 const fn meaning(slip: Slip) -> (u16, &'static str) {
     match slip {
         Slip::GluedBrace => (1054, "a group needs a space or a new line behind {"),
-        Slip::Parameters => (1065, "a function names no parameters, read them as $1 and $2"),
+        Slip::Parameters => (
+            1065,
+            "a function names no parameters, read them as $1 and $2",
+        ),
         Slip::CallParen => (1036, "( has no meaning here, quote it if it is text"),
         Slip::NoBody => (1064, "a function needs a body in { }"),
         Slip::EmptyGroup => (1055, "a group needs a command, : does nothing"),
         Slip::OpenGroup => (1056, "a } is missing here, or it does not start a command"),
         Slip::NestedCommand => (1102, "write $( ( with a space, this is no arithmetic"),
         Slip::NestedGroup => (1105, "write ( ( with a space, this is no arithmetic"),
-        Slip::Decimals => (2079, "the shell counts in whole numbers only, use bc or awk"),
+        Slip::Decimals => (
+            2079,
+            "the shell counts in whole numbers only, use bc or awk",
+        ),
         Slip::NoDo => (1058, "a loop needs do in front of its commands"),
         Slip::GluedBracket => (1020, "a space is missing in front of ]"),
         Slip::ExtraParen => (1088, "the script is read up to this ( only"),
-        Slip::ExtraClose => (1089, "nothing is open that this could end, the script is read up to here only"),
-        Slip::Extra => (1070, "no command can start here, the script is read up to here only"),
+        Slip::ExtraClose => (
+            1089,
+            "nothing is open that this could end, the script is read up to here only",
+        ),
+        Slip::ExtraWord => (1141, "a ; or a new line is missing in front of this"),
+        Slip::AfterTest => (1140, "&& or || is missing between this and the test"),
+        Slip::Extra => (
+            1070,
+            "no command can start here, the script is read up to here only",
+        ),
     }
 }
 
@@ -105,16 +123,27 @@ mod tests {
         assert_eq!(places(1065, "bash", "f(a) { b; }"), ["1:3-1:3"]);
         assert_eq!(places(1064, "bash", "f() a"), ["1:5-1:5"]);
         assert_eq!(all("a b(c)", &[1036, 1088]), [["1:4-1:4"], ["1:4-1:4"]]);
-        assert_eq!(all("a%b() { c; }", &[1036, 1088]), [["1:4-1:4"], ["1:4-1:4"]]);
-        assert_eq!(all("[[ a == {1}(b) ]]", &[1036, 1072]), [["1:12-1:12"], ["1:12-1:12"]]);
+        assert_eq!(
+            all("a%b() { c; }", &[1036, 1088]),
+            [["1:4-1:4"], ["1:4-1:4"]]
+        );
+        assert_eq!(
+            all("[[ a == {1}(b) ]]", &[1036, 1072]),
+            [["1:12-1:12"], ["1:12-1:12"]]
+        );
         assert_eq!(places(1072, "bash", "a b(c)"), [""; 0]);
         assert_eq!(places(1089, "bash", "a\nfi"), ["2:1-2:1"]);
         assert_eq!(places(1070, "bash", "{ a; } b"), ["1:8-1:8"]);
+        assert_eq!(places(1141, "bash", "{ a; } b\"c\" d"), ["1:8-1:12"]);
+        assert_eq!(all("[[ $a ]] b", &[1070, 1140, 1141]).concat(), ["1:10-1:10"; 2]);
         assert_eq!(
             all("{ a\nb(c={d}, e)\n}", &[1036, 1056, 1065, 1072]),
             [["2:2-2:2"], ["2:2-2:2"], ["2:3-2:3"], ["2:2-2:2"]]
         );
-        assert_eq!(all("for a ($b); do c; done", &[1058, 1072]), [["1:7-1:7"], ["1:7-1:7"]]);
+        assert_eq!(
+            all("for a ($b); do c; done", &[1058, 1072]),
+            [["1:7-1:7"], ["1:7-1:7"]]
+        );
     }
 
     #[test]
@@ -135,7 +164,11 @@ mod tests {
             "a | ! b",
         ] {
             assert_eq!(places(1072, "bash", text), [""; 0], "{text}");
-            assert_eq!(places(1007, "bash", &format!("{text}\nc= d")).len(), 1, "{text}");
+            assert_eq!(
+                places(1007, "bash", &format!("{text}\nc= d")).len(),
+                1,
+                "{text}"
+            );
         }
         assert_eq!(places(2079, "bash", "a $((b * 1.5))"), ["1:10-1:13"]);
         assert_eq!(places(2079, "ksh", "a $((b * 1.5))"), [""; 0]);

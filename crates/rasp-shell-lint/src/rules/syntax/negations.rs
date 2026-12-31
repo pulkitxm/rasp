@@ -24,24 +24,12 @@ pub(super) fn turned_around(script: &Script<'_>, found: &mut Found) {
         ) && stmt.negated
         {
             let start = offset(stmt.position);
-            simpler(
-                term,
-                condition.form,
-                (start, start + 1),
-                2237,
-                found,
-            );
+            simpler(term, condition.form, (start, start + 1), 2237, found);
         }
     }
 }
 
-fn simpler(
-    term: &Term<'_>,
-    form: Form,
-    span: (usize, usize),
-    code: u16,
-    found: &mut Found,
-) {
+fn simpler(term: &Term<'_>, form: Form, span: (usize, usize), code: u16, found: &mut Found) {
     match term {
         Term::Unary(operator, _) if operator.is(&["-n", "-z"]) => {
             let instead = if operator.is(&["-n"]) { "-z" } else { "-n" };
@@ -167,15 +155,19 @@ mod tests {
             places(2236, "bash", "[ ! -z $a ]; [[ $b && ! -n $a ]]"),
             ["1:3-1:4", "1:23-1:24"]
         );
-        assert_eq!(places(2237, "bash", "! [ -z $a ]; ! test -n $a"), [
-            "1:1-1:2", "1:14-1:15"
-        ]);
+        assert_eq!(
+            places(2237, "bash", "! [ -z $a ]; ! test -n $a"),
+            ["1:1-1:2", "1:14-1:15"]
+        );
         assert_eq!(
             places(2335, "bash", "[ ! $a = b ]; ! [[ $a -eq 1 ]]"),
             ["1:3-1:4", "1:15-1:16"]
         );
         assert_eq!(places(2236, "bash", "test ! -z $a"), ["1:1-1:13"]);
-        assert_eq!(places(2335, "bash", "test ! $a = b; ! test $a = b"), [""; 0]);
+        assert_eq!(
+            places(2335, "bash", "test ! $a = b; ! test $a = b"),
+            [""; 0]
+        );
         for code in [2236, 2237, 2335] {
             assert_eq!(
                 places(code, "bash", "[ ! -f $a ]; ! [ -n $a -a -n $b ]; [ -z $a ]"),
@@ -188,20 +180,24 @@ mod tests {
     fn a_value_alone_is_reported() {
         assert_eq!(fixed(2244, "bash", "[ \"$a\" ]"), "[ -n \"$a\" ]");
         assert_eq!(fixed(2243, "bash", "[[ $(a) ]]"), "[[ -n $(a) ]]");
-        assert_eq!(places(2244, "bash", "[ a ]; [ -n $a ]; [ $a = b ]"), [""; 0]);
+        assert_eq!(
+            places(2244, "bash", "[ a ]; [ -n $a ]; [ $a = b ]"),
+            [""; 0]
+        );
     }
 
     #[test]
     fn single_brackets_are_reported() {
         assert_eq!(fixed(2292, "bash", "[ $a = b ]"), "[[ $a = b ]]");
-        assert_eq!(
-            fixed(2292, "bash", "[ $a -o $b ]"),
-            "[ $a -o $b ]"
-        );
+        assert_eq!(fixed(2292, "bash", "[ $a -o $b ]"), "[ $a -o $b ]");
         assert_eq!(places(2292, "sh", "[ $a ]"), [""; 0]);
         assert_eq!(places(2338, "ksh", "[ $a = b ]"), [""; 0]);
         assert_eq!(
-            places(2338, "bash", "[ $a = b ]; [[ $a = b ]]; [ $a == b ]; test $a = b"),
+            places(
+                2338,
+                "bash",
+                "[ $a = b ]; [[ $a = b ]]; [ $a == b ]; test $a = b"
+            ),
             ["1:6-1:7", "1:19-1:20"]
         );
     }

@@ -46,12 +46,7 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
     }
 }
 
-fn ends(
-    script: &Script<'_>,
-    span: (usize, usize),
-    clause: &CaseClause,
-    found: &mut Found,
-) {
+fn ends(script: &Script<'_>, span: (usize, usize), clause: &CaseClause, found: &mut Found) {
     let needs_more = clause.items.iter().any(|item| {
         item.op_pos.is_valid()
             && match item.op.text() {

@@ -32,8 +32,9 @@ fn is_plain(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
                 '/', '.', ':', '#', '%', '?', '*', '@', '$', '-', '!', '+', '=', '^', ',',
             ]));
     param.dollar.is_valid()
-        && words::param_name(param)
-            .is_some_and(|name| words::is_name(name) && (param.index.is_some() || is_name_only(name)))
+        && words::param_name(param).is_some_and(|name| {
+            words::is_name(name) && (param.index.is_some() || is_name_only(name))
+        })
         && !changes
         && index_is_plain
 }

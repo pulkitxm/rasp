@@ -34,6 +34,8 @@ pub(super) const CHECKS: &[Check] = &[
             error(1089),
             error(1102),
             error(1105),
+            error(1140),
+            error(1141),
             error(2079),
         ],
         broken::syntax,
@@ -115,11 +117,12 @@ pub(super) const CHECKS: &[Check] = &[
     script(
         &[
             optional(style(2292), "require-double-brackets"),
-            optional(style(2338), "avoid-single-equals"),
+            optional(style(2338), "require-double-equals"),
         ],
         negations::brackets,
     ),
     script(&[warning(2188), error(2189)], redirects::without_command),
+    script(&[warning(2065)], redirects::instead_of_operator),
     script(
         &[style(2233), style(2234), style(2235)],
         subshells::around_tests,

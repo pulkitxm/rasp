@@ -15,7 +15,10 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
             match term {
                 Term::Word(operand) => {
                     alone(script, *operand, found);
-                    searched(script, *operand, script.span(operand.id), "", found);
+                    let (start, end) = script.span(operand.id);
+                    let rest = script.text.get(end..).unwrap_or_default();
+                    let blanks = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+                    searched(script, *operand, (start, end + blanks), "", found);
                 }
                 Term::Unary(operator, operand) if operator.is(&["-n", "-z"]) => {
                     let name = operator.text.as_ref();
@@ -270,7 +273,7 @@ mod tests {
     fn a_search_compared_with_nothing_is_reported() {
         assert_eq!(
             places(2143, "bash", "[ -n \"$(a | grep b)\" ]; [[ ! $(egrep b) ]]"),
-            ["1:3-1:5", "1:30-1:40"]
+            ["1:3-1:5", "1:30-1:41"]
         );
         assert_eq!(
             places(

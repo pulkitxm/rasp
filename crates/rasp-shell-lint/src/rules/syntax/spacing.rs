@@ -49,7 +49,10 @@ fn next_on_line(rest: &str) -> usize {
 }
 
 pub(super) fn before_equals(script: &Script<'_>, found: &mut Found) {
-    for call in script.own_calls().filter(|call| call.at == 0 && call.args().last().is_none_or(|last| !last.is("]"))) {
+    for call in script
+        .own_calls()
+        .filter(|call| call.at == 0 && call.args().last().is_none_or(|last| !last.is("]")))
+    {
         let Some(second) = call.args().first() else {
             continue;
         };
@@ -59,13 +62,14 @@ pub(super) fn before_equals(script: &Script<'_>, found: &mut Found) {
         else {
             continue;
         };
-        if lit.value == "==" {
+        let signs = lit.value.len() - lit.value.trim_start_matches('=').len();
+        if matches!(signs, 2 | 3) {
             found.add(
                 2284,
-                script.span(id),
+                script.span(call.id),
                 "== compares inside [ ] only, write name=value to assign",
             );
-        } else if lit.value.starts_with('=') && !lit.value.starts_with("===") {
+        } else if signs == 1 {
             found.add(
                 2283,
                 (script.span(id).0, offset(lit.end)),
@@ -85,7 +89,15 @@ mod tests {
         assert_eq!(places(1007, "bash", "a=  $b c"), ["1:3-1:5"]);
         assert_eq!(places(1007, "bash", "local a= b"), ["1:9-1:10"]);
         assert_eq!(places(1007, "bash", "a= >b"), ["1:3-1:4"]);
-        for text in ["IFS= read a", "a=", "a= ; b", "a= # b", "a= && b", "a='' b", "x=$(a= )"] {
+        for text in [
+            "IFS= read a",
+            "a=",
+            "a= ; b",
+            "a= # b",
+            "a= && b",
+            "a='' b",
+            "x=$(a= )",
+        ] {
             assert_eq!(places(1007, "bash", text), [""; 0], "{text}");
         }
     }
@@ -95,7 +107,10 @@ mod tests {
         assert_eq!(places(2283, "bash", "a = b"), ["1:3-1:4"]);
         assert_eq!(places(2283, "bash", "a =$b"), ["1:3-1:4"]);
         assert_eq!(places(2283, "bash", "$a = b"), ["1:4-1:5"]);
-        assert_eq!(places(2283, "bash", "a '=' b; a b = c; a=b; echo ====="), [""; 0]);
-        assert_eq!(places(2284, "bash", "a == b"), ["1:3-1:5"]);
+        assert_eq!(
+            places(2283, "bash", "a '=' b; a b = c; a=b; echo ====="),
+            [""; 0]
+        );
+        assert_eq!(places(2284, "bash", "a == b; a ==b"), ["1:1-1:7", "1:9-1:14"]);
     }
 }

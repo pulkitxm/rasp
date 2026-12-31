@@ -28,7 +28,8 @@ fn modern(script: &Script<'_>, id: Id) -> Option<Vec<Edit>> {
         .tree
         .ancestors(id)
         .any(|id| matches!(script.tree.node(id), Some(Node::Part(part)) if is_backquoted(part)));
-    let ends_in_comment = last_line.starts_with('#') || last_line.contains([' ', '\t', ';']) && has_comment(last_line);
+    let ends_in_comment = last_line.starts_with('#')
+        || last_line.contains([' ', '\t', ';']) && has_comment(last_line);
     if is_nested || inside.contains("\\`") || ends_in_comment {
         return None;
     }
