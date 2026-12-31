@@ -184,20 +184,21 @@ fn target(root: &Path, link: &Link) -> String {
 }
 
 fn found(root: &Path, path: &str, link: &Link, why: &Why) -> Found {
-    let (line, column) = (link.line, link.column);
     match why {
-        Why::NoSiteRoot => return unchecked::site_link(path.to_owned(), line, column),
-        Why::NotAsked(host) => return unchecked::host(host, path.to_owned(), line, column),
+        Why::NoSiteRoot => return unchecked::site_link(path.to_owned(), link.line, link.column),
+        Why::NotAsked(host) => {
+            return unchecked::host(host, path.to_owned(), link.line, link.column);
+        }
         _ => {}
     }
     Found {
         rule: rule(why).into(),
         severity: Severity::Error,
         path: Text::from(path),
-        line,
-        column,
-        end_line: line,
-        end_column: column,
+        line: link.line,
+        column: link.column,
+        end_line: link.line,
+        end_column: link.column,
         message: format!("{why}: {}", target(root, link)).into(),
         has_fix: false,
         fixes: Vec::new(),

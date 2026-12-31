@@ -99,8 +99,11 @@ impl Walk {
 
     fn close_start_tag(&mut self) {
         if !self.is_left_out() && !self.points_nowhere() {
-            let given = self.attributes.iter().filter(|one| !one.value.is_empty());
-            for attribute in given {
+            for (at, attribute) in self.attributes.iter().enumerate() {
+                let mut earlier = self.attributes.iter().take(at);
+                if attribute.value.is_empty() || earlier.any(|one| one.name == attribute.name) {
+                    continue;
+                }
                 let (name, value) = (attribute.name.as_str(), attribute.value.as_str());
                 let texts = if name == "srcset" {
                     srcset(value)
@@ -310,10 +313,12 @@ mod tests {
             "<html prefix='og: https://ogp.me/ns#' href=x>",
             "<!-- <a href=a.html>x</a> -->",
             "<img src=v2@1.5x.png>",
+            "<a href=''>x</a>",
         ] {
             assert_eq!(texts(page), Vec::<String>::new(), "{page}");
         }
         assert_eq!(texts("<pre>x</pre><a href=a.html>x</a>"), ["a.html"]);
+        assert_eq!(texts("<a href=a.html href=b.html>x</a>"), ["a.html"]);
         assert_eq!(texts("<a href=mailto:a@b.dev>x</a>"), ["mailto:a@b.dev"]);
         assert_eq!(
             links("<pre>https://a.dev</pre>", true)[0].text,

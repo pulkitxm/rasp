@@ -87,6 +87,11 @@ def known(folder, place, theirs, ours):
                 return "heading behind a tag in MDX"
             if re.search(r"<h[1-6][\s>]", text, re.IGNORECASE):
                 return "heading written in HTML"
+    if not theirs:
+        try:
+            (folder / page).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return "page that is not UTF-8"
     if any(text.startswith("error") or url.startswith("file://") for _, url, text in theirs):
         first = (folder / page).read_text(errors="replace").split("\n")[line - 1]
         if "(//" in first or '"//' in first or ": //" in first:

@@ -288,9 +288,7 @@ impl Web {
             && job.hops < self.most_hops
         {
             if !matches!(next.scheme(), "http" | "https") {
-                return done(Err(Why::Other(format!(
-                    "The page leads to `{next}`, which is no web address"
-                ))));
+                return done(Ok(StatusCode::OK.as_u16()));
             }
             let stays = origin(&job.ask.url) == origin(&next) || is_upgrade(&job.ask.url, &next);
             job.ask.has_left |= !stays;
@@ -335,7 +333,9 @@ impl Web {
         if is_late && self.takes_timeouts {
             return done(Ok(StatusCode::OK.as_u16()));
         }
-        if self.is_guess(job) && matches!(failure.fault, Fault::Broken | Fault::Refused) {
+        if self.is_guess(job)
+            && matches!(failure.fault, Fault::Broken | Fault::Refused | Fault::Slow)
+        {
             job.ask.method = Method::GET;
             return Step::Again(Duration::ZERO);
         }
@@ -415,7 +415,8 @@ impl Round<'_> {
                 if host.waiting.is_empty() || host.running >= pace.together {
                     continue;
                 }
-                if let Some(ready) = host.ready.filter(|ready| *ready > now) {
+                let is_open = host.refusals < MOST_REFUSALS;
+                if let Some(ready) = host.ready.filter(|ready| is_open && *ready > now) {
                     soonest = Some(soonest.map_or(ready, |soonest: Instant| soonest.min(ready)));
                     continue;
                 }
@@ -489,6 +490,7 @@ impl Round<'_> {
             Err(Why::NotAsked(_)) if wait > LONGEST_WAIT => host.refusals = MOST_REFUSALS,
             Err(Why::NotAsked(_)) => host.refusals += 1,
             Err(why @ Why::NoHost(_)) => {
+                host.ready = None;
                 _ = state.silent.insert(origin(asked).to_owned(), why.clone());
             }
             Err(_) => {}

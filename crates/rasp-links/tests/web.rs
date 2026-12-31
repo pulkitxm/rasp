@@ -148,7 +148,7 @@ fn serve(
 trait ReadWrite: Read + Write {}
 impl<T: Read + Write> ReadWrite for T {}
 
-const QUICK: &str = "host_request_interval = \"0\"\nretry_wait_time = 0\ntimeout = 2\n";
+const QUICK: &str = "host_request_interval = \"0\"\nretry_wait_time = 0\n";
 
 fn outcomes_in(folder: &Path, settings: &str, links: &[String]) -> Vec<String> {
     std::fs::write(folder.join("lychee.toml"), format!("{QUICK}{settings}")).unwrap();
@@ -369,11 +369,31 @@ fn a_host_that_asks_for_a_pause_gets_it() {
     assert!(times[1] - times[0] >= Duration::from_millis(950));
     let unasked = "127.0.0.1 asks for fewer requests, so the link was not checked";
     let before = server.asked().len();
+    let began = Instant::now();
     assert_eq!(
         outcomes("", &[server.at("/never"), server.at("/z")]),
         [unasked, unasked]
     );
     assert_eq!(server.asked().len() - before, 1);
+    assert!(began.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+fn a_server_that_is_silent_for_head_is_asked_with_get() {
+    let server = Server::with(|asked, _| {
+        if asked.method == "HEAD" {
+            std::thread::sleep(Duration::from_secs(4));
+        }
+        page("200 OK", "", "")
+    });
+    let settings = "max_retries = 0\ntimeout = 2\n";
+    assert_eq!(outcome(settings, server.at("/x")), "fine");
+}
+
+#[test]
+fn a_page_that_opens_an_app_is_fine() {
+    let server = Server::with(|_, _| page("302 Found", "location: some-app://open/this\r\n", ""));
+    assert_eq!(outcome("", server.at("/x")), "fine");
 }
 
 #[test]
@@ -395,7 +415,7 @@ fn a_page_that_fails_for_a_moment_is_asked_again() {
     assert_eq!(outcome("", server.at("/cut")), "fine");
     assert!(outcome("", server.at("/half#x")).starts_with("Network error: "));
     assert!(outcome("", server.at("/junk")).starts_with("Network error: "));
-    let once = "max_retries = 0\n";
+    let once = "max_retries = 0\ntimeout = 2\n";
     let settings = |more: &str| format!("{more}{once}");
     assert_eq!(outcome(&settings(""), server.at("/slow")), TIMED_OUT);
     assert_eq!(

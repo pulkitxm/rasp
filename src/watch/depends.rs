@@ -747,7 +747,8 @@ impl Search<'_> {
             .every()
             .any(|path| tools::may_hold_link_settings(path))
         {
-            self.found.lint.extend(pages.into_iter().cloned());
+            let pages: Vec<PathBuf> = pages.into_iter().cloned().collect();
+            self.found.lint.extend(pages);
             return;
         }
         let mut names = Vec::new();

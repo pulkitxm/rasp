@@ -10,7 +10,7 @@ use twox_hash::XxHash3_128;
 use super::SettingsKeys;
 use super::managed::Tool;
 use super::tool_key::{Key, contents};
-use super::{Found, Linter, docker, java_inputs, links, shell, shell_links};
+use super::{Found, Linter, docker, java_inputs, shell, shell_links};
 use crate::cache::{Lookup, Pending, Quiet, ResultCache, changed_since};
 
 struct Policy {
