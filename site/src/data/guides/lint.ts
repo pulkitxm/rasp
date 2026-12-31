@@ -411,7 +411,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp lint` replaces ruff and Flake8 for Python, oxlint and most ESLint setups for JavaScript and TypeScript, and ShellCheck, hadolint, actionlint, sqruff, SwiftLint, ktlint, clang-tidy, Checkstyle, PMD, tflint, buf lint, buf breaking, mago, RuboCop, lychee, `go vet`, `cargo clippy` and `dart analyze` as separate steps.",
-        "Parity is exact by construction. ruff 0.17.7 and oxlint 1.98.0 are compiled in with their own command line parsers, and CI compares `rasp lint` with the real ruff and oxlint binaries flag by flag: byte for byte in the formats that keep the tool's own output, and finding by finding, by rule, file, line and column, in rasp's formats. The managed tools are the release binaries themselves, and CI checks that rasp reports the same findings at the same positions as each tool run on its own, on Linux, macOS and Windows.",
+        "Parity is exact by construction. ruff 0.17.7 and oxlint 1.98.0 are compiled in with their own command line parsers, and CI compares `rasp lint` with the real ruff and oxlint binaries flag by flag: byte for byte in the formats that keep the tool's own output, and finding by finding, by rule, file, line and column, in rasp's formats. mago 1.66.3 is compiled in too, and its findings and fixes are compared with the program of mago in the same way on 31 public projects. The managed tools are the release binaries themselves, and CI checks that rasp reports the same findings at the same positions as each tool run on its own, on Linux, macOS and Windows.",
       ],
     },
     {
