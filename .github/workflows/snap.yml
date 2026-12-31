@@ -54,6 +54,7 @@ jobs:
           mkdir "$HOME/snap-project"
           cd "$HOME/snap-project"
           printf 'const a   = 1\nexport default a\n' > app.js
+          printf '# Demo\n\n[code](app.js)\n' > README.md
           /snap/bin/rasp fmt
           test "$(cat app.js)" = "$(printf 'const a = 1;\nexport default a;')"
           /snap/bin/rasp check

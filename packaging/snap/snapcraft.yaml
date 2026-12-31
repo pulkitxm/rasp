@@ -25,6 +25,7 @@ apps:
       GIT_CONFIG_SYSTEM: /dev/null
     plugs:
       - home
+      - network
       - removable-media
 
 parts:
