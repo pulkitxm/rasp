@@ -2,7 +2,7 @@ import { cloneElement, isValidElement, type ReactNode } from "react";
 import { handlers } from "./handlers";
 import { load } from "./messages";
 import { defaultLocale, formats, type Locale, locales, timeZone } from "./settings";
-import type { Args, GivenLocale, Joined, Key, Known, Namespace, RawKey, RawOf, Rich } from "./keys";
+import type { Args, GivenLocale, Joined, Known, Namespace, RawKey, RawOf, Rich } from "./keys";
 
 type Branches = { readonly [branch: string]: Message };
 type Part =
@@ -214,7 +214,7 @@ export interface Translate<N extends Namespace | undefined = undefined> {
   rich<K extends string>(key: Known<N, K>, ...rest: Args<Joined<N, K>, ReactNode>): ReactNode;
   markup<K extends string>(key: Known<N, K>, ...rest: Args<Joined<N, K>, string>): string;
   raw<const K extends string>(key: RawKey<N, K>): RawOf<N, K>;
-  has(key: string): key is Key<N>;
+  has<K extends string>(key: RawKey<N, K>): boolean;
 }
 
 export type { Rich };

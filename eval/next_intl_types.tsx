@@ -21,6 +21,8 @@ export function Typed({ some, any }: { some: Key<"Nav">; any: string }) {
   // @ts-expect-error
   home.raw("nope");
   // @ts-expect-error
+  home.has("nope");
+  // @ts-expect-error
   nav(any);
   // @ts-expect-error
   format.number(1, "nostyle");
@@ -32,6 +34,7 @@ export function Typed({ some, any }: { some: Key<"Nav">; any: string }) {
     cart("owner", { role: "admin" }),
     home("rank", { place: 1 }),
     home.raw("points")[0],
+    home.has("points"),
     format.number(1, "price"),
   ];
 }
