@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{Formatter, Linter, Unusable, dart, golang, jvm, managed, rust};
+use super::{Formatter, Linter, dart, golang, jvm, managed, rust};
 use crate::engine::KeptOn;
 use crate::style::plural;
 
@@ -45,26 +45,6 @@ pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
 
 pub(super) fn skipped_as(program: &str) -> String {
     format!("not linted without {program}")
-}
-
-pub(super) fn for_pieces(error: &anyhow::Error) -> Unusable {
-    let tool = super::shell::SHELLCHECK.name;
-    let scripts = error.downcast_ref::<super::ScriptsUnchecked>();
-    let causes: Vec<String> = error.chain().skip(1).map(ToString::to_string).collect();
-    let reason = if error.is::<managed::NotInstalled>() {
-        format!(
-            "{}; to do without it, turn it off with `shellcheck = \"off\"` under [rules]",
-            causes.join(": ")
-        )
-    } else {
-        causes.join(": ")
-    };
-    Unusable {
-        tool,
-        path: scripts.map_or_else(String::new, |scripts| scripts.paths.join(", ")),
-        reason,
-        fatal: false,
-    }
 }
 
 pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {
@@ -206,9 +186,6 @@ pub(super) fn with_way_out(
 ) -> anyhow::Error {
     let way_out = match error.downcast_ref::<managed::NotInstalled>() {
         None => return error,
-        Some(missing) if linter == Linter::Actionlint && missing.tool != linter.tool() => {
-            "turn it off with `\"actionlint/shellcheck\" = \"off\"` under [rules]".to_owned()
-        }
         Some(_) => way_out(),
     };
     explained(&error, &way_out).unwrap_or(error)
@@ -223,18 +200,11 @@ pub(crate) fn with_formatter_way_out(
 
 fn explained(error: &anyhow::Error, way_out: &str) -> Option<anyhow::Error> {
     let &managed::NotInstalled { tool, version } = error.downcast_ref()?;
-    let scripts = error.downcast_ref::<super::ScriptsUnchecked>();
-    let causes: Vec<String> = error
-        .chain()
-        .skip(1 + usize::from(scripts.is_some()))
-        .map(ToString::to_string)
-        .collect();
-    let explained = anyhow::anyhow!("{}; to do without it, {way_out}", causes.join(": "))
-        .context(managed::NotInstalled { tool, version });
-    Some(match scripts {
-        Some(scripts) => explained.context(scripts.clone()),
-        None => explained,
-    })
+    let causes: Vec<String> = error.chain().skip(1).map(ToString::to_string).collect();
+    Some(
+        anyhow::anyhow!("{}; to do without it, {way_out}", causes.join(": "))
+            .context(managed::NotInstalled { tool, version }),
+    )
 }
 
 fn off(formatter: Formatter) -> String {

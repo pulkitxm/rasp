@@ -94,6 +94,7 @@ rasp-crash = { version = "=0.1.8", path = "crates/rasp-crash" }
 rasp-kotlin = { version = "=0.1.8", path = "crates/rasp-kotlin" }
 rasp-ruby = { version = "=0.1.8", path = "crates/rasp-ruby" }
 rasp-shell = { version = "=0.1.8", path = "crates/rasp-shell" }
+rasp-shell-lint = { version = "=0.1.8", path = "crates/rasp-shell-lint" }
 rasp-swift = { version = "=0.1.8", path = "crates/rasp-swift" }
 rasp-write = { version = "=0.1.8", path = "crates/rasp-write" }
 ignore = "0.4"

@@ -115,7 +115,7 @@ fn setting(text: &str) -> Result<(Setting, &str), (usize, String)> {
             format!("the value of {key} has no closing quote"),
         )
     })?;
-    let setting = known(key, value).map_err(|reason| (key_end + 1, reason))?;
+    let setting = Setting::new(key, value).map_err(|reason| (key_end + 1, reason))?;
     Ok((setting, rest))
 }
 
@@ -129,17 +129,19 @@ fn value(text: &str) -> Option<(&str, &str)> {
     Some(text.split_at(end))
 }
 
-pub(crate) fn known(key: &str, value: &str) -> Result<Setting, String> {
-    Ok(match key {
-        "disable" => Setting::Disable(codes(value)?),
-        "enable" => Setting::Enable(value.split(',').map(str::to_owned).collect()),
-        "shell" => Setting::Shell(value.to_owned()),
-        "source" => Setting::Source(value.to_owned()),
-        "source-path" => Setting::SourcePath(value.to_owned()),
-        "external-sources" => Setting::ExternalSources(switch(key, value)?),
-        "extended-analysis" => Setting::ExtendedAnalysis(switch(key, value)?),
-        _ => Setting::Unknown(key.to_owned()),
-    })
+impl Setting {
+    pub fn new(key: &str, value: &str) -> Result<Self, String> {
+        Ok(match key {
+            "disable" => Self::Disable(codes(value)?),
+            "enable" => Self::Enable(value.split(',').map(str::to_owned).collect()),
+            "shell" => Self::Shell(value.to_owned()),
+            "source" => Self::Source(value.to_owned()),
+            "source-path" => Self::SourcePath(value.to_owned()),
+            "external-sources" => Self::ExternalSources(switch(key, value)?),
+            "extended-analysis" => Self::ExtendedAnalysis(switch(key, value)?),
+            _ => Self::Unknown(key.to_owned()),
+        })
+    }
 }
 
 fn switch(key: &str, value: &str) -> Result<bool, String> {

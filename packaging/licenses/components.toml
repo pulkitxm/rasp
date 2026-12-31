@@ -1,4 +1,4 @@
-own = ["crates/rasp-crash", "crates/rasp-write"]
+own = ["crates/rasp-crash", "crates/rasp-shell-lint", "crates/rasp-write"]
 
 [[component]]
 name = "Go"

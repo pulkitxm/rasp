@@ -4,12 +4,12 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-pub(super) type Properties<'a> = BTreeMap<&'a str, &'a str>;
+pub(crate) type Properties<'a> = BTreeMap<&'a str, &'a str>;
 
 #[derive(Debug)]
-pub(super) struct EditorConfig {
+pub(crate) struct EditorConfig {
     dir: PathBuf,
-    pub(super) root: bool,
+    pub(crate) root: bool,
     sections: Vec<Section>,
 }
 
@@ -28,7 +28,7 @@ impl EditorConfig {
         Self::parse(text.trim_start_matches('\u{feff}'), file.parent()?)
     }
 
-    pub(super) fn parse(text: &str, dir: &Path) -> Option<Self> {
+    pub(crate) fn parse(text: &str, dir: &Path) -> Option<Self> {
         let mut config = Self {
             dir: dir.to_path_buf(),
             root: false,
@@ -108,7 +108,7 @@ impl Section {
     }
 }
 
-pub(super) fn properties<'a>(
+pub(crate) fn properties<'a>(
     path: &Path,
     configs: impl IntoIterator<Item = &'a EditorConfig>,
 ) -> Properties<'a> {

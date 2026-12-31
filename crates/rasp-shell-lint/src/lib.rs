@@ -6,6 +6,7 @@ pub mod directive;
 pub mod events;
 pub mod flow;
 pub mod found;
+pub mod options;
 pub mod rules;
 pub mod script;
 pub mod settings;
@@ -23,7 +24,8 @@ use rasp_shell::ast::File;
 pub use dialect::Dialect;
 pub use directive::Setting;
 pub use found::{Edit, Finding, Level};
-pub use settings::{Problem, Settings, find_rc};
+pub use options::SettingsFile;
+pub use settings::{Problem, Settings};
 pub use sources::{Files, NoFiles, Unread};
 
 use dialect::Shebang;
@@ -117,7 +119,7 @@ fn choose(name: &str, text: &str, settings: &Settings, directives: &[Directive])
         .iter()
         .filter(|directive| directive.applies == Applies::Everywhere)
         .flat_map(|directive| &directive.settings);
-    let mut chosen = settings.dialect;
+    let mut chosen = settings.dialect.or(settings.usual_dialect);
     for (_, setting) in everywhere {
         match setting {
             Setting::Shell(shell) if !stated => chosen = Dialect::from_name(shell).or(chosen),

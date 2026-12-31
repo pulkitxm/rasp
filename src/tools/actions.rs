@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use anyhow::Result;
 use rasp_ci::actions::{Analysis, Input, Project, analyze};
 use rasp_ci::shell::{Issue, PythonIssue, Script};
 use regex::Regex;
@@ -36,7 +37,7 @@ pub(crate) fn lint(
     root: &Path,
     files: &[PathBuf],
     without_shellcheck: &BTreeSet<PathBuf>,
-) -> Linted {
+) -> Result<Linted> {
     let mut projects: BTreeMap<Option<&Path>, Option<Project>> = BTreeMap::new();
     let mut failed = Vec::new();
     let mut workflows = Vec::new();
@@ -89,11 +90,10 @@ pub(crate) fn lint(
                 path: &workflow.path,
                 scripts,
                 lines,
-                settings: None,
             }
         })
         .collect();
-    let checked = shellcheck.check_files(&scripts);
+    let checked = shellcheck.check_files(&scripts)?;
     failed.extend(checked.failed);
     let python = check_python(&workflows, &mut failed);
     let deps = workflows
@@ -109,14 +109,13 @@ pub(crate) fn lint(
     for ((workflow, issues), python) in workflows.into_iter().zip(checked.issues).zip(python) {
         all.extend(found(workflow, &issues, &python, &mut failed));
     }
-    Linted {
+    Ok(Linted {
         deps,
         uncacheable,
         found: all,
         failed,
-        unchecked: checked.unchecked,
         ..Linted::default()
-    }
+    })
 }
 
 #[expect(

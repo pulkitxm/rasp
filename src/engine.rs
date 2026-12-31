@@ -213,13 +213,9 @@ impl ToolFailure {
                 let missing = error.downcast_ref::<crate::tools::missing::MissingProgram>()?;
                 Some((Problem::Missing, missing.program))
             });
-        let helper = error
-            .downcast_ref::<crate::tools::ScriptsUnchecked>()
-            .map(|helper| helper.tool);
         Self {
             tool: missing
                 .map(|(_, missing)| missing)
-                .or(helper)
                 .unwrap_or(tool)
                 .to_owned(),
             problem: if let Some((problem, _)) = missing {
@@ -227,7 +223,7 @@ impl ToolFailure {
             } else if let Some(unusable) = error.downcast_ref::<crate::tools::Unusable>() {
                 if unusable.fatal {
                     Problem::FileFailed
-                } else if unusable.tool == crate::tools::shell::SHELLCHECK.name {
+                } else if unusable.tool == crate::tools::shell::NAME {
                     Problem::ScriptsUnread
                 } else {
                     Problem::SetupUnused

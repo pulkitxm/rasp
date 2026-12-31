@@ -59,12 +59,9 @@ mod rust_scope;
 pub(crate) mod rustfmt;
 mod settings_keys;
 pub(crate) mod shell;
-mod shell_links;
-mod shell_places;
+mod shell_check;
 mod shell_scripts;
-mod shell_sources;
-#[cfg_attr(not(target_os = "linux"), path = "shell_unstaged.rs")]
-mod shell_stage;
+mod shell_settings;
 mod spotless;
 mod spotless_ktlint;
 #[cfg(feature = "sql")]
@@ -457,25 +454,6 @@ impl std::fmt::Display for Crashed {
 }
 
 impl std::error::Error for Crashed {}
-
-#[derive(Debug, Clone)]
-pub(crate) struct ScriptsUnchecked {
-    pub(crate) tool: &'static str,
-    paths: Vec<String>,
-}
-
-impl std::fmt::Display for ScriptsUnchecked {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} could not check the scripts in {}",
-            self.tool,
-            self.paths.join(", ")
-        )
-    }
-}
-
-impl std::error::Error for ScriptsUnchecked {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
@@ -1496,26 +1474,6 @@ impl Collected {
                 .into(),
         ));
     }
-
-    fn unchecked(
-        &mut self,
-        linter: Linter,
-        error: anyhow::Error,
-        way_out: impl FnOnce() -> String,
-    ) {
-        if let Some(scripts) = error.downcast_ref::<ScriptsUnchecked>() {
-            if error.is::<managed::NotInstalled>() {
-                let reason = missing::skipped_as(scripts.tool);
-                let skipped = scripts.paths.iter();
-                self.skipped
-                    .extend(skipped.map(|path| Skipped::new(path, reason.as_str())));
-            } else {
-                self.unlinted.extend(scripts.paths.iter().cloned());
-            }
-        }
-        let error = missing::with_way_out(error, linter, way_out);
-        self.failures.push((linter, error));
-    }
 }
 
 pub(crate) struct Plans<'a> {
@@ -1832,7 +1790,7 @@ fn collect(
         let timer = crate::timings::Timer::start();
         let _patience = crate::child::patience(linter.tool(), files.len());
         let linted = match linter {
-            Linter::Actionlint => Ok(actions::lint(root, &files, &lintable.without_shellcheck)),
+            Linter::Actionlint => actions::lint(root, &files, &lintable.without_shellcheck),
             Linter::Java => {
                 let groups = java_groups.get(share).map(Vec::as_slice);
                 java::lint(root, &files, &home.config.lint.java, groups)
@@ -1863,19 +1821,13 @@ fn collect(
                 linted
                     .skipped
                     .extend(left_out.remove(share).into_iter().flatten());
-                if let Some(ready) = prepared.remove(share)
-                    && linted.unchecked.is_none()
-                {
+                if let Some(ready) = prepared.remove(share) {
                     ready.finish(&linted);
                 }
                 for absent in std::mem::take(&mut linted.absent) {
                     collected.absent(root, linter, &home.config, lintable, &absent);
                 }
-                let unchecked = linted.unchecked.take();
                 collected.take(root, linter, linted);
-                if let Some(error) = unchecked {
-                    collected.unchecked(linter, error, || lintable.way_out(linter, &files));
-                }
             }
             Ok(Err(error)) => collected.failures.push((linter, error)),
             Err(panic) => collected.failures.push((
@@ -2416,7 +2368,7 @@ fn run_linter(
     }
     match linter {
         Linter::Shellcheck => shell::lint(root, files),
-        Linter::Scripts => Ok(shell::embedded::lint(root, files)),
+        Linter::Scripts => shell::embedded::lint(root, files),
         Linter::Hadolint => docker::lint(root, files),
         Linter::Govet => Ok(golang::lint(root, files, options.online)),
         Linter::Tflint => {
@@ -2444,16 +2396,6 @@ fn linter_tools(
     java_groups: Option<&[java::Group]>,
 ) -> Vec<&'static managed::Tool> {
     match linter {
-        Linter::Shellcheck
-            if !shell::SHELLCHECK.is_installed() && !shell::scripts(files).is_empty() =>
-        {
-            vec![&shell::SHELLCHECK]
-        }
-        Linter::Scripts
-            if !shell::SHELLCHECK.is_installed() && shell::embedded::needs_shellcheck(files) =>
-        {
-            vec![&shell::SHELLCHECK]
-        }
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],

@@ -4865,6 +4865,7 @@ dependencies = [
  "rasp-ruff",
  "rasp-rustfmt",
  "rasp-shell",
+ "rasp-shell-lint",
  "rasp-svelte-fmt",
  "rasp-swift",
  "rasp-write",
