@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use self::browser::Code;
 use self::catalog::{Catalog, Raws};
 use self::next::App;
-use super::config::{Cookie, Detect, DetectFrom, Generate, NamedFormats};
+use super::config::{Cookie, Detect, DetectFrom, FormatKind, Formats, Generate};
 use super::discover;
 use super::{GenerateArgs, context};
 use crate::migrate::Files;
@@ -266,17 +266,18 @@ fn root_locale(app: &App) -> String {
     }
 }
 
-fn formats(named: &NamedFormats) -> Value {
-    json!({ "number": named.number, "dateTime": named.date_time, "list": named.list })
+fn formats(named: &BTreeMap<FormatKind, Formats>) -> Value {
+    let of = |kind| named.get(&kind).cloned().unwrap_or_default();
+    json!({ "number": of(FormatKind::Number), "dateTime": of(FormatKind::DateTime), "list": of(FormatKind::List) })
 }
 
 fn settings(catalog: &Catalog, options: &Generate, app: &App) -> Result<String> {
     routes::check(options, &catalog.locales)?;
     let cookie = match &options.cookie {
-        None | Some(Cookie::IsUsed(true)) => json!({ "name": "NEXT_LOCALE" }),
-        Some(Cookie::IsUsed(false)) => Value::Null,
-        Some(Cookie::Named(name)) => json!({ "name": name }),
-        Some(Cookie::Options(options)) => serde_json::to_value(options)?,
+        Cookie::IsUsed(true) => json!({ "name": "NEXT_LOCALE" }),
+        Cookie::IsUsed(false) => Value::Null,
+        Cookie::Named(name) => json!({ "name": name }),
+        Cookie::Options(options) => serde_json::to_value(options)?,
     };
     let cookie = if cookie.is_null() {
         "undefined".to_owned()

@@ -7,6 +7,7 @@ import { randomConfig, randomFrom, randomRequest } from "./cases.mjs";
 import { resolveFrom } from "./hooks.mjs";
 import { writeProject } from "./project.mjs";
 
+const print = (text) => process.stdout.write(`${text}\n`);
 const { values: options } = parseArgs({
   options: {
     packages: { type: "string", default: "." },
@@ -139,11 +140,11 @@ for (let at = 0; at < Number(options.configs); at += 1) {
     const changed = Object.fromEntries(
       names.map((name) => [name, { nextIntl: theirs[name], rasp: ours[name] }]),
     );
-    console.log(JSON.stringify({ config, request, changed }));
+    print(JSON.stringify({ config, request, changed }));
   }
 }
 rmSync(work, { recursive: true, force: true });
-console.log(
+print(
   JSON.stringify({
     seed: Number(options.seed),
     configs: Number(options.configs),

@@ -1,6 +1,7 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 use crate::diagnostic::Severity;
@@ -192,21 +193,33 @@ pub(crate) struct CookieOptions {
     pub(crate) domain: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "SameSite")]
     pub(crate) same_site: Option<SameSite>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) secure: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) partitioned: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "CookiePriority")]
     pub(crate) priority: Option<CookiePriority>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub(crate) enum Pathname {
     Same(String),
     Translated(BTreeMap<String, String>),
+}
+
+impl JsonSchema for Pathname {
+    fn schema_name() -> Cow<'static, str> {
+        "Pathname".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": ["string", "object"], "additionalProperties": { "type": "string" } })
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -219,17 +232,18 @@ pub(crate) struct Domain {
     pub(crate) name: String,
     pub(crate) default_locale: String,
     pub(crate) locales: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Prefix")]
     pub(crate) prefix: Option<Prefix>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum DetectFrom {
     Cookie,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum Detect {
     IsOn(bool),
@@ -242,6 +256,16 @@ impl Default for Detect {
     }
 }
 
+impl JsonSchema for Detect {
+    fn schema_name() -> Cow<'static, str> {
+        "Detect".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": ["boolean", "string"], "enum": [true, false, "cookie"] })
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub(crate) enum Cookie {
@@ -250,9 +274,13 @@ pub(crate) enum Cookie {
     Options(CookieOptions),
 }
 
-type Formats = BTreeMap<String, BTreeMap<String, FormatValue>>;
+impl Default for Cookie {
+    fn default() -> Self {
+        Self::IsUsed(true)
+    }
+}
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub(crate) enum FormatValue {
     Switch(bool),
@@ -260,15 +288,25 @@ pub(crate) enum FormatValue {
     Name(String),
 }
 
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-pub(crate) struct NamedFormats {
-    #[serde(default)]
-    pub(crate) number: Formats,
-    #[serde(default)]
-    pub(crate) date_time: Formats,
-    #[serde(default)]
-    pub(crate) list: Formats,
+impl JsonSchema for FormatValue {
+    fn schema_name() -> Cow<'static, str> {
+        "FormatValue".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": ["boolean", "integer", "string"] })
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+pub(crate) struct Formats(BTreeMap<String, BTreeMap<String, FormatValue>>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum FormatKind {
+    Number,
+    DateTime,
+    List,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -290,13 +328,14 @@ pub(crate) struct Generate {
     pub(crate) domains: Vec<Domain>,
     #[serde(default)]
     pub(crate) detect_locale: Detect,
-    pub(crate) cookie: Option<Cookie>,
+    #[serde(default)]
+    pub(crate) cookie: Cookie,
     #[serde(default = "yes")]
     pub(crate) alternate_links: bool,
     pub(crate) time_zone: Option<String>,
     pub(crate) handlers: Option<String>,
     #[serde(default)]
-    pub(crate) formats: NamedFormats,
+    pub(crate) formats: BTreeMap<FormatKind, Formats>,
 }
 
 impl Default for Generate {
@@ -311,11 +350,11 @@ impl Default for Generate {
             pathnames: BTreeMap::new(),
             domains: Vec::new(),
             detect_locale: Detect::default(),
-            cookie: None,
+            cookie: Cookie::default(),
             alternate_links: true,
             time_zone: None,
             handlers: None,
-            formats: NamedFormats::default(),
+            formats: BTreeMap::new(),
         }
     }
 }

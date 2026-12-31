@@ -3082,14 +3082,7 @@
           "$ref": "#/$defs/Detect"
         },
         "cookie": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Cookie"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/Cookie"
         },
         "alternate-links": {
           "type": "boolean",
@@ -3108,7 +3101,19 @@
           ]
         },
         "formats": {
-          "$ref": "#/$defs/NamedFormats"
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "date-time": {
+              "$ref": "#/$defs/Formats"
+            },
+            "list": {
+              "$ref": "#/$defs/Formats"
+            },
+            "number": {
+              "$ref": "#/$defs/Formats"
+            }
+          }
         }
       }
     },
@@ -3121,17 +3126,13 @@
       ]
     },
     "Pathname": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        }
-      ]
+      "type": [
+        "string",
+        "object"
+      ],
+      "additionalProperties": {
+        "type": "string"
+      }
     },
     "Domain": {
       "type": "object",
@@ -3150,14 +3151,7 @@
           }
         },
         "prefix": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Prefix"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/Prefix"
         }
       },
       "required": [
@@ -3167,18 +3161,13 @@
       ]
     },
     "Detect": {
-      "anyOf": [
-        {
-          "type": "boolean"
-        },
-        {
-          "$ref": "#/$defs/DetectFrom"
-        }
-      ]
-    },
-    "DetectFrom": {
-      "type": "string",
+      "type": [
+        "boolean",
+        "string"
+      ],
       "enum": [
+        true,
+        false,
         "cookie"
       ]
     },
@@ -3223,14 +3212,7 @@
           ]
         },
         "same-site": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SameSite"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/SameSite"
         },
         "secure": {
           "type": [
@@ -3245,14 +3227,7 @@
           ]
         },
         "priority": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CookiePriority"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/CookiePriority"
         }
       },
       "required": [
@@ -3275,54 +3250,20 @@
         "high"
       ]
     },
-    "NamedFormats": {
+    "Formats": {
       "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "number": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/$defs/FormatValue"
-            }
-          },
-          "default": {}
-        },
-        "date-time": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/$defs/FormatValue"
-            }
-          },
-          "default": {}
-        },
-        "list": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/$defs/FormatValue"
-            }
-          },
-          "default": {}
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/FormatValue"
         }
       }
     },
     "FormatValue": {
-      "anyOf": [
-        {
-          "type": "boolean"
-        },
-        {
-          "type": "integer",
-          "format": "int64"
-        },
-        {
-          "type": "string"
-        }
+      "type": [
+        "boolean",
+        "integer",
+        "string"
       ]
     },
     "AuditConfig": {

@@ -240,6 +240,11 @@ fn every_subcommand_ends_with_how_long_it_took() {
             std::fs::create_dir_all(dir.path().join("shards")).unwrap();
             std::fs::write(dir.path().join("shards/report.json"), SHARD).unwrap();
         }
+        if name == "i18n generate" {
+            let package = "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n";
+            std::fs::write(dir.path().join("package.json"), package).unwrap();
+            std::fs::create_dir_all(dir.path().join("app")).unwrap();
+        }
         if name == "ci import" {
             std::fs::write(dir.path().join("Makefile"), "test:\n\ttrue\n").unwrap();
         }

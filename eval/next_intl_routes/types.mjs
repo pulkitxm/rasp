@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { writeProject } from "./project.mjs";
 
+const print = (text) => process.stdout.write(`${text}\n`);
 const { values: options } = parseArgs({
   options: { packages: { type: "string", default: "." } },
 });
@@ -115,5 +116,5 @@ const { status, stdout } = spawnSync(
   { encoding: "utf8" },
 );
 rmSync(work, { recursive: true, force: true });
-console.log(stdout || "the written files and every typed path are right");
+print(stdout || "the written files and every typed path are right");
 process.exitCode = status ?? 1;

@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { resolveFrom } from "./hooks.mjs";
 import { writeProject } from "./project.mjs";
 
+const print = (text) => process.stdout.write(`${text}\n`);
 const { values: options } = parseArgs({
   options: { packages: { type: "string", default: "." } },
 });
@@ -119,7 +120,7 @@ try {
   await new Promise((done) => setTimeout(done, 5));
   assert.deepEqual(calls.slice(1), [["navigation"], ["refresh"]]);
   assert.equal(document.cookie, "NEXT_LOCALE=en; Path=/; SameSite=lax");
-  console.log("the language, the time and the switch are right");
+  print("the language, the time and the switch are right");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

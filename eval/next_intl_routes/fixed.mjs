@@ -8,6 +8,7 @@ import { randomConfig, randomFrom, randomRequest } from "./cases.mjs";
 import { resolveFrom } from "./hooks.mjs";
 import { writeProject } from "./project.mjs";
 
+const print = (text) => process.stdout.write(`${text}\n`);
 const { values: options } = parseArgs({
   options: { record: { type: "string" } },
 });
@@ -175,7 +176,7 @@ async function check() {
       );
     }
   }
-  console.log(`${count} requests and links are right`);
+  print(`${count} requests and links are right`);
 }
 
 try {

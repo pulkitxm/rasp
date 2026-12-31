@@ -8,6 +8,7 @@ import { randomConfig, randomFrom } from "./cases.mjs";
 import { resolveFrom } from "./hooks.mjs";
 import { writeProject } from "./project.mjs";
 
+const print = (text) => process.stdout.write(`${text}\n`);
 const { values: options } = parseArgs({
   options: {
     packages: { type: "string", default: "." },
@@ -288,7 +289,7 @@ for (let at = 0; at < Number(options.configs); at += 1) {
       );
       if (reason) totals.known[reason] = (totals.known[reason] ?? 0) + 1;
       else if ((totals.different += 1) <= Number(options.show))
-        console.log(
+        print(
           JSON.stringify({
             kind,
             routing,
@@ -307,5 +308,5 @@ for (let at = 0; at < Number(options.configs); at += 1) {
   }
 }
 rmSync(work, { recursive: true, force: true });
-console.log(JSON.stringify({ seed: Number(options.seed), ...totals }));
+print(JSON.stringify({ seed: Number(options.seed), ...totals }));
 process.exitCode = totals.different > 0 ? 1 : 0;

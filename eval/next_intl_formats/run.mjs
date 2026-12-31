@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+const print = (text) => process.stdout.write(`${text}\n`);
 const { values: options } = parseArgs({
   options: {
     rasp: { type: "string" },
@@ -69,11 +70,11 @@ for (const [at, each] of plain.entries()) await compareOutside(outside, ours, ea
 const { different, ...report } = compareAll(ours, { plurals: sets[0].compiled, locales: sets }, { seed, calls, formatterCalls: count });
 different.push(...outside.report.different);
 const step = Math.max(1, Math.ceil(different.length / 50));
-for (let at = 0; at < different.length; at += step) console.log(JSON.stringify(different[at]));
-console.log(`node ${process.version}, CLDR ${process.versions.cldr}, seed ${seed}: ${report.compared} texts in ${locales.length} languages compared`);
-console.log(`${report.same} the same`);
-console.log(`${report.fallbacks} shown as the key by next-intl, because it refuses the text or its values`);
-console.log(`${report.withoutValues} called without any values though the text needs some: known to differ`);
-console.log(`${outside.report.compared} calls of createTranslator and createFormatter compared, ${outside.report.same} the same, ${outside.report.withoutValues} without any values`);
-console.log(`${different.length} different`);
+for (let at = 0; at < different.length; at += step) print(JSON.stringify(different[at]));
+print(`node ${process.version}, CLDR ${process.versions.cldr}, seed ${seed}: ${report.compared} texts in ${locales.length} languages compared`);
+print(`${report.same} the same`);
+print(`${report.fallbacks} shown as the key by next-intl, because it refuses the text or its values`);
+print(`${report.withoutValues} called without any values though the text needs some: known to differ`);
+print(`${outside.report.compared} calls of createTranslator and createFormatter compared, ${outside.report.same} the same, ${outside.report.withoutValues} without any values`);
+print(`${different.length} different`);
 process.exit(different.length ? 1 : 0);
