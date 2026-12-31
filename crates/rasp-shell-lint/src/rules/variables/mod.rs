@@ -39,7 +39,13 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[info(2103)], folders::needless_return),
     script(&[error(2218)], functions::called_too_early),
     script(
-        &[error(2151), error(2152), error(2241), error(2242), warning(2340)],
+        &[
+            error(2151),
+            error(2152),
+            error(2241),
+            error(2242),
+            warning(2340),
+        ],
         exits::numbers,
     ),
     script(

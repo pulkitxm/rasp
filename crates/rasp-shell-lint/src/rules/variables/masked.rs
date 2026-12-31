@@ -46,16 +46,26 @@ pub(super) fn without_errexit(script: &Script<'_>, found: &mut Found) {
     }
     let defined = &script.events().functions;
     let is_inherited = !matches!(script.dialect, Dialect::Bash | Dialect::Ksh)
-        || script.calls.iter().filter(|call| call.is(&["shopt"])).any(|call| call.args().iter().any(|arg| arg.is("inherit_errexit")));
+        || script
+            .calls
+            .iter()
+            .filter(|call| call.is(&["shopt"]))
+            .any(|call| call.args().iter().any(|arg| arg.is("inherit_errexit")));
     for call in script.own_calls() {
-        if call.at != 0 || !defined.contains_key(call.name.as_ref()) {
+        if !call.is_plain() || !defined.contains_key(call.name.as_ref()) {
             continue;
         }
         let Some(command) = call.command() else {
             continue;
         };
         for (at, reason) in reasons(script, call.stmt) {
-            let line = script.text.get(..at).unwrap_or_default().matches('\n').count() + 1;
+            let line = script
+                .text
+                .get(..at)
+                .unwrap_or_default()
+                .matches('\n')
+                .count()
+                + 1;
             found.add(
                 2310,
                 script.span(command.id),
@@ -137,24 +147,24 @@ fn is_in_silent_substitution(script: &Script<'_>, stmt: Id) -> bool {
         )
     });
     around.is_some_and(|around| {
-        matches!(
-            script.tree.node(around),
-            Some(Node::Part(WordPart::Cmd(_)))
-        ) && !script.named(&["set"]).any(|call| {
-            script.tree.contains(around, call.id) && switches::turns_on(call, 'e', "errexit")
-        })
+        matches!(script.tree.node(around), Some(Node::Part(WordPart::Cmd(_))))
+            && !script.named(&["set"]).any(|call| {
+                script.tree.contains(around, call.id) && switches::turns_on(call, 'e', "errexit")
+            })
     })
 }
 
 const NEVER_MISSED: &[&str] = &[
-    "echo", "printf", "basename", "dirname", "set", "shopt", "declare", "typeset",
-    "local", "export", "readonly",
+    "echo", "printf", "basename", "dirname", "set", "shopt", "declare", "typeset", "local",
+    "export", "readonly",
 ];
 
 pub(super) fn by_command(script: &Script<'_>, found: &mut Found) {
     let keeps_pipe_status = switches::is_ever_on(script, '\0', "pipefail");
     for call in script.own_calls() {
-        if call.is(NEVER_MISSED) || !is_masked(script, call.stmt, keeps_pipe_status) {
+        let name = call.name.rsplit('/').next().unwrap_or_default();
+        let is_plain_test = call.is(&["[", "test"]) && !is_substituted(script, call.stmt);
+        if NEVER_MISSED.contains(&name) || is_plain_test || !is_masked(script, call.stmt, keeps_pipe_status) {
             continue;
         }
         found.add(
@@ -177,12 +187,21 @@ pub(super) fn by_command(script: &Script<'_>, found: &mut Found) {
     }
 }
 
+fn is_substituted(script: &Script<'_>, stmt: Id) -> bool {
+    script
+        .tree
+        .ancestors(stmt)
+        .any(|id| is_command_part(script, id))
+}
+
 fn is_final(script: &Script<'_>, declared: Id) -> bool {
     let options = script
         .tree
         .parent(declared)
         .and_then(|command| script.call(command))
-        .filter(|call| call.is(&["local"]))
+        .filter(|call| {
+            call.is(&["local", "declare", "typeset"]) && script.function_around(call.id).is_some()
+        })
         .map(|call| call.args().iter().map_while(|arg| arg.literal.as_deref()));
     options.is_some_and(|mut options| {
         options.any(|option| option.starts_with('-') && option.contains('r'))
@@ -294,7 +313,10 @@ mod tests {
             ),
             ["1:8-1:9", "1:15-1:16"]
         );
-        assert_eq!(places(2155, "bash", "f() { local a; a=$(x); local -r b=$(x); }"), [""; 0]);
+        assert_eq!(
+            places(2155, "bash", "f() { local a; a=$(x); local -r b=$(x); }"),
+            [""; 0]
+        );
     }
 
     #[test]
@@ -316,7 +338,11 @@ mod tests {
         assert_eq!(places(2310, "bash", &text), ["3:1-3:2"; 2]);
         for text in ["b || f", "f", "g() { f; }; if g; then b; fi; f() { g; }; f"] {
             let text = format!("set -e\n{text}");
-            assert_eq!(places(2310, "bash", &text).len(), usize::from(text.contains("if g")), "{text}");
+            assert_eq!(
+                places(2310, "bash", &text).len(),
+                usize::from(text.contains("if g")),
+                "{text}"
+            );
         }
         assert_eq!(places(2310, "bash", "f() { a; }; f || b"), [""; 0]);
     }
@@ -326,7 +352,11 @@ mod tests {
         let head = "set -e; f() { a; }\n";
         assert_eq!(places(2311, "bash", &format!("{head}b=$(f)")), ["2:5-2:6"]);
         assert_eq!(places(2311, "sh", &format!("{head}b=$(f)")), [""; 0]);
-        for text in ["b=$(set -e; f)", "shopt -s inherit_errexit; b=$(f)", "b <(f)"] {
+        for text in [
+            "b=$(set -e; f)",
+            "shopt -s inherit_errexit; b=$(f)",
+            "b <(f)",
+        ] {
             let text = format!("{head}{text}");
             assert_eq!(places(2311, "bash", &text), [""; 0], "{text}");
         }
@@ -340,11 +370,12 @@ mod tests {
             ("a <(b)", "1:5-1:6"),
             ("a <<<\"$(b)\"", "1:9-1:10"),
             ("(( $(a) > 1 ))", "1:6-1:7"),
-            ("local -r a=$(b)", "1:14-1:15"),
+            ("f() { local -r a=$(b); }", "1:20-1:21"),
             ("a=$(b) c=$(d)", "1:5-1:6"),
             ("a=($(b) $(c))", "1:6-1:7"),
             ("case $(a)$(b) in c) ;; esac", "1:8-1:9"),
             ("a \"$([[ b ]])\"", "1:6-1:13"),
+            ("a \"$([ b ])\"", "1:6-1:11"),
             ("a=$(b) c", "1:5-1:6"),
             ("a=\"$(b)$(c)\"", "1:6-1:7"),
             ("[[ $(a) = b ]]", "1:6-1:7"),
@@ -363,6 +394,8 @@ mod tests {
             "a=($(b))",
             "local a=$(b | c)",
             "set | a",
+            "[ a ] | b",
+            "a \"$(/bin/echo b)\"",
             "a=$(($(b) + $(c)))",
             "a \"$([[ b ]] && echo c || echo d)\"",
         ] {

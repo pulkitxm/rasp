@@ -69,16 +69,20 @@ pub(super) fn called_too_early(script: &Script<'_>, found: &mut Found) {
             .is_some_and(|stmt| script.tree.role(stmt) == Role::Stmt(Place::Script));
         if *first > call.id
             && is_top_level
-            && !script.tree.ancestors(call.id).any(|id| {
-                matches!(script.tree.role(id), Role::FunctionBody | Role::BatsBody)
-            })
+            && !script
+                .tree
+                .ancestors(call.id)
+                .any(|id| matches!(script.tree.role(id), Role::FunctionBody | Role::BatsBody))
             && script.pipeline(call.stmt).len() == 1
             && !ends_next(script, call.stmt)
         {
             found.add(
                 2218,
                 super::folders::span_of(script, call),
-                format!("{} is defined further down and does not exist yet at this point", call.name),
+                format!(
+                    "{} is defined further down and does not exist yet at this point",
+                    call.name
+                ),
             );
         }
     }
@@ -127,10 +131,7 @@ mod tests {
 
     #[test]
     fn a_function_exists_from_its_definition_on() {
-        assert_eq!(
-            places(2218, "bash", "f; f() { a; }; f"),
-            ["1:1-1:2"]
-        );
+        assert_eq!(places(2218, "bash", "f; f() { a; }; f"), ["1:1-1:2"]);
         for text in [
             "g() { f; }; f() { a; }",
             "f; if a; then f() { b; }; fi",

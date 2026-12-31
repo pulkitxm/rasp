@@ -8,7 +8,10 @@ use crate::tree::{Id, Node, Place, Role};
 use crate::words;
 
 pub(super) fn outside_loops(script: &Script<'_>, found: &mut Found) {
-    for call in script.named(&["break", "continue"]).filter(|call| call.at == 0) {
+    for call in script
+        .named(&["break", "continue"])
+        .filter(|call| call.at == 0)
+    {
         let span = super::folders::span_of(script, call);
         let mut is_in_subshell = false;
         let mut code = Some(2105);
@@ -27,13 +30,19 @@ pub(super) fn outside_loops(script: &Script<'_>, found: &mut Found) {
             Some(2104) => found.add(
                 2104,
                 span,
-                format!("{} has no loop in this function; return leaves the function", call.name),
+                format!(
+                    "{} has no loop in this function; return leaves the function",
+                    call.name
+                ),
             ),
             Some(2105) => found.add(2105, span, format!("{} works only in a loop", call.name)),
             Some(_) => found.add(
                 2106,
                 span,
-                format!("{} ends the subshell here, and the loop around it goes on", call.name),
+                format!(
+                    "{} ends the subshell here, and the loop around it goes on",
+                    call.name
+                ),
             ),
             None => {}
         }
@@ -99,9 +108,10 @@ pub(super) fn same_loop_name(script: &Script<'_>, found: &mut Found) {
 const MAY_FOLLOW_EXEC: &[&str] = &["exit", "return", "echo", "printf", ":"];
 
 pub(super) fn replaced_shell(script: &Script<'_>, found: &mut Found) {
-    let survives = script.calls.iter().any(|call| {
-        call.is(&["shopt"]) && call.args().iter().any(|arg| arg.is("execfail"))
-    });
+    let survives = script
+        .calls
+        .iter()
+        .any(|call| call.is(&["shopt"]) && call.args().iter().any(|arg| arg.is("execfail")));
     if survives {
         return;
     }
@@ -112,7 +122,9 @@ pub(super) fn replaced_shell(script: &Script<'_>, found: &mut Found) {
             || call.words.len() < 2
             || !matches!(
                 role,
-                Role::Stmt(Place::Script | Place::Block | Place::Then | Place::Else | Place::LoopBody)
+                Role::Stmt(
+                    Place::Script | Place::Block | Place::Then | Place::Else | Place::LoopBody
+                )
             )
             || matches!(script.tree.node(call.stmt), Some(Node::Stmt(stmt)) if stmt.background)
         {
@@ -174,7 +186,7 @@ pub(super) fn ignored_not(script: &Script<'_>, found: &mut Found) {
             }
         } else if stops_on_errors
             && matches!(role, Role::Stmt(place) if !matches!(place, Place::Condition | Place::LoopCondition | Place::CommandSubst))
-            && is_followed(script, id)
+            && !ends_its_body(script, id)
         {
             found.fixed(
                 2251,
@@ -186,6 +198,21 @@ pub(super) fn ignored_not(script: &Script<'_>, found: &mut Found) {
                 ],
             );
         }
+    }
+}
+
+fn ends_its_body(script: &Script<'_>, stmt: Id) -> bool {
+    if is_followed(script, stmt) {
+        return false;
+    }
+    match script.tree.role(stmt) {
+        Role::Stmt(Place::Script | Place::Subshell | Place::CaseBody) => true,
+        Role::Stmt(Place::Block) => script
+            .tree
+            .parent(stmt)
+            .and_then(|block| script.tree.parent(block))
+            .is_some_and(|body| script.tree.role(body) == Role::FunctionBody),
+        _ => false,
     }
 }
 
@@ -247,7 +274,14 @@ mod tests {
     #[test]
     fn nothing_runs_after_exec() {
         assert_eq!(places(2093, "bash", "exec a >b\nc"), ["1:1-1:10"]);
-        for text in ["exec a", "exec >a; b", "exec a; exit 1", "exec a; echo b; exit", "exec a || b", "(exec a; b)"] {
+        for text in [
+            "exec a",
+            "exec >a; b",
+            "exec a; exit 1",
+            "exec a; echo b; exit",
+            "exec a || b",
+            "(exec a; b)",
+        ] {
             assert_eq!(places(2093, "bash", text), [""; 0], "{text}");
         }
     }
@@ -255,12 +289,20 @@ mod tests {
     #[test]
     fn a_not_hides_a_failure() {
         assert_eq!(places(2251, "bash", "set -e\n! a\nb"), ["2:1-2:2"]);
-        assert_eq!(places(2251, "bash", "! a\nb"), [""; 0]);
+        for text in ["! a\nb", "set -e; ! a", "set -e; f() { ! a; }", "set -e; (! a)"] {
+            assert_eq!(places(2251, "bash", text), [""; 0], "{text}");
+        }
+        for text in ["set -e; { ! a; }", "set -e; if ! a; then ! b; fi"] {
+            assert_eq!(places(2251, "bash", text).len(), 1, "{text}");
+        }
         assert_eq!(
             fixed(2251, "bash", "set -e\n! a | b >c\nd"),
             "set -e\n a | b >c && exit 1\nd"
         );
-        assert_eq!(fixed(2314, "bash", "@test a {\n ! b\n}"), "@test a {\n run ! b\n}");
+        assert_eq!(
+            fixed(2314, "bash", "@test a {\n ! b\n}"),
+            "@test a {\n run ! b\n}"
+        );
         assert_eq!(places(2314, "bash", "@test a {\n ! [ b ]\n}"), [""; 0]);
     }
 }

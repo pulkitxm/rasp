@@ -37,7 +37,8 @@ pub(super) fn lost_changes(script: &Script<'_>, found: &mut Found) {
             });
         }
         let name = event.name.as_ref();
-        if event.prefix || name == "IFS" || set_by_bats.contains(name) || event.attributes.function {
+        if event.prefix || name == "IFS" || set_by_bats.contains(name) || event.attributes.function
+        {
             continue;
         }
         if reads(event)

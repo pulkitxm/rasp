@@ -378,7 +378,10 @@ impl<'a> Run<'_, 'a> {
             switches,
         });
         self.children(Id::ROOT);
-        let returned = self.frames.last_mut().and_then(|frame| frame.returns.take());
+        let returned = self
+            .frames
+            .last_mut()
+            .and_then(|frame| frame.returns.take());
         self.state = join(self.state.take(), returned);
         if let Some(end) = self.state.take() {
             self.never_called(&end);

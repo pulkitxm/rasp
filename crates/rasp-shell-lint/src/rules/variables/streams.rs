@@ -21,7 +21,10 @@ fn redirects<'a>(script: &Script<'a>, stmt: Id) -> Vec<(Id, &'a Redirect)> {
 
 fn joins_errors(redirect: &Redirect) -> bool {
     redirect.op == Token::DplOut
-        && redirect.fd.as_ref().is_some_and(|fd| words::name(fd) == "2")
+        && redirect
+            .fd
+            .as_ref()
+            .is_some_and(|fd| words::name(fd) == "2")
         && words::literal(&redirect.word).as_deref() == Some("1")
 }
 
@@ -73,7 +76,10 @@ fn is_read_elsewhere(script: &Script<'_>, stmt: Id) -> bool {
             script.tree.role(id),
             Role::Stmt(Place::CommandSubst | Place::ProcessSubst)
         ) || script.tree.role(id) == Role::Left
-            && script.tree.parent(id).is_some_and(|parent| script.is_pipe(parent))
+            && script
+                .tree
+                .parent(id)
+                .is_some_and(|parent| script.is_pipe(parent))
     })
 }
 
@@ -140,7 +146,11 @@ pub(super) fn same_file(script: &Script<'_>, found: &mut Found) {
             continue;
         };
         let mut top = stmt;
-        while let Some(parent) = script.tree.parent(top).filter(|parent| script.is_pipe(*parent)) {
+        while let Some(parent) = script
+            .tree
+            .parent(top)
+            .filter(|parent| script.is_pipe(*parent))
+        {
             let Some(outer) = script.tree.parent(parent) else {
                 break;
             };
@@ -208,7 +218,13 @@ mod tests {
     fn a_substitution_without_output_is_empty() {
         assert_eq!(places(2327, "bash", "a=$(b | c >d 2>&1)"), ["1:3-1:19"]);
         assert_eq!(places(2328, "bash", "a=$(b | c >d 2>&1)"), ["1:11-1:13"]);
-        for text in ["a=$(b 2>c)", "a=$(b 2>&1 >c)", "a=$(b >c; d)", "a=$(b >c | d)", "a=$(b 3>&1 1>&2)"] {
+        for text in [
+            "a=$(b 2>c)",
+            "a=$(b 2>&1 >c)",
+            "a=$(b >c; d)",
+            "a=$(b >c | d)",
+            "a=$(b 3>&1 1>&2)",
+        ] {
             assert_eq!(places(2327, "bash", text), [""; 0], "{text}");
         }
     }
@@ -223,7 +239,14 @@ mod tests {
             places(2094, "bash", "while read a; do b c; done <c"),
             ["1:20-1:21", "1:29-1:30"]
         );
-        for text in ["echo \"$a\" >\"$a\"", "echo \"$(a b)\" >b", "while read a; do echo $a >b; done <b", "a b | tee b", "a /dev/null >/dev/null", "a b && c >b"] {
+        for text in [
+            "echo \"$a\" >\"$a\"",
+            "echo \"$(a b)\" >b",
+            "while read a; do echo $a >b; done <b",
+            "a b | tee b",
+            "a /dev/null >/dev/null",
+            "a b && c >b",
+        ] {
             assert_eq!(places(2094, "bash", text), [""; 0], "{text}");
         }
     }

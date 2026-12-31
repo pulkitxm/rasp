@@ -29,10 +29,12 @@ pub(super) fn numbers(script: &Script<'_>, found: &mut Found) {
             found.add(
                 if is_return { 2152 } else { 2242 },
                 span,
-                format!("{} takes a number from 0 to 255, and other results belong on standard output", call.name),
+                format!(
+                    "{} takes a number from 0 to 255, and other results belong on standard output",
+                    call.name
+                ),
             );
-        } else if !is_return
-            && (text.starts_with('-') || is_number && text.parse::<u8>().is_err())
+        } else if !is_return && (text.starts_with('-') || is_number && text.parse::<u8>().is_err())
         {
             out_of_range(found, span);
         }
