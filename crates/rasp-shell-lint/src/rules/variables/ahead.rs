@@ -44,14 +44,15 @@ impl Way {
 }
 
 pub(super) fn always_meets_a_subshell(script: &Script<'_>, from: Id, stmt: Id) -> bool {
+    is_apart(script, stmt) || !can_end_before_one(script, from, stmt)
+}
+
+fn can_end_before_one(script: &Script<'_>, from: Id, stmt: Id) -> bool {
     let mut at = stmt;
     let mut way = past_words(script, stmt, from);
     loop {
-        if is_apart(script, at) {
-            return true;
-        }
         let Some(parent) = script.tree.parent(at) else {
-            return false;
+            return true;
         };
         let role = script.tree.role(at);
         let outer = script
@@ -67,26 +68,28 @@ pub(super) fn always_meets_a_subshell(script: &Script<'_>, from: Id, stmt: Id) -
             _ => Way::ON,
         });
         if !way.goes_on || way.ends {
-            return !way.ends;
+            return way.ends;
         }
         match outer {
             Some(outer) if role != Role::FunctionBody => at = outer,
-            _ => return false,
+            _ => return true,
         }
     }
 }
 
 fn is_apart(script: &Script<'_>, stmt: Id) -> bool {
-    let is_stage = script
+    let function = script.function_around(stmt);
+    script
         .tree
-        .parent(stmt)
-        .is_some_and(|parent| script.is_pipe(parent));
-    is_stage
-        || matches!(
-            script.tree.role(stmt),
-            Role::Coprocess | Role::Stmt(Place::ProcessSubst)
-        )
-        || is_background(script, stmt)
+        .with_ancestors(stmt)
+        .take_while(|id| Some(*id) != function)
+        .any(|id| {
+            matches!(
+                script.tree.role(id),
+                Role::Coprocess | Role::Stmt(Place::ProcessSubst)
+            ) || script.is_pipe(id)
+                || is_background(script, id)
+        })
 }
 
 fn is_background(script: &Script<'_>, stmt: Id) -> bool {
@@ -183,15 +186,23 @@ fn right_side(script: &Script<'_>, binary: Id) -> Way {
 }
 
 fn branches(script: &Script<'_>, clause: Id) -> Way {
-    let elif = script
+    let other = script
         .tree
         .children(clause)
         .find(|id| script.tree.role(*id) == Role::Elif);
-    let other = match elif {
-        Some(elif) => list(script, elif, Place::Condition).then(|| branches(script, elif)),
-        None => list(script, clause, Place::Else),
-    };
-    list(script, clause, Place::Then).or(other)
+    match other {
+        Some(other) => list(script, clause, Place::Then)
+            .or(list(script, other, Place::Condition).then(|| branches(script, other))),
+        None if is_plain_else(script, clause) => list(script, clause, Place::Else),
+        None => list(script, clause, Place::Then).or(Way::ON),
+    }
+}
+
+fn is_plain_else(script: &Script<'_>, clause: Id) -> bool {
+    script
+        .tree
+        .children(clause)
+        .any(|id| script.tree.role(id) == Role::Stmt(Place::Else))
 }
 
 fn items(script: &Script<'_>, clause: Id) -> Way {
