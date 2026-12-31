@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use rasp_shell::Token;
 use rasp_shell::ast::{Command, WordPart};
 
@@ -7,7 +5,6 @@ use crate::dialect::Dialect;
 use crate::found::Found;
 use crate::script::Script;
 use crate::tree::{Node, Role, offset};
-use crate::words;
 
 pub(super) fn functions(script: &Script<'_>, found: &mut Found) {
     for (id, command) in script.commands() {
@@ -41,11 +38,6 @@ const PROGRAMS: &[&str] = &[
 ];
 
 pub(super) fn values(script: &Script<'_>, found: &mut Found) {
-    let started: HashSet<&str> = script
-        .own_calls()
-        .filter_map(|call| words::only_param(call.words.first()?.word?))
-        .filter_map(words::param_name)
-        .collect();
     for (id, assign) in script.assigns() {
         if script.tree.role(id) != Role::Assign || assign.append {
             continue;
@@ -53,7 +45,7 @@ pub(super) fn values(script: &Script<'_>, found: &mut Found) {
         let is_program = assign.value.as_ref().is_some_and(|value| {
             matches!(value.parts.as_slice(), [WordPart::Lit(lit)] if PROGRAMS.contains(&lit.value.as_str()))
         });
-        if is_program && words::assign_name(assign).is_none_or(|name| !started.contains(name)) {
+        if is_program {
             found.add(
                 2209,
                 script.span(id),
@@ -147,7 +139,8 @@ mod tests {
     #[test]
     fn a_program_name_is_not_its_output() {
         assert_eq!(places(2209, "bash", "a=date; b='date'; c=x"), ["1:1-1:7"]);
-        assert_eq!(places(2209, "bash", "a=cat; $a b"), [""; 0]);
+        assert_eq!(places(2209, "bash", "a=cat; $a b"), ["1:1-1:6"]);
+        assert_eq!(places(2209, "bash", "export a=cat; a+=cat"), [""; 0]);
     }
 
     #[test]
