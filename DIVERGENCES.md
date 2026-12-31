@@ -835,6 +835,22 @@ oxlint 1.98.0 answers `--format nope` with ``Error: couldn't parse `nope`: 'nope
 
 A repair that would delete a comment together with code is left out as well. Two repairs get the parentheses that oxlint forgets: `[...await x].length` becomes `(await x).length`, and `await Promise.all([a ? b : c])` becomes `await (a ? b : c)`. `unicorn/prefer-at` does not report `x[x.length - 1]! += 1`, which `at` cannot write to.
 
+## JavaScript: a method that strings have as well is not read as one of an array
+
+`slice` and `concat` exist on strings and on arrays, and oxlint 1.98.0 reads every one of them as the method of an array. In the line below, `unicorn/no-useless-spread` calls the spread useless, although it takes the string apart into its characters:
+
+```ts
+export const count = (text: string) => [...text.slice(0, 2)].filter((c) => c === "a").length;
+```
+
+`unicorn/prefer-spread` even repairs `text.slice()` to `[...text]`, an array in place of a string. rasp looks at the type that is written in the same file, or at the value a variable starts with, and these rules stay silent when it is or may be a string:
+
+- `unicorn/no-useless-spread` and `unicorn/prefer-spread`, which do the same for typed arrays, buffers, blobs and iterators
+- `unicorn/prefer-set-has`
+- `react-perf/jsx-no-new-array-as-prop`
+
+A value whose type is not written in the file is reported as before.
+
 ## JavaScript: rules of `jsPlugins` do not run
 
 The npm package of oxlint 1.98.0 runs the ESLint plugins that `jsPlugins` names. rasp runs every built-in rule, names the rules of `jsPlugins` that it left out in a warning, and exits as if they had found nothing. It reports no unused disable comment then and does not change `oxlint-suppressions.json`, because either may belong to a rule that did not run. A rule of a plugin that is neither built in nor in `jsPlugins` is an error, as in the npm package.

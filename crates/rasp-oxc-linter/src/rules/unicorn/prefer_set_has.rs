@@ -15,6 +15,7 @@ use crate::{
     ast_util::{is_method_call, variable_declaration_kind},
     context::LintContext,
     rule::Rule,
+    utils::may_be_text,
 };
 
 const ARRAY_METHODS_RETURNS_ARRAY: [&str; 15] = [
@@ -85,7 +86,7 @@ fn is_array_of_or_from(callee: &MemberExpression) -> bool {
         || callee.is_specific_member_access("Array", "from")
 }
 
-fn is_kind_of_array_expr(expr: &Expression) -> bool {
+fn is_kind_of_array_expr<'a>(expr: &Expression<'a>, ctx: &LintContext<'a>) -> bool {
     match expr {
         Expression::NewExpression(new_expr) => {
             new_expr.callee.get_identifier_reference().is_some_and(|ident| ident.name == "Array")
@@ -103,7 +104,9 @@ fn is_kind_of_array_expr(expr: &Expression) -> bool {
                 return false;
             };
 
-            is_array_of_or_from(callee) || ARRAY_METHODS_RETURNS_ARRAY.contains(&name)
+            is_array_of_or_from(callee)
+                || (ARRAY_METHODS_RETURNS_ARRAY.contains(&name)
+                    && !may_be_text(callee.object(), ctx))
         }
         Expression::ArrayExpression(_) => true,
         _ => false,
@@ -155,7 +158,7 @@ impl Rule for PreferSetHas {
             return;
         };
 
-        let is_kind_of_array = is_kind_of_array_expr(init);
+        let is_kind_of_array = is_kind_of_array_expr(init, ctx);
 
         if !is_kind_of_array {
             return;
