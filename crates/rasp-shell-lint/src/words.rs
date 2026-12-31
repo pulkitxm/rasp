@@ -179,3 +179,26 @@ fn is_every(index: &rasp_shell::ast::ArithmExpr) -> bool {
     matches!(index, rasp_shell::ast::ArithmExpr::Word(word)
         if matches!(literal(word).as_deref(), Some("@")))
 }
+
+pub fn mentioned(text: &str) -> impl Iterator<Item = &str> {
+    text.split('$').skip(1).filter_map(|rest| {
+        let rest = rest.strip_prefix('{').unwrap_or(rest);
+        let end = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len());
+        rest.get(..end).filter(|name| is_name(name))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mentioned;
+
+    #[test]
+    fn a_text_names_the_variables_it_uses() {
+        assert_eq!(
+            mentioned("echo $a ${b%x} $1 ${#c} $d_e.f").collect::<Vec<_>>(),
+            ["a", "b", "d_e"]
+        );
+    }
+}

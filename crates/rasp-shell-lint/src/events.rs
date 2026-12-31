@@ -231,6 +231,11 @@ pub(crate) fn effects<'a>(script: &Script<'a>, id: Id) -> Vec<Effect<'a>> {
     };
     match script.tree.node(id) {
         Some(Node::Part(WordPart::Param(param))) => effects.param(id, param),
+        Some(Node::Part(WordPart::Glob(glob))) => {
+            for name in words::mentioned(&glob.pattern.value) {
+                effects.add(id, name, Action::Read);
+            }
+        }
         Some(Node::Assign(_)) => effects.assign(id),
         Some(Node::Arithm(expr)) => effects.arith(id, expr),
         Some(Node::Command(command)) => effects.command(id, command),
@@ -240,7 +245,11 @@ pub(crate) fn effects<'a>(script: &Script<'a>, id: Id) -> Vec<Effect<'a>> {
                     .strip_prefix('{')
                     .and_then(|name| name.strip_suffix('}'))
             {
-                effects.write(id, name, Value::Number);
+                if words::literal(&redirect.word).as_deref() == Some("-") {
+                    effects.add(id, name, Action::Read);
+                } else {
+                    effects.write(id, name, Value::Number);
+                }
             }
         }
         Some(Node::Test(TestExpr::Unary(test))) if test.op == Token::TsVarSet => {
@@ -361,8 +370,11 @@ impl<'a> Effects<'_, 'a> {
             return;
         };
         let name = words::name(lit);
-        let span = (crate::tree::offset(lit.pos), crate::tree::offset(lit.end));
         let child = |role: Role| tree.children(id).find(|id| tree.role(*id) == role);
+        let end = child(Role::Index)
+            .and_then(|index| self.after(index, "]"))
+            .map_or_else(|| crate::tree::offset(lit.end), |(_, end)| end);
+        let span = (crate::tree::offset(lit.pos), end);
         let value = if assign.array.is_some() {
             Value::Array(child(Role::Array))
         } else {
@@ -395,10 +407,14 @@ impl<'a> Effects<'_, 'a> {
                 }
             }
             ArithmExpr::Binary(binary) if is_assignment(binary.op) => {
-                self.arith_write(id, &binary.x);
+                self.arith_write(id, &binary.x, |effects, target| {
+                    effects.after(target, binary.op.text())
+                });
             }
             ArithmExpr::Unary(unary) if matches!(unary.op, Token::AddAdd | Token::SubSub) => {
-                self.arith_write(id, &unary.x);
+                self.arith_write(id, &unary.x, |effects, target| {
+                    Some(effects.script.span(target))
+                });
             }
             _ => {}
         }
@@ -412,10 +428,32 @@ impl<'a> Effects<'_, 'a> {
             })
     }
 
-    fn arith_write(&mut self, id: Id, target: &'a ArithmExpr) {
+    fn after(&self, id: Id, wanted: &str) -> Option<(usize, usize)> {
+        if self.script.tree.file_of(id) > 0 {
+            return None;
+        }
+        let (_, end) = self.script.span(id);
+        let at = end + self.script.text.get(end..)?.find(wanted)?;
+        Some((at, at + wanted.len()))
+    }
+
+    fn arith_write(
+        &mut self,
+        id: Id,
+        target: &'a ArithmExpr,
+        place: impl FnOnce(&Self, Id) -> Option<(usize, usize)>,
+    ) {
         let ArithmExpr::Word(word) = target else {
             return;
         };
+        let span = self
+            .script
+            .tree
+            .children(id)
+            .next()
+            .and_then(|target| place(self, target))
+            .unwrap_or_else(|| self.script.span(id));
+        let before = self.found.len();
         if let Some(name) = variable(word) {
             self.write(id, name, Value::Number);
         } else if let [WordPart::Param(param)] = word.parts.as_slice()
@@ -429,6 +467,9 @@ impl<'a> Effects<'_, 'a> {
                     value: Value::Number,
                 },
             );
+        }
+        for effect in self.found.iter_mut().skip(before) {
+            effect.event.span = span;
         }
     }
 
@@ -506,7 +547,7 @@ impl<'a> Effects<'_, 'a> {
                 if parsed.operands.is_empty() {
                     self.add(call.id, "MAPFILE", action);
                 }
-                self.each(&parsed.operands, action);
+                self.each(parsed.operands.get(..1).unwrap_or_default(), action);
             }
             "printf" => {
                 if let Some(name) = call.parsed().flag(&["v"]) {
@@ -706,6 +747,8 @@ mod tests {
         assert_eq!(trace("export a b=1; unset a"), [":a", "=b", "!a"]);
         assert_eq!(trace("f() { local x=1; }"), [">=x"]);
         assert_eq!(trace("[[ -v x ]]; test -v y"), ["?x", "?y"]);
+        assert_eq!(trace("mapfile x y; exec {a}<b {c}>&-"), ["=x", "=a", "?c"]);
+        assert_eq!(trace("echo @($a|${b}c)"), ["?a", "?b"]);
     }
 
     #[test]
