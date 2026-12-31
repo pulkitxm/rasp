@@ -107,10 +107,18 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
     let generated = generate::generate(&root, &config, &mut files);
     let notes = match &generated {
         Ok(generated) => generated.notes.clone(),
-        Err(error) => vec![format!("`rasp i18n generate` cannot run yet: {error:#}")],
+        Err(error) => {
+            let names = crate::config::FILE_NAMES.iter();
+            let path = names
+                .map(|name| root.join(name))
+                .find(|path| path.is_file());
+            let path = path.unwrap_or_else(|| root.join(crate::config::FILE_NAMES[0]));
+            let what = format!("`rasp i18n generate` cannot run yet: {error:#}");
+            found.lose(Lost::open(&path, 1, what));
+            Vec::new()
+        }
     };
-    let open =
-        found.lost.iter().filter(|lost| lost.is_open).count() + usize::from(generated.is_err());
+    let open = found.lost.iter().filter(|lost| lost.is_open).count();
     let is_refused = args.write && (generated.is_err() || (open > 0 && !args.force));
     let mut out = rasp_write::stdout().lock();
     if is_refused {

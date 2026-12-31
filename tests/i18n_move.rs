@@ -696,6 +696,8 @@ fn force_writes_nothing_when_nothing_can_be_generated() {
     let before = app.everything();
     let (code, out) = rasp(app.0.path(), &["i18n", "migrate", "--write", "--force"]);
     assert_eq!(code, 1, "{out}");
+    let start = "to do by hand, because it cannot be moved:\n  rasp.toml:1 `rasp i18n generate` cannot run yet: ";
+    assert!(out.contains(start), "{out}");
     assert!(out.contains("Wrote nothing"), "{out}");
     assert!(before == app.everything(), "files changed:\n{out}");
 }
