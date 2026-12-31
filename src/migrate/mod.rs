@@ -1,5 +1,8 @@
 mod eslint;
 mod ini;
+#[cfg(feature = "js")]
+mod knip;
+mod own;
 mod python;
 mod toml_doc;
 
@@ -23,7 +26,7 @@ const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jso
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     #[command(
-        about = "Import ESLint, Black, isort and Flake8 settings into .oxlintrc.json and ruff's config"
+        about = "Import the settings of other tools: knip and depcheck into rasp.toml, ESLint into .oxlintrc.json, Black, isort and Flake8 into ruff's config"
     )]
     Migrate {
         #[arg(long, help = "Print the changes as a diff instead of writing them")]
@@ -167,6 +170,14 @@ impl Files {
         Ok(())
     }
 
+    fn originals(&self) -> Result<Originals> {
+        let texts = self.changed.keys().map(|path| {
+            let text = on_disk(path)?;
+            Ok((path.clone(), text))
+        });
+        Ok(Originals(texts.collect::<Result<_>>()?))
+    }
+
     pub(crate) fn write(&mut self, path: PathBuf, text: String) {
         drop(self.changed.insert(path, Some(text)));
     }
@@ -175,7 +186,7 @@ impl Files {
         drop(self.changed.insert(path, None));
     }
 
-    fn format_json(&mut self) {
+    fn format(&mut self) {
         let Some(resolver) = crate::config::Tree::new(&self.top, None)
             .ok()
             .and_then(|tree| {
@@ -194,7 +205,8 @@ impl Files {
             let Some(text) = text else {
                 continue;
             };
-            if path.file_name().is_none_or(|name| name != eslint::TARGET) {
+            let is_own = path.file_name().is_some_and(crate::config::names_a_file);
+            if !is_own && path.file_name().is_none_or(|name| name != eslint::TARGET) {
                 continue;
             }
             let rel = path
@@ -202,9 +214,17 @@ impl Files {
                 .unwrap_or(path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            if let Ok(Some(formatted)) =
+            let format = |text: &str| {
                 crate::fmt::format_file(&self.top, &resolver, path, &rel, text, None)
-            {
+            };
+            let was_plain = is_own
+                && self
+                    .found
+                    .borrow()
+                    .get(path)
+                    .and_then(Option::as_deref)
+                    .is_some_and(|before| matches!(format(before), Ok(Some(_))));
+            if let (false, Ok(Some(formatted))) = (was_plain, format(text)) {
                 *text = formatted;
             }
         }
@@ -215,6 +235,27 @@ impl Files {
         self.changed
             .get(&path)
             .map_or_else(|| path.is_file(), Option::is_some)
+    }
+}
+
+#[derive(Debug)]
+struct Originals(Vec<(PathBuf, Option<String>)>);
+
+impl Originals {
+    fn restore(&self) -> Result<()> {
+        for (path, before) in &self.0 {
+            let now = on_disk(path)?;
+            if now == *before {
+                continue;
+            }
+            match (before, &now) {
+                (Some(before), now) => crate::write::amend(path, now.as_deref(), before),
+                (None, Some(now)) => crate::write::remove(path, now),
+                (None, None) => Ok(()),
+            }
+            .with_context(|| format!("cannot put back {}", path.display()))?;
+        }
+        Ok(())
     }
 }
 
@@ -379,6 +420,18 @@ fn diff(files: &Files, out: &mut impl std::io::Write) -> Result<()> {
     Ok(())
 }
 
+fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
+    #[cfg(feature = "js")]
+    {
+        knip::moves(files)
+    }
+    #[cfg(not(feature = "js"))]
+    {
+        _ = files;
+        Ok(Vec::new())
+    }
+}
+
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
     let mut files = Files::new(&top);
@@ -389,13 +442,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         .into_iter()
         .chain(biome_rules(&files))
         .collect();
-    if sources.is_empty() {
-        say(&mut std::io::stdout().lock(), &notes)?;
-        crate::footer::say("Found no ESLint, Black, isort or Flake8 config to migrate");
-        return Ok(ExitCode::SUCCESS);
-    }
     let mut out = std::io::stdout().lock();
-    let configs = crate::style::plural(sources.len(), "config");
     let mut removed = Vec::new();
     let mut kept = Vec::new();
     if remove_sources {
@@ -416,16 +463,31 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             }
         }
     }
-    files.format_json();
+    files.format();
+    if !dry_run {
+        files.save()?;
+        files = Files::new(&top);
+    }
+    let steps = own_moves(&files)?;
+    let moved = own::apply(&mut files, steps, dry_run, remove_sources)?;
+    sources.extend(moved.sources);
+    if sources.is_empty() {
+        say(&mut out, &notes)?;
+        crate::footer::say(
+            "Found no knip, depcheck, ESLint, Black, isort or Flake8 config to migrate",
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let configs = crate::style::plural(sources.len(), "config");
+    kept.extend(moved.notes);
     if dry_run {
         diff(&files, &mut out)?;
         let mut err = std::io::stderr().lock();
         report(&mut err, &sources)?;
-        say(&mut err, &notes)?;
+        say(&mut err, notes.iter().chain(&kept))?;
         crate::footer::say_beside_data(format!("Read {configs}"));
         return Ok(ExitCode::SUCCESS);
     }
-    files.save()?;
     report(&mut out, &sources)?;
     say(&mut out, notes.iter().chain(&removed).chain(&kept))?;
     let can_remove = |source: &Source| source.removal.is_some() && source.complete();

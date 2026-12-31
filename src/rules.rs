@@ -325,13 +325,17 @@ fn is_known(id: &str, custom: &[&str]) -> bool {
     is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
 }
 
-pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
+pub(crate) fn closest(name: &str, candidates: &[&str]) -> String {
     let closest = candidates
         .iter()
-        .map(|candidate| (strsim::jaro_winkler(id, candidate), *candidate))
+        .map(|candidate| (strsim::jaro_winkler(name, candidate), *candidate))
         .filter(|(score, _)| *score > 0.8)
         .max_by(|a, b| a.0.total_cmp(&b.0));
-    let hint = closest.map_or_default(|(_, candidate)| format!(" (did you mean `{candidate}`?)"));
+    closest.map_or_default(|(_, candidate)| format!(" (did you mean `{candidate}`?)"))
+}
+
+pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
+    let hint = closest(id, candidates);
     format!("unknown rule `{id}`{place}{hint}; run `rasp rules` to list them")
 }
 
