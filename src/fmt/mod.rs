@@ -974,6 +974,12 @@ pub(crate) fn unified_diff(rel: &str, before: &str, after: &str) -> String {
         .to_string()
 }
 
+pub(crate) fn formats_blocks(resolver: &Resolver, path: &Path) -> bool {
+    resolver
+        .resolve(path, Group::Markdown)
+        .map_or(true, |settings| settings.options.embedded_formatting())
+}
+
 pub(crate) fn format_file(
     root: &Path,
     resolver: &Resolver,
@@ -1895,7 +1901,12 @@ fn native(
             unread: false,
         }),
     };
-    match mode.python_blocks.left_in(path, text) {
+    let left = if options.embedded_formatting() {
+        mode.python_blocks.left_in(path, text)
+    } else {
+        None
+    };
+    match left {
         Some(message)
             if matches!(
                 outcome,
@@ -1951,7 +1962,7 @@ fn format_with_blocks(
     blocks: &crate::python::Blocks,
     kept: &Cell<Kept>,
 ) -> Result<String> {
-    if !matches!(kind.group(), Group::Markdown) {
+    if !matches!(kind.group(), Group::Markdown) || !options.embedded_formatting() {
         return format_or_leave(path, kind, text, options, kept);
     }
     let formatted = format_or_leave(path, kind, text, options, kept)?;

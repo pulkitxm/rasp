@@ -150,6 +150,22 @@ pub(crate) struct Task {
     )]
     #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) pass_env: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(with = "crate::config::OneOrMany")]
+    pub(crate) env_file: Vec<String>,
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(with = "crate::config::OneOrMany")]
+    pub(crate) needs_env: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) serves: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) cwd: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

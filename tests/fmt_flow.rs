@@ -3,18 +3,20 @@
 use std::path::Path;
 use std::process::Command;
 
-const PROMISE: &str = "/**\n * @flow strict-local\n * @format\n */\n\nasync function check() {\n  const isListening = await new Promise<boolean>(resolve => {\n    resolve(true);\n  });\n  return isListening;\n}\n";
-
 const REFUSED: &[(&str, &str)] = &[
-    ("promise.js", PROMISE),
-    ("noflow.js", "// @noflow\nconst a = foo<T>(1);\n"),
+    (
+        "exact.js",
+        "/**\n * @flow strict-local\n * @format\n */\n\ntype A = {| a:string |};\n",
+    ),
+    ("loose.js", "// @flow\ntype A = ?B & C;\n"),
+    ("noflow.js", "// @noflow\nconst a = (b:any);\n"),
     (
         "shebang.js",
-        "#!/usr/bin/env node\n/* @flow */\nconst a = foo<T>(1);\n",
+        "#!/usr/bin/env node\n/* @flow */\nopaque type A = string;\n",
     ),
     (
         "second-comment.jsx",
-        "// Copyright\n\n/**\n * @flow\n */\nconst a = foo<T>(1);\n",
+        "// Copyright\n\n/**\n * @flow\n */\ntype A = { +a:string };\n",
     ),
 ];
 
@@ -33,6 +35,21 @@ const FORMATTED: &[(&str, &str, &str)] = &[
         "typed.ts",
         "// @flow\nconst a  =  foo<T>(1);\n",
         "// @flow\nconst a = foo<T>(1);\n",
+    ),
+    (
+        "plain.js",
+        "// @flow\nconst a  =  {'b': 1, '2': 3};\nconst c = <div>{a}</div>\n",
+        "// @flow\nconst a = { b: 1, \"2\": 3 };\nconst c = <div>{a}</div>;\n",
+    ),
+    (
+        "promise.js",
+        "/**\n * @flow strict-local\n */\n\nasync function check() {\n  return await new Promise<boolean>(resolve => {\n    resolve(true);\n  });\n}\n",
+        "/**\n * @flow strict-local\n */\n\nasync function check() {\n  return await new Promise<boolean>((resolve) => {\n    resolve(true);\n  });\n}\n",
+    ),
+    (
+        "types.js",
+        include_str!("fixtures/flow/types.js"),
+        include_str!("fixtures/flow/types.expected.js"),
     ),
 ];
 
@@ -70,15 +87,21 @@ fn files_with_a_flow_pragma_in_the_header_are_refused_and_left_untouched() {
     for (name, original) in REFUSED {
         assert!(
             text.lines()
-                .any(|line| line.contains(name) && line.contains("Flow is not supported")),
+                .any(|line| line.contains(name) && line.contains("Flow is only partly supported")),
             "{name}:\n{text}"
         );
         assert_eq!(read(root, name), *original, "{name}");
     }
     assert!(
-        text.contains("promise.js  Flow is not supported at 1:1"),
+        text.contains("noflow.js  Flow is only partly supported"),
         "{text}"
     );
+    let again = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--check", "plain.js", "promise.js", "types.js"])
+        .current_dir(root)
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(again.status.code(), Some(0), "{again:?}");
     for (name, _, expected) in FORMATTED {
         assert_eq!(read(root, name), *expected, "{name}:\n{text}");
     }

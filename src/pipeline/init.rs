@@ -13,7 +13,7 @@ fn action_ref() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
-fn default_branch(root: &Path) -> String {
+pub(crate) fn default_branch(root: &Path) -> String {
     crate::hooks::git::look(root, &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])
         .ok()
         .and_then(|out| String::from_utf8(out.stdout).ok())

@@ -52,6 +52,7 @@ impl Finding {
             message: Text::from(&self.message),
             source: self.source.as_ref().map(Text::from),
             fixable: false,
+            unsafe_fix: false,
         }
     }
 }

@@ -46,8 +46,14 @@ pub struct Finding<'a> {
     pub start: Option<Position>,
     pub end: Option<Position>,
     pub message: Cow<'a, str>,
-    pub fixable: bool,
+    pub fix: Option<Applicability>,
     pub repair: Option<Repair<'a>>,
+}
+
+#[derive(Debug)]
+pub struct Findings {
+    pub files: Vec<Packed>,
+    pub applied: Applicability,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
@@ -61,6 +67,7 @@ const FIXABLE: u8 = 1;
 const PLACED: u8 = 2;
 const REPAIRED: u8 = 4;
 const SAFE: u8 = 8;
+const UNSAFE: u8 = 16;
 
 const NOTHING: usize = 0;
 const WHOLE: usize = 1;
@@ -282,9 +289,21 @@ impl<'a> Unpacker<'a> {
             start: place.map(|(start, _)| start),
             end: place.map(|(_, end)| end),
             message,
-            fixable: signs & FIXABLE != 0,
+            fix: applicability(signs),
             repair,
         })
+    }
+}
+
+const fn applicability(signs: u8) -> Option<Applicability> {
+    if signs & FIXABLE == 0 {
+        None
+    } else if signs & SAFE != 0 {
+        Some(Applicability::Safe)
+    } else if signs & UNSAFE != 0 {
+        Some(Applicability::Unsafe)
+    } else {
+        Some(Applicability::DisplayOnly)
     }
 }
 
@@ -395,14 +414,15 @@ fn add(
     let repair = fix
         .filter(|fix| fix.applicability() != Applicability::DisplayOnly && index.is_none())
         .zip(file);
-    let is_safe = repair.is_some_and(|(fix, _)| fix.applicability() == Applicability::Safe);
+    let applies = |wanted| fix.is_some_and(|fix| fix.applicability() == wanted);
     packer.fixable |= fix.is_some();
     packer.count += 1;
     packer.bytes.push(
         (u8::from(fix.is_some()) * FIXABLE)
             | (u8::from(place.is_some()) * PLACED)
             | (u8::from(repair.is_some()) * REPAIRED)
-            | (u8::from(is_safe) * SAFE),
+            | (u8::from(applies(Applicability::Safe)) * SAFE)
+            | (u8::from(applies(Applicability::Unsafe)) * UNSAFE),
     );
     packer.text(code);
     packer.text(file.map(|file| file.name().to_owned()));

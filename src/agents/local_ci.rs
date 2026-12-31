@@ -1,3 +1,5 @@
+use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
@@ -8,7 +10,7 @@ use super::mcp::{
 };
 use crate::child;
 
-const LOG_BUDGET: usize = 6000;
+pub(super) const LOG_BUDGET: usize = 6000;
 const WHOLE_BUDGET: usize = 30_000;
 
 pub(super) fn tool() -> Value {
@@ -23,45 +25,49 @@ pub(super) fn tool() -> Value {
             },
             "additionalProperties": false
         },
-        "outputSchema": {
-            "type": "object",
-            "properties": {
-                "passed": { "type": "boolean" },
-                "duration_ms": { "type": "number" },
-                "tasks": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "id": { "type": "string" },
-                            "status": { "type": "string", "enum": ["passed", "cached", "failed", "skipped"] },
-                            "duration_ms": { "type": "number" },
-                            "reason": { "type": "string" },
-                            "diagnostics": { "type": "array", "items": diagnostic_schema(), "description": "The findings of a failed built-in task, such as check or lint" },
-                            "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; call `check` or `lint` with fewer paths to see them" },
-                            "failed": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "properties": { "tool": { "type": "string" }, "problem": { "type": "string" }, "message": { "type": "string" } },
-                                    "required": ["tool", "problem", "message"]
-                                },
-                                "description": "Files or tools that could not run in a failed built-in task; these files were not checked"
-                            },
-                            "failed_omitted": { "type": "integer", "description": "Entries left out of `failed`" },
-                            "log": { "type": "string", "description": "The end of the output, for a failed task" }
-                        },
-                        "required": ["id", "status", "duration_ms"]
-                    }
-                }
-            },
-            "required": ["passed", "duration_ms", "tasks"]
-        },
+        "outputSchema": tasks_schema(),
         "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true }
     })
 }
 
-fn end_of(log: &str, budget: usize) -> String {
+pub(super) fn tasks_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "passed": { "type": "boolean" },
+            "duration_ms": { "type": "number" },
+            "tasks": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "string" },
+                        "status": { "type": "string", "enum": ["passed", "cached", "failed", "skipped"] },
+                        "duration_ms": { "type": "number" },
+                        "reason": { "type": "string" },
+                        "diagnostics": { "type": "array", "items": diagnostic_schema(), "description": "The findings of a failed built-in task, such as check or lint" },
+                        "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; call `check` or `lint` with fewer paths to see them" },
+                        "failed": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": { "tool": { "type": "string" }, "problem": { "type": "string" }, "message": { "type": "string" } },
+                                "required": ["tool", "problem", "message"]
+                            },
+                            "description": "Files or tools that could not run in a failed built-in task; these files were not checked"
+                        },
+                        "failed_omitted": { "type": "integer", "description": "Entries left out of `failed`" },
+                        "log": { "type": "string", "description": "The end of the output, for a failed task" }
+                    },
+                    "required": ["id", "status", "duration_ms"]
+                }
+            }
+        },
+        "required": ["passed", "duration_ms", "tasks"]
+    })
+}
+
+pub(super) fn end_of(log: &str, budget: usize) -> String {
     let start = log.ceil_char_boundary(log.len().saturating_sub(budget));
     let (cut, kept) = log.split_at(start);
     if cut.is_empty() {
@@ -129,40 +135,76 @@ fn compact(report: &Value) -> Value {
     })
 }
 
-pub(super) fn run(args: &Value, cancelled: &AtomicBool) -> ToolResult {
-    let (root, _) = project()?;
-    let jobs = string_list(args, "jobs")?;
-    let failed = |error: std::io::Error| ToolError(format!("cannot start rasp: {error}"));
-    let dir = tempfile::tempdir().map_err(failed)?;
-    let _leftover = child::Leftover::of_a_child(dir.path());
-    let file = dir.path().join("report.json");
-    let mut command = child::rasp().map_err(failed)?;
+pub(super) fn command(root: &Path, args: &[&str]) -> Result<Command, ToolError> {
+    let mut command = child::rasp().map_err(|error| cannot_start(&error))?;
     _ = command
-        .arg("ci")
-        .arg("--report")
-        .arg(format!("json={}", file.display()))
-        .args(jobs.iter().map(|job| format!("--job={job}")))
-        .current_dir(&root)
+        .args(args)
+        .current_dir(root)
         .env("NO_COLOR", "1")
+        .env(crate::deploy::BY, "agent")
         .env_remove("GITHUB_STEP_SUMMARY");
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
         _ = command.process_group(0);
     }
-    let finished = child::run_in_own_session_unless(command, cancelled)
-        .map_err(failed)?
-        .ok_or_else(|| ToolError(CANCELLED.to_owned()))?;
+    Ok(command)
+}
+
+fn cannot_start(error: &std::io::Error) -> ToolError {
+    ToolError(format!("cannot start rasp: {error}"))
+}
+
+pub(super) fn finish(
+    command: Command,
+    cancelled: &AtomicBool,
+) -> Result<child::Finished, ToolError> {
+    child::run_in_own_session_unless(command, cancelled)
+        .map_err(|error| cannot_start(&error))?
+        .ok_or_else(|| ToolError(CANCELLED.to_owned()))
+}
+
+pub(super) fn with_file(
+    root: &Path,
+    args: &[&str],
+    file_args: impl FnOnce(&Path) -> Vec<String>,
+    cancelled: &AtomicBool,
+) -> Result<(Option<Value>, child::Finished), ToolError> {
+    let dir = tempfile::tempdir().map_err(|error| cannot_start(&error))?;
+    let _leftover = child::Leftover::of_a_child(dir.path());
+    let file = dir.path().join("report.json");
+    let mut command = command(root, args)?;
+    _ = command.args(file_args(&file));
+    let finished = finish(command, cancelled)?;
     let report = std::fs::read(&file)
         .ok()
         .and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+    Ok((report, finished))
+}
+
+pub(super) fn tasks_of(root: &Path, args: &[&str], cancelled: &AtomicBool) -> ToolResult {
+    let report = |file: &Path| vec![format!("--report=json={}", file.display())];
+    let (report, finished) = with_file(root, args, report, cancelled)?;
     report.as_ref().map(compact).ok_or_else(|| {
         let stderr = String::from_utf8_lossy(&finished.stderr);
         ToolError(format!(
-            "rasp ci did not run: {}",
+            "rasp {} did not run: {}",
+            args.first().unwrap_or(&""),
             shorten(stderr.trim(), 2000)
         ))
     })
+}
+
+pub(super) fn run(args: &Value, cancelled: &AtomicBool) -> ToolResult {
+    let (root, _) = project()?;
+    let jobs: Vec<String> = string_list(args, "jobs")?
+        .iter()
+        .map(|job| format!("--job={job}"))
+        .collect();
+    let args: Vec<&str> = std::iter::once("ci")
+        .chain(jobs.iter().map(String::as_str))
+        .collect();
+    tasks_of(&root, &args, cancelled)
 }
 
 #[cfg(test)]

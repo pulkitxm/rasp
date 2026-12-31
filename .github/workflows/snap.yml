@@ -1,0 +1,71 @@
+name: Snap
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to upload, such as v0.1.8
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  snap:
+    name: Snap (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              os: ubuntu-24.04,
+              platform: amd64,
+              target: x86_64-unknown-linux-musl,
+            }
+          - {
+              os: ubuntu-24.04-arm,
+              platform: arm64,
+              target: aarch64-unknown-linux-musl,
+            }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the snap and use it on a project
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          scripts/fetch-binaries.sh "$TAG" bin
+          sudo snap install snapcraft --classic
+          sudo env "PATH=$PATH" HOME=/root scripts/build-snap.sh "$TAG" "bin/$TARGET/rasp" "$PLATFORM" snaps
+          sudo chown -R "$(id -u):$(id -g)" snaps
+          sudo snap install --dangerous snaps/*.snap
+          test "$(/snap/bin/rasp --version)" = "rasp ${TAG#v}"
+          mkdir "$HOME/snap-project"
+          cd "$HOME/snap-project"
+          printf 'const a   = 1\nexport default a\n' > app.js
+          /snap/bin/rasp fmt
+          test "$(cat app.js)" = "$(printf 'const a = 1;\nexport default a;')"
+          /snap/bin/rasp check
+      - name: Upload the snap
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          if [ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
+            echo "::notice::Snap skipped: SNAPCRAFT_STORE_CREDENTIALS is not set"
+            echo "Snap ($PLATFORM): skipped, SNAPCRAFT_STORE_CREDENTIALS is not set" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          snapcraft upload --release=stable snaps/*.snap
+          echo "Snap ($PLATFORM): uploaded to stable" >> "$GITHUB_STEP_SUMMARY"

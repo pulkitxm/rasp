@@ -73,6 +73,7 @@ pub struct JsFormatOptions {
     /// Defaults to None (disabled).
     pub jsdoc: Option<JsdocOptions>,
     pub arrow_type_parameter_comma: bool,
+    pub flow_types: bool,
     /// Whether a union that leaves the line of its `=` or `:` gets a line for each member, as oxfmt prints it.
     /// By default its members share the next line when they fit there, as in Prettier 3.10.
     pub expand_broken_unions: bool,

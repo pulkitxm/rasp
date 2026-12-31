@@ -1,7 +1,6 @@
 ---
 import Install from "../../components/Install.astro";
 import Docs from "../../layouts/Docs.astro";
-import { hasPage } from "../../lib/pages";
 
 const readers = [
   {
@@ -46,9 +45,7 @@ const readers = [
       ["/docs/local-ci/", "Local CI", "run it before each push"],
       ["/docs/ci/", "Hosted CI", "the same run on pull requests"],
       ["/docs/monorepos/", "Monorepos", "check only what a change affects"],
-      ...(hasPage("/docs/deployments/")
-        ? [["/docs/deployments/", "Deployments", "from a pass to a live site"]]
-        : []),
+      ["/docs/deployments/", "Deployments", "from a pass to a live site"],
     ],
   },
   {
@@ -60,9 +57,7 @@ const readers = [
         "Coding agents",
         "hooks, skills and tools, set up by one command",
       ],
-      ...(hasPage("/docs/skills/")
-        ? [["/docs/skills/", "Skills", "what each skill teaches"]]
-        : []),
+      ["/docs/agents/#skills", "Skills", "what each skill teaches"],
       [
         "/docs/how/#exit-codes",
         "Exit codes",
@@ -95,7 +90,12 @@ const replaces = [
     "rasp check",
   ],
   ["Spelling", "typos", "/docs/commands/spell/", "rasp spell"],
-  ["Translated Next.js apps", "next-intl", "/docs/i18n/nextjs/", "rasp i18n"],
+  [
+    "Translated Next.js apps with the App Router",
+    "next-intl",
+    "/docs/i18n/nextjs/",
+    "rasp i18n",
+  ],
   [
     "Unused code",
     "knip, vulture, deptry, cargo-machete",

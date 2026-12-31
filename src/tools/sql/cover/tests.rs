@@ -19,6 +19,28 @@ fn stand_ins_are_as_wide_as_the_text() {
         (DialectKind::Ansi, "a {{ b }}", "a \"00000\""),
         (DialectKind::Mysql, "a {{ b }}, %s", "a `00000`, `1`"),
         (DialectKind::Postgres, "a {% if %} b", "a /*    */ b"),
+        (
+            DialectKind::Postgres,
+            "drop table :a, :\"b\"; copy c from :'d';",
+            "drop table _0, _1__; copy c from '02';",
+        ),
+        (
+            DialectKind::Postgres,
+            "create function a() returns b as :LIB, 'c' language c; select d as :LIB;",
+            "create function a() returns b as '00', 'c' language c; select d as _0__;",
+        ),
+        (
+            DialectKind::Postgres,
+            "create table a as :QUERY; create tablespace b location :PATH;",
+            "create table a as select 1; create tablespace b location '000';",
+        ),
+        (DialectKind::Postgres, ":RUN select 1;", "/**/ select 1;"),
+        (DialectKind::Postgres, "select @a@.b(c)", "select _0_.b(c)"),
+        (
+            DialectKind::Postgres,
+            "select a=@b@.c()",
+            "select a=_0_.c()",
+        ),
         (DialectKind::Sparksql, "set a.b = ${c};", "/*           */"),
     ] {
         assert_eq!(shown(dialect, text), expected);
@@ -60,6 +82,7 @@ fn text_without_a_reason_for_it_has_no_stand_in() {
         (DialectKind::Sqlite, ".where a = 1\n"),
         (DialectKind::Postgres, "\\where a = 1\n"),
         (DialectKind::Postgres, "drop table a if exists;"),
+        (DialectKind::Postgres, "select a::int, a[1:2], b := 1;"),
         (DialectKind::Tsql, "create index a on b (c) where ((d;"),
     ] {
         assert!(covers(text, dialect).is_none(), "{text}");

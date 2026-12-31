@@ -921,6 +921,7 @@ mod checker {
                 message: message.into(),
                 source: None,
                 fixable: false,
+                unsafe_fix: false,
             })
             .collect();
         let Some(Source {

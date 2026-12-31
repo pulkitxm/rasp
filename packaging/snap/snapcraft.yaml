@@ -10,6 +10,7 @@ license: MIT
 website: https://rasp.pulkit.page
 source-code: https://github.com/pulkitxm/rasp
 issues: https://github.com/pulkitxm/rasp/issues
+contact: https://github.com/pulkitxm/rasp/issues
 grade: stable
 confinement: strict
 

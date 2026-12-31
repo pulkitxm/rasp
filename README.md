@@ -17,7 +17,7 @@ rasp fmt is a median 62.3x faster than prettier and 40.2x faster than Black. ras
 - `rasp grep`, `rasp files`, `rasp loc` and `rasp spell` search code, find files, count lines and catch typos, in place of ripgrep, fd, tokei and typos
 - Git hooks, monorepo workspaces and cached, parallel pipelines from one `rasp.toml`
 - `rasp i18n` finds missing and broken translations, moves hardcoded text into your catalogs and has a coding agent translate the rest
-- `rasp i18n generate` gives a Next.js app [typed texts, links and languages](https://rasp.pulkit.page/docs/i18n/nextjs/) with no translation package. It replaces next-intl, and `rasp i18n migrate` moves an app over
+- `rasp i18n generate` gives a Next.js app [typed texts, links and languages](https://rasp.pulkit.page/docs/i18n/nextjs/) with no translation package. It replaces next-intl in the App Router, and `rasp i18n migrate` moves an app over
 - Dead code, env and schema validation, and a Lighthouse report for every page of a site
 - A language server, `rasp lsp`, for findings, formatting and fixes as you type in any editor
 - Hooks and an MCP server so coding agents run rasp as they edit, and [skills](https://rasp.pulkit.page/docs/agents/#skills) for each job: `npx skills add pulkitxm/rasp`
@@ -131,7 +131,7 @@ Steps that need secrets, services or a deploy target stay on hosted CI, and the 
 - [Commands](https://rasp.pulkit.page/docs/commands/): every command and its options
 - [Configuration](https://rasp.pulkit.page/docs/configuration/): `rasp.toml`, presets and rule levels
 - [Languages](https://rasp.pulkit.page/docs/languages/): the formatter and linter behind each language
-- [Git hooks](https://rasp.pulkit.page/docs/hooks/), [Pipelines](https://rasp.pulkit.page/docs/pipelines/), [Local CI](https://rasp.pulkit.page/docs/local-ci/) and [CI](https://rasp.pulkit.page/docs/ci/)
+- [Git hooks](https://rasp.pulkit.page/docs/hooks/), [Pipelines](https://rasp.pulkit.page/docs/pipelines/), [Local CI](https://rasp.pulkit.page/docs/local-ci/), [Deployments](https://rasp.pulkit.page/docs/deployments/) and [CI](https://rasp.pulkit.page/docs/ci/)
 - [Coding agents](https://rasp.pulkit.page/docs/agents/)
 - [Rules](https://rasp.pulkit.page/docs/rules/)
 

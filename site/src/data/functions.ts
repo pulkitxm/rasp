@@ -1,4 +1,3 @@
-import { hasPage } from "../lib/pages";
 import { parity } from "./fmt";
 import { repoUrl, version } from "./site";
 import { results as sweeps } from "./sweeps";
@@ -453,7 +452,7 @@ export const areas: { title: string; entries: Entry[] }[] = [
         command: "rasp i18n generate",
         href: "/docs/i18n/nextjs/",
         since: "0.2.0",
-        against: "next-intl, which it replaces",
+        against: "next-intl in the App Router",
         tests: ["i18n_next"],
       },
       {
@@ -588,8 +587,12 @@ export const areas: { title: string; entries: Entry[] }[] = [
         tests: ["licenses_cli"],
       },
       {
-        name: "Deployments from rasp.toml",
-        href: hasPage("/docs/deployments/") ? "/docs/deployments/" : undefined,
+        name: "Deploy with one command, check the live site and go back",
+        command: "rasp deploy",
+        href: "/docs/deployments/",
+        since: "0.2.0",
+        against: "a stand-in for wrangler and a local web server",
+        tests: ["deploy", "task_servers"],
       },
     ],
   },

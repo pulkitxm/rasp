@@ -25,13 +25,14 @@ use crate::args::{
 };
 pub use crate::careful::fix_carefully;
 pub use crate::discover::{Listing, expect_files, may_configure, once_let_go, walkers};
-pub use crate::findings::{Finding, Packed, Position, Repair, Replacement};
+pub use crate::findings::{Finding, Findings, Packed, Position, Repair, Replacement};
 pub use crate::linked::rehearse;
 pub use crate::logging::repeatable_warnings;
 use crate::poll::{ChangeKind, Poll};
 use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;
 pub use crate::session::{DepthLimit, Formatted, Found, Project};
+pub use ruff_diagnostics::Applicability;
 
 pub use crate::diagnostics::refuse_sources_with;
 
@@ -135,7 +136,7 @@ pub fn run(args: Args) -> Result<ExitStatus> {
 }
 
 pub struct Hooks<'a> {
-    pub findings: Option<&'a mut Option<Vec<Packed>>>,
+    pub findings: Option<&'a mut Option<Findings>>,
     pub reach: Option<&'a mut Option<Reach>>,
     pub shown: fn(&str) -> Cow<'_, str>,
     pub escaped: fn(&str) -> Cow<'_, str>,
@@ -507,7 +508,10 @@ fn check_with(
             let indexes = &diagnostics.notebook_indexes;
             let mut found = std::mem::take(&mut diagnostics.recalled);
             found.push(findings::pack(&diagnostics.inner, indexes, preview));
-            *findings = Some(found);
+            *findings = Some(Findings {
+                files: found,
+                applied: unsafe_fixes.required_applicability(),
+            });
         }
     } else if cli.statistics {
         printer.write_statistics(&diagnostics, &mut summary_writer)?;

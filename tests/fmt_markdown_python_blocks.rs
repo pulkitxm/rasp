@@ -222,3 +222,36 @@ fn whole_statements_with_commas_are_still_formatted() {
     let expected = "```python\n('hello', ['ui']),\n```\n\n```python\nx = [\n    \"a\",\n]\ny = (1,)\n```\n\n```python\nf(a, b)\nc, d = 1, 2\n```\n";
     assert_eq!(formatted_twice(text), expected);
 }
+
+#[test]
+fn embedded_formatting_off_leaves_python_blocks_as_written() {
+    let text = "* item\n\n```python\nx=1\n```\n";
+    let kept = "- item\n\n```python\nx=1\n```\n";
+    let formatted = "- item\n\n```python\nx = 1\n```\n";
+    for (settings, expected) in [("off", kept), ("auto", formatted)] {
+        let settings = format!("{{\"embeddedLanguageFormatting\": \"{settings}\"}}\n");
+        let dir = repo(&[("a.md", text), (".prettierrc", &settings)]);
+        for run in 0..2 {
+            let (code, out) = rasp(dir.path(), &["fmt", "a.md"]);
+            assert_eq!(code, Some(0), "{out}");
+            assert_eq!(read(dir.path(), "a.md"), expected, "run {run}: {settings}");
+        }
+    }
+}
+
+#[test]
+fn a_broken_ruff_config_matters_only_where_python_blocks_are_formatted() {
+    let off = "{\"embeddedLanguageFormatting\": \"off\"}\n";
+    let dir = repo(&[
+        ("a.md", "* item\n\n```python\nx=1\n```\n"),
+        ("ruff.toml", "line-length = \"wide\"\n"),
+        (".prettierrc", off),
+    ]);
+    let (_, out) = rasp(dir.path(), &["fmt", "a.md"]);
+    assert!(!out.contains("Python blocks"), "{out}");
+    assert_eq!(
+        read(dir.path(), "a.md"),
+        "- item\n\n```python\nx=1\n```\n",
+        "{out}"
+    );
+}

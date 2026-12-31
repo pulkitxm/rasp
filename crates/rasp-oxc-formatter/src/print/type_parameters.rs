@@ -238,7 +238,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeParameterInstantiation<'a>> {
 /// Check if a single type should be "hugged" (kept inline)
 fn should_hug_single_type(ty: &AstNode<'_, '_, TSType<'_>>, f: &JsFormatter<'_, '_>) -> bool {
     // Simple types and object-like types can be hugged
-    if is_simple_type(ty) || is_object_like_type(ty) {
+    if is_simple_type(ty)
+        || is_object_like_type(ty)
+        || f.options().flow_types && matches!(ty.as_ref(), TSType::JSDocNullableType(_))
+    {
         return true;
     }
 

@@ -589,6 +589,7 @@ impl World {
             message: format!("{text} under {config}").replace('\n', "|").into(),
             source: None,
             fixable: false,
+            unsafe_fix: false,
         })
     }
 

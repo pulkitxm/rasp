@@ -167,6 +167,7 @@ pub(crate) fn finding(
         message: printable(message).into(),
         source: None,
         fixable: false,
+        unsafe_fix: false,
     })
 }
 

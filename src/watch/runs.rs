@@ -531,6 +531,7 @@ fn diagnostic(unused: Unused) -> Diagnostic {
         message: unused.description.into(),
         source: None,
         fixable: false,
+        unsafe_fix: false,
     }
 }
 
