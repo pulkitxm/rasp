@@ -1,25 +1,23 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use oxc_ast::AstKind;
 use oxc_ast::ast::{
-    Argument, BindingPattern, CallExpression, Expression, ImportDeclaration,
-    ImportDeclarationSpecifier, ImportOrExportKind, JSXAttributeItem, JSXAttributeName,
-    JSXElementName, JSXOpeningElement, ObjectPropertyKind, Program, Statement,
+    Argument, BindingPattern, CallExpression, Expression, ImportDeclarationSpecifier,
+    ImportOrExportKind, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXElementName,
+    JSXOpeningElement, ObjectPropertyKind, Program, Statement,
 };
 use oxc_resolver::Resolver;
 use oxc_semantic::{NodeId, Semantic, SymbolId};
-use oxc_span::{GetSpan as _, Span};
+use oxc_span::{GetSpan, Span};
 use serde_json::{Map, Value};
 
+use super::Lost;
+use super::callers::{ONLY_OURS, Origin, origin};
+use super::imports::{HOOKS, Import, PROXY, ROUTING};
 use super::request::{self, Request};
-use super::value::{Place, plain, symbol, with_code};
-use crate::i18n::formats::line_at;
+use super::value::{Place, plain, with_code};
 
-const HOOKS: &str = "#i18n";
-const SERVER: &str = "#i18n/server";
-const ROUTING: &str = "#i18n/routing";
-const PROXY: &str = "#i18n/proxy";
 const NAVIGATION: &[&str] = &[
     "Link",
     "getPathname",
@@ -28,26 +26,8 @@ const NAVIGATION: &[&str] = &[
     "usePathname",
     "useRouter",
 ];
-const HELD_BY_SERVER: &[&str] = &[
-    "getFormatter",
-    "getLocale",
-    "getMessages",
-    "getNow",
-    "getTimeZone",
-    "getTranslations",
-    "setRequestLocale",
-];
-const HELD_BY_HOOKS: &[&str] = &[
-    "Locale",
-    "hasLocale",
-    "useFormatter",
-    "useLocale",
-    "useMessages",
-    "useNow",
-    "useTimeZone",
-    "useTranslations",
-];
-const KEPT_PROPS: &[&str] = &["children", "key", "locale"];
+const KEPT_PROPS: &[&str] = &["children", "key", "locale", "now", "timeZone"];
+const KEPT_BY_CLIENTS: &[&str] = &["getMessageFallback", "messages", "onError"];
 
 #[derive(Debug, Default)]
 pub(super) struct Moved {
@@ -56,52 +36,79 @@ pub(super) struct Moved {
     pub(super) settings: Map<String, Value>,
     pub(super) request: Option<Request>,
     pub(super) is_typed: bool,
-    pub(super) lost: Vec<(usize, String)>,
+    pub(super) keeps_package: bool,
+    pub(super) makes: Vec<Maker>,
+    pub(super) lost: Vec<Lost>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Maker {
+pub(super) enum Maker {
     Routing,
     Navigation,
     Proxy,
     Request,
     Plugin,
+    Provider,
 }
 
-struct Mover<'s, 'a> {
-    text: &'s str,
-    semantic: &'s Semantic<'a>,
-    place: Place<'s>,
-    is_client: bool,
-    edits: Vec<(usize, usize, String)>,
-    needed: Vec<(&'static str, String, Option<Span>)>,
-    makers: Vec<(SymbolId, Maker)>,
-    dropped: Vec<Span>,
-    needs_nothing: bool,
-    moved: Moved,
+pub(super) struct Mover<'s, 'a> {
+    pub(super) text: &'s str,
+    pub(super) semantic: &'s Semantic<'a>,
+    pub(super) place: Place<'s>,
+    pub(super) is_client: bool,
+    pub(super) edits: Vec<(usize, usize, String)>,
+    pub(super) imports: Vec<Import>,
+    pub(super) needed: Vec<(&'static str, String)>,
+    pub(super) makers: Vec<(SymbolId, Maker)>,
+    pub(super) dropped: Vec<Span>,
+    pub(super) has_imports: bool,
+    pub(super) end: &'static str,
+    pub(super) moved: Moved,
 }
 
 pub(super) fn concerns(text: &str) -> bool {
-    text.contains("next-intl") || text.contains("IntlMessages")
+    text.contains("next-intl")
+        || text.contains("IntlMessages")
+        || text.to_ascii_lowercase().contains("x-next-intl-locale")
 }
 
-pub(super) fn moved(path: &Path, text: &str, resolver: &Resolver) -> Option<Moved> {
+pub(super) fn names_package(text: &str) -> bool {
+    ["\"next-intl", "'next-intl"]
+        .iter()
+        .any(|start| text.contains(start))
+}
+
+pub(super) fn moved(
+    path: &Path,
+    text: &str,
+    resolver: &Resolver,
+    is_client: bool,
+) -> Option<Moved> {
     with_code(path, text, |semantic, program| {
-        let has = |name: &str| program.directives.iter().any(|each| each.directive == name);
+        let mut statements = program.body.iter();
+        let has_no_end = statements.any(|statement| {
+            let span = statement.span();
+            let text = text.get(span.start as usize..span.end as usize);
+            matches!(statement, Statement::ImportDeclaration(_))
+                && text.is_some_and(|text| !text.ends_with(';'))
+        });
         let mut mover = Mover {
             text,
             semantic,
             place: Place {
                 path,
+                text,
                 resolver,
                 steps: 0,
             },
-            is_client: has("use client"),
+            is_client,
             edits: Vec::new(),
+            imports: Vec::new(),
             needed: Vec::new(),
             makers: Vec::new(),
             dropped: Vec::new(),
-            needs_nothing: false,
+            has_imports: false,
+            end: if has_no_end { "" } else { ";" },
             moved: Moved::default(),
         };
         mover.whole(program);
@@ -109,7 +116,7 @@ pub(super) fn moved(path: &Path, text: &str, resolver: &Resolver) -> Option<Move
     })
 }
 
-fn maker(package: &str, name: &str) -> Option<Maker> {
+pub(super) fn maker(package: &str, name: &str) -> Option<Maker> {
     Some(match (package, name) {
         ("next-intl/routing", "defineRouting") => Maker::Routing,
         (
@@ -126,21 +133,26 @@ fn maker(package: &str, name: &str) -> Option<Maker> {
 }
 
 impl<'a> Mover<'_, 'a> {
-    fn line(&self, at: u32) -> usize {
-        line_at(self.text, at as usize)
+    pub(super) fn lose(&mut self, at: u32, what: impl Into<String>) {
+        let line = self.place.line(at);
+        self.moved
+            .lost
+            .push(Lost::open(self.place.path, line, what));
     }
 
-    fn lose(&mut self, at: u32, what: impl Into<String>) {
-        let line = self.line(at);
-        self.moved.lost.push((line, what.into()));
+    pub(super) fn tell(&mut self, at: u32, what: impl Into<String>) {
+        let line = self.place.line(at);
+        self.moved
+            .lost
+            .push(Lost::told(self.place.path, line, what));
     }
 
-    fn replace(&mut self, span: Span, text: impl Into<String>) {
+    pub(super) fn replace(&mut self, span: Span, text: impl Into<String>) {
         self.edits
             .push((span.start as usize, span.end as usize, text.into()));
     }
 
-    fn drop_statement(&mut self, span: Span) {
+    pub(super) fn drop_statement(&mut self, span: Span) {
         let bytes = self.text.as_bytes();
         let mut start = span.start as usize;
         while start > 0 && matches!(bytes.get(start - 1), Some(b' ' | b'\t')) {
@@ -165,103 +177,27 @@ impl<'a> Mover<'_, 'a> {
     }
 
     fn need(&mut self, package: &'static str, name: impl Into<String>) {
-        self.needed.push((package, name.into(), None));
+        self.needed.push((package, name.into()));
     }
 
     fn whole(&mut self, program: &'a Program<'a>) {
-        let imports: Vec<&ImportDeclaration<'a>> = program
-            .body
-            .iter()
-            .filter_map(|statement| match statement {
-                Statement::ImportDeclaration(import) => Some(&**import),
-                _ => None,
-            })
-            .filter(|import| is_next_intl(&plain(import.source.value)))
-            .collect();
-        for import in &imports {
-            self.import(import);
-        }
+        self.read_imports(program);
+        self.written_types();
         self.required();
         for (made, kind) in std::mem::take(&mut self.makers) {
+            self.moved.makes.push(kind);
             for (id, call) in self.calls_of(made) {
                 self.made(id, call, kind);
             }
         }
-        self.providers(&imports);
+        self.providers(program);
         self.types(program);
         self.unused(program);
-        self.written(&imports);
-        self.leftovers(&imports);
+        self.read_messages();
+        self.named_elsewhere();
+        self.still_used();
+        self.write_imports(program);
         self.finish(program);
-    }
-
-    fn import(&mut self, import: &ImportDeclaration<'a>) {
-        let package = plain(import.source.value);
-        let is_all_type = import.import_kind == ImportOrExportKind::Type;
-        for specifier in import.specifiers.iter().flatten() {
-            let (name, local, is_type) = match specifier {
-                ImportDeclarationSpecifier::ImportSpecifier(each) => (
-                    each.imported.name().to_string(),
-                    &each.local,
-                    is_all_type || each.import_kind == ImportOrExportKind::Type,
-                ),
-                ImportDeclarationSpecifier::ImportDefaultSpecifier(each) => {
-                    ("default".to_owned(), &each.local, is_all_type)
-                }
-                ImportDeclarationSpecifier::ImportNamespaceSpecifier(each) => {
-                    let what = format!("`import * as {}` of {package}", each.local.name);
-                    self.lose(import.span.start, what);
-                    continue;
-                }
-            };
-            if let Some(kind) = maker(&package, &name) {
-                self.makers
-                    .extend(local.symbol_id.get().map(|symbol| (symbol, kind)));
-                continue;
-            }
-            let new = name.trim_start_matches("unstable_");
-            let (target, new) = match package.as_str() {
-                "next-intl" if new == "NextIntlClientProvider" => {
-                    (if self.is_client { HOOKS } else { SERVER }, "I18nProvider")
-                }
-                "next-intl" if matches!(new, "AbstractIntlMessages" | "Messages") => {
-                    (HOOKS, "Messages")
-                }
-                "next-intl" if HELD_BY_HOOKS.contains(&new) => (HOOKS, new),
-                "next-intl/server" if HELD_BY_SERVER.contains(&new) => (SERVER, new),
-                _ => {
-                    self.lose(
-                        import.span.start,
-                        format!("`{name}` of {package} has no counterpart"),
-                    );
-                    continue;
-                }
-            };
-            let mark = if is_type { "type " } else { "" };
-            let alias = if name != new && local.name == name.as_str() {
-                self.rename(local.symbol_id.get(), new);
-                String::new()
-            } else if local.name == new {
-                String::new()
-            } else {
-                format!(" as {}", local.name)
-            };
-            let names = format!("{mark}{new}{alias}");
-            self.needed.push((target, names, Some(specifier.span())));
-        }
-    }
-
-    fn rename(&mut self, symbol: Option<SymbolId>, new: &str) {
-        let Some(symbol) = symbol else {
-            return;
-        };
-        let references = self.semantic.symbol_references(symbol);
-        let spans: Vec<Span> = references
-            .map(|each| self.semantic.nodes().kind(each.node_id()).span())
-            .collect();
-        for span in spans {
-            self.replace(span, new);
-        }
     }
 
     fn required(&mut self) {
@@ -294,16 +230,70 @@ impl<'a> Mover<'_, 'a> {
         }
     }
 
-    fn statement(&self, id: NodeId) -> Span {
+    fn statement(&mut self, id: NodeId) -> Span {
         let nodes = self.semantic.nodes();
         let mut at = id;
-        while !matches!(nodes.parent_kind(at), AstKind::Program(_)) {
-            at = nodes.parent_id(at);
-            if matches!(nodes.kind(at), AstKind::Program(_)) {
-                break;
+        loop {
+            let span = nodes.kind(at).span();
+            match nodes.kind(at) {
+                AstKind::VariableDeclaration(declaration) => {
+                    if declaration.declarations.len() > 1 {
+                        self.lose(
+                            span.start,
+                            "other names are declared in this statement: give next-intl its own one first",
+                        );
+                    }
+                    return match nodes.parent_kind(at) {
+                        AstKind::ExportDeclaration(export) => export.span,
+                        _ => span,
+                    };
+                }
+                AstKind::ExpressionStatement(_)
+                | AstKind::ReturnStatement(_)
+                | AstKind::ExportDefaultDeclaration(_)
+                | AstKind::Program(_) => return span,
+                _ => at = nodes.parent_id(at),
             }
         }
-        nodes.kind(at).span()
+    }
+
+    fn still_used(&mut self) {
+        let provided: BTreeSet<&str> = self
+            .needed
+            .iter()
+            .map(|(_, name)| name.rsplit(' ').next().unwrap_or(name))
+            .collect();
+        let nodes = self.semantic.nodes();
+        let is_gone = |at: Span| {
+            self.dropped
+                .iter()
+                .any(|span| span.start <= at.start && at.end <= span.end)
+        };
+        let mut found = Vec::new();
+        for symbol in self.semantic.scoping().symbol_ids() {
+            let name = self.semantic.scoping().symbol_name(symbol);
+            let declaration = self.semantic.symbol_declaration(symbol);
+            let is_import = matches!(
+                declaration.kind(),
+                AstKind::ImportSpecifier(_)
+                    | AstKind::ImportDefaultSpecifier(_)
+                    | AstKind::ImportNamespaceSpecifier(_)
+            );
+            let span = declaration.kind().span();
+            if is_import || provided.contains(name) || !is_gone(span) {
+                continue;
+            }
+            let mut references = self.semantic.symbol_references(symbol);
+            if references.any(|each| !is_gone(nodes.kind(each.node_id()).span())) {
+                found.push((span.start, name.to_owned()));
+            }
+        }
+        for (at, name) in found {
+            self.lose(
+                at,
+                format!("`{name}` goes with next-intl, and is still used here"),
+            );
+        }
     }
 
     fn calls_of(&self, symbol: SymbolId) -> Vec<(NodeId, &'a CallExpression<'a>)> {
@@ -355,12 +345,13 @@ impl<'a> Mover<'_, 'a> {
                 self.replace(call.span, name);
             }
             Maker::Request => {
-                let request = request::read(&self.place, self.semantic, self.text, call);
+                let request = request::read(&self.place, self.semantic, call);
                 self.moved.request = Some(request);
                 let statement = self.statement(id);
                 self.drop_statement(statement);
             }
             Maker::Plugin => self.plugin(id, call),
+            Maker::Provider => {}
         }
     }
 
@@ -370,9 +361,14 @@ impl<'a> Mover<'_, 'a> {
                 self.lose(call.span.start, "the settings are not a plain object");
                 continue;
             };
+            if let Expression::Identifier(name) = expression.get_inner_expression()
+                && self.place.is_made_by(self.semantic, name, "defineRouting")
+            {
+                continue;
+            }
             let Expression::ObjectExpression(object) = expression.get_inner_expression() else {
                 match self.place.value(self.semantic, expression) {
-                    Some(Value::Object(values)) => self.moved.settings.extend(values),
+                    Some(Value::Object(values)) => self.set(call.span.start, values),
                     _ => self.lose(call.span.start, "the settings are not a plain object"),
                 }
                 continue;
@@ -390,25 +386,30 @@ impl<'a> Mover<'_, 'a> {
                         _ => None,
                     };
                     match spread {
-                        Some(Value::Object(values)) => self.moved.settings.extend(values),
+                        Some(Value::Object(values)) => self.set(span.start, values),
                         _ => self.lose(span.start, "a setting is not a plain value"),
                     }
                     continue;
                 };
                 match self.place.value(self.semantic, value) {
-                    Some(value) => {
-                        if matches!(name.as_str(), "pathnames" | "domains") {
-                            self.lose(
-                                span.start,
-                                format!("`{name}` has no counterpart, so these addresses change"),
-                            );
-                        }
-                        drop(self.moved.settings.insert(name, value));
-                    }
+                    Some(value) => self.set(span.start, std::iter::once((name, value)).collect()),
                     None => self.lose(span.start, format!("`{name}` is not a plain value")),
                 }
             }
         }
+    }
+
+    fn set(&mut self, at: u32, values: Map<String, Value>) {
+        let domains = values.get("domains").and_then(Value::as_array);
+        let has_prefixes = domains.into_iter().flatten().any(|domain| {
+            let prefix = domain.get("localePrefix");
+            prefix.is_some_and(|prefix| prefix.get("prefixes").is_some())
+        });
+        if has_prefixes {
+            let what = "a domain with own `prefixes` has no counterpart, so its addresses change";
+            self.lose(at, what);
+        }
+        self.moved.settings.extend(values);
     }
 
     fn routing(&mut self, id: NodeId, call: &CallExpression<'a>) {
@@ -453,7 +454,7 @@ impl<'a> Mover<'_, 'a> {
         self.replace(statement, text);
     }
 
-    fn text_of(&self, span: Span) -> &str {
+    pub(super) fn text_of(&self, span: Span) -> &str {
         self.text
             .get(span.start as usize..span.end as usize)
             .unwrap_or("")
@@ -527,7 +528,7 @@ impl<'a> Mover<'_, 'a> {
         }
     }
 
-    fn quote(&self) -> char {
+    pub(super) fn quote(&self) -> char {
         let doubles = self.text.matches(" from \"").count();
         if doubles > self.text.matches(" from '").count() {
             '"'
@@ -548,12 +549,21 @@ impl<'a> Mover<'_, 'a> {
                 let name = property
                     .as_property()
                     .and_then(|each| each.key.static_name());
-                let name = name.map(|name| plain(name.as_js_str())).unwrap_or_default();
-                if name != "requestConfig" {
-                    self.lose(
-                        property.span().start,
-                        format!("`{name}` of the plugin is dropped"),
-                    );
+                let name = name.map_or_else(String::new, |name| plain(name.as_js_str()));
+                let only_types = property.as_property().is_some_and(|each| {
+                    matches!(each.value.get_inner_expression(), Expression::ObjectExpression(options)
+                        if options.properties.iter().all(|each| each.as_property().is_some_and(|each| {
+                            each.key.is_specific_static_name("createMessagesDeclaration")
+                        })))
+                });
+                let at = property.span().start;
+                match name.as_str() {
+                    "requestConfig" => {}
+                    "experimental" if only_types => self.tell(
+                        at,
+                        "`createMessagesDeclaration` is dropped: the generated files hold the types",
+                    ),
+                    _ => self.lose(at, format!("`{name}` of the plugin is dropped")),
                 }
             }
         }
@@ -591,18 +601,25 @@ impl<'a> Mover<'_, 'a> {
     }
 
     fn unwrap(&mut self, call: &CallExpression<'a>) {
-        let Some(inner) = call.arguments.first().map(|argument| argument.span()) else {
+        let Some(inner) = call.arguments.first().map(GetSpan::span) else {
+            self.dropped.push(call.span);
             self.replace(call.span, "{}");
             return;
         };
+        self.dropped.push(Span::new(call.span.start, inner.start));
         self.replace(Span::new(call.span.start, inner.start), "");
         self.replace(Span::new(inner.end, call.span.end), "");
     }
 
-    fn providers(&mut self, imports: &[&ImportDeclaration<'a>]) {
+    fn providers(&mut self, program: &Program<'a>) {
+        let imports = program.body.iter().filter_map(|statement| match statement {
+            Statement::ImportDeclaration(import) if is_next_intl(&plain(import.source.value)) => {
+                import.specifiers.as_ref()
+            }
+            _ => None,
+        });
         let names: Vec<String> = imports
-            .iter()
-            .flat_map(|import| import.specifiers.iter().flatten())
+            .flatten()
             .filter_map(|specifier| match specifier {
                 ImportDeclarationSpecifier::ImportSpecifier(each)
                     if each.imported.name() == "NextIntlClientProvider" =>
@@ -637,22 +654,29 @@ impl<'a> Mover<'_, 'a> {
                 }
             };
             _ = found.insert(name.clone());
+            if self.is_client && name == "messages" {
+                self.messages(attribute);
+            }
             let is_kept = KEPT_PROPS.contains(&name.as_str())
-                || self.is_client && matches!(name.as_str(), "messages" | "timeZone");
+                || self.is_client && KEPT_BY_CLIENTS.contains(&name.as_str());
             if is_kept {
                 continue;
             }
-            match name.as_str() {
-                "messages" => {}
-                "timeZone" => self.lose(
+            let value = match attribute {
+                JSXAttributeItem::Attribute(each) => value_of(each.value.as_ref()),
+                JSXAttributeItem::SpreadAttribute(_) => None,
+            };
+            let value = value.and_then(|value| self.place.value(self.semantic, value));
+            match (name.as_str(), value) {
+                ("messages", _) => {}
+                ("formats", Some(value @ Value::Object(_))) => {
+                    drop(self.moved.settings.insert(name, value));
+                }
+                ("formats", _) => self.lose(
                     span.start,
-                    "`timeZone` of the provider: set `time-zone` in [i18n.generate]",
+                    "`formats` of the provider are no plain values: set them in [i18n.generate.formats]",
                 ),
-                "formats" => self.lose(
-                    span.start,
-                    "`formats` of the provider: set them in [i18n.generate.formats]",
-                ),
-                _ => self.lose(span.start, format!("`{name}` of the provider is dropped")),
+                _ => self.tell(span.start, format!("`{name}` of the provider is dropped")),
             }
             let before = self.text.get(..span.start as usize).unwrap_or("");
             let start = before.trim_end().len();
@@ -669,6 +693,53 @@ impl<'a> Mover<'_, 'a> {
                 }
             }
         }
+    }
+
+    fn messages(&mut self, attribute: &JSXAttributeItem<'a>) {
+        let JSXAttributeItem::Attribute(attribute) = attribute else {
+            return;
+        };
+        let found = value_of(attribute.value.as_ref())
+            .map_or(Origin::Other, |value| origin(self.semantic, value));
+        match found {
+            Origin::Ours => {}
+            Origin::Given => self.moved.makes.push(Maker::Provider),
+            Origin::Data(symbol) if self.is_only_given(symbol) && self.compiled(symbol) => {}
+            Origin::Data(_) | Origin::Other => self.lose(attribute.span.start, ONLY_OURS),
+        }
+    }
+
+    fn is_only_given(&self, symbol: SymbolId) -> bool {
+        let nodes = self.semantic.nodes();
+        self.semantic.symbol_references(symbol).all(|reference| {
+            nodes
+                .ancestor_kinds(reference.node_id())
+                .take(2)
+                .any(|kind| matches!(kind, AstKind::JSXExpressionContainer(_)))
+        })
+    }
+
+    fn compiled(&mut self, symbol: SymbolId) -> bool {
+        let id = self.semantic.symbol_declaration(symbol).id();
+        let AstKind::ImportDeclaration(import) = self.semantic.nodes().parent_kind(id) else {
+            return false;
+        };
+        let source = plain(import.source.value);
+        let name = source.rsplit('/').next().unwrap_or(&source);
+        let locale = name.trim_end_matches(".json");
+        if !crate::i18n::plural::is_locale(locale) {
+            return false;
+        }
+        if !self
+            .edits
+            .iter()
+            .any(|(start, _, _)| *start == import.source.span.start as usize)
+        {
+            let quote = self.quote();
+            let text = format!("{quote}{HOOKS}/messages/{locale}{quote}");
+            self.replace(import.source.span, text);
+        }
+        true
     }
 
     fn types(&mut self, program: &Program<'a>) {
@@ -689,7 +760,7 @@ impl<'a> Mover<'_, 'a> {
                     let types = inside.clone().find(|each| {
                         matches!(each, Statement::TSInterfaceDeclaration(each) if each.id.name == "IntlMessages")
                     });
-                    let Some(types) = types.map(|types| types.span()) else {
+                    let Some(types) = types.map(GetSpan::span) else {
                         continue;
                     };
                     self.moved.is_typed = true;
@@ -721,8 +792,10 @@ impl<'a> Mover<'_, 'a> {
                 let mut references = self.semantic.symbol_references(symbol).peekable();
                 let is_read = references.peek().is_some();
                 if is_read
-                    && references
-                        .all(|each| is_inside(&self.dropped, nodes.kind(each.node_id()).span()))
+                    && references.all(|each| {
+                        let at = nodes.kind(each.node_id()).span();
+                        is_inside(&self.dropped, at) || is_inside(&[span], at)
+                    })
                 {
                     found.push((declaration.id(), span));
                 }
@@ -732,33 +805,90 @@ impl<'a> Mover<'_, 'a> {
             }
             for (id, span) in found {
                 self.dropped.push(span);
-                if matches!(nodes.kind(id), AstKind::VariableDeclarator(_)) {
-                    let statement = nodes.parent_kind(id).span();
-                    self.drop_statement(statement);
+                match nodes.kind(id) {
+                    AstKind::VariableDeclarator(_) => {
+                        let statement = nodes.parent_kind(id).span();
+                        self.drop_statement(statement);
+                    }
+                    AstKind::Function(_)
+                    | AstKind::TSTypeAliasDeclaration(_)
+                    | AstKind::TSInterfaceDeclaration(_) => self.drop_statement(span),
+                    _ => {}
                 }
             }
             self.imports_without(program);
         }
     }
 
+    fn read_messages(&mut self) {
+        let nodes = self.semantic.nodes();
+        for node in nodes.iter() {
+            let at = match node.kind() {
+                AstKind::StaticMemberExpression(member)
+                    if origin(self.semantic, &member.object) == Origin::Ours =>
+                {
+                    member.span
+                }
+                AstKind::ComputedMemberExpression(member)
+                    if origin(self.semantic, &member.object) == Origin::Ours =>
+                {
+                    member.span
+                }
+                _ => continue,
+            };
+            let is_gone = self
+                .dropped
+                .iter()
+                .any(|span| span.start <= at.start && at.end <= span.end);
+            if !is_gone {
+                let what = "the texts of getMessages() are no longer nested: read this one with t() or t.raw()";
+                self.lose(at.start, what);
+            }
+        }
+    }
+
     fn removable(&self, id: NodeId, kind: AstKind<'a>) -> Option<Span> {
+        let nodes = self.semantic.nodes();
+        let is_top = |id: NodeId| matches!(nodes.parent_kind(id), AstKind::Program(_));
         match kind {
             AstKind::ImportSpecifier(each) => Some(each.span),
             AstKind::ImportDefaultSpecifier(each) => Some(each.span),
-            AstKind::TSTypeAliasDeclaration(each) => Some(each.span),
+            AstKind::TSTypeAliasDeclaration(each) if is_top(id) => Some(each.span),
+            AstKind::TSInterfaceDeclaration(each) if is_top(id) => Some(each.span),
+            AstKind::Function(each) if is_top(id) && self.moved.request.is_some() => {
+                Some(each.span)
+            }
             AstKind::VariableDeclarator(each) => {
-                let AstKind::VariableDeclaration(statement) = self.semantic.nodes().parent_kind(id)
-                else {
+                let AstKind::VariableDeclaration(statement) = nodes.parent_kind(id) else {
                     return None;
                 };
+                let is_plain = matches!(
+                    each.init.as_ref()?.get_inner_expression(),
+                    Expression::ArrowFunctionExpression(_)
+                        | Expression::FunctionExpression(_)
+                        | Expression::StringLiteral(_)
+                        | Expression::ArrayExpression(_)
+                        | Expression::ObjectExpression(_)
+                );
+                let is_helper = self.moved.request.is_some()
+                    && is_plain
+                    && is_top(nodes.parent_id(id))
+                    && statement.declarations.len() == 1;
+                if is_helper {
+                    return Some(each.span);
+                }
                 let init = match each.init.as_ref()?.get_inner_expression() {
                     Expression::AwaitExpression(waited) => waited.argument.get_inner_expression(),
                     init => init,
                 };
-                let Expression::CallExpression(call) = init else {
-                    return None;
+                let is_messages = match init {
+                    Expression::CallExpression(call) => {
+                        let mut given = call.arguments.iter().filter_map(Argument::as_expression);
+                        origin(self.semantic, init) == Origin::Ours
+                            || given.any(|given| origin(self.semantic, given) == Origin::Ours)
+                    }
+                    _ => false,
                 };
-                let is_messages = matches!(call.callee_name(), Some("getMessages" | "useMessages"));
                 (statement.declarations.len() == 1 && is_messages).then_some(each.span)
             }
             _ => None,
@@ -767,11 +897,6 @@ impl<'a> Mover<'_, 'a> {
 
     fn imports_without(&mut self, program: &Program<'a>) {
         for statement in &program.body {
-            if let Statement::TSTypeAliasDeclaration(each) = statement
-                && self.dropped.contains(&each.span)
-            {
-                self.drop_statement(each.span);
-            }
             let Statement::ImportDeclaration(import) = statement else {
                 continue;
             };
@@ -822,102 +947,6 @@ impl<'a> Mover<'_, 'a> {
         }
     }
 
-    fn written(&mut self, imports: &[&ImportDeclaration<'a>]) {
-        let mut needed: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
-        for (package, name, span) in std::mem::take(&mut self.needed) {
-            if span.is_none_or(|span| !self.dropped.contains(&span)) {
-                _ = needed.entry(package).or_default().insert(name);
-            }
-        }
-        if needed.contains_key(SERVER)
-            && let Some(names) = needed.remove(HOOKS)
-        {
-            needed.entry(SERVER).or_default().extend(names);
-        }
-        let quote = self.quote();
-        let statements: Vec<String> = needed
-            .iter()
-            .map(|(package, names)| {
-                let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
-                names.sort_by_key(|name| name.trim_start_matches("type ").to_ascii_lowercase());
-                let types: Vec<&str> = names
-                    .iter()
-                    .filter_map(|name| name.strip_prefix("type "))
-                    .collect();
-                let (keyword, names) = if types.len() == names.len() {
-                    ("import type", types)
-                } else {
-                    ("import", names)
-                };
-                let names = names.join(", ");
-                format!("{keyword} {{ {names} }} from {quote}{package}{quote};")
-            })
-            .collect();
-        self.needs_nothing = statements.is_empty();
-        let mut statements = Some(statements.join("\n")).filter(|text| !text.is_empty());
-        for import in imports {
-            match statements.take() {
-                Some(text) => self.replace(import.span, text),
-                None => self.drop_statement(import.span),
-            }
-        }
-        if let Some(text) = statements {
-            self.edits.push((0, 0, format!("{text}\n")));
-        }
-    }
-
-    fn leftovers(&mut self, imports: &[&ImportDeclaration<'a>]) {
-        let nodes = self.semantic.nodes();
-        for node in nodes.iter() {
-            let AstKind::StringLiteral(text) = node.kind() else {
-                continue;
-            };
-            let value = plain(text.value);
-            let is_header = value.to_ascii_lowercase().contains("x-next-intl-locale");
-            if !is_next_intl(&value) && !is_header {
-                continue;
-            }
-            let is_done = imports.iter().any(|import| {
-                import.span.start <= text.span.start && text.span.end <= import.span.end
-            }) || self
-                .dropped
-                .iter()
-                .any(|span| span.start <= text.span.start && text.span.end <= span.end)
-                || self.edits.iter().any(|(start, end, _)| {
-                    *start <= text.span.start as usize && text.span.end as usize <= *end
-                });
-            if !is_done {
-                self.lose(text.span.start, format!("`{value}` is still named here"));
-            }
-        }
-        for node in nodes.iter() {
-            if let AstKind::CallExpression(call) = node.kind()
-                && matches!(
-                    call.callee_name(),
-                    Some("redirect" | "permanentRedirect" | "getPathname")
-                )
-                && matches!(
-                    call.arguments.first(),
-                    Some(Argument::StringLiteral(_) | Argument::TemplateLiteral(_))
-                )
-                && let Expression::Identifier(name) = &call.callee
-                && let Some(symbol) = symbol(self.semantic, name)
-                && self.is_navigation(symbol)
-            {
-                self.lose(
-                    call.span.start,
-                    format!("`{}` needs {{ href, locale }}", name.name),
-                );
-            }
-        }
-    }
-
-    fn is_navigation(&self, symbol: SymbolId) -> bool {
-        let id = self.semantic.symbol_declaration(symbol).id();
-        matches!(self.semantic.nodes().parent_kind(id), AstKind::ImportDeclaration(import)
-            if plain(import.source.value) != "next/navigation")
-    }
-
     fn finish(&mut self, program: &Program<'a>) {
         if self.edits.is_empty() {
             return;
@@ -927,7 +956,7 @@ impl<'a> Mover<'_, 'a> {
             self.dropped.contains(&span)
         };
         let adds_nothing = self.edits.iter().all(|(_, _, text)| text.is_empty());
-        self.moved.is_empty = self.needs_nothing
+        self.moved.is_empty = !self.has_imports
             && adds_nothing
             && program.body.iter().all(|statement| match statement {
                 Statement::ImportDeclaration(import) => {
@@ -955,6 +984,13 @@ impl<'a> Mover<'_, 'a> {
         }
         out.push_str(self.text.get(from..).unwrap_or(""));
         self.moved.text = Some(out);
+    }
+}
+
+fn value_of<'v, 'a>(value: Option<&'v JSXAttributeValue<'a>>) -> Option<&'v Expression<'a>> {
+    match value? {
+        JSXAttributeValue::ExpressionContainer(value) => value.expression.as_expression(),
+        _ => None,
     }
 }
 

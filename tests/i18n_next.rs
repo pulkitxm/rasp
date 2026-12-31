@@ -140,11 +140,15 @@ fn migrate_names_what_it_cannot_move() {
         root,
         "src/i18n/routing.ts",
         "  localePrefix: \"as-needed\",\n",
-        "  localePrefix: \"as-needed\",\n  pathnames: { \"/about\": { de: \"/ueber\" } },\n",
+        "  localePrefix: \"as-needed\",\n  localeDetection: process.env.DETECT === \"true\",\n",
     );
-    let out = passes(root, &["i18n", "migrate", "--write"]);
+    let before = read(root, "src/i18n/routing.ts");
+    let (code, out) = rasp(root, &["i18n", "migrate", "--write"]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(read(root, "src/i18n/routing.ts"), before);
+    let out = passes(root, &["i18n", "migrate", "--write", "--force"]);
     assert!(out.contains("src/format.ts:1 `createTranslator` of next-intl has no counterpart"));
-    assert!(out.contains("src/i18n/routing.ts:7 `pathnames` has no counterpart"));
+    assert!(out.contains("src/i18n/routing.ts:7 `localeDetection` is not a plain value"));
     assert!(out.contains("kept next-intl in package.json"), "{out}");
     assert!(read(root, "package.json").contains("\"next-intl\": \"4.17.5\""));
     assert!(read(root, "src/format.ts").contains("from \"next-intl\""));
