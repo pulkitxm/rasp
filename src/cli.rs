@@ -238,6 +238,10 @@ enum Command {
     Ci(Later<crate::ci::CiArgs>),
     #[command(about = "Print the task graph a run would execute and what is cached")]
     Plan(pipeline::PlanArgs),
+    #[command(
+        about = "Deploy the project the way rasp.toml says: what runs before, the command, a check that it works, and a way back"
+    )]
+    Deploy(Later<crate::deploy::DeployArgs>),
     #[command(about = "List the tasks and pipelines defined in rasp.toml and the built-in steps")]
     Tasks,
     #[command(
@@ -506,6 +510,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Run(args)) => pipeline::run(&args),
         Some(Command::Ci(Later(args))) => crate::ci::run(args),
         Some(Command::Plan(args)) => pipeline::plan(&args),
+        Some(Command::Deploy(Later(args))) => crate::deploy::run(&args),
         Some(Command::Tasks) => pipeline::list(),
         Some(Command::Deadcode(args)) => fmt::on_large_stacks(|| crate::deadcode::run(&args))?,
         Some(Command::Doctor(args)) => fmt::on_large_stacks(|| crate::doctor::run(&args))?,

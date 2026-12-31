@@ -725,15 +725,6 @@ fn commands_in_the_audit_skill_find_what_a_page_lacks() {
 
 #[test]
 fn commands_in_the_deploy_skill_put_a_commit_out_and_back() {
-    let folder = tempfile::tempdir().unwrap();
-    let help = Command::new(RASP)
-        .args(["deploy", "--help"])
-        .current_dir(folder.path())
-        .output()
-        .unwrap();
-    if !String::from_utf8_lossy(&help.stdout).contains("Usage: rasp deploy") {
-        return;
-    }
     let look = [
         step("rasp deploy --list", 0, "site"),
         step("rasp deploy --status", 0, "site"),

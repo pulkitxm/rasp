@@ -8,6 +8,7 @@ pub(crate) mod mcp_server;
 mod parts;
 mod section;
 pub(crate) mod setup;
+mod tasks;
 
 use std::collections::HashSet;
 use std::fmt::Write as _;

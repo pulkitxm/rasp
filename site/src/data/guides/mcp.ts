@@ -67,6 +67,21 @@ const guide: CommandGuide = {
                 "`jobs` (array of strings: only these tasks, by task name or by the name of the hosted CI job)",
               ],
               [
+                "`tasks`",
+                "Lists the project's tasks, pipelines and [deployments](/docs/deployments/) with their descriptions, or the plan of one task or pipeline. Starts nothing and shows no values.",
+                "`name` (string: a task or pipeline whose plan to return)",
+              ],
+              [
+                "`run`",
+                "Runs one task or pipeline from `rasp.toml`, as [`rasp run`](/docs/commands/run/) does, with a short result.",
+                "`name` (required, a task or pipeline)",
+              ],
+              [
+                "`deploy`",
+                "Deploys as [`rasp deploy`](/docs/commands/deploy/) does, when the table says `agents = true`. The plan is always allowed.",
+                "`name` (string, needed when there are several), `dry_run`, `rollback` (booleans)",
+              ],
+              [
                 "`explain`",
                 "Describes one rule: what it flags, its levels in each preset and whether it autofixes.",
                 "`rule` (required, a rule id such as `no-em-dash`)",

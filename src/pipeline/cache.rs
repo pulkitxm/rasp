@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 #[cfg(unix)]
 use std::fs::Metadata;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 #[cfg(unix)]
@@ -27,6 +27,13 @@ pub(crate) const RECORDED: &str = "ci-recorded";
 pub(crate) const DIR: &str = ".rasp/cache";
 
 pub(crate) const LOCK: &str = "ci.lock";
+
+const SALT: &str = "salt";
+
+fn new_salt() -> String {
+    let words = [(); 4].map(|()| crate::child::random().to_le_bytes());
+    hex(words.as_flattened())
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct Cache {
@@ -901,6 +908,28 @@ impl Cache {
             std::fs::write(&ignore, "*\n")?;
         }
         Ok(())
+    }
+
+    pub(super) fn salt(&self) -> String {
+        static SPARE: OnceLock<String> = OnceLock::new();
+        std::fs::read_to_string(self.dir.join(SALT))
+            .ok()
+            .filter(|salt| !salt.is_empty())
+            .unwrap_or_else(|| SPARE.get_or_init(new_salt).clone())
+    }
+
+    pub(super) fn make_salt(&self) -> Result<()> {
+        let path = self.dir.join(SALT);
+        if path.exists() {
+            return Ok(());
+        }
+        self.prepare()?;
+        let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
+        file.write_all(new_salt().as_bytes())?;
+        match file.persist_noclobber(&path) {
+            Err(error) if !path.exists() => Err(error.error.into()),
+            _ => Ok(()),
+        }
     }
 
     fn copy_outputs(&self, node: &Node, record: &mut Record) -> Result<Option<TempDir>> {

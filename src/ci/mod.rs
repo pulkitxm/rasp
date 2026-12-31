@@ -268,10 +268,24 @@ fn in_turn(args: &CiArgs) -> Result<(Loaded, Option<File>)> {
     let config = args.selection.config.as_deref();
     let loaded = pipeline::load(config)?;
     drop(chosen(&loaded, &args.jobs)?);
-    if pipeline::is_inside_a_run() {
-        return Ok((loaded, None));
+    let turn = turn(&loaded.root)?;
+    if turn.has_waited {
+        return Ok((pipeline::load(config)?, turn.lock));
     }
-    let lock = pipeline::prepared_cache(&loaded.root).and_then(|folder| {
+    Ok((loaded, turn.lock))
+}
+
+#[derive(Default)]
+pub(crate) struct Turn {
+    lock: Option<File>,
+    has_waited: bool,
+}
+
+pub(crate) fn turn(root: &Path) -> Result<Turn> {
+    if pipeline::is_inside_a_run() {
+        return Ok(Turn::default());
+    }
+    let lock = pipeline::prepared_cache(root).and_then(|folder| {
         Ok(File::options()
             .write(true)
             .create(true)
@@ -279,17 +293,23 @@ fn in_turn(args: &CiArgs) -> Result<(Loaded, Option<File>)> {
             .open(folder.join(LOCK))?)
     });
     let Ok(lock) = lock else {
-        return Ok((loaded, None));
+        return Ok(Turn::default());
     };
     if !matches!(lock.try_lock(), Err(TryLockError::WouldBlock)) {
-        return Ok((loaded, Some(lock)));
+        return Ok(Turn {
+            lock: Some(lock),
+            has_waited: false,
+        });
     }
     writeln!(
         pipeline::stdout(),
         "another `rasp ci` is running in this project; this one starts when it is done"
     )?;
     lock.lock().context("cannot wait for the other `rasp ci`")?;
-    Ok((pipeline::load(config)?, Some(lock)))
+    Ok(Turn {
+        lock: Some(lock),
+        has_waited: true,
+    })
 }
 
 fn hint(loaded: &Loaded) -> Result<()> {
