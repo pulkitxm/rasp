@@ -346,6 +346,9 @@ impl Web {
             && matches!(failure.fault, Fault::Broken | Fault::Refused | Fault::Slow)
         {
             job.ask.method = Method::GET;
+            if is_late {
+                job.tries += 1;
+            }
             return Step::Again(Duration::ZERO);
         }
         if (is_late || failure.fault == Fault::Broken) && job.tries < self.most_tries {
