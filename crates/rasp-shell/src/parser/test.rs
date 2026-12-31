@@ -56,6 +56,7 @@ fn binary_op(val: &str) -> Option<Token> {
 impl Parser<'_> {
     pub(super) fn test_clause(&mut self, stmt: &mut Stmt) -> Res<()> {
         let left = self.pos;
+        self.opened(left);
         let old = self.pre_nested(quote::TEST_EXPR);
         self.next()?;
         let Some(x) = self.test_binary(false)? else {
@@ -64,6 +65,7 @@ impl Parser<'_> {
         stmt.comments.append(&mut self.acc_coms);
         let right = self.matched_rsrv(left, Token::DblLeftBrack, Token::DblRightBrack)?;
         self.post_nested(old);
+        self.closed();
         stmt.cmd = Some(Command::Test(Box::new(TestClause { left, right, x })));
         Ok(())
     }

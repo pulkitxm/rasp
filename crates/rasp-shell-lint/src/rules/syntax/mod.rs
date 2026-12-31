@@ -11,10 +11,28 @@ mod shebang;
 mod spacing;
 mod subshells;
 
-use super::{Check, error, info, optional, script, source, style, warning};
+use super::{Check, error, info, optional, reading, script, source, style, warning};
 
 pub(super) const CHECKS: &[Check] = &[
-    source(&[error(1072), error(1073)], broken::syntax),
+    source(
+        &[
+            info(1009),
+            error(1036),
+            error(1054),
+            error(1055),
+            error(1056),
+            error(1064),
+            error(1065),
+            error(1070),
+            error(1072),
+            error(1073),
+            error(1088),
+            error(1089),
+            error(1102),
+            error(1105),
+        ],
+        broken::syntax,
+    ),
     source(
         &[
             error(1008),
@@ -33,10 +51,8 @@ pub(super) const CHECKS: &[Check] = &[
         ],
         shebang::check,
     ),
-    script(
-        &[warning(1007), error(2283), error(2284)],
-        spacing::check,
-    ),
+    reading(&[warning(1007)], spacing::after_equals),
+    script(&[error(2283), error(2284)], spacing::before_equals),
     script(&[style(2006)], backquotes::old),
     script(&[style(2004)], arithmetic::dollars),
     script(&[style(2007)], arithmetic::old_brackets),

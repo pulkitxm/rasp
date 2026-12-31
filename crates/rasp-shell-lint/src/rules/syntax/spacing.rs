@@ -5,12 +5,7 @@ use crate::script::Script;
 use crate::tree::{Node, Role, offset};
 use crate::words;
 
-pub(super) fn check(script: &Script<'_>, found: &mut Found) {
-    after_equals(script, found);
-    before_equals(script, found);
-}
-
-fn after_equals(script: &Script<'_>, found: &mut Found) {
+pub(super) fn after_equals(script: &Script<'_>, found: &mut Found) {
     for (id, assign) in script.assigns() {
         if assign.naked
             || assign.value.is_some()
@@ -53,7 +48,7 @@ fn next_on_line(rest: &str) -> usize {
     }
 }
 
-fn before_equals(script: &Script<'_>, found: &mut Found) {
+pub(super) fn before_equals(script: &Script<'_>, found: &mut Found) {
     for call in script.own_calls().filter(|call| call.at == 0) {
         let Some(second) = call.args().first() else {
             continue;

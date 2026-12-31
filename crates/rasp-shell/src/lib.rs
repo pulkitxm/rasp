@@ -25,7 +25,7 @@ use std::sync::{Mutex, PoisonError};
 pub use editorconfig::user_file;
 pub use error::ParseError;
 pub use options::{Options, Style};
-pub use parser::Lang;
+pub use parser::{Lang, Reading, Slip, Stop};
 pub use pos::Pos;
 pub use token::Token;
 
@@ -131,8 +131,8 @@ pub fn parse(text: &str, lang: Lang) -> Result<ast::File, ParseError> {
 }
 
 #[must_use]
-pub fn parse_before_error(text: &str, lang: Lang) -> ast::File {
-    parser::before_error(text, lang, INLINE_NESTING)
+pub fn read_loosely(text: &str, lang: Lang) -> Reading {
+    parser::read(text, lang)
 }
 
 pub fn read<T: Send>(

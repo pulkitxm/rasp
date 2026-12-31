@@ -1,16 +1,46 @@
+use rasp_shell::Slip;
+
 use crate::Source;
 use crate::found::Found;
-use crate::tree::offset;
 
 pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
-    if let Some(error) = source.error.filter(|_| !source.is_unsupported()) {
-        let at = offset(error.pos());
+    if source.is_unsupported() {
+        return;
+    }
+    for (slip, at) in source.slips {
+        let (code, message) = meaning(*slip);
+        found.add(code, (*at, *at), message);
+    }
+    let Some(stop) = source.stop else {
+        return;
+    };
+    found.add(1072, (stop.at, stop.at), stop.error.text());
+    let mut open = stop.open.iter().rev();
+    if let Some(at) = open.next() {
         found.add(
             1073,
-            (at, at),
-            "this command cannot be read, so the script was not checked further",
+            (*at, *at),
+            "this cannot be read to its end, so the script was not checked further",
         );
-        found.add(1072, (at, at), error.text());
+    }
+    if let Some(at) = open.next() {
+        found.add(1009, (*at, *at), "the part that cannot be read is inside this");
+    }
+}
+
+const fn meaning(slip: Slip) -> (u16, &'static str) {
+    match slip {
+        Slip::GluedBrace => (1054, "a group needs a space or a new line behind {"),
+        Slip::Parameters => (1065, "a function names no parameters, read them as $1 and $2"),
+        Slip::CallParen => (1036, "( has no meaning here, quote it if it is text"),
+        Slip::NoBody => (1064, "a function needs a body in { }"),
+        Slip::EmptyGroup => (1055, "a group needs a command, : does nothing"),
+        Slip::OpenGroup => (1056, "a } is missing here, or it does not start a command"),
+        Slip::NestedCommand => (1102, "write $( ( with a space, this is no arithmetic"),
+        Slip::NestedGroup => (1105, "write ( ( with a space, this is no arithmetic"),
+        Slip::ExtraParen => (1088, "the script is read up to this ( only"),
+        Slip::ExtraClose => (1089, "nothing is open that this could end, the script is read up to here only"),
+        Slip::Extra => (1070, "no command can start here, the script is read up to here only"),
     }
 }
 
@@ -18,12 +48,58 @@ pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
 mod tests {
     use crate::testing::places;
 
+    fn all(text: &str, codes: &[u16]) -> Vec<Vec<String>> {
+        codes
+            .iter()
+            .map(|code| places(*code, "bash", text))
+            .collect()
+    }
+
     #[test]
     fn a_script_that_cannot_be_read_is_reported() {
-        assert_eq!(places(1072, "bash", "if true; then"), ["1:10-1:10"]);
+        for (text, end, inner, outer) in [
+            ("if a; then", "1:11-1:11", "1:7-1:7", vec!["1:1-1:1"]),
+            ("a \"b\nc", "2:2-2:2", "1:3-1:3", vec!["1:1-1:1"]),
+            ("f() { a", "1:8-1:8", "1:5-1:5", vec!["1:1-1:1"]),
+            ("if a; b; fi", "1:12-1:12", "1:1-1:1", vec![]),
+            ("(a", "1:3-1:3", "1:1-1:1", vec![]),
+        ] {
+            assert_eq!(places(1072, "bash", text), [end], "{text}");
+            assert_eq!(places(1073, "bash", text), [inner], "{text}");
+            assert_eq!(places(1009, "bash", text), outer, "{text}");
+        }
         assert_eq!(
             places(1072, "bash", "# shellcheck disable=SC1072\nif true; then"),
             [""; 0]
         );
+    }
+
+    #[test]
+    fn a_brace_without_a_space_opens_a_group() {
+        assert_eq!(
+            all("{% a %}\nb", &[1054, 1056, 1072, 1073]),
+            [["1:2-1:2"], ["2:2-2:2"], ["2:2-2:2"], ["1:1-1:1"]]
+        );
+        assert_eq!(places(1054, "bash", "{{ a\n}}"), ["1:2-1:2"]);
+        assert_eq!(places(1072, "bash", "{{ a\n}}"), [""; 0]);
+        assert_eq!(places(1055, "bash", "{}"), ["1:2-1:2"]);
+        assert_eq!(places(1072, "bash", "{}"), ["1:3-1:3"]);
+    }
+
+    #[test]
+    fn parentheses_out_of_place_are_reported() {
+        assert_eq!(places(1065, "bash", "f(a) { b; }"), ["1:3-1:3"]);
+        assert_eq!(places(1064, "bash", "f() a"), ["1:5-1:5"]);
+        assert_eq!(all("a b(c)", &[1036, 1088]), [["1:4-1:4"], ["1:4-1:4"]]);
+        assert_eq!(places(1072, "bash", "a b(c)"), [""; 0]);
+        assert_eq!(places(1089, "bash", "a\nfi"), ["2:1-2:1"]);
+        assert_eq!(places(1070, "bash", "{ a; } b"), ["1:8-1:8"]);
+    }
+
+    #[test]
+    fn commands_that_look_like_arithmetic_are_read() {
+        assert_eq!(places(1102, "bash", "b $((a; c) | d)"), ["1:3-1:3"]);
+        assert_eq!(places(1105, "bash", "((a; c) | d)"), ["1:1-1:1"]);
+        assert_eq!(places(1072, "bash", "b $((a; c) | d)"), [""; 0]);
     }
 }

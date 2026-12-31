@@ -17,7 +17,7 @@ pub mod words;
 
 use std::cell::OnceCell;
 
-use rasp_shell::ParseError;
+use rasp_shell::{Reading, Slip, Stop};
 use rasp_shell::ast::File;
 
 pub use dialect::Dialect;
@@ -64,7 +64,8 @@ pub struct Source<'a> {
     pub stated: bool,
     pub shebang: Shebang<'a>,
     pub directives: &'a [Directive],
-    pub error: Option<&'a ParseError>,
+    pub slips: &'a [(Slip, usize)],
+    pub stop: Option<&'a Stop>,
 }
 
 impl Source<'_> {
@@ -75,7 +76,7 @@ impl Source<'_> {
 
     #[must_use]
     pub fn is_broken(&self) -> bool {
-        self.error.is_some()
+        self.stop.is_some()
             || self.is_unsupported()
             || self
                 .directives
@@ -97,8 +98,14 @@ pub fn check(
         };
         match parsed {
             Err(error) if error.is_too_deep() => Err(Unchecked::TooDeep(error.to_string())),
-            Err(error) => Ok(check_broken(name, text, settings, &error)),
-            Ok(file) => Ok(check_file(name, text, settings, files, file)),
+            Err(_) => {
+                let reading = rasp_shell::read_loosely(text, rasp_shell::Lang::Bats);
+                Ok(match &reading.stop {
+                    Some(stop) => check_broken(name, text, settings, &reading, stop),
+                    None => check_file(name, text, settings, files, reading.file, &reading.slips),
+                })
+            }
+            Ok(file) => Ok(check_file(name, text, settings, files, file, &[])),
         }
     })
     .unwrap_or_else(|error| Err(Unchecked::NoThread(error.to_string())))
@@ -136,7 +143,13 @@ fn choose(name: &str, text: &str, settings: &Settings, directives: &[Directive])
     }
 }
 
-fn check_broken(name: &str, text: &str, settings: &Settings, error: &ParseError) -> Report {
+fn check_broken(
+    name: &str,
+    text: &str,
+    settings: &Settings,
+    reading: &Reading,
+    stop: &Stop,
+) -> Report {
     let mut directives = Vec::new();
     let mut start = 0;
     let mut in_front = true;
@@ -160,12 +173,12 @@ fn check_broken(name: &str, text: &str, settings: &Settings, error: &ParseError)
         stated: chosen.stated,
         shebang: dialect::shebang(text),
         directives: &directives,
-        error: Some(error),
+        slips: &reading.slips,
+        stop: Some(stop),
     };
     let mut drafts = run_source(&source);
     if !source.is_unsupported() {
-        let file = rasp_shell::parse_before_error(text, rasp_shell::Lang::Bats);
-        let tree = Tree::new([&file]);
+        let tree = Tree::new([&reading.file]);
         let calls = sources::calls(&tree);
         drafts.extend(run_script(
             &Script {
@@ -196,6 +209,7 @@ fn check_file(
     settings: &Settings,
     files: &dyn Files,
     file: File,
+    slips: &[(Slip, usize)],
 ) -> Report {
     let mut directives = sources::comments(&file, text);
     {
@@ -211,7 +225,8 @@ fn check_file(
         stated: chosen.stated,
         shebang: dialect::shebang(text),
         directives: &directives,
-        error: None,
+        slips,
+        stop: None,
     };
     let mut drafts = run_source(&source);
     if source.is_broken() {

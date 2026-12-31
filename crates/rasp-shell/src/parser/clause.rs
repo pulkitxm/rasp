@@ -1,4 +1,4 @@
-use super::{Parser, ZSH, fail, follow_err, follow_err_exp, quote};
+use super::{Parser, Slip, ZSH, fail, follow_err, follow_err_exp, quote};
 use crate::ast::{
     Assign, Command, CoprocClause, DeclClause, FuncDecl, LetClause, Lit, Stmt, TestDecl, TimeClause,
 };
@@ -33,6 +33,11 @@ pub(super) fn is_compound(tok: Token, val: &str) -> bool {
 }
 
 impl Parser<'_> {
+    fn starts_body(&self) -> bool {
+        is_compound(self.tok, &self.val)
+            || (self.tok.is_lit() && (self.val.starts_with('{') || self.val == "select"))
+    }
+
     pub(super) fn decl_clause(&mut self, stmt: &mut Stmt, assigns: Vec<Assign>) -> Res<()> {
         let variant = self.new_literal(self.pos, self.val.as_str());
         let mut args = Vec::new();
@@ -203,6 +208,11 @@ impl Parser<'_> {
         names: Vec<Lit>,
     ) -> Res<()> {
         _ = self.got(Token::Newl)?;
+        if self.is_loose() && !self.starts_body() {
+            self.wants_statement(false);
+            self.slip(Slip::NoBody, self.pos);
+            return Err(self.cur_err("a function needs a body in { }"));
+        }
         let Some(body) = self.get_stmt(false, false, true)? else {
             return Err(follow_err(position, "foo()", "a statement"));
         };
