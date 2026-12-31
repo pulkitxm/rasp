@@ -943,7 +943,11 @@ fn the_other_cookie_of_version_3_is_named() {
     let app = App::new();
     assert!(!app.moves().contains(line));
     let app = App::new();
-    app.replace("package.json", "\"next-intl\": \"4.17.5\"", "\"next-intl\": \"^3.26.3\"");
+    app.replace(
+        "package.json",
+        "\"next-intl\": \"4.17.5\"",
+        "\"next-intl\": \"^3.26.3\"",
+    );
     let out = app.moves();
     assert!(out.contains(line), "{out}");
 }

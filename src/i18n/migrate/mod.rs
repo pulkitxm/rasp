@@ -367,7 +367,11 @@ impl Found {
         let json: Option<Value> = serde_json::from_str(package).ok();
         let range = LISTS.iter().find_map(|list| {
             let range = json.as_ref()?.get(list)?.get("next-intl")?.as_str()?;
-            Some(range.trim_start_matches(|each: char| !each.is_ascii_digit()).to_owned())
+            Some(
+                range
+                    .trim_start_matches(|each: char| !each.is_ascii_digit())
+                    .to_owned(),
+            )
         });
         if range.is_some_and(|range| range.starts_with("3.") || range == "3") {
             let what = "next-intl 3 set the language cookie on each visit and kept it for a year: as in next-intl 4, it is now set only when the language is not the one of the browser, and ends with the session unless `cookie` has a `max-age`";
