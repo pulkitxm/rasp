@@ -160,10 +160,7 @@ fn stop(script: &Script<'_>, directive: &Directive) -> Option<Unreadable> {
     let misplaced = "a comment for shellcheck cannot stand here".to_owned();
     match place(script, directive) {
         Place::Fine | Place::BehindHead => None,
-        Place::AtEnd => {
-            let is_all = script.stmts().next().is_none();
-            ends(script.text.len(), Vec::new(), misplaced).filter(|_| !is_all)
-        }
+        Place::AtEnd => ends(script.text.len(), Vec::new(), misplaced),
         Place::BehindGroup => Some(Unreadable {
             until: start,
             stop: None,
@@ -285,6 +282,7 @@ mod tests {
                 format!("case $a in\nb) c;;\n{line}\nd) e;;\nesac"),
                 vec!["1009@1:1", "1072@3:3", "1073@3:1", "1124@3:1"],
             ),
+            (format!("{line}\n# b\n"), vec![]),
             (format!("{{ {line}\nb; }}"), vec![]),
             (format!("if a; then {line}\nb; fi"), vec![]),
             (format!("case $a in b) {line}\nc;; esac"), vec![]),

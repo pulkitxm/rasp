@@ -190,7 +190,7 @@ pub(crate) fn place(directives: &mut [Directive], tree: &Tree<'_>, text: &str) {
     let first = statements.first().map_or(text.len(), |(start, _)| *start);
     for directive in directives {
         let next = next_code(text, directive.end);
-        directive.applies = if next < text.len() && directive.start < first {
+        directive.applies = if directive.start < first {
             Applies::Everywhere
         } else {
             let at = statements.partition_point(|(start, _)| *start < next);

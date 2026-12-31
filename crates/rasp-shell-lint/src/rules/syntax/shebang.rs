@@ -158,6 +158,7 @@ mod tests {
             "#!/bin/sh\na",
             "# shellcheck shell=sh\na",
             "# shellcheck disable=SC2148\na",
+            "#shellcheck shell=sh\n\n# b\n",
         ] {
             assert_eq!(codes("a.sh", text), [], "{text}");
         }
