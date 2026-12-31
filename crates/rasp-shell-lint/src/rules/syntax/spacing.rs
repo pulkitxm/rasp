@@ -111,6 +111,9 @@ mod tests {
             places(2283, "bash", "a '=' b; a b = c; a=b; echo ====="),
             [""; 0]
         );
-        assert_eq!(places(2284, "bash", "a == b; a ==b"), ["1:1-1:7", "1:9-1:14"]);
+        assert_eq!(
+            places(2284, "bash", "a == b; a ==b"),
+            ["1:1-1:7", "1:9-1:14"]
+        );
     }
 }

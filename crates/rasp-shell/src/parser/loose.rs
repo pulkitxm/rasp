@@ -268,7 +268,10 @@ impl Parser<'_> {
         let is_glued = self.is_loose()
             && matches!(self.tok, Token::LitWord | Token::Lit | Token::GlobExcl)
             && !self.is_word("!")
-            && self.src.get(start..).is_some_and(|rest| rest.starts_with('!'));
+            && self
+                .src
+                .get(start..)
+                .is_some_and(|rest| rest.starts_with('!'));
         if is_glued {
             let behind = self.pos.add_col(1);
             self.slip(Slip::GluedNot, behind);

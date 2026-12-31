@@ -136,7 +136,10 @@ mod tests {
         assert_eq!(places(1089, "bash", "a\nfi"), ["2:1-2:1"]);
         assert_eq!(places(1070, "bash", "{ a; } b"), ["1:8-1:8"]);
         assert_eq!(places(1141, "bash", "{ a; } b\"c\" d"), ["1:8-1:12"]);
-        assert_eq!(all("[[ $a ]] b", &[1070, 1140, 1141]).concat(), ["1:10-1:10"; 2]);
+        assert_eq!(
+            all("[[ $a ]] b", &[1070, 1140, 1141]).concat(),
+            ["1:10-1:10"; 2]
+        );
         assert_eq!(
             all("{ a\nb(c={d}, e)\n}", &[1036, 1056, 1065, 1072]),
             [["2:2-2:2"], ["2:2-2:2"], ["2:3-2:3"], ["2:2-2:2"]]
@@ -149,9 +152,10 @@ mod tests {
 
     #[test]
     fn a_negation_without_a_space_is_read() {
-        assert_eq!(places(1035, "bash", "if !$a || !(b; c); then d; fi"), [
-            "1:5-1:5", "1:12-1:12"
-        ]);
+        assert_eq!(
+            places(1035, "bash", "if !$a || !(b; c); then d; fi"),
+            ["1:5-1:5", "1:12-1:12"]
+        );
         assert_eq!(places(2007, "bash", "! a; !(b $[c])"), ["1:10-1:14"]);
         assert_eq!(places(1035, "bash", "! a; [ ! $b ]; a !b"), [""; 0]);
     }
