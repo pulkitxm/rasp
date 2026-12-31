@@ -135,6 +135,36 @@ pub fn has_glob(raw: &str) -> bool {
 }
 
 #[must_use]
+pub fn has_braces(word: &Word) -> bool {
+    let mut open = Vec::new();
+    for part in &word.parts {
+        let WordPart::Lit(lit) = part else {
+            continue;
+        };
+        let mut chars = lit.value.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => _ = chars.next(),
+                '{' => open.push(false),
+                ',' => {
+                    if let Some(is_list) = open.last_mut() {
+                        *is_list = true;
+                    }
+                }
+                '.' if chars.peek() == Some(&'.') => {
+                    if let Some(is_list) = open.last_mut() {
+                        *is_list = true;
+                    }
+                }
+                '}' if open.pop() == Some(true) => return true,
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+#[must_use]
 pub fn is_name(text: &str) -> bool {
     let mut bytes = text.bytes();
     bytes

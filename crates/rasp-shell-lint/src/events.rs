@@ -12,6 +12,7 @@ use crate::words;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Value {
     Unknown,
+    Kept,
     Number,
     Name,
     Nothing,
@@ -177,7 +178,8 @@ impl Collector<'_, '_, '_> {
                 }
             }
             if effect {
-                let children: Vec<Id> = tree.children(id).collect();
+                let mut children: Vec<Id> = tree.children(id).collect();
+                children.sort_by_key(|child| tree.role(*child) != Role::Redirect);
                 for child in children {
                     self.visit(child);
                 }
@@ -260,10 +262,29 @@ pub(crate) fn effects<'a>(script: &Script<'a>, id: Id) -> Vec<Effect<'a>> {
                 effects.add(id, name, Action::ReadIfSet);
             }
         }
+        Some(Node::Test(TestExpr::Binary(test))) if compares_numbers(test.op) => {
+            for side in script.tree.children(id) {
+                if let Some(word) = script.tree.children(side).next()
+                    && let Some(name) = script.word_of(word).and_then(words::literal)
+                    && words::is_name(&name)
+                {
+                    effects.add(word, name.into_owned(), Action::Read);
+                }
+            }
+        }
         _ => {}
     }
     effects.found
 }
+
+const fn compares_numbers(op: Token) -> bool {
+    matches!(
+        op,
+        Token::TsEql | Token::TsNeq | Token::TsLeq | Token::TsGeq | Token::TsLss | Token::TsGtr
+    )
+}
+
+const EXPANDED_LATER: &[&str] = &["PROMPT_COMMAND", "PS1", "PS2", "PS3", "PS4"];
 
 impl<'a> Effects<'_, 'a> {
     fn add(&mut self, id: Id, name: impl Into<Cow<'a, str>>, action: Action) {
@@ -305,6 +326,20 @@ impl<'a> Effects<'_, 'a> {
         );
     }
 
+    fn read_later(&mut self, id: Id, span: (usize, usize), word: Option<Id>) {
+        let Some(word) = word.and_then(|word| self.script.word_of(word)) else {
+            return;
+        };
+        let text = words::with_holes(word, ' ');
+        for name in words::mentioned(&text) {
+            let name = Cow::Owned(name.to_owned());
+            self.push(id, span, name, Action::Read, Attributes::default());
+            if let Some(effect) = self.found.last_mut() {
+                effect.first = true;
+            }
+        }
+    }
+
     fn param(&mut self, id: Id, param: &'a ParamExp) {
         let Some(name) = words::param_name(param) else {
             return;
@@ -335,13 +370,7 @@ impl<'a> Effects<'_, 'a> {
             effect.first = true;
         }
         if matches!(op, Some(Token::Assgn | Token::ColAssgn)) {
-            let value = self
-                .script
-                .tree
-                .children(id)
-                .find(|id| matches!(self.script.tree.role(*id), Role::ParamWord(_)))
-                .map_or(Value::Nothing, Value::Word);
-            self.write(id, name, value);
+            self.write(id, name, Value::Kept);
         }
     }
 
@@ -375,6 +404,9 @@ impl<'a> Effects<'_, 'a> {
             .and_then(|index| self.after(index, "]"))
             .map_or_else(|| crate::tree::offset(lit.end), |(_, end)| end);
         let span = (crate::tree::offset(lit.pos), end);
+        if EXPANDED_LATER.contains(&name) {
+            self.read_later(id, span, child(Role::Value));
+        }
         let value = if assign.array.is_some() {
             Value::Array(child(Role::Array))
         } else {
@@ -571,6 +603,16 @@ impl<'a> Effects<'_, 'a> {
                 self.write(call.id, "OPTARG", Value::Unknown);
                 self.write(call.id, "OPTIND", Value::Number);
             }
+            "trap" | "alias" => {
+                let is_trap = call.is(&["trap"]);
+                for arg in call
+                    .args()
+                    .iter()
+                    .take(if is_trap { 1 } else { usize::MAX })
+                {
+                    self.read_later(arg.id, self.script.span(arg.id), Some(arg.id));
+                }
+            }
             "test" | "[" => {
                 for pair in call.args().windows(2) {
                     if let [op, name] = pair
@@ -608,9 +650,12 @@ impl<'a> Effects<'_, 'a> {
             readonly: call.is(&["readonly"]),
             ..Attributes::default()
         };
+        let mut printed = false;
         for arg in call.args() {
             let text = arg.literal.as_deref().unwrap_or_default();
             if arg.assign.is_none() && text.starts_with(['-', '+']) {
+                printed |=
+                    call.is(&["declare", "typeset"]) && text.starts_with('-') && text.contains('p');
                 let on = text.starts_with('-');
                 for letter in text.chars().skip(1) {
                     attributes.set(letter, on);
@@ -621,6 +666,12 @@ impl<'a> Effects<'_, 'a> {
                 self.written(arg.id, attributes);
             } else {
                 self.assigned_by_word(arg, attributes);
+            }
+            if let Some(effect) = self.found.last_mut()
+                && effect.event.action == Action::Declare
+                && printed
+            {
+                effect.event.action = Action::Read;
             }
         }
     }
@@ -745,9 +796,13 @@ mod tests {
         );
         assert_eq!(trace("printf -v x %s; mapfile -t y"), ["=x", "=y"]);
         assert_eq!(trace("export a b=1; unset a"), [":a", "=b", "!a"]);
+        assert_eq!(trace("declare -p a; declare -r b"), ["?a", ":b"]);
         assert_eq!(trace("f() { local x=1; }"), [">=x"]);
         assert_eq!(trace("[[ -v x ]]; test -v y"), ["?x", "?y"]);
         assert_eq!(trace("mapfile x y; exec {a}<b {c}>&-"), ["=x", "=a", "?c"]);
+        assert_eq!(trace("trap 'echo $x' 0; PS1='$y'"), ["?x", "?y", "=PS1"]);
+        assert_eq!(trace("[[ a -eq $b ]]; [[ c == d ]]"), ["?a", "?b"]);
+        assert_eq!(trace("echo $a <$b"), ["?b", "?a"]);
         assert_eq!(trace("echo @($a|${b}c)"), ["?a", "?b"]);
     }
 
