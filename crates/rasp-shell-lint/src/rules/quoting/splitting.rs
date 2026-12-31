@@ -8,8 +8,18 @@ use crate::words;
 
 pub(super) fn params(script: &Script<'_>, found: &mut Found) {
     for (id, param) in script.params() {
-        if is_risky(script, id, param) {
-            let span = script.span(id);
+        if !is_open(script, id, param) {
+            continue;
+        }
+        let span = script.span(id);
+        if is_known(script, id) {
+            found.fixed(
+                2248,
+                span,
+                "this value is safe now, and double quotes keep it safe when it changes",
+                Edit::around(span, "\""),
+            );
+        } else {
             let name = script.source(id);
             if sets_default(param) && is_given_to_colon(script, id) {
                 found.add(
@@ -29,9 +39,9 @@ pub(super) fn params(script: &Script<'_>, found: &mut Found) {
     }
 }
 
-fn is_risky(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
-    if !script.is_split(id)
-        || is_left_open(script, id)
+fn is_open(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
+    script.is_split(id)
+        && !(is_left_open(script, id)
         || param.prefix == ParamPrefix::Length
         || param.names.is_some()
         || words::is_every_element(param)
@@ -42,15 +52,14 @@ fn is_risky(script: &Script<'_>, id: Id, param: &ParamExp) -> bool {
         || param
             .exp
             .as_ref()
-            .is_some_and(|expansion| matches!(expansion.op, Token::Plus | Token::ColPlus))
-    {
-        return false;
-    }
-    let is_known = script
+            .is_some_and(|expansion| matches!(expansion.op, Token::Plus | Token::ColPlus)))
+}
+
+fn is_known(script: &Script<'_>, id: Id) -> bool {
+    script
         .flow()
         .and_then(|flow| flow.facts(id))
-        .is_some_and(|facts| facts.shape.is_one_word());
-    !is_known
+        .is_some_and(|facts| facts.shape.is_one_word())
 }
 
 fn sets_default(param: &ParamExp) -> bool {
@@ -166,6 +175,14 @@ mod tests {
             ["1:34-1:36"]
         );
         assert_eq!(fixed(2086, "bash", "echo \"a\"$1"), "echo \"a\"\"$1\"");
+    }
+
+    #[test]
+    fn a_safe_value_may_have_quotes() {
+        assert_eq!(
+            places(2248, "bash", "a=5; b $a \"$a\"; c=$a; d $1"),
+            ["1:8-1:10"]
+        );
     }
 
     #[test]

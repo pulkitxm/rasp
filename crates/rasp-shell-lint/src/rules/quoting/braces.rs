@@ -126,6 +126,14 @@ mod tests {
     }
 
     #[test]
+    fn the_part_before_a_mistake_is_read() {
+        assert_eq!(
+            places(1083, "bash", "a }\nif b; then\n c {\n (\nfi"),
+            ["1:3-1:3", "3:4-3:4"]
+        );
+    }
+
+    #[test]
     fn lists_ranges_and_quoted_braces_are_fine() {
         for text in [
             "a {} b{} {b,c} {1..3} {$b..c} {b,{c,d}}",
