@@ -39,6 +39,7 @@ pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
 const fn meaning(slip: Slip) -> (u16, &'static str) {
     match slip {
         Slip::GluedBrace => (1054, "a group needs a space or a new line behind {"),
+        Slip::GluedNot => (1035, "a space is missing behind !"),
         Slip::Parameters => (
             1065,
             "a function names no parameters, read them as $1 and $2",
@@ -144,6 +145,15 @@ mod tests {
             all("for a ($b); do c; done", &[1058, 1072]),
             [["1:7-1:7"], ["1:7-1:7"]]
         );
+    }
+
+    #[test]
+    fn a_negation_without_a_space_is_read() {
+        assert_eq!(places(1035, "bash", "if !$a || !(b; c); then d; fi"), [
+            "1:5-1:5", "1:12-1:12"
+        ]);
+        assert_eq!(places(2007, "bash", "! a; !(b $[c])"), ["1:10-1:14"]);
+        assert_eq!(places(1035, "bash", "! a; [ ! $b ]; a !b"), [""; 0]);
     }
 
     #[test]

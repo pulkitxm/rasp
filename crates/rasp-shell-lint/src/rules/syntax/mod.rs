@@ -2,6 +2,7 @@ mod arithmetic;
 mod backquotes;
 mod broken;
 mod conditions;
+mod heredocs;
 mod lists;
 mod negations;
 mod operands;
@@ -20,6 +21,7 @@ pub(super) const CHECKS: &[Check] = &[
         &[
             info(1009),
             error(1020),
+            error(1035),
             error(1036),
             error(1054),
             error(1055),
@@ -59,6 +61,7 @@ pub(super) const CHECKS: &[Check] = &[
         shebang::check,
     ),
     reading(&[warning(1007)], spacing::after_equals),
+    reading(&[error(1039)], heredocs::indented_ends),
     script(&[error(2283), error(2284)], spacing::before_equals),
     script(&[style(2006)], backquotes::old),
     script(&[style(2004)], arithmetic::dollars),

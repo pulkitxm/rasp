@@ -40,7 +40,7 @@ pub(crate) fn reads_differently(tree: &Tree<'_>, text: &str) -> bool {
     tree.ids().any(|id| match tree.node(id) {
         Some(Node::Command(Command::Call(call))) => call.args.first().is_some_and(|word| {
             let rest = text.get(offset(word.pos())..).unwrap_or_default();
-            rest.strip_prefix('{')
+            rest.strip_prefix(['{', '!'])
                 .is_some_and(|rest| !rest.starts_with(char::is_whitespace))
         }),
         Some(Node::Command(Command::Func(function))) if !function.rsrv_word => {

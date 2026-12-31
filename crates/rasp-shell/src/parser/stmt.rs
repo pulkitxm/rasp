@@ -243,6 +243,7 @@ impl Parser<'_> {
         let open_nodes = self.open_nodes;
         self.enter_node()?;
         let mut stmt = Stmt::at(self.pos);
+        self.split_not();
         if self.got_rsrv("!")?.is_some() {
             stmt.negated = true;
             if self.stop_token() {

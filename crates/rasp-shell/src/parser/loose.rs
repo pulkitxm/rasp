@@ -7,6 +7,7 @@ use crate::token::Token;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slip {
     GluedBrace,
+    GluedNot,
     Parameters,
     CallParen,
     NoBody,
@@ -260,6 +261,21 @@ impl Parser<'_> {
             "{".clone_into(&mut self.val);
         }
         is_glued
+    }
+
+    pub(crate) fn split_not(&mut self) {
+        let start = at(self.pos);
+        let is_glued = self.is_loose()
+            && matches!(self.tok, Token::LitWord | Token::Lit | Token::GlobExcl)
+            && !self.is_word("!")
+            && self.src.get(start..).is_some_and(|rest| rest.starts_with('!'));
+        if is_glued {
+            let behind = self.pos.add_col(1);
+            self.slip(Slip::GluedNot, behind);
+            self.jump(behind);
+            self.tok = Token::LitWord;
+            "!".clone_into(&mut self.val);
+        }
     }
 
     pub(crate) fn split_closing_brace(&mut self) {
