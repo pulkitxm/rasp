@@ -3,11 +3,11 @@ import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 
 registerHooks({
-  resolve: (name, context, next) => next(name.startsWith("./") && context.parentURL?.includes("/i18n/generated/") ? `${name}.ts` : name, context),
+  resolve: (name, context, next) => next(name.startsWith("./") && context.parentURL?.includes("/i18n/generated/") ? `${name}${name === "./messages" ? "/index" : ""}.ts` : name, context),
 });
 console.error = () => undefined;
 const load = (name) => import(pathToFileURL(`${process.cwd()}/src/i18n/generated/${name}.ts`).href);
-const { translator, formatter } = await load("format");
+const { createFormatter, createTranslator, translator, formatter } = await load("format");
 const read = (value) => {
   if (Array.isArray(value)) return value.map(read);
   if (!value || typeof value !== "object") return value;
@@ -33,6 +33,8 @@ const messages = { "a.b": "x", "a.list.0": ["p", ["n"]], "a.late": [["d", "date"
 const reports = [];
 const language = { locale: "en", timeZone: "UTC", now: new Date(1605897365516), onError: ({ code }) => reports.push(code), getMessageFallback: ({ key, namespace, error }) => `${namespace}/${key}/${error.code}` };
 const own = translator(messages, language, "a");
+const outside = await createTranslator({ ...language, locale: "de", namespace: "texts", onError: () => undefined });
+const unknown = await createTranslator({ locale: "xx", namespace: "texts" });
 const handled = [
   [own("list.0", { n: 1 }), "p1"],
   [own("list.0", {}), "a/list.0/FORMATTING_ERROR"],
@@ -45,6 +47,10 @@ const handled = [
   [["b", "list", "list.0", "lis", "nothing"].map((key) => own.has(key)), [true, true, true, false, false]],
   [formatter(language).relativeTime(1605897305516), "1 minute ago"],
   [formatter(language).number(5, "nothing"), "5"],
+  [[outside.has("t0"), unknown.has("t0"), unknown("nothing")], [true, true, "texts.nothing"]],
+  [outside("nothing"), "texts/nothing/MISSING_MESSAGE"],
+  [createFormatter({ locale: "de" }).number(1234.5), "1.234,5"],
+  [createFormatter({ ...language, locale: "de" }).relativeTime(1605897305516), "vor 1 Minute"],
   [reports, ["FORMATTING_ERROR", "MISSING_MESSAGE", "INSUFFICIENT_PATH", "FORMATTING_ERROR", "MISSING_MESSAGE", "MISSING_FORMAT"]],
 ];
 for (const [found, shown] of handled) compare(found, { shown });

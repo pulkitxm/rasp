@@ -20,6 +20,7 @@ use crate::diagnostic::LineIndex;
 const FACTORIES: &[&str] = &[
     "useTranslations",
     "getTranslations",
+    "createTranslator",
     "useTranslation",
     "getFixedT",
     "useScopedI18n",

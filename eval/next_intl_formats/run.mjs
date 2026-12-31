@@ -39,17 +39,19 @@ if (!existsSync(join(work, "node_modules/use-intl"))) {
 }
 cpSync(dirname(fileURLToPath(import.meta.url)), join(work, "compare"), { recursive: true });
 registerHooks({
-  resolve: (name, context, next) => next(name.startsWith("./") && context.parentURL?.includes("/i18n/generated/") ? `${name}.ts` : name, context),
+  resolve: (name, context, next) => next(name.startsWith("./") && context.parentURL?.includes("/i18n/generated/") ? `${name}${name === "./messages" ? "/index" : ""}.ts` : name, context),
 });
 const load = (name) => import(pathToFileURL(join(work, name)).href);
 const { formats, locales, message, random } = await load("compare/cases.mjs");
-const { compareAll, pluralMessages } = await load("compare/compare.mjs");
+const { compareAll, compareOutside, comparison, pluralMessages } = await load("compare/compare.mjs");
 
 const plain = locales.map((locale, at) => {
   const source = random(seed * 7919 + at);
-  return { locale, plain: Object.fromEntries(Array.from({ length: count }, (_, each) => [`m${each}`, message(source)])) };
+  const texts = Object.fromEntries(Array.from({ length: count }, (_, each) => [`m${each}`, message(source)]));
+  const inner = { first: message(source), second: message(source), third: message(source) };
+  return { locale, plain: texts, messages: { ...texts, ...pluralMessages, group: { inner } } };
 });
-for (const each of plain) write(`messages/${each.locale}.json`, JSON.stringify({ ...each.plain, ...pluralMessages }));
+for (const each of plain) write(`messages/${each.locale}.json`, JSON.stringify(each.messages));
 const toml = (value) => (value && typeof value === "object" ? `{ ${Object.entries(value).map(([name, inner]) => `${name} = ${toml(inner)}`).join(", ")} }` : JSON.stringify(value));
 write("rasp.toml", `[i18n]\nsource = "en"\nlocales = ${JSON.stringify(locales)}\npaths = ["messages/{locale}.json"]\n\n[i18n.generate]\nstrict = false\n\n[i18n.generate.formats]\nnumber = ${toml(formats.number)}\ndate-time = ${toml(formats.dateTime)}\nlist = ${toml(formats.list)}\n`);
 write("src/app/layout.tsx", "export default function Layout({ children }) {\n  return children;\n}\n");
@@ -62,12 +64,16 @@ for (const { locale, plain: texts } of plain) {
   const { default: compiled } = await load(`src/i18n/generated/messages/${locale}.ts`);
   sets.push({ locale, plain: texts, compiled });
 }
+const outside = comparison();
+for (const [at, each] of plain.entries()) await compareOutside(outside, ours, each, { seed: seed * 3000 + at, calls: count });
 const { different, ...report } = compareAll(ours, { plurals: sets[0].compiled, locales: sets }, { seed, calls, formatterCalls: count });
+different.push(...outside.report.different);
 const step = Math.max(1, Math.ceil(different.length / 50));
 for (let at = 0; at < different.length; at += step) console.log(JSON.stringify(different[at]));
 console.log(`node ${process.version}, CLDR ${process.versions.cldr}, seed ${seed}: ${report.compared} texts in ${locales.length} languages compared`);
 console.log(`${report.same} the same`);
 console.log(`${report.fallbacks} shown as the key by next-intl, because it refuses the text or its values`);
 console.log(`${report.withoutValues} called without any values though the text needs some: known to differ`);
+console.log(`${outside.report.compared} calls of createTranslator and createFormatter compared, ${outside.report.same} the same, ${outside.report.withoutValues} without any values`);
 console.log(`${different.length} different`);
 process.exit(different.length ? 1 : 0);

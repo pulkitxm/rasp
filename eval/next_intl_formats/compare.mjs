@@ -78,6 +78,36 @@ function plurals({ check }, ours, compiled) {
   }
 }
 
+export async function compareOutside({ report, check }, ours, { locale, messages }, { seed, calls }) {
+  const source = random(seed);
+  for (let call = 0; call < calls; call += 1) {
+    const timeZone = zone(source);
+    const now = new Date(source.pick([0, 1605897365516, 1585443600000]));
+    const namespace = source.pick([undefined, "group", "group.inner", "nowhere"]);
+    const inner = source.pick(["first", "second", "third"]);
+    const path = { undefined: `group.inner.${inner}`, group: `inner.${inner}`, "group.inner": inner, nowhere: inner }[namespace];
+    const key = source.pick([path, path, path, path, "nothing", "inner", "group", `${path}.deeper`]);
+    const way = source.pick(["t", "t", "rich", "markup", "has"]);
+    const given = values(source, way === "rich");
+    const extra = extraFormats(source);
+    const [name, ...asked] = source.chance(0.2) ? ["relativeTime", 1605897305516] : formatterCall(source);
+    const told = (create, more) => async () => {
+      const codes = [];
+      const onError = ({ code }) => codes.push(code);
+      const getMessageFallback = (about) => `${about.namespace}|${about.key}|${about.error.code}`;
+      const translate = await create.createTranslator({ locale, namespace, timeZone, now, onError, getMessageFallback, ...more });
+      const text = shown(() => (way === "t" ? translate : translate[way])(key, given, extra));
+      const format = create.createFormatter({ locale, timeZone, now, onError, ...(more && { formats }) });
+      return `${text}\n${shown(() => format[name](...asked))}\n${codes}`;
+    };
+    const text = path === key ? messages.group.inner[inner] : "";
+    const isKnown = given === undefined && /\{|<\//.test(text);
+    const [expected, found] = [await told({ createTranslator, createFormatter }, { messages, formats })(), await told(ours)()];
+    check(expected, found, { locale, timeZone, way, namespace, key, text, values: written([given, extra]), format: written([name, ...asked]) }, isKnown);
+  }
+  return report;
+}
+
 export function compareAll(ours, sets, { seed, calls, formatterCalls }) {
   const all = comparison();
   const { error } = console;
