@@ -1,0 +1,10 @@
+{
+  "Home": {
+    "title": "Fresh bread every morning",
+    "greeting": "Good morning, {name}!"
+  },
+  "Basket": {
+    "count": "{count, plural, =0 {Your basket is empty} one {# loaf in your basket} other {# loaves in your basket}}",
+    "add": "Add a loaf"
+  }
+}
