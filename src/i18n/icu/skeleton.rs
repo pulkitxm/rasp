@@ -200,14 +200,18 @@ fn number_stem(options: &mut Options, stem: &str, given: &[&str]) -> Read<()> {
             let [width] = given else {
                 return Err("`integer-width` takes one option".to_owned());
             };
-            match width.strip_prefix('*') {
-                Some(zeros) if is_made_of(zeros, '0') => {
-                    put(options, "minimumIntegerDigits", zeros.len());
-                }
-                _ if width.contains('0') => {
+            let mut rest = *width;
+            while let Some(at) = rest.find('0') {
+                let (before, zeros) = rest.split_at(at);
+                if !before.ends_with('*') {
                     return Err(format!("`integer-width/{width}` is not supported"));
                 }
-                _ => {}
+                rest = zeros.trim_start_matches('0');
+                put(
+                    options,
+                    "minimumIntegerDigits",
+                    zeros.len().saturating_sub(rest.len()),
+                );
             }
         }
         _ if is_made_of(stem, '0') => put(options, "minimumIntegerDigits", stem.len()),

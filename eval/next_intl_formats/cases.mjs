@@ -86,8 +86,13 @@ export function message(source) {
   const names = { x: ["x", "y", "name", "0", "größe"], n: ["n", "count"], d: ["d", "when"], g: ["g", "role"], b: ["b", "a", "strong-1", "Link.x"] };
   const space = () => pick(chance(0.01) ? rareSpaces : spaces);
   const many = (depth, most) => Array.from({ length: below(most + 1) }, () => part(depth)).join("");
-  const number = () => `{${space()}${pick(names.n)}${space()},${space()}number${space()}${chance(0.8) ? `,${space()}${pick(chance(0.02) ? refusedNumberStyles : numberStyles)}${space()}` : ""}}`;
-  const date = () => `{${space()}${pick(names.d)},${space()}${pick(["date", "time"])}${chance(0.85) ? `,${space()}${pick(chance(0.02) ? refusedDateStyles : dateStyles)}${space()}` : ""}}`;
+  const style = (styles, refused) => {
+    const found = pick(chance(0.02) ? refused : styles);
+    const at = below(found.length + 1);
+    return chance(0.05) ? found.slice(0, at) + pick([..."0#@*+-/.x>jEaMy1 "]) + found.slice(at) : found;
+  };
+  const number = () => `{${space()}${pick(names.n)}${space()},${space()}number${space()}${chance(0.8) ? `,${space()}${style(numberStyles, refusedNumberStyles)}${space()}` : ""}}`;
+  const date = () => `{${space()}${pick(names.d)},${space()}${pick(["date", "time"])}${chance(0.85) ? `,${space()}${style(dateStyles, refusedDateStyles)}${space()}` : ""}}`;
   const branches = (selectors, depth) => [...selectors.filter(() => chance(0.25)), "other"].map((name) => `${name}${space()}{${chance(0.5) ? pick(["#", "# x", "one #"]) : ""}${many(depth + 1, 3)}}`).join(pick([" ", "", "\n"]));
   const plural = (depth) => {
     const offset = chance(0.2) ? `offset:${space()}${pick([0, 1, 2, -1, "+1", 10])} ` : "";

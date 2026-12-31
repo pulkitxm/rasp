@@ -564,6 +564,7 @@ mod tests {
             ("scale/x", "{}"),
             ("scale/1000>", r#"{"scale":1000}"#),
             ("scale/1.5e", r#"{"scale":1.5}"#),
+            ("integer-width/x*00>", r#"{"minimumIntegerDigits":2}"#),
             ("unit-width-iso-code", r#"{"currencyDisplay":"symbol"}"#),
             (
                 "measure-unit/length-meter",

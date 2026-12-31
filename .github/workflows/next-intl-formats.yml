@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: ${{ fromJSON(inputs.seeds || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+        seed: ${{ fromJSON(inputs.seeds || '[1, 2, 3, 4]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,7 +84,7 @@ jobs:
         shell: bash
         env:
           SEED: ${{ matrix.seed }}
-          MESSAGES: ${{ inputs.messages || '600' }}
+          MESSAGES: ${{ inputs.messages || '1200' }}
         run: |
           chmod +x bin/rasp
           node eval/next_intl_formats/run.mjs --rasp bin/rasp --work "$RUNNER_TEMP/formats" --seed "$SEED" --messages "$MESSAGES" | tee -a "$GITHUB_STEP_SUMMARY"
