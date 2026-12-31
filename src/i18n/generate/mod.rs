@@ -130,7 +130,11 @@ pub(crate) fn generate(
     let app = App::find(root, &folder, options)?;
     let project = discover::discover(root, config)?;
     let catalog = catalog::load(root, config, &project)?;
-    let mut code = Code::read(&project.files, app.folder.clone(), root.join(&folder));
+    let mut code = Code::read(
+        &discover::source_files(root),
+        app.folder.clone(),
+        root.join(&folder),
+    );
     if let Some((path, line)) = code.unnamed_scopes().into_iter().next() {
         let path = path.strip_prefix(root).unwrap_or(&path);
         bail!(

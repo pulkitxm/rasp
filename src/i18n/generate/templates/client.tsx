@@ -119,7 +119,7 @@ export function Link(props: LinkProps): ReactNode {
 }
 
 export function usePathname(): Route {
-  return routeAt(useNextPathname(), useLocale());
+  return routeAt(useNextPathname() ?? "/", useLocale());
 }
 
 type Router = ReturnType<typeof useNextRouter>;

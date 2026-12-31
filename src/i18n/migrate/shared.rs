@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
 use serde_json::Value;
 
 use super::{LISTS, code_of};
@@ -39,12 +38,12 @@ pub(super) fn top_of(root: &Path) -> PathBuf {
     root.ancestors().find(is_top).unwrap_or(root).to_path_buf()
 }
 
-pub(super) fn packages(root: &Path) -> Result<Vec<Package>> {
+pub(super) fn packages(root: &Path) -> Vec<Package> {
     let top = top_of(root);
     if top == root {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    let files = discover::code_files(&top, &crate::config::Config::default())?;
+    let files = discover::source_files(&top);
     let mut named: BTreeMap<String, (PathBuf, BTreeSet<String>)> = BTreeMap::new();
     for (path, _) in &files {
         if path.file_name().is_none_or(|name| name != "package.json") {
@@ -92,5 +91,5 @@ pub(super) fn packages(root: &Path) -> Result<Vec<Package>> {
             });
         }
     }
-    Ok(found)
+    found
 }

@@ -42,6 +42,13 @@ jobs:
           --test config_schema --test docs_match --test skills_match --test skills --test docs_examples --test licenses_cli
       - if: ${{ !cancelled() }}
         run: python3 eval/next_intl.py fixture --rasp "$PWD/target/debug/rasp" --types "$PWD/eval/next_intl_types.tsx" --work "$RUNNER_TEMP/moves" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        name: The written files are typed, also beside a pages folder
+        run: |
+          cd "$(dirname "$(find "$RUNNER_TEMP/moves" -path '*/src/i18n/generated/client.tsx' -not -path '*/node_modules/*' | head -1)")/../../.."
+          npx --no-install tsc --noEmit -p .
+          echo '/// <reference types="next/navigation-types/compat/navigation" />' > compat.d.ts
+          npx --no-install tsc --noEmit -p .
 
   lint:
     name: Format and lint
