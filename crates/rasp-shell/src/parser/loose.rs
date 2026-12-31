@@ -72,7 +72,7 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
         .and_then(|()| parser.next())
         .and_then(|()| parser.stmt_list(&[]))
         .and_then(|read| parser.do_heredocs().map(|()| read));
-    let loose = parser.loose.take().map(|loose| *loose).unwrap_or_default();
+    let loose = parser.loose.take().map_or_default(|loose| *loose);
     let mut slips = loose.slips;
     let (stmts, last, stop) = match read {
         Ok((stmts, last)) => {

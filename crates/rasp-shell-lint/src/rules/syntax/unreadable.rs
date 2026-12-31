@@ -59,7 +59,7 @@ fn around(script: &Script<'_>, id: Id) -> Option<usize> {
         .map(|id| script.span(id).0)
 }
 
-fn glued_bracket(script: &Script<'_>, call: &Call<'_>) -> Option<usize> {
+fn glued_bracket<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<usize> {
     if call.args().last().is_some_and(|last| last.is("]")) {
         return None;
     }
@@ -89,7 +89,7 @@ fn glued_bracket(script: &Script<'_>, call: &Call<'_>) -> Option<usize> {
     }
 }
 
-fn failure(script: &Script<'_>, call: &Call<'_>) -> Option<usize> {
+fn failure<'a>(script: &Script<'a>, call: &Call<'a>) -> Option<usize> {
     let (pieces, end) = conditions::pieces(script, call)?;
     if pieces.is_empty() {
         return None;

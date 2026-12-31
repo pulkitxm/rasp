@@ -221,7 +221,10 @@ fn is_binary(text: &str, is_word: bool) -> bool {
         )
 }
 
-pub(super) fn pieces(script: &Script<'_>, call: &Call<'_>) -> Option<(Vec<Piece>, usize)> {
+pub(super) fn pieces<'a>(
+    script: &Script<'a>,
+    call: &Call<'a>,
+) -> Option<(Vec<Piece>, usize)> {
     let mut found = Vec::new();
     let last = call.args().last().filter(|last| last.is("]"))?;
     let end = script.span(last.id).0;
