@@ -62,6 +62,15 @@ fn follows_jump(script: &Script<'_>, stmt: Id) -> bool {
         })
 }
 
+fn is_loop(script: &Script<'_>, id: Id) -> bool {
+    matches!(
+        script.tree.node(id),
+        Some(Node::Command(
+            Command::For(_) | Command::While(_) | Command::Repeat(_)
+        ))
+    )
+}
+
 fn jumps(script: &Script<'_>, id: Id) -> bool {
     let mut has_jump = false;
     for inner in std::iter::once(id).chain(script.tree.inside(id)) {
@@ -69,7 +78,12 @@ fn jumps(script: &Script<'_>, id: Id) -> bool {
             if call.is(&["exit", "return"]) {
                 return false;
             }
-            has_jump |= call.is(&["break", "continue"]);
+            has_jump |= call.is(&["break", "continue"])
+                && !script
+                    .tree
+                    .with_ancestors(inner)
+                    .take_while(|around| script.tree.contains(id, *around))
+                    .any(|around| is_loop(script, around));
         }
     }
     has_jump
@@ -89,6 +103,10 @@ mod tests {
             ("if a; then exit; else exit; fi; b", "1:33-1:34"),
             ("exit && a", "1:9-1:10"),
             ("exit; a | b", "1:7-1:12"),
+            (
+                "while a; do break; done; if a; then exit; else exit; fi; b",
+                "1:58-1:59",
+            ),
         ] {
             assert_eq!(places(2317, "bash", text), [place], "{text}");
         }

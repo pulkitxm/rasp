@@ -147,7 +147,7 @@ fn is_in_silent_substitution(script: &Script<'_>, stmt: Id) -> bool {
 }
 
 const NEVER_MISSED: &[&str] = &[
-    "echo", "printf", "basename", "dirname", "set", "shopt", "type", "declare", "typeset",
+    "echo", "printf", "basename", "dirname", "set", "shopt", "declare", "typeset",
     "local", "export", "readonly",
 ];
 
