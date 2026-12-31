@@ -3,6 +3,8 @@ mod quoting;
 mod syntax;
 mod variables;
 
+pub(crate) use syntax::unreadable::find as unreadable;
+
 use crate::Source;
 use crate::found::{Found, Level};
 use crate::script::Script;

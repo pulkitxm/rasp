@@ -64,7 +64,7 @@ pub struct Source<'a> {
     pub stated: bool,
     pub shebang: Shebang<'a>,
     pub directives: &'a [Directive],
-    pub slips: &'a [(Slip, usize)],
+    pub slips: &'a [(Slip, (usize, usize))],
     pub stop: Option<&'a Stop>,
 }
 
@@ -209,7 +209,7 @@ fn check_file(
     settings: &Settings,
     files: &dyn Files,
     file: File,
-    slips: &[(Slip, usize)],
+    slips: &[(Slip, (usize, usize))],
 ) -> Report {
     let mut directives = sources::comments(&file, text);
     {
@@ -264,6 +264,24 @@ fn check_file(
         known_events: OnceCell::new(),
         known_flow: OnceCell::new(),
     };
+    if let Some(unreadable) = rules::unreadable(&script) {
+        let broken = Source {
+            slips: &unreadable.slips,
+            stop: Some(&unreadable.stop),
+            ..source
+        };
+        let mut drafts = run_source(&broken);
+        let read = run_script(&script, false);
+        drafts.extend(
+            read.into_iter()
+                .filter(|finding| finding.start < unreadable.stop.at),
+        );
+        return Report {
+            findings: kept(drafts, settings, &directives),
+            sources: Vec::new(),
+            followed_flow: true,
+        };
+    }
     drafts.extend(run_script(&script, true));
     let tried = sourced.iter().filter_map(|sourced| match &sourced.target {
         Target::Unread { path, .. } | Target::Broken { path, .. } => Some(path.clone()),

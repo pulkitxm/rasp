@@ -63,7 +63,7 @@ impl Parser<'_> {
             && self.eql_offs.is_some_and(|eql| {
                 eql > 0 && !self.val.get(..eql).is_some_and(|name| name.contains('{'))
             });
-        if assigns {
+        if assigns && !self.is_loose() {
             return Err(self.cur_err("invalid var name"));
         }
         if self.tok == Token::LitWord && valid_name(&self.val) {

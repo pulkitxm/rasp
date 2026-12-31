@@ -1,20 +1,24 @@
 use rasp_shell::Slip;
 
 use crate::Source;
+use crate::dialect::Dialect;
 use crate::found::Found;
 
 pub(super) fn syntax(source: &Source<'_>, found: &mut Found) {
     if source.is_unsupported() {
         return;
     }
-    for (slip, at) in source.slips {
+    for (slip, span) in source.slips {
+        if *slip == Slip::Decimals && source.dialect == Dialect::Ksh {
+            continue;
+        }
         let (code, message) = meaning(*slip);
-        found.add(code, (*at, *at), message);
+        found.add(code, *span, message);
     }
     let Some(stop) = source.stop else {
         return;
     };
-    found.add(1072, (stop.at, stop.at), stop.error.text());
+    found.add(1072, (stop.at, stop.at), stop.text.as_str());
     let mut open = stop.open.iter().rev();
     if let Some(at) = open.next() {
         found.add(
@@ -38,6 +42,8 @@ const fn meaning(slip: Slip) -> (u16, &'static str) {
         Slip::OpenGroup => (1056, "a } is missing here, or it does not start a command"),
         Slip::NestedCommand => (1102, "write $( ( with a space, this is no arithmetic"),
         Slip::NestedGroup => (1105, "write ( ( with a space, this is no arithmetic"),
+        Slip::Decimals => (2079, "the shell counts in whole numbers only, use bc or awk"),
+        Slip::GluedBracket => (1020, "a space is missing in front of ]"),
         Slip::ExtraParen => (1088, "the script is read up to this ( only"),
         Slip::ExtraClose => (1089, "nothing is open that this could end, the script is read up to here only"),
         Slip::Extra => (1070, "no command can start here, the script is read up to here only"),
@@ -101,5 +107,22 @@ mod tests {
         assert_eq!(places(1102, "bash", "b $((a; c) | d)"), ["1:3-1:3"]);
         assert_eq!(places(1105, "bash", "((a; c) | d)"), ["1:1-1:1"]);
         assert_eq!(places(1072, "bash", "b $((a; c) | d)"), [""; 0]);
+    }
+
+    #[test]
+    fn forms_of_other_shells_do_not_end_the_reading() {
+        for text in [
+            "a ${(f)b}",
+            "a \"${b[$c:$d]:-}\"",
+            "a=([x.y]=1 [:b]=2)",
+            "a ${.sh.version}",
+            "a ${@b@}",
+            "a | ! b",
+        ] {
+            assert_eq!(places(1072, "bash", text), [""; 0], "{text}");
+            assert_eq!(places(1007, "bash", &format!("{text}\nc= d")).len(), 1, "{text}");
+        }
+        assert_eq!(places(2079, "bash", "a $((b * 1.5))"), ["1:10-1:13"]);
+        assert_eq!(places(2079, "ksh", "a $((b * 1.5))"), [""; 0]);
     }
 }

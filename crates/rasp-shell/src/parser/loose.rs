@@ -1,6 +1,5 @@
-use super::{Parser, Res};
-use crate::ast::File;
-use crate::error::ParseError;
+use super::{Parser, Res, quote};
+use crate::ast::{File, Lit, ParamExp};
 use crate::lexer::EOF;
 use crate::pos::Pos;
 use crate::token::Token;
@@ -15,6 +14,8 @@ pub enum Slip {
     OpenGroup,
     NestedCommand,
     NestedGroup,
+    Decimals,
+    GluedBracket,
     ExtraParen,
     ExtraClose,
     Extra,
@@ -24,19 +25,19 @@ pub enum Slip {
 pub struct Stop {
     pub at: usize,
     pub open: Vec<usize>,
-    pub error: ParseError,
+    pub text: String,
 }
 
 #[derive(Debug)]
 pub struct Reading {
     pub file: File,
-    pub slips: Vec<(Slip, usize)>,
+    pub slips: Vec<(Slip, (usize, usize))>,
     pub stop: Option<Stop>,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Loose {
-    slips: Vec<(Slip, usize)>,
+    slips: Vec<(Slip, (usize, usize))>,
     open: Vec<usize>,
     wants_statement: bool,
     retries: usize,
@@ -81,7 +82,7 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
                     _ if parser.ends_a_list() => Slip::ExtraClose,
                     _ => Slip::Extra,
                 };
-                slips.push((slip, at(parser.pos)));
+                slips.push((slip, (at(parser.pos), at(parser.pos))));
             }
             (stmts, last, None)
         }
@@ -91,7 +92,7 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
             let stop = Stop {
                 at: parser.failed_at(loose.wants_statement),
                 open: loose.open,
-                error,
+                text: error.text().to_owned(),
             };
             (stmts, Vec::new(), Some(stop))
         }
@@ -107,7 +108,25 @@ pub(crate) fn read(src: &str, lang: super::Lang) -> Reading {
     }
 }
 
-fn at(pos: Pos) -> usize {
+fn closing_brace(text: &str, in_quotes: bool) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut quoted = in_quotes;
+    let mut bytes = text.bytes().enumerate().peekable();
+    while let Some((at, byte)) = bytes.next() {
+        match byte {
+            b'\\' => _ = bytes.next(),
+            b'"' => quoted = !quoted,
+            b'\'' if !quoted => _ = bytes.find(|(_, byte)| *byte == b'\''),
+            b'$' if bytes.next_if(|(_, byte)| *byte == b'{').is_some() => depth += 1,
+            b'}' if depth == 0 => return Some(at),
+            b'}' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+const fn at(pos: Pos) -> usize {
     pos.offset() as usize
 }
 
@@ -135,7 +154,13 @@ impl Parser<'_> {
             at(pos)
         };
         if let Some(loose) = &mut self.loose {
-            loose.slips.push((slip, place));
+            loose.slips.push((slip, (place, place)));
+        }
+    }
+
+    pub(crate) fn slip_over(&mut self, slip: Slip, start: Pos, end: Pos) {
+        if let Some(loose) = &mut self.loose {
+            loose.slips.push((slip, (at(start), at(end))));
         }
     }
 
@@ -242,6 +267,49 @@ impl Parser<'_> {
     }
 
     pub(crate) fn back_to_command(&mut self, mark: &Mark, slip: Slip, tok: Token) {
+        self.back_to(mark);
+        self.tok = tok;
+        self.slip(slip, mark.at);
+        let len = i32::try_from(tok.text().len()).unwrap_or(1);
+        self.jump(mark.at.add_col(len));
+        self.pos = mark.at;
+    }
+
+    pub(crate) fn unknown_expansion(&mut self, mark: &Mark) -> Res<Option<ParamExp>> {
+        let src = self.src;
+        let text = src.get(at(mark.at) + 2..).unwrap_or_default();
+        let in_quotes = mark.quote == quote::DBL_QUOTES;
+        let Some(len) = closing_brace(text, in_quotes) else {
+            return Ok(None);
+        };
+        self.back_to(mark);
+        let inside = text.get(..len).unwrap_or_default();
+        let name: &str = inside
+            .split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_')
+            .find(|name| crate::lexer::valid_name(name))
+            .unwrap_or("_");
+        let name_start = mark.at.add_col(2);
+        let lines = inside.bytes().filter(|byte| *byte == b'\n').count();
+        let mut rbrace = name_start.add_len(len);
+        if lines > 0 {
+            let line = mark.at.line() + u32::try_from(lines).unwrap_or_default();
+            rbrace = Pos::new(rbrace.offset(), line, 1);
+        }
+        self.jump(rbrace.add_col(1));
+        self.next()?;
+        Ok(Some(ParamExp {
+            dollar: mark.at,
+            rbrace,
+            param: Some(Lit {
+                pos: name_start,
+                end: name_start.add_len(name.len()),
+                value: name.into(),
+            }),
+            ..ParamExp::default()
+        }))
+    }
+
+    fn back_to(&mut self, mark: &Mark) {
         self.quote = mark.quote;
         self.spaced = mark.spaced;
         self.word_cont = mark.word_cont;
@@ -256,10 +324,5 @@ impl Parser<'_> {
             loose.open.truncate(mark.open);
             loose.retries += 1;
         }
-        self.tok = tok;
-        self.slip(slip, mark.at);
-        let len = i32::try_from(tok.text().len()).unwrap_or(1);
-        self.jump(mark.at.add_col(len));
-        self.pos = mark.at;
     }
 }

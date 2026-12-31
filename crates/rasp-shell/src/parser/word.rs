@@ -65,10 +65,18 @@ impl Parser<'_> {
             }
             Token::DollBrace => {
                 self.ensure_no_nested(self.pos)?;
+                let mark = self.mark();
                 self.opened(self.pos);
-                let part = self.brace_expansion()?;
-                self.closed();
-                Ok(part)
+                let read = self.brace_expansion();
+                if let Some(mark) = mark.filter(|_| read.is_err())
+                    && let Some(param) = self.unknown_expansion(&mark)?
+                {
+                    return Ok(Some(WordPart::Param(Box::new(param))));
+                }
+                if read.is_ok() {
+                    self.closed();
+                }
+                read
             }
             Token::DollDblParen | Token::DollBrack => {
                 self.ensure_no_nested(self.pos)?;

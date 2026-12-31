@@ -11,6 +11,7 @@ mod redirects;
 mod shebang;
 mod spacing;
 mod subshells;
+pub(crate) mod unreadable;
 
 use super::{Check, error, info, optional, reading, script, source, style, warning};
 
@@ -18,6 +19,7 @@ pub(super) const CHECKS: &[Check] = &[
     source(
         &[
             info(1009),
+            error(1020),
             error(1036),
             error(1054),
             error(1055),
@@ -31,6 +33,7 @@ pub(super) const CHECKS: &[Check] = &[
             error(1089),
             error(1102),
             error(1105),
+            error(2079),
         ],
         broken::syntax,
     ),

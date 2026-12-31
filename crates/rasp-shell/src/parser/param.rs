@@ -430,7 +430,11 @@ impl Parser<'_> {
             self.tok.text().clone_into(&mut self.val);
             self.tok = Token::LitWord;
         }
-        let expr = self.follow_arithm(Token::LeftBrack, lpos)?;
+        let expr = if self.is_loose() {
+            self.loose_index(lpos)?
+        } else {
+            self.follow_arithm(Token::LeftBrack, lpos)?
+        };
         self.quote = old;
         self.matched_arithm(lpos, Token::LeftBrack, Token::RightBrack)?;
         Ok(expr)

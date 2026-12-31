@@ -173,6 +173,97 @@ fn expression<'a>(script: &Script<'a>, id: Id, terms: &mut Vec<Term<'a>>) {
     }
 }
 
+#[derive(Debug)]
+pub(super) struct Piece {
+    pub(super) start: usize,
+    text: Option<String>,
+    is_word: bool,
+}
+
+impl Piece {
+    pub(super) fn is(&self, texts: &[&str]) -> bool {
+        self.text
+            .as_deref()
+            .is_some_and(|text| texts.contains(&text))
+    }
+
+    pub(super) const fn is_word(&self) -> bool {
+        self.is_word
+    }
+
+    pub(super) fn is_unary(&self) -> bool {
+        self.text.as_deref().is_some_and(|text| {
+            let mut letters = text.chars();
+            letters.next() == Some('-')
+                && letters
+                    .next()
+                    .is_some_and(|letter| "abcdefghknoprstuvwxzGLNORS".contains(letter))
+                && letters.next().is_none()
+        })
+    }
+
+    pub(super) fn is_binary(&self) -> bool {
+        self.text
+            .as_deref()
+            .is_some_and(|text| is_binary(text, self.is_word))
+    }
+}
+
+fn is_binary(text: &str, is_word: bool) -> bool {
+    let is_named = text.len() > 2
+        && text.starts_with('-')
+        && text.bytes().skip(1).all(|byte| byte.is_ascii_alphabetic());
+    is_named
+        || !is_word
+        || matches!(
+            text,
+            "=" | "==" | "!=" | "=~" | "\\<" | "\\>" | "\\<=" | "\\>="
+        )
+}
+
+pub(super) fn pieces(script: &Script<'_>, call: &Call<'_>) -> Option<(Vec<Piece>, usize)> {
+    let mut found = Vec::new();
+    let last = call.args().last().filter(|last| last.is("]"))?;
+    let end = script.span(last.id).0;
+    for arg in call.args().iter().filter(|arg| arg.id != last.id) {
+        let raw = script.source(arg.id);
+        found.push(Piece {
+            start: script.span(arg.id).0,
+            text: if raw.starts_with('\\') {
+                Some(raw.to_owned())
+            } else {
+                arg.literal
+                    .as_deref()
+                    .filter(|text| *text == raw)
+                    .map(ToOwned::to_owned)
+            },
+            is_word: true,
+        });
+    }
+    for (id, redirect) in redirects(script, call) {
+        let start = script.span(id).0;
+        if start > end {
+            continue;
+        }
+        let text = redirect.op.text();
+        found.push(Piece {
+            start,
+            text: Some(text.to_owned())
+                .filter(|_| redirect.fd.is_none() && matches!(text, "<" | ">")),
+            is_word: false,
+        });
+        if let Some(word) = script.tree.children(id).next() {
+            found.push(Piece {
+                start: script.span(word).0,
+                text: None,
+                is_word: true,
+            });
+        }
+    }
+    found.sort_by_key(|piece| piece.start);
+    Some((found, end))
+}
+
 #[derive(Debug, Clone)]
 struct Token<'a> {
     span: (usize, usize),
