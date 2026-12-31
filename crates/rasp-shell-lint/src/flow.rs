@@ -378,11 +378,16 @@ impl<'a> Run<'_, 'a> {
             switches,
         });
         self.children(Id::ROOT);
+        let returned = self.frames.last_mut().and_then(|frame| frame.returns.take());
+        self.state = join(self.state.take(), returned);
+        let defined = self.flow.defined.clone();
         self.flow.run_by_script = self.flow.targets.values().flatten().copied().collect();
         let Some(end) = self.state.take() else {
             return;
         };
-        self.flow.left_at_end = end.functions.values().flatten().copied().collect();
+        self.flow
+            .left_at_end
+            .extend(end.functions.values().flatten().copied());
         self.flow.at_end = Some(Rc::clone(&end.variables));
         let never_called: Vec<Id> = end
             .functions
@@ -395,6 +400,7 @@ impl<'a> Run<'_, 'a> {
             self.state = Some(end.clone());
             self.body(body);
         }
+        self.flow.defined = defined;
     }
 
     fn children(&mut self, id: Id) {
@@ -493,6 +499,13 @@ impl<'a> Run<'_, 'a> {
             self.know_status();
         }
         self.children(id);
+        if self.script.tree.role(id) == Role::BatsBody
+            && let Some(end) = &self.state
+        {
+            self.flow
+                .left_at_end
+                .extend(end.functions.values().flatten().copied());
+        }
     }
 
     fn know_status(&mut self) {
@@ -863,6 +876,20 @@ impl<'a> Run<'_, 'a> {
         self.state = end;
     }
 
+    fn forget_functions(&mut self, call: &Call<'a>) {
+        let [option, names @ ..] = call.args() else {
+            return;
+        };
+        if !option.is("-f") {
+            return;
+        }
+        for name in names.iter().filter_map(|name| name.literal.as_deref()) {
+            if let (Some(at), Some(state)) = (self.flow.names.get(name), &mut self.state) {
+                _ = Rc::make_mut(&mut state.functions).remove(at);
+            }
+        }
+    }
+
     fn apply_loop_names(&mut self, id: Id) {
         for effect in effects(self.script, id) {
             self.change(&effect.event);
@@ -887,6 +914,7 @@ impl<'a> Run<'_, 'a> {
             }
             "break" | "continue" if call.at == 0 => self.jump(call),
             "set" | "shopt" => self.switch(call),
+            "unset" => self.forget_functions(call),
             _ => {}
         }
         if let Some(file) = self.script.sourced_by(call)
@@ -1140,6 +1168,9 @@ mod tests {
             ("f() { a; }\nexit", true),
             ("f() { a; }", false),
             ("f() { a; }\nf\nexit", false),
+            ("f() { a; }\nreturn", false),
+            ("f() { a; }\nunset -f f", true),
+            ("@test a {\n f() { a; }\n}", false),
             ("f() { a; }\nf() { b; }", true),
             ("f() { a; }\ng() { f; }\nexit", true),
         ] {

@@ -35,7 +35,11 @@ pub(super) fn never_given(script: &Script<'_>, found: &mut Found) {
             script.span(id),
             format!("{name} reads its arguments, but every call in this script passes none"),
         );
-        for call in calls {
+        let is_accepted = script
+            .directives
+            .iter()
+            .any(|directive| directive.disables(2120) && directive.covers(script.span(id).0));
+        for call in calls.into_iter().filter(|_| !is_accepted) {
             if script.tree.file_of(call.id) == 0 {
                 found.add(
                     2119,
@@ -125,6 +129,8 @@ mod tests {
         ] {
             assert_eq!(places(2120, "bash", text), [""; 0], "{text}");
         }
+        let text = "# shellcheck disable=SC2120\nf() { echo $1; }\nf";
+        assert_eq!(places(2119, "bash", text), [""; 0]);
     }
 
     #[test]

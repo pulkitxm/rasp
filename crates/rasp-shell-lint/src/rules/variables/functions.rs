@@ -69,7 +69,9 @@ pub(super) fn called_too_early(script: &Script<'_>, found: &mut Found) {
             .is_some_and(|stmt| script.tree.role(stmt) == Role::Stmt(Place::Script));
         if *first > call.id
             && is_top_level
-            && script.function_around(call.id).is_none()
+            && !script.tree.ancestors(call.id).any(|id| {
+                matches!(script.tree.role(id), Role::FunctionBody | Role::BatsBody)
+            })
             && script.pipeline(call.stmt).len() == 1
         {
             found.add(
@@ -115,6 +117,7 @@ mod tests {
             "g() { f; }; f() { a; }",
             "f; if a; then f() { b; }; fi",
             "f() { a; }; f; f() { b; }",
+            "@test a {\n f\n}\nf() { b; }",
         ] {
             assert_eq!(places(2218, "bash", text), [""; 0], "{text}");
         }

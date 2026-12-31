@@ -25,6 +25,10 @@ fn joins_errors(redirect: &Redirect) -> bool {
         && words::literal(&redirect.word).as_deref() == Some("1")
 }
 
+fn copies_output(redirect: &Redirect) -> bool {
+    redirect.op == Token::DplOut && words::literal(&redirect.word).as_deref() == Some("1")
+}
+
 fn moves_output(redirect: &Redirect) -> bool {
     matches!(
         redirect.op,
@@ -68,7 +72,7 @@ fn is_read_elsewhere(script: &Script<'_>, stmt: Id) -> bool {
         matches!(
             script.tree.role(id),
             Role::Stmt(Place::CommandSubst | Place::ProcessSubst)
-        ) || matches!(script.tree.role(id), Role::Left | Role::Right)
+        ) || script.tree.role(id) == Role::Left
             && script.tree.parent(id).is_some_and(|parent| script.is_pipe(parent))
     })
 }
@@ -94,7 +98,7 @@ pub(super) fn empty_output(script: &Script<'_>, found: &mut Found) {
             continue;
         };
         let (before, after) = redirects.split_at(at);
-        if before.iter().any(|(_, redirect)| joins_errors(redirect)) {
+        if before.iter().any(|(_, redirect)| copies_output(redirect)) {
             continue;
         }
         if let Some((redirect, _)) = after.first() {
@@ -115,20 +119,21 @@ pub(super) fn empty_output(script: &Script<'_>, found: &mut Found) {
 pub(super) fn same_file(script: &Script<'_>, found: &mut Found) {
     let mut named = BTreeSet::new();
     for (id, redirect) in script.redirects() {
-        let is_output = matches!(
+        let is_file = matches!(
             redirect.op,
-            Token::RdrOut
+            Token::RdrIn
+                | Token::RdrOut
                 | Token::AppOut
                 | Token::RdrClob
                 | Token::RdrAll
                 | Token::RdrAllClob
                 | Token::AppAll
         );
-        let Some(target) = script.tree.children(id).next().filter(|_| is_output) else {
+        let Some(target) = script.tree.children(id).next().filter(|_| is_file) else {
             continue;
         };
         let text = script.source(target);
-        if text.starts_with("/dev/") || text.is_empty() {
+        if text.starts_with("/dev/") || text.is_empty() || is_printed(script, id) {
             continue;
         }
         let Some(stmt) = script.tree.parent(id) else {
@@ -146,6 +151,7 @@ pub(super) fn same_file(script: &Script<'_>, found: &mut Found) {
                 && word != target
                 && script.source(word) == text
                 && is_read(script, word)
+                && !is_printed(script, word)
             {
                 _ = named.insert(script.span(word));
                 _ = named.insert(script.span(target));
@@ -161,6 +167,14 @@ pub(super) fn same_file(script: &Script<'_>, found: &mut Found) {
     }
 }
 
+fn is_printed(script: &Script<'_>, id: Id) -> bool {
+    script
+        .tree
+        .ancestors(id)
+        .filter_map(|id| script.call(id).or_else(|| script.call_of(id)))
+        .any(|call| call.is(&["echo", "printf"]))
+}
+
 fn is_read(script: &Script<'_>, word: Id) -> bool {
     let Some(parent) = script.tree.parent(word) else {
         return false;
@@ -168,12 +182,7 @@ fn is_read(script: &Script<'_>, word: Id) -> bool {
     match script.tree.role(word) {
         Role::Target => matches!(script.tree.node(parent), Some(Node::Redirect(redirect))
             if matches!(redirect.op, Token::RdrIn | Token::WordHdoc)),
-        Role::Arg(at) => {
-            at > 0
-                && script
-                    .call(parent)
-                    .is_none_or(|call| !call.is(&["echo", "printf"]))
-        }
+        Role::Arg(at) => at > 0
         Role::ForItem | Role::CaseWord => matches!(
             script.tree.node(parent),
             Some(Node::Command(Command::For(_) | Command::Case(_)))
@@ -189,6 +198,7 @@ mod tests {
     #[test]
     fn errors_follow_the_output_only_afterwards() {
         assert_eq!(places(2069, "bash", "a 2>&1 >b"), ["1:3-1:7"]);
+        assert_eq!(places(2069, "bash", "a | b 2>&1 >c"), ["1:7-1:11"]);
         for text in ["a >b 2>&1", "a 2>&1 >b | c", "a=$(b 2>&1 >c)", "a 2>&1 >&3"] {
             assert_eq!(places(2069, "bash", text), [""; 0], "{text}");
         }
@@ -198,7 +208,7 @@ mod tests {
     fn a_substitution_without_output_is_empty() {
         assert_eq!(places(2327, "bash", "a=$(b | c >d 2>&1)"), ["1:3-1:19"]);
         assert_eq!(places(2328, "bash", "a=$(b | c >d 2>&1)"), ["1:11-1:13"]);
-        for text in ["a=$(b 2>c)", "a=$(b 2>&1 >c)", "a=$(b >c; d)", "a=$(b >c | d)"] {
+        for text in ["a=$(b 2>c)", "a=$(b 2>&1 >c)", "a=$(b >c; d)", "a=$(b >c | d)", "a=$(b 3>&1 1>&2)"] {
             assert_eq!(places(2327, "bash", text), [""; 0], "{text}");
         }
     }
@@ -209,7 +219,11 @@ mod tests {
             places(2094, "bash", "a \"$b\" | c >\"$b\""),
             ["1:3-1:7", "1:13-1:17"]
         );
-        for text in ["echo \"$a\" >\"$a\"", "a b | tee b", "a /dev/null >/dev/null", "a b && c >b"] {
+        assert_eq!(
+            places(2094, "bash", "while read a; do b c; done <c"),
+            ["1:20-1:21", "1:29-1:30"]
+        );
+        for text in ["echo \"$a\" >\"$a\"", "echo \"$(a b)\" >b", "while read a; do echo $a >b; done <b", "a b | tee b", "a /dev/null >/dev/null", "a b && c >b"] {
             assert_eq!(places(2094, "bash", text), [""; 0], "{text}");
         }
     }

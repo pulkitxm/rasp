@@ -1,5 +1,18 @@
+use rasp_shell::ast::Command;
+
 use crate::commands::Call;
 use crate::script::Script;
+
+pub(super) fn is_bats(script: &Script<'_>) -> bool {
+    script.name.ends_with(".bats")
+        || script
+            .commands()
+            .any(|(_, command)| matches!(command, Command::TestDecl(_)))
+}
+
+pub(super) fn stops_on_errors(script: &Script<'_>) -> bool {
+    is_ever_on(script, 'e', "errexit") || is_bats(script)
+}
 
 pub(super) fn is_ever_on(script: &Script<'_>, letter: char, name: &str) -> bool {
     let first = script.text.lines().next().unwrap_or_default();

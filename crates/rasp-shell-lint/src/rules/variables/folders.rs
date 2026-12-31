@@ -11,7 +11,7 @@ use crate::tree::{Id, Node, Role};
 use crate::words;
 
 pub(super) fn unchecked_change(script: &Script<'_>, found: &mut Found) {
-    if switches::is_ever_on(script, 'e', "errexit") {
+    if switches::stops_on_errors(script) {
         return;
     }
     for call in script.named(&["cd", "pushd", "popd"]) {
@@ -44,7 +44,7 @@ pub(super) fn span_of(script: &Script<'_>, call: &Call<'_>) -> (usize, usize) {
 }
 
 pub(super) fn needless_return(script: &Script<'_>, found: &mut Found) {
-    if switches::is_ever_on(script, 'e', "errexit") {
+    if switches::stops_on_errors(script) {
         return;
     }
     let mut lists: BTreeMap<Id, (bool, bool)> = BTreeMap::new();

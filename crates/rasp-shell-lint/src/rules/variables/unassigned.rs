@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use rasp_shell::Token;
-use rasp_shell::ast::{Command, ParamExp, TestExpr, WordPart};
+use rasp_shell::ast::{ParamExp, TestExpr, WordPart};
 
-use super::{names, tables};
+use super::{names, switches, tables};
 use crate::commands::{Arg, Call};
 use crate::events::{Action, Event};
 use crate::found::Found;
@@ -93,12 +93,9 @@ fn is_set(event: &Event<'_>) -> bool {
         && (event.action.writes() || event.action == Action::Declare)
 }
 
-fn set_by_tools<'s>(script: &'s Script<'_>) -> BTreeSet<&'s str> {
+pub(super) fn set_by_tools<'s>(script: &'s Script<'_>) -> BTreeSet<&'s str> {
     let mut names = BTreeSet::new();
-    let is_bats = script.name.ends_with(".bats")
-        || script
-            .commands()
-            .any(|(_, command)| matches!(command, Command::TestDecl(_)));
+    let is_bats = switches::is_bats(script);
     if is_bats || script.calls.iter().any(|call| call.is(&["run"])) {
         names.extend(["status", "output", "lines"]);
     }

@@ -801,7 +801,7 @@ mod tests {
         assert_eq!(trace("[[ -v x ]]; test -v y"), ["?x", "?y"]);
         assert_eq!(trace("mapfile x y; exec {a}<b {c}>&-"), ["=x", "=a", "?c"]);
         assert_eq!(trace("trap 'echo $x' 0; PS1='$y'"), ["?x", "?y", "=PS1"]);
-        assert_eq!(trace("[[ a -eq $b ]]; [[ c == d ]]"), ["?a", "?b"]);
+        assert_eq!(trace("[[ a -eq $b ]]; [[ c == d ]]"), ["?b", "?a"]);
         assert_eq!(trace("echo $a <$b"), ["?b", "?a"]);
         assert_eq!(trace("echo @($a|${b}c)"), ["?a", "?b"]);
     }

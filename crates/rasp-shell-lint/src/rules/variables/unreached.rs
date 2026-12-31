@@ -22,9 +22,16 @@ pub(super) fn after_the_end(script: &Script<'_>, found: &mut Found) {
         {
             continue;
         }
+        let (start, end) = script.span(id);
+        let end = script
+            .tree
+            .children(id)
+            .map(|part| script.span(part).1)
+            .max()
+            .unwrap_or(end);
         found.add(
             2317,
-            script.span(id),
+            (start, end),
             "nothing leads to this command, because the script or the function always ends before it",
         );
     }

@@ -1,10 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use rasp_shell::ast::Command;
+
+use super::{switches, unassigned};
 use crate::dialect::Dialect;
 use crate::events::{Action, Event, Events, Scope, ScopeKind};
 use crate::found::Found;
 use crate::script::Script;
-use crate::tree::Id;
+use crate::tree::{Id, Node};
 
 struct Open<'e> {
     scope: usize,
@@ -14,6 +17,11 @@ struct Open<'e> {
 pub(super) fn lost_changes(script: &Script<'_>, found: &mut Found) {
     let events = script.events();
     let keeps_last = script.dialect == Dialect::Ksh || turns_on_lastpipe(script);
+    let set_by_bats = if switches::is_bats(script) {
+        unassigned::set_by_tools(script)
+    } else {
+        BTreeSet::new()
+    };
     let mut open: Vec<Open<'_>> = Vec::new();
     let mut lost: BTreeMap<&str, usize> = BTreeMap::new();
     let mut named = BTreeSet::new();
@@ -29,7 +37,7 @@ pub(super) fn lost_changes(script: &Script<'_>, found: &mut Found) {
             });
         }
         let name = event.name.as_ref();
-        if event.prefix || name == "IFS" || event.attributes.function {
+        if event.prefix || name == "IFS" || set_by_bats.contains(name) || event.attributes.function {
             continue;
         }
         if reads(event)
@@ -40,7 +48,7 @@ pub(super) fn lost_changes(script: &Script<'_>, found: &mut Found) {
             if script.tree.file_of(change.id) == 0 && named.insert((change.span, name)) {
                 found.add(
                     2030,
-                    change.span,
+                    place_of(script, change),
                     format!("this value of {name} ends with the subshell that sets it, and a later command reads {name}"),
                 );
             }
@@ -55,9 +63,20 @@ pub(super) fn lost_changes(script: &Script<'_>, found: &mut Found) {
         if event.action.writes() {
             _ = lost.remove(name);
             if let Some(last) = open.last_mut() {
-                _ = last.written.insert(name, at);
+                _ = last.written.entry(name).or_insert(at);
             }
         }
+    }
+}
+
+fn place_of(script: &Script<'_>, change: &Event<'_>) -> (usize, usize) {
+    match script.tree.node(change.id) {
+        Some(Node::Command(Command::For(clause))) => {
+            let (start, _) = script.span(change.id);
+            let word = if clause.select { "select" } else { "for" };
+            (start, start + word.len())
+        }
+        _ => change.span,
     }
 }
 

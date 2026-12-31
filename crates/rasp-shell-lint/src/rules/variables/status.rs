@@ -243,9 +243,10 @@ pub(super) fn compared_later(script: &Script<'_>, found: &mut Found) {
         if starts_function(script, stmt) {
             continue;
         }
+        let place = script.enclosing_word(id).unwrap_or(id);
         found.add(
             2181,
-            script.span(id),
+            script.span(place),
             "the status can be tested without $?: put the command itself behind if or in front of && and ||",
         );
     }
@@ -317,7 +318,7 @@ fn is_compared_in_test(script: &Script<'_>, side: Id) -> bool {
             Some(Node::Command(_)) => Some(true),
             _ => Some(false),
         });
-    compares_with_zero(binary.op.text())
+    (compares_with_zero(binary.op.text()) || binary.op.text() == ">")
         && (is_zero(&binary.x) || is_zero(&binary.y))
         && is_whole == Some(true)
 }
