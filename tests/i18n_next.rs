@@ -340,13 +340,13 @@ fn files_of_a_removed_language_go_and_others_stay() {
 }
 
 #[test]
-fn a_message_that_does_not_parse_is_named_and_kept_as_text() {
+fn a_message_that_does_not_parse_is_named_and_shows_its_key() {
     let dir = moved();
     let root = dir.path();
     replace(root, "messages/en.json", "\"Add\"", "\"Add {broken\"");
     let out = passes(root, &["i18n", "generate"]);
     assert!(
-        out.contains("messages/en.json:10 `Cart.add` is shown as it is written"),
+        out.contains("messages/en.json:10 `Cart.add` cannot be read, so its key is shown"),
         "{out}"
     );
     assert!(read(root, "src/i18n/generated/messages/en.ts").contains("Add {broken"));

@@ -136,7 +136,7 @@ fn locale_of(
             }
             let (parts, broken) = match icu::parse(text) {
                 Ok(parts) => (parts, None),
-                Err(error) => (vec![Part::Text(text.clone())], Some(error)),
+                Err(error) => (icu::unreadable(text), Some(error)),
             };
             let (rel, line) = (located.rel.clone(), located.entry.line);
             let text = Text {
