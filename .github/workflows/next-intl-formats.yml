@@ -55,7 +55,7 @@ jobs:
           package-manager-cache: false
       - run: rustup component add clippy rustfmt
       - run: cargo fmt --check
-      - run: cargo test --locked --bin rasp i18n::
+      - run: "cargo test --locked --bin rasp i18n::"
       - run: cargo test --locked --test i18n_formats --test i18n_routes
       - run: cargo clippy --locked --bin rasp --test i18n_formats -- -D warnings
 
