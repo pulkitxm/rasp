@@ -18,9 +18,15 @@ has_a_mago_config = true
 
 [[project]]
 name = "getshlink/shlink"
-commit = "010f4595f4eaaab8a0fa387edb812eea989b00da"
+commit = "b22e952a5e6ed8bbca60263267aebe4e8eceab41"
 license = "MIT"
 has_a_mago_config = true
+
+[[project.shared]]
+name = "shlinkio/shlink-mago-config"
+commit = "cc3ba0c4669b42afb205f7a0c69c5625d14f9c3e"
+license = "MIT"
+path = "vendor/shlinkio/shlink-mago-config"
 
 [[project]]
 name = "open-telemetry/opentelemetry-php"
@@ -36,7 +42,7 @@ has_a_mago_config = true
 
 [[project]]
 name = "flow-php/flow"
-commit = "24641173d270412176f28d65f970ef9cdb6852d3"
+commit = "1b826439d789b410d7bb42d9ed7db524dc3330fb"
 license = "MIT"
 has_a_mago_config = true
 

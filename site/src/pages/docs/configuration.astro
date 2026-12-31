@@ -596,8 +596,8 @@ include = ["snapshots", "migrations"]`}</code></pre>
       many seconds, and in any case after thirty times the limit. That also
       holds for a tool that has ended but left a process that keeps its output
       open. A tool that checks a batch of files gets that much time for each
-      file in the batch. Checkstyle, PMD, shellcheck and mago without{" "}
-      <code>--fix</code> share the time of a batch instead: one{" "}
+      file in the batch. Checkstyle, PMD, mago, and shellcheck without{" "}
+      <code>--fix</code>, share the time of a batch instead: one{" "}
       <code>timeout</code> and a 64th of it for each file. When that runs out
       for a Java linter, the files are linted one at a time, each with the limit
       of one file. The scripts of one workflow or Dockerfile may take shellcheck

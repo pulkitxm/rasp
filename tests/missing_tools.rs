@@ -902,11 +902,11 @@ fn a_marker_is_read_from_the_text_on_stdin() {
 
 #[test]
 fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
-    let config = "[rules]\nmago = \"off\"\n\"mago/no-empty\" = \"warn\"\n\n[[overrides]]\nfiles = [\"a.php\"]\nrules = { \"mago/no-empty\" = \"off\" }\n";
-    let project = Bare::new(&[("a.php", "a = 1\n"), ("rasp.toml", config)]);
+    let config = "[rules]\nshellcheck = \"off\"\n\"shellcheck/SC2086\" = \"warn\"\n\n[[overrides]]\nfiles = [\"a.sh\"]\nrules = { \"shellcheck/SC2086\" = \"off\" }\n";
+    let project = Bare::new(&[("a.sh", "a=1\n"), ("rasp.toml", config)]);
     let ran = project.rasp(&["lint"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
-    project.write("b.php", "a = 1\n");
+    project.write("b.sh", "a=1\n");
     let ran = project.rasp(&["lint"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
 }

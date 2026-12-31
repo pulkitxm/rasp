@@ -235,7 +235,7 @@ fn fix_files(dir: &Path, given: &Given, files: &[PathBuf], fixed: &mut Fixed) ->
             Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
         })
         .collect();
-    let limits = Limits::per_file(files.len());
+    let limits = Limits::per_batch(files.len());
     let offered = ask(Task::Fix, dir, given, &names, limits)?.issues;
     let offers = corrected(dir, offered, texts);
     let broken = unparsed(given, &offers)?;
@@ -265,7 +265,7 @@ fn unparsed(given: &Given, offers: &[Corrected]) -> Result<BTreeSet<usize>> {
     for (name, fix) in names.iter().zip(offers) {
         std::fs::write(folder.path().join(name), &fix.after)?;
     }
-    let limits = Limits::per_file(offers.len());
+    let limits = Limits::per_batch(offers.len());
     let given = given.to_parse_in(folder.path());
     let answer = ask(Task::Parse, folder.path(), &given, &names, limits)?;
     Ok(answer

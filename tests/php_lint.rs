@@ -136,7 +136,7 @@ fn the_level_and_the_folders_of_a_rule_are_followed() {
         ("a.php", EVAL),
         ("old/b.php", EVAL),
     ]);
-    assert_eq!(found(&root), ["a.php:5:1 mago/no-eval warning"]);
+    assert_eq!(found(&root), ["a.php:5:1 mago/no-eval warn"]);
 }
 
 #[test]
@@ -202,13 +202,15 @@ fn a_loose_baseline_counts_the_same_message() {
 
 #[test]
 fn the_php_version_of_the_config_decides_the_rules() {
-    let old = "<?php\n\ndeclare(strict_types=1);\n\necho strpos('ab', 'a') !== false;\n";
-    for (version, is_found) in [("7.4", false), ("8.4", true)] {
+    let old = "<?php\n\ndeclare(strict_types=1);\n\nfunction a(int $b = null): void {}\n";
+    for (version, is_found) in [("8.3", false), ("8.4", true)] {
         let config = format!("php-version = \"{version}\"\n");
         let (_dir, root) = project(&[("mago.toml", &config), ("a.php", old)]);
         let found = found(&root);
         assert_eq!(
-            found.iter().any(|one| one.contains("mago/str-contains ")),
+            found
+                .iter()
+                .any(|one| one.contains(" mago/explicit-nullable-param ")),
             is_found,
             "{version}: {found:?}"
         );
@@ -238,7 +240,10 @@ fn a_wrong_key_stops_the_linter_only_in_the_parts_it_uses() {
             "[linter.rules]\nno-eval = { enabled = 3 }\n",
             "invalid `linter`",
         ),
-        ("[linter]\nintegrations = [\"nothing\"]\n", "nothing"),
+        (
+            "[linter]\nintegrations = [\"nothing\"]\n",
+            "unknown integration",
+        ),
         ("no-such-key = 1\n", "no-such-key"),
         ("[linter\n", "mago.toml"),
         ("version = \"0.0.1\"\n", "0.0.1"),
@@ -271,9 +276,12 @@ fn a_wrong_key_stops_the_linter_only_in_the_parts_it_uses() {
 fn a_file_that_cannot_be_parsed_does_not_hide_the_others() {
     let (_dir, root) = project(&[("a.php", BROKEN), ("b.php", EVAL)]);
     let found = found(&root);
-    assert!(found[0].starts_with("a.php:3:"), "{found:?}");
-    assert!(found[0].contains(" mago/parse error"), "{found:?}");
-    assert_eq!(found.last().unwrap(), "b.php:5:1 mago/no-eval error");
+    for wanted in [
+        "a.php:3:11 mago/parse error",
+        "b.php:5:1 mago/no-eval error",
+    ] {
+        assert!(found.iter().any(|one| one == wanted), "{found:?}");
+    }
 }
 
 fn hostile() -> Vec<(String, String)> {

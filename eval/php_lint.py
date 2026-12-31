@@ -23,8 +23,22 @@ INTEGRATIONS = [
     "cycle", "doctrine", "wordpress", "drupal", "magento", "phpunit", "pest",
     "behat", "codeception", "phpspec",
 ]
-KEPT = {".gitignore", "composer.json", "composer.lock", *CONFIGS}
+KEPT = {".gitignore", "composer.json", "composer.lock", "defaults.toml", *CONFIGS}
 SHOWN = 20
+MEASURE = """
+import json, os, sys, time
+start = time.monotonic()
+pid = os.posix_spawnp(sys.argv[2], sys.argv[2:], os.environ)
+_, status, usage = os.wait4(pid, 0)
+wall = time.monotonic() - start
+with open(sys.argv[1], "w") as file:
+    json.dump({
+        "code": os.waitstatus_to_exitcode(status),
+        "wall": wall,
+        "cpu": usage.ru_utime + usage.ru_stime,
+        "peak": usage.ru_maxrss / 1024,
+    }, file)
+"""
 
 
 def fetch(project, folder):
@@ -71,23 +85,23 @@ def run(rasp, mago, folder, *arguments):
         env = {
             **os.environ,
             "XDG_CACHE_HOME": cache,
-            "RASP_MAGO": str(mago),
         }
         env.pop("GITHUB_ACTIONS", None)
-        start = time.monotonic()
-        process = subprocess.Popen([rasp, "lint", *arguments, "."], cwd=folder, env=env, stdout=out, stderr=err)
-        _, status, usage = os.wait4(process.pid, 0)
-        wall = time.monotonic() - start
-        process.returncode = os.waitstatus_to_exitcode(status)
+        env.pop("RASP_MAGO", None)
+        if mago:
+            env["RASP_MAGO"] = str(mago)
+        measured = Path(cache) / "measured.json"
+        command = [rasp, "lint", *arguments, "."]
+        subprocess.run(
+            [sys.executable, "-c", MEASURE, measured, *command],
+            cwd=folder, env=env, stdout=out, stderr=err, check=True,
+        )
         out.seek(0)
         err.seek(0)
         return {
-            "code": process.returncode,
+            **json.loads(measured.read_text()),
             "stdout": out.read(),
             "stderr": err.read().decode(errors="replace"),
-            "wall": wall,
-            "cpu": usage.ru_utime + usage.ru_stime,
-            "peak": usage.ru_maxrss / 1024,
         }
 
 
@@ -115,7 +129,7 @@ def compare(before, after, mago, folder, repeat):
     old_runs, new_runs = [], []
     for _ in range(repeat):
         old_runs.append(run(before, mago, folder, "--output-format", "json"))
-        new_runs.append(run(after, mago, folder, "--output-format", "json"))
+        new_runs.append(run(after, None, folder, "--output-format", "json"))
     old, new = findings(old_runs[0]), findings(new_runs[0])
     missing, added = old - new, new - old
     result = {
@@ -132,10 +146,10 @@ def compare(before, after, mago, folder, repeat):
     }
     original = texts(folder)
     fixed = []
-    for name, rasp in (("before", before), ("after", after)):
+    for name, rasp, program in (("before", before, mago), ("after", after, None)):
         copy = folder.with_name(f"{folder.name}-{name}")
         shutil.copytree(folder, copy, symlinks=True)
-        done = run(rasp, mago, copy, "--fix")
+        done = run(rasp, program, copy, "--fix")
         fixed.append((texts(copy), done))
         shutil.rmtree(copy)
     (old_texts, old_fix), (new_texts, new_fix) = fixed
@@ -203,6 +217,8 @@ def main():
             continue
         folder = options.work.resolve() / project["name"].replace("/", "__")
         fetch(project, folder)
+        for part in project.get("shared", []):
+            fetch(part, folder / part["path"])
         configs = ["own", "every rule"]
         if "worker" in project:
             configs.insert(1, "own and a worker")
