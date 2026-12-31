@@ -25,7 +25,13 @@ def program(folder, name, findings, fixed):
     return path
 
 
-FOUND = {"rule": "mago/no-eval", "path": "a.php", "line": 3, "column": 1, "severity": "error"}
+FOUND = {
+    "rule": "mago/no-eval",
+    "path": "a.php",
+    "line": 3,
+    "column": 1,
+    "severity": "error",
+}
 
 
 @unittest.skipIf(sys.platform == "win32", "the programs are scripts")
@@ -72,7 +78,10 @@ class Projects(unittest.TestCase):
         self.assertGreaterEqual(sum(one["has_a_mago_config"] for one in projects), 5)
         for one in projects:
             self.assertRegex(one["commit"], "^[0-9a-f]{40}$")
-            self.assertIn(one["license"], {"MIT", "BSD-3-Clause", "Apache-2.0", "MIT OR Apache-2.0"})
+            self.assertIn(
+                one["license"],
+                {"MIT", "BSD-3-Clause", "Apache-2.0", "MIT OR Apache-2.0"},
+            )
 
 
 if __name__ == "__main__":
