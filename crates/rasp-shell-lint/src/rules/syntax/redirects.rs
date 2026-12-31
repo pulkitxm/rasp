@@ -48,7 +48,7 @@ fn is_file_read(script: &Script<'_>, stmt: Id) -> bool {
         })
 }
 
-fn is_single(subst: &CmdSubst) -> bool {
+const fn is_single(subst: &CmdSubst) -> bool {
     subst.stmts.len() == 1 && matches!(subst.form, SubstForm::Parens | SubstForm::Backquotes)
 }
 

@@ -187,7 +187,7 @@ impl Token<'_> {
     fn is_binary(&self) -> bool {
         self.is(&[
             "=", "==", "!=", "=~", "<", ">", "<=", ">=", "\\<", "\\>", "\\<=", "\\>=",
-        ]) || (self.is_unary() && !self.is(&["-a", "-o"]))
+        ]) || (self.is_unary() && self.text.as_deref().is_some_and(|text| text.len() > 2))
     }
 }
 

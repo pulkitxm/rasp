@@ -38,7 +38,7 @@ fn modern(script: &Script<'_>, id: Id) -> Option<Vec<Edit>> {
         .take_while(|id| !matches!(script.tree.node(*id), Some(Node::Stmt(_))))
         .any(|id| script.tree.role(id) == Role::Quoted);
     let mut edits = vec![Edit::replace((start, start + 1), "$(")];
-    let mut letters = inside.char_indices().peekable();
+    let mut letters = inside.char_indices();
     while let Some((at, letter)) = letters.next() {
         if letter != '\\' {
             continue;

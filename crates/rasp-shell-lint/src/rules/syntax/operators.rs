@@ -34,7 +34,8 @@ pub(super) fn comparisons(script: &Script<'_>, found: &mut Found) {
             let Term::Binary(left, operator, right) = term else {
                 continue;
             };
-            if operator.is_equality() {
+            let is_joined = condition.form == Form::Command && condition.terms.len() > 1;
+            if operator.is_equality() && !is_joined {
                 prefix(script, *left, *right, found);
             }
             if condition.form == Form::Command {
@@ -224,6 +225,7 @@ mod tests {
         for (text, clean) in [
             ("[ \"x$a\" = x ]", "[ \"$a\" = \"\" ]"),
             ("test 'x' != X\"$a\"", "test '' != \"$a\""),
+            ("test x$a = x -a $b", "test x$a = x -a $b"),
             ("[[ x = \"x$b\" && $c ]]", "[[ \"\" = \"$b\" && $c ]]"),
         ] {
             assert_eq!(fixed(2268, "bash", text), clean);
@@ -238,7 +240,7 @@ mod tests {
                 "bash",
                 "[[ $a > 1 ]]; [ $a \\< 1 ]; [ $a > 1 ]; [ $a >= 1 ]"
             ),
-            ["1:7-1:8", "1:20-1:22", "1:33-1:34", "1:46-1:48"]
+            ["1:7-1:8", "1:20-1:22", "1:33-1:34", "1:45-1:47"]
         );
         assert_eq!(
             places(2071, "bash", "[[ $# > $b ]]; [[ $a < \"$((b))\" ]]"),
@@ -254,7 +256,7 @@ mod tests {
     fn a_quoted_regular_expression_is_reported() {
         assert_eq!(
             places(2076, "bash", "[[ $a =~ \"$b\" ]]; [[ $a =~ '.' ]]"),
-            ["1:10-1:14", "1:29-1:32"]
+            ["1:10-1:14", "1:28-1:31"]
         );
         assert_eq!(
             places(

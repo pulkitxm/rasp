@@ -25,13 +25,17 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
                 "this word never changes, a $ may be missing",
             );
         }
-        ends(script, id, clause, found);
+        let (start, end) = script.span(id);
+        let rest = script.text.get(end..).unwrap_or_default();
+        let blanks = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        let span = (start, end + blanks);
+        ends(script, span, clause, found);
         if !patterns(script, id, clause)
             .any(|(_, _, word)| matches!(shape(word).as_slice(), [Piece::Any]))
         {
             found.add(
                 2249,
-                script.span(id),
+                span,
                 "no pattern catches everything else, add *) even if it only reports an error",
             );
         }
@@ -39,7 +43,12 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
     }
 }
 
-fn ends(script: &Script<'_>, id: Id, clause: &CaseClause, found: &mut Found) {
+fn ends(
+    script: &Script<'_>,
+    span: (usize, usize),
+    clause: &CaseClause,
+    found: &mut Found,
+) {
     let needs_more = clause.items.iter().any(|item| {
         item.op_pos.is_valid()
             && match item.op.text() {
@@ -51,7 +60,7 @@ fn ends(script: &Script<'_>, id: Id, clause: &CaseClause, found: &mut Found) {
     if needs_more {
         found.add(
             2127,
-            script.span(id),
+            span,
             "this shell does not know ;& and ;;&, only bash knows both and ksh knows ;&",
         );
     }
@@ -210,21 +219,18 @@ fn covers(pattern: &[Piece], other: &[Piece]) -> bool {
         let mut before = false;
         let mut next = Vec::with_capacity(reached.len());
         for (at, is_reached) in reached.iter().enumerate() {
-            next.push(match piece {
-                Piece::Any => {
-                    before |= is_reached;
-                    before
-                }
-                _ => {
-                    let fits = before
-                        && at
-                            .checked_sub(1)
-                            .and_then(|at| other.get(at))
-                            .is_some_and(|other| takes(*piece, *other));
-                    before = *is_reached;
-                    fits
-                }
-            });
+            if *piece == Piece::Any {
+                before |= *is_reached;
+                next.push(before);
+            } else {
+                let fits = before
+                    && at
+                        .checked_sub(1)
+                        .and_then(|at| other.get(at))
+                        .is_some_and(|other| takes(*piece, *other));
+                before = *is_reached;
+                next.push(fits);
+            }
         }
         reached = next;
     }

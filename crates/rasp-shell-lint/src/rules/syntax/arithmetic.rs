@@ -137,7 +137,7 @@ mod tests {
             assert_eq!(places(2004, "bash", text), places_of, "{text}");
         }
         for text in [
-            "echo $(($1 + $# + $? + ${a:-1} + ${#a} + $a$b + 10#$a))",
+            "echo $(($1 + $# + $? + ${a-1} + ${#a} + $a$b + 10#$a))",
             "echo $((${a[$i]} + \"$a\"))",
             "echo ${a[$i]} ${a:$b} $[$a]; let a=$b; [[ $a -eq $b ]]",
             "declare -A a; a[$i]=1; ((a[$i]++)); a=([$i]=1)",

@@ -42,6 +42,20 @@ impl Dialect {
     }
 
     #[must_use]
+    pub fn of_program(name: &str) -> Option<Self> {
+        if name.starts_with("bash") {
+            return Some(Self::Bash);
+        }
+        if name.starts_with("ksh") || name == "oksh" {
+            return Some(Self::Ksh);
+        }
+        if name.starts_with("sh") {
+            return Some(Self::Sh);
+        }
+        Self::from_name(name).filter(|dialect| *dialect != Self::Ksh)
+    }
+
+    #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Sh => "sh",
@@ -82,7 +96,7 @@ pub fn shebang(text: &str) -> Shebang<'_> {
         line,
         start,
         program,
-        dialect: Dialect::from_name(program),
+        dialect: Dialect::of_program(program),
     }
 }
 
@@ -136,11 +150,13 @@ mod tests {
             ("#!/usr/bin/env bats", Dialect::Bash),
             ("#!/bin/dash", Dialect::Dash),
             ("#!/usr/bin/ksh93", Dialect::Ksh),
+            ("#!/usr/bin/env bash_unit", Dialect::Bash),
             ("#!/bin/busybox sh", Dialect::Busybox),
             ("#!/bin/ash", Dialect::Dash),
         ] {
             assert_eq!(shebang(line).dialect, Some(dialect), "{line}");
         }
+        assert_eq!(shebang("#!/bin/mksh\n").dialect, None);
         assert_eq!(shebang("#!/bin/zsh -f\n").program, "zsh");
         assert_eq!(shebang("# a\n\n #!/bin/sh\n").start, 6);
         assert_eq!(shebang("a\n#!/bin/sh\n").program, "");

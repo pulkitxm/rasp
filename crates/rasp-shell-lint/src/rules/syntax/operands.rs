@@ -270,7 +270,7 @@ mod tests {
     fn a_search_compared_with_nothing_is_reported() {
         assert_eq!(
             places(2143, "bash", "[ -n \"$(a | grep b)\" ]; [[ ! $(egrep b) ]]"),
-            ["1:3-1:5", "1:31-1:41"]
+            ["1:3-1:5", "1:30-1:40"]
         );
         assert_eq!(
             places(
