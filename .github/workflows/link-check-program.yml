@@ -32,7 +32,11 @@ jobs:
         with:
           components: clippy, rustfmt
       - if: runner.os == 'Windows'
-        run: git config --global core.longpaths true
+        shell: bash
+        run: |
+          git config --global core.longpaths true
+          echo "TEMP=$USERPROFILE\\AppData\\Local\\Temp" >> "$GITHUB_ENV"
+          echo "TMP=$USERPROFILE\\AppData\\Local\\Temp" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: links
