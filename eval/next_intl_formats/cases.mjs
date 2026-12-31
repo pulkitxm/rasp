@@ -43,7 +43,7 @@ const spaces = ["", "", "", " ", "  ", "\n"];
 const rareSpaces = ["\u200e", "\u0085", "\u00a0"];
 const numberStyles = [
   "percent", "integer", "currency", "price", "exact", "share", "unknown", "constructor", "::.00", "::.0#", "::.##", "::.00*", "::.", "::.00/@@", "::.00/@@@r", "::.00/@@s", "::.00/w", "::@@@", "::@@#", "::@@+", "::@@@r", "::0000", "::000 .0",
-  "::percent", "::% .0", "::percent scale/100", "::%x100", "::scale/0.01", "::scale/1000", "::scale/.5", "::scale/x", "::currency/EUR", "::currency/JPY", "::currency/USD unit-width-narrow", "::currency/USD unit-width-iso-code", "::currency/CAD unit-width-short", "::currency/GBP unit-width-full-name",
+  "::percent", "::% .0", "::percent scale/100", "::%x100", "::scale/0.01", "::scale/1000", "::scale/.5", "::scale/x", "::scale/1000>", "::scale/1.5e", "::scale/-2", "::currency/EUR", "::currency/JPY", "::currency/USD unit-width-narrow", "::currency/USD unit-width-iso-code", "::currency/CAD unit-width-short", "::currency/GBP unit-width-full-name",
   "::compact-short", "::compact-long", "::K", "::KK currency/EUR", "::scientific", "::scientific/sign-always", "::engineering", "::engineering/+?", "::E0", "::EE00", "::E+!0", "::EE+?000", "::notation-simple",
   "::unit/kilometer", "::measure-unit/length-meter", "::measure-unit/volume-liter unit-width-narrow", "::unit/celsius unit-width-full-name", "::per-measure-unit/duration-hour",
   "::group-off", "::,_", "::group-min2", "::group-auto", "::group-on-aligned", "::integer-width/*000", "::integer-width/*",
@@ -86,8 +86,14 @@ export function message(source) {
   const names = { x: ["x", "y", "name", "0", "größe"], n: ["n", "count"], d: ["d", "when"], g: ["g", "role"], b: ["b", "a", "strong-1", "Link.x"] };
   const space = () => pick(chance(0.01) ? rareSpaces : spaces);
   const many = (depth, most) => Array.from({ length: below(most + 1) }, () => part(depth)).join("");
-  const number = () => `{${space()}${pick(names.n)}${space()},${space()}number${space()}${chance(0.8) ? `,${space()}${pick(chance(0.02) ? refusedNumberStyles : numberStyles)}${space()}` : ""}}`;
-  const date = () => `{${space()}${pick(names.d)},${space()}${pick(["date", "time"])}${chance(0.85) ? `,${space()}${pick(chance(0.02) ? refusedDateStyles : dateStyles)}${space()}` : ""}}`;
+  const style = (styles, refused) => {
+    if (chance(0.02)) return pick(refused);
+    const found = pick(styles);
+    const at = below(found.length + 1);
+    return chance(0.05) ? found.slice(0, at) + pick([..."0#@*+-.x>EaMy1 "]) + found.slice(at) : found;
+  };
+  const number = () => `{${space()}${pick(names.n)}${space()},${space()}number${space()}${chance(0.8) ? `,${space()}${style(numberStyles, refusedNumberStyles)}${space()}` : ""}}`;
+  const date = () => `{${space()}${pick(names.d)},${space()}${pick(["date", "time"])}${chance(0.85) ? `,${space()}${style(dateStyles, refusedDateStyles)}${space()}` : ""}}`;
   const branches = (selectors, depth) => [...selectors.filter(() => chance(0.25)), "other"].map((name) => `${name}${space()}{${chance(0.5) ? pick(["#", "# x", "one #"]) : ""}${many(depth + 1, 3)}}`).join(pick([" ", "", "\n"]));
   const plural = (depth) => {
     const offset = chance(0.2) ? `offset:${space()}${pick([0, 1, 2, -1, "+1", 10])} ` : "";

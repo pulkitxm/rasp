@@ -39,10 +39,7 @@ impl Catalogs {
     }
 
     fn holds(&self, path: &Path, locale: &str) -> bool {
-        let mut paths = self
-            .paths
-            .iter()
-            .filter(|path| !path.contains(NAMESPACE));
+        let mut paths = self.paths.iter().filter(|path| !path.contains(NAMESPACE));
         paths.any(|each| {
             let each = self.root.join(each.replace(LOCALE, locale));
             each.canonicalize().is_ok_and(|each| each == path)

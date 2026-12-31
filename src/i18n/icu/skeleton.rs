@@ -200,14 +200,18 @@ fn number_stem(options: &mut Options, stem: &str, given: &[&str]) -> Read<()> {
             let [width] = given else {
                 return Err("`integer-width` takes one option".to_owned());
             };
-            match width.strip_prefix('*') {
-                Some(zeros) if is_made_of(zeros, '0') => {
-                    put(options, "minimumIntegerDigits", zeros.len());
-                }
-                _ if width.contains('0') => {
+            let mut rest = *width;
+            while let Some(at) = rest.find('0') {
+                let (before, zeros) = rest.split_at(at);
+                if !before.ends_with('*') {
                     return Err(format!("`integer-width/{width}` is not supported"));
                 }
-                _ => {}
+                rest = zeros.trim_start_matches('0');
+                put(
+                    options,
+                    "minimumIntegerDigits",
+                    zeros.len().saturating_sub(rest.len()),
+                );
             }
         }
         _ if is_made_of(stem, '0') => put(options, "minimumIntegerDigits", stem.len()),
@@ -224,10 +228,15 @@ fn put_given(options: &mut Options, name: &str, given: Option<&str>) {
 }
 
 fn scale(text: &str) -> Option<Value> {
-    let written = serde_json::from_str(text).ok().filter(Value::is_number);
-    written.or_else(|| {
-        let number = text.parse::<f64>().ok()?;
-        number.is_finite().then(|| json!(number))
+    let is_digit = |c: char| c.is_ascii_digit() || "+-.eE".contains(c);
+    let end = text.find(|c| !is_digit(c)).unwrap_or(text.len());
+    (1..=end).rev().find_map(|end| {
+        let text = text.get(..end)?;
+        let written = serde_json::from_str(text).ok().filter(Value::is_number);
+        written.or_else(|| {
+            let number = text.parse::<f64>().ok()?;
+            number.is_finite().then(|| json!(number))
+        })
     })
 }
 

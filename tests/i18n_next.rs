@@ -485,3 +485,20 @@ fn a_static_export_gets_no_proxy() {
     drop(passes(root, &["i18n", "generate"]));
     assert!(root.join("src/proxy.ts").exists());
 }
+
+#[test]
+fn a_number_in_place_of_a_text_is_named_and_shows_its_key() {
+    let app = moved();
+    let root = app.path();
+    replace(root, "messages/en.json", "\"Add\"", "5");
+    let out = passes(root, &["i18n", "generate"]);
+    assert!(
+        out.contains("`Cart.add` cannot be read, so its key is shown: 5 is not a text in quotes"),
+        "{out}"
+    );
+    let sent = read(root, "src/i18n/generated/messages/en.ts");
+    assert!(
+        sent.contains("\"Cart.add\": [[\"\", \"source\"]]"),
+        "{sent}"
+    );
+}
