@@ -3,7 +3,7 @@ use rasp_shell::ast::WordPart;
 use crate::commands::{Arg, Call};
 use crate::found::Found;
 use crate::script::Script;
-use crate::tree::{Id, Node, Role};
+use crate::tree::{Id, Node};
 use crate::words;
 
 const PROMPTS: &[&str] = &["PS1", "PS2", "PS3", "PS4", "PROMPT_COMMAND"];
@@ -67,13 +67,13 @@ fn looks_expanded(text: &str) -> bool {
 
 fn is_wanted(script: &Script<'_>, id: Id, text: &str) -> bool {
     for id in script.tree.ancestors(id) {
-        match (script.tree.node(id), script.tree.role(id)) {
-            (Some(Node::Assign(assign)), _) => {
+        match script.tree.node(id) {
+            Some(Node::Assign(assign)) => {
                 return assign.index.is_none()
                     && words::assign_name(assign).is_some_and(|name| PROMPTS.contains(&name));
             }
-            (Some(Node::Redirect(_)), _) => return false,
-            (Some(Node::Command(_)), _) => {
+            Some(Node::Redirect(_)) => return false,
+            Some(Node::Command(_)) => {
                 return script.call(id).is_some_and(|call| reads(call, text));
             }
             _ => {}
