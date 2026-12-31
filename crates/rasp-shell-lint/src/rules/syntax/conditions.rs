@@ -88,11 +88,11 @@ fn operand<'a>(script: &Script<'a>, id: Id) -> Option<Operand<'a>> {
 }
 
 fn expression<'a>(script: &Script<'a>, id: Id, terms: &mut Vec<Term<'a>>) {
-    let Some(Node::Test(test)) = script.tree.node(id) else {
+    let Some(Node::Test(tested)) = script.tree.node(id) else {
         return;
     };
     let mut children = script.tree.children(id);
-    match test {
+    match tested {
         TestExpr::Word(_) => {
             terms.extend(
                 children

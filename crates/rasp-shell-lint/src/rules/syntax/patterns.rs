@@ -57,11 +57,11 @@ fn ends(script: &Script<'_>, id: Id, clause: &CaseClause, found: &mut Found) {
     }
 }
 
-fn patterns<'a>(
-    script: &Script<'a>,
+fn patterns<'c>(
+    script: &Script<'_>,
     id: Id,
-    clause: &'a CaseClause,
-) -> impl Iterator<Item = (bool, Id, &'a Word)> {
+    clause: &'c CaseClause,
+) -> impl Iterator<Item = (bool, Id, &'c Word)> {
     let tree = &script.tree;
     tree.children(id)
         .filter(|id| tree.role(*id) == Role::Item)
@@ -202,18 +202,39 @@ fn closing(inside: &str) -> Option<usize> {
 }
 
 fn covers(pattern: &[Piece], other: &[Piece]) -> bool {
-    let Some((first, rest)) = pattern.split_first() else {
-        return other.is_empty();
-    };
-    let next = other.split_first();
-    match first {
-        Piece::Any => {
-            covers(rest, other) || next.is_some_and(|(_, others)| covers(pattern, others))
+    let mut reached = vec![false; other.len() + 1];
+    if let Some(start) = reached.first_mut() {
+        *start = true;
+    }
+    for piece in pattern {
+        let mut before = false;
+        let mut next = Vec::with_capacity(reached.len());
+        for (at, is_reached) in reached.iter().enumerate() {
+            next.push(match piece {
+                Piece::Any => {
+                    before |= is_reached;
+                    before
+                }
+                _ => {
+                    let fits = before
+                        && at
+                            .checked_sub(1)
+                            .and_then(|at| other.get(at))
+                            .is_some_and(|other| takes(*piece, *other));
+                    before = *is_reached;
+                    fits
+                }
+            });
         }
-        Piece::One => next.is_some_and(|(piece, others)| {
-            !matches!(piece, Piece::Any | Piece::Unknown) && covers(rest, others)
-        }),
-        _ => next.is_some_and(|(piece, others)| piece == first && covers(rest, others)),
+        reached = next;
+    }
+    reached.last() == Some(&true)
+}
+
+fn takes(piece: Piece, other: Piece) -> bool {
+    match piece {
+        Piece::One => !matches!(other, Piece::Any | Piece::Unknown),
+        _ => piece == other,
     }
 }
 
