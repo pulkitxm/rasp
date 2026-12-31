@@ -14,7 +14,14 @@ mod spacing;
 mod subshells;
 pub(crate) mod unreadable;
 
+use crate::script::Script;
+
 use super::{Check, error, info, optional, reading, script, source, style, warning};
+
+fn behind_blanks(script: &Script<'_>, from: usize) -> usize {
+    let rest = script.text.get(from..).unwrap_or_default();
+    from + rest.len() - rest.trim_start_matches([' ', '\t']).len()
+}
 
 pub(super) const CHECKS: &[Check] = &[
     source(

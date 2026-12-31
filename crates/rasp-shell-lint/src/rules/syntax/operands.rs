@@ -1,5 +1,6 @@
 use rasp_shell::ast::{SubstForm, Word, WordPart};
 
+use super::behind_blanks;
 use super::conditions::{self, Form, Operand, Term};
 use crate::found::Found;
 use crate::script::Script;
@@ -16,9 +17,8 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
                 Term::Word(operand) => {
                     alone(script, *operand, found);
                     let (start, end) = script.span(operand.id);
-                    let rest = script.text.get(end..).unwrap_or_default();
-                    let blanks = rest.len() - rest.trim_start_matches([' ', '\t']).len();
-                    searched(script, *operand, (start, end + blanks), "", found);
+                    let span = (start, behind_blanks(script, end));
+                    searched(script, *operand, span, "", found);
                 }
                 Term::Unary(operator, operand) if operator.is(&["-n", "-z"]) => {
                     let name = operator.text.as_ref();

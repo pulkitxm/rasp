@@ -1,5 +1,6 @@
 use rasp_shell::ast::{CaseClause, Command, Word, WordPart};
 
+use super::behind_blanks;
 use crate::Lines;
 use crate::dialect::Dialect;
 use crate::found::Found;
@@ -26,12 +27,12 @@ pub(super) fn check(script: &Script<'_>, found: &mut Found) {
             );
         }
         let (start, end) = script.span(id);
+        let mut end = behind_blanks(script, end);
         let rest = script.text.get(end..).unwrap_or_default();
-        let mut blanks = rest.len() - rest.trim_start_matches([' ', '\t']).len();
-        if let Some(comment) = rest.get(blanks..).filter(|rest| rest.starts_with('#')) {
-            blanks += comment.find('\n').unwrap_or(comment.len());
+        if rest.starts_with('#') {
+            end += rest.find('\n').unwrap_or(rest.len());
         }
-        let span = (start, end + blanks);
+        let span = (start, end);
         ends(script, span, clause, found);
         if !patterns(script, id, clause)
             .any(|(_, _, word)| matches!(shape(word).as_slice(), [Piece::Any]))
