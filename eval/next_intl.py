@@ -30,6 +30,8 @@ SPOKEN = ("aria-label", "alt", "placeholder", "title")
 PACKAGES = ("next-intl", "use-intl")
 MOST_PAGES = 60
 MOST_SHOWN = 120
+MOST_REDIRECTS = 5
+STRANGE = ("/xx", "/xx.html", "/sitemap-xx.xml", "/favicon-xx.png")
 WAIT = 90
 UNKNOWN = "not explained"
 LISTS = ("to do by hand, because it cannot be moved:", "different after the move:")
@@ -243,6 +245,46 @@ def crawl(origin, project):
     return found, len(left)
 
 
+def deeper_page(pages, project, locale):
+    base = project.get("base", "")
+    for (asked, path), seen in pages.items():
+        plain = path.split("?")[0]
+        rest = plain.removeprefix(base)
+        if language_of(plain, project):
+            rest = "/" + rest.strip("/").partition("/")[2]
+        is_page = seen.status == 200 and seen.scripts and not re.search(r"\.(xml|txt)$", rest)
+        if asked == locale and is_page and rest.strip("/"):
+            return plain, rest
+    return None
+
+
+def strange_addresses(pages, project, locale):
+    base = project.get("base", "")
+    known, rest = deeper_page(pages, project, locale) or (f"{base}/{locale}/about", "/about")
+    yield from (base + path for path in STRANGE)
+    yield from (f"{base}/{language}{rest}" for language in ("xx", "x.x"))
+    yield f"{known.rstrip('/')}/no-such-page"
+
+
+def next_step(seen, path):
+    joined = urllib.parse.urlsplit(urllib.parse.urljoin("http://here" + path, seen.location or "//away"))
+    return local(joined.geturl()) if joined.netloc == "here" else None
+
+
+def ask_strange(origin, project, pages):
+    found = {}
+    if project.get("cookie"):
+        return found
+    for locale in project["locales"]:
+        for path in strange_addresses(pages, project, locale):
+            for _ in range(MOST_REDIRECTS):
+                if path is None or (locale, path) in pages or (locale, path) in found:
+                    break
+                found[(locale, path)] = seen = request(origin, path, locale)
+                path = next_step(seen, path)
+    return found
+
+
 def run(command, folder, env, log):
     with log.open("ab") as out:
         out.write(f"\n$ {command}\n".encode())
@@ -317,18 +359,21 @@ def weigh(pages, origin):
         seen.scripts = sum(sizes[address] for address in addresses)
 
 
-def pages_of(project, folder, env, log, keys=None):
+def pages_of(project, folder, env, log, first=None):
     shutil.rmtree(folder / ".next", ignore_errors=True)
     run(project.get("build", "npx next build"), folder, env, log)
     left = 0
     with served(project, folder, env, log) as origin:
-        if keys is None:
+        if first is None:
             pages, left = crawl(origin, project)
+            strange = ask_strange(origin, project, pages)
         else:
-            pages = {key: request(origin, key[1], key[0], project.get("cookie")) for key in keys}
+            pages, strange = (
+                {key: request(origin, key[1], key[0], project.get("cookie")) for key in keys} for keys in first
+            )
         weigh(pages, origin)
         show(pages, project, origin, log)
-    return pages, left
+    return (pages, strange), left
 
 
 def is_same(first, second, now):
@@ -351,6 +396,15 @@ def changes(first, second, now):
     if "not opened" in {**first.shown, **second.shown}:
         old = {name: value for name, value in old.items() if name not in {**first.shown, **second.shown}}
     return {name: [old[name], new.get(name)] for name in old if not is_same(old[name], control.get(name), new.get(name))}
+
+
+def changed_pages(before, control, after):
+    pages = []
+    for key, seen in before.items():
+        fields = changes(seen, control[key], after[key])
+        if fields:
+            pages.append({"locale": key[0], "path": key[1], "fields": fields})
+    return pages
 
 
 def noise(first, second):
@@ -506,18 +560,21 @@ def steps(result, project, rasp, work, types):
     for command in project.get("prepare", []):
         run(command, folder, env, log)
     result["stage"] = "build before"
-    before, result["not fetched"] = pages_of(project, folder, env, log)
+    first, result["not fetched"] = pages_of(project, folder, env, log)
+    before, strange = first
     if not any(seen.status == 200 and seen.scripts for seen in before.values()):
         statuses = sorted({f"{path} {seen.status}" for (_, path), seen in before.items()})
         raise Failed(f"no page answered with 200: {', '.join(statuses[:20])}")
-    control, _ = pages_of(project, folder, env, log, before)
+    second, _ = pages_of(project, folder, env, log, first)
+    control = second[0]
     result |= {
         "pages": len(before),
+        "addresses": len(strange),
         "in a browser": sum(
             bool(seen.shown) and "not opened" not in {**seen.shown, **control[key].shown} for key, seen in before.items()
         ),
         "texts": sum(len(seen.text) for seen in before.values()),
-        "noise": sorted({name for key, seen in before.items() for name in noise(seen, control[key])}),
+        "noise": sorted({name for old, new in zip(first, second, strict=True) for key in old for name in noise(old[key], new[key])}),
         "stage": "migrate",
     }
     said, result["refused"] = migrate(rasp, folder, top, work)
@@ -529,15 +586,18 @@ def steps(result, project, rasp, work, types):
     if types and project.get("types"):
         shutil.copy(types, folder / project["types"])
     result["stage"] = "build after"
-    after, _ = pages_of(project, folder, env, log, before)
-    changed = []
-    for key, seen in before.items():
-        fields = changes(seen, control[key], after[key])
-        if fields:
-            changed.append({"locale": key[0], "path": key[1], "fields": fields})
+    now, _ = pages_of(project, folder, env, log, first)
+    after = now[0]
+    differing = [changed_pages(*each) for each in zip(first, second, now, strict=True)]
+    changed = [page for pages in differing for page in pages]
     result |= {
         "stage": "compared",
-        "equal": len(before) - len(changed),
+        "equal": len(before) - len(differing[0]),
+        "equal addresses": len(strange) - len(differing[1]),
+        "asked addresses": [
+            {"locale": key[0], "path": key[1], "location": seen.location, "status": [seen.status, now[1][key].status]}
+            for key, seen in strange.items()
+        ],
         "javascript": [average(before, "scripts"), average(after, "scripts")],
         "all javascript": [total(before), total(after)],
         "html": [average(before, "size"), average(after, "size")],
@@ -581,6 +641,7 @@ def report(result, reasons=()):
     lines += [
         f"{result['equal']} of {result['pages']} pages in {len(result['locales'])} languages are equal, "
         f"{result['in a browser']} of them also opened in a browser, {result['texts']} texts. "
+        f"{result['equal addresses']} of {result['addresses']} addresses with an unknown language or page are equal. "
         f"JavaScript per page {old} to {new} bytes, HTML {result['html'][0]} to {result['html'][1]} bytes, gzipped. "
         f"Refused without --force: {'yes' if result['refused'] else 'no'}. next-intl removed: {'yes' if result['next-intl removed'] else 'no'}. "
         f"Changes by itself: {', '.join(result['noise']) or 'nothing'}. Not fetched: {result['not fetched']}.",
@@ -611,7 +672,8 @@ def row(result, reasons):
     for page in result["changed"]:
         for group in grouped([page]):
             why = reason_of(group, reasons, result["name"]) or UNKNOWN
-            entry = explained.setdefault((why, group["field"]), {**group, "why": why, "pages": set()})
+            status = (group["before"], group["after"]) if group["field"] == "status" else None
+            entry = explained.setdefault((why, group["field"], status), {**group, "why": why, "pages": set()})
             entry["pages"].add((page["locale"], page["path"]))
     different = [{**entry, "pages": len(entry["pages"])} for entry in explained.values()]
     line |= {
@@ -620,6 +682,8 @@ def row(result, reasons):
         "inBrowser": result["in a browser"],
         "texts": result["texts"],
         "equal": result["equal"],
+        "addresses": result["addresses"],
+        "equalAddresses": result["equal addresses"],
         "different": sorted(different, key=lambda entry: -entry["pages"]),
         "nextIntlRemoved": result["next-intl removed"],
         "javascript": dict(zip(("before", "after"), result["javascript"], strict=True)),
@@ -653,7 +717,16 @@ def why(result, reasons):
     return "; ".join(dict.fromkeys(parts))
 
 
-def site(folder, reasons, run):
+def refusal(result, refusals):
+    if outcome(result, []) != "refused":
+        return None
+    for each in refusals:
+        if result["name"] == each["project"] and any(re.search(each["line"], line) for line in result["to do"]):
+            return each["why"]
+    return None
+
+
+def site(folder, reasons, refusals, run):
     entries = []
     for result in results_of(folder):
         if not result["repo"]:
@@ -669,7 +742,9 @@ def site(folder, reasons, run):
             "languages": len(result["locales"]),
             "browser": result.get("in a browser", 0),
             "equal": result.get("equal", 0),
-            "why": why(result, reasons),
+            "addresses": result.get("addresses", 0),
+            "equalAddresses": result.get("equal addresses", 0),
+            "why": refusal(result, refusals) or why(result, reasons),
         }
         if result["stage"] == "compared":
             before, after = (round(size / 1000) for size in result["all javascript"])
@@ -719,7 +794,7 @@ def main():
     if not args.work:
         parser.error("--work is missing")
     if args.site:
-        entries = json.dumps(site(args.work, reasons, args.run), indent=2, ensure_ascii=False)
+        entries = json.dumps(site(args.work, reasons, listed.get("refusal", []), args.run), indent=2, ensure_ascii=False)
         args.site.write_text(entries + "\n", "utf-8")
         return 0
     if args.table:

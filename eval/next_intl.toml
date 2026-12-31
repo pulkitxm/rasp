@@ -33,6 +33,26 @@ fields = ["links"]
 change = '([^:]+): \["/\1(?:"\] -> \["/"\]|(/[^"]+)"\] -> \["\2"\])'
 why = "a link to the language that is already shown names the address without prefix, where next-intl would redirect to it"
 
+[[refusal]]
+project = "example-extracted"
+line = "`useExtracted` of next-intl has no counterpart"
+why = "The texts are written in the code with useExtracted, which rasp does not support."
+
+[[refusal]]
+project = "example-migration"
+line = "the Pages Router is not supported"
+why = "Some pages use the Pages Router, which rasp does not support."
+
+[[refusal]]
+project = "example-playground"
+line = "`domains` is not a plain value"
+why = "Its routing settings are worked out while the app is built, and rasp needs plain values."
+
+[[refusal]]
+project = "nodejs-org"
+line = "the texts lie outside of this folder"
+why = "Its texts are in another package of the monorepo, and rasp reads only the files of the app."
+
 [project.fixture]
 path = "tests/fixtures/next-intl-app"
 types = "src/next_intl_types.tsx"

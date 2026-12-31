@@ -27,7 +27,12 @@ class Shop(BaseHTTPRequestHandler):
             self.send_header("Location", "/en/cart")
             self.end_headers()
             return
-        if self.path.endswith("/gone"):
+        if self.path.startswith("/xx"):
+            self.send_response(307)
+            self.send_header("Location", f"/en{self.path}")
+            self.end_headers()
+            return
+        if self.path.endswith(("/gone", "/no-such-page")) or self.path.startswith(("/x.x", "/en/xx", "/sitemap-", "/favicon-")):
             self.send_response(404)
             self.end_headers()
             return
@@ -83,6 +88,60 @@ class Served(unittest.TestCase):
         self.assertEqual(next_intl.starts_of(self.origin, project, "de")[:3], ["/shop", "/shop/de", "/shop/de/no-such-page"])
         self.assertEqual(next_intl.language_of("/shop/de/cart?x=1", project), "de")
         self.assertIsNone(next_intl.language_of("/shop/design", project))
+
+    def test_unknown_languages_are_asked_past_the_proxy_too_and_redirects_are_followed(self):
+        project = {"locales": ["en"]}
+        pages, _ = next_intl.crawl(self.origin, project)
+        found = next_intl.ask_strange(self.origin, project, pages)
+        self.assertEqual(
+            {path: (seen.status, seen.location) for (_, path), seen in found.items()},
+            {
+                "/xx": (307, "/en/xx"),
+                "/en/xx": (404, None),
+                "/xx/cart": (307, "/en/xx/cart"),
+                "/en/xx/cart": (404, None),
+                "/xx.html": (307, "/en/xx.html"),
+                "/en/xx.html": (404, None),
+                "/sitemap-xx.xml": (404, None),
+                "/favicon-xx.png": (404, None),
+                "/x.x/cart": (404, None),
+                "/en/cart/no-such-page": (404, None),
+            },
+        )
+        self.assertFalse(found.keys() & pages.keys())
+        self.assertEqual(next_intl.ask_strange(self.origin, {**project, "cookie": "lang"}, pages), {})
+
+    def test_the_deeper_page_of_a_language_has_no_language_and_no_base_in_it(self):
+        page = seen(scripts=["/app.js"])
+        pages = {("en", "/shop/en"): page, ("en", "/shop/en/gone"): seen(status=404), ("en", "/shop/en/cart?a=1"): page}
+        project = {"locales": ["en", "de"], "base": "/shop"}
+        self.assertEqual(next_intl.deeper_page(pages, project, "en"), ("/shop/en/cart", "/cart"))
+        self.assertEqual(
+            list(next_intl.strange_addresses(pages, project, "en")),
+            [
+                "/shop/xx", "/shop/xx.html", "/shop/sitemap-xx.xml", "/shop/favicon-xx.png",
+                "/shop/xx/cart", "/shop/x.x/cart", "/shop/en/cart/no-such-page",
+            ],
+        )  # fmt: skip
+        self.assertEqual(
+            list(next_intl.strange_addresses(pages, project, "de"))[-3:],
+            ["/shop/xx/about", "/shop/x.x/about", "/shop/de/about/no-such-page"],
+        )
+
+    def test_a_redirect_is_followed_inside_the_site_only(self):
+        self.assertEqual(next_intl.next_step(seen(status=307, location="/en/xx.html?a=1"), "/xx.html"), "/en/xx.html?a=1")
+        self.assertIsNone(next_intl.next_step(seen(status=307, location="https://example.com/en"), "/xx"))
+        self.assertIsNone(next_intl.next_step(seen(status=404), "/xx"))
+
+    def test_each_change_of_a_status_is_named(self):
+        changed = [
+            {"locale": "en", "path": path, "fields": {"status": status}}
+            for path, status in (("/a.b", [404, 200]), ("/c.d", [500, 404]), ("/e.f", [500, 404]))
+        ]
+        result = finished(changed=changed, groups=next_intl.grouped(changed))
+        self.assertEqual(
+            next_intl.why(result, []), "the status of /c.d was 500 and is 404; the status of /a.b was 404 and is 200"
+        )
 
     def test_a_crawl_that_stops_early_says_how_many_pages_are_missing(self):
         found, left = next_intl.crawl(self.origin, {"locales": ["en"], "most-pages": 2})
@@ -150,8 +209,8 @@ def seen(**values):
 
 def finished(**values):
     return {
-        "name": "shop", "locales": ["en"], "stage": "compared", "pages": 1, "in a browser": 1, "texts": 2,
-        "equal": 0, "noise": [], "not fetched": 0, "next-intl removed": True, "javascript": [900, 700],
+        "name": "shop", "locales": ["en"], "stage": "compared", "pages": 1, "addresses": 4, "in a browser": 1, "texts": 2,
+        "equal": 0, "equal addresses": 4, "noise": [], "not fetched": 0, "next-intl removed": True, "javascript": [900, 700],
         "html": [90, 80], "left": [], "by hand": [], "refused": False, "repo": "acme/shop", "commit": "abc", "folder": None,
         "kind": "shop", "all javascript": [9000, 7000], "groups": [], "changed": [], **values,
     }  # fmt: skip
@@ -261,7 +320,7 @@ class Results(unittest.TestCase):
             result = finished(refused=True, groups=next_intl.grouped(changed), changed=changed)
             (Path(folder) / "result.json").write_text(json.dumps(result), "utf-8")
             (Path(folder) / "migrate.txt").write_text(said, "utf-8")
-            (entry,) = next_intl.site(Path(folder), [], 7)
+            (entry,) = next_intl.site(Path(folder), [], [], 7)
         self.assertEqual(entry["result"], "different")
         self.assertEqual(
             entry["why"],
@@ -291,13 +350,31 @@ class Results(unittest.TestCase):
             for name, result in (("a", finished(equal=1)), ("b", stuck), ("c", finished(repo=None))):
                 (Path(folder) / name).mkdir()
                 (Path(folder) / name / "result.json").write_text(json.dumps(result), "utf-8")
-            first, second = next_intl.site(Path(folder), [], 7)
+            first, second = next_intl.site(Path(folder), [], [], 7)
         self.assertEqual((first["project"], first["equal"], first["why"]), ("acme/shop", 1, ""))
         self.assertEqual(first["scripts"], {"before": 9, "after": 7})
         self.assertEqual(first["browser"], 1)
         self.assertEqual((first["run"], first["result"], second["result"]), (7, "equal", "build after"))
         self.assertEqual((second["project"], second["why"]), ("acme/stuck", "stopped at: build after"))
         self.assertNotIn("scripts", second)
+
+    def test_a_lost_404_is_a_difference_but_no_page(self):
+        lost = next_intl.changed_pages({("en", "/x.x"): seen(status=404)}, {("en", "/x.x"): seen(status=404)}, {("en", "/x.x"): seen()})
+        result = finished(**{"equal": 1, "equal addresses": 3, "changed": lost, "groups": next_intl.grouped(lost)})
+        self.assertEqual(next_intl.outcome(result, []), "different")
+        line = next_intl.row(result, [])
+        self.assertEqual((line["pages"], line["equal"], line["addresses"], line["equalAddresses"]), (1, 1, 4, 3))
+
+    def test_the_site_gives_the_reason_of_a_refusal_only_when_migrate_names_it(self):
+        refusals = [{"project": "shop", "line": "the Pages Router", "why": "It uses the Pages Router."}]
+        stuck = finished(stage="build after", refused=True, error="no", **{"to do": ["a.tsx:1 the Pages Router is not supported"]})
+        self.assertEqual(next_intl.refusal(stuck, refusals), "It uses the Pages Router.")
+        self.assertIsNone(next_intl.refusal({**stuck, "to do": ["a.tsx:1 x"]}, refusals))
+        self.assertIsNone(next_intl.refusal({**stuck, "stage": "compared"}, refusals))
+
+    def test_every_refusal_names_a_project_of_the_list(self):
+        listed = next_intl.tomllib.loads(next_intl.PROJECTS.read_text("utf-8"))
+        self.assertLessEqual({each["project"] for each in listed["refusal"]}, listed["project"].keys())
 
     def test_the_table_counts_a_page_once_for_each_reason(self):
         fields = {"text": [["Cart", "Add", "Pay"], ["Basket", "Add", "Buy"]]}
