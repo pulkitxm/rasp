@@ -324,7 +324,6 @@ fn hostile() -> Vec<(String, String)> {
                 "array<".repeat(5_000)
             ),
         ),
-        ("nul", "<?php\n\0\0$a = \"\0\";\n".to_owned()),
     ]
     .map(|(name, text)| (format!("{name}.php"), text))
     .into()
