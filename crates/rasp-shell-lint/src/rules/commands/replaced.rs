@@ -20,9 +20,15 @@ pub(super) fn greps(script: &Script<'_>, found: &mut Found) {
             continue;
         };
         let (code, message) = if call.name.ends_with("egrep") {
-            (2196, "egrep is outdated and prints a warning, grep -E does the same")
+            (
+                2196,
+                "egrep is outdated and prints a warning, grep -E does the same",
+            )
         } else {
-            (2197, "fgrep is outdated and prints a warning, grep -F does the same")
+            (
+                2197,
+                "fgrep is outdated and prints a warning, grep -F does the same",
+            )
         };
         found.add(code, script.span(name.id), message);
     }
@@ -64,7 +70,10 @@ pub(super) fn copies(script: &Script<'_>, found: &mut Found) {
         };
         let span = script.span(option.id);
         let fix = if option.word.is_some_and(words::is_plain) {
-            vec![Edit::replace(span, &script.source(option.id).replace('r', "R"))]
+            vec![Edit::replace(
+                span,
+                &script.source(option.id).replace('r', "R"),
+            )]
         } else {
             Vec::new()
         };
@@ -99,7 +108,11 @@ mod tests {
     fn the_shell_calculates_itself() {
         assert_eq!(places(2003, "sh", "a=$(expr $a + 1)"), ["1:5-1:9"]);
         assert_eq!(
-            places(2003, "sh", "expr a : b; expr length a; expr a \\< b; command expr 1"),
+            places(
+                2003,
+                "sh",
+                "expr a : b; expr length a; expr a \\< b; command expr 1"
+            ),
             [""; 0]
         );
     }
@@ -107,10 +120,17 @@ mod tests {
     #[test]
     fn cp_copies_folders_with_a_capital_r() {
         assert_eq!(
-            places(2336, "bash", "cp -v -rf a b; command cp a b -r; sudo cp -r a b"),
+            places(
+                2336,
+                "bash",
+                "cp -v -rf a b; command cp a b -r; sudo cp -r a b"
+            ),
             ["1:7-1:10", "1:31-1:33"]
         );
-        assert_eq!(places(2336, "sh", "cp -R a b; cp --recursive a b; cp -- -r a"), [""; 0]);
+        assert_eq!(
+            places(2336, "sh", "cp -R a b; cp --recursive a b; cp -- -r a"),
+            [""; 0]
+        );
         assert_eq!(fixed(2336, "sh", "cp -rf a b"), "cp -Rf a b");
     }
 }

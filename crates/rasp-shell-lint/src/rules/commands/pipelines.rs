@@ -111,7 +111,10 @@ pub(super) fn single_files(script: &Script<'_>, found: &mut Found) {
         let Some((_, before)) = stages.split_last() else {
             continue;
         };
-        for cat in before.iter().filter_map(|stmt| direct(script, *stmt, "cat")) {
+        for cat in before
+            .iter()
+            .filter_map(|stmt| direct(script, *stmt, "cat"))
+        {
             if let [file] = cat.args()
                 && file.word.is_some_and(|word| !words::is_glob(word))
                 && !file.is_split()
@@ -146,9 +149,9 @@ pub(super) fn lists_of_files(script: &Script<'_>, found: &mut Found) {
             }
             if let Some(find) = direct(script, *stmt, "find") {
                 let is_safe = find.args().iter().any(|arg| {
-                    arg.literal.as_deref().is_some_and(|text| {
-                        text == "-print0" || text.starts_with("-printf")
-                    })
+                    arg.literal
+                        .as_deref()
+                        .is_some_and(|text| text == "-print0" || text.starts_with("-printf"))
                 });
                 if !is_safe {
                     found.add(
@@ -248,9 +251,7 @@ fn replaces_once(sed: &Call<'_>) -> bool {
         return false;
     }
     letters.next().is_some_and(|separator| {
-        separator != '\0'
-            && !text.contains('\n')
-            && letters.as_str().split(separator).count() == 3
+        separator != '\0' && !text.contains('\n') && letters.as_str().split(separator).count() == 3
     })
 }
 
@@ -261,7 +262,11 @@ mod tests {
     #[test]
     fn ps_and_ls_are_not_for_searching() {
         assert_eq!(
-            places(2009, "bash", "ps aux 2>&1 | grep a; ps -fp 1 | grep a; ps | a"),
+            places(
+                2009,
+                "bash",
+                "ps aux 2>&1 | grep a; ps -fp 1 | grep a; ps | a"
+            ),
             ["1:1-1:12"]
         );
         assert_eq!(
@@ -269,7 +274,11 @@ mod tests {
             ["1:5-1:7"]
         );
         assert_eq!(
-            places(2012, "bash", "ls -l a | wc -l; ls | xargs b; ls -N | b; ls | grep b; a | ls"),
+            places(
+                2012,
+                "bash",
+                "ls -l a | wc -l; ls | xargs b; ls -N | b; ls | grep b; a | ls"
+            ),
             ["1:1-1:8"]
         );
     }
@@ -277,7 +286,11 @@ mod tests {
     #[test]
     fn grep_counts_lines_itself() {
         assert_eq!(
-            places(2126, "sh", "a | grep b 2>c | wc -l; grep a | wc -lw; grep -o a | wc -l"),
+            places(
+                2126,
+                "sh",
+                "a | grep b 2>c | wc -l; grep a | wc -lw; grep -o a | wc -l"
+            ),
             ["1:5-1:15"]
         );
         assert_eq!(places(2126, "sh", "grep a | sort | wc -l"), [""; 0]);

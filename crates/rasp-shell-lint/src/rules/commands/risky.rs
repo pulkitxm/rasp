@@ -59,18 +59,24 @@ fn has_escape(word: &Word) -> bool {
     let is_escape = |text: &str| {
         let mut letters = text.chars();
         while let Some(letter) = letters.next() {
-            if letter == '\\' && letters.next().is_some_and(|next| "abefnrtv0x".contains(next)) {
+            if letter == '\\'
+                && letters
+                    .next()
+                    .is_some_and(|next| "abefnrtv0x".contains(next))
+            {
                 return true;
             }
         }
         false
     };
-    word.parts.iter().any(|part| match part {
+    word.parts.iter().any(|part| {
+        match part {
         WordPart::Single(quoted) => !quoted.dollar && is_escape(&quoted.value),
         WordPart::Double(quoted) => quoted.parts.iter().any(|part| {
             matches!(part, WordPart::Lit(lit) if is_escape(&words::unescaped(&lit.value, true)))
         }),
         _ => false,
+    }
     })
 }
 
@@ -128,9 +134,9 @@ fn can_be_root(word: &Word) -> bool {
         }
     }
     has_value
-        && path.strip_prefix('/').is_some_and(|rest| {
-            FOLDERS.contains(&rest.trim_end_matches('*').trim_end_matches('/'))
-        })
+        && path
+            .strip_prefix('/')
+            .is_some_and(|rest| FOLDERS.contains(&rest.trim_end_matches('*').trim_end_matches('/')))
 }
 
 pub(super) fn divisions(script: &Script<'_>, found: &mut Found) {
@@ -214,7 +220,10 @@ mod tests {
             places(2028, "bash", "echo \"a\\n\"; echo -e \"a\\n\"; echo 'b\\t'"),
             ["1:6-1:11", "1:33-1:38"]
         );
-        assert_eq!(places(2028, "sh", "echo '- a\\n'; echo a -e 'b\\n'"), [""; 0]);
+        assert_eq!(
+            places(2028, "sh", "echo '- a\\n'; echo a -e 'b\\n'"),
+            [""; 0]
+        );
         assert_eq!(places(2028, "dash", "echo 'a\\n'"), [""; 0]);
     }
 
@@ -229,7 +238,11 @@ mod tests {
     #[test]
     fn a_division_comes_last() {
         assert_eq!(
-            places(2017, "bash", "echo $((a / b * c)) $((a * b / c)) $((a / 8 * 8))"),
+            places(
+                2017,
+                "bash",
+                "echo $((a / b * c)) $((a * b / c)) $((a / 8 * 8))"
+            ),
             ["1:11-1:12"]
         );
     }

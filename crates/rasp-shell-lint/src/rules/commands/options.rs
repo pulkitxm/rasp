@@ -46,9 +46,9 @@ fn compare(script: &Script<'_>, found: &mut Found, options: &str, id: Id) {
     let mut handled: BTreeMap<String, &Word> = BTreeMap::new();
     for pattern in case.items.iter().flat_map(|item| &item.patterns) {
         let text = words::literal(pattern).map(std::borrow::Cow::into_owned);
-        let is_plain = text.as_deref().is_some_and(|text| {
-            !words::is_glob(pattern) || matches!(text, "?" | "*")
-        });
+        let is_plain = text
+            .as_deref()
+            .is_some_and(|text| !words::is_glob(pattern) || matches!(text, "?" | "*"));
         let Some(text) = text.filter(|_| is_plain) else {
             return;
         };
@@ -61,7 +61,10 @@ fn compare(script: &Script<'_>, found: &mut Found, options: &str, id: Id) {
         .map(String::from)
         .collect();
     if !handled.contains_key("*") {
-        for option in wanted.iter().filter(|option| !handled.contains_key(*option)) {
+        for option in wanted
+            .iter()
+            .filter(|option| !handled.contains_key(*option))
+        {
             found.add(
                 2213,
                 whole,
@@ -96,9 +99,8 @@ mod tests {
 
     #[test]
     fn every_option_has_a_branch() {
-        let text = |branches| {
-            format!("while getopts a:b x; do case \"$x\" in {branches} esac; done")
-        };
+        let text =
+            |branches| format!("while getopts a:b x; do case \"$x\" in {branches} esac; done");
         assert_eq!(places(2213, "sh", &text("a) ;; ?) ;;")), ["1:25-1:54"]);
         assert_eq!(places(2213, "sh", &text("a) ;; *) ;;")), [""; 0]);
         assert_eq!(places(2214, "sh", &text("a|b) ;; c) ;;")), ["1:46-1:47"]);

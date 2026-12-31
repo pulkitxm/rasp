@@ -53,6 +53,9 @@ mod tests {
     fn ranges_have_no_brackets_and_know_all_letters() {
         assert_eq!(places(2018, "sh", "tr A-Z a-z"), ["1:8-1:11"]);
         assert_eq!(places(2019, "sh", "tr A-Z a-z"), ["1:4-1:7"]);
-        assert_eq!(places(2021, "sh", "tr -d '[a-z]' '[:lower:]'"), ["1:7-1:14"]);
+        assert_eq!(
+            places(2021, "sh", "tr -d '[a-z]' '[:lower:]'"),
+            ["1:7-1:14"]
+        );
     }
 }

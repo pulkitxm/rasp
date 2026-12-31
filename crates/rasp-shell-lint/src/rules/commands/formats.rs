@@ -6,9 +6,9 @@ use crate::script::Script;
 use crate::words;
 
 pub(super) fn printf(script: &Script<'_>, found: &mut Found) {
-    let calls = script.named(&["printf"]).filter(|call| {
-        call.at == 0 || call.words.first().is_some_and(|name| name.is("builtin"))
-    });
+    let calls = script
+        .named(&["printf"])
+        .filter(|call| call.at == 0 || call.words.first().is_some_and(|name| name.is("builtin")));
     for call in calls {
         let args = match call.args() {
             [option, _, args @ ..] if option.is("-v") => args,
@@ -92,7 +92,12 @@ fn places(format: &str) -> Option<usize> {
         let length = after.len() - options.len();
         count += after.get(..length)?.matches('*').count();
         let options = match options.strip_prefix('(') {
-            Some(named) => named.split_once(')').filter(|(_, kind)| !kind.starts_with('T'))?.1,
+            Some(named) => {
+                named
+                    .split_once(')')
+                    .filter(|(_, kind)| !kind.starts_with('T'))?
+                    .1
+            }
             None => options.trim_start_matches(['h', 'l', 'L', 'j', 'z', 't']),
         };
         let mut letters = options.chars();
@@ -112,11 +117,19 @@ mod tests {
     #[test]
     fn a_value_is_not_a_format() {
         assert_eq!(
-            places(2059, "bash", "printf \"a $b\\n\"; printf -v x \"$y\"; printf -- $z"),
+            places(
+                2059,
+                "bash",
+                "printf \"a $b\\n\"; printf -v x \"$y\"; printf -- $z"
+            ),
             ["1:8-1:16", "1:30-1:34", "1:46-1:48"]
         );
         assert_eq!(
-            places(2059, "bash", "printf '%s' \"$a\"; printf \"%${b}s\" c; command printf $a"),
+            places(
+                2059,
+                "bash",
+                "printf '%s' \"$a\"; printf \"%${b}s\" c; command printf $a"
+            ),
             [""; 0]
         );
     }
@@ -124,7 +137,11 @@ mod tests {
     #[test]
     fn every_place_in_a_format_gets_a_value() {
         assert_eq!(
-            places(2183, "bash", "printf 'a %s\\n'; printf '%s %d' b; printf '%*s' 5"),
+            places(
+                2183,
+                "bash",
+                "printf 'a %s\\n'; printf '%s %d' b; printf '%*s' 5"
+            ),
             ["1:8-1:16", "1:25-1:32", "1:43-1:48"]
         );
         for text in [

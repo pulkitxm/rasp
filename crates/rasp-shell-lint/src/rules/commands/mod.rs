@@ -42,7 +42,10 @@ pub(super) const CHECKS: &[Check] = &[
     script(&[style(2001)], pipelines::replacements),
     script(&[style(2129)], appending::repeated),
     script(&[info(2059), warning(2183)], formats::printf),
-    script(&[optional(style(2002), "useless-use-of-cat")], pipelines::single_files),
+    script(
+        &[optional(style(2002), "useless-use-of-cat")],
+        pipelines::single_files,
+    ),
     script(&[warning(2038), warning(2011)], pipelines::lists_of_files),
     script(&[style(2000)], pipelines::lengths),
     script(&[info(2018), info(2019), info(2021)], characters::ranges),

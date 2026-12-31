@@ -68,7 +68,10 @@ mod tests {
         for (text, place) in [
             ("a >> f; b >> f; c >> f; d >> f", "1:1-1:7"),
             ("a > f; b | c >> f 2>&1; d >> f; e >> f", "1:12-1:23"),
-            ("if a; then b >> \"$x\"; c >> \"$x\"; d >> \"$x\"; fi", "1:12-1:21"),
+            (
+                "if a; then b >> \"$x\"; c >> \"$x\"; d >> \"$x\"; fi",
+                "1:12-1:21",
+            ),
         ] {
             assert_eq!(places(2129, "bash", text), [place], "{text}");
         }

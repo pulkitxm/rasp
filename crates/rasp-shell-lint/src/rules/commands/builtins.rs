@@ -68,9 +68,11 @@ pub(super) fn signals(script: &Script<'_>, found: &mut Found) {
                     script.span(arg.id),
                     "no process can catch or ignore this signal",
                 );
-            } else if !call.args().first().is_some_and(|action| action.is("-")) && name.parse::<u32>().is_ok_and(|number| {
-                !matches!(number, 0 | 1 | 2 | 3 | 6 | 9 | 14 | 15)
-            }) {
+            } else if !call.args().first().is_some_and(|action| action.is("-"))
+                && name
+                    .parse::<u32>()
+                    .is_ok_and(|number| !matches!(number, 0 | 1 | 2 | 3 | 6 | 9 | 14 | 15))
+            {
                 found.add(
                     2172,
                     script.span(arg.id),
@@ -202,7 +204,11 @@ mod tests {
     #[test]
     fn a_trap_reads_its_values_when_it_runs() {
         assert_eq!(
-            places(2064, "bash", "trap \"rm $a $(b)\" EXIT; trap 'rm $a'\"$b\" EXIT"),
+            places(
+                2064,
+                "bash",
+                "trap \"rm $a $(b)\" EXIT; trap 'rm $a'\"$b\" EXIT"
+            ),
             ["1:10-1:12", "1:13-1:17"]
         );
     }

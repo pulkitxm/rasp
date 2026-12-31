@@ -17,7 +17,10 @@ pub(super) fn arguments(script: &Script<'_>, found: &mut Found) {
                         })
                 });
                 if start.is_some_and(|arg| {
-                    arg.starts_with("-") && !arg.starts_with("--") || arg.is("(") || arg.is("!") || arg.is(")")
+                    arg.starts_with("-") && !arg.starts_with("--")
+                        || arg.is("(")
+                        || arg.is("!")
+                        || arg.is(")")
                 }) {
                     found.add(
                         2185,
@@ -89,7 +92,11 @@ mod tests {
     #[test]
     fn programs_need_all_their_names() {
         assert_eq!(
-            places(2185, "bash", "find -name a; find . -name a; find $a -name b"),
+            places(
+                2185,
+                "bash",
+                "find -name a; find . -name a; find $a -name b"
+            ),
             ["1:1-1:5"]
         );
         assert_eq!(places(2226, "bash", "ln -s a; ln -s a b"), ["1:1-1:8"]);

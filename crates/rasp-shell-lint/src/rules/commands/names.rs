@@ -1,8 +1,8 @@
 use rasp_shell::Token;
 use rasp_shell::ast::{Command, WordPart};
 
-use crate::dialect::Dialect;
 use super::{name_end, whole};
+use crate::dialect::Dialect;
 use crate::found::Found;
 use crate::script::Script;
 use crate::tree::{Node, Role, offset};
@@ -16,15 +16,18 @@ pub(super) fn functions(script: &Script<'_>, found: &mut Found) {
             continue;
         }
         let (code, message) = match (script.dialect, func.parens) {
-            (Dialect::Sh | Dialect::Dash, true) => {
-                (2112, "sh does not know the word function, name() { ...; } is enough")
-            }
-            (Dialect::Sh | Dialect::Dash, false) => {
-                (2113, "sh does not know the word function, write name() { ...; }")
-            }
-            (Dialect::Ksh, true) => {
-                (2111, "ksh does not take function and () together, leave one of them out")
-            }
+            (Dialect::Sh | Dialect::Dash, true) => (
+                2112,
+                "sh does not know the word function, name() { ...; } is enough",
+            ),
+            (Dialect::Sh | Dialect::Dash, false) => (
+                2113,
+                "sh does not know the word function, write name() { ...; }",
+            ),
+            (Dialect::Ksh, true) => (
+                2111,
+                "ksh does not take function and () together, leave one of them out",
+            ),
             _ => continue,
         };
         found.add(code, (script.span(id).0, offset(func.body.end())), message);
@@ -110,7 +113,10 @@ pub(super) fn unread(script: &Script<'_>, found: &mut Found) {
         if !call.is(&[
             "basename", "chmod", "chown", "cp", "date", "dirname", "echo", "exit", "find", "kill",
             "ln", "ls", "mkdir", "mv", "printf", "pwd", "rm", "rmdir", "touch", "true", "false",
-        ]) || call.args().iter().any(|arg| arg.is("-") || arg.is("/dev/stdin"))
+        ]) || call
+            .args()
+            .iter()
+            .any(|arg| arg.is("-") || arg.is("/dev/stdin"))
         {
             continue;
         }
