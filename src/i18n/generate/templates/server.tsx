@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import { notFound } from "next/navigation";
 import { cache, type ReactNode, use } from "react";
 import { I18nProvider as ClientProvider, LinkFrom, type LinkProps } from "./client";
 import { clientTexts, type Scope } from "./client-texts";
@@ -7,7 +8,7 @@ import { load } from "./messages";
 import { handlers } from "./handlers";
 import { rootLocale } from "./root-locale";
 import { preferredLocale } from "./detect";
-import { cookie, defaultLocale, isRouted, type Locale, localeHeader, locales, timeZone } from "./settings";
+import { cookie, defaultLocale, isRouted, type Locale, localeHeader, locales, refusesUnknown, timeZone } from "./settings";
 import type { GivenLocale, Namespace } from "./keys";
 
 export { createFormatter, createTranslator, type Formats, type Formatter, type Messages, type Rich, type Translate } from "./format";
@@ -17,29 +18,36 @@ export type { Locale } from "./settings";
 export type { Key, Namespace } from "./keys";
 export type { Texts } from "./texts";
 
-const request = cache((): { locale: Locale | undefined } => ({ locale: undefined }));
+const request = cache((): { locale: string | undefined } => ({ locale: undefined }));
 
 function known(locale: unknown): Locale | undefined {
   return locales.find((each) => each === locale);
 }
 
+function asked(locale: unknown): Locale | undefined {
+  const found = known(locale);
+  if (refusesUnknown && !found && locale) notFound();
+  return found;
+}
+
 export function setRequestLocale(locale: string): void {
-  request().locale = known(locale);
+  request().locale = locale;
 }
 
 const requestedLocale = cache(async (): Promise<Locale> => {
   const named = await rootLocale();
-  if (named !== undefined) return known(named) ?? defaultLocale;
-  if ((locales as readonly Locale[]).length === 1) return defaultLocale;
+  if (named !== undefined) return asked(named) ?? defaultLocale;
+  if (!refusesUnknown && (locales as readonly Locale[]).length === 1) return defaultLocale;
   const sent = await headers();
   const passed = known(sent.get(localeHeader));
+  if (refusesUnknown && !passed) notFound();
   if (passed || isRouted) return passed ?? defaultLocale;
   const stored = cookie ? (await cookies()).get(cookie.name)?.value : undefined;
   return preferredLocale(stored, sent.get("accept-language")) ?? defaultLocale;
 });
 
 export async function getLocale(): Promise<Locale> {
-  return request().locale ?? requestedLocale();
+  return asked(request().locale) ?? requestedLocale();
 }
 
 export async function getTimeZone(): Promise<string> {
@@ -53,7 +61,7 @@ export async function getNow(): Promise<Date> {
 }
 
 const language = cache(async (named: GivenLocale | undefined) => {
-  const locale = known(named) ?? (await getLocale());
+  const locale = asked(named) ?? (await getLocale());
   const { default: messages } = await load[locale]();
   return { ...handlers, locale, messages, timeZone: await getTimeZone() };
 });
@@ -84,7 +92,7 @@ const currentTimeZone = cache(getTimeZone);
 const currentMessages = cache(getMessages);
 
 export function useLocale(): Locale {
-  return request().locale ?? use(currentLocale());
+  return asked(request().locale) ?? use(currentLocale());
 }
 
 export function useTimeZone(): string {
@@ -110,7 +118,7 @@ export function useNow(): Date {
 type ProviderProps = { locale?: GivenLocale; scope?: Scope; messages?: Messages; timeZone?: string; now?: Date; children?: ReactNode };
 
 export async function I18nProvider({ locale, scope = "", messages, timeZone: zone, now: time, children }: ProviderProps): Promise<ReactNode> {
-  const current = known(locale) ?? (await getLocale());
+  const current = asked(locale) ?? (await getLocale());
   return (
     <ClientProvider locale={current} timeZone={zone ?? (await getTimeZone())} now={time} messages={messages ?? (await getMessages({ locale: current, scope }))}>
       {children}

@@ -524,3 +524,28 @@ fn components_in_a_folder_named_build_send_their_texts() {
     drop(passes(root, &["i18n", "generate"]));
     assert_eq!(read(root, "src/i18n/generated/client-texts.ts"), before);
 }
+
+#[test]
+fn an_unknown_language_is_a_404_only_when_the_settings_say_so() {
+    let app = moved();
+    let settings = "src/i18n/generated/settings.ts";
+    let before = read(app.path(), settings);
+    assert!(before.contains("refusesUnknown: boolean = false"));
+    replace(
+        app.path(),
+        "rasp.toml",
+        "[i18n.generate]\n",
+        "[i18n.generate]\nunknown-locale = \"not-found\"\n",
+    );
+    drop(passes(app.path(), &["i18n", "generate"]));
+    let line = "refusesUnknown: boolean = ";
+    let on = before.replace(&format!("{line}false"), &format!("{line}true"));
+    assert_eq!(read(app.path(), settings), on);
+    write(
+        app.path(),
+        "rasp.toml",
+        "[i18n]\nsource = \"en\"\n\n[i18n.generate]\nunknown-locale = \"other\"\n",
+    );
+    let (code, out) = rasp(app.path(), &["i18n", "generate"]);
+    assert_ne!(code, 0, "{out}");
+}

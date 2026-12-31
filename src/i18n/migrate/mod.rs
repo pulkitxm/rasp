@@ -3,6 +3,7 @@ mod clients;
 mod code;
 mod imports;
 mod outside;
+mod refusal;
 mod request;
 mod settings;
 mod shared;
@@ -95,13 +96,14 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
     }
     let app = app(&root, &text, &sources)?;
     let resolver = crate::deadcode::js::resolver(false);
-    let project = project(&root, &sources, &resolver)?;
+    let is_version_3 = is_version_3(&text);
+    let project = project(&root, &sources, &resolver, is_version_3)?;
     let mut found = Found::default();
     found.move_all(&mut files, &sources, &resolver, &root, &project)?;
-    found.check_unknown(&app, &sources);
     let config = settings::write(&root, &mut files, &mut found, &resolver)?;
-    if app.segment.is_some() {
-        found.check_version(&package, &text);
+    if is_version_3 && app.segment.is_some() {
+        let what = "next-intl 3 set the language cookie on each visit and kept it for a year: as in next-intl 4, it is now set only when the language is not the one of the browser, and ends with the session unless `cookie` has a `max-age`";
+        found.lose(Lost::told(&package, line_of(&text, "\"next-intl\""), what));
     }
     let is_free = !found.keeps_package;
     if is_free {
@@ -193,8 +195,14 @@ pub(crate) fn run(args: &MigrateArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn project(root: &Path, sources: &[Source], resolver: &Resolver) -> Result<Project> {
+fn project(
+    root: &Path,
+    sources: &[Source],
+    resolver: &Resolver,
+    is_version_3: bool,
+) -> Result<Project> {
     let mut project = Project {
+        is_version_3,
         names_locale: types::names_locale(sources),
         ..Project::default()
     };
@@ -280,6 +288,17 @@ fn line_of(text: &str, what: &str) -> usize {
         .map_or(1, |start| formats::line_at(text, start))
 }
 
+fn is_version_3(package: &str) -> bool {
+    let json: Option<Value> = serde_json::from_str(package).ok();
+    let range = LISTS
+        .iter()
+        .find_map(|list| json.as_ref()?.get(list)?.get("next-intl")?.as_str());
+    range.is_some_and(|range| {
+        let range = range.trim_start_matches(|each: char| !each.is_ascii_digit());
+        range == "3" || range.starts_with("3.")
+    })
+}
+
 fn lists_next_intl(package: &str) -> Result<bool> {
     let json: Value = serde_json::from_str(package).context("invalid package.json")?;
     let mut lists = LISTS.iter().filter_map(|list| json.get(list));
@@ -361,55 +380,6 @@ impl Found {
             }
         }
         Ok(())
-    }
-
-    fn check_version(&mut self, path: &Path, package: &str) {
-        let json: Option<Value> = serde_json::from_str(package).ok();
-        let range = LISTS.iter().find_map(|list| {
-            let range = json.as_ref()?.get(list)?.get("next-intl")?.as_str()?;
-            Some(
-                range
-                    .trim_start_matches(|each: char| !each.is_ascii_digit())
-                    .to_owned(),
-            )
-        });
-        if range.is_some_and(|range| range.starts_with("3.") || range == "3") {
-            let what = "next-intl 3 set the language cookie on each visit and kept it for a year: as in next-intl 4, it is now set only when the language is not the one of the browser, and ends with the session unless `cookie` has a `max-age`";
-            self.lose(Lost::told(path, line_of(package, "\"next-intl\""), what));
-        }
-    }
-
-    fn check_unknown(&mut self, app: &generate::next::App, sources: &[Source]) {
-        let Some(segment) = &app.segment else {
-            return;
-        };
-        let Some(request) = &self.request else {
-            return;
-        };
-        let Some(line) = request.refuses else {
-            return;
-        };
-        let folder = format!("[{segment}]");
-        let is_layout = |source: &&Source| {
-            let above = source.path.parent().and_then(Path::file_name);
-            let name = source.path.file_stem();
-            source.path.starts_with(&app.folder)
-                && above.is_some_and(|above| above == folder.as_str())
-                && name.is_some_and(|name| name == "layout")
-        };
-        let layout = sources.iter().find(is_layout);
-        if layout.is_some_and(|layout| layout.text.contains("notFound(")) {
-            return;
-        }
-        let place = layout.map_or_else(
-            || format!("the layout in {folder}"),
-            |layout| layout.rel.clone(),
-        );
-        let what = format!(
-            "an address with an unknown language was answered with 404 here and is now shown in the default language: to keep the 404, add `if (!hasLocale(routing.locales, {segment})) notFound();` to {place}"
-        );
-        let lost = Lost::told(&request.path, line, what);
-        self.lose(lost);
     }
 
     fn check_callers(&mut self, sources: &[Source], resolver: &Resolver) {

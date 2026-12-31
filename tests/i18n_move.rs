@@ -652,28 +652,159 @@ fn addresses_domains_and_cookie_options_are_taken_over() {
     assert_eq!(generate["cookie"]["priority"].as_str(), Some("high"));
 }
 
-#[test]
-fn a_404_for_unknown_languages_is_named_when_no_layout_keeps_it() {
+const REFUSALS: [&str; 9] = [
+    "async ({ locale }) => { if (!locale) { const asked = await rootParams.locale(); if (hasLocale(routing.locales, asked)) { locale = asked; } else { notFound(); } } return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+    "async ({ locale }) => { if (!locale) { const asked = await rootParams.locale(); if (!hasLocale(routing.locales, asked)) { notFound(); } locale = asked; } return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+    "async ({ locale }) => { const asked = locale ?? (await rootParams.locale()); if (!hasLocale(routing.locales, asked)) notFound(); return { locale: asked, messages: (await import(`../../messages/${asked}.json`)).default }; }",
+    "async ({ requestLocale }) => { const locale = await requestLocale; if (!locale || !routing.locales.includes(locale as any)) return notFound(); return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+    "async (params) => { const locale = await params.requestLocale; hasLocale(routing.locales, locale) || notFound(); return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+    "async ({ requestLocale }) => { const asked = await requestLocale; const locale = routing.locales.some((each) => each === asked) ? asked : notFound(); return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+    "async ({ requestLocale }) => { const locale = await requestLocale; if (!isKnown(locale)) notFound(); return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+    "async ({ requestLocale }) => { const locale = await requestLocale; let messages; try { messages = (await import(`../../messages/${locale}.json`)).default; } catch { notFound(); } return { locale, messages }; }",
+    "async ({ requestLocale }) => { const locale = known(await requestLocale); return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+];
+
+fn asks(body: &str) -> App {
     let app = App::new();
     app.write(
         REQUEST,
-        "import { hasLocale } from \"next-intl\";\nimport { getRequestConfig } from \"next-intl/server\";\nimport { notFound } from \"next/navigation\";\nimport { routing } from \"./routing\";\n\nexport default getRequestConfig(async ({ requestLocale }) => {\n  const locale = await requestLocale;\n  if (!hasLocale(routing.locales, locale)) notFound();\n  return { locale, messages: (await import(`../../messages/${locale}.json`)).default };\n});\n",
+        &format!(
+            "import {{ hasLocale }} from \"next-intl\";
+import {{ getRequestConfig }} from \"next-intl/server\";
+import {{ notFound }} from \"next/navigation\";
+import * as rootParams from \"next/root-params\";
+import {{ isKnown, known }} from \"./known\";
+import {{ routing }} from \"./routing\";
+
+export default getRequestConfig({body});
+"
+        ),
     );
-    let named = "src/i18n/request.ts:8 an address with an unknown language was answered with 404";
-    let (code, out) = rasp(app.0.path(), &["i18n", "migrate"]);
-    assert_eq!(code, 0, "{out}");
-    assert!(!out.contains(named), "{out}");
+    app.write(
+        "src/i18n/known.ts",
+        "import { notFound } from \"next/navigation\";
+import { routing } from \"./routing\";
+
+export const isKnown = (locale: any) => routing.locales.includes(locale);
+
+export function known(locale: any) {
+  if (!isKnown(locale)) {
+    notFound();
+  }
+  return locale;
+}
+",
+    );
+    app
+}
+
+#[test]
+fn a_404_for_unknown_languages_goes_with_the_request_configuration() {
+    for body in REFUSALS {
+        let app = asks(body);
+        drop(app.moves());
+        let config = app.read("rasp.toml");
+        assert!(
+            config.contains("unknown-locale = \"not-found\""),
+            "{body}
+{config}"
+        );
+        let settings = app.read("src/i18n/generated/settings.ts");
+        assert!(settings.contains("refusesUnknown: boolean = true"));
+    }
+}
+
+#[test]
+fn a_language_shown_in_place_of_an_unknown_one_stays() {
+    for body in [
+        "async ({ requestLocale }) => { const asked = await requestLocale; const locale = hasLocale(routing.locales, asked) ? asked : routing.defaultLocale; return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+        "async ({ requestLocale }) => { let locale = await requestLocale; if (!locale || !isKnown(locale)) locale = routing.defaultLocale; if (!hasLocale(routing.locales, locale)) notFound(); return { locale, messages: (await import(`../../messages/${locale}.json`)).default }; }",
+    ] {
+        let app = asks(body);
+        drop(app.moves());
+        let config = app.read("rasp.toml");
+        assert!(!config.contains("unknown-locale"), "{body}
+{config}");
+        let settings = app.read("src/i18n/generated/settings.ts");
+        assert!(settings.contains("refusesUnknown: boolean = false"));
+    }
+}
+
+#[test]
+fn a_404_that_cannot_be_read_stops_the_move() {
+    for body in [
+        "async ({ requestLocale }) => {
+  const locale = await requestLocale;
+  if (!process.env.LANGUAGES?.includes(locale!)) notFound();
+  return { locale, messages: (await import(`../../messages/${locale}.json`)).default };
+}",
+        "async ({ requestLocale }) => {
+  const locale = (await requestLocale) ?? routing.defaultLocale;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  return { locale, messages: (await import(`../../messages/${locale}.json`)).default };
+}",
+    ] {
+        let app = asks(body);
+        drop(app.refuses(
+            "src/i18n/request.ts:10 rasp cannot read when an unknown language is answered with 404",
+        ));
+        app.write(
+            "rasp.toml",
+            "[i18n.generate]
+unknown-locale = \"not-found\"
+",
+        );
+        drop(app.moves());
+    }
+}
+
+#[test]
+fn the_404_of_next_intl_3_without_a_language_stays() {
+    let body = "async ({ locale }) => ({ messages: (await import(`../../messages/${locale}.json`)).default })";
+    let app = asks(body);
+    app.replace(
+        "package.json",
+        "\"next-intl\": \"4.17.5\"",
+        "\"next-intl\": \"^3.4.0\"",
+    );
+    drop(app.moves());
+    let config = app.read("rasp.toml");
+    assert!(
+        config.contains("unknown-locale = \"not-found\""),
+        "{config}"
+    );
+}
+
+#[test]
+fn the_check_of_a_layout_or_page_stays_where_it_is() {
+    let check = "if (!routing.locales.includes(locale as any)) notFound();";
+    let app = App::new();
     app.replace(
         "src/app/[locale]/layout.tsx",
-        "  if (!hasLocale(routing.locales, locale)) notFound();\n",
-        "",
+        "if (!hasLocale(routing.locales, locale)) notFound();",
+        check,
     );
-    let out = app.moves();
-    assert!(out.contains(named), "{out}");
+    app.write(
+        "src/app/[locale]/old/page.tsx",
+        "import { hasLocale } from \"next-intl\";
+import { notFound } from \"next/navigation\";
+import { routing } from \"@/i18n/routing\";
+
+export default async function Old({ params }: any) {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  return null;
+}
+",
+    );
+    drop(app.moves());
+    assert!(app.read("src/app/[locale]/layout.tsx").contains(check));
+    let page = app.read("src/app/[locale]/old/page.tsx");
     assert!(
-        out.contains("notFound();` to src/app/[locale]/layout.tsx"),
-        "{out}"
+        page.contains("if (!hasLocale(routing.locales, locale)) notFound();"),
+        "{page}"
     );
+    assert!(page.contains("import { hasLocale } from \"#i18n\""), "{page}");
 }
 
 #[test]

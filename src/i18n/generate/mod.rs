@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use self::browser::Code;
 use self::catalog::{Catalog, Raws};
 use self::next::App;
-use super::config::{Cookie, Detect, DetectFrom, Generate, NamedFormats};
+use super::config::{Cookie, Detect, DetectFrom, Generate, NamedFormats, UnknownLocale};
 use super::discover;
 use super::{GenerateArgs, context};
 use crate::migrate::Files;
@@ -321,6 +321,7 @@ export const prefixes: {{ readonly [locale in Locale]?: string }} = {};
 export const pathnames = {pathnames};
 export const domains: readonly Domain[] | undefined = {domains};
 export const isRouted: boolean = {};
+export const refusesUnknown: boolean = {};
 export const detectLocale: boolean | "cookie" = {};
 export const alternateLinks: boolean = {};
 export const cookie: CookieOptions | undefined = {cookie};
@@ -350,6 +351,7 @@ type CookieOptions = {{
         json!(catalog.source),
         json!(prefixes),
         app.segment.is_some(),
+        app.segment.is_some() && options.unknown_locale == UnknownLocale::NotFound,
         detect,
         options.alternate_links,
         formats(&options.formats),

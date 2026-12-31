@@ -9,8 +9,9 @@ use oxc_span::{GetSpan as _, Span};
 use serde_json::Value;
 
 use super::Lost;
+use super::refusal::{self, Refusal};
 use super::texts::TextFile;
-use super::value::{Place, plain, source_of, symbol};
+use super::value::{Place, plain, symbol};
 use super::walk::{Seen, Walk};
 
 #[derive(Debug, Default)]
@@ -25,7 +26,8 @@ pub(super) struct Request {
     pub(super) fallback: Option<String>,
     pub(super) locale: Option<String>,
     pub(super) reads_segment: bool,
-    pub(super) refuses: Option<usize>,
+    pub(super) refusal: Refusal,
+    pub(super) exit: Option<usize>,
     pub(super) lost: Vec<Lost>,
 }
 
@@ -33,15 +35,19 @@ pub(super) fn read<'a>(
     place: &Place<'_>,
     semantic: &Semantic<'a>,
     call: &CallExpression<'a>,
+    is_version_3: bool,
 ) -> Request {
     let line = place.line(call.span.start);
     let mut request = Request {
         path: place.path.to_path_buf(),
         line,
-        refuses: refused_at(place, semantic),
+        exit: refusal::first_exit(place, semantic),
         ..Request::default()
     };
     let main = main_of(semantic, call);
+    if let Some(main) = main {
+        request.refusal = refusal::of(place, semantic, main, is_version_3);
+    }
     let returned = main.map_or_else(Vec::new, |main| returned(semantic, main));
     if returned.is_empty() {
         let what = "getRequestConfig returns no plain object, so its settings are unknown";
@@ -79,20 +85,6 @@ pub(super) fn read<'a>(
     }
     request.texts = texts.texts;
     request
-}
-
-fn refused_at(place: &Place<'_>, semantic: &Semantic<'_>) -> Option<usize> {
-    semantic.nodes().iter().find_map(|node| {
-        let AstKind::CallExpression(call) = node.kind() else {
-            return None;
-        };
-        let Expression::Identifier(name) = &call.callee else {
-            return None;
-        };
-        let source = source_of(semantic, symbol(semantic, name)?)?;
-        let is_refusal = name.name == "notFound" && source == "next/navigation";
-        is_refusal.then(|| place.line(call.span.start))
-    })
 }
 
 fn main_of(semantic: &Semantic<'_>, call: &CallExpression<'_>) -> Option<Span> {

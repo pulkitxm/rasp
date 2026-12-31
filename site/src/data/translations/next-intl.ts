@@ -182,10 +182,6 @@ export const sections = (moved: string): Section[] => {
             head: ["The list says", "What to do"],
             rows: [
               [
-                "an unknown language was answered with 404",
-                "The page is now shown in the default language. The line names the check to add to your layout if you want the 404 back",
-              ],
-              [
                 "the first visit now picks the language from Accept-Language",
                 "Your own code chose the language before. rasp compares in its own way, so try the languages that matter to you",
               ],

@@ -242,6 +242,14 @@ impl Default for Detect {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum UnknownLocale {
+    #[default]
+    Default,
+    NotFound,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub(crate) enum Cookie {
@@ -290,6 +298,8 @@ pub(crate) struct Generate {
     pub(crate) domains: Vec<Domain>,
     #[serde(default)]
     pub(crate) detect_locale: Detect,
+    #[serde(default)]
+    pub(crate) unknown_locale: UnknownLocale,
     pub(crate) cookie: Option<Cookie>,
     #[serde(default = "yes")]
     pub(crate) alternate_links: bool,
@@ -311,6 +321,7 @@ impl Default for Generate {
             pathnames: BTreeMap::new(),
             domains: Vec::new(),
             detect_locale: Detect::default(),
+            unknown_locale: UnknownLocale::Default,
             cookie: None,
             alternate_links: true,
             time_zone: None,

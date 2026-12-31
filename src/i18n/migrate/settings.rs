@@ -6,6 +6,7 @@ use oxc_resolver::Resolver;
 use serde_json::Value;
 use toml_edit::{DocumentMut, Item, Table, value};
 
+use super::refusal::Refusal;
 use super::texts;
 use super::{Found, Lost};
 use crate::config::{Config, FILE_NAMES};
@@ -103,6 +104,19 @@ pub(super) fn write(
             (None, false) => Some(value(false)),
         };
         set(generate, "detect-locale", detect);
+    }
+    if !generate.contains_key("unknown-locale") {
+        match request.refusal {
+            Refusal::Never => {}
+            Refusal::Always if request.reads_segment => {
+                set(generate, "unknown-locale", Some(value("not-found")));
+            }
+            Refusal::Always | Refusal::Unread => {
+                let line = request.exit.unwrap_or(request.line);
+                let what = "rasp cannot read when an unknown language is answered with 404 here: set `unknown-locale` in [i18n.generate] first, to \"not-found\" for a 404 or to \"default\" for the default language";
+                found.lose(Lost::open(&request.path, line, what));
+            }
+        }
     }
     let zone = request.time_zone.take();
     let zone = zone.or_else(|| text(settings.remove("timeZone")));

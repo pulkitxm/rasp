@@ -33,6 +33,7 @@ const KEPT_BY_CLIENTS: &[&str] = &["getMessageFallback", "messages", "onError"];
 #[derive(Debug, Default)]
 pub(super) struct Project {
     pub(super) names_locale: bool,
+    pub(super) is_version_3: bool,
     pub(super) catalogs: Catalogs,
 }
 
@@ -63,6 +64,7 @@ pub(super) struct Mover<'s, 'a> {
     pub(super) semantic: &'s Semantic<'a>,
     pub(super) place: Place<'s>,
     pub(super) is_client: bool,
+    is_version_3: bool,
     pub(super) names_locale: bool,
     pub(super) catalogs: &'s Catalogs,
     pub(super) texts: Vec<String>,
@@ -115,6 +117,7 @@ pub(super) fn moved(
             },
             is_client,
             names_locale: project.names_locale,
+            is_version_3: project.is_version_3,
             catalogs: &project.catalogs,
             texts: Vec::new(),
             stuck: Vec::new(),
@@ -364,7 +367,7 @@ impl<'a> Mover<'_, 'a> {
                 self.replace(call.span, name);
             }
             Maker::Request => {
-                let request = request::read(&self.place, self.semantic, call);
+                let request = request::read(&self.place, self.semantic, call, self.is_version_3);
                 self.moved.request = Some(request);
                 let statement = self.statement(id);
                 self.drop_statement(statement);
