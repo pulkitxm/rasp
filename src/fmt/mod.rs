@@ -1198,6 +1198,9 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bo
     let Some(kind) = Kind::detect(rel).or_else(script) else {
         return Ok(true);
     };
+    if matches!(kind, Kind::External(_)) && resolver.excluded(&path) {
+        return Ok(true);
+    }
     if kind == RUST {
         return crate::tools::rustfmt::is_left_out(&path);
     }
@@ -1580,9 +1583,10 @@ const OFF: &str = "is turned off under [fmt]";
 const RUST: Kind = Kind::External(crate::tools::Formatter::Rustfmt);
 
 fn is_off(resolver: &Resolver, path: &Path, formatter: crate::tools::Formatter) -> bool {
-    resolver
-        .home(path)
-        .is_ok_and(|home| home.config.fmt.off.contains(&formatter))
+    resolver.excluded(path)
+        || resolver
+            .home(path)
+            .is_ok_and(|home| home.config.fmt.off.contains(&formatter))
 }
 
 fn by_config(rel: &str, reason: impl Into<String>) -> Skipped {

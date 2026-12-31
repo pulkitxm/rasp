@@ -105,6 +105,11 @@ fn a_file_can_be_left_out_by_language_by_glob_and_by_size() {
         let after = formatted(&[("rasp.toml", config), (file, ugly)], file);
         assert_eq!(after != ugly, is_formatted, "{file}: {after}");
     }
+    for (file, is_formatted) in [("a.rs", true), ("dist/a.rs", false)] {
+        let ugly = "fn  main( ) { }\n";
+        let after = formatted(&[("rasp.toml", config), (file, ugly)], file);
+        assert_eq!(after != ugly, is_formatted, "{file}: {after}");
+    }
     let after = formatted(&[("rasp.toml", config), ("a.css", "a{ b:c }\n")], "a.css");
     assert_eq!(after, "a{ b:c }\n");
 }
@@ -221,8 +226,11 @@ fn a_biome_json_and_a_prettier_config_become_one_table() {
             ".prettierrc.json",
             "{ \"tabWidth\": 2, \"singleQuote\": true, \"proseWrap\": \"always\" }\n",
         ),
+        (".prettierignore", "kept/\n"),
         ("a.ts", CODE),
         ("old.ts", CODE),
+        ("kept/a.ts", CODE),
+        ("kept/a.sh", "if true; then\n      echo\nfi\n"),
         ("a.py", "name = \"x\"\n"),
         ("a.md", &format!("*  {long}\n")),
         ("a.yml", "a:   \"b\"\n"),
@@ -239,6 +247,10 @@ fn a_biome_json_and_a_prettier_config_become_one_table() {
     let text = repo.read("a.ts");
     assert!(text.contains("  console.log('x')\n"), "{text}");
     assert_eq!(repo.read("old.ts"), CODE);
+    assert!(!repo.exists(".prettierignore"), "{out}");
+    assert_eq!(repo.read("kept/a.ts"), CODE);
+    let text = repo.read("kept/a.sh");
+    assert_eq!(text, "if true; then\n      echo\nfi\n");
     let text = repo.read("a.md");
     assert!(text.starts_with("- word") && text.lines().count() > 1, "{text}");
     assert_eq!(repo.read("a.yml"), "a: 'b'\n");

@@ -2985,7 +2985,7 @@ fn has_flag(arg: &str, flag: char) -> bool {
     flags.contains(flag) && flags.chars().all(|flag| SHORT_FLAGS.contains(flag))
 }
 
-fn without_colors(text: &str) -> String {
+pub(crate) fn without_colors(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {

@@ -597,6 +597,11 @@ impl Resolver {
         self.is_listed(path, false) || in_helm_templates(path)
     }
 
+    pub(crate) fn excluded(&self, path: &Path) -> bool {
+        self.rasp_for(path)
+            .is_ok_and(|own| own.is_some_and(|own| ignores(&own.excluded, path, false)))
+    }
+
     pub(crate) fn is_listed(&self, path: &Path, is_dir: bool) -> bool {
         self.ignores
             .iter()

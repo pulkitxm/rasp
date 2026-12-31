@@ -553,7 +553,8 @@ pub(crate) fn report(root: &Path) -> Result<Vec<u8>> {
     }
     if could_not_run(&result) || stdout.is_empty() {
         let said = [stdout, stderr].concat();
-        anyhow::bail!("{}", String::from_utf8_lossy(&said).trim());
+        let said = crate::cli::without_colors(&String::from_utf8_lossy(&said));
+        anyhow::bail!("{}", said.trim());
     }
     Ok(stdout)
 }

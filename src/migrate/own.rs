@@ -9,6 +9,7 @@ use super::{Files, Source, remove_source};
 
 pub(super) const SHOWN: usize = 10;
 pub(super) const SKIPPED: &str = "skipped ";
+const IN_A_DIFF: [char; 5] = ['+', '-', ' ', '@', '\\'];
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Proof {
@@ -419,7 +420,9 @@ fn formatting(top: &Path) -> Result<BTreeSet<String>> {
         };
         let file = file.trim_start_matches("a/").to_owned();
         let mut change = String::new();
-        while let Some(line) = lines.next_if(|line| !line.starts_with("--- ")) {
+        while let Some(line) =
+            lines.next_if(|line| line.starts_with(IN_A_DIFF) && !line.starts_with("--- "))
+        {
             change.push('\n');
             change.push_str(line);
         }

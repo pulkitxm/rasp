@@ -91,6 +91,11 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
                 _ => source.lost(prettier, "move it into [fmt] and delete it by hand"),
             }
         }
+        if files.has(IGNORE) {
+            return ignored(files, done, table, |ignore, table| {
+                step(with_ignored(source, ignore), table)
+            });
+        }
         if !done.is_empty() {
             source.removal = Some(Removal::Files(done));
         }
@@ -106,13 +111,17 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         return Ok(step(source, table));
     };
     ignored(files, paths, table, |ignore, table| {
-        source.imported.extend(ignore.imported);
-        if !ignore.name.is_empty() && !source.name.is_empty() {
-            source.name = format!("{} and {IGNORE}", source.name);
-        }
-        source.removal = ignore.removal;
-        step(source, table)
+        step(with_ignored(source, ignore), table)
     })
+}
+
+fn with_ignored(mut source: Source, ignore: Source) -> Source {
+    source.imported.extend(ignore.imported);
+    if !ignore.name.is_empty() && !source.name.is_empty() {
+        source.name = format!("{} and {IGNORE}", source.name);
+    }
+    source.removal = ignore.removal;
+    source
 }
 
 fn ignored(
