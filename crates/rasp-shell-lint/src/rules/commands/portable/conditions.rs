@@ -89,7 +89,7 @@ fn brackets(notes: &mut Notes<'_, '_, '_>, call: &Call<'_>) {
     }
 }
 
-fn is_unary(text: &str) -> bool {
+const fn is_unary(text: &str) -> bool {
     matches!(text.as_bytes(), [b'-', letter] if letter.is_ascii_alphabetic())
 }
 

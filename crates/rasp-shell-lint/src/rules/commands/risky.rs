@@ -83,7 +83,7 @@ pub(super) fn removals(script: &Script<'_>, found: &mut Found) {
                 found.add(
                     2115,
                     script.span(arg.id),
-                    "if the value is empty, this removes a folder of the system, ${name:?} stops before that",
+                    "if the value is empty, this removes a folder of the system, a :? behind the name stops before that",
                 );
             }
         }
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn an_empty_value_must_not_remove_the_system() {
         assert_eq!(
-            places(2115, "bash", "rm -rf \"$a\"/* \"$a/$b\" \"$a/c\" ${a:?}/*"),
+            places(2115, "bash", "rm -rf \"$a\"/* \"$a/$b\" \"$a/c\" ${a:?x}/*"),
             ["1:8-1:14", "1:15-1:22"]
         );
     }

@@ -82,7 +82,7 @@ pub(super) fn unset(script: &Script<'_>, found: &mut Found) {
     for call in script.named(&["unset"]) {
         for arg in call.args() {
             let is_element = arg.word.is_some_and(|word| {
-                matches!(word.parts.first(), Some(WordPart::Lit(lit)) if lit.value.contains('['))
+                word.parts.iter().any(|part| matches!(part, WordPart::Lit(lit) if lit.value.contains('[')))
                     && matches!(word.parts.last(), Some(WordPart::Lit(lit)) if lit.value.ends_with(']'))
             });
             if is_element {

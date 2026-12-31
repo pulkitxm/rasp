@@ -113,10 +113,9 @@ fn allowed(notes: &Notes<'_, '_, '_>, name: &str) -> Option<&'static str> {
     Some(match name {
         "cd" => "LP",
         "export" | "readonly" => "p",
-        "hash" if is_sh => "r",
+        "hash" | "read" if is_sh => "r",
         "hash" => "rv",
         "jobs" => "lp",
-        "read" if is_sh => "r",
         "read" => "pr",
         "type" if notes.is_busybox() => "p",
         "printf" | "trap" | "type" | "wait" => "",

@@ -166,7 +166,7 @@ fn given(script: &Script<'_>) -> HashSet<String> {
                 match words::literal(operator).as_deref() {
                     Some("-n" | "-z") => names.extend(plain_name(value)),
                     Some("-v") => {
-                        names.extend(words::literal(value).map(std::borrow::Cow::into_owned))
+                        names.extend(words::literal(value).map(std::borrow::Cow::into_owned));
                     }
                     _ => {}
                 }

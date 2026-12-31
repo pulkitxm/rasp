@@ -162,10 +162,10 @@ fn class(text: &str) -> Option<usize> {
         if next == ']' {
             return Some(at + 1);
         }
-        at += match rest.strip_prefix("[:").and_then(|rest| rest.find(":]")) {
-            Some(length) => length + 4,
-            None => next.len_utf8(),
-        };
+        at += rest
+            .strip_prefix("[:")
+            .and_then(|rest| rest.find(":]"))
+            .map_or_else(|| next.len_utf8(), |length| length + 4);
     }
 }
 
