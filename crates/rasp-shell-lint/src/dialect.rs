@@ -9,6 +9,8 @@ pub enum Dialect {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shebang<'a> {
+    pub line: &'a str,
+    pub start: usize,
     pub program: &'a str,
     pub dialect: Option<Dialect>,
 }
@@ -37,6 +39,20 @@ impl Dialect {
             "busybox" => Some(Self::Busybox),
             _ => None,
         }
+    }
+
+    #[must_use]
+    pub fn of_program(name: &str) -> Option<Self> {
+        if name.starts_with("bash") {
+            return Some(Self::Bash);
+        }
+        if name.starts_with("ksh") || name == "oksh" {
+            return Some(Self::Ksh);
+        }
+        if name.starts_with("sh") {
+            return Some(Self::Sh);
+        }
+        Self::from_name(name).filter(|dialect| *dialect != Self::Ksh)
     }
 
     #[must_use]
@@ -74,14 +90,30 @@ impl Dialect {
 
 #[must_use]
 pub fn shebang(text: &str) -> Shebang<'_> {
-    let program = text
-        .strip_prefix("#!")
-        .and_then(|rest| rest.lines().next())
-        .map_or("", interpreter);
+    let (start, line) = shebang_line(text).unwrap_or_default();
+    let program = line.strip_prefix("#!").map_or("", interpreter);
     Shebang {
+        line,
+        start,
         program,
-        dialect: Dialect::from_name(program),
+        dialect: Dialect::of_program(program),
     }
+}
+
+fn shebang_line(text: &str) -> Option<(usize, &str)> {
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        let code = line.trim_start();
+        if code.starts_with("#!") {
+            let code = code.trim_end_matches(['\n', '\r']);
+            return Some((start + line.len() - line.trim_start().len(), code));
+        }
+        if !code.is_empty() && !code.starts_with('#') {
+            return None;
+        }
+        start += line.len();
+    }
+    None
 }
 
 fn interpreter(line: &str) -> &str {
@@ -118,12 +150,16 @@ mod tests {
             ("#!/usr/bin/env bats", Dialect::Bash),
             ("#!/bin/dash", Dialect::Dash),
             ("#!/usr/bin/ksh93", Dialect::Ksh),
+            ("#!/usr/bin/env bash_unit", Dialect::Bash),
             ("#!/bin/busybox sh", Dialect::Busybox),
             ("#!/bin/ash", Dialect::Dash),
         ] {
             assert_eq!(shebang(line).dialect, Some(dialect), "{line}");
         }
+        assert_eq!(shebang("#!/bin/mksh\n").dialect, None);
         assert_eq!(shebang("#!/bin/zsh -f\n").program, "zsh");
+        assert_eq!(shebang("# a\n\n #!/bin/sh\n").start, 6);
+        assert_eq!(shebang("a\n#!/bin/sh\n").program, "");
         assert!(shebang("#!/bin/zsh -f\n").is_unsupported());
         assert!(shebang("#!/usr/bin/env python3.12\n").is_unsupported());
         assert!(!shebang("#!/usr/bin/env nix-shell\n").is_unsupported());

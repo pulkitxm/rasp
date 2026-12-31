@@ -1,4 +1,4 @@
-use super::{Lang, Parser, Saved, ZSH, fail, follow_err, follow_err_exp, quote, show};
+use super::{Lang, Parser, Saved, Slip, ZSH, fail, follow_err, follow_err_exp, quote, show};
 use crate::ast::{
     ArithmExpr, BinaryArithm, CallArithm, Lit, ParamExp, ParenArithm, UnaryArithm, Word, WordPart,
 };
@@ -209,11 +209,12 @@ impl Parser<'_> {
             Token::AddAdd | Token::SubSub => return self.arithm_increment(compact).map(Some),
             Token::LeftParen => self.arithm_paren(compact)?,
             Token::LeftBrack => return Err(self.cur_err("`[` must follow a name like a[i]")),
-            Token::Colon => {
+            Token::Colon if !self.is_loose() => {
                 return Err(self.cur_err("ternary operator missing `?` before `:`"));
             }
             Token::LitWord => {
-                let lit = self.cur_lit()?;
+                let mut lit = self.cur_lit()?;
+                self.decimals(&mut lit)?;
                 if self.tok == Token::LeftParen && !self.spaced && valid_name(&lit.value) {
                     self.arithm_call(lit)?
                 } else if self.tok == Token::LeftBrack {
@@ -340,6 +341,36 @@ impl Parser<'_> {
         if self.next_arith(compact)? {
             return Err(follow_err_exp(pos, tok.text()));
         }
+        Ok(())
+    }
+
+    pub(crate) fn loose_index(&mut self, lpos: Pos) -> Res<ArithmExpr> {
+        let mut whole = self.arithm_expr(false)?;
+        while !matches!(self.tok, Token::RightBrack | Token::Eof) {
+            self.next()?;
+            let next = self.arithm_expr(false)?;
+            whole = match (whole, next) {
+                (Some(x), Some(y)) => Some(binary(Token::Comma, x, y)),
+                (x, y) => x.or(y),
+            };
+        }
+        whole.ok_or_else(|| follow_err_exp(lpos, Token::LeftBrack.text()))
+    }
+
+    fn decimals(&mut self, lit: &mut Lit) -> Res<()> {
+        let is_number = lit.value.bytes().all(|byte| byte.is_ascii_digit());
+        if !self.is_loose() || self.spaced || self.tok != Token::Period || !is_number {
+            return Ok(());
+        }
+        self.next()?;
+        lit.value.push('.');
+        lit.end = self.pos;
+        if self.tok == Token::LitWord && !self.spaced {
+            let rest = self.cur_lit()?;
+            lit.value.push_str(&rest.value);
+            lit.end = rest.end;
+        }
+        self.slip_over(Slip::Decimals, lit.pos, lit.end);
         Ok(())
     }
 

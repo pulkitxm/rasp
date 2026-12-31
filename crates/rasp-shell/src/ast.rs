@@ -208,11 +208,12 @@ impl Assign {
         if let Some(array) = &self.array {
             return array.rparen.add_col(1);
         }
+        let sign = i32::from(!self.naked) + i32::from(self.append);
         if let Some(index) = &self.index {
-            return index.end().add_col(if self.naked { 1 } else { 2 });
+            return index.end().add_col(sign + 1);
         }
         let end = self.name.as_ref().map_or(Pos::NONE, |name| name.end);
-        if self.naked { end } else { end.add_col(1) }
+        if sign == 0 { end } else { end.add_col(sign) }
     }
 }
 

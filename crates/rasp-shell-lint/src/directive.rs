@@ -10,6 +10,7 @@ pub enum Setting {
     SourcePath(String),
     ExternalSources(bool),
     ExtendedAnalysis(bool),
+    NoSwitch(String),
     Unknown(String),
 }
 
@@ -67,10 +68,14 @@ const NAME: &str = "shellcheck";
 pub fn parse(comment: &str, start: usize) -> Option<Directive> {
     let text = comment.strip_prefix('#')?;
     let rest = text.trim_start_matches([' ', '\t']).strip_prefix(NAME)?;
-    if !rest.starts_with([' ', '\t']) {
+    if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
         return None;
     }
-    let (settings, wrong) = settings(rest, start + comment.len() - rest.len());
+    let (settings, mut wrong) = settings(rest, start + comment.len() - rest.len());
+    if settings.is_empty() && wrong.is_none() {
+        let reason = "a directive names at least one setting".to_owned();
+        wrong = Some((start + comment.len(), reason));
+    }
     Some(Directive {
         start,
         end: start + comment.len(),
@@ -115,7 +120,7 @@ fn setting(text: &str) -> Result<(Setting, &str), (usize, String)> {
             format!("the value of {key} has no closing quote"),
         )
     })?;
-    let setting = Setting::new(key, value).map_err(|reason| (key_end + 1, reason))?;
+    let setting = known(key, value).map_err(|reason| (key_end + 1, reason))?;
     Ok((setting, rest))
 }
 
@@ -131,24 +136,34 @@ fn value(text: &str) -> Option<(&str, &str)> {
 
 impl Setting {
     pub fn new(key: &str, value: &str) -> Result<Self, String> {
-        Ok(match key {
-            "disable" => Self::Disable(codes(value)?),
-            "enable" => Self::Enable(value.split(',').map(str::to_owned).collect()),
-            "shell" => Self::Shell(value.to_owned()),
-            "source" => Self::Source(value.to_owned()),
-            "source-path" => Self::SourcePath(value.to_owned()),
-            "external-sources" => Self::ExternalSources(switch(key, value)?),
-            "extended-analysis" => Self::ExtendedAnalysis(switch(key, value)?),
-            _ => Self::Unknown(key.to_owned()),
-        })
+        match known(key, value)? {
+            Self::NoSwitch(key) => Err(not_a_switch(&key)),
+            setting => Ok(setting),
+        }
     }
 }
 
-fn switch(key: &str, value: &str) -> Result<bool, String> {
-    match value {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(format!("{key} is either true or false")),
+pub(crate) fn not_a_switch(key: &str) -> String {
+    format!("{key} is either true or false")
+}
+
+fn known(key: &str, value: &str) -> Result<Setting, String> {
+    Ok(match key {
+        "disable" => Setting::Disable(codes(value)?),
+        "enable" => Setting::Enable(value.split(',').map(str::to_owned).collect()),
+        "shell" => Setting::Shell(value.to_owned()),
+        "source" => Setting::Source(value.to_owned()),
+        "source-path" => Setting::SourcePath(value.to_owned()),
+        "external-sources" | "extended-analysis" => switch(key, value),
+        _ => Setting::Unknown(key.to_owned()),
+    })
+}
+
+fn switch(key: &str, value: &str) -> Setting {
+    match (key, value) {
+        ("external-sources", "true" | "false") => Setting::ExternalSources(value == "true"),
+        (_, "true" | "false") => Setting::ExtendedAnalysis(value == "true"),
+        _ => Setting::NoSwitch(key.to_owned()),
     }
 }
 
@@ -188,7 +203,7 @@ pub(crate) fn place(directives: &mut [Directive], tree: &Tree<'_>, text: &str) {
     let first = statements.first().map_or(text.len(), |(start, _)| *start);
     for directive in directives {
         let next = next_code(text, directive.end);
-        directive.applies = if next < text.len() && directive.start < first {
+        directive.applies = if directive.start < first {
             Applies::Everywhere
         } else {
             let at = statements.partition_point(|(start, _)| *start < next);
@@ -211,7 +226,7 @@ fn extent(tree: &Tree<'_>, id: Id) -> usize {
         .unwrap_or_default()
 }
 
-fn next_code(text: &str, from: usize) -> usize {
+pub(crate) fn next_code(text: &str, from: usize) -> usize {
     let mut rest = text.get(from..).unwrap_or_default();
     loop {
         rest = rest.trim_start();
@@ -247,7 +262,8 @@ mod tests {
     fn a_remark_without_a_sign_is_a_mistake() {
         let found = parse("# shellcheck disable=2086 because", 0).unwrap();
         assert_eq!(found.wrong.unwrap().0, 33);
-        assert!(parse("# shellcheck", 0).is_none());
+        assert_eq!(parse("# shellcheck", 0).unwrap().wrong.unwrap().0, 12);
+        assert!(parse("# shellchecks", 0).is_none());
         assert!(parse("# Shellcheck disable=2086", 0).is_none());
         assert!(parse("## shellcheck disable=2086", 0).is_none());
     }

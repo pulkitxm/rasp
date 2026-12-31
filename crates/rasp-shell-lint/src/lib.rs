@@ -18,8 +18,8 @@ pub mod words;
 
 use std::cell::OnceCell;
 
-use rasp_shell::ParseError;
 use rasp_shell::ast::File;
+use rasp_shell::{Reading, Slip, Stop};
 
 pub use dialect::Dialect;
 pub use directive::Setting;
@@ -31,7 +31,7 @@ pub use sources::{Files, NoFiles, Unread};
 use dialect::Shebang;
 use directive::{Applies, Directive};
 use found::Found;
-use rules::Run;
+use rules::{Run, Unreadable};
 use script::Script;
 use sources::{Loaded, Loader, Target};
 use tree::Tree;
@@ -66,7 +66,8 @@ pub struct Source<'a> {
     pub stated: bool,
     pub shebang: Shebang<'a>,
     pub directives: &'a [Directive],
-    pub error: Option<&'a ParseError>,
+    pub slips: &'a [(Slip, (usize, usize))],
+    pub stop: Option<&'a Stop>,
 }
 
 impl Source<'_> {
@@ -77,12 +78,7 @@ impl Source<'_> {
 
     #[must_use]
     pub fn is_broken(&self) -> bool {
-        self.error.is_some()
-            || self.is_unsupported()
-            || self
-                .directives
-                .iter()
-                .any(|directive| directive.wrong.is_some() || directive.applies == Applies::Nowhere)
+        self.stop.is_some() || self.is_unsupported()
     }
 }
 
@@ -94,16 +90,27 @@ pub fn check(
 ) -> Result<Report, Unchecked> {
     rasp_shell::read(text, rasp_shell::Lang::Bats, |parsed| {
         let parsed = match parsed {
-            Err(error) if !error.is_too_deep() => sources::parse(text).map_err(|_| error),
+            Err(error) if !error.is_too_deep() => {
+                rasp_shell::parse(text, rasp_shell::Lang::Mksh).map_err(|_| error)
+            }
             parsed => parsed,
         };
         match parsed {
             Err(error) if error.is_too_deep() => Err(Unchecked::TooDeep(error.to_string())),
-            Err(error) => Ok(check_broken(name, text, settings, &error)),
-            Ok(file) => Ok(check_file(name, text, settings, files, file)),
+            Err(_) => Ok(check_loosely(name, text, settings, files)),
+            Ok(file) => Ok(check_file(name, text, settings, files, file, None)),
         }
     })
     .unwrap_or_else(|error| Err(Unchecked::NoThread(error.to_string())))
+}
+
+fn check_loosely(name: &str, text: &str, settings: &Settings, files: &dyn Files) -> Report {
+    let reading = rasp_shell::read_loosely(text, rasp_shell::Lang::Bats);
+    if let Some(stop) = &reading.stop {
+        return check_broken(name, text, settings, &reading, stop);
+    }
+    let slips = Some(reading.slips.as_slice());
+    check_file(name, text, settings, files, reading.file, slips)
 }
 
 struct Chosen {
@@ -138,7 +145,13 @@ fn choose(name: &str, text: &str, settings: &Settings, directives: &[Directive])
     }
 }
 
-fn check_broken(name: &str, text: &str, settings: &Settings, error: &ParseError) -> Report {
+fn check_broken(
+    name: &str,
+    text: &str,
+    settings: &Settings,
+    reading: &Reading,
+    stop: &Stop,
+) -> Report {
     let mut directives = Vec::new();
     let mut start = 0;
     let mut in_front = true;
@@ -162,14 +175,14 @@ fn check_broken(name: &str, text: &str, settings: &Settings, error: &ParseError)
         stated: chosen.stated,
         shebang: dialect::shebang(text),
         directives: &directives,
-        error: Some(error),
+        slips: &reading.slips,
+        stop: Some(stop),
     };
     let mut drafts = run_source(&source);
     if !source.is_unsupported() {
-        let file = rasp_shell::parse_before_error(text, rasp_shell::Lang::Bats);
-        let tree = Tree::new([&file]);
+        let tree = Tree::new([&reading.file]);
         let calls = sources::calls(&tree);
-        drafts.extend(run_script(
+        let read = run_script(
             &Script {
                 text,
                 name,
@@ -183,7 +196,8 @@ fn check_broken(name: &str, text: &str, settings: &Settings, error: &ParseError)
                 known_flow: OnceCell::new(),
             },
             false,
-        ));
+        );
+        drafts.extend(read.into_iter().filter(|finding| finding.start < stop.at));
     }
     Report {
         findings: kept(drafts, &chosen.settings, &directives),
@@ -198,10 +212,14 @@ fn check_file(
     settings: &Settings,
     files: &dyn Files,
     file: File,
+    slips: Option<&[(Slip, (usize, usize))]>,
 ) -> Report {
     let mut directives = sources::comments(&file, text);
     {
         let tree = Tree::new([&file]);
+        if slips.is_none() && rules::reads_differently(&tree, text) {
+            return check_loosely(name, text, settings, files);
+        }
         directive::place(&mut directives, &tree, text);
     }
     let chosen = choose(name, text, settings, &directives);
@@ -213,7 +231,8 @@ fn check_file(
         stated: chosen.stated,
         shebang: dialect::shebang(text),
         directives: &directives,
-        error: None,
+        slips: slips.unwrap_or_default(),
+        stop: None,
     };
     let mut drafts = run_source(&source);
     if source.is_broken() {
@@ -251,6 +270,26 @@ fn check_file(
         known_events: OnceCell::new(),
         known_flow: OnceCell::new(),
     };
+    if let Some(Unreadable { until, stop, slips }) = rules::unreadable(&script) {
+        let earlier = source.slips.iter().copied();
+        let slips: Vec<_> = earlier
+            .filter(|(_, (start, _))| *start < until)
+            .chain(slips)
+            .collect();
+        let broken = Source {
+            slips: &slips,
+            stop: stop.as_ref(),
+            ..source
+        };
+        let mut drafts = run_source(&broken);
+        let read = run_script(&script, stop.is_none());
+        drafts.extend(read.into_iter().filter(|finding| finding.start < until));
+        return Report {
+            findings: kept(drafts, settings, &directives),
+            sources: Vec::new(),
+            followed_flow: true,
+        };
+    }
     drafts.extend(run_script(&script, true));
     let tried = sourced.iter().filter_map(|sourced| match &sourced.target {
         Target::Unread { path, .. } | Target::Broken { path, .. } => Some(path.clone()),

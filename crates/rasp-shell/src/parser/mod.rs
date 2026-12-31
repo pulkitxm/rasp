@@ -2,6 +2,7 @@ mod arithm;
 mod assign;
 mod clause;
 mod compound;
+mod loose;
 mod param;
 mod stmt;
 mod test;
@@ -17,6 +18,9 @@ use crate::lexer::{EOF, ESC_NEWL};
 use crate::pos::Pos;
 use crate::token::Token;
 use compact_str::CompactString;
+
+pub(crate) use loose::read;
+pub use loose::{Reading, Slip, Stop, names_function};
 
 pub(crate) const MAX_NESTING: u32 = 10_000;
 const LARGEST_LEAD: u8 = 0xf4;
@@ -153,6 +157,7 @@ pub(crate) struct Parser<'s> {
     pub(crate) line_com: Pos,
     pub(crate) lit: String,
     pub(crate) lit_active: bool,
+    loose: Option<Box<loose::Loose>>,
 }
 
 pub(crate) struct Saved {
@@ -164,7 +169,7 @@ pub(crate) struct Saved {
     acc_coms: Vec<Comment>,
 }
 
-pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
+fn check_size(src: &str) -> Res<()> {
     if u32::try_from(src.len()).is_err()
         || (src.as_bytes().contains(&LARGEST_LEAD) && src.contains([EOF, ESC_NEWL]))
     {
@@ -173,6 +178,11 @@ pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
             "the file is too large or holds reserved code points".to_owned(),
         ));
     }
+    Ok(())
+}
+
+pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
+    check_size(src)?;
     let mut parser = Parser::new(src, lang, max_nodes);
     _ = parser.rune();
     parser.next()?;
@@ -183,20 +193,6 @@ pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
         last,
         comments: parser.comments,
     })
-}
-
-pub(crate) fn before_error(src: &str, lang: Lang, max_nodes: u32) -> File {
-    let mut parser = Parser::new(src, lang, max_nodes);
-    _ = parser.rune();
-    let read = parser.next().and_then(|()| parser.stmt_list(&[]));
-    let mut stmts = read.map_or_else(|_| std::mem::take(&mut parser.finished), |(stmts, _)| stmts);
-    stmts.sort_by_key(|stmt| stmt.position.offset());
-    stmts.dedup_by_key(|stmt| stmt.position.offset());
-    File {
-        stmts,
-        last: Vec::new(),
-        comments: parser.comments,
-    }
 }
 
 impl<'s> Parser<'s> {
@@ -243,6 +239,7 @@ impl<'s> Parser<'s> {
             line_com: Pos::NONE,
             lit: String::new(),
             lit_active: false,
+            loose: None,
         }
     }
 
@@ -349,6 +346,12 @@ impl<'s> Parser<'s> {
             let close_pos = if self.hdoc_stops.pop().flatten().is_none() {
                 self.hdoc_close_pos
             } else {
+                if self.is_loose() {
+                    self.tok = Token::Eof;
+                    if hdoc.op == Token::Hdoc {
+                        self.indented_ends(start, &hdoc.stop);
+                    }
+                }
                 self.unclosed_hdoc(&hdoc)?;
                 self.split_end_mark(&hdoc, start)?;
                 Pos::NONE
@@ -390,7 +393,7 @@ impl<'s> Parser<'s> {
     }
 
     fn unclosed_hdoc(&self, hdoc: &PendingHdoc) -> Res<()> {
-        if self.lang == Lang::Mksh {
+        if self.lang == Lang::Mksh || self.is_loose() {
             return Err(fail(
                 hdoc.pos,
                 format!("unclosed here-document {}", quoted(&hdoc.stop)),
@@ -506,7 +509,7 @@ impl<'s> Parser<'s> {
         } else {
             self.lang
         };
-        if langs.contains(&lang) {
+        if langs.contains(&lang) || self.is_loose() {
             return Ok(());
         }
         let names: Vec<&str> = langs.iter().map(|lang| lang.name()).collect();

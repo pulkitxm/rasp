@@ -1777,7 +1777,7 @@ fn collect(
         }
         drop(prepared.insert(share, ready));
     }
-    managed::prefetch(work.iter().flat_map(|(share, home, files, _)| {
+    managed::prefetch(work.iter().flat_map(|(share, home, ..)| {
         let groups = java_groups.get(share).map(Vec::as_slice);
         linter_tools(share.0, (root, &home.config), groups)
     }));

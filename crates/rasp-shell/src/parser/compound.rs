@@ -1,4 +1,4 @@
-use super::{BASH_ZSH, MKSH, NOT_POSIX, Parser, ZSH, follow_err, quote, show};
+use super::{BASH_ZSH, MKSH, NOT_POSIX, Parser, Slip, ZSH, follow_err, quote, show};
 use crate::ast::{
     ArithmCmd, Block, CStyleLoop, CaseClause, CaseItem, Command, Comment, ForClause, IfClause,
     Loop, LoopBody, LoopForm, RepeatClause, Stmt, Subshell, TryClause, WhileClause, WordIter,
@@ -32,11 +32,13 @@ fn nest_ifs(mut clauses: Vec<IfClause>, fi_pos: Pos) -> Option<IfClause> {
 impl Parser<'_> {
     pub(super) fn subshell(&mut self, stmt: &mut Stmt) -> Res<()> {
         let lparen = self.pos;
+        self.opened(lparen);
         let old = self.pre_nested(quote::SUB_CMD);
         self.next()?;
         let (stmts, last) = self.follow_stmts("(", lparen, &[])?;
         self.post_nested(old);
         let rparen = self.matched(lparen, Token::LeftParen, Token::RightParen)?;
+        self.closed();
         stmt.cmd = Some(Command::Subshell(Box::new(Subshell {
             lparen,
             rparen,
@@ -47,6 +49,16 @@ impl Parser<'_> {
     }
 
     pub(super) fn arithm_cmd(&mut self, stmt: &mut Stmt) -> Res<()> {
+        let mark = self.mark();
+        let read = self.plain_arithm_cmd(stmt);
+        let Some(mark) = mark.filter(|_| read.is_err()) else {
+            return read;
+        };
+        self.back_to_command(&mark, Slip::NestedGroup, Token::LeftParen);
+        self.subshell(stmt)
+    }
+
+    fn plain_arithm_cmd(&mut self, stmt: &mut Stmt) -> Res<()> {
         let left = self.pos;
         let old = self.pre_nested(quote::ARITHM_EXPR_CMD);
         self.next()?;
@@ -90,7 +102,7 @@ impl Parser<'_> {
 
     fn open_block(&mut self) -> Res<Option<Block>> {
         let lbrace = self.pos;
-        if self.is_word("{") {
+        if self.split_brace() || self.is_word("{") {
             self.next()?;
             return self.block_body(lbrace).map(Some);
         }
@@ -101,8 +113,17 @@ impl Parser<'_> {
     }
 
     pub(super) fn block_body(&mut self, lbrace: Pos) -> Res<Block> {
-        let (stmts, last) = self.follow_stmts("{", lbrace, &["}"])?;
+        self.opened(lbrace);
+        let read = self.follow_stmts("{", lbrace, &["}"]);
+        if read.is_err() && self.is_word("}") {
+            self.slip(Slip::EmptyGroup, self.pos);
+        }
+        let (stmts, last) = read?;
+        if !self.is_word("}") {
+            self.slip(Slip::OpenGroup, self.pos);
+        }
         let rbrace = self.matched_rsrv(lbrace, Token::LeftBrace, Token::RightBrace)?;
+        self.closed();
         Ok(Block {
             lbrace,
             rbrace,
@@ -114,7 +135,14 @@ impl Parser<'_> {
     fn if_branch(&mut self, position: Pos, word: &str) -> Res<IfClause> {
         let (cond, cond_last) = self.follow_stmts(word, position, &["then"])?;
         let then_pos = self.follow_rsrv(position, &format!("{word} <cond>"), "then")?;
+        let is_first = word == "if";
+        if is_first {
+            self.opened(then_pos);
+        }
         let (then, then_last) = self.follow_stmts("then", then_pos, &["fi", "elif", "else"])?;
+        if is_first {
+            self.closed();
+        }
         Ok(IfClause {
             position,
             then_pos,
@@ -130,16 +158,21 @@ impl Parser<'_> {
     pub(super) fn if_clause(&mut self, stmt: &mut Stmt) -> Res<()> {
         let open_nodes = self.open_nodes;
         let position = self.pos;
+        self.opened(position);
         self.next()?;
         let mut clauses = vec![self.if_branch(position, "if")?];
         while self.is_word("elif") {
             self.enter_node()?;
             let position = self.pos;
+            self.opened(position);
             self.next()?;
             clauses.push(self.if_branch(position, "elif")?);
+            self.closed();
         }
         if let Some(position) = self.got_rsrv("else")? {
+            self.opened(position);
             let (then, then_last) = self.follow_stmts("else", position, &["fi"])?;
+            self.closed();
             clauses.push(IfClause {
                 position,
                 then,
@@ -149,6 +182,7 @@ impl Parser<'_> {
             });
         }
         let fi_pos = self.stmt_end(position, "if", "fi")?;
+        self.closed();
         self.open_nodes = open_nodes;
         stmt.cmd = nest_ifs(clauses, fi_pos).map(|clause| Command::If(Box::new(clause)));
         Ok(())
@@ -158,11 +192,13 @@ impl Parser<'_> {
         let while_pos = self.pos;
         let until = self.val == "until";
         let word = if until { "until" } else { "while" };
+        self.opened(while_pos);
         self.next()?;
         self.unsep_ends = self.is_zsh();
         let (cond, cond_last) = self.follow_stmts(word, while_pos, &["do"])?;
         self.unsep_ends = false;
         let body = self.loop_body(stmt, while_pos, word)?;
+        self.closed();
         stmt.cmd = Some(Command::While(Box::new(WhileClause {
             while_pos,
             until,
@@ -180,9 +216,14 @@ impl Parser<'_> {
             "foreach" => "foreach",
             _ => "for",
         };
+        self.opened(for_pos);
         self.next()?;
         let header = self.loop_header(word, for_pos)?;
         let body = self.loop_body(stmt, for_pos, word)?;
+        if matches!(header, Loop::CStyle(_)) {
+            self.closed();
+        }
+        self.closed();
         stmt.cmd = Some(Command::For(Box::new(ForClause {
             for_pos,
             select: word == "select",
@@ -223,6 +264,7 @@ impl Parser<'_> {
             } else {
                 format!("{word} foo [in words]")
             };
+            self.slip(Slip::NoDo, self.pos);
             return Err(follow_err(pos, &header, "`do`"));
         } else if word == "foreach" {
             (LoopForm::Foreach, Pos::NONE)
@@ -277,6 +319,7 @@ impl Parser<'_> {
             return self.word_iter(word, pos).map(Loop::Words);
         }
         let lparen = self.pos;
+        self.opened(lparen);
         let old = self.pre_nested(quote::ARITHM_EXPR_CMD);
         self.next()?;
         let init = self.arithm_expr(false)?;
@@ -346,6 +389,7 @@ impl Parser<'_> {
             } else {
                 "`in`, `do`, `;`, or a newline"
             };
+            self.slip(Slip::NoDo, self.pos);
             return Err(follow_err(pos, &format!("{word} foo"), want));
         }
         Ok(iter)
@@ -361,6 +405,7 @@ impl Parser<'_> {
 
     pub(super) fn case_clause(&mut self, stmt: &mut Stmt) -> Res<()> {
         let case = self.pos;
+        self.opened(case);
         self.next()?;
         let Some(word) = self.get_word()? else {
             return Err(follow_err(case, "case", "a word"));
@@ -378,6 +423,7 @@ impl Parser<'_> {
         let items = self.case_items(end, if braces { &["}"] } else { &["esac"] })?;
         let last: Vec<Comment> = std::mem::take(&mut self.acc_coms);
         let esac = self.stmt_end(case, "case", end)?;
+        self.closed();
         stmt.cmd = Some(Command::Case(Box::new(CaseClause {
             case,
             in_pos,
@@ -403,6 +449,7 @@ impl Parser<'_> {
                 stmts: Vec::new(),
                 last: Vec::new(),
             };
+            self.opened(self.pos);
             if self.tok == Token::LeftParen && (!self.is_zsh() || self.r != '#') {
                 item.lparen = self.pos;
                 self.next()?;
@@ -416,9 +463,13 @@ impl Parser<'_> {
                 self.tok,
                 Token::DblSemicolon | Token::SemiAnd | Token::DblSemiAnd | Token::SemiOr
             ) {
+                if self.is_word(stop) {
+                    self.closed();
+                }
                 items.push(item);
                 return Ok(items);
             }
+            self.closed();
             item.last.append(&mut self.acc_coms);
             item.op_pos = self.pos;
             item.op = self.tok;
