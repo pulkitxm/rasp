@@ -32,6 +32,8 @@ pub use crate::settings::{Codes, Fragments, Host, Settings, Unusable, duration};
 pub use crate::web::Net;
 use crate::web::Web;
 
+pub const ENGINE: &str = "lychee";
+
 const DAY: Duration = Duration::from_hours(24);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,6 +181,7 @@ impl<'a> Checker<'a> {
             links: Vec::new(),
             seen: BTreeSet::new(),
         };
+        let _working = rasp_crash::working(ENGINE, path);
         let shown = path.strip_prefix(self.root).unwrap_or(path);
         if self.left_paths.is_match(&shown.to_string_lossy()) {
             return Ok(page);

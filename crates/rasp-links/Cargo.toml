@@ -21,6 +21,7 @@ linkify = "0.11"
 percent-encoding = "2.3"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 quick-xml = "0.42"
+rasp-crash = { version = "=0.1.8", path = "../rasp-crash" }
 rasp-write = { version = "=0.1.8", path = "../rasp-write" }
 rayon = "1.12"
 regex = "1.13"

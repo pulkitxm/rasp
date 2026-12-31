@@ -222,11 +222,21 @@ pub(crate) fn lint(
     let mut settings = Settings::read(root)?;
     note_unused(&settings);
     options.fill(&mut settings)?;
+    let mut linted = Linted::default();
+    let mut checked = Vec::new();
+    for file in files {
+        match super::begin(rasp_links::ENGINE, root, file) {
+            Ok(_) => checked.push(file.clone()),
+            Err(failure) => {
+                linted.unlinted.push(failure.path.clone());
+                linted.failed.push(failure);
+            }
+        }
+    }
     let started = SystemTime::now();
     let net = net(&settings, online || options.online);
-    let pages = rasp_links::check(root, files, &settings, net)
+    let pages = rasp_links::check(root, &checked, &settings, net)
         .map_err(|reason| anyhow!("cannot use {}: {reason}", settings.file()))?;
-    let mut linted = Linted::default();
     for page in pages {
         let path = crate::engine::relative(root, &page.path);
         for link in &page.links {

@@ -5067,6 +5067,7 @@ dependencies = [
  "percent-encoding",
  "pulldown-cmark",
  "quick-xml",
+ "rasp-crash",
  "rasp-write",
  "rayon",
  "regex",
