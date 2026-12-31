@@ -29,7 +29,7 @@ const guide: CommandGuide = {
         "To format and fix on save:",
         {
           title: ".vscode/settings.json",
-          code: '{\n  "editor.defaultFormatter": "pulkitxm.rasp",\n  "editor.formatOnSave": true,\n  "editor.codeActionsOnSave": {\n    "source.fixAll.rasp": "explicit"\n  }\n}',
+          code: '{\n  "editor.defaultFormatter": "pulkitxm.rasp-lsp",\n  "editor.formatOnSave": true,\n  "editor.codeActionsOnSave": {\n    "source.fixAll.rasp": "explicit"\n  }\n}',
         },
         "The extension runs the `rasp` on your `PATH`. Set `rasp.path` to use another one. It stays off in a folder until you trust it, because rasp runs the linters and the config of the project.",
         "On Windows an install with npm puts a `rasp.cmd` on your `PATH`, which VS Code cannot start. Set `rasp.path` to the program that this prints:",

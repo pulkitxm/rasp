@@ -21,6 +21,8 @@ platforms:
 apps:
   rasp:
     command: rasp
+    environment:
+      GIT_CONFIG_SYSTEM: /dev/null
     plugs:
       - home
       - removable-media

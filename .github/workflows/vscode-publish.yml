@@ -5,11 +5,6 @@ on:
     workflows: [Release]
     types: [completed]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: The published release to take the extension from, for example v0.2.0
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -17,9 +12,6 @@ permissions:
 concurrency:
   group: vscode-publish
   cancel-in-progress: false
-
-env:
-  TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
 
 jobs:
   publish:
@@ -36,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ env.TAG }}
+          ref: ${{ github.event_name == 'workflow_run' && format('refs/tags/{0}', github.event.workflow_run.head_branch) || github.ref }}
           persist-credentials: false
       - run: npm ci
       - run: npm run package -- --out rasp.vsix
