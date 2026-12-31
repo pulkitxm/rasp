@@ -26,6 +26,7 @@ members = [
   "crates/rasp-infra",
   "crates/rasp-java",
   "crates/rasp-kotlin",
+  "crates/rasp-links",
   "crates/rasp-svelte-fmt",
   "crates/rasp-markdown",
   "crates/rasp-oxc-config",
@@ -91,6 +92,7 @@ rasp-infra = { version = "=0.1.9", path = "crates/rasp-infra" }
 rasp-java = { version = "=0.1.9", path = "crates/rasp-java" }
 rasp-crash = { version = "=0.1.9", path = "crates/rasp-crash" }
 rasp-kotlin = { version = "=0.1.9", path = "crates/rasp-kotlin" }
+rasp-links = { version = "=0.1.9", path = "crates/rasp-links" }
 rasp-ruby = { version = "=0.1.9", path = "crates/rasp-ruby" }
 rasp-shell = { version = "=0.1.9", path = "crates/rasp-shell" }
 rasp-swift = { version = "=0.1.9", path = "crates/rasp-swift" }
@@ -192,10 +194,16 @@ blake3 = { version = "1.8.9", default-features = false, features = ["pure"], opt
 mago-allocator = { version = "=1.66.3", optional = true }
 mago-database = { version = "=1.66.3", optional = true }
 mago-formatter = { version = "=1.66.3", features = ["serde"], optional = true }
+mago-extension = { version = "=1.66.3", optional = true }
+mago-linter = { version = "=1.66.3", features = ["serde"], optional = true }
+mago-names = { version = "=1.66.3", optional = true }
 mago-php-version = { version = "=1.66.3", features = ["serde"], optional = true }
+mago-reporting = { version = "=1.66.3", features = ["serde"], optional = true }
+mago-semantics = { version = "=1.66.3", optional = true }
 mago-span = { version = "=1.66.3", optional = true }
 mago-syntax = { version = "=1.66.3", optional = true }
 mago-syntax-core = { version = "=1.66.3", optional = true }
+mago-text-edit = { version = "=1.66.3", optional = true }
 seize = { version = "0.5.1", default-features = false, optional = true }
 sqruff-lib = { version = "=0.44.0", optional = true }
 sqruff-lib-core = { version = "=0.44.0", optional = true }
@@ -227,7 +235,7 @@ js = ["dep:biome_languages", "dep:biome_formatter", "dep:biome_js_formatter", "d
 markup = ["dep:rasp_svelte_fmt", "dep:rasp-handlebars", "dep:oxc_allocator"]
 spell = ["dep:markdown", "dep:typos", "dep:unicode-ident", "dep:typos-cli", "dep:typos-dict", "dep:unicase", "dep:content_inspector", "dep:encoding_rs"]
 sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
-php = ["dep:blake3", "dep:mago-allocator", "dep:mago-database", "dep:mago-formatter", "dep:mago-php-version", "dep:mago-span", "dep:mago-syntax", "dep:mago-syntax-core"]
+php = ["dep:blake3", "dep:mago-allocator", "dep:mago-database", "dep:mago-extension", "dep:mago-formatter", "dep:mago-linter", "dep:mago-names", "dep:mago-php-version", "dep:mago-reporting", "dep:mago-semantics", "dep:mago-span", "dep:mago-syntax", "dep:mago-syntax-core", "dep:mago-text-edit"]
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "pthread", "fs", "resource", "socket"] }

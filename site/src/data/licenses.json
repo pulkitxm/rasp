@@ -638,6 +638,12 @@
       "url": "https://github.com/ec4j/ec4j",
       "version": "1.2.0",
       "license": "Apache-2.0"
+    },
+    {
+      "name": "lychee",
+      "url": "https://github.com/lycheeverse/lychee",
+      "version": "0.24.2",
+      "license": "MIT"
     }
   ],
   "crates": [
@@ -1662,6 +1668,11 @@
       "url": "https://github.com/servo/html5ever"
     },
     {
+      "name": "html5gum",
+      "license": "MIT",
+      "url": "https://github.com/untitaker/html5gum"
+    },
+    {
       "name": "http",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/hyperium/http"
@@ -1780,6 +1791,11 @@
       "name": "indicatif",
       "license": "MIT",
       "url": "https://github.com/console-rs/indicatif"
+    },
+    {
+      "name": "indoc",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/dtolnay/indoc"
     },
     {
       "name": "inotify",
@@ -1947,6 +1963,11 @@
       "url": "https://github.com/purpleprotocol/mimalloc_rust/tree/master/libmimalloc-sys"
     },
     {
+      "name": "linkify",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/robinst/linkify"
+    },
+    {
       "name": "linux-raw-sys",
       "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "url": "https://github.com/sunfishcode/linux-raw-sys"
@@ -1987,7 +2008,27 @@
       "url": "https://github.com/carthage-software/mago"
     },
     {
+      "name": "mago-bytes",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-casing",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-collector",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
       "name": "mago-database",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-extension",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/carthage-software/mago"
     },
@@ -2002,12 +2043,32 @@
       "url": "https://github.com/carthage-software/mago"
     },
     {
+      "name": "mago-linter",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-names",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
       "name": "mago-php-version",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/carthage-software/mago"
     },
     {
+      "name": "mago-phpdoc-syntax",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
       "name": "mago-reporting",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-semantics",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/carthage-software/mago"
     },
@@ -2028,6 +2089,11 @@
     },
     {
       "name": "mago-text-edit",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-word",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/carthage-software/mago"
     },
@@ -2580,6 +2646,11 @@
       "name": "ptr_meta_derive",
       "license": "MIT",
       "url": "https://github.com/rkyv/ptr_meta"
+    },
+    {
+      "name": "pulldown-cmark",
+      "license": "MIT",
+      "url": "https://github.com/raphlinus/pulldown-cmark"
     },
     {
       "name": "pyproject-toml",

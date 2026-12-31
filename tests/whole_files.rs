@@ -152,9 +152,6 @@ fn rubocop_leaves_the_old_or_the_new_text() {
 
 #[test]
 fn mago_leaves_the_old_or_the_new_text() {
-    let Some(mago) = official("RASP_PARITY_MAGO") else {
-        return;
-    };
     let files = [
         ("a.php", format!("<?php\n{}", repeated(PHP, 100))),
         (
@@ -163,7 +160,7 @@ fn mago_leaves_the_old_or_the_new_text() {
         ),
         ("c.php", format!("<?php\n{}", PHP.trim_end())),
     ];
-    old_or_new(&files, "lint --fix .", &[("RASP_MAGO", mago)], &CAPS);
+    old_or_new(&files, "lint --fix .", &[], &CAPS);
 }
 
 #[test]

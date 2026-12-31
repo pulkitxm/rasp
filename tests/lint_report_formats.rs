@@ -3,8 +3,7 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-const CLEARED_ENV: [&str; 6] = [
-    "RASP_LYCHEE",
+const CLEARED_ENV: [&str; 5] = [
     "RASP_LINT_JSON",
     "GITHUB_ACTIONS",
     "CLAUDECODE",

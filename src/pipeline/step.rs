@@ -11,12 +11,11 @@ use super::config::Step;
 use super::graph::Node;
 use super::{Loaded, commit_of, commits_of_range, up_to_repository};
 
-const FAMILIES: [&str; 11] = [
+const FAMILIES: [&str; 10] = [
     "BUNDLE_",
     "HADOLINT_",
     "KTLINT_",
     "LC_",
-    "LYCHEE_",
     "MAGO_",
     "RUBOCOP_",
     "RUFF_",
@@ -24,7 +23,7 @@ const FAMILIES: [&str; 11] = [
     "SWIFTLINT_",
     "TFLINT_",
 ];
-const VARIABLES: [&str; 25] = [
+const VARIABLES: [&str; 24] = [
     "JAVA_HOME",
     "LANG",
     "RASP_ACTIONLINT",
@@ -39,7 +38,6 @@ const VARIABLES: [&str; 25] = [
     "RASP_HADOLINT",
     "RASP_JAVA",
     "RASP_KTLINT",
-    "RASP_LYCHEE",
     "RASP_MAGO",
     "RASP_OFFLINE",
     "RASP_PMD",

@@ -369,7 +369,7 @@ fn every_format_that_hadolint_knows_leaves_its_findings() {
 
 type Files = &'static [(&'static str, &'static str)];
 
-const LINTERS: [(&str, &str, Files); 13] = [
+const LINTERS: [(&str, &str, Files); 11] = [
     (
         "JAVA",
         "checkstyle",
@@ -406,9 +406,7 @@ const LINTERS: [(&str, &str, Files); 13] = [
             ("a.proto", "syntax = \"proto3\";\npackage a;\n"),
         ],
     ),
-    ("MAGO", "mago", &[("a.php", "<?php\necho 1;\n")]),
     ("RUBOCOP", "rubocop", &[("a.rb", "puts 1\n")]),
-    ("LYCHEE", "lychee", &[("a.md", "# a\n\n[b](b.md)\n")]),
     (
         "TFLINT",
         "tflint",
@@ -452,7 +450,7 @@ const LINTERS: [(&str, &str, Files); 13] = [
         ],
     ),
 ];
-const SILENT_WHEN_CLEAN: [&str; 4] = ["buf", "mago", "clang-tidy", "dart"];
+const SILENT_WHEN_CLEAN: [&str; 3] = ["buf", "clang-tidy", "dart"];
 const WITHOUT_LIMIT: [&str; 3] = ["go vet", "cargo", "clippy"];
 const PLAIN_TEXT: [&str; 2] = ["clang-tidy", "dart"];
 

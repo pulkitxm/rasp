@@ -1,0 +1,108 @@
+name: PHP lint parity
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths:
+      - .github/workflows/php-lint-parity.yml
+      - eval/php_lint.py
+      - eval/php_lint.toml
+      - src/tools/php.rs
+      - src/tools/php_format.rs
+      - src/tools/php_lint.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: php-lint-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  BEFORE: e33fb3decf96ca11f7b66a4265405c73a73ace66
+
+jobs:
+  build:
+    name: Build rasp (${{ matrix.side }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        side: [before, after]
+    steps:
+      - id: kept
+        if: matrix.side == 'before'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: before
+          key: php-lint-parity-${{ env.BEFORE }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.side == 'before' && env.BEFORE || github.sha }}
+          path: source
+          persist-credentials: false
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - if: steps.kept.outputs.cache-hit != 'true'
+        name: Build with the settings of a release
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          cargo build --release --locked --manifest-path source/Cargo.toml
+          mkdir -p "$SIDE"
+          cp source/target/release/rasp "$SIDE/rasp"
+      - name: Name the size of the program
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          echo "$SIDE: $(stat -c %s "$SIDE/rasp") bytes, $(xz -T0 -9 -c "$SIDE/rasp" | wc -c) bytes packed" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rasp-${{ matrix.side }}
+          path: ${{ matrix.side }}/rasp
+          retention-days: 7
+
+  compare:
+    name: Compare the findings and fixes in public projects
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      MAGO_URL: https://github.com/carthage-software/mago/releases/download/1.66.3/mago-1.66.3-x86_64-unknown-linux-gnu.tar.gz
+      MAGO_SHA256: 47cb86b2f31a8503580bd0228b409aee09c269378019a0979fab2987225033c8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rasp-*
+          path: ${{ runner.temp }}/programs
+      - name: Download mago
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 -o mago.tar.gz "$MAGO_URL"
+          echo "$MAGO_SHA256  mago.tar.gz" | sha256sum -c -
+          tar -xzf mago.tar.gz --strip-components=1
+          chmod +x mago programs/rasp-before/rasp programs/rasp-after/rasp
+      - name: Compare every finding and every fixed file
+        run: |
+          set -o pipefail
+          status=0
+          python3 eval/php_lint.py "$RUNNER_TEMP/work" \
+            --before "$RUNNER_TEMP/programs/rasp-before/rasp" \
+            --after "$RUNNER_TEMP/programs/rasp-after/rasp" \
+            --mago "$RUNNER_TEMP/mago" \
+            --report "$RUNNER_TEMP/php-lint.json" | tee "$RUNNER_TEMP/said.txt" || status=$?
+          grep '^|\|^files: ' "$RUNNER_TEMP/said.txt" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: php-lint-differences
+          path: ${{ runner.temp }}/php-lint.json
+          if-no-files-found: ignore
+          retention-days: 30
