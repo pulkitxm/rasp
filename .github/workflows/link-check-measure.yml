@@ -41,4 +41,4 @@ jobs:
           cp target/release/rasp "$RUNNER_TEMP/after"
           (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" build)
           cp target/release/rasp "$RUNNER_TEMP/before"
-      - run: python3 scripts/bench.py count --base "$RUNNER_TEMP/before" --head "$RUNNER_TEMP/after" --limit 3
+      - run: python3 scripts/bench.py count --base "$RUNNER_TEMP/before" --head "$RUNNER_TEMP/after" --limit 3 --repeat 12 --only "lint cold" --only "lint warm" --only "ci import"
