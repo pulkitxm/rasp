@@ -15,7 +15,7 @@ pub(super) fn commands(script: &Script<'_>, found: &mut Found) {
         };
         let span = script.span(name.id);
         let raw = script.source(name.id);
-        if words::is_glob(word) && !raw.starts_with('[') {
+        if words::is_glob(word) && !raw.starts_with(['[', '!']) {
             found.add(
                 2211,
                 span,
@@ -75,7 +75,10 @@ fn ends_like_text(name: &Arg<'_>) -> bool {
 
 pub(super) fn braces(script: &Script<'_>, found: &mut Found) {
     for (id, param) in script.params() {
-        if !param.short || !words::param_name(param).is_some_and(words::is_name) {
+        if !param.short
+            || !script.source(id).starts_with('$')
+            || !words::param_name(param).is_some_and(words::is_name)
+        {
             continue;
         }
         let (start, end) = script.span(id);
@@ -84,7 +87,7 @@ pub(super) fn braces(script: &Script<'_>, found: &mut Found) {
             2250,
             (start, end),
             format!("write ${{{name}}}: braces show where the name ends"),
-            vec![Edit::insert(start + 1, "{"), Edit::insert(end, "}")],
+            vec![Edit::replace((start, start + 1), "${"), Edit::insert(end, "}")],
         );
     }
 }

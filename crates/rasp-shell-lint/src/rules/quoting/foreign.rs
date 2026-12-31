@@ -14,7 +14,8 @@ pub(super) fn expansion(source: &Source<'_>, found: &mut Found) {
     let Some(rest) = source.text.get(start..) else {
         return;
     };
-    if rest.starts_with(['(', '^', '.', '~', '{']) {
+    let is_nested = source.text.get(..open).is_some_and(|text| text.ends_with("${"));
+    if !is_nested && rest.starts_with(['(', '^', '.', '~', '{']) {
         found.add(
             2296,
             (start, start + length(rest)),

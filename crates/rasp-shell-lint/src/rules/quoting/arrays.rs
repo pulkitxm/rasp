@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rasp_shell::Token;
-use rasp_shell::ast::{ParamExp, ParamPrefix, TestExpr, Word, WordPart};
+use rasp_shell::ast::{ParamExp, ParamPrefix, TestExpr, WordPart};
 
 use crate::Dialect;
 use crate::events::{Action, Event, Value};
@@ -247,7 +247,7 @@ mod tests {
                 "bash",
                 "echo $a; a=(1); echo $a \"${a}\" ${a[0]} ${a:-1}; b=$PIPESTATUS"
             ),
-            ["1:22-1:24", "1:26-1:30", "1:52-1:63"]
+            ["1:22-1:24", "1:26-1:30", "1:51-1:62"]
         );
         assert_eq!(places(2128, "sh", "b=$PIPESTATUS"), [""; 0]);
         for text in [

@@ -5,7 +5,7 @@ use rasp_shell::ast::{Word, WordPart};
 use crate::events::{Action, Event, Value};
 use crate::found::Found;
 use crate::script::Script;
-use crate::tree::{Id, Node, Role, offset};
+use crate::tree::{Node, Role, offset};
 use crate::words;
 
 type Span = (usize, usize);
@@ -73,13 +73,21 @@ pub(super) fn quotes(script: &Script<'_>, found: &mut Found) {
 }
 
 fn origin(script: &Script<'_>, value: Value, origins: &BTreeMap<&str, Span>) -> Option<Span> {
-    let Value::Word(id) = value else {
+    let (Value::Word(id) | Value::Items(id)) = value else {
         return None;
     };
     if script.tree.file_of(id) > 0 {
         return None;
     }
-    quoted_text(&script.word_of(id)?.parts, origins)
+    if let Some(word) = script.word_of(id) {
+        return quoted_text(&word.parts, origins);
+    }
+    script
+        .tree
+        .children(id)
+        .filter(|id| script.tree.role(*id) == Role::ForItem)
+        .filter_map(|id| script.word_of(id))
+        .find_map(|word| quoted_text(&word.parts, origins))
 }
 
 fn quoted_text(parts: &[WordPart], origins: &BTreeMap<&str, Span>) -> Option<Span> {
@@ -189,13 +197,16 @@ fn is_joined_by_comma(word: &Word) -> bool {
         let WordPart::Lit(lit) = part else {
             return false;
         };
+        let mut is_escaped = false;
         lit.value.chars().any(|letter| {
             match letter {
                 '{' => depth += 1,
                 '}' => depth -= 1,
                 _ => {}
             }
-            letter == ',' && depth <= 0
+            let is_comma = letter == ',' && (is_escaped || depth <= 0);
+            is_escaped = letter == '\\' && !is_escaped;
+            is_comma
         })
     })
 }
@@ -215,11 +226,9 @@ pub(super) fn separators(script: &Script<'_>, found: &mut Found) {
         let Some(word) = script.word_of(value) else {
             continue;
         };
-        let raw = script.source(value);
         let is_escaped = words::literal(word).is_some()
-            && raw.contains('\\')
-            && !matches!(word.parts.as_slice(), [WordPart::Single(quoted)] if quoted.dollar)
-            && raw.trim_matches(['"', '\'']) != "\\n";
+            && has_backslash(word)
+            && !matches!(word.parts.as_slice(), [WordPart::Single(quoted)] if quoted.dollar);
         if is_escaped {
             found.add(
                 2141,
@@ -230,6 +239,28 @@ pub(super) fn separators(script: &Script<'_>, found: &mut Found) {
     }
 }
 
+fn has_backslash(word: &Word) -> bool {
+    word.parts.iter().any(|part| match part {
+        WordPart::Lit(lit) => {
+            let mut letters = lit.value.chars();
+            let mut is_kept = false;
+            while let Some(letter) = letters.next() {
+                is_kept |= letter == '\\'
+                    && letters
+                        .next()
+                        .is_some_and(|next| next.is_ascii_alphanumeric());
+            }
+            is_kept
+        }
+        WordPart::Single(quoted) => quoted.value.contains('\\'),
+        WordPart::Double(quoted) => quoted
+            .parts
+            .iter()
+            .any(|part| matches!(part, WordPart::Lit(lit) if lit.value.contains('\\'))),
+        _ => false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use crate::testing::places;
@@ -238,7 +269,7 @@ mod tests {
     fn a_tilde_in_quotes_is_text() {
         assert_eq!(
             places(2088, "bash", "a \"~/b\" '~/c' ~/d \"~\" \"~/$e\""),
-            ["1:4-1:7", "1:9-1:14", "1:25-1:27"]
+            ["1:4-1:7", "1:9-1:14", "1:24-1:26"]
         );
     }
 
@@ -262,14 +293,14 @@ mod tests {
     fn elements_have_no_commas() {
         assert_eq!(
             places(2054, "bash", "a=(b, c); a=({b,c}); a=(\"b,c\"); a=(b,c)"),
-            ["1:3-1:9", "1:34-1:39"]
+            ["1:3-1:9", "1:35-1:40"]
         );
     }
 
     #[test]
     fn a_separator_is_no_escape() {
         assert_eq!(
-            places(2141, "bash", "IFS='\\t'; IFS='\\n'; IFS=$'\\t'; IFS=,"),
+            places(2141, "bash", "IFS='\\t'; IFS=\\|; IFS=$'\\t'; IFS=,"),
             ["1:5-1:9"]
         );
     }

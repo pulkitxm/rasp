@@ -61,7 +61,7 @@ fn looks_expanded(text: &str) -> bool {
     });
     let mut quotes = text.match_indices('`').map(|(at, _)| at);
     let has_command =
-        matches!((quotes.next(), quotes.next_back()), (Some(start), Some(end)) if end > start + 1);
+        matches!((quotes.next(), quotes.next_back()), (Some(start), Some(end)) if text.get(start..end).is_some_and(|inside| inside.contains(|letter| letter != '`')));
     has_dollar || has_command
 }
 
@@ -73,7 +73,6 @@ fn is_wanted(script: &Script<'_>, id: Id, text: &str) -> bool {
                     && words::assign_name(assign).is_some_and(|name| PROMPTS.contains(&name));
             }
             (Some(Node::Redirect(_)), _) => return false,
-            (Some(Node::Test(_)), Role::TestGroup) => {}
             (Some(Node::Command(_)), _) => {
                 return script.call(id).is_some_and(|call| reads(call, text));
             }
@@ -100,7 +99,12 @@ fn reads(call: &Call<'_>, text: &str) -> bool {
             .words
             .windows(2)
             .any(|pair| matches!(pair, [option, name] if option.is("-v") && name.is(text))),
-        name => runs(call.at) || is_sed(name, text),
+        name => {
+            runs(call.at)
+                || is_sed(name, text)
+                || name.is_some_and(|name| name.ends_with("awk"))
+                || is_given_to_shell(call)
+        }
     }
 }
 
@@ -113,8 +117,14 @@ fn runs_after_exec(call: &Call<'_>, text: &str) -> bool {
 
 fn is_given_to_shell(call: &Call<'_>) -> bool {
     call.words.windows(2).any(|pair| {
-        matches!(pair, [shell, option] if option.is("-c")
+        matches!(pair, [shell, option] if is_script_option(option)
             && is_one_of(shell, &["sh", "bash", "dash", "ksh", "zsh"]))
+    })
+}
+
+fn is_script_option(arg: &Arg<'_>) -> bool {
+    arg.literal.as_deref().is_some_and(|text| {
+        text.starts_with('-') && !text.starts_with("--") && text.ends_with('c')
     })
 }
 

@@ -74,9 +74,11 @@ pub(super) fn numbers(script: &Script<'_>, found: &mut Found) {
             continue;
         };
         if !lit.value.is_empty() && lit.value.bytes().all(|byte| byte.is_ascii_digit()) {
+            let is_both = matches!(redirect.op, Token::RdrAll | Token::AppAll);
+            let start = offset(redirect.op_pos) + usize::from(is_both);
             found.add(
                 2210,
-                (offset(redirect.op_pos), offset(lit.end)),
+                (start, offset(lit.end)),
                 "this writes to or reads from a file with a number as its name: use -gt or -lt to compare, >&1 for an output",
             );
         }
@@ -85,15 +87,20 @@ pub(super) fn numbers(script: &Script<'_>, found: &mut Found) {
 
 pub(super) fn remote(script: &Script<'_>, found: &mut Found) {
     for call in script.named(&["ssh"]) {
-        let [host, .., last] = call.args() else {
+        let [_, .., last] = call.args() else {
             continue;
         };
-        if host.starts_with("-") {
+        if call.args().iter().any(|arg| arg.starts_with("-")) {
             continue;
         }
         let Some([WordPart::Double(quoted)]) = last.word.map(|word| word.parts.as_slice()) else {
             continue;
         };
+        let is_every = matches!(quoted.parts.as_slice(), [WordPart::Param(param)]
+            if words::is_every_element(param));
+        if quoted.dollar || is_every {
+            continue;
+        }
         let value = quoted
             .parts
             .iter()
@@ -129,7 +136,8 @@ pub(super) fn one_word(script: &Script<'_>, found: &mut Found) {
         });
         let is_list = quoted.parts.iter().any(|part| match part {
             WordPart::Lit(lit) => words::has_glob(&lit.value),
-            WordPart::Param(_) | WordPart::Cmd(_) => true,
+            WordPart::Param(param) => param.names.is_none(),
+            WordPart::Cmd(_) => true,
             _ => false,
         });
         if is_only && is_list && !every {

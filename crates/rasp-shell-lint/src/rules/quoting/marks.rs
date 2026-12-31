@@ -82,7 +82,7 @@ pub(super) fn keywords(script: &Script<'_>, found: &mut Found) {
     for (id, word) in script.words() {
         if matches!(
             script.tree.role(id),
-            Role::Arg(0) | Role::Heredoc | Role::Arithm | Role::ParamWord(_) | Role::Name
+            Role::Arg(0) | Role::Pattern | Role::Heredoc | Role::Arithm | Role::ParamWord(_) | Role::Name
         ) {
             continue;
         }
@@ -104,7 +104,10 @@ pub(super) fn keywords(script: &Script<'_>, found: &mut Found) {
 
 pub(super) fn indexes(script: &Script<'_>, found: &mut Found) {
     for (id, param) in script.params() {
-        if !param.short || !words::param_name(param).is_some_and(words::is_name) {
+        if !param.short
+            || !script.source(id).starts_with('$')
+            || !words::param_name(param).is_some_and(words::is_name)
+        {
             continue;
         }
         let (start, end) = script.span(id);
@@ -146,12 +149,11 @@ pub(super) fn backslashes(script: &Script<'_>, found: &mut Found) {
                 }
                 let place = offset(lit.pos) + at;
                 match next {
-                    't' | 'r' => found.add(
+                    't' | 'r' | 'n' => found.add(
                         1012,
                         (place, place),
                         format!("\\{next} is the letter {next} here: write \"$(printf '\\{next}')\" for the character"),
                     ),
-                    'n' => {}
                     _ if is_plain(next) => found.add(
                         1001,
                         (place, place),
@@ -178,6 +180,9 @@ fn reads_backslashes(script: &Script<'_>, id: Id) -> bool {
         | Role::ReplaceFrom
         | Role::ReplaceTo => false,
         Role::TestWord => !is_regex(script, id),
+        Role::Target => !tree.parent(id).is_some_and(|parent| {
+            matches!(tree.node(parent), Some(Node::Redirect(redirect)) if redirect.is_hdoc())
+        }),
         _ => true,
     }
 }
@@ -236,7 +241,7 @@ fn between_double(before: &DblQuoted, middle: &WordPart, after: &DblQuoted, foun
         ),
         WordPart::Lit(lit)
             if !words::has_glob(&lit.value)
-                && !lit.value.contains('{')
+                && !lit.value.contains(['{', ' '])
                 && !matches!(lit.value.as_str(), "=" | ":" | "/")
                 && !(is_value(before) && is_value(after)) =>
         {
@@ -250,7 +255,7 @@ fn between_double(before: &DblQuoted, middle: &WordPart, after: &DblQuoted, foun
     }
 }
 
-fn is_value(quoted: &DblQuoted) -> bool {
+const fn is_value(quoted: &DblQuoted) -> bool {
     matches!(
         quoted.parts.as_slice(),
         [WordPart::Param(_) | WordPart::Cmd(_)]
@@ -341,11 +346,17 @@ fn repeats(inside: &str) -> bool {
         return false;
     }
     let mut seen = Vec::new();
-    inside.chars().any(|letter| {
-        let again = letter != '-' && seen.contains(&letter);
-        seen.push(letter);
-        again
-    })
+    let mut letters = inside.chars();
+    while let Some(letter) = letters.next() {
+        if letter == '\\' {
+            _ = letters.next();
+        } else if letter != '-' && seen.contains(&letter) {
+            return true;
+        } else {
+            seen.push(letter);
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -356,7 +367,7 @@ mod tests {
     fn a_quote_may_end_too_early() {
         assert_eq!(places(1003, "bash", "a 'b\\' 'c'"), ["1:5-1:5"]);
         assert_eq!(
-            places(1011, "bash", "a 'don't do' 'b.'c 'd'\"e\""),
+            places(1011, "bash", "a 'don't 'b.'c 'd'\"e\""),
             ["1:7-1:7"]
         );
         assert_eq!(
@@ -383,10 +394,10 @@ mod tests {
     #[test]
     fn a_backslash_does_nothing_to_a_letter() {
         assert_eq!(
-            places(1001, "bash", "\\a \\b \\. c\\:d \"\\e\" \\n"),
+            places(1001, "bash", "\\a \\b \\. c\\:d \"\\e\""),
             ["1:4-1:4", "1:11-1:11"]
         );
-        assert_eq!(places(1012, "bash", "tr \\t \\n"), ["1:4-1:4"]);
+        assert_eq!(places(1012, "bash", "tr \\t \\n"), ["1:4-1:4", "1:7-1:7"]);
         assert_eq!(
             places(1001, "bash", "[[ a =~ \\d ]]; echo ${b#\\d}"),
             [""; 0]
