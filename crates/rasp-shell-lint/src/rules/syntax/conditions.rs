@@ -243,7 +243,8 @@ impl Piece<'_> {
     pub(super) fn glued_binary(&self) -> Option<usize> {
         let sign = ["==", "=~", "!=", "="]
             .iter()
-            .find(|sign| self.starts_glued(sign));
+            .find(|sign| self.raw.starts_with(**sign))
+            .filter(|sign| self.starts_glued(sign));
         let name = ["-eq", "-ne", "-lt", "-le", "-gt", "-ge"].iter().find(|name| {
             self.raw.strip_prefix(**name).is_some_and(|rest| {
                 !rest.is_empty() && !rest.starts_with(|letter: char| letter.is_alphabetic())

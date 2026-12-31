@@ -209,10 +209,10 @@ fn inside(script: &Script<'_>, start: usize) -> Vec<usize> {
         Some(Node::Elif(clause)) => Some(offset(clause.then_pos)),
         _ => None,
     };
-    match then {
-        Some(then) => vec![from, then],
-        None => around(script, holder).into_iter().chain([from]).collect(),
-    }
+    then.map_or_else(
+        || around(script, holder).into_iter().chain([from]).collect(),
+        |then| vec![from, then],
+    )
 }
 
 #[cfg(test)]

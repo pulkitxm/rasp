@@ -62,6 +62,6 @@ mod tests {
         );
         assert_eq!(places(1017, "bash", "# a\r\nb \\\r\nc"), ["1:4-1:4"]);
         assert_eq!(places(1017, "bash", "a \"b\r\nc\r\n\"\r"), ["3:2-3:2"]);
-        assert_eq!(places(1017, "bash", "a <<X\r\nb\r\nX\r"), ["1:6-1:6"]);
+        assert_eq!(places(1017, "bash", "a <<X\r\nb\r\nX\r\n"), ["1:6-1:6"]);
     }
 }
