@@ -52,7 +52,8 @@ jobs:
           --test docs_match --test docs_examples --test skills_match
 
       - if: ${{ !cancelled() }}
-        run: cargo test --config .github/tests.toml --locked --bin rasp -- migrate:: config:: skipped::
+        run: |
+          cargo test --config .github/tests.toml --locked --bin rasp -- migrate:: config:: skipped::
 
       - if: ${{ !cancelled() }}
         name: Run the examples of the docs again
