@@ -4,8 +4,9 @@ pub(crate) mod glob;
 pub(crate) mod js;
 #[cfg(feature = "python")]
 mod python;
-mod report;
+pub(crate) mod report;
 mod rust;
+pub(crate) mod settings;
 mod units;
 
 use std::collections::BTreeSet;

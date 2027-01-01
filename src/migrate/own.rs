@@ -1,0 +1,273 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context as _, Result};
+use serde_json::Value as Json;
+
+use super::{Files, Source, remove_source};
+
+const SHOWN: usize = 10;
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Proof {
+    pub(crate) args: &'static [&'static str],
+    pub(crate) counts: fn(&str) -> bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct Move {
+    pub(crate) source: Source,
+    pub(crate) path: &'static [&'static str],
+    pub(crate) table: toml::Table,
+    pub(crate) proof: Proof,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Moved {
+    pub(crate) sources: Vec<Source>,
+    pub(crate) notes: Vec<String>,
+}
+
+pub(crate) fn config_path(files: &Files) -> PathBuf {
+    let name = crate::config::FILE_NAMES
+        .into_iter()
+        .find(|name| files.has(name))
+        .unwrap_or(crate::config::FILE_NAMES[0]);
+    files.path(name)
+}
+
+fn at(text: &str, path: &[&str]) -> Option<toml::Value> {
+    let mut current = toml::Value::Table(text.parse().ok()?);
+    for key in path {
+        current = current.as_table_mut()?.remove(*key)?;
+    }
+    Some(current)
+}
+
+fn written(existing: Option<&str>, path: &[&str], table: toml::Table) -> Result<String> {
+    let nested = path.iter().rev().fold(table, |table, key| {
+        toml::Table::from_iter([((*key).to_owned(), toml::Value::Table(table))])
+    });
+    let added = toml::to_string_pretty(&nested).context("cannot write the settings as TOML")?;
+    let text = match existing.map(str::trim_end) {
+        Some(existing) if !existing.is_empty() => format!("{existing}\n\n{added}"),
+        _ => added,
+    };
+    drop(crate::config::Config::parse(&text, Path::new(crate::config::FILE_NAMES[0]))?);
+    Ok(text)
+}
+
+pub(crate) fn apply(
+    files: &mut Files,
+    moves: Vec<Move>,
+    dry_run: bool,
+    remove_sources: bool,
+) -> Result<Moved> {
+    let mut moved = Moved::default();
+    for step in moves {
+        one(files, step, dry_run, remove_sources, &mut moved)?;
+    }
+    Ok(moved)
+}
+
+fn one(
+    files: &mut Files,
+    step: Move,
+    dry_run: bool,
+    remove_sources: bool,
+    moved: &mut Moved,
+) -> Result<()> {
+    let Move {
+        mut source,
+        path,
+        table,
+        proof,
+    } = step;
+    if table.is_empty() && !source.complete() {
+        moved.sources.push(source);
+        return Ok(());
+    }
+    let config = config_path(files);
+    let shown = files.shown(&config);
+    let place = path.join(".");
+    let existing = files.read(&config)?;
+    let known = existing.as_deref().and_then(|text| at(text, path));
+    let is_there = known.is_some();
+    if known.is_some_and(|known| known != toml::Value::Table(table.clone())) {
+        source.imported.clear();
+        source.lost(
+            source.name.clone(),
+            format!("{shown} already has a [{place}] table with other settings"),
+        );
+        moved.sources.push(source);
+        return Ok(());
+    }
+    let text = match existing {
+        Some(text) if is_there => Ok(text),
+        existing => written(existing.as_deref(), path, table),
+    };
+    let text = match text {
+        Ok(text) => text,
+        Err(error) => {
+            source.imported.clear();
+            source.lost(source.name.clone(), format!("{error:#}"));
+            moved.sources.push(source);
+            return Ok(());
+        }
+    };
+    let mut next = Files::new(&files.top);
+    next.changed.clone_from(&files.changed);
+    drop(next.read(&config)?);
+    if !is_there {
+        next.write(config, text);
+        next.format();
+    }
+    let mut removed = None;
+    if let Some(removal) = source
+        .removal
+        .as_ref()
+        .filter(|_| remove_sources && source.complete())
+    {
+        removed = remove_source(&mut next, removal)?;
+    }
+    if dry_run {
+        moved.notes.push(format!(
+            "not proven in a dry run: whether {} finds the same with [{place}]",
+            command_line(proof)
+        ));
+        files.changed = next.changed;
+        moved.sources.push(source);
+        return Ok(());
+    }
+    match prove(&next, proof)? {
+        Verdict::Same(count) => {
+            *files = Files::new(&next.top);
+            moved.notes.push(format!(
+                "{} finds the same before and after [{place}]: {}",
+                command_line(proof),
+                crate::style::plural(count, "finding")
+            ));
+            moved.notes.extend(removed);
+            if remove_sources && !source.complete() {
+                moved.notes.push(format!(
+                    "kept {}: {} not imported",
+                    source.name,
+                    crate::style::plural(
+                        source.skipped.iter().filter(|skip| skip.lost).count(),
+                        "setting"
+                    )
+                ));
+            }
+        }
+        Verdict::Other(lines) => {
+            source.imported.clear();
+            source.removal = None;
+            source.lost(
+                source.name.clone(),
+                format!(
+                    "{} would find something else, so {} stays in use and {shown} is unchanged",
+                    command_line(proof),
+                    source.name
+                ),
+            );
+            moved.notes.extend(lines);
+        }
+    }
+    moved.sources.push(source);
+    Ok(())
+}
+
+fn command_line(proof: Proof) -> String {
+    let words = proof
+        .args
+        .iter()
+        .take_while(|word| !word.starts_with('-'))
+        .copied()
+        .collect::<Vec<_>>();
+    format!("`rasp {}`", words.join(" "))
+}
+
+enum Verdict {
+    Same(usize),
+    Other(Vec<String>),
+}
+
+fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
+    let before = match findings(&next.top, proof) {
+        Ok(found) => found,
+        Err(error) => {
+            return Ok(Verdict::Other(vec![format!(
+                "  not proven: {} fails already before the move: {error:#}",
+                command_line(proof)
+            )]));
+        }
+    };
+    let kept = next.originals()?;
+    next.save()?;
+    let after = findings(&next.top, proof);
+    match after {
+        Ok(after) if after == before => Ok(Verdict::Same(before.len())),
+        Ok(after) => {
+            kept.restore()?;
+            let lines = |label: &str, found: &BTreeSet<String>, other: &BTreeSet<String>| {
+                let only: Vec<&String> = found.difference(other).collect();
+                let more = only.len().saturating_sub(SHOWN);
+                let mut lines: Vec<String> = only
+                    .into_iter()
+                    .take(SHOWN)
+                    .map(|row| format!("  only {label}: {row}"))
+                    .collect();
+                if more > 0 {
+                    lines.push(format!("  only {label}: {more} more"));
+                }
+                lines
+            };
+            let mut found = lines("before", &before, &after);
+            found.extend(lines("after", &after, &before));
+            Ok(Verdict::Other(found))
+        }
+        Err(error) => {
+            kept.restore()?;
+            Ok(Verdict::Other(vec![format!(
+                "  not proven: {} fails after the move: {error:#}",
+                command_line(proof)
+            )]))
+        }
+    }
+}
+
+fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
+    let output = Command::new(std::env::current_exe()?)
+        .args(proof.args)
+        .current_dir(top)
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .output()
+        .context("cannot start rasp again")?;
+    let report = serde_json::from_slice::<Json>(&output.stdout).map_err(|_| {
+        let said = String::from_utf8_lossy(&output.stderr);
+        let first = said.lines().next().unwrap_or("no report").to_owned();
+        anyhow::anyhow!(first)
+    })?;
+    let mut found = BTreeSet::new();
+    rows(&report, "", proof.counts, &mut found);
+    Ok(found)
+}
+
+fn rows(value: &Json, place: &str, counts: fn(&str) -> bool, found: &mut BTreeSet<String>) {
+    match value {
+        Json::Array(items) => found.extend(
+            items
+                .iter()
+                .map(|item| format!("{place}{item}"))
+                .filter(|row| counts(row)),
+        ),
+        Json::Object(fields) => {
+            for (key, value) in fields {
+                rows(value, &format!("{place}{key} "), counts, found);
+            }
+        }
+        _ => {}
+    }
+}

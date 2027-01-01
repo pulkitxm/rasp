@@ -256,6 +256,8 @@ pub(crate) struct Config {
     pub(crate) check: Gate,
     #[serde(default)]
     pub(crate) spell: Gate,
+    #[serde(default)]
+    pub(crate) deadcode: crate::deadcode::settings::Settings,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -375,6 +377,7 @@ impl Config {
             check_rules(&item.rules, " in [[overrides]] rules", &custom)?;
         }
         crate::deploy::config::validate(&self.deploy)?;
+        self.deadcode.validate()?;
         let hooks = crate::hooks::config::GIT_HOOKS;
         if let Some(name) = self
             .hooks
@@ -1101,6 +1104,34 @@ fn anchor_list(table: &mut toml::Table, key: &str, prefix: &str, place: fn(&str,
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct Own<T> {
+    pub(crate) dir: PathBuf,
+    pub(crate) file: PathBuf,
+    pub(crate) settings: T,
+}
+
+pub(crate) fn own_table<T: serde::de::DeserializeOwned>(
+    start: &Path,
+    explicit: Option<&Path>,
+    name: &str,
+) -> Result<Option<Own<T>>> {
+    for (file, table) in layers(start, explicit)?.files {
+        let table = table?;
+        if !table.contains_key(name) {
+            continue;
+        }
+        let dir = file.parent().unwrap_or(start).to_path_buf();
+        let found = section(vec![(file.clone(), Ok(table))], name)?;
+        return Ok(found.map(|settings| Own {
+            dir,
+            file,
+            settings,
+        }));
+    }
+    Ok(None)
+}
+
 pub(crate) fn schema_settings(
     start: &Path,
     explicit: Option<&Path>,
@@ -1147,6 +1178,15 @@ const TABLES: &[&str] = &[
     "ci",
     "custom.[]",
     "daemon",
+    "deadcode",
+    "deadcode.ignore_issues",
+    "deadcode.paths",
+    "deadcode.plugins",
+    "deadcode.rules",
+    "deadcode.workspaces.*",
+    "deadcode.workspaces.*.ignore_issues",
+    "deadcode.workspaces.*.paths",
+    "deadcode.workspaces.*.plugins",
     "doctor",
     "doctor.packs.[]",
     "env",

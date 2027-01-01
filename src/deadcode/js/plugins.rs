@@ -128,6 +128,10 @@ pub(crate) fn count() -> usize {
     PLUGINS.len()
 }
 
+pub(crate) fn names() -> Vec<&'static str> {
+    PLUGINS.iter().map(|plugin| plugin.name.as_ref()).collect()
+}
+
 pub(crate) fn is_known(name: &str) -> bool {
     PLUGINS.iter().any(|plugin| plugin.name == name)
 }
