@@ -1386,12 +1386,25 @@ fn one_line(error: &toml::de::Error) -> String {
             "expected one of the names of this setting in quotes",
         );
     let text = text.trim_end();
+    let hint = meant(text);
     match text.rsplit_once("\nin `") {
         Some((message, keys)) if !message.contains('\n') => {
-            format!("{message} in [{}]", keys.trim_end_matches('`'))
+            format!("{message} in [{}]{hint}", keys.trim_end_matches('`'))
         }
-        _ => text.to_owned(),
+        _ => format!("{text}{hint}"),
     }
+}
+
+fn meant(message: &str) -> String {
+    let unknown = message
+        .split_once("unknown field `")
+        .or_else(|| message.split_once("unknown variant `"))
+        .and_then(|(_, rest)| rest.split_once("`, expected one of "));
+    unknown.map_or_default(|(name, expected)| {
+        let expected = expected.lines().next().unwrap_or_default();
+        let names: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
+        crate::rules::closest(name, &names)
+    })
 }
 
 fn table(text: &str, origin: &Path) -> Result<toml::Table> {

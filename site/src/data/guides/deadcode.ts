@@ -311,7 +311,7 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "Settings for JavaScript and TypeScript go in the `[deadcode]` table of `rasp.toml`. Python and Rust settings stay in `pyproject.toml` and `Cargo.toml`, next to the packages they describe. The configs of knip and depcheck are read as long as `rasp.toml` has no `[deadcode]` table.",
+        "Settings for JavaScript and TypeScript go in the `[deadcode]` table of `rasp.toml`. Python and Rust settings stay in `pyproject.toml` and `Cargo.toml`, next to the packages they describe. A project that comes from knip or depcheck [moves its config](#moving-from-knip-or-depcheck) with one command.",
         { h3: "The [deadcode] table" },
         {
           title: "rasp.toml",
@@ -339,7 +339,7 @@ const guide: CommandGuide = {
             ],
             [
               "`ignore_used_in_file`",
-              'Do not report an export that its own file uses: `true`, or a list of kinds from `class`, `enum`, `function`, `interface`, `member`, `type` and `variable`.',
+              "Do not report an export that its own file uses: `true`, or a list of kinds from `class`, `enum`, `function`, `interface`, `member`, `type` and `variable`.",
             ],
             [
               "`ignore_issues`",
@@ -364,7 +364,7 @@ const guide: CommandGuide = {
             ],
             ["`ignore_workspaces`", "Workspaces to skip, as globs."],
             [
-              "`[deadcode.workspaces.\"<folder>\"]`",
+              '`[deadcode.workspaces."<folder>"]`',
               "Settings of one workspace, keyed by folder or glob. It takes every key above except `include`, `exclude`, `rules` and `ignore_workspaces`, and its globs start in the workspace.",
             ],
           ],

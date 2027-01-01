@@ -9,14 +9,20 @@ No `rasp` on the `PATH`? Use `npx @pulkitxm/rasp`. When it does not know a comma
 
 rasp works without a config. Add a key only when a default does not fit.
 
-## Find the right file
+## Everything goes in rasp.toml
 
-`rasp.toml` holds hooks, tasks, pipelines and the rules of `rasp check` and of the linters other than ruff. The rest stays where its tool reads it:
+One `rasp.toml` configures the whole project:
 
-- ruff rules: `ruff.toml`, or `[tool.ruff]` in `pyproject.toml`
-- JavaScript and TypeScript rules: `[lint.javascript]` in `rasp.toml`, or an `.oxlintrc.json` the project has. rasp does not read ESLint configs
-- formatting: the Prettier config, `biome.json` or `.editorconfig` the project has. `[fmt]` in `rasp.toml` wins over them
-- spelling: `[spell]` in `rasp.toml`, or the `typos.toml` the project has
+- rules of `rasp check`: `[rules]`, `[[overrides]]` and `[[custom]]`
+- formatting: `[fmt]`
+- JavaScript and TypeScript rules: `[lint.javascript]`
+- Python rules: `[lint.python]`
+- GitHub workflows: `[lint.actions]`
+- spelling: `[spell]`
+- unused code: `[deadcode]`
+- hooks, tasks and pipelines: `[hooks]`, `[tasks]` and `[pipelines]`
+
+Does the project still have a config of Prettier, Biome, ESLint, oxlint, typos, actionlint or knip? Do not write a table by hand next to it, because the table wins and the old file is no longer read. `rasp config migrate` moves it and proves that the result is the same.
 
 ## Write it
 
@@ -36,6 +42,15 @@ exclude = ["generated/**"]
 [rules]
 no-crlf = "error"
 max-lines = { level = "warn", max = 600 }
+
+[fmt]
+print_width = 100
+
+[lint.javascript.rules]
+eqeqeq = "error"
+
+[spell]
+words = ["mosaique"]
 
 [[overrides]]
 files = ["scripts/**"]

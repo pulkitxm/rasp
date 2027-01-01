@@ -151,13 +151,13 @@ todo-comments = "error"`}</code></pre>
     <code>fmt.overrides</code>, the lists of <code>[spell]</code>,{" "}
     <code>schema.mappings</code>, <code>schema.rules</code> and{" "}
     <code>i18n.exclude</code>. The globs of <code>files.exclude</code>,{" "}
-    <code>fmt.exclude</code>, <code>spell.exclude</code>,{" "}
-    <code>overrides</code>, <code>custom</code> and <code>fmt.overrides</code>{" "}
-    match from the directory of the config that holds them, so{" "}
-    <code>packages/api/gen/**</code> in the root config keeps matching when you
-    run rasp inside <code>packages/api</code>. The globs of{" "}
-    <code>schema.mappings</code>, <code>schema.rules</code> and{" "}
-    <code>i18n.exclude</code> still match from the nearest config's directory.
+    <code>fmt.exclude</code>, <code>spell.exclude</code>, <code>overrides</code>
+    , <code>custom</code> and <code>fmt.overrides</code> match from the
+    directory of the config that holds them, so <code>packages/api/gen/**</code>{" "}
+    in the root config keeps matching when you run rasp inside{" "}
+    <code>packages/api</code>. The globs of <code>schema.mappings</code>,{" "}
+    <code>schema.rules</code> and <code>i18n.exclude</code> still match from the
+    nearest config's directory.
   </p>
 
   <h3>Invalid config</h3>
@@ -306,10 +306,11 @@ todo-comments = "error"`}</code></pre>
         <td>
           <a href="#command-tables">
             <code>[check]</code>, <code>[spell]</code>, <code>[fmt]</code>,{" "}
-            <code>[lint]</code>, <code>[deadcode]</code>, <code>[loc]</code>, <code>[hooks]</code>,{" "}
-            <code>[tasks]</code>, <code>[pipelines]</code>, <code>[ci]</code>,{" "}
-            <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
-            <code>[audit]</code>, <code>[doctor]</code>, <code>[sql]</code>
+            <code>[lint]</code>, <code>[deadcode]</code>, <code>[loc]</code>,{" "}
+            <code>[hooks]</code>, <code>[tasks]</code>, <code>[pipelines]</code>
+            , <code>[ci]</code>, <code>[env]</code>, <code>[schema]</code>,{" "}
+            <code>[i18n]</code>, <code>[audit]</code>, <code>[doctor]</code>,{" "}
+            <code>[sql]</code>
           </a>
         </td>
         <td>tables</td>
@@ -732,8 +733,7 @@ debug-leftovers = { level = "error", allow_paths = ["scripts/"] }`}</code></pre>
     severity, as{" "}
     <a href="/docs/commands/lint/#output-and-exit-codes">rasp lint</a>{" "}
     describes. These levels do not apply to ruff or oxlint: configure ruff in{" "}
-    <code>[lint.python]</code> or <code>ruff.toml</code>, and oxlint in{" "}
-    <code>[lint.javascript]</code> or <code>.oxlintrc.json</code>.
+    <code>[lint.python]</code> and oxlint in <code>[lint.javascript]</code>.
   </p>
   <pre><code>{`[rules]
 sqruff = "warn"
@@ -741,9 +741,8 @@ sqruff = "warn"
 "shellcheck/SC2086" = "off"`}</code></pre>
   <p>
     Python and JavaScript linting run ruff and oxlint with their own output and
-    their own settings, so configure those rules in <code>ruff.toml</code>,{" "}
-    <code>[lint.python]</code>, <code>[lint.javascript]</code> or{" "}
-    <code>.oxlintrc.json</code> instead. The{" "}
+    their own settings, so configure those rules in <code>[lint.python]</code>{" "}
+    and <code>[lint.javascript]</code> instead. The{" "}
     <a href="/docs/commands/lint/">rasp lint</a> page has the details.
   </p>
   <h3 id="tools-off">Turn a tool off</h3>
@@ -1113,8 +1112,8 @@ level = "warn"`}</code></pre>
         <td>
           <code>words</code>, <code>corrections</code>, <code>locale</code>,{" "}
           <code>exclude</code> and settings per file type under{" "}
-          <code>[spell.types]</code>. <code>strict = true</code> fails a run that
-          left a file unchecked.
+          <code>[spell.types]</code>. <code>strict = true</code> fails a run
+          that left a file unchecked.
         </td>
       </tr>
       <tr>

@@ -73,9 +73,8 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
     first report to a clean one that CI keeps clean.
   </p>
   <p>
-    One command replaces knip, vulture, deptry and cargo-machete. It reads their
-    config files, so a project that already uses those tools keeps its settings.
-    Every option and reporter is on the{" "}
+    One command replaces knip, vulture, deptry and cargo-machete, and{" "}
+    <code>rasp.toml</code> holds its settings. Every option and reporter is on the{" "}
     <a href="/docs/commands/deadcode/">rasp deadcode</a> page.
   </p>
 
@@ -129,12 +128,13 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
   <p>
     The table also takes <code>entry</code>, <code>project</code>,{" "}
     <code>ignore_dependencies</code> and{" "}
-    <a href="/docs/commands/deadcode/">more</a>. A <code>knip.json</code> keeps
-    working as long as there is no such table, and{" "}
-    <a href="/docs/commands/config/">rasp config migrate</a> turns it into one.
-    For Python, settings go in <code>[tool.vulture]</code> and{" "}
+    <a href="/docs/commands/deadcode/">more</a>. For Python, settings go in <code>[tool.vulture]</code> and{" "}
     <code>[tool.deptry]</code> in <code>pyproject.toml</code>; for Rust, in{" "}
     <code>[package.metadata.cargo-machete]</code> in <code>Cargo.toml</code>.
+  </p>
+  <p>
+    Moving from knip? <code>rasp config migrate</code> turns a{" "}
+    <code>knip.json</code> into this table.
   </p>
 
   <h2 id="fix">4. Remove the rest</h2>

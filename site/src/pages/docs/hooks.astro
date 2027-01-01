@@ -299,7 +299,7 @@ const sections: Section[] = [
           "Run `rasp hooks migrate --dry-run` and read the tables and any `note:` lines.",
           "Run `rasp hooks migrate --remove-sources` to write `rasp.toml`, delete the old configs, remove the old package.json keys and the husky `prepare` script, and unset a husky `core.hooksPath`. A `.pre-commit-config.yaml` is kept while a hook still runs through pre-commit.",
           "Run `rasp hooks install --force` to replace the scripts the old tool left in `.git/hooks`.",
-          "If ESLint ran in a hook, move the rule levels you rely on into `[lint.javascript]` in `rasp.toml`, which `rasp config migrate` does: `rasp lint` reads that, not your ESLint config, and says so in a `note:` line.",
+          "`rasp lint` takes its JavaScript rules from `[lint.javascript]` in `rasp.toml`. If ESLint ran in a hook, `rasp config migrate` moves its rules there, and a `note:` line reminds you.",
           "Remove the old tool from your dependencies.",
         ],
       },

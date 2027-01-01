@@ -9,18 +9,22 @@ No `rasp` on the `PATH`? Use `npx @pulkitxm/rasp`. When it does not know a comma
 
 Start from a clean work tree. Delete nothing until rasp gives the same answer on the same commit and the user agrees.
 
-## 1. Keep the configs rasp reads
+## 1. Know where each config goes
 
-Do not copy these:
+The goal is one `rasp.toml` for the whole project:
 
-- `rasp fmt` reads Prettier configs, the formatter settings in `biome.json`, and `.editorconfig`
-- `rasp fmt` and `rasp lint` read `ruff.toml` and `[tool.ruff]`
-- `rasp lint` reads `[lint.javascript]` in `rasp.toml`, or `.oxlintrc.json`
-- `rasp spell` reads `typos.toml`
+- Prettier and the formatter settings of Biome: `[fmt]`
+- oxlint, ESLint and the lint rules of Biome: `[lint.javascript]`
+- actionlint: `[lint.actions]`
+- typos: `[spell]`
+- knip and depcheck: `[deadcode]`
+- Black, isort and Flake8: ruff's config, which stays in `ruff.toml` or `pyproject.toml`
 
-## 2. Import the configs rasp does not read
+Keep `.editorconfig`: editors read it, and so does `rasp fmt`.
 
-knip, typos, actionlint, oxlint, ESLint and the lint rules of Biome go to `rasp.toml`, Black, isort and Flake8 to ruff's config:
+## 2. Move them
+
+The command compares the findings before and after. When they differ, it says how and keeps the old file:
 
 ```sh
 rasp config migrate --dry-run

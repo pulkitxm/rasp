@@ -15,16 +15,6 @@ const prettierrc = `{
   "semi": false
 }`;
 
-const startPyproject = `[project]
-name = "shop-api"
-version = "0.1.0"
-
-[tool.ruff]
-line-length = 100
-
-[tool.vulture]
-min_confidence = 80`;
-
 const eslintrc = `{
   "root": true,
   "extends": ["eslint:recommended", "prettier"],
@@ -76,31 +66,100 @@ jobs:
 
 <Docs
   title="Keeping rasp.toml healthy"
-  description="Keep rasp.toml small and correct as a project grows: what rasp reads without one, migrating old configs, what belongs in the file, schema checks, pinned doctor packs, CI and monorepos."
+  description="Keep rasp.toml small and correct as a project grows: one file for every tool, moving old configs into it, what belongs in the file, schema checks, pinned doctor packs, CI and monorepos."
 >
   <h1>Keeping rasp.toml healthy</h1>
   <p class="lead">
-    A good <code>rasp.toml</code> is short. It names a preset, lists the few
-    rules your project treats differently, and leaves everything else to
-    defaults and to the configs your tools already read. This guide follows one
-    small shop repository from no config at all to a checked, pinned setup, and
-    then splits it into packages. Every file and every output on this page comes
-    from running rasp on that repository, and a test runs them again on every
-    change, so the page cannot drift from what rasp does.
+    One <code>rasp.toml</code> replaces the config of every tool rasp replaces.
+    A good one is short: it names a preset, lists the few settings your project
+    treats differently, and leaves everything else to the defaults. This guide
+    follows one small shop repository from its first config to a checked, pinned
+    setup, and then splits it into packages. Every file and every output on this
+    page comes from running rasp on that repository, and a test runs them again
+    on every change, so the page cannot drift from what rasp does.
   </p>
 
-  <h2 id="start-small">1. Start with no config</h2>
+  <h2 id="one-file">1. One file for the whole project</h2>
   <p>
-    rasp needs no <code>rasp.toml</code>. Without one, the git root is the
-    project root and the <code>recommended</code> preset applies. It also reads
-    the configs your tools already use, so most repositories need few keys or
-    none:
+    rasp formats, lints, checks the spelling and finds dead code, and{" "}
+    <code>rasp.toml</code> holds the settings for all of it. The shop has a
+    JavaScript front end and a Python service, and this is its only config:
+  </p>
+  <pre data-title="rasp.toml"><code>{`#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json
+preset = "recommended"
+
+[fmt]
+semi = false
+single_quote = true
+
+[fmt.python]
+print_width = 100
+single_quote = false
+
+[lint.javascript.rules]
+eqeqeq = "error"
+no-console = "warn"
+
+[lint.python]
+line-length = 100
+select = ["E", "F", "I"]
+
+[spell]
+words = ["shopr"]
+
+[deadcode]
+ignore = ["src/legacy/**"]`}</code></pre>
+  <p>
+    The first line lets your editor complete and check every key. Each table
+    belongs to one command: <code>[fmt]</code> to{" "}
+    <a href="/docs/commands/fmt/">rasp fmt</a>, <code>[lint.javascript]</code>{" "}
+    and <code>[lint.python]</code> to{" "}
+    <a href="/docs/commands/lint/">rasp lint</a>, <code>[spell]</code> to{" "}
+    <a href="/docs/commands/spell/">rasp spell</a> and <code>[deadcode]</code>{" "}
+    to <a href="/docs/deadcode/">rasp deadcode</a>.
+  </p>
+  <pre><code>{startOutput}</code></pre>
+  <p>
+    Every table is optional. Without a <code>rasp.toml</code>, the git root is
+    the project root, the <code>recommended</code> preset applies and every
+    command uses its defaults.
+  </p>
+
+  <h2 id="migrate">2. Move the old configs into it</h2>
+  <p>
+    A repository that comes from other tools has a file for each of them. Here
+    the shop starts with a <code>.prettierrc</code>, an{" "}
+    <code>.eslintrc.json</code>, a <code>.typos.toml</code>, and Black and isort
+    in <code>pyproject.toml</code>:
+  </p>
+  <pre data-title=".prettierrc"><code>{prettierrc}</code></pre>
+  <pre data-title=".eslintrc.json"><code>{eslintrc}</code></pre>
+  <pre data-title="pyproject.toml"><code>{migratePyproject}</code></pre>
+  <p>
+    <a href="/docs/commands/config/">rasp config migrate</a> reads them all:
+  </p>
+  <pre><code>{migrateOutput}</code></pre>
+  <p>
+    Every line says what moved and what was left out, and why. The settings of
+    Prettier, ESLint and typos are now tables in <code>rasp.toml</code>, and
+    those of Black and isort are in ruff's config. rasp proves the tables: it
+    runs the command before and after, and when anything differs it keeps the
+    old file and prints the difference. <code>--remove-sources</code> deleted
+    each old config because everything in it was imported or no longer needed;
+    without it, the old files stay until you rerun with it. Run it without the
+    flag first to read the report, or with <code>--dry-run</code> to see the
+    diff.
+  </p>
+  <p>
+    You can move one tool at a time. Until <code>rasp.toml</code> has the table,
+    rasp reads the old config, and once it has one, rasp says that the old file
+    is no longer read:
   </p>
   <table>
     <thead>
       <tr>
-        <th>Config</th>
-        <th>Read by</th>
+        <th>Old config</th>
+        <th>Read by, until its table exists</th>
       </tr>
     </thead>
     <tbody>
@@ -155,52 +214,6 @@ jobs:
     </tbody>
   </table>
   <p>
-    The shop has a JavaScript front end and a Python service, with these configs
-    next to a <code>.typos.toml</code> and a <code>knip.json</code>, and no{" "}
-    <code>rasp.toml</code>:
-  </p>
-  <pre data-title=".prettierrc"><code>{prettierrc}</code></pre>
-  <pre data-title="pyproject.toml"><code>{startPyproject}</code></pre>
-  <pre><code>{startOutput}</code></pre>
-  <p>
-    Nothing to fix and nothing to configure. <code>rasp fmt</code> keeps the
-    single quotes and missing semicolons because <code>.prettierrc</code> asks
-    for them, and leaves a 91-character Python line alone because ruff's{" "}
-    <code>line-length</code> is 100. Without those files it would rewrite both.
-  </p>
-  <p>
-    When you do need a <code>rasp.toml</code>, start with the preset and the
-    schema line, so your editor completes and checks every key you add later:
-  </p>
-  <pre data-title="rasp.toml"><code>{`#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json
-preset = "recommended"`}</code></pre>
-
-  <h2 id="migrate">2. Migrate the configs rasp does not read</h2>
-  <p>
-    A repository that still lints with ESLint and formats Python with Black and
-    isort has settings rasp would ignore. <code>rasp config migrate</code>{" "}
-    imports them into the configs rasp does read: ESLint into{" "}
-    <code>rasp.toml</code>, Black and isort into ruff's config. Here the
-    shop has an <code>.eslintrc.json</code> and Black and isort in{" "}
-    <code>pyproject.toml</code>:
-  </p>
-  <pre data-title=".eslintrc.json"><code>{eslintrc}</code></pre>
-  <pre data-title="pyproject.toml"><code>{migratePyproject}</code></pre>
-  <pre><code>{migrateOutput}</code></pre>
-  <p>
-    Every line says what moved and what was left out, and why.{" "}
-    <code>--remove-sources</code> deleted <code>.eslintrc.json</code> and the{" "}
-    <code>[tool.black]</code> and <code>[tool.isort]</code> tables because
-    everything in them was imported or no longer needed; without it, the old
-    files stay until you rerun with it. Run it without the flag first to read
-    the report, or with <code>--dry-run</code> to see the diff.
-  </p>
-  <p>
-    The rules of ESLint are now in <code>[lint.javascript]</code> of{" "}
-    <code>rasp.toml</code>, next to the settings of everything else that rasp
-    checks.
-  </p>
-  <p>
     An <code>eslint.config.js</code> or other flat config is JavaScript, so{" "}
     <code>rasp config migrate</code> hands it to{" "}
     <code>npx @oxlint/migrate</code>, which loads the file with Node. Install
@@ -239,8 +252,9 @@ preset = "recommended"`}</code></pre>
         <td>A Prettier check job</td>
         <td>
           Run <code>rasp fmt --check</code> on a commit where{" "}
-          <code>prettier --check</code> passes. Keep <code>.prettierrc</code> if
-          editors format with Prettier.
+          <code>prettier --check</code> passes, then{" "}
+          <code>rasp config migrate</code>. Keep <code>.prettierrc</code> only
+          while an editor still formats with Prettier.
         </td>
       </tr>
       <tr>
@@ -261,7 +275,8 @@ preset = "recommended"`}</code></pre>
       <tr>
         <td>A typos job</td>
         <td>
-          Keep the typos config. The default <code>ci</code> pipeline runs{" "}
+          Run <code>rasp config migrate</code>, which moves the words to{" "}
+          <code>[spell]</code>. The default <code>ci</code> pipeline runs{" "}
           <code>check</code>, <code>fmt</code> and <code>lint</code>, so add{" "}
           <code>spell</code> to it before you delete the job.
         </td>
@@ -334,20 +349,17 @@ rules = { todo-comments = "off" }`}</code></pre>
 
   <h3 id="tool-configs">One place for each setting</h3>
   <p>
-    Keep a tool's own config when people or editors still use it: a Prettier or
-    ruff extension in the editor reads its own config, not{" "}
-    <code>rasp.toml</code>. Move a setting into <code>[fmt]</code> only when
-    nothing else reads it. <code>[fmt]</code> wins over every other formatter
-    config, so a key there is the final word:
+    Keep each setting in <code>rasp.toml</code> alone. <code>[fmt]</code> wins
+    over every other formatter config, so a key there is the final word:
   </p>
   <pre data-title="rasp.toml"><code>{`[fmt]
 print_width = 100
 single_quote = true`}</code></pre>
   <p>
-    Then remove the same keys from <code>.prettierrc</code>. A{" "}
-    <code>print_width</code> in both files means the editor and rasp can format
-    the same file two ways, and the next person to change one of them will not
-    know about the other.
+    A <code>print_width</code> in a <code>.prettierrc</code> as well means that
+    an editor with a Prettier extension and rasp can format the same file two
+    ways. Let the editor <a href="/docs/commands/lsp/">format with rasp</a>{" "}
+    instead, and delete the other file.
   </p>
 
   <h3 id="ignores">One list of ignores</h3>
