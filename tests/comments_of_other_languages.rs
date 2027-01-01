@@ -167,3 +167,27 @@ fn a_wrong_option_names_the_known_ones() {
         assert!(said.contains(message), "{said}");
     }
 }
+
+#[test]
+fn the_directives_of_html_validate_stay_and_other_comments_do_not() {
+    for directive in [
+        "[html-validate-disable-next no-inline-style]",
+        "[html-validate-disable-next void-style, no-inline-style -- the mail client needs it]",
+        "[html-validate-disable no-inline-style]",
+        "[html-validate-enable no-inline-style]",
+        "[html-validate-disable-block no-inline-style: the mail client needs it]",
+    ] {
+        let page = format!("<!-- {directive} -->\n<p style=\"color: red\">a</p>\n<!-- b -->\n");
+        assert_eq!(found_in("", "a.html", &page), ["3"], "{directive}");
+    }
+    for plain in [
+        "html-validate-disable-next no-inline-style",
+        "[html-validate] is used here",
+        "[html-validate-disabled]",
+        "see [html-validate-disable-next void-style] above",
+        "[html-validate-disable-next void-style] and more",
+    ] {
+        let page = format!("<!-- {plain} -->\n<p>a</p>\n");
+        assert_eq!(found_in("", "a.html", &page), ["1"], "{plain}");
+    }
+}

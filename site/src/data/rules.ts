@@ -50,7 +50,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
         list: [
           "Shebangs and `/*! ... */` license blocks.",
           "`SPDX-` license lines and `@license`, `@preserve`, `@generated`, `@jsx` and similar pragmas.",
-          "Lint and format directives: `eslint-disable`, `oxlint-disable`, `biome-ignore`, `prettier-ignore`, `deno-lint-ignore`, `stylelint-disable`, `markdownlint-disable`, `rasp-ignore` and more.",
+          "Lint and format directives: `eslint-disable`, `oxlint-disable`, `biome-ignore`, `prettier-ignore`, `deno-lint-ignore`, `stylelint-disable`, `markdownlint-disable`, `[html-validate-disable-next ...]`, `rasp-ignore` and more.",
           "TypeScript directives such as `@ts-expect-error` and `/// <reference ... />`.",
           "Python and other tool pragmas: `noqa`, `type: ignore`, `pyright:`, `mypy:`, `ruff:`, `fmt: off`, `isort:`, `pylint:`, `pragma:`, `nosec`.",
           "Go and Rust directives such as `go:generate`, `nolint`, `rustfmt::skip` and `clippy::`.",

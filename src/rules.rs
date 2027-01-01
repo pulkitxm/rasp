@@ -514,6 +514,7 @@ const DIRECTIVES: &[&str] = &[
     "^SPDX-[A-Za-z-]+:",
     r"^@(license|preserve|generated|jsx|jsxImportSource|jsxRuntime|refresh|vitest-environment|jest-environment|flow|format|noflip)\b",
     "^(eslint|eslint-disable|eslint-enable|eslint-disable-next-line|eslint-disable-line|global|globals|jshint|jscs|istanbul|c8|v8|tslint|prettier-ignore|biome-ignore|biome-ignore-all|biome-ignore-start|biome-ignore-end|oxlint-disable|oxlint-enable|deno-lint-ignore|deno-fmt-ignore|dprint-ignore|rasp-ignore|stylelint-disable|stylelint-enable|webpackChunkName|webpackIgnore|@vite-ignore|markdownlint-disable|markdownlint-enable|markdownlint-capture|markdownlint-restore|cspell:|spell-checker:|typos:)",
+    r"^\[html-validate-(disable-next|disable-block|disable|enable)(\s[^\]]*)?\]$",
     r"^@ts-(ignore|expect-error|nocheck|check)\b",
     r"^<reference\s",
     r"^/\s*<reference\s",
