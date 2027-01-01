@@ -103,6 +103,41 @@ class Application(unittest.TestCase):
         with mock.patch.dict("os.environ", {"NODE_PATH": "/elsewhere"}):
             self.assertNotIn("NODE_PATH", speed.environment(Path("cache")))
 
+    def test_a_run_writes_nothing_into_a_folder_above_the_project(self):
+        before = tempfile.gettempdir()
+        seen = []
+
+        def instructions(command: list, root: Path, cache: Path, *_: object) -> int:
+            used = (cache.resolve(), Path(speed.environment(cache)["TMPDIR"]).resolve())
+            seen.extend((root.resolve(), path) for path in used)
+            return 100
+
+        with (
+            mock.patch.object(speed, "instructions", instructions),
+            mock.patch.object(speed, "settle"),
+            mock.patch.object(speed.shutil, "which", return_value="valgrind"),
+            mock.patch.object(
+                speed.os, "sched_getaffinity", return_value={0}, create=True
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            speed.count(
+                argparse.Namespace(
+                    head=Path(speed.__file__),
+                    base=None,
+                    limit=3,
+                    files=9,
+                    repeat=1,
+                    jobs=1,
+                    only=["lint cold"],
+                )
+            )
+        self.assertEqual(len(seen), 2)
+        for root, path in seen:
+            folder = path if path.name == "runs" else path.parent
+            self.assertEqual(folder, root.parent / "runs")
+        self.assertEqual(tempfile.gettempdir(), before)
+
     def test_a_watch_is_stopped_after_its_first_look(self):
         for said, after, expected in [
             ("0 remaining, checked the whole project", "signal.pause()", 0),

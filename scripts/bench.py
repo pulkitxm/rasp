@@ -11,7 +11,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from itertools import product
 from pathlib import Path
 from queue import Queue
@@ -31,6 +33,9 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       starts, so that the built-in formatter is compared with the rustfmt it
       replaced. lint reads only the Python and TypeScript files, as other
       linters are separate programs whose work is not counted.
+      The caches and other temporary files of the runs go into one folder of
+      their own. rasp does not remember a result when a folder above the project
+      changed meanwhile, and a run beside it would decide how much it does.
       files keeps its answer until the end, as it would otherwise print early
       or late depending on the clock. spell cold may need 2 percent more than
       the limit: typos searches a short text once for each character, and where
@@ -390,6 +395,7 @@ def environment(cache: Path) -> dict[str, str]:
     kept.pop("NODE_PATH", None)
     return kept | {
         "RASP_CACHE_DIR": str(cache),
+        "TMPDIR": tempfile.gettempdir(),
         "RAYON_NUM_THREADS": "1",
         "NO_COLOR": "1",
     }
@@ -482,6 +488,17 @@ def measure(
     return None if None in counts else min(counts)
 
 
+@contextmanager
+def writing_to(folder: Path) -> Iterator[None]:
+    before = tempfile.tempdir
+    folder.mkdir()
+    tempfile.tempdir = str(folder)
+    try:
+        yield
+    finally:
+        tempfile.tempdir = before
+
+
 def settle(root: Path) -> None:
     newest = max(path.stat().st_ctime for path in [root, *root.rglob("*")])
     time.sleep(max(0.0, newest + 2.5 - time.time()))
@@ -507,7 +524,7 @@ def count(options: argparse.Namespace) -> int:
     binaries = {"head": options.head.resolve()} | (
         {"base": options.base.resolve()} if options.base else {}
     )
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory() as folder, writing_to(Path(folder) / "runs"):
         base = Path(folder).resolve()
         every = tuple(SOURCES)
         folders = {
