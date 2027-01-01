@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
 use rayon::prelude::*;
@@ -12,6 +12,32 @@ use super::{Hashed, Read};
 use crate::cache::{Mark, mark};
 
 const IGNORES: &str = ".gitignore";
+
+const UNSEEN_STEP: Duration = Duration::from_millis(1);
+
+#[derive(Debug, Clone, Copy)]
+struct Clock {
+    from: Instant,
+    time: SystemTime,
+    until: Instant,
+}
+
+impl Clock {
+    fn now() -> Self {
+        Self {
+            from: Instant::now(),
+            time: SystemTime::now(),
+            until: Instant::now(),
+        }
+    }
+
+    fn was_set_back_since(self, before: Self) -> bool {
+        let passed = self.until.saturating_duration_since(before.from);
+        self.time
+            .duration_since(before.time)
+            .map_or(true, |shown| shown + UNSEEN_STEP < passed)
+    }
+}
 
 fn beside(wanted: &Hashed, content: &Content) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = content
@@ -58,6 +84,7 @@ impl Kept {
         if cfg!(not(unix)) || !content.apart.is_empty() {
             return None;
         }
+        let since = since.checked_sub(UNSEEN_STEP)?;
         let at = |name: &String| wanted.dir.join(name);
         let is_older = |mark: &Mark| mark.is_from_before(since);
         let folders = content.folders.iter();
@@ -93,37 +120,40 @@ impl Kept {
 
 #[derive(Debug)]
 struct Package {
-    round: usize,
+    wanted: Arc<Hashed>,
+    checked: usize,
     content: Arc<Content>,
     kept: Option<Arc<Kept>>,
 }
 
-impl Package {
-    fn now(wanted: &Hashed, known: Option<&Self>, round: usize) -> Result<Self> {
-        let kept = known.and_then(|known| known.kept.as_ref());
-        if let Some(kept) = kept.filter(|kept| kept.is_as_before()) {
-            return Ok(Self {
-                round,
-                content: Arc::clone(&kept.content),
-                kept: Some(Arc::clone(kept)),
-            });
-        }
-        let since = SystemTime::now();
-        let content = Arc::new(read(wanted)?);
-        Ok(Self {
-            round,
-            kept: Kept::new(wanted, &content, since).map(Arc::new),
-            content,
-        })
-    }
+#[derive(Debug)]
+struct Checked {
+    place: usize,
+    content: Arc<Content>,
+    kept: Option<Arc<Kept>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Hashes {
     fresh: HashMap<Arc<Hashed>, Arc<Content>>,
-    packages: HashMap<Arc<Hashed>, Package>,
-    upstream: HashMap<usize, Arc<[Arc<Hashed>]>>,
+    packages: Vec<Package>,
+    places: HashMap<Arc<Hashed>, usize>,
+    upstream: HashMap<usize, Arc<[usize]>>,
     round: usize,
+    clock: Clock,
+}
+
+impl Default for Hashes {
+    fn default() -> Self {
+        Self {
+            fresh: HashMap::new(),
+            packages: Vec::new(),
+            places: HashMap::new(),
+            upstream: HashMap::new(),
+            round: 1,
+            clock: Clock::now(),
+        }
+    }
 }
 
 impl Hashes {
@@ -142,8 +172,8 @@ impl Hashes {
 
     pub(super) fn get(&self, wanted: &Hashed) -> Option<&Arc<Content>> {
         self.fresh(wanted).or_else(|| {
-            let known = self.packages.get(wanted)?;
-            (known.round == self.round).then_some(&known.content)
+            let package = self.packages.get(*self.places.get(wanted)?)?;
+            (package.checked == self.round).then_some(&package.content)
         })
     }
 
@@ -160,30 +190,105 @@ impl Hashes {
         Ok(content)
     }
 
+    fn place(&mut self, wanted: Hashed) -> usize {
+        if let Some(place) = self.places.get(&wanted) {
+            return *place;
+        }
+        let wanted = Arc::new(wanted);
+        let place = self.packages.len();
+        drop(self.places.insert(Arc::clone(&wanted), place));
+        self.packages.push(Package {
+            wanted,
+            checked: 0,
+            content: Arc::default(),
+            kept: None,
+        });
+        place
+    }
+
+    fn checked(&self, place: usize, package: &Package) -> Result<Checked> {
+        let kept = package.kept.as_ref();
+        if let Some(fresh) = self.fresh(&package.wanted) {
+            return Ok(Checked {
+                place,
+                content: Arc::clone(fresh),
+                kept: kept.map(Arc::clone),
+            });
+        }
+        if let Some(kept) = kept.filter(|kept| kept.is_as_before()) {
+            return Ok(Checked {
+                place,
+                content: Arc::clone(&kept.content),
+                kept: Some(Arc::clone(kept)),
+            });
+        }
+        let since = SystemTime::now();
+        let content = Arc::new(read(&package.wanted)?);
+        let will_be_asked_again = self.round > 1;
+        let kept = will_be_asked_again
+            .then(|| Kept::new(&package.wanted, &content, since))
+            .flatten();
+        Ok(Checked {
+            place,
+            content,
+            kept: kept.map(Arc::new),
+        })
+    }
+
+    fn check(&self, places: &[usize]) -> Result<Vec<Checked>> {
+        let unchecked: Vec<(usize, &Package)> = places
+            .iter()
+            .filter_map(|place| Some((*place, self.packages.get(*place)?)))
+            .filter(|(_, package)| package.checked != self.round)
+            .collect();
+        let check = |(place, package)| self.checked(place, package);
+        if rasp_write::has_workers() {
+            unchecked.into_par_iter().map(check).collect()
+        } else {
+            unchecked.into_iter().map(check).collect()
+        }
+    }
+
+    fn is_clock_set_back(&mut self) -> bool {
+        let now = Clock::now();
+        now.was_set_back_since(std::mem::replace(&mut self.clock, now))
+    }
+
     pub(super) fn upstream(
         &mut self,
         index: usize,
         of: impl FnOnce() -> Vec<Hashed>,
     ) -> Result<Vec<Read>> {
-        let named = || of().into_iter().map(Arc::new).collect();
-        let wanted = Arc::clone(self.upstream.entry(index).or_insert_with(named));
-        let unchecked = wanted.iter().filter(|wanted| self.get(wanted).is_none());
-        let unchecked: Vec<&Arc<Hashed>> = unchecked.collect();
-        let check = |wanted: &Arc<Hashed>| -> Result<(Arc<Hashed>, Package)> {
-            let package = Package::now(wanted, self.packages.get(wanted), self.round)?;
-            Ok((Arc::clone(wanted), package))
-        };
-        let checked: Result<Vec<_>> = if rasp_write::has_workers() {
-            unchecked.into_par_iter().map(check).collect()
+        let places = if let Some(known) = self.upstream.get(&index) {
+            Arc::clone(known)
         } else {
-            unchecked.into_iter().map(check).collect()
+            let places: Arc<[usize]> = of().into_iter().map(|wanted| self.place(wanted)).collect();
+            drop(self.upstream.insert(index, Arc::clone(&places)));
+            places
         };
-        self.packages.extend(checked?);
-        let contents = wanted.iter().filter_map(|wanted| {
-            let content = self.get(wanted)?;
-            Some((Arc::clone(wanted), Arc::clone(content)))
-        });
-        Ok(contents.collect())
+        let mut checked = self.check(&places)?;
+        if self.is_clock_set_back() {
+            for package in &mut self.packages {
+                package.kept = None;
+            }
+            checked = self.check(&places)?;
+        }
+        for Checked {
+            place,
+            content,
+            kept,
+        } in checked
+        {
+            if let Some(package) = self.packages.get_mut(place) {
+                package.checked = self.round;
+                package.content = content;
+                package.kept = kept;
+            }
+        }
+        let packages = places.iter().filter_map(|place| self.packages.get(*place));
+        Ok(packages
+            .map(|package| (Arc::clone(&package.wanted), Arc::clone(&package.content)))
+            .collect())
     }
 }
 
@@ -195,7 +300,7 @@ mod tests {
     use std::time::Duration;
 
     use super::super::Hashed;
-    use super::{Content, Hashes, cache};
+    use super::{Clock, Content, Hashes, Kept, cache};
 
     fn write(top: &Path, name: &str, text: &str) {
         fs::create_dir_all(top.join(name).parent().unwrap()).unwrap();
@@ -242,6 +347,71 @@ mod tests {
         cache::hash_inputs(&wanted.dir, &wanted.inputs, &wanted.outputs)
             .unwrap()
             .hash
+    }
+
+    #[cfg(unix)]
+    fn kept(hashes: &mut Hashes) -> &mut Kept {
+        Arc::get_mut(hashes.packages[0].kept.as_mut().unwrap()).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_change_time_that_is_older_than_the_known_one_leads_to_a_full_read() {
+        let dir = repository();
+        let wanted = wanted(dir.path(), &["**"]);
+        let mut hashes = Hashes::default();
+        let first = next(&mut hashes, &wanted);
+        assert!(Arc::ptr_eq(&first, &next(&mut hashes, &wanted)));
+        for (_, (mark, _)) in &mut kept(&mut hashes).files {
+            *mark = mark.changed_later(1);
+        }
+        assert!(!Arc::ptr_eq(&first, &next(&mut hashes, &wanted)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_clock_that_was_set_back_leads_to_a_full_read_although_every_time_is_equal() {
+        let dir = repository();
+        let wanted = wanted(dir.path(), &["**"]);
+        let mut hashes = Hashes::default();
+        let first = next(&mut hashes, &wanted);
+        assert!(Arc::ptr_eq(&first, &next(&mut hashes, &wanted)));
+        hashes.clock.time += Duration::from_secs(5);
+        let second = next(&mut hashes, &wanted);
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(first.hash, second.hash);
+        assert!(Arc::ptr_eq(&second, &next(&mut hashes, &wanted)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_time_to_come_is_never_kept() {
+        let dir = repository();
+        let wanted = wanted(dir.path(), &["**"]);
+        let content = Arc::new(super::read(&wanted).unwrap());
+        let now = std::time::SystemTime::now();
+        assert!(Kept::new(&wanted, &content, now).is_some());
+        let set_back = now - Duration::from_hours(1);
+        assert!(Kept::new(&wanted, &content, set_back).is_none());
+    }
+
+    #[test]
+    fn only_a_clock_that_falls_behind_was_set_back() {
+        let before = Clock::now();
+        let later = |shown: Duration, passed: Duration| Clock {
+            from: before.from + passed,
+            time: before.time + shown,
+            until: before.until + passed,
+        };
+        let second = Duration::from_secs(1);
+        assert!(!later(second, second).was_set_back_since(before));
+        assert!(!later(second * 60, second).was_set_back_since(before));
+        assert!(later(second, second * 2).was_set_back_since(before));
+        let back = Clock {
+            time: before.time - second,
+            ..before
+        };
+        assert!(back.was_set_back_since(before));
     }
 
     #[cfg(unix)]

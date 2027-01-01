@@ -69,14 +69,15 @@ for rule in sorted(set(before) | set(after)):
             undone = [path for path, out in zip(changed, outs) if out.exists() and out.read_bytes() == texts[path]]
         for path, text in texts.items():
             path.write_bytes(text)
-    mark = "UNDONE" if undone else "MORE" if len(places) > before[rule] else ""
+    layout = {"closing_brace", "colon", "comma", "empty_parentheses_with_trailing_closure", "statement_position", "switch_case_alignment", "trailing_whitespace", "vertical_parameter_alignment", "function_name_whitespace", "no_fallthrough_only", "redundant_void_return", "syntactic_sugar", "implicit_getter"}
+    mark = "UNDONE" if undone else "LAYOUT" if rule in layout else ""
     print(f"{rule}: {before[rule]} before, {len(places)} after, fmt undoes the fix in {len(undone)} of {len(files)} files {mark}")
     if not mark:
         continue
     shown = 0
     seen = set()
     for path, line in places:
-        if undone and path not in undone:
+        if undone and rule not in layout and path not in undone:
             continue
         lines = path.read_text().splitlines()
         sample = lines[max(0, line - 4) : line + 1]

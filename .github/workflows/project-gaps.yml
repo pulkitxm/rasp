@@ -70,7 +70,7 @@ jobs:
   cost:
     name: Cost of the keys
     needs: lint
-    if: ${{ false }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -95,6 +95,9 @@ jobs:
           cd "$RUNNER_TEMP/large"
           "$RUNNER_TEMP/after" cache clean
           RASP_NO_DAEMON=1 perf record -q -F 999 -g -o "$RUNNER_TEMP/perf.data" "$RUNNER_TEMP/after" run test > /dev/null || true
+          RASP_NO_DAEMON=1 perf record -q -F 3999 -g -o "$RUNNER_TEMP/cached.data" "$RUNNER_TEMP/after" run test > /dev/null || true
+          perf report -i "$RUNNER_TEMP/cached.data" --no-children --comm after -g none --percent-limit 0.7 --stdio 2> /dev/null | head -60 || true
+          perf report -i "$RUNNER_TEMP/cached.data" --children --comm after -g none --percent-limit 2 --stdio 2> /dev/null | head -80 || true
           perf report -i "$RUNNER_TEMP/perf.data" --no-children --comm after -g none --percent-limit 0.5 --stdio 2> /dev/null | head -60 || true
           perf report -i "$RUNNER_TEMP/perf.data" --children --comm after -g none --percent-limit 2 --stdio 2> /dev/null | head -80 || true
           cd "$GITHUB_WORKSPACE"

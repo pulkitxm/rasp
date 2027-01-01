@@ -99,6 +99,14 @@ impl Mark {
         self.is_known() && !was_after(self, nanos(time).saturating_sub(CLOCK_TICK))
     }
 
+    #[cfg(all(test, unix))]
+    pub(crate) fn changed_later(self, by: i64) -> Self {
+        Self(self.0.map(|stamp| Stamp {
+            changed: stamp.changed + by,
+            ..stamp
+        }))
+    }
+
     pub(crate) fn modified(self) -> Option<SystemTime> {
         let nanos = u64::try_from(self.0?.modified).ok()?;
         UNIX_EPOCH.checked_add(Duration::from_nanos(nanos))
