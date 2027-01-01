@@ -40,6 +40,7 @@ fn config(settings: &str) -> Option<Config> {
 }
 
 fn ours(text: &str, chosen: &Chosen<'_>, settings: &str) -> Option<BTreeSet<Row>> {
+    let text = text.trim_start_matches('\u{feff}');
     let Checked::Problems(problems) = check(text, chosen, false) else {
         return None;
     };
@@ -162,5 +163,9 @@ const KNOWN: &[(&str, &str)] = &[
     (
         "---\na: {}#b\nc: 1\n",
         "a comment needs a space before it in YAML",
+    ),
+    (
+        "---\na: yes  # yamllint disable-line\n",
+        "yamllint names the missing end on a line where a comment silences every rule",
     ),
 ];

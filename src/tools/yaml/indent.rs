@@ -132,6 +132,21 @@ impl<'a> Indent<'a> {
         }
     }
 
+    fn item(&mut self, node: Option<&Node<'_>>, base: usize, found: &mut Found<'_>) {
+        let Some(node) = node else {
+            return;
+        };
+        let start = node.span.start as usize;
+        let content = self.first_column(node.content.span().start as usize);
+        let is_below_its_tag = self.first_column(start).is_none()
+            && content.is_some_and(|content| content == self.column(start));
+        if is_below_its_tag {
+            self.inside(node, found);
+        } else {
+            self.below(Some(node), base, found);
+        }
+    }
+
     fn inside(&mut self, node: &Node<'_>, found: &mut Found<'_>) {
         let span = node.content.span();
         if self.is_one_line(span.start, span.end) {
@@ -150,7 +165,7 @@ impl<'a> Indent<'a> {
             Content::Sequence(list) => {
                 let column = self.column(span.start as usize);
                 for item in &list.children {
-                    self.below(item.content.as_deref(), column, found);
+                    self.item(item.content.as_deref(), column, found);
                 }
             }
             Content::FlowMapping(mapping) => {

@@ -2,6 +2,7 @@ import collections
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 RENAMED = {
@@ -42,31 +43,32 @@ def main():
     alone = {"yamllint": collections.Counter(), "rasp": collections.Counter()}
     examples = collections.defaultdict(list)
     both = files = left_out = 0
-    for folder in folders:
-        for name in (".yamllint", ".yamllint.yaml", ".yamllint.yml", "rasp.toml", ".rasp.toml"):
-            Path(folder, name).unlink(missing_ok=True)
-        Path(folder, ".yamllint").write_text(Path(settings).read_text())
-        moved = subprocess.run([rasp, "config", "migrate"], cwd=folder, capture_output=True, text=True, check=False)
-        if "[lint.yaml]" not in moved.stdout:
-            raise SystemExit(f"{folder}: {moved.stdout}{moved.stderr}")
-        theirs = official(yamllint, folder)
-        found, skipped = ours(rasp, folder)
-        for path in Path(folder).rglob("*.y*ml"):
-            name = path.relative_to(folder).as_posix()
-            if path.suffix not in (".yml", ".yaml") or not path.is_file() or ".git/" in name:
-                continue
-            if name in skipped or any(row[2] == "syntax" for row in theirs[name]):
-                left_out += 1
-                continue
-            files += 1
-            both += len(theirs[name] & found[name])
-            for who, rows in (("yamllint", theirs[name] - found[name]), ("rasp", found[name] - theirs[name])):
-                for line, column, rule in sorted(rows):
-                    alone[who][rule] += 1
-                    if len(examples[who, rule]) < 12:
-                        text = path.read_text(encoding="utf-8", errors="replace").split("\n")
-                        shown = "\n".join(f"      {row[:120]}" for row in text[max(0, line - 3) : line + 1])
-                        examples[who, rule].append(f"{Path(folder).name}/{name}:{line}:{column}\n{shown}")
+    with tempfile.TemporaryDirectory() as work:
+        names = {}
+        for folder in map(Path, folders):
+            for path in sorted(folder.rglob("*.y*ml")):
+                if path.suffix in (".yml", ".yaml") and path.is_file() and not path.is_symlink():
+                    name = f"{len(names)}.yaml"
+                    names[name] = (path.relative_to(folder.parent).as_posix(), path.read_bytes())
+                    Path(work, name).write_bytes(names[name][1])
+        subprocess.run(["git", "init", "--quiet"], cwd=work, check=True)
+        Path(work, ".yamllint").write_text(Path(settings).read_text())
+        subprocess.run([rasp, "config", "migrate"], cwd=work, check=True)
+        theirs = official(yamllint, work)
+        found, skipped = ours(rasp, work)
+    for name, (shown_name, content) in names.items():
+        if name in skipped or any(row[2] == "syntax" for row in theirs[name]):
+            left_out += 1
+            continue
+        files += 1
+        both += len(theirs[name] & found[name])
+        lines = content.decode("utf-8", "replace").split("\n")
+        for who, rows in (("yamllint", theirs[name] - found[name]), ("rasp", found[name] - theirs[name])):
+            for line, column, rule in sorted(rows):
+                alone[who][rule] += 1
+                if len(examples[who, rule]) < 12:
+                    shown = "\n".join(f"      {row[:120]}" for row in lines[max(0, line - 3) : line + 1])
+                    examples[who, rule].append(f"{shown_name}:{line}:{column}\n{shown}")
     print(f"{files} files compared, {left_out} left out, {both} findings of both programs")
     for who, rules in alone.items():
         print(f"{who} alone: {dict(rules.most_common())}")

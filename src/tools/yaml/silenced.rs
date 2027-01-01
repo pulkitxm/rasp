@@ -67,7 +67,9 @@ pub(super) fn drop_silenced(
 fn directive(comment: &str) -> Option<(&str, Vec<&'static str>)> {
     let mut words = comment.strip_prefix("yamllint ")?.split_ascii_whitespace();
     let what = words.next()?;
-    let named: Vec<&str> = words.filter_map(|word| word.strip_prefix("rule:")).collect();
+    let named: Vec<&str> = words
+        .filter_map(|word| word.strip_prefix("rule:"))
+        .collect();
     let rules = IDS
         .iter()
         .copied()
