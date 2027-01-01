@@ -44,17 +44,19 @@ export const ruleDocs: Record<string, RuleDoc> = {
   "no-comments": {
     flags: [
       "Every comment in every language rasp can lex: line comments, block comments, doc comments, HTML comments and shell or Python `#` comments. It is off in the recommended preset and an error in strict.",
+      "In HTML, Vue, Svelte, Astro and SVG files it reads the `<script>` and `<style>` blocks as well as the markup. Lua, Dart, Scala, Groovy, Erlang, Elixir, Lisp, Nim, Julia, R, CMake, GraphQL, Zig, Haskell and Protocol Buffers are read too; in these, except in Lua, rasp stops at a line it cannot read for certain, such as the start of a text over several lines, and reports nothing after it. INI files and ignore files such as `.gitignore` are left out.",
       "Comments that tools read are kept, so the rule does not break your toolchain. These are always allowed:",
       {
         list: [
           "Shebangs and `/*! ... */` license blocks.",
           "`SPDX-` license lines and `@license`, `@preserve`, `@generated`, `@jsx` and similar pragmas.",
-          "Lint and format directives: `eslint-disable`, `oxlint-disable`, `biome-ignore`, `prettier-ignore`, `deno-lint-ignore`, `stylelint-disable`, `markdownlint-disable`, `rasp-ignore` and more.",
+          "Lint and format directives: `eslint-disable`, `oxlint-disable`, `biome-ignore`, `prettier-ignore`, `deno-lint-ignore`, `stylelint-disable`, `markdownlint-disable`, `[html-validate-disable-next ...]`, `rasp-ignore` and more.",
           "TypeScript directives such as `@ts-expect-error` and `/// <reference ... />`.",
           "Python and other tool pragmas: `noqa`, `type: ignore`, `pyright:`, `mypy:`, `ruff:`, `fmt: off`, `isort:`, `pylint:`, `pragma:`, `nosec`.",
           "Go and Rust directives such as `go:generate`, `nolint`, `rustfmt::skip` and `clippy::`.",
           "Tool markers like `shellcheck`, `yaml-language-server:`, `swiftlint:`, `hadolint`, `tflint-ignore`, `region` and `endregion`.",
           "Generated-file banners such as `Code generated ... DO NOT EDIT.`",
+          "Markers of other languages: `--!strict`, `luacheck:`, `stylua:` and `selene:` in Lua, `ignore:` in Dart, `scalafmt:`, `credo:`, `cmake-format:` and `clang-format`.",
         ],
       },
     ],
@@ -71,6 +73,10 @@ export const ruleDocs: Record<string, RuleDoc> = {
       {
         flag: "allow",
         text: 'A list of regular expressions. A comment that matches any of them is allowed. The pattern sees the comment with its markers, so `"^// keep:"` matches `// keep: reason`.',
+      },
+      {
+        flag: "examples",
+        text: "Set it to `true` to read code examples as well: fenced code blocks in Markdown, and `<code>` and `<pre>` elements with a class such as `language-js` in HTML. The name after the fence or in the class picks the language. The default is `false`, because an example often needs its comments.",
       },
     ],
     optionExample:

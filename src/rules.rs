@@ -379,25 +379,32 @@ enum Takes {
     Count,
     Patterns,
     Paths,
+    Switch,
 }
 
-fn option_of(rule: &str) -> Option<(&'static str, Takes)> {
-    match rule {
-        "max-lines" => Some(("max", Takes::Count)),
-        "max-file-size" => Some(("max_bytes", Takes::Count)),
-        "no-comments" => Some(("allow", Takes::Patterns)),
-        "debug-leftovers" => Some(("allow_paths", Takes::Paths)),
-        _ => None,
+const fn options_of(rule: &str) -> &'static [(&'static str, Takes)] {
+    match rule.as_bytes() {
+        b"max-lines" => &[("max", Takes::Count)],
+        b"max-file-size" => &[("max_bytes", Takes::Count)],
+        b"no-comments" => &[("allow", Takes::Patterns), ("examples", Takes::Switch)],
+        b"debug-leftovers" => &[("allow_paths", Takes::Paths)],
+        _ => &[],
     }
 }
 
 pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> anyhow::Result<()> {
     for (key, value) in options {
-        let Some((_, takes)) = option_of(rule).filter(|(name, _)| name == key) else {
-            let known = option_of(rule).map_or_else(
-                || "it takes only `level`".to_owned(),
-                |(name, _)| format!("it takes `level` and `{name}`"),
-            );
+        let known = options_of(rule);
+        let Some((_, takes)) = known.iter().find(|(name, _)| name == key) else {
+            let known = match known {
+                [] => "it takes only `level`".to_owned(),
+                [(name, _)] => format!("it takes `level` and `{name}`"),
+                [others @ .., (last, _)] => {
+                    let others: Vec<String> =
+                        others.iter().map(|(name, _)| format!("`{name}`")).collect();
+                    format!("it takes `level`, {} and `{last}`", others.join(", "))
+                }
+            };
             anyhow::bail!("unknown option `{key}` of rule `{rule}`{place}; {known}");
         };
         let texts = || {
@@ -412,6 +419,7 @@ pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> a
                 "a whole number that is not negative"
             }
             Takes::Patterns | Takes::Paths if texts().is_none() => "a list of strings",
+            Takes::Switch if value.as_bool().is_none() => "`true` or `false`",
             Takes::Patterns => {
                 for pattern in texts().unwrap_or_default() {
                     if Regex::new(pattern).is_err() {
@@ -422,7 +430,7 @@ pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> a
                 }
                 continue;
             }
-            Takes::Count | Takes::Paths => continue,
+            Takes::Count | Takes::Paths | Takes::Switch => continue,
         };
         anyhow::bail!("`{key}` of rule `{rule}`{place} must be {wanted}, not `{value}`");
     }
@@ -449,6 +457,7 @@ pub(crate) struct Options {
     pub(crate) max_lines: usize,
     pub(crate) max_bytes: u64,
     pub(crate) comment_allow: Vec<Regex>,
+    pub(crate) comments_in_examples: bool,
     pub(crate) debug_allow_paths: Vec<String>,
 }
 
@@ -491,6 +500,10 @@ impl Options {
                 .and_then(|v| u64::try_from(v).ok())
                 .unwrap_or(1 << 20),
             comment_allow,
+            comments_in_examples: tables("no-comments")
+                .and_then(|options| options.get("examples"))
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false),
             debug_allow_paths,
         }
     }
@@ -501,6 +514,7 @@ const DIRECTIVES: &[&str] = &[
     "^SPDX-[A-Za-z-]+:",
     r"^@(license|preserve|generated|jsx|jsxImportSource|jsxRuntime|refresh|vitest-environment|jest-environment|flow|format|noflip)\b",
     "^(eslint|eslint-disable|eslint-enable|eslint-disable-next-line|eslint-disable-line|global|globals|jshint|jscs|istanbul|c8|v8|tslint|prettier-ignore|biome-ignore|biome-ignore-all|biome-ignore-start|biome-ignore-end|oxlint-disable|oxlint-enable|deno-lint-ignore|deno-fmt-ignore|dprint-ignore|rasp-ignore|stylelint-disable|stylelint-enable|webpackChunkName|webpackIgnore|@vite-ignore|markdownlint-disable|markdownlint-enable|markdownlint-capture|markdownlint-restore|cspell:|spell-checker:|typos:)",
+    r"^\[html-validate-(disable-next|disable-block|disable|enable)(\s[^\]]*)?\]$",
     r"^@ts-(ignore|expect-error|nocheck|check)\b",
     r"^<reference\s",
     r"^/\s*<reference\s",
@@ -512,6 +526,9 @@ const DIRECTIVES: &[&str] = &[
     r"^(shellcheck\s|editorconfig-checker-|yaml-language-server:|zizmor:|swift-tools-version|swiftlint:|swift-format|syntax=|escape=|check=)",
     r"^(tflint-ignore|trivy:ignore|checkov:skip|kics-scan|hadolint\s)",
     r"^(region|endregion)\b",
+    r"^(luacheck:|stylua:|selene:|scalafmt:|scalastyle:|credo:|styler:|cmake-(format|lint):|buf:lint:ignore|clang-format\s|coverage:ignore|dart format\s|ignore(_for_file)?:\s)",
+    r"^@dart\s*=",
+    r"^>\s*using\s",
     r"^(This file is automatically @generated|It is not intended for manual editing|Code generated .* DO NOT EDIT\.?$)",
 ];
 
@@ -519,7 +536,10 @@ static DIRECTIVE_SET: LazyLock<regex::RegexSet> =
     LazyLock::new(|| regex::RegexSet::new(DIRECTIVES).unwrap_or_else(|_| regex::RegexSet::empty()));
 
 fn directive(body: &str) -> bool {
-    if body.starts_with("/*!") || body.starts_with("#!") {
+    if ["/*!", "#!", "--!"]
+        .iter()
+        .any(|mark| body.starts_with(mark))
+    {
         return true;
     }
     let inner = body
@@ -532,7 +552,7 @@ fn directive(body: &str) -> bool {
 }
 
 pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
-    for comment in ctx.lexed().every_comment() {
+    for comment in comments::every::of_a_file(ctx, options.comments_in_examples) {
         if directive(&comment.body)
             || options
                 .comment_allow
