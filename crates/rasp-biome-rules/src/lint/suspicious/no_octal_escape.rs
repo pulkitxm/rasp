@@ -7,7 +7,7 @@ use biome_js_syntax::JsSyntaxToken;
 use biome_rowan::{BatchMutationExt, TextRange};
 use biome_rule_options::no_octal_escape::NoOctalEscapeOptions;
 
-use crate::{JsRuleAction, lint::correctness::no_nonoctal_decimal_escape::AnyJsStringLiteral};
+use crate::{JsRuleAction, utils::escape::AnyJsStringLiteral};
 
 declare_lint_rule! {
     /// Disallow octal escape sequences in string literals

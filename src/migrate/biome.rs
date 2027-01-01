@@ -494,7 +494,9 @@ impl<'p> Missing<'p> {
         if equal.is_empty() {
             match (rule.typed, rule.within) {
                 _ if setting.level == "off" => drop(self.off.insert(shown)),
-                _ if rule.is_syntax => source.dropped(shown, "a syntax error, which rasp always reports"),
+                _ if rule.is_syntax => {
+                    source.dropped(shown, "a syntax error, which rasp always reports")
+                }
                 (_, Some(wider)) => {
                     _ = self.within.entry(wider).or_default().insert(shown);
                 }

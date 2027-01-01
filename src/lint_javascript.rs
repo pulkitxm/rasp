@@ -135,7 +135,10 @@ impl JavascriptLint {
             .iter()
             .flat_map(|item| item.rules.keys())
             .chain(self.rules.keys())
-            .any(|name| name.split_once('/').is_some_and(|(plugin, _)| plugin == OF_BIOME));
+            .any(|name| {
+                name.split_once('/')
+                    .is_some_and(|(plugin, _)| plugin == OF_BIOME)
+            });
         if !names_biome {
             return self.plugins.clone();
         }

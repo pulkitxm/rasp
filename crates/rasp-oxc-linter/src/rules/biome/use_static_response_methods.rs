@@ -79,7 +79,8 @@ declare_oxc_lint!(
     nursery,
     suggestion,
     version = "0.2.0",
-    short_description = "Use static `Response` methods instead of `new Response()` constructor when possible.",
+    short_description =
+        "Use static `Response` methods instead of `new Response()` constructor when possible.",
 );
 
 impl Rule for UseStaticResponseMethods {

@@ -5834,7 +5834,9 @@ impl RuleRunner for crate::rules::biome::no_duplicate_parameters::NoDuplicatePar
     const RUN_FUNCTIONS: RuleRunFunctionsImplemented = RuleRunFunctionsImplemented::RunOnce;
 }
 
-impl RuleRunner for crate::rules::biome::no_dynamic_namespace_import_access::NoDynamicNamespaceImportAccess {
+impl RuleRunner
+    for crate::rules::biome::no_dynamic_namespace_import_access::NoDynamicNamespaceImportAccess
+{
     const NODE_TYPES: Option<&AstTypesBitset> = None;
     const RUN_FUNCTIONS: RuleRunFunctionsImplemented = RuleRunFunctionsImplemented::RunOnce;
 }
@@ -5899,7 +5901,9 @@ impl RuleRunner for crate::rules::biome::no_string_case_mismatch::NoStringCaseMi
     const RUN_FUNCTIONS: RuleRunFunctionsImplemented = RuleRunFunctionsImplemented::RunOnce;
 }
 
-impl RuleRunner for crate::rules::biome::no_suspicious_semicolon_in_jsx::NoSuspiciousSemicolonInJsx {
+impl RuleRunner
+    for crate::rules::biome::no_suspicious_semicolon_in_jsx::NoSuspiciousSemicolonInJsx
+{
     const NODE_TYPES: Option<&AstTypesBitset> = None;
     const RUN_FUNCTIONS: RuleRunFunctionsImplemented = RuleRunFunctionsImplemented::RunOnce;
 }
@@ -5914,7 +5918,9 @@ impl RuleRunner for crate::rules::biome::no_this_in_static::NoThisInStatic {
     const RUN_FUNCTIONS: RuleRunFunctionsImplemented = RuleRunFunctionsImplemented::RunOnce;
 }
 
-impl RuleRunner for crate::rules::biome::no_unnecessary_template_expression::NoUnnecessaryTemplateExpression {
+impl RuleRunner
+    for crate::rules::biome::no_unnecessary_template_expression::NoUnnecessaryTemplateExpression
+{
     const NODE_TYPES: Option<&AstTypesBitset> = None;
     const RUN_FUNCTIONS: RuleRunFunctionsImplemented = RuleRunFunctionsImplemented::RunOnce;
 }
@@ -5964,7 +5970,9 @@ impl RuleRunner for crate::rules::biome::use_optional_chain::UseOptionalChain {
     const RUN_FUNCTIONS: RuleRunFunctionsImplemented = RuleRunFunctionsImplemented::RunOnce;
 }
 
-impl RuleRunner for crate::rules::biome::use_react_async_server_function::UseReactAsyncServerFunction {
+impl RuleRunner
+    for crate::rules::biome::use_react_async_server_function::UseReactAsyncServerFunction
+{
     const NODE_TYPES: Option<&AstTypesBitset> = None;
     const RUN_FUNCTIONS: RuleRunFunctionsImplemented = RuleRunFunctionsImplemented::RunOnce;
 }

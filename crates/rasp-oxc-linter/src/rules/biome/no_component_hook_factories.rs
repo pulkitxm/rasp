@@ -74,7 +74,8 @@ declare_oxc_lint!(
     biome,
     nursery,
     version = "0.2.0",
-    short_description = "Disallows defining React components or custom hooks inside other functions.",
+    short_description =
+        "Disallows defining React components or custom hooks inside other functions.",
 );
 
 impl Rule for NoComponentHookFactories {

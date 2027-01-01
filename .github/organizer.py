@@ -8,8 +8,8 @@ from pathlib import Path
 
 RASP, TOP = sys.argv[1], Path(sys.argv[2])
 SCRIPTS = {".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx"}
-STATEMENT = re.compile(r"(?:^import [^;]*?;\n){2,}", re.M)
-ONE = re.compile(r"^import [^;]*?;\n", re.M)
+IMPORT = r"^import (?:[^\n{]*\{[^}]*\})?[^\n]*\n"
+STATEMENT, ONE = re.compile(f"(?:{IMPORT}){{2,}}", re.M), re.compile(IMPORT, re.M)
 NAMES = re.compile(r"\{ ([^{}\n]+?) \}")
 GROUPS = {"groups": [":NODE:", ":BLANK_LINE:", [":PACKAGE:", "!react"], "react", ":BLANK_LINE:", ":PATH:"], "identifierOrder": "lexicographic", "sortBareImports": True}
 ENV = {**os.environ, "NO_COLOR": "1", "RASP_NO_CACHE": "1"}

@@ -1,7 +1,7 @@
 use crate::{
     JsRuleAction,
-    lint::style::use_import_type::add_module_items,
     services::{embedded::EmbeddedService, semantic::Semantic},
+    utils::items::add_module_items,
 };
 use biome_analyze::{
     FixKind, Rule, RuleDiagnostic, RuleSource, context::RuleContext, declare_lint_rule,

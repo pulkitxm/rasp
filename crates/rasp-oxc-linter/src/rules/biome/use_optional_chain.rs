@@ -78,7 +78,8 @@ declare_oxc_lint!(
     nursery,
     suggestion,
     version = "0.2.0",
-    short_description = "Enforce using concise optional chain instead of chained logical expressions.",
+    short_description =
+        "Enforce using concise optional chain instead of chained logical expressions.",
 );
 
 impl Rule for UseOptionalChain {

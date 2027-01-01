@@ -39,7 +39,8 @@ declare_oxc_lint!(
     nursery,
     suggestion,
     version = "0.2.0",
-    short_description = "Disallow comparison of expressions modifying the string case with non-compliant value.",
+    short_description =
+        "Disallow comparison of expressions modifying the string case with non-compliant value.",
 );
 
 impl Rule for NoStringCaseMismatch {

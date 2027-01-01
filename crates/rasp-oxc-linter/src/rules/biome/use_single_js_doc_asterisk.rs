@@ -70,7 +70,8 @@ declare_oxc_lint!(
     nursery,
     suggestion,
     version = "0.2.0",
-    short_description = "Enforce JSDoc comment lines to start with a single asterisk, except for the first one.",
+    short_description =
+        "Enforce JSDoc comment lines to start with a single asterisk, except for the first one.",
 );
 
 impl Rule for UseSingleJsDocAsterisk {

@@ -4,6 +4,7 @@ pub mod react;
 mod rules;
 pub mod services;
 mod suppression;
+pub mod utils;
 
 use std::cell::RefCell;
 use std::ops::ControlFlow;
@@ -22,6 +23,8 @@ use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxToken};
 use biome_rowan::{AstNode, BatchMutation, TextRange};
 use camino::Utf8Path;
 use serde_json::Value;
+
+use crate::services::embedded::EmbeddedService;
 
 pub use biome_languages::JsFileSource;
 pub use biome_rule_options::organize_imports::OrganizeImportsOptions;
@@ -129,6 +132,7 @@ fn analyzed(
     let (registry, mut services, _, visitors) = registry.build();
     services.insert_service(source);
     services.insert_service(Arc::new(AriaRoles));
+    services.insert_service(EmbeddedService);
     let mut emit = |signal: &dyn AnalyzerSignal<JsLanguage>| {
         tell(signal);
         ControlFlow::<Never>::Continue(())

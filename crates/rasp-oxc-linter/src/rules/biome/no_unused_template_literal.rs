@@ -45,7 +45,8 @@ declare_oxc_lint!(
     nursery,
     fix,
     version = "0.2.0",
-    short_description = "Disallow template literals if interpolation and special-character handling are not needed",
+    short_description =
+        "Disallow template literals if interpolation and special-character handling are not needed",
 );
 
 impl Rule for NoUnusedTemplateLiteral {
