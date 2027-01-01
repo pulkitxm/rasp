@@ -405,6 +405,7 @@ pub(super) fn fingerprint(cache: &Cache, node: &Node, read: &[(&Path, &Content)]
     let names: Vec<Names> = read
         .iter()
         .map(|(dir, content)| known_names(cache, dir, &content.hash, &content.files))
+        .filter(|names| !names.is_empty())
         .collect();
     let mut all = Vec::new();
     add_variables(&mut all, node, &names);

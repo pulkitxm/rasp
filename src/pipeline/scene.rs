@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use std::borrow::{Borrow, Cow};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -6,15 +6,14 @@ use std::time::SystemTime;
 
 use super::cache::{Content, Reads};
 use crate::cache::ear::{Act, Ear, Kind, Manner, Root, Told, is_as_before, was_put_back};
-use crate::cache::{Mark, link_mark, mark};
+use crate::cache::{Mark, mark, marks};
 
 const MOST_FOLDERS: usize = 20_000;
 
 pub(crate) type Look = (Mark, Option<Mark>);
 
 pub(crate) fn look(path: &Path) -> Look {
-    let behind = path.is_symlink().then(|| mark(path));
-    (link_mark(path), behind)
+    marks(path)
 }
 
 pub(crate) fn looks(paths: impl IntoIterator<Item = PathBuf>) -> Vec<(PathBuf, Look)> {
@@ -217,11 +216,10 @@ fn is_scratch(name: &str) -> bool {
 pub(super) struct Scene {
     dir: PathBuf,
     content: Arc<Content>,
-    reads: Reads,
+    reads: Arc<Reads>,
     others: Vec<(PathBuf, Look)>,
     since: SystemTime,
-    folders: HashMap<usize, Vec<String>>,
-    unheard: Vec<String>,
+    placed: Arc<Placed>,
     place: usize,
 }
 
@@ -265,7 +263,7 @@ fn below(top: &Path, folder: &str) -> PathBuf {
 }
 
 #[derive(Debug, Default)]
-struct Placed {
+pub(super) struct Placed {
     folders: HashMap<usize, Vec<String>>,
     unheard: Vec<String>,
 }
@@ -322,9 +320,14 @@ impl Witness {
         dir: &Path,
         top: Option<&Path>,
         content: Arc<Content>,
-        reads: Reads,
+        reads: impl Into<Arc<Reads>>,
         others: Vec<(PathBuf, Look)>,
     ) -> Scene {
+        self.hear();
+        self.begin_with_the_last(dir, top, content, reads.into(), others)
+    }
+
+    fn hear(&mut self) {
         if !self.has_tried {
             self.has_tried = true;
             self.listener = Listener::new();
@@ -335,6 +338,43 @@ impl Witness {
             self.gather(true);
         }
         self.gather(false);
+    }
+
+    pub(super) fn begin_with_the_last(
+        &mut self,
+        dir: &Path,
+        top: Option<&Path>,
+        content: Arc<Content>,
+        reads: Arc<Reads>,
+        others: Vec<(PathBuf, Look)>,
+    ) -> Scene {
+        let placed = self.placed(dir, top, &content, &reads);
+        self.scene(dir, content, reads, others, Arc::new(placed))
+    }
+
+    pub(super) fn begin_upstream(
+        &mut self,
+        dir: &Path,
+        top: Option<&Path>,
+        content: Arc<Content>,
+        reads: Arc<Reads>,
+    ) -> Scene {
+        let placed = if self.manner() == Some(Manner::Exact) {
+            let place = || Arc::new(self.placed(dir, top, &content, &reads));
+            Arc::clone(content.placed.get_or_init(place))
+        } else {
+            Arc::new(self.placed(dir, top, &content, &reads))
+        };
+        self.scene(dir, content, reads, Vec::new(), placed)
+    }
+
+    fn placed(
+        &mut self,
+        dir: &Path,
+        top: Option<&Path>,
+        content: &Content,
+        reads: &Reads,
+    ) -> Placed {
         let wanted: Vec<&String> = content
             .folders
             .iter()
@@ -362,14 +402,24 @@ impl Witness {
             }
             _ => {}
         }
+        placed
+    }
+
+    fn scene(
+        &self,
+        dir: &Path,
+        content: Arc<Content>,
+        reads: Arc<Reads>,
+        others: Vec<(PathBuf, Look)>,
+        placed: Arc<Placed>,
+    ) -> Scene {
         Scene {
             dir: dir.to_path_buf(),
             content,
             reads,
             others,
             since: SystemTime::now(),
-            folders: placed.folders,
-            unheard: placed.unheard,
+            placed,
             place: self.events.len(),
         }
     }
@@ -400,29 +450,40 @@ impl Witness {
         now: &Content,
         passing: &[PathBuf],
     ) -> Option<String> {
+        self.first_doubt(std::iter::once((scene, now)), passing)
+    }
+
+    pub(super) fn first_doubt<'a, C: Borrow<Content>>(
+        &mut self,
+        mut scenes: impl Iterator<Item = (&'a Scene, C)>,
+        passing: &[PathBuf],
+    ) -> Option<String> {
+        let mut has_heard_all = false;
+        if self.manner() == Some(Manner::Exact) {
+            self.gather(false);
+            has_heard_all = true;
+        }
+        scenes.find_map(|(scene, now)| {
+            self.one_doubt(scene, now.borrow(), passing, &mut has_heard_all)
+        })
+    }
+
+    fn one_doubt(
+        &mut self,
+        scene: &Scene,
+        now: &Content,
+        passing: &[PathBuf],
+        has_heard_all: &mut bool,
+    ) -> Option<String> {
         let manner = self.manner();
         let is_exact = manner == Some(Manner::Exact);
-        if is_exact {
-            self.gather(false);
-        }
         if let Some(path) = changed(&scene.others) {
             let path = path.strip_prefix(&scene.dir).unwrap_or(path);
             return Some(path.display().to_string());
         }
         let stories = (is_exact && !self.is_lost).then(|| self.stories(scene));
-        let known: HashMap<&String, &Look> = now.files.iter().zip(&now.looks).collect();
-        let rewritten = scene
-            .content
-            .files
-            .iter()
-            .zip(&scene.content.looks)
-            .filter(|(name, before)| known.get(name) != Some(before))
-            .find(|(name, _)| {
-                let story = stories.as_ref().and_then(|all| all.get(*name));
-                !story.is_some_and(Story::is_one_write)
-            });
-        if let Some((name, _)) = rewritten {
-            return Some(name.clone());
+        if let Some(name) = rewritten(scene, now, stories.as_ref()) {
+            return Some(name);
         }
         if let Some(stories) = stories {
             return came_and_went(scene, &stories, passing, Manner::Exact);
@@ -430,8 +491,9 @@ impl Witness {
         if manner == Some(Manner::Merged) && kept_every_name(scene) {
             return None;
         }
-        if !is_exact {
+        if !*has_heard_all {
             self.gather(true);
+            *has_heard_all = true;
         }
         match manner {
             Some(manner @ (Manner::Late | Manner::Merged)) if !self.is_lost => {
@@ -447,7 +509,11 @@ impl Witness {
         let mut stories: BTreeMap<String, Story> = BTreeMap::new();
         let events = self.events.get(scene.place..).unwrap_or_default();
         let is_there = |event: &Event| {
-            let folder = scene.folders.get(&event.folder).and_then(|all| all.first());
+            let folder = scene
+                .placed
+                .folders
+                .get(&event.folder)
+                .and_then(|all| all.first());
             folder.is_some_and(|folder| {
                 let path = scene.dir.join(joined(folder, &event.name));
                 path.symlink_metadata().is_ok()
@@ -459,7 +525,13 @@ impl Witness {
             Cow::Owned(paired(events.to_vec(), is_there))
         };
         for event in events.iter() {
-            for folder in scene.folders.get(&event.folder).into_iter().flatten() {
+            for folder in scene
+                .placed
+                .folders
+                .get(&event.folder)
+                .into_iter()
+                .flatten()
+            {
                 let story = stories.entry(joined(folder, &event.name)).or_default();
                 story.all.push(event.what);
                 story.is_file |= event.kind == Kind::File;
@@ -468,6 +540,28 @@ impl Witness {
         }
         stories
     }
+}
+
+fn rewritten(
+    scene: &Scene,
+    now: &Content,
+    stories: Option<&BTreeMap<String, Story>>,
+) -> Option<String> {
+    if std::ptr::eq(&*scene.content, now) {
+        return None;
+    }
+    let known: HashMap<&String, &Look> = now.files.iter().zip(&now.looks).collect();
+    scene
+        .content
+        .files
+        .iter()
+        .zip(&scene.content.looks)
+        .filter(|(name, before)| known.get(name) != Some(before))
+        .find(|(name, _)| {
+            let story = stories.and_then(|all| all.get(*name));
+            !story.is_some_and(Story::is_one_write)
+        })
+        .map(|(name, _)| name.clone())
 }
 
 fn kept_every_name(scene: &Scene) -> bool {
@@ -493,7 +587,7 @@ fn untold(
         })
         .map(|(name, _)| parent(name))
         .collect();
-    let is_unheard = |folder: &str| scene.unheard.iter().any(|unheard| unheard == folder);
+    let is_unheard = |folder: &str| scene.placed.unheard.iter().any(|unheard| unheard == folder);
     unexplained(scene, now, |folder| {
         is_unheard(folder) || !told.contains(folder)
     })
@@ -578,6 +672,9 @@ fn came_and_went(
     passing: &[PathBuf],
     manner: Manner,
 ) -> Option<String> {
+    if stories.is_empty() {
+        return None;
+    }
     let marks = scene.content.folders.iter();
     let has_no_time_of_a_move = manner == Manner::Late;
     let files = scene.content.files.iter().map(String::as_str);

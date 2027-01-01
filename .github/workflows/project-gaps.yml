@@ -38,7 +38,7 @@ jobs:
           --test pipeline_upstream --test pipeline_inputs --test pipelines --test cache_honest --test ci_hooks --test workspaces --test workspace_graph --test lint_written_types --test js_fix_keeps_meaning --test comments_of_other_languages --test native_rules --test check_cli --test check_fix_reviewed --test hard_inputs --test scripts_without_an_extension --test lint_explicit_paths --test lsp --test loc_cli --test loc_parity --test honest_files --test turned_off --test fmt_php --test journeys
       - if: ${{ !cancelled() }}
         run: >-
-          cargo test --config .github/tests.toml --locked --bin rasp -- comments:: plain:: rules:: prose:: grammars:: kept_spaces:: quoting:: engine:: tools:: loc:: lang:: fmt::
+          cargo test --config .github/tests.toml --locked --bin rasp -- pipeline:: cache:: comments:: plain:: rules:: prose:: grammars:: kept_spaces:: quoting:: engine:: tools:: loc:: lang:: fmt::
       - if: ${{ !cancelled() }}
         run: cargo test --config .github/tests.toml --locked -p rasp-write -p rasp-ruff
 
@@ -66,3 +66,40 @@ jobs:
           path: fmt.patch
       - if: ${{ !cancelled() }}
         run: cargo clippy --config .github/tests.toml --all-targets --locked -- -D warnings
+
+  cost:
+    name: Cost of the keys
+    needs: lint
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_STRIP: "none"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: |
+          cp .github/workflows/project-gaps-cost.py "$RUNNER_TEMP/cost.py"
+          cargo build --release --locked --bin rasp
+          cp target/release/rasp "$RUNNER_TEMP/after"
+          python3 "$RUNNER_TEMP/cost.py" "$RUNNER_TEMP/after" "$RUNNER_TEMP/small" 60 20 6 2
+          python3 "$RUNNER_TEMP/cost.py" "$RUNNER_TEMP/after" "$RUNNER_TEMP/large" 500 40 10 4
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > /dev/null || true
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 || true
+          cd "$RUNNER_TEMP/large"
+          "$RUNNER_TEMP/after" cache clean
+          RASP_NO_DAEMON=1 perf record -q -F 999 -g -o "$RUNNER_TEMP/perf.data" "$RUNNER_TEMP/after" run test > /dev/null || true
+          perf report -i "$RUNNER_TEMP/perf.data" --no-children --comm after -g none --percent-limit 0.5 --stdio 2> /dev/null | head -60 || true
+          perf report -i "$RUNNER_TEMP/perf.data" --children --comm after -g none --percent-limit 2 --stdio 2> /dev/null | head -80 || true
+          cd "$GITHUB_WORKSPACE"
+          git checkout -q 47d35c650810a1809ace3ae3ef7a3e049710fb80
+          cargo build --release --locked --bin rasp
+          cp target/release/rasp "$RUNNER_TEMP/before"
+          python3 "$RUNNER_TEMP/cost.py" "$RUNNER_TEMP/before" "$RUNNER_TEMP/small-before" 60 20 6 2
+          python3 "$RUNNER_TEMP/cost.py" "$RUNNER_TEMP/before" "$RUNNER_TEMP/large-before" 500 40 10 4
