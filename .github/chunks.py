@@ -11,6 +11,7 @@ RASP, FOLDER, BIOME, TABLE, SPECS, REPORT = sys.argv[1], Path(sys.argv[2]), sys.
 SCRIPTS = {".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx"}
 GROUPS = ["a11y", "complexity", "correctness", "performance", "security", "style", "suspicious", "nursery"]
 DOMAINS = ["drizzle", "next", "playwright", "project", "qwik", "react", "reactNative", "solid", "test", "turborepo", "types", "vue"]
+TESTS = {line.split()[0].split("/")[1] for line in TABLE.read_text().splitlines() if "@test" in line.split() or "=jest/" in line}
 ENV = {**os.environ, "NO_COLOR": "1", "RASP_NO_CACHE": "1"}
 
 
@@ -55,6 +56,12 @@ def chunks(text):
     return ["\n".join([*shared, item]) + "\n" for item in alone] + [item + "\n" for item in shared]
 
 
+def ending_of(ending, text, rule):
+    if ending in {".js", ".jsx", ".mjs", ".ts", ".tsx", ".mts"}:
+        ending = ".tsx" if re.search(r"</|/>|<>", text) else ".ts"
+    return (".test" if rule in TESTS else "") + ending
+
+
 def plant():
     planted = set()
     for folder in sorted(SPECS.glob("*/*")):
@@ -72,7 +79,7 @@ def plant():
                 continue
             for at, text in enumerate(parts):
                 target.mkdir(parents=True, exist_ok=True)
-                target.joinpath(f"{path.stem}-{at}{ending}").write_text(text)
+                target.joinpath(f"{path.stem}-{at}{ending_of(ending, text, folder.name)}").write_text(text)
                 planted.add(folder.name)
     return planted
 
