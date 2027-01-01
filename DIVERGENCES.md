@@ -840,7 +840,8 @@ A repair that would delete a comment together with code is left out as well. Two
 `slice` and `concat` exist on strings and on arrays, and oxlint 1.98.0 reads every one of them as the method of an array. In the line below, `unicorn/no-useless-spread` calls the spread useless, although it takes the string apart into its characters:
 
 ```ts
-export const count = (text: string) => [...text.slice(0, 2)].filter((c) => c === "a").length;
+export const count = (text: string) =>
+  [...text.slice(0, 2)].filter((c) => c === "a").length;
 ```
 
 `unicorn/prefer-spread` even repairs `text.slice()` to `[...text]`, an array in place of a string. rasp looks at the type that is written in the same file, or at the value a variable starts with, and these rules stay silent when it is or may be a string:

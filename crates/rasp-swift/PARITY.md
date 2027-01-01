@@ -80,7 +80,6 @@ A file is also left as it is when `maximumBlankLines` is 0, `respectsExistingLin
 
 The comments and the code of every file are compared before and after, so a case that is not in this list leaves the file as it is too.
 
-
 ## Rules of swift-format that only report
 
 State: all 18 are finished, and `rasp lint` uses them as `swift-format/<rule>`. `format::lint` finds them with the messages of swift-format, and `// swift-format-ignore` works as in the formatter; for `UseSynthesizedInitializer` and `AmbiguousTrailingClosureOverload` it counts at the finding, where swift-format wants it at the surrounding type. Columns count UTF-16 units, as for the rules of SwiftLint, where swift-format counts bytes. `BeginDocumentationCommentWithOneLineSummary` splits sentences at a period and a space, as swift-format does on Linux; on macOS swift-format asks the system instead. `tests/swift_parity.rs` turns all 18 on, for more than 2,000 examples of SwiftLint and for samples of each rule, and compares rule, place and message with the official binary. One message differs: swift-format writes a blank after the name of some variables, as in `'width '`, and rasp leaves it out.
@@ -95,14 +94,14 @@ The tables compare every rule that needs no compiler, with its default options (
 
 Six default rules of SwiftLint reject code that swift-format writes. This crate does not report the code of the second column, and `fix` leaves it as it is, unless the configuration names the rule: with options of its own, or in `only_rules` or `opt_in_rules`. Then the rule works as in SwiftLint. Everything else these rules find is always reported.
 
-| Rule                         | What swift-format writes                                                                            |
-| ---------------------------- | --------------------------------------------------------------------------------------------------- |
-| trailing_comma               | A comma after the last element when the closing bracket is on another line                          |
-| opening_brace                | `{` on a line of its own, such as after a signature or a condition over several lines               |
-| closure_parameter_position   | The captures and parameters of a closure on the line below its `{`                                  |
-| function_name_whitespace     | The name of a function on the line below `func`, when both do not fit on one line                   |
-| colon                        | No space after the colon in `let (a:b) = c` and `case let a:B = c`                                  |
-| vertical_parameter_alignment | A parameter on the last line of the wrapped parameter before it                                     |
+| Rule                         | What swift-format writes                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------- |
+| trailing_comma               | A comma after the last element when the closing bracket is on another line            |
+| opening_brace                | `{` on a line of its own, such as after a signature or a condition over several lines |
+| closure_parameter_position   | The captures and parameters of a closure on the line below its `{`                    |
+| function_name_whitespace     | The name of a function on the line below `func`, when both do not fit on one line     |
+| colon                        | No space after the colon in `let (a:b) = c` and `case let a:B = c`                    |
+| vertical_parameter_alignment | A parameter on the last line of the wrapped parameter before it                       |
 
 `superfluous_disable_command` says nothing about a command for a rule whose findings the formatter repairs, such as `line_length` or `comma`, because a command that was needed before is often not needed after. It reports these too when the configuration names `superfluous_disable_command` itself.
 

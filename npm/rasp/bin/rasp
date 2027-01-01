@@ -12,7 +12,10 @@ try {
   process.exit(1);
 }
 
-const result = spawnSync(binary, process.argv.slice(2), { stdio: "inherit", windowsHide: true });
+const result = spawnSync(binary, process.argv.slice(2), {
+  stdio: "inherit",
+  windowsHide: true,
+});
 if (result.error) {
   process.stderr.write(`rasp: ${result.error.message}\n`);
   process.exit(1);

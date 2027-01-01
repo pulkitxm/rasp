@@ -394,7 +394,7 @@ ordered_imports = { include_conditional_imports = true }
 UseEarlyExits = true`,
         lang: "toml",
       },
-      "`print_width` is `lineLength`, `tab_width` is the number of spaces of one level, and `use_tabs = true` indents with tabs that count as `tab_width` columns, or 8. Every other key is the one of swift-format in snake case, and so are values such as `\"never_used\"`. `rules` switches single rules that change code on or off and leaves the others as they are. Where `[fmt.swift]` exists, rasp reads neither `.swift-format` nor `.swiftformat`; `.swift-format-ignore` still counts.",
+      '`print_width` is `lineLength`, `tab_width` is the number of spaces of one level, and `use_tabs = true` indents with tabs that count as `tab_width` columns, or 8. Every other key is the one of swift-format in snake case, and so are values such as `"never_used"`. `rules` switches single rules that change code on or off and leaves the others as they are. Where `[fmt.swift]` exists, rasp reads neither `.swift-format` nor `.swiftformat`; `.swift-format-ignore` still counts.',
       "`rasp lint` also runs the 18 rules of swift-format that only report, as `swift-format/<rule>`. Where a `.swift-format` applies, its `rules` decide which of them run, and their findings are warnings. Without one they run when `[rules]` in `rasp.toml` names them:",
       {
         code: `[rules]
