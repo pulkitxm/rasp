@@ -29,7 +29,7 @@ pub(crate) fn names_a_file(name: &OsStr) -> bool {
 
 static NAMED: OnceLock<PathBuf> = OnceLock::new();
 
-pub(crate) fn named() -> Option<&'static Path> {
+pub(crate) fn named<'a>() -> Option<&'a Path> {
     NAMED.get().map(PathBuf::as_path)
 }
 
