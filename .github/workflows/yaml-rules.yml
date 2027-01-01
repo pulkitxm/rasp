@@ -45,7 +45,7 @@ jobs:
           name: program
           path: target/debug/rasp
       - if: ${{ !cancelled() }}
-        run: cargo test --config .github/tests.toml --locked --test lint_yaml
+        run: cargo test --config .github/tests.toml --locked --test lint_yaml --test config_migrate
       - if: ${{ !cancelled() }}
         run: cargo test --config .github/tests.toml --locked --bin rasp -- yaml rules config skipped depends tools::tests
       - if: ${{ !cancelled() && hashFiles('.github/yaml-rules-all') != '' }}

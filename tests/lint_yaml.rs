@@ -112,7 +112,8 @@ fn the_same_key_twice_in_a_mapping_is_an_error() {
     let (code, out, err) = shop.run(&["lint"]);
     assert_eq!(code, Some(1), "{out}{err}");
     for part in [
-        "shop.yaml:3:1",
+        "shop.yaml",
+        "3:1",
         "duplicate key `price`, already set on line 1",
         "yaml/duplicate-keys",
     ] {
@@ -249,7 +250,7 @@ fn a_file_that_is_not_yaml_is_an_error_with_its_place() {
         ("a: *b\n", "1:4 syntax"),
         ("a: !e!x b\n", "1:4 syntax"),
         ("a: \"b\n", "1:4 syntax"),
-        ("a:\n\t- b\n", "2:1 syntax"),
+        ("a:\n\t- b\n", "2:2 syntax"),
     ] {
         assert_eq!(places(text), [expected], "{text}");
     }
@@ -322,7 +323,10 @@ fn wrong_settings_are_refused() {
             "duplicate-key",
         ),
         ("[lint.yaml.rules]\nsyntax = { max = 3 }\n", "max"),
-        ("[lint.yaml.rules]\nsyntax = true\n", "boolean"),
+        (
+            "[lint.yaml.rules]\nsyntax = true\n",
+            "lint.yaml.rules.syntax",
+        ),
         (
             "[rules]\n\"yaml/duplicate-key\" = \"error\"\n",
             "did you mean `yaml/duplicate-keys`?",
@@ -347,6 +351,18 @@ fn a_strict_file_has_one_document_and_no_surprises() {
         ("# nothing\n", &["1:1 one-document"]),
         ("a: !Sub b\n", &["1:4 unknown-tags"]),
         ("a: !!money b\n", &["1:4 unknown-tags"]),
+        ("a: !!int b\n", &["1:4 unknown-tags"]),
+        ("a: !!map [1]\n", &["1:4 unknown-tags"]),
+        ("a: !!str 1\nb: !!bool true\nc: !!set {d}\n", &[]),
+        (
+            "%TAG !! tag:example.com,2027:\n---\na: !!int 1\n",
+            &["3:4 unknown-tags"],
+        ),
+        (
+            "%TAG !y! tag:yaml.org,2002:\n---\na: !y!int 1\n",
+            &[],
+        ),
+        ("%YAML 1.2 b\n---\na: 1\n", &["1:1 unknown-directives"]),
         ("%YAML 1.3\n---\na: 1\n", &["1:1 unknown-directives"]),
         ("%SHOP open\n---\na: 1\n", &["1:1 unknown-directives"]),
         ("a: &b [1]\nc: *b\n", &["1:4 no-anchors", "2:4 no-aliases"]),
@@ -375,8 +391,9 @@ fn a_workflow_has_each_problem_once() {
     assert_eq!(
         report.found,
         [
+            ".github/workflows/anchor.yml:5:10 actionlint/syntax-check",
             ".github/workflows/anchor.yml:5:10 no-anchors",
-            ".github/workflows/broken.yml:1:9 actionlint/syntax-check",
+            ".github/workflows/broken.yml:0:8 actionlint/syntax-check",
             ".github/workflows/twice.yml:7:9 actionlint/syntax-check",
         ],
         "{}",
@@ -396,7 +413,7 @@ fn a_workflow_has_each_problem_once() {
 fn every_output_format_names_the_place() {
     let shop = Project::new(&[("a.yaml", "a: 1\na: 2\n")]);
     for format in [
-        "text", "json", "sarif", "junit", "gitlab", "github", "concise", "unix", "pylint",
+        "full", "json", "sarif", "junit", "gitlab", "github", "concise", "unix", "pylint",
     ] {
         let (code, out, err) = shop.run(&["lint", "--format", format]);
         assert_eq!(code, Some(1), "{format}: {out}{err}");

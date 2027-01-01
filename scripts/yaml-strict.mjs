@@ -114,7 +114,7 @@ mkdirSync(work, { recursive: true });
 const rules = ["no-anchors", "no-aliases", "one-document", "unknown-tags", "unknown-directives"];
 writeFileSync(
   join(work, "rasp.toml"),
-  `[lint.yaml.rules]\n${rules.map((rule) => `${rule} = "error"\n`).join("")}`,
+  `[lint.yaml.rules]\n${rules.map((rule) => `${rule} = "error"\n`).join("")}duplicate-keys = { merge_keys = true }\n`,
 );
 sources.forEach(([, text], index) => {
   writeFileSync(join(work, `${index}.yaml`), text);

@@ -6,6 +6,7 @@ use rustc_hash::FxHashMap;
 use saphyr_parser::{Event, Parser};
 
 pub(super) const MERGE: Key<'static> = Key::Plain("<<");
+pub(super) const NULL: Key<'static> = Key::Plain("null");
 const TEMPLATE_MARKS: [&str; 3] = ["{{", "{%", "<%"];
 const WORDS: [&str; 15] = [
     "", "<<", "=", "null", "~", "true", "false", "yes", "no", "on", "off", "y", "n", ".inf", ".nan",
@@ -15,6 +16,7 @@ const WORDS: [&str; 15] = [
 pub(super) enum Key<'a> {
     Text(Cow<'a, str>),
     Plain(&'a str),
+    Number(u128),
     Tagged(&'a str, Cow<'a, str>),
     Source(&'a str),
 }
@@ -47,7 +49,7 @@ impl<'a> Key<'a> {
         Some(match node.props.tag.map(|tag| slice(source, tag.span)) {
             Some("!" | "!!str" | "!<tag:yaml.org,2002:str>") => Self::Text(text),
             Some(tag) => Self::Tagged(tag, text),
-            None if is_plain && may_be_no_text(written) => Self::Plain(written),
+            None if is_plain && may_be_no_text(written) => value_or_source(written),
             None => Self::Text(text),
         })
     }
@@ -70,6 +72,31 @@ fn value_of(quoted: &str) -> Option<Cow<'_, str>> {
             Event::Scalar(value, ..) => Some(Cow::Owned(value.into_owned())),
             _ => None,
         })
+}
+
+fn value_or_source(plain: &str) -> Key<'_> {
+    match plain {
+        "" | "~" | "null" | "Null" | "NULL" => return NULL,
+        "true" | "True" | "TRUE" => return Key::Plain("true"),
+        "false" | "False" | "FALSE" => return Key::Plain("false"),
+        _ => {}
+    }
+    let number = if let Some(digits) = plain.strip_prefix("0x") {
+        number_of(digits, 16)
+    } else if let Some(digits) = plain.strip_prefix("0o") {
+        number_of(digits, 8)
+    } else {
+        let digits = plain.strip_prefix('+').unwrap_or(plain);
+        let is_decimal = digits == "0" || !digits.starts_with('0');
+        is_decimal.then(|| number_of(digits, 10)).flatten()
+    };
+    number.map_or(Key::Plain(plain), Key::Number)
+}
+
+fn number_of(digits: &str, radix: u32) -> Option<u128> {
+    (!digits.starts_with(['+', '-']))
+        .then(|| u128::from_str_radix(digits, radix).ok())
+        .flatten()
 }
 
 fn may_be_no_text(plain: &str) -> bool {

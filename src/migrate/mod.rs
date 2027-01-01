@@ -13,6 +13,7 @@ mod oxlint;
 mod python;
 mod toml_doc;
 mod typos;
+pub(crate) mod yamllint;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -34,7 +35,7 @@ const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jso
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     #[command(
-        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, oxlint, ESLint, Biome and Prettier into rasp.toml, Black, isort and Flake8 into ruff's config"
+        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, yamllint, oxlint, ESLint, Biome and Prettier into rasp.toml, Black, isort and Flake8 into ruff's config"
     )]
     Migrate {
         #[arg(long, help = "Print the changes as a diff instead of writing them")]
@@ -427,6 +428,7 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
         knip::moves,
         typos::moves,
         actions::moves,
+        yamllint::moves,
         format::moves,
         #[cfg(feature = "js")]
         oxlint::moves,
@@ -528,7 +530,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if sources.is_empty() {
         say(&mut out, &notes)?;
         crate::footer::say(
-            "Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, Black, isort or Flake8 config to migrate",
+            "Found no knip, depcheck, typos, actionlint, yamllint, oxlint, ESLint, Biome, Prettier, Black, isort or Flake8 config to migrate",
         );
         return Ok(ExitCode::SUCCESS);
     }

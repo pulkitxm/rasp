@@ -14,7 +14,12 @@ use crate::skipped::Skipped;
 
 mod check;
 mod config;
+mod indent;
 mod key;
+mod lines;
+mod remarks;
+mod spacing;
+mod tokens;
 
 const ENGINE: &str = Linter::Yaml.tool();
 pub(super) const SYNTAX: &str = "yaml/syntax";
