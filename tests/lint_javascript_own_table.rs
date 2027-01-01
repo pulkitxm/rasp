@@ -269,7 +269,7 @@ fn an_oxlintrc_moves_into_rasp_toml_and_finds_the_same() {
     assert_eq!(written, expected);
     let (_, after) = repo.run(&["lint", "--format", "json"]);
     let found = |text: &str| {
-        let report: serde_json::Value = serde_json::from_str(text).unwrap();
+        let report: Value = serde_json::from_str(text).unwrap();
         (
             report["diagnostics"].clone(),
             report["filesChecked"].clone(),
