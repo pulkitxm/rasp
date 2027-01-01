@@ -20,11 +20,11 @@ const SAMPLES: [(&str, &str); 10] = [
     ),
     (
         "opening_brace",
-        "struct Painting<Canvas, Color>: Equatable, Hashable, Sendable where Canvas: Hashable & Sendable, Color: Hashable & Sendable {\n    var title: String\n}\n",
+        "struct Painting<Canvas, Color>: Equatable, Hashable, Sendable where Canvas: Hashable & Sendable & Collection, Color: Hashable & Sendable & Comparable, Canvas.Element == Color {\n    var title: String\n}\n",
     ),
     (
         "opening_brace",
-        "struct Wall {\n    private(set) static var handlerOfEveryProgress: (handler: (Double) -> Void, name: String, size: Int)? {\n        nil\n    }\n}\n",
+        "struct Wall {\n    private(set) static var handlerOfEveryProgressOfThePainting: (handler: (Double) -> Void, nameOfPainting: String)? {\n        nil\n    }\n}\n",
     ),
     (
         "closure_parameter_position",
@@ -94,7 +94,7 @@ fn a_rule_that_the_configuration_names_still_applies() {
 #[test]
 fn code_that_the_formatter_would_change_is_still_found() {
     for (rule, source) in [
-        ("trailing_comma", "let sizes = [1, 2, 3,]\n"),
+        ("trailing_comma", "let sizes = [1, 2, 3, ]\n"),
         ("opening_brace", "func paint(){\n}\n"),
         (
             "closure_parameter_position",
