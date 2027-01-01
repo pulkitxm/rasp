@@ -215,7 +215,7 @@ impl Workspace {
         let below = |(index, package): (usize, &Package)| {
             let start = BTreeSet::from([index]);
             let reached = self.reached(&names, &start, |package| &package.dependencies);
-            let named: BTreeSet<&str> = reached
+            let beside: BTreeSet<&str> = reached
                 .iter()
                 .filter_map(|used| self.packages.get(*used))
                 .flat_map(|used| used.folders.iter().map(String::as_str))
@@ -224,7 +224,7 @@ impl Workspace {
             let found = others
                 .filter_map(|other| folders.get(other).cloned())
                 .chain(
-                    named
+                    beside
                         .into_iter()
                         .filter_map(|name| outside.get(name).cloned()),
                 );

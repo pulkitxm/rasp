@@ -812,10 +812,8 @@ fn uv_member(
     };
     let lock = has_built_dependencies(project).then(lock).flatten();
     let mut deps = python_deps(project, &manifest, lock.as_ref());
-    let mut sources = match toml_file(&root.join("pyproject.toml"))? {
-        Some(shared) => uv_sources(&shared, ""),
-        None => BTreeMap::new(),
-    };
+    let shared = toml_file(&root.join("pyproject.toml"))?;
+    let mut sources = shared.map_or_default(|shared| uv_sources(&shared, ""));
     sources.extend(uv_sources(&manifest, path));
     let folders: Vec<String> = deps
         .iter()
