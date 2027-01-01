@@ -602,3 +602,77 @@ fn slashes_in_the_text_of_a_tag_hide_no_debug_call() {
     let wanted = ["a.tsx:3:21", "a.tsx:4:9", "b.js:1:27"];
     assert_eq!(places, wanted, "{}", run.both());
 }
+
+#[test]
+fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
+    let text = "export const a = (\n  <p>Open <code>demo://user@host</code> first.</p>\n);\n\
+                export const b = (\n  <p>\n    See https://example.com\n    for the TODO list.\n  </p>\n);\n\
+                export const c = <p>glob src/* and */ here</p>;\n\
+                export const d = <>a // b TODO</>;\n\
+                export const e = <a href=\"https://example.com\" title='/* f */'>f</a>;\n\
+                export const g = <p>don't {/* in braces */}</p>;\n\
+                export const h = <p>{`${1 /* in a template */}`}</p>; // at the end TODO\n\
+                export const i = <br /* in a tag */ />;\n";
+    let generic = "export const j = <T,>(x: T) => x; // after a generic\n";
+    let typed = format!("{text}{generic}");
+    let rules = "[rules]\nno-comments = \"error\"\ntodo-comments = \"error\"\n";
+    let dir = project(&[
+        ("rasp.toml", rules),
+        ("a.tsx", &typed),
+        ("b.jsx", text),
+        ("c.js", text),
+        ("d.ts", "const k = \"</p>\"; // in a script\n"),
+        (
+            "e.jsx",
+            "const l = <p>a // b</p>; // not closed\nconst = ;\n",
+        ),
+    ]);
+    let comments = |file: &str, more: &[(usize, &str)]| -> Vec<String> {
+        [
+            (13, "/* in braces */"),
+            (14, "/* in a template */"),
+            (14, "// at the end TODO"),
+            (15, "/* in a tag */"),
+        ]
+        .iter()
+        .chain(more)
+        .map(|(line, comment)| format!("{file}:{line} {comment}"))
+        .collect()
+    };
+    let wanted = [
+        comments("a.tsx", &[(16, "// after a generic")]),
+        comments("b.jsx", &[]),
+        comments("c.js", &[]),
+        vec!["d.ts:1 // in a script".to_owned()],
+    ]
+    .concat();
+    let found = |run: &Run, rule: &str| -> Vec<String> {
+        run.stdout
+            .lines()
+            .filter(|line| line.contains(rule) && !line.starts_with("e.jsx"))
+            .filter_map(|line| {
+                let (place, comment) = line.split_once(rule)?;
+                let (file, rest) = place.split_once(':')?;
+                let line = rest.split(':').next()?;
+                Some(format!("{file}:{line} {comment}"))
+            })
+            .collect()
+    };
+    for args in [&[][..], &["--fix"]] {
+        let run = compact(dir.path(), args);
+        let shown = run.both();
+        assert_eq!(
+            found(&run, "[no-comments] comment found: "),
+            wanted,
+            "{shown}"
+        );
+        let marked = found(&run, "[todo-comments] ");
+        let places =
+            ["a.tsx:14", "b.jsx:14", "c.js:14"].map(|place| format!("{place} TODO marker"));
+        assert_eq!(marked, places, "{shown}");
+        for (file, before) in [("a.tsx", typed.as_str()), ("b.jsx", text), ("c.js", text)] {
+            let after = std::fs::read_to_string(dir.path().join(file)).unwrap();
+            assert_eq!(after, before, "{file} was changed");
+        }
+    }
+}

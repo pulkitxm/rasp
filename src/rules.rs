@@ -13,7 +13,7 @@ use crate::diagnostic::{Finding, Severity};
 use crate::glance::Glance;
 use crate::keep::{self, Literals};
 use crate::kept_spaces::{
-    Place, Places, Spaces, has_extension, keeps_blank_lines, keeps_missing_newline,
+    self, Place, Places, Script, Spaces, has_extension, keeps_blank_lines, keeps_missing_newline,
     reads_crlf_as_lf,
 };
 use crate::lang::Lang;
@@ -25,6 +25,7 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) lang: Lang,
     pub(crate) glance: Glance,
     lexed: OnceCell<Arc<Lexed>>,
+    parsed: OnceCell<Option<Script>>,
     reads_comments: OnceCell<bool>,
     last_comment: Cell<(Option<usize>, bool)>,
     places: OnceCell<Places<'a>>,
@@ -40,6 +41,7 @@ impl<'a> FileCtx<'a> {
             lang,
             glance: Glance::of(text),
             lexed: OnceCell::new(),
+            parsed: OnceCell::new(),
             reads_comments: OnceCell::new(),
             last_comment: Cell::new((None, false)),
             places: OnceCell::new(),
@@ -54,6 +56,12 @@ impl<'a> FileCtx<'a> {
                 .unwrap_or_else(|| comments::lex(self.text, self.lang))
                 .into()
         })
+    }
+
+    pub(crate) fn parsed(&self) -> Option<&Script> {
+        self.parsed
+            .get_or_init(|| kept_spaces::parsed(self))
+            .as_ref()
     }
 
     pub(crate) fn places(&self) -> &Places<'a> {
@@ -1408,7 +1416,11 @@ static TODO: LazyLock<Option<Regex>> =
 
 pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let Some(re) = TODO.as_ref() else { return };
-    for comment in ctx.lexed().every_comment() {
+    let mut may_hold = ctx.lexed().every_comment();
+    if !may_hold.any(|comment| re.is_match(&comment.body)) {
+        return;
+    }
+    for comment in comments::every::of_code(ctx) {
         if let Some(found) = re.find(&comment.body) {
             out.push(Finding::new(
                 comment.start,
