@@ -18,7 +18,7 @@ use tempfile::TempDir;
 
 use super::config::Task;
 use super::graph::Node;
-use super::scene::{Look, look};
+use super::scene::{Look, Placed, look};
 use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
 use crate::output::hex;
@@ -57,7 +57,7 @@ pub(crate) struct Record {
     pub(crate) folder: Option<String>,
 }
 
-fn plain(pattern: &str) -> String {
+pub(super) fn plain(pattern: &str) -> String {
     if cfg!(windows) {
         plain_with_slashes(&pattern.replace('\\', "/"), true)
     } else {
@@ -512,7 +512,7 @@ fn below_links(entries: &[Entry]) -> Result<Found> {
     Ok(found)
 }
 
-const LOCKS: [(&str, &[&str]); 9] = [
+pub(super) const LOCKS: [(&str, &[&str]); 9] = [
     ("Cargo.toml", &["Cargo.lock"]),
     ("Gemfile", &["Gemfile.lock"]),
     ("Pipfile", &["Pipfile.lock"]),
@@ -653,6 +653,7 @@ pub(crate) struct Content {
     pub(super) folders: Vec<(String, Mark)>,
     pub(super) choosers: Vec<(PathBuf, Look)>,
     pub(super) apart: Vec<String>,
+    pub(super) placed: OnceLock<Arc<Placed>>,
 }
 
 impl Content {
@@ -733,6 +734,7 @@ pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> 
         folders: found.folders,
         choosers,
         apart: found.apart,
+        placed: OnceLock::new(),
     })
 }
 

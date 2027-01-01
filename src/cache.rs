@@ -22,8 +22,8 @@ mod table;
 pub(crate) use quiet::{Later, Quiet};
 use stamp::nanos;
 pub(crate) use stamp::{
-    FileState, Mark, Seen, Stamp, changed_since, keeps_folder_times, link_mark, look_into, mark,
-    names, states, unchanged,
+    FileState, Mark, Seen, Stamp, changed_since, keeps_folder_times, look_into, mark, marks, names,
+    states, unchanged,
 };
 use table::{Entry, Fresh, OnDisk, Peek, Table};
 
