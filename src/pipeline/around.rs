@@ -238,7 +238,7 @@ impl Around {
         let Some((wanted, kinds)) = self.wanted(kinds) else {
             return Ok(parts);
         };
-        if let Some(known) = hashes.get(&wanted) {
+        if let Some(known) = hashes.fresh(&wanted) {
             parts.push(known.hash.clone());
             return Ok(parts);
         }
@@ -247,7 +247,7 @@ impl Around {
         });
         content.hash = self.together(kinds)?;
         parts.push(content.hash.clone());
-        drop(hashes.insert(wanted, Arc::new(content)));
+        hashes.insert(wanted, Arc::new(content));
         Ok(parts)
     }
 

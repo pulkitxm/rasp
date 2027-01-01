@@ -95,6 +95,18 @@ impl Mark {
         self.0.is_some()
     }
 
+    pub(crate) fn is_from_before(self, time: SystemTime) -> bool {
+        self.is_known() && !was_after(self, nanos(time).saturating_sub(CLOCK_TICK))
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn changed_later(self, by: i64) -> Self {
+        Self(self.0.map(|stamp| Stamp {
+            changed: stamp.changed + by,
+            ..stamp
+        }))
+    }
+
     pub(crate) fn modified(self) -> Option<SystemTime> {
         let nanos = u64::try_from(self.0?.modified).ok()?;
         UNIX_EPOCH.checked_add(Duration::from_nanos(nanos))
@@ -129,6 +141,13 @@ pub(crate) fn link_mark(path: &Path) -> Mark {
             .ok()
             .and_then(|meta| stamp(path, &meta)),
     )
+}
+
+pub(crate) fn marks(path: &Path) -> (Mark, Option<Mark>) {
+    path.symlink_metadata().map_or((Mark(None), None), |meta| {
+        let behind = meta.is_symlink().then(|| mark(path));
+        (Mark(stamp(path, &meta)), behind)
+    })
 }
 
 pub(super) fn was_after(mark: Mark, time: i64) -> bool {
