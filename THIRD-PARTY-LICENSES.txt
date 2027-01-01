@@ -662,6 +662,9 @@ rkyv (https://github.com/rkyv/rkyv)
 rkyv_derive (https://github.com/rkyv/rkyv)
     Copyright 2021 David Koloski
 
+pulldown-cmark (https://github.com/raphlinus/pulldown-cmark)
+    Copyright 2015 Google Inc. All rights reserved.
+
 pyproject-toml (https://github.com/PyO3/pyproject-toml-rs.git)
     Copyright (c) 2021-present PyO3 Project and Contributors
 

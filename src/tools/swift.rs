@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,7 @@ use rasp_swift::lint::project::{Folder, Project};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{Corrected, FileFailure, Fixed, Found, Linter, begin, note};
+use super::{Corrected, FileFailure, Fixed, Found, Linter, SwiftFormat, begin, note};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
 
@@ -45,25 +46,41 @@ fn by_swift_format(path: &Path) -> Result<(), crate::fmt::LeftAlone> {
     })
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    by_swift_format(path)?;
-    if !text.starts_with("#!") {
-        return format_code(path, text);
-    }
-    let is_line_break = |next: char| matches!(next, '\n' | '\r');
-    let (shebang, rest) = text.split_at(text.find(is_line_break).unwrap_or(text.len()));
+const LINE_BREAKS: [char; 2] = ['\n', '\r'];
+
+fn split_shebang(text: &str) -> (&str, &str) {
+    let (shebang, rest) = text.split_at(text.find(LINE_BREAKS).unwrap_or(text.len()));
     let rest = rest
         .strip_prefix("\r\n")
-        .or_else(|| rest.strip_prefix(is_line_break))
+        .or_else(|| rest.strip_prefix(LINE_BREAKS))
         .unwrap_or(rest);
-    let formatted = format_code(path, &format!("\n{rest}"))?;
+    (shebang, rest)
+}
+
+pub(crate) fn without_shebang(text: &str) -> Cow<'_, str> {
+    if text.starts_with("#!") {
+        Cow::Owned(format!("\n{}", split_shebang(text).1))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+pub(crate) fn format(path: &Path, text: &str, settings: Option<&SwiftFormat>) -> Result<String> {
+    if settings.is_none() {
+        by_swift_format(path)?;
+    }
+    if !text.starts_with("#!") {
+        return format_code(path, text, settings);
+    }
+    let (shebang, rest) = split_shebang(text);
+    let formatted = format_code(path, &format!("\n{rest}"), settings)?;
     if formatted.trim_start() == rest.trim_start() && rest.contains("swift-format-ignore-file") {
         return Ok(text.to_owned());
     }
-    let formatted = formatted.trim_start_matches(is_line_break);
+    let formatted = formatted.trim_start_matches(LINE_BREAKS);
     let gap = if rest
         .trim_start_matches([' ', '\t'])
-        .starts_with(is_line_break)
+        .starts_with(LINE_BREAKS)
     {
         "\n\n"
     } else {
@@ -77,16 +94,19 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     })
 }
 
-fn format_code(path: &Path, text: &str) -> Result<String> {
+fn format_code(path: &Path, text: &str, settings: Option<&SwiftFormat>) -> Result<String> {
     let is_listed = is_ignored(path).map_err(|list| anyhow!("cannot read {}", list.display()))?;
     if is_listed {
         return Err(crate::fmt::LeftAlone::new(crate::skipped::IGNORED_BY_SWIFT_FORMAT).into());
     }
-    rasp_swift::format::format(text, &format_configuration(path)?)
-        .map_err(|error| anyhow!("{error}"))
+    let configuration = match settings {
+        Some(settings) => settings.configuration(),
+        None => format_configuration(path)?,
+    };
+    rasp_swift::format::format(text, &configuration).map_err(|error| anyhow!("{error}"))
 }
 
-fn format_configuration(path: &Path) -> Result<FormatConfiguration> {
+pub(crate) fn format_configuration(path: &Path) -> Result<FormatConfiguration> {
     let Some(config) = config_path(path) else {
         return Ok(FormatConfiguration::default());
     };

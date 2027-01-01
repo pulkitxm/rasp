@@ -119,6 +119,14 @@ const DEFAULT_RULE_ENABLEMENTS: [(&str, bool); 43] = [
     ("ValidateDocumentationComments", false),
 ];
 
+pub fn rule_names() -> impl Iterator<Item = &'static str> {
+    DEFAULT_RULE_ENABLEMENTS.iter().map(|(name, _)| *name)
+}
+
+pub fn is_rule(name: &str) -> bool {
+    rule_names().any(|known| known == name)
+}
+
 impl Default for Configuration {
     fn default() -> Self {
         Self {

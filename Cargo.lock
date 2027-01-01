@@ -5453,6 +5453,7 @@ version = "0.1.10"
 dependencies = [
  "bumpalo",
  "fancy-regex 0.21.0",
+ "pulldown-cmark",
  "rasp-write",
  "regex",
  "rustc-hash",

@@ -295,6 +295,7 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "rustc",
     "shellcheck",
     "sqruff",
+    "swift-format",
     "swiftlint",
     "terraform",
     "tflint",
@@ -320,24 +321,48 @@ const OF_A_KOTLIN_FILE: &str = "ktlint/";
 
 fn is_known(id: &str, custom: &[&str]) -> bool {
     let is_of_an_engine = id.split_once('/').is_some_and(|(family, rule)| {
-        !rule.is_empty() && ENGINE_FAMILIES.contains(&family) || id == OF_A_KOTLIN_FILE
+        let is_rule = match family {
+            "swift-format" => rasp_swift::format::lint::is_reporting(rule),
+            _ => !rule.is_empty() && ENGINE_FAMILIES.contains(&family),
+        };
+        is_rule || id == OF_A_KOTLIN_FILE
     });
     is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
 }
 
-pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
+pub(crate) fn closest(name: &str, candidates: &[&str]) -> String {
     let closest = candidates
         .iter()
-        .map(|candidate| (strsim::jaro_winkler(id, candidate), *candidate))
+        .map(|candidate| (strsim::jaro_winkler(name, candidate), *candidate))
         .filter(|(score, _)| *score > 0.8)
         .max_by(|a, b| a.0.total_cmp(&b.0));
-    let hint = closest.map_or_default(|(_, candidate)| format!(" (did you mean `{candidate}`?)"));
+    closest.map_or_default(|(_, candidate)| format!(" (did you mean `{candidate}`?)"))
+}
+
+pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
+    let hint = closest(id, candidates);
     format!("unknown rule `{id}`{place}{hint}; run `rasp rules` to list them")
+}
+
+fn unknown_swift_format(id: &str, rule: &str, place: &str) -> String {
+    if rasp_swift::format::config::is_rule(rule) {
+        return format!(
+            "rule `{id}`{place} changes code, so `rasp fmt` applies it and `rasp lint` never reports it; set it under `rules` in [fmt.swift] or .swift-format"
+        );
+    }
+    let names: Vec<String> = rasp_swift::format::lint::rules()
+        .map(|rule| format!("swift-format/{rule}"))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    format!("unknown rule `{id}`{place}{}", closest(id, &names))
 }
 
 pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<String> {
     if is_known(id, custom) {
         return None;
+    }
+    if let Some(rule) = id.strip_prefix("swift-format/") {
+        return Some(unknown_swift_format(id, rule, place));
     }
     let own_settings = match id.split('/').next() {
         Some("ruff") => Some("[lint.python] or ruff.toml"),

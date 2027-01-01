@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::diagnostic::Severity;
 use crate::rules::CUSTOM;
+use crate::tools::SwiftFormat;
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
 
@@ -177,6 +178,7 @@ pub(crate) struct FmtConfig {
     pub(crate) go: crate::tools::GoFormat,
     #[serde(default)]
     pub(crate) java: crate::tools::JavaFormat,
+    pub(crate) swift: Option<SwiftFormat>,
     #[serde(skip)]
     pub(crate) ruby: crate::tools::RubySettings,
     #[serde(default)]
@@ -374,6 +376,7 @@ impl Config {
         for item in &self.overrides {
             check_rules(&item.rules, " in [[overrides]] rules", &custom)?;
         }
+        self.fmt.swift.iter().try_for_each(SwiftFormat::check)?;
         crate::deploy::config::validate(&self.deploy)?;
         let hooks = crate::hooks::config::GIT_HOOKS;
         if let Some(name) = self
@@ -1166,6 +1169,11 @@ const TABLES: &[&str] = &[
     "fmt.overrides.[].options",
     "fmt.python",
     "fmt.shell",
+    "fmt.swift",
+    "fmt.swift.file_scoped_declaration_privacy",
+    "fmt.swift.no_assignment_in_expressions",
+    "fmt.swift.ordered_imports",
+    "fmt.swift.rules",
     "fmt.toml",
     "fmt.yaml",
     "hooks.*",

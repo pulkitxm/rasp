@@ -629,6 +629,12 @@ impl Plan {
             .any(|rules| rules.get(rule).is_some_and(|level| *level != Severity::Off))
     }
 
+    pub(crate) fn names(&self, family: &str) -> bool {
+        self.engine_layers()
+            .flat_map(BTreeMap::keys)
+            .any(|rule| rule.split('/').next() == Some(family))
+    }
+
     pub(crate) fn may_report(&self, rule: &str) -> bool {
         let family = rule.split('/').next().unwrap_or(rule);
         let level = |rules: &BTreeMap<String, Severity>| {

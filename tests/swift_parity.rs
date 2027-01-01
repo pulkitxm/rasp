@@ -1409,3 +1409,239 @@ fn lint_accepts_what_fmt_writes_unless_the_config_names_the_rule() {
         ["swiftlint/opening_brace", "swiftlint/trailing_comma"]
     );
 }
+
+#[cfg(target_os = "linux")]
+const REPORTING_RULES: [&str; 18] = [
+    "AllPublicDeclarationsHaveDocumentation",
+    "AlwaysUseLowerCamelCase",
+    "AmbiguousTrailingClosureOverload",
+    "AvoidRetroactiveConformances",
+    "BeginDocumentationCommentWithOneLineSummary",
+    "DontRepeatTypeInStaticProperties",
+    "IdentifiersMustBeASCII",
+    "NeverForceUnwrap",
+    "NeverUseForceTry",
+    "NeverUseImplicitlyUnwrappedOptionals",
+    "NoBlockComments",
+    "NoLeadingUnderscores",
+    "NoPlaygroundLiterals",
+    "OnlyOneTrailingClosureArgument",
+    "ReplaceForEachWithForLoop",
+    "TypeNamesShouldBeCapitalized",
+    "UseSynthesizedInitializer",
+    "ValidateDocumentationComments",
+];
+
+type Reported = BTreeSet<(String, String, String)>;
+
+fn rasp_lint(root: &Path) -> (Option<i32>, Reported) {
+    let output = rasp(root, &["lint", "--output-format", "json", "."]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {output:?}"));
+    let text = |found: &serde_json::Value, key: &str| found[key].as_str().unwrap().to_owned();
+    let found = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|found| {
+            let rule = text(found, "rule");
+            let rule = rule.strip_prefix("swift-format/")?;
+            let place = format!(
+                "{}:{}:{}",
+                text(found, "path"),
+                found["line"],
+                found["column"]
+            );
+            Some((place, rule.to_owned(), text(found, "message")))
+        })
+        .collect();
+    (output.status.code(), found)
+}
+
+#[cfg(target_os = "linux")]
+fn official_lint(swift_format: &Path, root: &Path) -> Reported {
+    let output = Command::new(swift_format)
+        .args(["lint", "--recursive", "--parallel", "."])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter_map(|line| {
+            let (place, rest) = line.split_once(": warning: [")?;
+            let (rule, message) = rest.split_once("] ")?;
+            let path = Path::new(place.strip_prefix("./").unwrap_or(place));
+            let place = path.strip_prefix(root).unwrap_or(path);
+            let message = message
+                .strip_suffix(" '")
+                .map_or_else(|| message.to_owned(), |message| format!("{message}'"));
+            REPORTING_RULES
+                .contains(&rule)
+                .then(|| (place.display().to_string(), rule.to_owned(), message))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn every_reporting_rule_finds_what_swift_format_finds() {
+    let Some(swift_format) = official_format() else {
+        return;
+    };
+    let rules: serde_json::Map<String, serde_json::Value> = REPORTING_RULES
+        .iter()
+        .map(|rule| ((*rule).to_owned(), true.into()))
+        .collect();
+    let (_dir, root) = project_with(&[]);
+    let configuration = serde_json::json!({ "version": 1, "rules": rules });
+    let names = write_sources(&root, &configuration.to_string());
+    std::fs::write(root.join(".swiftlint.yml"), "only_rules: [colon]\n").unwrap();
+    for (rule, source) in REPORTING_SAMPLES {
+        std::fs::write(root.join(format!("{rule}.swift")), source).unwrap();
+    }
+    assert!(names.len() > 2000, "{} examples", names.len());
+    let is_ascii = |name: &str| std::fs::read(root.join(name)).unwrap().is_ascii();
+    let (_, found) = rasp_lint(&root);
+    let broken: BTreeSet<String> = found
+        .iter()
+        .filter(|(_, rule, _)| rule == "syntax_error")
+        .map(|(place, _, _)| place.split(':').next().unwrap().to_owned())
+        .collect();
+    let comparable = |found: Reported| -> Reported {
+        found
+            .into_iter()
+            .filter(|(place, _, _)| {
+                let name = place.split(':').next().unwrap();
+                let same_columns = name == "IdentifiersMustBeASCII.swift" || is_ascii(name);
+                !broken.contains(name) && same_columns
+            })
+            .collect()
+    };
+    let (found, wanted) = (
+        comparable(found),
+        comparable(official_lint(&swift_format, &root)),
+    );
+    let show = |one: &Reported, other: &Reported| -> String {
+        let lines: Vec<String> = one
+            .difference(other)
+            .take(60)
+            .map(|found| format!("{found:?}"))
+            .collect();
+        lines.join("\n")
+    };
+    assert_eq!(
+        found,
+        wanted,
+        "only here:\n{}\nonly official:\n{}\n",
+        show(&found, &wanted),
+        show(&wanted, &found)
+    );
+    let seen: BTreeSet<&str> = wanted.iter().map(|(_, rule, _)| rule.as_str()).collect();
+    assert_eq!(seen, REPORTING_RULES.into_iter().collect());
+}
+
+#[cfg(target_os = "linux")]
+const REPORTING_SAMPLES: [(&str, &str); 8] = [
+    (
+        "AmbiguousTrailingClosureOverload",
+        "func paint(wall: () -> Int) {}\nfunc paint(color: (Int) -> Int) {}\nstruct A {\n  static func b(c: () -> Int) {}\n  func b(d: () -> Int) {}\n}\n",
+    ),
+    (
+        "AvoidRetroactiveConformances",
+        "extension Int: @retroactive Identifiable {}\n",
+    ),
+    (
+        "BeginDocumentationCommentWithOneLineSummary",
+        "/// Paints it\nfunc a() {}\n\n/// Paints it. And\n/// dries it. Or `c. d` not\n///\n/// More. Text\nstruct D {\n  /// **Nothing** to [see](here)\n  let e = 1\n}\n",
+    ),
+    (
+        "DontRepeatTypeInStaticProperties",
+        "extension UIColor {\n  static let redColor: UIColor\n  static var greenColor = UIColor()\n  static var pinkColor = UIColor.init()\n  static var darkColor: Int\n  static var aColor: Self { b }\n}\nextension A.URLSession { class var sharedSession: URLSession { b } }\nstruct URL { static let paintedURL: URL }\n",
+    ),
+    (
+        "IdentifiersMustBeASCII",
+        "let gr\u{f6}\u{df}e = 1\nfunc paint(w\u{e4}nde: Int) {\n  let (a, \u{f6}) = (1, 2)\n}\n",
+    ),
+    (
+        "NoPlaygroundLiterals",
+        "let a = #colorLiteral(red: 1, green: 1, blue: 1, alpha: 1)\nlet b = #fileLiteral(resourceName: \"a\")\nlet c = #imageLiteral(resourceName: \"b\")\nlet d = #imageLiteral(name: \"b\")\n",
+    ),
+    (
+        "UseSynthesizedInitializer",
+        "struct Wall {\n  let width: Int\n  var color: String = \"red\"\n  init(width: Int, color: String = \"red\") {\n    self.width = width\n    self.color = color\n  }\n}\nstruct Room {\n  private let wall: Wall\n  private init(wall: Wall) { self.wall = wall }\n}\n",
+    ),
+    (
+        "ValidateDocumentationComments",
+        "/// Paints.\n///\n/// - Parameters:\n///   - wall: A wall.\n///   - color:\n/// - Returns: The wall.\nfunc a(wall: Int, with color: Int) throws {}\n\n/// - Parameter wall: A wall.\n/// - Parameter color: A color.\n/// - Throws: An error.\nfunc b(wall: Int, color: Int) -> Int {}\n\n/// - Parameters:\n///   - wall: A wall.\nfunc c(wall: Int) rethrows -> Never {}\n\n/// - parameter house: A wall.\nfunc d(wall: Int) {}\n",
+    ),
+];
+
+const REPORTED: &str = "public class wall {\n  let _width: Int! = nil\n  let Height = 1\n}\n";
+
+#[test]
+fn the_rules_of_swift_format_run_where_a_config_turns_them_on() {
+    let places = |root: &Path| -> Vec<String> {
+        let (_, found) = rasp_lint(root);
+        found
+            .into_iter()
+            .map(|(place, rule, _)| format!("{place} {rule}"))
+            .collect()
+    };
+    let only_colon = (".swiftlint.yml", "only_rules: [colon]\n");
+    let (_dir, root) = project_with(&[only_colon, ("Wall.swift", REPORTED)]);
+    assert_eq!(places(&root), [""; 0]);
+    let set = |file: &str, text: &str| std::fs::write(root.join(file), text).unwrap();
+    let by_default = [
+        "Wall.swift:1:14 TypeNamesShouldBeCapitalized",
+        "Wall.swift:3:7 AlwaysUseLowerCamelCase",
+    ];
+    set("rasp.toml", "[rules]\n\"swift-format\" = \"error\"\n");
+    assert_eq!(places(&root), by_default);
+    assert_eq!(rasp_lint(&root).0, Some(1));
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    set(".swift-format", "{ \"version\": 1 }\n");
+    assert_eq!(places(&root), by_default);
+    assert_eq!(rasp_lint(&root).0, Some(0));
+    set(
+        ".swift-format",
+        "{ \"version\": 1, \"rules\": { \"AlwaysUseLowerCamelCase\": true, \"NoLeadingUnderscores\": true } }\n",
+    );
+    assert_eq!(
+        places(&root),
+        [
+            "Wall.swift:2:7 NoLeadingUnderscores",
+            "Wall.swift:3:7 AlwaysUseLowerCamelCase"
+        ]
+    );
+    set(
+        "rasp.toml",
+        "[rules]\n\"swift-format\" = \"error\"\n\"swift-format/AlwaysUseLowerCamelCase\" = \"off\"\n\"swift-format/NeverUseImplicitlyUnwrappedOptionals\" = \"warning\"\n",
+    );
+    assert_eq!(
+        places(&root),
+        [
+            "Wall.swift:2:15 NeverUseImplicitlyUnwrappedOptionals",
+            "Wall.swift:2:7 NoLeadingUnderscores"
+        ]
+    );
+    set("rasp.toml", "[rules]\n\"swift-format\" = \"off\"\n");
+    assert_eq!(places(&root), [""; 0]);
+}
+
+#[test]
+fn a_rule_of_swift_format_that_cannot_be_reported_is_an_error_in_rasp_toml() {
+    for (rule, reason) in [
+        (
+            "NoLeadingUnderscore",
+            "did you mean `swift-format/NoLeadingUnderscores`?",
+        ),
+        ("OrderedImports", "changes code, so `rasp fmt` applies it"),
+    ] {
+        let config = format!("[rules]\n\"swift-format/{rule}\" = \"off\"\n");
+        let (_dir, root) = project_with(&[("rasp.toml", &config), ("a.swift", "let a = 1\n")]);
+        let output = rasp(&root, &["lint", "."]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(reason), "{stderr}");
+    }
+}
