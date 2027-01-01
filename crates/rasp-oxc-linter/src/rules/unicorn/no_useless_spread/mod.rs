@@ -23,7 +23,7 @@ use crate::{
     context::LintContext,
     fixer::{RuleFix, RuleFixer},
     rule::Rule,
-    utils::pad_fix_with_token_boundary,
+    utils::{may_be_no_array, pad_fix_with_token_boundary},
 };
 use const_eval::{ConstEval, is_array_from, is_new_typed_array, is_surely_new};
 
@@ -480,7 +480,7 @@ fn check_useless_clone<'a>(
 
     let hint = target.const_eval();
     let hint_matches_expr = if is_array { hint.is_array() } else { hint.is_object() };
-    if hint_matches_expr {
+    if hint_matches_expr && !(is_array && may_be_no_array(target, ctx)) {
         let name = diagnostic_name(ctx, target);
 
         // `[...new Array(1)]` -> `new Array(1).fill()`
