@@ -4,5 +4,8 @@
   "license": "MIT",
   "devDependencies": {
     "wrangler": "4.170.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
   }
 }
