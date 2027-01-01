@@ -244,8 +244,7 @@ impl Project {
         let base = preset(rules).unwrap_or("recommended");
         let groups: Vec<&Json> = rules
             .as_object()
-            .map(|groups| groups.values().collect())
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |groups| groups.values().collect());
         RULES
             .iter()
             .filter_map(|rule| {

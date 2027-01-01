@@ -668,7 +668,11 @@ fn a_rule_that_biome_also_runs_on_html_is_named_when_there_is_html_to_lint() {
 
 #[test]
 fn a_rule_keeps_its_level_in_the_group_an_older_biome_had_it_in() {
-    for (group, level) in [("style", "error"), ("suspicious", "error"), ("style", "off")] {
+    for (group, level) in [
+        ("style", "error"),
+        ("suspicious", "error"),
+        ("style", "off"),
+    ] {
         let biome = format!(
             "{{ \"linter\": {{ \"rules\": {{ \"preset\": \"none\", \"{group}\": {{ \"noVar\": \"{level}\" }} }} }}, \"assist\": {{ \"enabled\": false }} }}\n"
         );
