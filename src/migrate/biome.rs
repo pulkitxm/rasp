@@ -12,6 +12,13 @@ use super::own::{Move, Proof};
 use super::oxlint::{PATH, TARGET, put};
 use super::{BIOME, Files, Removal, Source};
 
+const NAMES_OF_FILES: &str = "useFilenamingConvention";
+const CASES_OF_FILES: [(&str, &str); 4] = [
+    ("camelCase", "camelCase"),
+    ("kebab-case", "kebabCase"),
+    ("PascalCase", "pascalCase"),
+    ("snake_case", "snakeCase"),
+];
 const DEFAULT_PLUGINS: [&str; 3] = ["typescript", "unicorn", "oxc"];
 const PACKAGES: [(&str, &[&str]); 13] = [
     ("astro", &["astro"]),
@@ -27,6 +34,31 @@ const PACKAGES: [(&str, &[&str]); 13] = [
     ("tailwind", &["tailwindcss"]),
     ("test", &["jest", "mocha", "ava", "vitest"]),
     ("vue", &["vue"]),
+];
+
+const OPTIONS_LIKE_BIOME: [(&str, &str); 7] = [
+    ("typescript/no-require-imports", "allowAsImport = true"),
+    (
+        "typescript/consistent-type-imports",
+        "disallowTypeAnnotations = false",
+    ),
+    ("one-var", "options = [\"never\"]"),
+    (
+        "no-use-before-define",
+        "allowNamedExports = true\nclasses = false\nenums = false\nfunctions = false\ntypedefs = false\nvariables = false",
+    ),
+    (
+        "unicorn/no-useless-undefined",
+        "checkArguments = false\ncheckArrowFunctionBody = false",
+    ),
+    (
+        "prefer-const",
+        "destructuring = \"all\"\nignoreReadBeforeAssign = true",
+    ),
+    (
+        "typescript/no-extraneous-class",
+        "allowConstructorOnly = true\nallowEmpty = true\nallowWithDecorator = true",
+    ),
 ];
 
 struct Rule {
@@ -96,7 +128,7 @@ impl Rule {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Setting {
     level: &'static str,
-    has_options: bool,
+    options: Json,
     is_explicit: bool,
 }
 
@@ -170,7 +202,7 @@ impl Project {
                     rule.name,
                     Setting {
                         level,
-                        has_options: options.is_some_and(|options| *options != json!({})),
+                        options: options.cloned().unwrap_or_default(),
                         is_explicit: own.is_some(),
                     },
                 ))
@@ -266,7 +298,7 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
         for name in settings.keys().chain(added) {
             let off = Setting {
                 level: "off",
-                has_options: false,
+                options: Json::Null,
                 is_explicit: false,
             };
             let now = match after.get(name) {
@@ -278,8 +310,13 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
             }
         }
         let (files, exclude) = of_biome(std::iter::once(item));
-        if !rules.is_empty() {
-            overrides.push(scope(&files, &exclude, rules));
+        let globals = own_globals(item);
+        if !rules.is_empty() || !globals.is_empty() {
+            let mut place = scope(&files, &exclude, rules);
+            if let Value::Table(fields) = &mut place {
+                put(fields, "globals", Value::Table(globals));
+            }
+            overrides.push(place);
         }
     }
     if missing.imported.contains("noUndeclaredVariables") {
@@ -295,6 +332,19 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
         put(&mut table, "plugins", Value::Array(all));
     }
     table
+}
+
+fn like_biome(rule: &str, level: &str) -> Value {
+    let level = Value::String(level.to_owned());
+    let options = OPTIONS_LIKE_BIOME.iter().find(|(name, _)| *name == rule);
+    match options {
+        Some((_, options)) if level.as_str() != Some("off") => {
+            let mut table: Table = toml::from_str(options).unwrap_or_default();
+            put(&mut table, "level", level);
+            Value::Table(table)
+        }
+        _ => level,
+    }
 }
 
 fn own_globals(config: &Json) -> Table {
@@ -349,7 +399,12 @@ impl<'p> Missing<'p> {
             }
             return;
         }
-        if setting.has_options && setting.level != "off" {
+        if rule.name == NAMES_OF_FILES && setting.level != "off" {
+            self.names_of_files(setting, rules, source);
+            return;
+        }
+        let has_options = !setting.options.is_null() && setting.options != json!({});
+        if has_options && setting.level != "off" {
             source.lost(
                 format!("the options of {shown}"),
                 format!("{} runs with its defaults", equal.join(" and ")),
@@ -358,17 +413,57 @@ impl<'p> Missing<'p> {
         for name in equal {
             if let Some((canonical, plugin)) = crate::oxlint::rule(name) {
                 self.used.extend(plugin);
-                put(rules, &canonical, Value::String(setting.level.to_owned()));
+                put(rules, &canonical, like_biome(name, setting.level));
             }
         }
         _ = self.imported.insert(rule.name);
     }
 
+    fn names_of_files(&mut self, setting: &Setting, rules: &mut Table, source: &mut Source) {
+        let options = &setting.options;
+        let wanted = options.get("filenameCases").and_then(Json::as_array);
+        let is_wanted = |name: &str| {
+            let Some(wanted) = wanted else {
+                return true;
+            };
+            let mut wanted = wanted.iter().filter_map(Json::as_str);
+            wanted.any(|case| case == name || (case == "export" && name == "PascalCase"))
+        };
+        let cases: Table = CASES_OF_FILES
+            .iter()
+            .filter(|(name, _)| is_wanted(name))
+            .map(|(_, case)| ((*case).to_owned(), true.into()))
+            .collect();
+        if options.get("requireAscii") != Some(&Json::Bool(false)) {
+            source.lost(
+                "requireAscii of style/useFilenamingConvention",
+                "unicorn/filename-case lets letters outside ASCII through",
+            );
+        }
+        for key in ["match", "strictCase"] {
+            if options.get(key).is_some() {
+                source.lost(
+                    format!("{key} of style/useFilenamingConvention"),
+                    "unicorn/filename-case has no such option",
+                );
+            }
+        }
+        let level = Value::String(setting.level.to_owned());
+        let value = [("level", level), ("cases", Value::Table(cases))];
+        let value = value.map(|(key, value)| (key.to_owned(), value));
+        put(
+            rules,
+            "unicorn/filename-case",
+            Value::Table(value.into_iter().collect()),
+        );
+        _ = self.imported.insert(NAMES_OF_FILES);
+    }
+
     fn tell(self, rules: &Table, source: &mut Source) -> BTreeSet<&'static str> {
         for (wider, names) in self.within {
             let is_on = crate::oxlint::rule(wider)
-                .and_then(|(name, _)| rules.get(&name)?.as_str())
-                .is_some_and(|level| level != "off");
+                .and_then(|(name, _)| rules.get(&name))
+                .is_some_and(|level| level.as_str() != Some("off"));
             let names = names.into_iter().collect::<Vec<_>>().join(", ");
             if is_on {
                 source.dropped(names, format!("{wider} finds it as well"));
@@ -486,6 +581,8 @@ fn found_by_biome(top: &Path) -> Result<Option<Pairs>> {
     ))
 }
 
+const NAMED: usize = 3;
+
 pub(super) struct Settled {
     pub(super) notes: Vec<String>,
     pub(super) unproven: Option<String>,
@@ -557,13 +654,7 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
     let only_ours: Vec<_> = ours.difference(&theirs).collect();
     let count = only_theirs.len() + only_ours.len();
     for (label, pairs) in [("Biome", only_theirs), ("rasp", only_ours)] {
-        for (file, rule) in pairs.iter().take(super::own::SHOWN) {
-            notes.push(format!("  only {label}: {rule} in {file}"));
-        }
-        let more = pairs.len().saturating_sub(super::own::SHOWN);
-        if more > 0 {
-            notes.push(format!("  only {label}: {more} more"));
-        }
+        notes.extend(by_rule(label, &pairs));
     }
     if count == 0 {
         let same = theirs
@@ -583,6 +674,22 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
             )
         }),
     })
+}
+
+fn by_rule(label: &str, pairs: &[&(String, String)]) -> Vec<String> {
+    let mut rules: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (file, rule) in pairs {
+        rules.entry(rule).or_default().push(file);
+    }
+    let line = |(rule, files): (&str, Vec<&str>)| {
+        let named = files.iter().take(NAMED).copied().collect::<Vec<_>>();
+        let more = match files.len().saturating_sub(NAMED) {
+            0 => String::new(),
+            more => format!(" and {}", crate::style::plural(more, "more file")),
+        };
+        format!("  only {label}: {rule} in {}{more}", named.join(", "))
+    };
+    rules.into_iter().map(line).collect()
 }
 
 fn rules_set(text: &str) -> BTreeSet<String> {
@@ -613,4 +720,47 @@ fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
     }
     crate::write::amend(config, Some(&text), &doc.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OPTIONS_LIKE_BIOME, by_rule, like_biome};
+
+    #[test]
+    fn a_rule_that_finds_more_than_biome_gets_the_options_to_find_the_same() {
+        for (rule, options) in OPTIONS_LIKE_BIOME {
+            let (name, _) = crate::oxlint::rule(rule).unwrap();
+            assert_eq!(name, rule);
+            let set = like_biome(rule, "error");
+            assert_eq!(set["level"].as_str(), Some("error"));
+            let options: toml::Table = toml::from_str(options).unwrap();
+            assert!(
+                options
+                    .iter()
+                    .all(|(key, value)| set.get(key) == Some(value))
+            );
+            assert_eq!(like_biome(rule, "off").as_str(), Some("off"));
+        }
+        assert_eq!(like_biome("no-var", "warn").as_str(), Some("warn"));
+    }
+
+    #[test]
+    fn differences_are_one_line_for_each_rule() {
+        let pair = |file: &str, rule: &str| (file.to_owned(), rule.to_owned());
+        let pairs = [
+            pair("a.ts", "useConst"),
+            pair("a.ts", "noVar"),
+            pair("b.ts", "useConst"),
+            pair("c.ts", "useConst"),
+            pair("d.ts", "useConst"),
+        ];
+        let pairs: Vec<_> = pairs.iter().collect();
+        assert_eq!(
+            by_rule("rasp", &pairs),
+            [
+                "  only rasp: noVar in a.ts",
+                "  only rasp: useConst in a.ts, b.ts, c.ts and 1 more file",
+            ]
+        );
+    }
 }

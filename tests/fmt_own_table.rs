@@ -135,7 +135,12 @@ fn a_file_can_be_left_out_of_one_tool_alone() {
     let all = [["fmt", "--check"], ["lint", "."], ["spell", "."]];
     for (table, file, text, left_out) in [
         ("", "old/a.js", &script, None),
-        ("[fmt]\nexclude = [\"old/\"]", "old/a.js", &script, Some("fmt")),
+        (
+            "[fmt]\nexclude = [\"old/\"]",
+            "old/a.js",
+            &script,
+            Some("fmt"),
+        ),
         (
             "[lint.javascript]\nexclude = [\"old/\"]",
             "old/a.js",
@@ -153,7 +158,7 @@ fn a_file_can_be_left_out_of_one_tool_alone() {
         let config = format!("{table}\n\n{rules}");
         let repo = Repo::new(&[("rasp.toml", &config), (file, text)]);
         for args in all {
-            if file.ends_with(".json") && args[0] == "lint" {
+            if file == "a.json" && args[0] == "lint" {
                 continue;
             }
             let (code, out) = repo.run(&args);
@@ -163,7 +168,11 @@ fn a_file_can_be_left_out_of_one_tool_alone() {
                 _ => word.clone(),
             };
             let is_left_out = left_out == Some(args[0]);
-            assert_eq!(out.contains(&said), !is_left_out, "{table} {args:?}:\n{out}");
+            assert_eq!(
+                out.contains(&said),
+                !is_left_out,
+                "{table} {args:?}:\n{out}"
+            );
             assert!(code < 2, "{table} {args:?}:\n{out}");
         }
     }
