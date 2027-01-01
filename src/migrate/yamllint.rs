@@ -61,7 +61,7 @@ fn table(text: &str, source: &mut Source) -> Result<Table> {
                 let (left_out, lost) = ignored(value);
                 if !left_out.is_empty() {
                     source.imported("ignore");
-                    _ = table.insert("exclude".to_owned(), Value::Array(left_out));
+                    drop(table.insert("exclude".to_owned(), Value::Array(left_out)));
                 }
                 for pattern in lost {
                     source.lost(format!("ignore: {pattern}"), NO_SETTING);
@@ -76,7 +76,7 @@ fn table(text: &str, source: &mut Source) -> Result<Table> {
         rule_table(rule, setting, &mut written, source);
     }
     if !written.is_empty() {
-        _ = table.insert("rules".to_owned(), Value::Table(written));
+        drop(table.insert("rules".to_owned(), Value::Table(written)));
     }
     Ok(table)
 }
@@ -105,9 +105,15 @@ fn known(base: Base) -> Vec<(String, Json)> {
         ("document-start", json!({ "level": hint })),
         ("empty-lines", json!({ "level": layout })),
         ("hyphens", json!({ "level": layout })),
-        ("indentation", json!({ "level": layout, "indent-sequences": sequences })),
+        (
+            "indentation",
+            json!({ "level": layout, "indent-sequences": sequences }),
+        ),
         ("key-duplicates", json!("enable")),
-        ("line-length", json!({ "level": layout, "allow-non-breakable-inline-mappings": base == Base::Relaxed })),
+        (
+            "line-length",
+            json!({ "level": layout, "allow-non-breakable-inline-mappings": base == Base::Relaxed }),
+        ),
         ("new-line-at-end-of-file", json!("enable")),
         ("new-lines", json!("enable")),
         ("trailing-spaces", json!("enable")),
@@ -165,7 +171,7 @@ fn rule_table(rule: &str, setting: &Json, written: &mut Table, source: &mut Sour
     let is_off = setting == &Json::Bool(false) || setting.as_str() == Some("disable");
     if is_off {
         if rule == "key-duplicates" {
-            _ = written.insert("duplicate-keys".to_owned(), "off".into());
+            drop(written.insert("duplicate-keys".to_owned(), "off".into()));
         }
         source.imported(rule);
         return;
@@ -178,10 +184,10 @@ fn rule_table(rule: &str, setting: &Json, written: &mut Table, source: &mut Sour
     let set = |option: &str| options.get(option) == Some(&Json::Bool(true));
     if rule == "anchors" {
         if set("forbid-duplicated-anchors") {
-            _ = written.insert("duplicate-anchors".to_owned(), level.into());
+            drop(written.insert("duplicate-anchors".to_owned(), level.into()));
         }
         if set("forbid-unused-anchors") {
-            _ = written.insert("unused-anchors".to_owned(), level.into());
+            drop(written.insert("unused-anchors".to_owned(), level.into()));
         }
         if options.get("forbid-undeclared-aliases") == Some(&Json::Bool(false)) {
             source.lost(
@@ -207,7 +213,7 @@ fn rule_table(rule: &str, setting: &Json, written: &mut Table, source: &mut Sour
             _ => (option.replace('-', "_"), value),
         };
         if let Ok(value) = Value::try_from(value) {
-            _ = table.insert(option, value);
+            drop(table.insert(option, value));
         }
     }
     let name = match rule {
@@ -221,10 +227,10 @@ fn rule_table(rule: &str, setting: &Json, written: &mut Table, source: &mut Sour
     let value = if table.is_empty() {
         Value::from(level)
     } else {
-        _ = table.insert("level".to_owned(), level.into());
+        drop(table.insert("level".to_owned(), level.into()));
         Value::Table(table)
     };
-    _ = written.insert(name.to_owned(), value);
+    drop(written.insert(name.to_owned(), value));
     source.imported(rule);
 }
 

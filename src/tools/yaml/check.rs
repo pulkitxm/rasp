@@ -270,7 +270,9 @@ impl<'a> Walk<'a> {
         if let Some(node) = &document.body.content {
             self.node(node, false);
         }
-        for (name, span) in std::mem::take(&mut self.unused) {
+        let mut unused: Vec<_> = self.unused.drain().collect();
+        unused.sort_unstable_by_key(|(_, span)| span.start);
+        for (name, span) in unused {
             self.found.report("yaml/unused-anchors", span, || {
                 format!("the anchor `&{name}` is never used")
             });
@@ -281,8 +283,7 @@ impl<'a> Walk<'a> {
         let mut words = slice(self.source, directive.span).split_ascii_whitespace();
         let message = match (words.next(), words.next()) {
             (Some("%TAG"), handle) => {
-                self.handles
-                    .extend(handle.zip(words.next()));
+                self.handles.extend(handle.zip(words.next()));
                 return;
             }
             (Some("%YAML"), Some(version @ ("1.1" | "1.2"))) => {
@@ -311,9 +312,10 @@ impl<'a> Walk<'a> {
             };
             let name = written.trim_start_matches('&');
             if self.anchors.insert(name, key).is_some() {
-                self.found.report("yaml/duplicate-anchors", anchor.span, || {
-                    format!("the anchor `{written}` is set twice in this document")
-                });
+                self.found
+                    .report("yaml/duplicate-anchors", anchor.span, || {
+                        format!("the anchor `{written}` is set twice in this document")
+                    });
             }
             _ = self.unused.insert(name, anchor.span);
             self.found.report("yaml/no-anchors", anchor.span, || {
@@ -385,7 +387,12 @@ impl<'a> Walk<'a> {
                 && (written.get(1..) == word.get(1..)
                     || !written.contains(|letter: char| letter.is_ascii_lowercase()))
         });
-        if is_truthy && !options.allowed_values.iter().any(|allowed| allowed == written) {
+        if is_truthy
+            && !options
+                .allowed_values
+                .iter()
+                .any(|allowed| allowed == written)
+        {
             self.found.report("yaml/truthy", span, || {
                 let allowed = options.allowed_values.join(", ");
                 format!("`{written}` may be read as true or false, allowed are: {allowed}")
@@ -496,7 +503,9 @@ impl<'a> Walk<'a> {
         if written == "!" {
             return;
         }
-        let rest = written.get(handle.map_or(0, str::len)..).unwrap_or_default();
+        let rest = written
+            .get(handle.map_or(0, str::len)..)
+            .unwrap_or_default();
         let whole = match (prefix, handle) {
             (Some(prefix), _) => format!("{prefix}{rest}"),
             (None, Some("!!")) => format!("{CORE_TYPES}{rest}"),
@@ -584,7 +593,9 @@ impl<'a> Walk<'a> {
 fn is_float(digits: &str) -> bool {
     let (number, exponent) = digits
         .split_once(['e', 'E'])
-        .map_or((digits, None), |(number, exponent)| (number, Some(exponent)));
+        .map_or((digits, None), |(number, exponent)| {
+            (number, Some(exponent))
+        });
     let (whole, part) = number.split_once('.').unwrap_or((number, ""));
     let is_number = |text: &str| text.bytes().all(|digit| digit.is_ascii_digit());
     let has_digits = !(whole.is_empty() && part.is_empty());

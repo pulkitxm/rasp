@@ -358,10 +358,7 @@ fn a_strict_file_has_one_document_and_no_surprises() {
             "%TAG !! tag:example.com,2027:\n---\na: !!int 1\n",
             &["3:4 unknown-tags"],
         ),
-        (
-            "%TAG !y! tag:yaml.org,2002:\n---\na: !y!int 1\n",
-            &[],
-        ),
+        ("%TAG !y! tag:yaml.org,2002:\n---\na: !y!int 1\n", &[]),
         ("%YAML 1.2 b\n---\na: 1\n", &["1:1 unknown-directives"]),
         ("%YAML 1.3\n---\na: 1\n", &["1:1 unknown-directives"]),
         ("%SHOP open\n---\na: 1\n", &["1:1 unknown-directives"]),

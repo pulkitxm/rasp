@@ -29,7 +29,7 @@ impl<'a> Indent<'a> {
 
     pub(super) fn document(&mut self, node: &Node<'_>, found: &mut Found<'_>) {
         self.check(node, Place::Exactly(0), found);
-        self.inside(node, 0, found);
+        self.inside(node, found);
     }
 
     fn first_column(&self, at: usize) -> Option<usize> {
@@ -38,10 +38,25 @@ impl<'a> Indent<'a> {
         (line.is_empty() || line.ends_with(['\n', '\u{feff}'])).then(|| before.len() - line.len())
     }
 
-    fn column(&self, at: usize) -> usize {
+    fn line_before(&self, at: usize) -> &str {
         let before = self.source.get(..at).unwrap_or_default();
         let start = before.rfind('\n').map_or(0, |end| end + 1);
-        before.get(start..).unwrap_or_default().chars().count()
+        let line = before.get(start..).unwrap_or_default();
+        line.trim_start_matches('\u{feff}')
+    }
+
+    fn line_indent(&self, at: usize) -> usize {
+        let line = self.line_before(at);
+        line.len() - line.trim_start_matches(' ').len()
+    }
+
+    fn is_one_line(&self, start: u32, end: u32) -> bool {
+        let text = self.source.get(start as usize..end as usize);
+        text.is_some_and(|text| !text.contains('\n'))
+    }
+
+    fn column(&self, at: usize) -> usize {
+        self.line_before(at).chars().count()
     }
 
     fn check(&mut self, node: &Node<'_>, place: Place, found: &mut Found<'_>) {
@@ -90,7 +105,7 @@ impl<'a> Indent<'a> {
             Place::DeeperThan(base)
         };
         self.check(node, place, found);
-        self.inside(node, base, found);
+        self.inside(node, found);
     }
 
     fn sequence(&mut self, node: &Node<'_>, base: usize) -> Place {
@@ -113,12 +128,15 @@ impl<'a> Indent<'a> {
     fn below(&mut self, node: Option<&Node<'_>>, base: usize, found: &mut Found<'_>) {
         if let Some(node) = node {
             self.check(node, Place::DeeperThan(base), found);
-            self.inside(node, base, found);
+            self.inside(node, found);
         }
     }
 
-    fn inside(&mut self, node: &Node<'_>, base: usize, found: &mut Found<'_>) {
+    fn inside(&mut self, node: &Node<'_>, found: &mut Found<'_>) {
         let span = node.content.span();
+        if self.is_one_line(span.start, span.end) {
+            return;
+        }
         match &node.content {
             Content::Mapping(mapping) => {
                 let column = self.column(span.start as usize);
@@ -135,8 +153,12 @@ impl<'a> Indent<'a> {
             }
             Content::FlowMapping(mapping) => {
                 let first = mapping.children.first().map(|item| item.span.start);
+                let base = self.line_indent(span.start as usize);
                 let place = self.in_brackets(span.start, first, base);
+                let mut last = span.start;
                 for item in &mapping.children {
+                    self.comma(last, item.span.start, place, found);
+                    last = item.span.end;
                     self.pair(item, place, found);
                 }
                 self.close(span.end, base, found);
@@ -146,12 +168,20 @@ impl<'a> Indent<'a> {
                     FlowSequenceEntry::Item(node) => node.span.start,
                     FlowSequenceEntry::Pair(item) => item.span.start,
                 });
+                let base = self.line_indent(span.start as usize);
                 let place = self.in_brackets(span.start, first, base);
+                let mut last = span.start;
                 for entry in &list.children {
+                    let span = match entry {
+                        FlowSequenceEntry::Item(node) => node.span,
+                        FlowSequenceEntry::Pair(item) => item.span,
+                    };
+                    self.comma(last, span.start, place, found);
+                    last = span.end;
                     match entry {
                         FlowSequenceEntry::Item(node) => {
                             self.check(node, place, found);
-                            self.inside(node, self.base_of(place), found);
+                            self.inside(node, found);
                         }
                         FlowSequenceEntry::Pair(item) => self.pair(item, place, found),
                     }
@@ -164,11 +194,27 @@ impl<'a> Indent<'a> {
 
     fn pair(&mut self, item: &MappingItem<'_>, place: Place, found: &mut Found<'_>) {
         self.place(item.span.start as usize, place, found);
-        let inner = self.base_of(place);
         if let Some(key) = item.key_content() {
-            self.inside(key, inner, found);
+            self.inside(key, found);
         }
-        self.below(item.value_content(), inner, found);
+        if !self.is_one_line(item.span.start, item.span.end) {
+            let column = self.column(item.span.start as usize);
+            self.below(item.value_content(), column, found);
+        }
+    }
+
+    fn comma(&mut self, from: u32, to: u32, place: Place, found: &mut Found<'_>) {
+        let Some(gap) = self.source.get(from as usize..to as usize) else {
+            return;
+        };
+        let mut start = from as usize;
+        for line in gap.split_inclusive('\n') {
+            let text = line.trim_start_matches(' ');
+            if start > from as usize && text.starts_with(',') {
+                self.place(start + line.len() - text.len(), place, found);
+            }
+            start += line.len();
+        }
     }
 
     fn in_brackets(&self, open: u32, first: Option<u32>, base: usize) -> Place {
@@ -178,14 +224,6 @@ impl<'a> Indent<'a> {
             Place::DeeperThan(base)
         } else {
             Place::Exactly(self.column(first))
-        }
-    }
-
-    const fn base_of(&self, place: Place) -> usize {
-        match (place, self.unit) {
-            (Place::Exactly(column), _) => column,
-            (Place::DeeperThan(base), Some(unit)) => base + unit,
-            (Place::DeeperThan(base), None) => base,
         }
     }
 

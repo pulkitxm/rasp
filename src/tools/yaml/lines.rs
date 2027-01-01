@@ -89,7 +89,10 @@ fn line_length(source: &str, options: &LineLength, found: &mut Found<'_>) {
                 line.start + end..line.start + line.text.len(),
                 || {
                     let count = line.text.chars().count();
-                    format!("the line has {count} characters, allowed are {}", options.max)
+                    format!(
+                        "the line has {count} characters, allowed are {}",
+                        options.max
+                    )
                 },
             );
         }
@@ -99,13 +102,16 @@ fn line_length(source: &str, options: &LineLength, found: &mut Found<'_>) {
 fn cannot_be_broken(line: &str, options: &LineLength) -> bool {
     let text = line.trim_start_matches(' ');
     let text = if text.starts_with('#') {
-        text.trim_start_matches('#').trim_start_matches(' ')
+        let text = text.trim_start_matches('#');
+        text.strip_prefix(' ').unwrap_or(text)
     } else {
         text.strip_prefix("- ").unwrap_or(text)
     };
     let is_word = |text: &str| !text.contains(' ');
     if options.allow_non_breakable_inline_mappings
-        && text.split_once(": ").is_some_and(|(_, value)| is_word(value))
+        && text
+            .split_once(": ")
+            .is_some_and(|(_, value)| is_word(value))
     {
         return true;
     }

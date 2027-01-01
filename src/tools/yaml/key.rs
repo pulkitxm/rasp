@@ -81,14 +81,14 @@ fn value_or_source(plain: &str) -> Key<'_> {
         "false" | "False" | "FALSE" => return Key::Plain("false"),
         _ => {}
     }
-    let number = if let Some(digits) = plain.strip_prefix("0x") {
-        number_of(digits, 16)
-    } else if let Some(digits) = plain.strip_prefix("0o") {
-        number_of(digits, 8)
-    } else {
-        let digits = plain.strip_prefix('+').unwrap_or(plain);
-        let is_decimal = digits == "0" || !digits.starts_with('0');
-        is_decimal.then(|| number_of(digits, 10)).flatten()
+    let number = match plain.get(..2) {
+        Some("0x") => number_of(plain.get(2..).unwrap_or_default(), 16),
+        Some("0o") => number_of(plain.get(2..).unwrap_or_default(), 8),
+        _ => {
+            let digits = plain.strip_prefix('+').unwrap_or(plain);
+            let is_decimal = digits == "0" || !digits.starts_with('0');
+            is_decimal.then(|| number_of(digits, 10)).flatten()
+        }
     };
     number.map_or(Key::Plain(plain), Key::Number)
 }

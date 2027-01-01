@@ -25,7 +25,8 @@ struct Run {
 }
 
 fn recorded() -> Recorded {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml_rules/official.json");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml_rules/official.json");
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -71,8 +72,12 @@ fn the_same_places_are_found_as_by_yamllint() {
         };
         let chosen = Chosen::new(&config);
         for case in &run.cases {
-            let text = recorded.texts.get(*case).unwrap();
-            let theirs = run.found.get(&case.to_string()).cloned().unwrap_or_default();
+            let text = &recorded.texts[*case];
+            let theirs = run
+                .found
+                .get(&case.to_string())
+                .cloned()
+                .unwrap_or_default();
             if theirs.iter().any(|row| row.2 == "syntax") {
                 continue;
             }
@@ -92,13 +97,18 @@ fn the_same_places_are_found_as_by_yamllint() {
                 different
                     .entry(text.clone())
                     .or_insert_with(Vec::new)
-                    .push(format!("{name}: yamllint alone [{missing}], rasp alone [{added}]"));
+                    .push(format!(
+                        "{name}: yamllint alone [{missing}], rasp alone [{added}]"
+                    ));
             }
         }
     }
     assert!(compared > 5_000, "{compared}");
     for (text, _) in KNOWN {
-        assert!(different.remove(*text).is_some(), "no longer different: {text:?}");
+        assert!(
+            different.remove(*text).is_some(),
+            "no longer different: {text:?}"
+        );
     }
     let shown: Vec<String> = different
         .iter()

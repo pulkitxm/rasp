@@ -156,9 +156,7 @@ impl Known<'_> {
             .source
             .get(start as usize..block.content_start as usize)
             .unwrap_or_default();
-        let length = header
-            .find(char::is_whitespace)
-            .unwrap_or(header.len());
+        let length = header.find(char::is_whitespace).unwrap_or(header.len());
         let end = block.span.start as usize + length;
         self.tokens.push(Token {
             kind: Kind::BlockHeader,

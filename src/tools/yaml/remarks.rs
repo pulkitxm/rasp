@@ -4,12 +4,7 @@ use super::check::Found;
 use super::config::{Comments, Rules};
 use super::tokens::{Kind, Token};
 
-pub(super) fn comments(
-    source: &str,
-    tokens: &[Token],
-    options: &Comments,
-    found: &mut Found<'_>,
-) {
+pub(super) fn comments(source: &str, tokens: &[Token], options: &Comments, found: &mut Found<'_>) {
     let mut before: Option<Token> = None;
     for token in tokens {
         if token.kind == Kind::Comment {
@@ -43,40 +38,56 @@ pub(super) fn comments(
 fn starts_well(comment: &str, start: usize, options: &Comments) -> bool {
     let text = comment.trim_start_matches('#');
     text.is_empty()
-        || text.starts_with(char::is_whitespace)
+        || text.starts_with(' ')
         || (options.ignore_shebangs && start == 0 && text.starts_with('!'))
 }
 
 pub(super) fn comments_indentation(source: &str, tokens: &[Token], found: &mut Found<'_>) {
-    let starts: Vec<usize> = tokens
+    let before_each = std::iter::once(None).chain(tokens.iter().map(Some));
+    let comments: Vec<(usize, bool)> = tokens
         .iter()
-        .filter(|token| token.kind == Kind::Comment)
-        .map(|token| token.start)
+        .zip(before_each)
+        .filter(|(token, _)| token.kind == Kind::Comment)
+        .map(|(token, before)| {
+            let is_after_text = before.is_some_and(|before| before.kind == Kind::BlockText);
+            (token.start, is_after_text)
+        })
         .collect();
     let mut group: Vec<(usize, usize)> = Vec::new();
     let mut before = 0;
+    let mut is_unclear = false;
     let mut start = 0;
     for line in source.split_inclusive('\n') {
         let text = line.trim_start_matches(' ');
         let indent = line.len() - text.len();
-        if text.starts_with('#') && starts.binary_search(&(start + indent)).is_ok() {
-            group.push((start + indent, indent));
+        let comment = comments
+            .binary_search_by_key(&(start + indent), |(at, _)| *at)
+            .ok()
+            .and_then(|place| comments.get(place));
+        if let Some((at, is_after_text)) = comment {
+            is_unclear |= is_after_text;
+            group.push((*at, indent));
         } else if !text.trim_end().is_empty() {
-            check_group(&group, before, indent, found);
+            if !is_unclear {
+                check_group(&group, before, indent, found);
+            }
             group.clear();
+            is_unclear = false;
             before = indent;
         }
         start += line.len();
     }
-    check_group(&group, before, 0, found);
+    if !is_unclear {
+        check_group(&group, before, 0, found);
+    }
 }
 
 fn check_group(group: &[(usize, usize)], before: usize, after: usize, found: &mut Found<'_>) {
-    let mut allowed = before.max(after);
+    let mut before = before;
     for (start, indent) in group {
-        if *indent == after {
-            allowed = after;
-        } else if *indent != allowed {
+        let is_right = *indent == after || (*indent == before && before > after);
+        before = *indent;
+        if !is_right {
             found.place("yaml/comments-indentation", *start, || {
                 format!("the comment is indented by {indent} spaces, expected are {after}")
             });

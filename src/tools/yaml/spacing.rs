@@ -111,6 +111,13 @@ impl Spacing<'_> {
                     "too many spaces before the comma".to_owned()
                 });
             }
+            None => {
+                let before = self.source.get(..token.start).unwrap_or_default();
+                let place = token.start - usize::from(before.ends_with(' '));
+                found.place("yaml/commas", place, || {
+                    "the comma is at the start of a line".to_owned()
+                });
+            }
             _ => {}
         }
         if let Some((spaces, next)) = self.after(at, token) {

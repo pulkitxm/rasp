@@ -364,6 +364,10 @@ impl Default for OctalValues {
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each way to write a number is its own setting"
+)]
 pub(crate) struct FloatValues {
     pub(super) require_numeral_before_decimal: bool,
     pub(super) forbid_scientific_notation: bool,
