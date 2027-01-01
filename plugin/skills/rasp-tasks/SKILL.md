@@ -52,7 +52,7 @@ rasp run ci
 
 Run a new task twice. The second run must say `cached`. Then change a file it reads: it must run again. If it does not, `inputs` is incomplete.
 
-`rasp run ci --force` runs everything again. Use it after you update a compiler or change a file git ignores, such as `.env`.
+`rasp run ci --force` runs everything again. Use it after you change something a task reads over the network or a file git ignores, such as `.env`, that `inputs` does not name.
 
 Never make a task pass by adding `|| true`, dropping it from the pipeline or leaving files out of `inputs`.
 

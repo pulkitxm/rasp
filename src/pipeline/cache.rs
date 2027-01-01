@@ -30,7 +30,7 @@ pub(crate) const DIR: &str = ".rasp/cache";
 pub(crate) const LOCK: &str = "ci.lock";
 
 const SALT: &str = "salt";
-const NAMED: &str = concat!("named-", env!("CARGO_PKG_VERSION"));
+const NAMED: &str = concat!("names-", env!("CARGO_PKG_VERSION"));
 
 fn new_salt() -> String {
     let words = [(); 4].map(|()| crate::child::random().to_le_bytes());
@@ -650,12 +650,15 @@ pub(super) fn digest(path: &Path) -> std::io::Result<String> {
 }
 
 fn digest_keeping(path: &Path, keeps: bool) -> std::io::Result<(String, Option<Kept>)> {
-    static KNOWN: Mutex<BTreeMap<PathBuf, (Stamp, String)>> = Mutex::new(BTreeMap::new());
+    static KNOWN: Mutex<BTreeMap<OsString, (Stamp, String)>> = Mutex::new(BTreeMap::new());
     let meta = path.symlink_metadata()?;
     let stamp = stamp(&meta);
     if let Some(stamp) = stamp {
         let all = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, digest)) = all.get(path).filter(|(known, _)| *known == stamp) {
+        if let Some((_, digest)) = all
+            .get(path.as_os_str())
+            .filter(|(known, _)| *known == stamp)
+        {
             return Ok((digest.clone(), None));
         }
     }
@@ -679,7 +682,7 @@ fn digest_keeping(path: &Path, keeps: bool) -> std::io::Result<(String, Option<K
             KNOWN
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert(path.to_path_buf(), (stamp, digest.clone())),
+                .insert(path.into(), (stamp, digest.clone())),
         );
     }
     let kept = (keeps && meta.is_file()).then(|| Kept::new(bytes));

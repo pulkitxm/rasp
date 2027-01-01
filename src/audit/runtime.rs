@@ -120,18 +120,6 @@ fn chrome(source: &ChromeSource, root: &Path) -> Result<(PathBuf, String)> {
     }
 }
 
-fn executable_in_path(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .flat_map(|dir| {
-            [
-                dir.join(name),
-                dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)),
-            ]
-        })
-        .find(|candidate| candidate.is_file())
-}
-
 pub(crate) fn system_chrome() -> Result<Option<PathBuf>> {
     if let Some(path) = crate::variables::path("CHROME_PATH") {
         if !path.is_file() {
@@ -139,34 +127,7 @@ pub(crate) fn system_chrome() -> Result<Option<PathBuf>> {
         }
         return Ok(Some(path));
     }
-    let named = [
-        "google-chrome-stable",
-        "google-chrome",
-        "chromium",
-        "chromium-browser",
-        "chrome",
-    ]
-    .into_iter()
-    .find_map(executable_in_path);
-    if named.is_some() {
-        return Ok(named);
-    }
-    let mut fixed = vec![
-        PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-        PathBuf::from("/Applications/Chromium.app/Contents/MacOS/Chromium"),
-    ];
-    for variable in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"] {
-        if let Some(base) = std::env::var_os(variable) {
-            fixed.push(
-                PathBuf::from(base)
-                    .join("Google")
-                    .join("Chrome")
-                    .join("Application")
-                    .join("chrome.exe"),
-            );
-        }
-    }
-    Ok(fixed.into_iter().find(|path| path.is_file()))
+    Ok(crate::browsers::chrome())
 }
 
 fn notice(text: &str) {

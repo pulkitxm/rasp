@@ -953,3 +953,302 @@ fn a_linter_that_a_variable_names_without_a_folder_counts_by_its_contents() {
     assert!(is_cached(&with(&one), "lint"));
     assert!(!is_cached(&with(&other), "lint"));
 }
+
+fn saying(dir: &Path, name: &str, said: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    if cfg!(windows) {
+        std::fs::write(dir.join(format!("{name}.cmd")), format!("@echo {said}\r\n")).unwrap();
+    }
+    started_by_a_shell(&dir.join(name), &format!("#!/bin/sh\necho {said}\n"));
+}
+
+fn started_by_a_shell(path: &Path, text: &str) {
+    std::fs::write(path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+fn path_with(first: &Path) -> String {
+    let rest = std::env::var_os("PATH").unwrap();
+    let folders = std::iter::once(first.to_path_buf()).chain(std::env::split_paths(&rest));
+    std::env::join_paths(folders)
+        .unwrap()
+        .into_string()
+        .unwrap()
+}
+
+fn with_an_input(file: &str, text: &str) -> tempfile::TempDir {
+    let dir = repo();
+    write(dir.path(), file, text);
+    write(
+        dir.path(),
+        "rasp.toml",
+        &format!("[tasks.unit]\nrun = \"git --version\"\ninputs = [\"{file}\"]\n"),
+    );
+    dir
+}
+
+const WITH_THE_INSTALLED_CHROME: &str = "import { chromium } from \"playwright\";\n\nconst browser = await chromium.launch({ channel: \"chrome\" });\nawait browser.close();\n";
+
+#[test]
+fn a_task_runs_again_with_another_program_that_only_a_script_starts() {
+    for (program, file, text) in [
+        ("google-chrome", "film.mjs", WITH_THE_INSTALLED_CHROME),
+        ("microsoft-edge", "film.mjs", WITH_THE_INSTALLED_CHROME),
+        ("firefox", "film.py", "from selenium import webdriver\n"),
+        ("chromedriver", "film.rb", "require \"capybara/rspec\"\n"),
+        (
+            "ffprobe",
+            "probe.js",
+            "require(\"node:child_process\").execFileSync(\"ffprobe\", [\"a.mp4\"]);\n",
+        ),
+        ("ffmpeg", "cut.sh", "ffmpeg -i a.mp4 b.mp4\n"),
+        (
+            "magick",
+            "draw.py",
+            "subprocess.run([\"magick\", \"a.png\", \"b.webp\"])\n",
+        ),
+        ("convert", "draw.sh", "convert a.png b.webp\n"),
+        ("psql", "fill.sh", "cat a.sql | psql tea\n"),
+        ("sqlite3", "fill.sh", "sqlite3 tea.db < a.sql\n"),
+        ("docker", "pack.sh", "docker build .\n"),
+    ] {
+        let dir = with_an_input(file, text);
+        let homes = tempfile::tempdir().unwrap();
+        let [one, same, other] = ["one", "same", "other"].map(|name| homes.path().join(name));
+        for (folder, version) in [(&one, "1"), (&same, "1"), (&other, "2")] {
+            saying(folder, program, version);
+        }
+        let with = |folder: &Path| {
+            let path = path_with(folder);
+            run_env(dir.path(), &["run", "unit"], &[("PATH", path.as_str())])
+        };
+        let said = with(&one);
+        assert!(said.contains("1 passed"), "{program}: {said}");
+        assert!(is_cached(&with(&same), "unit"), "{program}");
+        let said = with(&other);
+        assert!(!is_cached(&said, "unit"), "{program}: {said}");
+    }
+}
+
+#[test]
+fn a_task_runs_again_with_another_program_behind_the_same_start_script() {
+    let dir = with_an_input("film.mjs", WITH_THE_INSTALLED_CHROME);
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("bin");
+    let behind = home.path().join("lib");
+    std::fs::create_dir_all(&bin).unwrap();
+    if cfg!(windows) {
+        let start = "@\"%~dp0..\\lib\\kettle.cmd\" %*\r\n";
+        std::fs::write(bin.join("google-chrome.cmd"), start).unwrap();
+    } else {
+        started_by_a_shell(
+            &bin.join("google-chrome"),
+            "#!/bin/bash\nHERE=\"`dirname \"$0\"`\"\nexec -a \"$0\" \"$HERE/../lib/kettle\" \"$@\"\n",
+        );
+    }
+    let path = path_with(&bin);
+    let with = |version: &str| {
+        saying(&behind, "kettle", version);
+        run_env(dir.path(), &["run", "unit"], &[("PATH", path.as_str())])
+    };
+    assert!(!is_cached(&with("1"), "unit"));
+    assert!(is_cached(&with("1"), "unit"));
+    let said = with("2");
+    assert!(!is_cached(&said, "unit"), "{said}");
+}
+
+#[test]
+fn a_browser_that_a_variable_chooses_counts() {
+    let dir = with_an_input("film.mjs", WITH_THE_INSTALLED_CHROME);
+    let browser = dir.path().join(".git/kettle");
+    let value = browser.to_str().unwrap();
+    for variable in ["CHROME_PATH", "PUPPETEER_EXECUTABLE_PATH"] {
+        let with = |version: &str| {
+            std::fs::write(&browser, format!("\0{variable} {version}")).unwrap();
+            run_env(dir.path(), &["run", "unit"], &[(variable, value)])
+        };
+        assert!(!is_cached(&with("1"), "unit"), "{variable}");
+        assert!(is_cached(&with("1"), "unit"), "{variable}");
+        let said = with("2");
+        assert!(!is_cached(&said, "unit"), "{variable}: {said}");
+    }
+}
+
+#[test]
+fn a_browser_that_keeps_its_version_in_a_file_beside_it_counts_with_that_file() {
+    let dir = with_an_input("film.py", "from selenium import webdriver\n");
+    let home = tempfile::tempdir().unwrap();
+    write(home.path(), "firefox", "\0");
+    let browser = home.path().join("firefox");
+    let with = |version: &str| {
+        write(
+            home.path(),
+            "application.ini",
+            &format!("BuildID={version}\n"),
+        );
+        let env = [("FIREFOX_BIN", browser.to_str().unwrap())];
+        run_env(dir.path(), &["run", "unit"], &env)
+    };
+    assert!(!is_cached(&with("20261201"), "unit"));
+    assert!(is_cached(&with("20261201"), "unit"));
+    let said = with("20261215");
+    assert!(!is_cached(&said, "unit"), "{said}");
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn a_browser_in_its_usual_place_counts_with_its_version() {
+    let dir = with_an_input("film.mjs", WITH_THE_INSTALLED_CHROME);
+    let home = tempfile::tempdir().unwrap();
+    let (variable, program) = if cfg!(windows) {
+        ("LOCALAPPDATA", "Google/Chrome/Application/chrome.exe")
+    } else {
+        ("HOME", "Applications/Chromium.app/Contents/MacOS/Chromium")
+    };
+    write(home.path(), program, "\0");
+    let with = |old: &str, version: &str| {
+        if cfg!(windows) {
+            let folder = home.path().join("Google/Chrome/Application");
+            drop(std::fs::remove_dir(folder.join(old)));
+            std::fs::create_dir_all(folder.join(version)).unwrap();
+        } else {
+            let about = "Applications/Chromium.app/Contents/Info.plist";
+            write(home.path(), about, version);
+        }
+        let value = home.path().to_str().unwrap();
+        run_env(dir.path(), &["run", "unit"], &[(variable, value)])
+    };
+    assert!(!is_cached(&with("", "159.0.1"), "unit"));
+    assert!(is_cached(&with("", "159.0.1"), "unit"));
+    let said = with("159.0.1", "159.0.2");
+    assert!(!is_cached(&said, "unit"), "{said}");
+}
+
+#[test]
+fn a_browser_counts_through_the_script_that_a_task_runs_and_the_installed_package() {
+    let dir = repo();
+    let root = dir.path();
+    let homes = tempfile::tempdir().unwrap();
+    let [one, other] = ["one", "other"].map(|name| homes.path().join(name));
+    for (folder, version) in [(&one, "1"), (&other, "2")] {
+        saying(folder, "npm", "npm");
+        saying(folder, "google-chrome", version);
+    }
+    write(root, ".gitignore", "node_modules/\n");
+    write(
+        root,
+        "package.json",
+        "{\"scripts\": {\"test\": \"playwright test\"}}\n",
+    );
+    write(root, "a.js", "export const a = 1;\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"npm test\"\ninputs = [\"a.js\"]\n",
+    );
+    let with = |folder: &Path, version: &str| {
+        let about = format!("{{\"version\": \"{version}\"}}\n");
+        write(root, "node_modules/playwright/package.json", &about);
+        let path = path_with(folder);
+        run_env(root, &["run", "unit"], &[("PATH", path.as_str())])
+    };
+    let said = with(&one, "1.60.0");
+    assert!(said.contains("1 passed (0 cached)"), "{said}");
+    let said = with(&one, "1.60.0");
+    assert!(is_cached(&said, "unit"), "{said}");
+    let said = with(&other, "1.60.0");
+    assert!(!is_cached(&said, "unit"), "{said}");
+    let said = with(&other, "1.61.0");
+    assert!(!is_cached(&said, "unit"), "{said}");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_program_counts_as_a_shell_and_as_windows_finds_it() {
+    let dir = with_an_input("film.sh", "ffprobe a.mp4\n");
+    let homes = tempfile::tempdir().unwrap();
+    let [batch, script] = ["batch", "script"].map(|name| homes.path().join(name));
+    for folder in [&batch, &script] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let path = path_with(&script);
+    let path = format!("{};{path}", batch.display());
+    let with = || run_env(dir.path(), &["run", "unit"], &[("PATH", path.as_str())]);
+    write(&batch, "ffprobe.cmd", "@echo 1\r\n");
+    write(&script, "ffprobe", "#!/bin/sh\necho 1\n");
+    assert!(!is_cached(&with(), "unit"));
+    let said = with();
+    assert!(is_cached(&said, "unit"), "{said}");
+    write(&script, "ffprobe", "#!/bin/sh\necho 2\n");
+    let said = with();
+    assert!(!is_cached(&said, "unit"), "{said}");
+    write(&batch, "ffprobe.cmd", "@echo 2\r\n");
+    let said = with();
+    assert!(!is_cached(&said, "unit"), "{said}");
+}
+
+#[test]
+fn another_browser_changes_nothing_for_a_task_that_starts_none() {
+    let dir = with_an_input("a.js", "// playwright is not needed\nexport const a = 1;\n");
+    let homes = tempfile::tempdir().unwrap();
+    let [one, other] = ["one", "other"].map(|name| homes.path().join(name));
+    for (folder, version) in [(&one, "1"), (&other, "2")] {
+        for program in ["google-chrome", "ffprobe", "psql", "php"] {
+            saying(folder, program, version);
+        }
+    }
+    let with = |folder: &Path| {
+        let path = path_with(folder);
+        run_env(dir.path(), &["run", "unit"], &[("PATH", path.as_str())])
+    };
+    assert!(!is_cached(&with(&one), "unit"));
+    let said = with(&other);
+    assert!(is_cached(&said, "unit"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_a_setup_task_installs_counts_as_it_is_then() {
+    let dir = repo();
+    let root = dir.path();
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    program(home.path(), "kettle", "#!/bin/sh\necho 1\n");
+    write(
+        root,
+        "install.sh",
+        "cp \"$KETTLE/kettle\" \"$KETTLE/bin/$NAME\"\n",
+    );
+    write(root, "probe.sh", "ffprobe a.mp4\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.install]\nrun = \"sh install.sh\"\nsetup = true\ninputs = [\"install.sh\"]\n\n[tasks.early]\nrun = \"sh probe.sh || true\"\ninputs = [\"probe.sh\", \"install.sh\"]\n\n[tasks.unit]\nrun = \"sh probe.sh\"\ninputs = [\"probe.sh\"]\ndeps = [\"install\"]\n",
+    );
+    let path = with_first_on_path(&bin);
+    let env = [
+        ("PATH", path.as_str()),
+        ("KETTLE", home.path().to_str().unwrap()),
+        ("NAME", "ffprobe"),
+    ];
+    let with = || run_env(root, &["run", "unit"], &env);
+    let early = run_env(root, &["run", "early"], &env);
+    assert!(early.contains("1 passed"), "{early}");
+    let first = with();
+    assert!(first.contains("2 passed (0 cached)"), "{first}");
+    let second = with();
+    assert!(is_cached(&second, "unit"), "{second}");
+    let early = run_env(root, &["run", "early"], &env);
+    assert!(!is_cached(&early, "early"), "{early}");
+    program(&bin, "ffprobe", "#!/bin/sh\necho 2\n");
+    let third = with();
+    assert!(
+        third.contains("✓ install") && !third.contains("not needed"),
+        "{third}"
+    );
+}

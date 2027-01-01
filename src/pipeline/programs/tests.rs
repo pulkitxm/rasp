@@ -1,4 +1,4 @@
-use super::{PROGRAMS, STARTS, may_start_programs, programs_in};
+use super::{BROWSERS, NAMED_IN_CODE, PROGRAMS, STARTS, may_start_programs, programs_in};
 
 fn found(name: &str, text: &str) -> Vec<&'static str> {
     programs_in(name, text.as_bytes()).into_iter().collect()
@@ -120,5 +120,100 @@ fn prose_and_data_start_nothing() {
         "build.xml",
     ] {
         assert!(may_start_programs(name), "{name}");
+    }
+}
+
+#[test]
+fn a_file_that_drives_a_browser_brings_the_installed_ones() {
+    for (driver, programs) in NAMED_IN_CODE {
+        for before in ["", " ", "  ", "   "] {
+            let line = format!("{before}x.{}();", driver.to_uppercase());
+            assert_eq!(found("a.ts", &line), programs, "{driver}");
+        }
+    }
+    for (name, text) in [
+        ("film.spec.ts", "import { test } from '@playwright/test';"),
+        ("film.py", "from selenium import webdriver"),
+        ("film.sh", "/usr/bin/google-chrome --headless a.html"),
+        (
+            "package.json",
+            "{\"scripts\": {\"test\": \"playwright test\"}}",
+        ),
+        (
+            "package.json",
+            "{\"scripts\": {\n\"playwright\": \"playwright test\"}}",
+        ),
+    ] {
+        assert!(found(name, text).contains(&BROWSERS), "{name}: {text}");
+    }
+    for (name, text) in [
+        ("a.ts", "// playwright and puppeteer\nconst browser = 1;"),
+        ("a.sh", "# playwright test\n"),
+        (
+            "package.json",
+            "{\"devDependencies\": {\"playwright\": \"^1.60.0\"}}",
+        ),
+        ("package.json", "{\"@playwright/test\" : \"1.60.0\"}"),
+    ] {
+        assert_eq!(found(name, text), [""; 0], "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_very_long_comment_is_read_in_proportion_to_its_length() {
+    let started = std::time::Instant::now();
+    let text = format!("// {}", "playwright ".repeat(200_000));
+    assert_eq!(found("a.ts", &text), [""; 0]);
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+}
+
+#[test]
+fn a_library_that_starts_a_program_brings_it() {
+    for (name, text, programs) in [
+        (
+            "a.ts",
+            "import cut from 'fluent-ffmpeg';",
+            ["ffmpeg", "ffprobe"],
+        ),
+        ("a.py", "import ffmpeg", ["ffmpeg", "ffprobe"]),
+        (
+            "a.py",
+            "from pydub import AudioSegment",
+            ["ffmpeg", "ffprobe"],
+        ),
+        (
+            "a.rb",
+            "MiniMagick::Image.open(\"a\")",
+            ["convert", "magick"],
+        ),
+    ] {
+        assert_eq!(found(name, text), programs, "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_sentence_and_a_list_of_browsers_start_nothing() {
+    for text in [
+        "it('convert valid values', () => {",
+        "mark('convert shapes to a bookmark')",
+        "stub('chrome >= 90 and chrome <= 90')",
+        "[\"firefox 99\", \"chromium version\"]",
+    ] {
+        assert_eq!(found("a.ts", text), [""; 0], "{text}");
+    }
+    let list = "chrome >= 90\nfirefox 99\nlast 3 firefox versions\n";
+    assert_eq!(found(".browserslistrc", list), [""; 0]);
+    for text in [
+        "spawn('convert', [a, b])",
+        "exec('convert ' + a)",
+        "exec(`convert ${a} ${b}`)",
+        "exec('convert a.png b.webp')",
+        "exec('convert png:a b')",
+        "  convert a b",
+    ] {
+        assert_eq!(found("a.ts", text), ["convert"], "{text}");
+    }
+    for text in ["firefox --headless", "firefox a.html", "firefox"] {
+        assert_eq!(found("a.sh", text), ["firefox"], "{text}");
     }
 }

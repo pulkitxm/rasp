@@ -856,6 +856,32 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>inputs</code> to keep such a file out;
     </li>
     <li>
+      in the same way, the programs that often decide what a script produces:{" "}
+      <code>convert</code>, <code>docker</code>, <code>ffmpeg</code>,{" "}
+      <code>ffprobe</code>, <code>jq</code>, <code>magick</code>,{" "}
+      <code>openssl</code>, <code>pg_dump</code>, <code>psql</code> and{" "}
+      <code>sqlite3</code>, also through a library that starts them, such as{" "}
+      <code>fluent-ffmpeg</code>. <code>git</code> counts only when the command
+      itself names it: most projects mention it somewhere, and its version
+      changes often and hardly ever a result;
+    </li>
+    <li>
+      every installed browser, as soon as the command, an input or a script of
+      the <code>package.json</code> that the command uses names one or a tool
+      that drives one, such as Playwright, Puppeteer, Selenium, Cypress or
+      Lighthouse: Chrome, Chromium, Edge, Firefox and Safari in their usual
+      places and on the <code>PATH</code>, their drivers, and the browser that a
+      variable such as <code>CHROME_PATH</code> or{" "}
+      <code>PUPPETEER_EXECUTABLE_PATH</code> names. A browser counts with the
+      version or build it carries, so rasp does not read all of it. One that
+      Playwright, Puppeteer or Cypress downloads follows the version of the
+      installed package, which counts too;
+    </li>
+    <li>
+      when one of these is a small start script, as <code>google-chrome</code>{" "}
+      is on Linux, also the files that the script starts;
+    </li>
+    <li>
       what these start themselves: <code>cargo</code> brings <code>rustc</code>{" "}
       and <code>cc</code>; <code>npm</code>, <code>pnpm</code>,{" "}
       <code>yarn</code> and <code>bun</code> bring <code>node</code>; a{" "}
@@ -881,13 +907,24 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     programs, and <code>inputs</code> that leave out files which name them, make
     the first run shorter.
   </p>
+  <p>
+    After a task with <code>setup = true</code>, rasp looks the programs up
+    again, so a later task counts a program as it is after the installation. Put
+    the installing task in the <code>deps</code> of the task that uses the
+    program, so that it always comes first. When every task that needs the
+    installing task is cached, rasp does not start it, so a newer version that
+    it would fetch is only noticed once one of them has to run again.
+  </p>
   <Alert>
     <p>
       rasp cannot see a program that no file names, such as a database or a
       system library that a dependency uses, or what a task reads over the
-      network or from a file that is not an input. Name such a program in the
-      command to make it count, as in{" "}
-      <code>run = "command -v psql &amp;&amp; npm test"</code>, and such a file
+      network or from a file that is not an input. It also cannot see the
+      program behind a start script that works out the path of that program in
+      its own way, a browser in an unusual folder that no variable names, or a
+      downloaded browser that was exchanged while its package stayed the same.
+      Name such a program in the command to make it count, as in{" "}
+      <code>run = "command -v mysql &amp;&amp; npm test"</code>, and such a file
       in <code>inputs</code>, or run <code>rasp run --force</code> after the
       change.
     </p>

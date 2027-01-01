@@ -11,6 +11,8 @@ use super::Loaded;
 use super::cache::{Cache, Content, Kept, Reads};
 use super::graph::Node;
 use super::programs::{self, Names};
+use super::started::Started;
+use crate::browsers;
 
 pub(super) const JAVA_HOME: &str = "JAVA_HOME";
 
@@ -452,6 +454,10 @@ fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
     {
         add_called_file(&mut programs, &node.dir, word);
     }
+    add(
+        &mut programs,
+        programs::programs_in("", run.as_bytes()).into_iter(),
+    );
     for named in named {
         add(&mut programs, named.programs.iter().map(String::as_str));
     }
@@ -488,6 +494,17 @@ pub(super) fn fingerprint(
     add_variables(&mut all, node, &named, tools.contains_key("java"));
     for tool in tools.values() {
         all.extend(&tool.seen);
+    }
+    if tools.contains_key(programs::BROWSERS) {
+        for file in browsers::packages_above(&node.dir, &loaded.root) {
+            programs::add_file(&loaded.around, &mut all, &file);
+        }
+        let set = node.spec.env.iter();
+        for browser in set.filter_map(|(name, value)| browsers::chosen_by(name, value)) {
+            let mut started = Started::default();
+            started.add(&loaded.around, &browser);
+            all.extend(started.seen);
+        }
     }
     if let Some(home) = std::env::home_dir() {
         let chosen = CHOSEN_AT_HOME.iter().map(|name| home.join(name));
