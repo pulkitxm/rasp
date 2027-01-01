@@ -7,29 +7,29 @@ a11y/noDistractingElements error recommended =jsx-a11y/no-distracting-elements +
 a11y/noHeaderScope error recommended =jsx-a11y/scope +html
 a11y/noInteractiveElementToNoninteractiveRole error recommended =jsx-a11y/no-interactive-element-to-noninteractive-role +html
 a11y/noLabelWithoutControl error recommended =jsx-a11y/label-has-associated-control +html
-a11y/noNoninteractiveElementInteractions warn =jsx-a11y/no-noninteractive-element-interactions +html
+a11y/noNoninteractiveElementInteractions warn >jsx-a11y/no-noninteractive-element-interactions +html
 a11y/noNoninteractiveElementToInteractiveRole error recommended =jsx-a11y/no-noninteractive-element-to-interactive-role +html
 a11y/noNoninteractiveTabindex error recommended =jsx-a11y/no-noninteractive-tabindex +html
 a11y/noPositiveTabindex error recommended =jsx-a11y/tabindex-no-positive +html
 a11y/noRedundantAlt error recommended =jsx-a11y/img-redundant-alt +html
-a11y/noRedundantRoles error recommended =jsx-a11y/no-redundant-roles +html
+a11y/noRedundantRoles error recommended >jsx-a11y/no-redundant-roles +html
 a11y/noStaticElementInteractions error recommended =jsx-a11y/no-static-element-interactions +html
 a11y/noSvgWithoutTitle error recommended =biome/no-svg-without-title +html
 a11y/useAltText error recommended =jsx-a11y/alt-text +html
-a11y/useAnchorContent error recommended =jsx-a11y/anchor-has-content +html
+a11y/useAnchorContent error recommended >jsx-a11y/anchor-has-content +html
 a11y/useAriaActivedescendantWithTabindex error recommended =jsx-a11y/aria-activedescendant-has-tabindex +html
 a11y/useAriaPropsForRole error recommended =jsx-a11y/role-has-required-aria-props +html
 a11y/useAriaPropsSupportedByRole error recommended =jsx-a11y/role-supports-aria-props +html
 a11y/useButtonType error recommended =react/button-has-type +html
-a11y/useFocusableInteractive error recommended =jsx-a11y/interactive-supports-focus +html
+a11y/useFocusableInteractive error recommended >jsx-a11y/interactive-supports-focus +html
 a11y/useGenericFontNames error recommended #css
-a11y/useHeadingContent error recommended =jsx-a11y/heading-has-content +html
+a11y/useHeadingContent error recommended >jsx-a11y/heading-has-content +html
 a11y/useHtmlLang error recommended =jsx-a11y/html-has-lang +html
 a11y/useIframeTitle error recommended =jsx-a11y/iframe-has-title +html
 a11y/useKeyWithClickEvents error recommended =jsx-a11y/click-events-have-key-events +html
 a11y/useKeyWithMouseEvents error recommended =jsx-a11y/mouse-events-have-key-events +html
 a11y/useMediaCaption error recommended =jsx-a11y/media-has-caption +html
-a11y/useSemanticElements error recommended =jsx-a11y/prefer-tag-over-role +html
+a11y/useSemanticElements error recommended >jsx-a11y/prefer-tag-over-role +html
 a11y/useValidAnchor error recommended =jsx-a11y/anchor-is-valid +html
 a11y/useValidAriaProps error recommended =jsx-a11y/aria-props +html
 a11y/useValidAriaRole error recommended =jsx-a11y/aria-role +html
@@ -39,12 +39,12 @@ a11y/useValidLang error recommended =jsx-a11y/lang +html
 complexity/noAdjacentSpacesInRegex warn recommended =no-regex-spaces
 complexity/noArguments warn recommended =prefer-rest-params
 complexity/noBannedTypes warn recommended =typescript/ban-types
-complexity/noCommaOperator warn recommended =no-sequences
+complexity/noCommaOperator warn recommended >no-sequences
 complexity/noDivRegex warn =no-div-regex
 complexity/noEmptyTypeParameters warn recommended !
 complexity/noExcessiveCognitiveComplexity warn
 complexity/noExcessiveLinesPerFunction warn
-complexity/noExcessiveNestedCallbacks warn =max-nested-callbacks
+complexity/noExcessiveNestedCallbacks warn >max-nested-callbacks
 complexity/noExcessiveNestedTestSuites warn @test =jest/max-nested-describe =vitest/max-nested-describe
 complexity/noExcessiveSelectorClasses warn #css
 complexity/noExtraBooleanCast warn recommended =no-extra-boolean-cast
@@ -78,13 +78,13 @@ complexity/noUselessUndefined warn =unicorn/no-useless-undefined
 complexity/noUselessUndefinedInitialization warn recommended =unicorn/no-useless-undefined
 complexity/noVoid warn =no-void
 complexity/useArrayFind warn @types ~typescript/prefer-find
-complexity/useArraySome warn =unicorn/prefer-array-some
+complexity/useArraySome warn >unicorn/prefer-array-some
 complexity/useArrowFunction warn recommended =biome/use-arrow-function
 complexity/useDateNow warn recommended =unicorn/prefer-date-now
 complexity/useFlatMap warn recommended =unicorn/prefer-array-flat-map
 complexity/useIndexOf warn recommended =unicorn/prefer-array-index-of
-complexity/useLiteralKeys warn recommended =no-useless-computed-key
-complexity/useMathMinMax warn recommended =unicorn/prefer-math-min-max
+complexity/useLiteralKeys warn recommended >no-useless-computed-key
+complexity/useMathMinMax warn recommended >unicorn/prefer-math-min-max
 complexity/useMaxParams warn =max-params
 complexity/useNumericLiterals warn recommended =prefer-numeric-literals
 complexity/useOptionalChain warn recommended =biome/use-optional-chain
@@ -109,7 +109,7 @@ correctness/noEmptyCharacterClassInRegex error recommended =no-empty-character-c
 correctness/noEmptyPattern error recommended =no-empty-pattern
 correctness/noGlobalDirnameFilename warn =biome/no-global-dirname-filename
 correctness/noGlobalObjectCalls error recommended =no-obj-calls
-correctness/noInnerDeclarations error recommended =no-inner-declarations
+correctness/noInnerDeclarations error recommended >no-inner-declarations
 correctness/noInvalidBuiltinInstantiation error recommended =unicorn/new-for-builtins =no-new-native-nonconstructor
 correctness/noInvalidConstructorSuper error recommended =constructor-super
 correctness/noInvalidDirectionInLinearGradient error recommended #css
@@ -119,7 +119,7 @@ correctness/noInvalidUseBeforeDeclaration error recommended =no-use-before-defin
 correctness/noJsxNamespace error recommended @react =react/no-namespace
 correctness/noMissingVarFunction error recommended #css
 correctness/noNestedComponentDefinitions error @react
-correctness/noNextAsyncClientComponent error @next =nextjs/no-async-client-component
+correctness/noNextAsyncClientComponent error @next >nextjs/no-async-client-component
 correctness/noNodejsModules warn =import/no-nodejs-modules
 correctness/noNonoctalDecimalEscape error recommended =no-nonoctal-decimal-escape
 correctness/noPlaywrightMissingAwait error recommended @playwright
@@ -129,7 +129,7 @@ correctness/noProcessGlobal warn =biome/no-process-global
 correctness/noQwikUseVisibleTask error recommended @qwik
 correctness/noReactNativeRawText error recommended @reactNative
 correctness/noReactPropAssignments warn @react
-correctness/noRenderReturnValue error recommended @react =react/no-render-return-value
+correctness/noRenderReturnValue error recommended @react >react/no-render-return-value
 correctness/noRestrictedElements warn =react/forbid-elements +html
 correctness/noSelfAssign error recommended =no-self-assign
 correctness/noSetterReturn error recommended =no-setter-return
@@ -150,7 +150,7 @@ correctness/noUnreachable error recommended =no-unreachable
 correctness/noUnreachableSuper error recommended =no-this-before-super
 correctness/noUnresolvedImports error @project
 correctness/noUnsafeFinally error recommended =no-unsafe-finally
-correctness/noUnsafeOptionalChaining error recommended =no-unsafe-optional-chaining
+correctness/noUnsafeOptionalChaining error recommended >no-unsafe-optional-chaining
 correctness/noUnusedFunctionParameters warn recommended <no-unused-vars
 correctness/noUnusedImports warn recommended <no-unused-vars
 correctness/noUnusedInstantiation error =no-new
@@ -164,11 +164,11 @@ correctness/noVueDuplicateKeys error recommended @vue =vue/no-dupe-keys
 correctness/noVueImportCompilerMacros error recommended @vue =vue/no-import-compiler-macros
 correctness/noVueRefAsOperand error recommended @vue
 correctness/noVueReservedKeys error recommended @vue =vue/no-reserved-keys
-correctness/noVueReservedProps error recommended @vue =vue/no-reserved-props
+correctness/noVueReservedProps error recommended @vue >vue/no-reserved-props
 correctness/noVueSetupPropsReactivityLoss error @vue
 correctness/noVueVIfWithVFor error recommended @vue #html
 correctness/noVueVOnNumberValues error recommended @vue #html
-correctness/useExhaustiveDependencies error recommended @react @next =react/exhaustive-deps
+correctness/useExhaustiveDependencies error recommended @react @next >react/exhaustive-deps
 correctness/useGraphqlNamedOperations error recommended #graphql
 correctness/useHookAtTopLevel error recommended @react @next =react/rules-of-hooks
 correctness/useImageSize error recommended @qwik
@@ -176,7 +176,7 @@ correctness/useImportExtensions warn @project
 correctness/useInlineScriptId error recommended @next =nextjs/inline-script-id
 correctness/useIsNan error recommended =use-isnan
 correctness/useJsonImportAttributes warn @project
-correctness/useJsxKeyInIterable error recommended @react @qwik =react/jsx-key
+correctness/useJsxKeyInIterable error recommended @react @qwik >react/jsx-key
 correctness/useLoneAnonymousOperation error recommended #graphql
 correctness/useParseIntRadix warn recommended =radix
 correctness/usePlaywrightValidDescribeCallback error recommended @playwright
@@ -239,7 +239,7 @@ nursery/noConvexWrongRuntimeImports warn @convex @project
 nursery/noDanglingUnderscore warn
 nursery/noDeclarationsBeforeEarlyExit warn
 nursery/noDisabledAttribute warn
-nursery/noDoubleComparison warn =oxc/double-comparisons
+nursery/noDoubleComparison warn >oxc/double-comparisons
 nursery/noDrizzleDbObjectInsideTransaction warn @drizzle
 nursery/noDuplicateExports error @project
 nursery/noDuplicateIfBranches warn
@@ -259,7 +259,7 @@ nursery/noExtendNative warn =no-extend-native
 nursery/noFloatingPromises warn @types ~typescript/no-floating-promises
 nursery/noGithubActionsWorkflowWildcardPermissions warn @github
 nursery/noImmediateMutation warn
-nursery/noImpliedEval error =no-implied-eval
+nursery/noImpliedEval error >no-implied-eval
 nursery/noInvalidFetchOptions error
 nursery/noInvalidFileInputAccept error
 nursery/noInvalidPropertyInitValue warn #css
@@ -301,7 +301,7 @@ nursery/noObsoleteAttributes warn
 nursery/noObsoleteTags warn
 nursery/noOctal warn
 nursery/noOuterScopeInIsolatedFunctions error
-nursery/noPathConcat warn =node/no-path-concat
+nursery/noPathConcat warn >node/no-path-concat
 nursery/noPlaywrightNthMethods warn @playwright
 nursery/noPlaywrightUnsafeReferences error @playwright
 nursery/noProcessExit warn
@@ -396,7 +396,7 @@ nursery/noVueComputedPropertyCall error @vue
 nursery/noVueContentOutsideBlock warn @vue
 nursery/noVueDefineModelDefault warn @vue
 nursery/noVueDeprecatedConfigKeyCodes warn @vue =vue/no-deprecated-vue-config-keycodes
-nursery/noVueDeprecatedDeleteSet warn @vue =vue/no-deprecated-delete-set
+nursery/noVueDeprecatedDeleteSet warn @vue >vue/no-deprecated-delete-set
 nursery/noVueDeprecatedDestroyedLifecycle error @vue =vue/no-deprecated-destroyed-lifecycle
 nursery/noVueDeprecatedEventsApi error @vue
 nursery/noVueDeprecatedFilter error @vue
@@ -465,7 +465,7 @@ nursery/useAtomicUpdates warn
 nursery/useAwaitInsteadOfThen warn
 nursery/useAwaitThenable warn @types
 nursery/useBetterDomTraversing warn
-nursery/useBigintLiterals warn =unicorn/prefer-bigint-literals
+nursery/useBigintLiterals warn >unicorn/prefer-bigint-literals
 nursery/useBiomeKindSets warn @biomePlugin
 nursery/useBiomeTopLevelTypes warn @biomePlugin
 nursery/useBlockStatementOverIife warn
@@ -517,7 +517,7 @@ nursery/useIncludes warn @types
 nursery/useIteratorZip warn
 nursery/useLayeredStyles warn #css
 nursery/useLogicalProperties warn #css
-nursery/useLowercaseTestTitle warn @test =jest/prefer-lowercase-title =vitest/prefer-lowercase-title
+nursery/useLowercaseTestTitle warn @test >jest/prefer-lowercase-title >vitest/prefer-lowercase-title
 nursery/useMatchingFunctionName warn =func-name-matching
 nursery/useMathAbs warn
 nursery/useMathTrunc warn =unicorn/prefer-math-trunc
@@ -574,7 +574,7 @@ nursery/useTopLevelRequire warn =node/global-require
 nursery/useUnaryMinus warn
 nursery/useValidCharacterComparison error =oxc/bad-char-at-comparison
 nursery/useValidNamespaceImports error @project =import/namespace
-nursery/useValidTestTitle warn @test =jest/valid-title =vitest/valid-title
+nursery/useValidTestTitle warn @test >jest/valid-title >vitest/valid-title
 nursery/useVueBaseImport warn @vue =vue/prefer-import-from-vue
 nursery/useVueBlockOrder warn @vue
 nursery/useVueBooleanPropTypeFirst warn @vue
@@ -608,7 +608,7 @@ nursery/useVueTemplateRef warn @vue
 nursery/useVueToggleInsideTransition warn @vue #html
 nursery/useVueTypedObjectProps warn @vue
 nursery/useVueTypedProps warn @vue =vue/require-prop-types
-nursery/useVueTypedRef warn @vue =vue/require-typed-ref
+nursery/useVueTypedRef warn @vue >vue/require-typed-ref
 nursery/useVueVModel warn @vue #html
 nursery/useVueVOnExact warn @vue #html
 nursery/useVueValidAttributeName error @vue
@@ -623,10 +623,10 @@ nursery/useVueValidVModel error @vue #html
 nursery/useVueValidVShow error @vue #html
 nursery/useVueValidVSlot error @vue #html
 nursery/useWhileLoopCondition warn
-performance/noAccumulatingSpread warn recommended =oxc/no-accumulating-spread
+performance/noAccumulatingSpread warn recommended >oxc/no-accumulating-spread
 performance/noAwaitInLoops warn =no-await-in-loop
 performance/noBarrelFile warn =biome/no-barrel-file
-performance/noDelete warn =no-delete-var
+performance/noDelete warn
 performance/noDynamicNamespaceImportAccess warn recommended =biome/no-dynamic-namespace-import-access
 performance/noImgElement warn recommended @next =nextjs/no-img-element
 performance/noJsxPropsBind warn @react
@@ -639,7 +639,7 @@ performance/useGoogleFontPreconnect warn recommended @next =nextjs/google-font-p
 performance/useSolidForComponent warn @solid
 performance/useTopLevelRegex warn
 performance/useVueVapor warn @vue #html
-security/noBlankTarget error recommended =react/jsx-no-target-blank
+security/noBlankTarget error recommended >react/jsx-no-target-blank
 security/noDangerouslySetInnerHtml error recommended @react =react/no-danger
 security/noDangerouslySetInnerHtmlWithChildren error recommended @react =react/no-danger-with-children
 security/noGlobalEval error recommended =no-eval
@@ -674,9 +674,9 @@ style/noParameterProperties warn
 style/noPlaywrightElementHandle warn @playwright
 style/noPlaywrightEval warn @playwright
 style/noPlaywrightWaitForSelector warn @playwright
-style/noProcessEnv warn =node/no-process-env
+style/noProcessEnv warn >node/no-process-env
 style/noReactNativeLiteralColors warn @reactNative
-style/noRestrictedGlobals warn =no-restricted-globals
+style/noRestrictedGlobals warn >no-restricted-globals
 style/noRestrictedImports warn =no-restricted-imports
 style/noRestrictedTypes warn =typescript/no-restricted-types
 style/noRootType warn #graphql
@@ -685,11 +685,11 @@ style/noSubstr warn =unicorn/prefer-string-slice
 style/noTernary warn =no-ternary
 style/noTopLevelLiterals warn #json
 style/noUnusedTemplateLiteral warn =biome/no-unused-template-literal
-style/noUselessElse warn =no-else-return
+style/noUselessElse warn >no-else-return
 style/noValueAtRule warn #css
 style/noVueOptionsApi warn @vue
 style/noYodaExpression warn =yoda
-style/useArrayLiterals warn recommended =no-array-constructor
+style/useArrayLiterals warn recommended >no-array-constructor
 style/useAsConstAssertion warn =typescript/prefer-as-const
 style/useAtIndex warn =unicorn/prefer-at
 style/useBlockStatements warn =curly
@@ -698,7 +698,7 @@ style/useCollapsedIf warn =unicorn/no-lonely-if
 style/useComponentExportOnlyModules warn @react
 style/useConsistentArrayType warn =typescript/array-type
 style/useConsistentArrowReturn warn =arrow-body-style
-style/useConsistentBuiltinInstantiation warn =no-new-wrappers =no-new-native-nonconstructor
+style/useConsistentBuiltinInstantiation warn >no-new-wrappers >no-new-native-nonconstructor
 style/useConsistentCurlyBraces warn
 style/useConsistentEnumValueType warn @types ~typescript/no-mixed-enums
 style/useConsistentGraphqlDescriptions warn #graphql
@@ -714,7 +714,7 @@ style/useDeprecatedReason warn recommended #graphql
 style/useDestructuring warn
 style/useDomQuerySelector warn
 style/useEnumInitializers warn =typescript/prefer-enum-initializers
-style/useErrorCause warn =preserve-caught-error
+style/useErrorCause warn >preserve-caught-error
 style/useExplicitLengthCheck warn =unicorn/explicit-length-check
 style/useExponentiationOperator warn recommended =prefer-exponentiation-operator
 style/useExportType warn recommended =biome/use-export-type
@@ -734,7 +734,7 @@ style/useNamedCaptureGroup warn =prefer-named-capture-group
 style/useNamingConvention warn
 style/useNodeAssertStrict warn =biome/use-node-assert-strict
 style/useNodejsImportProtocol warn recommended =unicorn/prefer-node-protocol
-style/useNumberNamespace warn =unicorn/prefer-number-properties
+style/useNumberNamespace warn >unicorn/prefer-number-properties
 style/useNumericSeparators warn =unicorn/numeric-separators-style
 style/useObjectSpread warn =prefer-object-spread
 style/useReactFunctionComponents warn @react
@@ -765,7 +765,7 @@ style/useVueMultiWordComponentNames warn recommended @vue
 style/useVueNextTickPromise warn recommended @vue
 suspicious/noAlert warn =no-alert
 suspicious/noApproximativeNumericConstant warn recommended =oxc/approx-constant
-suspicious/noArrayIndexKey error recommended @react =react/no-array-index-key
+suspicious/noArrayIndexKey error recommended @react >react/no-array-index-key
 suspicious/noAssignInExpressions error recommended =biome/no-assign-in-expressions
 suspicious/noAsyncPromiseExecutor error recommended =no-async-promise-executor
 suspicious/noBiomeFirstException error recommended #biome
@@ -805,7 +805,7 @@ suspicious/noDuplicateParameters error recommended =biome/no-duplicate-parameter
 suspicious/noDuplicateProperties error recommended #css
 suspicious/noDuplicateSelectors warn #css
 suspicious/noDuplicateSelectorsKeyframeBlock error recommended #css
-suspicious/noDuplicateTestHooks error recommended @test =jest/no-duplicate-hooks =vitest/no-duplicate-hooks
+suspicious/noDuplicateTestHooks error recommended @test >jest/no-duplicate-hooks >vitest/no-duplicate-hooks
 suspicious/noDuplicatedSpreadProps warn @react @solid =react/jsx-props-no-spread-multi
 suspicious/noEmptyBlock warn recommended #css
 suspicious/noEmptyBlockStatements warn =no-empty =no-empty-static-block =no-empty-function
@@ -818,7 +818,7 @@ suspicious/noExplicitAny warn recommended =typescript/no-explicit-any
 suspicious/noExportsInTest error recommended @test =jest/no-export
 suspicious/noExtraNonNullAssertion warn recommended =typescript/no-extra-non-null-assertion
 suspicious/noFallthroughSwitchClause error recommended =no-fallthrough
-suspicious/noFocusedTests warn recommended @test =jest/no-focused-tests =vitest/no-focused-tests
+suspicious/noFocusedTests warn recommended @test >jest/no-focused-tests >vitest/no-focused-tests
 suspicious/noForIn warn =biome/no-for-in
 suspicious/noFunctionAssign error recommended =no-func-assign
 suspicious/noGlobalAssign error recommended =no-global-assign
@@ -841,7 +841,7 @@ suspicious/noMisrefactoredShorthandAssign error recommended =oxc/misrefactored-a
 suspicious/noNestedPromises warn =promise/no-nesting
 suspicious/noNonNullAssertedOptionalChain error recommended =typescript/no-non-null-asserted-optional-chain
 suspicious/noOctalEscape warn recommended =biome/no-octal-escape
-suspicious/noParametersOnlyUsedInRecursion warn =oxc/only-used-in-recursion
+suspicious/noParametersOnlyUsedInRecursion warn >oxc/only-used-in-recursion
 suspicious/noPlaywrightForceOption warn @playwright
 suspicious/noPlaywrightNetworkidle warn @playwright
 suspicious/noPlaywrightPagePause warn @playwright
@@ -856,12 +856,12 @@ suspicious/noReactSpecificProps warn recommended @solid @qwik
 suspicious/noReactStringRefs warn recommended @react =react/no-string-refs
 suspicious/noRedeclare error recommended =no-redeclare
 suspicious/noRedundantUseStrict warn recommended =biome/no-redundant-use-strict
-suspicious/noReturnAssign error =no-return-assign
+suspicious/noReturnAssign error >no-return-assign
 suspicious/noSelfCompare error recommended =no-self-compare
 suspicious/noShadow warn =no-shadow
 suspicious/noShadowRestrictedNames error recommended =no-shadow-restricted-names
 suspicious/noShorthandPropertyOverrides error recommended #css
-suspicious/noSkippedTests warn @test =jest/no-disabled-tests =vitest/no-disabled-tests
+suspicious/noSkippedTests warn @test >jest/no-disabled-tests >vitest/no-disabled-tests
 suspicious/noSparseArray error recommended =no-sparse-arrays
 suspicious/noSuspiciousSemicolonInJsx warn recommended =biome/no-suspicious-semicolon-in-jsx
 suspicious/noTemplateCurlyInString warn recommended =no-template-curly-in-string
@@ -894,7 +894,7 @@ suspicious/useGetterReturn error recommended =getter-return
 suspicious/useGoogleFontDisplay warn recommended =nextjs/google-font-display
 suspicious/useGuardForIn warn =guard-for-in
 suspicious/useIsArray warn recommended =unicorn/no-instanceof-array
-suspicious/useIterableCallbackReturn error recommended =array-callback-return
+suspicious/useIterableCallbackReturn error recommended >array-callback-return
 suspicious/useNamespaceKeyword error recommended =typescript/prefer-namespace-keyword
 suspicious/useNumberToFixedDigitsArgument warn =unicorn/require-number-to-fixed-digits-argument
 suspicious/useRequiredScripts warn #json
