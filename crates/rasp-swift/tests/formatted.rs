@@ -1,3 +1,5 @@
+#![expect(clippy::expect_used, reason = "a test stops at the first problem")]
+
 use std::path::Path;
 
 use rasp_swift::format::config::Configuration as FormatConfiguration;
