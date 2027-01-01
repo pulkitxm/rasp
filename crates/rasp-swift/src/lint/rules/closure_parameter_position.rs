@@ -17,9 +17,13 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             continue;
         };
         let line = file.line_number(closure.left_brace().start_position());
+        let starts_below = file.line_number(signature.start_position()) != line;
         for position in names(signature) {
             if file.line_number(position) != line {
                 report.at(position, REASON);
+                if starts_below {
+                    report.accept_from_formatter(position);
+                }
             }
         }
     }
