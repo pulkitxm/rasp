@@ -25,10 +25,10 @@ fn middle(mut times: Vec<f64>) -> (f64, f64, f64) {
 }
 
 fn main() {
-    for threads in [1, 3, 6, 12] {
+    for threads in [3, 6, 12] {
         let mut ratios = [Vec::new(), Vec::new()];
         let mut plain = Vec::new();
-        for round in 0..180 {
+        for round in 0..360 {
             let mut took = [0.0; 3];
             for step in 0..3 {
                 let kind = (round + step) % 3;

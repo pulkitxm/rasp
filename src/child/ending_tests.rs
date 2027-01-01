@@ -66,7 +66,7 @@ fn a_child_that_starts_while_the_run_ends_is_stopped_too() {
         while !ENDING.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(1));
         }
-        let mut child = start(Command::new("sleep").arg("60"), None, slot).unwrap();
+        let mut child = start(Command::new("sleep").arg("60"), None, slot, Pipes::NONE).unwrap();
         ending.join().unwrap();
         let status = child.wait().unwrap();
         assert_eq!(status.signal(), Some(9), "{status:?}");

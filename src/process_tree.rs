@@ -1,7 +1,9 @@
 use std::io::Result;
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
 
-use rasp_write::{Pipes, Start as _};
+use rasp_write::Pipes;
+#[cfg(unix)]
+use rasp_write::Start as _;
 #[cfg(unix)]
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus};
 

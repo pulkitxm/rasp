@@ -86,6 +86,9 @@ impl Start for Command {
         let beside_others = STARTS.read().unwrap_or_else(PoisonError::into_inner);
         let started = spawn(self);
         drop(beside_others);
+        if let Ok(mut made) = MADE_AHEAD.try_lock() {
+            make_ahead_if_nothing_starts(&mut made);
+        }
         if pipes.stdin {
             _ = self.stdin(Stdio::null());
         }
@@ -146,13 +149,7 @@ fn make_a_pipe() -> io::Result<(PipeReader, PipeWriter)> {
 #[cfg(target_vendor = "apple")]
 pub fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
     let mut made = MADE_AHEAD.lock().unwrap_or_else(PoisonError::into_inner);
-    if made.len() < AT_ONCE
-        && let Ok(alone) = STARTS.try_write()
-    {
-        let missing = AT_ONCE - made.len();
-        made.extend(pipes_up_to(missing));
-        drop(alone);
-    }
+    make_ahead_if_nothing_starts(&mut made);
     if let Some(pipe) = made.pop() {
         return Ok(pipe);
     }
@@ -161,6 +158,17 @@ pub fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
         made.extend(pipes_up_to(AT_ONCE));
         Ok(first)
     })
+}
+
+#[cfg(target_vendor = "apple")]
+fn make_ahead_if_nothing_starts(made: &mut Vec<(PipeReader, PipeWriter)>) {
+    let missing = AT_ONCE.saturating_sub(made.len());
+    if missing > 0
+        && let Ok(alone) = STARTS.try_write()
+    {
+        made.extend(pipes_up_to(missing));
+        drop(alone);
+    }
 }
 
 #[cfg(target_vendor = "apple")]
