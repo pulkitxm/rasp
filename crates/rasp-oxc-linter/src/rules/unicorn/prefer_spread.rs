@@ -10,7 +10,7 @@ use oxc_macros::declare_oxc_lint;
 use oxc_span::Span;
 use oxc_str::JSStr;
 
-use crate::{AstNode, ast_util, context::LintContext, rule::Rule};
+use crate::{AstNode, ast_util, context::LintContext, rule::Rule, utils::may_be_no_array};
 
 fn unicorn_prefer_spread_diagnostic(span: Span, bad_method: &str) -> OxcDiagnostic {
     OxcDiagnostic::warn(format!("Prefer the spread operator (`...`) over {bad_method}"))
@@ -105,7 +105,9 @@ fn check_unicorn_prefer_spread<'a>(
         }
         // `array.concat()`
         "concat" => {
-            if is_not_array(member_expr.object().without_parentheses(), ctx) != Some(false) {
+            if is_not_array(member_expr.object().without_parentheses(), ctx) != Some(false)
+                || may_be_no_array(member_expr.object(), ctx)
+            {
                 return;
             }
 
@@ -129,7 +131,9 @@ fn check_unicorn_prefer_spread<'a>(
             // Skip receivers that are statically known not to be arrays (e.g. string/number
             // literals, template literals, `x.join()`). `"foo".slice()` returns a string, so the
             // `[...x]` rewrite would change both value and type.
-            if is_not_array(member_expr_obj, ctx) != Some(false) {
+            if is_not_array(member_expr_obj, ctx) != Some(false)
+                || may_be_no_array(member_expr_obj, ctx)
+            {
                 return;
             }
 
