@@ -125,6 +125,20 @@ class RustTest(unittest.TestCase):
                 self.assertEqual(children, name in ("fmt rust", "watch"), name)
                 self.assertEqual(looks, name == "watch", name)
 
+    def test_a_count_far_from_the_others_does_not_decide_about_fmt_rust(self):
+        def measured(name):
+            counts = iter([900, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1400])
+            cpus = Queue()
+            cpus.put(0)
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch.object(bench, "instructions", lambda *_: next(counts)),
+            ):
+                return bench.measure(Path("rasp"), name, Path(folder), 2, cpus)
+
+        self.assertEqual(measured("fmt rust"), 1000)
+        self.assertEqual(measured("fmt cold"), 900)
+
     def test_the_work_of_every_program_is_added_up(self):
         def run(command, root, cache):
             log = next(word for word in command if str(word).startswith("--log-file="))

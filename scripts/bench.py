@@ -30,7 +30,8 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       which never fails the run. fmt cold and fmt warm read no Rust files.
       fmt rust reads a few of them and also counts the programs that rasp
       starts, so that the built-in formatter is compared with the rustfmt it
-      replaced. lint reads only the Python and TypeScript files, as other
+      replaced. Its count is now and then 1 percent higher or lower, so the
+      median of 9 runs is taken. lint reads only the Python and TypeScript files, as other
       linters are separate programs whose work is not counted.
       Each rasp lints once before anything is counted: the first lint on a
       machine downloads a linter, and a run beside it does not remember its
@@ -97,6 +98,8 @@ IN_APP = {
 COMMANDS |= IN_APP
 
 CHILDREN = ("fmt rust", "watch")
+
+MEDIAN_OF = {"fmt rust": 9}
 
 LOOKED = b"checked the whole project"
 
@@ -473,7 +476,7 @@ def measure(
         command += sorted(root.glob("area*/**/*.[pt][ys]"))
     counts = []
     cpu = cpus.get()
-    for _ in range(repeat):
+    for _ in range(max(repeat, MEDIAN_OF.get(name, 0))):
         with tempfile.TemporaryDirectory() as cache:
             if name.endswith("warm"):
                 for _ in range(2):
@@ -483,7 +486,9 @@ def measure(
                 instructions(command, root, Path(cache), cpu, children, looks)
             )
     cpus.put(cpu)
-    return None if None in counts else min(counts)
+    if None in counts:
+        return None
+    return statistics.median_low(counts) if name in MEDIAN_OF else min(counts)
 
 
 def install_tools(binaries: Iterable[Path], root: Path) -> None:
