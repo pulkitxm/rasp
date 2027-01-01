@@ -486,6 +486,8 @@ fn found_by_biome(top: &Path) -> Result<Option<Pairs>> {
     ))
 }
 
+const NAMED: usize = 3;
+
 pub(super) struct Settled {
     pub(super) notes: Vec<String>,
     pub(super) unproven: Option<String>,
@@ -557,13 +559,7 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
     let only_ours: Vec<_> = ours.difference(&theirs).collect();
     let count = only_theirs.len() + only_ours.len();
     for (label, pairs) in [("Biome", only_theirs), ("rasp", only_ours)] {
-        for (file, rule) in pairs.iter().take(super::own::SHOWN) {
-            notes.push(format!("  only {label}: {rule} in {file}"));
-        }
-        let more = pairs.len().saturating_sub(super::own::SHOWN);
-        if more > 0 {
-            notes.push(format!("  only {label}: {more} more"));
-        }
+        notes.extend(by_rule(label, &pairs));
     }
     if count == 0 {
         let same = theirs
@@ -583,6 +579,22 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
             )
         }),
     })
+}
+
+fn by_rule(label: &str, pairs: &[&(String, String)]) -> Vec<String> {
+    let mut rules: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (file, rule) in pairs {
+        rules.entry(rule).or_default().push(file);
+    }
+    let line = |(rule, files): (&str, Vec<&str>)| {
+        let named = files.iter().take(NAMED).copied().collect::<Vec<_>>();
+        let more = match files.len().saturating_sub(NAMED) {
+            0 => String::new(),
+            more => format!(" and {}", crate::style::plural(more, "more file")),
+        };
+        format!("  only {label}: {rule} in {}{more}", named.join(", "))
+    };
+    rules.into_iter().map(line).collect()
 }
 
 fn rules_set(text: &str) -> BTreeSet<String> {
@@ -613,4 +625,29 @@ fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
     }
     crate::write::amend(config, Some(&text), &doc.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::by_rule;
+
+    #[test]
+    fn differences_are_one_line_for_each_rule() {
+        let pair = |file: &str, rule: &str| (file.to_owned(), rule.to_owned());
+        let pairs = [
+            pair("a.ts", "useConst"),
+            pair("a.ts", "noVar"),
+            pair("b.ts", "useConst"),
+            pair("c.ts", "useConst"),
+            pair("d.ts", "useConst"),
+        ];
+        let pairs: Vec<_> = pairs.iter().collect();
+        assert_eq!(
+            by_rule("rasp", &pairs),
+            [
+                "  only rasp: noVar in a.ts",
+                "  only rasp: useConst in a.ts, b.ts, c.ts and 1 more file",
+            ]
+        );
+    }
 }

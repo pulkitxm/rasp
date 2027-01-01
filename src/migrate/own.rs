@@ -7,7 +7,7 @@ use serde_json::Value as Json;
 
 use super::{Files, Source, remove_source};
 
-pub(super) const SHOWN: usize = 10;
+const SHOWN: usize = 10;
 pub(super) const SKIPPED: &str = "skipped ";
 const FORMATTED_BY_BIOME: [&str; 13] = [
     "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "json", "jsonc", "css", "graphql", "gql",
@@ -398,8 +398,7 @@ fn findings_before(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
         let file = row.lines().next().unwrap_or_default();
         let extension = Path::new(file).extension().and_then(|it| it.to_str());
         extension.is_some_and(|it| {
-            FORMATTED_BY_BIOME.contains(&it)
-                || (formats_markup && MARKUP_OF_BIOME.contains(&it))
+            FORMATTED_BY_BIOME.contains(&it) || (formats_markup && MARKUP_OF_BIOME.contains(&it))
         })
     };
     let mut found = formatting(top, &["--config", biome])?;
