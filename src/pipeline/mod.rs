@@ -4,6 +4,7 @@ pub(crate) mod config;
 pub(crate) mod exec;
 pub(crate) mod graph;
 pub(crate) mod init;
+mod kept;
 mod machine;
 mod programs;
 mod report;
@@ -37,6 +38,7 @@ use self::config::Step;
 use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
+use self::kept::Hashes;
 use self::scene::{Look, Scene, Witness};
 use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
@@ -301,14 +303,12 @@ fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
         .transpose()
 }
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Hashed {
     dir: PathBuf,
     inputs: Vec<String>,
     outputs: Vec<String>,
 }
-
-type Hashes = HashMap<Hashed, Arc<Content>>;
 
 impl Hashed {
     fn of(node: &Node) -> Option<Self> {
@@ -415,7 +415,7 @@ fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result
         inputs: Vec::new(),
         outputs: Vec::new(),
     };
-    if let Some(known) = hashes.get(&shared) {
+    if let Some(known) = hashes.fresh(&shared) {
         return Ok(Some(known.hash.clone()));
     }
     let content = Content {
@@ -423,18 +423,8 @@ fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result
         ..Content::default()
     };
     let hash = content.hash.clone();
-    drop(hashes.insert(shared, Arc::new(content)));
+    hashes.insert(shared, Arc::new(content));
     Ok(Some(hash))
-}
-
-fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool) -> Result<Arc<Content>> {
-    if let Some(known) = hashes.get(&wanted) {
-        return Ok(Arc::clone(known));
-    }
-    let hash = cache::hash_inputs(&wanted.dir, &wanted.inputs, &wanted.outputs, keeps)?;
-    let hash = Arc::new(hash);
-    drop(hashes.insert(wanted, Arc::clone(&hash)));
-    Ok(hash)
 }
 
 fn around_step(
@@ -448,7 +438,7 @@ fn around_step(
     let kinds = kinds_outside(node, loaded, files);
     parts.extend(loaded.around.beside(&kinds, hashes)?);
     if let Some(project) = Hashed::project(node, loaded, files) {
-        parts.push(hashed(project, hashes, false)?.hash.clone());
+        parts.push(hashes.of(project, false)?.hash.clone());
     }
     Ok(parts)
 }
@@ -467,7 +457,7 @@ fn compared_files(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec
     crate::tools::proto_breaking::compared_files(&loaded.root, &node.dir, &content.files)
 }
 
-type Read = (PathBuf, Arc<Content>);
+type Read = (Arc<Hashed>, Arc<Content>);
 
 fn of_the_machine(
     cache: &Cache,
@@ -477,7 +467,9 @@ fn of_the_machine(
     upstream: &[Read],
 ) -> Option<String> {
     _ = node.spec.run.as_ref()?;
-    let beyond = upstream.iter().map(|(dir, read)| (dir.as_path(), &**read));
+    let beyond = upstream
+        .iter()
+        .map(|(wanted, read)| (wanted.dir.as_path(), &**read));
     let read: Vec<(&Path, &Content)> = std::iter::once((node.dir.as_path(), content))
         .chain(beyond)
         .collect();
@@ -523,12 +515,9 @@ fn node_key(
     let content = if wanted.inputs.is_empty() {
         Arc::default()
     } else {
-        hashed(wanted, hashes, needs_names)?
+        hashes.of(wanted, needs_names)?
     };
-    let upstream = Hashed::upstream(node)
-        .into_iter()
-        .map(|wanted| Ok((wanted.dir.clone(), hashed(wanted, hashes, needs_names)?)))
-        .collect::<Result<Vec<Read>>>()?;
+    let upstream = hashes.upstream(index, needs_names, || Hashed::upstream(node))?;
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
@@ -543,8 +532,9 @@ fn node_key(
         config: ring.loaded.config_text.clone(),
         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
             .chain(shared_by_packages(ring.graph, node, hashes)?)
-            .chain(upstream.iter().flat_map(|(dir, content)| {
-                [relative_dir(&ring.loaded.root, dir), content.hash.clone()]
+            .chain(upstream.iter().flat_map(|(wanted, content)| {
+                let dir = relative_dir(&ring.loaded.root, &wanted.dir);
+                [dir, content.hash.clone()]
             }))
             .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
@@ -604,7 +594,7 @@ fn compute_keys(graph: &Graph, loaded: &Loaded, secrets: &Secrets, cache: &Cache
         cache,
         base: base.as_ref(),
     };
-    let mut hashes = Hashes::new();
+    let mut hashes = Hashes::default();
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
     crate::tools::forget_sql_folders();
     for level in &graph.levels {
@@ -898,6 +888,7 @@ struct Scheduler<'a> {
     printer: Printer,
     keys: Vec<Option<String>>,
     hashes: Hashes,
+    patterns: HashMap<Arc<Hashed>, Arc<Reads>>,
     unread: BTreeMap<usize, String>,
     outcomes: Vec<Option<Outcome>>,
     started: Vec<bool>,
@@ -907,7 +898,7 @@ struct Scheduler<'a> {
     running: usize,
     files: Files,
     witness: Witness,
-    scenes: BTreeMap<usize, Vec<(Hashed, Scene)>>,
+    scenes: BTreeMap<usize, Vec<(Arc<Hashed>, Scene)>>,
     made: BTreeMap<usize, Vec<PathBuf>>,
 }
 
@@ -1091,22 +1082,30 @@ impl Scheduler<'_> {
             .into_iter()
             .chain(around.into_iter().flatten());
         others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
-        let beyond = Hashed::around(node, self.loaded, &content.files)
-            .into_iter()
-            .chain(Hashed::upstream(node));
+        let beyond = Hashed::around(node, self.loaded, &content.files);
         let top = self.graph.workspace.as_deref();
         let top = top.filter(|_| !node.upstream.is_empty());
         let scene = self.witness.begin(&node.dir, top, content, reads, others);
-        let mut scenes = vec![(wanted, scene)];
+        let mut scenes = vec![(Arc::new(wanted), scene)];
         for project in beyond {
             let Some(content) = self.content(&project) else {
                 continue;
             };
-            let reads = Reads::new(&project.inputs, &project.outputs, false)?;
+            let reads = Arc::new(Reads::new(&project.inputs, &project.outputs, false)?);
+            let scene =
+                self.witness
+                    .begin_with_the_last(&project.dir, top, content, reads, Vec::new());
+            scenes.push((Arc::new(project), scene));
+        }
+        for (wanted, content) in self
+            .hashes
+            .upstream(index, false, || Hashed::upstream(node))?
+        {
+            let reads = self.reads_of(&wanted)?;
             let scene = self
                 .witness
-                .begin(&project.dir, top, content, reads, Vec::new());
-            scenes.push((project, scene));
+                .begin_upstream(&wanted.dir, top, content, reads);
+            scenes.push((wanted, scene));
         }
         drop(self.scenes.insert(index, scenes));
         Ok(())
@@ -1114,10 +1113,23 @@ impl Scheduler<'_> {
 
     fn doubt(&mut self, index: usize, passing: &[PathBuf]) -> Option<String> {
         let scenes = self.scenes.remove(&index)?;
-        scenes.iter().find_map(|(wanted, scene)| {
-            let now = self.content(wanted)?;
-            self.witness.doubt(scene, &now, passing)
-        })
+        let found = scenes.iter().filter_map(|(wanted, scene)| {
+            let now = self.hashes.get(wanted).map(Arc::clone);
+            Some((
+                scene,
+                now.or_else(|| wanted.inputs.is_empty().then(Arc::default))?,
+            ))
+        });
+        self.witness.first_doubt(found, passing)
+    }
+
+    fn reads_of(&mut self, wanted: &Arc<Hashed>) -> Result<Arc<Reads>> {
+        if let Some(known) = self.patterns.get(wanted) {
+            return Ok(Arc::clone(known));
+        }
+        let reads = Arc::new(Reads::new(&wanted.inputs, &wanted.outputs, false)?);
+        drop(self.patterns.insert(Arc::clone(wanted), Arc::clone(&reads)));
+        Ok(reads)
     }
 
     fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {
@@ -1381,10 +1393,16 @@ impl Scheduler<'_> {
         Ok(Next::Start)
     }
 
-    fn complete(&mut self, out: &mut dyn std::io::Write, message: Message) -> Result<()> {
-        self.running -= 1;
+    fn complete_all(&mut self, out: &mut dyn std::io::Write, finished: Vec<Message>) -> Result<()> {
         self.hashes.clear();
         crate::tools::forget_sql_folders();
+        finished
+            .into_iter()
+            .try_for_each(|message| self.complete(out, message))
+    }
+
+    fn complete(&mut self, out: &mut dyn std::io::Write, message: Message) -> Result<()> {
+        self.running -= 1;
         let Some(node) = self.graph.nodes.get(message.index) else {
             return Ok(());
         };
@@ -1712,7 +1730,8 @@ pub(crate) fn execute(
             grouped: crate::variables::is_on("GITHUB_ACTIONS"),
         },
         keys: vec![None; graph.nodes.len()],
-        hashes: Hashes::new(),
+        hashes: Hashes::default(),
+        patterns: HashMap::new(),
         unread: BTreeMap::new(),
         outcomes: vec![None; graph.nodes.len()],
         started: vec![false; graph.nodes.len()],
@@ -1760,10 +1779,11 @@ pub(crate) fn execute(
             if scheduler.running == 0 {
                 return scheduler.settle(&mut out);
             }
-            let message = receiver
+            let first = receiver
                 .recv()
                 .context("a task worker stopped unexpectedly")?;
-            scheduler.complete(&mut out, message)?;
+            let finished = std::iter::once(first).chain(receiver.try_iter());
+            scheduler.complete_all(&mut out, finished.collect())?;
         }
     })?;
     let has_failed = scheduler

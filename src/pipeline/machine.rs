@@ -483,6 +483,7 @@ pub(super) fn fingerprint(
     let named: Vec<Arc<Named>> = read
         .iter()
         .map(|(dir, content)| known_names(cache, dir, content))
+        .filter(|named| !named.variables.is_empty() || !named.programs.is_empty())
         .collect();
     let mut programs = programs_of(node, &named);
     let mut tools = programs::tools(&loaded.around, programs.clone());
