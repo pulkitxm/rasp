@@ -73,6 +73,8 @@ mod sql;
 pub(crate) use sql::{HELPER as SQL_HELPER, end_helpers as end_sql_helpers, serve as serve_sql};
 mod sql_config;
 pub(crate) mod swift;
+pub(crate) mod swift_format;
+mod swift_settings;
 pub(crate) mod terraform;
 mod threads;
 mod tidy_commands;
@@ -95,6 +97,7 @@ pub(crate) use self::sql_config::{
     SqlConfig, configure_sql, forget_sql_folders, may_choose_sql_dialect, say_sql_dialects,
     signs_of_sql_dialects,
 };
+pub(crate) use self::swift_settings::SwiftFormat;
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -199,6 +202,7 @@ pub(crate) enum Linter {
     Actionlint,
     Govet,
     Swiftlint,
+    SwiftFormat,
     Ktlint,
     Dart,
     Clippy,
@@ -247,6 +251,7 @@ impl Linter {
         Self::Actionlint,
         Self::Govet,
         Self::Swiftlint,
+        Self::SwiftFormat,
         Self::Ktlint,
         Self::Dart,
         Self::Clippy,
@@ -277,6 +282,7 @@ impl Linter {
             Self::Actionlint => "actionlint",
             Self::Govet => "go vet",
             Self::Swiftlint => "swiftlint",
+            Self::SwiftFormat => swift_format::FAMILY,
             Self::Ktlint => "ktlint",
             Self::Dart => "dart analyze",
             Self::Clippy => "clippy",
@@ -299,6 +305,7 @@ impl Linter {
             Self::Actionlint => &["actionlint"],
             Self::Govet => &["govet", "gomod"],
             Self::Swiftlint => &["swiftlint"],
+            Self::SwiftFormat => &[swift_format::FAMILY],
             Self::Ktlint => &["ktlint"],
             Self::Dart => &["dart"],
             Self::Clippy => &["clippy", "rustc", "cargo"],
@@ -1214,7 +1221,7 @@ pub(crate) fn format(
     let output = match formatter {
         Formatter::Shfmt => shell::format(path, text, &config.shell),
         Formatter::Gofmt => golang::format(path, text, &config.go),
-        Formatter::SwiftFormat => swift::format(path, text),
+        Formatter::SwiftFormat => swift::format(path, text, config.swift.as_ref()),
         Formatter::Ktlint => kotlin::format(path, text),
         Formatter::Dart => dart::format(path, text),
         Formatter::Terraform => terraform::format(text),
@@ -1286,7 +1293,11 @@ pub(crate) fn has_unusable_name(path: &Path) -> bool {
 fn linters(path: &Path) -> impl Iterator<Item = Linter> {
     let first = linter(path);
     let scripts = first == Some(Linter::Lychee) && shell::embedded::is_page_with_scripts(path);
-    first.into_iter().chain(scripts.then_some(Linter::Scripts))
+    let format = first == Some(Linter::Swiftlint);
+    first
+        .into_iter()
+        .chain(scripts.then_some(Linter::Scripts))
+        .chain(format.then_some(Linter::SwiftFormat))
 }
 
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
@@ -1368,6 +1379,7 @@ impl Found {
             | "rubocop/Lint/Syntax"
             | "shellcheck/SC1072"
             | "shellcheck/SC1073"
+            | "swift-format/syntax_error"
             | "swiftlint/syntax_error"
             | "tflint/error"
             | golang::COMPILE => true,
@@ -1641,6 +1653,9 @@ impl<'a> Lintable<'a> {
     fn add(&mut self, linter: Linter, home: &Arc<Home>, mut files: Vec<PathBuf>) -> Result<()> {
         let plan = self.plans.of(home)?;
         self.turn_off(linter, home, &plan, &mut files);
+        if linter == Linter::SwiftFormat {
+            swift_format::keep_wanted(&home.config, &plan, &mut files);
+        }
         if files.is_empty() {
             return Ok(());
         }
@@ -1839,6 +1854,7 @@ fn collect(
         let _patience = crate::child::patience(linter.tool(), files.len());
         let linted = match linter {
             Linter::Actionlint => Ok(actions::lint(root, &files, &lintable.without_shellcheck)),
+            Linter::SwiftFormat => swift_format::lint(root, &files, lintable.plans),
             Linter::Java => {
                 let groups = java_groups.get(share).map(Vec::as_slice);
                 java::lint(root, &files, &home.config.lint.java, groups)
@@ -1902,6 +1918,7 @@ fn collect(
 
 const TEXT_ONLY: &[Linter] = &[
     Linter::Swiftlint,
+    Linter::SwiftFormat,
     Linter::Lychee,
     Linter::Dart,
     #[cfg(feature = "sql")]
@@ -2436,7 +2453,9 @@ fn run_linter(
         Linter::Buf => proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files, config.ruby),
-        Linter::Lychee | Linter::Actionlint | Linter::Java => Ok(lint_cache::Linted::default()),
+        Linter::Lychee | Linter::Actionlint | Linter::Java | Linter::SwiftFormat => {
+            Ok(lint_cache::Linted::default())
+        }
         Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
         #[cfg(feature = "sql")]
         Linter::Sqruff => Ok(sql::lint(root, files)),
@@ -3217,7 +3236,7 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
         Linter::Hadolint => "dockerfile",
         Linter::Actionlint => "github-actions",
         Linter::Govet => "go",
-        Linter::Swiftlint => "swift",
+        Linter::Swiftlint | Linter::SwiftFormat => "swift",
         Linter::Ktlint => "kotlin",
         Linter::Dart => "dart",
         Linter::Clippy => "rust",

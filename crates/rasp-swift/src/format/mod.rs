@@ -10,6 +10,7 @@ pub mod ignore;
 mod indentation;
 pub mod json5;
 mod lengths;
+pub mod lint;
 mod mask;
 mod printer;
 mod rules;

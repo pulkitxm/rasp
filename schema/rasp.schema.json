@@ -371,6 +371,16 @@
         "java": {
           "$ref": "#/$defs/JavaFormat"
         },
+        "swift": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SwiftFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "overrides": {
           "type": "array",
           "items": {
@@ -1042,6 +1052,259 @@
         "google",
         "aosp"
       ]
+    },
+    "SwiftFormat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "print_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "default": null
+        },
+        "tab_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "default": null
+        },
+        "use_tabs": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "maximum_blank_lines": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "default": null
+        },
+        "spaces_before_end_of_line_comments": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "default": null
+        },
+        "respects_existing_line_breaks": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "line_break_before_control_flow_keywords": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "line_break_before_each_argument": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "line_break_before_each_generic_requirement": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "line_break_between_declaration_attributes": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "line_break_around_multiline_expression_chain_components": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "prioritize_keeping_function_output_together": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "indent_conditional_compilation_blocks": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "indent_switch_case_labels": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "indent_blank_lines": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "spaces_around_range_formation_operators": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "multi_element_collection_trailing_commas": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "multiline_trailing_comma_behavior": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SwiftTrailingComma"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reflow_multiline_string_literals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SwiftReflow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file_scoped_declaration_privacy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SwiftPrivacy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "no_assignment_in_expressions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SwiftAssignments"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ordered_imports": {
+          "$ref": "#/$defs/SwiftImports"
+        },
+        "rules": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "default": {}
+        }
+      }
+    },
+    "SwiftTrailingComma": {
+      "type": "string",
+      "enum": [
+        "always_used",
+        "never_used",
+        "kept_as_written"
+      ]
+    },
+    "SwiftReflow": {
+      "type": "string",
+      "enum": [
+        "never",
+        "only_lines_over_length",
+        "always"
+      ]
+    },
+    "SwiftPrivacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "access_level": {
+          "$ref": "#/$defs/SwiftAccessLevel"
+        }
+      },
+      "required": [
+        "access_level"
+      ]
+    },
+    "SwiftAccessLevel": {
+      "type": "string",
+      "enum": [
+        "private",
+        "fileprivate"
+      ]
+    },
+    "SwiftAssignments": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowed_functions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "allowed_functions"
+      ]
+    },
+    "SwiftImports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "include_conditional_imports": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "should_group_imports": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      }
     },
     "FmtOverride": {
       "type": "object",
