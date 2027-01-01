@@ -596,6 +596,155 @@ const S = {
     the text from before the fix and says where.
   </p>
 
+  <h2 id="example">From 71 to 100: a worked example</h2>
+  <p>
+    <a href="https://github.com/StartBootstrap/startbootstrap-landing-page">
+      Landing Page
+    </a>{" "}
+    by Start Bootstrap is a free template with 1,600 stars. rasp 0.1.9 measured
+    it on a GitHub runner, three times before the repairs and five times after
+    them; the median counts.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Page</th>
+        <th>Performance</th>
+        <th>Accessibility</th>
+        <th>Best practices</th>
+        <th>SEO</th>
+        <th>LCP</th>
+        <th>Size</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Before, phone</td>
+        <td>71</td>
+        <td>82</td>
+        <td>100</td>
+        <td>82</td>
+        <td>11.3 s</td>
+        <td>2.5 MB</td>
+      </tr>
+      <tr>
+        <td>After, phone</td>
+        <td>100</td>
+        <td>100</td>
+        <td>100</td>
+        <td>100</td>
+        <td>1.4 s</td>
+        <td>160 KB</td>
+      </tr>
+      <tr>
+        <td>Before, desktop</td>
+        <td>91</td>
+        <td>82</td>
+        <td>100</td>
+        <td>82</td>
+        <td>1.9 s</td>
+        <td>2.5 MB</td>
+      </tr>
+      <tr>
+        <td>After, desktop</td>
+        <td>100</td>
+        <td>100</td>
+        <td>100</td>
+        <td>100</td>
+        <td>0.4 s</td>
+        <td>217 KB</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    <code>rasp audit web --fix --unsafe</code> set the sizes of the three
+    portraits, connected early to the two font servers and let the text show
+    before its font arrives. That ended three warnings but did not raise the
+    scores. For the rest the report named each problem, the points it costs and
+    the element, and these edits by hand followed from it:
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Finding</th>
+        <th>What was done</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>image-delivery-insight</code>, <code>large-asset</code>
+        </td>
+        <td>
+          Saved the pictures as WebP in the size they are shown in, with a
+          smaller masthead for phones. 2.1 MB became 50 KB on a phone.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>render-blocking-insight</code>, <code>unused-css-rules</code>,{" "}
+          <code>unminified-css</code>
+        </td>
+        <td>
+          Kept only the CSS that the page uses, minified it and put it into the
+          page. Served the font from the site itself, and the six icons as SVG
+          instead of an icon font.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>meta-description</code>
+        </td>
+        <td>
+          Wrote a description. The template has an empty one, and rasp does not
+          invent text.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>link-text</code>
+        </td>
+        <td>
+          Gave two links a text that says where they lead, instead of the bare
+          address.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>link-name</code>
+        </td>
+        <td>
+          Named the three icon links in the footer with <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>color-contrast</code>
+        </td>
+        <td>Made the links in the footer and the small print darker.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>heading-order</code>, <code>landmark-one-main</code>
+        </td>
+        <td>
+          Used the heading levels in order and put the content into{" "}
+          <code>&lt;main&gt;</code>.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Apart from the darker links the page looks as before. A coding agent can do
+    such edits from the same report: ask it to work through the problems of{" "}
+    <a href="#agents">
+      the <code>audit</code> tool
+    </a>{" "}
+    until no score is below 100, and set the{" "}
+    <a href="#configuration-reference">budgets</a> to 1 afterwards, so that no
+    later change takes a point away.
+  </p>
+
   <h2 id="large-sites">Large sites</h2>
   <p>
     Everything is audited by default. One Lighthouse run takes about 10 seconds,

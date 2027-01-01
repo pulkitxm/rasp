@@ -194,8 +194,10 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
     <dt>Today</dt>
     <dd>
       <a href="/docs/deployments/">Deployments</a> work for Cloudflare Workers
-      and Pages, and for every host whose program you name. The tests use a
-      stand-in for wrangler. No release to a real account has been part of them.
+      and Pages, and for every host whose program you name. This website goes
+      live with <code>rasp deploy</code>, on a real Cloudflare account. The
+      tests use a stand-in for wrangler, and no way back on a real account has
+      been part of them.
     </dd>
   </dl>
 
@@ -220,6 +222,19 @@ const file = (path: string) => `${repoUrl}/blob/main/${path}`;
 
   <h2 id="now">What is being built now</h2>
   <ul>
+    <li>
+      One file for every setting: <code>rasp.toml</code> says everything that a
+      config of Biome, ESLint, Prettier or knip says, and{" "}
+      <code>rasp config migrate</code> moves it there.
+    </li>
+    <li>
+      Rules for YAML, CSS, HTML and Markdown inside rasp, without another
+      program.
+    </li>
+    <li>
+      Translations that are checked and typed by rasp itself, from the message
+      file to the running page.
+    </li>
     <li>
       A battle test on projects that rasp has never seen: formats, fixes, type
       checks and local CI, side by side with Prettier, Biome, ruff and the other
