@@ -149,7 +149,8 @@ pub fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
     if made.len() < AT_ONCE
         && let Ok(alone) = STARTS.try_write()
     {
-        made.extend(pipes_up_to(AT_ONCE - made.len()));
+        let missing = AT_ONCE - made.len();
+        made.extend(pipes_up_to(missing));
         drop(alone);
     }
     if let Some(pipe) = made.pop() {
