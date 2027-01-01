@@ -255,6 +255,10 @@ jobs:
             if [ -n "$biome" ]; then (cd "$folder" && "$rasp" lint --format json > "../../report/${name//\//-}.lint.json" || true)
               python3 -I .github/moved.py "$rasp" "$PWD/$folder" "$PWD/tools/$biome/node_modules/.bin/biome" "$PWD/report/${name//\//-}.biome.json" "$PWD/data/biome-rules.txt" > "report/${name//\//-}.moved.txt" 2>&1 || true
               cut -c1-300 "report/${name//\//-}.moved.txt" | head -60
+              git clone -q --depth 1 --filter=blob:none --sparse --branch "@biomejs/biome@$biome" https://github.com/biomejs/biome "specs-$biome"
+              git -C "specs-$biome" sparse-checkout set crates/biome_js_analyze/tests/specs
+              python3 -I .github/planted.py "$rasp" "$PWD/$folder" "$PWD/tools/$biome/node_modules/.bin/biome" "$PWD/report/${name//\//-}.biome.json" "$PWD/data/biome-rules.txt" "$PWD/specs-$biome/crates/biome_js_analyze/tests/specs" > "report/${name//\//-}.planted.txt" 2>&1 || true
+              cut -c1-600 "report/${name//\//-}.planted.txt" | head -80
             fi
             rm -rf "$folder"
           done
