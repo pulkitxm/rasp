@@ -1584,7 +1584,7 @@ fn the_rules_of_swift_format_run_where_a_config_turns_them_on() {
     };
     let only_colon = (".swiftlint.yml", "only_rules: [colon]\n");
     let (_dir, root) = project_with(&[only_colon, ("Wall.swift", REPORTED)]);
-    assert!(places(&root).is_empty());
+    assert_eq!(places(&root), [""; 0]);
     let set = |file: &str, text: &str| std::fs::write(root.join(file), text).unwrap();
     let by_default = [
         "Wall.swift:1:14 TypeNamesShouldBeCapitalized",
@@ -1620,7 +1620,7 @@ fn the_rules_of_swift_format_run_where_a_config_turns_them_on() {
         ]
     );
     set("rasp.toml", "[rules]\n\"swift-format\" = \"off\"\n");
-    assert!(places(&root).is_empty());
+    assert_eq!(places(&root), [""; 0]);
 }
 
 #[test]
