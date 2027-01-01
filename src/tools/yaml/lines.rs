@@ -109,9 +109,10 @@ fn cannot_be_broken(line: &str, options: &LineLength) -> bool {
     };
     let is_word = |text: &str| !text.contains(' ');
     if options.allow_non_breakable_inline_mappings
-        && text
-            .split_once(": ")
-            .is_some_and(|(_, value)| is_word(value))
+        && text.rsplit_once(": ").is_some_and(|(_, value)| {
+            let value = value.trim_start_matches(' ');
+            is_word(value) && !value.starts_with(['[', '{'])
+        })
     {
         return true;
     }

@@ -122,4 +122,45 @@ fn the_same_places_are_found_as_by_yamllint() {
     );
 }
 
-const KNOWN: &[(&str, &str)] = &[];
+const KNOWN: &[(&str, &str)] = &[
+    (
+        "---",
+        "yamllint names line 0 for the missing end of the document",
+    ),
+    (
+        "---\na: 1",
+        "yamllint names the line before the last one when the last line has no end",
+    ),
+    (
+        "---\na: 1\n  ",
+        "yamllint names the line before the last one when the last line has no end",
+    ),
+    (
+        "---\n&x on: 1\n",
+        "yamllint checks a key with an anchor although check-keys is off",
+    ),
+    (
+        "---\n1: a\n'1': b\n",
+        "a number and a text are two keys in YAML",
+    ),
+    (
+        "---\ntrue: 1\nTrue: 2\n",
+        "both keys are the same value in YAML",
+    ),
+    (
+        "---\n? [a]\n: 1\n? [a]\n: 2\n",
+        "yamllint does not compare lists as keys",
+    ),
+    (
+        "---\n- a: [\n  1\n]\n",
+        "YAML asks for more indentation than the line of the key has",
+    ),
+    (
+        "---\na:\n  - b: [\n    1\n  ]\n",
+        "YAML asks for more indentation than the line of the key has",
+    ),
+    (
+        "---\na: {}#b\nc: 1\n",
+        "a comment needs a space before it in YAML",
+    ),
+];
