@@ -103,15 +103,20 @@ fn programs_of(step: Step, files: &[String]) -> Names {
 
 fn tools(step: Step, loaded: &Loaded, files: &[String]) -> String {
     let around = &loaded.around;
-    let programs = programs_of(step, files);
+    let mut programs = programs_of(step, files);
     let mut seen = Vec::new();
     if has_signs(step) {
         let named = VARIABLES
             .iter()
             .filter(|name| name.starts_with("RASP_"))
             .filter_map(|name| Some(PathBuf::from(std::env::var_os(name)?)));
-        for file in named.filter(|file| file.is_file()) {
-            programs::add_file(around, &mut seen, &file);
+        for file in named {
+            if file.parent() == Some(Path::new("")) {
+                _ = programs.insert(file.to_string_lossy().into_owned());
+            }
+            if file.is_file() {
+                programs::add_file(around, &mut seen, &file);
+            }
         }
     }
     let tools = programs::tools(around, programs);

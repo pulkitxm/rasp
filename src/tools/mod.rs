@@ -1300,7 +1300,7 @@ pub(crate) fn programs_for(name: &str) -> &'static [&'static str] {
     } else if ruby::is_ruby(name) {
         &["bundle", "rubocop", "ruby"]
     } else if cfamily::is_c_family(name) {
-        &["clang-tidy", "xcrun"]
+        &["xcrun"]
     } else if java::is_java(name) {
         &["java"]
     } else if terraform::is_linted(name) {

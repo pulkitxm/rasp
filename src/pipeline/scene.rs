@@ -914,11 +914,11 @@ mod tests {
             ..Witness::default()
         };
         let reads = Reads::new(&inputs, &[], false).unwrap();
-        let content = Arc::new(hash_inputs(top, &inputs, &[]).unwrap());
+        let content = Arc::new(hash_inputs(top, &inputs, &[], false).unwrap());
         let scene = witness.begin(top, None, content, reads, looks([top.join("rasp.toml")]));
         std::thread::sleep(Duration::from_millis(20));
         during(top);
-        let now = hash_inputs(top, &inputs, &[]).unwrap();
+        let now = hash_inputs(top, &inputs, &[], false).unwrap();
         let real = top.canonicalize().unwrap();
         let passing: Vec<_> = passing.iter().map(|name| real.join(name)).collect();
         witness.doubt(&scene, &now, &passing)
@@ -1213,7 +1213,7 @@ mod tests {
         };
         let inputs = ["src/**".to_owned()];
         let told: Says<'_> = &[(CAME, "src/x.txt"), (WENT, "src/x.txt")];
-        let content = || Arc::new(hash_inputs(top, &inputs, &[]).unwrap());
+        let content = || Arc::new(hash_inputs(top, &inputs, &[], false).unwrap());
         let reads = || Reads::new(&inputs, &[], false).unwrap();
         let first = witness.begin(top, None, content(), reads(), Vec::new());
         script.say(top, told);

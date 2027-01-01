@@ -1,7 +1,7 @@
 use super::{PROGRAMS, STARTS, may_start_programs, programs_in};
 
 fn found(name: &str, text: &str) -> Vec<&'static str> {
-    programs_in(name, text.as_bytes()).collect()
+    programs_in(name, text.as_bytes()).into_iter().collect()
 }
 
 #[test]
@@ -15,7 +15,7 @@ fn a_program_is_seen_as_a_whole_word_of_a_script() {
     let line = "cd x && node a.js | php -r 1";
     assert_eq!(found("a.sh", line), ["node", "php"]);
     let line = "sudo clang++ a.cc && c++ b";
-    assert_eq!(found("ci/build", line), ["clang++", "cc", "c++"]);
+    assert_eq!(found("ci/build", line), ["c++", "cc", "clang++"]);
     let line = "\"dev\": \"cross-env A=1 bunx --bun vite\"";
     assert_eq!(found("package.json", line), ["bunx"]);
     assert_eq!(found("a.yml", "- run: go test"), ["go"]);
@@ -48,6 +48,42 @@ fn a_program_is_seen_in_code_where_a_string_or_a_command_starts() {
     ] {
         assert_eq!(found("a.ts", line), [""; 0], "{line}");
     }
+}
+
+#[test]
+fn every_program_is_found_in_scripts_and_in_code() {
+    for program in PROGRAMS {
+        assert_eq!(found("a.sh", &format!("x\n{program}\n")), [program]);
+        for line in [
+            format!("spawn('{program}')"),
+            format!("a; {program} b"),
+            format!("  {program} b"),
+            format!("let a = 1;\nx(`/opt/a-b/{program}`)"),
+            format!("run sudo {program} b"),
+            format!("a && {program} -b | c"),
+            format!("$({program} b)"),
+        ] {
+            assert_eq!(found("a.ts", &line), [program], "{line}");
+        }
+        for line in [format!("'x{program}'"), format!("'{program}x'")] {
+            assert!(!found("a.ts", &line).contains(&program), "{line}");
+        }
+    }
+}
+
+#[test]
+fn every_line_counts_for_itself() {
+    let text = "// go on\n\nspawn('go')\n  npm run a\nlet a = npm;\nexec(`php a`)";
+    assert_eq!(found("a.ts", text), ["go", "npm", "php"]);
+    assert_eq!(found("a.ts", ""), [""; 0]);
+}
+
+#[test]
+fn a_very_long_line_is_read_in_proportion_to_its_length() {
+    let started = std::time::Instant::now();
+    let text = "/go/go".repeat(200_000);
+    assert!(found("a.ts", &text).contains(&"go"));
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
 }
 
 #[test]

@@ -110,7 +110,9 @@ def program(folder, name, real):
     path.chmod(0o755)
     if os.name == "nt":
         command = f'@"{real}" %*' if real else "@exit /b 1"
-        path.with_suffix(".cmd").write_text(f"{command}\r\n", encoding="utf-8", newline="")
+        path.with_suffix(".cmd").write_text(
+            f"{command}\r\n", encoding="utf-8", newline=""
+        )
     return folder
 
 

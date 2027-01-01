@@ -893,3 +893,63 @@ fn a_task_that_names_the_file_it_writes_is_cached_after_its_first_run() {
     assert!(is_cached(&second, "text"), "{second}");
     assert!(is_cached(&second, "binary"), "{second}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_package_and_a_subcommand_count_with_their_version() {
+    let dir = repo();
+    let root = dir.path();
+    let homes = tempfile::tempdir().unwrap();
+    let [one, same, other] = ["one", "same", "other"].map(|name| homes.path().join(name));
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.py]\nrun = \"pytest\"\ninputs = [\"rasp.toml\"]\n\n[tasks.rb]\nrun = \"rake\"\ninputs = [\"rasp.toml\"]\n\n[tasks.rs]\nrun = \"cargo nextest run\"\ninputs = [\"rasp.toml\"]\n\n[tasks.all]\ndeps = [\"py\", \"rb\", \"rs\"]\n",
+    );
+    for (home, version) in [(&one, "1"), (&same, "1"), (&other, "2")] {
+        for name in ["pytest", "python3", "rake", "ruby", "cargo"] {
+            program(&home.join("bin"), name, "#!/bin/sh\necho 1\n");
+        }
+        let nextest = format!("#!/bin/sh\necho {version}\n");
+        program(&home.join("bin"), "cargo-nextest", &nextest);
+        let package = format!("lib/python3.12/site-packages/pytest-{version}.dist-info/METADATA");
+        write(home, &package, "");
+        let gem = format!("lib/ruby/gems/3.4.0/specifications/rake-{version}.gemspec");
+        write(home, &gem, "");
+    }
+    let with = |home: &Path| {
+        let path = with_first_on_path(&home.join("bin"));
+        run_env(root, &["run", "all"], &[("PATH", path.as_str())])
+    };
+    let first = with(&one);
+    assert!(first.contains("4 passed"), "{first}");
+    let said = with(&same);
+    for id in ["py", "rb", "rs"] {
+        assert!(is_cached(&said, id), "{id}: {said}");
+    }
+    let said = with(&other);
+    for id in ["py", "rb", "rs"] {
+        assert!(!is_cached(&said, id), "{id}: {said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linter_that_a_variable_names_without_a_folder_counts_by_its_contents() {
+    let dir = repo();
+    let root = dir.path();
+    let homes = tempfile::tempdir().unwrap();
+    let [one, other] = ["one", "other"].map(|name| homes.path().join(name));
+    write(root, "a.js", "export const a = 1;\n");
+    program(&one, "tidy", "#!/bin/sh\necho 1\n");
+    program(&other, "tidy", "#!/bin/sh\necho 2\n");
+    write(root, "rasp.toml", "[tasks.all]\ndeps = [\"lint\"]\n");
+    let with = |folder: &Path| {
+        let path = with_first_on_path(folder);
+        let env = [("PATH", path.as_str()), ("RASP_CLANG_TIDY", "tidy")];
+        run_env(root, &["run", "all"], &env)
+    };
+    assert!(with(&one).contains("2 passed"));
+    assert!(is_cached(&with(&one), "lint"));
+    assert!(!is_cached(&with(&other), "lint"));
+}

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rayon::prelude::*;
 
@@ -196,21 +196,55 @@ const fn is_in_a_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'+')
 }
 
+const WORD: u8 = 1;
+const FIRST: u8 = 2;
+const CLASSES: [u8; 256] = classes();
+
+const fn starts_a_program(byte: u8) -> bool {
+    let mut programs: &[&str] = &PROGRAMS;
+    while let [program, others @ ..] = programs {
+        if let [first, ..] = program.as_bytes()
+            && *first == byte
+        {
+            return true;
+        }
+        programs = others;
+    }
+    false
+}
+
+const fn classes() -> [u8; 256] {
+    let mut classes = [0; 256];
+    let mut rest: &mut [u8] = &mut classes;
+    let mut byte = 0_u8;
+    while let Some((class, others)) = rest.split_first_mut() {
+        if is_in_a_word(byte) {
+            *class |= WORD;
+        }
+        if starts_a_program(byte) {
+            *class |= FIRST;
+        }
+        rest = others;
+        byte = byte.wrapping_add(1);
+    }
+    classes
+}
+
 fn is_a_comment(line: &[u8], is_script: bool) -> bool {
     line.starts_with(b"// ") || line.starts_with(b"* ") || is_script && line.starts_with(b"# ")
 }
 
 fn starts_a_string(before: &[u8]) -> bool {
-    let is_quote = |byte: &u8| matches!(byte, b'"' | b'\'' | b'`');
-    let is_in_a_path = |byte: u8| byte.is_ascii_alphanumeric() || b"/._-".contains(&byte);
-    let Some(at) = before.iter().rposition(is_quote) else {
-        return false;
+    const LONGEST_PATH: usize = 256;
+    let is_in_a_path = |byte: &u8| byte.is_ascii_alphanumeric() || b"/._-".contains(byte);
+    let hidden = before.len().saturating_sub(LONGEST_PATH);
+    let before = before.get(hidden..).unwrap_or_default();
+    let quote = before.iter().rposition(|byte| !is_in_a_path(byte));
+    let Some((quote, path)) = quote.and_then(|at| before.get(at..)?.split_first()) else {
+        return hidden > 0;
     };
-    let path = before.get(at + 1..).unwrap_or_default();
-    path.is_empty()
-        || path.starts_with(b"/")
-            && path.ends_with(b"/")
-            && path.iter().all(|byte| is_in_a_path(*byte))
+    matches!(quote, b'"' | b'\'' | b'`')
+        && (path.is_empty() || path.starts_with(b"/") && path.ends_with(b"/"))
 }
 
 fn starts_a_command(before: &[u8], after: &[u8]) -> bool {
@@ -226,40 +260,126 @@ fn starts_a_command(before: &[u8], after: &[u8]) -> bool {
                 .any(|sign| before.ends_with(sign.as_bytes())))
 }
 
-fn named_in(line: &[u8], is_script: bool) -> impl Iterator<Item = &'static str> {
-    let mut end = 0;
-    std::iter::from_fn(move || {
-        loop {
-            let left = line.get(end..)?;
-            let start = end + left.iter().position(|byte| is_in_a_word(*byte))?;
-            let word = line.get(start..)?;
-            let length = word.iter().position(|byte| !is_in_a_word(*byte));
-            let (word, after) = word.split_at_checked(length.unwrap_or(word.len()))?;
-            end = start + word.len();
-            let at = PROGRAMS.binary_search_by(|program| program.as_bytes().cmp(word));
-            let Some(program) = at.ok().and_then(|at| PROGRAMS.get(at)) else {
-                continue;
-            };
-            let before = line.get(..start)?;
-            if is_script || starts_a_string(before) || starts_a_command(before, after) {
-                return Some(*program);
-            }
-        }
-    })
+struct Line<'a> {
+    text: &'a [u8],
+    end: usize,
+    is_a_comment: bool,
+    counts_whole: bool,
 }
 
-pub(super) fn programs_in<'a>(
-    name: &str,
-    text: &'a [u8],
-) -> impl Iterator<Item = &'static str> + use<'a> {
-    let is_script = is_a_script(name);
-    text.split(|byte| *byte == b'\n')
-        .map(<[u8]>::trim_ascii)
-        .filter(move |line| !is_a_comment(line, is_script))
-        .flat_map(move |line| {
-            let starts_programs = line.starts_with(b"#!") || line.starts_with(b"//go:generate ");
-            named_in(line, is_script || starts_programs)
+impl<'a> Line<'a> {
+    fn around(text: &'a [u8], at: usize, is_script: bool) -> Self {
+        let (before, after) = text.split_at_checked(at).unwrap_or((text, &[]));
+        let start = memchr::memrchr(b'\n', before).map_or(0, |end| end + 1);
+        let end = memchr::memchr(b'\n', after).map_or(text.len(), |length| at + length);
+        let line = text.get(start..end).unwrap_or_default().trim_ascii_start();
+        Self {
+            text: line,
+            end,
+            is_a_comment: is_a_comment(line, is_script),
+            counts_whole: is_script
+                || line.starts_with(b"#!")
+                || line.starts_with(b"//go:generate "),
+        }
+    }
+
+    fn starts(&self, program: &str, at: usize) -> bool {
+        let split = || {
+            let at = self.text.len().checked_sub(self.end.checked_sub(at)?)?;
+            let (before, rest) = self.text.split_at_checked(at)?;
+            Some((before, rest.get(program.len()..)?))
+        };
+        split().is_some_and(|(before, after)| {
+            !self.is_a_comment
+                && (self.counts_whole || starts_a_string(before) || starts_a_command(before, after))
         })
+    }
+}
+
+const SECONDS: [u32; 256] = seconds();
+
+const fn seconds_after(byte: u8) -> u32 {
+    let mut seconds = 0;
+    let mut programs: &[&str] = &PROGRAMS;
+    while let [program, others @ ..] = programs {
+        if let [first, second, ..] = program.as_bytes()
+            && *first == byte
+        {
+            seconds |= 1 << (*second & 31);
+        }
+        programs = others;
+    }
+    seconds
+}
+
+const fn seconds() -> [u32; 256] {
+    let mut all = [0; 256];
+    let mut rest: &mut [u32] = &mut all;
+    let mut byte = 0_u8;
+    while let Some((seconds, others)) = rest.split_first_mut() {
+        *seconds = seconds_after(byte);
+        rest = others;
+        byte = byte.wrapping_add(1);
+    }
+    all
+}
+
+fn may_be_a_program(word: &[u8]) -> bool {
+    let [first, second, ..] = word else {
+        return false;
+    };
+    let seconds = SECONDS.get(usize::from(*first)).copied();
+    seconds.unwrap_or_default() >> (*second & 31) & 1 == 1
+}
+
+fn program_at(text: &[u8], at: usize) -> Option<&'static str> {
+    const LONGEST: usize = 10;
+    let rest = text.get(at..).filter(|rest| may_be_a_program(rest))?;
+    let word = rest.iter().take(LONGEST + 1);
+    let length = word.take_while(|byte| is_in_a_word(**byte)).count();
+    let word = rest.get(..length)?;
+    let program = PROGRAMS.binary_search_by(|program| program.as_bytes().cmp(word));
+    PROGRAMS.get(program.ok()?).copied()
+}
+
+struct Search<'a> {
+    text: &'a [u8],
+    is_script: bool,
+    line: Option<Line<'a>>,
+    found: BTreeSet<&'static str>,
+}
+
+impl Search<'_> {
+    #[inline(never)]
+    fn look(&mut self, at: usize) {
+        let program = program_at(self.text, at);
+        let Some(program) = program.filter(|program| !self.found.contains(program)) else {
+            return;
+        };
+        let line = self.line.take().filter(|line| at < line.end);
+        let line = line.unwrap_or_else(|| Line::around(self.text, at, self.is_script));
+        if self.line.insert(line).starts(program, at) {
+            _ = self.found.insert(program);
+        }
+    }
+}
+
+pub(super) fn programs_in(name: &str, text: &[u8]) -> BTreeSet<&'static str> {
+    let mut search = Search {
+        text,
+        is_script: is_a_script(name),
+        line: None,
+        found: BTreeSet::new(),
+    };
+    let mut before = 0;
+    for (at, byte) in text.iter().enumerate() {
+        let class = CLASSES.get(usize::from(*byte)).copied().unwrap_or_default();
+        if class & FIRST != 0 && before & WORD == 0 {
+            search.look(at);
+        }
+        before = class;
+    }
+    search.found
 }
 
 pub(super) const fn to_build_an_addon() -> [&'static str; 6] {
@@ -272,10 +392,12 @@ pub(super) struct Tool {
     starts: Names,
 }
 
+type Found = Arc<OnceLock<Arc<Tool>>>;
+
 #[derive(Debug)]
 struct Known {
     folders: Arc<[PathBuf]>,
-    tools: Tools,
+    tools: BTreeMap<String, Found>,
 }
 
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
@@ -294,7 +416,7 @@ fn with_known<T>(look: impl FnOnce(&mut Known) -> T) -> T {
             .collect();
         Known {
             folders,
-            tools: Tools::new(),
+            tools: BTreeMap::new(),
         }
     }))
 }
@@ -316,31 +438,24 @@ pub(super) fn tools(around: &Around, mut next: Names) -> Tools {
 }
 
 fn look_up(around: &Around, names: &Names) -> Tools {
-    let (folders, mut found) = with_known(|known| {
-        let tools = names
-            .iter()
-            .filter_map(|name| Some((name.clone(), Arc::clone(known.tools.get(name)?))));
-        (Arc::clone(&known.folders), tools.collect::<Tools>())
+    let (folders, places) = with_known(|known| {
+        let places = names.iter().map(|name| {
+            let place = known.tools.entry(name.clone()).or_default();
+            (name.clone(), Arc::clone(place))
+        });
+        let places: Vec<(String, Found)> = places.collect();
+        (Arc::clone(&known.folders), places)
     });
-    let unknown: Vec<&String> = names
-        .iter()
-        .filter(|name| !found.contains_key(*name))
-        .collect();
-    if unknown.is_empty() {
-        return found;
-    }
-    let look = |name: &&String| {
-        let tool = Tool::find(around, &folders, name);
-        ((*name).clone(), Arc::new(tool))
+    let look = |(name, place): (String, Found)| {
+        let tool = place.get_or_init(|| Arc::new(Tool::find(around, &folders, &name)));
+        (name, Arc::clone(tool))
     };
-    let new: Tools = if rasp_write::has_workers() {
-        unknown.par_iter().map(look).collect()
+    let is_known = places.iter().all(|(_, place)| place.get().is_some());
+    if !is_known && rasp_write::has_workers() {
+        places.into_par_iter().map(look).collect()
     } else {
-        unknown.iter().map(look).collect()
-    };
-    with_known(|known| known.tools.extend(new.clone()));
-    found.extend(new);
-    found
+        places.into_iter().map(look).collect()
+    }
 }
 
 fn on_path(folders: &[PathBuf], name: &str) -> Option<PathBuf> {
@@ -401,18 +516,16 @@ fn starts_of_a_script(path: &Path) -> std::io::Result<Names> {
     }
     _ = file.take(MOST).read_to_end(&mut text)?;
     let found = programs_in("", &text);
-    Ok(found.map(ToOwned::to_owned).collect())
+    Ok(found.into_iter().map(ToOwned::to_owned).collect())
 }
 
 impl Tool {
     fn find(around: &Around, folders: &[PathBuf], name: &str) -> Self {
         let path = on_path(folders, name);
         let mut tool = Self::default();
-        if name == "python" {
-            for package in packages_of_python(path.as_deref()).unwrap_or_default() {
-                tool.seen.extend(package.as_bytes());
-                tool.seen.push(0);
-            }
+        for package in packages(name, path.as_deref()) {
+            tool.seen.extend(package.as_bytes());
+            tool.seen.push(0);
         }
         let Some(path) = path else {
             return tool;
@@ -443,26 +556,86 @@ impl Tool {
     }
 }
 
-fn packages_of_python(python: Option<&Path>) -> Option<Vec<String>> {
-    let home = std::env::var_os("VIRTUAL_ENV")
-        .map(PathBuf::from)
-        .or_else(|| {
-            let home = python?.parent()?.parent()?;
-            home.join("pyvenv.cfg")
-                .is_file()
-                .then(|| home.to_path_buf())
-        })?;
-    let mut places = vec![home.join("Lib/site-packages")];
-    let versions = listed(&home.join("lib"));
-    places.extend(versions.iter().map(|version| version.join("site-packages")));
-    let mut found: Vec<String> = places
+fn homes_of(path: &Path) -> Vec<PathBuf> {
+    let real = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let above = |path: &Path| {
+        path.ancestors()
+            .skip(1)
+            .take(2)
+            .map(Path::to_path_buf)
+            .collect()
+    };
+    [path, &real]
+        .into_iter()
+        .flat_map::<Vec<_>, _>(above)
+        .collect()
+}
+
+fn variable(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).map(PathBuf::from)
+}
+
+fn places_of_python(homes: &[PathBuf]) -> Vec<PathBuf> {
+    let versions = homes.iter().flat_map(|home| listed(&home.join("lib")));
+    let versions = versions.filter(|version| name_of(version).starts_with("python"));
+    let in_versions = versions
+        .flat_map(|version| ["site-packages", "dist-packages"].map(|name| version.join(name)));
+    let on_windows = homes.iter().map(|home| home.join("Lib/site-packages"));
+    in_versions.chain(on_windows).collect()
+}
+
+fn places_of_ruby(homes: &[PathBuf]) -> Vec<PathBuf> {
+    let folders = ["lib/ruby/gems", "lib/gems", ".gem/ruby", "share/gem/ruby"];
+    let versions = homes
         .iter()
-        .flat_map(|place| listed(place))
+        .flat_map(|home| folders.map(|folder| home.join(folder)))
+        .flat_map(|folder| listed(&folder));
+    let chosen = std::env::var_os("GEM_PATH");
+    let chosen = chosen.iter().flat_map(std::env::split_paths);
+    versions
+        .chain(variable("GEM_HOME"))
+        .chain(chosen)
+        .map(|folder| folder.join("specifications"))
+        .collect()
+}
+
+fn packages(name: &str, path: Option<&Path>) -> Names {
+    let mut homes: Vec<PathBuf> = path.map_or_default(homes_of);
+    let has_an_environment = homes.iter().any(|home| home.join("pyvenv.cfg").is_file());
+    let of_the_user = std::env::home_dir();
+    let places = match name {
+        "python" | "python3" => {
+            homes.extend(variable("VIRTUAL_ENV"));
+            homes.push(PathBuf::from("/usr/local"));
+            homes.extend(of_the_user.map(|home| home.join(".local")));
+            let of_windows =
+                variable("APPDATA").map_or_default(|home| listed(&home.join("Python")));
+            let mut places = places_of_python(&homes);
+            places.extend(
+                of_windows
+                    .iter()
+                    .map(|version| version.join("site-packages")),
+            );
+            places
+        }
+        "ruby" => {
+            homes.extend(["/opt/homebrew", "/usr/local", "/var"].map(PathBuf::from));
+            homes.extend(of_the_user.iter().map(|home| home.join(".local")));
+            homes.extend(of_the_user);
+            places_of_ruby(&homes)
+        }
+        _ if has_an_environment => places_of_python(&homes),
+        _ => return Names::new(),
+    };
+    let found = places.iter().flat_map(|place| listed(place));
+    found
         .map(|entry| name_of(&entry))
-        .filter(|name| name.ends_with(".dist-info") || name.ends_with(".egg-link"))
-        .collect();
-    found.sort_unstable();
-    Some(found)
+        .filter(|name| {
+            [".dist-info", ".egg-info", ".egg-link", ".gemspec"]
+                .iter()
+                .any(|end| name.ends_with(end))
+        })
+        .collect()
 }
 
 fn root_of_shims(path: &Path) -> Option<&Path> {

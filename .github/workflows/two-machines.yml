@@ -37,7 +37,7 @@ jobs:
         run: |
           chmod +x built/rasp*
           python3 scripts/two-machines.py fill built/rasp "$RUNNER_TEMP/tea"
-          tar -cf cache.tar -C "$RUNNER_TEMP/tea" cache
+          (cd "$RUNNER_TEMP/tea" && tar -cf - cache) > cache.tar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: two-machines-${{ inputs.os }}
@@ -65,5 +65,5 @@ jobs:
         run: |
           chmod +x built/rasp*
           mkdir "$RUNNER_TEMP/tea"
-          tar -xf cache.tar -C "$RUNNER_TEMP/tea"
+          (cd "$RUNNER_TEMP/tea" && tar -xf -) < cache.tar
           python3 scripts/two-machines.py read built/rasp "$RUNNER_TEMP/tea"

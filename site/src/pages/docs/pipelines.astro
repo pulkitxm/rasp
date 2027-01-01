@@ -788,10 +788,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <a href="#variables-of-a-ci-system">variables of a CI system</a>;
     </li>
     <li>
-      for a <code>run</code> task, the contents of the programs it can start; for
-      a built-in step, of the programs that it starts for the languages among its
-      files, such as <code>go</code> for <code>lint</code> of Go files. See{" "}
-      <a href="#programs-in-the-key">programs in the key</a>;
+      for a <code>run</code> task, the contents of the programs it can start;
+      for a built-in step, of the programs that it starts for the languages
+      among its files, such as <code>go</code> for <code>lint</code> of Go
+      files. See <a href="#programs-in-the-key">programs in the key</a>;
     </li>
     <li>the keys of every dependency;</li>
     <li>
@@ -849,18 +849,18 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>package.json</code> or YAML, and in other code where a string or a
       command starts with it, as in <code>spawn("go", args)</code> or{" "}
       <code>"cd app &amp;&amp; go build"</code>. Prose such as Markdown, data,
-      lockfiles and comment lines do not count. The <code>package.json</code> and
-      the <code>Makefile</code> that the command uses count even when they are not
-      inputs. In doubt a program counts, so a list of languages with{" "}
+      lockfiles and comment lines do not count. The <code>package.json</code>{" "}
+      and the <code>Makefile</code> that the command uses count even when they
+      are not inputs. In doubt a program counts, so a list of languages with{" "}
       <code>"go"</code> in it brings Go. Name the files of the task in{" "}
       <code>inputs</code> to keep such a file out;
     </li>
     <li>
-      what these start themselves: <code>cargo</code> brings{" "}
-      <code>rustc</code> and <code>cc</code>; <code>npm</code>,{" "}
-      <code>pnpm</code>, <code>yarn</code> and <code>bun</code> bring{" "}
-      <code>node</code>; a <code>binding.gyp</code> among the inputs brings
-      Python, <code>make</code> and the C++ compiler;
+      what these start themselves: <code>cargo</code> brings <code>rustc</code>{" "}
+      and <code>cc</code>; <code>npm</code>, <code>pnpm</code>,{" "}
+      <code>yarn</code> and <code>bun</code> bring <code>node</code>; a{" "}
+      <code>binding.gyp</code> among the inputs brings Python, <code>make</code>{" "}
+      and the C++ compiler;
     </li>
     <li>
       for a program that only starts the real tool, also the version behind it:
@@ -868,16 +868,28 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       <code>package.json</code> of npm, the chosen Xcode, and the versions that
       mise, asdf, pyenv, rbenv, nodenv and Volta have installed or chosen;
     </li>
-    <li>the packages of the active Python environment.</li>
+    <li>
+      for Python and Ruby, the names and versions of the installed packages and
+      gems, and for <code>cargo nextest</code> the program{" "}
+      <code>cargo-nextest</code>.
+    </li>
   </ul>
+  <p>
+    The first run on a new machine reads each of these programs once, which can
+    take a second or two when a task names many big ones. A later run of the
+    same tasks reads only the ones that changed. A command that names fewer
+    programs, and <code>inputs</code> that leave out files which name them, make
+    the first run shorter.
+  </p>
   <Alert>
     <p>
       rasp cannot see a program that no file names, such as a database or a
-      system library that a dependency uses, a package installed for the whole
-      machine, or what a task reads over the network or from a file that is not
-      an input. Name such a program in the command to make it count, as in{" "}
-      <code>run = "command -v psql &amp;&amp; npm test"</code>, and such a file in{" "}
-      <code>inputs</code>, or run <code>rasp run --force</code> after the change.
+      system library that a dependency uses, or what a task reads over the
+      network or from a file that is not an input. Name such a program in the
+      command to make it count, as in{" "}
+      <code>run = "command -v psql &amp;&amp; npm test"</code>, and such a file
+      in <code>inputs</code>, or run <code>rasp run --force</code> after the
+      change.
     </p>
   </Alert>
 

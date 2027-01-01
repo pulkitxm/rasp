@@ -562,6 +562,7 @@ impl ResultCache {
         Self::new(Some(dir), root.to_path_buf(), namespace)
     }
 
+    #[cfg(test)]
     pub(crate) fn at(dir: PathBuf, namespace: u128) -> Self {
         Self::new(Some(dir), PathBuf::new(), namespace)
     }

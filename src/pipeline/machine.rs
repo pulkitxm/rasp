@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{MAIN_SEPARATOR_STR, Path};
@@ -7,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
 use super::Loaded;
-use super::cache::{Cache, Content, Reads};
+use super::cache::{Cache, Content, Kept, Reads};
 use super::graph::Node;
 use super::programs::{self, Names};
 
@@ -291,13 +292,19 @@ fn is_binary(text: &[u8]) -> bool {
     memchr::memchr(0, text.get(..LOOK).unwrap_or(text)).is_some()
 }
 
-fn names_in(dir: &Path, files: &[String]) -> Named {
+fn names_in(dir: &Path, files: &[String], kept: &[Option<Kept>]) -> Named {
     let mut named = Named::default();
     let mut path = OsString::new();
-    for file in files.iter().filter(|file| !is_of_the_ci(file)) {
-        set(&mut path, dir, file);
-        let Ok(text) = rasp_write::read(Path::new(&path)) else {
-            continue;
+    let files = files.iter().enumerate();
+    for (at, file) in files.filter(|(_, file)| !is_of_the_ci(file)) {
+        let text = if let Some(Some(kept)) = kept.get(at) {
+            Cow::Borrowed(kept.bytes())
+        } else {
+            set(&mut path, dir, file);
+            let Ok(text) = rasp_write::read(Path::new(&path)) else {
+                continue;
+            };
+            Cow::Owned(text)
         };
         if is_binary(&text) {
             continue;
@@ -307,7 +314,10 @@ fn names_in(dir: &Path, files: &[String]) -> Named {
             add(&mut named.variables, in_scripts(&text));
         }
         if programs::may_start_programs(file) {
-            add(&mut named.programs, programs::programs_in(file, &text));
+            add(
+                &mut named.programs,
+                programs::programs_in(file, &text).into_iter(),
+            );
         }
         if file.rsplit('/').next() == Some("binding.gyp") {
             let needed = programs::to_build_an_addon();
@@ -317,17 +327,20 @@ fn names_in(dir: &Path, files: &[String]) -> Named {
     named
 }
 
-fn known_names(cache: &Cache, dir: &Path, hash: &str, files: &[String]) -> Arc<Named> {
+fn known_names(cache: &Cache, dir: &Path, content: &Content) -> Arc<Named> {
     static KNOWN: Mutex<BTreeMap<String, Arc<Named>>> = Mutex::new(BTreeMap::new());
-    if files.is_empty() {
+    if content.files.is_empty() {
         return Arc::default();
     }
+    let hash = content.hash.as_str();
+    let kept = || content.kept.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = std::mem::take(&mut *kept());
     let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(named) = known().get(hash) {
         return Arc::clone(named);
     }
     let named = Arc::new(cache.named(hash).unwrap_or_else(|| {
-        let named = names_in(dir, files);
+        let named = names_in(dir, &content.files, &kept);
         cache.keep_named(hash, &named);
         named
     }));
@@ -400,7 +413,7 @@ fn add_variables(all: &mut Vec<u8>, node: &Node, named: &[Arc<Named>], has_java:
 fn add_called_file(programs: &mut Names, dir: &Path, name: &str) {
     let text = std::fs::read(dir.join(name)).ok();
     if let Some(text) = text.filter(|text| !is_binary(text)) {
-        add(programs, programs::programs_in(name, &text));
+        add(programs, programs::programs_in(name, &text).into_iter());
     }
 }
 
@@ -413,6 +426,13 @@ fn programs_of(node: &Node, named: &[Arc<Named>]) -> Names {
         })
         .map(ToOwned::to_owned)
         .collect();
+    if programs.contains("cargo") {
+        let commands: Names = programs
+            .iter()
+            .map(|word| format!("cargo-{word}"))
+            .collect();
+        programs.extend(commands);
+    }
     for (program, files) in CALLED_BY_NAME {
         if programs.contains(program) {
             for file in files {
@@ -456,7 +476,7 @@ pub(super) fn fingerprint(
 ) -> String {
     let named: Vec<Arc<Named>> = read
         .iter()
-        .map(|(dir, content)| known_names(cache, dir, &content.hash, &content.files))
+        .map(|(dir, content)| known_names(cache, dir, content))
         .collect();
     let mut programs = programs_of(node, &named);
     let mut tools = programs::tools(&loaded.around, programs.clone());
