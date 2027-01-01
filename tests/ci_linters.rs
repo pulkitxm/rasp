@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/time_limit.rs"]
+mod time_limit;
+
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -133,36 +136,38 @@ fn a_script_that_hangs_shellcheck_is_named_and_costs_a_few_limits() {
         let command = if step == 40 { "HANG" } else { "make" };
         writeln!(workflow, "      - run: {command} {step}").unwrap();
     }
-    let (_dir, root) = project(&[
-        ("rasp.toml", "[limits]\ntimeout = 1\n"),
-        (".github/workflows/a.yml", &workflow),
-    ]);
-    let calls = tempfile::NamedTempFile::new().unwrap();
-    let hangs = shellcheck(
-        &root,
-        &format!(
-            "for file in \"$@\"; do\n  case \"$file\" in /*) grep -q HANG \"$file\" && echo >> '{}' && sleep 600 ;; esac\ndone\necho '[]'\n",
-            calls.path().display()
-        ),
-    );
-    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
-    let output = command
-        .args(["lint", "."])
-        .current_dir(&root)
-        .env("RASP_SHELLCHECK", hangs)
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap();
-    let hung = std::fs::read_to_string(calls.path())
-        .unwrap()
-        .lines()
-        .count();
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let run = |limit: u64| {
+        let (_dir, root) = project(&[
+            ("rasp.toml", &format!("[limits]\ntimeout = {limit}\n")),
+            (".github/workflows/a.yml", &workflow),
+        ]);
+        let calls = tempfile::NamedTempFile::new().unwrap();
+        let hangs = shellcheck(
+            &root,
+            &format!(
+                "for file in \"$@\"; do\n  case \"$file\" in /*) grep -q HANG \"$file\" && echo >> '{}' && sleep 600 ;; esac\ndone\necho '[]'\n",
+                calls.path().display()
+            ),
+        );
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "."])
+            .current_dir(&root)
+            .env("RASP_SHELLCHECK", hangs)
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let calls = std::fs::read_to_string(calls.path()).unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        (calls.lines().count(), stderr)
+    };
+    let (limit, (hung, stderr)) = time_limit::enough(4, run, |(_, stderr), _| {
+        stderr.contains("its scripts together take more than")
+    });
     assert!((1..=12).contains(&hung), "{hung} limits: {stderr}");
-    assert!(
-        stderr.contains("shellcheck could not lint .github/workflows/a.yml: shellcheck timed out after 1s on the script at line 46"),
-        "{stderr}"
+    let named = format!(
+        "shellcheck could not lint .github/workflows/a.yml: shellcheck timed out after {limit}s on the script at line 46"
     );
+    assert!(stderr.contains(&named), "{stderr}");
 }
 
 #[cfg(feature = "python")]
