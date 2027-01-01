@@ -11,6 +11,7 @@ SCRIPTS = {".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx"}
 STATEMENT = re.compile(r"(?:^import [^;]*?;\n){2,}", re.M)
 ONE = re.compile(r"^import [^;]*?;\n", re.M)
 NAMES = re.compile(r"\{ ([^{}\n]+?) \}")
+GROUPS = {"groups": [":NODE:", ":BLANK_LINE:", [":PACKAGE:", "!react"], "react", ":BLANK_LINE:", ":PATH:"], "identifierOrder": "lexicographic", "sortBareImports": True}
 ENV = {**os.environ, "NO_COLOR": "1", "RASP_NO_CACHE": "1"}
 
 
@@ -110,6 +111,8 @@ def main():
             compare(folder.name, version, texts, options, "as-is")
             mixed = {name: shuffled(text.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape") for name, text in texts.items()}
             compare(folder.name, version, mixed, options, "shuffled")
+            if folder.name == "made-up":
+                compare(folder.name, version, mixed, GROUPS, "groups")
 
 
 main()

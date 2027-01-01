@@ -11,8 +11,10 @@ use super::globs::of_biome;
 use super::own::{Move, Proof};
 use super::oxlint::{PATH, TARGET, put, to_toml};
 use super::{BIOME, Files, Removal, Source};
+use crate::lint_javascript::{DEFAULT_PLUGINS, OF_BIOME};
 
-const ORGANIZER: &str = "oxc/organize-imports";
+const COPIED: &str = "biome/";
+const ORGANIZER: &str = "biome/organize-imports";
 const ORGANIZER_OF_BIOME: &str = "organizeImports";
 const NAMES_OF_FILES: &str = "useFilenamingConvention";
 const CASES_OF_FILES: [(&str, &str); 4] = [
@@ -21,7 +23,6 @@ const CASES_OF_FILES: [(&str, &str); 4] = [
     ("PascalCase", "pascalCase"),
     ("snake_case", "snakeCase"),
 ];
-const DEFAULT_PLUGINS: [&str; 3] = ["typescript", "unicorn", "oxc"];
 const PACKAGES: [(&str, &[&str]); 13] = [
     ("astro", &["astro"]),
     ("convex", &["convex"]),
@@ -73,6 +74,7 @@ struct Rule {
     equal: Vec<&'static str>,
     typed: Option<&'static str>,
     within: Option<&'static str>,
+    is_syntax: bool,
 }
 
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
@@ -95,6 +97,7 @@ impl Rule {
             equal: Vec::new(),
             typed: None,
             within: None,
+            is_syntax: false,
         };
         for word in words {
             match word.split_at_checked(1) {
@@ -102,6 +105,7 @@ impl Rule {
                 Some(("=", equal)) => rule.equal.push(equal),
                 Some(("~", typed)) => rule.typed = Some(typed),
                 Some(("<", wider)) => rule.within = Some(wider),
+                Some(("!", _)) => rule.is_syntax = true,
                 _ => rule.recommended = true,
             }
         }
@@ -331,7 +335,8 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
         let known = ["browser", "node"].map(|name| (name.to_owned(), true.into()));
         put(&mut table, "env", Value::Table(known.into_iter().collect()));
     }
-    let used = missing.tell(&everywhere, source);
+    let mut used = missing.tell(&everywhere, source);
+    used.retain(|plugin| *plugin != OF_BIOME);
     put(&mut table, "overrides", Value::Array(overrides));
     put(&mut table, "globals", Value::Table(own_globals(config)));
     if used.iter().any(|plugin| !DEFAULT_PLUGINS.contains(plugin)) {
@@ -489,6 +494,7 @@ impl<'p> Missing<'p> {
         if equal.is_empty() {
             match (rule.typed, rule.within) {
                 _ if setting.level == "off" => drop(self.off.insert(shown)),
+                _ if rule.is_syntax => source.dropped(shown, "a syntax error, which rasp always reports"),
                 (_, Some(wider)) => {
                     _ = self.within.entry(wider).or_default().insert(shown);
                 }
@@ -506,7 +512,8 @@ impl<'p> Missing<'p> {
             return;
         }
         let has_options = !setting.options.is_null() && setting.options != json!({});
-        if has_options && setting.level != "off" {
+        let is_copied = equal.iter().all(|name| name.starts_with(COPIED));
+        if has_options && !is_copied && setting.level != "off" {
             source.lost(
                 format!("the options of {shown}"),
                 format!("{} runs with its defaults", equal.join(" and ")),
@@ -516,7 +523,14 @@ impl<'p> Missing<'p> {
             if let Some((canonical, plugin)) = crate::oxlint::rule(name) {
                 self.used.extend(plugin);
                 let level = strongest(name, setting.level, all);
-                put(rules, &canonical, like_biome(name, level));
+                let value = match to_toml(&setting.options) {
+                    Some(Value::Table(mut own)) if is_copied && level != "off" && has_options => {
+                        put(&mut own, "level", level.into());
+                        Value::Table(own)
+                    }
+                    _ => like_biome(name, level),
+                };
+                put(rules, &canonical, value);
             }
         }
         _ = self.imported.insert(rule.name);

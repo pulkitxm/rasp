@@ -224,10 +224,14 @@ fn one(
         next.write(config, text);
         next.format();
     }
-    let removal = source
-        .removal
-        .as_ref()
-        .filter(|_| is_draft || (remove_sources && source.complete()));
+    #[cfg(feature = "js")]
+    let is_removed_here =
+        !matches!(proof, Proof::Biome) || (dry_run && !open.contains("fmt"));
+    #[cfg(not(feature = "js"))]
+    let is_removed_here = true;
+    let removal = source.removal.as_ref().filter(|_| {
+        is_draft || (remove_sources && is_removed_here && source.complete())
+    });
     let removed = removal
         .map(|removal| remove_source(&mut next, removal))
         .transpose()?

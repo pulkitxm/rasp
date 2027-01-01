@@ -15,7 +15,7 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "editors/", "packag
 
 [workspace]
 members = [
-  "crates/rasp-biome-organizer",
+  "crates/rasp-biome-rules",
   "crates/rasp-cfamily",
   "crates/rasp-crash",
   "crates/rasp-dart",

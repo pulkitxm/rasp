@@ -10,6 +10,8 @@ use crate::config::{OpenTable, RuleSetting, globs, patterns};
 use crate::diagnostic::Severity;
 
 const TABLE: [&str; 2] = ["lint", "javascript"];
+pub(crate) const DEFAULT_PLUGINS: [&str; 3] = ["typescript", "unicorn", "oxc"];
+pub(crate) const OF_BIOME: &str = "biome";
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -127,6 +129,24 @@ fn rule(name: &str, setting: &RuleSetting) -> Result<Value> {
 }
 
 impl JavascriptLint {
+    fn with_named_plugins(&self) -> Option<Vec<String>> {
+        let names_biome = self
+            .overrides
+            .iter()
+            .flat_map(|item| item.rules.keys())
+            .chain(self.rules.keys())
+            .any(|name| name.split_once('/').is_some_and(|(plugin, _)| plugin == OF_BIOME));
+        if !names_biome {
+            return self.plugins.clone();
+        }
+        let mut plugins = self
+            .plugins
+            .clone()
+            .unwrap_or_else(|| DEFAULT_PLUGINS.map(str::to_owned).to_vec());
+        plugins.push(OF_BIOME.to_owned());
+        Some(plugins)
+    }
+
     pub(crate) fn json(&self) -> Result<Value> {
         let mut config = Map::new();
         let mut put = |key: &str, value: Value| {
@@ -134,7 +154,7 @@ impl JavascriptLint {
                 drop(config.insert(key.to_owned(), value));
             }
         };
-        put("plugins", json!(self.plugins));
+        put("plugins", json!(self.with_named_plugins()));
         put("jsPlugins", json!(self.js_plugins));
         put("categories", json!(self.categories));
         put("rules", rules(&self.rules)?);

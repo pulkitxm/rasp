@@ -4928,7 +4928,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rasp-biome-organizer"
+name = "rasp-biome-rules"
 version = "0.1.8"
 dependencies = [
  "biome_analyze",
@@ -5486,7 +5486,7 @@ dependencies = [
  "oxc_syntax",
  "papaya",
  "phf 0.14.0",
- "rasp-biome-organizer",
+ "rasp-biome-rules",
  "rasp-crash",
  "rasp-oxc-config",
  "rasp-oxc-macros",

@@ -50,7 +50,7 @@ jobs:
         run: >-
           cargo test --config .github/tests.toml --locked --no-fail-fast
           --test deadcode_own_table --test spell_own_table --test lint_actions_own_table --test lint_javascript_own_table --test fmt_own_table --test journeys --test skills --test guide_config --test other_setups --test edited_meanwhile_projects --test hard_links --test lsp --test missing_tools --test left_files_fail --test honest_files --test fmt_prettierignore --test fmt_unchecked --test fmt_output_json --test nothing_checked --test honest_fmt --test honest_left --test fmt_python_session --test fmt_python_summary --test fmt_rasp_toml --test fmt_stdin_dash --test fmt_ignored_folder --test fmt_php --test fmt_oxfmt_config --test oxlint_js_config --test oxlint_parity --test spell_fix --test deadcode_knip_settings --test deadcode_depcheck --test deadcode_config_scope --test deadcode_workspaces
-          --test organize_imports --test lint_deny_warnings --test whole_run_memory --test config_migrate --test config_schema --test config_wrong_values --test check_cli --test per_file_config
+          --test organize_imports --test lint_biome_rules --test lint_deny_warnings --test whole_run_memory --test config_migrate --test config_schema --test config_wrong_values --test check_cli --test per_file_config
           --test docs_match --test docs_examples --test skills_match
 
       - if: ${{ !cancelled() }}
@@ -233,6 +233,7 @@ jobs:
             npm install --silent --prefix "tools/$version" "@biomejs/biome@$version"
           done
           python3 -I ../.github/organizer.py "$PWD/../program/rasp" "$PWD" | tee report/summary.txt
+          python3 -I ../.github/biome-rules.py "$PWD/../program/rasp" "$PWD" "$PWD/../tests/fixtures/biome-rules" | tee report/rules.txt
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

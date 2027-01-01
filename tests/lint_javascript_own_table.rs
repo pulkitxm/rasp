@@ -262,7 +262,7 @@ fn a_setting_without_a_place_in_the_table_keeps_the_old_file() {
 
 #[test]
 fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
-    let biome = "{\n  \"javascript\": { \"globals\": [\"shop\"] },\n  \"linter\": {\n    \"rules\": {\n      \"recommended\": false,\n      \"suspicious\": { \"noDebugger\": \"error\", \"noAlert\": \"off\", \"noAssignInExpressions\": \"error\" },\n      \"style\": { \"noShouting\": \"warn\" }\n    }\n  },\n  \"overrides\": [{ \"includes\": [\"**/*.test.js\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDebugger\": \"off\" } } } }]\n}\n";
+    let biome = "{\n  \"javascript\": { \"globals\": [\"shop\"] },\n  \"linter\": {\n    \"rules\": {\n      \"recommended\": false,\n      \"suspicious\": { \"noDebugger\": \"error\", \"noAlert\": \"off\", \"noAssignInExpressions\": \"error\", \"noDuplicateDependencies\": \"error\" },\n      \"style\": { \"noShouting\": \"warn\" }\n    }\n  },\n  \"overrides\": [{ \"includes\": [\"**/*.test.js\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDebugger\": \"off\" } } } }]\n}\n";
     let repo = Repo::new(&[
         ("biome.json", biome),
         ("a.js", "debugger;\n"),
@@ -272,8 +272,8 @@ fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
     assert_eq!(code, 0, "{out}");
     for said in [
         "the lint rules of biome.json -> [lint.javascript] in rasp.toml",
-        "imported 2 rules that rasp has as well",
-        "not imported suspicious/noAssignInExpressions: rasp has no equal rule",
+        "imported 3 rules that rasp has as well",
+        "not imported suspicious/noDuplicateDependencies: rasp has no equal rule",
         "not imported style/noShouting: not a rule of the Biome that rasp knows",
         "not imported the proof: Biome is not in node_modules",
     ] {
@@ -603,28 +603,29 @@ fn a_rule_stricter_than_the_one_of_biome_is_named_and_a_lost_finding_keeps_the_f
 }
 
 #[test]
-fn four_rules_say_nothing_about_code_that_is_right() {
+fn five_rules_say_nothing_about_code_that_is_right() {
     let repo = Repo::new(&[
         (
             "rasp.toml",
-            "[lint.javascript]\nplugins = [\"jsx-a11y\", \"react\", \"typescript\", \"unicorn\"]\n\n[lint.javascript.categories]\ncorrectness = \"off\"\n\n[lint.javascript.rules]\n\"jsx-a11y/autocomplete-valid\" = \"error\"\n\"react/rules-of-hooks\" = \"error\"\n\"typescript/no-invalid-void-type\" = \"error\"\n\"unicorn/prefer-dom-node-text-content\" = \"error\"\n",
+            "[lint.javascript]\nplugins = [\"jsx-a11y\", \"react\", \"typescript\", \"unicorn\"]\n\n[lint.javascript.categories]\ncorrectness = \"off\"\n\n[lint.javascript.rules]\nno-loop-func = \"error\"\n\"jsx-a11y/autocomplete-valid\" = \"error\"\n\"react/rules-of-hooks\" = \"error\"\n\"typescript/no-invalid-void-type\" = \"error\"\n\"unicorn/prefer-dom-node-text-content\" = \"error\"\n",
         ),
         (
             "right.tsx",
-            "export const ready = Promise.withResolvers<void>();\nexport const title = async (page: Page) => page.locator(\"main\").innerText();\nexport function collect(links: string[]) {\n  const found = new Set<string>();\n  const use = (link: string) => found.add(link);\n  for (const link of links) use(link);\n  return found;\n}\nexport const field = (\n  <>\n    <input autoComplete=\"nickname\" />\n    <input autoComplete=\"section-gift shipping work email\" />\n    <input autoComplete=\"username webauthn\" />\n  </>\n);\n",
+            "export const ready = Promise.withResolvers<void>();\nexport const title = async (page: Page) => page.locator(\"main\").innerText();\nexport function collect(links: string[]) {\n  const found = new Set<string>();\n  const use = (link: string) => found.add(link);\n  for (const link of links) use(link);\n  return found;\n}\nexport function follow(names: string[], on: (name: string, held: () => void) => void) {\n  let held = \"\";\n  for (const name of names) on(name, () => { held = name; });\n  return () => held;\n}\nexport const field = (\n  <>\n    <input autoComplete=\"nickname\" />\n    <input autoComplete=\"section-gift shipping work email\" />\n    <input autoComplete=\"username webauthn\" />\n  </>\n);\n",
         ),
         (
             "wrong.tsx",
-            "import { use } from \"react\";\nexport const ready = load<void>();\nexport const title = (node: HTMLElement) => node.innerText;\nexport function collect(wish: Promise<string>) {\n  return use(wish);\n}\nexport const field = (\n  <>\n    <input autoComplete=\"nick\" />\n    <input autoComplete=\"home nickname\" />\n  </>\n);\n",
+            "import { use } from \"react\";\nexport const ready = load<void>();\nexport const title = (node: HTMLElement) => node.innerText;\nexport function collect(wish: Promise<string>) {\n  return use(wish);\n}\nexport function follow(names: string[], on: (name: string, held: () => string) => void) {\n  let held = \"\";\n  for (const name of names) {\n    on(name, () => held);\n    held = name;\n  }\n}\nexport const field = (\n  <>\n    <input autoComplete=\"nick\" />\n    <input autoComplete=\"home nickname\" />\n  </>\n);\n",
         ),
     ]);
     let (code, out) = repo.run(&["lint", "--format", "json"]);
     assert_eq!(code, 1, "{out}");
     assert!(!out.contains("right.tsx"), "{out}");
-    let found = |rule: &str| out.matches(&format!("({rule})")).count();
+    let found = |rule: &str| out.matches(&format!("/{rule}\"")).count();
     assert!(found("no-invalid-void-type") > 0, "{out}");
     assert!(found("prefer-dom-node-text-content") > 0, "{out}");
     assert!(found("rules-of-hooks") > 0, "{out}");
+    assert!(found("no-loop-func") > 0, "{out}");
     assert!(out.matches("valid value for").count() > 1, "{out}");
 }
 
