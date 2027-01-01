@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::script::ScriptKind;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Lang {
@@ -55,6 +57,21 @@ impl Lang {
             return lang;
         }
         Self::from_any_name(name)
+    }
+
+    pub(crate) fn of(path: &str, text: &str) -> Self {
+        let by_name = Self::detect(path);
+        if by_name != Self::Text {
+            return by_name;
+        }
+        match crate::script::of_text(path, text) {
+            Some(ScriptKind::Shell) => Self::Shell,
+            Some(ScriptKind::Python) => Self::Python,
+            Some(ScriptKind::Ruby) => Self::Ruby,
+            Some(ScriptKind::JavaScript) => Self::JavaScript,
+            Some(ScriptKind::Php) => Self::Php,
+            None => by_name,
+        }
     }
 
     fn from_any_name(name: &str) -> Self {

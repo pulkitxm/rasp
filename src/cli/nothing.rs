@@ -121,7 +121,8 @@ pub(super) fn formatted(
     let resolver = Choice::of(prepared, flags).resolver()?;
     let native = Reader {
         wants: &|path| {
-            !python::is_python(path) && fmt::has_formatter(&engine::relative(&prepared.root, path))
+            !python::is_python(path)
+                && fmt::has_formatter(path, &engine::relative(&prepared.root, path))
         },
         listed: &|path, is_dir| resolver.listed_in(path, is_dir),
         passed_over: &|_| None,

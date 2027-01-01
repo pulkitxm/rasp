@@ -35,6 +35,7 @@ use crate::progress::Spinner;
 use crate::python::{self, Unreadable};
 use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
+use crate::script::ScriptKind;
 use crate::skipped::Skipped;
 use crate::spell;
 use crate::strict::{self, Gate};
@@ -2056,6 +2057,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             _ = installed.insert(folder.clone());
             continue;
         }
+        crate::script::note_closed(&path);
         let linted = tools::linter(&path).is_some();
         let lintable = linted || (scripts && oxlint::is_lintable(&path));
         if python::is_python(&path)
@@ -3637,7 +3639,13 @@ fn is_plain_name(path: &Path) -> bool {
         && path
             .file_name()
             .is_some_and(|name| !name.as_encoded_bytes().starts_with(b"."))
-        && (engine::is_stream(path) || !matches!(interpreter(path), Ok(Some(_))))
+        && (engine::is_stream(path) || !starts_with_a_program(path))
+}
+
+fn starts_with_a_program(path: &Path) -> bool {
+    let mut start = [0; 2];
+    rasp_write::once_let_go(path, || std::fs::File::open(path)?.read_exact(&mut start)).is_ok()
+        && start == *b"#!"
 }
 
 fn is_other_language(path: &Path) -> bool {
@@ -3657,37 +3665,7 @@ pub(crate) fn formats_as_python(path: &Path) -> bool {
 }
 
 pub(crate) fn python_script(path: &Path) -> std::io::Result<bool> {
-    if path.extension().is_some() {
-        return Ok(false);
-    }
-    Ok(interpreter(path)?.is_some_and(|name| name.starts_with("python")))
-}
-
-fn interpreter(path: &Path) -> std::io::Result<Option<String>> {
-    let mut head = Vec::new();
-    _ = rasp_write::once_let_go(path, || {
-        head.clear();
-        std::fs::File::open(path)?.take(256).read_to_end(&mut head)
-    })?;
-    let Some(command) = head.strip_prefix(b"#!") else {
-        return Ok(None);
-    };
-    let line = command
-        .split(|byte| *byte == b'\n')
-        .next()
-        .unwrap_or_default();
-    let line = String::from_utf8_lossy(line);
-    let mut words = line
-        .split_whitespace()
-        .filter(|word| !word.starts_with('-'))
-        .map(|word| word.rsplit('/').next().unwrap_or(word));
-    let program = words.next();
-    let interpreter = if program == Some("env") {
-        words.next()
-    } else {
-        program
-    };
-    Ok(interpreter.map(str::to_owned))
+    Ok(ScriptKind::read(path)? == Some(ScriptKind::Python))
 }
 
 fn python_only(

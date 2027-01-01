@@ -340,7 +340,7 @@ fn any_interpreter_that_rubocop_takes_for_ruby_is_checked() {
         (".rubocop.yml", PLAIN),
         ("bin/truffle", "#!/usr/bin/truffleruby\nx  =  1\n"),
         ("bin/mac", "#!/usr/local/bin/macruby -w\nx  =  1\n"),
-        ("bin/shell", "#!/bin/sh\nx  =  1\n"),
+        ("bin/shell", "#!/bin/sh\nx=1,2\n"),
     ]);
     let out = shown(&project.rasp(&["fmt", "--check", "."]));
     assert!(out.contains("bin/truffle"), "{out}");

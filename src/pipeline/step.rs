@@ -14,6 +14,7 @@ use super::graph::Node;
 use super::machine::JAVA_HOME;
 use super::programs::{self, Names};
 use super::{Loaded, commit_of, commits_of_range, up_to_repository};
+use crate::script::ScriptKind;
 
 const FAMILIES: [&str; 11] = [
     "BUNDLE_",
@@ -83,7 +84,7 @@ fn read_variables() -> String {
     format!("{found:?}")
 }
 
-fn programs_of(step: Step, files: &[String]) -> Names {
+fn programs_of(step: Step, dir: &Path, files: &[String]) -> Names {
     let names: &[&str] = match step {
         Step::Audit => &["node", "npm", programs::BROWSERS],
         Step::Fmt => &["node"],
@@ -97,13 +98,18 @@ fn programs_of(step: Step, files: &[String]) -> Names {
         if step == Step::Lint && crate::oxlint::is_lintable(Path::new(name)) {
             programs.extend(["bun", "deno", "node"]);
         }
+        programs.extend(match crate::script::of_file(&dir.join(file)) {
+            Some(ScriptKind::Ruby) => crate::tools::programs_for("a.rb"),
+            Some(ScriptKind::JavaScript) if step == Step::Lint => &["bun", "deno", "node"],
+            _ => &[],
+        });
     }
     programs.into_iter().map(ToOwned::to_owned).collect()
 }
 
-fn tools(step: Step, loaded: &Loaded, files: &[String]) -> String {
+fn tools(step: Step, loaded: &Loaded, dir: &Path, files: &[String]) -> String {
     let around = &loaded.around;
-    let mut programs = programs_of(step, files);
+    let mut programs = programs_of(step, dir, files);
     let mut seen = Vec::new();
     if has_signs(step) {
         let named = VARIABLES
@@ -313,7 +319,10 @@ pub(super) fn surroundings(
     loaded: &Loaded,
     files: &[String],
 ) -> Result<Vec<String>> {
-    let mut parts = vec![variables().to_owned(), tools(step, loaded, files)];
+    let mut parts = vec![
+        variables().to_owned(),
+        tools(step, loaded, &node.dir, files),
+    ];
     parts.push(cache::hash_files(&files_beside(node, step, loaded)?)?);
     if node.spec.inputs.is_none() {
         if around::reads_settings_alone(step, files) {

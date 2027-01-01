@@ -181,14 +181,16 @@ fn fmt_keeps_scripts_with_a_python_shebang_and_names_the_others() {
         "bin/serve",
         "bin/worker",
         "bin/deploy",
+        "bin/report",
     ];
+    std::fs::write(dir.path().join("bin/report"), "#!/usr/bin/perl\nprint 1;\n").unwrap();
     let (text, code) = run(dir.path(), "fmt", &args);
     assert_not_parsed_as_python(&text);
-    for name in ["bin/manage", "bin/serve", "bin/worker"] {
+    for name in ["bin/manage", "bin/serve", "bin/worker", "bin/deploy"] {
         assert!(text.contains(name), "{name}: {text}");
     }
     assert!(
-        text.contains("failed bin/deploy  rasp has no formatter for it"),
+        text.contains("failed bin/report  rasp has no formatter for it"),
         "{text}"
     );
     assert_eq!(code, Some(2), "{text}");
