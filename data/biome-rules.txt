@@ -58,7 +58,7 @@ complexity/noStaticOnlyClass warn recommended =typescript/no-extraneous-class =u
 complexity/noThisInStatic warn recommended
 complexity/noUnnecessaryTemplateExpression warn
 complexity/noUselessCatch warn recommended =no-useless-catch
-complexity/noUselessCatchBinding warn
+complexity/noUselessCatchBinding warn =unicorn/prefer-optional-catch-binding
 complexity/noUselessConstructor warn recommended =no-useless-constructor
 complexity/noUselessContinue warn recommended
 complexity/noUselessEmptyExport warn recommended =typescript/no-useless-empty-export
@@ -78,7 +78,7 @@ complexity/noUselessUndefined warn =unicorn/no-useless-undefined
 complexity/noUselessUndefinedInitialization warn recommended
 complexity/noVoid warn =no-void
 complexity/useArrayFind warn @types ~typescript/prefer-find
-complexity/useArraySome warn
+complexity/useArraySome warn =unicorn/prefer-array-some
 complexity/useArrowFunction warn recommended
 complexity/useDateNow warn recommended =unicorn/prefer-date-now
 complexity/useFlatMap warn recommended =unicorn/prefer-array-flat-map
@@ -743,7 +743,7 @@ style/useReduceTypeParameter warn
 style/useSelfClosingElements warn =react/self-closing-comp
 style/useShorthandAssign warn =operator-assignment
 style/useShorthandFunctionType warn recommended =typescript/prefer-function-type
-style/useSingleVarDeclarator warn
+style/useSingleVarDeclarator warn =one-var
 style/useSpreadOverApply warn =prefer-spread
 style/useSymbolDescription warn =symbol-description
 style/useTemplate warn recommended =prefer-template
