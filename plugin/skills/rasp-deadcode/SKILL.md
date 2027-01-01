@@ -19,7 +19,7 @@ rasp deadcode
 - Exit `1`: something is unused.
 - Exit `2`: a file, manifest or config could not be read, so the report is not complete and `--fix` removes nothing. Repair that first.
 
-It reads the config of knip, vulture, deptry and cargo-machete. `--lang js`, `--lang python` or `--lang rust` picks one language, `-W web` one package of a monorepo.
+JavaScript settings are in `[deadcode]` in `rasp.toml`; without that table rasp reads the config of knip. It also reads the config of vulture, deptry and cargo-machete. `--lang js`, `--lang python` or `--lang rust` picks one language, `-W web` one package of a monorepo.
 
 ## 2. Check each finding before you delete
 
@@ -31,7 +31,7 @@ rasp grep -n -F parsePrice
 
 It is in use when a framework loads it by its path or name, a config, a script, a template or a workflow names it, it is imported with a computed path, or it is the public API of a published package.
 
-Many findings at once, such as every type test or all exports of `src/index.ts`, have one cause: a missing entry file. `package.json` often names built files that are not there yet. Add the sources to `entry` in `knip.json`, not to an ignore list. For Python, start with `rasp deadcode --lang python --min-confidence 80`.
+Many findings at once, such as every type test or all exports of `src/index.ts`, have one cause: a missing entry file. `package.json` often names built files that are not there yet. Add the sources to `entry` under `[deadcode]` in `rasp.toml`, or in the `knip.json` that is there, not to an ignore list. For Python, start with `rasp deadcode --lang python --min-confidence 80`.
 
 ## 3. Remove it
 

@@ -12,13 +12,14 @@ const SHOWN: usize = 10;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Proof {
     pub(crate) args: &'static [&'static str],
-    pub(crate) counts: fn(&str) -> bool,
+    pub(crate) row: fn(&str) -> Option<String>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Move {
     pub(crate) source: Source,
     pub(crate) path: &'static [&'static str],
+    pub(crate) beside: &'static [&'static str],
     pub(crate) table: toml::Table,
     pub(crate) proof: Proof,
 }
@@ -51,21 +52,58 @@ fn written(existing: Option<&str>, path: &[&str], table: toml::Table) -> Result<
     });
     let added = toml::to_string_pretty(&nested).context("cannot write the settings as TOML")?;
     let text = match existing.map(str::trim_end) {
+        Some(existing) if at(existing, path).is_some() => beside_others(existing, path, &added)?,
         Some(existing) if !existing.is_empty() => format!("{existing}\n\n{added}"),
         _ => added,
     };
-    drop(crate::config::Config::parse(&text, Path::new(crate::config::FILE_NAMES[0]))?);
+    drop(crate::config::Config::parse(
+        &text,
+        Path::new(crate::config::FILE_NAMES[0]),
+    )?);
     Ok(text)
+}
+
+fn beside_others(existing: &str, path: &[&str], added: &str) -> Result<String> {
+    let mut doc: toml_edit::DocumentMut = existing.parse()?;
+    let mut more: toml_edit::DocumentMut = added.parse()?;
+    let items: Vec<(String, toml_edit::Item)> = table_at(&mut more, path)
+        .map(|table| {
+            table
+                .iter()
+                .map(|(key, item)| (key.to_owned(), item.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(table) = table_at(&mut doc, path) {
+        for (key, mut item) in items {
+            if let Some(table) = item.as_table_mut() {
+                table.set_position(None);
+            }
+            drop(table.insert(&key, item));
+        }
+    }
+    Ok(doc.to_string())
+}
+
+fn table_at<'d>(
+    doc: &'d mut toml_edit::DocumentMut,
+    path: &[&str],
+) -> Option<&'d mut dyn toml_edit::TableLike> {
+    let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+    for key in path {
+        table = table.get_mut(key)?.as_table_like_mut()?;
+    }
+    Some(table)
 }
 
 pub(crate) fn apply(
     files: &mut Files,
-    moves: Vec<Move>,
+    steps: Vec<Move>,
     dry_run: bool,
     remove_sources: bool,
 ) -> Result<Moved> {
     let mut moved = Moved::default();
-    for step in moves {
+    for step in steps {
         one(files, step, dry_run, remove_sources, &mut moved)?;
     }
     Ok(moved)
@@ -81,6 +119,7 @@ fn one(
     let Move {
         mut source,
         path,
+        beside,
         table,
         proof,
     } = step;
@@ -92,9 +131,14 @@ fn one(
     let shown = files.shown(&config);
     let place = path.join(".");
     let existing = files.read(&config)?;
-    let known = existing.as_deref().and_then(|text| at(text, path));
-    let is_there = known.is_some();
-    if known.is_some_and(|known| known != toml::Value::Table(table.clone())) {
+    let mut known = existing
+        .as_deref()
+        .and_then(|text| at(text, path))
+        .and_then(|known| known.as_table().cloned())
+        .unwrap_or_default();
+    known.retain(|key, _| !beside.contains(&key));
+    let is_there = !known.is_empty();
+    if is_there && known != table {
         source.imported.clear();
         source.lost(
             source.name.clone(),
@@ -123,14 +167,14 @@ fn one(
         next.write(config, text);
         next.format();
     }
-    let mut removed = None;
-    if let Some(removal) = source
+    let removal = source
         .removal
         .as_ref()
-        .filter(|_| remove_sources && source.complete())
-    {
-        removed = remove_source(&mut next, removal)?;
-    }
+        .filter(|_| remove_sources && source.complete());
+    let removed = removal
+        .map(|removal| remove_source(&mut next, removal))
+        .transpose()?
+        .flatten();
     if dry_run {
         moved.notes.push(format!(
             "not proven in a dry run: whether {} finds the same with [{place}]",
@@ -251,21 +295,25 @@ fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
         anyhow::anyhow!(first)
     })?;
     let mut found = BTreeSet::new();
-    rows(&report, "", proof.counts, &mut found);
+    rows(&report, "", proof.row, &mut found);
     Ok(found)
 }
 
-fn rows(value: &Json, place: &str, counts: fn(&str) -> bool, found: &mut BTreeSet<String>) {
+fn rows(
+    value: &Json,
+    place: &str,
+    row: fn(&str) -> Option<String>,
+    found: &mut BTreeSet<String>,
+) {
     match value {
         Json::Array(items) => found.extend(
             items
                 .iter()
-                .map(|item| format!("{place}{item}"))
-                .filter(|row| counts(row)),
+                .filter_map(|item| row(&format!("{place}{item}"))),
         ),
         Json::Object(fields) => {
             for (key, value) in fields {
-                rows(value, &format!("{place}{key} "), counts, found);
+                rows(value, &format!("{place}{key} "), row, found);
             }
         }
         _ => {}

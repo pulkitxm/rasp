@@ -31,9 +31,8 @@ Item                  src/index.ts:4:14
 parsePrice  function  src/price.ts:5:17
 Found 4 unused items in 43ms`;
 
-const knip = `{
-  "ignore": ["src/legacy.ts"]
-}`;
+const table = `[deadcode]
+ignore = ["src/legacy.ts"]`;
 
 const fix = `$ rasp deadcode --fix
 rasp deadcode: removed 1 exports, 1 dependencies and 0 files
@@ -117,25 +116,25 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
   <pre><code>{entryExports}</code></pre>
   <p>
     If a file is reported as unused but is really loaded some other way, for
-    example by a framework at run time, add it as an entry in a knip config
-    instead of ignoring it.
+    example by a framework at run time, add it to <code>entry</code> under{" "}
+    <code>[deadcode]</code> instead of ignoring it.
   </p>
 
   <h2 id="ignore">3. Keep what you mean to keep</h2>
   <p>
     Say <code>src/legacy.ts</code> stays for now. Tell rasp in{" "}
-    <code>knip.json</code>, the same file knip reads:
+    <code>rasp.toml</code>:
   </p>
-  <pre data-title="knip.json"><code>{knip}</code></pre>
+  <pre data-title="rasp.toml"><code>{table}</code></pre>
   <p>
-    rasp also reads <code>knip.jsonc</code>, <code>.knip.json</code>,{" "}
-    <code>knip.ts</code> and the <code>knip</code> key in{" "}
-    <code>package.json</code>, with <code>entry</code>, <code>project</code>,{" "}
-    <code>ignore</code>, <code>ignoreDependencies</code> and the other knip
-    settings. For Python, settings go in <code>[tool.vulture]</code> and{" "}
+    The table also takes <code>entry</code>, <code>project</code>,{" "}
+    <code>ignore_dependencies</code> and{" "}
+    <a href="/docs/commands/deadcode/">more</a>. A <code>knip.json</code> keeps
+    working as long as there is no such table, and{" "}
+    <a href="/docs/commands/config/">rasp config migrate</a> turns it into one.
+    For Python, settings go in <code>[tool.vulture]</code> and{" "}
     <code>[tool.deptry]</code> in <code>pyproject.toml</code>; for Rust, in{" "}
     <code>[package.metadata.cargo-machete]</code> in <code>Cargo.toml</code>.
-    There is no <code>rasp.toml</code> table for dead code.
   </p>
 
   <h2 id="fix">4. Remove the rest</h2>

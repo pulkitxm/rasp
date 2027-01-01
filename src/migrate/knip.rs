@@ -11,7 +11,7 @@ use crate::deadcode::settings::ExportKind;
 
 const PROOF: Proof = Proof {
     args: &["deadcode", "--reporter", "json", "--no-exit-code"],
-    counts: |_| true,
+    row: |row| Some(row.to_owned()),
 };
 const TARGET: &str = "[deadcode] in rasp.toml";
 
@@ -59,6 +59,7 @@ const fn step(source: Source, table: toml::Table) -> Move {
     Move {
         source,
         path: &["deadcode"],
+        beside: &[],
         table,
         proof: PROOF,
     }

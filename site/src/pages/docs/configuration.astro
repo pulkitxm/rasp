@@ -304,7 +304,7 @@ todo-comments = "error"`}</code></pre>
         <td>
           <a href="#command-tables">
             <code>[check]</code>, <code>[spell]</code>, <code>[fmt]</code>,{" "}
-            <code>[lint]</code>, <code>[loc]</code>, <code>[hooks]</code>,{" "}
+            <code>[lint]</code>, <code>[deadcode]</code>, <code>[loc]</code>, <code>[hooks]</code>,{" "}
             <code>[tasks]</code>, <code>[pipelines]</code>, <code>[ci]</code>,{" "}
             <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
             <code>[audit]</code>, <code>[doctor]</code>, <code>[sql]</code>
@@ -1081,14 +1081,40 @@ level = "warn"`}</code></pre>
       </tr>
       <tr>
         <td>
-          <code>[check]</code>, <code>[spell]</code>
+          <code>[check]</code>
         </td>
         <td>
-          <a href="/docs/commands/check/">rasp check</a>,{" "}
-          <a href="/docs/commands/spell/">rasp spell</a>
+          <a href="/docs/commands/check/">rasp check</a>
         </td>
         <td>
           <code>strict = true</code> fails a run that left a file unchecked.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>[spell]</code>
+        </td>
+        <td>
+          <a href="/docs/commands/spell/">rasp spell</a>
+        </td>
+        <td>
+          <code>words</code>, <code>corrections</code>, <code>locale</code>,{" "}
+          <code>exclude</code> and settings per file type under{" "}
+          <code>[spell.types]</code>. <code>strict = true</code> fails a run that
+          left a file unchecked.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>[deadcode]</code>
+        </td>
+        <td>
+          <a href="/docs/commands/deadcode/">rasp deadcode</a>
+        </td>
+        <td>
+          <code>entry</code>, <code>project</code>, the <code>ignore</code>{" "}
+          lists, <code>rules</code> per issue type, and{" "}
+          <code>[deadcode.workspaces]</code> for JavaScript and TypeScript.
         </td>
       </tr>
       <tr>

@@ -255,7 +255,7 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) check: Gate,
     #[serde(default)]
-    pub(crate) spell: Gate,
+    pub(crate) spell: crate::spell::settings::Settings,
     #[serde(default)]
     pub(crate) deadcode: crate::deadcode::settings::Settings,
 }
@@ -378,6 +378,7 @@ impl Config {
         }
         crate::deploy::config::validate(&self.deploy)?;
         self.deadcode.validate()?;
+        self.spell.validate()?;
         let hooks = crate::hooks::config::GIT_HOOKS;
         if let Some(name) = self
             .hooks
@@ -931,6 +932,9 @@ fn anchor(table: &mut toml::Table, prefix: &str) {
     if let Some(toml::Value::Table(files)) = table.get_mut("files") {
         anchor_list(files, "exclude", prefix, below);
     }
+    if let Some(toml::Value::Table(spell)) = table.get_mut("spell") {
+        anchor_list(spell, "exclude", prefix, below);
+    }
     for key in ["overrides", "custom"] {
         for entry in entries(table, key) {
             anchor_list(entry, "files", prefix, below);
@@ -1238,6 +1242,12 @@ const TABLES: &[&str] = &[
     "schema.rules.[].shape.*.of.[]",
     "schema.rules.[].shape.*.shape.*",
     "spell",
+    "spell.corrections",
+    "spell.identifier_corrections",
+    "spell.types",
+    "spell.types.*",
+    "spell.types.*.corrections",
+    "spell.types.*.identifier_corrections",
     "sql",
     "tasks.*",
 ];
@@ -1337,6 +1347,12 @@ const CONCATENATED: &[&str] = &[
     "custom",
     "files.exclude",
     "fmt.overrides",
+    "spell.exclude",
+    "spell.words",
+    "spell.identifiers",
+    "spell.ignore_patterns",
+    "spell.ignore_word_patterns",
+    "spell.ignore_identifier_patterns",
     "schema.mappings",
     "schema.rules",
     "i18n.exclude",
