@@ -2,6 +2,7 @@ use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
+use crate::lint::trivia::has_newline;
 use crate::syntax::{FunctionDeclSyntax, TokenKind, TokenSyntax, TriviaPiece, trivia_text};
 
 pub const RULE: Rule =
@@ -63,6 +64,9 @@ fn check_keyword(function: FunctionDeclSyntax<'_>, is_operator: bool, report: &m
         KEYWORD_REASON
     };
     report.at(end, reason);
+    if has_newline(name.leading_trivia()) {
+        report.accept_from_formatter(end);
+    }
     if !name.leading_trivia().iter().any(|piece| piece.is_comment()) {
         report.edit(end, end..name.start_position(), " ");
     }

@@ -35,6 +35,9 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             let start = colon.end_position_before_trailing_trivia();
             let end = start + leading_spaces(colon.trailing_trivia());
             report.at(colon.position(), REASON);
+            if colon.trailing_trivia().is_empty() && is_joined_by_formatter(*colon) {
+                report.accept_from_formatter(colon.position());
+            }
             edit_unless_commented(file, report, colon.position(), start..end, " ");
         }
     }
@@ -49,6 +52,19 @@ fn is_skipped(parent: SyntaxKind) -> bool {
             | SyntaxKind::ObjCSelectorPiece
             | SyntaxKind::OperatorPrecedenceAndTypes
     )
+}
+
+fn is_joined_by_formatter(colon: TokenSyntax<'_>) -> bool {
+    let Some(parent) = colon.parent() else {
+        return false;
+    };
+    match parent.kind() {
+        SyntaxKind::TuplePatternElement => true,
+        SyntaxKind::TypeAnnotation => parent
+            .parent()
+            .is_some_and(|owner| owner.kind() == SyntaxKind::MatchingPatternCondition),
+        _ => false,
+    }
 }
 
 fn is_case_label(parent: SyntaxKind) -> bool {
