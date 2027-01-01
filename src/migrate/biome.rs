@@ -38,7 +38,8 @@ const PACKAGES: [(&str, &[&str]); 13] = [
     ("vue", &["vue"]),
 ];
 
-const OPTIONS_LIKE_BIOME: [(&str, &str); 7] = [
+const OPTIONS_LIKE_BIOME: [(&str, &str); 8] = [
+    ("no-labels", "allowLoop = true"),
     ("typescript/no-require-imports", "allowAsImport = true"),
     (
         "typescript/consistent-type-imports",
@@ -279,7 +280,7 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
     let mut rules = Table::new();
     let mut missing = Missing::new(project);
     for (name, setting) in &settings {
-        missing.add(name, setting, &mut rules, source);
+        missing.add(name, setting, &settings, &mut rules, source);
     }
     unknown(base, "", source);
     let mut overrides = Vec::new();
@@ -302,6 +303,8 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
         let is_off = item.pointer("/linter/enabled") == Some(&Json::Bool(false));
         let mut rules = Table::new();
         let after = project.settings(&merged);
+        let nothing = BTreeMap::new();
+        let in_force = if is_off { &nothing } else { &after };
         let added = after.keys().filter(|name| !settings.contains_key(*name));
         for name in settings.keys().chain(added) {
             let off = Setting {
@@ -309,12 +312,9 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
                 options: Json::Null,
                 is_explicit: false,
             };
-            let now = match after.get(name) {
-                Some(now) if !is_off => now,
-                _ => &off,
-            };
+            let now = in_force.get(name).unwrap_or(&off);
             if settings.get(name).unwrap_or(&off).level != now.level {
-                missing.add(name, now, &mut rules, source);
+                missing.add(name, now, in_force, &mut rules, source);
             }
         }
         let (files, exclude) = of_biome(std::iter::once(item));
@@ -473,7 +473,14 @@ impl<'p> Missing<'p> {
         }
     }
 
-    fn add(&mut self, name: &str, setting: &Setting, rules: &mut Table, source: &mut Source) {
+    fn add(
+        &mut self,
+        name: &str,
+        setting: &Setting,
+        all: &BTreeMap<&str, Setting>,
+        rules: &mut Table,
+        source: &mut Source,
+    ) {
         let Some(rule) = Rule::named(name) else {
             return;
         };
@@ -508,7 +515,8 @@ impl<'p> Missing<'p> {
         for name in equal {
             if let Some((canonical, plugin)) = crate::oxlint::rule(name) {
                 self.used.extend(plugin);
-                put(rules, &canonical, like_biome(name, setting.level));
+                let level = strongest(name, setting.level, all);
+                put(rules, &canonical, like_biome(name, level));
             }
         }
         _ = self.imported.insert(rule.name);
@@ -587,6 +595,21 @@ impl<'p> Missing<'p> {
         }
         self.used
     }
+}
+
+fn strongest(
+    equal: &str,
+    level: &'static str,
+    all: &BTreeMap<&str, Setting>,
+) -> &'static str {
+    let rank = |level: &&str| ["off", "warn", "error"].iter().position(|one| one == level);
+    RULES
+        .iter()
+        .filter(|rule| rule.equal.contains(&equal))
+        .filter_map(|rule| Some(all.get(rule.name)?.level))
+        .chain([level])
+        .max_by_key(rank)
+        .unwrap_or(level)
 }
 
 fn unknown(rules: &Json, place: &str, source: &mut Source) {
@@ -696,12 +719,7 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
     let before = found_by_rasp(&next.top)?;
     next.save()?;
     let mut after = found_by_rasp(&next.top)?;
-    let equal: BTreeMap<String, &'static str> = RULES
-        .iter()
-        .flat_map(|rule| rule.equal.iter().map(|name| (*name, rule.name)))
-        .chain([(ORGANIZER, ORGANIZER_OF_BIOME)])
-        .filter_map(|(name, theirs)| Some((crate::oxlint::rule(name)?.0, theirs)))
-        .collect();
+    let equal = equal_rules();
     let set = rules_set(&crate::engine::read_text(config)?);
     let known: BTreeSet<&String> = before.iter().map(|(_, rule)| rule).collect();
     let extra: BTreeSet<String> = after
@@ -738,60 +756,84 @@ pub(super) fn settle(next: &Files, config: &Path) -> Result<Settled> {
             });
         }
     };
-    let ours: Pairs = after
+    let names = |rule: &str| equal.get(rule).into_iter().flatten().copied();
+    let all: BTreeSet<(&str, &str)> = after
+        .iter()
+        .flat_map(|(file, rule)| names(rule).map(move |name| (file.as_str(), name)))
+        .collect();
+    let moved: BTreeSet<&str> = set.iter().flat_map(|rule| names(rule)).collect();
+    let (same, lost): (Vec<_>, Vec<_>) = theirs
+        .iter()
+        .filter(|(_, rule)| moved.contains(rule.as_str()))
+        .map(|(file, rule)| (file.as_str(), rule.as_str()))
+        .partition(|pair| all.contains(pair));
+    let stricter: Vec<(&str, &str)> = after
         .iter()
         .filter(|pair| set.contains(&pair.1) && !before.contains(*pair))
-        .filter_map(|(file, rule)| Some((file.clone(), (*equal.get(rule)?).to_owned())))
+        .filter(|(file, rule)| {
+            equal.contains_key(rule)
+                && !names(rule).any(|name| theirs.contains(&(file.clone(), name.to_owned())))
+        })
+        .map(|(file, rule)| (file.as_str(), rule.as_str()))
         .collect();
-    let all: Pairs = after
-        .iter()
-        .filter_map(|(file, rule)| Some((file.clone(), (*equal.get(rule)?).to_owned())))
-        .collect();
-    let moved: BTreeSet<&str> = set
-        .iter()
-        .filter_map(|rule| equal.get(rule).copied())
-        .collect();
-    let only_theirs: Vec<_> = theirs
-        .iter()
-        .filter(|pair| moved.contains(pair.1.as_str()) && !all.contains(*pair))
-        .collect();
-    let only_ours: Vec<_> = ours.difference(&theirs).collect();
-    let count = only_theirs.len() + only_ours.len();
-    for (label, pairs) in [("Biome", only_theirs), ("rasp", only_ours)] {
-        notes.extend(by_rule(label, &pairs));
+    for (rule, files) in by_rule(&lost) {
+        notes.push(format!("  only Biome: {rule} in {files}"));
     }
-    if count == 0 {
-        let same = theirs
-            .iter()
-            .filter(|pair| moved.contains(pair.1.as_str()))
-            .count();
+    for (rule, files) in by_rule(&stricter) {
+        let names = names(rule).collect::<Vec<_>>().join(" and ");
         notes.push(format!(
-            "Biome and `rasp lint` find the imported rules in the same files: {same} compared"
+            "stricter than before: {rule} finds more than Biome's {names}, in {files}"
+        ));
+    }
+    if !stricter.is_empty() {
+        notes.push(
+            "repair what the stricter rules find, or turn such a rule off in [lint.javascript]"
+                .to_owned(),
+        );
+    }
+    if lost.is_empty() {
+        notes.push(format!(
+            "`rasp lint` finds everything that Biome finds with the imported rules: {} compared",
+            same.len()
         ));
     }
     Ok(Settled {
         notes,
-        unproven: (count > 0).then(|| {
+        unproven: (!lost.is_empty()).then(|| {
             format!(
-                "Biome and rasp differ in {}",
-                crate::style::plural(count, "place")
+                "Biome finds {} that rasp does not",
+                crate::style::plural(lost.len(), "place")
             )
         }),
     })
 }
 
-fn by_rule(label: &str, pairs: &[&(String, String)]) -> Vec<String> {
+fn equal_rules() -> BTreeMap<String, BTreeSet<&'static str>> {
+    let mut equal: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
+    for (name, theirs) in RULES
+        .iter()
+        .flat_map(|rule| rule.equal.iter().map(|name| (*name, rule.name)))
+        .chain([(ORGANIZER, ORGANIZER_OF_BIOME)])
+    {
+        if let Some((name, _)) = crate::oxlint::rule(name) {
+            _ = equal.entry(name).or_default().insert(theirs);
+        }
+    }
+    equal
+}
+
+fn by_rule<'a>(pairs: &[(&'a str, &'a str)]) -> Vec<(&'a str, String)> {
     let mut rules: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (file, rule) in pairs {
         rules.entry(rule).or_default().push(file);
     }
-    let line = |(rule, files): (&str, Vec<&str>)| {
+    let line = |(rule, files): (&'a str, Vec<&str>)| {
         let named = files.iter().take(NAMED).copied().collect::<Vec<_>>();
         let more = match files.len().saturating_sub(NAMED) {
             0 => String::new(),
             more => format!(" and {}", crate::style::plural(more, "more file")),
         };
-        format!("  only {label}: {rule} in {}{more}", named.join(", "))
+        (rule, format!("{}{more}", named.join(", ")))
     };
     rules.into_iter().map(line).collect()
 }
@@ -850,20 +892,18 @@ mod tests {
 
     #[test]
     fn differences_are_one_line_for_each_rule() {
-        let pair = |file: &str, rule: &str| (file.to_owned(), rule.to_owned());
         let pairs = [
-            pair("a.ts", "useConst"),
-            pair("a.ts", "noVar"),
-            pair("b.ts", "useConst"),
-            pair("c.ts", "useConst"),
-            pair("d.ts", "useConst"),
+            ("a.ts", "prefer-const"),
+            ("a.ts", "no-var"),
+            ("b.ts", "prefer-const"),
+            ("c.ts", "prefer-const"),
+            ("d.ts", "prefer-const"),
         ];
-        let pairs: Vec<_> = pairs.iter().collect();
         assert_eq!(
-            by_rule("rasp", &pairs),
+            by_rule(&pairs),
             [
-                "  only rasp: noVar in a.ts",
-                "  only rasp: useConst in a.ts, b.ts, c.ts and 1 more file",
+                ("no-var", "a.ts".to_owned()),
+                ("prefer-const", "a.ts, b.ts, c.ts and 1 more file".to_owned()),
             ]
         );
     }

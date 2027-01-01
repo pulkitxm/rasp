@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::sync::LazyLock;
 
 use biome_analyze::{
-    ActionFilter, AddVisitor, AnalysisFilter, Analyzer, AnalyzerConfiguration, AnalyzerContext,
+    ActionFilter, AnalysisFilter, Analyzer, AnalyzerConfiguration, AnalyzerContext,
     AnalyzerOptions, AnalyzerRules, AnalyzerSignal, ApplySuppression, InspectMatcher,
     MetadataRegistry, Never, RegistryVisitor, RuleAction, RuleKey, RuleRegistry, SuppressionAction,
     options::RuleOptions,
@@ -59,6 +59,10 @@ impl SuppressionAction for NoSuppression {
         _: &str,
         _: &TextRange,
     ) {
+    }
+
+    fn suppression_top_level_comment(&self, _: &str) -> String {
+        String::new()
     }
 }
 

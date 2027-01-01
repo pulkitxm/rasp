@@ -140,7 +140,10 @@ fn a_biome_json_brings_its_import_order_along() {
     let text =
         "import { b } from \"b\";\nimport { a } from \"a\";\n\nexport const list = [a, b];\n";
     let cases = [
-        ("{ \"linter\": { \"rules\": { \"preset\": \"none\" } } }", true),
+        (
+            "{ \"linter\": { \"rules\": { \"preset\": \"none\" } } }",
+            true,
+        ),
         (
             "{ \"linter\": { \"enabled\": false }, \"assist\": { \"actions\": { \"source\": { \"organizeImports\": \"on\" } } } }",
             true,

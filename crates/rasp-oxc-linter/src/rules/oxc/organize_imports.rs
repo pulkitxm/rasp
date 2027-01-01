@@ -85,9 +85,7 @@ impl Rule for OrganizeImports {
         let mut change = if found.is_empty() {
             None
         } else {
-            organized(text, source, path, &self.0)
-                .ok()
-                .and_then(|after| changed(text, &after))
+            organized(text, source, path, &self.0).ok().and_then(|after| changed(text, &after))
         };
         for item in found {
             let (Ok(start), Ok(end)) = (u32::try_from(item.start), u32::try_from(item.end)) else {
@@ -115,20 +113,11 @@ impl Rule for OrganizeImports {
 
 fn changed(before: &str, after: &str) -> Option<(Span, String)> {
     let same = |(a, b): &(char, char)| a == b;
-    let start: usize = before
-        .chars()
-        .zip(after.chars())
-        .take_while(same)
-        .map(|(a, _)| a.len_utf8())
-        .sum();
+    let start: usize =
+        before.chars().zip(after.chars()).take_while(same).map(|(a, _)| a.len_utf8()).sum();
     let (old, new) = (before.get(start..)?, after.get(start..)?);
-    let end: usize = old
-        .chars()
-        .rev()
-        .zip(new.chars().rev())
-        .take_while(same)
-        .map(|(a, _)| a.len_utf8())
-        .sum();
+    let end: usize =
+        old.chars().rev().zip(new.chars().rev()).take_while(same).map(|(a, _)| a.len_utf8()).sum();
     let old = old.get(..old.len() - end)?;
     let new = new.get(..new.len() - end)?;
     if old.is_empty() && new.is_empty() {

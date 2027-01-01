@@ -197,6 +197,7 @@ jobs:
               (cd "$folder" && NO_COLOR=1 timeout 600 "$rasp" config migrate --remove-sources || echo "exit $?"; git status --short | head -20; cat rasp.toml || true)
             } > "report/${name//\//-}.txt" 2>&1
             cut -c1-600 "report/${name//\//-}.txt" | head -80
+            if [ -n "$biome" ]; then (cd "$folder" && "$rasp" lint --format json > "../../report/${name//\//-}.lint.json" || true); fi
             rm -rf "$folder"
           done
       - if: ${{ !cancelled() }}
