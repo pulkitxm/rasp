@@ -7,7 +7,7 @@ pub(crate) fn of_file(path: &Path) -> Option<ScriptKind> {
 }
 
 pub(crate) fn of_target(path: &Path) -> Option<ScriptKind> {
-    if !ScriptKind::may_be(path) || rasp_write::is_stream(path) || !path.is_file() {
+    if !ScriptKind::may_be(path) || !path.is_file() || rasp_write::is_stream(path) {
         return None;
     }
     crate::skipped::named(path, ScriptKind::read(path)).ok()?

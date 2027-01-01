@@ -25,7 +25,8 @@ pub enum ScriptKind {
 impl ScriptKind {
     #[must_use]
     pub fn may_be(path: &Path) -> bool {
-        path.extension().is_none()
+        !ends_with_an_extension(path)
+            && path.extension().is_none()
             && path
                 .file_name()
                 .is_some_and(|name| WRAPPERS.iter().all(|wrapper| name != *wrapper))
@@ -47,7 +48,7 @@ impl ScriptKind {
 
     #[must_use]
     pub fn of_file(path: &Path) -> Option<Self> {
-        if !Self::may_be(path) || is_stream(path) || !path.is_file() {
+        if !Self::may_be(path) || !path.is_file() || is_stream(path) {
             return None;
         }
         Self::read(path).ok().flatten()
@@ -83,6 +84,17 @@ impl ScriptKind {
                 .then_some(Self::Ruby),
         }
     }
+}
+
+fn ends_with_an_extension(path: &Path) -> bool {
+    let mut before = path.as_os_str().as_encoded_bytes().iter().rev();
+    before
+        .by_ref()
+        .take_while(|byte| !matches!(byte, b'/' | b'\\'))
+        .any(|byte| *byte == b'.')
+        && before
+            .next()
+            .is_some_and(|byte| !matches!(byte, b'/' | b'\\' | b':'))
 }
 
 fn words(command: &str) -> impl Iterator<Item = &str> {
@@ -144,6 +156,27 @@ mod tests {
         }
         assert_eq!(of(".tool", "#!/usr/bin/env ruby"), None);
         assert_eq!(of(".tool", "#!/bin/sh"), Some(ScriptKind::Shell));
+    }
+
+    #[test]
+    fn a_name_with_an_extension_is_no_script_however_the_path_is_written() {
+        for folder in [
+            "", "/", "a/", "a.b/", "./", "../", "/a.b//", "a\\", "a.b\\", "C:",
+        ] {
+            for name in [
+                "", ".", "..", "...", "tool", "tool.", "tool.sh", ".tool", ".tool.sh", "..tool",
+                "tool/", "tool.sh/", "tool/.", "tool/..", "gradlew", "mvnw", ".gradlew", "né",
+                "né.x",
+            ] {
+                let path = format!("{folder}{name}");
+                let path = Path::new(&path);
+                let wanted = path.extension().is_none()
+                    && path
+                        .file_name()
+                        .is_some_and(|name| name != "gradlew" && name != "mvnw");
+                assert_eq!(ScriptKind::may_be(path), wanted, "{path:?}");
+            }
+        }
     }
 
     #[test]
