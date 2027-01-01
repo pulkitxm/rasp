@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -8,40 +7,58 @@ use rayon::prelude::*;
 
 use super::around::Around;
 use super::machine::{JAVA_HOME, set};
+use super::started::Started;
+use crate::browsers;
 
 pub(super) type Names = BTreeSet<String>;
 type Tools = BTreeMap<String, Arc<Tool>>;
 
-const PROGRAMS: [&str; 49] = [
+const PROGRAMS: [&str; 67] = [
     "bun",
     "bundle",
     "bunx",
     "c++",
     "cargo",
     "cc",
+    "chrome",
+    "chromedriver",
+    "chromium",
     "clang",
     "clang++",
     "cmake",
     "composer",
+    "convert",
     "corepack",
     "dart",
     "deno",
+    "docker",
     "dotnet",
     "elixir",
+    "ffmpeg",
+    "ffprobe",
+    "firefox",
     "flutter",
     "g++",
     "gcc",
+    "geckodriver",
     "gem",
     "go",
     "gradle",
     "java",
     "javac",
+    "jq",
+    "karma",
+    "lhci",
+    "magick",
     "make",
     "mix",
+    "msedge",
     "mvn",
     "node",
     "npm",
     "npx",
+    "openssl",
+    "pg_dump",
     "php",
     "phpunit",
     "pip",
@@ -49,12 +66,14 @@ const PROGRAMS: [&str; 49] = [
     "pnpm",
     "pnpx",
     "poetry",
+    "psql",
     "pytest",
     "python",
     "python3",
     "rake",
     "ruby",
     "rustc",
+    "sqlite3",
     "swift",
     "swiftc",
     "uv",
@@ -64,22 +83,71 @@ const PROGRAMS: [&str; 49] = [
     "zig",
 ];
 
-const STARTS: [(&str, &[&str]); 33] = [
+pub(super) const BROWSERS: &str = "installed browsers";
+
+const NAMED_IN_CODE: [(&str, &[&str]); 34] = [
+    ("browserstack", &[BROWSERS]),
+    ("capybara", &[BROWSERS]),
+    ("chrome-launcher", &[BROWSERS]),
+    ("chrome_bin", &[BROWSERS]),
+    ("chrome_path", &[BROWSERS]),
+    ("chromedp", &[BROWSERS]),
+    ("chromeheadless", &[BROWSERS]),
+    ("chromiumoxide", &[BROWSERS]),
+    ("cuprite", &[BROWSERS]),
+    ("cypress", &[BROWSERS]),
+    ("fantoccini", &[BROWSERS]),
+    ("ffmpeg-python", FFMPEG),
+    ("ffmpeg_path", FFMPEG),
+    ("fluent-ffmpeg", FFMPEG),
+    ("go-rod", &[BROWSERS]),
+    ("google chrome", &[BROWSERS]),
+    ("google-chrome", &[BROWSERS]),
+    ("graphicsmagick", MAGICK),
+    ("headless_chrome", &[BROWSERS]),
+    ("imagemagick", MAGICK),
+    ("import ffmpeg", FFMPEG),
+    ("lighthouse", &[BROWSERS]),
+    ("microsoft-edge", &[BROWSERS]),
+    ("mini_magick", MAGICK),
+    ("minimagick", MAGICK),
+    ("moviepy", FFMPEG),
+    ("nightwatch", &[BROWSERS]),
+    ("playwright", &[BROWSERS]),
+    ("puppeteer", &[BROWSERS]),
+    ("pydub", FFMPEG),
+    ("selenium", &[BROWSERS]),
+    ("streamio-ffmpeg", FFMPEG),
+    ("testcafe", &[BROWSERS]),
+    ("webdriver", &[BROWSERS]),
+];
+const FFMPEG: &[&str] = &["ffmpeg", "ffprobe"];
+const MAGICK: &[&str] = &["convert", "magick"];
+
+const STARTS: [(&str, &[&str]); 41] = [
     ("bun", &["node"]),
     ("bundle", &["ruby"]),
     ("bunx", &["bun"]),
     ("cargo", &["cc", "rustc"]),
+    ("chrome", &[BROWSERS]),
+    ("chromedriver", &[BROWSERS]),
+    ("chromium", &[BROWSERS]),
     ("cmake", &["c++", "cc", "make"]),
     ("composer", &["php"]),
     ("corepack", &["node"]),
     ("elixir", &["erl"]),
+    ("firefox", &[BROWSERS]),
     ("flutter", &["dart"]),
+    ("geckodriver", &[BROWSERS]),
     ("gem", &["ruby"]),
     ("go", &["cc"]),
     ("gradle", &["java", "javac"]),
     ("javac", &["java"]),
+    ("karma", &[BROWSERS]),
+    ("lhci", &[BROWSERS]),
     ("make", &["c++", "cc"]),
     ("mix", &["elixir"]),
+    ("msedge", &[BROWSERS]),
     ("mvn", &["java", "javac"]),
     ("npm", &["node"]),
     ("npx", &["npm"]),
@@ -100,15 +168,26 @@ const STARTS: [(&str, &[&str]); 33] = [
     ("yarn", &["node"]),
 ];
 
-const LIBRARIES: [(&str, &[&str]); 5] = [
+const OF_FFMPEG: &[&str] = &["libav", "libpostproc", "libsw"];
+const OF_IMAGEMAGICK: &[&str] = &["libMagick"];
+
+const LIBRARIES: [(&str, &[&str]); 13] = [
     ("clang", &["libLLVM", "libclang-cpp"]),
+    ("convert", OF_IMAGEMAGICK),
+    ("ffmpeg", OF_FFMPEG),
+    ("ffprobe", OF_FFMPEG),
+    ("magick", OF_IMAGEMAGICK),
     ("node", &["libnode"]),
+    ("openssl", &["libcrypto", "libssl"]),
+    ("pg_dump", &["libpq"]),
+    ("psql", &["libpq"]),
     ("python", &["libpython", "python3"]),
     (
         "ruby",
         &["libruby", "msvcrt-ruby", "ucrt-ruby", "x64-ucrt-ruby"],
     ),
     ("rustc", &["librustc_driver", "rustc_driver"]),
+    ("sqlite3", &["libsqlite3"]),
 ];
 
 const AT_THE_TOP: [&str; 6] = [
@@ -260,6 +339,27 @@ fn starts_a_command(before: &[u8], after: &[u8]) -> bool {
                 .any(|sign| before.ends_with(sign.as_bytes())))
 }
 
+fn is_prose(program: &str, before: &[u8], after: &[u8]) -> bool {
+    let Some(after) = after.strip_prefix(b" ") else {
+        return false;
+    };
+    match program {
+        "convert" => {
+            let quote = before.last().filter(|byte| b"\"'`".contains(byte));
+            let end = quote.and_then(|quote| after.iter().position(|byte| byte == quote));
+            end.and_then(|end| after.get(..end)).is_some_and(|words| {
+                !words.is_empty() && !words.iter().any(|byte| b".:$%-/\\~*@{\"'`".contains(byte))
+            })
+        }
+        "chrome" | "chromium" | "firefox" => {
+            after.starts_with(b"version")
+                || after.starts_with(b"major")
+                || matches!(after, [b'0'..=b'9' | b'<' | b'>' | b'=', ..])
+        }
+        _ => false,
+    }
+}
+
 struct Line<'a> {
     text: &'a [u8],
     end: usize,
@@ -291,6 +391,7 @@ impl<'a> Line<'a> {
         };
         split().is_some_and(|(before, after)| {
             !self.is_a_comment
+                && !is_prose(program, before, after)
                 && (self.counts_whole || starts_a_string(before) || starts_a_command(before, after))
         })
     }
@@ -332,9 +433,22 @@ fn may_be_a_program(word: &[u8]) -> bool {
     seconds.unwrap_or_default() >> (*second & 31) & 1 == 1
 }
 
+const LONGEST: usize = longest();
+
+const fn longest() -> usize {
+    let mut longest = 0;
+    let mut programs: &[&str] = &PROGRAMS;
+    while let [program, others @ ..] = programs {
+        if program.len() > longest {
+            longest = program.len();
+        }
+        programs = others;
+    }
+    longest
+}
+
 fn program_at(text: &[u8], at: usize) -> Option<&'static str> {
-    const LONGEST: usize = 10;
-    let rest = text.get(at..).filter(|rest| may_be_a_program(rest))?;
+    let rest = text.get(at..)?;
     let word = rest.iter().take(LONGEST + 1);
     let length = word.take_while(|byte| is_in_a_word(**byte)).count();
     let word = rest.get(..length)?;
@@ -374,12 +488,110 @@ pub(super) fn programs_in(name: &str, text: &[u8]) -> BTreeSet<&'static str> {
     let mut before = 0;
     for (at, byte) in text.iter().enumerate() {
         let class = CLASSES.get(usize::from(*byte)).copied().unwrap_or_default();
-        if class & FIRST != 0 && before & WORD == 0 {
+        if class & FIRST != 0 && before & WORD == 0 && text.get(at..).is_some_and(may_be_a_program)
+        {
             search.look(at);
         }
         before = class;
     }
+    add_named_in_code(name, text, search.is_script, &mut search.found);
     search.found
+}
+
+const STEP: usize = 3;
+
+const fn three_letters(text: &[u8]) -> usize {
+    if let [first, second, third, ..] = text {
+        ((*first & 31) as usize) << 10 | ((*second & 31) as usize) << 5 | (*third & 31) as usize
+    } else {
+        0
+    }
+}
+
+const fn letters_of_names(starts: usize) -> [u32; 1024] {
+    let mut all = [0; 1024];
+    let mut words: &[(&str, &[&str])] = &NAMED_IN_CODE;
+    while let [(word, _), others @ ..] = words {
+        let mut word = word.as_bytes();
+        let mut steps = 0;
+        while let [_, rest @ ..] = word
+            && steps < starts
+        {
+            let letters = three_letters(word);
+            let (_, from_here) = all.split_at_mut(letters >> 5);
+            if let Some((bits, _)) = from_here.split_first_mut() {
+                *bits |= 1 << (letters & 31);
+            }
+            word = rest;
+            steps += 1;
+        }
+        words = others;
+    }
+    all
+}
+
+static LETTERS_OF_NAMES: [u32; 1024] = letters_of_names(STEP);
+static FIRST_LETTERS_OF_NAMES: [u32; 1024] = letters_of_names(1);
+
+fn has(letters: &[u32; 1024], text: &[u8]) -> bool {
+    let wanted = three_letters(text);
+    let bits = letters.get(wanted >> 5).copied().unwrap_or_default();
+    bits >> (wanted & 31) & 1 == 1
+}
+
+fn named_at(text: &[u8]) -> Option<&'static [&'static str]> {
+    if !has(&FIRST_LETTERS_OF_NAMES, text) {
+        return None;
+    }
+    let is_here = |word: &str| {
+        text.get(..word.len())
+            .is_some_and(|text| text.eq_ignore_ascii_case(word.as_bytes()))
+    };
+    let mut words = NAMED_IN_CODE.iter();
+    let (_, started) = words.find(|(word, _)| is_here(word))?;
+    Some(started)
+}
+
+fn names_in_code(text: &[u8]) -> Vec<(usize, &'static [&'static str])> {
+    let mut found = Vec::new();
+    let (pieces, _) = text.as_chunks::<STEP>();
+    for (piece, letters) in pieces.iter().enumerate() {
+        if has(&LETTERS_OF_NAMES, letters) {
+            add_names_near(text, piece * STEP, &mut found);
+        }
+    }
+    found
+}
+
+#[inline(never)]
+fn add_names_near(text: &[u8], end: usize, found: &mut Vec<(usize, &'static [&'static str])>) {
+    let starts = end.saturating_sub(STEP - 1)..=end;
+    found.extend(starts.filter_map(|at| Some((at, named_at(text.get(at..)?)?))));
+}
+
+fn add_named_in_code(name: &str, text: &[u8], is_script: bool, found: &mut BTreeSet<&'static str>) {
+    let lists_packages = WITH_SCRIPTS.iter().any(|file| name.ends_with(file));
+    let mut comment = 0;
+    for (at, started) in names_in_code(text) {
+        let is_known = started.iter().all(|program| found.contains(program));
+        let is_a_key = || lists_packages && text.get(at..).is_some_and(is_a_key);
+        if at < comment || is_known || is_a_key() {
+            continue;
+        }
+        let line = Line::around(text, at, is_script);
+        if line.is_a_comment {
+            comment = line.end;
+        } else {
+            found.extend(started);
+        }
+    }
+}
+
+fn is_a_key(after: &[u8]) -> bool {
+    let is_a_sign = |byte: &u8| matches!(byte, b'"' | b'\n');
+    let end = after.iter().position(is_a_sign);
+    let after = end.and_then(|end| after.get(end..)?.strip_prefix(b"\""));
+    after.is_some_and(|after| after.trim_ascii_start().starts_with(b":"))
 }
 
 pub(super) const fn to_build_an_addon() -> [&'static str; 6] {
@@ -458,30 +670,36 @@ fn look_up(around: &Around, names: &Names) -> Tools {
     }
 }
 
-fn on_path(folders: &[PathBuf], name: &str) -> Option<PathBuf> {
-    let endings: &[&str] = if cfg!(windows) {
-        &[".exe", "", ".cmd", ".bat"]
-    } else {
-        &[""]
-    };
+const AS_A_SHELL_LOOKS: &[&str] = if cfg!(windows) { &[".exe", ""] } else { &[""] };
+const AS_WINDOWS_LOOKS: &[&str] = &[".exe", ".cmd", ".bat"];
+
+fn on_path(folders: &[PathBuf], name: &str) -> Vec<PathBuf> {
     let mut path = OsString::new();
-    folders.iter().find_map(|folder| {
-        endings.iter().find_map(|end| {
-            set(&mut path, folder, &format!("{name}{end}"));
-            let path = Path::new(&path);
-            path.is_file().then(|| path.to_path_buf())
+    let mut first = |endings: &[&str]| {
+        folders.iter().find_map(|folder| {
+            endings.iter().find_map(|end| {
+                set(&mut path, folder, &format!("{name}{end}"));
+                let path = Path::new(&path);
+                path.is_file().then(|| path.to_path_buf())
+            })
         })
-    })
+    };
+    let mut found: Vec<PathBuf> = first(AS_A_SHELL_LOOKS).into_iter().collect();
+    if cfg!(windows) {
+        found.extend(first(AS_WINDOWS_LOOKS));
+        found.dedup();
+    }
+    found
 }
 
-fn listed(folder: &Path) -> Vec<PathBuf> {
+pub(super) fn listed(folder: &Path) -> Vec<PathBuf> {
     let entries = rasp_write::list(folder).unwrap_or_default();
     let mut paths: Vec<PathBuf> = entries.into_iter().map(|entry| entry.path()).collect();
     paths.sort_unstable();
     paths
 }
 
-fn name_of(path: &Path) -> String {
+pub(super) fn name_of(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default();
     name.to_string_lossy().into_owned()
 }
@@ -496,7 +714,7 @@ pub(super) fn add_file(around: &Around, seen: &mut Vec<u8>, path: &Path) {
     seen.push(0);
 }
 
-fn add_length(seen: &mut Vec<u8>, path: &Path) {
+pub(super) fn add_length(seen: &mut Vec<u8>, path: &Path) {
     seen.push(b'?');
     seen.extend(
         std::fs::metadata(path)
@@ -505,32 +723,37 @@ fn add_length(seen: &mut Vec<u8>, path: &Path) {
     );
 }
 
-fn starts_of_a_script(path: &Path) -> std::io::Result<Names> {
-    const LOOK: u64 = 8192;
-    const MOST: u64 = 1 << 20;
-    let mut file = std::fs::File::open(path)?;
-    let mut text = Vec::new();
-    _ = file.by_ref().take(LOOK).read_to_end(&mut text)?;
-    if memchr::memchr(0, &text).is_some() {
-        return Ok(Names::new());
-    }
-    _ = file.take(MOST).read_to_end(&mut text)?;
-    let found = programs_in("", &text);
-    Ok(found.into_iter().map(ToOwned::to_owned).collect())
-}
-
 impl Tool {
-    fn find(around: &Around, folders: &[PathBuf], name: &str) -> Self {
-        let path = on_path(folders, name);
+    fn browsers(around: &Around, folders: &[PathBuf]) -> Self {
+        let named = browsers::names().flat_map(|name| on_path(folders, name));
         let mut tool = Self::default();
-        for package in packages(name, path.as_deref()) {
+        let mut seen = BTreeSet::new();
+        for path in named.chain(browsers::places()) {
+            let mut started = Started::default();
+            started.add(around, &path);
+            _ = seen.insert(started.seen);
+            tool.starts.extend(started.starts);
+        }
+        _ = tool.starts.remove(BROWSERS);
+        tool.seen = seen.into_iter().flatten().collect();
+        tool
+    }
+
+    fn find(around: &Around, folders: &[PathBuf], name: &str) -> Self {
+        if name == BROWSERS {
+            return Self::browsers(around, folders);
+        }
+        let paths = on_path(folders, name);
+        let path = paths.first();
+        let mut tool = Self::default();
+        for package in packages(name, path.map(PathBuf::as_path)) {
             tool.seen.extend(package.as_bytes());
             tool.seen.push(0);
         }
         let Some(path) = path else {
             return tool;
         };
-        let real = dunce::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let real = dunce::canonicalize(path).unwrap_or_else(|_| path.clone());
         tool.seen.extend(name.as_bytes());
         tool.seen.push(0);
         let starts = STARTS.iter().filter(|(starter, _)| *starter == name);
@@ -539,16 +762,16 @@ impl Tool {
         if path.parent().is_some_and(|dir| dir.ends_with("Scripts")) {
             _ = tool.starts.insert("python".to_owned());
         }
-        if let Ok(starts) = starts_of_a_script(&real) {
-            tool.starts.extend(starts);
-            add_file(around, &mut tool.seen, &real);
-        } else {
-            add_length(&mut tool.seen, &real);
+        let mut started = Started::default();
+        for path in &paths {
+            started.add(around, path);
         }
-        for file in files_of_the_version(name, &path, &real) {
+        tool.seen.extend(started.seen);
+        tool.starts.extend(started.starts);
+        for file in files_of_the_version(name, path, &real) {
             add_file(around, &mut tool.seen, &file);
         }
-        for version in installed_versions(name, &path, &real) {
+        for version in installed_versions(name, path, &real) {
             tool.seen.extend(version.as_bytes());
             tool.seen.push(0);
         }

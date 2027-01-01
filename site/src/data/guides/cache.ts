@@ -141,7 +141,7 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "A task depends on something its key does not cover, such as a compiler upgrade, and you want every task to run again. `rasp run --force` does that for one run without deleting anything.",
+            "A task depends on something its key does not cover, such as what it reads over the network, and you want every task to run again. `rasp run --force` does that for one run without deleting anything.",
             "The task cache has grown large. It is not pruned on its own.",
             "You suspect a stale result. Cleaning costs one slower run and rules the cache out.",
             "You edited or deleted files inside `.rasp/cache` by hand. A missing output only costs a rerun: rasp prints a warning such as `cached output ... is missing; rerun with --force`, runs the task and stores a fresh entry.",

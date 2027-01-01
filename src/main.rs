@@ -17,6 +17,7 @@
 
 mod agents;
 mod audit;
+mod browsers;
 mod cache;
 mod canonical;
 mod child;

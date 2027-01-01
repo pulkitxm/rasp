@@ -85,7 +85,7 @@ fn read_variables() -> String {
 
 fn programs_of(step: Step, files: &[String]) -> Names {
     let names: &[&str] = match step {
-        Step::Audit => &["node", "npm"],
+        Step::Audit => &["node", "npm", programs::BROWSERS],
         Step::Fmt => &["node"],
         Step::Lint => &[],
         _ => return Names::new(),

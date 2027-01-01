@@ -19,13 +19,17 @@ run = "gcc tea.c -o tea.out"
 inputs = ["tea.c"]
 outputs = ["tea.out"]
 
+[tasks.film]
+run = "node film.js"
+inputs = ["film.js"]
+
 [tasks.unit]
 run = "node check.js"
 workspaces = true
 cache = true
 
 [tasks.ci]
-deps = ["check", "lint", "schema", "brew", "compile", "unit"]
+deps = ["check", "lint", "schema", "brew", "compile", "film", "unit"]
 """
 WORKFLOW = """name: Tea
 
@@ -46,6 +50,7 @@ FILES = {
     ".github/workflows/tea.yml": WORKFLOW,
     ".gitignore": ".rasp/\ntea.out\n",
     "brew.js": 'console.log(process.env.GITHUB_TOKEN ? "green" : "black");\n',
+    "film.js": 'const browser = { driver: "playwright", channel: "chrome" };\n\nconsole.log(browser.channel, "ffprobe");\n',
     "package-lock.json": '{\n  "name": "tea-house",\n  "lockfileVersion": 3,\n  "packages": {}\n}\n',
     "package.json": '{\n  "name": "tea-house",\n  "version": "1.0.0",\n  "private": true,\n  "workspaces": ["packages/*"]\n}\n',
     "packages/leaves/check.js": 'console.log("leaves");\n',
@@ -62,6 +67,7 @@ TASKS = (
     "schema",
     "brew",
     "compile",
+    "film",
     "unit#leaves",
     "unit#shop",
 )
@@ -116,6 +122,11 @@ def program(folder, name, real):
     return folder
 
 
+def image():
+    names = ("ImageOS", "ImageVersion")
+    return " ".join(os.environ.get(name, "unknown") for name in names)
+
+
 def append(path, text):
     with path.open("a", encoding="utf-8", newline="\n") as file:
         file.write(text)
@@ -129,6 +140,7 @@ def fill(rasp, work):
     problems += [f"{task} did not run" for task in TASKS if task not in states]
     if not problems:
         shutil.copytree(project / ".rasp", work / "cache")
+        (work / "cache" / "image").write_text(image(), encoding="utf-8")
     return problems
 
 
@@ -136,8 +148,10 @@ def read(rasp, work):
     cases = (
         ("the same files", None, None, ()),
         ("another php", "php", None, ()),
-        ("another node", "node", None, ("brew", "unit#leaves", "unit#shop")),
+        ("another node", "node", None, ("brew", "film", "unit#leaves", "unit#shop")),
         ("another gcc", "gcc", None, ("compile",)),
+        ("another browser", "google-chrome", None, ("brew", "film")),
+        ("another ffprobe", "ffprobe", None, ("brew", "film")),
         (
             "another package below",
             None,
@@ -149,6 +163,8 @@ def read(rasp, work):
         "another node": {"lint"},
         "another package below": {"schema"},
     }
+    filled_on = (work / "cache" / "image").read_text(encoding="utf-8")
+    has_other_browsers = filled_on != image()
     problems = []
     for number, (title, tool, file, again) in enumerate(cases):
         print(f"== {title}", flush=True)
@@ -167,6 +183,8 @@ def read(rasp, work):
             if task in unsure.get(title, set()):
                 continue
             wanted = task not in again
+            if wanted and has_other_browsers and task in {"brew", "film"}:
+                continue
             if states.get(task) is not wanted:
                 meant = "cached" if wanted else "run again"
                 problems.append(f"{title}: {task} should have been {meant}")
@@ -182,8 +200,7 @@ def main():
     parser.add_argument("work", type=Path)
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    image = [os.environ.get(name, "unknown") for name in ("ImageOS", "ImageVersion")]
-    print(f"{args.part} on the image {' '.join(image)}", flush=True)
+    print(f"{args.part} on the image {image()}", flush=True)
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     act = fill if args.part == "fill" else read

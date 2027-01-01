@@ -11,6 +11,7 @@ mod scene;
 pub(crate) mod secrets;
 mod serve;
 mod setup;
+mod started;
 mod steady;
 mod step;
 
