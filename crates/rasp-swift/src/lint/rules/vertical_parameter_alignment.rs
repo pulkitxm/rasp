@@ -3,7 +3,7 @@ use crate::characters::character_count;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::syntax::{FunctionParameterListSyntax, SyntaxCollection, SyntaxKind};
+use crate::syntax::{FunctionParameterListSyntax, Syntax, SyntaxCollection, SyntaxKind};
 
 pub const RULE: Rule = Rule::warning("vertical_parameter_alignment", check);
 
@@ -14,16 +14,21 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         if !is_in_function(list) {
             continue;
         }
-        let mut positions = list.iter().map(|parameter| parameter.start_position());
-        let Some((mut previous_line, first_column)) =
-            positions.next().map(|position| place(file, position))
+        let mut parameters = list.iter();
+        let Some((mut previous_line, first_column)) = parameters
+            .next()
+            .map(|parameter| place(file, parameter.start_position()))
         else {
             continue;
         };
-        for position in positions {
+        for parameter in parameters {
+            let position = parameter.start_position();
             let (line, column) = place(file, position);
             if line > previous_line && column != first_column {
                 report.at(position, REASON);
+                if follows_on_the_same_line(file, *parameter) {
+                    report.accept_from_formatter(position);
+                }
             }
             previous_line = line;
         }
@@ -36,6 +41,12 @@ fn is_in_function(list: FunctionParameterListSyntax<'_>) -> bool {
             declaration.kind(),
             SyntaxKind::FunctionDecl | SyntaxKind::InitializerDecl
         )
+    })
+}
+
+fn follows_on_the_same_line(file: &File<'_>, parameter: Syntax<'_>) -> bool {
+    parameter.previous_token().is_some_and(|comma| {
+        file.line_number(comma.start_position()) == file.line_number(parameter.start_position())
     })
 }
 

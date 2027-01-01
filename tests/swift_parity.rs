@@ -1381,3 +1381,31 @@ fn an_ignored_file_keeps_every_byte() {
         "#!/usr/bin/env swift\nlet a = 1\n"
     );
 }
+
+#[test]
+fn lint_accepts_what_fmt_writes_unless_the_config_names_the_rule() {
+    let source = "let names = [\n  \"red\",\n  \"green\"\n]\n\nfunc paint(_ wall: String, with color: String, and another: String, until finished: Bool) -> String {\n  wall\n}\n";
+    let (_dir, root) = project_with(&[("Paint.swift", source)]);
+    assert!(rasp(&root, &["fmt", "."]).status.success());
+    let formatted = std::fs::read_to_string(root.join("Paint.swift")).unwrap();
+    assert!(formatted.contains("\"green\",\n]"), "{formatted}");
+    assert!(formatted.contains("\n{\n"), "{formatted}");
+    let output = rasp(&root, &["lint", "."]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(rasp_findings(&root).is_empty());
+    drop(rasp(&root, &["lint", "--fix", "."]));
+    assert_eq!(
+        std::fs::read_to_string(root.join("Paint.swift")).unwrap(),
+        formatted
+    );
+    std::fs::write(
+        root.join(".swiftlint.yml"),
+        "trailing_comma: {severity: error}\nopening_brace: {severity: error}\n",
+    )
+    .unwrap();
+    let rules: BTreeSet<String> = rasp_findings(&root).into_iter().map(|key| key.3).collect();
+    assert_eq!(
+        rules.into_iter().collect::<Vec<_>>(),
+        ["swiftlint/opening_brace", "swiftlint/trailing_comma"]
+    );
+}

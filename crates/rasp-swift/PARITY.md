@@ -80,11 +80,27 @@ A file is also left as it is when `maximumBlankLines` is 0, `respectsExistingLin
 
 The comments and the code of every file are compared before and after, so a case that is not in this list leaves the file as it is too.
 
+
 ## Linter
 
 State: all default rules and all opt-in rules are finished, 250 in all. `rasp lint` and `rasp doctor` use them without a download. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing. A fix that would not parse, or that changes more of the code than its rule may, is left out.
 
-The tables compare every rule that needs no compiler, with its default options (`opt_in_rules: [all]`), on the 82 repositories of the corpus with 60 to 700 Swift files that SwiftLint finishes without a crash: 20,350 files. Findings are compared as a set of file, line, column, severity and message. 2,347,197 official findings, 2,346,984 the same here, 213 only official, 263 only here. Every difference is a bug of SwiftLint listed below.
+The tables compare every rule that needs no compiler, with its default options (`opt_in_rules: [all]`), on the 82 repositories of the corpus with 60 to 700 Swift files that SwiftLint finishes without a crash: 20,350 files. Findings are compared as a set of file, line, column, severity and message. 2,347,197 official findings, 2,346,984 the same here, 213 only official, 263 only here. Every difference is a bug of SwiftLint listed below. The six rules of the next table count as they do when a configuration names them.
+
+### What the formatter writes
+
+Six default rules of SwiftLint reject code that swift-format writes. This crate does not report the code of the second column, and `fix` leaves it as it is, unless the configuration names the rule: with options of its own, or in `only_rules` or `opt_in_rules`. Then the rule works as in SwiftLint. Everything else these rules find is always reported.
+
+| Rule                         | What swift-format writes                                                                            |
+| ---------------------------- | --------------------------------------------------------------------------------------------------- |
+| trailing_comma               | A comma after the last element when the closing bracket is on another line                          |
+| opening_brace                | `{` on a line of its own, such as after a signature or a condition over several lines               |
+| closure_parameter_position   | The captures and parameters of a closure on the line below its `{`                                  |
+| function_name_whitespace     | The name of a function on the line below `func`, when both do not fit on one line                   |
+| colon                        | No space after the colon in `let (a:b) = c` and `case let a:B = c`                                  |
+| vertical_parameter_alignment | A parameter on the last line of the wrapped parameter before it                                     |
+
+`tests/formatted.rs` formats a sample for each of them and lints the result.
 
 ### Default rules: 101
 

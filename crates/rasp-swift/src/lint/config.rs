@@ -7,6 +7,7 @@ use super::baseline::Baseline;
 use super::commands::ALL;
 use super::config_file::CONFIG_FILE_NAME;
 use super::custom_rules::{CUSTOM_RULES, CustomRule};
+use super::file::Location;
 use super::options::{Options, Severity, strings};
 use super::reads_of;
 use super::rules::{RULE_IDS, RULES, Rule, is_known};
@@ -528,6 +529,21 @@ impl Configuration {
             .find_map(|name| self.options.get(*name))
             .cloned()
             .unwrap_or_default()
+    }
+
+    fn names(&self, rule: &Rule) -> bool {
+        let (Selection::Only(named) | Selection::Default { opt_in: named, .. }) = &self.selection;
+        rule.identifiers()
+            .iter()
+            .any(|name| self.options.contains_key(*name) || named.iter().any(|own| own == name))
+    }
+
+    pub fn accepted_from_formatter<'r>(
+        &self,
+        rule: &Rule,
+        written: &'r [Location],
+    ) -> &'r [Location] {
+        if self.names(rule) { &[] } else { written }
     }
 
     pub const fn reported_severity(&self, severity: Severity) -> Severity {

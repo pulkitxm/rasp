@@ -1,0 +1,122 @@
+use std::path::Path;
+
+use rasp_swift::format::config::Configuration as FormatConfiguration;
+use rasp_swift::format::format;
+use rasp_swift::lint::config::Configuration;
+use rasp_swift::lint::{fix, lint};
+
+const SAMPLES: [(&str, &str); 10] = [
+    (
+        "trailing_comma",
+        "let names = [\n    \"red\",\n    \"green\"\n]\nlet sizes = [\n    \"small\": [1, 2],\n    \"large\": [\n        3, 4\n    ]\n]\n",
+    ),
+    (
+        "opening_brace",
+        "func paint(_ wall: String, with color: String, and another: String, until finished: Bool) -> String {\n    wall\n}\n",
+    ),
+    (
+        "opening_brace",
+        "func paint(wall: String?, color: String?) {\n    if let wallToPaintFirst = wall, let colorToPaintWith = color, wallToPaintFirst != colorToPaintWith {\n        print(wallToPaintFirst)\n    }\n    while let wallToPaintFirst = wall, let colorToPaintWith = color, wallToPaintFirst != colorToPaintWith {\n        print(wallToPaintFirst)\n    }\n}\n",
+    ),
+    (
+        "opening_brace",
+        "struct Painting<Canvas, Color>: Equatable, Hashable, Sendable where Canvas: Hashable & Sendable, Color: Hashable & Sendable {\n    var title: String\n}\n",
+    ),
+    (
+        "opening_brace",
+        "struct Wall {\n    private(set) static var handlerOfEveryProgress: (handler: (Double) -> Void, name: String, size: Int)? {\n        nil\n    }\n}\n",
+    ),
+    (
+        "closure_parameter_position",
+        "func paint(walls: [String]) {\n    let paintedWallsOfTheWholeHouse = walls.enumerated().reduce(into: [String]()) { paintedWalls, nextWall in\n        paintedWalls.append(nextWall.element)\n    }\n    print(paintedWallsOfTheWholeHouse)\n}\n",
+    ),
+    (
+        "function_name_whitespace",
+        "class PaintTests {\n    func testThatPaintingEveryWallOfTheWholeHouseNeverNeedsMoreColorThanWasBoughtBeforeTheWorkStarted() {\n        print(1)\n    }\n}\n",
+    ),
+    (
+        "colon",
+        "func paint() -> (wall: Int, color: Int) {\n    let (wall: first, color: second) = (wall: 1, color: 2)\n    return (wall: first, color: second)\n}\n",
+    ),
+    (
+        "colon",
+        "func paint(wall: [String: Int]?) {\n    if case let colors: [String: Int]? = wall {\n        print(colors ?? [:])\n    }\n}\n",
+    ),
+    (
+        "vertical_parameter_alignment",
+        "func paint(withWallsOfTheWholeHouse wallsThatNeedColor: PaintingCollectionModule.CollectionOfWallsThatNeedColor, color: String) {\n    print(color)\n}\n",
+    ),
+];
+
+fn formatted(source: &str) -> String {
+    format(source, &FormatConfiguration::default()).expect("the sample is valid")
+}
+
+fn findings(source: &str, config: &str) -> Vec<String> {
+    let config = Configuration::from_yaml(config).expect("the configuration is valid");
+    let found = lint(Path::new("Sample.swift"), source, &config).expect("the sample is valid");
+    found
+        .into_iter()
+        .map(|found| format!("{}: {}", found.location.line, found.rule))
+        .collect()
+}
+
+#[test]
+fn lint_accepts_what_the_formatter_writes() {
+    for (_, source) in SAMPLES {
+        let source = formatted(source);
+        assert!(findings(&source, "{}").is_empty(), "{source}");
+        let fixed = fix(
+            Path::new("Sample.swift"),
+            &source,
+            &Configuration::default(),
+        );
+        assert_eq!(fixed, Ok(source));
+    }
+}
+
+#[test]
+fn a_rule_that_the_configuration_names_still_applies() {
+    for (rule, source) in SAMPLES {
+        let source = formatted(source);
+        for config in [
+            format!("only_rules: [{rule}]"),
+            format!("opt_in_rules: [{rule}]"),
+            format!("{rule}: {{severity: error}}"),
+        ] {
+            let found = findings(&source, &config);
+            assert!(!found.is_empty(), "{config}\n{source}");
+            assert!(found.iter().all(|found| found.ends_with(rule)), "{found:?}");
+        }
+    }
+}
+
+#[test]
+fn code_that_the_formatter_would_change_is_still_found() {
+    for (rule, source) in [
+        ("trailing_comma", "let sizes = [1, 2, 3,]\n"),
+        ("opening_brace", "func paint(){\n}\n"),
+        (
+            "closure_parameter_position",
+            "let sum = [1].reduce(0) { first,\n  second in first + second }\n",
+        ),
+        ("function_name_whitespace", "func  paint() {}\n"),
+        ("colon", "let wall:Int = 1\n"),
+        (
+            "vertical_parameter_alignment",
+            "func paint(wall: Int,\n  color: Int) {}\n",
+        ),
+    ] {
+        let found = findings(source, "{}");
+        assert_eq!(found.len(), 1, "{source}{found:?}");
+        assert!(found.iter().all(|found| found.ends_with(rule)), "{found:?}");
+    }
+}
+
+#[test]
+fn a_command_that_switches_such_a_rule_off_stays_useful() {
+    let source = "let sizes = [\n  1,\n  2,  // swiftlint:disable:this trailing_comma\n]\n";
+    assert!(findings(source, "{}").is_empty());
+    let source = "let sizes = [\n  1,\n  2  // swiftlint:disable:this trailing_comma\n]\n";
+    assert_eq!(findings(source, "{}"), ["3: superfluous_disable_command"]);
+}
