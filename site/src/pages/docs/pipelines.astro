@@ -289,6 +289,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     not count either, so add <code>^build</code> to <code>deps</code> when a
     task reads what another package builds.
   </p>
+  <p>
+    A folder that a package names by its path counts too, even when it is not a
+    package of the workspace: <code>file:</code> and <code>link:</code> in{" "}
+    <code>package.json</code>, <code>path</code> in <code>Cargo.toml</code> and
+    in <code>[tool.uv.sources]</code>, and a <code>replace</code> with a folder
+    in <code>go.mod</code> or <code>go.work</code>.
+  </p>
 
   <h2>Run only what changed</h2>
   <p>

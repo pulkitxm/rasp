@@ -28,6 +28,8 @@ pub(crate) struct Package {
     pub(crate) aliases: Vec<String>,
     pub(crate) dependencies: Vec<String>,
     pub(crate) dependents: Vec<String>,
+    #[serde(skip)]
+    pub(crate) folders: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -88,9 +90,19 @@ impl Workspace {
                 owners.entry(alias).or_default().push(package);
             }
         }
+        let mut outside: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for member in &found.outside {
+            let deps = member.deps.iter().map(String::as_str);
+            outside.entry(&member.path).or_default().extend(deps);
+        }
         let owned_by = |dep: &str, kinds: &BTreeSet<Kind>| {
-            if let Some(folder) = dep.strip_prefix("./") {
-                return by_path.get(folder).map(|owner| owner.0.clone());
+            if let Some(folder) = dep.strip_prefix(detect::FOLDER) {
+                let mut around = Path::new(folder).ancestors().filter_map(Path::to_str);
+                return around
+                    .find(|path| !path.is_empty() && by_path.contains_key(*path))
+                    .or(Some(folder))
+                    .and_then(|path| by_path.get(path))
+                    .map(|owner| owner.0.clone());
             }
             let all = owners.get(dep)?;
             all.iter()
@@ -101,11 +113,20 @@ impl Workspace {
         let mut packages: Vec<Package> = by_path
             .iter()
             .map(|(path, (name, kinds, aliases, raw))| {
-                let dependencies: BTreeSet<String> = raw
-                    .iter()
-                    .filter_map(|dep| owned_by(dep, kinds))
-                    .filter(|target| target != name)
-                    .collect();
+                let mut dependencies = BTreeSet::new();
+                let mut folders = BTreeSet::new();
+                let mut left: Vec<&str> = raw.iter().map(String::as_str).collect();
+                while let Some(dep) = left.pop() {
+                    if let Some(target) = owned_by(dep, kinds) {
+                        _ = dependencies.insert(target);
+                    } else if let Some(folder) = dep.strip_prefix(detect::FOLDER)
+                        && let Some(deps) = outside.get(folder)
+                        && folders.insert(folder.to_owned())
+                    {
+                        left.extend(deps);
+                    }
+                }
+                _ = dependencies.remove(name);
                 Package {
                     name: name.clone(),
                     path: if path.is_empty() {
@@ -117,6 +138,7 @@ impl Workspace {
                     aliases: aliases.iter().cloned().collect(),
                     dependencies: dependencies.into_iter().collect(),
                     dependents: Vec::new(),
+                    folders: folders.into_iter().collect(),
                 }
             })
             .collect();
@@ -156,6 +178,15 @@ impl Workspace {
             .map(|(index, _)| index)
     }
 
+    pub(crate) fn users_of(&self, relative: &str) -> impl Iterator<Item = usize> {
+        let is_used = |folder: &String| Path::new(relative).starts_with(folder);
+        self.packages
+            .iter()
+            .enumerate()
+            .filter(move |(_, package)| package.folders.iter().any(is_used))
+            .map(|(index, _)| index)
+    }
+
     fn index_by_name(&self) -> BTreeMap<&str, usize> {
         self.packages
             .iter()
@@ -173,32 +204,49 @@ impl Workspace {
         let folders: Vec<Arc<Upstream>> = self
             .packages
             .iter()
-            .map(|package| Arc::new(self.folder_of(package)))
+            .map(|package| Arc::new(self.folder_at(&package.path)))
+            .collect();
+        let outside: BTreeMap<&str, Arc<Upstream>> = self
+            .packages
+            .iter()
+            .flat_map(|package| &package.folders)
+            .map(|folder| (folder.as_str(), Arc::new(self.folder_at(folder))))
             .collect();
         let below = |(index, package): (usize, &Package)| {
             let start = BTreeSet::from([index]);
             let reached = self.reached(&names, &start, |package| &package.dependencies);
+            let beside: BTreeSet<&str> = reached
+                .iter()
+                .filter_map(|used| self.packages.get(*used))
+                .flat_map(|used| used.folders.iter().map(String::as_str))
+                .collect();
             let others = reached.into_iter().filter(|other| *other != index);
-            let found = others.filter_map(|other| folders.get(other).cloned());
+            let found = others
+                .filter_map(|other| folders.get(other).cloned())
+                .chain(
+                    beside
+                        .into_iter()
+                        .filter_map(|name| outside.get(name).cloned()),
+                );
             (package.name.clone(), found.collect())
         };
         self.packages.iter().enumerate().map(below).collect()
     }
 
-    fn folder_of(&self, package: &Package) -> Upstream {
-        let start = if package.path == "." {
+    fn folder_at(&self, path: &str) -> Upstream {
+        let start = if path == "." {
             String::new()
         } else {
-            format!("{}/", package.path)
+            format!("{path}/")
         };
         let nested = self
             .packages
             .iter()
-            .filter(|other| other.path != "." && other.path != package.path)
+            .filter(|other| other.path != "." && other.path != path)
             .filter_map(|other| other.path.strip_prefix(&start))
             .filter(|inner| !inner.starts_with("../"));
         Upstream {
-            dir: self.abs(package),
+            dir: self.at(path),
             others: nested
                 .map(|inner| format!("!{}/**", globset::escape(inner)))
                 .collect(),
@@ -229,10 +277,14 @@ impl Workspace {
     }
 
     pub(crate) fn abs(&self, package: &Package) -> PathBuf {
-        if package.path == "." {
+        self.at(&package.path)
+    }
+
+    fn at(&self, path: &str) -> PathBuf {
+        if path == "." {
             self.root.clone()
         } else {
-            self.root.join(&package.path)
+            self.root.join(path)
         }
     }
 }
@@ -355,25 +407,28 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     } = untracked(&top)?;
     let changed: BTreeSet<PathBuf> = touched(&top, base)?.into_iter().chain(new).collect();
     let mut direct = BTreeSet::new();
+    let mut users = BTreeSet::new();
     let mut files = Vec::new();
     let mut all = false;
     for file in &changed {
         let relative = seen_from(&root, file);
-        if relative.starts_with("../") && workspace.owner_of(&relative).is_none() {
+        let owner = workspace.owner_of(&relative);
+        let used_by: Vec<usize> = workspace.users_of(&relative).collect();
+        if relative.starts_with("../") && used_by.is_empty() && owner.is_none() {
             continue;
         }
+        users.extend(used_by);
         if is_global(&relative) {
             all = true;
         }
-        if let Some(index) = workspace.owner_of(&relative) {
-            _ = direct.insert(index);
-        }
+        direct.extend(owner);
         files.push(file.clone());
     }
     let packages = if all {
         (0..workspace.packages.len()).collect()
     } else {
-        workspace.with_dependents(&direct)
+        users.extend(&direct);
+        workspace.with_dependents(&users)
     };
     Ok(Affected {
         all,
