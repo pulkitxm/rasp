@@ -1416,8 +1416,7 @@ static TODO: LazyLock<Option<Regex>> =
 
 pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let Some(re) = TODO.as_ref() else { return };
-    let mut may_hold = ctx.lexed().every_comment();
-    if !may_hold.any(|comment| re.is_match(&comment.body)) {
+    if !re.is_match(ctx.text) {
         return;
     }
     for comment in comments::every::of_code(ctx) {

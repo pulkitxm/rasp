@@ -615,6 +615,7 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
                 export const i = <br /* in a tag */ />;\n";
     let generic = "export const j = <T,>(x: T) => x; // after a generic\n";
     let typed = format!("{text}{generic}");
+    let broken = "const l = <p>a // b</p>; // not closed\nconst = ;\n";
     let rules = "[rules]\nno-comments = \"error\"\ntodo-comments = \"error\"\n";
     let dir = project(&[
         ("rasp.toml", rules),
@@ -622,10 +623,9 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
         ("b.jsx", text),
         ("c.js", text),
         ("d.ts", "const k = \"</p>\"; // in a script\n"),
-        (
-            "e.jsx",
-            "const l = <p>a // b</p>; // not closed\nconst = ;\n",
-        ),
+        ("e.jsx", broken),
+        ("f.jsx", "const m = <p>don't {/* TODO */}</p>;\n"),
+        ("g.jsx", "const n = <p>don't {/* TODO */} won't</p>;\n"),
     ]);
     let comments = |file: &str, more: &[(usize, &str)]| -> Vec<String> {
         [
@@ -643,13 +643,17 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
         comments("a.tsx", &[(16, "// after a generic")]),
         comments("b.jsx", &[]),
         comments("c.js", &[]),
-        vec!["d.ts:1 // in a script".to_owned()],
+        vec![
+            "d.ts:1 // in a script".to_owned(),
+            "e.jsx:1 // b</p>; // not closed".to_owned(),
+            "f.jsx:1 /* TODO */".to_owned(),
+            "g.jsx:1 /* TODO */".to_owned(),
+        ],
     ]
     .concat();
     let found = |run: &Run, rule: &str| -> Vec<String> {
         run.stdout
             .lines()
-            .filter(|line| line.contains(rule) && !line.starts_with("e.jsx"))
             .filter_map(|line| {
                 let (place, comment) = line.split_once(rule)?;
                 let (file, rest) = place.split_once(':')?;
@@ -667,10 +671,15 @@ fn slashes_and_stars_in_the_text_of_a_tag_are_no_comment() {
             "{shown}"
         );
         let marked = found(&run, "[todo-comments] ");
-        let places =
-            ["a.tsx:14", "b.jsx:14", "c.js:14"].map(|place| format!("{place} TODO marker"));
+        let places = ["a.tsx:14", "b.jsx:14", "c.js:14", "f.jsx:1", "g.jsx:1"]
+            .map(|place| format!("{place} TODO marker"));
         assert_eq!(marked, places, "{shown}");
-        for (file, before) in [("a.tsx", typed.as_str()), ("b.jsx", text), ("c.js", text)] {
+        for (file, before) in [
+            ("a.tsx", typed.as_str()),
+            ("b.jsx", text),
+            ("c.js", text),
+            ("e.jsx", broken),
+        ] {
             let after = std::fs::read_to_string(dir.path().join(file)).unwrap();
             assert_eq!(after, before, "{file} was changed");
         }
