@@ -434,6 +434,15 @@ rasp check src/payments`}</code></pre>
     <code>.gitignore</code> and the GitHub Action saves between jobs.
   </p>
   <p>
+    Many tasks of a monorepo can depend on the same package. On macOS and Linux,
+    one run remembers the files of such a package and reads them again only when
+    the size, a timestamp or the inode of a file or folder in it, or an ignore
+    file, changed. A file whose change time is older than the remembered one, or
+    lies in the future, is read again too. When the clock was set back during
+    the run, rasp forgets what it remembered and reads everything again. Windows
+    gives rasp no change time, so there it reads the files for every task.
+  </p>
+  <p>
     This is the layer that pays off in CI.{" "}
     <a href="/docs/pipelines/">Pipelines</a> explains inputs, outputs and the
     cache key, and <a href="/docs/ci/">CI</a> shows how to keep the cache
