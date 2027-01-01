@@ -230,7 +230,7 @@ const guide: CommandGuide = {
             ],
           ],
         },
-        "`rasp config migrate` moves the formatter settings of a `biome.json`, a Prettier config that is not code, and `.prettierignore` into this table, and proves that every file is formatted as before. The settings of `.editorconfig` have the same names here as Prettier's, `max_line_length = off` is `print_width = 65535`, but keep the file for your editor.",
+        "`rasp config migrate` moves the formatter settings of a `biome.json`, a Prettier config that is not code, and `.prettierignore` into this table, and proves that every file is formatted as before. With a `biome.json` and a Prettier config in the same folder, `rasp fmt` follows the Prettier config. The table follows Biome for the files that Biome formats and Prettier for the rest, as a project that runs both tools does, and the output says so. The settings of `.editorconfig` have the same names here as Prettier's, `max_line_length = off` is `print_width = 65535`, but keep the file for your editor.",
         "In a monorepo, a `rasp.toml` inside a package inherits the `[fmt]` settings of the ones above it. See [Configuration](/docs/configuration/).",
         { h3: "Prettier options" },
         {

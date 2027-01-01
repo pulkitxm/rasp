@@ -180,7 +180,8 @@ fn several_files_left_out_by_one_table_share_a_line() {
     ]);
     let (code, out) = repo.run(&["fmt", "--check"]);
     assert_eq!(code, 0, "{out}");
-    let line = "a.css is left out by `enabled = false` under [fmt.css] in rasp.toml, and so are 2 more\n";
+    let line =
+        "a.css is left out by `enabled = false` under [fmt.css] in rasp.toml, and so are 2 more\n";
     assert!(out.contains(line), "{out}");
 }
 
@@ -404,6 +405,10 @@ fn a_biome_json_and_a_prettier_config_become_one_table() {
     assert_eq!(code, 0, "{out}");
     assert!(!repo.exists("biome.json"), "{out}");
     assert!(!repo.exists(".prettierrc.json"), "{out}");
+    let said = "left out .prettierrc.json for the files that Biome formats: biome.json decides there, and `rasp fmt` followed .prettierrc.json until now";
+    assert!(out.contains(said), "{out}");
+    let proven = "`rasp fmt` finds the same with [fmt] as with the Biome config, and with the Prettier config for the files that Biome leaves alone";
+    assert!(out.contains(proven), "{out}");
     let config = repo.read("rasp.toml");
     assert!(config.contains("[fmt.markdown]"), "{config}");
     assert!(config.contains("[fmt.yaml]"), "{config}");

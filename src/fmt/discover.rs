@@ -1005,18 +1005,20 @@ impl Resolver {
                 skip |= external.indents_scripts(path);
             }
         }
-        let mut by_table = None;
-        if let Some(rasp) = own {
-            options.layer(&rasp.options_for(path, group));
-            by_table = if ignores(&rasp.excluded, path, false) {
-                skip = true;
+        let is_excluded = own
+            .as_ref()
+            .is_some_and(|own| ignores(&own.excluded, path, false));
+        skip |= is_excluded;
+        let by_table = own.and_then(|own| {
+            options.layer(&own.options_for(path, group));
+            if is_excluded {
                 Some(crate::skipped::EXCLUDED_BY_FMT.to_owned())
             } else if options.enabled == Some(false) {
-                rasp.turned_off_by(path, group)
+                own.turned_off_by(path, group)
             } else {
                 None
-            };
-        }
+            }
+        });
         skip |= !options.enabled.unwrap_or(!is_off);
         options.python_markdown = group == Group::Markdown
             && self

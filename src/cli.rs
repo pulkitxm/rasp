@@ -3890,6 +3890,23 @@ fn piped_python(python: python::Invocation, prepared: &Prepared, flags: &WebFlag
     Ok(0)
 }
 
+fn say_piped_left_out_by_a_table(
+    flags: &WebFlags,
+    resolver: &fmt::Resolver,
+    root: &Path,
+    path: &Path,
+) -> Result<()> {
+    if !flags.dry() {
+        return Ok(());
+    }
+    let absolute = crate::canonical::named(path)?;
+    let rel = engine::relative(root, &absolute);
+    match fmt::left_out_by_a_table(resolver, &absolute, &rel) {
+        Some(reason) if !resolver.ignored(&absolute) => say_piped_left_out(flags, path, &reason),
+        _ => Ok(()),
+    }
+}
+
 fn say_piped_left_out(flags: &WebFlags, path: &Path, reason: &str) -> Result<()> {
     if flags.level() >= LogLevel::Log {
         writeln!(
@@ -4368,6 +4385,7 @@ fn native_report(
         };
         let resolver = resolver.with_blocks(blocks);
         let configured = prepared.home.config.fmt.strict;
+        say_piped_left_out_by_a_table(flags, &resolver, &prepared.root, path)?;
         return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
     }
@@ -4495,12 +4513,6 @@ fn format_stdin(
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
-            Ok(None) if flags.dry() => {
-                if let Some(reason) = fmt::left_out_by_a_table(resolver, &absolute, &rel) {
-                    say_piped_left_out(flags, path, &reason)?;
-                }
-                None
-            }
             Ok(formatted) => formatted,
             Err(error) if error.is::<fmt::LeftAlone>() => {
                 let file = Skipped::new(&rel, error.to_string());

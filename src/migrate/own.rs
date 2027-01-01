@@ -9,6 +9,10 @@ use super::{Files, Source, remove_source};
 
 pub(super) const SHOWN: usize = 10;
 pub(super) const SKIPPED: &str = "skipped ";
+const FORMATTED_BY_BIOME: [&str; 13] = [
+    "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "json", "jsonc", "css", "graphql", "gql",
+];
+const MARKUP_OF_BIOME: [&str; 5] = ["html", "htm", "vue", "svelte", "astro"];
 const IN_A_DIFF: [char; 5] = ['+', '-', ' ', '@', '\\'];
 
 #[derive(Debug, Clone, Copy)]
@@ -18,6 +22,9 @@ pub(crate) enum Proof {
         row: fn(&str) -> Option<String>,
     },
     Format,
+    FormatBesidePrettier {
+        biome_formats_html: bool,
+    },
     #[cfg(feature = "js")]
     Scripts,
     #[cfg(feature = "js")]
@@ -233,11 +240,7 @@ fn one(
     match prove(&next, proof)? {
         Verdict::Same(count) => {
             *files = Files::new(&next.top);
-            moved.notes.push(format!(
-                "{} finds the same before and after [{place}]: {}",
-                command_line(proof),
-                crate::style::plural(count, "finding")
-            ));
+            moved.notes.push(proven(proof, &place, count));
             if is_draft && source.complete() {
                 return Ok(());
             }
@@ -262,6 +265,19 @@ fn one(
     }
     moved.sources.push(source);
     Ok(())
+}
+
+fn proven(proof: Proof, place: &str, count: usize) -> String {
+    let found = crate::style::plural(count, "finding");
+    if matches!(proof, Proof::FormatBesidePrettier { .. }) {
+        return format!(
+            "`rasp fmt` finds the same with [{place}] as with the Biome config, and with the Prettier config for the files that Biome leaves alone: {found}"
+        );
+    }
+    format!(
+        "{} finds the same before and after [{place}]: {found}",
+        command_line(proof)
+    )
 }
 
 fn kept(source: &Source) -> String {
@@ -309,7 +325,7 @@ fn command_line(proof: Proof) -> String {
                 .collect();
             format!("`rasp {}`", words.join(" "))
         }
-        Proof::Format => "`rasp fmt`".to_owned(),
+        Proof::Format | Proof::FormatBesidePrettier { .. } => "`rasp fmt`".to_owned(),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => "`rasp lint`".to_owned(),
     }
@@ -321,7 +337,7 @@ enum Verdict {
 }
 
 fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
-    let before = match findings(&next.top, proof) {
+    let before = match findings_before(&next.top, proof) {
         Ok(found) => found,
         Err(error) => {
             return Ok(Verdict::Other(vec![format!(
@@ -367,10 +383,33 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
     }
 }
 
+fn findings_before(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
+    let Proof::FormatBesidePrettier { biome_formats_html } = proof else {
+        return findings(top, proof);
+    };
+    let biome = crate::fmt::BIOME_FILES
+        .iter()
+        .find(|name| top.join(name).is_file())
+        .context("biome.json is gone")?;
+    let is_of_biome = |row: &String| {
+        let file = row.lines().next().unwrap_or_default();
+        let extension = Path::new(file).extension().and_then(|it| it.to_str());
+        extension.is_some_and(|it| {
+            FORMATTED_BY_BIOME.contains(&it)
+                || (biome_formats_html && MARKUP_OF_BIOME.contains(&it))
+        })
+    };
+    let mut found = formatting(top, &["--config", biome])?;
+    found.retain(is_of_biome);
+    let others = formatting(top, &[])?;
+    found.extend(others.into_iter().filter(|row| !is_of_biome(row)));
+    Ok(found)
+}
+
 fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     let (args, row) = match proof {
         Proof::Run { args, row } => (args, row),
-        Proof::Format => return formatting(top),
+        Proof::Format | Proof::FormatBesidePrettier { .. } => return formatting(top, &[]),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => {
             let report = serde_json::from_slice::<Json>(&crate::oxlint::report(top)?)?;
@@ -404,9 +443,10 @@ fn names_an_old_config(name: &str) -> bool {
             .any(|start| name.starts_with(start))
 }
 
-fn formatting(top: &Path) -> Result<BTreeSet<String>> {
+fn formatting(top: &Path, options: &[&str]) -> Result<BTreeSet<String>> {
     let output = Command::new(std::env::current_exe()?)
         .args(["fmt", "--diff"])
+        .args(options)
         .current_dir(top)
         .env("NO_COLOR", "1")
         .env("RASP_NO_CACHE", "1")

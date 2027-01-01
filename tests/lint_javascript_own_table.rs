@@ -233,7 +233,10 @@ fn an_oxlintrc_moves_into_rasp_toml_and_finds_the_same() {
     let (_, after) = repo.run(&["lint", "--format", "json"]);
     let found = |text: &str| {
         let report: serde_json::Value = serde_json::from_str(text).unwrap();
-        (report["diagnostics"].clone(), report["filesChecked"].clone())
+        (
+            report["diagnostics"].clone(),
+            report["filesChecked"].clone(),
+        )
     };
     assert_eq!(found(&after), found(&before));
     let (code, again) = repo.run(&["config", "migrate"]);
@@ -306,10 +309,10 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
     );
     let config = repo.read("rasp.toml");
     assert!(config.contains("no-sparse-arrays"), "{config}");
-    assert!(
-        config.contains("exclude_files = [\"dist\", \"dist/**\"]"),
-        "{config}"
-    );
+    let config: toml::Table = toml::from_str(&config).unwrap();
+    let scope = &config["lint"]["javascript"]["overrides"][0]["exclude_files"];
+    let expected = ["dist", "dist/**"].map(|glob| toml::Value::String(glob.to_owned()));
+    assert_eq!(scope.as_array().unwrap(), &expected);
 }
 
 #[test]
