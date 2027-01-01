@@ -1,0 +1,8 @@
+{
+  "name": "rasp-site-worker",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "4.170.0"
+  }
+}

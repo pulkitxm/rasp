@@ -81,7 +81,15 @@ The GitHub release and its files are published as rasp-cli[bot] when the app can
 
 ## 8. Deploy the site
 
-The site carries the signed apt, rpm, apk and pacman repositories, built from the latest release. Only a `site.yml` run that started after the Release workflow finished picks up the new version: the run for the release commit itself starts before the tag exists. The domain is served by the Cloudflare Worker `rasp-site`, so deploy the `github-pages` artifact of such a run (for example the one for the pin PR's merge commit) to the Worker with `wrangler deploy`. `site.yml`'s own GitHub Pages deploy does not change what the domain serves.
+rasp.pulkit.page is a Cloudflare Worker. From a clean checkout of `main`, whenever `main` has changed:
+
+```sh
+rasp deploy
+```
+
+It waits for the Site workflow of that commit, takes the site that CI tested, deploys it with the Worker in `site/worker` and checks the live page. `rasp deploy --rollback` goes back. It needs `gh` and a login of wrangler.
+
+The site carries the signed apt, rpm, apk and pacman repositories, built from the latest release. Only a `site.yml` run that started after the Release workflow finished picks up the new version, and `rasp deploy` takes the newest run of the commit. `site.yml`'s own GitHub Pages deploy does not change what the domain serves.
 
 Check that the repositories serve the new version:
 

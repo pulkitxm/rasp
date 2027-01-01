@@ -7,6 +7,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use flate2::{Compression, write::GzEncoder};
 
 const IDLE: Duration = Duration::from_mins(1);
 const LARGEST_HEAD: u64 = 64 * 1024;
@@ -137,6 +138,7 @@ pub(crate) fn below<'a>(mount: &str, url_path: &'a str) -> Option<&'a str> {
 struct Request {
     method: String,
     path: String,
+    gzip: bool,
     last: bool,
 }
 
@@ -149,6 +151,7 @@ fn read_request(reader: &mut BufReader<&TcpStream>) -> std::io::Result<Option<Re
     let (Some(method), Some(path)) = (parts.next(), parts.next()) else {
         return Ok(None);
     };
+    let mut gzip = false;
     let mut last = parts.next() != Some("HTTP/1.1") || !matches!(method, "GET" | "HEAD");
     for line in lines {
         let line = line?;
@@ -156,12 +159,48 @@ fn read_request(reader: &mut BufReader<&TcpStream>) -> std::io::Result<Option<Re
             return Ok(Some(Request {
                 method: method.to_owned(),
                 path: path.to_owned(),
+                gzip,
                 last,
             }));
         }
         last |= line.eq_ignore_ascii_case("connection: close");
+        gzip |= line.split_once(':').is_some_and(|(name, value)| {
+            name.eq_ignore_ascii_case("accept-encoding") && accepts_gzip(value)
+        });
     }
     Ok(None)
+}
+
+fn accepts_gzip(value: &str) -> bool {
+    value.split(',').any(|coding| {
+        let mut parts = coding.split(';').map(str::trim);
+        parts
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("gzip"))
+            && parts
+                .filter_map(|part| part.strip_prefix("q="))
+                .all(|weight| weight.parse::<f32>().is_ok_and(|weight| weight > 0.0))
+    })
+}
+
+fn shrinks(kind: &str) -> bool {
+    kind.starts_with("text/")
+        || matches!(
+            kind,
+            "application/json"
+                | "application/manifest+json"
+                | "application/xml"
+                | "image/svg+xml"
+                | "application/wasm"
+                | "font/ttf"
+                | "font/otf"
+        )
+}
+
+fn gzipped(body: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(body)?;
+    encoder.finish()
 }
 
 fn converse(root: &Path, mount: &str, stream: &TcpStream) {
@@ -197,8 +236,18 @@ fn answer(root: &Path, mount: &str, request: &Request) -> Vec<u8> {
         let missing = page.unwrap_or_else(|| ("text/plain", b"not found".to_vec()));
         ("404 Not Found", missing)
     };
+    let small = (request.gzip && shrinks(kind))
+        .then(|| gzipped(&body).ok())
+        .flatten()
+        .filter(|small| small.len() < body.len());
+    let encoding = if small.is_some() {
+        "Content-Encoding: gzip\r\n"
+    } else {
+        ""
+    };
+    let body = small.unwrap_or(body);
     let mut reply = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: {}\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{encoding}Vary: Accept-Encoding\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: {}\r\n\r\n",
         body.len(),
         if request.last { "close" } else { "keep-alive" }
     )
@@ -278,6 +327,59 @@ mod tests {
         assert!(get(&mounted.base, "/project/docs/").contains("docs"));
         assert!(get(&mounted.base, "/docs/").starts_with("HTTP/1.1 404"));
         assert!(get(&mounted.base, "/projects/docs/").starts_with("HTTP/1.1 404"));
+    }
+
+    fn get_packed(base: &str, path: &str, accepts: &str) -> (String, Vec<u8>) {
+        let address = base.trim_start_matches("http://");
+        let mut stream = std::net::TcpStream::connect(address).unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: x\r\nAccept-Encoding: {accepts}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut bytes = Vec::new();
+        _ = stream.read_to_end(&mut bytes).unwrap();
+        let end = bytes
+            .windows(4)
+            .position(|four| four == b"\r\n\r\n")
+            .unwrap();
+        let head = String::from_utf8(bytes[..end].to_vec()).unwrap();
+        (head, bytes[end + 4..].to_vec())
+    }
+
+    #[test]
+    fn text_goes_out_compressed_as_hosts_do_it_and_images_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = "<p>the same words again and again</p>\n".repeat(400);
+        std::fs::write(dir.path().join("index.html"), &page).unwrap();
+        std::fs::write(dir.path().join("404.html"), &page).unwrap();
+        std::fs::write(dir.path().join("photo.png"), &page).unwrap();
+        std::fs::write(dir.path().join("tiny.txt"), "a").unwrap();
+        let server = StaticServer::start(dir.path(), "").unwrap();
+        for path in ["/", "/missing"] {
+            let (head, body) = get_packed(&server.base, path, "gzip, deflate, br");
+            assert!(head.contains("Content-Encoding: gzip"), "{head}");
+            assert!(
+                head.contains(&format!("Content-Length: {}\r\n", body.len())),
+                "{head}"
+            );
+            assert!(body.len() * 10 < page.len(), "{} bytes", body.len());
+            let mut text = String::new();
+            _ = flate2::read::GzDecoder::new(body.as_slice())
+                .read_to_string(&mut text)
+                .unwrap();
+            assert_eq!(text, page);
+        }
+        for (path, accepts) in [
+            ("/", "br"),
+            ("/", "gzip;q=0"),
+            ("/photo.png", "gzip"),
+            ("/tiny.txt", "gzip"),
+        ] {
+            let (head, body) = get_packed(&server.base, path, accepts);
+            assert!(!head.contains("Content-Encoding"), "{path}: {head}");
+            assert!(body == page.as_bytes() || body == b"a", "{path}");
+        }
     }
 
     #[test]

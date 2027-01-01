@@ -29,3 +29,19 @@ performance = 0.99
 [fmt.shell]
 indent = 2
 switch_case_indent = true
+
+[tasks.site-from-ci]
+run = "scripts/site-from-ci.sh"
+
+[tasks.site-worker]
+run = "npm ci --no-audit --no-fund"
+cwd = "site/worker"
+
+[deploy.site]
+description = "rasp.pulkit.page, on Cloudflare Workers"
+before = ["site-from-ci", "site-worker"]
+recipe = "cloudflare-workers"
+cwd = "site/worker"
+branch = "main"
+check = { url = "https://rasp.pulkit.page/docs/", text = "rasp" }
+agents = true

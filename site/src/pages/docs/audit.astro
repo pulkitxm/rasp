@@ -130,11 +130,12 @@ const S = {
   <h3>3. Audit every page</h3>
   <p>
     Drop <code>--static-only</code>. rasp serves <code>dist</code> on{" "}
-    <code>127.0.0.1</code>, installs a pinned Lighthouse on first use, and runs
-    it for every page on mobile and desktop. There is no list of pages to keep
-    up to date: rasp reads the sitemap in the folder, or takes every HTML file
-    when there is none. The default is three runs per page and form factor; one
-    is used here to keep it quick:
+    <code>127.0.0.1</code>, with text compressed by gzip as web hosts do it,
+    installs a pinned Lighthouse on first use, and runs it for every page on
+    mobile and desktop. There is no list of pages to keep up to date: rasp reads
+    the sitemap in the folder, or takes every HTML file when there is none. The
+    default is three runs per page and form factor; one is used here to keep it
+    quick:
   </p>
   <pre><code>{S.lh}</code></pre>
   <p>
