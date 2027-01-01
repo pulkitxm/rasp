@@ -204,7 +204,7 @@ jobs:
           cache-on-failure: true
       - run: cargo build --config .github/tests.toml --locked
       - if: ${{ !cancelled() }}
-        run: cargo test --config .github/tests.toml --locked --no-fail-fast --bin rasp -- yaml rules config skipped depends canonical memory engine tools::
+        run: cargo test --config .github/tests.toml --locked --no-fail-fast --bin rasp -- yaml rules config skipped depends canonical memory engine tools
       - if: ${{ !cancelled() }}
         shell: bash
         run: >-
