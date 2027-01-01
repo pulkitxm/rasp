@@ -268,7 +268,7 @@ const guide: CommandGuide = {
             { flag: "--files", text: "Report only unused files." },
             {
               flag: "-c, --config <FILE>",
-              text: "Use this knip config instead of the one found in the project root.",
+              text: "Use this `rasp.toml` or knip config instead of the one rasp finds.",
             },
           ],
         },
@@ -311,41 +311,45 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "`rasp deadcode` has no table in `rasp.toml`. It reads the config files of the tools it follows, so an existing setup keeps working and you can switch back and forth.",
-        { h3: "knip config for JavaScript and TypeScript" },
-        "rasp reads the first of `knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts` and `knip.config.js` in the project root, or the `knip` key in `package.json`. TypeScript and JavaScript configs are read statically from the exported object, so they must be a plain object literal; rasp says so when one is not. A key that rasp does not read, such as `tags`, `compilers` or `cycles`, is named in a warning.",
-        "Without a knip config, rasp follows `ignores` and `skip-missing` from a depcheck config: the `depcheck` key in `package.json`, or `.depcheckrc` with the ending `.json`, `.yaml`, `.yml` or none. Every other depcheck key that changes the result, such as `ignore-patterns` or `specials`, is named in a warning.",
+        "Settings for JavaScript and TypeScript go in the `[deadcode]` table of `rasp.toml`. Python and Rust settings stay in `pyproject.toml` and `Cargo.toml`, next to the packages they describe. The configs of knip and depcheck are read as long as `rasp.toml` has no `[deadcode]` table.",
+        { h3: "The [deadcode] table" },
         {
-          title: "knip.json",
-          code: '{\n  "entry": ["src/index.ts", "scripts/*.ts"],\n  "project": ["src/**/*.ts", "scripts/**/*.ts"],\n  "ignore": ["src/legacy.ts"],\n  "ignoreDependencies": ["chalk"],\n  "rules": { "types": "warn", "enumMembers": "off" }\n}',
+          title: "rasp.toml",
+          lang: "toml",
+          code: '[deadcode]\nentry = ["src/index.ts", "scripts/*.ts"]\nproject = ["src/**/*.ts", "scripts/**/*.ts"]\nignore = ["src/legacy.ts"]\nignore_dependencies = ["chalk"]\nrules = { types = "warn", enumMembers = "off" }\n\n[deadcode.plugins]\nvitest = false\n\n[deadcode.workspaces."packages/*"]\nentry = ["src/main.ts"]',
         },
         {
           defs: [
-            ["`entry`", "Extra entry files, as globs."],
+            [
+              "`entry`",
+              "The files the project starts from, as globs. The files `package.json` names and the ones plugins find count as well.",
+            ],
             [
               "`project`",
               "The files that belong to the project. Files outside it are never reported as unused.",
             ],
             ["`ignore`", "Files to leave out of every report."],
             [
-              "`ignoreFiles`",
+              "`ignore_files`",
               "Files to leave out of the unused files; their exports are still checked.",
             ],
             [
-              "`ignoreDependencies`, `ignoreBinaries`, `ignoreUnresolved`, `ignoreMembers`",
+              "`ignore_dependencies`, `ignore_binaries`, `ignore_unresolved`, `ignore_members`",
               "Names to leave out of those issue types.",
             ],
             [
-              "`ignoreExportsUsedInFile`",
-              'Do not report an export that its own file uses: `true`, or an object of kinds such as `{ "interface": true }`.',
+              "`ignore_used_in_file`",
+              'Do not report an export that its own file uses: `true`, or a list of kinds from `class`, `enum`, `function`, `interface`, `member`, `type` and `variable`.',
             ],
-            ["`includeEntryExports`", "The same as `--include-entry-exports`."],
-            ["`paths`", "Import aliases, like tsconfig `paths`."],
             [
-              "`workspaces`",
-              "Per workspace settings, keyed by directory, with the same keys.",
+              "`ignore_issues`",
+              'Issue types to skip per file glob, such as `{ "src/api/**" = ["exports"] }`.',
             ],
-            ["`ignoreWorkspaces`", "Workspaces to skip."],
+            [
+              "`include_entry_exports`",
+              "The same as `--include-entry-exports`.",
+            ],
+            ["`paths`", "Import aliases, like tsconfig `paths`."],
             [
               "`include`, `exclude`",
               "Issue types to report or skip, like the flags.",
@@ -354,17 +358,27 @@ const guide: CommandGuide = {
               "`rules`",
               'A level per issue type: `"error"`, `"warn"` or `"off"`. Warnings are printed but do not fail the run.',
             ],
-            ["`ignoreIssues`", "Issue types to skip per file glob."],
             [
-              "plugin keys such as `next` or `vitest`",
-              "`false` turns a plugin off. An object with `config`, `entry` or `project` replaces its globs.",
+              "`plugins`",
+              "`false` turns a plugin such as `next` or `vitest` off, `true` turns it on. A list names its config files, and a table with `config`, `entry` or `project` replaces its globs.",
+            ],
+            ["`ignore_workspaces`", "Workspaces to skip, as globs."],
+            [
+              "`[deadcode.workspaces.\"<folder>\"]`",
+              "Settings of one workspace, keyed by folder or glob. It takes every key above except `include`, `exclude`, `rules` and `ignore_workspaces`, and its globs start in the workspace.",
             ],
           ],
         },
+        "In a monorepo, all of it goes in the `rasp.toml` at the top. When you run rasp in a folder that is a project of its own, it follows the nearest `rasp.toml` with a `[deadcode]` table, and the settings under `[deadcode.workspaces]` for that folder.",
         "With the config above, `src/legacy.ts` and `chalk` drop out of the report, and the unused type becomes a warning:",
         {
           code: "::error file=src/price.ts,line=5,col=17,title=Unused exports::parsePrice\n::warning file=src/price.ts,line=9,col=13,title=Unused exported types::Currency\n::error file=src/price.ts,line=11,col=13,title=Unused exports::Region\n::error file=package.json,line=7,col=22,title=Unused dependencies::left-pad",
         },
+        { h3: "Moving from knip or depcheck" },
+        "`rasp config migrate --remove-sources` writes the `[deadcode]` table from your knip or depcheck config, checks that `rasp deadcode` finds the same as before, and deletes the old config. See [rasp config](/docs/commands/config/).",
+        "Until then rasp reads the first of `knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts` and `knip.config.js` in the project root, or the `knip` key in `package.json`. TypeScript and JavaScript configs are read statically from the exported object, so they must be a plain object literal; rasp says so when one is not. A key that rasp does not read, such as `tags`, `compilers` or `cycles`, is named in a warning.",
+        "Without a knip config, rasp follows `ignores` and `skip-missing` from a depcheck config: the `depcheck` key in `package.json`, or `.depcheckrc` with the ending `.json`, `.yaml`, `.yml` or none. Every other depcheck key that changes the result, such as `ignore-patterns` or `specials`, is named in a warning.",
+        "Once `rasp.toml` has a `[deadcode]` table, it is the only one that counts, and a warning names each old config that is no longer read.",
         { h3: "pyproject.toml for Python" },
         {
           title: "pyproject.toml",
@@ -624,7 +638,7 @@ const guide: CommandGuide = {
             ],
             [
               "A test or config file is reported as unused",
-              "Its plugin is off because the workspace does not list the package, or the file does not match the plugin's globs. Add the file to `entry` in your knip config.",
+              "Its plugin is off because the workspace does not list the package, or the file does not match the plugin's globs. Add the file to `entry` under `[deadcode]`.",
             ],
             [
               "A script of a Rails app is reported as unused",

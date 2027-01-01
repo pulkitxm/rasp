@@ -5,6 +5,7 @@ mod knip;
 mod own;
 mod python;
 mod toml_doc;
+mod typos;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -26,7 +27,7 @@ const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jso
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     #[command(
-        about = "Import the settings of other tools: knip and depcheck into rasp.toml, ESLint into .oxlintrc.json, Black, isort and Flake8 into ruff's config"
+        about = "Import the settings of other tools: knip, depcheck and typos into rasp.toml, ESLint into .oxlintrc.json, Black, isort and Flake8 into ruff's config"
     )]
     Migrate {
         #[arg(long, help = "Print the changes as a diff instead of writing them")]
@@ -421,15 +422,16 @@ fn diff(files: &Files, out: &mut impl std::io::Write) -> Result<()> {
 }
 
 fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
-    #[cfg(feature = "js")]
-    {
-        knip::moves(files)
+    let importers: &[fn(&Files) -> Result<Vec<own::Move>>] = &[
+        #[cfg(feature = "js")]
+        knip::moves,
+        typos::moves,
+    ];
+    let mut moves = Vec::new();
+    for import in importers {
+        moves.extend(import(files)?);
     }
-    #[cfg(not(feature = "js"))]
-    {
-        _ = files;
-        Ok(Vec::new())
-    }
+    Ok(moves)
 }
 
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
@@ -464,17 +466,17 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         }
     }
     files.format();
+    let steps = own_moves(&files)?;
     if !dry_run {
         files.save()?;
         files = Files::new(&top);
     }
-    let steps = own_moves(&files)?;
     let moved = own::apply(&mut files, steps, dry_run, remove_sources)?;
     sources.extend(moved.sources);
     if sources.is_empty() {
         say(&mut out, &notes)?;
         crate::footer::say(
-            "Found no knip, depcheck, ESLint, Black, isort or Flake8 config to migrate",
+            "Found no knip, depcheck, typos, ESLint, Black, isort or Flake8 config to migrate",
         );
         return Ok(ExitCode::SUCCESS);
     }

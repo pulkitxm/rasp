@@ -200,7 +200,7 @@ enum Command {
         command: hooks::HooksCommand,
     },
     #[command(
-        about = "Import the settings of knip, depcheck, ESLint, Black, isort and Flake8 into the configs rasp reads"
+        about = "Import the settings of knip, depcheck, typos, ESLint, Black, isort and Flake8 into the configs rasp reads"
     )]
     Config {
         #[command(subcommand)]
