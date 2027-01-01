@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use serde_json::Value;
 
@@ -30,21 +30,30 @@ impl Repo {
         Self { _dir: dir, root }
     }
 
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.root.join(name)).unwrap()
+    }
+
     fn write(&self, name: &str, text: &str) {
         let path = self.root.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
 
-    fn found(&self) -> Places {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["lint", "--format", "json"])
+    fn lint(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .arg("lint")
+            .args(args)
             .current_dir(&self.root)
             .env("NO_COLOR", "1")
             .env("RASP_NO_CACHE", "1")
             .env_remove("GIT_DIR")
             .output()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn found(&self) -> Places {
+        let output = self.lint(&["--format", "json"]);
         let report: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
             panic!("{error}: {}", String::from_utf8_lossy(&output.stderr));
         });
@@ -111,6 +120,63 @@ fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
         }
     }
     assert!(others.is_empty(), "{}", others.join("\n"));
+}
+
+#[test]
+fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
+    for (rule, file, before, after) in [
+        (
+            "noGlobalDirnameFilename",
+            "a.ts",
+            "export const here = __dirname;\n",
+            "export const here = import.meta.dirname;\n",
+        ),
+        (
+            "noProcessGlobal",
+            "a.js",
+            "module.exports = process.argv;\n",
+            "import process from \"node:process\";",
+        ),
+        (
+            "useArrowFunction",
+            "a.js",
+            "const Shop = function () {};\nexport const shop = new Shop();\n",
+            "const Shop = () => {};\nexport const shop = new Shop();\n",
+        ),
+        (
+            "useExportType",
+            "a.ts",
+            "export { type Shop } from \"./shop\";\n",
+            "export type { Shop } from \"./shop\";\n",
+        ),
+        (
+            "useNodeAssertStrict",
+            "a.ts",
+            "import assert from \"node:assert\";\nassert.equal(1, \"1\");\n",
+            "import assert from \"node:assert/strict\";\nassert.equal(1, \"1\");\n",
+        ),
+    ] {
+        let repo = Repo::new(rule, "");
+        repo.write(file, before);
+        drop(repo.lint(&["--fix"]));
+        assert_eq!(repo.read(file), before, "{rule}");
+        drop(repo.lint(&["--fix", "--fix-suggestions"]));
+        let text = repo.read(file);
+        assert!(text.contains(after), "{rule}\n{text}");
+    }
+    let repo = Repo::new("noRedundantUseStrict", "");
+    let text = "\"use strict\";\nmodule.exports = () => this;\n";
+    repo.write("a.js", text);
+    drop(repo.lint(&["--fix"]));
+    assert_eq!(repo.read("a.js"), text);
+}
+
+#[test]
+fn a_fix_that_keeps_what_code_does_is_written_by_fix_alone() {
+    let repo = Repo::new("useWhile", "");
+    repo.write("a.js", "let n = 9;\nfor (; n > 0; ) n -= 1;\n");
+    drop(repo.lint(&["--fix"]));
+    assert_eq!(repo.read("a.js"), "let n = 9;\nwhile (n > 0) n -= 1;\n");
 }
 
 #[test]

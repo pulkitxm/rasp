@@ -10,7 +10,16 @@ from pathlib import Path
 RASP, TOP, FIXTURES = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
 SCRIPTS = {".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx"}
 ENV = {**os.environ, "NO_COLOR": "1", "RASP_NO_CACHE": "1"}
-RULES = {name: group for group, name in (line.split("/") for line in (FIXTURES / "rules.txt").read_text().split())}
+NAMES = [line.split("/")[1] for line in (FIXTURES / "rules.txt").read_text().split()]
+PINNED = {"pulkit.page": "2.5.14", "slow.voyage": "2.6.4"}
+RULES = {}
+
+
+def groups_of(version):
+    schema = json.loads((TOP / "tools" / version / "node_modules" / "@biomejs" / "biome" / "configuration_schema.json").read_text())
+    parts = schema.get("$defs") or schema["definitions"]
+    groups = ["a11y", "complexity", "correctness", "nursery", "performance", "security", "style", "suspicious"]
+    return {name: group for group in groups for name in parts[group.capitalize()]["properties"] if name in NAMES}
 
 
 def kebab(name):
@@ -77,8 +86,11 @@ def told(label, theirs, ours, failed):
             print("   ", side, *place)
 
 
-def main():
-    biome = TOP / "tools" / "2.6.4" / "node_modules" / ".bin" / "biome"
+def compared(version):
+    biome = TOP / "tools" / version / "node_modules" / ".bin" / "biome"
+    RULES.clear()
+    RULES.update(groups_of(version))
+    print(f"== Biome {version}: {len(RULES)} of {len(NAMES)} rules, not in this version: {', '.join(sorted(set(NAMES) - set(RULES))) or 'none'}")
     expected, work = {}, TOP / "rules-work"
     for name in sorted(RULES):
         if not (FIXTURES / name).is_dir():
@@ -100,16 +112,18 @@ def main():
         for path in sorted((work / "biome").rglob("*")):
             other = work / "rasp" / path.relative_to(work / "biome")
             if path.is_file() and path.suffix in SCRIPTS and path.read_bytes() != other.read_bytes():
-                target = TOP / "report" / "rules" / name
+                target = TOP / "report" / "rules" / version / name / path.relative_to(work / "biome").parent
                 target.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, target / (path.name + ".biome"))
                 shutil.copyfile(other, target / (path.name + ".rasp"))
-                print("    other fix", name, path.name)
-    (TOP / "report" / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
-    for project in sorted((TOP / "projects").iterdir()):
-        copied(project, work)
-        theirs, failed = by_biome(biome, work, list(RULES))
-        told(project.name, theirs, by_rasp(work, list(RULES)), failed)
+                print("    other fix", name, path.relative_to(work / "biome"))
+    (TOP / "report" / f"expected-{version}.json").write_text(json.dumps(expected, indent=2) + "\n")
+    for project, pinned in PINNED.items():
+        if pinned == version:
+            copied(TOP / "projects" / project, work)
+            theirs, failed = by_biome(biome, work, list(RULES))
+            told(project, theirs, by_rasp(work, list(RULES)), failed)
 
 
-main()
+for version in ("2.6.4", "2.5.14"):
+    compared(version)

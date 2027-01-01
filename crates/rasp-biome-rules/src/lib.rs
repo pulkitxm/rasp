@@ -206,6 +206,15 @@ pub fn organized(
     Ok(changed(text, &root.syntax().to_string(), true))
 }
 
+const CAN_CHANGE_BEHAVIOUR: [&str; 6] = [
+    "noGlobalDirnameFilename",
+    "noProcessGlobal",
+    "noRedundantUseStrict",
+    "useArrowFunction",
+    "useExportType",
+    "useNodeAssertStrict",
+];
+
 pub fn organizer_options(options: &Value) -> Result<OrganizeImportsOptions, String> {
     rules::read(options)
 }
@@ -240,7 +249,8 @@ pub fn problems(
             .actions(ActionFilter::rule_fix())
             .next()
             .and_then(|action| {
-                let is_safe = matches!(action.applicability, Applicability::Always);
+                let is_safe = matches!(action.applicability, Applicability::Always)
+                    && !CAN_CHANGE_BEHAVIOUR.contains(&rule.rule_name());
                 let after = action.mutation.commit();
                 changed(text, &after.to_string(), is_safe)
             });
