@@ -2,7 +2,7 @@ name: own config checks
 
 on:
   push:
-    branches: [own-config-full]
+    branches: [own-config]
 
 permissions:
   contents: read

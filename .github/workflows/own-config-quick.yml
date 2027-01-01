@@ -2,7 +2,7 @@ name: own config, one question
 
 on:
   push:
-    branches: [own-config]
+    branches: [own-config-quick]
 
 permissions:
   actions: read

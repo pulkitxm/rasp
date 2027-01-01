@@ -81,6 +81,7 @@ struct Rule {
     equal: Vec<&'static str>,
     typed: Option<&'static str>,
     within: Option<&'static str>,
+    is_narrower: bool,
     is_syntax: bool,
     language: Option<&'static str>,
     also: Vec<&'static str>,
@@ -106,6 +107,7 @@ impl Rule {
             equal: Vec::new(),
             typed: None,
             within: None,
+            is_narrower: false,
             is_syntax: false,
             language: None,
             also: Vec::new(),
@@ -114,6 +116,10 @@ impl Rule {
             match word.split_at_checked(1) {
                 Some(("@", domain)) => rule.domains.push(domain),
                 Some(("=", equal)) => rule.equal.push(equal),
+                Some((">", narrower)) => {
+                    rule.equal.push(narrower);
+                    rule.is_narrower = true;
+                }
                 Some(("~", typed)) => rule.typed = Some(typed),
                 Some(("<", wider)) => rule.within = Some(wider),
                 Some(("!", _)) => rule.is_syntax = true,
@@ -530,6 +536,7 @@ struct Missing<'p> {
     off: BTreeSet<String>,
     unused: BTreeSet<String>,
     foreign: BTreeSet<String>,
+    narrower: BTreeSet<String>,
     elsewhere: BTreeMap<&'static str, BTreeSet<String>>,
     within: BTreeMap<&'static str, BTreeSet<String>>,
 }
@@ -544,6 +551,7 @@ impl<'p> Missing<'p> {
             off: BTreeSet::new(),
             unused: BTreeSet::new(),
             foreign: BTreeSet::new(),
+            narrower: BTreeSet::new(),
             elsewhere: BTreeMap::new(),
             within: BTreeMap::new(),
         }
@@ -623,7 +631,11 @@ impl<'p> Missing<'p> {
                 put(rules, &canonical, value);
             }
         }
-        _ = self.imported.insert(rule.name);
+        if rule.is_narrower && setting.level != "off" {
+            _ = self.narrower.insert(shown);
+        } else {
+            _ = self.imported.insert(rule.name);
+        }
     }
 
     fn names_of_files(&mut self, setting: &Setting, rules: &mut Table, source: &mut Source) {
@@ -692,6 +704,12 @@ impl<'p> Missing<'p> {
             source.lost(
                 list(names),
                 format!("rasp finds it in JavaScript and TypeScript, not in the {language} files"),
+            );
+        }
+        if !self.narrower.is_empty() {
+            source.lost(
+                format!("the rest of {}", list(self.narrower)),
+                "the equal rule is on, but it finds less than Biome's",
             );
         }
         if !self.recommended.is_empty() {

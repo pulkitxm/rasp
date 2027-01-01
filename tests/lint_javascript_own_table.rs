@@ -666,6 +666,38 @@ fn a_rule_that_biome_also_runs_on_html_is_named_when_there_is_html_to_lint() {
     assert!(!is_named(&off, "index.html"));
 }
 
+#[test]
+fn a_rule_that_finds_less_than_the_one_of_biome_is_named_and_keeps_the_file() {
+    let config = |level: &str| {
+        format!(
+            r#"{{ "linter": {{ "rules": {{ "preset": "none",
+  "performance": {{ "noDelete": "{level}" }},
+  "style": {{ "noUselessElse": "{level}", "noVar": "error" }},
+  "suspicious": {{ "noReturnAssign": "{level}" }} }} }},
+  "assist": {{ "enabled": false }}, "formatter": {{ "enabled": false }} }}
+"#
+        )
+    };
+    let rest = "not imported the rest of style/noUselessElse, suspicious/noReturnAssign: the equal rule is on, but it finds less than Biome's";
+    let none = "not imported performance/noDelete: rasp has no equal rule";
+    for (level, is_narrower) in [("error", true), ("off", false)] {
+        let repo = Repo::new(&[
+            ("biome.json", &config(level)),
+            ("a.js", "export const a = 1;\n"),
+        ]);
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(out.contains(rest), is_narrower, "{out}");
+        assert_eq!(out.contains(none), is_narrower, "{out}");
+        assert!(out.contains("1 rule that rasp has as well") || !is_narrower, "{out}");
+        assert!(repo.exists("biome.json"), "{out}");
+        let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+        let rules = &moved["lint"]["javascript"]["rules"];
+        assert_eq!(rules["no-else-return"].as_str(), Some(level), "{out}");
+        assert!(rules.get("no-delete-var").is_none(), "{out}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_rule_stricter_than_the_one_of_biome_is_named_and_a_lost_finding_keeps_the_file() {

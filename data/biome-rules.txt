@@ -21,7 +21,7 @@ a11y/useAriaActivedescendantWithTabindex error recommended =jsx-a11y/aria-active
 a11y/useAriaPropsForRole error recommended =jsx-a11y/role-has-required-aria-props +html
 a11y/useAriaPropsSupportedByRole error recommended =jsx-a11y/role-supports-aria-props +html
 a11y/useButtonType error recommended =react/button-has-type +html
-a11y/useFocusableInteractive error recommended =jsx-a11y/interactive-supports-focus +html
+a11y/useFocusableInteractive error recommended >jsx-a11y/interactive-supports-focus +html
 a11y/useGenericFontNames error recommended #css
 a11y/useHeadingContent error recommended =jsx-a11y/heading-has-content +html
 a11y/useHtmlLang error recommended =jsx-a11y/html-has-lang +html
@@ -39,7 +39,7 @@ a11y/useValidLang error recommended =jsx-a11y/lang +html
 complexity/noAdjacentSpacesInRegex warn recommended =no-regex-spaces
 complexity/noArguments warn recommended =prefer-rest-params
 complexity/noBannedTypes warn recommended =typescript/ban-types
-complexity/noCommaOperator warn recommended =no-sequences
+complexity/noCommaOperator warn recommended >no-sequences
 complexity/noDivRegex warn =no-div-regex
 complexity/noEmptyTypeParameters warn recommended !
 complexity/noExcessiveCognitiveComplexity warn
@@ -83,8 +83,8 @@ complexity/useArrowFunction warn recommended =biome/use-arrow-function
 complexity/useDateNow warn recommended =unicorn/prefer-date-now
 complexity/useFlatMap warn recommended =unicorn/prefer-array-flat-map
 complexity/useIndexOf warn recommended =unicorn/prefer-array-index-of
-complexity/useLiteralKeys warn recommended =no-useless-computed-key
-complexity/useMathMinMax warn recommended =unicorn/prefer-math-min-max
+complexity/useLiteralKeys warn recommended >no-useless-computed-key
+complexity/useMathMinMax warn recommended >unicorn/prefer-math-min-max
 complexity/useMaxParams warn =max-params
 complexity/useNumericLiterals warn recommended =prefer-numeric-literals
 complexity/useOptionalChain warn recommended =biome/use-optional-chain
@@ -109,7 +109,7 @@ correctness/noEmptyCharacterClassInRegex error recommended =no-empty-character-c
 correctness/noEmptyPattern error recommended =no-empty-pattern
 correctness/noGlobalDirnameFilename warn =biome/no-global-dirname-filename
 correctness/noGlobalObjectCalls error recommended =no-obj-calls
-correctness/noInnerDeclarations error recommended =no-inner-declarations
+correctness/noInnerDeclarations error recommended >no-inner-declarations
 correctness/noInvalidBuiltinInstantiation error recommended =unicorn/new-for-builtins =no-new-native-nonconstructor
 correctness/noInvalidConstructorSuper error recommended =constructor-super
 correctness/noInvalidDirectionInLinearGradient error recommended #css
@@ -168,7 +168,7 @@ correctness/noVueReservedProps error recommended @vue =vue/no-reserved-props
 correctness/noVueSetupPropsReactivityLoss error @vue
 correctness/noVueVIfWithVFor error recommended @vue #html
 correctness/noVueVOnNumberValues error recommended @vue #html
-correctness/useExhaustiveDependencies error recommended @react @next =react/exhaustive-deps
+correctness/useExhaustiveDependencies error recommended @react @next >react/exhaustive-deps
 correctness/useGraphqlNamedOperations error recommended #graphql
 correctness/useHookAtTopLevel error recommended @react @next =react/rules-of-hooks
 correctness/useImageSize error recommended @qwik
@@ -623,10 +623,10 @@ nursery/useVueValidVModel error @vue #html
 nursery/useVueValidVShow error @vue #html
 nursery/useVueValidVSlot error @vue #html
 nursery/useWhileLoopCondition warn
-performance/noAccumulatingSpread warn recommended =oxc/no-accumulating-spread
+performance/noAccumulatingSpread warn recommended >oxc/no-accumulating-spread
 performance/noAwaitInLoops warn =no-await-in-loop
 performance/noBarrelFile warn =biome/no-barrel-file
-performance/noDelete warn =no-delete-var
+performance/noDelete warn
 performance/noDynamicNamespaceImportAccess warn recommended =biome/no-dynamic-namespace-import-access
 performance/noImgElement warn recommended @next =nextjs/no-img-element
 performance/noJsxPropsBind warn @react
@@ -685,11 +685,11 @@ style/noSubstr warn =unicorn/prefer-string-slice
 style/noTernary warn =no-ternary
 style/noTopLevelLiterals warn #json
 style/noUnusedTemplateLiteral warn =biome/no-unused-template-literal
-style/noUselessElse warn =no-else-return
+style/noUselessElse warn >no-else-return
 style/noValueAtRule warn #css
 style/noVueOptionsApi warn @vue
 style/noYodaExpression warn =yoda
-style/useArrayLiterals warn recommended =no-array-constructor
+style/useArrayLiterals warn recommended >no-array-constructor
 style/useAsConstAssertion warn =typescript/prefer-as-const
 style/useAtIndex warn =unicorn/prefer-at
 style/useBlockStatements warn =curly
@@ -698,7 +698,7 @@ style/useCollapsedIf warn =unicorn/no-lonely-if
 style/useComponentExportOnlyModules warn @react
 style/useConsistentArrayType warn =typescript/array-type
 style/useConsistentArrowReturn warn =arrow-body-style
-style/useConsistentBuiltinInstantiation warn =no-new-wrappers =no-new-native-nonconstructor
+style/useConsistentBuiltinInstantiation warn >no-new-wrappers >no-new-native-nonconstructor
 style/useConsistentCurlyBraces warn
 style/useConsistentEnumValueType warn @types ~typescript/no-mixed-enums
 style/useConsistentGraphqlDescriptions warn #graphql
@@ -734,7 +734,7 @@ style/useNamedCaptureGroup warn =prefer-named-capture-group
 style/useNamingConvention warn
 style/useNodeAssertStrict warn =biome/use-node-assert-strict
 style/useNodejsImportProtocol warn recommended =unicorn/prefer-node-protocol
-style/useNumberNamespace warn =unicorn/prefer-number-properties
+style/useNumberNamespace warn >unicorn/prefer-number-properties
 style/useNumericSeparators warn =unicorn/numeric-separators-style
 style/useObjectSpread warn =prefer-object-spread
 style/useReactFunctionComponents warn @react
@@ -841,7 +841,7 @@ suspicious/noMisrefactoredShorthandAssign error recommended =oxc/misrefactored-a
 suspicious/noNestedPromises warn =promise/no-nesting
 suspicious/noNonNullAssertedOptionalChain error recommended =typescript/no-non-null-asserted-optional-chain
 suspicious/noOctalEscape warn recommended =biome/no-octal-escape
-suspicious/noParametersOnlyUsedInRecursion warn =oxc/only-used-in-recursion
+suspicious/noParametersOnlyUsedInRecursion warn >oxc/only-used-in-recursion
 suspicious/noPlaywrightForceOption warn @playwright
 suspicious/noPlaywrightNetworkidle warn @playwright
 suspicious/noPlaywrightPagePause warn @playwright
@@ -856,7 +856,7 @@ suspicious/noReactSpecificProps warn recommended @solid @qwik
 suspicious/noReactStringRefs warn recommended @react =react/no-string-refs
 suspicious/noRedeclare error recommended =no-redeclare
 suspicious/noRedundantUseStrict warn recommended =biome/no-redundant-use-strict
-suspicious/noReturnAssign error =no-return-assign
+suspicious/noReturnAssign error >no-return-assign
 suspicious/noSelfCompare error recommended =no-self-compare
 suspicious/noShadow warn =no-shadow
 suspicious/noShadowRestrictedNames error recommended =no-shadow-restricted-names
@@ -894,7 +894,7 @@ suspicious/useGetterReturn error recommended =getter-return
 suspicious/useGoogleFontDisplay warn recommended =nextjs/google-font-display
 suspicious/useGuardForIn warn =guard-for-in
 suspicious/useIsArray warn recommended =unicorn/no-instanceof-array
-suspicious/useIterableCallbackReturn error recommended =array-callback-return
+suspicious/useIterableCallbackReturn error recommended >array-callback-return
 suspicious/useNamespaceKeyword error recommended =typescript/prefer-namespace-keyword
 suspicious/useNumberToFixedDigitsArgument warn =unicorn/require-number-to-fixed-digits-argument
 suspicious/useRequiredScripts warn #json
