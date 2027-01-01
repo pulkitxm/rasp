@@ -1471,13 +1471,12 @@ fn official_lint(swift_format: &Path, root: &Path) -> Reported {
             let (rule, message) = rest.split_once("] ")?;
             let path = Path::new(place.strip_prefix("./").unwrap_or(place));
             let place = path.strip_prefix(root).unwrap_or(path);
-            REPORTING_RULES.contains(&rule).then(|| {
-                (
-                    place.display().to_string(),
-                    rule.to_owned(),
-                    message.to_owned(),
-                )
-            })
+            let message = message
+                .strip_suffix(" '")
+                .map_or_else(|| message.to_owned(), |message| format!("{message}'"));
+            REPORTING_RULES
+                .contains(&rule)
+                .then(|| (place.display().to_string(), rule.to_owned(), message))
         })
         .collect()
 }
