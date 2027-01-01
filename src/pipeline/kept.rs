@@ -196,7 +196,7 @@ impl Hashes {
         }
         let wanted = Arc::new(wanted);
         let place = self.packages.len();
-        drop(self.places.insert(Arc::clone(&wanted), place));
+        _ = self.places.insert(Arc::clone(&wanted), place);
         self.packages.push(Package {
             wanted,
             checked: 0,
@@ -266,13 +266,15 @@ impl Hashes {
             drop(self.upstream.insert(index, Arc::clone(&places)));
             places
         };
-        let mut checked = self.check(&places)?;
-        if self.is_clock_set_back() {
+        let first = self.check(&places)?;
+        let checked = if self.is_clock_set_back() {
             for package in &mut self.packages {
                 package.kept = None;
             }
-            checked = self.check(&places)?;
-        }
+            self.check(&places)?
+        } else {
+            first
+        };
         for Checked {
             place,
             content,
