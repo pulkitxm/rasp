@@ -71,14 +71,16 @@ if [ -n "$pending" ]; then
 fi
 
 if [ "$mode" != --dry-run ]; then
-  gh api -X POST "repos/$fork/merge-upstream" -f branch=master --jq .message
+  gh api -X POST "repos/$fork/merge-upstream" -f branch=master --jq .message ||
+    echo "submit-winget: $fork could not be updated, so the pull request starts from the commit it has"
 fi
 if git ls-remote --exit-code "https://github.com/$fork.git" "refs/heads/$branch" >/dev/null; then
   git fetch --quiet --depth=1 "https://github.com/$fork.git" "$branch"
   git switch --quiet -c "$branch" FETCH_HEAD
 else
+  git fetch --quiet --depth=1 "https://github.com/$fork.git" master
+  git switch --quiet -c "$branch" FETCH_HEAD
   pukbot ref create "refs/heads/$branch" --repo "$fork" --sha "$(git rev-parse HEAD)" --json ${dry[@]+"${dry[@]}"}
-  git switch --quiet -c "$branch"
 fi
 mkdir -p "$manifest_path"
 cp "$work"/manifests/*.yaml "$manifest_path/"
