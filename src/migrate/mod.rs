@@ -1,3 +1,4 @@
+mod actions;
 mod eslint;
 mod ini;
 #[cfg(feature = "js")]
@@ -27,7 +28,7 @@ const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jso
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     #[command(
-        about = "Import the settings of other tools: knip, depcheck and typos into rasp.toml, ESLint into .oxlintrc.json, Black, isort and Flake8 into ruff's config"
+        about = "Import the settings of other tools: knip, depcheck, typos and actionlint into rasp.toml, ESLint into .oxlintrc.json, Black, isort and Flake8 into ruff's config"
     )]
     Migrate {
         #[arg(long, help = "Print the changes as a diff instead of writing them")]
@@ -426,6 +427,7 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
         #[cfg(feature = "js")]
         knip::moves,
         typos::moves,
+        actions::moves,
     ];
     let mut moves = Vec::new();
     for import in importers {
@@ -476,7 +478,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if sources.is_empty() {
         say(&mut out, &notes)?;
         crate::footer::say(
-            "Found no knip, depcheck, typos, ESLint, Black, isort or Flake8 config to migrate",
+            "Found no knip, depcheck, typos, actionlint, ESLint, Black, isort or Flake8 config to migrate",
         );
         return Ok(ExitCode::SUCCESS);
     }
