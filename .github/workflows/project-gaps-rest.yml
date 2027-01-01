@@ -32,7 +32,8 @@ jobs:
       - if: ${{ !cancelled() }}
         run: cargo test --config .github/tests.toml --locked --no-fail-fast --test config_schema --test swift_parity --test fmt_swift_table --test pipeline_upstream --test docs_examples
       - if: ${{ !cancelled() }}
-        run: cargo test --config .github/tests.toml --locked --bin rasp -- rules:: workspaces:: watch::
+        run: >-
+          cargo test --config .github/tests.toml --locked --bin rasp -- rules:: workspaces:: watch::
       - if: ${{ !cancelled() }}
         run: cargo clippy --config .github/tests.toml --workspace --all-targets --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --keep-going -- -D warnings
       - if: ${{ !cancelled() }}
