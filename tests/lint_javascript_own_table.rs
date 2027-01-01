@@ -77,7 +77,13 @@ fn a_rule_takes_a_level_or_a_table_with_its_options() {
     let always = "[lint.javascript.rules]\neqeqeq = \"error\"\n";
     check(always, "a.js", used, &["eqeqeq", "2 errors"], &[]);
     let positional = "[lint.javascript.rules]\neqeqeq = { level = \"error\", options = [\"always\", { null = \"ignore\" }] }\n";
-    check(positional, "a.js", used, &["eqeqeq", "1 error"], &["2 errors"]);
+    check(
+        positional,
+        "a.js",
+        used,
+        &["eqeqeq", "1 error"],
+        &["2 errors"],
+    );
     let long = "export const add = (a, b, c) => a + b + c;\n";
     let many = "[lint.javascript.rules]\nmax-params = { level = \"error\", max = 2 }\n";
     check(many, "a.js", long, &["max-params"], &[]);
@@ -142,10 +148,7 @@ fn a_mistake_in_the_table_is_an_error_that_names_the_right_word() {
             "[lint.javascript.categories]\nspeed = \"error\"\n",
             &["speed", "perf"],
         ),
-        (
-            "[lint.javascript]\nplugins = [\"reactt\"]\n",
-            &["reactt"],
-        ),
+        ("[lint.javascript]\nplugins = [\"reactt\"]\n", &["reactt"]),
     ] {
         let repo = Repo::new(&[("rasp.toml", config), ("a.js", "export {};\n")]);
         let (code, out) = repo.run(&["lint"]);
@@ -159,15 +162,14 @@ fn a_mistake_in_the_table_is_an_error_that_names_the_right_word() {
 #[test]
 fn the_table_wins_over_the_file_beside_it_and_says_so_once() {
     let file = "{ \"rules\": { \"no-var\": \"error\" } }\n";
-    let repo = Repo::new(&[
-        (".oxlintrc.json", file),
-        ("a.js", VAR),
-        ("shop/b.js", VAR),
-    ]);
+    let repo = Repo::new(&[(".oxlintrc.json", file), ("a.js", VAR), ("shop/b.js", VAR)]);
     let (code, out) = repo.run(&["lint"]);
     assert_eq!(code, 1, "{out}");
     assert!(!out.contains("no longer read"), "{out}");
-    repo.write("rasp.toml", "[lint.javascript.rules]\nno-debugger = \"error\"\n");
+    repo.write(
+        "rasp.toml",
+        "[lint.javascript.rules]\nno-debugger = \"error\"\n",
+    );
     let (code, out) = repo.run(&["lint"]);
     assert_eq!(code, 0, "{out}");
     let told = ".oxlintrc.json is no longer read, because rasp.toml has a [lint.javascript] table";
@@ -178,7 +180,10 @@ fn the_table_wins_over_the_file_beside_it_and_says_so_once() {
 fn a_folder_with_its_own_table_builds_on_the_one_above_with_extends() {
     let repo = Repo::new(&[
         ("rasp.toml", "[lint.javascript.rules]\nno-var = \"error\"\n"),
-        ("shop/rasp.toml", "[lint.javascript.rules]\neqeqeq = \"error\"\n"),
+        (
+            "shop/rasp.toml",
+            "[lint.javascript.rules]\neqeqeq = \"error\"\n",
+        ),
         ("shop/a.js", VAR),
     ]);
     let (code, out) = repo.run(&["lint"]);
@@ -200,13 +205,19 @@ fn an_oxlintrc_moves_into_rasp_toml_and_finds_the_same() {
         ("a.js", VAR),
         ("a.test.js", VAR),
         ("dist/b.js", VAR),
-        ("c.js", "debugger;\nexport const f = (a, b, c) => a == b || c == null;\n"),
+        (
+            "c.js",
+            "debugger;\nexport const f = (a, b, c) => a == b || c == null;\n",
+        ),
     ]);
     let (code, before) = repo.run(&["lint", "--format", "json"]);
     assert_eq!(code, 1, "{before}");
     let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("finds the same before and after [lint.javascript]"), "{out}");
+    assert!(
+        out.contains("finds the same before and after [lint.javascript]"),
+        "{out}"
+    );
     assert!(!repo.exists(".oxlintrc.json"), "{out}");
     let written: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
     let expected: toml::Table = toml::from_str(
@@ -223,7 +234,8 @@ fn an_oxlintrc_moves_into_rasp_toml_and_finds_the_same() {
 
 #[test]
 fn a_setting_without_a_place_in_the_table_keeps_the_old_file() {
-    let file = "{ \"rules\": { \"no-var\": \"error\", \"no-such-rule\": \"off\" }, \"cache\": true }\n";
+    let file =
+        "{ \"rules\": { \"no-var\": \"error\", \"no-such-rule\": \"off\" }, \"cache\": true }\n";
     let repo = Repo::new(&[(".oxlintrc.json", file), ("a.js", VAR)]);
     let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
     assert_eq!(code, 0, "{out}");
@@ -264,15 +276,27 @@ fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
 #[test]
 fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() {
     let repo = Repo::new(&[
-        ("biome.json", "{ \"files\": { \"includes\": [\"**\", \"!dist\"] } }\n"),
-        ("a.js", "export const load = (a) => { a = 1; return a; };\nexport const x = [1, , 2];\n"),
+        (
+            "biome.json",
+            "{ \"files\": { \"includes\": [\"**\", \"!dist\"] } }\n",
+        ),
+        (
+            "a.js",
+            "export const load = (a) => { a = 1; return a; };\nexport const x = [1, , 2];\n",
+        ),
     ]);
     let (code, out) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("recommended by Biome, and rasp has no equal rule"), "{out}");
+    assert!(
+        out.contains("recommended by Biome, and rasp has no equal rule"),
+        "{out}"
+    );
     let config = repo.read("rasp.toml");
     assert!(config.contains("no-sparse-arrays"), "{config}");
-    assert!(config.contains("exclude_files = [\"dist\", \"dist/**\"]"), "{config}");
+    assert!(
+        config.contains("exclude_files = [\"dist\", \"dist/**\"]"),
+        "{config}"
+    );
 }
 
 #[test]

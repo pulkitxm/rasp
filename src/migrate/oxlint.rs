@@ -37,7 +37,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
         let config = crate::deep_json::from_str::<Json>(&text)
             .with_context(|| format!("invalid JSON in {name}"))?;
         let mut source = Source::new(name, TARGET);
-        source.removal = Some(Removal::File(path));
+        source.removal = Some(Removal::Files(vec![path]));
         let empty = Map::new();
         let table = settings(config.as_object().unwrap_or(&empty), &mut source);
         return Ok(vec![step(source, table)]);
@@ -162,7 +162,11 @@ fn scope(config: &Map<String, Json>, place: &str, is_open: bool, source: &mut So
             _ if place.is_empty() => {
                 if !matches!(
                     key.as_str(),
-                    "$schema" | "options" | "categories" | "ignorePatterns" | "extends"
+                    "$schema"
+                        | "options"
+                        | "categories"
+                        | "ignorePatterns"
+                        | "extends"
                         | "overrides"
                 ) {
                     source.lost(named, "rasp has no setting for it");

@@ -1,0 +1,496 @@
+use std::path::PathBuf;
+
+use anyhow::Result;
+use serde_json::{Map, Value as Json};
+use toml::{Table, Value};
+
+use super::own::{Move, Proof};
+use super::{BIOME, Files, Removal, Source};
+
+const PATH: &[&str] = &["fmt"];
+const TARGET: &str = "[fmt] in rasp.toml";
+const BESIDE: &[&str] = &["off", "strict", "shell", "go", "java", "python"];
+const IGNORE: &str = ".prettierignore";
+const SECTIONS: [&str; 8] = [
+    "javascript",
+    "json",
+    "markdown",
+    "css",
+    "html",
+    "yaml",
+    "toml",
+    "graphql",
+];
+const OF_BIOME: [&str; 5] = ["javascript", "json", "css", "graphql", "html"];
+const PRETTIER: [&str; 6] = [
+    ".prettierrc",
+    ".prettierrc.json",
+    ".prettierrc.yaml",
+    ".prettierrc.yml",
+    ".prettierrc.json5",
+    ".prettierrc.toml",
+];
+const SILENT: [&str; 4] = ["$schema", "overrides", "filepath", "editorconfig"];
+const PARSER_FLAGS: [(&str, &str); 6] = [
+    ("unsafeParameterDecoratorsEnabled", "parameter_decorators"),
+    ("allowComments", "json_comments"),
+    ("allowTrailingCommas", "json_trailing_commas"),
+    ("cssModules", "css_modules"),
+    ("tailwindDirectives", "css_tailwind"),
+    ("allowWrongLineComments", "css_line_comments"),
+];
+const READ_OF_BIOME: [&str; 12] = [
+    "$schema",
+    "root",
+    "extends",
+    "vcs",
+    "files",
+    "formatter",
+    "linter",
+    "javascript",
+    "json",
+    "css",
+    "graphql",
+    "html",
+];
+
+pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
+    let step = |source, table| {
+        vec![Move {
+            source,
+            path: PATH,
+            beside: BESIDE,
+            table,
+            proof: Proof::Format,
+            is_draft: false,
+        }]
+    };
+    if let Some(name) = BIOME.iter().find(|name| files.has(name)) {
+        let Some(config) = crate::fmt::biome_settings(&files.path(name)) else {
+            return Ok(Vec::new());
+        };
+        let is_off = |place: &str| config.pointer(place) == Some(&Json::Bool(false));
+        let mut source = Source::new(format!("the formatter settings of {name}"), TARGET);
+        if is_off("/linter/enabled") || !cfg!(feature = "js") {
+            source.removal = Some(Removal::Files(vec![files.path(name)]));
+        }
+        let table = biome(files, &config, &mut source);
+        return Ok(step(source, table));
+    }
+    let Some((name, removal, config)) = prettier_config(files)? else {
+        return ignored(files, Vec::new(), Table::new(), step);
+    };
+    let mut source = Source::new(name, TARGET);
+    let table = prettier(files, &config, &mut source);
+    let Removal::Files(paths) = removal else {
+        source.removal = Some(removal);
+        return Ok(step(source, table));
+    };
+    ignored(files, paths, table, |ignore, table| {
+        source.imported.extend(ignore.imported);
+        if !ignore.name.is_empty() && !source.name.is_empty() {
+            source.name = format!("{} and {IGNORE}", source.name);
+        }
+        source.removal = ignore.removal;
+        step(source, table)
+    })
+}
+
+fn ignored(
+    files: &Files,
+    mut paths: Vec<PathBuf>,
+    mut table: Table,
+    step: impl FnOnce(Source, Table) -> Vec<Move>,
+) -> Result<Vec<Move>> {
+    let path = files.path(IGNORE);
+    let text = files.read(&path)?;
+    if text.is_none() && paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut source = Source::new(if text.is_some() { IGNORE } else { "" }, TARGET);
+    if let Some(text) = text {
+        let patterns: Vec<Value> = text
+            .lines()
+            .map(str::trim_end)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| Value::String(line.to_owned()))
+            .collect();
+        source.imported(crate::style::plural(patterns.len(), "excluded pattern"));
+        if !patterns.is_empty() {
+            drop(table.insert("exclude".to_owned(), Value::Array(patterns)));
+        }
+        paths.push(path);
+    }
+    source.removal = Some(Removal::Files(paths));
+    Ok(step(source, table))
+}
+
+fn prettier_config(files: &Files) -> Result<Option<(String, Removal, Json)>> {
+    let package = files.path("package.json");
+    if files.has("package.json")
+        && let Some(config) = crate::fmt::prettier_value(&package)?
+    {
+        return Ok(Some((
+            "`prettier` in package.json".to_owned(),
+            Removal::PackageKey("prettier"),
+            config,
+        )));
+    }
+    for name in PRETTIER.iter().filter(|name| files.has(name)) {
+        let path = files.path(name);
+        if let Some(config) = crate::fmt::prettier_value(&path)? {
+            return Ok(Some((
+                (*name).to_owned(),
+                Removal::Files(vec![path]),
+                config,
+            )));
+        }
+    }
+    Ok(None)
+}
+
+fn has_python(files: &Files) -> bool {
+    crate::engine::walk(std::slice::from_ref(&files.top), true)
+        .iter()
+        .any(|entry| {
+            let extension = entry.path.extension().and_then(|it| it.to_str());
+            !entry.is_dir && matches!(extension, Some("py" | "pyi" | "ipynb"))
+        })
+}
+
+fn snake(key: &str) -> String {
+    let mut name = String::new();
+    let mut was_upper = true;
+    for letter in key.chars() {
+        if letter.is_ascii_uppercase() && !was_upper {
+            name.push('_');
+        }
+        was_upper = letter.is_ascii_uppercase();
+        name.push(letter.to_ascii_lowercase());
+    }
+    name
+}
+
+fn plain(value: &Json) -> Option<Value> {
+    match value {
+        Json::Bool(value) => Some(Value::Boolean(*value)),
+        Json::Number(number) => number.as_i64().map(Value::Integer),
+        Json::String(text) => Some(Value::String(text.clone())),
+        _ => None,
+    }
+}
+
+fn prettier_options(map: &Map<String, Json>, place: &str, source: &mut Source) -> Table {
+    let mut table = Table::new();
+    for (key, value) in map {
+        if SILENT.contains(&key.as_str()) {
+            continue;
+        }
+        let named = format!("{place}{key}");
+        if !crate::fmt::PRETTIER_KEYS.contains(&key.as_str()) {
+            source.dropped(named, "rasp does not have it and ignored it before");
+            continue;
+        }
+        let value = match (key.as_str(), value) {
+            ("astroCompressHTML", Json::Bool(true)) => Some(Value::String("html".to_owned())),
+            ("astroCompressHTML", Json::Bool(false)) => Some(Value::String("none".to_owned())),
+            _ => plain(value),
+        };
+        match value {
+            Some(value) => {
+                source.imported(named);
+                drop(table.insert(snake(key), value));
+            }
+            None => source.dropped(named, "not a value that Prettier knows, so rasp ignored it"),
+        }
+    }
+    table
+}
+
+fn spread(files: &Files, options: Table, sections: &[&str], table: &mut Table) {
+    if !has_python(files) && !options.contains_key("enabled") {
+        table.extend(options);
+        return;
+    }
+    if options.is_empty() {
+        return;
+    }
+    for section in sections {
+        drop(table.insert((*section).to_owned(), Value::Table(options.clone())));
+    }
+}
+
+fn prettier(files: &Files, config: &Json, source: &mut Source) -> Table {
+    let empty = Map::new();
+    let map = config.as_object().unwrap_or(&empty);
+    let mut options = prettier_options(map, "", source);
+    let parser = options.remove("parser");
+    let mut table = Table::new();
+    spread(files, options, &SECTIONS, &mut table);
+    if let Some(parser) = parser {
+        let section = section_of(parser.as_str().unwrap_or_default());
+        let own = table
+            .entry(section.to_owned())
+            .or_insert_with(|| Value::Table(Table::new()));
+        if let Some(own) = own.as_table_mut() {
+            drop(own.insert("parser".to_owned(), parser));
+        }
+    }
+    let list = |value: Option<&Json>| -> Vec<Value> {
+        match value {
+            Some(Json::String(text)) => vec![Value::String(text.clone())],
+            Some(Json::Array(items)) => items.iter().filter_map(plain).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let mut overrides = Vec::new();
+    let own = map.get("overrides").and_then(Json::as_array);
+    for (at, entry) in own.into_iter().flatten().enumerate() {
+        let options = entry.get("options").and_then(Json::as_object);
+        let options = prettier_options(
+            options.unwrap_or(&empty),
+            &format!("overrides[{at}]."),
+            source,
+        );
+        let matched = list(entry.get("files"));
+        if options.is_empty() || matched.is_empty() {
+            continue;
+        }
+        overrides.push(scope(matched, list(entry.get("excludeFiles")), options));
+    }
+    if !overrides.is_empty() {
+        drop(table.insert("overrides".to_owned(), Value::Array(overrides)));
+    }
+    table
+}
+
+fn scope(files: Vec<Value>, exclude: Vec<Value>, options: Table) -> Value {
+    let mut table = Table::from_iter([("files".to_owned(), Value::Array(files))]);
+    if !exclude.is_empty() {
+        drop(table.insert("exclude_files".to_owned(), Value::Array(exclude)));
+    }
+    drop(table.insert("options".to_owned(), Value::Table(options)));
+    Value::Table(table)
+}
+
+fn section_of(parser: &str) -> &'static str {
+    match parser {
+        "css" | "scss" | "less" => "css",
+        "markdown" | "mdx" => "markdown",
+        "yaml" => "yaml",
+        "graphql" => "graphql",
+        "html" | "vue" | "angular" | "lwc" | "glimmer" | "astro" | "svelte" => "html",
+        name if name.starts_with("json") => "json",
+        _ => "javascript",
+    }
+}
+
+fn biome_option(key: &str, value: &Json, table: &mut Table) -> bool {
+    let text = value.as_str();
+    let flag = |table: &mut Table, name: &str, value: bool| {
+        drop(table.insert(name.to_owned(), Value::Boolean(value)));
+    };
+    let word = |table: &mut Table, name: &str, value: &str| {
+        drop(table.insert(name.to_owned(), Value::String(value.to_owned())));
+    };
+    match key {
+        "indentStyle" => flag(table, "use_tabs", text == Some("tab")),
+        "quoteStyle" => flag(table, "single_quote", text == Some("single")),
+        "jsxQuoteStyle" => flag(table, "jsx_single_quote", text == Some("single")),
+        "semicolons" => flag(table, "semi", text == Some("always")),
+        "attributePosition" => flag(
+            table,
+            "single_attribute_per_line",
+            text == Some("multiline"),
+        ),
+        "lineEnding" => word(table, "end_of_line", text.unwrap_or("lf")),
+        "expand" => word(table, "expand", text.unwrap_or("auto")),
+        "trailingCommas" | "trailingComma" => word(table, "trailing_comma", text.unwrap_or("all")),
+        "whitespaceSensitivity" => word(
+            table,
+            "html_whitespace_sensitivity",
+            text.unwrap_or("css"),
+        ),
+        "quoteProperties" => word(
+            table,
+            "quote_props",
+            if text == Some("preserve") {
+                "preserve"
+            } else {
+                "as-needed"
+            },
+        ),
+        "arrowParentheses" => word(
+            table,
+            "arrow_parens",
+            if text == Some("asNeeded") {
+                "avoid"
+            } else {
+                "always"
+            },
+        ),
+        "operatorLinebreak" => word(
+            table,
+            "experimental_operator_position",
+            if text == Some("before") {
+                "start"
+            } else {
+                "end"
+            },
+        ),
+        "indentScriptAndStyle" => {
+            let is_on = value == &Json::Bool(true);
+            flag(table, "vue_indent_script_and_style", is_on);
+            flag(table, "svelte_indent_script_and_style", is_on);
+        }
+        _ => {
+            let name = match key {
+                "indentWidth" | "indentSize" => "tab_width",
+                "lineWidth" => "print_width",
+                "bracketSpacing" => "bracket_spacing",
+                "bracketSameLine" => "bracket_same_line",
+                "delimiterSpacing" => "delimiter_spacing",
+                "trailingNewline" => "trailing_newline",
+                "enabled" => "enabled",
+                _ => return false,
+            };
+            let Some(value) = plain(value) else {
+                return false;
+            };
+            drop(table.insert(name.to_owned(), value));
+        }
+    }
+    true
+}
+
+fn biome_options(section: Option<&Json>, place: &str, source: &mut Source) -> Table {
+    let mut table = Table::new();
+    for (key, value) in section.and_then(Json::as_object).into_iter().flatten() {
+        let named = format!("{place}.{key}");
+        match key.as_str() {
+            "includes" | "include" | "ignore" => {}
+            _ if value.is_null() => {}
+            "useEditorconfig" if value == &Json::Bool(true) => source.lost(
+                named,
+                "write what .editorconfig sets for these files into [fmt] by hand",
+            ),
+            "useEditorconfig" => {}
+            _ if biome_option(key, value, &mut table) => source.imported(named),
+            _ => source.dropped(named, "rasp does not have it and ignored it before"),
+        }
+    }
+    table
+}
+
+fn biome_section(config: &Json, section: &str, place: &str, source: &mut Source) -> Table {
+    let own = config.get(section);
+    let mut table = biome_options(
+        own.and_then(|own| own.get("formatter")),
+        &format!("{place}{section}.formatter"),
+        source,
+    );
+    let parser = own.and_then(|own| own.get("parser"));
+    for (key, value) in parser.and_then(Json::as_object).into_iter().flatten() {
+        let known = PARSER_FLAGS.iter().find(|(written, _)| written == key);
+        if let (Some((_, name)), Some(value)) = (known, plain(value)) {
+            source.imported(format!("{place}{section}.parser.{key}"));
+            drop(table.insert((*name).to_owned(), value));
+        }
+    }
+    table
+}
+
+fn biome(files: &Files, config: &Json, source: &mut Source) -> Table {
+    let mut table = Table::from_iter([("style".to_owned(), Value::String("biome".to_owned()))]);
+    let mut options = biome_options(config.get("formatter"), "formatter", source);
+    if let Some(size) = config.pointer("/files/maxSize").and_then(plain) {
+        source.imported("files.maxSize");
+        drop(options.insert("max_size".to_owned(), size));
+    }
+    spread(files, options, &OF_BIOME, &mut table);
+    for section in OF_BIOME {
+        let own = biome_section(config, section, "", source);
+        if own.is_empty() {
+            continue;
+        }
+        let known = table
+            .entry(section.to_owned())
+            .or_insert_with(|| Value::Table(Table::new()));
+        if let Some(known) = known.as_table_mut() {
+            known.extend(own);
+        }
+    }
+    if let Some(html) = table.get_mut("html").and_then(Value::as_table_mut)
+        && config.pointer("/html/formatter/enabled").is_none()
+    {
+        drop(html.remove("enabled"));
+    }
+    if config.pointer("/html/experimentalFullSupportEnabled") == Some(&Json::Bool(true)) {
+        source.imported("html.experimentalFullSupportEnabled");
+        drop(table.insert("whole_components".to_owned(), Value::Boolean(true)));
+    }
+    let mut overrides = Vec::new();
+    let own = config.get("overrides").and_then(Json::as_array);
+    for (at, entry) in own.into_iter().flatten().enumerate() {
+        overrides.extend(biome_override(entry, &format!("overrides[{at}]."), source));
+    }
+    overrides.extend(outside(config));
+    if !overrides.is_empty() {
+        drop(table.insert("overrides".to_owned(), Value::Array(overrides)));
+    }
+    for (key, value) in config.as_object().into_iter().flatten() {
+        let is_off = value.get("enabled") == Some(&Json::Bool(false));
+        let is_empty = value.as_array().is_some_and(Vec::is_empty);
+        if !READ_OF_BIOME.contains(&key.as_str()) && key != "overrides" && !is_off && !is_empty {
+            source.lost(key.clone(), "rasp has nothing like it");
+        }
+    }
+    table
+}
+
+fn biome_override(entry: &Json, place: &str, source: &mut Source) -> Option<Value> {
+    let mut options = biome_options(
+        entry.get("formatter"),
+        &format!("{place}formatter"),
+        source,
+    );
+    for section in OF_BIOME {
+        for (key, value) in biome_section(entry, section, place, source) {
+            match options.get(&key) {
+                Some(other) if *other != value => source.lost(
+                    format!("{place}{section} {key}"),
+                    "another language in the same override sets it to something else",
+                ),
+                _ => drop(options.insert(key, value)),
+            }
+        }
+    }
+    let (matched, exclude) = super::globs::of_biome(std::iter::once(entry));
+    let list = |globs: Vec<String>| globs.into_iter().map(Value::String).collect::<Vec<_>>();
+    let matched = if matched.is_empty() {
+        vec!["**/*".to_owned()]
+    } else {
+        matched
+    };
+    (!options.is_empty()).then(|| scope(list(matched), list(exclude), options))
+}
+
+fn outside(config: &Json) -> Vec<Value> {
+    let off = || Table::from_iter([("enabled".to_owned(), Value::Boolean(false))]);
+    let list = |globs: Vec<String>| globs.into_iter().map(Value::String).collect::<Vec<_>>();
+    let mut found = Vec::new();
+    for place in ["files", "formatter"].iter().filter_map(|key| config.get(key)) {
+        let (only, without) = super::globs::of_biome(std::iter::once(place));
+        if !only.is_empty() {
+            found.push(scope(
+                vec![Value::String("**/*".to_owned())],
+                list(only),
+                off(),
+            ));
+        }
+        if !without.is_empty() {
+            found.push(scope(list(without), Vec::new(), off()));
+        }
+    }
+    found
+}

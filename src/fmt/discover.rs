@@ -12,7 +12,7 @@ use super::editorconfig::{self, EditorConfig};
 use super::node_config::NodeError;
 use super::options::{
     ArrowParens, AstroCompressHtml, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap,
-    OperatorPosition, Options, Parser, QuoteProps, TrailingComma, WhitespaceSensitivity,
+    OperatorPosition, Options, Parser, QuoteProps, Style, TrailingComma, WhitespaceSensitivity,
 };
 use rustc_hash::FxHashMap;
 
@@ -355,6 +355,9 @@ pub(crate) struct Resolved {
 
 #[derive(Debug)]
 struct RaspLayers {
+    style: Option<Style>,
+    biome: Arc<External>,
+    excluded: Gitignore,
     global: Options,
     sections: HashMap<Group, Options>,
     overrides: Vec<(Matcher, Options)>,
@@ -793,11 +796,17 @@ impl Resolver {
             && std::fs::metadata(path).is_ok_and(|file| file.len() > limit)
         {
             found.skip = true;
-            let config = found.source.as_deref().unwrap_or(path);
+            let config = found
+                .source
+                .as_deref()
+                .filter(|config| is_biome_config(config));
+            let setting = config.map_or_else(
+                || "`max_size` in rasp.toml".to_owned(),
+                |config| format!("`files.maxSize` in {}", config.display()),
+            );
             self.warn(format!(
-                "{} is larger than the {limit} bytes of `files.maxSize` in {} and is not formatted",
-                path.display(),
-                config.display()
+                "{} is larger than the {limit} bytes of {setting} and is not formatted",
+                path.display()
             ));
         }
         Ok(found)
@@ -816,17 +825,25 @@ impl Resolver {
             options.astro_compress_html = self.astro_compress_html(dir);
             unless_unread(dir, super::astro::decides)?;
         }
+        let own = self.rasp_for(path)?;
         let external = match &self.discovery {
             Discovery::Off => None,
             Discovery::Fixed(external) => Some(Arc::clone(external)),
-            Discovery::Auto => match self.external_for(dir)? {
-                Some(biome)
-                    if biome.origin == Origin::Biome && !biome.biome_formats(path, group) =>
-                {
-                    self.prettier_for(dir)?.or(Some(biome))
+            Discovery::Auto => {
+                let found = match own.as_ref().and_then(|own| own.style) {
+                    Some(Style::Biome) => own.as_ref().map(|own| Arc::clone(&own.biome)),
+                    Some(Style::Prettier) => self.prettier_for(dir)?,
+                    None => self.external_for(dir)?,
+                };
+                match found {
+                    Some(biome)
+                        if biome.origin == Origin::Biome && !biome.biome_formats(path, group) =>
+                    {
+                        self.prettier_for(dir)?.or(Some(biome))
+                    }
+                    other => other,
                 }
-                other => other,
-            },
+            }
         };
         let is_a_script = external
             .as_ref()
@@ -835,6 +852,7 @@ impl Resolver {
             group = Group::Script;
         }
         let mut skip = false;
+        let mut is_off = false;
         let mut origin = Origin::Defaults;
         let mut source = None;
         let discovers = !matches!(self.discovery, Discovery::Off);
@@ -884,14 +902,15 @@ impl Resolver {
                 options.layer(&layer.options);
             }
             skip |= group == Group::Svelte && options.svelte == Some(false);
-            skip |= !external.enabled_for(path, group);
+            is_off = !external.enabled_for(path, group);
             skip |= external.formats_only_scripts_of(path, group);
             if is_a_script {
                 options.only_the_script = Some(true);
                 skip |= external.indents_scripts(path);
             }
         }
-        if let Some(rasp) = self.rasp_for(path)? {
+        if let Some(rasp) = own {
+            skip |= ignores(&rasp.excluded, path, false);
             options.layer(&rasp.global);
             if let Some(section) = rasp.sections.get(&group) {
                 options.layer(section);
@@ -902,6 +921,7 @@ impl Resolver {
                 }
             }
         }
+        skip |= !options.enabled.unwrap_or(!is_off);
         options.python_markdown = group == Group::Markdown
             && self
                 .python_site_pages(dir)
@@ -1024,6 +1044,12 @@ fn toml_docs_dir(config: &str) -> Option<PathBuf> {
     config.project.unwrap_or(config.site).docs_dir
 }
 
+fn is_biome_config(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| BIOME_FILES.contains(&name))
+}
+
 const fn biome_formats(group: Group) -> bool {
     matches!(
         group,
@@ -1061,7 +1087,21 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
             Options::from_rasp(&entry.options, notes),
         ));
     }
+    if fmt.style.is_some()
+        && let Some(name) = BIOME_FILES.iter().find(|name| root.join(name).is_file())
+    {
+        notes.push(format!(
+            "the formatter settings of {name} are no longer read, because rasp.toml sets `style` under [fmt]"
+        ));
+    }
+    let mut excluded = GitignoreBuilder::new(root);
+    for pattern in &fmt.exclude {
+        _ = excluded.add_line(None, pattern)?;
+    }
     Ok(RaspLayers {
+        style: fmt.style,
+        biome: Arc::new(own_biome(root, fmt.whole_components)),
+        excluded: excluded.build()?,
         global: Options::from_rasp(&fmt.options, notes),
         sections,
         overrides,
@@ -1235,7 +1275,7 @@ fn load(path: &Path, notes: &mut Vec<String>) -> Result<Option<External>> {
     Ok(Some(prettier(path, dir, &value, notes)))
 }
 
-pub(super) fn prettier_value(path: &Path) -> Result<Option<Value>> {
+pub(crate) fn prettier_value(path: &Path) -> Result<Option<Value>> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -1820,10 +1860,17 @@ fn biome_layers(
     Ok(())
 }
 
-fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Result<External> {
-    let empty = Map::new();
-    let root = value.as_object().unwrap_or(&empty);
-    let mut layers = vec![Layer {
+fn defaults_of_biome() -> Options {
+    Options {
+        biome: Some(true),
+        use_tabs: Some(true),
+        embedded_language_formatting: Some(EmbeddedFormatting::Off),
+        ..Options::default()
+    }
+}
+
+fn json_of_biome() -> Layer {
+    Layer {
         groups: Some(vec![Group::Json]),
         matcher: None,
         options: Options {
@@ -1831,7 +1878,35 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
             ..Options::default()
         },
         enabled: None,
-    }];
+    }
+}
+
+fn own_biome(root: &Path, formats_whole_components: bool) -> External {
+    let html = Layer {
+        groups: Some(vec![Group::Html, Group::Svelte]),
+        matcher: None,
+        options: Options::default(),
+        enabled: Some(false),
+    };
+    External {
+        origin: Origin::Biome,
+        path: root.join(crate::config::FILE_NAMES[0]),
+        base: defaults_of_biome(),
+        layers: vec![json_of_biome(), html],
+        includes: Vec::new(),
+        ignores: None,
+        editorconfig: false,
+        of_biome: OfBiome {
+            editorconfig: None,
+            formats_whole_components,
+        },
+    }
+}
+
+fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Result<External> {
+    let empty = Map::new();
+    let root = value.as_object().unwrap_or(&empty);
+    let mut layers = vec![json_of_biome()];
     biome_layers(root, None, &mut layers, notes)?;
     if let Some(Value::Array(overrides)) = root.get("overrides") {
         for entry in overrides {
@@ -1862,12 +1937,7 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
     Ok(External {
         origin: Origin::Biome,
         path: path.to_path_buf(),
-        base: Options {
-            biome: Some(true),
-            use_tabs: Some(true),
-            embedded_language_formatting: Some(EmbeddedFormatting::Off),
-            ..Options::default()
-        },
+        base: defaults_of_biome(),
         layers,
         includes,
         ignores: None,

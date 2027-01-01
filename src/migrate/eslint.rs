@@ -779,7 +779,7 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
             (
                 (*name).to_owned(),
                 parse_legacy(name, &text)?,
-                Removal::File(path),
+                Removal::Files(vec![path]),
             )
         }
         None => {

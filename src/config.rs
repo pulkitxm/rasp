@@ -185,6 +185,11 @@ pub(crate) struct FmtConfig {
     pub(crate) overrides: Vec<FmtOverride>,
     #[serde(default)]
     pub(crate) off: Vec<crate::tools::Formatter>,
+    pub(crate) style: Option<crate::fmt::Style>,
+    #[serde(default)]
+    pub(crate) whole_components: bool,
+    #[serde(default, deserialize_with = "globs")]
+    pub(crate) exclude: Vec<String>,
     #[serde(default)]
     pub(crate) strict: bool,
     #[serde(flatten)]
@@ -952,6 +957,7 @@ fn anchor(table: &mut toml::Table, prefix: &str) {
         }
     }
     if let Some(toml::Value::Table(fmt)) = table.get_mut("fmt") {
+        anchor_list(fmt, "exclude", prefix, below);
         for entry in entries(fmt, "overrides") {
             anchor_list(entry, "files", prefix, anchored);
             anchor_list(entry, "exclude_files", prefix, anchored);
@@ -1151,8 +1157,8 @@ pub(crate) fn table_in<T: serde::de::DeserializeOwned>(
     file: &Path,
     path: &[&str],
 ) -> Result<Option<T>> {
-    let text =
-        crate::engine::read_text(file).with_context(|| format!("cannot read {}", file.display()))?;
+    let text = crate::engine::read_text(file)
+        .with_context(|| format!("cannot read {}", file.display()))?;
     let mut value = toml::Value::Table(table(&text, file)?);
     for key in path {
         let next = value.as_table_mut().and_then(|table| table.remove(*key));
@@ -1397,6 +1403,7 @@ const CONCATENATED: &[&str] = &[
     "overrides",
     "custom",
     "files.exclude",
+    "fmt.exclude",
     "fmt.overrides",
     "spell.exclude",
     "spell.words",
@@ -1451,7 +1458,9 @@ pub(crate) fn one_or_many<'de, D: Deserializer<'de>>(
     })
 }
 
-pub(crate) fn patterns<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+pub(crate) fn patterns<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
     named_files(Vec::deserialize(deserializer)?)
 }
 

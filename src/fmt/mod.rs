@@ -66,14 +66,15 @@ use serde::{Deserialize, Serialize};
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{
-    BIOME_FILES, Discovery, Group, Resolver, biome_settings, deep_merge, ignore_files, is_formatter_config,
+    BIOME_FILES, Discovery, Group, Resolver, biome_settings, deep_merge, ignore_files,
+    is_formatter_config, prettier_value,
 };
 use self::external_cache::Found;
 #[cfg(feature = "js")]
 pub(crate) use self::mdx::place_panic_hook;
 #[cfg(feature = "js")]
 use self::options::AstroCompressHtml;
-pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
+pub(crate) use self::options::{EndOfLine, FmtOptions, Options, PRETTIER_KEYS, Parser, Style};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
 pub(crate) use self::range::Span;

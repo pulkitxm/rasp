@@ -2,7 +2,7 @@
 
 ## Formatting
 
-Only for a setting that no other config of the project holds:
+The options of Prettier, in snake case. `style = "biome"` formats as Biome does. `rasp config migrate` moves the config of Prettier or Biome here:
 
 ```toml
 [fmt]
@@ -27,7 +27,7 @@ Ids are the ones `rasp lint` prints. Quote an id with a slash:
 hadolint = "off"
 ```
 
-This does not work for ruff and oxlint, which have configs of their own.
+This does not work for ruff and oxlint: use `[lint.python]` and `[lint.javascript.rules]`.
 
 ## Files a fix may not touch
 

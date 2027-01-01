@@ -81,7 +81,7 @@ pub(crate) enum OperatorPosition {
     End,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Parser {
     #[serde(
@@ -151,6 +151,13 @@ pub(crate) enum Expand {
     Never,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Style {
+    Prettier,
+    Biome,
+}
+
 fn saturating_width<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u16>, D::Error> {
     let width = Option::<u64>::deserialize(deserializer)?;
     Ok(width.map(|width| u16::try_from(width).unwrap_or(u16::MAX)))
@@ -159,6 +166,8 @@ fn saturating_width<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Options {
+    #[serde(skip)]
+    pub(crate) enabled: Option<bool>,
     #[serde(skip)]
     pub(crate) biome: Option<bool>,
     #[serde(skip)]
@@ -253,6 +262,18 @@ pub(crate) struct FmtOptions {
     experimental_operator_position: Option<OperatorPosition>,
     require_pragma: Option<bool>,
     insert_pragma: Option<bool>,
+    parser: Option<Parser>,
+    enabled: Option<bool>,
+    max_size: Option<u64>,
+    expand: Option<Expand>,
+    delimiter_spacing: Option<bool>,
+    trailing_newline: Option<bool>,
+    json_comments: Option<bool>,
+    json_trailing_commas: Option<bool>,
+    parameter_decorators: Option<bool>,
+    css_modules: Option<bool>,
+    css_tailwind: Option<bool>,
+    css_line_comments: Option<bool>,
 }
 
 const IGNORED_KEYS: &[&str] = &["$schema", "overrides", "filepath", "editorconfig"];
@@ -332,6 +353,7 @@ impl Options {
             };
         }
         take!(
+            enabled,
             biome,
             oxfmt,
             svelte,
@@ -390,7 +412,11 @@ impl Options {
             quote_props: rasp.quote_props,
             trailing_comma: rasp.trailing_comma,
             bracket_spacing: rasp.bracket_spacing,
-            object_wrap: rasp.object_wrap,
+            object_wrap: rasp.object_wrap.or(match rasp.expand {
+                Some(Expand::Never) => Some(ObjectWrap::Collapse),
+                Some(Expand::Auto) => Some(ObjectWrap::Preserve),
+                Some(Expand::Always) | None => None,
+            }),
             bracket_same_line: rasp.bracket_same_line,
             arrow_parens: rasp.arrow_parens,
             prose_wrap: rasp.prose_wrap,
@@ -408,6 +434,18 @@ impl Options {
             experimental_operator_position: rasp.experimental_operator_position,
             require_pragma: rasp.require_pragma,
             insert_pragma: rasp.insert_pragma,
+            parser: rasp.parser,
+            enabled: rasp.enabled,
+            max_size: rasp.max_size,
+            expand: rasp.expand,
+            delimiter_spacing: rasp.delimiter_spacing,
+            trailing_newline: rasp.trailing_newline,
+            json_comments: rasp.json_comments,
+            json_trailing_commas: rasp.json_trailing_commas,
+            parameter_decorators: rasp.parameter_decorators,
+            css_modules: rasp.css_modules,
+            css_tailwind: rasp.css_tailwind,
+            css_line_comments: rasp.css_line_comments,
             ..Self::default()
         };
         options.note_unsupported(notes);

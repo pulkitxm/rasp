@@ -147,9 +147,11 @@ todo-comments = "error"`}</code></pre>
   <p>
     Most arrays are replaced by the nearer config. These are combined instead,
     parent entries first: <code>overrides</code>, <code>custom</code>,{" "}
-    <code>files.exclude</code>, <code>fmt.overrides</code>,{" "}
+    <code>files.exclude</code>, <code>fmt.exclude</code>,{" "}
+    <code>fmt.overrides</code>, the lists of <code>[spell]</code>,{" "}
     <code>schema.mappings</code>, <code>schema.rules</code> and{" "}
     <code>i18n.exclude</code>. The globs of <code>files.exclude</code>,{" "}
+    <code>fmt.exclude</code>, <code>spell.exclude</code>,{" "}
     <code>overrides</code>, <code>custom</code> and <code>fmt.overrides</code>{" "}
     match from the directory of the config that holds them, so{" "}
     <code>packages/api/gen/**</code> in the root config keeps matching when you
@@ -1069,7 +1071,9 @@ level = "warn"`}</code></pre>
           <code>[fmt.java]</code>, <code>[fmt.swift]</code>, and{" "}
           <code>[[fmt.overrides]]</code> per glob.
           <code>strict = true</code> fails a run that left a file unformatted.
-          <code>off = ["rubocop"]</code> turns formatters off by name.
+          <code>off = ["rubocop"]</code> turns formatters off by name,{" "}
+          <code>exclude</code> leaves files out, and{" "}
+          <code>style = "biome"</code> formats as Biome does.
         </td>
       </tr>
       <tr>

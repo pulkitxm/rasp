@@ -347,7 +347,8 @@ fn a_typescript_app_moves_from_prettier_eslint_husky_and_lint_staged() {
         "{preview}"
     );
     assert!(
-        preview.contains("note: rasp lint reads [lint.javascript] in rasp.toml, not .eslintrc.json"),
+        preview
+            .contains("note: rasp lint reads [lint.javascript] in rasp.toml, not .eslintrc.json"),
         "{preview}"
     );
     assert!(!app.exists("rasp.toml"), "a dry run writes nothing");
@@ -370,7 +371,9 @@ fn a_typescript_app_moves_from_prettier_eslint_husky_and_lint_staged() {
     );
     let imported = app.rasp(&["config", "migrate"], 0);
     assert!(
-        imported.contains(".eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger"),
+        imported.contains(
+            ".eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger"
+        ),
         "{imported}"
     );
     assert!(

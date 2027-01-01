@@ -41,7 +41,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
             );
             return Ok(vec![step(source, toml::Table::new())]);
         };
-        source.removal = Some(Removal::File(path));
+        source.removal = Some(Removal::Files(vec![path]));
         return Ok(vec![from_knip(source, &settings)]);
     }
     let package = files
@@ -81,7 +81,7 @@ fn from_depcheck(files: &Files) -> Option<Move> {
     source.removal = Some(if in_package {
         Removal::PackageKey("depcheck")
     } else {
-        Removal::File(files.path(&name))
+        Removal::Files(vec![files.path(&name)])
     });
     let mut table = toml::Table::new();
     if !config.root.ignore_dependencies.is_empty() {

@@ -1007,10 +1007,7 @@ mod tests {
     fn a_plugin_in_rasp_toml_checks_the_packages_that_use_a_module() {
         let project = project(&[
             ("package.json", r#"{"name":"r","workspaces":["p/*"]}"#),
-            (
-                "rasp.toml",
-                "[lint.javascript]\nplugins = [\"import\"]\n",
-            ),
+            ("rasp.toml", "[lint.javascript]\nplugins = [\"import\"]\n"),
             ("p/a/package.json", r#"{"name":"a"}"#),
             ("p/a/a.ts", ""),
             (

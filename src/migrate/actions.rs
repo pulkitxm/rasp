@@ -27,7 +27,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
         let config: Json =
             serde_yaml_ng::from_str(&text).with_context(|| format!("invalid YAML in {name}"))?;
         let mut source = Source::new(name, "[lint.actions] in rasp.toml");
-        source.removal = Some(Removal::File(path));
+        source.removal = Some(Removal::Files(vec![path]));
         return Ok(vec![Move {
             table: table(&config, &mut source),
             source,
