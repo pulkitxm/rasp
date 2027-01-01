@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
@@ -25,6 +25,80 @@ pub(crate) fn names_a_file(name: &OsStr) -> bool {
         && name
             .to_str()
             .is_some_and(|name| is_config_name(name, cfg!(any(target_os = "macos", windows))))
+}
+
+static NAMED: OnceLock<PathBuf> = OnceLock::new();
+
+pub(crate) fn named<'a>() -> Option<&'a Path> {
+    NAMED.get().map(PathBuf::as_path)
+}
+
+pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut args = args.into_iter().peekable();
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            rest.push(arg);
+            break;
+        }
+        let text = arg.to_str().unwrap_or_default();
+        let inline = text.strip_prefix("--config=").map(|path| folder.join(path));
+        if let Some(path) = inline.filter(|path| is_own(path)) {
+            drop(NAMED.set(path));
+            continue;
+        }
+        let next = args.peek().filter(|_| matches!(text, "--config" | "-c"));
+        if let Some(path) = next
+            .map(|path| folder.join(path))
+            .filter(|path| is_own(path))
+        {
+            drop(args.next());
+            drop(NAMED.set(path));
+            continue;
+        }
+        rest.push(arg);
+    }
+    rest.extend(args);
+    rest
+}
+
+pub(crate) fn is_own(file: &Path) -> bool {
+    if is_file_name(file) {
+        return true;
+    }
+    if !is_toml(file) {
+        return false;
+    }
+    let Ok(text) = crate::engine::read_text(file) else {
+        return false;
+    };
+    text.parse::<toml::Table>()
+        .map_or(true, |table| has_own_settings(&table))
+}
+
+pub(crate) fn is_toml(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|extension| extension == "toml")
+}
+
+fn has_own_settings(table: &toml::Table) -> bool {
+    table.iter().any(|(key, value)| {
+        let read = |value: &toml::Value| {
+            let alone = toml::Table::from_iter([(key.clone(), value.clone())]);
+            toml::Value::Table(alone).try_into::<Config>()
+        };
+        if !crate::python::is_ruff_key(key) {
+            let unknown = format!("unknown field `{key}`");
+            return read(value)
+                .map_or_else(|error| !error.message().starts_with(&unknown), |_| true);
+        }
+        value.as_table().is_some_and(|section| {
+            section.iter().any(|(name, value)| {
+                let alone = toml::Table::from_iter([(name.clone(), value.clone())]);
+                read(&toml::Value::Table(alone)).is_ok()
+            })
+        })
+    })
 }
 
 fn is_there(file: &Path) -> bool {
@@ -472,7 +546,7 @@ struct Layers {
 }
 
 fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
-    if let Some(path) = explicit {
+    if let Some(path) = explicit.or_else(named) {
         let text = crate::engine::read_text(path)
             .with_context(|| format!("cannot read {}", path.display()))?;
         let root = match path.parent() {
@@ -558,6 +632,7 @@ pub(crate) fn root_of(start: &Path) -> PathBuf {
 }
 
 pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
+    let explicit = explicit.or_else(named);
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
         let config = Config::default();
@@ -728,7 +803,7 @@ pub(crate) struct Tree {
 
 impl Tree {
     pub(crate) fn new(root: &Path, explicit: Option<&Path>) -> Result<Self> {
-        let single = match explicit {
+        let single = match explicit.or_else(named) {
             Some(path) => {
                 let text = crate::engine::read_text(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;

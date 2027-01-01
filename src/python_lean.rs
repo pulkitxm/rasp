@@ -371,6 +371,10 @@ pub(crate) struct RuffCode {
     pub(crate) all: usize,
 }
 
+pub(crate) const fn is_ruff_key(_: &str) -> bool {
+    false
+}
+
 pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
     Some(RuffCode {
         code: code.to_owned(),
