@@ -48,11 +48,20 @@ pub(crate) struct Member {
     pub(crate) deps: Vec<String>,
 }
 
+impl Member {
+    fn folders(&self) -> impl Iterator<Item = &str> {
+        self.deps.iter().filter_map(|dep| dep.strip_prefix(FOLDER))
+    }
+}
+
+pub(crate) const FOLDER: &str = "./";
+
 #[derive(Debug, Default)]
 pub(crate) struct Found {
     pub(crate) kinds: BTreeSet<Kind>,
     pub(crate) tools: BTreeSet<&'static str>,
     pub(crate) members: Vec<Member>,
+    pub(crate) outside: Vec<Member>,
     pub(crate) patterns: BTreeMap<Kind, Vec<String>>,
 }
 
@@ -275,7 +284,7 @@ fn linked_folder(path: &str, wanted: &Json) -> Option<String> {
         || matches!(protocol, "file" | "link" | "portal");
     below(path, target)
         .filter(|_| is_folder)
-        .map(|folder| format!("./{folder}"))
+        .map(|folder| format!("{FOLDER}{folder}"))
 }
 
 fn real_js_name(root: &Path, path: &str, wanted: &Json) -> Option<String> {
@@ -465,11 +474,37 @@ fn below(folder: &str, path: &str) -> Option<String> {
     for part in folder.split('/').chain(path.split(['/', '\\'])) {
         match part {
             "" | "." => {}
-            ".." => _ = parts.pop()?,
+            ".." if parts.last().is_none_or(|last| *last == "..") => parts.push(part),
+            ".." => _ = parts.pop(),
             _ => parts.push(part),
         }
     }
     Some(parts.join("/"))
+}
+
+fn cargo_member(root: &Path, path: &str, shared: Option<&toml::Value>) -> Result<Option<Member>> {
+    let Some(manifest) = toml_file(&root.join(path).join("Cargo.toml"))? else {
+        return Ok(None);
+    };
+    let name = manifest
+        .get("package")
+        .and_then(|package| package.get("name"))
+        .and_then(toml::Value::as_str);
+    Ok(name.map(|name| {
+        let deps = cargo_deps(&manifest, shared);
+        let folders = deps.iter().filter_map(|dep| dep.folder(path));
+        let folders = folders.map(|folder| format!("{FOLDER}{folder}"));
+        Member {
+            path: path.to_owned(),
+            name: name.to_owned(),
+            kind: Kind::Cargo,
+            deps: deps
+                .iter()
+                .map(CargoDependency::name)
+                .chain(folders)
+                .collect(),
+        }
+    }))
 }
 
 fn cargo(root: &Path, found: &mut Found) -> Result<()> {
@@ -497,6 +532,7 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
         folders.any(|folder| Path::new(path).starts_with(folder))
     };
     let is_member = |path: &str| !is_in(&excluded, path) || is_in(&members, path);
+    let is_inside = |path: &str| !path.is_empty() && path.split('/').next() != Some("..");
     let shared = workspace.get("dependencies");
     _ = found.kinds.insert(Kind::Cargo);
     let mut paths = expand(root, &members, "Cargo.toml")?;
@@ -507,28 +543,15 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
     let mut known: BTreeSet<String> = paths.iter().cloned().collect();
     let mut left = std::collections::VecDeque::from(paths);
     while let Some(path) = left.pop_front() {
-        let Some(member) = toml_file(&root.join(&path).join("Cargo.toml"))? else {
+        let Some(member) = cargo_member(root, &path, shared)? else {
             continue;
         };
-        let Some(name) = member
-            .get("package")
-            .and_then(|p| p.get("name"))
-            .and_then(toml::Value::as_str)
-        else {
-            continue;
-        };
-        let deps = cargo_deps(&member, shared);
-        for folder in deps.iter().filter_map(|dep| dep.folder(&path)) {
-            if !folder.is_empty() && is_member(&folder) && known.insert(folder.clone()) {
-                left.push_back(folder);
+        for folder in member.folders() {
+            if is_inside(folder) && is_member(folder) && known.insert(folder.to_owned()) {
+                left.push_back(folder.to_owned());
             }
         }
-        found.members.push(Member {
-            path,
-            name: name.to_owned(),
-            kind: Kind::Cargo,
-            deps: deps.iter().map(CargoDependency::name).collect(),
-        });
+        found.members.push(member);
     }
     let mut patterns = members;
     patterns.extend(excluded.into_iter().map(|path| format!("!{path}")));
@@ -537,6 +560,13 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
 }
 
 fn go_directives(text: &str, keyword: &str) -> Vec<String> {
+    go_lines(text, keyword)
+        .into_iter()
+        .filter_map(|line| Some(line.split_whitespace().next()?.trim_matches('"').to_owned()))
+        .collect()
+}
+
+fn go_lines<'a>(text: &'a str, keyword: &str) -> Vec<&'a str> {
     let mut items = Vec::new();
     let mut block = false;
     for raw in text.lines() {
@@ -544,8 +574,8 @@ fn go_directives(text: &str, keyword: &str) -> Vec<String> {
         if block {
             if line == ")" {
                 block = false;
-            } else if let Some(first) = line.split_whitespace().next() {
-                items.push(first.trim_matches('"').to_owned());
+            } else if !line.is_empty() {
+                items.push(line);
             }
             continue;
         }
@@ -555,12 +585,65 @@ fn go_directives(text: &str, keyword: &str) -> Vec<String> {
             let rest = rest.trim();
             if rest == "(" {
                 block = true;
-            } else if let Some(first) = rest.split_whitespace().next() {
-                items.push(first.trim_matches('"').to_owned());
+            } else if !rest.is_empty() {
+                items.push(rest);
             }
         }
     }
     items
+}
+
+type Replaced = BTreeMap<String, String>;
+
+fn replaced_by_folders(text: &str, path: &str) -> Replaced {
+    let replaced = go_lines(text, "replace").into_iter().filter_map(|line| {
+        let (module, target) = line.split_once("=>")?;
+        let module = module.split_whitespace().next()?.trim_matches('"');
+        let target = target.split_whitespace().next()?.trim_matches('"');
+        let folder = below(path, target).filter(|_| target.starts_with('.'))?;
+        Some((module.to_owned(), format!("{FOLDER}{folder}")))
+    });
+    replaced.collect()
+}
+
+fn go_member(root: &Path, path: &str, replaced: &Replaced) -> Result<Option<Member>> {
+    let Some(module) = read(&root.join(path).join("go.mod"))? else {
+        return Ok(None);
+    };
+    let Some(name) = go_directives(&module, "module").into_iter().next() else {
+        return Ok(None);
+    };
+    let mut deps = go_directives(&module, "require");
+    let folders: Vec<String> = deps
+        .iter()
+        .filter_map(|dep| replaced.get(dep).cloned())
+        .collect();
+    deps.extend(folders);
+    Ok(Some(Member {
+        path: path.to_owned(),
+        name,
+        kind: Kind::Go,
+        deps,
+    }))
+}
+
+fn go_folders(text: &str) -> Vec<String> {
+    let folders = go_directives(text, "use").into_iter();
+    let folders = folders.map(|folder| normalize(&folder));
+    folders
+        .map(|path| if path == "." { String::new() } else { path })
+        .collect()
+}
+
+fn go_replaced(root: &Path, text: &str) -> Result<Replaced> {
+    let mut replaced = Replaced::new();
+    for path in go_folders(text) {
+        if let Some(module) = read(&root.join(&path).join("go.mod"))? {
+            replaced.extend(replaced_by_folders(&module, &path));
+        }
+    }
+    replaced.extend(replaced_by_folders(text, ""));
+    Ok(replaced)
 }
 
 fn go(root: &Path, found: &mut Found) -> Result<()> {
@@ -569,26 +652,17 @@ fn go(root: &Path, found: &mut Found) -> Result<()> {
     };
     _ = found.kinds.insert(Kind::Go);
     let mut patterns = Vec::new();
-    for dir in go_directives(&text, "use") {
-        let path = normalize(&dir);
-        let path = if path == "." { String::new() } else { path };
-        let Some(module) = read(&root.join(&path).join("go.mod"))? else {
-            continue;
-        };
-        let Some(name) = go_directives(&module, "module").into_iter().next() else {
+    let replaced = go_replaced(root, &text)?;
+    for path in go_folders(&text) {
+        let Some(member) = go_member(root, &path, &replaced)? else {
             continue;
         };
         patterns.push(if path.is_empty() {
             ".".to_owned()
         } else {
-            path.clone()
+            path
         });
-        found.members.push(Member {
-            path,
-            name,
-            kind: Kind::Go,
-            deps: go_directives(&module, "require"),
-        });
+        found.members.push(member);
     }
     drop(found.patterns.insert(Kind::Go, patterns));
     Ok(())
@@ -699,6 +773,69 @@ fn locked_deps(lock: &toml::Table, member: &str) -> Option<Vec<String>> {
     )
 }
 
+fn uv_sources(manifest: &toml::Table, path: &str) -> BTreeMap<String, Vec<String>> {
+    let sources = manifest
+        .get("tool")
+        .and_then(|tool| tool.get("uv"))
+        .and_then(|uv| uv.get("sources"))
+        .and_then(toml::Value::as_table);
+    let folders = |source: &toml::Value| {
+        let single = std::slice::from_ref(source);
+        source
+            .as_array()
+            .map_or(single, Vec::as_slice)
+            .iter()
+            .filter_map(|source| below(path, source.get("path")?.as_str()?))
+            .map(|folder| format!("{FOLDER}{folder}"))
+            .collect()
+    };
+    sources
+        .into_iter()
+        .flatten()
+        .map(|(name, source)| (pep503(name), folders(source)))
+        .collect()
+}
+
+fn uv_member(
+    root: &Path,
+    path: &str,
+    lock: impl FnOnce() -> Option<toml::Table>,
+) -> Result<Option<Member>> {
+    let Some(manifest) = toml_file(&root.join(path).join("pyproject.toml"))? else {
+        return Ok(None);
+    };
+    let Some(project) = manifest.get("project").and_then(toml::Value::as_table) else {
+        return Ok(None);
+    };
+    let Some(name) = project.get("name").and_then(toml::Value::as_str) else {
+        return Ok(None);
+    };
+    let lock = has_built_dependencies(project).then(lock).flatten();
+    let mut deps = python_deps(project, &manifest, lock.as_ref());
+    let mut sources = match toml_file(&root.join("pyproject.toml"))? {
+        Some(shared) => uv_sources(&shared, ""),
+        None => BTreeMap::new(),
+    };
+    sources.extend(uv_sources(&manifest, path));
+    let folders: Vec<String> = deps
+        .iter()
+        .filter_map(|dep| sources.get(dep))
+        .flatten()
+        .cloned()
+        .collect();
+    deps.extend(folders);
+    Ok(Some(Member {
+        path: path.to_owned(),
+        name: pep503(name),
+        kind: Kind::Uv,
+        deps,
+    }))
+}
+
+fn uv_lock(root: &Path) -> Option<toml::Table> {
+    read(&root.join("uv.lock")).ok()??.parse().ok()
+}
+
 fn uv(root: &Path, found: &mut Found) -> Result<()> {
     let Some(manifest) = toml_file(&root.join("pyproject.toml"))? else {
         return Ok(());
@@ -730,34 +867,11 @@ fn uv(root: &Path, found: &mut Found) -> Result<()> {
     if manifest.contains_key("project") && !paths.iter().any(String::is_empty) {
         paths.insert(0, String::new());
     }
-    let lock = std::cell::LazyCell::new(|| {
-        read(&root.join("uv.lock"))
-            .ok()??
-            .parse::<toml::Table>()
-            .ok()
-    });
+    let lock = std::cell::LazyCell::new(|| uv_lock(root));
     for path in paths {
-        let Some(member) = toml_file(&root.join(&path).join("pyproject.toml"))? else {
-            continue;
-        };
-        let Some(project) = member.get("project").and_then(toml::Value::as_table) else {
-            continue;
-        };
-        let Some(name) = project.get("name").and_then(toml::Value::as_str) else {
-            continue;
-        };
-        found.members.push(Member {
-            path,
-            name: pep503(name),
-            kind: Kind::Uv,
-            deps: python_deps(
-                project,
-                &member,
-                has_built_dependencies(project)
-                    .then(|| lock.as_ref())
-                    .flatten(),
-            ),
-        });
+        found
+            .members
+            .extend(uv_member(root, &path, || (*lock).clone())?);
     }
     drop(found.patterns.insert(Kind::Uv, patterns));
     Ok(())
@@ -855,6 +969,49 @@ pub(crate) fn find_root(start: &Path) -> Result<PathBuf> {
     )
 }
 
+fn outside(root: &Path, members: &[Member]) -> Result<Vec<Member>> {
+    let replaced = std::cell::LazyCell::new(|| {
+        let text = read(&root.join("go.work")).ok().flatten();
+        text.and_then(|text| go_replaced(root, &text).ok())
+            .unwrap_or_default()
+    });
+    let named = |member: &Member| -> Vec<(Kind, String)> {
+        let folders = member
+            .folders()
+            .map(|folder| (member.kind, folder.to_owned()));
+        folders.collect()
+    };
+    let known: BTreeSet<&str> = members.iter().map(|member| member.path.as_str()).collect();
+    let mut seen = BTreeSet::new();
+    let mut left: Vec<(Kind, String)> = members.iter().flat_map(named).collect();
+    let mut found = Vec::new();
+    while let Some((kind, path)) = left.pop() {
+        let is_around = path.split('/').all(|part| matches!(part, "" | ".."));
+        if is_around
+            || known.contains(path.as_str())
+            || !root.join(&path).is_dir()
+            || !seen.insert((kind, path.clone()))
+        {
+            continue;
+        }
+        let member = match kind {
+            Kind::Cargo => cargo_member(root, &path, None)?,
+            Kind::Go => go_member(root, &path, &replaced)?,
+            Kind::Uv => uv_member(root, &path, || None)?,
+            _ => js_member(root, &path, kind)?,
+        };
+        let member = member.unwrap_or_else(|| Member {
+            name: last_segment(&path),
+            path,
+            kind,
+            deps: Vec::new(),
+        });
+        left.extend(named(&member));
+        found.push(member);
+    }
+    Ok(found)
+}
+
 pub(crate) fn scan(root: &Path) -> Result<Found> {
     let mut found = Found::default();
     js(root, &mut found)?;
@@ -862,6 +1019,7 @@ pub(crate) fn scan(root: &Path) -> Result<Found> {
     go(root, &mut found)?;
     uv(root, &mut found)?;
     nx(root, &mut found)?;
+    found.outside = outside(root, &found.members)?;
     if root.join("turbo.json").is_file() || root.join("turbo.jsonc").is_file() {
         _ = found.tools.insert("turbo");
     }
