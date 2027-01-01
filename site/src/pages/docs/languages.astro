@@ -118,10 +118,10 @@ export const overview: string[][] = [
   [
     "Swift",
     "swift-format 6.4.4",
-    "SwiftLint 0.65.1",
+    "SwiftLint 0.65.1 and the rules of swift-format",
     "compiled in",
-    "`.swift-format`, `.swiftlint.yml`",
-    "`swiftlint/identifier_name`",
+    "`.swift-format` or `[fmt.swift]`, `.swiftlint.yml`",
+    "`swiftlint/identifier_name`, `swift-format/NeverForceUnwrap`",
   ],
   [
     "Kotlin",
@@ -382,6 +382,28 @@ const sections: Section[] = [
     blocks: [
       "Both tools are rewritten in Rust and compiled into rasp, so Swift needs no toolchain and no download on any platform. `rasp fmt` gives what swift-format 6.4.4 gives and reads `.swift-format` and `.swift-format-ignore`. It checks its own result: a file whose code, strings or comments would change, or that does not parse, stays as it is and is reported. A second run never changes anything. A project that has `.swiftformat`, the config of SwiftFormat, and no `.swift-format` keeps its Swift files as they are; rasp counts them as skipped, so a `--strict` run fails. A Swift file that could not be linted or fixed, for example because it is not UTF-8 text or its nested `.swiftlint.yml` contradicts itself, is named and makes `rasp lint` exit with code 2. One that `.swiftlint.yml` leaves out counts as skipped; one with a syntax error is reported as an error and gives exit code 1.",
       "`rasp lint` reports what SwiftLint 0.65.1 reports, as `swiftlint/<rule>`, and `rasp lint --fix` applies its fixes until nothing is left to fix. All default and opt-in rules and `custom_rules` work. rasp reads `.swiftlint.yml`, with `included`, `excluded`, `parent_config`, `child_config`, `baseline`, `warning_threshold`, variables such as `${NAME}` and the nested files in subdirectories, and warns about options that a rule does not have. Where a default rule rejects what `rasp fmt` writes, such as the comma after the last element of an array over several lines or a `{` on its own line after a long signature, rasp accepts the formatted code: `trailing_comma`, `opening_brace`, `closure_parameter_position`, `function_name_whitespace`, `colon` and `vertical_parameter_alignment`. A rule that your `.swiftlint.yml` names, with options or in `only_rules` or `opt_in_rules`, works as in SwiftLint. When the root has no `.swiftlint.yml`, the topmost folder that has one counts as the root of its files. The five rules that need the Swift compiler, `capture_variable`, `explicit_self`, `typesafe_array_init`, `unused_declaration` and `unused_import`, do not run: rasp names them in a warning when the config turns them on as `opt_in_rules` or `only_rules`. A file that does not parse is reported once as `swiftlint/syntax_error`.",
+      "Without a `.swift-format`, the settings go into `[fmt.swift]` in `rasp.toml`:",
+      {
+        code: `[fmt.swift]
+print_width = 120
+tab_width = 4
+line_break_before_each_argument = true
+ordered_imports = { include_conditional_imports = true }
+
+[fmt.swift.rules]
+UseEarlyExits = true`,
+        lang: "toml",
+      },
+      "`print_width` is `lineLength`, `tab_width` is the number of spaces of one level, and `use_tabs = true` indents with tabs that count as `tab_width` columns, or 8. Every other key is the one of swift-format in snake case, and so are values such as `\"never_used\"`. `rules` switches single rules that change code on or off and leaves the others as they are. Where `[fmt.swift]` exists, rasp reads neither `.swift-format` nor `.swiftformat`; `.swift-format-ignore` still counts.",
+      "`rasp lint` also runs the 18 rules of swift-format that only report, as `swift-format/<rule>`. Where a `.swift-format` applies, its `rules` decide which of them run, and their findings are warnings. Without one they run when `[rules]` in `rasp.toml` names them:",
+      {
+        code: `[rules]
+"swift-format" = "error"
+"swift-format/NoLeadingUnderscores" = "error"
+"swift-format/AlwaysUseLowerCamelCase" = "off"`,
+        lang: "toml",
+      },
+      "`swift-format` sets the level of every rule that is on, which are the default rules of swift-format when there is no `.swift-format`. The full name of a rule turns that one rule on or off, whatever `.swift-format` says. `// swift-format-ignore` comments and `.swift-format-ignore` work here too. The other rules of swift-format change code, so `rasp fmt` applies them and `rasp fmt --check` reports the files.",
       "The few places where rasp deliberately differs, because the original tool changes the code or reports the wrong place, are listed with examples in [PARITY.md](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-swift/PARITY.md).",
     ],
   },

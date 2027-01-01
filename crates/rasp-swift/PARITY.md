@@ -81,6 +81,10 @@ A file is also left as it is when `maximumBlankLines` is 0, `respectsExistingLin
 The comments and the code of every file are compared before and after, so a case that is not in this list leaves the file as it is too.
 
 
+## Rules of swift-format that only report
+
+State: all 18 are finished, and `rasp lint` uses them as `swift-format/<rule>`. `format::lint` finds them with the messages of swift-format, and `// swift-format-ignore` works as in the formatter; for `UseSynthesizedInitializer` and `AmbiguousTrailingClosureOverload` it counts at the finding, where swift-format wants it at the surrounding type. Columns count UTF-16 units, as for the rules of SwiftLint, where swift-format counts bytes. `BeginDocumentationCommentWithOneLineSummary` splits sentences at a period and a space, as swift-format does on Linux; on macOS swift-format asks the system instead. `tests/swift_parity.rs` turns all 18 on, for more than 2,000 examples of SwiftLint and for samples of each rule, and compares rule, place and message with the official binary.
+
 ## Linter
 
 State: all default rules and all opt-in rules are finished, 250 in all. `rasp lint` and `rasp doctor` use them without a download. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing. A fix that would not parse, or that changes more of the code than its rule may, is left out.
