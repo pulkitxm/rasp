@@ -1641,6 +1641,60 @@ pub(crate) fn schema() -> serde_json::Value {
     schemars::schema_for!(Config).to_value()
 }
 
+pub(crate) fn schema_of(tables: &[String]) -> serde_json::Value {
+    let mut schema = schema();
+    let Some(root) = schema.as_object_mut() else {
+        return schema;
+    };
+    if let Some(known) = root
+        .get_mut("properties")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        for (name, table) in known.iter_mut() {
+            if !tables.contains(name) {
+                *table = serde_json::Value::Bool(true);
+            }
+        }
+    }
+    let Some(serde_json::Value::Object(mut all)) = root.remove("$defs") else {
+        return schema;
+    };
+    let mut names = Vec::new();
+    for part in root.values() {
+        definitions(part, &mut names);
+    }
+    let mut used = serde_json::Map::new();
+    while let Some(name) = names.pop() {
+        if let Some(definition) = all.remove(&name) {
+            definitions(&definition, &mut names);
+            drop(used.insert(name, definition));
+        }
+    }
+    drop(root.insert("$defs".to_owned(), used.into()));
+    schema
+}
+
+fn definitions(part: &serde_json::Value, names: &mut Vec<String>) {
+    match part {
+        serde_json::Value::Object(fields) => {
+            let name = fields
+                .get("$ref")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|place| place.strip_prefix("#/$defs/"));
+            names.extend(name.map(str::to_owned));
+            for part in fields.values() {
+                definitions(part, names);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for part in items {
+                definitions(part, names);
+            }
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn schema_text() -> String {
     let mut text = serde_json::to_string_pretty(&schema()).unwrap_or_default();
     text.push('\n');
@@ -1777,6 +1831,28 @@ mod tests {
 
     use super::{Config, Preset, RuleSetting, Tree};
     use crate::diagnostic::Severity;
+
+    #[test]
+    fn the_schema_of_one_table_knows_every_name_and_all_that_the_table_needs() {
+        let whole = super::schema();
+        let names = |schema: &serde_json::Value| -> Vec<String> {
+            let known = schema["properties"].as_object().unwrap();
+            known.keys().cloned().collect()
+        };
+        for name in names(&whole) {
+            let part = super::schema_of(std::slice::from_ref(&name));
+            assert_eq!(names(&part), names(&whole));
+            assert_eq!(part["properties"][&name], whole["properties"][&name]);
+            let mut used = Vec::new();
+            super::definitions(&part, &mut used);
+            for definition in used {
+                assert!(part["$defs"][&definition].is_object(), "{definition}");
+                assert_eq!(part["$defs"][&definition], whole["$defs"][&definition]);
+            }
+        }
+        let empty = super::schema_of(&[]);
+        assert_eq!(empty["$defs"], serde_json::json!({}));
+    }
 
     #[test]
     fn interleaved_files_join_their_own_home_in_first_seen_order() {

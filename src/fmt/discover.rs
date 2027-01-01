@@ -415,8 +415,8 @@ impl RaspLayers {
                 .any(|(_, options)| options.enabled == Some(false))
     }
 
-    fn options_for(&self, path: &Path, group: Group) -> Options {
-        let mut options = self.global;
+    fn lay_over(&self, options: &mut Options, path: &Path, group: Group) {
+        options.layer(&self.global);
         if let Some(section) = self.sections.get(&group) {
             options.layer(section);
         }
@@ -425,7 +425,12 @@ impl RaspLayers {
                 options.layer(layer);
             }
         }
-        options
+    }
+
+    fn asks_for(&self, path: &Path, group: Group) -> bool {
+        let mut options = Options::default();
+        self.lay_over(&mut options, path, group);
+        options.enabled == Some(true)
     }
 }
 
@@ -901,15 +906,14 @@ impl Resolver {
         own: Option<&RaspLayers>,
     ) -> Result<Option<Arc<External>>> {
         let dir = path.parent().unwrap_or(path);
-        let is_asked_for = own.is_some_and(|own| {
-            !biome_formats(group) && own.options_for(path, group).enabled == Some(true)
-        });
+        let is_asked_for =
+            || !biome_formats(group) && own.is_some_and(|own| own.asks_for(path, group));
         Ok(match &self.discovery {
             Discovery::Off => None,
             Discovery::Fixed(external) => Some(Arc::clone(external)),
             Discovery::Auto => {
                 let found = match own.and_then(|own| own.style) {
-                    Some(Style::Biome) if is_asked_for => None,
+                    Some(Style::Biome) if is_asked_for() => None,
                     Some(Style::Biome) => own.map(|own| Arc::clone(&own.biome)),
                     Some(Style::Prettier) => self.prettier_for(dir)?,
                     None => self.external_for(dir)?,
@@ -1010,7 +1014,7 @@ impl Resolver {
             .is_some_and(|own| ignores(&own.excluded, path, false));
         skip |= is_excluded;
         let by_table = own.and_then(|own| {
-            options.layer(&own.options_for(path, group));
+            own.lay_over(&mut options, path, group);
             if is_excluded {
                 Some(crate::skipped::EXCLUDED_BY_FMT.to_owned())
             } else if options.enabled == Some(false) {
@@ -1081,6 +1085,9 @@ fn matching<'a>(
     path: &Path,
     is_dir: bool,
 ) -> Option<&'a ignore::gitignore::Glob> {
+    if ignore.is_empty() {
+        return None;
+    }
     let rel = crate::engine::below(ignore.path(), path)?;
     let mut current = ignore.path().to_path_buf();
     let mut parts = rel.components().peekable();
