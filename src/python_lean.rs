@@ -191,6 +191,8 @@ impl PythonFiles<'_> {
         std::collections::HashSet::new()
     }
 
+    pub(crate) const fn leave_out(&mut self, _: &std::collections::HashSet<PathBuf>) {}
+
     pub(crate) fn format(self, _: &mut (dyn std::io::Write + Send)) -> Result<Formatted> {
         Ok(Formatted::default())
     }

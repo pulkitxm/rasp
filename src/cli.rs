@@ -3845,6 +3845,62 @@ fn start_ruff(
     ruff_capture::Run::start(python, summarized, terse)
 }
 
+fn python_files<'run>(
+    run: &'run ruff_capture::Run,
+    prepared: &Prepared,
+    flags: &WebFlags,
+) -> Result<python::PythonFiles<'run>> {
+    let mut found = run.find()?;
+    let sources = found.sources();
+    crate::left_out::read_by_ruff(&sources, &prepared.ruff_args);
+    if sources.is_empty() {
+        return Ok(found);
+    }
+    let resolver = Choice::of(prepared, flags).resolver()?;
+    let mut left_out = HashSet::new();
+    for path in sources.into_iter().filter(|path| !is_markdown(path)) {
+        if let Some(reason) = resolver.python_left_out(&path) {
+            _ = crate::skipped::leave_out(&path, &reason);
+            _ = left_out.insert(path);
+        }
+    }
+    if !left_out.is_empty() {
+        found.leave_out(&left_out);
+    }
+    Ok(found)
+}
+
+fn piped_python(python: python::Invocation, prepared: &Prepared, flags: &WebFlags) -> Result<u8> {
+    let name = python
+        .stdin_name
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("-"));
+    let path = crate::canonical::named(&name)?;
+    let resolver = Choice::of(prepared, flags).resolver()?;
+    let Some(reason) = resolver.python_left_out(&path) else {
+        return python::run(python);
+    };
+    let mut bytes = Vec::new();
+    _ = std::io::stdin().read_to_end(&mut bytes)?;
+    if flags.dry() {
+        say_piped_left_out(flags, &name, &reason)?;
+    } else {
+        rasp_write::stdout().lock().write_all(&bytes)?;
+    }
+    Ok(0)
+}
+
+fn say_piped_left_out(flags: &WebFlags, path: &Path, reason: &str) -> Result<()> {
+    if flags.level() >= LogLevel::Log {
+        writeln!(
+            rasp_write::stderr().lock(),
+            "{}",
+            visible_lines(&format!("{} {reason}", path.display()))
+        )?;
+    }
+    Ok(())
+}
+
 fn say_unformatted(prepared: &Prepared, flags: &WebFlags) -> Result<()> {
     if flags.level() >= LogLevel::Error {
         say_unreadable(&prepared.unreadable, &prepared.root, "formatted")?;
@@ -3863,8 +3919,7 @@ fn format_apart(
     let mut format = None;
     for (at, python) in runs.into_iter().enumerate() {
         let run = start_ruff(python, flags, summarized)?;
-        let found = run.find()?;
-        crate::left_out::read_by_ruff(&found.sources(), &prepared.ruff_args);
+        let found = python_files(&run, prepared, flags)?;
         let (captured, deep) = crash::once(&format!("ruff format {at}"), || run.format(found))?;
         all.extend(captured);
         too_deep.extend(deep);
@@ -3992,18 +4047,15 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     match python {
         Some(python) if python.stdin => {
             crash::may_restart(false);
-            codes.push(python::run(python)?);
+            codes.push(piped_python(python, &prepared, &flags)?);
         }
         Some(python) => run = Some(start_ruff(python, &flags, summarized)),
         None => {}
     }
     let found = run.as_ref().map(|run| match run {
-        Ok(run) => run.find().map(|found| (run, found)),
+        Ok(run) => python_files(run, &prepared, &flags).map(|found| (run, found)),
         Err(error) => Err(anyhow::anyhow!("{error:#}")),
     });
-    if let Some(Ok((_, found))) = &found {
-        crate::left_out::read_by_ruff(&found.sources(), &prepared.ruff_args);
-    }
     let mut blocks = if stdin || only_plain_files {
         python::Blocks::default()
     } else {
@@ -4443,6 +4495,12 @@ fn format_stdin(
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
+            Ok(None) if flags.dry() => {
+                if let Some(reason) = fmt::left_out_by_a_table(resolver, &absolute, &rel) {
+                    say_piped_left_out(flags, path, &reason)?;
+                }
+                None
+            }
             Ok(formatted) => formatted,
             Err(error) if error.is::<fmt::LeftAlone>() => {
                 let file = Skipped::new(&rel, error.to_string());

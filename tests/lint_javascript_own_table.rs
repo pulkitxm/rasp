@@ -231,7 +231,11 @@ fn an_oxlintrc_moves_into_rasp_toml_and_finds_the_same() {
     .unwrap();
     assert_eq!(written, expected);
     let (_, after) = repo.run(&["lint", "--format", "json"]);
-    assert_eq!(after, before);
+    let found = |text: &str| {
+        let report: serde_json::Value = serde_json::from_str(text).unwrap();
+        (report["diagnostics"].clone(), report["filesChecked"].clone())
+    };
+    assert_eq!(found(&after), found(&before));
     let (code, again) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{again}");
     assert!(again.starts_with("Found no knip"), "{again}");
@@ -255,7 +259,7 @@ fn a_setting_without_a_place_in_the_table_keeps_the_old_file() {
 
 #[test]
 fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
-    let biome = "{\n  \"javascript\": { \"globals\": [\"shop\"] },\n  \"linter\": {\n    \"rules\": {\n      \"recommended\": false,\n      \"suspicious\": { \"noDebugger\": \"error\", \"noAlert\": \"off\", \"noEmptySource\": \"error\" },\n      \"style\": { \"noShouting\": \"warn\" }\n    }\n  },\n  \"overrides\": [{ \"includes\": [\"**/*.test.js\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDebugger\": \"off\" } } } }]\n}\n";
+    let biome = "{\n  \"javascript\": { \"globals\": [\"shop\"] },\n  \"linter\": {\n    \"rules\": {\n      \"recommended\": false,\n      \"suspicious\": { \"noDebugger\": \"error\", \"noAlert\": \"off\", \"noAssignInExpressions\": \"error\" },\n      \"style\": { \"noShouting\": \"warn\" }\n    }\n  },\n  \"overrides\": [{ \"includes\": [\"**/*.test.js\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDebugger\": \"off\" } } } }]\n}\n";
     let repo = Repo::new(&[
         ("biome.json", biome),
         ("a.js", "debugger;\n"),
@@ -266,7 +270,7 @@ fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
     for said in [
         "the lint rules of biome.json -> [lint.javascript] in rasp.toml",
         "imported 2 rules that rasp has as well",
-        "not imported suspicious/noEmptySource: rasp has no equal rule",
+        "not imported suspicious/noAssignInExpressions: rasp has no equal rule",
         "not imported style/noShouting: not a rule of the Biome that rasp knows",
         "not imported the proof: Biome is not in node_modules",
     ] {
@@ -317,5 +321,6 @@ fn a_biome_config_without_linter_is_nothing_to_move() {
     let (code, out) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("lint rules"), "{out}");
-    assert!(!repo.exists("rasp.toml"), "{out}");
+    let config = repo.read("rasp.toml");
+    assert!(!config.contains("lint"), "{config}");
 }

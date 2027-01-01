@@ -1,5 +1,6 @@
+use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 struct Repo {
     _dir: tempfile::TempDir,
@@ -39,14 +40,25 @@ impl Repo {
     }
 
     fn run(&self, args: &[&str]) -> (i32, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        self.pipe(args, "")
+    }
+
+    fn pipe(&self, args: &[&str], text: &str) -> (i32, String) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(args)
             .current_dir(&self.root)
             .env("NO_COLOR", "1")
             .env("RASP_NO_CACHE", "1")
             .env_remove("GIT_DIR")
-            .output()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(text.as_bytes()).unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
         let out = [output.stdout, output.stderr].concat();
         (
             output.status.code().unwrap_or(-1),
@@ -115,6 +127,152 @@ fn a_file_can_be_left_out_by_language_by_glob_and_by_size() {
 }
 
 #[test]
+fn a_file_left_out_by_a_table_is_named_with_the_table() {
+    let css = "a{ b:c }\n";
+    for (config, file, text, reason) in [
+        (
+            "[fmt.css]\nenabled = false\n",
+            "a.css",
+            css,
+            "is left out by `enabled = false` under [fmt.css] in rasp.toml",
+        ),
+        (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n",
+            "old/a.css",
+            css,
+            "is left out by `enabled = false` under [[fmt.overrides]] in rasp.toml",
+        ),
+        (
+            "[fmt]\nexclude = [\"old/\"]\n",
+            "old/a.css",
+            css,
+            "is left out by `exclude` under [fmt] in rasp.toml",
+        ),
+        (
+            "[fmt]\noff = [\"shfmt\"]\n",
+            "a.sh",
+            "if true; then\n      echo\nfi\n",
+            "is left out by `off` under [fmt] in rasp.toml",
+        ),
+    ] {
+        let repo = Repo::new(&[("rasp.toml", config), (file, text)]);
+        for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--check", file]] {
+            let (code, out) = repo.run(args);
+            assert_eq!(code, 0, "{config}: {out}");
+            assert!(out.contains(&format!("{file} {reason}")), "{out}");
+            assert!(out.contains("1 file skipped"), "{out}");
+        }
+        assert_eq!(repo.read(file), text);
+        let (code, out) = repo.pipe(&["fmt", "--check", "--stdin-filepath", file], text);
+        assert_eq!((code, out), (0, format!("{file} {reason}\n")));
+        let (code, out) = repo.pipe(&["fmt", "--stdin-filepath", file], text);
+        assert_eq!((code, out.as_str()), (0, text));
+    }
+}
+
+#[test]
+fn several_files_left_out_by_one_table_share_a_line() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[fmt.css]\nenabled = false\n"),
+        ("a.css", "a{ b:c }\n"),
+        ("b.css", "a{ b:c }\n"),
+        ("c.css", "a{ b:c }\n"),
+    ]);
+    let (code, out) = repo.run(&["fmt", "--check"]);
+    assert_eq!(code, 0, "{out}");
+    let line = "a.css is left out by `enabled = false` under [fmt.css] in rasp.toml, and so are 2 more\n";
+    assert!(out.contains(line), "{out}");
+}
+
+#[test]
+fn python_can_be_left_out_like_every_other_language() {
+    let ugly = "x = { 'a':1 }\n";
+    let section = "is left out by `enabled = false` under [fmt.python] in rasp.toml";
+    let in_override = "is left out by `enabled = false` under [[fmt.overrides]] in rasp.toml";
+    for (config, file, reason) in [
+        ("[fmt.python]\nenabled = false\n", "a.py", Some(section)),
+        ("[fmt.python]\nenabled = false\n", "a.pyi", Some(section)),
+        (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n",
+            "old/a.py",
+            Some(in_override),
+        ),
+        (
+            "[[fmt.overrides]]\nfiles = [\"old/**\"]\noptions = { enabled = false }\n",
+            "a.py",
+            None,
+        ),
+        (
+            "[fmt.python]\nenabled = false\n\n[[fmt.overrides]]\nfiles = [\"new/**\"]\noptions = { enabled = true }\n",
+            "new/a.py",
+            None,
+        ),
+    ] {
+        let repo = Repo::new(&[("rasp.toml", config), (file, ugly)]);
+        let expected = i32::from(reason.is_none());
+        for args in [&["fmt", "--check"][..], &["fmt", "--check", file]] {
+            let (code, out) = repo.run(args);
+            assert_eq!(code, expected, "{config} {file}: {out}");
+            if let Some(reason) = reason {
+                assert!(out.contains(&format!("{file} {reason}")), "{out}");
+            }
+        }
+        let (code, out) = repo.pipe(&["fmt", "--check", "--stdin-filepath", file], ugly);
+        assert_eq!(code, expected, "{config} {file}: {out}");
+        let (code, out) = repo.pipe(&["fmt", "--stdin-filepath", file], ugly);
+        assert_eq!(code, 0, "{config} {file}: {out}");
+        assert_eq!(out == ugly, reason.is_some(), "{config} {file}: {out}");
+        let (code, out) = repo.run(&["fmt"]);
+        assert_eq!(code, 0, "{config} {file}: {out}");
+        assert_eq!(repo.read(file) == ugly, reason.is_some(), "{config} {file}");
+    }
+}
+
+#[test]
+fn a_nested_rasp_toml_leaves_out_its_own_python_files() {
+    let ugly = "x = { 'a':1 }\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", "[fmt]\nprint_width = 100\n"),
+        ("api/rasp.toml", "[fmt.python]\nenabled = false\n"),
+        ("api/a.py", ugly),
+        ("web/a.py", ugly),
+    ]);
+    let (code, out) = repo.run(&["fmt"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(repo.read("api/a.py"), ugly, "{out}");
+    assert_ne!(repo.read("web/a.py"), ugly, "{out}");
+}
+
+#[test]
+fn a_language_in_off_points_to_its_table() {
+    let config = "[fmt]\noff = [\"css\"]\n";
+    let repo = Repo::new(&[("rasp.toml", config), ("a.css", "a{ b:c }\n")]);
+    let (code, out) = repo.run(&["fmt", "--check"]);
+    assert_eq!(code, 2, "{out}");
+    let hint = "`off` takes names of formatters; set `enabled = false` under [fmt.css] instead";
+    assert!(out.contains(hint), "{out}");
+}
+
+#[test]
+fn the_folders_biome_leaves_out_keep_their_python_files() {
+    let biome = "{\n  \"files\": { \"includes\": [\"**\", \"!engine\"] },\n  \"linter\": { \"enabled\": false }\n}\n";
+    let ugly = "x = { 'a':1 }\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("a.js", CODE),
+        ("engine/a.js", CODE),
+        ("engine/a.py", ugly),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!repo.exists("biome.json"), "{out}");
+    let (code, out) = repo.run(&["fmt"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(repo.read("engine/a.js"), CODE);
+    assert_ne!(repo.read("engine/a.py"), ugly);
+}
+
+#[test]
 fn a_parser_in_an_override_picks_the_formatter() {
     let text = "{\"a\":1,\"b\":[1,2]}\n";
     let prettier = "{ \"overrides\": [{ \"files\": \"a.json\", \"options\": { \"parser\": \"json-stringify\" } }] }\n";
@@ -140,34 +298,41 @@ fn an_unknown_style_or_option_is_an_error() {
 
 #[test]
 fn a_prettier_config_and_its_ignore_file_move_into_rasp_toml() {
-    let prettier = "{\n  \"singleQuote\": true,\n  \"printWidth\": 100,\n  \"plugins\": [\"some-plugin\"],\n  \"overrides\": [\n    { \"files\": [\"*.test.js\"], \"excludeFiles\": \"old/**\", \"options\": { \"semi\": false } }\n  ]\n}\n";
+    let prettier = "{\n  \"singleQuote\": true,\n  \"printWidth\": 100,\n  \"plugins\": [\"some-plugin\"],\n  \"overrides\": [\n    { \"files\": [\"*.test.js\"], \"excludeFiles\": [\"old.test.js\", \"old/**\"], \"options\": { \"semi\": false } }\n  ]\n}\n";
     let repo = Repo::new(&[
         (".prettierrc", prettier),
         (".prettierignore", "# built\ndist/\n"),
         ("a.js", CODE),
         ("a.test.js", CODE),
         ("old/b.test.js", CODE),
+        ("old.test.js", CODE),
         ("dist/c.js", CODE),
     ]);
     let (_, before) = repo.run(&["fmt", "--diff"]);
     let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("`rasp fmt` finds the same before and after [fmt]"),
+        out.contains("`rasp fmt` finds the same before and after [fmt]: 4 findings"),
         "{out}"
     );
     assert!(out.contains("left out plugins"), "{out}");
+    assert!(
+        out.contains("left out overrides[0].excludeFiles with a folder"),
+        "{out}"
+    );
     assert!(!repo.exists(".prettierrc"), "{out}");
     assert!(!repo.exists(".prettierignore"), "{out}");
     let written: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
     let expected: toml::Table = toml::from_str(
-        "[fmt]\nsingle_quote = true\nprint_width = 100\nexclude = [\"dist/\"]\n\n[[fmt.overrides]]\nfiles = [\"*.test.js\"]\nexclude_files = [\"old/**\"]\noptions = { semi = false }\n",
+        "[fmt]\nsingle_quote = true\nprint_width = 100\nexclude = [\"dist/\"]\n\n[[fmt.overrides]]\nfiles = [\"*.test.js\"]\nexclude_files = [\"old.test.js\"]\noptions = { semi = false }\n",
     )
     .unwrap();
     assert_eq!(written, expected);
     let (_, after) = repo.run(&["fmt", "--diff"]);
     let changes = |text: &str| {
-        text.lines()
+        let (_, scripts) = text.split_once("--- a/a.js").unwrap();
+        scripts
+            .lines()
             .filter(|line| line.starts_with(['+', '-']))
             .map(str::to_owned)
             .collect::<Vec<_>>()
@@ -252,6 +417,9 @@ fn a_biome_json_and_a_prettier_config_become_one_table() {
     let text = repo.read("kept/a.sh");
     assert_eq!(text, "if true; then\n      echo\nfi\n");
     let text = repo.read("a.md");
-    assert!(text.starts_with("- word") && text.lines().count() > 1, "{text}");
+    assert!(
+        text.starts_with("- word") && text.lines().count() > 1,
+        "{text}"
+    );
     assert_eq!(repo.read("a.yml"), "a: 'b'\n");
 }

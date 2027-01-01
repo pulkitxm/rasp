@@ -324,13 +324,7 @@ impl<'p> Missing<'p> {
         }
     }
 
-    fn add(
-        &mut self,
-        name: &str,
-        setting: &Setting,
-        rules: &mut Table,
-        source: &mut Source,
-    ) {
+    fn add(&mut self, name: &str, setting: &Setting, rules: &mut Table, source: &mut Source) {
         let Some(rule) = Rule::named(name) else {
             return;
         };
@@ -375,7 +369,10 @@ impl<'p> Missing<'p> {
             if is_on {
                 source.dropped(names, format!("{wider} finds it as well"));
             } else {
-                source.lost(names, format!("turn on {wider}, which finds more than this"));
+                source.lost(
+                    names,
+                    format!("turn on {wider}, which finds more than this"),
+                );
             }
         }
         let list = |names: BTreeSet<String>| names.into_iter().collect::<Vec<_>>().join(", ");

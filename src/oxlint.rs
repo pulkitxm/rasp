@@ -471,7 +471,10 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
         "eslint" => None,
         other => plugin(other),
     };
-    Some((canonical, plugin))
+    let name = canonical
+        .strip_prefix("next/")
+        .map(|name| format!("nextjs/{name}"));
+    Some((name.unwrap_or(canonical), plugin))
 }
 
 pub(crate) fn takes(name: &str, options: &[serde_json::Value]) -> Result<(), String> {

@@ -230,7 +230,9 @@ impl Files {
                     .borrow()
                     .get(path)
                     .and_then(Option::as_deref)
-                    .is_some_and(|before| matches!(format(before), Ok(Some(after)) if after != before));
+                    .is_some_and(
+                        |before| matches!(format(before), Ok(Some(after)) if after != before),
+                    );
             if let (false, Ok(Some(formatted))) = (was_plain, format(text)) {
                 *text = formatted;
             }

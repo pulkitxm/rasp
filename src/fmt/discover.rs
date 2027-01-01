@@ -351,6 +351,27 @@ pub(crate) struct Resolved {
     pub(crate) skip: bool,
     pub(crate) origin: Origin,
     pub(crate) source: Option<PathBuf>,
+    pub(crate) by_table: Option<String>,
+}
+
+const TABLES: [(Group, &str); 11] = [
+    (Group::Python, "[fmt.python]"),
+    (Group::Script, "[fmt.javascript]"),
+    (Group::Json, "[fmt.json]"),
+    (Group::Markdown, "[fmt.markdown]"),
+    (Group::Css, "[fmt.css]"),
+    (Group::Html, "[fmt.html]"),
+    (Group::Svelte, "[fmt.html]"),
+    (Group::Handlebars, "[fmt.html]"),
+    (Group::Yaml, "[fmt.yaml]"),
+    (Group::Toml, "[fmt.toml]"),
+    (Group::Graphql, "[fmt.graphql]"),
+];
+
+pub(crate) fn python_left_out(home: &Home, path: &Path) -> Option<String> {
+    rasp_layers(&home.base, &home.config.fmt, &mut Vec::new())
+        .ok()?
+        .turned_off_by(path, Group::Python)
 }
 
 #[derive(Debug)]
@@ -364,8 +385,38 @@ struct RaspLayers {
 }
 
 impl RaspLayers {
+    fn turned_off_by(&self, path: &Path, group: Group) -> Option<String> {
+        let section = self.sections.get(&group).and_then(|own| own.enabled);
+        let of_section = || {
+            let known = TABLES.iter().find(|(known, _)| *known == group);
+            known.map_or("[fmt]", |found| found.1)
+        };
+        let last = self
+            .overrides
+            .iter()
+            .rev()
+            .filter(|(matcher, _)| matcher.matches(path))
+            .find_map(|(_, options)| Some((options.enabled?, "[[fmt.overrides]]")));
+        let (is_on, table) = last
+            .or_else(|| section.map(|is_on| (is_on, of_section())))
+            .or_else(|| self.global.enabled.map(|is_on| (is_on, "[fmt]")))?;
+        (!is_on).then(|| crate::skipped::turned_off_by(table))
+    }
+
+    fn may_turn_off(&self, group: Group) -> bool {
+        self.global.enabled == Some(false)
+            || self
+                .sections
+                .get(&group)
+                .is_some_and(|own| own.enabled == Some(false))
+            || self
+                .overrides
+                .iter()
+                .any(|(_, options)| options.enabled == Some(false))
+    }
+
     fn options_for(&self, path: &Path, group: Group) -> Options {
-        let mut options = self.global.clone();
+        let mut options = self.global;
         if let Some(section) = self.sections.get(&group) {
             options.layer(section);
         }
@@ -597,6 +648,14 @@ impl Resolver {
         self.is_listed(path, false) || in_helm_templates(path)
     }
 
+    pub(crate) fn python_left_out(&self, path: &Path) -> Option<String> {
+        let may_turn_off = |own: &Arc<RaspLayers>| own.may_turn_off(Group::Python);
+        let path = std::path::absolute(path).ok()?;
+        let own = self.rasp_for(&path).ok()?.filter(may_turn_off)?;
+        let real = path.canonicalize().unwrap_or(path);
+        own.turned_off_by(&real, Group::Python)
+    }
+
     pub(crate) fn excluded(&self, path: &Path) -> bool {
         self.rasp_for(path)
             .is_ok_and(|own| own.is_some_and(|own| ignores(&own.excluded, path, false)))
@@ -816,6 +875,9 @@ impl Resolver {
             && std::fs::metadata(path).is_ok_and(|file| file.len() > limit)
         {
             found.skip = true;
+            if !found.source.as_deref().is_some_and(is_biome_config) {
+                found.by_table = Some(crate::skipped::TOO_LARGE_FOR_FMT.to_owned());
+            }
             let config = found
                 .source
                 .as_deref()
@@ -943,9 +1005,17 @@ impl Resolver {
                 skip |= external.indents_scripts(path);
             }
         }
+        let mut by_table = None;
         if let Some(rasp) = own {
-            skip |= ignores(&rasp.excluded, path, false);
             options.layer(&rasp.options_for(path, group));
+            by_table = if ignores(&rasp.excluded, path, false) {
+                skip = true;
+                Some(crate::skipped::EXCLUDED_BY_FMT.to_owned())
+            } else if options.enabled == Some(false) {
+                rasp.turned_off_by(path, group)
+            } else {
+                None
+            };
         }
         skip |= !options.enabled.unwrap_or(!is_off);
         options.python_markdown = group == Group::Markdown
@@ -961,6 +1031,7 @@ impl Resolver {
             skip,
             origin,
             source,
+            by_table,
         })
     }
 }

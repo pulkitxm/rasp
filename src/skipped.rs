@@ -129,6 +129,9 @@ pub(crate) const SHADER: &str = "is a shader, not a shell script";
 pub(crate) const OTHER_LANGUAGE: &str =
     "is not a shell script, because its first line runs another program";
 pub(crate) const DOCKERFILE: &str = "is a Dockerfile, which rasp does not format";
+pub(crate) const EXCLUDED_BY_FMT: &str = "is left out by `exclude` under [fmt] in rasp.toml";
+pub(crate) const OFF_BY_FMT: &str = "is left out by `off` under [fmt] in rasp.toml";
+pub(crate) const TOO_LARGE_FOR_FMT: &str = "is left out by `max_size` in rasp.toml";
 pub(crate) const RUSTFMT_IGNORE: &str = "is listed under `ignore` in the rustfmt config";
 const RASPIGNORE: &str = "is listed in .raspignore";
 const RUFF_SETTINGS: &str = "is left out by the settings of ruff";
@@ -136,6 +139,14 @@ const RUFF_SETTINGS: &str = "is left out by the settings of ruff";
 pub(crate) const IGNORED: &str = "is listed in an ignore file";
 pub(crate) const IGNORED_BY_SWIFT_FORMAT: &str = "is listed in .swift-format-ignore";
 pub(crate) const LEFT_OUT_BY_SWIFTLINT: &str = "left out by .swiftlint.yml";
+
+pub(crate) fn turned_off_by(table: &str) -> String {
+    format!("is left out by `enabled = false` under {table} in rasp.toml")
+}
+
+pub(crate) fn is_left_out_by_a_table(file: &Skipped) -> bool {
+    file.by_design && file.reason.ends_with("in rasp.toml")
+}
 
 pub(crate) fn is_left_out_by_project(file: &Skipped) -> bool {
     [RUSTFMT_IGNORE, IGNORED_BY_SWIFT_FORMAT].contains(&file.reason.as_str())

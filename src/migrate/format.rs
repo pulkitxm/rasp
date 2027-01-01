@@ -326,9 +326,24 @@ fn prettier_overrides(map: &Map<String, Json>, source: &mut Source) -> Vec<Value
         if options.is_empty() || matched.is_empty() {
             continue;
         }
-        overrides.push(scope(matched, list(entry.get("excludeFiles")), options));
+        let (below, mut exclude): (Vec<Value>, Vec<Value>) = list(entry.get("excludeFiles"))
+            .into_iter()
+            .partition(names_a_folder);
+        if matched.iter().any(names_a_folder) {
+            exclude.extend(below);
+        } else if !below.is_empty() {
+            source.dropped(
+                format!("overrides[{at}].excludeFiles with a folder"),
+                "Prettier compares it with the file name alone here, so it never applied",
+            );
+        }
+        overrides.push(scope(matched, exclude, options));
     }
     overrides
+}
+
+fn names_a_folder(glob: &Value) -> bool {
+    glob.as_str().is_some_and(|glob| glob.contains('/'))
 }
 
 fn scope(files: Vec<Value>, exclude: Vec<Value>, options: Table) -> Value {
@@ -497,9 +512,9 @@ fn biome(files: &Files, config: &Json, source: &mut Source) -> Table {
     let mut overrides = Vec::new();
     let own = config.get("overrides").and_then(Json::as_array);
     for (at, entry) in own.into_iter().flatten().enumerate() {
-        overrides.extend(biome_override(entry, &format!("overrides[{at}]."), source));
+        overrides.extend(biome_override(files, entry, &format!("overrides[{at}]."), source));
     }
-    overrides.extend(outside(config));
+    overrides.extend(outside(files, config));
     if !overrides.is_empty() {
         drop(table.insert("overrides".to_owned(), Value::Array(overrides)));
     }
@@ -513,7 +528,7 @@ fn biome(files: &Files, config: &Json, source: &mut Source) -> Table {
     table
 }
 
-fn biome_override(entry: &Json, place: &str, source: &mut Source) -> Option<Value> {
+fn biome_override(files: &Files, entry: &Json, place: &str, source: &mut Source) -> Option<Value> {
     let mut options = biome_options(entry.get("formatter"), &format!("{place}formatter"), source);
     for section in OF_BIOME {
         for (key, value) in biome_section(entry, section, place, source) {
@@ -533,10 +548,26 @@ fn biome_override(entry: &Json, place: &str, source: &mut Source) -> Option<Valu
     } else {
         matched
     };
-    (!options.is_empty()).then(|| scope(list(matched), list(exclude), options))
+    let mut exclude = list(exclude);
+    if options.get("enabled") == Some(&Value::Boolean(false)) {
+        exclude.extend(others(files));
+    }
+    (!options.is_empty()).then(|| scope(list(matched), exclude, options))
 }
 
-fn outside(config: &Json) -> Vec<Value> {
+fn others(files: &Files) -> Vec<Value> {
+    let has_prettier = matches!(prettier_config(files), Ok(Some(_)));
+    let beside = LEFT_BY_BIOME.iter().filter(|_| has_prettier);
+    let beside = beside.map(|(_, extensions)| *extensions);
+    std::iter::once(PYTHON)
+        .chain(beside.filter(|extensions| !extensions.contains(&"html")))
+        .filter(|extensions| has_files(files, extensions))
+        .flatten()
+        .map(|extension| Value::String(format!("*.{extension}")))
+        .collect()
+}
+
+fn outside(files: &Files, config: &Json) -> Vec<Value> {
     let off = || Table::from_iter([("enabled".to_owned(), Value::Boolean(false))]);
     let list = |globs: Vec<String>| globs.into_iter().map(Value::String).collect::<Vec<_>>();
     let mut found = Vec::new();
@@ -546,14 +577,16 @@ fn outside(config: &Json) -> Vec<Value> {
     {
         let (only, without) = super::globs::of_biome(std::iter::once(place));
         if !only.is_empty() {
+            let mut kept = list(only);
+            kept.extend(others(files));
             found.push(scope(
                 vec![Value::String("**/*".to_owned())],
-                list(only),
+                kept,
                 off(),
             ));
         }
         if !without.is_empty() {
-            found.push(scope(list(without), Vec::new(), off()));
+            found.push(scope(list(without), others(files), off()));
         }
     }
     found

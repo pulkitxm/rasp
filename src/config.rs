@@ -1393,10 +1393,18 @@ fn meant(message: &str) -> String {
         .or_else(|| message.split_once("unknown variant `"))
         .and_then(|(_, rest)| rest.split_once('`'));
     unknown.map_or_default(|(name, rest)| {
+        if rest.contains("\nin `fmt.off") && LANGUAGES.contains(&name) {
+            return format!(
+                " (`off` takes names of formatters; set `enabled = false` under [fmt.{name}] instead)"
+            );
+        }
         if let Some((_, expected)) = rest.split_once("expected one of ") {
             let expected = expected.lines().next().unwrap_or_default();
             let names: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
             return crate::rules::closest(name, &names);
+        }
+        if rest.contains("expected `") {
+            return String::new();
         }
         let place = rest.rsplit_once("\nin `").map_or("", |(_, place)| place);
         let names = keys_at(place.trim_end_matches('`'));
@@ -1404,6 +1412,18 @@ fn meant(message: &str) -> String {
         crate::rules::closest(name, &names)
     })
 }
+
+const LANGUAGES: [&str; 9] = [
+    "python",
+    "javascript",
+    "json",
+    "markdown",
+    "css",
+    "html",
+    "yaml",
+    "toml",
+    "graphql",
+];
 
 fn keys_at(place: &str) -> Vec<String> {
     let schema = schema();

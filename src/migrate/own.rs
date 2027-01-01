@@ -83,13 +83,12 @@ fn written(existing: Option<&str>, path: &[&str], table: toml::Table) -> Result<
 fn beside_others(existing: &str, path: &[&str], added: &str) -> Result<String> {
     let mut doc: toml_edit::DocumentMut = existing.parse()?;
     let mut more: toml_edit::DocumentMut = added.parse()?;
-    let items: Vec<(String, toml_edit::Item)> =
-        table_at(&mut more, path).map_or_default(|table| {
-            table
-                .iter()
-                .map(|(key, item)| (key.to_owned(), item.clone()))
-                .collect()
-        });
+    let items: Vec<(String, toml_edit::Item)> = table_at(&mut more, path).map_or_default(|table| {
+        table
+            .iter()
+            .map(|(key, item)| (key.to_owned(), item.clone()))
+            .collect()
+    });
     if let Some(table) = table_at(&mut doc, path) {
         for (key, mut item) in items {
             if let Some(table) = item.as_table_mut() {
@@ -397,6 +396,14 @@ fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     Ok(found)
 }
 
+fn names_an_old_config(name: &str) -> bool {
+    name == "package.json"
+        || crate::fmt::BIOME_FILES.contains(&name)
+        || [".prettierrc", "prettier.config."]
+            .iter()
+            .any(|start| name.starts_with(start))
+}
+
 fn formatting(top: &Path) -> Result<BTreeSet<String>> {
     let output = Command::new(std::env::current_exe()?)
         .args(["fmt", "--diff"])
@@ -418,7 +425,7 @@ fn formatting(top: &Path) -> Result<BTreeSet<String>> {
         let Some(file) = line.strip_prefix("--- ") else {
             continue;
         };
-        let file = file.trim_start_matches("a/").to_owned();
+        let file = file.strip_prefix("a/").unwrap_or(file).to_owned();
         let mut change = String::new();
         while let Some(line) =
             lines.next_if(|line| line.starts_with(IN_A_DIFF) && !line.starts_with("--- "))
@@ -426,11 +433,10 @@ fn formatting(top: &Path) -> Result<BTreeSet<String>> {
             change.push('\n');
             change.push_str(line);
         }
-        let path = Path::new(&file);
-        let is_config = path
-            .file_name()
-            .is_some_and(|name| crate::config::names_a_file(name) || name == "package.json");
-        if !is_config && !crate::fmt::is_formatter_config(path) {
+        let is_config = Path::new(&file).file_name().is_some_and(|name| {
+            crate::config::names_a_file(name) || name.to_str().is_some_and(names_an_old_config)
+        });
+        if !is_config {
             _ = found.insert(format!("{file}{change}"));
         }
     }

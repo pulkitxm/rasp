@@ -79,6 +79,7 @@ jobs:
           cp rasp bin/rasp
           chmod +x bin/rasp
           export PATH="$PWD/bin:$PATH" NO_COLOR=1
+          unset GITHUB_ACTIONS CI
           git config --global user.name you
           git config --global user.email you@example.com
           git config --global init.defaultBranch main
@@ -181,7 +182,7 @@ jobs:
             fi
             {
               echo "== $name $(git -C "$folder" rev-parse --short HEAD)"
-              (cd "$folder" && NO_COLOR=1 timeout 600 "$rasp" config migrate --remove-sources; echo "exit $?"; git status --short | head -20; cat rasp.toml)
+              (cd "$folder" && NO_COLOR=1 timeout 600 "$rasp" config migrate --remove-sources || echo "exit $?"; git status --short | head -20; cat rasp.toml || true)
             } > "report/${name//\//-}.txt" 2>&1
             cut -c1-600 "report/${name//\//-}.txt" | head -80
             rm -rf "$folder"
