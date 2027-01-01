@@ -88,6 +88,12 @@ def main():
         for place in sorted(ours[own], key=str)[:25]:
             print("   ", *place)
     done = run([RASP, "fmt", "--check"])
+    kinds = Counter(Path(line.split()[2]).suffix for line in done.stdout.splitlines() if line.startswith("would reformat"))
+    print("files that rasp fmt would change, by kind:", dict(kinds))
+    config.write_text(CONFIG.read_text())
+    done_by_biome = run([BIOME, "format", "--reporter=json", "--max-diagnostics=none"])
+    config.unlink()
+    print("Biome format:", json.loads(done_by_biome.stdout)["summary"])
     print("rasp fmt --check without biome.json: exit", done.returncode, done.stdout[-400:], done.stderr[-400:])
 
 

@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: own-config-checks
+  group: own-config-${{ github.sha }}
   cancel-in-progress: true
 
 env:
@@ -73,7 +73,7 @@ jobs:
 
   switching:
     name: Outputs of the switching page
-    needs: [tests, lint]
+    needs: [projects, organizer]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -191,9 +191,37 @@ jobs:
       - if: ${{ !cancelled() }}
         run: python3 scripts/test_kotlin_sources.py
 
+  each-commit:
+    name: Build each commit
+    needs: [lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Check every state of the new branch
+        run: |
+          python3 -I .github/trees.py "$GITHUB_SHA" > "$RUNNER_TEMP/trees.txt"
+          failed=0
+          while IFS=$'\t' read -r tree message; do
+            git read-tree -q --reset -u "$tree"
+            if cargo check --quiet --locked --all-targets > "$RUNNER_TEMP/check.txt" 2>&1; then
+              echo "builds  $tree $message"
+            else
+              echo "FAILS   $tree $message"
+              grep -E -A12 '^error' "$RUNNER_TEMP/check.txt" | head -150
+              failed=1
+            fi
+          done < "$RUNNER_TEMP/trees.txt"
+          exit $failed
+
   projects:
     name: Public projects
-    needs: [tests]
+    needs: [tests, each-commit]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -238,7 +266,7 @@ jobs:
 
   organizer:
     name: Import order against Biome
-    needs: [tests]
+    needs: [tests, each-commit]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

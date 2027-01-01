@@ -132,6 +132,36 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
             "export const here = import.meta.dirname;\n",
         ),
         (
+            "noUnnecessaryTemplateExpression",
+            "a.js",
+            "export const text = `\\0${\"1\"}`;\n",
+            "export const text = \"\\01\";\n",
+        ),
+        (
+            "noUselessContinue",
+            "a.js",
+            "for (const shop of shops) {\n  try {\n    open(shop);\n  } finally {\n    continue;\n  }\n}\n",
+            "finally {",
+        ),
+        (
+            "useSimpleNumberKeys",
+            "a.js",
+            "export const prices = { 9007199254740993n: 1, 0o10: 2 };\n",
+            "{ 9007199254740993: 1, 8: 2 }",
+        ),
+        (
+            "useStrictMode",
+            "a.cjs",
+            "total = 1;\n",
+            "\"use strict\";\ntotal = 1;\n",
+        ),
+        (
+            "noUnusedTemplateLiteral",
+            "a.js",
+            "`use client`;\nexport const total = 1;\n",
+            "\"use client\";\nexport const total = 1;\n",
+        ),
+        (
             "noProcessGlobal",
             "a.js",
             "module.exports = process.argv;\n",
@@ -162,7 +192,7 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         assert_eq!(repo.read(file), before, "{rule}");
         drop(repo.lint(&["--fix", "--fix-suggestions"]));
         let text = repo.read(file);
-        assert!(text.contains(after), "{rule}\n{text}");
+        assert!(text != before && text.contains(after), "{rule}\n{text}");
     }
     let repo = Repo::new("noRedundantUseStrict", "");
     let text = "\"use strict\";\nmodule.exports = () => this;\n";
@@ -173,10 +203,31 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
 
 #[test]
 fn a_fix_that_keeps_what_code_does_is_written_by_fix_alone() {
-    let repo = Repo::new("useWhile", "");
-    repo.write("a.js", "let n = 9;\nfor (; n > 0; ) n -= 1;\n");
-    drop(repo.lint(&["--fix"]));
-    assert_eq!(repo.read("a.js"), "let n = 9;\nwhile (n > 0) n -= 1;\n");
+    for (rule, file, before, after) in [
+        (
+            "useWhile",
+            "a.js",
+            "let n = 9;\nfor (; n > 0; ) n -= 1;\n",
+            "let n = 9;\nwhile (n > 0) n -= 1;\n",
+        ),
+        (
+            "noUnusedTemplateLiteral",
+            "a.js",
+            "export const shop = `corner`;\n",
+            "export const shop = \"corner\";\n",
+        ),
+        (
+            "noOctalEscape",
+            "a.cjs",
+            "exports.bell = \"\\7a\";\n",
+            "exports.bell = \"\\x07a\";\n",
+        ),
+    ] {
+        let repo = Repo::new(rule, "");
+        repo.write(file, before);
+        drop(repo.lint(&["--fix"]));
+        assert_eq!(repo.read(file), after, "{rule}");
+    }
 }
 
 #[test]

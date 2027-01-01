@@ -17,9 +17,9 @@ use biome_analyze::{
     options::RuleOptions,
 };
 use biome_aria::AriaRoles;
-use biome_diagnostics::{Applicability, Diagnostic, PrintDescription};
+use biome_diagnostics::{Diagnostic, PrintDescription};
 use biome_js_parser::JsParserOptions;
-use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxToken};
+use biome_js_syntax::{AnyJsRoot, JsLanguage, JsSyntaxKind, JsSyntaxToken};
 use biome_rowan::{AstNode, BatchMutation, TextRange};
 use camino::Utf8Path;
 use serde_json::Value;
@@ -206,14 +206,21 @@ pub fn organized(
     Ok(changed(text, &root.syntax().to_string(), true))
 }
 
-const CAN_CHANGE_BEHAVIOUR: [&str; 6] = [
-    "noGlobalDirnameFilename",
-    "noProcessGlobal",
-    "noRedundantUseStrict",
-    "useArrowFunction",
-    "useExportType",
-    "useNodeAssertStrict",
-];
+const KEEPS_BEHAVIOUR: [&str; 3] = ["noOctalEscape", "noUnusedTemplateLiteral", "useWhile"];
+
+fn is_a_statement_of_its_own(root: &AnyJsRoot, signal: &dyn AnalyzerSignal<JsLanguage>) -> bool {
+    let range = signal
+        .diagnostic()
+        .and_then(|diagnostic| diagnostic.get_span());
+    range.is_some_and(|range| {
+        root.syntax()
+            .covering_element(range)
+            .ancestors()
+            .take_while(|node| node.text_trimmed_range() == range)
+            .filter_map(|node| node.parent())
+            .any(|parent| parent.kind() == JsSyntaxKind::JS_EXPRESSION_STATEMENT)
+    })
+}
 
 pub fn organizer_options(options: &Value) -> Result<OrganizeImportsOptions, String> {
     rules::read(options)
@@ -249,8 +256,8 @@ pub fn problems(
             .actions(ActionFilter::rule_fix())
             .next()
             .and_then(|action| {
-                let is_safe = matches!(action.applicability, Applicability::Always)
-                    && !CAN_CHANGE_BEHAVIOUR.contains(&rule.rule_name());
+                let is_safe = KEEPS_BEHAVIOUR.contains(&rule.rule_name())
+                    && !is_a_statement_of_its_own(&root, signal);
                 let after = action.mutation.commit();
                 changed(text, &after.to_string(), is_safe)
             });
