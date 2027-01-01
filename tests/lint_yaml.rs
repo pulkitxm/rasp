@@ -457,6 +457,35 @@ fn kept_results_follow_the_file_and_the_settings() {
 }
 
 #[test]
+fn layout_rules_follow_their_options_together() {
+    let table = "[lint.yaml.rules]
+braces = { max_spaces_inside = 1 }
+brackets = { max_spaces_inside = 1 }
+indentation = { spaces = 2, indent_sequences = \"consistent\" }
+truthy = { check_keys = false }
+document-start = \"off\"
+line-length = \"off\"
+";
+    let long = "word ".repeat(40);
+    let clean = format!(
+        "on: push\na: {{ b: 1 }}\nc: {{b: 1}}\nd: [ 1, 2 ]\ne: [1, 2]\nf:\n  - 1\ng:\n  - h:\n      i: 1\nj: {}\n",
+        long.trim_end()
+    );
+    assert_eq!(places_with(table, &clean), [""; 0]);
+    let wrong = "a: {  b: 1 }\nc: [ 1  ]\nd: yes\ne:\n  - 1\nf:\n- 1\ng:\n   h: 1\n";
+    assert_eq!(
+        places_with(table, wrong),
+        [
+            "1:6 braces",
+            "2:8 brackets",
+            "3:4 truthy",
+            "7:1 indentation",
+            "9:4 indentation",
+        ]
+    );
+}
+
+#[test]
 fn lines_may_end_with_a_lone_return() {
     let config = "[lint.yaml]\nrules = { colons = \"error\", hyphens = \"error\" }\n";
     let text = "a: 1\rb:\r  - 2\r  -\r    c: 3\r";

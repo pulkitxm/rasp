@@ -971,7 +971,13 @@ fn check_file(
         .collect();
     let bare = (named.len() == documents.len()).then_some(named);
     let lines = LazyCell::new(|| locate::Lines::new(&text, syntax));
+    let is_read_by_rasp = |source: &Source| {
+        *source == Source::Rasp && crate::config::Config::parse(&text, path).is_ok()
+    };
     for schema in &assigned {
+        if is_read_by_rasp(&schema.source) {
+            continue;
+        }
         let reported = loader.validator(&schema.source).map(|validator| {
             let errors = |documents: &[Value]| {
                 let is_toml = syntax == Syntax::Toml;

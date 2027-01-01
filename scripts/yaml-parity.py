@@ -575,7 +575,7 @@ def official(program):
         report[name] = {
             "settings": settings,
             "cases": [numbers[text] for text in dict.fromkeys(cases)],
-            "found": {file.removesuffix(".yaml"): rows for file, rows in found.items()},
+            "found": {file.removesuffix(".yaml"): rows for file, rows in sorted(found.items())},
         }
     return {"texts": texts, "runs": report}
 
