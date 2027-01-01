@@ -116,6 +116,7 @@ use crate::engine::{self, Outcome, Plan, ToolFailure};
 use crate::fmt::stable::{Passes, Settled};
 use crate::lang::Lang;
 use crate::lsp::details::Detail;
+use crate::script::ScriptKind;
 use crate::skipped::Skipped;
 use crate::text::Text;
 pub(crate) use settings_keys::SettingsKeys;
@@ -1367,7 +1368,12 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if shell::embedded::holds_scripts(path, name) {
         return Some(Linter::Scripts);
     }
-    ruby::is_script(path).then_some(Linter::Rubocop)
+    match crate::script::of_file(path)? {
+        ScriptKind::Shell => Some(Linter::Shellcheck),
+        ScriptKind::Ruby => Some(Linter::Rubocop),
+        ScriptKind::Php => Some(Linter::Mago),
+        ScriptKind::Python | ScriptKind::JavaScript => None,
+    }
 }
 
 fn named(config: &Config, key: &str) -> bool {

@@ -7,7 +7,12 @@ mod source;
 pub use partial_loader::{LINT_PARTIAL_LOADER_EXTENSIONS, LINTABLE_EXTENSIONS, PartialLoader};
 pub use source::JavaScriptSource;
 
+pub const SCRIPT_EXTENSION: &str = "js";
+
 pub fn source_type(path: &Path) -> Result<SourceType, UnknownExtension> {
+    if path.extension().is_none() {
+        return SourceType::from_extension(SCRIPT_EXTENSION);
+    }
     SourceType::from_path(&*path.to_string_lossy())
 }
 

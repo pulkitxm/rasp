@@ -797,7 +797,7 @@ fn unusual_bytes_give_the_same_text_as_rubocop() {
 }
 
 #[cfg(unix)]
-const FAKE: &str = "#!/bin/sh\ncase \"$*\" in\n*--version*) echo 1.50.0 ;;\n*) echo \"$@\" >> \"$HOME/calls\"; echo 'cannot load such file -- rubocop-unknown' >&2; exit 2 ;;\nesac\n";
+const FAKE: &str = "#!/bin/sh\ncase \"$*\" in\n*--version*) echo 1.50.0 ;;\n*)\n\techo \"$@\" >>\"$HOME/calls\"\n\techo 'cannot load such file -- rubocop-unknown' >&2\n\texit 2\n\t;;\nesac\n";
 
 #[cfg(unix)]
 fn with_fake_rubocop(files: &[(&str, &str)]) -> Project {
@@ -1412,7 +1412,7 @@ fn an_include_also_covers_hidden_names() {
 fn scripts_without_an_extension_are_checked_and_formatted() {
     let script = "#!/usr/bin/env ruby\nx = [1,2]\nputs x\n";
     let formatted = "#!/usr/bin/env ruby\nx = [1, 2]\nputs x\n";
-    let python = "#!/opt/ruby/bin/python3\nx = [1,2]\n";
+    let python = "#!/opt/ruby/bin/python3\nprint(\"tea\")\n";
     let project = Project::new(&[
         (
             ".rubocop.yml",
@@ -1429,6 +1429,12 @@ fn scripts_without_an_extension_are_checked_and_formatted() {
         ("NOTES", "x = [1,2]\nruby\n"),
         ("my docs/task", "#!/usr/bin/env -S rake -f\nx = [1,2]\n"),
     ]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(project.root.join("bin/python"), mode).unwrap();
+    }
     let output = project.rasp(&["lint", "bin/run"]);
     assert!(
         shown(&output).contains("Layout/SpaceAfterComma"),

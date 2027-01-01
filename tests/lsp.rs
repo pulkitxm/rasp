@@ -92,6 +92,8 @@ const SAMPLES: &[(&str, &str)] = &[
     ("crlf.py", "import os\r\nx = 1 \r\n"),
     ("no_newline.py", "import os"),
     ("sub dir/a b.py", "import sys\n"),
+    ("manage", "#!/usr/bin/env python3\nimport os\n"),
+    ("serve", "#!/usr/bin/env node\ndebugger;\n"),
 ];
 
 #[test]
@@ -240,6 +242,10 @@ fn formatting_matches_the_command_line_and_is_stable() {
         ("sp ace.html", "<div   ><p>a</p>   </div>\n"),
         ("h.hbs", "<p   >{{a   \"b\"}}</p>"),
         ("i.handlebars", "<p   >{{#if a}}b{{/if}}</p>\n"),
+        ("pre-commit", "#!/bin/sh\necho   1\n"),
+        ("manage", "#!/usr/bin/env python3\nx  =  1\n"),
+        ("serve", "#!/usr/bin/env node\nconst  a=1\n"),
+        ("task", "#!/usr/bin/env ruby\nputs  'a'\n"),
     ];
     let dir = project(&files);
     let mut client = Client::start(dir.path(), &json!({}));
