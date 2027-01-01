@@ -328,6 +328,95 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
     assert_eq!(scope.as_array().unwrap(), &expected);
 }
 
+const WHAT_BIOME_LEAVES_ALONE: &str = r#"export { late };
+export const first = () => second() + late;
+function second(): number {
+  return third;
+}
+const third = 1;
+const late = 2;
+export const nothing = () => undefined;
+export class Empty {}
+export class Built {
+  constructor() {
+    first();
+  }
+}
+let { a, b } = { a: 1, b: 2 };
+a = b;
+export const both = () => a + b;
+"#;
+const WHAT_BIOME_REPORTS: &str = r#"export const early = soon;
+const soon = 1;
+let unset = undefined;
+unset = 1;
+export { unset };
+let once = 2;
+export const twice = once * 2;
+export class Names {
+  static first = "a";
+}
+"#;
+
+#[test]
+fn rules_that_find_more_than_those_of_biome_are_moved_with_options() {
+    let repo = Repo::new(&[
+        (
+            "biome.json",
+            "{ \"linter\": { \"rules\": { \"preset\": \"none\",\n  \"complexity\": { \"noStaticOnlyClass\": \"error\", \"noUselessUndefined\": \"error\" },\n  \"correctness\": { \"noInvalidUseBeforeDeclaration\": \"error\" },\n  \"style\": { \"useConst\": \"error\" } } } }\n",
+        ),
+        ("left.ts", WHAT_BIOME_LEAVES_ALONE),
+        ("found.ts", WHAT_BIOME_REPORTS),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = repo.run(&["lint", "left.ts"]);
+    let rules = [
+        "no-use-before-define",
+        "no-useless-undefined",
+        "prefer-const",
+        "no-extraneous-class",
+    ];
+    for rule in rules {
+        assert!(!out.contains(rule), "{rule}: {out}");
+    }
+    let (_, out) = repo.run(&["lint", "found.ts"]);
+    for rule in rules {
+        assert!(out.contains(rule), "{rule}: {out}");
+    }
+}
+
+#[test]
+fn names_of_files_and_single_declarations_are_still_checked_after_the_move() {
+    let repo = Repo::new(&[
+        (
+            "biome.json",
+            "{ \"linter\": { \"rules\": { \"preset\": \"none\",\n  \"complexity\": { \"noUselessCatchBinding\": \"error\", \"useArraySome\": \"error\" },\n  \"style\": {\n    \"useSingleVarDeclarator\": \"error\",\n    \"useFilenamingConvention\": { \"level\": \"error\", \"options\": { \"filenameCases\": [\"kebab-case\", \"snake_case\"] } }\n  } } } }\n",
+        ),
+        ("good-name.ts", "export const one = 1;\n"),
+        ("good_name.ts", "export const two = 2;\n"),
+        ("badName.ts", "export const three = 3;\n"),
+        (
+            "found.ts",
+            "let a = 1, b = 2;\na += 1;\nb += 1;\ntry {\n  a += b;\n} catch (error) {\n  b = 0;\n}\nexport const has = [a].findIndex((x) => x === b) !== -1;\n",
+        ),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("unicorn/filename-case lets letters outside ASCII through"),
+        "{out}"
+    );
+    let (_, out) = repo.run(&["lint", "good-name.ts", "good_name.ts"]);
+    assert!(!out.contains("filename-case"), "{out}");
+    let (_, out) = repo.run(&["lint", "badName.ts"]);
+    assert!(out.contains("filename-case"), "{out}");
+    let (_, out) = repo.run(&["lint", "found.ts"]);
+    for rule in ["one-var", "prefer-optional-catch-binding", "prefer-array-some"] {
+        assert!(out.contains(rule), "{rule}: {out}");
+    }
+}
+
 #[test]
 fn a_biome_config_without_linter_is_nothing_to_move() {
     let repo = Repo::new(&[(

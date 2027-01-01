@@ -175,7 +175,7 @@ jobs:
           chmod +x rasp
           rasp=$PWD/rasp
           mkdir projects report
-          for name in pulkitxm/rasp pulkitxm/pulkit.page KyzenDotSpace/slow.voyage pulkitxm/scoop-bucket outline/outline reduxjs/redux-toolkit nestjs/nest vercel/swr vercel/turborepo date-fns/date-fns withastro/astro withastro/starlight colinhacks/zod better-auth/better-auth astral-sh/ruff astral-sh/uv trpc/trpc rolldown/rolldown vuejs/core prisma/prisma pnpm/pnpm directus/directus novuhq/novu triggerdotdev/trigger.dev; do
+          for name in pulkitxm/rasp pulkitxm/pulkit.page KyzenDotSpace/slow.voyage pulkitxm/scoop-bucket; do
             folder=projects/${name//\//-}
             git clone -q --depth 1 "https://github.com/$name.git" "$folder" || continue
             biome=$(grep -hoE 'biomejs.dev/schemas/[0-9.]+' "$folder"/biome.json* 2> /dev/null | head -1 | sed 's|.*/||')
