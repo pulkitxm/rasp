@@ -67,14 +67,6 @@ declare_oxc_lint!(
     /// }
     /// ```
     ///
-    /// Function expressions whose `prototype` is used are ignored,
-    /// because arrow functions don't have a `prototype`:
-    ///
-    /// ```js
-    /// const f = function () {};
-    /// console.log(f.prototype.toString());
-    /// ```
-    ///
     /// Function expressions that declare the type of `this` are  also ignored:
     ///
     /// ```ts

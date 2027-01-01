@@ -48,6 +48,7 @@ def by_biome(biome, folder, rules):
             found[path, name, start.get("line"), start.get("column")] += 1
         else:
             failed.add(path)
+            print("    other report", path, item["category"], str(item.get("message"))[:200])
     return found, failed
 
 
@@ -91,7 +92,7 @@ def main():
             if path not in failed:
                 places.setdefault(path, []).extend([f"{line}:{column}"] * count)
         expected[name] = places
-        for write, command in (("biome", [biome, "lint", "--write", "--unsafe", f"--only={RULES[name]}/{name}"]), ("rasp", [RASP, "lint", "--fix-suggestions"])):
+        for write, command in (("biome", [biome, "lint", "--write", "--unsafe", f"--only={RULES[name]}/{name}"]), ("rasp", [RASP, "lint", "--fix", "--fix-suggestions"])):
             copied(FIXTURES / name, work / write)
             if write == "rasp":
                 table(work / write, [name])

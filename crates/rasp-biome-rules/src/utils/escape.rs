@@ -1,7 +1,7 @@
 use biome_js_syntax::{
     JsLiteralMemberName, JsStringLiteralExpression, JsSyntaxKind, JsSyntaxToken,
 };
-use biome_rowan::{AstNode, declare_node_union};
+use biome_rowan::declare_node_union;
 
 declare_node_union! {
     /// Any string literal excluding JsxString.

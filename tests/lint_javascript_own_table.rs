@@ -309,6 +309,7 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
             "a.js",
             "export const load = (a) => { a = 1; return a; };\nexport const x = [1, , 2];\n",
         ),
+        ("a.css", "a { color: red; }\n"),
     ]);
     let (code, out) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{out}");
@@ -547,6 +548,35 @@ fn every_rule_for_a_react_screen_is_set_in_rasp_toml_alone() {
             .collect();
         assert_eq!((code, found), (1, others), "without {one}:\n{out}");
     }
+}
+
+#[test]
+fn rules_for_a_language_without_files_and_rules_about_biome_json_keep_nothing() {
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\", \"suspicious\": { \"noEmptyBlock\": \"error\", \"noDuplicateFields\": \"error\", \"noQuickfixBiome\": \"error\" } } }, \"assist\": { \"actions\": { \"source\": { \"organizeImports\": \"on\", \"useSortedKeys\": \"on\" } } } }\n";
+    let text = ("a.js", "export const a = 1;\n");
+    let repo = Repo::new(&[("biome.json", biome), text]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("suspicious/noDuplicateFields, suspicious/noEmptyBlock: for a language that this project has no files of"),
+        "{out}"
+    );
+    assert!(
+        out.contains("suspicious/noQuickfixBiome: about biome.json itself"),
+        "{out}"
+    );
+    assert!(
+        out.contains("not imported source/useSortedKeys: rasp has nothing like it"),
+        "{out}"
+    );
+    assert!(!out.contains("not imported assist"), "{out}");
+    let repo = Repo::new(&[("biome.json", biome), text, ("a.css", "a {}\n")]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("not imported suspicious/noEmptyBlock: rasp has no equal rule"),
+        "{out}"
+    );
 }
 
 #[cfg(unix)]

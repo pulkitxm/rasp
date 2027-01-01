@@ -46,7 +46,8 @@ const LEFT_BY_BIOME: [(&str, &[&str]); 4] = [
     ("toml", &["toml"]),
     ("html", &["html", "htm"]),
 ];
-const READ_OF_BIOME: [&str; 12] = [
+const READ_OF_BIOME: [&str; 13] = [
+    "assist",
     "$schema",
     "root",
     "extends",
@@ -192,7 +193,7 @@ fn prettier_config(files: &Files) -> Result<Option<(String, Removal, Json)>> {
     Ok(None)
 }
 
-fn has_files(files: &Files, extensions: &[&str]) -> bool {
+pub(super) fn has_files(files: &Files, extensions: &[&str]) -> bool {
     crate::engine::walk(std::slice::from_ref(&files.top), true)
         .iter()
         .any(|entry| {

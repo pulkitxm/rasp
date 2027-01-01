@@ -121,6 +121,10 @@ pub(crate) fn plugin(_: &str) -> Option<&'static str> {
     None
 }
 
+pub(crate) fn page_of_rule(_: &str, _: &str) -> String {
+    String::new()
+}
+
 pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((name.to_owned(), None))
 }

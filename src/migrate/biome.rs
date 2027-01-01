@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result};
 use serde_json::{Map, Value as Json, json};
 use toml::{Table, Value};
 
+use super::format::has_files;
 use super::globs::of_biome;
 use super::own::{Move, Proof};
 use super::oxlint::{PATH, TARGET, put, to_toml};
@@ -16,6 +17,12 @@ use crate::lint_javascript::{DEFAULT_PLUGINS, OF_BIOME};
 const COPIED: &str = "biome/";
 const ORGANIZER: &str = "biome/organize-imports";
 const ORGANIZER_OF_BIOME: &str = "organizeImports";
+const LANGUAGES: [(&str, &[&str]); 4] = [
+    ("css", &["css", "scss"]),
+    ("graphql", &["graphql", "gql"]),
+    ("html", &["html", "vue", "svelte", "astro"]),
+    ("json", &["json", "jsonc"]),
+];
 const NAMES_OF_FILES: &str = "useFilenamingConvention";
 const CASES_OF_FILES: [(&str, &str); 4] = [
     ("camelCase", "camelCase"),
@@ -75,6 +82,7 @@ struct Rule {
     typed: Option<&'static str>,
     within: Option<&'static str>,
     is_syntax: bool,
+    language: Option<&'static str>,
 }
 
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
@@ -98,6 +106,7 @@ impl Rule {
             typed: None,
             within: None,
             is_syntax: false,
+            language: None,
         };
         for word in words {
             match word.split_at_checked(1) {
@@ -106,6 +115,7 @@ impl Rule {
                 Some(("~", typed)) => rule.typed = Some(typed),
                 Some(("<", wider)) => rule.within = Some(wider),
                 Some(("!", _)) => rule.is_syntax = true,
+                Some(("#", language)) => rule.language = Some(language),
                 _ => rule.recommended = true,
             }
         }
@@ -142,6 +152,7 @@ struct Setting {
 struct Project {
     packages: BTreeSet<String>,
     domains: BTreeMap<String, String>,
+    languages: BTreeSet<&'static str>,
 }
 
 impl Project {
@@ -162,7 +173,16 @@ impl Project {
             .flatten()
             .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
             .collect();
-        Ok(Self { packages, domains })
+        let languages = LANGUAGES
+            .iter()
+            .filter(|(_, extensions)| has_files(files, extensions))
+            .map(|(language, _)| *language)
+            .collect();
+        Ok(Self {
+            packages,
+            domains,
+            languages,
+        })
     }
 
     fn has(&self, package: &str) -> bool {
@@ -254,7 +274,9 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         enabled == Some(false)
     };
     let is_linting = !is_off("/linter/enabled") && !is_off("/javascript/linter/enabled");
-    if !is_linting && (config.get("assist").is_none() || organizer(&config).is_none()) {
+    let is_sorting = config.get("assist").is_some() && organizer(&config).is_some();
+    let others = other_actions(&config);
+    if !is_linting && !is_sorting && others.is_empty() {
         return Ok(Vec::new());
     }
     let mut source = Source::new(format!("the lint rules of {name}"), TARGET);
@@ -266,6 +288,9 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         Table::new()
     };
     organize(&config, &mut table, &mut source);
+    if !others.is_empty() {
+        source.lost(others.join(", "), "rasp has nothing like it");
+    }
     Ok(vec![Move {
         source,
         path: PATH,
@@ -358,6 +383,23 @@ fn like_biome(rule: &str, level: &str) -> Value {
         }
         _ => level,
     }
+}
+
+fn other_actions(config: &Json) -> Vec<String> {
+    if config.pointer("/assist/enabled") == Some(&Json::Bool(false)) {
+        return Vec::new();
+    }
+    let groups = config.pointer("/assist/actions").and_then(Json::as_object);
+    groups
+        .into_iter()
+        .flatten()
+        .filter_map(|(group, actions)| Some((group, actions.as_object()?)))
+        .flat_map(|(group, actions)| actions.iter().map(move |action| (group, action)))
+        .filter(|(_, (name, value))| {
+            *name != ORGANIZER_OF_BIOME && level(value).is_some_and(|level| level != "off")
+        })
+        .map(|(group, (name, _))| format!("{group}/{name}"))
+        .collect()
 }
 
 fn organizer(config: &Json) -> Option<&Json> {
@@ -463,6 +505,7 @@ struct Missing<'p> {
     imported: BTreeSet<&'static str>,
     recommended: BTreeSet<String>,
     off: BTreeSet<String>,
+    unused: BTreeSet<String>,
     within: BTreeMap<&'static str, BTreeSet<String>>,
 }
 
@@ -474,6 +517,7 @@ impl<'p> Missing<'p> {
             imported: BTreeSet::new(),
             recommended: BTreeSet::new(),
             off: BTreeSet::new(),
+            unused: BTreeSet::new(),
             within: BTreeMap::new(),
         }
     }
@@ -496,6 +540,12 @@ impl<'p> Missing<'p> {
                 _ if setting.level == "off" => drop(self.off.insert(shown)),
                 _ if rule.is_syntax => {
                     source.dropped(shown, "a syntax error, which rasp always reports")
+                }
+                _ if rule.language == Some(OF_BIOME) => {
+                    source.dropped(shown, "about biome.json itself");
+                }
+                _ if rule.language.is_some_and(|it| !self.project.languages.contains(it)) => {
+                    drop(self.unused.insert(shown));
                 }
                 (_, Some(wider)) => {
                     _ = self.within.entry(wider).or_default().insert(shown);
@@ -604,6 +654,12 @@ impl<'p> Missing<'p> {
             source.lost(
                 list(self.recommended),
                 "recommended by Biome, and rasp has no equal rule",
+            );
+        }
+        if !self.unused.is_empty() {
+            source.dropped(
+                list(self.unused),
+                "for a language that this project has no files of",
             );
         }
         if !self.off.is_empty() {

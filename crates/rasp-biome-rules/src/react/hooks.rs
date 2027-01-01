@@ -15,9 +15,9 @@ use biome_rule_options::use_exhaustive_dependencies::StableHookResult;
 /// Return result of [react_hook_with_dependency].
 #[derive(Debug)]
 pub struct ReactCallWithDependencyResult {
-    pub(crate) function_name_range: TextRange,
-    pub(crate) closure_node: Option<AnyJsExpression>,
-    pub(crate) dependencies_node: Option<AnyJsExpression>,
+    pub function_name_range: TextRange,
+    pub closure_node: Option<AnyJsExpression>,
+    pub dependencies_node: Option<AnyJsExpression>,
 }
 
 pub enum AnyJsFunctionExpression {
@@ -122,7 +122,7 @@ fn get_untrimmed_callee_name(call: &JsCallExpression) -> Option<JsSyntaxToken> {
 /// followed by a capital letter.
 ///
 /// Source: https://react.dev/learn/reusing-logic-with-custom-hooks#hook-names-always-start-with-use
-pub(crate) fn is_react_hook_name(name: &str) -> bool {
+pub fn is_react_hook_name(name: &str) -> bool {
     name.starts_with("use") && name.chars().nth(3).is_some_and(char::is_uppercase)
 }
 
@@ -131,7 +131,7 @@ pub(crate) fn is_react_hook_name(name: &str) -> bool {
 /// followed by a capital letter.
 ///
 /// See [is_react_hook_name()].
-pub(crate) fn is_react_hook_call(call: &JsCallExpression) -> bool {
+pub fn is_react_hook_call(call: &JsCallExpression) -> bool {
     let Some(name) = get_untrimmed_callee_name(call) else {
         return false;
     };
@@ -169,7 +169,7 @@ pub(crate) fn is_react_hook_call(call: &JsCallExpression) -> bool {
 ///
 /// This function will use the parameter "hooks" with the configuration
 /// of all function that are considered hooks. See [ReactHookConfiguration].
-pub(crate) fn react_hook_with_dependency(
+pub fn react_hook_with_dependency(
     call: &JsCallExpression,
     hooks: &FxHashMap<Box<str>, ReactHookConfiguration>,
     model: &SemanticModel,
@@ -217,15 +217,15 @@ pub(crate) fn react_hook_with_dependency(
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct StableReactHookConfiguration {
     /// Name of the React hook
-    pub(crate) hook_name: Box<str>,
+    pub hook_name: Box<str>,
 
     /// The kind of (stable) result returned by the hook.
-    pub(crate) result: StableHookResult,
+    pub result: StableHookResult,
 
     /// `true` if it's a built-in React hook. For built-in hooks, we verify
     /// whether they are imported from the React library. For user-defined
     /// hooks, we don't.
-    pub(crate) builtin: bool,
+    pub builtin: bool,
 }
 
 impl StableReactHookConfiguration {

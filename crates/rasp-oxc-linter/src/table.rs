@@ -57,6 +57,7 @@ impl RuleTable {
 
         let mut rows = RULES
             .iter()
+            .filter(|rule| rule.plugin_name() != "biome")
             .map(|rule| {
                 let name = rule.name();
                 let plugin = rule.plugin_name();

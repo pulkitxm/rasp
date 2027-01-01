@@ -280,6 +280,17 @@ fn execute_rules<'a, const TIMINGS: bool>(
 /// Base URL for the documentation, used to generate rule documentation URLs when a diagnostic is reported.
 const WEBSITE_BASE_RULES_URL: &str = "https://oxc.rs/docs/guide/usage/linter/rules";
 
+/// The page that documents a rule.
+pub fn page_of_rule(plugin: &str, rule: &str) -> String {
+    match (plugin, rule) {
+        ("biome", "organize-imports") => {
+            format!("https://biomejs.dev/assist/actions/{rule}/")
+        }
+        ("biome", _) => format!("https://biomejs.dev/linter/rules/{rule}/"),
+        _ => format!("{WEBSITE_BASE_RULES_URL}/{plugin}/{rule}.html"),
+    }
+}
+
 #[derive(Debug)]
 #[expect(clippy::struct_field_names)]
 pub struct Linter {

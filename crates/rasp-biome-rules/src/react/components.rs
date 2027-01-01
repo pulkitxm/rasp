@@ -52,23 +52,23 @@ use biome_rowan::{
 
 /// Represents information about a React component.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ReactComponentInfo {
+pub struct ReactComponentInfo {
     /// Range of the component definition start token.
     /// This can be used for diagnostics in the absence of the names.
-    pub(crate) start_range: TextRange,
+    pub start_range: TextRange,
     /// Name of the component.
-    pub(crate) name: Option<JsSyntaxToken>,
+    pub name: Option<JsSyntaxToken>,
     /// Name of the function/class expression. It is not exposed outside of that function/class,
     /// but can be used to name the component for the user in the absence of a name.
-    pub(crate) name_hint: Option<JsSyntaxToken>,
+    pub name_hint: Option<JsSyntaxToken>,
     /// Kind of the component.
-    pub(crate) kind: ReactComponentKind,
+    pub kind: ReactComponentKind,
 }
 
 impl ReactComponentInfo {
     /// Returns the declaration highlight range.
     /// If name or name_hint is not present, it will return the start range.
-    pub(crate) fn declaration_highlight_range(&self) -> TextRange {
+    pub fn declaration_highlight_range(&self) -> TextRange {
         if let Some(name) = &self.name {
             name.text_trimmed_range()
         } else if let Some(name_hint) = &self.name_hint {
@@ -125,7 +125,7 @@ impl ReactComponentInfo {
     /// - Class declaration
     /// - Variable declarator
     /// - Assignment expression
-    pub(crate) fn from_declaration(syntax: &SyntaxNode<JsLanguage>) -> Option<Self> {
+    pub fn from_declaration(syntax: &SyntaxNode<JsLanguage>) -> Option<Self> {
         if let Some(function_or_method) = AnyJsFunctionOrMethodDeclaration::cast_ref(syntax) {
             return Self::from_any_function_or_method_declaration(&function_or_method);
         }
@@ -199,7 +199,7 @@ impl ReactComponentInfo {
     /// It is not guaranteed that the expression is a React component,
     /// but if any requirements are not met, it will return `None`.
     /// Never returns a name, can only return a name hint.
-    pub(crate) fn from_expression(syntax: &SyntaxNode<JsLanguage>) -> Option<Self> {
+    pub fn from_expression(syntax: &SyntaxNode<JsLanguage>) -> Option<Self> {
         let any_expression = AnyJsExpression::cast_ref(syntax)?;
         // Classes can be expressions too. Example:
         //     const MyComponent = class extends React.Component {};
@@ -277,7 +277,7 @@ impl ReactComponentInfo {
     }
 
     /// Creates a `ReactComponentInfo` from an exported item.
-    pub(crate) fn from_exported_item(item: &ExportedItem) -> Option<Self> {
+    pub fn from_exported_item(item: &ExportedItem) -> Option<Self> {
         let exported = item.exported.as_ref()?;
         match exported {
             AnyJsExported::AnyJsExpression(expression) => {
@@ -319,7 +319,7 @@ impl ReactComponentInfo {
     /// Creates a `ReactComponentInfo` from a function expression.
     /// This is used to process function declarations, methods and function expressions
     /// in order to identify React components.
-    pub(crate) fn from_function(syntax: &SyntaxNode<JsLanguage>) -> Option<Self> {
+    pub fn from_function(syntax: &SyntaxNode<JsLanguage>) -> Option<Self> {
         if let Some(function_expression) = AnyJsFunctionExpression::cast_ref(syntax) {
             let mut expression = function_expression.as_any_js_expression();
             let mut wrappers = Vec::<ReactFunctionComponentWrapper>::new();
@@ -387,7 +387,7 @@ impl ReactComponentInfo {
     }
 
     /// Returns the object binding pattern of the component's props parameter, if any.
-    pub(crate) fn props_object_pattern(&self) -> Option<JsObjectBindingPattern> {
+    pub fn props_object_pattern(&self) -> Option<JsObjectBindingPattern> {
         let ReactComponentKind::Function(info) = &self.kind else {
             return None;
         };
@@ -438,7 +438,7 @@ declare_node_union! {
 /// Represents the kind of React component.
 /// It can be either a function component or a class component.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ReactComponentKind {
+pub enum ReactComponentKind {
     Function(ReactFunctionComponentInfo),
     Class(ReactClassComponentInfo),
 }
@@ -647,7 +647,7 @@ impl ReactComponent for ReactComponentInfo {
 /// Checks whether the given function name belongs to a React component, based
 /// on the official convention for React component naming: React component names
 /// must start with a capital letter.
-pub(crate) fn is_react_component_name(name: &str) -> bool {
+pub fn is_react_component_name(name: &str) -> bool {
     name.chars().next().is_some_and(char::is_uppercase)
 }
 
@@ -668,24 +668,24 @@ declare_node_union! {
 
 /// Represents a React function component.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ReactFunctionComponentInfo {
+pub struct ReactFunctionComponentInfo {
     /// List of wrappers that was used to wrap the component.
-    pub(crate) wrappers: Box<[ReactFunctionComponentWrapper]>,
+    pub wrappers: Box<[ReactFunctionComponentWrapper]>,
     /// The function that implements the component, when it is a function or arrow.
     function: Option<AnyJsFunction>,
 }
 
 /// Represents a React class component.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ReactClassComponentInfo {
+pub struct ReactClassComponentInfo {
     /// Base class of the component.
-    pub(crate) super_class: ReactSuperClass,
+    pub super_class: ReactSuperClass,
 }
 
 /// Represents the wrappers that can be used to wrap a React function component.
 /// One component can be wrapped in multiple wrappers.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ReactFunctionComponentWrapper {
+pub enum ReactFunctionComponentWrapper {
     /// Wrapped using `React.memo()`.
     Memo,
     /// Wrapped using `React.forwardRef()`.
@@ -734,7 +734,7 @@ impl ReactFunctionComponentWrapperInfo {
 
 /// Represents the super class of a React class component.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum ReactSuperClass {
+pub enum ReactSuperClass {
     Component,
     PureComponent,
 }

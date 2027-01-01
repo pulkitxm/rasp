@@ -461,6 +461,10 @@ pub(crate) fn plugin(name: &str) -> Option<&'static str> {
     (!shown.is_empty()).then_some(shown)
 }
 
+pub(crate) fn page_of_rule(plugin: &str, rule: &str) -> String {
+    oxc_linter::page_of_rule(plugin, rule)
+}
+
 pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     let canonical = oxc_linter::normalize_rule_name(name);
     let found = oxc_linter::rules::RULES.iter().find(|rule| {

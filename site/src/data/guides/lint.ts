@@ -362,7 +362,7 @@ const guide: CommandGuide = {
               ],
               [
                 "A `for` loop that is a `while` loop",
-                "`biome/use-while`. The plugin `biome` has 35 rules that exist only in Biome, among them `biome/use-optional-chain`, `biome/use-arrow-function` and `biome/use-export-type`.",
+                "`biome/use-while`. rasp has 35 rules that exist only in Biome, among them `biome/use-optional-chain`, `biome/use-arrow-function` and `biome/use-export-type`. Each is off until you name it, and naming it is enough: `plugins` needs no entry. `rasp explain biome/use-while` says where to read about one.",
               ],
             ],
           },

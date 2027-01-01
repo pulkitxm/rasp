@@ -19,11 +19,11 @@ undefined != foo && undefined != foo?.() && foo?.().bar
 undefined != foo.bar && undefined != foo.bar?.() && foo.bar?.().baz
 
 //private static member name
-foo && foo.#bar
-foo.#bar && foo.#bar.#baz
-foo.#bar && foo.#bar()
-foo && foo.#bar && foo.#bar.#baz && foo.#bar.#baz.#buzz
-foo.#bar && foo.#bar.#baz && foo.#bar.#baz.#buzz
+
+
+
+
+
 
 // two errors
 foo && foo.bar && foo.bar.baz || baz && baz.bar && baz.bar.foo

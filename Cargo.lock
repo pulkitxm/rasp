@@ -5006,10 +5006,13 @@ dependencies = [
  "biome_string_case",
  "biome_suppression",
  "camino",
+ "either",
  "enumflags2",
+ "regex",
  "rustc-hash",
  "serde",
  "serde_json",
+ "smallvec",
 ]
 
 [[package]]

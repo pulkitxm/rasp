@@ -126,3 +126,21 @@ fn a_comment_for_biome_still_silences_a_copied_rule() {
     );
     assert_eq!(repo.found()["a.ts"], ["4:1"]);
 }
+
+#[test]
+fn a_copied_rule_is_explained_by_the_pages_of_biome() {
+    for (rule, place) in [
+        ("biome/use-while", "https://biomejs.dev/linter/rules/use-while/"),
+        (
+            "biome/organize-imports",
+            "https://biomejs.dev/assist/actions/organize-imports/",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["explain", rule])
+            .output()
+            .unwrap();
+        let out = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert!(out.contains(place), "{out}");
+    }
+}

@@ -13,7 +13,7 @@ use biome_js_syntax::{
 use biome_rowan::{AstNode, AstSeparatedList};
 
 /// A trait to share common logic among data structures that "mimic" react APIs
-pub(crate) trait ReactApiCall {
+pub trait ReactApiCall {
     /// It scans the current props and returns the property that matches the passed name
     fn find_prop_by_name(&self, prop_name: &str) -> Option<JsPropertyObjectMember>;
 }
@@ -23,11 +23,11 @@ pub(crate) trait ReactApiCall {
 /// [React.createElement]: https://react.dev/reference/react/createElement
 pub struct ReactCreateElementCall {
     /// The type of the react element
-    pub(crate) element_type: AnyJsCallArgument,
+    pub element_type: AnyJsCallArgument,
     /// Optional props
-    pub(crate) props: Option<JsObjectExpression>,
+    pub props: Option<JsObjectExpression>,
     /// Optional children
-    pub(crate) children: Option<AnyJsExpression>,
+    pub children: Option<AnyJsExpression>,
 }
 
 impl ReactCreateElementCall {
@@ -51,7 +51,7 @@ impl ReactCreateElementCall {
     ///
     /// The logic of this second case is very similar to the previous one, simply the node that we have
     /// to inspect is different.
-    pub(crate) fn from_call_expression(
+    pub fn from_call_expression(
         call_expression: &JsCallExpression,
         model: &SemanticModel,
     ) -> Option<Self> {
@@ -205,7 +205,7 @@ const VALID_REACT_API: [&str; 41] = [
 ///
 /// This also returns `true` for libraries that return React-compatible APIs,
 /// such as Preact.
-pub(crate) fn is_react_call_api(
+pub fn is_react_call_api(
     expr: &AnyJsExpression,
     model: &SemanticModel,
     lib: ReactLibrary,
@@ -251,7 +251,7 @@ pub(crate) fn is_react_call_api(
 ///
 /// In case the `React` is a valid reference, the function checks if it is exported from the
 /// `"react"` library
-pub(crate) fn jsx_member_name_is_react_fragment(
+pub fn jsx_member_name_is_react_fragment(
     member_name: &JsxMemberName,
     model: &SemanticModel,
 ) -> Option<bool> {
@@ -276,7 +276,7 @@ pub(crate) fn jsx_member_name_is_react_fragment(
 ///
 /// In case the `Fragment` is a valid reference, the function checks if it is exported from the
 /// `"react"` library
-pub(crate) fn jsx_reference_identifier_is_fragment(
+pub fn jsx_reference_identifier_is_fragment(
     name: &JsxReferenceIdentifier,
     model: &SemanticModel,
 ) -> Option<bool> {
@@ -323,7 +323,7 @@ fn is_named_react_export(binding: &Binding, lib: ReactLibrary, name: &str) -> Op
 }
 
 /// Checks if `binding` is an import of the global name of `lib`.
-pub(crate) fn is_global_react_import(binding: &JsIdentifierBinding, lib: ReactLibrary) -> bool {
+pub fn is_global_react_import(binding: &JsIdentifierBinding, lib: ReactLibrary) -> bool {
     if !binding
         .name_token()
         .is_ok_and(|name| name.text_trimmed() == lib.global_name())
@@ -353,7 +353,7 @@ pub(crate) fn is_global_react_import(binding: &JsIdentifierBinding, lib: ReactLi
 /// Checks if `binding` matches a custom JSX factory identifier.
 /// This is used when `jsxRuntime` is `ReactClassic` and custom JSX factories are configured
 /// via tsconfig.json's `jsxFactory` or `jsxFragmentFactory` options.
-pub(crate) fn is_jsx_factory_import(binding: &JsIdentifierBinding, factory_name: &str) -> bool {
+pub fn is_jsx_factory_import(binding: &JsIdentifierBinding, factory_name: &str) -> bool {
     binding
         .name_token()
         .is_ok_and(|name| name.text_trimmed() == factory_name)

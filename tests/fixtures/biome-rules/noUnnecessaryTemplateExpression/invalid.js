@@ -19,4 +19,4 @@ const i = `${"it's fine"}`;
 const j = `${'use "double" inside'}`;
 
 // Both quote kinds present: diagnostic should remain, safe fix should not
-const k = `${'"'}${"'"'}`;
+const k = `${'"'}${"'"}`;

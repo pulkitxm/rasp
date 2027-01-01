@@ -7,4 +7,4 @@ var d = "abn"
 
 const x = 0;
 for(let y of xs) {}
-using z = f();
+{ using z = f(); }

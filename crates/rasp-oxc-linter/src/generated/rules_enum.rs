@@ -13064,6 +13064,15 @@ impl RuleEnum {
             Self::VueReturnInComputedProperty(_) => Ok(Self::VueReturnInComputedProperty(
                 VueReturnInComputedProperty::from_configuration(value)?,
             )),
+            Self::BiomeNoSecrets(_) => {
+                Ok(Self::BiomeNoSecrets(BiomeNoSecrets::from_configuration(value)?))
+            }
+            Self::BiomeOrganizeImports(_) => {
+                Ok(Self::BiomeOrganizeImports(BiomeOrganizeImports::from_configuration(value)?))
+            }
+            Self::BiomeUseExportType(_) => {
+                Ok(Self::BiomeUseExportType(BiomeUseExportType::from_configuration(value)?))
+            }
             _ => Ok(RULES[self.id()].clone()),
         }
     }
