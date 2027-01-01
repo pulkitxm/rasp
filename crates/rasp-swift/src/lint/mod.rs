@@ -200,7 +200,12 @@ fn lint_text(
                 .retain(|violation| can_be_reported(source, violation));
             let accepted = config.accepted_from_formatter(rule, &report.written_by_formatter);
             let superfluous = superfluous.filter(|_| !config.may_be_repaired_by_formatter(rule));
-            keep(&rule.identifiers(), report.violations, accepted, superfluous);
+            keep(
+                &rule.identifiers(),
+                report.violations,
+                accepted,
+                superfluous,
+            );
         }
         for (rule, mut violations) in custom_rules::check(file, config.enabled_custom_rules())? {
             violations.retain(|violation| can_be_reported(source, violation));
