@@ -146,14 +146,25 @@ fn make_a_pipe() -> io::Result<(PipeReader, PipeWriter)> {
 #[cfg(target_vendor = "apple")]
 pub fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
     let mut made = MADE_AHEAD.lock().unwrap_or_else(PoisonError::into_inner);
+    if made.len() < AT_ONCE
+        && let Ok(alone) = STARTS.try_write()
+    {
+        made.extend(pipes_up_to(AT_ONCE - made.len()));
+        drop(alone);
+    }
     if let Some(pipe) = made.pop() {
         return Ok(pipe);
     }
     starting(|| {
         let first = make_a_pipe()?;
-        made.extend((1..AT_ONCE).map_while(|_| make_a_pipe().ok()));
+        made.extend(pipes_up_to(AT_ONCE));
         Ok(first)
     })
+}
+
+#[cfg(target_vendor = "apple")]
+fn pipes_up_to(count: usize) -> impl Iterator<Item = (PipeReader, PipeWriter)> {
+    (0..count).map_while(|_| make_a_pipe().ok())
 }
 
 #[cfg(not(target_vendor = "apple"))]

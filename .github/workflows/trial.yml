@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -27,13 +27,30 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
-      - if: ${{ !cancelled() }}
-        run: |
+      - run: |
           mkdir -p crates/rasp-write/examples
           cp .github/starts/main.rs crates/rasp-write/examples/starts.rs
           cargo run --release --locked -p rasp-write --example starts
           rm crates/rasp-write/examples/starts.rs
-      - if: matrix.part == 1 && !cancelled()
-        run: cargo fmt --all --check
-      - if: matrix.part == 1 && !cancelled()
-        run: cargo clippy --locked -p rasp-write --all-targets -- -D warnings
+  lint:
+    name: Lint on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos, windows]
+    runs-on: ${{ matrix.os }}-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: runner.os != 'Windows'
+        run: cargo fmt --all && git diff --exit-code
+      - if: ${{ !cancelled() }}
+        run: cargo test --config .github/tests.toml --locked -p rasp-write
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked --keep-going --exclude 'rasp-oxc-*' --exclude rasp-oxlint -- -D warnings
