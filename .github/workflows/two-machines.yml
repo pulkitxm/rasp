@@ -1,0 +1,69 @@
+name: Cache on two machines
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: The system on which both jobs run
+        type: string
+        required: true
+      built:
+        description: The artifact with the binary of this commit
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  fill:
+    name: Fill the cache
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 15
+    defaults: &bash
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &rasp
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.built }}
+          path: built
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x built/rasp*
+          python3 scripts/two-machines.py fill built/rasp "$RUNNER_TEMP/tea"
+          tar -cf cache.tar -C "$RUNNER_TEMP/tea" cache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: two-machines-${{ inputs.os }}
+          path: cache.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  read:
+    name: Use the cache on another machine
+    needs: fill
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 15
+    defaults: *bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *rasp
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: two-machines-${{ inputs.os }}
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x built/rasp*
+          mkdir "$RUNNER_TEMP/tea"
+          tar -xf cache.tar -C "$RUNNER_TEMP/tea"
+          python3 scripts/two-machines.py read built/rasp "$RUNNER_TEMP/tea"
