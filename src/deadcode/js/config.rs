@@ -87,7 +87,7 @@ pub(crate) struct KnipConfig {
     pub(crate) unread: Vec<String>,
 }
 
-pub(super) fn strings(value: Option<&Json>) -> Option<Vec<String>> {
+pub(crate) fn strings(value: Option<&Json>) -> Option<Vec<String>> {
     match value? {
         Json::String(s) => Some(vec![s.clone()]),
         Json::Array(items) => Some(
@@ -316,7 +316,7 @@ fn scope(value: &Json) -> Scope {
     scope
 }
 
-fn read_value(path: &Path) -> Result<Option<Json>> {
+pub(crate) fn read_value(path: &Path) -> Result<Option<Json>> {
     let source = crate::deadcode::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let is_json = path
@@ -338,6 +338,9 @@ fn read_value(path: &Path) -> Result<Option<Json>> {
 }
 
 pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
+    if let Some(config) = super::own::load(root, explicit)? {
+        return Ok(config);
+    }
     let candidate = explicit.map_or_else(
         || {
             CONFIG_FILES

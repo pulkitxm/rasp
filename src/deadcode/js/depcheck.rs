@@ -64,7 +64,7 @@ fn as_regex(pattern: &str) -> Option<String> {
     (open == 0).then_some(regex)
 }
 
-pub(super) fn load(root: &Path) -> Option<KnipConfig> {
+pub(crate) fn load(root: &Path) -> Option<KnipConfig> {
     let (path, settings) = find(root)?;
     let name = path.file_name()?.to_string_lossy().into_owned();
     let mut config = KnipConfig::default();
@@ -97,6 +97,16 @@ pub(super) fn load(root: &Path) -> Option<KnipConfig> {
         }
     }
     Some(config)
+}
+
+pub(crate) fn file_name(root: &Path) -> Option<String> {
+    let (path, _) = find(root)?;
+    let name = path.file_name()?.to_string_lossy();
+    Some(if name == "package.json" {
+        "the `depcheck` key of package.json".to_owned()
+    } else {
+        name.into_owned()
+    })
 }
 
 pub(super) fn left_unread(root: &Path, used: &str) -> Option<String> {
