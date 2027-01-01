@@ -47,6 +47,7 @@ impl InternalFormatter for JsonOutputFormatter {
 
         let mut rules_info: Vec<_> = RULES
             .iter()
+            .filter(|rule| rule.plugin_name() != "biome")
             .map(|rule| RuleInfoJson {
                 scope: rule.plugin_name(),
                 value: rule.name(),

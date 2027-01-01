@@ -318,6 +318,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_control_flow"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32901048747588e9e3a5a1aa6b594ec164cdb29d41fc156e1c55d565fb58634a"
+dependencies = [
+ "biome_rowan",
+ "rustc-hash",
+]
+
+[[package]]
 name = "biome_css_factory"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -566,6 +576,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_js_control_flow"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7a14f8b1ecc37434f220f85419feae0da40617ffce9bd96ee6b7bae0ff6cd22"
+dependencies = [
+ "biome_control_flow",
+ "biome_db",
+ "biome_js_syntax",
+ "biome_parser",
+ "biome_rowan",
+ "rustc-hash",
+ "salsa",
+]
+
+[[package]]
 name = "biome_js_factory"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -622,6 +647,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "biome_js_semantic"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d2f74b7e58f7eb550617cf581a0749583b34b52c39d1dfd45835907caf588fa"
+dependencies = [
+ "biome_db",
+ "biome_formatter",
+ "biome_js_syntax",
+ "biome_jsdoc_comment",
+ "biome_languages",
+ "biome_parser",
+ "biome_rowan",
+ "rustc-hash",
+ "salsa",
+ "smallvec",
+]
+
+[[package]]
 name = "biome_js_syntax"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -635,6 +678,18 @@ dependencies = [
  "enumflags2",
  "serde",
  "smallvec",
+]
+
+[[package]]
+name = "biome_jsdoc_comment"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ee75e8db2e17764039470fa3702d8b7b311bac4e6b55bb57cf3cebb937a0ee9"
+dependencies = [
+ "biome_formatter",
+ "biome_js_parser",
+ "biome_js_syntax",
+ "biome_rowan",
 ]
 
 [[package]]
@@ -4928,23 +4983,36 @@ dependencies = [
 ]
 
 [[package]]
-name = "rasp-biome-organizer"
+name = "rasp-biome-rules"
 version = "0.1.10"
 dependencies = [
  "biome_analyze",
  "biome_analyze_macros",
+ "biome_aria",
+ "biome_console",
+ "biome_deserialize",
  "biome_diagnostics",
+ "biome_js_control_flow",
  "biome_js_factory",
  "biome_js_parser",
+ "biome_js_semantic",
  "biome_js_syntax",
+ "biome_jsdoc_comment",
+ "biome_json_parser",
  "biome_languages",
+ "biome_parser",
  "biome_rowan",
  "biome_rule_options",
  "biome_string_case",
  "biome_suppression",
  "camino",
+ "either",
  "enumflags2",
+ "regex",
  "rustc-hash",
+ "serde",
+ "serde_json",
+ "smallvec",
 ]
 
 [[package]]
@@ -5486,7 +5554,7 @@ dependencies = [
  "oxc_syntax",
  "papaya",
  "phf 0.14.0",
- "rasp-biome-organizer",
+ "rasp-biome-rules",
  "rasp-crash",
  "rasp-oxc-config",
  "rasp-oxc-macros",

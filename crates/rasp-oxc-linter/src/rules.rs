@@ -775,7 +775,6 @@ pub(crate) mod oxc {
     pub mod no_this_in_exported_function;
     pub mod number_arg_out_of_range;
     pub mod only_used_in_recursion;
-    pub mod organize_imports;
     pub mod uninvoked_array_callback;
 }
 
@@ -1001,6 +1000,45 @@ pub(crate) mod vue {
     pub mod valid_define_options;
     pub mod valid_define_props;
     pub mod valid_next_tick;
+}
+
+pub(crate) mod biome {
+    pub mod no_assign_in_expressions;
+    pub mod no_barrel_file;
+    pub mod no_component_hook_factories;
+    pub mod no_duplicate_parameters;
+    pub mod no_dynamic_namespace_import_access;
+    pub mod no_evolving_types;
+    pub mod no_flat_map_identity;
+    pub mod no_for_in;
+    pub mod no_global_dirname_filename;
+    pub mod no_implicit_any_let;
+    pub mod no_octal_escape;
+    pub mod no_process_global;
+    pub mod no_re_export_all;
+    pub mod no_redundant_default_export;
+    pub mod no_redundant_use_strict;
+    pub mod no_secrets;
+    pub mod no_string_case_mismatch;
+    pub mod no_suspicious_semicolon_in_jsx;
+    pub mod no_svg_without_title;
+    pub mod no_this_in_static;
+    pub mod no_unnecessary_template_expression;
+    pub mod no_unused_template_literal;
+    pub mod no_useless_continue;
+    pub mod no_useless_string_raw;
+    pub mod no_void_type_return;
+    pub mod organize_imports;
+    pub mod use_arrow_function;
+    pub mod use_export_type;
+    pub mod use_node_assert_strict;
+    pub mod use_optional_chain;
+    pub mod use_react_async_server_function;
+    pub mod use_simple_number_keys;
+    pub mod use_single_js_doc_asterisk;
+    pub mod use_static_response_methods;
+    pub mod use_strict_mode;
+    pub mod use_while;
 }
 
 pub(crate) mod shared;

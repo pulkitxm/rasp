@@ -4622,6 +4622,12 @@ fn explained_elsewhere(rule: &str) -> Option<String> {
     let name = rule.strip_prefix("oxlint/").unwrap_or(rule);
     let (id, _) = oxlint::rule(name).filter(|_| cfg!(feature = "js"))?;
     let (plugin, name) = id.split_once('/').unwrap_or(("eslint", &id));
+    if plugin == crate::lint_javascript::OF_BIOME {
+        return Some(format!(
+            "`{rule}` is a rule of Biome that rasp has built in; read about it at {}",
+            oxlint::page_of_rule(plugin, name)
+        ));
+    }
     let plugin = match plugin {
         "next" => "nextjs".to_owned(),
         plugin => plugin.replace('-', "_"),
