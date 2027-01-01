@@ -731,7 +731,7 @@ debug-leftovers = { level = "error", allow_paths = ["scripts/"] }`}</code></pre>
     <a href="/docs/commands/lint/#output-and-exit-codes">rasp lint</a>{" "}
     describes. These levels do not apply to ruff or oxlint: configure ruff in{" "}
     <code>[lint.python]</code> or <code>ruff.toml</code>, and oxlint in{" "}
-    <code>.oxlintrc.json</code> or <code>oxlint.config.ts</code>.
+    <code>[lint.javascript]</code> or <code>.oxlintrc.json</code>.
   </p>
   <pre><code>{`[rules]
 sqruff = "warn"
@@ -740,8 +740,8 @@ sqruff = "warn"
   <p>
     Python and JavaScript linting run ruff and oxlint with their own output and
     their own settings, so configure those rules in <code>ruff.toml</code>,{" "}
-    <code>[lint.python]</code>, <code>.oxlintrc.json</code> or{" "}
-    <code>oxlint.config.ts</code> instead. The{" "}
+    <code>[lint.python]</code>, <code>[lint.javascript]</code> or{" "}
+    <code>.oxlintrc.json</code> instead. The{" "}
     <a href="/docs/commands/lint/">rasp lint</a> page has the details.
   </p>
   <h3 id="tools-off">Turn a tool off</h3>
@@ -1081,7 +1081,8 @@ level = "warn"`}</code></pre>
         </td>
         <td>
           <code>[lint.python]</code>, written like a <code>ruff.toml</code>,
-          plus <code>[lint.actions]</code>, <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
+          plus <code>[lint.javascript]</code>, <code>[lint.actions]</code>,{" "}
+          <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
           <code>[lint.terraform]</code>, <code>[lint.protobuf]</code> and{" "}
           <code>[lint.links]</code> for those engines.{" "}
           <code>strict = true</code> fails a run that left a file unchecked.

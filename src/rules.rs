@@ -374,7 +374,7 @@ pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<
     }
     let own_settings = match id.split('/').next() {
         Some("ruff") => Some("[lint.python] or ruff.toml"),
-        Some("oxlint") => Some(".oxlintrc.json or oxlint.config.ts"),
+        Some("oxlint") => Some("[lint.javascript] or .oxlintrc.json"),
         _ => None,
     };
     if let Some(own_settings) = own_settings {

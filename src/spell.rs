@@ -746,7 +746,9 @@ mod checker {
                     found
                 };
                 from_root((|| {
-                    let Some(resolved) = speller.policy_in(home, path).filter(|_| level != Severity::Off)
+                    let Some(resolved) = speller
+                        .policy_in(home, path)
+                        .filter(|_| level != Severity::Off)
                     else {
                         leave_out(crate::skipped::TURNED_OFF);
                         return Vec::new();
@@ -1123,7 +1125,8 @@ mod checker {
                 let found = policy.map(|found| (format!("{:?}", found.locale), found.explicit));
                 assert_eq!(found, expected, "{name}");
             }
-            let starts = Starts::new(&root, &[root.join("a"), root.join("b/deep")], &tree(&root)).unwrap();
+            let starts =
+                Starts::new(&root, &[root.join("a"), root.join("b/deep")], &tree(&root)).unwrap();
             let above = Speller::new(&storage, &starts).unwrap();
             let other = above.policy(&root.join("a/other/x.txt")).unwrap();
             assert_eq!(format!("{:?}", other.locale), "EnUs");

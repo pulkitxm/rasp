@@ -100,13 +100,22 @@ fn every_list_of_the_table_leaves_out_what_it_names() {
         ("", &[][..]),
         ("ignore = [\"src/old/**\"]\n", &["src/old/cart.ts"]),
         ("ignore_files = [\"src/old/**\"]\n", &["src/old/cart.ts"]),
-        ("entry = [\"src/index.ts\", \"src/old/*.ts\"]\n", &["src/old/cart.ts"]),
+        (
+            "entry = [\"src/index.ts\", \"src/old/*.ts\"]\n",
+            &["src/old/cart.ts"],
+        ),
         ("project = [\"src/*.ts\"]\n", &["src/old/cart.ts"]),
         ("ignore_dependencies = [\"left-*\"]\n", &["left-pad"]),
         ("ignore_used_in_file = true\n", &["Item", "item", "tax"]),
         ("ignore_used_in_file = [\"interface\"]\n", &["Item"]),
-        ("exclude = [\"exports\", \"types\"]\n", &["Item", "item", "tax"]),
-        ("include = [\"files\", \"dependencies\"]\n", &["Item", "item", "tax"]),
+        (
+            "exclude = [\"exports\", \"types\"]\n",
+            &["Item", "item", "tax"],
+        ),
+        (
+            "include = [\"files\", \"dependencies\"]\n",
+            &["Item", "item", "tax"],
+        ),
         ("rules = { types = \"off\" }\n", &["Item"]),
         (
             "ignore_issues = { \"src/pr*.ts\" = [\"exports\"] }\n",
@@ -189,7 +198,10 @@ fn a_workspace_has_a_table_of_its_own() {
 fn a_project_in_a_folder_follows_the_table_above_it() {
     let shop = Project::new(&[
         ("rasp.toml", "[deadcode]\nignore = [\"web/spare.ts\"]\n"),
-        ("web/package.json", "{\"name\":\"web\",\"main\":\"index.ts\"}\n"),
+        (
+            "web/package.json",
+            "{\"name\":\"web\",\"main\":\"index.ts\"}\n",
+        ),
         ("web/index.ts", "console.log(1);\n"),
         ("web/spare.ts", "console.log(2);\n"),
         ("web/more.ts", "console.log(3);\n"),

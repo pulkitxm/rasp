@@ -1,6 +1,7 @@
 use std::{
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 use oxc_diagnostics::OxcDiagnostic;
@@ -9,6 +10,22 @@ use oxc_diagnostics::OxcDiagnostic;
 /// Vite+ sets it when launching oxlint / oxfmt, which switches config discovery to Vite+ mode.
 pub fn vp_version() -> Option<std::ffi::OsString> {
     std::env::var_os("VP_VERSION")
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct OwnConfigs {
+    pub find: fn(&Path) -> Option<PathBuf>,
+    pub read: fn(&Path) -> Option<Result<String, String>>,
+}
+
+static OWN_CONFIGS: OnceLock<OwnConfigs> = OnceLock::new();
+
+pub fn read_own_configs_with(own: OwnConfigs) {
+    _ = OWN_CONFIGS.set(own);
+}
+
+pub fn own_config(path: &Path) -> Option<Result<String, String>> {
+    (OWN_CONFIGS.get()?.read)(path)
 }
 
 /// Return `true` when `path` uses a JavaScript or TypeScript config extension.
@@ -78,17 +95,28 @@ pub struct ConfigDiscovery {
     first_wins: bool,
     /// Whether configs in subdirectories of the root are discovered.
     nested_configs: bool,
+    reads_own: bool,
 }
 
 impl ConfigDiscovery {
     /// Config discovery for oxlint: `.oxlintrc.json(c)` and `oxlint.config.(m)ts`.
     pub fn oxlint() -> Self {
-        Self { entries: OXLINT_CONFIG_FILE_NAMES, first_wins: false, nested_configs: true }
+        Self {
+            entries: OXLINT_CONFIG_FILE_NAMES,
+            first_wins: false,
+            nested_configs: true,
+            reads_own: true,
+        }
     }
 
     /// Config discovery for oxfmt: `.oxfmtrc.json(c)` and `oxfmt.config.(m)ts`.
     pub fn oxfmt() -> Self {
-        Self { entries: OXFMT_CONFIG_FILE_NAMES, first_wins: false, nested_configs: true }
+        Self {
+            entries: OXFMT_CONFIG_FILE_NAMES,
+            first_wins: false,
+            nested_configs: true,
+            reads_own: false,
+        }
     }
 
     /// Config discovery for Vite+ mode, which only looks for `vite.config.*`.
@@ -97,7 +125,12 @@ impl ConfigDiscovery {
     /// so multiple files are resolved the same way instead of being a conflict.
     /// Vite+ also uses a single config per project, so nested configs are not discovered.
     pub fn vite_plus() -> Self {
-        Self { entries: VITE_PLUS_CONFIG_FILE_NAMES, first_wins: true, nested_configs: false }
+        Self {
+            entries: VITE_PLUS_CONFIG_FILE_NAMES,
+            first_wins: true,
+            nested_configs: false,
+            reads_own: true,
+        }
     }
 
     /// Callers combine this with their own `--disable-nested-config` style options.
@@ -127,6 +160,11 @@ impl ConfigDiscovery {
         &self,
         dir: &Path,
     ) -> Result<Option<DiscoveredConfigFile>, ConfigConflict> {
+        if self.reads_own
+            && let Some(file) = OWN_CONFIGS.get().and_then(|own| (own.find)(dir))
+        {
+            return Ok(Some(DiscoveredConfigFile::Json(file)));
+        }
         let mut path = dir.to_path_buf();
         let has_candidate = self.entries.iter().any(|(name, _)| {
             path.push(name);
@@ -179,6 +217,9 @@ impl ConfigDiscovery {
     /// The path does not need to exist on disk. This is intended for directory
     /// walkers that already know the candidate is a file.
     pub fn discover_config_file(&self, candidate: &Path) -> Option<DiscoveredConfigFile> {
+        if self.reads_own && own_config(candidate).is_some() {
+            return Some(DiscoveredConfigFile::Json(candidate.to_path_buf()));
+        }
         let file_name = candidate.file_name()?;
         let (_, discovered) = self.entries.iter().find(|(name, _)| file_name == *name)?;
         Some(discovered(candidate.to_path_buf()))

@@ -136,3 +136,14 @@ pub(crate) fn validate(_: &serde_json::Value) -> Result<()> {
 pub(crate) fn capture(_: &Path, _: &[OsString]) -> Result<Vec<u8>> {
     anyhow::bail!("this rasp build has no JS support, so oxlint cannot run")
 }
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the signature of the oxlint-enabled check"
+)]
+pub(crate) fn check_own<'n>(
+    _: &serde_json::Value,
+    _: impl Iterator<Item = &'n String>,
+) -> Result<()> {
+    Ok(())
+}

@@ -5,7 +5,7 @@ use toml::{Table, Value};
 use super::own::{Move, Proof};
 use super::{Files, Removal, Source};
 
-const PROOF: Proof = Proof {
+const PROOF: Proof = Proof::Run {
     args: &["lint", ".github/workflows", "--format", "json"],
     row: |row| {
         row.contains("\"rule\":\"actionlint/").then(|| {
@@ -34,6 +34,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
             path: &["lint", "actions"],
             beside: &[],
             proof: PROOF,
+            is_draft: false,
         }]);
     }
     Ok(Vec::new())

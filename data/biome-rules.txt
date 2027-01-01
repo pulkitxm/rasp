@@ -1,0 +1,903 @@
+a11y/noAccessKey error recommended =jsx-a11y/no-access-key
+a11y/noAmbiguousAnchorText error recommended =jsx-a11y/anchor-ambiguous-text
+a11y/noAriaHiddenOnFocusable error recommended =jsx-a11y/no-aria-hidden-on-focusable
+a11y/noAriaUnsupportedElements error recommended =jsx-a11y/aria-unsupported-elements
+a11y/noAutofocus error recommended =jsx-a11y/no-autofocus
+a11y/noDistractingElements error recommended =jsx-a11y/no-distracting-elements
+a11y/noHeaderScope error recommended =jsx-a11y/scope
+a11y/noInteractiveElementToNoninteractiveRole error recommended =jsx-a11y/no-interactive-element-to-noninteractive-role
+a11y/noLabelWithoutControl error recommended =jsx-a11y/label-has-associated-control
+a11y/noNoninteractiveElementInteractions warn =jsx-a11y/no-noninteractive-element-interactions
+a11y/noNoninteractiveElementToInteractiveRole error recommended =jsx-a11y/no-noninteractive-element-to-interactive-role
+a11y/noNoninteractiveTabindex error recommended =jsx-a11y/no-noninteractive-tabindex
+a11y/noPositiveTabindex error recommended =jsx-a11y/tabindex-no-positive
+a11y/noRedundantAlt error recommended =jsx-a11y/img-redundant-alt
+a11y/noRedundantRoles error recommended =jsx-a11y/no-redundant-roles
+a11y/noStaticElementInteractions error recommended =jsx-a11y/no-static-element-interactions
+a11y/noSvgWithoutTitle error recommended
+a11y/useAltText error recommended =jsx-a11y/alt-text
+a11y/useAnchorContent error recommended =jsx-a11y/anchor-has-content
+a11y/useAriaActivedescendantWithTabindex error recommended =jsx-a11y/aria-activedescendant-has-tabindex
+a11y/useAriaPropsForRole error recommended =jsx-a11y/role-has-required-aria-props
+a11y/useAriaPropsSupportedByRole error recommended =jsx-a11y/role-supports-aria-props
+a11y/useButtonType error recommended =react/button-has-type
+a11y/useFocusableInteractive error recommended =jsx-a11y/interactive-supports-focus
+a11y/useGenericFontNames error recommended
+a11y/useHeadingContent error recommended =jsx-a11y/heading-has-content
+a11y/useHtmlLang error recommended =jsx-a11y/html-has-lang
+a11y/useIframeTitle error recommended =jsx-a11y/iframe-has-title
+a11y/useKeyWithClickEvents error recommended =jsx-a11y/click-events-have-key-events
+a11y/useKeyWithMouseEvents error recommended =jsx-a11y/mouse-events-have-key-events
+a11y/useMediaCaption error recommended =jsx-a11y/media-has-caption
+a11y/useSemanticElements error recommended =jsx-a11y/prefer-tag-over-role
+a11y/useValidAnchor error recommended =jsx-a11y/anchor-is-valid
+a11y/useValidAriaProps error recommended =jsx-a11y/aria-props
+a11y/useValidAriaRole error recommended =jsx-a11y/aria-role
+a11y/useValidAriaValues error recommended =jsx-a11y/aria-proptypes
+a11y/useValidAutocomplete error recommended =jsx-a11y/autocomplete-valid
+a11y/useValidLang error recommended =jsx-a11y/lang
+complexity/noAdjacentSpacesInRegex warn recommended =no-regex-spaces
+complexity/noArguments warn recommended =prefer-rest-params
+complexity/noBannedTypes warn recommended =typescript/ban-types
+complexity/noCommaOperator warn recommended =no-sequences
+complexity/noDivRegex warn =no-div-regex
+complexity/noEmptyTypeParameters warn recommended
+complexity/noExcessiveCognitiveComplexity warn
+complexity/noExcessiveLinesPerFunction warn
+complexity/noExcessiveNestedCallbacks warn =max-nested-callbacks
+complexity/noExcessiveNestedTestSuites warn @test =jest/max-nested-describe =vitest/max-nested-describe
+complexity/noExcessiveSelectorClasses warn
+complexity/noExtraBooleanCast warn recommended =no-extra-boolean-cast
+complexity/noFlatMapIdentity warn recommended
+complexity/noForEach warn
+complexity/noImplicitCoercions warn =no-implicit-coercion
+complexity/noImportantStyles warn recommended
+complexity/noPlaywrightUselessAwait warn @playwright
+complexity/noRedundantDefaultExport warn
+complexity/noStaticOnlyClass warn recommended =typescript/no-extraneous-class =unicorn/no-static-only-class
+complexity/noThisInStatic warn recommended
+complexity/noUnnecessaryTemplateExpression warn
+complexity/noUselessCatch warn recommended =no-useless-catch
+complexity/noUselessCatchBinding warn
+complexity/noUselessConstructor warn recommended =no-useless-constructor
+complexity/noUselessContinue warn recommended
+complexity/noUselessEmptyExport warn recommended =typescript/no-useless-empty-export
+complexity/noUselessEscapeInRegex warn recommended =no-useless-escape
+complexity/noUselessFragments warn recommended =react/jsx-no-useless-fragment
+complexity/noUselessLabel warn recommended =no-extra-label
+complexity/noUselessLoneBlockStatements warn recommended =no-lone-blocks
+complexity/noUselessRename warn recommended =no-useless-rename
+complexity/noUselessReturn warn
+complexity/noUselessStringConcat warn =no-useless-concat
+complexity/noUselessStringRaw warn recommended
+complexity/noUselessSwitchCase warn recommended =unicorn/no-useless-switch-case
+complexity/noUselessTernary warn recommended =no-unneeded-ternary
+complexity/noUselessThisAlias warn recommended
+complexity/noUselessTypeConstraint warn recommended =typescript/no-unnecessary-type-constraint
+complexity/noUselessUndefined warn =unicorn/no-useless-undefined
+complexity/noUselessUndefinedInitialization warn recommended
+complexity/noVoid warn =no-void
+complexity/useArrayFind warn @types ~typescript/prefer-find
+complexity/useArraySome warn
+complexity/useArrowFunction warn recommended
+complexity/useDateNow warn recommended =unicorn/prefer-date-now
+complexity/useFlatMap warn recommended =unicorn/prefer-array-flat-map
+complexity/useIndexOf warn recommended =unicorn/prefer-array-index-of
+complexity/useLiteralKeys warn recommended =no-useless-computed-key
+complexity/useMathMinMax warn recommended =unicorn/prefer-math-min-max
+complexity/useMaxParams warn =max-params
+complexity/useNumericLiterals warn recommended =prefer-numeric-literals
+complexity/useOptionalChain warn recommended ~typescript/prefer-optional-chain
+complexity/useRegexLiterals warn recommended =prefer-regex-literals
+complexity/useRegexpTest warn =unicorn/prefer-regexp-test
+complexity/useSimpleNumberKeys warn recommended
+complexity/useSimplifiedLogicExpression warn
+complexity/useWhile warn
+correctness/noBeforeInteractiveScriptOutsideDocument error @next =nextjs/no-before-interactive-script-outside-document
+correctness/noChildrenProp error recommended @react =react/no-children-prop
+correctness/noComponentHookFactories error recommended @react
+correctness/noConstAssign error recommended =no-const-assign
+correctness/noConstantMathMinMaxClamp error recommended =oxc/bad-min-max-func
+correctness/noConstructorReturn error recommended =no-constructor-return
+correctness/noDuplicateArgumentNames error recommended
+correctness/noDuplicateAttributes error recommended
+correctness/noDuplicateEnumValueNames error recommended
+correctness/noDuplicateFieldDefinitionNames error recommended
+correctness/noDuplicateInputFieldNames error recommended
+correctness/noDuplicateVariableNames error recommended
+correctness/noEmptyCharacterClassInRegex error recommended =no-empty-character-class
+correctness/noEmptyPattern error recommended =no-empty-pattern
+correctness/noGlobalDirnameFilename warn
+correctness/noGlobalObjectCalls error recommended =no-obj-calls
+correctness/noInnerDeclarations error recommended =no-inner-declarations
+correctness/noInvalidBuiltinInstantiation error recommended =unicorn/new-for-builtins =no-new-native-nonconstructor
+correctness/noInvalidConstructorSuper error recommended =constructor-super
+correctness/noInvalidDirectionInLinearGradient error recommended
+correctness/noInvalidGridAreas error recommended
+correctness/noInvalidPositionAtImportRule error recommended
+correctness/noInvalidUseBeforeDeclaration error recommended =no-use-before-define
+correctness/noJsxNamespace error recommended @react
+correctness/noMissingVarFunction error recommended
+correctness/noNestedComponentDefinitions error @react
+correctness/noNextAsyncClientComponent error @next =nextjs/no-async-client-component
+correctness/noNodejsModules warn =import/no-nodejs-modules
+correctness/noNonoctalDecimalEscape error recommended =no-nonoctal-decimal-escape
+correctness/noPlaywrightMissingAwait error recommended @playwright
+correctness/noPrecisionLoss error recommended =no-loss-of-precision
+correctness/noPrivateImports warn recommended @project
+correctness/noProcessGlobal warn
+correctness/noQwikUseVisibleTask error recommended @qwik
+correctness/noReactNativeRawText error recommended @reactNative
+correctness/noReactPropAssignments warn @react
+correctness/noRenderReturnValue error recommended @react =react/no-render-return-value
+correctness/noRestrictedElements warn =react/forbid-elements
+correctness/noSelfAssign error recommended =no-self-assign
+correctness/noSetterReturn error recommended =no-setter-return
+correctness/noSolidDestructuredProps warn @solid
+correctness/noStringCaseMismatch error recommended
+correctness/noSwitchDeclarations error recommended =no-case-declarations
+correctness/noUndeclaredDependencies error @project
+correctness/noUndeclaredVariables error =no-undef
+correctness/noUnknownFunction error recommended
+correctness/noUnknownMediaFeatureName error recommended
+correctness/noUnknownProperty error recommended
+correctness/noUnknownPseudoClass error recommended
+correctness/noUnknownPseudoElement error recommended
+correctness/noUnknownTypeSelector error recommended
+correctness/noUnknownUnit error recommended
+correctness/noUnmatchableAnbSelector error recommended
+correctness/noUnreachable error recommended =no-unreachable
+correctness/noUnreachableSuper error recommended =no-this-before-super
+correctness/noUnresolvedImports error @project
+correctness/noUnsafeFinally error recommended =no-unsafe-finally
+correctness/noUnsafeOptionalChaining error recommended =no-unsafe-optional-chaining
+correctness/noUnusedFunctionParameters warn recommended
+correctness/noUnusedImports warn recommended
+correctness/noUnusedInstantiation error =no-new
+correctness/noUnusedLabels warn recommended =no-unused-labels
+correctness/noUnusedPrivateClassMembers warn recommended
+correctness/noUnusedVariables warn recommended =no-unused-vars
+correctness/noVoidElementsWithChildren error recommended =react/void-dom-elements-no-children
+correctness/noVoidTypeReturn error recommended
+correctness/noVueDataObjectDeclaration error recommended @vue
+correctness/noVueDuplicateKeys error recommended @vue =vue/no-dupe-keys
+correctness/noVueImportCompilerMacros error recommended @vue =vue/no-import-compiler-macros
+correctness/noVueRefAsOperand error recommended @vue
+correctness/noVueReservedKeys error recommended @vue =vue/no-reserved-keys
+correctness/noVueReservedProps error recommended @vue =vue/no-reserved-props
+correctness/noVueSetupPropsReactivityLoss error @vue
+correctness/noVueVIfWithVFor error recommended @vue
+correctness/noVueVOnNumberValues error recommended @vue
+correctness/useExhaustiveDependencies error recommended @react @next =react/exhaustive-deps
+correctness/useGraphqlNamedOperations error recommended
+correctness/useHookAtTopLevel error recommended @react @next =react/rules-of-hooks
+correctness/useImageSize error recommended @qwik
+correctness/useImportExtensions warn @project
+correctness/useInlineScriptId error recommended @next =nextjs/inline-script-id
+correctness/useIsNan error recommended =use-isnan
+correctness/useJsonImportAttributes warn @project
+correctness/useJsxKeyInIterable error recommended @react @qwik =react/jsx-key
+correctness/useLoneAnonymousOperation error recommended
+correctness/useParseIntRadix warn recommended =radix
+correctness/usePlaywrightValidDescribeCallback error recommended @playwright
+correctness/useQwikClasslist error recommended @qwik
+correctness/useQwikLoaderLocation error recommended @qwik
+correctness/useQwikMethodUsage error recommended @qwik
+correctness/useQwikValidLexicalScope error recommended @qwik
+correctness/useReactAsyncServerFunction error recommended @react
+correctness/useReactNativePlatformComponents error recommended @reactNative
+correctness/useSingleJsDocAsterisk warn
+correctness/useUniqueElementIds error @react
+correctness/useValidForDirection error recommended =for-direction
+correctness/useValidTypeof error recommended =valid-typeof
+correctness/useVueVForKey error recommended @vue
+correctness/useVueValidTemplateRoot error recommended @vue
+correctness/useVueValidVBind error recommended @vue
+correctness/useVueValidVCloak error recommended @vue
+correctness/useVueValidVElse error recommended @vue
+correctness/useVueValidVElseIf error recommended @vue
+correctness/useVueValidVFor error recommended @vue
+correctness/useVueValidVHtml error recommended @vue
+correctness/useVueValidVIf error recommended @vue
+correctness/useVueValidVOn error recommended @vue
+correctness/useVueValidVOnce error recommended @vue
+correctness/useVueValidVPre error recommended @vue
+correctness/useVueValidVText error recommended @vue
+correctness/useYield error recommended =require-yield
+nursery/noAccidentalBitwiseOperators warn =oxc/bad-bitwise-operator
+nursery/noAmd warn =import/no-amd
+nursery/noArgumentsCallerOrCallee warn =no-caller
+nursery/noArrayDelete error @types ~typescript/no-array-delete
+nursery/noArrayMethodsOnArguments error =oxc/bad-array-method-on-arguments
+nursery/noArrayReduce warn =unicorn/no-array-reduce
+nursery/noArrayReverse warn @types =unicorn/no-array-reverse
+nursery/noArraySortForMinMax warn
+nursery/noAstroComponentDefaultExport error @astro
+nursery/noAstroConflictingSetDirectives error @astro
+nursery/noAstroSetHtmlDirective error @astro
+nursery/noAsyncPromiseFinally warn
+nursery/noAwaitInPromiseMethods warn =unicorn/no-await-in-promise-methods
+nursery/noBaseToString warn @types ~typescript/no-base-to-string
+nursery/noBooleanSortComparator error
+nursery/noBreakInNestedLoop warn
+nursery/noBufferConstructor warn
+nursery/noBunModules warn
+nursery/noCanvasToImage warn
+nursery/noChainedComparison error
+nursery/noCollectionBracketAccess error
+nursery/noConfusingArraySplice warn
+nursery/noConsoleSpaces warn =unicorn/no-console-spaces
+nursery/noConstantComparisons error
+nursery/noConvexCollectInQuery warn @convex
+nursery/noConvexDuplicateIndexes warn @convex
+nursery/noConvexOldRegisteredFunctionSyntax error @convex
+nursery/noConvexProcessEnv warn @convex
+nursery/noConvexQueryFilter warn @convex
+nursery/noConvexTimeOrRandomInQueries warn @convex
+nursery/noConvexTopOfHourCrons warn @convex
+nursery/noConvexWrongRuntimeImports warn @convex @project
+nursery/noDanglingUnderscore warn
+nursery/noDeclarationsBeforeEarlyExit warn
+nursery/noDisabledAttribute warn
+nursery/noDoubleComparison warn =oxc/double-comparisons
+nursery/noDrizzleDbObjectInsideTransaction warn @drizzle
+nursery/noDuplicateExports error @project
+nursery/noDuplicateIfBranches warn
+nursery/noDuplicateLogicalOperands error
+nursery/noDuplicateMapKeys error
+nursery/noDuplicateTypeConstituents warn
+nursery/noDynamicDelete warn =typescript/no-dynamic-delete
+nursery/noDynamicRequire warn =import/no-dynamic-require
+nursery/noEagerArrayMethodsInLoops warn
+nursery/noErasingOperation error =oxc/erasing-op
+nursery/noExcessiveNestedBlocks warn =max-depth
+nursery/noExcessiveNestedCalls warn
+nursery/noExcessiveSelectorComplexity warn
+nursery/noExcessiveStatementsPerFunction warn =max-statements
+nursery/noExpectToHaveBeenCalledOnce warn @test =vitest/prefer-called-times
+nursery/noExtendNative warn =no-extend-native
+nursery/noFloatingPromises warn @types ~typescript/no-floating-promises
+nursery/noGithubActionsWorkflowWildcardPermissions warn @github
+nursery/noImmediateMutation warn
+nursery/noImpliedEval error =no-implied-eval
+nursery/noInvalidFetchOptions error
+nursery/noInvalidFileInputAccept error
+nursery/noInvalidPropertyInitValue warn
+nursery/noInvalidRemoveEventListener error =unicorn/no-invalid-remove-event-listener
+nursery/noInvalidThis warn
+nursery/noJasmineGlobals warn =jest/no-jasmine-globals
+nursery/noJsRestrictedProperties warn =no-restricted-properties
+nursery/noJsonUnsafeValues warn
+nursery/noLateCurrentTargetAccess warn
+nursery/noLateEventControl warn
+nursery/noMagicArrayFlatDepth warn =unicorn/no-magic-array-flat-depth
+nursery/noMapSpread warn =oxc/no-map-spread
+nursery/noMeaninglessVoidOperator warn @types ~typescript/no-meaningless-void-operator
+nursery/noMisleadingLineBreaks error =no-unexpected-multiline
+nursery/noMisleadingReturnType warn @types
+nursery/noMismatchedAccessorTypes warn
+nursery/noMismatchedArraySpreadFallback warn =unicorn/consistent-empty-array-spread
+nursery/noMismatchedMapKey warn
+nursery/noMisplacedListElements error
+nursery/noMissingScssInterpolation error
+nursery/noMissingThrow error
+nursery/noMisusedPromises warn @types ~typescript/no-misused-promises
+nursery/noMisusedSpread warn @types ~typescript/no-misused-spread
+nursery/noMixedReturns warn
+nursery/noMutableExports warn =import/no-mutable-exports
+nursery/noNegatedArrayPredicate warn
+nursery/noNegatedComparison warn
+nursery/noNegationInEqualityCheck warn =unicorn/no-negation-in-equality-check
+nursery/noNestedSwitch warn
+nursery/noNestedTemplateLiterals warn
+nursery/noNewArray warn
+nursery/noNewRequire warn =node/no-new-require
+nursery/noNonScalableViewport error
+nursery/noNull warn =unicorn/no-null
+nursery/noNumberArgumentOutOfRange error
+nursery/noObjectConstructor warn =no-object-constructor
+nursery/noObjectLiteralComparison error =oxc/bad-object-literal-comparison
+nursery/noObsoleteAttributes warn
+nursery/noObsoleteTags warn
+nursery/noOctal warn
+nursery/noOuterScopeInIsolatedFunctions error
+nursery/noPathConcat warn =node/no-path-concat
+nursery/noPlaywrightNthMethods warn @playwright
+nursery/noPlaywrightUnsafeReferences error @playwright
+nursery/noProcessExit warn
+nursery/noPromiseExecutorReturn warn =no-promise-executor-return
+nursery/noPseudoElementInFunctionalPseudoClass error
+nursery/noReactDirectStateMutation error @react
+nursery/noReactObjectTypeAsDefaultProp error @react =react/no-object-type-as-default-prop
+nursery/noRedundantTypeConstituents warn
+nursery/noRestrictedDependencies warn
+nursery/noReturnArrayPush warn
+nursery/noReturnInFinally warn
+nursery/noReturnInTest warn @test =jest/no-test-return-statement =vitest/no-test-return-statement
+nursery/noScssDeprecatedColorFunctions warn
+nursery/noScssNullComparison warn
+nursery/noSelfImport error @project =import/no-self-import
+nursery/noSelfNestedLayer warn
+nursery/noSharedBranchCode warn
+nursery/noShortTimeValues warn
+nursery/noSinglePromiseInPromiseMethods warn =unicorn/no-single-promise-in-promise-methods
+nursery/noSolidEarlyReturn error @solid
+nursery/noSubtractionComparison warn
+nursery/noSvelteAddEventListener warn @svelte
+nursery/noSvelteAsyncStore warn @svelte
+nursery/noSvelteAtDebugTags warn @svelte
+nursery/noSvelteAtHtmlTags warn @svelte
+nursery/noSvelteBindValueOnCheckableInputs error @svelte
+nursery/noSvelteClassDirective warn @svelte
+nursery/noSvelteExportLet warn @svelte
+nursery/noSvelteIgnoredUnsubscribe warn @svelte
+nursery/noSvelteInspect warn @svelte
+nursery/noSvelteInternal warn @svelte
+nursery/noSvelteLegacyConst warn @svelte
+nursery/noSvelteObjectInTextMustaches warn @svelte
+nursery/noSvelteUnnecessaryStateWrap warn @svelte
+nursery/noSvelteUselessDerivedBy warn @svelte
+nursery/noSyncMethods warn =node/no-sync
+nursery/noTailwindArbitraryValue warn @tailwind
+nursery/noTailwindConflictingClasses warn @tailwind
+nursery/noTailwindLegacyImportant warn @tailwind
+nursery/noTailwindLegacyUtilities warn @tailwind
+nursery/noTailwindRawColors warn @tailwind
+nursery/noTailwindRestrictedClasses warn @tailwind
+nursery/noTailwindRestyledComponents warn @tailwind
+nursery/noTanstackQueryRestDestructuring warn @tanstackQuery
+nursery/noTanstackQueryUnstableDeps warn @tanstackQuery
+nursery/noTanstackQueryVoidQueryFn error @tanstackQuery @types
+nursery/noTestGlobals warn @test
+nursery/noTestHooks warn @test =jest/no-hooks =vitest/no-hooks
+nursery/noThisOutsideOfClass warn
+nursery/noTripleSlashReference warn =typescript/triple-slash-reference
+nursery/noUndeclaredClasses warn @project
+nursery/noUndeclaredCustomProperties warn @project
+nursery/noUninvokedArrayCallback error
+nursery/noUnknownAtRuleDescriptor error
+nursery/noUnknownMediaFeatureValue error
+nursery/noUnmodifiedLoopCondition warn =no-unmodified-loop-condition
+nursery/noUnnecessaryStringTrim warn
+nursery/noUnreadableForOfExpression warn
+nursery/noUnreadableIife warn =unicorn/no-unreadable-iife
+nursery/noUnresolvedDefaultImport error @project =import/default
+nursery/noUnsafeIframeSandbox error
+nursery/noUnsafeMemberAccess error @types ~typescript/no-unsafe-member-access
+nursery/noUnsafePlusOperands warn @types ~typescript/restrict-plus-operands
+nursery/noUnsafeReturn warn @types ~typescript/no-unsafe-return
+nursery/noUnsafeSqliteInterpolation error
+nursery/noUnsafeTypeAssertion error
+nursery/noUnsafeUnaryMinus warn @types ~typescript/no-unsafe-unary-minus
+nursery/noUnusedClasses warn @project
+nursery/noUselessAssignment warn =no-useless-assignment
+nursery/noUselessAwait warn =unicorn/no-unnecessary-await
+nursery/noUselessBind warn =no-extra-bind
+nursery/noUselessCall warn =no-useless-call
+nursery/noUselessDateGetTime warn =unicorn/consistent-date-clone
+nursery/noUselessDefaultAssignment warn @types
+nursery/noUselessFallbackInSpread warn =unicorn/no-useless-fallback-in-spread
+nursery/noUselessLengthCheck warn =unicorn/no-useless-length-check
+nursery/noUselessNestedTernary warn
+nursery/noUselessParameterPropertyAssignment warn =typescript/no-unnecessary-parameter-property-assignment
+nursery/noUselessQualifier warn ~typescript/no-unnecessary-qualifier
+nursery/noUselessReExportAll warn @project
+nursery/noUselessRecursion warn
+nursery/noUselessSetConstruction warn
+nursery/noUselessSplice warn
+nursery/noUselessSpread warn =unicorn/no-useless-spread
+nursery/noUselessTypeAssertion warn @types ~typescript/no-unnecessary-type-assertion
+nursery/noUselessTypeConversion warn @types ~typescript/no-unnecessary-type-conversion
+nursery/noVueAsyncComputed error @vue
+nursery/noVueBooleanDefault warn @vue
+nursery/noVueChildContent error @vue
+nursery/noVueComputedPropertiesInData error @vue =vue/no-computed-properties-in-data
+nursery/noVueComputedPropertyCall error @vue
+nursery/noVueContentOutsideBlock warn @vue
+nursery/noVueDefineModelDefault warn @vue
+nursery/noVueDeprecatedConfigKeyCodes warn @vue =vue/no-deprecated-vue-config-keycodes
+nursery/noVueDeprecatedDeleteSet warn @vue =vue/no-deprecated-delete-set
+nursery/noVueDeprecatedDestroyedLifecycle error @vue =vue/no-deprecated-destroyed-lifecycle
+nursery/noVueDeprecatedEventsApi error @vue
+nursery/noVueDeprecatedFilter error @vue
+nursery/noVueDeprecatedFunctionalTemplate warn @vue
+nursery/noVueDeprecatedHtmlElementIs error @vue
+nursery/noVueDeprecatedInlineTemplate error @vue
+nursery/noVueDeprecatedListeners warn @vue
+nursery/noVueDeprecatedModelDefinition error @vue =vue/no-deprecated-model-definition
+nursery/noVueDeprecatedPropsDefaultThis error @vue =vue/no-deprecated-props-default-this
+nursery/noVueDeprecatedRouterLinkTagProp error @vue
+nursery/noVueDeprecatedScopeAttribute error @vue
+nursery/noVueDeprecatedScopedSlots warn @vue
+nursery/noVueDeprecatedSlotAttribute error @vue
+nursery/noVueDeprecatedSlotScope error @vue
+nursery/noVueDeprecatedVBindSync error @vue
+nursery/noVueDeprecatedVIs warn @vue
+nursery/noVueDeprecatedVOnNativeModifier error @vue
+nursery/noVueDuplicateVElseIf error @vue
+nursery/noVueExcessiveProps warn @vue =vue/max-props
+nursery/noVueExportInScriptSetup error @vue =vue/no-export-in-script-setup
+nursery/noVueExposeAfterAwait error @vue =vue/no-expose-after-await
+nursery/noVueLifecycleAfterAwait error @vue =vue/no-lifecycle-after-await
+nursery/noVueLoneTemplate error @vue
+nursery/noVueMixin warn @vue
+nursery/noVueMultipleObjectsInClass warn @vue
+nursery/noVueMultipleSlotArgs warn @vue =vue/no-multiple-slot-args
+nursery/noVueMutatingProps error @vue
+nursery/noVueNegationElse warn @vue
+nursery/noVueRefObjectReactivityLoss warn @vue
+nursery/noVueRequiredPropWithDefault warn @vue =vue/no-required-prop-with-default
+nursery/noVueRestrictedCallAfterAwait error @vue
+nursery/noVueRestrictedComponentOptions error @vue
+nursery/noVueRestrictedVOn warn @vue
+nursery/noVueRootVIf warn @vue
+nursery/noVueShadowNativeEvents warn @vue
+nursery/noVueSideEffectsInComputed error @vue
+nursery/noVueTemplateKey error @vue
+nursery/noVueTemplateShadow warn @vue
+nursery/noVueTextareaMustache error @vue
+nursery/noVueThisInBeforeRouteEnter error @vue =vue/no-this-in-before-route-enter
+nursery/noVueThisInTemplate warn @vue
+nursery/noVueUndeclaredDirectives error @vue
+nursery/noVueUndeclaredEmits warn @vue
+nursery/noVueUndeclaredProperties error @vue
+nursery/noVueUndeclaredSlots warn @vue
+nursery/noVueUnusedEmitDeclarations warn @vue
+nursery/noVueUnusedRefs warn @vue
+nursery/noVueUselessTemplateAttributes error @vue
+nursery/noVueUselessVBind warn @vue
+nursery/noVueVForTemplateKeyOnChild error @vue
+nursery/noVueVHtml error @vue
+nursery/noVueVText warn @vue
+nursery/noVueVTextVHtmlOnComponent error @vue
+nursery/noVueWatchAfterAwait error @vue =vue/no-watch-after-await
+nursery/noXorAsExponentiation warn
+nursery/noYamlBooleanKeys warn
+nursery/noYamlEmptyMapKeys error
+nursery/noYamlEmptyMapValues warn
+nursery/noYamlEmptySequenceEntries warn
+nursery/noZeroFractions warn =unicorn/no-zero-fractions
+nursery/noZeroLengthUnit warn
+nursery/useAccessorPairs warn =accessor-pairs
+nursery/useAstroClientOnlyDirectiveValue warn @astro
+nursery/useAsyncPromiseFunction warn @types
+nursery/useAtomicUpdates warn
+nursery/useAwaitInsteadOfThen warn
+nursery/useAwaitThenable warn @types
+nursery/useBetterDomTraversing warn
+nursery/useBigintLiterals warn =unicorn/prefer-bigint-literals
+nursery/useBiomeKindSets warn @biomePlugin
+nursery/useBiomeTopLevelTypes warn @biomePlugin
+nursery/useBlockStatementOverIife warn
+nursery/useCalledWith warn @test =jest/prefer-called-with =vitest/prefer-called-with
+nursery/useCapitalizedConstructors warn =new-cap
+nursery/useCatchErrorName warn =unicorn/catch-error-name
+nursery/useConsistentBlockLang warn @vue @svelte
+nursery/useConsistentBooleanName warn
+nursery/useConsistentBooleanProps warn
+nursery/useConsistentDefaultExportStyle warn
+nursery/useConsistentExistenceIndexCheck warn =unicorn/consistent-existence-index-check
+nursery/useConsistentFontWeightNotation warn
+nursery/useConsistentFunctionStyle warn
+nursery/useConsistentGenericConstructors warn =typescript/consistent-generic-constructors
+nursery/useConsistentHeadingLevel warn
+nursery/useConsistentIndexedObjectStyle warn =typescript/consistent-indexed-object-style
+nursery/useConsistentJsonFileRead warn
+nursery/useConsistentLightnessNotation warn
+nursery/useConsistentObjectKeys warn
+nursery/useConsistentTupleLabels warn
+nursery/useConsistentUnicodeBom warn =unicode-bom
+nursery/useControlLabel error
+nursery/useConvexAccessControl warn @convex
+nursery/useConvexArgsValidator error @convex
+nursery/useConvexExplicitTableIds warn @convex
+nursery/useCustomErrorDefinition warn
+nursery/useDescribeFunctionTitle warn @test
+nursery/useDisposables warn @types
+nursery/useEarlyContinue warn
+nursery/useElseIf warn
+nursery/useExhaustiveSwitchCases warn @types ~typescript/switch-exhaustiveness-check
+nursery/useExpectEqualityMatcher warn @test =jest/prefer-equality-matcher =vitest/prefer-equality-matcher
+nursery/useExpectToContain warn @test =jest/prefer-to-contain =vitest/prefer-to-contain
+nursery/useExpectToHaveBeenCalled warn @test =jest/prefer-to-have-been-called
+nursery/useExpectToHaveBeenCalledTimes warn @test =jest/prefer-to-have-been-called-times =vitest/prefer-to-have-been-called-times
+nursery/useExpectToHaveLength warn @test =jest/prefer-to-have-length =vitest/prefer-to-have-length
+nursery/useExpectToStrictEqual warn @test =jest/prefer-strict-equal =vitest/prefer-strict-equal
+nursery/useExplicitReturnType warn
+nursery/useExplicitType error
+nursery/useFencedCodeLanguage warn
+nursery/useFlatMathMinMax warn
+nursery/useFormMethod warn
+nursery/useGithubActionsWorkflowJobName warn @github
+nursery/useGithubActionsWorkflowName warn @github
+nursery/useGithubActionsWorkflowStepName warn @github
+nursery/useGlobalRegexInMatchAll error =oxc/bad-match-all-arg
+nursery/useGlobalRegexInReplaceAll error =oxc/bad-replace-all-arg
+nursery/useIncludes warn @types
+nursery/useIteratorZip warn
+nursery/useLayeredStyles warn
+nursery/useLogicalProperties warn
+nursery/useLowercaseTestTitle warn @test =jest/prefer-lowercase-title =vitest/prefer-lowercase-title
+nursery/useMatchingFunctionName warn =func-name-matching
+nursery/useMathAbs warn
+nursery/useMathTrunc warn =unicorn/prefer-math-trunc
+nursery/useModernMathApis warn =unicorn/prefer-modern-math-apis
+nursery/useNamedFunction warn
+nursery/useNamedLayer warn
+nursery/useNegativeIndex warn =unicorn/prefer-negative-index
+nursery/useNextScriptForGoogleAnalytics warn @next
+nursery/useNullishCoalescing warn @types
+nursery/useObjectFromEntries warn =unicorn/prefer-object-from-entries
+nursery/usePackageJsonCpu warn
+nursery/usePackageJsonEngines warn
+nursery/usePackageJsonValidCpu warn
+nursery/usePackageJsonValidEngines warn
+nursery/usePackageJsonValidLicense warn
+nursery/usePackageJsonValidOs warn
+nursery/usePlaywrightWebFirstAssertions warn @playwright
+nursery/usePromiseParamNames warn =promise/param-names
+nursery/usePromiseRejectErrors warn =prefer-promise-reject-errors
+nursery/useReactCompiler warn @react
+nursery/useReactFunctionComponentDefinition warn @react
+nursery/useReactNamingConvention warn @react
+nursery/useReactNativeValidPlatformColors error @reactNative
+nursery/useRegexIgnoreCase warn
+nursery/useRegexpExec warn @types ~typescript/prefer-regexp-exec
+nursery/useSetHas warn
+nursery/useSetMethods warn
+nursery/useSetSize warn =unicorn/prefer-set-size
+nursery/useSimplifiedBooleanReturn warn
+nursery/useSingleTopLevelHeading warn
+nursery/useSpyOn warn @test =jest/prefer-spy-on =vitest/prefer-spy-on
+nursery/useStrictBooleanExpressions warn @types
+nursery/useStringStartsEndsWith warn @types
+nursery/useSvelteEventDispatcherTypes warn @svelte
+nursery/useSvelteKitResolve warn @svelte
+nursery/useSvelteKitRuneImports warn @svelte
+nursery/useSvelteReactiveClasses warn @svelte
+nursery/useSvelteRequireEachKey warn @svelte
+nursery/useSvelteShorthandDirective warn @svelte
+nursery/useSvelteStoreInitialValue warn @svelte
+nursery/useSvgViewBox warn
+nursery/useTailwindShorthandClasses warn @tailwind
+nursery/useTailwindSortedClasses warn @tailwind
+nursery/useTailwindStaticClassStrings warn @tailwind
+nursery/useTailwindVariablesShorthand warn @tailwind
+nursery/useTanstackQueryExhaustiveDependencies error @tanstackQuery
+nursery/useTanstackQueryInfiniteQueryPropertyOrder warn @tanstackQuery
+nursery/useTanstackQueryMutationPropertyOrder warn @tanstackQuery
+nursery/useTanstackQueryQueryOptions warn @tanstackQuery
+nursery/useTanstackQueryStableQueryClient error @react @tanstackQuery
+nursery/useTopLevelDescribe warn @test =jest/require-top-level-describe =vitest/require-top-level-describe
+nursery/useTopLevelHeading warn
+nursery/useTopLevelRequire warn =node/global-require
+nursery/useUnaryMinus warn
+nursery/useValidCharacterComparison error =oxc/bad-char-at-comparison
+nursery/useValidNamespaceImports error @project =import/namespace
+nursery/useValidTestTitle warn @test =jest/valid-title =vitest/valid-title
+nursery/useVueBaseImport warn @vue =vue/prefer-import-from-vue
+nursery/useVueBlockOrder warn @vue
+nursery/useVueBooleanPropTypeFirst warn @vue
+nursery/useVueComponentIs error @vue
+nursery/useVueComputedPropertyReturn error @vue
+nursery/useVueConsistentBooleanPropStyle warn @vue
+nursery/useVueConsistentDefineEmitsDeclaration warn @vue =vue/define-emits-declaration
+nursery/useVueConsistentEventHyphenation warn @vue
+nursery/useVueConsistentPropNameCasing warn @vue
+nursery/useVueConsistentVForDelimiter warn @vue
+nursery/useVueConsistentVOnHandlerStyle warn @vue
+nursery/useVueConsistentVSlotStyle warn @vue
+nursery/useVueDefaultExport error @vue =vue/require-default-export
+nursery/useVueDefaultProp warn @vue =vue/require-default-prop
+nursery/useVueDefineOptions warn @vue
+nursery/useVueDefinePropsDestructuring warn @vue =vue/define-props-destructuring
+nursery/useVueEmitValidator warn @vue
+nursery/useVueEmitsValidatorReturn error @vue =vue/return-in-emits-validator
+nursery/useVueExpose warn @vue
+nursery/useVueMacroVariableName warn @vue
+nursery/useVueMatchingComponentFileName warn @vue
+nursery/useVueOneComponentPerFile warn @vue
+nursery/useVuePropTypeConstructor error @vue =vue/require-prop-type-constructor
+nursery/useVueRegisteredComponentNameCasing warn @vue
+nursery/useVueRenderReturn error @vue
+nursery/useVueSeparateStaticClass warn @vue
+nursery/useVueSingleEventPayload warn @vue
+nursery/useVueSlotNameCasing warn @vue
+nursery/useVueSlotsAsFunctions error @vue =vue/require-slots-as-functions
+nursery/useVueTemplateRef warn @vue
+nursery/useVueToggleInsideTransition warn @vue
+nursery/useVueTypedObjectProps warn @vue
+nursery/useVueTypedProps warn @vue =vue/require-prop-types
+nursery/useVueTypedRef warn @vue =vue/require-typed-ref
+nursery/useVueVModel warn @vue
+nursery/useVueVOnExact warn @vue
+nursery/useVueValidAttributeName error @vue
+nursery/useVueValidDefaultProp error @vue
+nursery/useVueValidDefineEmits error @vue =vue/valid-define-emits
+nursery/useVueValidDefineOptions error @vue =vue/valid-define-options
+nursery/useVueValidDefineProps error @vue
+nursery/useVueValidNextTick error @vue =vue/valid-next-tick
+nursery/useVueValidVIs error @vue
+nursery/useVueValidVMemo error @vue
+nursery/useVueValidVModel error @vue
+nursery/useVueValidVShow error @vue
+nursery/useVueValidVSlot error @vue
+nursery/useWhileLoopCondition warn
+performance/noAccumulatingSpread warn recommended
+performance/noAwaitInLoops warn =no-await-in-loop
+performance/noBarrelFile warn
+performance/noDelete warn =no-delete-var
+performance/noDynamicNamespaceImportAccess warn recommended
+performance/noImgElement warn recommended @next =nextjs/no-img-element
+performance/noJsxPropsBind warn @react
+performance/noNamespaceImport warn
+performance/noReExportAll warn
+performance/noSyncScripts warn =nextjs/no-sync-scripts
+performance/noUnwantedPolyfillio warn recommended @next =nextjs/no-unwanted-polyfillio
+performance/useDomNodeTextContent warn recommended =unicorn/prefer-dom-node-text-content
+performance/useGoogleFontPreconnect warn recommended @next =nextjs/google-font-preconnect
+performance/useSolidForComponent warn @solid
+performance/useTopLevelRegex warn
+performance/useVueVapor warn @vue
+security/noBlankTarget error recommended
+security/noDangerouslySetInnerHtml error recommended @react =react/no-danger
+security/noDangerouslySetInnerHtmlWithChildren error recommended @react =react/no-danger-with-children
+security/noGlobalEval error recommended =no-eval
+security/noScriptUrl error recommended =no-script-url =react/jsx-no-script-url
+security/noSecrets warn
+security/useIframeSandbox error =react/iframe-missing-sandbox
+style/noCommonJs warn =typescript/no-require-imports =import/no-commonjs
+style/noContinue warn =no-continue
+style/noDefaultExport warn =import/no-default-export
+style/noDescendingSpecificity warn recommended
+style/noDoneCallback warn =jest/no-done-callback
+style/noEnum warn
+style/noExcessiveClassesPerFile warn =max-classes-per-file
+style/noExcessiveLinesPerFile warn
+style/noExportedImports warn
+style/noHeadElement warn recommended @next =nextjs/no-head-element
+style/noHexColors warn
+style/noImplicitBoolean warn
+style/noIncrementDecrement warn =no-plusplus
+style/noInferrableTypes warn =typescript/no-inferrable-types
+style/noInlineStyles warn
+style/noJsxLiterals warn =react/jsx-no-literals
+style/noMagicNumbers warn
+style/noMultiAssign warn
+style/noMultilineString warn =no-multi-str
+style/noNamespace warn =typescript/no-namespace
+style/noNegationElse warn =no-negated-condition
+style/noNestedTernary warn =no-nested-ternary
+style/noNonNullAssertion warn recommended =typescript/no-non-null-assertion
+style/noParameterAssign warn =no-param-reassign
+style/noParameterProperties warn
+style/noPlaywrightElementHandle warn @playwright
+style/noPlaywrightEval warn @playwright
+style/noPlaywrightWaitForSelector warn @playwright
+style/noProcessEnv warn =node/no-process-env
+style/noReactNativeLiteralColors warn @reactNative
+style/noRestrictedGlobals warn =no-restricted-globals
+style/noRestrictedImports warn =no-restricted-imports
+style/noRestrictedTypes warn =typescript/no-restricted-types
+style/noRootType warn
+style/noShoutyConstants warn
+style/noSubstr warn =unicorn/prefer-string-slice
+style/noTernary warn =no-ternary
+style/noTopLevelLiterals warn
+style/noUnusedTemplateLiteral warn
+style/noUselessElse warn
+style/noValueAtRule warn
+style/noVueOptionsApi warn @vue
+style/noYodaExpression warn =yoda
+style/useArrayLiterals warn recommended =no-array-constructor
+style/useAsConstAssertion warn =typescript/prefer-as-const
+style/useAtIndex warn
+style/useBlockStatements warn =curly
+style/useCollapsedElseIf warn =no-lonely-if
+style/useCollapsedIf warn =unicorn/no-lonely-if
+style/useComponentExportOnlyModules warn @react
+style/useConsistentArrayType warn =typescript/array-type
+style/useConsistentArrowReturn warn =arrow-body-style
+style/useConsistentBuiltinInstantiation warn =no-new-wrappers =no-new-native-nonconstructor
+style/useConsistentCurlyBraces warn
+style/useConsistentEnumValueType warn @types ~typescript/no-mixed-enums
+style/useConsistentGraphqlDescriptions warn
+style/useConsistentMemberAccessibility warn =typescript/explicit-member-accessibility
+style/useConsistentMethodSignatures warn =typescript/method-signature-style
+style/useConsistentObjectDefinitions warn
+style/useConsistentTestIt warn @test
+style/useConsistentTypeDefinitions warn =typescript/consistent-type-definitions
+style/useConst warn recommended =prefer-const
+style/useDefaultParameterLast warn =default-param-last
+style/useDefaultSwitchClause warn =default-case
+style/useDeprecatedReason warn recommended
+style/useDestructuring warn
+style/useDomQuerySelector warn
+style/useEnumInitializers warn =typescript/prefer-enum-initializers
+style/useErrorCause warn =preserve-caught-error
+style/useExplicitLengthCheck warn
+style/useExponentiationOperator warn recommended =prefer-exponentiation-operator
+style/useExportType warn recommended
+style/useExportsLast warn =import/exports-last
+style/useFilenamingConvention warn
+style/useForOf warn =typescript/prefer-for-of
+style/useFragmentSyntax warn =react/jsx-fragments
+style/useGlobalThis warn =unicorn/prefer-global-this
+style/useGraphqlNamingConvention warn
+style/useGroupedAccessorPairs warn =grouped-accessor-pairs
+style/useImportType warn recommended
+style/useImportsFirst warn =import/first
+style/useInputName warn
+style/useLiteralEnumMembers warn recommended =typescript/prefer-literal-enum-member
+style/useLoneExecutableDefinition warn
+style/useNamedCaptureGroup warn =prefer-named-capture-group
+style/useNamingConvention warn
+style/useNodeAssertStrict warn
+style/useNodejsImportProtocol warn recommended =unicorn/prefer-node-protocol
+style/useNumberNamespace warn =unicorn/prefer-number-properties
+style/useNumericSeparators warn =unicorn/numeric-separators-style
+style/useObjectSpread warn =prefer-object-spread
+style/useReactFunctionComponents warn @react
+style/useReadonlyClassProperties warn ~typescript/prefer-readonly
+style/useReduceTypeParameter warn
+style/useSelfClosingElements warn =react/self-closing-comp
+style/useShorthandAssign warn =operator-assignment
+style/useShorthandFunctionType warn recommended =typescript/prefer-function-type
+style/useSingleVarDeclarator warn
+style/useSpreadOverApply warn =prefer-spread
+style/useSymbolDescription warn =symbol-description
+style/useTemplate warn recommended =prefer-template
+style/useTestHooksInOrder warn @test =jest/prefer-hooks-in-order =vitest/prefer-hooks-in-order
+style/useTestHooksOnTop warn @test =jest/prefer-hooks-on-top =vitest/prefer-hooks-on-top
+style/useThisInClassMethods warn =class-methods-use-this
+style/useThrowNewError warn =unicorn/throw-new-error
+style/useThrowOnlyError warn
+style/useTrimStartEnd warn =unicorn/prefer-string-trim-start-end
+style/useUnicodeRegex warn =require-unicode-regexp
+style/useUnifiedTypeSignatures warn =typescript/unified-signatures
+style/useVarsOnTop warn =vars-on-top
+style/useVueConsistentDefinePropsDeclaration warn @vue =vue/define-props-declaration
+style/useVueConsistentVBindStyle warn recommended @vue
+style/useVueConsistentVOnStyle warn recommended @vue
+style/useVueDefineMacrosOrder warn @vue
+style/useVueHyphenatedAttributes warn recommended @vue
+style/useVueMultiWordComponentNames warn recommended @vue
+style/useVueNextTickPromise warn recommended @vue
+suspicious/noAlert warn =no-alert
+suspicious/noApproximativeNumericConstant warn recommended
+suspicious/noArrayIndexKey error recommended @react =react/no-array-index-key
+suspicious/noAssignInExpressions error recommended
+suspicious/noAsyncPromiseExecutor error recommended =no-async-promise-executor
+suspicious/noBiomeFirstException error recommended
+suspicious/noBitwiseOperators warn =no-bitwise
+suspicious/noCatchAssign warn recommended =no-ex-assign
+suspicious/noClassAssign error recommended =no-class-assign
+suspicious/noCommentText error recommended =react/jsx-no-comment-textnodes
+suspicious/noCompareNegZero error recommended =no-compare-neg-zero
+suspicious/noConditionalExpect warn @test =jest/no-conditional-expect =vitest/no-conditional-expect
+suspicious/noConfusingLabels warn recommended
+suspicious/noConfusingVoidType warn recommended =typescript/no-invalid-void-type
+suspicious/noConsole warn =no-console
+suspicious/noConstEnum warn recommended
+suspicious/noConstantBinaryExpressions warn =no-constant-binary-expression
+suspicious/noControlCharactersInRegex error recommended =no-control-regex
+suspicious/noDebugger error recommended =no-debugger
+suspicious/noDeprecatedImports warn @project
+suspicious/noDeprecatedMediaType warn recommended
+suspicious/noDocumentCookie warn recommended =unicorn/no-document-cookie
+suspicious/noDocumentImportInPage warn recommended @next =nextjs/no-document-import-in-page
+suspicious/noDoubleEquals error recommended =eqeqeq
+suspicious/noDrizzleDeleteWithoutWhere error recommended @drizzle
+suspicious/noDrizzleUpdateWithoutWhere error recommended @drizzle
+suspicious/noDuplicateAtImportRules error recommended
+suspicious/noDuplicateCase error recommended =no-duplicate-case
+suspicious/noDuplicateClassMembers error recommended =no-dupe-class-members
+suspicious/noDuplicateCustomProperties error recommended
+suspicious/noDuplicateDependencies warn
+suspicious/noDuplicateElseIf error recommended =no-dupe-else-if
+suspicious/noDuplicateEnumValues warn recommended =typescript/no-duplicate-enum-values
+suspicious/noDuplicateFields warn recommended
+suspicious/noDuplicateFontNames error recommended
+suspicious/noDuplicateGraphqlOperationName warn
+suspicious/noDuplicateJsxProps error recommended =react/jsx-no-duplicate-props
+suspicious/noDuplicateObjectKeys error recommended =no-dupe-keys
+suspicious/noDuplicateParameters error recommended
+suspicious/noDuplicateProperties error recommended
+suspicious/noDuplicateSelectors warn
+suspicious/noDuplicateSelectorsKeyframeBlock error recommended
+suspicious/noDuplicateTestHooks error recommended @test
+suspicious/noDuplicatedSpreadProps warn @react @solid =react/jsx-props-no-spread-multi
+suspicious/noEmptyBlock warn recommended
+suspicious/noEmptyBlockStatements warn =no-empty =no-empty-static-block =no-empty-function
+suspicious/noEmptyInterface error recommended
+suspicious/noEmptyObjectKeys warn
+suspicious/noEmptySource warn =unicorn/no-empty-file
+suspicious/noEqualsToNull warn =no-eq-null
+suspicious/noEvolvingTypes warn
+suspicious/noExplicitAny warn recommended =typescript/no-explicit-any
+suspicious/noExportsInTest error recommended @test
+suspicious/noExtraNonNullAssertion warn recommended =typescript/no-extra-non-null-assertion
+suspicious/noFallthroughSwitchClause error recommended =no-fallthrough
+suspicious/noFocusedTests warn recommended @test
+suspicious/noForIn warn
+suspicious/noFunctionAssign error recommended =no-func-assign
+suspicious/noGlobalAssign error recommended =no-global-assign
+suspicious/noGlobalIsFinite warn recommended
+suspicious/noGlobalIsNan warn recommended
+suspicious/noHeadImportInDocument warn recommended @next =nextjs/no-head-import-in-document
+suspicious/noIdenticalTestTitle warn recommended @test =jest/no-identical-title =vitest/no-identical-title
+suspicious/noImplicitAnyLet error recommended
+suspicious/noImportAssign error recommended =no-import-assign
+suspicious/noImportCycles warn @project =import/no-cycle
+suspicious/noImportantInKeyframe error recommended
+suspicious/noIrregularWhitespace warn recommended =no-irregular-whitespace
+suspicious/noJsxLeakedDollar warn @react
+suspicious/noLabelVar error recommended =no-label-var
+suspicious/noLoopFunc warn =no-loop-func
+suspicious/noMisleadingCharacterClass error recommended =no-misleading-character-class
+suspicious/noMisleadingInstantiator error recommended =typescript/no-misused-new
+suspicious/noMisplacedAssertion warn
+suspicious/noMisrefactoredShorthandAssign error recommended
+suspicious/noNestedPromises warn =promise/no-nesting
+suspicious/noNonNullAssertedOptionalChain error recommended =typescript/no-non-null-asserted-optional-chain
+suspicious/noOctalEscape warn recommended
+suspicious/noParametersOnlyUsedInRecursion warn =oxc/only-used-in-recursion
+suspicious/noPlaywrightForceOption warn @playwright
+suspicious/noPlaywrightNetworkidle warn @playwright
+suspicious/noPlaywrightPagePause warn @playwright
+suspicious/noPlaywrightWaitForNavigation warn @playwright
+suspicious/noPlaywrightWaitForTimeout warn @playwright
+suspicious/noProto warn recommended =no-proto
+suspicious/noPrototypeBuiltins warn recommended =no-prototype-builtins =prefer-object-has-own
+suspicious/noQuickfixBiome warn recommended
+suspicious/noReactForwardRef warn @react
+suspicious/noReactNativeDeepImports error recommended @reactNative
+suspicious/noReactSpecificProps warn recommended @solid @qwik
+suspicious/noReactStringRefs warn recommended @react =react/no-string-refs
+suspicious/noRedeclare error recommended =no-redeclare
+suspicious/noRedundantUseStrict warn recommended
+suspicious/noReturnAssign error =no-return-assign
+suspicious/noSelfCompare error recommended =no-self-compare
+suspicious/noShadow warn =no-shadow
+suspicious/noShadowRestrictedNames error recommended =no-shadow-restricted-names
+suspicious/noShorthandPropertyOverrides error recommended
+suspicious/noSkippedTests warn @test
+suspicious/noSparseArray error recommended =no-sparse-arrays
+suspicious/noSuspiciousSemicolonInJsx warn recommended
+suspicious/noTemplateCurlyInString warn recommended =no-template-curly-in-string
+suspicious/noThenProperty error recommended =unicorn/no-thenable
+suspicious/noTsIgnore warn recommended
+suspicious/noUnassignedVariables warn =no-unassigned-vars
+suspicious/noUndeclaredEnvVars warn recommended @turborepo
+suspicious/noUnknownAtRules error recommended
+suspicious/noUnknownAttribute warn @react =react/no-unknown-property
+suspicious/noUnnecessaryConditions warn @types
+suspicious/noUnsafeDeclarationMerging error recommended =typescript/no-unsafe-declaration-merging
+suspicious/noUnsafeNegation error recommended =no-unsafe-negation
+suspicious/noUntrustedLicenses warn @project
+suspicious/noUnusedExpressions warn =no-unused-expressions
+suspicious/noUselessEscapeInString warn recommended
+suspicious/noUselessRegexBackrefs warn recommended =no-useless-backreference
+suspicious/noVar warn =no-var
+suspicious/noVueArrowFuncInWatch warn recommended @vue =vue/no-arrow-functions-in-watch
+suspicious/noWith error recommended =no-with
+suspicious/useAdjacentOverloadSignatures warn recommended =typescript/adjacent-overload-signatures
+suspicious/useArraySortCompare warn @types ~typescript/require-array-sort-compare
+suspicious/useAwait warn =require-await
+suspicious/useBaseline warn
+suspicious/useBiomeIgnoreFolder warn recommended
+suspicious/useDefaultSwitchClauseLast warn recommended =default-case-last
+suspicious/useDeprecatedDate warn
+suspicious/useErrorMessage warn =unicorn/error-message
+suspicious/useExpect warn @test =jest/expect-expect =vitest/expect-expect
+suspicious/useGetterReturn error recommended =getter-return
+suspicious/useGoogleFontDisplay warn recommended =nextjs/google-font-display
+suspicious/useGuardForIn warn =guard-for-in
+suspicious/useIsArray warn recommended =unicorn/no-instanceof-array
+suspicious/useIterableCallbackReturn error recommended =array-callback-return
+suspicious/useNamespaceKeyword error recommended =typescript/prefer-namespace-keyword
+suspicious/useNumberToFixedDigitsArgument warn =unicorn/require-number-to-fixed-digits-argument
+suspicious/useRequiredScripts warn
+suspicious/useScopedStyles warn recommended @vue
+suspicious/useStaticResponseMethods warn
+suspicious/useStrictMode warn

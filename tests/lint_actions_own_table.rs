@@ -99,7 +99,10 @@ fn the_table_wins_over_actionlint_yaml() {
     let old = "self-hosted-runner:\n  labels: [big-linux]\n";
     let shop = Project::new(&[(".github/actionlint.yaml", old)]);
     assert_eq!(shop.found().0, [8]);
-    shop.write("rasp.toml", "[lint.actions]\nconfig_variables = [\"REGION\", \"COLOR\"]\n");
+    shop.write(
+        "rasp.toml",
+        "[lint.actions]\nconfig_variables = [\"REGION\", \"COLOR\"]\n",
+    );
     let (found, _, err) = shop.found();
     assert_eq!(found, [4, 8]);
     assert_eq!(

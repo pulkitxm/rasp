@@ -87,10 +87,7 @@ fn every_key_of_the_table_does_what_it_says() {
             &["notes.md", "web/page.md"],
         ),
         ("exclude = [\"src/\", \"*.md\"]".to_owned(), &[]),
-        (
-            "ignore_patterns = [\"We found.*\"]".to_owned(),
-            &ALL[1..],
-        ),
+        ("ignore_patterns = [\"We found.*\"]".to_owned(), &ALL[1..]),
         (
             format!("ignore_word_patterns = [\"^{weirdly}$\"]"),
             &ALL[..2],
@@ -123,7 +120,10 @@ fn every_key_of_the_table_does_what_it_says() {
 #[test]
 fn a_locale_and_hidden_files_can_be_chosen() {
     let shop = Project::new(&[
-        ("rasp.toml", "[spell]\nlocale = \"en-us\"\nexclude = [\"src\", \"web\", \"notes.md\"]\n"),
+        (
+            "rasp.toml",
+            "[spell]\nlocale = \"en-us\"\nexclude = [\"src\", \"web\", \"notes.md\"]\n",
+        ),
         ("paint.md", "The colour is new.\n"),
         (".notes/paint.md", "The colour is new.\n"),
     ]);
@@ -177,7 +177,12 @@ fn a_nested_config_adds_its_words_for_its_folder() {
     shop.write("web/rasp.toml", "[spell]\nexclude = [\"/page.md\"]\n");
     assert_eq!(
         shop.found(&[]).0,
-        ["deep/web/page.md", "src/cart.py", "web/more.md", "web/other.md"]
+        [
+            "deep/web/page.md",
+            "src/cart.py",
+            "web/more.md",
+            "web/other.md"
+        ]
     );
 }
 

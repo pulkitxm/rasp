@@ -251,7 +251,7 @@ fn commands_and_keys_in_the_config_skill_work() {
 #[test]
 fn commands_in_the_migrate_skill_move_a_project_to_rasp() {
     let steps = [
-        step("rasp config migrate --dry-run", 0, "+++ b/.oxlintrc.json"),
+        step("rasp config migrate --dry-run", 0, "+++ b/rasp.toml"),
         step("rasp config migrate", 0, "imported rules eqeqeq"),
         step("rasp fmt --check", 0, "0 files need formatting"),
         step("rasp lint", 1, "oxlint/eslint/eqeqeq"),
