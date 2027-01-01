@@ -44,7 +44,7 @@ impl Spacing<'_> {
 
     fn between(&self, from: Token, to: Token) -> Gap {
         let gap = self.source.get(from.end..to.start).unwrap_or_default();
-        if gap.contains('\n') {
+        if gap.contains(['\n', '\r']) {
             Gap::NextLine
         } else {
             Gap::SameLine {

@@ -248,6 +248,7 @@ fn a_file_that_is_not_yaml_is_an_error_with_its_place() {
         ("a: b: c\n", "1:5 syntax"),
         ("a: [1, 2\n", "2:1 syntax"),
         ("a: *b\n", "1:4 syntax"),
+        ("a: 1\n\0\n", "2:1 syntax"),
         ("a: !e!x b\n", "1:4 syntax"),
         ("a: \"b\n", "1:4 syntax"),
         ("a:\n\t- b\n", "2:2 syntax"),
@@ -453,6 +454,14 @@ fn kept_results_follow_the_file_and_the_settings() {
     shop.write("a.yaml", "a: 1\n");
     shop.write("b.yaml", "a: 1\nb: 2\nb: 3\n");
     assert_eq!(shop.lint(&[]).found, ["b.yaml:3:1 duplicate-keys"]);
+}
+
+#[test]
+fn lines_may_end_with_a_lone_return() {
+    let config = "[lint.yaml]\nrules = { colons = \"error\", hyphens = \"error\" }\n";
+    let text = "a: 1\rb:\r  - 2\r  -\r    c: 3\r";
+    let shop = Project::new(&[("rasp.toml", config), ("a.yaml", text)]);
+    assert_eq!(shop.lint(&[]).found, [""; 0]);
 }
 
 #[test]

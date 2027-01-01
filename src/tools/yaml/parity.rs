@@ -137,6 +137,14 @@ const KNOWN: &[(&str, &str)] = &[
         "yamllint names the line before the last one when the last line has no end",
     ),
     (
+        "---\na: b # c",
+        "yamllint does not check a comment that ends a file without a line end",
+    ),
+    (
+        "---\na:\n  - b\n# c",
+        "yamllint names a comment at the margin that ends a file without a line end",
+    ),
+    (
         "---\n&x on: 1\n",
         "yamllint checks a key with an anchor although check-keys is off",
     ),

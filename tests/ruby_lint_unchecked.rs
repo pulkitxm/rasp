@@ -141,7 +141,7 @@ fn a_ruby_file_that_rubocop_excludes_does_not_count_as_checked() {
             );
             assert_eq!(
                 report["filesChecked"],
-                usize::from(asked == "."),
+                2 * usize::from(asked == "."),
                 "{report}"
             );
             assert_eq!(output.status.code(), Some(0), "{report}");

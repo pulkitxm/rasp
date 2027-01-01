@@ -447,6 +447,16 @@ MORE = [
     "---\n!!str on: 1\n",
     "%YAML 1.2\n---\na: no\n...\n---\nb: no\n",
     "%YAML 1.1\n---\na: yes\n...\n---\nb: yes\n",
+    "---\na:\n# one\n# two\n  - b\n",
+    "---\na:\n# one\n#two\n\n# three\n  b: 1\n",
+    "---\na:\n  b: 1\n  # one\n # two\n # three\n  # four\nc: 1\n",
+    "---\na:\n  b: 1\n    # one\n  # two\n    # three\n  c: 1\n",
+    "---\na:\n  - b: |\n      text\n\n  # - c\n    # d\n    # e\n      # f\n\n  - g\n",
+    "---\na:\n  - b: |\n      text\n\n  # - c\n    # d\n\n  # - e\n    # f\ng: 1\n",
+    "---\na:\n  - b\n  # one\n  # two\n",
+    "---\na:\n  - b\n  # one\n# two\n",
+    "---\na: b # c",
+    "---\na:\n  - b\n# c",
 ]
 DEFAULT += MORE
 SECOND = (

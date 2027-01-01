@@ -840,7 +840,7 @@ fn a_yamllint_config_moves_into_the_yaml_table() {
     let (code, out) = repo.rasp_with(&["lint"], None);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("2:5"), "{out}");
-    assert!(!out.contains("legacy"), "{out}");
+    assert!(!out.contains("yaml/duplicate-keys"), "{out}");
 }
 
 #[test]

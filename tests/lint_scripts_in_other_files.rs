@@ -164,7 +164,8 @@ fn a_file_that_is_no_yaml_is_named_and_does_not_stop_the_run() {
             let (found, output, code) = lint(dir.path(), &[target]);
             assert_eq!(found, want, "{output}");
             assert!(output.contains("1 file skipped"), "{output}");
-            assert_eq!(code, Some(0), "{output}");
+            let is_invalid = text.ends_with("[b\n");
+            assert_eq!(code, Some(i32::from(is_invalid)), "{output}");
         }
     }
     for text in ["", "# nothing\n", "a: 1\n", "- b\n"] {
@@ -251,8 +252,12 @@ fn a_kind_of_file_a_folder_or_a_rule_can_be_turned_off() {
         (off("**"), &[], false, 0),
         (one.to_owned(), &all[1..3], true, 1),
     ] {
+        let without_yaml = format!(
+            "[rules]\nyaml = \"off\"\n{}",
+            config.trim_start_matches("[rules]\n")
+        );
         let mut files = files.to_vec();
-        files.push(("rasp.toml", &config));
+        files.push(("rasp.toml", &without_yaml));
         let dir = repo(&files);
         let (found, output, exit) = lint(dir.path(), &["."]);
         let found: Vec<&String> = found.iter().filter(|line| line.contains("Make")).collect();

@@ -373,6 +373,7 @@ fn a_broken_file_that_a_config_includes_is_reported_after_a_split() {
     assert!(failed.is_empty(), "{failed:?}");
     let expected = [
         "analysis_options.yaml",
+        "base.yaml",
         "bin/a.dart",
         "bin/b.dart",
         "lib/c.dart",
