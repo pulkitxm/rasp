@@ -81,6 +81,7 @@ struct Rule {
     equal: Vec<&'static str>,
     typed: Option<&'static str>,
     within: Option<&'static str>,
+    is_narrower: bool,
     is_syntax: bool,
     language: Option<&'static str>,
     also: Vec<&'static str>,
@@ -106,6 +107,7 @@ impl Rule {
             equal: Vec::new(),
             typed: None,
             within: None,
+            is_narrower: false,
             is_syntax: false,
             language: None,
             also: Vec::new(),
@@ -114,6 +116,10 @@ impl Rule {
             match word.split_at_checked(1) {
                 Some(("@", domain)) => rule.domains.push(domain),
                 Some(("=", equal)) => rule.equal.push(equal),
+                Some((">", narrower)) => {
+                    rule.equal.push(narrower);
+                    rule.is_narrower = true;
+                }
                 Some(("~", typed)) => rule.typed = Some(typed),
                 Some(("<", wider)) => rule.within = Some(wider),
                 Some(("!", _)) => rule.is_syntax = true,
@@ -195,35 +201,55 @@ impl Project {
         self.packages.contains(package)
     }
 
-    fn domain(&self, name: &str) -> &str {
-        if let Some(set) = self.domains.get(name) {
-            return set;
-        }
-        let mut found = PACKAGES.iter().filter(|(domain, _)| *domain == name);
-        if found.any(|(_, packages)| packages.iter().any(|package| self.has(package))) {
-            "recommended"
-        } else {
-            "none"
-        }
+    fn uses(&self, domain: &str) -> Option<bool> {
+        let (_, packages) = PACKAGES.iter().find(|(name, _)| *name == domain)?;
+        Some(packages.iter().any(|package| self.has(package)))
+    }
+
+    fn lacks_the_library_of(&self, rule: &Rule) -> bool {
+        !rule.domains.is_empty()
+            && rule
+                .domains
+                .iter()
+                .all(|name| self.uses(name) == Some(false))
     }
 
     fn turns_on(&self, rule: &Rule, preset: &str) -> bool {
-        if rule.group == "nursery" || preset == "none" {
+        if rule.group == "nursery" {
             return false;
         }
-        let in_domain = |value: &str| rule.domains.iter().any(|name| self.domain(name) == value);
-        in_domain("all")
-            || (preset == "all" && rule.domains.is_empty())
-            || (rule.recommended && (rule.domains.is_empty() || in_domain("recommended")))
+        let set = |value: &str| {
+            let mut domains = rule.domains.iter();
+            domains.any(|name| self.domains.get(*name).is_some_and(|set| set == value))
+        };
+        if set("all") || (rule.recommended && set("recommended")) {
+            return true;
+        }
+        match preset {
+            _ if set("none") => false,
+            "all" => true,
+            "none" => false,
+            _ => {
+                let mut domains = rule.domains.iter();
+                rule.recommended
+                    && (rule.domains.is_empty()
+                        || domains.any(|name| {
+                            !self.domains.contains_key(*name) && self.uses(name) == Some(true)
+                        }))
+            }
+        }
     }
 
     fn settings(&self, rules: &Json) -> BTreeMap<&'static str, Setting> {
         let base = preset(rules).unwrap_or("recommended");
+        let groups: Vec<&Json> = rules
+            .as_object()
+            .map_or_else(Vec::new, |groups| groups.values().collect());
         RULES
             .iter()
             .filter_map(|rule| {
                 let group = rules.get(rule.group).unwrap_or(&Json::Null);
-                let own = group.get(rule.name);
+                let own = groups.iter().find_map(|group| group.get(rule.name));
                 let level = match own.or(Some(group)).and_then(level) {
                     Some("on") => rule.level,
                     Some(level) => level,
@@ -512,6 +538,8 @@ struct Missing<'p> {
     recommended: BTreeSet<String>,
     off: BTreeSet<String>,
     unused: BTreeSet<String>,
+    foreign: BTreeSet<String>,
+    narrower: BTreeSet<String>,
     elsewhere: BTreeMap<&'static str, BTreeSet<String>>,
     within: BTreeMap<&'static str, BTreeSet<String>>,
 }
@@ -525,6 +553,8 @@ impl<'p> Missing<'p> {
             recommended: BTreeSet::new(),
             off: BTreeSet::new(),
             unused: BTreeSet::new(),
+            foreign: BTreeSet::new(),
+            narrower: BTreeSet::new(),
             elsewhere: BTreeMap::new(),
             within: BTreeMap::new(),
         }
@@ -557,6 +587,9 @@ impl<'p> Missing<'p> {
                     .is_some_and(|it| !self.project.languages.contains(it)) =>
                 {
                     _ = self.unused.insert(shown);
+                }
+                _ if !setting.is_explicit && self.project.lacks_the_library_of(rule) => {
+                    _ = self.foreign.insert(shown);
                 }
                 (_, Some(wider)) => {
                     _ = self.within.entry(wider).or_default().insert(shown);
@@ -601,7 +634,11 @@ impl<'p> Missing<'p> {
                 put(rules, &canonical, value);
             }
         }
-        _ = self.imported.insert(rule.name);
+        if rule.is_narrower && setting.level != "off" {
+            _ = self.narrower.insert(shown);
+        } else {
+            _ = self.imported.insert(rule.name);
+        }
     }
 
     fn names_of_files(&mut self, setting: &Setting, rules: &mut Table, source: &mut Source) {
@@ -672,6 +709,12 @@ impl<'p> Missing<'p> {
                 format!("rasp finds it in JavaScript and TypeScript, not in the {language} files"),
             );
         }
+        if !self.narrower.is_empty() {
+            source.lost(
+                format!("the rest of {}", list(self.narrower)),
+                "the equal rule is on, but it finds less than Biome's",
+            );
+        }
         if !self.recommended.is_empty() {
             source.lost(
                 list(self.recommended),
@@ -682,6 +725,12 @@ impl<'p> Missing<'p> {
             source.dropped(
                 list(self.unused),
                 "for a language that this project has no files of or does not lint",
+            );
+        }
+        if !self.foreign.is_empty() {
+            source.dropped(
+                list(self.foreign),
+                "for a library that is not in package.json",
             );
         }
         if !self.off.is_empty() {

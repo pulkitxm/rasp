@@ -366,6 +366,38 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
     assert_eq!(scope.as_array().unwrap(), &expected);
 }
 
+#[test]
+fn a_group_with_every_rule_on_takes_in_the_rules_for_libraries() {
+    let index_key = "react/no-array-index-key";
+    for (linter, is_on) in [
+        (r#""rules": { "suspicious": { "preset": "all" } }"#, true),
+        (r#""rules": { "preset": "all" }"#, true),
+        (r#""rules": { "preset": "recommended" }"#, false),
+        (
+            r#""domains": { "react": "none" }, "rules": { "suspicious": { "preset": "all" } }"#,
+            false,
+        ),
+        (
+            r#""domains": { "react": "all" }, "rules": { "preset": "none" }"#,
+            true,
+        ),
+    ] {
+        let config = format!("{{ \"linter\": {{ {linter} }} }}\n");
+        let repo = Repo::new(&[("biome.json", &config), ("a.js", "export const a = 1;\n")]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{linter}: {out}");
+        let moved = repo.exists("rasp.toml").then(|| repo.read("rasp.toml"));
+        let moved = moved.unwrap_or_default();
+        assert_eq!(moved.contains(index_key), is_on, "{linter}: {moved}");
+        let rest = "suspicious/noReactSpecificProps";
+        let names_the_rest = out.lines().any(|line| {
+            line.contains(rest) && line.contains("for a library that is not in package.json")
+        });
+        let takes_all = linter.contains(r#""preset": "all""#);
+        assert_eq!(names_the_rest, takes_all, "{linter}: {out}");
+    }
+}
+
 const WHAT_BIOME_LEAVES_ALONE: &str = "export { late };
 export const first = () => second() + late;
 function second(): number {
@@ -632,6 +664,60 @@ fn a_rule_that_biome_also_runs_on_html_is_named_when_there_is_html_to_lint() {
     assert!(!is_named(&both, "index.txt"));
     let off = format!("{{ {rules}, \"html\": {{ \"linter\": {{ \"enabled\": false }} }} }}\n");
     assert!(!is_named(&off, "index.html"));
+}
+
+#[test]
+fn a_rule_keeps_its_level_in_the_group_an_older_biome_had_it_in() {
+    for (group, level) in [
+        ("style", "error"),
+        ("suspicious", "error"),
+        ("style", "off"),
+    ] {
+        let biome = format!(
+            "{{ \"linter\": {{ \"rules\": {{ \"preset\": \"none\", \"{group}\": {{ \"noVar\": \"{level}\" }} }} }}, \"assist\": {{ \"enabled\": false }} }}\n"
+        );
+        let repo = Repo::new(&[("biome.json", &biome), ("a.js", "export const a = 1;\n")]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{out}");
+        let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+        let rules = &moved["lint"]["javascript"]["rules"];
+        assert_eq!(rules["no-var"].as_str(), Some(level), "{out}");
+    }
+}
+
+#[test]
+fn a_rule_that_finds_less_than_the_one_of_biome_is_named_and_keeps_the_file() {
+    let config = |level: &str| {
+        format!(
+            r#"{{ "linter": {{ "rules": {{ "preset": "none",
+  "performance": {{ "noDelete": "{level}" }},
+  "style": {{ "noUselessElse": "{level}" }},
+  "suspicious": {{ "noReturnAssign": "{level}", "noVar": "error" }} }} }},
+  "assist": {{ "enabled": false }}, "formatter": {{ "enabled": false }} }}
+"#
+        )
+    };
+    let rest = "not imported the rest of style/noUselessElse, suspicious/noReturnAssign: the equal rule is on, but it finds less than Biome's";
+    let none = "not imported performance/noDelete: rasp has no equal rule";
+    for (level, is_narrower) in [("error", true), ("off", false)] {
+        let repo = Repo::new(&[
+            ("biome.json", &config(level)),
+            ("a.js", "export const a = 1;\n"),
+        ]);
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(out.contains(rest), is_narrower, "{out}");
+        assert_eq!(out.contains(none), is_narrower, "{out}");
+        assert!(
+            out.contains("1 rule that rasp has as well") || !is_narrower,
+            "{out}"
+        );
+        assert!(repo.exists("biome.json"), "{out}");
+        let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+        let rules = &moved["lint"]["javascript"]["rules"];
+        assert_eq!(rules["no-else-return"].as_str(), Some(level), "{out}");
+        assert!(rules.get("no-delete-var").is_none(), "{out}");
+    }
 }
 
 #[cfg(unix)]
