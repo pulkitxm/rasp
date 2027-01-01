@@ -5,10 +5,6 @@ use memchr::{memmem, memrchr};
 
 use super::{Linter, actions, dart, shell, yaml};
 
-const UNLINTED: [&str; 13] = [
-    "cjs", "css", "html", "js", "json", "jsx", "mjs", "py", "scss", "toml", "ts", "tsx", "txt",
-];
-
 pub(super) fn name_of(path: &Path) -> Option<Cow<'_, str>> {
     let plain = path
         .to_str()
@@ -24,17 +20,27 @@ pub(super) fn holds(path: &Path, word: &str) -> bool {
     memmem::find(path.as_os_str().as_encoded_bytes(), word.as_bytes()).is_some()
 }
 
-pub(super) fn linter(path: &Path, name: &str) -> Option<Option<Linter>> {
+pub(super) fn deciding_end(name: &str) -> Option<&str> {
     if name.starts_with(['C', 'D', 'd']) {
         return None;
     }
     let (_, end) = name.rsplit_once('.')?;
+    let decides = match end {
+        "cjs" | "css" | "html" | "js" | "jsx" | "markdown" | "md" | "mdx" | "mjs" | "py" | "rs"
+        | "scss" | "toml" | "ts" | "tsx" | "txt" => true,
+        "json" => name != "package.json" && !name.ends_with(".tf.json"),
+        "yaml" | "yml" => !dart::is_dart_config(name),
+        _ => false,
+    };
+    decides.then_some(end)
+}
+
+pub(super) fn linter(path: &Path, name: &str, end: &str) -> Option<Linter> {
     match end {
-        "md" | "markdown" | "mdx" => Some(Some(Linter::Lychee)),
-        "rs" => Some(Some(Linter::Clippy)),
-        "yml" | "yaml" if !dart::is_dart_config(name) => Some(of_yaml(path, name)),
-        "json" if name == "package.json" || name.ends_with(".tf.json") => None,
-        _ => UNLINTED.contains(&end).then_some(None),
+        "markdown" | "md" | "mdx" => Some(Linter::Lychee),
+        "rs" => Some(Linter::Clippy),
+        "yaml" | "yml" => of_yaml(path, name),
+        _ => None,
     }
 }
 
@@ -128,9 +134,9 @@ mod tests {
                 for end in ENDS {
                     let path = Path::new(folder).join(format!("{stem}.{end}"));
                     let name = super::name_of(&path).unwrap();
-                    if let Some(short) = super::linter(&path, &name) {
+                    if let Some(end) = super::deciding_end(&name) {
                         assert_eq!(
-                            short,
+                            super::linter(&path, &name, end),
                             super::super::linter_with_care(&path, &name),
                             "{}",
                             path.display()
