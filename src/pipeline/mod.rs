@@ -40,6 +40,7 @@ use self::secrets::Secrets;
 pub(crate) use self::serve::Servers;
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural, visible, visible_lines};
+use crate::workspaces::Upstream;
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -320,6 +321,20 @@ impl Hashed {
         })
     }
 
+    fn upstream(node: &Node) -> Vec<Self> {
+        let mut inputs = inputs_for(node).unwrap_or_default();
+        inputs.retain(|input| !cache::leads_outside(input));
+        if inputs.iter().all(|input| input.starts_with('!')) {
+            return Vec::new();
+        }
+        let of = |package: &Arc<Upstream>| Self {
+            dir: package.dir.clone(),
+            inputs: inputs.iter().chain(&package.others).cloned().collect(),
+            outputs: node.spec.outputs.clone(),
+        };
+        node.upstream.iter().map(of).collect()
+    }
+
     fn around(node: &Node, loaded: &Loaded, files: &[String]) -> Vec<Self> {
         let kinds = kinds_outside(node, loaded, files);
         let outside = loaded.around.wanted(&kinds).map(|(wanted, _)| wanted);
@@ -450,10 +465,20 @@ fn compared_files(node: &Node, loaded: &Loaded, content: &Content) -> Result<Vec
     crate::tools::proto_breaking::compared_files(&loaded.root, &node.dir, &content.files)
 }
 
-fn of_the_machine(cache: &Cache, node: &Node, content: &Content) -> Option<String> {
+type Read = (PathBuf, Arc<Content>);
+
+fn of_the_machine(
+    cache: &Cache,
+    node: &Node,
+    content: &Content,
+    upstream: &[Read],
+) -> Option<String> {
     _ = node.spec.run.as_ref()?;
-    let Content { hash, files, .. } = content;
-    Some(machine::fingerprint(cache, node, hash, files))
+    let beyond = upstream.iter().map(|(dir, read)| (dir.as_path(), &**read));
+    let read: Vec<(&Path, &Content)> = std::iter::once((node.dir.as_path(), content))
+        .chain(beyond)
+        .collect();
+    Some(machine::fingerprint(cache, node, &read))
 }
 
 fn node_key(
@@ -496,6 +521,10 @@ fn node_key(
     } else {
         hashed(wanted, hashes)?
     };
+    let upstream = Hashed::upstream(node)
+        .into_iter()
+        .map(|wanted| Ok((wanted.dir.clone(), hashed(wanted, hashes)?)))
+        .collect::<Result<Vec<Read>>>()?;
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
@@ -510,13 +539,16 @@ fn node_key(
         config: ring.loaded.config_text.clone(),
         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
             .chain(shared_by_packages(ring.graph, node, hashes)?)
+            .chain(upstream.iter().flat_map(|(dir, content)| {
+                [relative_dir(&ring.loaded.root, dir), content.hash.clone()]
+            }))
             .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(fingerprint)
             .chain(signs)
             .chain(around.into_iter().flatten())
             .chain(compared)
-            .chain(of_the_machine(ring.cache, node, &content))
+            .chain(of_the_machine(ring.cache, node, &content, &upstream))
             .collect(),
     })?))
 }
@@ -1049,15 +1081,21 @@ impl Scheduler<'_> {
             .into_iter()
             .chain(around.into_iter().flatten());
         others.extend(scene::looks(beside.map(|(_, path)| path).chain(compared)));
-        let around = Hashed::around(node, self.loaded, &content.files);
-        let scene = self.witness.begin(&node.dir, content, reads, others);
+        let beyond = Hashed::around(node, self.loaded, &content.files)
+            .into_iter()
+            .chain(Hashed::upstream(node));
+        let top = self.graph.workspace.as_deref();
+        let top = top.filter(|_| !node.upstream.is_empty());
+        let scene = self.witness.begin(&node.dir, top, content, reads, others);
         let mut scenes = vec![(wanted, scene)];
-        for project in around {
+        for project in beyond {
             let Some(content) = self.content(&project) else {
                 continue;
             };
             let reads = Reads::new(&project.inputs, &project.outputs, false)?;
-            let scene = self.witness.begin(&project.dir, content, reads, Vec::new());
+            let scene = self
+                .witness
+                .begin(&project.dir, top, content, reads, Vec::new());
             scenes.push((project, scene));
         }
         drop(self.scenes.insert(index, scenes));

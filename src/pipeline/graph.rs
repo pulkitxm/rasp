@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use globset::{Glob, GlobMatcher};
 
 use super::config::{self, Pipeline, Step, Task, Workspaces};
 use crate::config::Config;
-use crate::workspaces::{self, Workspace};
+use crate::workspaces::{self, Upstream, Workspace};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Node {
@@ -17,6 +18,7 @@ pub(crate) struct Node {
     pub(crate) dir: PathBuf,
     pub(crate) spec: Task,
     pub(crate) deps: Vec<usize>,
+    pub(crate) upstream: Arc<[Arc<Upstream>]>,
 }
 
 fn chooses_files(arg: &str) -> bool {
@@ -183,6 +185,7 @@ struct Builder<'a> {
     index: BTreeMap<String, usize>,
     visiting: Vec<String>,
     picked: Vec<Picked>,
+    upstream: Option<BTreeMap<String, Arc<[Arc<Upstream>]>>>,
 }
 
 type Picked = (Option<Workspaces>, Rc<[(String, PathBuf)]>);
@@ -289,6 +292,17 @@ impl Builder<'_> {
             .map_or_default(|p| p.dependencies.clone()))
     }
 
+    fn upstream(&mut self, package: Option<&str>) -> Result<Arc<[Arc<Upstream>]>> {
+        let Some(package) = package else {
+            return Ok(Arc::default());
+        };
+        if self.upstream.is_none() {
+            self.upstream = Some(self.workspace()?.upstream());
+        }
+        let known = self.upstream.as_ref().and_then(|all| all.get(package));
+        Ok(known.map_or_default(Arc::clone))
+    }
+
     fn expand(&mut self, name: &str, top_level: bool) -> Result<Vec<usize>> {
         if let Some((task, package)) = name.split_once('#') {
             let spec = self.spec(task)?;
@@ -351,6 +365,7 @@ impl Builder<'_> {
             }
         }
         drop(self.visiting.pop());
+        let upstream = self.upstream(package.as_ref().map(|(name, _)| name.as_str()))?;
         let index = self.nodes.len();
         self.nodes.push(Node {
             id: id.clone(),
@@ -359,6 +374,7 @@ impl Builder<'_> {
             dir,
             spec,
             deps: deps.into_iter().collect(),
+            upstream,
         });
         _ = self.index.insert(id, index);
         Ok(index)
@@ -516,6 +532,7 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
         index: BTreeMap::new(),
         visiting: Vec::new(),
         picked: Vec::new(),
+        upstream: None,
     };
     let mut affected = None;
     if let Some(base) = options.affected {

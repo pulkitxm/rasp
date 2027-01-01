@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -176,6 +177,7 @@ impl<'a> Target<'a> {
                 ..Task::default()
             },
             deps: Vec::new(),
+            upstream: Arc::default(),
         }
     }
 

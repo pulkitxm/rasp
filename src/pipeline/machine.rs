@@ -6,7 +6,7 @@ use std::time::UNIX_EPOCH;
 
 use twox_hash::XxHash3_128;
 
-use super::cache::Cache;
+use super::cache::{Cache, Content};
 use super::graph::Node;
 use super::step;
 
@@ -367,14 +367,16 @@ fn digest(bytes: &[u8]) -> Vec<u8> {
     XxHash3_128::oneshot(bytes).to_le_bytes().to_vec()
 }
 
-fn add_variables(all: &mut Vec<u8>, node: &Node, names: &BTreeSet<String>) {
+fn add_variables(all: &mut Vec<u8>, node: &Node, names: &[Names]) {
     let run = node.spec.run.as_deref().unwrap_or_default();
     let in_run: Vec<&str> = in_scripts(run.as_bytes()).collect();
     for variable in SET.iter() {
         let name = variable.name.as_str();
         let is_named = in_run.iter().any(|named| is_the_same(named, name))
-            || names.contains(name)
-            || cfg!(windows) && names.iter().any(|named| is_the_same(named, name));
+            || names.iter().any(|names| {
+                names.contains(name)
+                    || cfg!(windows) && names.iter().any(|named| is_the_same(named, name))
+            });
         if (variable.is_read_by_tools || is_named) && !node.spec.env.contains_key(name) {
             all.extend(name.as_bytes());
             all.push(b'=');
@@ -399,8 +401,11 @@ fn add_programs(all: &mut Vec<u8>, node: &Node) {
     drop(known);
 }
 
-pub(super) fn fingerprint(cache: &Cache, node: &Node, hash: &str, files: &[String]) -> String {
-    let names = known_names(cache, &node.dir, hash, files);
+pub(super) fn fingerprint(cache: &Cache, node: &Node, read: &[(&Path, &Content)]) -> String {
+    let names: Vec<Names> = read
+        .iter()
+        .map(|(dir, content)| known_names(cache, dir, &content.hash, &content.files))
+        .collect();
     let mut all = Vec::new();
     add_variables(&mut all, node, &names);
     add_programs(&mut all, node);
