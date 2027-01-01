@@ -472,7 +472,10 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
         "eslint" => None,
         other => plugin(other),
     };
-    Some((canonical, plugin))
+    let name = canonical
+        .strip_prefix("next/")
+        .map(|name| format!("nextjs/{name}"));
+    Some((name.unwrap_or(canonical), plugin))
 }
 
 pub(crate) fn takes(name: &str, options: &[serde_json::Value]) -> Result<(), String> {
@@ -548,9 +551,14 @@ pub(crate) fn report(root: &Path) -> Result<Vec<u8>> {
     let result = lenient(command.command, &Arc::default())
         .with_cwd(root.to_path_buf())
         .run(&mut stdout, &mut stderr);
+    let found_nothing = matches!(result, CliRunResult::LintNoFilesFound);
+    if found_nothing && !stdout.starts_with(b"{") {
+        return Ok(b"{}".to_vec());
+    }
     if could_not_run(&result) || stdout.is_empty() {
         let said = [stdout, stderr].concat();
-        anyhow::bail!("{}", String::from_utf8_lossy(&said).trim());
+        let said = crate::cli::without_colors(&String::from_utf8_lossy(&said));
+        anyhow::bail!("{}", said.trim());
     }
     Ok(stdout)
 }

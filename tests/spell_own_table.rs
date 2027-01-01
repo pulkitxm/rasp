@@ -9,7 +9,7 @@ struct Project {
 }
 
 fn wrong() -> [String; 3] {
-    [["t", "eh"], ["recie", "ve"], ["wierd", "ly"]].map(|parts| parts.concat())
+    [["t", "eh"], ["recie", "ve"], ["wier", "dly"]].map(|parts| parts.concat())
 }
 
 impl Project {
@@ -195,8 +195,8 @@ fn a_mistake_in_the_table_is_named() {
             "invalid pattern in ignore_patterns in [spell]",
         ),
         (
-            "[spell.types.pyton]\ncheck_text = false\n",
-            "unknown file type `pyton` in [spell.types]; list its files with `files = [\"*.pyton\"]`",
+            "[spell.types.shopql]\ncheck_text = false\n",
+            "unknown file type `shopql` in [spell.types]; list its files with `files = [\"*.shopql\"]`",
         ),
         ("[spell]\nlocale = \"en-nz\"\n", "unknown variant `en-nz`"),
     ] {

@@ -22,7 +22,7 @@ One `rasp.toml` configures the whole project:
 - unused code: `[deadcode]`
 - hooks, tasks and pipelines: `[hooks]`, `[tasks]` and `[pipelines]`
 
-Does the project still have a config of Prettier, Biome, ESLint, oxlint, typos, actionlint or knip? Do not write a table by hand next to it, because the table wins and the old file is no longer read. `rasp config migrate` moves it and proves that the result is the same.
+Does the project still have a config of Prettier, Biome, ESLint, oxlint, typos, actionlint or knip? `rasp config migrate` moves it and proves the result. Do not write a table next to it by hand: the table wins.
 
 ## Write it
 

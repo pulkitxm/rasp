@@ -2,10 +2,10 @@
 
 | Old tool                                       | rasp command                 | What rasp does with its config                       | What stays behind                                                           |
 | ---------------------------------------------- | ---------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------- |
-| Prettier                                       | `rasp fmt`                   | Reads it as it is                                    | Plugins, except those rasp has built in. rasp warns for each one it ignores |
-| Biome formatter                                | `rasp fmt`                   | Reads the formatter settings in `biome.json`         | Nothing                                                                     |
-| Biome linter                                   | `rasp lint`                  | `rasp config migrate` writes `[lint.javascript]`      | Rules with no equal in rasp, each named: see below                          |
-| ESLint                                         | `rasp lint`                  | `rasp config migrate` writes `.oxlintrc.json`        | Rules and plugins that oxlint does not have                                 |
+| Prettier                                       | `rasp fmt`                   | `rasp config migrate` writes `[fmt]`                 | Plugins, except those rasp has built in. rasp warns for each one it ignores |
+| Biome formatter                                | `rasp fmt`                   | `rasp config migrate` writes `[fmt]`                 | Nothing                                                                     |
+| Biome linter                                   | `rasp lint`                  | `rasp config migrate` writes `[lint.javascript]`     | Rules with no equal in rasp, each named: see below                          |
+| ESLint                                         | `rasp lint`                  | `rasp config migrate` writes `[lint.javascript]`     | Rules and plugins that oxlint does not have                                 |
 | ruff                                           | `rasp fmt`, `rasp lint`      | Reads it as it is                                    | Nothing                                                                     |
 | Black                                          | `rasp fmt`                   | `rasp config migrate` writes ruff's config           | Exclude patterns that are real regular expressions                          |
 | isort                                          | `rasp lint --fix --select I` | `rasp config migrate` writes ruff's config           | Profiles other than `black`                                                 |

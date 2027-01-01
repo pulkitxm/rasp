@@ -1308,6 +1308,10 @@ impl PythonFiles<'_> {
             .collect()
     }
 
+    pub(crate) fn leave_out(&mut self, paths: &HashSet<PathBuf>) {
+        self.files.retain(|path, _| !paths.contains(path));
+    }
+
     pub(crate) fn format(self, out: &mut (dyn Write + Send)) -> Result<Formatted> {
         let mut files = self.files;
         files.retain(|path, settings| !is_only_markdown(path, settings));

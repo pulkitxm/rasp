@@ -214,7 +214,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--deny-warnings",
-              text: "Exit `1` on any warning from any linter: oxlint, ruff and every other tool such as shellcheck, hadolint and actionlint.",
+              text: "Exit `1` on any warning from any linter: oxlint, ruff and every other tool such as shellcheck, hadolint and actionlint. Also `deny_warnings = true` under `[lint]` in `rasp.toml`, which holds for the `lint` step of a pipeline and for hooks as well.",
             },
             {
               flag: "--max-warnings <N>",
@@ -286,7 +286,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.javascript]`",
-              'The settings of the linter for JavaScript and TypeScript. `[lint.javascript.rules]` gives a rule a level, or a table with its level and options: `max-params = { level = "error", max = 4 }`, and `eqeqeq = { level = "error", options = ["always", { null = "ignore" }] }` for a rule whose options are a list. `categories` sets the level of whole groups such as `correctness` and `suspicious`. `plugins`, `js_plugins`, `env`, `globals` and `settings` work as in `.oxlintrc.json`. `exclude` leaves files out of this linter alone. `[[lint.javascript.overrides]]` changes rules, `env`, `globals` and plugins for the `files` it names, less `exclude_files`. `type_aware`, `type_check`, `deny_warnings`, `max_warnings`, `report_unused_disable_directives` and `respect_eslint_disable_directives` are the options of a run. With this table, the `.oxlintrc.json` or `oxlint.config.ts` in the same folder is not read, and `rasp config migrate` moves an `.oxlintrc.json` into it. A table in a folder further down stands alone for its files; `extends = ["../rasp.toml"]` builds on the one above.',
+              'The settings of the linter for JavaScript and TypeScript. `[lint.javascript.rules]` gives a rule a level, or a table with its level and options: `max-params = { level = "error", max = 4 }`, and `eqeqeq = { level = "error", options = ["always", { null = "ignore" }] }` for a rule whose options are a list. `categories` sets the level of whole groups such as `correctness` and `suspicious`. `plugins`, `js_plugins`, `env`, `globals` and `settings` work as in `.oxlintrc.json`. `exclude` leaves files out of this linter alone. `[[lint.javascript.overrides]]` changes rules, `env`, `globals` and plugins for the `files` it names, less `exclude_files`. `deny_warnings` fails on warnings of this linter alone. `type_aware`, `type_check`, `max_warnings`, `report_unused_disable_directives` and `respect_eslint_disable_directives` are the options of a run. With this table, the `.oxlintrc.json` or `oxlint.config.ts` in the same folder is not read, and `rasp config migrate` moves an `.oxlintrc.json` into it. A table in a folder further down stands alone for its files; `extends = ["../rasp.toml"]` builds on the one above.',
             ],
             [
               "`[lint.actions]`",
@@ -321,6 +321,40 @@ const guide: CommandGuide = {
               'Sets the level of findings from the official tools and sqruff: `"error"`, `"warn"` (or `"warning"`) or `"off"`, per rule such as `"shellcheck/SC2086"`, or for a whole tool such as `shellcheck`. A tool that is `"off"` as a whole does not run, so its files cannot fail the run either. An error that stops a compiler or a parser, such as `rustc/E0308` or `govet/compile`, stays an error at every level, because the code behind it was not checked. `[[overrides]]` can set them per glob. These levels do not apply to ruff or oxlint, which have `[lint.python]` and `[lint.javascript]`.',
             ],
           ],
+        },
+        "For a React project, name the plugins and then the rules. Each rule has its own level, so one can fail the run, one can warn and one can be off:",
+        {
+          code: '[lint.javascript]\nplugins = ["jsx-a11y", "react", "typescript"]\n\n[lint.javascript.rules]\neqeqeq = "error"\nprefer-const = "error"\n"react/jsx-key" = "error"\n"react/exhaustive-deps" = "warn"\n"typescript/no-explicit-any" = "error"\n"jsx-a11y/alt-text" = "off"',
+        },
+        {
+          table: {
+            head: ["Found in the code", "Rule"],
+            rows: [
+              ["An explicit `any`", "`typescript/no-explicit-any`"],
+              ["The non-null `!`", "`typescript/no-non-null-assertion`"],
+              ["`==` instead of `===`", "`eqeqeq`"],
+              ["A `let` that never changes", "`prefer-const`"],
+              ["A list item without `key`", "`react/jsx-key`"],
+              [
+                "A value missing in the dependencies of an effect",
+                "`react/exhaustive-deps`",
+              ],
+              ["An image without `alt`", "`jsx-a11y/alt-text`"],
+              ["A button without `type`", "`react/button-has-type`"],
+              [
+                "A click handler on a `div`",
+                "`jsx-a11y/click-events-have-key-events` and `jsx-a11y/no-static-element-interactions`",
+              ],
+              [
+                '`target="_blank"` without `rel`',
+                "`react/jsx-no-target-blank`",
+              ],
+              [
+                "Imports out of order",
+                "`sort-imports`, which sorts by the imported names as ESLint does. No rule sorts by the path, as Biome's `organizeImports` does.",
+              ],
+            ],
+          },
         },
       ],
     },

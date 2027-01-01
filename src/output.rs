@@ -233,7 +233,9 @@ pub(crate) fn skipped(
 fn left_out_by_the_project(out: &mut dyn Write, skipped: &[Skipped], style: Style) -> Result<()> {
     let mut by_reason: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for file in skipped {
-        if file.said && crate::skipped::is_left_out_by_project(file) {
+        if file.said && crate::skipped::is_left_out_by_project(file)
+            || crate::skipped::is_left_out_by_a_table(file)
+        {
             by_reason.entry(&file.reason).or_default().push(&file.path);
         }
     }

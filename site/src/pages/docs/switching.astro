@@ -39,7 +39,7 @@ const sections: Section[] = [
       "`rasp config migrate` writes the options of Prettier and `.prettierignore` to `[fmt]` in `rasp.toml`, and proves that every file is formatted as before. It reads ESLint's config and writes the rules, plugins, `env`, `globals`, `ignorePatterns`, `overrides` and supported `settings` to `[lint.javascript]` in `rasp.toml`, which `rasp lint` reads. It reads Black and isort settings from `pyproject.toml`, `.isort.cfg`, `setup.cfg` or `tox.ini`, and Flake8 settings from `.flake8`, `setup.cfg`, `tox.ini` or `pyproject.toml`, and writes them to ruff's config: `ruff.toml` when you have one, otherwise `[tool.ruff]` in `pyproject.toml`. It keeps everything else in those files as it was.",
       "Preview it first. `--dry-run` prints the changes as a diff and writes nothing:",
       {
-        code: '$ rasp config migrate --dry-run\n--- a/rasp.toml\n+++ b/rasp.toml\n@@ -0,0 +1,2 @@\n+[lint.javascript.rules]\n+no-debugger = "error"\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger',
+        code: '$ rasp config migrate --dry-run\n--- a/rasp.toml\n+++ b/rasp.toml\n@@ -0,0 +1,5 @@\n+[fmt]\n+single_quote = true\n+\n+[lint.javascript.rules]\n+no-debugger = "error"\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger\n.prettierrc -> [fmt] in rasp.toml\n  imported singleQuote\nnot proven in a dry run: whether `rasp fmt` finds the same with [fmt]\nnot proven in a dry run: whether `rasp lint` finds the same with [lint.javascript]',
       },
       "Every setting is listed: `imported` when it was written, `left out` when nothing needs to carry over, and `not imported` when ruff or oxlint has no equivalent, with the reason. On the Python package, Black's line length and Flake8's default rule groups move to `[tool.ruff]`:",
       {
@@ -47,7 +47,7 @@ const sections: Section[] = [
       },
       "Then write it:",
       {
-        code: "$ rasp config migrate\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger\nrerun with --remove-sources to delete the old configs that were fully imported\nMigrated 1 config in 53ms",
+        code: "$ rasp config migrate\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger\n.prettierrc -> [fmt] in rasp.toml\n  imported singleQuote\n`rasp fmt` finds the same before and after [fmt]: 1 finding\n`rasp lint` finds the same before and after [lint.javascript]: 0 findings\nrerun with --remove-sources to delete the old configs that were fully imported\nMigrated 2 configs in 136ms",
       },
       "A setting that ruff's config already sets to a different value is not overwritten: it is reported as not imported. The same goes for a `[fmt]` or `[lint.javascript]` table with other settings. An `eslint.config.*` file is JavaScript, so rasp runs `@oxlint/migrate`, pinned to the oxlint version rasp bundles, to convert it when Node is installed, and prints the command to run when it is not. A `.eslintrc.js` file is named in the output with the command that converts it to a flat config first.",
     ],
@@ -70,11 +70,11 @@ const sections: Section[] = [
       },
       "On the TypeScript app, `rasp fmt --check` lists the files it would change:",
       {
-        code: "$ rasp fmt --check\nwould reformat package.json  +4 -1\nwould reformat src/price.ts  +1 -1\n✗ 2 files need formatting\nScanned 5 files in 12ms",
+        code: "$ rasp fmt --check\nwould reformat package.json  +4 -1\nwould reformat src/price.ts  +1 -1\n✗ 2 files need formatting\nScanned 5 files in 3ms",
       },
       "Run `rasp fmt` and look at the diff. The `singleQuote` setting of prettier carries over, so the string gets single quotes:",
       {
-        code: "$ rasp fmt\nformatted package.json  +4 -1\nformatted src/price.ts  +1 -1\n✓ formatted 2 files\nScanned 5 files in 19ms\n\n$ git diff src/price.ts\ndiff --git a/src/price.ts b/src/price.ts\nindex f7c454f..5c1807f 100644\n--- a/src/price.ts\n+++ b/src/price.ts\n@@ -1 +1 @@\n-export const label = (cents: number) => \"$\" + (cents / 100).toFixed(2)\n+export const label = (cents: number) => '$' + (cents / 100).toFixed(2);",
+        code: "$ rasp fmt\nformatted package.json  +4 -1\nformatted src/price.ts  +1 -1\n✓ formatted 2 files\nScanned 5 files in 10ms\n\n$ git diff src/price.ts\ndiff --git a/src/price.ts b/src/price.ts\nindex f7c454f..5c1807f 100644\n--- a/src/price.ts\n+++ b/src/price.ts\n@@ -1 +1 @@\n-export const label = (cents: number) => \"$\" + (cents / 100).toFixed(2)\n+export const label = (cents: number) => '$' + (cents / 100).toFixed(2);",
       },
       "On the Python package, the imported `line-length` keeps a 100-character line that Black accepted, and the imported rule groups find nothing new:",
       {
@@ -117,7 +117,7 @@ const sections: Section[] = [
       },
       "Known tools become rasp commands: ESLint becomes `rasp lint --fix`, prettier `rasp fmt`. Commands it does not recognize, such as `npm test` or `stylelint --fix`, are kept as they are. Then write it, and let it remove the old hook setup:",
       {
-        code: '$ rasp hooks migrate --remove-sources\nimported lint-staged, .husky into rasp.toml\n  pre-commit: 2 commands\nremoved .husky\nremoved `lint-staged` from package.json\nremoved the husky `prepare` script from package.json\nnext: run `rasp hooks install --force`\nMigrated 1 hook in 49ms\n\n$ git status --short\n D .husky/pre-commit\n M package.json\n?? .oxlintrc.json\n?? rasp.toml\n\n$ cat rasp.toml\n[[hooks.pre-commit.commands]]\nrun = "rasp lint --fix {staged_files}"\nglob = ["*.{ts,tsx}"]\n\n[[hooks.pre-commit.commands]]\nrun = "rasp fmt {staged_files}"\nglob = ["*.{ts,tsx}"]',
+        code: '$ rasp hooks migrate --remove-sources\nimported lint-staged, .husky into rasp.toml\n  pre-commit: 2 commands\nremoved .husky\nremoved `lint-staged` from package.json\nremoved the husky `prepare` script from package.json\nnext: run `rasp hooks install --force`\nMigrated 1 hook in 38ms\n\n$ git status --short\n D .husky/pre-commit\n M package.json\n M rasp.toml\n\n$ cat rasp.toml\n[fmt]\nsingle_quote = true\n\n[lint.javascript.rules]\nno-debugger = "error"\n\n[[hooks.pre-commit.commands]]\nrun = "rasp lint --fix {staged_files}"\nglob = ["*.{ts,tsx}"]\n\n[[hooks.pre-commit.commands]]\nrun = "rasp fmt {staged_files}"\nglob = ["*.{ts,tsx}"]',
       },
       "It removed `.husky`, the `lint-staged` block and the husky `prepare` script, and left everything else in `package.json` alone:",
       {
@@ -133,15 +133,15 @@ const sections: Section[] = [
       },
       "Install the hooks. `--force` replaces hook scripts another tool left behind:",
       {
-        code: "$ rasp hooks install --force\ninstalled pre-commit -> .git/hooks/pre-commit\nInstalled 1 hook in 52ms",
+        code: "$ rasp hooks install --force\ninstalled pre-commit -> .git/hooks/pre-commit\nInstalled 1 hook in 25ms",
       },
       "Then commit as usual. The `no-debugger` rule imported in step 2 blocks a commit with a `debugger` statement:",
       {
-        code: '$ git commit -m "add cart"\nrasp hooks pre-commit\n> rasp lint --fix {staged_files}\nsrc/cart.ts\n       2:3  error  `debugger` statement is not allowed: Remove the debugger statement  oxlint/eslint/no-debugger\n\n✗ 1 error and 0 warnings in 1 file\nLinted 1 file in 114ms\n  fail rasp lint --fix {staged_files} exit 1, 196ms\n  stop rasp fmt {staged_files} (not run after a failure)\nRan 1 command in 196ms',
+        code: '$ git commit -m "add cart"\nrasp hooks pre-commit\n> rasp lint --fix {staged_files}\nsrc/cart.ts\n       2:3  error  `debugger` statement is not allowed: Remove the debugger statement  oxlint/eslint/no-debugger\n\n✗ 1 error and 0 warnings in 1 file\nLinted 1 file in 22ms\n  fail rasp lint --fix {staged_files} exit 1, 35ms\n  stop rasp fmt {staged_files} (not run after a failure)\nRan 1 command in 35ms',
       },
       "Fix it and commit again. The hook formats the staged file and stages the result:",
       {
-        code: '$ git commit -m "add cart"\nrasp hooks pre-commit\n> rasp lint --fix {staged_files}\n✓ no problems\nLinted 1 file in 97ms\n> rasp fmt {staged_files}\nformatted src/cart.ts  +1 -1\n✓ formatted 1 file\nScanned 1 file in 1ms\n  pass rasp lint --fix {staged_files} 113ms\n  pass rasp fmt {staged_files} 26ms\n  restaged 1 fixed file\nRan 2 commands in 145ms\n[main f1f1ec8] add cart\n 1 file changed, 3 insertions(+)\n create mode 100644 src/cart.ts',
+        code: '$ git commit -m "add cart"\nrasp hooks pre-commit\n> rasp lint --fix {staged_files}\n✓ no problems\nLinted 1 file in 22ms\n> rasp fmt {staged_files}\nformatted src/cart.ts  +1 -1\n✓ formatted 1 file\nScanned 1 file in 4ms\n  pass rasp lint --fix {staged_files} 34ms\n  pass rasp fmt {staged_files} 34ms\n  restaged 1 fixed file\nRan 2 commands in 72ms\n[main ab200bb] add cart\n 1 file changed, 3 insertions(+)\n create mode 100644 src/cart.ts',
       },
     ],
   },
@@ -156,7 +156,7 @@ const sections: Section[] = [
         ],
       },
       {
-        code: "$ rasp config migrate --remove-sources\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger\nremoved .eslintrc.json\nMigrated 1 config in 30ms",
+        code: "$ rasp config migrate --remove-sources\n.eslintrc.json -> [lint.javascript] in rasp.toml\n  imported rules no-debugger\n.prettierrc -> [fmt] in rasp.toml\n  imported singleQuote\nremoved .eslintrc.json\n`rasp fmt` finds the same before and after [fmt]: 0 findings\nremoved .prettierrc\nMigrated 2 configs in 80ms",
       },
       {
         code: '$ rasp config migrate --remove-sources\n[tool.black] in pyproject.toml -> pyproject.toml\n  imported line-length = 100\n.flake8 -> pyproject.toml\n  imported lint.select = ["E", "F", "W"], max-line-length = 100 (the same as line-length)\n  left out default select E: 41 of its 59 ruff rules are preview rules; set preview = true to run them\n  left out default select F: ruff does not have F824\n  left out default select W: 1 of its 7 ruff rules are preview rules; set preview = true to run them\n[tool.isort] in pyproject.toml -> pyproject.toml\n  imported lint.extend-select = ["I"]\n  left out line-length = 88 (isort\'s default): ruff wraps imports at line-length, which is 100\n  left out profile = "black": ruff sorts imports the way the black profile does\nremoved [tool.black] from pyproject.toml\nremoved .flake8\nremoved [tool.isort] from pyproject.toml\nMigrated 3 configs in 16ms\n\n$ cat pyproject.toml\n[project]\nname = "shop"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n\n[tool.ruff]\nline-length = 100\n\n[tool.ruff.lint]\nselect = ["E", "F", "W"]\nextend-select = ["I"]',

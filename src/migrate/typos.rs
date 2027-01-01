@@ -3,14 +3,14 @@ use std::path::Path;
 use anyhow::{Context as _, Result};
 use toml::{Table, Value};
 
-use super::own::{Move, Proof};
+use super::own::{Move, Proof, SKIPPED};
 use super::{Files, Removal, Source};
 
 const PROOF: Proof = Proof::Run {
     args: &["spell", "--format", "json"],
     row: |row| {
         let is_config = |name: &&str| row.contains(&format!("\"path\":\"{name}\""));
-        let counts = !(row.starts_with("skipped ") && CONFIGS.iter().any(is_config));
+        let counts = !(row.starts_with(SKIPPED) && CONFIGS.iter().any(is_config));
         counts.then(|| row.to_owned())
     },
 };

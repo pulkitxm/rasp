@@ -231,6 +231,7 @@ fn commands_and_keys_in_the_config_skill_work() {
         step("rasp explain max-lines", 0, "line budget"),
         step("rasp schema validate rasp.toml", 0, "no problems"),
         step("rasp schema validate", 0, "no problems"),
+        step("rasp config migrate", 0, "Found no"),
         step("rasp check", 1, "no-legacy-fetch"),
     ];
     assert_covered("rasp-config", &steps);
@@ -291,14 +292,11 @@ fn commands_in_the_migrate_skill_move_a_project_to_rasp() {
         ("src/app.js", "export const same = (a, b) => a == b\n"),
     ]);
     run(project.path(), &steps);
-    for gone in [".eslintrc.json", "lefthook.yml"] {
+    for gone in [".eslintrc.json", ".prettierrc", "lefthook.yml"] {
         assert!(!project.path().join(gone).exists(), "{gone} is removed");
     }
-    assert!(
-        project.path().join(".prettierrc").is_file(),
-        "the config rasp reads stays"
-    );
     let config = std::fs::read_to_string(project.path().join("rasp.toml")).unwrap();
+    assert!(config.contains("[fmt]\nsemi = false\n"), "{config}");
     assert_eq!(
         config.matches("rasp lint {staged_files}").count(),
         1,
@@ -383,6 +381,7 @@ fn commands_in_the_ci_skill_import_and_run_the_ci() {
 #[test]
 fn commands_in_the_deadcode_skill_find_and_remove_unused_code() {
     let steps = [
+        step("rasp config migrate", 0, "Found no"),
         step("rasp deadcode", 1, "parsePrice"),
         step("rasp grep -n -F parsePrice", 0, "parsePrice = 2"),
         step("rasp deadcode --max-issues 40", 0, "parsePrice"),
