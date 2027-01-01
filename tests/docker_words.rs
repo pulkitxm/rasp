@@ -1,6 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
+
+#[path = "support/hadolint.rs"]
+mod official_hadolint;
+
+use official_hadolint::told_by_hadolint;
 
 const OPTIONS: &str = include_str!("../crates/rasp-ci/tests/data/options.tsv");
 const WORDS: &str = include_str!("fixtures/docker/words.txt");
@@ -215,8 +220,7 @@ fn grouped(
     groups
 }
 
-fn json(command: &mut Command) -> serde_json::Value {
-    let output = command.output().unwrap();
+fn json(output: &Output) -> serde_json::Value {
     serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stderr)))
 }
@@ -224,12 +228,9 @@ fn json(command: &mut Command) -> serde_json::Value {
 fn hadolint(program: &Path, root: &Path, files: &[&String]) -> BTreeMap<String, BTreeSet<String>> {
     let mut found = BTreeMap::new();
     for batch in files.chunks(200) {
-        let report = json(
-            Command::new(program)
-                .args(["--format=json", "--no-color"])
-                .args(batch)
-                .current_dir(root),
-        );
+        let mut args = vec!["--format=json".to_owned(), "--no-color".to_owned()];
+        args.extend(batch.iter().map(|file| (*file).clone()));
+        let report = json(&told_by_hadolint(program, root, &args));
         found.extend(grouped(&report, "file", "code"));
     }
     found
@@ -251,10 +252,12 @@ fn every_known_word_is_judged_like_the_official_program() {
     let files: Vec<&String> = cases.keys().collect();
     let want = hadolint(&program, &root, &files);
     let report = json(
-        Command::new(env!("CARGO_BIN_EXE_rasp"))
+        &Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["lint", "--output-format", "json", "."])
             .current_dir(&root)
-            .env_remove("GITHUB_ACTIONS"),
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap(),
     );
     assert_eq!(report["summary"]["complete"], true, "{}", report["failed"]);
     let ours = grouped(&report["diagnostics"], "path", "rule");

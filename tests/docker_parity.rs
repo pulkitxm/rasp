@@ -2,6 +2,13 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "support/hadolint.rs"]
+mod hadolint;
+
+use hadolint::told_by_hadolint;
+#[cfg(unix)]
+use hadolint::{STARTS, told_by};
+
 fn official() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("RASP_PARITY_HADOLINT") {
         return Some(PathBuf::from(path));
@@ -46,13 +53,36 @@ fn project() -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
+#[cfg(unix)]
+#[test]
+fn only_a_program_that_a_signal_killed_is_started_again() {
+    for (script, code, starts, notes) in [
+        ("exit 1", Some(1), 1, 0),
+        (
+            "[ \"$(wc -l < starts)\" -gt 1 ] || kill -SEGV $$; exit 3",
+            Some(3),
+            2,
+            1,
+        ),
+        ("kill -SEGV $$", None, STARTS, STARTS),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let args = ["-c".to_owned(), format!("echo >> starts; {script}")];
+        let mut lines = Vec::new();
+        let output = told_by(Path::new("/bin/sh"), dir.path(), &args, &mut |line| {
+            lines.push(line);
+        });
+        assert_eq!(output.and_then(|output| output.status.code()), code);
+        let started = std::fs::read_to_string(dir.path().join("starts")).unwrap();
+        assert_eq!(started.lines().count(), starts, "{script}");
+        assert_eq!(lines.len(), notes, "{lines:?}");
+    }
+}
+
 fn hadolint_findings(hadolint: &Path, root: &Path, files: &[String]) -> BTreeSet<Key> {
-    let output = Command::new(hadolint)
-        .args(["--format=json", "--no-color"])
-        .args(files)
-        .current_dir(root)
-        .output()
-        .unwrap();
+    let mut args = vec!["--format=json".to_owned(), "--no-color".to_owned()];
+    args.extend_from_slice(files);
+    let output = told_by_hadolint(hadolint, root, &args);
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     value
         .as_array()
@@ -186,11 +216,7 @@ fn a_dockerfile_that_crashes_hadolint_is_linted() {
         "FROM alpine AS build_x\nFROM build_${A}${B} AS build\n",
     )
     .unwrap();
-    let crash = Command::new(&hadolint)
-        .arg("Dockerfile.build")
-        .current_dir(&root)
-        .output()
-        .unwrap();
+    let crash = told_by_hadolint(&hadolint, &root, &["Dockerfile.build".to_owned()]);
     assert!(
         String::from_utf8_lossy(&crash.stderr).contains("Data.Text.breakOn: empty input"),
         "{crash:?}"

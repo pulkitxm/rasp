@@ -10,6 +10,10 @@ global-timeout = "60m"
 [profile.parts.junit]
 path = "junit.xml"
 
+[[profile.parts.overrides]]
+filter = "binary(/^docker_(parity|words)$/)"
+success-output = "immediate"
+
 [profile.alone]
 inherits = "parts"
 
