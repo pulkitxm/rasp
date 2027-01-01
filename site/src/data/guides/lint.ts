@@ -196,7 +196,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "`rasp config migrate` moves a `.yamllint` file into `[lint.yaml]` and names each setting that rasp does not have: the rule `quoted-strings`, the options `check-multi-line-strings` and `ignored-keys`, and an `ignore` of one rule. The fix for most layout findings is `rasp fmt`. To let warnings fail the run, set `deny_warnings = true` under `[lint]`.",
+        "`rasp config migrate` moves a `.yamllint` file into `[lint.yaml]` and names each setting that rasp does not have: the rule `quoted-strings`, the options `check-multi-line-strings` and `ignored-keys`, and an `ignore` of one rule. Comments such as `# yamllint disable-line rule:colons` keep working. `rasp fmt` repairs most layout findings; it writes `{ a: 1 }` with spaces, so set `max_spaces_inside = 1` for `braces` when you use both. To let warnings fail the run, set `deny_warnings = true` under `[lint]`.",
         "A template is not plain YAML until a program fills it in, so rasp does not guess: a Helm template with `{{ }}`, and a file whose Jinja, Go or ERB marks stand outside of its texts, is counted as skipped with the reason `template, not plain YAML`. Lock files such as `pnpm-lock.yaml` are left alone. In a GitHub workflow rasp names a duplicate key once, as `actionlint/syntax-check`.",
         "Managed tools are the official release binaries. rasp downloads each one the first time it is needed, checks it against a SHA-256 built into rasp, and caches it under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Toolchain linters run from your own install. See [Languages](/docs/languages/) for what each tool reads and how to point rasp at your own binaries.",
       ],

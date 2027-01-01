@@ -163,6 +163,6 @@ impl Known<'_> {
             start: start as usize,
             end,
         });
-        self.add(Kind::BlockText, block.content_start, block.span.end);
+        self.add(Kind::BlockText, block.content_start, block.content_end);
     }
 }

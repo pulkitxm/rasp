@@ -20,6 +20,7 @@ mod lines;
 #[cfg(test)]
 mod parity;
 mod remarks;
+mod silenced;
 mod spacing;
 mod tokens;
 

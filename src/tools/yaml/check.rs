@@ -112,6 +112,8 @@ pub(super) fn check(source: &str, chosen: &Chosen<'_>, is_in_a_chart: bool) -> C
     layout(source, &root, chosen, &mut found);
     let mut problems = found.problems;
     problems.sort_by_key(|problem| (problem.start, problem.rule));
+    let comments = root.comments.iter().map(|comment| comment.span);
+    super::silenced::drop_silenced(source, comments, &mut problems);
     Checked::Problems(problems)
 }
 

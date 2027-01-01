@@ -141,7 +141,9 @@ impl<'a> Indent<'a> {
             Content::Mapping(mapping) => {
                 let column = self.column(span.start as usize);
                 for item in &mapping.children {
-                    self.below(item.key_content(), column, found);
+                    if item.key.as_ref().is_some_and(|key| key.explicit) {
+                        self.below(item.key_content(), column, found);
+                    }
                     self.value(item.value_content(), column, found);
                 }
             }
@@ -155,10 +157,10 @@ impl<'a> Indent<'a> {
                 let first = mapping.children.first().map(|item| item.span.start);
                 let base = self.line_indent(span.start as usize);
                 let place = self.in_brackets(span.start, first, base);
-                let mut last = span.start;
+                let mut done = span.start;
                 for item in &mapping.children {
-                    self.comma(last, item.span.start, place, found);
-                    last = item.span.end;
+                    self.comma(done, item.span.start, place, found);
+                    done = item.span.end;
                     self.pair(item, place, found);
                 }
                 self.close(span.end, base, found);
@@ -170,14 +172,14 @@ impl<'a> Indent<'a> {
                 });
                 let base = self.line_indent(span.start as usize);
                 let place = self.in_brackets(span.start, first, base);
-                let mut last = span.start;
+                let mut done = span.start;
                 for entry in &list.children {
                     let span = match entry {
                         FlowSequenceEntry::Item(node) => node.span,
                         FlowSequenceEntry::Pair(item) => item.span,
                     };
-                    self.comma(last, span.start, place, found);
-                    last = span.end;
+                    self.comma(done, span.start, place, found);
+                    done = span.end;
                     match entry {
                         FlowSequenceEntry::Item(node) => {
                             self.check(node, place, found);

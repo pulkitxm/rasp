@@ -128,3 +128,25 @@ jobs:
         with:
           name: strict
           path: strict.txt
+      - name: Compare findings on public repositories
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/official"
+          "$RUNNER_TEMP/official/bin/pip" install --quiet yamllint
+          python3 - "$RUNNER_TEMP/second.yaml" <<'SETTINGS'
+          import runpy, sys
+          runs = runpy.run_path("scripts/yaml-parity.py")
+          open(sys.argv[1], "w").write(runs["SECOND"])
+          SETTINGS
+          mkdir -p "$RUNNER_TEMP/public"
+          for name in ansible/ansible-examples home-assistant/frontend kubernetes/examples docker/awesome-compose \
+            prometheus/prometheus argoproj/argocd-example-apps github/docs grafana/grafana rust-lang/rust istio/istio; do
+            git clone --quiet --depth 1 "https://github.com/$name.git" "$RUNNER_TEMP/public/${name#*/}"
+          done
+          python3 scripts/yaml-repositories.py "$RUNNER_TEMP/official/bin/yamllint" "$RUNNER_TEMP/program/rasp" \
+            "$RUNNER_TEMP/second.yaml" "$RUNNER_TEMP"/public/* | tee public.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: public
+          path: public.txt
