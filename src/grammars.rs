@@ -275,6 +275,26 @@ pub(crate) const TSQL: Grammar = Grammar {
     ..SQL
 };
 
+const LUA: Grammar = Grammar {
+    line_comments: &["--"],
+    block_comments: &[
+        ("--[[", "]]"),
+        ("--[=[", "]=]"),
+        ("--[==[", "]==]"),
+        ("--[===[", "]===]"),
+    ],
+    quotes: &[
+        quote("[[", "]]"),
+        quote("[=[", "]=]"),
+        quote("[==[", "]==]"),
+        quote("[===[", "]===]"),
+        quote("'", "'").escaped_by(b'\\'),
+        quote("\"", "\"").escaped_by(b'\\'),
+        quote("`", "`").escaped_by(b'\\'),
+    ],
+    ..PLAIN
+};
+
 pub(crate) const YAML: Grammar = Grammar {
     hash_after: Some(b""),
     dialect: Some(Dialect::Yaml),
@@ -417,6 +437,14 @@ pub(crate) fn known(path: &str, text: &str) -> Option<Known> {
         Known::Like(Lang::Php) => text.contains("<?php"),
         _ => true,
     })
+}
+
+pub(crate) fn scanned(path: &str) -> Option<&'static Grammar> {
+    let (_, ext) = path.rsplit_once('.')?;
+    ["lua", "luau"]
+        .iter()
+        .any(|lua| ext.eq_ignore_ascii_case(lua))
+        .then_some(&LUA)
 }
 
 pub(crate) fn read_as(path: &str, text: &str, lang: Lang) -> Lang {

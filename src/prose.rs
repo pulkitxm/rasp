@@ -172,6 +172,61 @@ fn closes(line: &str, mark: &str) -> bool {
     })
 }
 
+pub(crate) struct Fenced<'a> {
+    pub(crate) language: &'a str,
+    pub(crate) whole: Span,
+    pub(crate) body: Span,
+}
+
+pub(crate) fn fences(text: &str) -> Vec<Fenced<'_>> {
+    let mut found = Vec::new();
+    if !text.contains("```") && !text.contains("~~~") {
+        return found;
+    }
+    let from = front_matter(text).map_or(0, |(_, end)| end);
+    let last_comment = text.rfind("-->").unwrap_or(0);
+    let mut in_comment = false;
+    let mut open: Option<(Fence<'_>, Fenced<'_>)> = None;
+    for (start, line) in lines(text).filter(|&(start, _)| start >= from) {
+        let end = start + line.len();
+        if let Some((fence, mut fenced)) = open.take() {
+            if closes(line, fence.mark) && indent_of(quoted(line)) <= fence.indent + 3 {
+                fenced.whole.1 = end;
+                fenced.body.1 = start;
+                found.push(fenced);
+            } else {
+                open = Some((fence, fenced));
+            }
+            continue;
+        }
+        let opens = line.rfind("<!--").is_some_and(|at| {
+            line.rfind("-->").is_none_or(|close| close < at) && start + at < last_comment
+        });
+        if in_comment || opens {
+            in_comment = opens || !line.contains("-->");
+            continue;
+        }
+        let inside = after_bullets(line);
+        if let Some(mark) = fence_mark(inside) {
+            let info = inside.split_once(mark).map_or("", |(_, info)| info);
+            open = Some((
+                Fence {
+                    mark,
+                    start,
+                    indent: line.len() - inside.len() + indent_of(quoted(inside)),
+                },
+                Fenced {
+                    language: info.trim(),
+                    whole: (start, text.len()),
+                    body: (end, text.len()),
+                },
+            ));
+        }
+    }
+    found.extend(open.map(|(_, fenced)| fenced));
+    found
+}
+
 fn front_matter(text: &str) -> Option<Span> {
     let body = text.strip_prefix('\u{feff}').unwrap_or(text);
     if body.starts_with("{\n") || body.starts_with("{\r\n") {
