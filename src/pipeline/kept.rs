@@ -91,26 +91,29 @@ impl Kept {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Package {
-    checked: Option<Arc<Content>>,
+    round: usize,
+    content: Arc<Content>,
     kept: Option<Arc<Kept>>,
 }
 
 impl Package {
-    fn now(wanted: &Hashed, known: Option<&Self>) -> Result<Self> {
+    fn now(wanted: &Hashed, known: Option<&Self>, round: usize) -> Result<Self> {
         let kept = known.and_then(|known| known.kept.as_ref());
         if let Some(kept) = kept.filter(|kept| kept.is_as_before()) {
             return Ok(Self {
-                checked: Some(Arc::clone(&kept.content)),
+                round,
+                content: Arc::clone(&kept.content),
                 kept: Some(Arc::clone(kept)),
             });
         }
         let since = SystemTime::now();
         let content = Arc::new(read(wanted)?);
         Ok(Self {
+            round,
             kept: Kept::new(wanted, &content, since).map(Arc::new),
-            checked: Some(content),
+            content,
         })
     }
 }
@@ -120,6 +123,7 @@ pub(super) struct Hashes {
     fresh: HashMap<Arc<Hashed>, Arc<Content>>,
     packages: HashMap<Arc<Hashed>, Package>,
     upstream: HashMap<usize, Arc<[Arc<Hashed>]>>,
+    round: usize,
 }
 
 impl Hashes {
@@ -129,9 +133,7 @@ impl Hashes {
 
     pub(super) fn clear(&mut self) {
         self.fresh.clear();
-        for package in self.packages.values_mut() {
-            package.checked = None;
-        }
+        self.round += 1;
     }
 
     pub(super) fn fresh(&self, wanted: &Hashed) -> Option<&Arc<Content>> {
@@ -139,8 +141,10 @@ impl Hashes {
     }
 
     pub(super) fn get(&self, wanted: &Hashed) -> Option<&Arc<Content>> {
-        let checked = || self.packages.get(wanted)?.checked.as_ref();
-        self.fresh(wanted).or_else(checked)
+        self.fresh(wanted).or_else(|| {
+            let known = self.packages.get(wanted)?;
+            (known.round == self.round).then_some(&known.content)
+        })
     }
 
     pub(super) fn insert(&mut self, wanted: Hashed, content: Arc<Content>) {
@@ -166,7 +170,7 @@ impl Hashes {
         let unchecked = wanted.iter().filter(|wanted| self.get(wanted).is_none());
         let unchecked: Vec<&Arc<Hashed>> = unchecked.collect();
         let check = |wanted: &Arc<Hashed>| -> Result<(Arc<Hashed>, Package)> {
-            let package = Package::now(wanted, self.packages.get(wanted))?;
+            let package = Package::now(wanted, self.packages.get(wanted), self.round)?;
             Ok((Arc::clone(wanted), package))
         };
         let checked: Result<Vec<_>> = if rasp_write::has_workers() {
@@ -226,6 +230,8 @@ mod tests {
         }
     }
 
+    type Change = (&'static str, fn(&Path));
+
     fn next(hashes: &mut Hashes, wanted: &Hashed) -> Arc<Content> {
         hashes.clear();
         let mut found = hashes.upstream(0, || vec![wanted.clone()]).unwrap();
@@ -252,7 +258,7 @@ mod tests {
 
     #[test]
     fn a_package_is_read_again_after_every_kind_of_change() {
-        let changes: [(&str, fn(&Path)); 12] = [
+        let changes: [Change; 12] = [
             ("same size", |top| write(top, "ui/src/a.js", "let a = 2;\n")),
             ("new", |top| write(top, "ui/src/d.js", "d\n")),
             ("new folder", |top| write(top, "ui/lib/d.js", "d\n")),
@@ -269,10 +275,10 @@ mod tests {
                 fs::rename(top.join("old.js"), top.join("ui/src/a.js")).unwrap();
             }),
             ("ignored above", |top| {
-                write(top, ".gitignore", "made\nnode_modules\na.js\n")
+                write(top, ".gitignore", "made\nnode_modules\na.js\n");
             }),
             ("ignored inside", |top| {
-                write(top, "ui/.gitignore", "a.js\n")
+                write(top, "ui/.gitignore", "a.js\n");
             }),
             ("excluded", |top| write(top, ".git/info/exclude", "*.txt\n")),
             ("named and ignored", |top| {

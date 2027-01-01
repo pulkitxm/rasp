@@ -458,11 +458,11 @@ impl Witness {
         mut scenes: impl Iterator<Item = (&'a Scene, C)>,
         passing: &[PathBuf],
     ) -> Option<String> {
-        let mut has_heard_all = false;
-        if self.manner() == Some(Manner::Exact) {
+        let is_exact = self.manner() == Some(Manner::Exact);
+        if is_exact {
             self.gather(false);
-            has_heard_all = true;
         }
+        let mut has_heard_all = is_exact;
         scenes.find_map(|(scene, now)| {
             self.one_doubt(scene, now.borrow(), passing, &mut has_heard_all)
         })
@@ -547,7 +547,7 @@ fn rewritten(
     now: &Content,
     stories: Option<&BTreeMap<String, Story>>,
 ) -> Option<String> {
-    if std::ptr::eq(&*scene.content, now) {
+    if std::ptr::eq(Arc::as_ptr(&scene.content), now) {
         return None;
     }
     let known: HashMap<&String, &Look> = now.files.iter().zip(&now.looks).collect();
