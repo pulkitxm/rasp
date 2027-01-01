@@ -328,7 +328,7 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
     assert_eq!(scope.as_array().unwrap(), &expected);
 }
 
-const WHAT_BIOME_LEAVES_ALONE: &str = r#"export { late };
+const WHAT_BIOME_LEAVES_ALONE: &str = "export { late };
 export const first = () => second() + late;
 function second(): number {
   return third;
@@ -345,7 +345,7 @@ export class Built {
 let { a, b } = { a: 1, b: 2 };
 a = b;
 export const both = () => a + b;
-"#;
+";
 const WHAT_BIOME_REPORTS: &str = r#"export const early = soon;
 const soon = 1;
 let unset = undefined;
@@ -387,6 +387,33 @@ fn rules_that_find_more_than_those_of_biome_are_moved_with_options() {
 }
 
 #[test]
+fn globals_of_an_override_and_type_queries_move_along() {
+    let repo = Repo::new(&[
+        (
+            "biome.json",
+            "{ \"linter\": { \"rules\": { \"preset\": \"none\",\n  \"correctness\": { \"noUndeclaredVariables\": \"error\" },\n  \"style\": { \"noCommonJs\": \"error\", \"useImportType\": \"error\" } } },\n  \"overrides\": [{ \"includes\": [\"server/**\"], \"javascript\": { \"globals\": [\"Server\"] } }] }\n",
+        ),
+        ("server/a.ts", "Server.start();\n"),
+        ("page/a.ts", "Server.start();\n"),
+        (
+            "left.ts",
+            "import shop = require(\"shop\");\nexport const open = (it: typeof import(\"shop\")) => it === shop;\n",
+        ),
+        ("found.ts", "export const shop = require(\"shop\");\n"),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = repo.run(&["lint", "server/a.ts", "left.ts"]);
+    for rule in ["no-undef", "no-require-imports", "consistent-type-imports"] {
+        assert!(!out.contains(rule), "{rule}: {out}");
+    }
+    let (_, out) = repo.run(&["lint", "page/a.ts"]);
+    assert!(out.contains("no-undef"), "{out}");
+    let (_, out) = repo.run(&["lint", "found.ts"]);
+    assert!(out.contains("no-require-imports"), "{out}");
+}
+
+#[test]
 fn names_of_files_and_single_declarations_are_still_checked_after_the_move() {
     let repo = Repo::new(&[
         (
@@ -412,7 +439,11 @@ fn names_of_files_and_single_declarations_are_still_checked_after_the_move() {
     let (_, out) = repo.run(&["lint", "badName.ts"]);
     assert!(out.contains("filename-case"), "{out}");
     let (_, out) = repo.run(&["lint", "found.ts"]);
-    for rule in ["one-var", "prefer-optional-catch-binding", "prefer-array-some"] {
+    for rule in [
+        "one-var",
+        "prefer-optional-catch-binding",
+        "prefer-array-some",
+    ] {
         assert!(out.contains(rule), "{rule}: {out}");
     }
 }

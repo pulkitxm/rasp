@@ -36,7 +36,12 @@ const PACKAGES: [(&str, &[&str]); 13] = [
     ("vue", &["vue"]),
 ];
 
-const OPTIONS_LIKE_BIOME: [(&str, &str); 5] = [
+const OPTIONS_LIKE_BIOME: [(&str, &str); 7] = [
+    ("typescript/no-require-imports", "allowAsImport = true"),
+    (
+        "typescript/consistent-type-imports",
+        "disallowTypeAnnotations = false",
+    ),
     ("one-var", "options = [\"never\"]"),
     (
         "no-use-before-define",
@@ -305,8 +310,13 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
             }
         }
         let (files, exclude) = of_biome(std::iter::once(item));
-        if !rules.is_empty() {
-            overrides.push(scope(&files, &exclude, rules));
+        let globals = own_globals(item);
+        if !rules.is_empty() || !globals.is_empty() {
+            let mut place = scope(&files, &exclude, rules);
+            if let Value::Table(fields) = &mut place {
+                put(fields, "globals", Value::Table(globals));
+            }
+            overrides.push(place);
         }
     }
     if missing.imported.contains("noUndeclaredVariables") {

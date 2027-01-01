@@ -9,8 +9,23 @@ use super::{Files, Source, remove_source};
 
 const SHOWN: usize = 10;
 pub(super) const SKIPPED: &str = "skipped ";
-const FORMATTED_BY_BIOME: [&str; 13] = [
-    "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "json", "jsonc", "css", "graphql", "gql",
+const FORMATTED_BY_BIOME: [&str; 16] = [
+    "js",
+    "jsx",
+    "mjs",
+    "cjs",
+    "ts",
+    "tsx",
+    "mts",
+    "cts",
+    "json",
+    "jsonc",
+    "jsonld",
+    "webapp",
+    "webmanifest",
+    "css",
+    "graphql",
+    "gql",
 ];
 const MARKUP_OF_BIOME: [&str; 5] = ["html", "htm", "vue", "svelte", "astro"];
 const IN_A_DIFF: [char; 5] = ['+', '-', ' ', '@', '\\'];
