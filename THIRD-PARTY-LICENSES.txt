@@ -203,6 +203,7 @@ biome_text_edit (https://github.com/biomejs/biome)
 
 biome_formatter (https://github.com/biomejs/biome)
 biome_js_formatter (https://github.com/biomejs/biome)
+biome_js_semantic (https://github.com/biomejs/biome)
 biome_text_size (https://github.com/biomejs/biome)
     Copyright (c) 2023-present Biome Developers and Contributors.
     Copyright (c) 2020-2023 Rome Tools is Rome Tools, Inc. and its affiliates.
@@ -902,6 +903,7 @@ biome_analyze (https://github.com/biomejs/biome)
 biome_analyze_macros (https://github.com/biomejs/biome)
 biome_aria (https://github.com/biomejs/biome)
 biome_aria_metadata (https://github.com/biomejs/biome)
+biome_control_flow (https://github.com/biomejs/biome)
 biome_css_factory (https://github.com/biomejs/biome)
 biome_css_formatter (https://github.com/biomejs/biome)
 biome_css_syntax (https://github.com/biomejs/biome)
@@ -916,7 +918,9 @@ biome_graphql_factory (https://github.com/biomejs/biome)
 biome_graphql_formatter (https://github.com/biomejs/biome)
 biome_graphql_parser (https://github.com/biomejs/biome)
 biome_graphql_syntax (https://github.com/biomejs/biome)
+biome_js_control_flow (https://github.com/biomejs/biome)
 biome_js_factory (https://github.com/biomejs/biome)
+biome_jsdoc_comment (https://github.com/biomejs/biome)
 biome_json_factory (https://github.com/biomejs/biome)
 biome_json_parser (https://github.com/biomejs/biome)
 biome_json_syntax (https://github.com/biomejs/biome)
@@ -6602,7 +6606,7 @@ SOFTWARE.
 
 ==============================================================================
 
-The import organizer of Biome 2.6.4 (https://github.com/biomejs/biome/blob/@biomejs/biome@2.6.4/crates/biome_js_analyze/src/assist/source/organize_imports.rs)
+The import organizer and lint rules of Biome 2.6.4 (https://github.com/biomejs/biome/tree/@biomejs/biome@2.6.4/crates/biome_js_analyze)
     commit 56538746c00fcd8e3ef8bad0a9bc59f024dc422d
 
 ------------------------------------------------------------------------------

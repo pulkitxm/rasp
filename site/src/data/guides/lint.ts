@@ -350,7 +350,19 @@ const guide: CommandGuide = {
               ],
               [
                 "Imports out of order",
-                "`oxc/organize-imports`. It sorts and merges imports and exports, sorts the names in `{ }`, and never crosses an import for its side effect. `rasp lint --fix` writes the order. It takes the options of Biome's `organizeImports`: `groups`, `identifierOrder` and `sortBareImports`.",
+                "`biome/organize-imports`. It sorts and merges imports and exports, sorts the names in `{ }`, and never crosses an import for its side effect. `rasp lint --fix` writes the order. It takes the options of Biome's `organizeImports`: `groups`, `identifierOrder` and `sortBareImports`.",
+              ],
+              [
+                "A secret in the code",
+                "`biome/no-secrets`. It finds keys by their form and by how random a string is, with `entropyThreshold` as its option.",
+              ],
+              [
+                "An assignment inside of a condition or an argument",
+                "`biome/no-assign-in-expressions`",
+              ],
+              [
+                "A `for` loop that is a `while` loop",
+                "`biome/use-while`. rasp has 35 rules that exist only in Biome, among them `biome/use-optional-chain`, `biome/use-arrow-function` and `biome/use-export-type`. Each is off until you name it, and naming it is enough: `plugins` needs no entry. `rasp explain biome/use-while` says where to read about one.",
               ],
             ],
           },

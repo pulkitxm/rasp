@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const ON: &str = "[lint.javascript]\nplugins = []\n\n[lint.javascript.rules]\n\"oxc/organize-imports\" = \"error\"\n";
+const ON: &str = "[lint.javascript]\nplugins = []\n\n[lint.javascript.rules]\n\"biome/organize-imports\" = \"error\"\n";
 
 struct Repo {
     _dir: tempfile::TempDir,
@@ -120,7 +120,7 @@ fn imports_stay_as_they_are_until_the_rule_is_set() {
 
 #[test]
 fn groups_and_the_order_of_names_can_be_set() {
-    let config = "[lint.javascript.rules.\"oxc/organize-imports\"]\nlevel = \"warn\"\ngroups = [\":PATH:\", \":BLANK_LINE:\", \":PACKAGE:\"]\nidentifierOrder = \"lexicographic\"\n";
+    let config = "[lint.javascript.rules.\"biome/organize-imports\"]\nlevel = \"warn\"\ngroups = [\":PATH:\", \":BLANK_LINE:\", \":PACKAGE:\"]\nidentifierOrder = \"lexicographic\"\n";
     let text = "import { b2, b10 } from \"b\";\nimport { a } from \"./a\";\n\nexport const list = [a, b2, b10];\n";
     let repo = one(config, text);
     let (code, out) = repo.lint(&["--fix"]);

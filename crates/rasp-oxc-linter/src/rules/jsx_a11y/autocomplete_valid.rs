@@ -1,5 +1,6 @@
 use std::ops::Deref;
 
+use cow_utils::CowUtils;
 use rustc_hash::FxHashSet;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -154,7 +155,7 @@ static CONTACT_VALUES: [&str; 10] = [
 ];
 
 fn is_valid_autocomplete_value(value: &str) -> bool {
-    let value = value.to_ascii_lowercase();
+    let value = value.cow_to_ascii_lowercase();
     let mut parts: Vec<&str> = value.split_whitespace().collect();
     if let [only] = parts[..] {
         return VALID_AUTOCOMPLETE_VALUES.contains(only);
