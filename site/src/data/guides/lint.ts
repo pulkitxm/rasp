@@ -16,8 +16,8 @@ const guide: CommandGuide = {
           ],
         },
         "Your arguments are parsed by both ruff's and oxlint's command line parsers. A flag only ruff knows, such as `--select` or `--force-exclude`, goes to ruff alone, and oxlint still runs as usual. A flag only oxlint knows, such as `-D`, `-A` or `--max-warnings`, goes to oxlint alone, and ruff still runs. Flags both know, such as `--fix` or a list of paths, go to both. When the linter that owns a flag rejects it and has files to lint, the run stops with that linter's error instead of skipping it. The official tools run in every case. `rasp lint --help` lists ruff's flags, which pass straight through, with rasp's own `--staged`, `--changed`, `--affected`, `--strict`, `--deny-warnings`, `--explain` and `--online`. It does not list the flags of oxlint, such as `-D` or `--tsconfig`: run it in a directory with only JavaScript or TypeScript files, and it prints oxlint's help instead.",
-        "`rasp.toml` configures the linters: `[lint.javascript]` for JavaScript and TypeScript, `[lint.python]` for Python and `[lint.actions]` for GitHub workflows. A project without a table keeps the config it has: `ruff.toml`, `.ruff.toml` and `pyproject.toml` for ruff, `.oxlintrc.json` (nested configs included) for oxlint, and each tool's file for the rest, such as `.shellcheckrc`, `.hadolint.yaml` or `.swiftlint.yml`. An `oxlint.config.ts` or `oxlint.config.mts` is run with the Node.js 22.18 or newer, Bun or Deno already on your PATH, which needs the packages it imports installed. With Node or Deno, rasp caches the result until the config, any file it imported (local or in `node_modules`) or a lockfile next to it or above it changes; files the config reads with `fs`, environment variables and packages relinked without a lockfile change do not refresh it, so run `rasp cache clean` after those. With Bun it runs the config every time. When no runtime can load the config, rasp fails the run and names the file. Directives in code keep working: `# noqa`, `eslint-disable` and `oxlint-disable`, `# shellcheck disable=` and the rest.",
-        "Findings of shellcheck, hadolint, ktlint, clang-tidy, actionlint, lychee and sqruff, and of the official Checkstyle and PMD, are kept in rasp's result cache, so a repeat run only checks files that changed, or whose config, tool version or linked files changed. Online link checks are never cached. [rasp cache](/docs/commands/cache/#what-rasp-lint-caches) lists what each result depends on; `RASP_NO_CACHE=1` runs every linter from scratch.",
+        "`rasp.toml` configures the linters: `[lint.javascript]` for JavaScript and TypeScript, `[lint.python]` for Python, `[lint.yaml]` for YAML and `[lint.actions]` for GitHub workflows. A project without a table keeps the config it has: `ruff.toml`, `.ruff.toml` and `pyproject.toml` for ruff, `.oxlintrc.json` (nested configs included) for oxlint, and each tool's file for the rest, such as `.shellcheckrc`, `.hadolint.yaml` or `.swiftlint.yml`. An `oxlint.config.ts` or `oxlint.config.mts` is run with the Node.js 22.18 or newer, Bun or Deno already on your PATH, which needs the packages it imports installed. With Node or Deno, rasp caches the result until the config, any file it imported (local or in `node_modules`) or a lockfile next to it or above it changes; files the config reads with `fs`, environment variables and packages relinked without a lockfile change do not refresh it, so run `rasp cache clean` after those. With Bun it runs the config every time. When no runtime can load the config, rasp fails the run and names the file. Directives in code keep working: `# noqa`, `eslint-disable` and `oxlint-disable`, `# shellcheck disable=` and the rest.",
+        "Findings of shellcheck, hadolint, ktlint, clang-tidy, actionlint, lychee and sqruff, of the YAML rules, and of the official Checkstyle and PMD, are kept in rasp's result cache, so a repeat run only checks files that changed, or whose config, tool version or linked files changed. Online link checks are never cached. [rasp cache](/docs/commands/cache/#what-rasp-lint-caches) lists what each result depends on; `RASP_NO_CACHE=1` runs every linter from scratch.",
         "Linting can run code of the project, as ESLint, RuboCop and Cargo do on their own: a file that `.rubocop.yml` names under `require`, or a `build.rs` when clippy builds the crate. So lint only projects you trust.",
         { h3: "Languages and linters" },
         {
@@ -51,6 +51,7 @@ const guide: CommandGuide = {
                 "compiled in, ShellCheck managed",
                 "`actionlint/expression`",
               ],
+              ["YAML", "rules of rasp", "compiled in", "`yaml/duplicate-keys`"],
               [
                 "Markdown links",
                 "lychee 0.24.2",
@@ -121,6 +122,47 @@ const guide: CommandGuide = {
             ],
           },
         },
+        { h3: "YAML" },
+        "rasp reads each `.yml` and `.yaml` file as YAML 1.2, without another program. A file that is not valid YAML and a key that a mapping sets twice are errors from the start. The other rules are off until `[lint.yaml.rules]` or `[rules]` turns them on, and a strict project turns on all of them:",
+        {
+          code: '[lint.yaml]\nexclude = ["fixtures/**"]\n\n[lint.yaml.rules]\nno-anchors = "error"\nno-aliases = "error"\none-document = "error"\nunknown-tags = { allow = ["!Ref"] }\nunknown-directives = "error"',
+          lang: "toml",
+        },
+        {
+          table: {
+            head: ["Rule", "Default", "What it reports"],
+            rows: [
+              [
+                "`yaml/syntax`",
+                "error",
+                "A file that is not valid YAML, an alias without an anchor before it and a tag handle that no `%TAG` directive declares",
+              ],
+              [
+                "`yaml/duplicate-keys`",
+                "error",
+                "A key that its mapping already has. `a`, `\"a\"` and `!!str a` are the same key; `1` and `\"1\"` are not. Several merge keys (`<<`) are fine unless `merge_keys = true`",
+              ],
+              ["`yaml/no-anchors`", "off", "Every anchor, such as `&base`"],
+              ["`yaml/no-aliases`", "off", "Every alias, such as `*base`"],
+              [
+                "`yaml/one-document`",
+                "off",
+                "A file with more than one document, or with none",
+              ],
+              [
+                "`yaml/unknown-tags`",
+                "off",
+                "A tag that is not one of the types of YAML. `allow` lists tags of your own",
+              ],
+              [
+                "`yaml/unknown-directives`",
+                "off",
+                "A directive other than `%TAG`, `%YAML 1.1` and `%YAML 1.2`",
+              ],
+            ],
+          },
+        },
+        "A template is not plain YAML until a program fills it in, so rasp does not guess: a Helm template with `{{ }}`, and a file whose Jinja, Go or ERB marks stand outside of its texts, is counted as skipped with the reason `template, not plain YAML`. Lock files such as `pnpm-lock.yaml` are left alone. In a GitHub workflow rasp names a duplicate key once, as `actionlint/syntax-check`.",
         "Managed tools are the official release binaries. rasp downloads each one the first time it is needed, checks it against a SHA-256 built into rasp, and caches it under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Toolchain linters run from your own install. See [Languages](/docs/languages/) for what each tool reads and how to point rasp at your own binaries.",
       ],
     },
@@ -290,6 +332,10 @@ const guide: CommandGuide = {
             [
               "`[lint.actions]`",
               'For GitHub Actions workflows. `runner_labels` lists the labels of your own runners, as globs. `config_variables` lists the names `vars` may have; without it every name is accepted, and an empty list accepts none. `ignore` maps a glob of workflow files to regular expressions, such as `{ ".github/workflows/release.yml" = ["SC2086"] }`, and leaves out the findings whose message matches one. With this table, `.github/actionlint.yaml` is not read, and `rasp config migrate` moves that file into it.',
+            ],
+            [
+              "`[lint.yaml]`",
+              '`[lint.yaml.rules]` gives a [YAML rule](#yaml) a level, or a table with its level and options: `duplicate-keys = { level = "error", merge_keys = true }`. A table without a level means `"error"`. `exclude` leaves files out of the YAML rules alone.',
             ],
             [
               "`[lint.cpp]`",

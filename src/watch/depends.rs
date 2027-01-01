@@ -74,12 +74,12 @@ const fn answers_at_once(language: Language) -> bool {
 
 #[cfg(feature = "sql")]
 const fn is_compiled_in(linter: Linter) -> bool {
-    matches!(linter, Linter::Sqruff | Linter::Ktlint)
+    matches!(linter, Linter::Sqruff | Linter::Ktlint | Linter::Yaml)
 }
 
 #[cfg(not(feature = "sql"))]
 const fn is_compiled_in(linter: Linter) -> bool {
-    matches!(linter, Linter::Ktlint)
+    matches!(linter, Linter::Ktlint | Linter::Yaml)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

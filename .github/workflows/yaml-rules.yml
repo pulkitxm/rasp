@@ -1,0 +1,124 @@
+name: yaml rules checks
+
+on:
+  push:
+    branches: [built-in-yaml-rules]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yaml-rules
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - uses: ./.github/actions/parity-tools
+      - run: cargo build --config .github/tests.toml --locked
+      - name: Write the schema
+        run: |
+          mkdir -p out
+          target/debug/rasp schema > out/rasp.schema.json
+          diff out/rasp.schema.json schema/rasp.schema.json > out/schema.diff || true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: schema
+          path: out
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program
+          path: target/debug/rasp
+      - if: ${{ !cancelled() }}
+        run: cargo test --config .github/tests.toml --locked --test lint_yaml
+      - if: ${{ !cancelled() }}
+        run: cargo test --config .github/tests.toml --locked --bin rasp -- yaml rules config skipped depends tools::tests
+      - if: ${{ !cancelled() && hashFiles('.github/yaml-rules-all') != '' }}
+        run: |
+          tests=$(grep -lE '\.ya?ml|"lint"' tests/*.rs | sed 's|tests/\(.*\)\.rs|--test \1|' | grep -vE 'lint_yaml|parity' | tr '\n' ' ')
+          cargo test --config .github/tests.toml --locked --no-fail-fast $tests --test docs_match --test docs_examples --test skills_match --test config_schema
+
+  lint:
+    name: Format and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record what yamllint reports on made-up files
+        run: |
+          python3 -m venv "$RUNNER_TEMP/official"
+          "$RUNNER_TEMP/official/bin/pip" install --quiet yamllint
+          "$RUNNER_TEMP/official/bin/yamllint" --version
+          python3 scripts/yaml-parity.py "$RUNNER_TEMP/official/bin/yamllint"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: official
+          path: tests/fixtures/yaml_rules
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - name: Format
+        run: |
+          cargo fmt --all
+          git diff > fmt.patch
+          test ! -s fmt.patch
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fmt
+          path: fmt.patch
+      - if: ${{ !cancelled() }}
+        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --config .github/tests.toml --all-targets --locked -- -D warnings
+
+  official:
+    name: Official programs beside rasp
+    needs: [lint]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for the program
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          until gh run download "$GITHUB_RUN_ID" --name program --dir "$RUNNER_TEMP/program"; do sleep 30; done
+          chmod +x "$RUNNER_TEMP/program/rasp"
+      - name: Compare strict verdicts with the yaml package
+        run: |
+          mkdir -p "$RUNNER_TEMP/packages" "$RUNNER_TEMP/suite"
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/packages" yaml
+          git clone --quiet --depth 1 --branch data https://github.com/yaml/yaml-test-suite.git "$RUNNER_TEMP/suite"
+          node scripts/yaml-strict.mjs "$RUNNER_TEMP/program/rasp" "$RUNNER_TEMP/packages" "$RUNNER_TEMP/strict" "$RUNNER_TEMP/suite" | tee strict.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: strict
+          path: strict.txt

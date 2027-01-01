@@ -299,6 +299,7 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "terraform",
     "tflint",
     "typos",
+    "yaml",
 ];
 
 pub(crate) const CUSTOM: &str = "custom/";
@@ -320,9 +321,14 @@ const OF_A_KOTLIN_FILE: &str = "ktlint/";
 
 fn is_known(id: &str, custom: &[&str]) -> bool {
     let is_of_an_engine = id.split_once('/').is_some_and(|(family, rule)| {
-        !rule.is_empty() && ENGINE_FAMILIES.contains(&family) || id == OF_A_KOTLIN_FILE
+        family != "yaml" && !rule.is_empty() && ENGINE_FAMILIES.contains(&family)
+            || id == OF_A_KOTLIN_FILE
     });
-    is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
+    let is_yaml_rule = crate::tools::YAML_RULES.contains(&id);
+    is_of_an_engine
+        || is_yaml_rule
+        || is_built_in(id)
+        || custom.iter().any(|custom| names_custom(id, custom))
 }
 
 pub(crate) fn closest(name: &str, candidates: &[&str]) -> String {
@@ -360,6 +366,7 @@ pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<
         .iter()
         .map(|meta| meta.id)
         .chain(ENGINE_FAMILIES.iter().copied())
+        .chain(crate::tools::YAML_RULES.iter().copied())
         .chain(custom.iter().copied())
         .collect();
     Some(unknown(id, place, &candidates))
