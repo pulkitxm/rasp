@@ -285,6 +285,10 @@ const guide: CommandGuide = {
               "Written like a `ruff.toml`. Linter keys such as `select`, `ignore` and `per-file-ignores` work directly under `[lint.python]` or under `[lint.python.lint]`, and rasp moves them into ruff's `lint` section. rasp passes the table to ruff as an override, so it wins over `ruff.toml` and `pyproject.toml`. It is the one open table in rasp's schema: ruff checks its keys, so an editor does not flag a misspelled one.",
             ],
             [
+              "`[lint.actions]`",
+              'For GitHub Actions workflows. `runner_labels` lists the labels of your own runners, as globs. `config_variables` lists the names `vars` may have; without it every name is accepted, and an empty list accepts none. `ignore` maps a glob of workflow files to regular expressions, such as `{ ".github/workflows/release.yml" = ["SC2086"] }`, and leaves out the findings whose message matches one. With this table, `.github/actionlint.yaml` is not read, and `rasp config migrate` moves that file into it.',
+            ],
+            [
               "`[lint.cpp]`",
               "`compile_commands` names the folder that holds `compile_commands.json`. `checks` sets clang-tidy's checks. For a file with no `.clang-tidy` in its folder or above, rasp enables `clang-diagnostic-*,bugprone-*` except `bugprone-easily-swappable-parameters`, which can spend minutes on one macro-heavy file; add `clang-analyzer-*` to `checks` for the static analyzer, which takes several times longer on large files.",
             ],
