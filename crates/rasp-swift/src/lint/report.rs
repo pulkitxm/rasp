@@ -25,6 +25,7 @@ pub struct Report<'r, 'a> {
     pub severity: Severity,
     pub violations: Vec<Violation>,
     pub edits: Vec<Edit>,
+    pub written_by_formatter: Vec<Location>,
 }
 
 impl<'r, 'a> Report<'r, 'a> {
@@ -35,6 +36,7 @@ impl<'r, 'a> Report<'r, 'a> {
             severity,
             violations: Vec::new(),
             edits: Vec::new(),
+            written_by_formatter: Vec::new(),
         }
     }
 
@@ -65,6 +67,11 @@ impl<'r, 'a> Report<'r, 'a> {
             location,
             reason: reason.into(),
         });
+    }
+
+    pub fn accept_from_formatter(&mut self, violation: usize) {
+        self.written_by_formatter
+            .push(self.file.location(violation));
     }
 
     pub fn edit(

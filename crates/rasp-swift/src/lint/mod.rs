@@ -179,24 +179,37 @@ fn lint_text(
             .enabled_rules()
             .find(|rule| rule.id == SUPERFLUOUS_DISABLE_COMMAND)
             .map(|rule| config.options(rule).severity(Severity::Warning));
-        let mut keep = |identifiers: &[&str], violations: Vec<Violation>| {
+        let mut keep = |identifiers: &[&str],
+                        violations: Vec<Violation>,
+                        accepted: &[Location],
+                        superfluous: Option<Severity>| {
             if let Some(severity) = superfluous {
                 found.extend(commands.superfluous(identifiers, &violations, severity));
             }
             found.extend(
                 violations
                     .into_iter()
-                    .filter(|violation| commands.is_enabled(identifiers, violation.location)),
+                    .filter(|violation| commands.is_enabled(identifiers, violation.location))
+                    .filter(|violation| !accepted.contains(&violation.location)),
             );
         };
         for rule in config.enabled_rules() {
-            let mut violations = run(rule, file, &config.options(rule)).violations;
-            violations.retain(|violation| can_be_reported(source, violation));
-            keep(&rule.identifiers(), violations);
+            let mut report = run(rule, file, &config.options(rule));
+            report
+                .violations
+                .retain(|violation| can_be_reported(source, violation));
+            let accepted = config.accepted_from_formatter(rule, &report.written_by_formatter);
+            let superfluous = superfluous.filter(|_| !config.may_be_repaired_by_formatter(rule));
+            keep(
+                &rule.identifiers(),
+                report.violations,
+                accepted,
+                superfluous,
+            );
         }
         for (rule, mut violations) in custom_rules::check(file, config.enabled_custom_rules())? {
             violations.retain(|violation| can_be_reported(source, violation));
-            keep(&[&rule.id, CUSTOM_RULES], violations);
+            keep(&[&rule.id, CUSTOM_RULES], violations, &[], superfluous);
         }
         if let Some(severity) = superfluous {
             found.extend(commands.unknown_rules(&config.custom_rule_ids(), severity));
@@ -318,8 +331,13 @@ fn fix_once(
     while let Some((rule, fixed)) = with_file(path, text, |file| {
         let commands = Commands::new(file);
         rules.find_map(|rule| {
-            let mut edits = run(rule, file, &config.options(rule)).edits;
-            edits.retain(|edit| commands.is_enabled(&rule.identifiers(), edit.location));
+            let report = run(rule, file, &config.options(rule));
+            let accepted = config.accepted_from_formatter(rule, &report.written_by_formatter);
+            let mut edits = report.edits;
+            edits.retain(|edit| {
+                commands.is_enabled(&rule.identifiers(), edit.location)
+                    && !accepted.contains(&edit.location)
+            });
             let fixed = with_valid_edits(file, text, fix_safety::policy(rule.id), edits);
             (fixed != *text).then_some((rule, fixed))
         })

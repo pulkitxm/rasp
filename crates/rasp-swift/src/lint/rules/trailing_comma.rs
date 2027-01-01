@@ -37,6 +37,9 @@ fn check_list(
         Some(comma) if !is_mandatory => {
             let position = comma.start_position();
             report.at(position, FORBIDDEN);
+            if is_last_on_its_line(file, comma) {
+                report.accept_from_formatter(position);
+            }
             report.edit(position, position..end, "");
         }
         None if is_mandatory
@@ -47,6 +50,12 @@ fn check_list(
         }
         _ => {}
     }
+}
+
+fn is_last_on_its_line(file: &File<'_>, comma: TokenSyntax<'_>) -> bool {
+    comma.next_token().is_some_and(|next| {
+        file.line_number(next.start_position()) != file.line_number(comma.start_position())
+    })
 }
 
 #[cfg(test)]

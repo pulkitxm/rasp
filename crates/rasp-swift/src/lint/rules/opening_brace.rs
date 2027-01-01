@@ -117,6 +117,7 @@ fn check_brace(
     let position = brace.start_position();
     if file.line_number(start) != file.line_number(position) {
         report.at(position, REASON);
+        report.accept_from_formatter(position);
         if let Some(replacement) = joined(previous, brace) {
             report.edit(position, start..position + 1, replacement);
         }
