@@ -44,7 +44,7 @@ pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
         let text = arg.to_str().unwrap_or_default();
         let inline = text.strip_prefix("--config=").map(|path| folder.join(path));
         if let Some(path) = inline.filter(|path| is_own(path)) {
-            _ = NAMED.set(path);
+            drop(NAMED.set(path));
             continue;
         }
         let next = args.peek().filter(|_| matches!(text, "--config" | "-c"));
@@ -52,8 +52,8 @@ pub(crate) fn take_named(args: Vec<OsString>, folder: &Path) -> Vec<OsString> {
             .map(|path| folder.join(path))
             .filter(|path| is_own(path))
         {
-            _ = args.next();
-            _ = NAMED.set(path);
+            drop(args.next());
+            drop(NAMED.set(path));
             continue;
         }
         rest.push(arg);
