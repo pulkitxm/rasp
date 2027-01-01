@@ -24,6 +24,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use lscolors::LsColors;
 use patterns::PatternType;
+use rasp_write::Start as _;
 use regex::bytes::RegexSetBuilder;
 
 use crate::files::config::Config;
@@ -326,7 +327,7 @@ fn determine_ls_command(colored_output: bool) -> Result<Vec<&'static str>> {
                 .arg("--version")
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status()
+                .finish()
                 .is_ok();
 
             if gnu_ls_exists {
@@ -350,7 +351,7 @@ fn determine_ls_command(colored_output: bool) -> Result<Vec<&'static str>> {
             .arg("--version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()
+            .finish()
             .is_ok();
 
         if gnu_ls_exists {

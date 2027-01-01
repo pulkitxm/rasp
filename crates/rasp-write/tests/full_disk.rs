@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use rasp_write::Start as _;
+
 const TARGET: &str = "RASP_WRITE_TARGET";
 const SIZE: &str = "RASP_WRITE_SIZE";
 const BLOCK: usize = 512;
@@ -35,7 +37,7 @@ fn replace_below(setup: &str, path: &Path, size: usize) -> bool {
         .args(["--ignored", "--exact", "write_the_target", "--nocapture"])
         .env(TARGET, path)
         .env(SIZE, size.to_string())
-        .output()
+        .capture()
         .unwrap()
         .status
         .code();
@@ -112,7 +114,7 @@ fn a_kill_at_any_moment_leaves_the_old_or_the_new_text() {
             .env(TARGET, &path)
             .env(SIZE, size.to_string())
             .stdout(std::process::Stdio::null())
-            .spawn()
+            .start()
             .unwrap();
         std::thread::sleep(Duration::from_micros(delay * 250));
         child.kill().unwrap();
@@ -143,7 +145,7 @@ fn a_kill_in_the_middle_of_a_write_keeps_the_old_text_of_a_file_with_links() {
                 .env(TARGET, &path)
                 .env(SIZE, size.to_string())
                 .stdout(Stdio::null())
-                .spawn()
+                .start()
                 .unwrap();
             (directory, child)
         };

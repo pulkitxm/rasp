@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use notify::Watcher as _;
+use rasp_write::Start as _;
 use serde_json::value::RawValue;
 
 use super::place::{self, Place};
@@ -520,7 +521,7 @@ impl Server {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()?;
+            .start()?;
         let (stdin, stdout, stderr) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let output = std::thread::scope(|scope| {

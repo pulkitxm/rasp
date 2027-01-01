@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "it starts one program after another"
+)]
+
 use rasp_ci::Severity;
 use rasp_ci::docker::{Analysis, Config, analyse};
 use rasp_ci::shell::{Issue, Script, ShellLinter};

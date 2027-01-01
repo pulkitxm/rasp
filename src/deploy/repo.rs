@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, bail};
+use rasp_write::Start as _;
 
 use crate::hooks::git::LOCAL_VARIABLES;
 
@@ -45,7 +46,7 @@ pub(crate) fn git(dir: &Path) -> Command {
 }
 
 pub(crate) fn told(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = git(dir).args(args).output().context("cannot run git")?;
+    let out = git(dir).args(args).capture().context("cannot run git")?;
     if !out.status.success() {
         bail!(
             "git {} failed: {}",

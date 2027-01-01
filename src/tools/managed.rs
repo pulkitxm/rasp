@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use etcetera::BaseStrategy as _;
+use rasp_write::Pipes;
 
 use super::install;
 use crate::process_tree::ProcessTree;
@@ -665,11 +666,11 @@ fn unpack<R: std::io::Read>(
 const BUSY_RETRIES: u32 = 6;
 const CANNOT_START: &str = "it cannot start here, because it was built for another system or the program in its first line is missing";
 
-pub(crate) fn spawn_now(command: &mut Command) -> std::io::Result<ProcessTree> {
+pub(crate) fn spawn_now(command: &mut Command, pipes: Pipes) -> std::io::Result<ProcessTree> {
     let spawned = retry(
         Duration::from_millis(10),
         ErrorKind::ExecutableFileBusy,
-        || ProcessTree::spawn(command),
+        || ProcessTree::spawn(command, pipes),
     );
     spawned.map_err(|error| {
         let there = Path::new(command.get_program()).is_file()
@@ -1055,7 +1056,7 @@ mod tests {
             if attempts == 3 {
                 drop(writer.take());
             }
-            ProcessTree::spawn(&mut Command::new(&tool))
+            ProcessTree::spawn(&mut Command::new(&tool), Pipes::NONE)
         })
         .unwrap();
         assert!(attempts >= 3, "{attempts} attempts");
@@ -1076,7 +1077,7 @@ mod tests {
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         let writer = std::fs::OpenOptions::new().write(true).open(&tool).unwrap();
         let started = std::time::Instant::now();
-        let spawned = super::spawn_now(&mut std::process::Command::new(&tool));
+        let spawned = super::spawn_now(&mut std::process::Command::new(&tool), super::Pipes::NONE);
         assert_eq!(
             spawned.err().map(|error| error.kind()),
             Some(ErrorKind::ExecutableFileBusy)
@@ -1095,7 +1096,11 @@ mod tests {
         }
         std::fs::create_dir_all(&deep).unwrap();
         let mut command = std::process::Command::new("cmd");
-        let error = super::spawn_now(command.args(["/c", "ver"]).current_dir(&deep)).unwrap_err();
+        let error = super::spawn_now(
+            command.args(["/c", "ver"]).current_dir(&deep),
+            super::Pipes::NONE,
+        )
+        .unwrap_err();
         assert!(
             error
                 .to_string()

@@ -2368,7 +2368,7 @@ mod tests {
         wfile(&path, "");
         assert!(super::is_regular_file(&File::open(&path).unwrap()));
 
-        let (_reader, writer) = std::io::pipe().unwrap();
+        let (_reader, writer) = rasp_write::pipe().unwrap();
         #[cfg(unix)]
         let pipe = File::from(std::os::fd::OwnedFd::from(writer));
         #[cfg(windows)]

@@ -5,6 +5,7 @@ use std::process::{Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+use rasp_write::Pipes;
 
 use super::config::ANY_BRANCH;
 use super::record::Book;
@@ -64,7 +65,7 @@ fn wait(command: Command, limit: Option<Duration>) -> Result<Option<ExitStatus>>
     let own = crate::child::in_own_session(&command);
     let is_own = own.is_some() || cfg!(windows);
     let mut command = own.unwrap_or(command);
-    let mut child = Session::start(command.stdin(Stdio::null()), is_own)?;
+    let mut child = Session::start(command.stdin(Stdio::null()), is_own, Pipes::NONE)?;
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {

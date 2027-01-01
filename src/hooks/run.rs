@@ -6,13 +6,14 @@ use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::io::{IsTerminal as _, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, ExitStatus, Stdio};
+use std::process::{Command, ExitCode, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use globset::GlobSet;
+use rasp_write::{Pipes, Start as _};
 use regex::Regex;
 
 use super::config::{GIT_HOOKS, HookCommand, HookConfig, Skip, SkipWhen};
@@ -789,7 +790,7 @@ pub(crate) fn shell() -> PathBuf {
     }
     Command::new("git")
         .arg("--exec-path")
-        .output()
+        .capture()
         .ok()
         .map(|out| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
         .and_then(|exec| {
@@ -867,16 +868,15 @@ fn spawn(
         _ = command.env("PATH", path);
     }
     _ = command.envs(prepared.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    if ctx.stdin.is_some() {
-        _ = command.stdin(Stdio::piped());
-    }
-    if capture {
-        _ = command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    }
+    let pipes = Pipes {
+        stdin: ctx.stdin.is_some(),
+        stdout: capture,
+        stderr: capture,
+    };
     let started = if capture {
-        ProcessTree::spawn(&mut command)
+        ProcessTree::spawn(&mut command, pipes)
     } else {
-        ProcessTree::foreground(&mut command)
+        ProcessTree::foreground(&mut command, pipes)
     };
     let mut child = started.with_context(|| {
         if script.len() > LONG_SCRIPT {

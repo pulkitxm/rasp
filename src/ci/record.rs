@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use clap::Args;
+use rasp_write::Start as _;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -487,7 +488,7 @@ fn after_the_push(taken: &Snapshot, repo: &Repo, root: &Path) -> Result<PathBuf>
         .stderr(log);
     apart(&mut command);
     keep_own_output();
-    drop(command.spawn().context("cannot start rasp again")?);
+    drop(command.start().context("cannot start rasp again")?);
     Ok(path)
 }
 

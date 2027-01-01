@@ -6,6 +6,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rasp_write::Pipes;
+
 use super::{GRACE, Limits, MEMORY_EVERY, MIB, Reason, Stopped, pause};
 use crate::process_tree::ProcessTree;
 
@@ -129,11 +131,12 @@ impl Served {
             return Err(std::io::Error::other(reason));
         }
         let profile = Profile::of(command);
-        _ = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut tree = crate::tools::managed::spawn_now(command)?;
+        _ = command.stderr(Stdio::null());
+        let both = Pipes {
+            stderr: false,
+            ..Pipes::ALL
+        };
+        let mut tree = crate::tools::managed::spawn_now(command, both)?;
         let pipes = tree.take_stdin().zip(tree.take_stdout());
         let Some((requests, replies)) = pipes else {
             tree.kill();

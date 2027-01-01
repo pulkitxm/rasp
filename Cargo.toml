@@ -313,6 +313,7 @@ cargo = { level = "deny", priority = -1 }
 multiple_crate_versions = "allow"
 redundant_pub_crate = "allow"
 multiple_inherent_impl = "allow"
+disallowed_methods = "allow"
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 as_underscore = "deny"

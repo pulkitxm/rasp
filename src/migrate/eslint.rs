@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, bail};
+use rasp_write::Start as _;
 use serde_json::{Map, Value as Json};
 
 use super::{Files, Removal, Source};
@@ -732,7 +733,7 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
         .args(args)
         .current_dir(files.path(""))
         .stdout(Stdio::from(std::io::stderr()))
-        .status()
+        .finish()
         .with_context(|| format!("cannot run `{shown}`"))?;
     if !status.success() {
         bail!(

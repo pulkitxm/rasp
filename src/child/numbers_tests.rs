@@ -5,6 +5,8 @@ mod signals;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use rasp_write::Pipes;
+
 #[cfg(windows)]
 use super::group_usage;
 #[cfg(unix)]
@@ -13,12 +15,18 @@ use crate::process_tree::ProcessTree;
 #[cfg(unix)]
 use crate::process_tree::{ask_to_end, kill_group, runs};
 
+#[cfg(unix)]
+const OUTPUT: Pipes = Pipes {
+    stdout: true,
+    ..Pipes::NONE
+};
+
 #[cfg(windows)]
 #[test]
 fn a_job_answers_for_all_that_a_tool_started() {
     let mut tree = Command::new("cmd");
     let tree = tree.args(["/d", "/c", "ping -n 60 127.0.0.1 > nul"]);
-    let mut tree = ProcessTree::spawn(tree).unwrap();
+    let mut tree = ProcessTree::spawn(tree, Pipes::NONE).unwrap();
     let started = Instant::now();
     while tree.members().unwrap().len() < 2 {
         assert!(started.elapsed() < Duration::from_secs(30), "no child");
@@ -51,10 +59,8 @@ fn wait_for_the_end(tree: &mut ProcessTree) {
 fn a_number_that_is_no_child_of_rasp_is_never_signalled() {
     use std::io::BufRead as _;
     let mut shell = Command::new("sh");
-    _ = shell
-        .args(["-c", "sleep 60 & echo $!; wait"])
-        .stdout(std::process::Stdio::piped());
-    let mut shell = ProcessTree::spawn(&mut shell).unwrap();
+    _ = shell.args(["-c", "sleep 60 & echo $!; wait"]);
+    let mut shell = ProcessTree::spawn(&mut shell, OUTPUT).unwrap();
     let mut said = String::new();
     let mut heard = std::io::BufReader::new(shell.take_stdout().unwrap());
     _ = heard.read_line(&mut said).unwrap();
@@ -76,7 +82,7 @@ fn a_number_that_is_no_child_of_rasp_is_never_signalled() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_group_is_killed_again_only_until_rasp_lets_go_of_its_number() {
-    let mut child = ProcessTree::spawn(Command::new("sleep").arg("60")).unwrap();
+    let mut child = ProcessTree::spawn(Command::new("sleep").arg("60"), Pipes::NONE).unwrap();
     let number = child.id();
     let (done, killed) = std::sync::mpsc::channel();
     let killing = std::thread::spawn(move || {
@@ -96,7 +102,7 @@ fn a_group_is_killed_again_only_until_rasp_lets_go_of_its_number() {
 fn a_tree_ends_as_soon_as_its_last_process_does() {
     signals::are_heard();
     let mut tree = Command::new("sh");
-    let mut tree = ProcessTree::spawn(tree.args(["-c", "sleep 60 & exit 3"])).unwrap();
+    let mut tree = ProcessTree::spawn(tree.args(["-c", "sleep 60 & exit 3"]), Pipes::NONE).unwrap();
     wait_for_the_end(&mut tree);
     let asked = Instant::now();
     end(&mut tree).unwrap();
@@ -110,10 +116,8 @@ fn a_family_ends_down_to_its_last_member() {
     use std::io::Read as _;
     let mut shell = Command::new("sh");
     let script = "sh -c 'sleep 60 & sleep 60 & echo ready; wait' & sleep 60 & wait";
-    _ = shell
-        .args(["-c", script])
-        .stdout(std::process::Stdio::piped());
-    let mut shell = ProcessTree::foreground(&mut shell).unwrap();
+    _ = shell.args(["-c", script]);
+    let mut shell = ProcessTree::foreground(&mut shell, OUTPUT).unwrap();
     let mut said = shell.take_stdout().unwrap();
     let mut ready = [0; 6];
     said.read_exact(&mut ready).unwrap();
@@ -138,10 +142,8 @@ fn nobody_beside_a_family_is_hung_up_when_it_ends() {
     let script = "sh -c 'sleep 60 & sleep 60 & echo ready; wait' & sleep 60 & wait";
     for _ in 0..FAMILIES {
         let mut shell = Command::new("sh");
-        _ = shell
-            .args(["-c", script])
-            .stdout(std::process::Stdio::piped());
-        let mut shell = ProcessTree::foreground(&mut shell).unwrap();
+        _ = shell.args(["-c", script]);
+        let mut shell = ProcessTree::foreground(&mut shell, OUTPUT).unwrap();
         let mut ready = [0; 6];
         let mut said = shell.take_stdout().unwrap();
         said.read_exact(&mut ready).unwrap();
@@ -211,13 +213,13 @@ mod given_out_again {
 
     fn stranger(number: u32) -> ProcessTree {
         next_is(number);
-        ProcessTree::spawn(Command::new("sleep").arg("60")).unwrap()
+        ProcessTree::spawn(Command::new("sleep").arg("60"), Pipes::NONE).unwrap()
     }
 
     #[test]
     fn a_child_keeps_its_number_until_rasp_lets_go_of_it() {
         apart(&NAMESPACE, || {
-            let mut child = ProcessTree::spawn(&mut Command::new("true")).unwrap();
+            let mut child = ProcessTree::spawn(&mut Command::new("true"), Pipes::NONE).unwrap();
             let number = child.id();
             wait_for_the_end(&mut child);
             assert_eq!(
@@ -242,11 +244,16 @@ mod given_out_again {
     #[test]
     fn a_session_that_ended_is_not_mistaken_for_a_later_one() {
         apart(&NAMESPACE, || {
-            let mut task = Session::start(Command::new("setsid").arg("true"), true).unwrap();
+            let mut task =
+                Session::start(Command::new("setsid").arg("true"), true, Pipes::NONE).unwrap();
             let number = task.tree.id();
             wait_for_the_end(&mut task.tree);
             next_is(number);
-            let mut other = Session::start(Command::new("setsid").args(["sleep", "60"]), false);
+            let mut other = Session::start(
+                Command::new("setsid").args(["sleep", "60"]),
+                false,
+                Pipes::NONE,
+            );
             let other = other.as_mut().unwrap();
             std::thread::sleep(std::time::Duration::from_millis(200));
             assert!(!task.end());
@@ -261,7 +268,8 @@ mod given_out_again {
             Vec::from_iter(NAMESPACE.into_iter().filter(|part| *part != "--mount-proc"));
         apart(&without_its_own_proc, || {
             let started = std::time::Instant::now();
-            let mut child = ProcessTree::spawn(Command::new("sleep").arg("60")).unwrap();
+            let mut child =
+                ProcessTree::spawn(Command::new("sleep").arg("60"), Pipes::NONE).unwrap();
             let usage = group_usage(&child, started);
             assert_eq!((usage.rss, usage.times.len()), (0, 0));
             child.kill();
@@ -275,10 +283,10 @@ mod given_out_again {
         apart(&without_its_own_proc, || {
             let mut tree = Command::new("sh");
             let script = "trap '' TERM; sleep 60 & exit 3";
-            let tree = tree.args(["-c", script]).stdout(Stdio::piped());
+            let tree = tree.args(["-c", script]);
             let most = std::fs::read_to_string("/proc/sys/kernel/pid_max").unwrap();
             next_is(most.trim().parse::<u32>().unwrap() - 1000);
-            let mut tree = ProcessTree::spawn(tree).unwrap();
+            let mut tree = ProcessTree::spawn(tree, OUTPUT).unwrap();
             let mut said = tree.take_stdout().unwrap();
             wait_for_the_end(&mut tree);
             end(&mut tree).unwrap();

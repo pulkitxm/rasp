@@ -13,6 +13,8 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use rasp_write::Pipes;
+
 use crate::confined::Confined;
 mod heavy;
 mod listen;
@@ -118,7 +120,7 @@ pub(crate) fn enter_own_session() -> Option<ExitCode> {
     let program = args.next()?;
     let mut command = Command::new(&program);
     _ = command.args(args).env_remove(OWN_SESSION);
-    match ProcessTree::spawn(&mut command).and_then(ProcessTree::hold) {
+    match ProcessTree::spawn(&mut command, Pipes::NONE).and_then(ProcessTree::hold) {
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(error) => drop(writeln!(
             std::io::stderr(),
@@ -183,10 +185,14 @@ const TIME_TO_END_INSIDE: Duration = Duration::from_secs(1);
 
 impl Session {
     #[cfg(unix)]
-    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
+    pub(crate) fn start(
+        command: &mut Command,
+        is_own: bool,
+        pipes: Pipes,
+    ) -> std::io::Result<Self> {
         let _starting = STARTING.pass();
         let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
-        let tree = ProcessTree::foreground(command)?;
+        let tree = ProcessTree::foreground(command, pipes)?;
         if is_own {
             _ = sessions.insert(tree.id(), time_to_end());
         }
@@ -195,8 +201,12 @@ impl Session {
     }
 
     #[cfg(windows)]
-    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
-        let tree = ProcessTree::spawn(command)?;
+    pub(crate) fn start(
+        command: &mut Command,
+        is_own: bool,
+        pipes: Pipes,
+    ) -> std::io::Result<Self> {
+        let tree = ProcessTree::spawn(command, pipes)?;
         Ok(Self { tree, is_own })
     }
 
@@ -411,14 +421,11 @@ pub(crate) fn ask(script: &str, command: impl FnOnce(&str) -> Command, limit: Du
     let word = format!("{:016x}", random());
     let mark = format!("rasp-{word}");
     let mut command = command(&script.replace("MARK", &format!("\"rasp-\" + \"{word}\"")));
-    _ = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    _ = command.stdin(Stdio::null());
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
-    let mut child = match start(&mut command, None, slot) {
+    let mut child = match start(&mut command, None, slot, Pipes::OUT) {
         Ok(child) => child,
         Err(error) if error.kind() == ErrorKind::NotFound => return Outcome::Missing,
         Err(error) => return Outcome::Failed(error.to_string()),
@@ -705,12 +712,7 @@ pub(crate) fn run_with_input(
     cancelled: &AtomicBool,
 ) -> std::io::Result<Option<Finished>> {
     let starting = STARTING.pass();
-    let child = ProcessTree::foreground(
-        command
-            .stdin(input)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-    )?;
+    let child = ProcessTree::foreground(command.stdin(input), Pipes::OUT)?;
     drop(starting);
     read(child, cancelled)
 }
@@ -722,13 +724,7 @@ pub(crate) fn run_in_own_session_unless(
     let own = in_own_session(&command);
     let is_own = own.is_some();
     let mut command = own.unwrap_or(command);
-    let Session { tree, .. } = Session::start(
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-        is_own,
-    )?;
+    let Session { tree, .. } = Session::start(command.stdin(Stdio::null()), is_own, Pipes::OUT)?;
     #[cfg(unix)]
     let id = tree.id();
     #[cfg(unix)]
@@ -761,12 +757,7 @@ impl Drop for Building {
 pub(crate) fn run_build(command: &mut Command, stdin: Stdio) -> std::io::Result<Finished> {
     let starting = STARTING.pass();
     let mut building = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut child = ProcessTree::spawn(
-        command
-            .stdin(stdin)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-    )?;
+    let mut child = ProcessTree::spawn(command.stdin(stdin), Pipes::OUT)?;
     *building = Some(child.id());
     drop((building, starting));
     let _building = Building;
@@ -1101,14 +1092,7 @@ pub(crate) fn timed_output(
     stdin: Option<&str>,
     limits: Limits,
 ) -> (anyhow::Result<Output>, Duration) {
-    _ = command
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    _ = command.stdin(Stdio::null());
     run_within(command, stdin, None, limits)
 }
 
@@ -1118,7 +1102,6 @@ pub(crate) fn output_confined(
     confined: &Confined,
     limits: Limits,
 ) -> anyhow::Result<Output> {
-    _ = command.stdout(Stdio::piped()).stderr(Stdio::piped());
     run_within(command, None, Some(confined), limits).0
 }
 
@@ -1246,15 +1229,12 @@ pub(crate) fn clean_up_after_ctrl_c() {
 
 pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     watch_signals();
-    let command = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    let command = command.stdin(Stdio::null());
     let largest = heavy::largest_ended();
     let mut child = rasp_write::once_a_program_can_start(|| {
         let starting = STARTING.pass();
         let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
-        let child = crate::tools::managed::spawn_now(command)?;
+        let child = crate::tools::managed::spawn_now(command, Pipes::OUT)?;
         _ = running.insert(child.id());
         if rasp_ends() {
             stop_whole_projects(&BTreeSet::from([child.id()]));
@@ -1300,13 +1280,10 @@ fn stop_whole_projects(running: &BTreeSet<u32>) {
 }
 
 pub(crate) fn unlimited(command: &mut Command) -> std::io::Result<Output> {
-    _ = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    _ = command.stdin(Stdio::null());
     watch_signals();
     let starting = STARTING.pass();
-    let mut child = ProcessTree::foreground(command)?;
+    let mut child = ProcessTree::foreground(command, Pipes::OUT)?;
     let running = || UNLIMITED.lock().unwrap_or_else(PoisonError::into_inner);
     _ = running().insert(child.id());
     drop(starting);
@@ -1327,15 +1304,11 @@ pub(crate) fn converse<T: Send>(
     limits: Limits,
     talk: impl FnOnce(ChildStdin, BufReader<ChildStdout>) -> anyhow::Result<T> + Send,
 ) -> anyhow::Result<T> {
-    _ = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
     crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(Path::new(command.get_program()));
     let slot = admit(&tool, false, 0);
-    let mut child = start(command, None, slot)?;
+    let mut child = start(command, None, slot, Pipes::ALL)?;
     let pipes = child.take_stdin().zip(child.take_stdout());
     let stderr = child.take_stderr();
     let stderr = drain(&mut child, stderr).inspect_err(|_| release(slot))?;
@@ -1399,9 +1372,10 @@ fn start(
     command: &mut Command,
     confined: Option<&Confined>,
     slot: u64,
+    pipes: Pipes,
 ) -> std::io::Result<ProcessTree> {
     rasp_write::once_a_program_can_start(|| {
-        start_now(command, confined, slot).inspect_err(|_| {
+        start_now(command, confined, slot, pipes).inspect_err(|_| {
             if rasp_ends() {
                 release(slot);
             }
@@ -1414,9 +1388,10 @@ fn start_now(
     command: &mut Command,
     confined: Option<&Confined>,
     slot: u64,
+    pipes: Pipes,
 ) -> std::io::Result<ProcessTree> {
     let starting = STARTING.pass();
-    let mut spawn = || crate::tools::managed::spawn_now(command);
+    let mut spawn = || crate::tools::managed::spawn_now(command, pipes);
     let child = match confined {
         Some(confined) => confined.run(spawn),
         None => spawn(),
@@ -1479,7 +1454,11 @@ fn attempt(
     slot: u64,
     tool: &str,
 ) -> std::io::Result<Attempted> {
-    let mut child = start(command, confined, slot)?;
+    let pipes = Pipes {
+        stdin: stdin.is_some(),
+        ..Pipes::OUT
+    };
+    let mut child = start(command, confined, slot, pipes)?;
     let heard = limits
         .since_output
         .then(|| Arc::new(Mutex::new(Instant::now())));
@@ -2270,13 +2249,8 @@ impl Companion {
         }
         let scratch = unused_folder();
         let mut command = command(&scratch)?;
-        let tree = crate::tools::managed::spawn_now(
-            command
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped()),
-        )
-        .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
+        let tree = crate::tools::managed::spawn_now(&mut command, Pipes::ALL)
+            .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
         #[cfg(windows)]
         tree.outlive_rasp();
         drop(companions.insert(tree.id(), scratch.clone()));
@@ -2464,12 +2438,13 @@ fn is_a_child_of(pid: nix::unistd::Pid, parents: &BTreeSet<u32>) -> bool {
 
 #[cfg(windows)]
 fn kill_group(id: u32) {
+    use rasp_write::Start as _;
     drop(
         Command::new("taskkill")
             .args(["/T", "/F", "/PID", &id.to_string()])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status(),
+            .finish(),
     );
 }
 
@@ -2685,7 +2660,7 @@ pub(crate) fn interrupted() -> bool {
 #[cfg(unix)]
 pub(crate) fn note_signals() -> std::io::Result<Vec<(i32, std::os::fd::OwnedFd)>> {
     let note = |signal: &i32| {
-        let (reader, writer) = std::io::pipe()?;
+        let (reader, writer) = rasp_write::pipe()?;
         _ = signal_hook::low_level::pipe::register(*signal, writer)?;
         Ok((*signal, reader.into()))
     };

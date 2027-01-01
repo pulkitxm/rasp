@@ -6,6 +6,7 @@ use std::thread::Builder;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
+use rasp_write::Start as _;
 
 use super::Stopped;
 use super::place::{self, Place};
@@ -180,7 +181,7 @@ fn start(top: &Path, request: &Request<'_>) -> Result<()> {
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()?;
+        .start()?;
     if let Some(mut stdin) = child.stdin.take() {
         serde_json::to_writer(&mut stdin, &Job::of(request)?)?;
         stdin.flush()?;

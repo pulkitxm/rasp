@@ -459,10 +459,11 @@ fn an_old_listing_is_used_when_no_thread_can_look_for_files() {
     assert_eq!(listing.is_used.into_inner(), is_refused);
     assert_eq!(alone.unwrap(), listed);
     if !is_refused {
+        use rasp_write::Start as _;
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", NAME, "--test-threads=1", "--nocapture"])
             .env("RUST_MIN_STACK", LARGER_THAN_MEMORY)
-            .output()
+            .capture()
             .unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(

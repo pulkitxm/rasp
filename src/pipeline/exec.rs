@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
+use rasp_write::{Pipes, Start as _};
 use serde::de::{SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer as _};
 use serde_json::Value;
@@ -146,7 +147,7 @@ fn capture(
         .flatten();
     let is_own = own.is_some() || ends != Ends::Nothing && cfg!(windows);
     let mut command = own.unwrap_or(command);
-    let (mut reader, writer) = std::io::pipe().context("cannot create a pipe")?;
+    let (mut reader, writer) = rasp_write::pipe().context("cannot create a pipe")?;
     _ = notes
         .tell(&mut command)
         .stdin(std::process::Stdio::null())
@@ -164,7 +165,7 @@ fn capture(
     };
     let started = std::thread::Builder::new().spawn(listen);
     drop(started.context("cannot start a thread that reads what the task prints")?);
-    let mut child = Session::start(&mut command, is_own)
+    let mut child = Session::start(&mut command, is_own, Pipes::NONE)
         .with_context(|| format!("cannot start the task with {}", program.display()))?;
     drop(command);
     let mut bytes = Vec::new();
@@ -230,8 +231,7 @@ struct Split {
 fn split(mut command: Command, notes: Notes<'_>) -> Result<Split> {
     let output = notes
         .tell(&mut command)
-        .stdin(std::process::Stdio::null())
-        .output()
+        .capture()
         .context("cannot start rasp")?;
     Ok(Split {
         code: output.status.code(),

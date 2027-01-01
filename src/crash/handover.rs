@@ -62,7 +62,7 @@ impl Handover {
 }
 
 fn keep(state: &[u8]) -> std::io::Result<OwnedFd> {
-    let (reader, mut writer) = std::io::pipe()?;
+    let (reader, mut writer) = rasp_write::pipe()?;
     _ = fcntl(&writer, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
     if writer.write_all(state).is_ok() {
         return Ok(reader.into());

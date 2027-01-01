@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "it starts one program after another"
+)]
 #![expect(clippy::unwrap_used, reason = "tests stop at the first failure")]
 
 use std::io::Write as _;

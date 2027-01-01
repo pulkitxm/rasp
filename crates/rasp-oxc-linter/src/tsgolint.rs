@@ -12,6 +12,7 @@ use std::{
 };
 
 use oxc_allocator::Allocator;
+use rasp_write::Start as _;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
@@ -499,7 +500,7 @@ impl TsGoLintState {
             cmd.arg(format!("-allocs={allocs_file}"));
         }
 
-        let mut child = match cmd.spawn() {
+        let mut child = match cmd.start() {
             Ok(c) => c,
             Err(e) => {
                 return Err(format!(

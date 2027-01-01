@@ -1,6 +1,7 @@
 use std::io::Result;
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
 
+use rasp_write::{Pipes, Start as _};
 #[cfg(unix)]
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus};
 
@@ -13,14 +14,14 @@ pub(crate) struct ProcessTree {
 
 #[cfg(unix)]
 impl ProcessTree {
-    pub(crate) fn spawn(command: &mut Command) -> Result<Self> {
+    pub(crate) fn spawn(command: &mut Command, pipes: Pipes) -> Result<Self> {
         use std::os::unix::process::CommandExt as _;
-        Self::foreground(command.process_group(0))
+        Self::foreground(command.process_group(0), pipes)
     }
 
-    pub(crate) fn foreground(command: &mut Command) -> Result<Self> {
+    pub(crate) fn foreground(command: &mut Command, pipes: Pipes) -> Result<Self> {
         Ok(Self {
-            leader: command.spawn()?,
+            leader: command.start_with(pipes)?,
             ended: None,
         })
     }
@@ -237,13 +238,14 @@ impl process_wrap::std::CommandWrapper for EndWithRasp {
 
 #[cfg(windows)]
 impl ProcessTree {
-    pub(crate) fn spawn(command: &mut Command) -> Result<Self> {
+    pub(crate) fn spawn(command: &mut Command, pipes: Pipes) -> Result<Self> {
         use process_wrap::std::{CommandWrap, JobObject};
         let mut limits = win32job::ExtendedLimitInfo::new();
         _ = limits.limit_kill_on_job_close();
         let job = win32job::Job::create_with_limit_info(&limits).map_err(std::io::Error::other)?;
         let ends_with_rasp = std::sync::Arc::new(job);
-        let mut wrapped = CommandWrap::from(std::mem::replace(command, Command::new("")));
+        let mut wrapped =
+            CommandWrap::from(std::mem::replace(pipes.ask_for(command), Command::new("")));
         _ = wrapped
             .wrap(EndWithRasp(std::sync::Arc::clone(&ends_with_rasp)))
             .wrap(JobObject);
@@ -257,8 +259,8 @@ impl ProcessTree {
         })
     }
 
-    pub(crate) fn foreground(command: &mut Command) -> Result<Self> {
-        Self::spawn(command)
+    pub(crate) fn foreground(command: &mut Command, pipes: Pipes) -> Result<Self> {
+        Self::spawn(command, pipes)
     }
 
     pub(crate) fn id(&self) -> u32 {

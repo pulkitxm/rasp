@@ -21,7 +21,7 @@ impl Handover {
     }
 
     pub(super) fn replace_with(self, command: &mut Command) -> std::io::Error {
-        let ended = crate::process_tree::ProcessTree::foreground(command)
+        let ended = crate::process_tree::ProcessTree::foreground(command, rasp_write::Pipes::NONE)
             .and_then(|mut restarted| restarted.wait());
         match ended {
             Ok(status) => {

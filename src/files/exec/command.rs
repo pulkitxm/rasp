@@ -1,5 +1,6 @@
 use std::io;
 use std::io::Write;
+use std::process::{Child, Stdio};
 use std::sync::Once;
 
 use argmax::Command;
@@ -59,11 +60,13 @@ pub(crate) fn execute_commands<I: Iterator<Item = io::Result<Command>>>(
             Err(e) => return handle_cmd_error(None, e),
         };
 
-        let output = if enable_output_buffering {
-            cmd.output()
-        } else {
-            cmd.spawn().and_then(std::process::Child::wait_with_output)
-        };
+        if enable_output_buffering {
+            _ = cmd
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+        }
+        let output = rasp_write::starting(|| cmd.spawn()).and_then(Child::wait_with_output);
 
         match output {
             Ok(output) => {

@@ -330,11 +330,12 @@ mod unix {
     #[cfg(target_os = "macos")]
     #[test]
     fn extended_attributes_and_access_lists_are_kept() {
+        use rasp_write::Start as _;
         let run = |command: &[&str]| {
             let (program, args) = command.split_first().unwrap();
             let output = std::process::Command::new(program)
                 .args(args)
-                .output()
+                .capture()
                 .unwrap();
             assert!(output.status.success(), "{command:?}");
             String::from_utf8(output.stdout).unwrap()
@@ -430,6 +431,7 @@ mod unix {
 
     #[cfg(target_os = "linux")]
     fn as_root(program: &str, args: &[&str], place: &Path) -> bool {
+        use rasp_write::Start as _;
         [&[program][..], &["sudo", "-n", program][..]]
             .iter()
             .any(|command| {
@@ -438,7 +440,7 @@ mod unix {
                     .args(command)
                     .args(args)
                     .arg(place)
-                    .output()
+                    .capture()
                     .is_ok_and(|output| output.status.success())
             })
     }
@@ -447,12 +449,13 @@ mod unix {
 #[cfg(windows)]
 #[test]
 fn an_access_list_and_a_hidden_file_are_kept() {
+    use rasp_write::Start as _;
     use std::os::windows::fs::MetadataExt as _;
     let file = Linked::new(OLD);
     let run = |program: &str, args: &[&str]| {
         let output = std::process::Command::new(program)
             .args(args)
-            .output()
+            .capture()
             .unwrap();
         assert!(output.status.success());
         String::from_utf8_lossy(&output.stdout).into_owned()

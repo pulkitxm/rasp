@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::sync::LazyLock;
 
+use rasp_write::Pipes;
 use regex::{Captures, Regex};
 
 const RELAYED: &str = "RASP_SLASH_CHILD";
@@ -190,12 +191,17 @@ pub(crate) fn relay(command: &str, args: &[OsString]) -> anyhow::Result<Option<E
         .args(args)
         .env(RELAYED, "1")
         .stdin(Stdio::inherit())
-        .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     if crate::style::Style::stdout().color {
         _ = child.env("CLICOLOR_FORCE", "1");
     }
-    let mut child = crate::process_tree::ProcessTree::foreground(&mut child)?;
+    let mut child = crate::process_tree::ProcessTree::foreground(
+        &mut child,
+        Pipes {
+            stdout: true,
+            ..Pipes::NONE
+        },
+    )?;
     let passed_on = child.take_stdout().map_or(Ok(()), |output| {
         pass_on(output, &mut rasp_write::stdout().lock())
     });

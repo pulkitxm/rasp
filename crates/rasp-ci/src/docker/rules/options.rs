@@ -160,6 +160,10 @@ mod tests {
         chosen
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "it starts one program after another"
+    )]
     fn run(program: &OsStr, arguments: &[&str]) -> Output {
         let folder = tempfile::tempdir().unwrap();
         Command::new(program)

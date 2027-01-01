@@ -5,6 +5,7 @@ use std::process::Command;
 use anyhow::{Context as _, Result, anyhow, bail};
 use base64::Engine as _;
 use etcetera::BaseStrategy as _;
+use rasp_write::Start as _;
 use sha2::{Digest as _, Sha256, Sha512};
 
 use super::config::ChromeSource;
@@ -275,7 +276,7 @@ fn lighthouse() -> Result<(Engine, String)> {
     let mut command = Command::new("node");
     _ = command.args(["--print", "process.version + '\\n' + process.execPath"]);
     environment::clean(&mut command);
-    let output = command.output().map_err(|_| {
+    let output = command.capture().map_err(|_| {
         anyhow!(
             "Lighthouse needs Node.js {}.{} or newer on PATH; install it from https://nodejs.org",
             NODE_MINIMUM.0,
@@ -341,7 +342,7 @@ fn install_lighthouse(dir: &Path) -> Result<()> {
         ])
         .arg(format!("./{tarball}"))
         .current_dir(dir)
-        .output()
+        .capture()
         .map_err(|_| anyhow!("npm is not on PATH; install Node.js to fetch Lighthouse"))?;
     if !output.status.success() {
         bail!(

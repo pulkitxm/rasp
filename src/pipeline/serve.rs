@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+use rasp_write::Pipes;
 
 use super::graph::Node;
 use crate::child::Session;
@@ -78,7 +79,7 @@ impl Servers {
         let own = crate::child::in_own_session(&command);
         let is_own = own.is_some() || cfg!(windows);
         let mut command = own.unwrap_or(command);
-        let (mut reader, writer) = std::io::pipe().context("cannot create a pipe")?;
+        let (mut reader, writer) = rasp_write::pipe().context("cannot create a pipe")?;
         _ = command
             .stdin(Stdio::null())
             .stdout(writer.try_clone()?)
@@ -96,7 +97,8 @@ impl Servers {
         };
         let thread = std::thread::Builder::new().spawn(listen);
         drop(thread.context("cannot start a thread that reads what the task prints")?);
-        let session = Session::start(&mut command, is_own).context("cannot start the task")?;
+        let session =
+            Session::start(&mut command, is_own, Pipes::NONE).context("cannot start the task")?;
         drop(command);
         let mut server = Server {
             id: node.id.clone(),

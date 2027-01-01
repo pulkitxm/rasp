@@ -236,11 +236,12 @@ impl<W: WriteColor> SearchWorker<W> {
         let mut cmd = std::process::Command::new(bin);
         cmd.arg(path).stdin(Stdio::from(File::open(path)?));
 
-        let mut rdr = self.command_builder.build(&mut cmd).map_err(|err| {
-            io::Error::other(format!(
-                "preprocessor command could not start: '{cmd:?}': {err}",
-            ))
-        })?;
+        let mut rdr =
+            rasp_write::starting(|| self.command_builder.build(&mut cmd)).map_err(|err| {
+                io::Error::other(format!(
+                    "preprocessor command could not start: '{cmd:?}': {err}",
+                ))
+            })?;
         let result = self.search_reader(path, &mut rdr).map_err(|err| {
             io::Error::other(format!("preprocessor command failed: '{cmd:?}': {err}"))
         });
@@ -254,7 +255,7 @@ impl<W: WriteColor> SearchWorker<W> {
         let Some(ref decomp_builder) = self.decomp_builder else {
             return self.search_path(path);
         };
-        let mut rdr = decomp_builder.build(path)?;
+        let mut rdr = rasp_write::starting(|| decomp_builder.build(path))?;
         let result = self.search_reader(path, &mut rdr);
         let close_result = rdr.close();
         let search_result = result?;

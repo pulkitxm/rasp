@@ -14,6 +14,7 @@
         reason = "a lean build compiles engines out"
     )
 )]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 
 mod agents;
 mod audit;

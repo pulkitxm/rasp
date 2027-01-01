@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, Read, Write as _};
-use std::process::Stdio;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError, after, bounded, never, select, unbounded};
+use rasp_write::Pipes;
 
 use super::worker::{Job, Kind, Source};
 use crate::process_tree::ProcessTree;
@@ -290,12 +290,7 @@ fn start(work: &Work) -> io::Result<ProcessTree> {
                 .current_dir(&job.folder);
         }
     }
-    ProcessTree::spawn(
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-    )
+    ProcessTree::spawn(&mut command, Pipes::ALL)
 }
 
 const fn limit(is_external: bool) -> Duration {

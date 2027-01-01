@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 
 use aho_corasick::AhoCorasick;
@@ -10,6 +10,7 @@ use anyhow::{Result, bail};
 use base64::Engine as _;
 use base64::prelude::{BASE64_STANDARD_NO_PAD, BASE64_URL_SAFE_NO_PAD};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use rasp_write::Start as _;
 use sha2::{Digest as _, Sha256};
 
 use super::Loaded;
@@ -287,9 +288,7 @@ pub(crate) fn is_tracked(file: &Path) -> bool {
         .args(["--literal-pathspecs", "ls-files", "-z", "--"])
         .arg(name)
         .current_dir(folder)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
+        .capture()
         .is_ok_and(|found| !found.stdout.is_empty())
 }
 

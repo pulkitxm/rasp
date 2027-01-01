@@ -5,6 +5,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rasp_write::Start as _;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -593,7 +594,7 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Linted>
             )
             .current_dir(root)
             .stdin(std::process::Stdio::null())
-            .output()?;
+            .capture()?;
         let text = String::from_utf8_lossy(&output.stdout);
         let reason = String::from_utf8_lossy(&output.stderr);
         if !output.status.success() && text.trim().is_empty() {

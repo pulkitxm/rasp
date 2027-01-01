@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use anyhow::Result;
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
+use rasp_write::Start as _;
 use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
 use ruff::args::Args;
 use ruff::{Applicability, ExitStatus};
@@ -1733,7 +1734,7 @@ fn relay(invocation: &Invocation, args: &[OsString]) -> Result<u8> {
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::inherit())
-        .spawn()?;
+        .start()?;
     if let Some(mut stdin) = child.stdin.take() {
         drop(stdin.write_all(&input));
     }
@@ -1777,8 +1778,11 @@ pub(crate) fn explain(rule: &str, rest: &[OsString]) -> Result<ExitCode> {
             .args(["lint", "--explain", rule])
             .args(rest)
             .env(CHILD, "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::inherit())
-            .output()?;
+            .start()?
+            .wait_with_output()?;
         let text = String::from_utf8_lossy(&output.stdout);
         let relative = SOURCE_PREFIX.as_ref().map_or_else(
             || text.to_string(),

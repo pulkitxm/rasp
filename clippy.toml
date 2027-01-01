@@ -28,6 +28,10 @@ verbose-bit-mask-threshold = 1
 disallowed-methods = [
   { path = "std::env::set_var", reason = "process-wide mutation is unsound once threads are running" },
   { path = "std::env::remove_var", reason = "process-wide mutation is unsound once threads are running" },
+  { path = "std::process::Command::spawn", reason = "a program that starts beside another can inherit its pipes on macOS; use rasp_write::Start" },
+  { path = "std::process::Command::output", reason = "a program that starts beside another can inherit its pipes on macOS; use rasp_write::Start" },
+  { path = "std::process::Command::status", reason = "a program that starts beside another can inherit its pipes on macOS; use rasp_write::Start" },
+  { path = "std::io::pipe", reason = "a program that starts beside another can inherit its pipes on macOS; use rasp_write::pipe" },
 ]
 
 disallowed-macros = [

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
+use rasp_write::Start as _;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -623,7 +624,7 @@ pub(crate) fn run_agent(agent: &Agent, prompt: &str, root: &Path) -> Result<Stri
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     let mut child = command
-        .spawn()
+        .start()
         .with_context(|| format!("cannot start {}", agent.program.display()))?;
     if agent.stdin
         && let Some(mut input) = child.stdin.take()

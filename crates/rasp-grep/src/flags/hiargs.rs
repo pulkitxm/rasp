@@ -1196,7 +1196,7 @@ fn hostname(bin: Option<&Path>) -> Option<String> {
     };
     let mut cmd = std::process::Command::new(&bin);
     cmd.stdin(std::process::Stdio::null());
-    let rdr = match grep::cli::CommandReader::new(&mut cmd) {
+    let rdr = match rasp_write::starting(|| grep::cli::CommandReader::new(&mut cmd)) {
         Ok(rdr) => rdr,
         Err(err) => {
             log::debug!(

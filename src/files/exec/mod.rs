@@ -198,7 +198,7 @@ impl CommandBuilder {
     fn finish(&mut self) -> io::Result<()> {
         if self.count > 0 {
             _ = self.cmd.try_args(&self.post_args)?;
-            if !self.cmd.status()?.success() {
+            if !rasp_write::starting(|| self.cmd.spawn())?.wait()?.success() {
                 self.exit_code = ExitCode::GeneralError;
             }
 

@@ -265,9 +265,10 @@ mod unix {
     }
 
     fn run(program: &str, args: &[&str]) -> Option<String> {
+        use rasp_write::Start as _;
         let output = std::process::Command::new(program)
             .args(args)
-            .output()
+            .capture()
             .ok()?;
         output
             .status
@@ -279,12 +280,13 @@ mod unix {
 #[cfg(windows)]
 #[test]
 fn an_explicit_access_list_is_kept() {
+    use rasp_write::Start as _;
     let (_directory, path) = file("a.txt");
     let icacls = |args: &[&str]| {
         let output = std::process::Command::new("icacls")
             .arg(&path)
             .args(args)
-            .output()
+            .capture()
             .unwrap();
         assert!(output.status.success());
         String::from_utf8_lossy(&output.stdout).into_owned()
@@ -299,12 +301,13 @@ fn an_explicit_access_list_is_kept() {
 #[cfg(windows)]
 #[test]
 fn a_hidden_file_stays_hidden() {
+    use rasp_write::Start as _;
     use std::os::windows::fs::MetadataExt as _;
     let (_directory, path) = file("a.txt");
     let status = std::process::Command::new("attrib")
         .arg("+h")
         .arg(&path)
-        .status()
+        .finish()
         .unwrap();
     assert!(status.success());
     rasp_write::replace(&path, "new").unwrap();
@@ -412,11 +415,12 @@ fn the_reason_of_windows_is_kept_when_a_file_cannot_be_replaced() {
 #[cfg(windows)]
 #[test]
 fn a_file_without_the_archive_mark_is_saved() {
+    use rasp_write::Start as _;
     let (_directory, path) = file("a.txt");
     let status = std::process::Command::new("attrib")
         .arg("-a")
         .arg(&path)
-        .status()
+        .finish()
         .unwrap();
     assert!(status.success());
     rasp_write::update(&path, "a long original text", "new").unwrap();

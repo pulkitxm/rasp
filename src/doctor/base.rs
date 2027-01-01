@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, bail};
+use rasp_write::Start as _;
 
 use super::report::Finding;
 
@@ -18,7 +19,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
         .args(args)
         .current_dir(dir)
         .stdin(Stdio::null())
-        .output()
+        .capture()
         .context("cannot run git")?;
     if !output.status.success() {
         bail!(
@@ -117,7 +118,7 @@ fn extract(top: &Path, sha: &str, into: &Path) -> Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .start()
         .context("cannot run git archive")?;
     let stdout = child.stdout.take().context("git archive has no output")?;
     let unpacked = tar::Archive::new(stdout).unpack(into);

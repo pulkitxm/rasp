@@ -5,6 +5,7 @@ use std::process::{Command, Output};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
+use rasp_write::Start as _;
 
 pub(crate) fn git(dir: &Path) -> Command {
     let mut command = Command::new("git");
@@ -27,7 +28,7 @@ fn own_repository(dir: &Path) -> Option<(PathBuf, PathBuf)> {
         .args(["rev-parse", "--absolute-git-dir", "--show-toplevel"])
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
-        .output()
+        .capture()
         .ok()
         .filter(|found| found.status.success())?;
     let mut lines = found.stdout.split(|byte| *byte == b'\n').map(name);
@@ -92,7 +93,7 @@ pub(crate) fn add(top: &Path, index: Option<&Path>, files: &[PathBuf]) -> Result
         if let Some(index) = index {
             _ = command.env("GIT_INDEX_FILE", index);
         }
-        command.output().context("cannot run git")
+        command.capture().context("cannot run git")
     };
     for part in batches(files, LONGEST_COMMAND) {
         let out = add(&[], part)?;
@@ -167,7 +168,7 @@ fn programs_of_the_project(dir: &Path) -> Result<Vec<String>> {
             .arg("config")
             .args(scope)
             .args(["-z", "--get-regexp", PROGRAMS])
-            .output()
+            .capture()
             .context("cannot run git")
     };
     let mut found = ask(&["--show-scope"])?;
@@ -249,7 +250,7 @@ fn answered<S: AsRef<OsStr>>(mut command: Command, args: &[S]) -> Result<Output>
     let out = command
         .arg("--literal-pathspecs")
         .args(args)
-        .output()
+        .capture()
         .context("cannot run git")?;
     if !out.status.success() {
         let args: Vec<_> = args
@@ -270,7 +271,7 @@ pub(crate) fn merge(dir: &Path, [ours, base, theirs]: [&Path; 3]) -> Result<Vec<
     let out = git(dir)
         .args(["merge-file", "--quiet", "--stdout"])
         .args(sides)
-        .output()
+        .capture()
         .context("cannot run git")?;
     if !out.status.success() {
         bail!("the edits touch the same lines");
@@ -314,7 +315,7 @@ pub(crate) fn ignored_or_filtered(top: &Path, file: &Path) -> Result<bool> {
         .arg(Path::new(".").join(file))
         .env_remove("GIT_LITERAL_PATHSPECS")
         .stderr(std::process::Stdio::null())
-        .status()
+        .finish()
         .context("cannot run git")?;
     let named = ["filter", "working-tree-encoding"].map(OsStr::new);
     let attributes = look(
@@ -385,7 +386,7 @@ pub(crate) fn succeeds(dir: &Path, args: &[&str]) -> bool {
         .args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status()
+        .finish()
         .is_ok_and(|status| status.success())
 }
 
@@ -468,7 +469,7 @@ pub(crate) fn ignored(dir: &Path, files: &[&str]) -> Result<Vec<String>> {
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .spawn()
+        .start()
         .context("cannot run git")?;
     if let Some(mut stdin) = asked.stdin.take() {
         let mut all = files.join("\0");
@@ -501,7 +502,7 @@ pub(crate) fn paths_of_a_submodule(dir: &Path, args: &[&str]) -> Result<Vec<Stri
     for name in LOCAL_VARIABLES {
         _ = command.env_remove(name);
     }
-    let out = command.args(args).output().context("cannot run git")?;
+    let out = command.args(args).capture().context("cannot run git")?;
     if !out.status.success() {
         bail!("git {} failed in {}", args.join(" "), dir.display());
     }
