@@ -1,7 +1,7 @@
 import os, re, subprocess, sys, tempfile
 W = os.getcwd()
 BASE, MAIN, HEAD = "57997f14c", "3a0216cba", sys.argv[1]
-TEMPORARY = [".github/biome-rules.py", ".github/moved.py", ".github/organizer.py", ".github/planted.py", ".github/trees.py", ".github/workflows/own-config.yml"]
+TEMPORARY = [".github/biome-rules.py", ".github/moved.py", ".github/organizer.py", ".github/planted.py", ".github/trees.py", ".github/workflows/own-config-quick.yml", ".github/workflows/own-config.yml"]
 OLD, NEW = "0.1.8", "0.1.9"
 STEPS = [
     ("a82e5e7dd", None), ("35f31596a", None), ("9bd59328f", None),
@@ -20,7 +20,7 @@ def git(*a, data=None, env=None, check=True):
 BESIDE = ("src/migrate/own.rs", "!beside.contains(&key.as_str())", "!beside.contains(&key)")
 REPAIRS = {
     "a82e5e7dd": [("src/migrate/own.rs", "    crate::config::Config::parse(&text, Path::new(crate::config::FILE_NAMES[0]))?;", "    drop(crate::config::Config::parse(&text, Path::new(crate::config::FILE_NAMES[0]))?);")],
-    "35f31596a": [BESIDE],
+    "35f31596a": [BESIDE, ("src/config.rs", "        self.deadcode.validate()?;\n", "        self.deadcode.validate()?;\n        self.spell.validate()?;\n")],
     "9bd59328f": [BESIDE],
     "024ff1fa0": [
         ("src/migrate/own.rs", "!beside.contains(&&**key)", "!beside.contains(&key)"),

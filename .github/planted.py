@@ -64,6 +64,7 @@ def main():
     config.write_text(CONFIG.read_text())
     done = run([BIOME, "check", "--formatter-enabled=false", "--reporter=json", "--max-diagnostics=none", "planted"])
     config.unlink()
+    Path(f"{FOLDER}.biome-planted.json").write_text(done.stdout)
     theirs, unread = defaultdict(Counter), set()
     for item in json.loads(done.stdout)["diagnostics"]:
         place = item.get("location") or {}
@@ -75,7 +76,9 @@ def main():
             theirs[rule][path, (place.get("start") or {}).get("line")] += 1
     ours = defaultdict(Counter)
     failed = set()
-    report = json.loads(run([RASP, "lint", "--format", "json", "planted"]).stdout)
+    text = run([RASP, "lint", "--format", "json", "planted"]).stdout
+    Path(f"{FOLDER}.rasp-planted.json").write_text(text)
+    report = json.loads(text)
     for item in report["diagnostics"]:
         parts = item["path"].split("/")
         if len(parts) != 3 or parts[1] not in planted:
