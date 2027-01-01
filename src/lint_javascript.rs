@@ -223,7 +223,21 @@ impl JavascriptOverride {
     }
 }
 
+pub(crate) fn named() -> Option<&'static Path> {
+    crate::config::named().filter(|path| read(path).is_some())
+}
+
+fn is_named(file: &Path) -> bool {
+    crate::config::named().is_some_and(|named| {
+        let same = || Some(named.canonicalize().ok()? == file.canonicalize().ok()?);
+        named == file || same() == Some(true)
+    })
+}
+
 pub(crate) fn file_in(dir: &Path) -> Option<PathBuf> {
+    if crate::config::named().is_some() {
+        return None;
+    }
     crate::config::FILE_NAMES
         .iter()
         .map(|name| dir.join(name))
@@ -232,7 +246,7 @@ pub(crate) fn file_in(dir: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn read(file: &Path) -> Option<Result<String, String>> {
-    if !file.file_name().is_some_and(crate::config::names_a_file) {
+    if !crate::config::is_file_name(file) && !is_named(file) {
         return None;
     }
     let own = crate::config::table_in::<JavascriptLint>(file, &TABLE).transpose()?;

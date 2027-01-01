@@ -1,0 +1,251 @@
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde_json::Value;
+
+const OTHER: &str = "team.toml";
+
+const SETTINGS: &str = r#"[lint]
+strict = true
+
+[lint.python]
+select = ["T201"]
+
+[lint.javascript]
+plugins = []
+
+[lint.javascript.categories]
+correctness = "off"
+
+[lint.javascript.rules]
+no-console = "error"
+
+[lint.actions]
+runner_labels = ["big-box"]
+
+[sql]
+dialect = "postgres"
+"#;
+
+const WORKFLOW: &str = "on: push\njobs:\n  a:\n    runs-on: big-box\n    steps:\n      - run: echo ${{ nothing.here }}\n";
+
+const LINTED: [(&str, &str); 19] = [
+    ("a.py", "import os\nprint(1)\n"),
+    ("a.js", "const unused = 1;\nconsole.log(2);\n"),
+    ("a.tsx", "export const a = () => { console.log(2); };\n"),
+    (".github/workflows/a.yml", WORKFLOW),
+    ("a.sh", "#!/bin/sh\necho $1\n"),
+    ("Dockerfile", "FROM debian\n"),
+    (
+        "a.sql",
+        "SELECT a,b from shop where c::text = '1' AND d ILIKE 'x'\n",
+    ),
+    ("a.rb", "a = { :b => 1 }\n"),
+    (
+        "main.tf",
+        "variable \"a\" {}\n\noutput \"b\" {\n  value = \"${var.a}\"\n}\n",
+    ),
+    (
+        "a.proto",
+        "syntax = \"proto3\";\n\nmessage shop_item {\n  string Name = 1;\n}\n",
+    ),
+    ("a.php", "<?php\n$a = array(1);\n"),
+    ("a.kt", "fun main() {\n    val a = 1;\n}\n"),
+    ("a.swift", "let a = 1;\n"),
+    ("a.c", "int main(void) {\n  int a;\n  return a;\n}\n"),
+    ("main.go", "package main\n\nfunc main() {}\n"),
+    ("A.java", "class A {\n  int a=1;\n}\n"),
+    ("a.dart", "void main() {\n  print(\"a\");\n}\n"),
+    ("a.css", "a { color: red; color: red; }\n"),
+    ("a.md", "[a](missing.md)\n"),
+];
+
+struct Repo {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl Repo {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let repo = Self { _dir: dir, root };
+        for (path, text) in files {
+            let path = repo.root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        repo
+    }
+
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.root.join(path)).unwrap()
+    }
+
+    fn run(&self, below: &str, args: &[&str]) -> (Option<i32>, String, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(self.root.join(below))
+            .env("NO_COLOR", "1")
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GIT_DIR")
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    }
+
+    fn linted(&self, below: &str, args: &[&str]) -> (Option<i32>, Value, String) {
+        let args = [&["lint", "--format", "json"], args].concat();
+        let (code, out, err) = self.run(below, &args);
+        let report: Value =
+            serde_json::from_str(&out).unwrap_or_else(|error| panic!("{error}: {out}{err}"));
+        (code, report["diagnostics"].clone(), err)
+    }
+}
+
+fn rules(found: &Value) -> Vec<&str> {
+    let found = found.as_array().unwrap();
+    found
+        .iter()
+        .map(|item| item["rule"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn every_linter_reads_a_rasp_file_under_another_name_as_it_reads_rasp_toml() {
+    for (file, text) in LINTED {
+        let own = Repo::new(&[("rasp.toml", SETTINGS), (file, text)]);
+        let other = Repo::new(&[(OTHER, SETTINGS), (file, text)]);
+        let (code, found, said) = own.linted("", &[]);
+        for args in [
+            &["--config", OTHER][..],
+            &["--config=team.toml"],
+            &["-c", OTHER],
+        ] {
+            let (other_code, other_found, other_said) = other.linted("", args);
+            assert_eq!(other_found, found, "{file} {args:?}\n{other_said}");
+            assert_eq!(other_code, code, "{file} {args:?}\n{other_said}\n{said}");
+            assert!(
+                !other_said.contains("unknown field"),
+                "{file}\n{other_said}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_named_rasp_file_takes_the_place_of_rasp_toml_for_all_linters_at_once() {
+    let on_disk =
+        "[lint.python]\nselect = [\"F401\"]\n\n[lint.javascript.rules]\nno-var = \"error\"\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", on_disk),
+        (OTHER, SETTINGS),
+        ("src/a.py", "import os\nprint(1)\n"),
+        ("src/a.js", "var unused = 1;\nconsole.log(2);\n"),
+        (".github/workflows/a.yml", WORKFLOW),
+    ]);
+    let (code, found, said) = repo.linted("", &["--config", OTHER]);
+    assert_eq!(code, Some(1), "{said}");
+    let rules = rules(&found);
+    let has = |name: &str| rules.iter().any(|rule| rule.ends_with(name));
+    assert!(has("T201") && has("no-console"), "{rules:?}\n{said}");
+    assert!(!has("F401") && !has("no-var"), "{rules:?}\n{said}");
+    assert!(!found.to_string().contains("big-box"), "{found}");
+    let (_, below, said) = repo.linted("src", &["--config", "../team.toml"]);
+    let below = below.to_string();
+    assert!(
+        below.contains("T201") && below.contains("no-console"),
+        "{below}\n{said}"
+    );
+    assert!(
+        !below.contains("F401") && !below.contains("no-var"),
+        "{below}\n{said}"
+    );
+}
+
+#[test]
+fn a_mistake_in_a_named_rasp_file_is_told_by_rasp() {
+    let repo = Repo::new(&[
+        (OTHER, "[lint]\nstrict = true\n\n[filez]\nexclude = []\n"),
+        ("a.py", "print(1)\n"),
+        ("a.js", "console.log(2);\n"),
+    ]);
+    for command in ["lint", "fmt"] {
+        let (code, out, err) = repo.run("", &[command, "--config", OTHER]);
+        assert_eq!(code, Some(2), "{out}{err}");
+        assert!(err.contains("unknown field `filez`"), "{out}{err}");
+        assert!(err.contains("invalid config"), "{out}{err}");
+    }
+}
+
+#[test]
+fn a_config_of_ruff_or_oxlint_reaches_only_its_own_linter() {
+    let repo = Repo::new(&[
+        ("strict-ruff.toml", "[lint]\nselect = [\"T201\"]\n"),
+        ("ox.json", "{ \"rules\": { \"no-console\": \"error\" } }\n"),
+        ("a.py", "import os\nprint(1)\n"),
+        ("a.js", "console.log(2);\n"),
+    ]);
+    let (_, found, said) = repo.linted("", &["--config", "strict-ruff.toml"]);
+    assert_eq!(rules(&found), ["ruff/T201"], "{said}");
+    let (_, found, said) = repo.linted("", &["--config", "lint.select=['T201']"]);
+    assert_eq!(rules(&found), ["ruff/T201"], "{said}");
+    let (_, found, said) = repo.linted("", &["--config", "ox.json"]);
+    let text = found.to_string();
+    assert!(
+        text.contains("F401") && text.contains("no-console"),
+        "{text}\n{said}"
+    );
+}
+
+#[test]
+fn the_formatter_reads_a_rasp_file_under_another_name() {
+    let settings = "[fmt]\nexclude = [\"kept.js\"]\n\n[fmt.javascript]\nsingle_quote = true\n\n[lint.python]\nline-length = 20\n";
+    let files = [
+        ("a.js", "const  a = \"b\";\n"),
+        ("kept.js", "const  a = \"b\";\n"),
+        ("a.py", "total = add(first, second)\n"),
+        ("a.css", "a{color:red}\n"),
+    ];
+    let formatted = |name: &str, args: &[&str]| {
+        let repo = Repo::new(&[&[(name, settings)], &files[..]].concat());
+        let (code, out, err) = repo.run("", &[&["fmt"], args].concat());
+        assert_eq!(code, Some(0), "{out}{err}");
+        files.map(|(file, _)| repo.read(file))
+    };
+    let own = formatted("rasp.toml", &[]);
+    assert_eq!(own[0], "const a = 'b';\n");
+    assert_eq!(own[1], files[1].1);
+    assert_ne!(own[2], files[2].1);
+    assert_eq!(formatted(OTHER, &["--config", OTHER]), own);
+    assert_eq!(formatted(OTHER, &["--config=team.toml"]), own);
+}
+
+#[test]
+fn deadcode_reads_a_rasp_file_under_another_name() {
+    let repo = Repo::new(&[
+        (OTHER, "[deadcode]\nentry = [\"main.js\"]\n"),
+        (
+            "package.json",
+            "{ \"name\": \"shop\", \"type\": \"module\" }\n",
+        ),
+        ("main.js", "import { used } from './a.js';\nused();\n"),
+        ("a.js", "export const used = () => 1;\n"),
+        ("left.js", "export const left = 1;\n"),
+    ]);
+    let (code, out, err) = repo.run("", &["deadcode", "--config", OTHER]);
+    assert_eq!(code, Some(1), "{out}{err}");
+    assert!(out.contains("left.js"), "{out}{err}");
+    assert!(!out.contains("main.js"), "{out}{err}");
+}

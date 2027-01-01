@@ -12,7 +12,7 @@ use crate::diagnostic::Severity;
 pub(super) const TABLE: &str = "deadcode";
 
 pub(super) fn load(root: &Path, explicit: Option<&Path>) -> Result<Option<KnipConfig>> {
-    if explicit.is_some_and(|path| !crate::config::is_file_name(path)) {
+    if explicit.is_some_and(|path| !crate::config::is_own(path)) {
         return Ok(None);
     }
     let Some(own) = own_table::<Settings>(root, explicit, TABLE)? else {
