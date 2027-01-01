@@ -180,6 +180,45 @@ fn looking_at_the_files_leaves_the_index_and_the_repository_alone() {
 }
 
 #[test]
+fn only_the_cache_is_written_beside_what_rasp_keeps_for_a_project() {
+    let dir = shop();
+    let root = dir.path();
+    let names = || {
+        let entries = std::fs::read_dir(root.join(".rasp")).unwrap();
+        let mut names: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    for command in ["ci", "plan", "ci"] {
+        drop(exits(root, &[command], 0));
+        assert_eq!(names(), ["cache"], "rasp {command}");
+    }
+
+    let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    let kept = [".rasp/.capped", ".rasp/deployments/shop/1.bin"];
+    for path in kept {
+        write(root, path, "kept");
+        let file = std::fs::File::options()
+            .write(true)
+            .open(root.join(path))
+            .unwrap();
+        file.set_modified(long_ago).unwrap();
+    }
+    for command in ["ci", "plan"] {
+        write(root, "data.txt", command);
+        std::fs::remove_dir_all(root.join(".rasp/cache")).unwrap();
+        drop(exits(root, &[command], 0));
+        for path in kept {
+            assert_eq!(read(root, path), "kept", "rasp {command}: {path}");
+            let meta = std::fs::metadata(root.join(path)).unwrap();
+            assert_eq!(meta.modified().unwrap(), long_ago, "{path}");
+        }
+        let deployments = std::fs::read_dir(root.join(".rasp/deployments")).unwrap();
+        assert_eq!(deployments.count(), 1, "rasp {command}");
+    }
+}
+
+#[test]
 fn a_task_that_changes_the_files_is_run_again() {
     let dir = shop();
     let root = dir.path();

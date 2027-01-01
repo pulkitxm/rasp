@@ -736,3 +736,220 @@ fn a_task_runs_again_with_another_version_of_an_installed_package() {
     .unwrap();
     assert!(!is_cached(&run_env(dir.path(), &args, &env), "unit"));
 }
+
+#[cfg(unix)]
+fn copied(from: &Path, to: &Path, name: &str) {
+    std::fs::create_dir_all(to).unwrap();
+    let copy = to.join(name);
+    let _ = std::fs::copy(from.join(name), &copy).unwrap();
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_hours(48);
+    std::fs::File::open(copy)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn the_same_tool_in_another_place_gives_the_same_key_and_another_content_does_not() {
+    let dir = repo();
+    let root = dir.path();
+    let homes = tempfile::tempdir().unwrap();
+    let [one, same, other] = ["one", "same", "other"].map(|name| homes.path().join(name));
+    write(root, "a.js", "console.log(1);\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"node a.js\"\ncache = true\n\n[tasks.all]\ndeps = [\"unit\", \"lint\", \"check\", \"schema\"]\n",
+    );
+    program(&one, "node", "#!/bin/sh\necho 1\n");
+    copied(&one, &same, "node");
+    program(&other, "node", "#!/bin/sh\necho 2\n");
+    let with = |folder: &Path| {
+        let path = with_first_on_path(folder);
+        run_env(root, &["run", "all"], &[("PATH", path.as_str())])
+    };
+    let said = with(&one);
+    assert!(said.contains("5 passed"), "{said}");
+    let said = with(&same);
+    for id in ["unit", "lint", "check", "schema"] {
+        assert!(is_cached(&said, id), "{id}: {said}");
+    }
+    let said = with(&other);
+    assert!(!is_cached(&said, "unit"), "{said}");
+    for id in ["check", "schema"] {
+        assert!(is_cached(&said, id), "{id}: {said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_counts_only_for_the_tasks_that_can_start_it() {
+    let dir = repo();
+    let root = dir.path();
+    let homes = tempfile::tempdir().unwrap();
+    let [one, other] = ["one", "other"].map(|name| homes.path().join(name));
+    write(root, "brew.sh", "# php is not needed\nnode --version\n");
+    write(root, "serve.sh", "php --version\n");
+    write(root, "README.md", "Serve it with php.\n");
+    write(root, "src/a.js", "export const a = 1;\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.brew]\nrun = \"sh brew.sh\"\ninputs = [\"brew.sh\", \"README.md\"]\n\n[tasks.serve]\nrun = \"sh serve.sh\"\ninputs = [\"serve.sh\"]\n\n[tasks.lint]\nstep = \"lint\"\ncwd = \"src\"\n\n[tasks.all]\ndeps = [\"brew\", \"serve\", \"lint\", \"check\"]\n",
+    );
+    for (folder, version) in [(&one, "1"), (&other, "2")] {
+        program(folder, "php", &format!("#!/bin/sh\necho {version}\n"));
+        program(folder, "node", "#!/bin/sh\necho 1\n");
+    }
+    let with = |folder: &Path| {
+        let path = with_first_on_path(folder);
+        run_env(root, &["run", "all"], &[("PATH", path.as_str())])
+    };
+    let first = with(&one);
+    assert!(first.contains("5 passed"), "{first}");
+    let said = with(&other);
+    assert!(!is_cached(&said, "serve"), "{said}");
+    for id in ["brew", "lint", "check"] {
+        assert!(is_cached(&said, id), "{id}: {said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tool_whose_start_file_stays_the_same_counts_with_its_version() {
+    let dir = repo();
+    let root = dir.path();
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("npm/bin");
+    program(&bin, "npm", "#!/bin/sh\necho npm\n");
+    write(home.path(), "npm/package.json", "{\"version\": 1}\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.unit]\nrun = \"npm test\"\ncache = true\n",
+    );
+    let path = with_first_on_path(&bin);
+    let with = || run_env(root, &["run", "unit"], &[("PATH", path.as_str())]);
+    assert!(!is_cached(&with(), "unit"));
+    assert!(is_cached(&with(), "unit"));
+    write(home.path(), "npm/package.json", "{\"version\": 2}\n");
+    assert!(!is_cached(&with(), "unit"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_variable_of_one_run_counts_as_set_unless_the_task_names_it() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        ".github/workflows/tea.yml",
+        "on: push\njobs:\n  tea:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo \"$GITHUB_REF\" >> \"$GITHUB_STEP_SUMMARY\"\n",
+    );
+    write(
+        root,
+        "brew.sh",
+        "echo \"$GITHUB_RUN_ID $GITHUB_EVENT_NAME\"\n",
+    );
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.brew]\nrun = \"sh brew.sh\"\ncache = true\n\n[tasks.named]\nrun = \"echo $GITHUB_RUN_ID\"\ninputs = [\"package.json\"]\n\n[tasks.given]\nrun = \"sh brew.sh\"\npass_env = [\"GITHUB_RUN_ID\"]\ncache = true\n\n[tasks.all]\ndeps = [\"brew\", \"named\", \"given\"]\n",
+    );
+    let with = |run_id: &str, name: &str, branch: &str| {
+        let env = [
+            ("GITHUB_RUN_ID", run_id),
+            ("GITHUB_EVENT_NAME", name),
+            ("GITHUB_REF", branch),
+            ("GITHUB_STEP_SUMMARY", run_id),
+        ];
+        run_env(root, &["run", "all"], &env)
+    };
+    let first = with("1", "push", "main");
+    assert!(first.contains("4 passed"), "{first}");
+    let other_run = with("2", "push", "tea");
+    assert!(is_cached(&other_run, "brew"), "{other_run}");
+    assert!(!is_cached(&other_run, "named"), "{other_run}");
+    assert!(!is_cached(&other_run, "given"), "{other_run}");
+    let other_event = with("2", "schedule", "tea");
+    assert!(!is_cached(&other_event, "brew"), "{other_event}");
+    assert!(is_cached(&other_event, "named"), "{other_event}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_that_names_the_file_it_writes_is_cached_after_its_first_run() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.text]\nrun = \"echo 'node a.js' > ./made.sh\"\ninputs = [\"rasp.toml\"]\noutputs = [\"made.sh\"]\n\n[tasks.binary]\nrun = \"printf 'node\\\\000' > made\"\ninputs = [\"rasp.toml\"]\n\n[tasks.all]\ndeps = [\"text\", \"binary\"]\n",
+    );
+    let first = run(root, &["run", "all"]);
+    assert!(!first.contains("is not cached"), "{first}");
+    let second = run(root, &["run", "all"]);
+    assert!(is_cached(&second, "text"), "{second}");
+    assert!(is_cached(&second, "binary"), "{second}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_package_and_a_subcommand_count_with_their_version() {
+    let dir = repo();
+    let root = dir.path();
+    let homes = tempfile::tempdir().unwrap();
+    let [one, same, other] = ["one", "same", "other"].map(|name| homes.path().join(name));
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.py]\nrun = \"pytest\"\ninputs = [\"rasp.toml\"]\n\n[tasks.rb]\nrun = \"rake\"\ninputs = [\"rasp.toml\"]\n\n[tasks.rs]\nrun = \"cargo nextest run\"\ninputs = [\"rasp.toml\"]\n\n[tasks.all]\ndeps = [\"py\", \"rb\", \"rs\"]\n",
+    );
+    for (home, version) in [(&one, "1"), (&same, "1"), (&other, "2")] {
+        for name in ["pytest", "python3", "rake", "ruby", "cargo"] {
+            program(&home.join("bin"), name, "#!/bin/sh\necho 1\n");
+        }
+        let nextest = format!("#!/bin/sh\necho {version}\n");
+        program(&home.join("bin"), "cargo-nextest", &nextest);
+        let package = format!("lib/python3.12/site-packages/pytest-{version}.dist-info/METADATA");
+        write(home, &package, "");
+        let gem = format!("lib/ruby/gems/3.4.0/specifications/rake-{version}.gemspec");
+        write(home, &gem, "");
+    }
+    let with = |home: &Path| {
+        let path = with_first_on_path(&home.join("bin"));
+        run_env(root, &["run", "all"], &[("PATH", path.as_str())])
+    };
+    let first = with(&one);
+    assert!(first.contains("4 passed"), "{first}");
+    let said = with(&same);
+    for id in ["py", "rb", "rs"] {
+        assert!(is_cached(&said, id), "{id}: {said}");
+    }
+    let said = with(&other);
+    for id in ["py", "rb", "rs"] {
+        assert!(!is_cached(&said, id), "{id}: {said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linter_that_a_variable_names_without_a_folder_counts_by_its_contents() {
+    let dir = repo();
+    let root = dir.path();
+    let homes = tempfile::tempdir().unwrap();
+    let [one, other] = ["one", "other"].map(|name| homes.path().join(name));
+    write(root, "a.js", "export const a = 1;\n");
+    program(&one, "tidy", "#!/bin/sh\necho 1\n");
+    program(&other, "tidy", "#!/bin/sh\necho 2\n");
+    write(root, "rasp.toml", "[tasks.all]\ndeps = [\"lint\"]\n");
+    let with = |folder: &Path| {
+        let path = with_first_on_path(folder);
+        let env = [("PATH", path.as_str()), ("RASP_CLANG_TIDY", "tidy")];
+        run_env(root, &["run", "all"], &env)
+    };
+    assert!(with(&one).contains("2 passed"));
+    assert!(is_cached(&with(&one), "lint"));
+    assert!(!is_cached(&with(&other), "lint"));
+}

@@ -5,6 +5,7 @@ pub(crate) mod exec;
 pub(crate) mod graph;
 pub(crate) mod init;
 mod machine;
+mod programs;
 mod report;
 mod scene;
 pub(crate) mod secrets;
@@ -425,11 +426,11 @@ fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result
     Ok(Some(hash))
 }
 
-fn hashed(wanted: Hashed, hashes: &mut Hashes) -> Result<Arc<Content>> {
+fn hashed(wanted: Hashed, hashes: &mut Hashes, keeps: bool) -> Result<Arc<Content>> {
     if let Some(known) = hashes.get(&wanted) {
         return Ok(Arc::clone(known));
     }
-    let hash = cache::hash_inputs(&wanted.dir, &wanted.inputs, &wanted.outputs)?;
+    let hash = cache::hash_inputs(&wanted.dir, &wanted.inputs, &wanted.outputs, keeps)?;
     let hash = Arc::new(hash);
     drop(hashes.insert(wanted, Arc::clone(&hash)));
     Ok(hash)
@@ -446,7 +447,7 @@ fn around_step(
     let kinds = kinds_outside(node, loaded, files);
     parts.extend(loaded.around.beside(&kinds, hashes)?);
     if let Some(project) = Hashed::project(node, loaded, files) {
-        parts.push(hashed(project, hashes)?.hash.clone());
+        parts.push(hashed(project, hashes, false)?.hash.clone());
     }
     Ok(parts)
 }
@@ -469,6 +470,7 @@ type Read = (PathBuf, Arc<Content>);
 
 fn of_the_machine(
     cache: &Cache,
+    loaded: &Loaded,
     node: &Node,
     content: &Content,
     upstream: &[Read],
@@ -478,7 +480,7 @@ fn of_the_machine(
     let read: Vec<(&Path, &Content)> = std::iter::once((node.dir.as_path(), content))
         .chain(beyond)
         .collect();
-    Some(machine::fingerprint(cache, node, &read))
+    Some(machine::fingerprint(cache, loaded, node, &read))
 }
 
 fn node_key(
@@ -516,14 +518,15 @@ fn node_key(
     if let Some(why) = cache::why_never(&node.spec) {
         return Err(std::io::Error::other(why).into());
     }
+    let needs_names = node.spec.run.is_some();
     let content = if wanted.inputs.is_empty() {
         Arc::default()
     } else {
-        hashed(wanted, hashes)?
+        hashed(wanted, hashes, needs_names)?
     };
     let upstream = Hashed::upstream(node)
         .into_iter()
-        .map(|wanted| Ok((wanted.dir.clone(), hashed(wanted, hashes)?)))
+        .map(|wanted| Ok((wanted.dir.clone(), hashed(wanted, hashes, needs_names)?)))
         .collect::<Result<Vec<Read>>>()?;
     let signs = reads_sql(node)
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
@@ -548,7 +551,13 @@ fn node_key(
             .chain(signs)
             .chain(around.into_iter().flatten())
             .chain(compared)
-            .chain(of_the_machine(ring.cache, node, &content, &upstream))
+            .chain(of_the_machine(
+                ring.cache,
+                ring.loaded,
+                node,
+                &content,
+                &upstream,
+            ))
             .collect(),
     })?))
 }
@@ -1379,7 +1388,7 @@ impl Scheduler<'_> {
             return Ok(());
         };
         if node.spec.setup {
-            machine::forget();
+            programs::forget();
         }
         if let Err(error) = &message.result
             && let Some(why) = refusal(error)

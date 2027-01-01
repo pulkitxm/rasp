@@ -1,14 +1,15 @@
-use std::collections::HashMap;
-use std::io::ErrorKind;
+use std::collections::{BTreeMap, HashMap};
+use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
 use rayon::prelude::*;
 use sha2::{Digest as _, Sha256};
+use twox_hash::XxHash3_128;
 
 use super::Hashed;
-use super::cache::{Content, Found};
+use super::cache::{Cache, Content, Found};
 use super::config::Step;
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
@@ -16,6 +17,7 @@ use crate::output::hex;
 pub(super) type Kind = &'static [&'static str];
 
 const DIGESTS: &str = "digests";
+const TOOLS: &str = concat!("tools-", env!("CARGO_PKG_VERSION"));
 
 const READ_TOGETHER: [Kind; 4] = [
     &[".tf", ".tofu", ".tf.json", ".tofu.json", ".tfvars", ".hcl"],
@@ -57,19 +59,55 @@ struct Seen {
     folders: HashMap<PathBuf, String>,
 }
 
+fn digest_in_pieces(path: &Path) -> std::io::Result<String> {
+    const PIECE: usize = 256 * 1024;
+    let mut file = std::fs::File::open(path)?;
+    let mut piece = vec![0; PIECE];
+    let mut hasher = XxHash3_128::new();
+    loop {
+        match file.read(&mut piece) {
+            Ok(0) => return Ok(format!("{:032x}", hasher.finish_128())),
+            Ok(length) => hasher.write(piece.get(..length).unwrap_or_default()),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+type Digests = BTreeMap<String, String>;
+
+#[derive(Debug, Default)]
+struct KeptTools {
+    before: Digests,
+    used: Digests,
+    is_new: bool,
+}
+
 #[derive(Debug)]
 pub(super) struct Around {
     top: PathBuf,
     results: ResultCache,
+    cache: PathBuf,
+    tools: Option<Mutex<KeptTools>>,
     seen: Mutex<Seen>,
 }
 
 impl Around {
     pub(super) fn new(root: &Path) -> Self {
         let repository = root.ancestors().find(|dir| dir.join(".git").exists());
+        let cache = Cache::new(root).dir;
+        let tools = (!crate::cache::disabled()).then(|| {
+            let text = crate::cache::read_shared(&cache.join(TOOLS)).unwrap_or_default();
+            Mutex::new(KeptTools {
+                before: serde_json::from_str(&text).unwrap_or_default(),
+                ..KeptTools::default()
+            })
+        });
         Self {
             top: repository.unwrap_or(root).to_path_buf(),
             results: ResultCache::open(root, DIGESTS, 0),
+            cache,
+            tools,
             seen: Mutex::default(),
         }
     }
@@ -95,6 +133,48 @@ impl Around {
             seen.files = Some(Arc::clone(&files));
             Ok(files)
         })
+    }
+
+    fn tools<T>(&self, look: impl FnOnce(&mut KeptTools) -> T) -> Option<T> {
+        let tools = self.tools.as_ref()?;
+        Some(look(
+            &mut tools.lock().unwrap_or_else(PoisonError::into_inner),
+        ))
+    }
+
+    pub(super) fn keep_tools(&self) {
+        _ = self.tools(|tools| {
+            if tools.is_new
+                && self.cache.join("runs").is_dir()
+                && let Ok(text) = serde_json::to_vec(&tools.used)
+            {
+                let file = self.cache.join(TOOLS);
+                tools.is_new = crate::cache::write_shared(&self.cache, &file, &text).is_err();
+            }
+        });
+    }
+
+    pub(super) fn digest_of_a_tool(&self, path: &Path) -> std::io::Result<String> {
+        let stamp = crate::cache::fingerprint(path);
+        let name = stamp.map(|stamp| format!("{stamp:016x} {}", path.display()));
+        let kept = name.as_ref().and_then(|name| {
+            self.tools(|tools| {
+                let digest = tools.before.get(name)?.clone();
+                drop(tools.used.insert(name.clone(), digest.clone()));
+                Some(digest)
+            })
+        });
+        if let Some(digest) = kept.flatten() {
+            return Ok(digest);
+        }
+        let digest = digest_in_pieces(path)?;
+        if let Some(name) = name {
+            _ = self.tools(|tools| {
+                drop(tools.used.insert(name, digest.clone()));
+                tools.is_new = true;
+            });
+        }
+        Ok(digest)
     }
 
     fn digest(&self, path: &Path, name: &str) -> std::io::Result<String> {
@@ -342,6 +422,45 @@ mod tests {
         assert_eq!(later, unread, "the file was read again");
         std::fs::write(&file, "echo b\n").unwrap();
         assert_ne!(hash(&around(folder.path(), store.path())), unread);
+    }
+
+    #[test]
+    fn the_tools_of_the_last_run_are_kept_in_one_file_and_nowhere_else() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let cache = root.join(".rasp/cache");
+        std::fs::create_dir_all(cache.join("runs")).unwrap();
+        let tool = |name: &str| {
+            let path = root.join(name);
+            std::fs::write(&path, name).unwrap();
+            _ = wait_until_settled(&path);
+            path
+        };
+        let [brewer, grinder, kettle] = ["brewer", "grinder", "kettle"].map(tool);
+        let digests = |tools: &[&Path]| {
+            let around = Around::new(root);
+            let digests = tools.iter().map(|tool| around.digest_of_a_tool(tool));
+            let digests: Vec<String> = digests.map(Result::unwrap).collect();
+            around.keep_tools();
+            digests
+        };
+        let kept = || std::fs::read_to_string(cache.join(super::TOOLS)).unwrap();
+        let first = digests(&[&brewer, &grinder]);
+        let marked = kept().replace(&first[0], "kept");
+        std::fs::write(cache.join(super::TOOLS), marked).unwrap();
+        assert_eq!(digests(&[&brewer]), ["kept"], "it was read again");
+        assert!(kept().contains("grinder"), "nothing new, nothing written");
+        drop(digests(&[&brewer, &kettle]));
+        assert!(kept().contains("brewer") && kept().contains("kettle"));
+        assert!(!kept().contains("grinder"), "only what the run used");
+        let names = |folder: &Path| {
+            let entries = std::fs::read_dir(folder).unwrap();
+            let mut names: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(&root.join(".rasp")), ["cache"]);
+        assert_eq!(names(&cache), ["runs", super::TOOLS]);
     }
 
     #[test]

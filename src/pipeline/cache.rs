@@ -1,10 +1,10 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-#[cfg(unix)]
 use std::fs::Metadata;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 #[cfg(unix)]
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,6 +18,7 @@ use tempfile::TempDir;
 
 use super::config::Task;
 use super::graph::Node;
+use super::machine::Named;
 use super::scene::{Look, look};
 use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
@@ -29,6 +30,7 @@ pub(crate) const DIR: &str = ".rasp/cache";
 pub(crate) const LOCK: &str = "ci.lock";
 
 const SALT: &str = "salt";
+const NAMED: &str = concat!("named-", env!("CARGO_PKG_VERSION"));
 
 fn new_salt() -> String {
     let words = [(); 4].map(|()| crate::child::random().to_le_bytes());
@@ -577,23 +579,25 @@ pub(super) fn all_inputs(dir: &Path) -> Result<Found> {
 }
 
 #[cfg(unix)]
-fn can_run(path: &Path) -> bool {
+fn can_run(meta: &Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt as _;
-    std::fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
+    meta.permissions().mode() & 0o111 != 0
 }
 
 #[cfg(not(unix))]
-const fn can_run(_path: &Path) -> bool {
+const fn can_run(_meta: &Metadata) -> bool {
     false
 }
 
 type Stamp = [i64; 7];
 
 #[cfg(unix)]
-fn stamp(path: &Path) -> Option<Stamp> {
+fn stamp(meta: &Metadata) -> Option<Stamp> {
     use std::os::unix::fs::MetadataExt as _;
     const SETTLED: i64 = 2;
-    let meta = path.symlink_metadata().ok().filter(Metadata::is_file)?;
+    if !meta.is_file() {
+        return None;
+    }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     let is_settled = meta.ctime().max(meta.mtime()) + SETTLED < i64::try_from(now).ok()?;
     is_settled.then_some([
@@ -608,31 +612,67 @@ fn stamp(path: &Path) -> Option<Stamp> {
 }
 
 #[cfg(not(unix))]
-const fn stamp(_path: &Path) -> Option<Stamp> {
+const fn stamp(_meta: &Metadata) -> Option<Stamp> {
     None
 }
 
+#[derive(Debug)]
+pub(super) struct Kept(Vec<u8>);
+
+impl Kept {
+    fn new(bytes: Vec<u8>) -> Option<Self> {
+        const OF_ONE_FILE: usize = 64 * 1024;
+        let size = bytes.len();
+        let has_room = size <= OF_ONE_FILE
+            && ROOM_TO_KEEP
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |room| {
+                    room.checked_sub(size)
+                })
+                .is_ok();
+        has_room.then(|| Self(bytes))
+    }
+
+    pub(super) fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        _ = ROOM_TO_KEEP.fetch_add(self.0.len(), Ordering::Relaxed);
+    }
+}
+
+static ROOM_TO_KEEP: AtomicUsize = AtomicUsize::new(16 * 1024 * 1024);
+
 pub(super) fn digest(path: &Path) -> std::io::Result<String> {
+    digest_keeping(path, false).map(|(digest, _)| digest)
+}
+
+fn digest_keeping(path: &Path, keeps: bool) -> std::io::Result<(String, Option<Kept>)> {
     static KNOWN: Mutex<BTreeMap<PathBuf, (Stamp, String)>> = Mutex::new(BTreeMap::new());
-    let stamp = stamp(path);
+    let meta = path.symlink_metadata()?;
+    let stamp = stamp(&meta);
     if let Some(stamp) = stamp {
         let all = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, digest)) = all.get(path).filter(|(known, _)| *known == stamp) {
-            return Ok(digest.clone());
+            return Ok((digest.clone(), None));
         }
     }
-    let bytes = match std::fs::read_link(path) {
-        Ok(target) => {
-            let mut bytes = format!("symlink {}\0", target.to_string_lossy()).into_bytes();
-            if std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
-                bytes.extend(rasp_write::read(path)?);
-            }
-            bytes
+    let target = meta.is_symlink().then(|| std::fs::read_link(path));
+    let (bytes, can_run) = if let Some(Ok(target)) = target {
+        let followed = std::fs::metadata(path).ok();
+        let mut bytes = format!("symlink {}\0", target.to_string_lossy()).into_bytes();
+        if followed.as_ref().is_some_and(Metadata::is_file) {
+            bytes.extend(rasp_write::read(path)?);
         }
-        Err(_) if path.symlink_metadata()?.is_file() => rasp_write::read(path)?,
-        Err(_) => b"not a regular file\0".to_vec(),
+        (bytes, followed.as_ref().is_some_and(can_run))
+    } else if meta.is_file() {
+        (rasp_write::read(path)?, can_run(&meta))
+    } else {
+        (b"not a regular file\0".to_vec(), can_run(&meta))
     };
-    let run = if can_run(path) { "+x" } else { "" };
+    let run = if can_run { "+x" } else { "" };
     let digest = hex(&Sha256::digest(&bytes)) + run;
     if let Some(stamp) = stamp {
         drop(
@@ -642,7 +682,8 @@ pub(super) fn digest(path: &Path) -> std::io::Result<String> {
                 .insert(path.to_path_buf(), (stamp, digest.clone())),
         );
     }
-    Ok(digest)
+    let kept = (keeps && meta.is_file()).then(|| Kept::new(bytes));
+    Ok((digest, kept.flatten()))
 }
 
 #[derive(Debug, Default)]
@@ -653,6 +694,7 @@ pub(crate) struct Content {
     pub(super) folders: Vec<(String, Mark)>,
     pub(super) choosers: Vec<(PathBuf, Look)>,
     pub(super) apart: Vec<String>,
+    pub(super) kept: Mutex<Vec<Option<Kept>>>,
 }
 
 impl Content {
@@ -682,7 +724,12 @@ impl Content {
     }
 }
 
-pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> Result<Content> {
+pub(crate) fn hash_inputs(
+    dir: &Path,
+    inputs: &[String],
+    outputs: &[String],
+    keeps: bool,
+) -> Result<Content> {
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
     let mut found = all_inputs(dir)?;
@@ -726,38 +773,44 @@ pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> 
     } else {
         files.iter().map(looked).collect()
     };
+    let (hash, kept) = hash_keeping(&files, keeps)?;
     Ok(Content {
-        hash: hash_files(&files)?,
+        hash,
         files: files.into_iter().map(|(relative, _)| relative).collect(),
         looks,
         folders: found.folders,
         choosers,
         apart: found.apart,
+        kept: Mutex::new(kept),
     })
 }
 
 pub(crate) fn hash_files(files: &[(String, PathBuf)]) -> Result<String> {
-    let digested = |(relative, path): &(String, PathBuf)| match digest(path) {
-        Ok(digest) => Some(Ok((relative.clone(), digest))),
-        Err(error) if error.kind() == ErrorKind::NotFound => None,
-        Err(error) => Some(
-            Err(anyhow::Error::new(error))
-                .with_context(|| format!("cannot read {}", path.display())),
-        ),
+    hash_keeping(files, false).map(|(hash, _)| hash)
+}
+
+fn hash_keeping(files: &[(String, PathBuf)], keeps: bool) -> Result<(String, Vec<Option<Kept>>)> {
+    let digested = |(_, path): &(String, PathBuf)| match digest_keeping(path, keeps) {
+        Ok((digest, kept)) => Ok((Some(digest), kept)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok((None, None)),
+        Err(error) => Err(anyhow::Error::new(error))
+            .with_context(|| format!("cannot read {}", path.display())),
     };
-    let digests: Vec<(String, String)> = if rasp_write::has_workers() {
-        files.par_iter().filter_map(digested).collect::<Result<_>>()
+    let read: Vec<(Option<String>, Option<Kept>)> = if rasp_write::has_workers() {
+        files.par_iter().map(digested).collect::<Result<_>>()
     } else {
-        files.iter().filter_map(digested).collect()
+        files.iter().map(digested).collect()
     }?;
+    let (digests, kept): (Vec<_>, Vec<_>) = read.into_iter().unzip();
     let mut hasher = Sha256::new();
-    for (relative, content) in digests {
+    for ((relative, _), content) in files.iter().zip(digests) {
+        let Some(content) = content else { continue };
         hasher.update(relative.as_bytes());
         hasher.update([0]);
         hasher.update(content.as_bytes());
         hasher.update([0]);
     }
-    Ok(hex(&hasher.finalize()))
+    Ok((hex(&hasher.finalize()), kept))
 }
 
 #[derive(Debug)]
@@ -884,16 +937,16 @@ impl Cache {
         serde_json::from_str(&text).ok()
     }
 
-    pub(super) fn names(&self, hash: &str) -> Option<BTreeSet<String>> {
-        let text = crate::cache::read_shared(&self.dir.join("names").join(hash)).ok()?;
+    pub(super) fn named(&self, hash: &str) -> Option<Named> {
+        let text = crate::cache::read_shared(&self.dir.join(NAMED).join(hash)).ok()?;
         serde_json::from_str(&text).ok()
     }
 
-    pub(super) fn keep_names(&self, hash: &str, names: &BTreeSet<String>) {
-        let dir = self.dir.join("names");
+    pub(super) fn keep_named(&self, hash: &str, named: &Named) {
+        let dir = self.dir.join(NAMED);
         if self.dir.join("runs").is_dir()
             && std::fs::create_dir_all(&dir).is_ok()
-            && let Ok(text) = serde_json::to_vec(names)
+            && let Ok(text) = serde_json::to_vec(named)
         {
             drop(crate::cache::write_shared(&dir, &dir.join(hash), &text));
         }
@@ -1078,9 +1131,104 @@ impl Cache {
 
 #[cfg(test)]
 mod tests {
+    use std::io::ErrorKind;
     use std::path::Path;
 
-    use super::{Patterns, fixed_start, name_below, plain_with_slashes, whole_folder};
+    use sha2::{Digest as _, Sha256};
+
+    use super::{
+        Kept, Patterns, digest, fixed_start, hash_inputs, name_below, plain_with_slashes,
+        whole_folder,
+    };
+
+    #[test]
+    fn only_small_files_are_kept_and_the_hash_stays_the_same() {
+        assert!(Kept::new(vec![0; 64 * 1024 + 1]).is_none());
+        let kept: Vec<Kept> = (0..300)
+            .filter_map(|_| Kept::new(vec![0; 64 * 1024]))
+            .collect();
+        assert!(!kept.is_empty() && kept.len() <= 256, "{}", kept.len());
+        drop(kept);
+        let folder = tempfile::tempdir().unwrap();
+        for (name, size) in [("a.ts", 9), ("b.ts", 70_000), ("c.ts", 0)] {
+            std::fs::write(folder.path().join(name), "x".repeat(size)).unwrap();
+        }
+        let read = |keeps| hash_inputs(folder.path(), &["**".to_owned()], &[], keeps).unwrap();
+        let (kept, not_kept) = (read(true), read(false));
+        assert_eq!(kept.hash, not_kept.hash);
+        assert_eq!(kept.files, ["a.ts", "b.ts", "c.ts"]);
+        let kept = kept.kept.into_inner().unwrap();
+        assert!(kept[1].is_none());
+        assert_eq!(kept[0].as_ref().unwrap().bytes(), b"xxxxxxxxx");
+        let not_kept = not_kept.kept.into_inner().unwrap();
+        assert!(not_kept.iter().all(Option::is_none));
+    }
+
+    fn hashed(bytes: &str) -> String {
+        crate::output::hex(&Sha256::digest(bytes))
+    }
+
+    #[test]
+    fn a_plain_file_is_hashed_by_its_bytes_and_a_missing_one_is_an_error() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.txt");
+        std::fs::write(&file, "tea").unwrap();
+        for _ in 0..2 {
+            assert_eq!(digest(&file).unwrap(), hashed("tea"));
+        }
+        let missing = digest(&folder.path().join("b.txt")).unwrap_err();
+        assert_eq!(missing.kind(), ErrorKind::NotFound);
+        let asked = folder.path().join("b.txt").symlink_metadata().unwrap_err();
+        assert_eq!(missing.to_string(), asked.to_string());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_hashed_by_its_target_and_by_the_file_it_leads_to() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        std::fs::write(at("plain"), "tea").unwrap();
+        std::fs::write(at("tool"), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(at("tool"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(at("folder")).unwrap();
+        for target in ["plain", "tool", "folder", "nothing"] {
+            symlink(target, at(&format!("to-{target}"))).unwrap();
+        }
+        symlink("to-tool", at("to-to-tool")).unwrap();
+        for (name, wanted) in [
+            ("plain", hashed("tea")),
+            ("tool", hashed("#!/bin/sh\n") + "+x"),
+            ("folder", hashed("not a regular file\0") + "+x"),
+            ("to-plain", hashed("symlink plain\0tea")),
+            ("to-tool", hashed("symlink tool\0#!/bin/sh\n") + "+x"),
+            ("to-folder", hashed("symlink folder\0") + "+x"),
+            ("to-nothing", hashed("symlink nothing\0")),
+            ("to-to-tool", hashed("symlink to-tool\0#!/bin/sh\n") + "+x"),
+        ] {
+            assert_eq!(digest(&at(name)).unwrap(), wanted, "{name}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_is_hashed_by_its_target() {
+        let folder = tempfile::tempdir().unwrap();
+        let (real, link) = (folder.path().join("real"), folder.path().join("link"));
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(real.join("a.txt"), "tea").unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&link, &real])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let target = std::fs::read_link(&link).unwrap();
+        let wanted = format!("symlink {}\0", target.to_string_lossy());
+        assert_eq!(digest(&link).unwrap(), hashed(&wanted));
+        assert_eq!(digest(&link.join("a.txt")).unwrap(), hashed("tea"));
+        assert_eq!(digest(&real).unwrap(), hashed("not a regular file\0"));
+    }
 
     #[test]
     fn a_whole_folder_holds_what_its_glob_matches() {

@@ -1,14 +1,18 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::Result;
 use globset::{Glob, GlobSetBuilder};
+use twox_hash::XxHash3_128;
 
 use super::around;
 use super::cache;
 use super::config::Step;
 use super::graph::Node;
+use super::machine::JAVA_HOME;
+use super::programs::{self, Names};
 use super::{Loaded, commit_of, commits_of_range, up_to_repository};
 
 const FAMILIES: [&str; 11] = [
@@ -24,8 +28,7 @@ const FAMILIES: [&str; 11] = [
     "SWIFTLINT_",
     "TFLINT_",
 ];
-const VARIABLES: [&str; 25] = [
-    "JAVA_HOME",
+const VARIABLES: [&str; 24] = [
     "LANG",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -50,19 +53,6 @@ const VARIABLES: [&str; 25] = [
     "RASP_TFLINT",
     "RUSTUP_HOME",
     "VIRTUAL_ENV",
-];
-const TOOLS: [&str; 11] = [
-    "bundle",
-    "cargo",
-    "clang-tidy",
-    "dart",
-    "go",
-    "java",
-    "node",
-    "php",
-    "ruby",
-    "rustc",
-    "swift",
 ];
 pub(super) const SIGN: &str = "drizzle.config.";
 const HOME_CONFIGS: [&str; 6] = [
@@ -93,36 +83,53 @@ fn read_variables() -> String {
     format!("{found:?}")
 }
 
-fn stamp(path: &Path) -> Option<String> {
-    let real = path.canonicalize().ok()?;
-    let meta = real.metadata().ok()?;
-    Some(format!(
-        "{} {} {:?}",
-        real.display(),
-        meta.len(),
-        meta.modified().ok()
-    ))
+fn programs_of(step: Step, files: &[String]) -> Names {
+    let names: &[&str] = match step {
+        Step::Audit => &["node", "npm"],
+        Step::Fmt => &["node"],
+        Step::Lint => &[],
+        _ => return Names::new(),
+    };
+    let mut programs: BTreeSet<&str> = names.iter().copied().collect();
+    for file in files {
+        let name = file.rsplit('/').next().unwrap_or(file);
+        programs.extend(crate::tools::programs_for(name));
+        if step == Step::Lint && crate::oxlint::is_lintable(Path::new(name)) {
+            programs.extend(["bun", "deno", "node"]);
+        }
+    }
+    programs.into_iter().map(ToOwned::to_owned).collect()
 }
 
-pub(super) fn of_rustup() -> impl Iterator<Item = PathBuf> {
-    let home = std::env::var_os("RUSTUP_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(std::env::home_dir()?.join(".rustup")));
-    home.into_iter()
-        .flat_map(|home| ["settings.toml", "update-hashes"].map(|name| home.join(name)))
-}
-
-fn tools() -> &'static str {
-    static FOUND: OnceLock<String> = OnceLock::new();
-    FOUND.get_or_init(|| {
-        TOOLS
+fn tools(step: Step, loaded: &Loaded, files: &[String]) -> String {
+    let around = &loaded.around;
+    let mut programs = programs_of(step, files);
+    let mut seen = Vec::new();
+    if has_signs(step) {
+        let named = VARIABLES
             .iter()
-            .filter_map(|name| crate::child::on_path(name))
-            .chain(of_rustup())
-            .filter_map(|path| stamp(&path))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })
+            .filter(|name| name.starts_with("RASP_"))
+            .filter_map(|name| Some(PathBuf::from(std::env::var_os(name)?)));
+        for file in named {
+            if file.parent() == Some(Path::new("")) {
+                _ = programs.insert(file.to_string_lossy().into_owned());
+            }
+            if file.is_file() {
+                programs::add_file(around, &mut seen, &file);
+            }
+        }
+    }
+    let tools = programs::tools(around, programs);
+    if tools.contains_key("java")
+        && let Some(home) = std::env::var_os(JAVA_HOME)
+    {
+        seen.extend(home.as_encoded_bytes());
+        seen.push(0);
+    }
+    for tool in tools.values() {
+        seen.extend(&tool.seen);
+    }
+    format!("{:032x}", XxHash3_128::oneshot(&seen))
 }
 
 fn at_home() -> Vec<(String, PathBuf)> {
@@ -306,7 +313,7 @@ pub(super) fn surroundings(
     loaded: &Loaded,
     files: &[String],
 ) -> Result<Vec<String>> {
-    let mut parts = vec![variables().to_owned(), tools().to_owned()];
+    let mut parts = vec![variables().to_owned(), tools(step, loaded, files)];
     parts.push(cache::hash_files(&files_beside(node, step, loaded)?)?);
     if node.spec.inputs.is_none() {
         if around::reads_settings_alone(step, files) {
