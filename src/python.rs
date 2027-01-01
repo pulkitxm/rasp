@@ -103,7 +103,7 @@ pub(crate) fn is_python(path: &Path) -> bool {
                 .get()
                 .is_some_and(|mapped| mapped.iter().any(|known| known.as_bytes() == ext))
     }) || cfg!(feature = "python")
-        && crate::script::of_file(path) == Some(crate::script::Script::Python)
+        && crate::script::of_file(path) == Some(crate::script::ScriptKind::Python)
 }
 
 pub(crate) fn warm_up(root: &Path) {

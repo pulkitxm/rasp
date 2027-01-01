@@ -5,7 +5,7 @@ use std::path::Path;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::script::Script;
+use crate::script::ScriptKind;
 
 #[derive(Debug)]
 pub(crate) struct Definition {
@@ -124,12 +124,12 @@ impl Lang {
     }
 
     fn from_program(path: &Path) -> Option<Self> {
-        Self::from_extension(match Script::of_file(path)? {
-            Script::Shell => "sh",
-            Script::Python => "py",
-            Script::Ruby => "rb",
-            Script::JavaScript => "js",
-            Script::Php => "php",
+        Self::from_extension(match ScriptKind::of_file(path)? {
+            ScriptKind::Shell => "sh",
+            ScriptKind::Python => "py",
+            ScriptKind::Ruby => "rb",
+            ScriptKind::JavaScript => "js",
+            ScriptKind::Php => "php",
         })
     }
 }

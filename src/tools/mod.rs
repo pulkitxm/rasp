@@ -116,7 +116,7 @@ use crate::engine::{self, Outcome, Plan, ToolFailure};
 use crate::fmt::stable::{Passes, Settled};
 use crate::lang::Lang;
 use crate::lsp::details::Detail;
-use crate::script::Script;
+use crate::script::ScriptKind;
 use crate::skipped::Skipped;
 use crate::text::Text;
 pub(crate) use settings_keys::SettingsKeys;
@@ -1347,10 +1347,10 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
         return Some(Linter::Scripts);
     }
     match crate::script::of_file(path)? {
-        Script::Shell => Some(Linter::Shellcheck),
-        Script::Ruby => Some(Linter::Rubocop),
-        Script::Php => Some(Linter::Mago),
-        Script::Python | Script::JavaScript => None,
+        ScriptKind::Shell => Some(Linter::Shellcheck),
+        ScriptKind::Ruby => Some(Linter::Rubocop),
+        ScriptKind::Php => Some(Linter::Mago),
+        ScriptKind::Python | ScriptKind::JavaScript => None,
     }
 }
 

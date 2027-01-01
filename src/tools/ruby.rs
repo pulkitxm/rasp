@@ -83,11 +83,11 @@ pub(crate) fn is_ruby(name: &str) -> bool {
 }
 
 pub(crate) fn is_script(path: &Path) -> bool {
-    crate::script::of_file(path) == Some(crate::script::Script::Ruby)
+    crate::script::of_file(path) == Some(crate::script::ScriptKind::Ruby)
 }
 
 pub(crate) fn is_script_text(path: &Path, text: &str) -> bool {
-    crate::script::of_text(&path.to_string_lossy(), text) == Some(crate::script::Script::Ruby)
+    crate::script::of_text(&path.to_string_lossy(), text) == Some(crate::script::ScriptKind::Ruby)
 }
 
 const TOOL: &str = "rubocop";

@@ -83,7 +83,7 @@ use self::stable::{Passes, Settled};
 use crate::cache::{Lookup, Pending};
 use crate::engine::{self, Request};
 use crate::keep::{Included, Keep};
-use crate::script::Script;
+use crate::script::ScriptKind;
 use crate::skipped::{PARTLY_PARSED, POSTCSS_ONLY, Skipped};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,16 +164,16 @@ impl Kind {
         Self::detect(rel).or_else(|| Self::of_script(crate::script::of_text(rel, text)?))
     }
 
-    fn of_script(script: Script) -> Option<Self> {
+    fn of_script(script: ScriptKind) -> Option<Self> {
         match script {
-            Script::Shell => Some(Self::External(crate::tools::Formatter::Shfmt)),
-            Script::Ruby => Some(RUBY),
+            ScriptKind::Shell => Some(Self::External(crate::tools::Formatter::Shfmt)),
+            ScriptKind::Ruby => Some(RUBY),
             #[cfg(feature = "python")]
-            Script::Python => Some(Self::Python),
+            ScriptKind::Python => Some(Self::Python),
             #[cfg(feature = "js")]
-            Script::JavaScript => web_language("a.js", "js").map(Self::Oxc),
+            ScriptKind::JavaScript => web_language("a.js", "js").map(Self::Oxc),
             #[cfg(feature = "php")]
-            Script::Php => Some(Self::External(crate::tools::Formatter::Mago)),
+            ScriptKind::Php => Some(Self::External(crate::tools::Formatter::Mago)),
             #[cfg(not(all(feature = "python", feature = "js", feature = "php")))]
             _ => None,
         }

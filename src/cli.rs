@@ -35,7 +35,7 @@ use crate::progress::Spinner;
 use crate::python::{self, Unreadable};
 use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
-use crate::script::Script;
+use crate::script::ScriptKind;
 use crate::skipped::Skipped;
 use crate::spell;
 use crate::strict::{self, Gate};
@@ -3664,7 +3664,7 @@ pub(crate) fn formats_as_python(path: &Path) -> bool {
 }
 
 pub(crate) fn python_script(path: &Path) -> std::io::Result<bool> {
-    Ok(Script::read(path)? == Some(Script::Python))
+    Ok(ScriptKind::read(path)? == Some(ScriptKind::Python))
 }
 
 fn python_only(

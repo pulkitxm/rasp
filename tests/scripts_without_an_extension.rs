@@ -120,7 +120,9 @@ fn a_named_script_is_formatted() {
         assert_eq!(output.status.code(), Some(0), "{name}: {}", shown(&output));
         assert_eq!(read(dir.path(), name), tidy, "{name}");
     }
-    let output = command(dir.path(), &["fmt", "bin/report"]).output().unwrap();
+    let output = command(dir.path(), &["fmt", "bin/report"])
+        .output()
+        .unwrap();
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(text.contains("rasp has no formatter for it"), "{text}");
@@ -129,11 +131,7 @@ fn a_named_script_is_formatted() {
 #[test]
 fn a_script_from_stdin_is_formatted() {
     let dir = project("");
-    for (text, tidy) in [
-        (SHELL, TIDY_SHELL),
-        (RUBY, TIDY_RUBY),
-        (NODE, TIDY_NODE),
-    ] {
+    for (text, tidy) in [(SHELL, TIDY_SHELL), (RUBY, TIDY_RUBY), (NODE, TIDY_NODE)] {
         let mut child = command(dir.path(), &["fmt", "--stdin-filepath", "tools/new"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -158,10 +156,7 @@ fn the_settings_of_the_language_count() {
     let output = command(dir.path(), &["fmt"]).output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{}", shown(&output));
     assert_eq!(read(dir.path(), "hooks/pre-commit"), SHELL);
-    assert_eq!(
-        read(dir.path(), "bin/serve"),
-        TIDY_NODE.replace(';', "")
-    );
+    assert_eq!(read(dir.path(), "bin/serve"), TIDY_NODE.replace(';', ""));
 }
 
 #[test]
@@ -186,9 +181,9 @@ fn lint_reads_them_in_a_project_and_by_name() {
     let all = found(dir.path(), &["lint", "--format", "json"]);
     for (path, rule) in [
         ("hooks/pre-commit", "shellcheck/SC2086"),
-        ("bin/manage", "F401"),
+        ("bin/manage", "ruff/F401"),
         ("bin/task", "rubocop/Layout/ExtraSpacing"),
-        ("bin/serve", "eslint/no-debugger"),
+        ("bin/serve", "oxlint/eslint/no-debugger"),
         ("bin/console", "mago/array-style"),
     ] {
         assert!(has(&all, path, rule), "{path} {rule}: {all:?}");
@@ -197,7 +192,10 @@ fn lint_reads_them_in_a_project_and_by_name() {
         assert!(named.iter().all(|(at, _)| at == path), "{named:?}");
     }
     for (path, _) in &all {
-        assert!(!["bin/report", "gradlew"].contains(&path.as_str()), "{all:?}");
+        assert!(
+            !["bin/report", "gradlew"].contains(&path.as_str()),
+            "{all:?}"
+        );
     }
 }
 
@@ -210,8 +208,8 @@ fn check_uses_the_rules_of_their_language() {
     )
     .unwrap();
     let all = found(dir.path(), &["check", "--format", "json"]);
-    let expected = ["bin/manage", "bin/serve"]
-        .map(|path| (path.to_owned(), "debug-leftovers".to_owned()));
+    let expected =
+        ["bin/manage", "bin/serve"].map(|path| (path.to_owned(), "debug-leftovers".to_owned()));
     assert_eq!(all, expected);
 }
 

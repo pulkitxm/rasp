@@ -7,7 +7,7 @@ const WRAPPERS: [&str; 2] = ["gradlew", "mvnw"];
 const RUBY_PROGRAMS: [&str; 2] = ["ruby", "rake"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Script {
+pub enum ScriptKind {
     Shell,
     Python,
     Ruby,
@@ -15,7 +15,7 @@ pub enum Script {
     Php,
 }
 
-impl Script {
+impl ScriptKind {
     #[must_use]
     pub fn may_be(path: &Path) -> bool {
         path.extension().is_none()
@@ -86,34 +86,31 @@ fn words(command: &str) -> impl Iterator<Item = &str> {
 
 #[cfg(test)]
 mod tests {
-    use super::Script;
+    use super::ScriptKind;
     use std::path::Path;
 
-    fn of(name: &str, line: &str) -> Option<Script> {
-        Script::of_text(Path::new(name), format!("{line}\nrest\n").as_bytes())
+    fn of(name: &str, line: &str) -> Option<ScriptKind> {
+        ScriptKind::of_text(Path::new(name), format!("{line}\nrest\n").as_bytes())
     }
 
     #[test]
     fn the_first_line_names_the_language() {
         for (line, script) in [
-            ("#!/bin/sh", Script::Shell),
-            ("#! /bin/bash -eu", Script::Shell),
-            ("#!/usr/bin/env bash\r", Script::Shell),
-            ("#!/usr/bin/env -S bash -eu", Script::Shell),
-            ("#!/usr/bin/ksh93", Script::Shell),
-            ("#!/usr/bin/env bats", Script::Shell),
-            ("#!/usr/bin/python3.12", Script::Python),
-            ("#!/usr/bin/env -S uv run --script", Script::Python),
-            ("#!/usr/bin/env -S A=1 python3 -u", Script::Python),
-            ("#!/usr/bin/env ruby", Script::Ruby),
-            ("#!/usr/bin/env jruby", Script::Ruby),
-            ("#!/usr/bin/env -S bundle exec ruby", Script::Ruby),
-            ("\u{feff}#!/usr/bin/env node", Script::JavaScript),
-            (
-                "#!/usr/bin/env -S deno run --allow-net",
-                Script::JavaScript,
-            ),
-            ("#!/usr/bin/php8.4", Script::Php),
+            ("#!/bin/sh", ScriptKind::Shell),
+            ("#! /bin/bash -eu", ScriptKind::Shell),
+            ("#!/usr/bin/env bash\r", ScriptKind::Shell),
+            ("#!/usr/bin/env -S bash -eu", ScriptKind::Shell),
+            ("#!/usr/bin/ksh93", ScriptKind::Shell),
+            ("#!/usr/bin/env bats", ScriptKind::Shell),
+            ("#!/usr/bin/python3.12", ScriptKind::Python),
+            ("#!/usr/bin/env -S uv run --script", ScriptKind::Python),
+            ("#!/usr/bin/env -S A=1 python3 -u", ScriptKind::Python),
+            ("#!/usr/bin/env ruby", ScriptKind::Ruby),
+            ("#!/usr/bin/env jruby", ScriptKind::Ruby),
+            ("#!/usr/bin/env -S bundle exec ruby", ScriptKind::Ruby),
+            ("\u{feff}#!/usr/bin/env node", ScriptKind::JavaScript),
+            ("#!/usr/bin/env -S deno run --allow-net", ScriptKind::JavaScript),
+            ("#!/usr/bin/php8.4", ScriptKind::Php),
         ] {
             assert_eq!(of("tool", line), Some(script), "{line}");
         }
@@ -136,18 +133,18 @@ mod tests {
             assert_eq!(of(name, "#!/bin/sh"), None, "{name}");
         }
         assert_eq!(of(".tool", "#!/usr/bin/env ruby"), None);
-        assert_eq!(of(".tool", "#!/bin/sh"), Some(Script::Shell));
+        assert_eq!(of(".tool", "#!/bin/sh"), Some(ScriptKind::Shell));
     }
 
     #[test]
     fn a_folder_and_a_missing_file_are_no_scripts() {
         let folder = tempfile::tempdir().unwrap();
-        assert_eq!(Script::of_file(folder.path()), None);
-        assert_eq!(Script::of_file(&folder.path().join("tool")), None);
+        assert_eq!(ScriptKind::of_file(folder.path()), None);
+        assert_eq!(ScriptKind::of_file(&folder.path().join("tool")), None);
         std::fs::write(folder.path().join("tool"), "#!/bin/sh\n").unwrap();
         assert_eq!(
-            Script::of_file(&folder.path().join("tool")),
-            Some(Script::Shell)
+            ScriptKind::of_file(&folder.path().join("tool")),
+            Some(ScriptKind::Shell)
         );
     }
 }

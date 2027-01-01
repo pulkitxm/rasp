@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::script::Script;
+use crate::script::ScriptKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -65,11 +65,11 @@ impl Lang {
             return by_name;
         }
         match crate::script::of_text(path, text) {
-            Some(Script::Shell) => Self::Shell,
-            Some(Script::Python) => Self::Python,
-            Some(Script::Ruby) => Self::Ruby,
-            Some(Script::JavaScript) => Self::JavaScript,
-            Some(Script::Php) => Self::Php,
+            Some(ScriptKind::Shell) => Self::Shell,
+            Some(ScriptKind::Python) => Self::Python,
+            Some(ScriptKind::Ruby) => Self::Ruby,
+            Some(ScriptKind::JavaScript) => Self::JavaScript,
+            Some(ScriptKind::Php) => Self::Php,
             None => by_name,
         }
     }
