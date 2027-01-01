@@ -346,6 +346,16 @@ fn nothing_lives(is_ours: impl Fn(nix::unistd::Pid) -> bool) -> bool {
     living(|pid| pid == own || is_ours(pid)) == [own]
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn wait_until_nothing_lives_in_the_group(leader: u32) {
+    let is_in =
+        |pid: nix::unistd::Pid| u32::try_from(pid.as_raw()).is_ok_and(|pid| in_group(pid, leader));
+    let killed = Instant::now();
+    while proc_shows_own_numbers() && !living(is_in).is_empty() && killed.elapsed() < TIME_TO_END {
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[cfg(windows)]
 pub(crate) const fn in_own_session(_command: &Command) -> Option<Command> {
     None
