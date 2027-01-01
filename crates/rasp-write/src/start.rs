@@ -4,7 +4,7 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::{
     os::fd::OwnedFd,
     path::Path,
-    sync::{PoisonError, RwLock},
+    sync::{Mutex, PoisonError, RwLock},
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -54,6 +54,12 @@ pub trait Start {
 #[cfg(target_vendor = "apple")]
 static STARTS: RwLock<()> = RwLock::new(());
 
+#[cfg(target_vendor = "apple")]
+static MADE_AHEAD: Mutex<Vec<(PipeReader, PipeWriter)>> = Mutex::new(Vec::new());
+
+#[cfg(target_vendor = "apple")]
+const AT_ONCE: usize = 16;
+
 impl Start for Command {
     fn start(&mut self) -> io::Result<Child> {
         starting(|| spawn(self))
@@ -64,14 +70,10 @@ impl Start for Command {
         if makes_a_pipe_of_its_own(self) {
             return starting(|| spawn(pipes.ask_for(self)));
         }
-        let wanted = |is_wanted: bool| is_wanted.then(make_a_pipe).transpose();
-        let (stdin, stdout, stderr) = starting(|| {
-            let stdin = wanted(pipes.stdin)?;
-            io::Result::Ok((stdin, wanted(pipes.stdout)?, wanted(pipes.stderr)?))
-        })?;
-        let (theirs, stdin) = stdin.unzip();
-        let (stdout, for_stdout) = stdout.unzip();
-        let (stderr, for_stderr) = stderr.unzip();
+        let wanted = |is_wanted: bool| is_wanted.then(pipe).transpose();
+        let (theirs, stdin) = wanted(pipes.stdin)?.unzip();
+        let (stdout, for_stdout) = wanted(pipes.stdout)?.unzip();
+        let (stderr, for_stderr) = wanted(pipes.stderr)?.unzip();
         if let Some(reader) = theirs {
             _ = self.stdin(reader);
         }
@@ -141,8 +143,22 @@ fn make_a_pipe() -> io::Result<(PipeReader, PipeWriter)> {
     io::pipe()
 }
 
+#[cfg(target_vendor = "apple")]
 pub fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
-    starting(make_a_pipe)
+    let mut made = MADE_AHEAD.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(pipe) = made.pop() {
+        return Ok(pipe);
+    }
+    starting(|| {
+        let first = make_a_pipe()?;
+        made.extend((1..AT_ONCE).map_while(|_| make_a_pipe().ok()));
+        Ok(first)
+    })
+}
+
+#[cfg(not(target_vendor = "apple"))]
+pub fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
+    make_a_pipe()
 }
 
 pub fn starting<T>(start: impl FnOnce() -> T) -> T {
