@@ -5,6 +5,7 @@ pub(crate) mod exec;
 pub(crate) mod graph;
 pub(crate) mod init;
 mod machine;
+mod programs;
 mod report;
 mod scene;
 pub(crate) mod secrets;
@@ -469,6 +470,7 @@ type Read = (PathBuf, Arc<Content>);
 
 fn of_the_machine(
     cache: &Cache,
+    loaded: &Loaded,
     node: &Node,
     content: &Content,
     upstream: &[Read],
@@ -478,7 +480,7 @@ fn of_the_machine(
     let read: Vec<(&Path, &Content)> = std::iter::once((node.dir.as_path(), content))
         .chain(beyond)
         .collect();
-    Some(machine::fingerprint(cache, node, &read))
+    Some(machine::fingerprint(cache, loaded, node, &read))
 }
 
 fn node_key(
@@ -548,7 +550,13 @@ fn node_key(
             .chain(signs)
             .chain(around.into_iter().flatten())
             .chain(compared)
-            .chain(of_the_machine(ring.cache, node, &content, &upstream))
+            .chain(of_the_machine(
+                ring.cache,
+                ring.loaded,
+                node,
+                &content,
+                &upstream,
+            ))
             .collect(),
     })?))
 }
@@ -1379,7 +1387,7 @@ impl Scheduler<'_> {
             return Ok(());
         };
         if node.spec.setup {
-            machine::forget();
+            programs::forget();
         }
         if let Err(error) = &message.result
             && let Some(why) = refusal(error)

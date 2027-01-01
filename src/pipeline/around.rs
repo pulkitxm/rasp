@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use sha2::{Digest as _, Sha256};
 
 use super::Hashed;
-use super::cache::{Content, Found};
+use super::cache::{Cache, Content, Found};
 use super::config::Step;
 use crate::cache::{FileState, ResultCache};
 use crate::output::hex;
@@ -16,6 +16,7 @@ use crate::output::hex;
 pub(super) type Kind = &'static [&'static str];
 
 const DIGESTS: &str = "digests";
+const TOOLS: &str = "tools";
 
 const READ_TOGETHER: [Kind; 4] = [
     &[".tf", ".tofu", ".tf.json", ".tofu.json", ".tfvars", ".hcl"],
@@ -61,15 +62,25 @@ struct Seen {
 pub(super) struct Around {
     top: PathBuf,
     results: ResultCache,
+    tools: ResultCache,
+    cache: PathBuf,
     seen: Mutex<Seen>,
 }
 
 impl Around {
     pub(super) fn new(root: &Path) -> Self {
         let repository = root.ancestors().find(|dir| dir.join(".git").exists());
+        let cache = Cache::new(root).dir;
+        let tools = if crate::cache::disabled() {
+            ResultCache::off()
+        } else {
+            ResultCache::at(cache.join(TOOLS), 0)
+        };
         Self {
             top: repository.unwrap_or(root).to_path_buf(),
             results: ResultCache::open(root, DIGESTS, 0),
+            tools,
+            cache,
             seen: Mutex::default(),
         }
     }
@@ -95,6 +106,22 @@ impl Around {
             seen.files = Some(Arc::clone(&files));
             Ok(files)
         })
+    }
+
+    pub(super) fn keep_tools(&self) {
+        if self.cache.join("runs").is_dir() {
+            drop(self.tools.save());
+        }
+    }
+
+    pub(super) fn digest_of_a_tool(&self, path: &Path) -> std::io::Result<String> {
+        let digest = |bytes: &[u8]| hex(&Sha256::digest(bytes));
+        let state = FileState::of(path, &path.metadata()?);
+        let name = path.to_string_lossy();
+        let known = self
+            .tools
+            .get_or_compute_known(path, &name, &state, |bytes| bytes.as_deref().map(digest));
+        known.map_or_else(|| Ok(digest(&rasp_write::read(path)?)), Ok)
     }
 
     fn digest(&self, path: &Path, name: &str) -> std::io::Result<String> {

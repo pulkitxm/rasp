@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 #[cfg(unix)]
 use std::fs::Metadata;
@@ -18,6 +18,7 @@ use tempfile::TempDir;
 
 use super::config::Task;
 use super::graph::Node;
+use super::machine::Named;
 use super::scene::{Look, look};
 use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
@@ -29,6 +30,7 @@ pub(crate) const DIR: &str = ".rasp/cache";
 pub(crate) const LOCK: &str = "ci.lock";
 
 const SALT: &str = "salt";
+const NAMED: &str = concat!("named-", env!("CARGO_PKG_VERSION"));
 
 fn new_salt() -> String {
     let words = [(); 4].map(|()| crate::child::random().to_le_bytes());
@@ -884,16 +886,16 @@ impl Cache {
         serde_json::from_str(&text).ok()
     }
 
-    pub(super) fn names(&self, hash: &str) -> Option<BTreeSet<String>> {
-        let text = crate::cache::read_shared(&self.dir.join("names").join(hash)).ok()?;
+    pub(super) fn named(&self, hash: &str) -> Option<Named> {
+        let text = crate::cache::read_shared(&self.dir.join(NAMED).join(hash)).ok()?;
         serde_json::from_str(&text).ok()
     }
 
-    pub(super) fn keep_names(&self, hash: &str, names: &BTreeSet<String>) {
-        let dir = self.dir.join("names");
+    pub(super) fn keep_named(&self, hash: &str, named: &Named) {
+        let dir = self.dir.join(NAMED);
         if self.dir.join("runs").is_dir()
             && std::fs::create_dir_all(&dir).is_ok()
-            && let Ok(text) = serde_json::to_vec(names)
+            && let Ok(text) = serde_json::to_vec(named)
         {
             drop(crate::cache::write_shared(&dir, &dir.join(hash), &text));
         }

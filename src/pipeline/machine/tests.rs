@@ -1,4 +1,4 @@
-use super::{in_code, in_scripts};
+use super::{OF_ONE_RUN, in_code, in_scripts, is_of_the_ci};
 
 #[test]
 fn every_way_to_read_a_variable_is_seen() {
@@ -39,4 +39,28 @@ fn a_script_names_its_variables_after_a_dollar() {
     let text = b"echo $ONE ${TWO:-1} $(THREE) $1 $$ $";
     let found: Vec<&str> = in_scripts(text).collect();
     assert_eq!(found, ["ONE", "TWO", "THREE"]);
+}
+
+#[test]
+fn the_files_of_a_ci_system_are_known() {
+    for name in [
+        ".github/workflows/ci.yml",
+        ".github/actions/tea/action.yaml",
+        "../.gitlab-ci.yml",
+        ".circleci/config.yml",
+        "azure-pipelines.yml",
+        "Jenkinsfile",
+    ] {
+        assert!(is_of_the_ci(name), "{name}");
+    }
+    for name in [
+        ".github/actions/tea/brew.sh",
+        "ci.yml",
+        "workflows/ci.yml",
+        "compose.yaml",
+        "Makefile",
+    ] {
+        assert!(!is_of_the_ci(name), "{name}");
+    }
+    assert!(OF_ONE_RUN.is_sorted());
 }

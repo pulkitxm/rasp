@@ -1288,6 +1288,28 @@ fn linters(path: &Path) -> impl Iterator<Item = Linter> {
     first.into_iter().chain(scripts.then_some(Linter::Scripts))
 }
 
+pub(crate) fn programs_for(name: &str) -> &'static [&'static str] {
+    if golang::is_go(name) || golang::is_go_mod(name) {
+        &["go"]
+    } else if dart::is_dart(name) || dart::is_dart_config(name) {
+        &["dart"]
+    } else if rust::is_rust(name) {
+        &["cargo", "rustc"]
+    } else if proto::is_proto(name) {
+        &["buf"]
+    } else if ruby::is_ruby(name) {
+        &["bundle", "rubocop", "ruby"]
+    } else if cfamily::is_c_family(name) {
+        &["clang-tidy", "xcrun"]
+    } else if java::is_java(name) {
+        &["java"]
+    } else if terraform::is_linted(name) {
+        &["terraform", "tflint"]
+    } else {
+        &[]
+    }
+}
+
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);

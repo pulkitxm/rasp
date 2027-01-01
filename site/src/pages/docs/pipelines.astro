@@ -784,14 +784,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       files or its command read by name, such as{" "}
       <code>process.env.API_URL</code> or <code>os.environ["API_URL"]</code>,
       and of variables that toolchains read, such as <code>NODE_OPTIONS</code>,{" "}
-      <code>PYTHONPATH</code> and <code>TZ</code>;
+      <code>PYTHONPATH</code> and <code>TZ</code>; see{" "}
+      <a href="#variables-of-a-ci-system">variables of a CI system</a>;
     </li>
     <li>
-      for a <code>run</code> task, which file each toolchain on your{" "}
-      <code>PATH</code> is, with its size and time, such as <code>node</code>,{" "}
-      <code>python</code>, <code>go</code> and <code>cargo</code>, the programs
-      that the command names, the versions that tools such as mise and rustup
-      choose, and the packages of the active Python environment;
+      for a <code>run</code> task, the contents of the programs it can start; for
+      a built-in step, of the programs that it starts for the languages among its
+      files, such as <code>go</code> for <code>lint</code> of Go files. See{" "}
+      <a href="#programs-in-the-key">programs in the key</a>;
     </li>
     <li>the keys of every dependency;</li>
     <li>
@@ -830,14 +830,75 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </a>{" "}
     deletes everything.
   </p>
+
+  <h3 id="programs-in-the-key">Programs in the key</h3>
+  <p>
+    A program counts by what it contains, never by where it lies or when it was
+    installed, so a cache filled on one machine is used on every other machine
+    with the same tools. Another <code>php</code> on the machine changes nothing
+    for a task that only runs <code>bun</code>. <code>check</code> and{" "}
+    <code>schema</code> start no program, so only the version of rasp counts for
+    them. For a <code>run</code> task these programs count:
+  </p>
+  <ul>
+    <li>
+      every program that the command names, and every toolchain, such as{" "}
+      <code>node</code>, <code>python</code>, <code>go</code>,{" "}
+      <code>cargo</code>, <code>php</code> or <code>make</code>, that the inputs
+      name: as a whole word in a shell script, a <code>Makefile</code>, a{" "}
+      <code>package.json</code> or YAML, and in other code where a string or a
+      command starts with it, as in <code>spawn("go", args)</code> or{" "}
+      <code>"cd app &amp;&amp; go build"</code>. Prose such as Markdown, data,
+      lockfiles and comment lines do not count. The <code>package.json</code> and
+      the <code>Makefile</code> that the command uses count even when they are not
+      inputs. In doubt a program counts, so a list of languages with{" "}
+      <code>"go"</code> in it brings Go. Name the files of the task in{" "}
+      <code>inputs</code> to keep such a file out;
+    </li>
+    <li>
+      what these start themselves: <code>cargo</code> brings{" "}
+      <code>rustc</code> and <code>cc</code>; <code>npm</code>,{" "}
+      <code>pnpm</code>, <code>yarn</code> and <code>bun</code> bring{" "}
+      <code>node</code>; a <code>binding.gyp</code> among the inputs brings
+      Python, <code>make</code> and the C++ compiler;
+    </li>
+    <li>
+      for a program that only starts the real tool, also the version behind it:
+      the toolchains of rustup, the <code>release</code> file of a JDK, the{" "}
+      <code>package.json</code> of npm, the chosen Xcode, and the versions that
+      mise, asdf, pyenv, rbenv, nodenv and Volta have installed or chosen;
+    </li>
+    <li>the packages of the active Python environment.</li>
+  </ul>
   <Alert>
     <p>
-      The key of a <code>run</code> task does not cover a program that only
-      another program starts, such as a database, nor what the task reads over
-      the network or from a file that is not an input. Run{" "}
-      <code>rasp run --force</code> after such a change.
+      rasp cannot see a program that no file names, such as a database or a
+      system library that a dependency uses, a package installed for the whole
+      machine, or what a task reads over the network or from a file that is not
+      an input. Name such a program in the command to make it count, as in{" "}
+      <code>run = "command -v psql &amp;&amp; npm test"</code>, and such a file in{" "}
+      <code>inputs</code>, or run <code>rasp run --force</code> after the change.
     </p>
   </Alert>
+
+  <h3 id="variables-of-a-ci-system">Variables of a CI system</h3>
+  <p>
+    The configuration of a CI system, such as <code>.github/workflows</code>,{" "}
+    <code>.github/actions</code>, <code>.gitlab-ci.yml</code> or{" "}
+    <code>.circleci</code>, is an input like any other file, but rasp does not
+    read it for variables and programs, because the task does not run it.
+  </p>
+  <p>
+    Some variables are new in every run: the number of the run, a temporary file
+    or a token, such as <code>GITHUB_RUN_ID</code>, <code>GITHUB_OUTPUT</code>,{" "}
+    <code>GITHUB_TOKEN</code>, <code>RUNNER_TEMP</code>, <code>CI_JOB_ID</code>{" "}
+    or <code>CI_JOB_TOKEN</code>. When only a file mentions one of these, the
+    key holds whether it is set, not its value. When its value changes the
+    result, name the variable in the <code>run</code> or the <code>env</code> of
+    the task, or in <code>pass_env</code>, and the value counts. Variables such
+    as <code>GITHUB_REF</code> and <code>GITHUB_EVENT_NAME</code> always count
+    with their value when a file reads them.
+  </p>
 
   <h2>Parallelism and failures</h2>
   <p>
