@@ -1410,6 +1410,7 @@ fn lint_accepts_what_fmt_writes_unless_the_config_names_the_rule() {
     );
 }
 
+#[cfg(target_os = "linux")]
 const REPORTING_RULES: [&str; 18] = [
     "AllPublicDeclarationsHaveDocumentation",
     "AlwaysUseLowerCamelCase",
