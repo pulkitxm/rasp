@@ -29,7 +29,10 @@ use crate::fixer::note_fixed;
 use crate::{
     DirectivesStore, ENGINE, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
     context::{ContextSubHost, ContextSubHostOptions},
-    loader::{JavaScriptSource, LINT_PARTIAL_LOADER_EXTENSIONS, PartialLoader, source_type},
+    loader::{
+        JavaScriptSource, LINT_PARTIAL_LOADER_EXTENSIONS, PartialLoader, SCRIPT_EXTENSION,
+        source_type,
+    },
     module_graph_scc::{ImportGraphGroup, ImportGraphRun, cyclic_components},
     module_record::ModuleRecord,
     suppression::DiffManager,
@@ -1467,7 +1470,10 @@ impl Runtime {
         check_syntax_errors: bool,
         tx_error: Option<&DiagnosticSender>,
     ) -> Option<ProcessedModule<'a>> {
-        let ext = Path::new(path).extension().and_then(OsStr::to_str)?;
+        let ext = match Path::new(path).extension() {
+            Some(ext) => ext.to_str()?,
+            None => paths.contains(path).then_some(SCRIPT_EXTENSION)?,
+        };
 
         if source_type(Path::new(path))
             .as_ref()

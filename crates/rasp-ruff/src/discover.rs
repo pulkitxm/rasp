@@ -11,6 +11,7 @@ use log::debug;
 use rasp_grep::ignore::{
     DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState,
 };
+use rasp_write::ScriptKind;
 use ruff_linter::fs;
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::is_package;
@@ -200,6 +201,15 @@ fn is_left_out(path: &Path, settings: &Settings) -> bool {
 }
 
 fn is_included(path: &Path, rules: &FileResolverSettings) -> bool {
+    if path.extension().is_none() {
+        return is_matched(path, rules)
+            || is_matched(&path.with_extension("py"), rules)
+                && ScriptKind::of_file(path) == Some(ScriptKind::Python);
+    }
+    is_matched(path, rules)
+}
+
+fn is_matched(path: &Path, rules: &FileResolverSettings) -> bool {
     if rules.include.is_match(path) {
         debug!("Included path via `include`: {path:?}");
         return true;

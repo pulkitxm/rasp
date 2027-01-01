@@ -2426,7 +2426,7 @@ impl FilePlan<'_> {
         if wanted_fixes(text, found).is_empty() {
             return Ok(None);
         }
-        let lang = Lang::detect(rel);
+        let lang = Lang::of(rel, text);
         let check = |text: &str| self.built_in(rel, text, lang);
         let built_in = found.iter().filter(|(rule, ..)| !rule.starts_with(CUSTOM));
         let mut fixed = settled(shown, text.to_owned(), built_in.cloned().collect(), check)?;
@@ -2576,7 +2576,7 @@ fn end_like_the_rest(found: &mut [(String, Severity, Finding)]) {
 
 impl FilePlan<'_> {
     fn analyze(&self, rel: &str, text: &str) -> Vec<Hit> {
-        let mut out = self.built_in(rel, text, Lang::detect(rel));
+        let mut out = self.built_in(rel, text, Lang::of(rel, text));
         for custom in self.custom_rules(rel) {
             out.extend(self.custom_findings(custom, rel, text));
         }

@@ -83,6 +83,7 @@ use self::stable::{Passes, Settled};
 use crate::cache::{Lookup, Pending};
 use crate::engine::{self, Request};
 use crate::keep::{Included, Keep};
+use crate::script::ScriptKind;
 use crate::skipped::{PARTLY_PARSED, POSTCSS_ONLY, Skipped};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +154,29 @@ impl Kind {
             return Some(Self::Oxc(language));
         }
         None
+    }
+
+    pub(crate) fn of_file(path: &Path, rel: &str) -> Option<Self> {
+        Self::detect(rel).or_else(|| Self::of_script(crate::script::of_file(path)?))
+    }
+
+    pub(crate) fn of_text(rel: &str, text: &str) -> Option<Self> {
+        Self::detect(rel).or_else(|| Self::of_script(crate::script::of_text(rel, text)?))
+    }
+
+    fn of_script(script: ScriptKind) -> Option<Self> {
+        match script {
+            ScriptKind::Shell => Some(Self::External(crate::tools::Formatter::Shfmt)),
+            ScriptKind::Ruby => Some(RUBY),
+            #[cfg(feature = "python")]
+            ScriptKind::Python => Some(Self::Python),
+            #[cfg(feature = "js")]
+            ScriptKind::JavaScript => web_language("a.js", "js").map(Self::Oxc),
+            #[cfg(feature = "php")]
+            ScriptKind::Php => Some(Self::External(crate::tools::Formatter::Mago)),
+            #[cfg(not(all(feature = "python", feature = "js", feature = "php")))]
+            _ => None,
+        }
     }
 
     fn with_parser(self, parser: Option<Parser>) -> Result<Self, Parser> {
@@ -955,7 +979,7 @@ pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return NOT_TEXT.first().copied();
     };
-    let kind = Kind::detect(rel)?;
+    let kind = Kind::of_text(rel, text)?;
     if kind == RUST {
         return None;
     }
@@ -988,8 +1012,7 @@ pub(crate) fn format_file(
     text: &str,
     range: Option<Span>,
 ) -> Result<Option<String>> {
-    let script = || crate::tools::ruby::is_script_text(path, text).then_some(RUBY);
-    let Some(kind) = Kind::detect(rel).or_else(script) else {
+    let Some(kind) = Kind::of_text(rel, text) else {
         bail!("no formatter handles {rel}");
     };
     if matches!(kind, Kind::External(tool) if is_off(resolver, path, tool)) {
@@ -1193,8 +1216,7 @@ fn name_skip(rel: &str) -> Option<&'static str> {
 
 pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bool> {
     let path = root.join(rel);
-    let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
-    let Some(kind) = Kind::detect(rel).or_else(script) else {
+    let Some(kind) = Kind::of_file(&path, rel) else {
         return Ok(true);
     };
     if kind == RUST {
@@ -1232,11 +1254,11 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bo
 
 pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
     let rel = engine::relative(root, path);
-    Kind::detect(&rel).is_some() || engine::name_skip(&rel).is_some()
+    Kind::of_file(path, &rel).is_some() || engine::name_skip(&rel).is_some()
 }
 
-pub(crate) fn has_formatter(rel: &str) -> bool {
-    Kind::detect(rel).is_some_and(Kind::native)
+pub(crate) fn has_formatter(path: &Path, rel: &str) -> bool {
+    Kind::of_file(path, rel).is_some_and(Kind::native)
 }
 
 impl Report {
@@ -1377,8 +1399,7 @@ fn sorted_out(
     let mut unhandled = Vec::new();
     for path in scoped {
         let rel = engine::relative(request.root, &path);
-        let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
-        match Kind::detect(&rel).or_else(script) {
+        match Kind::of_file(&path, &rel) {
             Some(kind) if !skips_the_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
