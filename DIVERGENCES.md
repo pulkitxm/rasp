@@ -4139,7 +4139,7 @@ Text that another program fills in first is unknown: `$(NAME)` in make, `${{ }}`
 - a recipe with `.ONESHELL` that has a conditional inside, a makefile with `.RECIPEPREFIX` or for one of the two programs called nmake, and the lines of a `define`;
 - a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole. Where it reads the whole script, only its remarks on the syntax (SC1000 to SC1999) are dropped;
 - entries of `scripts` that are notes, such as `"//": "..."`;
-- a YAML file that is not valid or nested more than 100 levels deep. The run counts it as skipped. An invalid `package.json` or `action.yml` is passed over.
+- a YAML file that is not valid or nested more than 100 levels deep. The run counts it as skipped, and `yaml/syntax` names the place when the file is not valid. An invalid `package.json` or `action.yml` is passed over.
 
 These findings make no sense for a part of a script and are never reported in these files:
 

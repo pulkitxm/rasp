@@ -16,6 +16,7 @@ One `rasp.toml` holds everything:
 - Prettier and the formatter settings of Biome: `[fmt]`
 - oxlint, ESLint and the lint rules of Biome: `[lint.javascript]`
 - actionlint: `[lint.actions]`
+- yamllint: `[lint.yaml]`. rasp moves the settings and does not run yamllint, so compare the findings yourself
 - typos: `[spell]`
 - knip and depcheck: `[deadcode]`
 - Black, isort and Flake8: ruff's own config

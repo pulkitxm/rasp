@@ -1941,8 +1941,11 @@ const TEXT_ONLY: &[Linter] = &[
 
 fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let reports_bytes = linter == Linter::Dart && dart::available();
+    let names_a_nul = linter == Linter::Yaml;
     let why = if TEXT_ONLY.contains(&linter) && !reports_bytes {
-        rasp_write::read(file).map(|bytes| engine::why_no_text(&bytes))
+        rasp_write::read(file).map(|bytes| {
+            engine::why_no_text(&bytes).filter(|why| !names_a_nul || *why != engine::HAS_A_NUL)
+        })
     } else {
         rasp_write::once_let_go(file, || std::fs::File::open(file)).map(|_| None)
     };

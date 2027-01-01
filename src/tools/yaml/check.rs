@@ -155,8 +155,7 @@ fn layout(source: &str, root: &Root<'_>, chosen: &Chosen<'_>, found: &mut Found<
 }
 
 fn is_refused_by_another_parser(source: &str) -> bool {
-    source.contains('\0')
-        || saphyr_parser::Parser::new_from_str(source).any(|event| event.is_err())
+    source.contains('\0') || saphyr_parser::Parser::new_from_str(source).any(|event| event.is_err())
 }
 
 fn is_control_comment(comment: &str) -> bool {
