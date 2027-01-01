@@ -366,6 +366,38 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
     assert_eq!(scope.as_array().unwrap(), &expected);
 }
 
+#[test]
+fn a_group_with_every_rule_on_takes_in_the_rules_for_libraries() {
+    let index_key = "react/no-array-index-key";
+    for (linter, is_on) in [
+        (r#""rules": { "suspicious": { "preset": "all" } }"#, true),
+        (r#""rules": { "preset": "all" }"#, true),
+        (r#""rules": { "preset": "recommended" }"#, false),
+        (
+            r#""domains": { "react": "none" }, "rules": { "suspicious": { "preset": "all" } }"#,
+            false,
+        ),
+        (
+            r#""domains": { "react": "all" }, "rules": { "preset": "none" }"#,
+            true,
+        ),
+    ] {
+        let config = format!("{{ \"linter\": {{ {linter} }} }}\n");
+        let repo = Repo::new(&[("biome.json", &config), ("a.js", "export const a = 1;\n")]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{linter}: {out}");
+        let moved = repo.exists("rasp.toml").then(|| repo.read("rasp.toml"));
+        let moved = moved.unwrap_or_default();
+        assert_eq!(moved.contains(index_key), is_on, "{linter}: {moved}");
+        let rest = "suspicious/noReactSpecificProps";
+        let names_the_rest = out.lines().any(|line| {
+            line.contains(rest) && line.contains("for a library that is not in package.json")
+        });
+        let takes_all = is_on && !linter.contains("none");
+        assert_eq!(names_the_rest, takes_all, "{linter}: {out}");
+    }
+}
+
 const WHAT_BIOME_LEAVES_ALONE: &str = "export { late };
 export const first = () => second() + late;
 function second(): number {

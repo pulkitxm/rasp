@@ -1,7 +1,7 @@
 import os, re, subprocess, sys, tempfile
 W = os.getcwd()
 BASE, MAIN, HEAD = "57997f14c", "3a0216cba", sys.argv[1]
-TEMPORARY = [".github/biome-rules.py", ".github/moved.py", ".github/organizer.py", ".github/planted.py", ".github/trees.py", ".github/workflows/own-config-quick.yml", ".github/workflows/own-config.yml"]
+TEMPORARY = [".github/biome-rules.py", ".github/chunks.py", ".github/moved.py", ".github/organizer.py", ".github/planted.py", ".github/trees.py", ".github/workflows/own-config-quick.yml", ".github/workflows/own-config.yml"]
 OLD, NEW = "0.1.8", "0.1.9"
 STEPS = [
     ("a82e5e7dd", None), ("35f31596a", None), ("9bd59328f", None),

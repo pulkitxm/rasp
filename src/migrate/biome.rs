@@ -195,26 +195,43 @@ impl Project {
         self.packages.contains(package)
     }
 
-    fn domain(&self, name: &str) -> &str {
-        if let Some(set) = self.domains.get(name) {
-            return set;
-        }
-        let mut found = PACKAGES.iter().filter(|(domain, _)| *domain == name);
-        if found.any(|(_, packages)| packages.iter().any(|package| self.has(package))) {
-            "recommended"
-        } else {
-            "none"
-        }
+    fn uses(&self, domain: &str) -> Option<bool> {
+        let (_, packages) = PACKAGES.iter().find(|(name, _)| *name == domain)?;
+        Some(packages.iter().any(|package| self.has(package)))
+    }
+
+    fn lacks_the_library_of(&self, rule: &Rule) -> bool {
+        !rule.domains.is_empty()
+            && rule
+                .domains
+                .iter()
+                .all(|name| self.uses(name) == Some(false))
     }
 
     fn turns_on(&self, rule: &Rule, preset: &str) -> bool {
-        if rule.group == "nursery" || preset == "none" {
+        if rule.group == "nursery" {
             return false;
         }
-        let in_domain = |value: &str| rule.domains.iter().any(|name| self.domain(name) == value);
-        in_domain("all")
-            || (preset == "all" && rule.domains.is_empty())
-            || (rule.recommended && (rule.domains.is_empty() || in_domain("recommended")))
+        let set = |value: &str| {
+            let mut domains = rule.domains.iter();
+            domains.any(|name| self.domains.get(*name).is_some_and(|set| set == value))
+        };
+        if set("all") || (rule.recommended && set("recommended")) {
+            return true;
+        }
+        match preset {
+            _ if set("none") => false,
+            "all" => true,
+            "none" => false,
+            _ => {
+                let mut domains = rule.domains.iter();
+                rule.recommended
+                    && (rule.domains.is_empty()
+                        || domains.any(|name| {
+                            !self.domains.contains_key(*name) && self.uses(name) == Some(true)
+                        }))
+            }
+        }
     }
 
     fn settings(&self, rules: &Json) -> BTreeMap<&'static str, Setting> {
@@ -512,6 +529,7 @@ struct Missing<'p> {
     recommended: BTreeSet<String>,
     off: BTreeSet<String>,
     unused: BTreeSet<String>,
+    foreign: BTreeSet<String>,
     elsewhere: BTreeMap<&'static str, BTreeSet<String>>,
     within: BTreeMap<&'static str, BTreeSet<String>>,
 }
@@ -525,6 +543,7 @@ impl<'p> Missing<'p> {
             recommended: BTreeSet::new(),
             off: BTreeSet::new(),
             unused: BTreeSet::new(),
+            foreign: BTreeSet::new(),
             elsewhere: BTreeMap::new(),
             within: BTreeMap::new(),
         }
@@ -557,6 +576,9 @@ impl<'p> Missing<'p> {
                     .is_some_and(|it| !self.project.languages.contains(it)) =>
                 {
                     _ = self.unused.insert(shown);
+                }
+                _ if !setting.is_explicit && self.project.lacks_the_library_of(rule) => {
+                    _ = self.foreign.insert(shown);
                 }
                 (_, Some(wider)) => {
                     _ = self.within.entry(wider).or_default().insert(shown);
@@ -682,6 +704,12 @@ impl<'p> Missing<'p> {
             source.dropped(
                 list(self.unused),
                 "for a language that this project has no files of or does not lint",
+            );
+        }
+        if !self.foreign.is_empty() {
+            source.dropped(
+                list(self.foreign),
+                "for a library that is not in package.json",
             );
         }
         if !self.off.is_empty() {

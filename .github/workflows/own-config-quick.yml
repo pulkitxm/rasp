@@ -54,29 +54,15 @@ jobs:
           name: program
           run-id: 53097697494
           github-token: ${{ github.token }}
-      - name: Plant the examples in both projects
+      - name: Compare every rule on small pieces of its examples
         run: |
           chmod +x rasp
-          rasp=$PWD/rasp
-          mkdir projects report
-          for name in pulkitxm/pulkit.page KyzenDotSpace/slow.voyage; do
-            short=${name//\//-}
-            folder=projects/$short
-            git clone -q --depth 1 "https://github.com/$name.git" "$folder"
-            biome=$(grep -hoE 'biomejs.dev/schemas/[0-9.]+' "$folder"/biome.json | head -1 | sed 's|.*/||')
-            mkdir -p "tools/$biome"
-            npm install --silent --ignore-scripts --prefix "tools/$biome" "@biomejs/biome@$biome"
-            cp -R "tools/$biome/node_modules" "$folder/node_modules"
-            cp "$folder/biome.json" "report/$short.biome.json"
-            (cd "$folder" && NO_COLOR=1 "$rasp" config migrate --remove-sources > /dev/null 2>&1 || true)
-            cp "$folder/rasp.toml" "report/$short.rasp.toml"
-            git clone -q --depth 1 --filter=blob:none --sparse --branch "@biomejs/biome@$biome" https://github.com/biomejs/biome "specs-$biome"
-            git -C "specs-$biome" sparse-checkout set crates/biome_js_analyze/tests/specs
-            python3 -I .github/planted.py "$rasp" "$PWD/$folder" "$PWD/tools/$biome/node_modules/.bin/biome" "$PWD/report/$short.biome.json" "$PWD/data/biome-rules.txt" "$PWD/specs-$biome/crates/biome_js_analyze/tests/specs" > "report/$short.planted.txt" 2>&1 || true
-            mv "$folder".*-planted.json report/
-            cp -R "$folder/planted" "report/$short.planted"
-            head -c 3000 "report/$short.planted.txt"
-          done
+          mkdir report
+          npm install --silent --ignore-scripts --prefix tools @biomejs/biome@2.6.4
+          git clone -q --depth 1 --filter=blob:none --sparse --branch "@biomejs/biome@2.6.4" https://github.com/biomejs/biome specs
+          git -C specs sparse-checkout set crates/biome_js_analyze/tests/specs
+          python3 -I .github/chunks.py "$PWD/rasp" "$RUNNER_TEMP/everything" "$PWD/tools/node_modules/.bin/biome" "$PWD/data/biome-rules.txt" "$PWD/specs/crates/biome_js_analyze/tests/specs" "$PWD/report" > report/everything.txt 2>&1 || true
+          cut -c1-300 report/everything.txt | head -150
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
