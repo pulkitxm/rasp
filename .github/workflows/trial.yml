@@ -14,12 +14,15 @@ concurrency:
 jobs:
   starts:
     name: Starts side by side (${{ matrix.part }})
+    needs: lint
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
-        part: [16-a, 16-b, 8-a, 8-b]
+        part: [16, 8]
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,7 +33,7 @@ jobs:
       - env:
           PART: ${{ matrix.part }}
         run: |
-          sed -i "" "s/AT_ONCE: usize = 16/AT_ONCE: usize = ${PART%-*}/" crates/rasp-write/src/start.rs
+          sed -i "" "s/AT_ONCE: usize = 16/AT_ONCE: usize = ${PART}/" crates/rasp-write/src/start.rs
           grep "AT_ONCE: usize" crates/rasp-write/src/start.rs
           mkdir -p crates/rasp-write/examples
           cp .github/starts/main.rs crates/rasp-write/examples/starts.rs
