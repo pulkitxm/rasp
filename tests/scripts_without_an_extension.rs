@@ -212,19 +212,3 @@ fn check_uses_the_rules_of_their_language() {
         ["bin/manage", "bin/serve"].map(|path| (path.to_owned(), "debug-leftovers".to_owned()));
     assert_eq!(all, expected);
 }
-
-#[test]
-fn loc_counts_a_program_behind_options() {
-    let dir = project("");
-    std::fs::write(
-        dir.path().join("bin/deno"),
-        "#!/usr/bin/env -S deno run --allow-net\nconst a = 1;\n",
-    )
-    .unwrap();
-    let output = command(dir.path(), &["loc", "--files", "bin/deno"])
-        .output()
-        .unwrap();
-    let text = shown(&output);
-    assert_eq!(output.status.code(), Some(0), "{text}");
-    assert!(text.contains("JavaScript"), "{text}");
-}

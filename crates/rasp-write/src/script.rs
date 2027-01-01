@@ -109,7 +109,10 @@ mod tests {
             ("#!/usr/bin/env jruby", ScriptKind::Ruby),
             ("#!/usr/bin/env -S bundle exec ruby", ScriptKind::Ruby),
             ("\u{feff}#!/usr/bin/env node", ScriptKind::JavaScript),
-            ("#!/usr/bin/env -S deno run --allow-net", ScriptKind::JavaScript),
+            (
+                "#!/usr/bin/env -S deno run --allow-net",
+                ScriptKind::JavaScript,
+            ),
             ("#!/usr/bin/php8.4", ScriptKind::Php),
         ] {
             assert_eq!(of("tool", line), Some(script), "{line}");
