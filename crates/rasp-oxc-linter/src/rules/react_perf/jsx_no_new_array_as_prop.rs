@@ -12,7 +12,7 @@ use crate::{
     rule::Rule,
     utils::{
         NativeAllowList, ReactPerfConfig, find_initialized_binding, is_constructor_matching_name,
-        react_perf_from_configuration, run_react_perf_rule, should_run_react_perf,
+        may_be_text, react_perf_from_configuration, run_react_perf_rule, should_run_react_perf,
     },
 };
 
@@ -72,24 +72,23 @@ impl JsxNoNewArrayAsProp {
         self.0.native_allow_list()
     }
 
-    fn check_for_violation_on_expr(expr: &Expression<'_>) -> Option<Span> {
-        check_expression(expr)
-    }
-
-    fn check_for_violation_on_ast_kind(
-        kind: &AstKind<'_>,
+    fn check_for_violation_on_ast_kind<'a>(
+        kind: &AstKind<'a>,
         symbol_id: SymbolId,
+        ctx: &LintContext<'a>,
     ) -> Option<(/* decl */ Span, /* init */ Option<Span>)> {
         match kind {
             AstKind::VariableDeclarator(decl) => {
-                if let Some(init_span) = decl.init.as_ref().and_then(check_expression) {
+                if let Some(init_span) =
+                    decl.init.as_ref().and_then(|init| check_expression(init, ctx))
+                {
                     return Some((decl.id.span(), Some(init_span)));
                 }
                 None
             }
             AstKind::FormalParameter(param) => {
                 let (id, init) = find_initialized_binding(&param.pattern, symbol_id)?;
-                let init_span = check_expression(init)?;
+                let init_span = check_expression(init, ctx)?;
                 Some((id.span(), Some(init_span)))
             }
             _ => None,
@@ -113,8 +112,8 @@ impl Rule for JsxNoNewArrayAsProp {
             ctx,
             Self::MESSAGE,
             self.native_allow_list(),
-            Self::check_for_violation_on_expr,
-            Self::check_for_violation_on_ast_kind,
+            |expr| check_expression(expr, ctx),
+            |kind, symbol_id| Self::check_for_violation_on_ast_kind(kind, symbol_id, ctx),
         );
     }
 
@@ -123,18 +122,21 @@ impl Rule for JsxNoNewArrayAsProp {
     }
 }
 
-fn check_expression(expr: &Expression) -> Option<Span> {
+fn check_expression<'a>(expr: &Expression<'a>, ctx: &LintContext<'a>) -> Option<Span> {
     match expr.without_parentheses() {
         Expression::ArrayExpression(expr) => Some(expr.span),
         Expression::CallExpression(expr) => {
             if is_constructor_matching_name(&expr.callee, "Array")
-                || is_method_call(
+                || (is_method_call(
                     expr.as_ref(),
                     None,
                     Some(&["concat", "map", "filter"]),
                     Some(1),
                     Some(1),
-                )
+                ) && expr
+                    .callee
+                    .get_member_expr()
+                    .is_none_or(|callee| !may_be_text(callee.object(), ctx)))
             {
                 Some(expr.span)
             } else {
@@ -149,11 +151,10 @@ fn check_expression(expr: &Expression) -> Option<Span> {
             }
         }
         Expression::LogicalExpression(expr) => {
-            check_expression(&expr.left).or_else(|| check_expression(&expr.right))
+            check_expression(&expr.left, ctx).or_else(|| check_expression(&expr.right, ctx))
         }
-        Expression::ConditionalExpression(expr) => {
-            check_expression(&expr.consequent).or_else(|| check_expression(&expr.alternate))
-        }
+        Expression::ConditionalExpression(expr) => check_expression(&expr.consequent, ctx)
+            .or_else(|| check_expression(&expr.alternate, ctx)),
         _ => None,
     }
 }
