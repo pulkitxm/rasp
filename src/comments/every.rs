@@ -1,4 +1,4 @@
-use super::{Comment, is_template, lex, markup, position};
+use super::{Comment, is_template, lex, make, markup, position};
 use crate::grammars::{self, Known};
 use crate::lang::Lang;
 use crate::rules::FileCtx;
@@ -50,8 +50,27 @@ pub(crate) fn of_a_file(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> 
         }
         Lang::Markdown => document(ctx.text, with_examples),
         Lang::Text => of_another_language(ctx, with_examples),
-        _ => ctx.lexed().every_comment().cloned().collect(),
+        _ => of_code(ctx),
     }
+}
+
+pub(crate) fn of_code(ctx: &FileCtx<'_>) -> Vec<Comment> {
+    beside_markup(ctx).unwrap_or_else(|| ctx.lexed().every_comment().cloned().collect())
+}
+
+fn beside_markup(ctx: &FileCtx<'_>) -> Option<Vec<Comment>> {
+    let holds = |marks: [&str; 2]| marks.iter().any(|mark| ctx.text.contains(mark));
+    let is_script = matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript);
+    if !is_script || !holds(["</", "/>"]) || !holds(["//", "/*"]) {
+        return None;
+    }
+    let (lexed, _) = ctx.parsed()?;
+    let comments = lexed.comments.iter();
+    Some(
+        comments
+            .map(|comment| make(ctx.text, comment.start, comment.end))
+            .collect(),
+    )
 }
 
 fn of_another_language(ctx: &FileCtx<'_>, with_examples: bool) -> Vec<Comment> {
