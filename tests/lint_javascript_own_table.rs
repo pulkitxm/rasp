@@ -555,14 +555,16 @@ fn a_rule_stricter_than_the_one_of_biome_is_named_and_a_lost_finding_keeps_the_f
     use std::os::unix::fs::PermissionsExt as _;
 
     let found = |rule: &str| {
-        format!(
-            "{{ \"category\": \"lint/{rule}\", \"location\": {{ \"path\": \"a.ts\" }} }}"
-        )
+        format!("{{ \"category\": \"lint/{rule}\", \"location\": {{ \"path\": \"a.ts\" }} }}")
     };
     let cases = [
         (found("style/noVar"), false),
         (
-            format!("{}, {}", found("style/noVar"), found("suspicious/noDebugger")),
+            format!(
+                "{}, {}",
+                found("style/noVar"),
+                found("suspicious/noDebugger")
+            ),
             true,
         ),
     ];
@@ -591,7 +593,11 @@ fn a_rule_stricter_than_the_one_of_biome_is_named_and_a_lost_finding_keeps_the_f
             ),
             "{out}"
         );
-        assert_eq!(out.contains("only Biome: noDebugger in a.ts"), is_kept, "{out}");
+        assert_eq!(
+            out.contains("only Biome: noDebugger in a.ts"),
+            is_kept,
+            "{out}"
+        );
         assert_eq!(repo.exists("biome.json"), is_kept, "{out}");
     }
 }

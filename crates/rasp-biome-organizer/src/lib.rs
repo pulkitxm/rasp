@@ -1,4 +1,4 @@
-mod assist;
+pub mod assist;
 mod suppression;
 
 use std::ops::ControlFlow;

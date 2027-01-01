@@ -597,11 +597,7 @@ impl<'p> Missing<'p> {
     }
 }
 
-fn strongest(
-    equal: &str,
-    level: &'static str,
-    all: &BTreeMap<&str, Setting>,
-) -> &'static str {
+fn strongest(equal: &str, level: &'static str, all: &BTreeMap<&str, Setting>) -> &'static str {
     let rank = |level: &&str| ["off", "warn", "error"].iter().position(|one| one == level);
     RULES
         .iter()
@@ -903,7 +899,10 @@ mod tests {
             by_rule(&pairs),
             [
                 ("no-var", "a.ts".to_owned()),
-                ("prefer-const", "a.ts, b.ts, c.ts and 1 more file".to_owned()),
+                (
+                    "prefer-const",
+                    "a.ts, b.ts, c.ts and 1 more file".to_owned()
+                ),
             ]
         );
     }

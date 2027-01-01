@@ -2700,7 +2700,7 @@ const VUE_VALID_DEFINE_EMITS_ID: usize = 886usize;
 const VUE_VALID_DEFINE_OPTIONS_ID: usize = 887usize;
 const VUE_VALID_DEFINE_PROPS_ID: usize = 888usize;
 const VUE_VALID_NEXT_TICK_ID: usize = 889usize;
-static RULE_NAMES: [&str; 889usize] = [
+static RULE_NAMES: [&str; 890usize] = [
     ImportConsistentTypeSpecifierStyle::NAME,
     ImportDefault::NAME,
     ImportExport::NAME,

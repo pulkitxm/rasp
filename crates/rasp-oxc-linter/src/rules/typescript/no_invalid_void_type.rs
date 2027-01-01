@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use oxc_ast::{
     AstKind,
     ast::{
-        ClassElement, Declaration, ExportDefaultDeclarationKind, Expression, Function, FunctionType,
-        MethodDefinition, ModuleDeclaration, Statement, TSType, TSUnionType,
+        ClassElement, Declaration, ExportDefaultDeclarationKind, Expression, Function,
+        FunctionType, MethodDefinition, ModuleDeclaration, Statement, TSType, TSUnionType,
     },
 };
 use oxc_diagnostics::OxcDiagnostic;
