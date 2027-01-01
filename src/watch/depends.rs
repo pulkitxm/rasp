@@ -707,6 +707,7 @@ impl Search<'_> {
                 file.file_name()
                     .and_then(|name| name.to_str())
                     .is_some_and(|name| name.contains("oxlint"))
+                    || crate::lint_javascript::read(file).is_some()
             })
             .collect();
         let settings: Vec<String> = CROSS_FILE_SETTINGS
@@ -990,6 +991,26 @@ mod tests {
         ]);
         assert_eq!(project.lint(&["p/a/a.ts"], &[]), ["p/a/a.ts", "p/b/b.ts"]);
         assert_eq!(project.lint(&["p/c/c.ts"], &[]), ["p/c/c.ts"]);
+    }
+
+    #[test]
+    #[cfg(feature = "js")]
+    fn a_plugin_in_rasp_toml_checks_the_packages_that_use_a_module() {
+        let project = project(&[
+            ("package.json", r#"{"name":"r","workspaces":["p/*"]}"#),
+            (
+                "rasp.toml",
+                "[lint.javascript]\nplugins = [\"import\"]\n",
+            ),
+            ("p/a/package.json", r#"{"name":"a"}"#),
+            ("p/a/a.ts", ""),
+            (
+                "p/b/package.json",
+                r#"{"name":"b","dependencies":{"a":"*"}}"#,
+            ),
+            ("p/b/b.ts", ""),
+        ]);
+        assert_eq!(project.lint(&["p/a/a.ts"], &[]), ["p/a/a.ts", "p/b/b.ts"]);
     }
 
     #[test]

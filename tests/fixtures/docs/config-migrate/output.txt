@@ -1,5 +1,5 @@
 $ rasp config migrate --remove-sources
-.eslintrc.json -> .oxlintrc.json
+.eslintrc.json -> [lint.javascript] in rasp.toml
   imported eslint:recommended as 55 rules, env browser, es2022, rules no-console, eqeqeq, ignorePatterns dist/
   left out root: oxlint does not need it
   left out no-dupe-args, no-extra-semi, no-mixed-spaces-and-tabs, no-new-symbol, no-octal of eslint:recommended: oxlint does not have them

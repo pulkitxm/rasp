@@ -1,8 +1,12 @@
 mod actions;
+#[cfg(feature = "js")]
+mod biome;
 mod eslint;
 mod ini;
 #[cfg(feature = "js")]
 mod knip;
+#[cfg(feature = "js")]
+mod oxlint;
 mod own;
 mod python;
 mod toml_doc;
@@ -28,7 +32,7 @@ const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jso
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     #[command(
-        about = "Import the settings of other tools: knip, depcheck, typos and actionlint into rasp.toml, ESLint into .oxlintrc.json, Black, isort and Flake8 into ruff's config"
+        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, oxlint, ESLint and the lint rules of Biome into rasp.toml, Black, isort and Flake8 into ruff's config"
     )]
     Migrate {
         #[arg(long, help = "Print the changes as a diff instead of writing them")]
@@ -216,9 +220,8 @@ impl Files {
                 .unwrap_or(path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            let format = |text: &str| {
-                crate::fmt::format_file(&self.top, &resolver, path, &rel, text, None)
-            };
+            let format =
+                |text: &str| crate::fmt::format_file(&self.top, &resolver, path, &rel, text, None);
             let was_plain = is_own
                 && self
                     .found
@@ -355,20 +358,8 @@ fn unread(files: &Files) -> Option<String> {
     };
     (count > 0).then(|| {
         format!(
-            "not read {}{more}: only the configs in the top folder of the repository are imported, so move the settings of the others by hand, to an .oxlintrc.json or a ruff.toml in the same folder",
+            "not read {}{more}: only the configs in the top folder of the repository are imported, so move the settings of the others by hand, to a rasp.toml or a ruff.toml in the same folder",
             first.join(", ")
-        )
-    })
-}
-
-fn biome_rules(files: &Files) -> Option<String> {
-    let name = BIOME.iter().find(|name| files.has(name))?;
-    let text = files.read(&files.path(name)).ok()??;
-    let config: serde_json::Value = crate::deep_json::from_str(&text).ok()?;
-    let is_off = config.pointer("/linter/enabled") == Some(&serde_json::Value::Bool(false));
-    (!is_off).then(|| {
-        format!(
-            "not imported the lint rules of {name}: rasp reads only its formatter settings, so keep `biome lint` as a pipeline task for them"
         )
     })
 }
@@ -428,6 +419,10 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
         knip::moves,
         typos::moves,
         actions::moves,
+        #[cfg(feature = "js")]
+        oxlint::moves,
+        #[cfg(feature = "js")]
+        biome::moves,
     ];
     let mut moves = Vec::new();
     for import in importers {
@@ -436,16 +431,56 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
     Ok(moves)
 }
 
+fn retarget(sources: &mut [Source]) {
+    for source in sources {
+        if source.target == eslint::TARGET {
+            source.target = "[lint.javascript] in rasp.toml".to_owned();
+        }
+    }
+}
+
+#[cfg(not(feature = "js"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the signature of the oxlint-enabled function"
+)]
+const fn is_draft(_: &mut Files, _: &mut [Source]) -> Result<bool> {
+    Ok(false)
+}
+
+#[cfg(feature = "js")]
+fn is_draft(files: &mut Files, sources: &mut [Source]) -> Result<bool> {
+    let draft = files.path(eslint::TARGET);
+    if !files.changed.contains_key(&draft) || draft.is_file() {
+        return Ok(false);
+    }
+    let Some(known) = own::table(files, oxlint::PATH)? else {
+        return Ok(true);
+    };
+    let is_same = oxlint::moves(files)?.iter().all(|step| step.table == known);
+    if !is_same {
+        let written = sources.iter_mut();
+        for source in written.filter(|source| source.target == eslint::TARGET) {
+            source.imported.clear();
+            source.lost(
+                source.name.clone(),
+                "rasp.toml already has a [lint.javascript] table with other settings",
+            );
+        }
+    }
+    retarget(sources);
+    drop(files.changed.remove(&draft));
+    Ok(false)
+}
+
 fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let top = crate::hooks::toplevel(&std::env::current_dir()?)?;
     let mut files = Files::new(&top);
     let mut sources = Vec::new();
     eslint::import(&mut files, &mut sources)?;
+    let is_draft = is_draft(&mut files, &mut sources)?;
     python::import(&mut files, &mut sources)?;
-    let notes: Vec<String> = unread(&files)
-        .into_iter()
-        .chain(biome_rules(&files))
-        .collect();
+    let notes: Vec<String> = unread(&files).into_iter().collect();
     let mut out = std::io::stdout().lock();
     let mut removed = Vec::new();
     let mut kept = Vec::new();
@@ -468,17 +503,23 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         }
     }
     files.format();
-    let steps = own_moves(&files)?;
+    let mut steps = own_moves(&files)?;
+    for step in &mut steps {
+        step.is_draft = is_draft && step.source.name == eslint::TARGET;
+    }
     if !dry_run {
         files.save()?;
         files = Files::new(&top);
     }
     let moved = own::apply(&mut files, steps, dry_run, remove_sources)?;
+    if is_draft && !files.has(eslint::TARGET) {
+        retarget(&mut sources);
+    }
     sources.extend(moved.sources);
     if sources.is_empty() {
         say(&mut out, &notes)?;
         crate::footer::say(
-            "Found no knip, depcheck, typos, actionlint, ESLint, Black, isort or Flake8 config to migrate",
+            "Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Black, isort or Flake8 config to migrate",
         );
         return Ok(ExitCode::SUCCESS);
     }

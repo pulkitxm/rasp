@@ -15,12 +15,12 @@ Do not copy these:
 
 - `rasp fmt` reads Prettier configs, the formatter settings in `biome.json`, and `.editorconfig`
 - `rasp fmt` and `rasp lint` read `ruff.toml` and `[tool.ruff]`
-- `rasp lint` reads `.oxlintrc.json`
+- `rasp lint` reads `[lint.javascript]` in `rasp.toml`, or `.oxlintrc.json`
 - `rasp spell` reads `typos.toml`
 
 ## 2. Import the configs rasp does not read
 
-ESLint goes to `.oxlintrc.json`, Black, isort and Flake8 to ruff's config:
+knip, typos, actionlint, oxlint, ESLint and the lint rules of Biome go to `rasp.toml`, Black, isort and Flake8 to ruff's config:
 
 ```sh
 rasp config migrate --dry-run

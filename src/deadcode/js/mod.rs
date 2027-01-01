@@ -2994,9 +2994,10 @@ struct Inputs {
 pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut config = config::load(root, options.config.as_deref())?;
     let mut workspaces = discover_workspaces(root, &config);
-    config
-        .unread
-        .extend(own::left_in(root, workspaces.iter().map(|ws| ws.dir.clone())));
+    config.unread.extend(own::left_in(
+        root,
+        workspaces.iter().map(|ws| ws.dir.clone()),
+    ));
     if workspaces.is_empty() {
         return Ok(Analysis {
             has_workspace: options.workspace.is_none(),

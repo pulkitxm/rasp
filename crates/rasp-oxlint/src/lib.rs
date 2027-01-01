@@ -9,6 +9,9 @@ mod lint;
 pub mod lsp;
 mod mode;
 mod output_formatter;
+mod own_configs {
+    pub use oxc_config::{OwnConfigs, read_own_configs_with};
+}
 #[doc(hidden)]
 pub use output_formatter::format_json;
 mod result;
@@ -26,6 +29,7 @@ pub mod cli {
         lint::{CliRunner, LeftOut},
         result::CliRunResult,
         walk::skip_files_with,
+        own_configs::{OwnConfigs, read_own_configs_with},
         walk::skip_folders_with,
         walk::skip_walked_files_with,
     };

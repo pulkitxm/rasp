@@ -378,7 +378,14 @@ impl<'a> ConfigLoader<'a> {
 
         let mut js_configs = Vec::new();
 
-        for (dir, config_files) in by_dir {
+        for (dir, mut config_files) in by_dir {
+            if let Some(own) = config_files
+                .iter()
+                .find(|config| oxc_config::own_config(config.path()).is_some())
+                .cloned()
+            {
+                config_files = vec![own];
+            }
             if config_files.len() > 1 {
                 errors.push(ConfigLoadError::Diagnostic(
                     ConfigConflict::new(dir, config_files).into(),

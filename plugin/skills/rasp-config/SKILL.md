@@ -11,10 +11,10 @@ rasp works without a config. Add a key only when a default does not fit.
 
 ## Find the right file
 
-`rasp.toml` holds hooks, tasks, pipelines and the rules of `rasp check` and of the linters other than ruff and oxlint. The rest stays where its tool reads it:
+`rasp.toml` holds hooks, tasks, pipelines and the rules of `rasp check` and of the linters other than ruff. The rest stays where its tool reads it:
 
 - ruff rules: `ruff.toml`, or `[tool.ruff]` in `pyproject.toml`
-- oxlint rules: `.oxlintrc.json`. rasp does not read ESLint configs
+- JavaScript and TypeScript rules: `[lint.javascript]` in `rasp.toml`, or an `.oxlintrc.json` the project has. rasp does not read ESLint configs
 - formatting: the Prettier config, `biome.json` or `.editorconfig` the project has. `[fmt]` in `rasp.toml` wins over them
 - spelling: `typos.toml`
 

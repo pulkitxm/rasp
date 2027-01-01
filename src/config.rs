@@ -334,6 +334,7 @@ pub(crate) struct LintConfig {
     #[serde(default)]
     pub(crate) links: crate::tools::LinksLint,
     pub(crate) actions: Option<crate::tools::ActionsLint>,
+    pub(crate) javascript: Option<crate::lint_javascript::JavascriptLint>,
 }
 
 #[derive(Debug)]
@@ -382,6 +383,9 @@ impl Config {
         self.spell.validate()?;
         if let Some(actions) = &self.lint.actions {
             actions.validate()?;
+        }
+        if let Some(javascript) = &self.lint.javascript {
+            javascript.validate()?;
         }
         let hooks = crate::hooks::config::GIT_HOOKS;
         if let Some(name) = self
@@ -1140,6 +1144,27 @@ pub(crate) fn own_table<T: serde::de::DeserializeOwned>(
     Ok(None)
 }
 
+pub(crate) fn table_in<T: serde::de::DeserializeOwned>(
+    file: &Path,
+    path: &[&str],
+) -> Result<Option<T>> {
+    let text =
+        crate::engine::read_text(file).with_context(|| format!("cannot read {}", file.display()))?;
+    let mut value = toml::Value::Table(table(&text, file)?);
+    for key in path {
+        let next = value.as_table_mut().and_then(|table| table.remove(*key));
+        let Some(next) = next else {
+            return Ok(None);
+        };
+        value = next;
+    }
+    value
+        .try_into()
+        .map(Some)
+        .map_err(|error: toml::de::Error| anyhow::anyhow!(one_line(&error)))
+        .with_context(|| format!("invalid [{}]", path.join(".")))
+}
+
 pub(crate) fn schema_settings(
     start: &Path,
     explicit: Option<&Path>,
@@ -1230,6 +1255,18 @@ const TABLES: &[&str] = &[
     "lint.actions.ignore",
     "lint.cpp",
     "lint.java",
+    "lint.javascript",
+    "lint.javascript.categories",
+    "lint.javascript.env",
+    "lint.javascript.globals",
+    "lint.javascript.overrides.[]",
+    "lint.javascript.overrides.[].env",
+    "lint.javascript.overrides.[].globals",
+    "lint.javascript.overrides.[].rules",
+    "lint.javascript.overrides.[].rules.*",
+    "lint.javascript.rules",
+    "lint.javascript.rules.*",
+    "lint.javascript.settings",
     "lint.links",
     "lint.protobuf",
     "lint.terraform",
@@ -1406,7 +1443,7 @@ pub(crate) fn one_or_many<'de, D: Deserializer<'de>>(
     })
 }
 
-fn patterns<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+pub(crate) fn patterns<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
     named_files(Vec::deserialize(deserializer)?)
 }
 
