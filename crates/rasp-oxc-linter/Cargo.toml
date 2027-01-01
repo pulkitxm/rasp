@@ -22,6 +22,8 @@ oxc_ast = { version = "=0.163.0" }
 oxc_ast_visit = { version = "=0.163.0", features = ["serialize"] }
 oxc_cfg = { version = "=0.163.0" }
 oxc_codegen = { version = "=0.163.0", default-features = false }
+camino = { version = "1.2" }
+rasp-biome-organizer = { version = "=0.1.8", path = "../rasp-biome-organizer" }
 rasp-crash = { version = "=0.1.8", path = "../rasp-crash" }
 rasp-write = { version = "=0.1.8", path = "../rasp-write" }
 oxc_config = { package = "rasp-oxc-config", version = "=0.1.8", path = "../rasp-oxc-config" }

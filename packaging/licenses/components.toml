@@ -614,6 +614,16 @@ repository = "https://github.com/biomejs/biome"
 files = ["packaging/licenses/biome.txt"]
 
 [[component]]
+name = "The import organizer of Biome"
+url = "https://github.com/biomejs/biome/blob/@biomejs/biome@2.6.4/crates/biome_js_analyze/src/assist/source/organize_imports.rs"
+version = "2.6.4"
+commit = "56538746c00fcd8e3ef8bad0a9bc59f024dc422d"
+license = "MIT"
+repository = "https://github.com/biomejs/biome"
+paths = ["crates/rasp-biome-organizer"]
+files = ["crates/rasp-biome-organizer/LICENSE"]
+
+[[component]]
 name = "fd"
 url = "https://github.com/sharkdp/fd"
 version = "v10.5.2"
