@@ -84,7 +84,7 @@ def main():
     table, typed = equals()
     planted = plant()
     rules = {group: {"preset": "all"} for group in GROUPS if group != "nursery"}
-    nursery = {line.split()[0].split("/")[1]: "warn" for line in TABLE.read_text().splitlines() if line.startswith("nursery/") and "#" not in line}
+    nursery = {folder.name: "warn" for folder in SPECS.joinpath("nursery").iterdir() if folder.is_dir() and folder.name in table}
     config = json.dumps({"linter": {"domains": dict.fromkeys(DOMAINS, "all"), "rules": {"preset": "all", **rules, "nursery": nursery}}}, indent=2)
     FOLDER.joinpath("biome.json").write_text(config)
     moved = run([RASP, "config", "migrate", "--remove-sources"])
