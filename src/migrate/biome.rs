@@ -242,11 +242,15 @@ impl Project {
 
     fn settings(&self, rules: &Json) -> BTreeMap<&'static str, Setting> {
         let base = preset(rules).unwrap_or("recommended");
+        let groups: Vec<&Json> = rules
+            .as_object()
+            .map(|groups| groups.values().collect())
+            .unwrap_or_default();
         RULES
             .iter()
             .filter_map(|rule| {
                 let group = rules.get(rule.group).unwrap_or(&Json::Null);
-                let own = group.get(rule.name);
+                let own = groups.iter().find_map(|group| group.get(rule.name));
                 let level = match own.or(Some(group)).and_then(level) {
                     Some("on") => rule.level,
                     Some(level) => level,

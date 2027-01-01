@@ -393,7 +393,7 @@ fn a_group_with_every_rule_on_takes_in_the_rules_for_libraries() {
         let names_the_rest = out.lines().any(|line| {
             line.contains(rest) && line.contains("for a library that is not in package.json")
         });
-        let takes_all = is_on && !linter.contains("none");
+        let takes_all = linter.contains(r#""preset": "all""#);
         assert_eq!(names_the_rest, takes_all, "{linter}: {out}");
     }
 }
@@ -667,13 +667,28 @@ fn a_rule_that_biome_also_runs_on_html_is_named_when_there_is_html_to_lint() {
 }
 
 #[test]
+fn a_rule_keeps_its_level_in_the_group_an_older_biome_had_it_in() {
+    for (group, level) in [("style", "error"), ("suspicious", "error"), ("style", "off")] {
+        let biome = format!(
+            "{{ \"linter\": {{ \"rules\": {{ \"preset\": \"none\", \"{group}\": {{ \"noVar\": \"{level}\" }} }} }}, \"assist\": {{ \"enabled\": false }} }}\n"
+        );
+        let repo = Repo::new(&[("biome.json", &biome), ("a.js", "export const a = 1;\n")]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{out}");
+        let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+        let rules = &moved["lint"]["javascript"]["rules"];
+        assert_eq!(rules["no-var"].as_str(), Some(level), "{out}");
+    }
+}
+
+#[test]
 fn a_rule_that_finds_less_than_the_one_of_biome_is_named_and_keeps_the_file() {
     let config = |level: &str| {
         format!(
             r#"{{ "linter": {{ "rules": {{ "preset": "none",
   "performance": {{ "noDelete": "{level}" }},
-  "style": {{ "noUselessElse": "{level}", "noVar": "error" }},
-  "suspicious": {{ "noReturnAssign": "{level}" }} }} }},
+  "style": {{ "noUselessElse": "{level}" }},
+  "suspicious": {{ "noReturnAssign": "{level}", "noVar": "error" }} }} }},
   "assist": {{ "enabled": false }}, "formatter": {{ "enabled": false }} }}
 "#
         )
@@ -689,7 +704,10 @@ fn a_rule_that_finds_less_than_the_one_of_biome_is_named_and_keeps_the_file() {
         assert_eq!(code, 0, "{out}");
         assert_eq!(out.contains(rest), is_narrower, "{out}");
         assert_eq!(out.contains(none), is_narrower, "{out}");
-        assert!(out.contains("1 rule that rasp has as well") || !is_narrower, "{out}");
+        assert!(
+            out.contains("1 rule that rasp has as well") || !is_narrower,
+            "{out}"
+        );
         assert!(repo.exists("biome.json"), "{out}");
         let moved: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
         let rules = &moved["lint"]["javascript"]["rules"];
