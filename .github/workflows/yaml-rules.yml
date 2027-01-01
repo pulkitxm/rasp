@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: yaml-rules
+  group: yaml-rules-systems
   cancel-in-progress: true
 
 env:
@@ -16,145 +16,34 @@ env:
 
 jobs:
   tests:
-    name: Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-on-failure: true
-      - uses: ./.github/actions/parity-tools
-      - name: Record what yamllint reports on made-up files
-        run: |
-          python3 -m venv "$RUNNER_TEMP/official"
-          "$RUNNER_TEMP/official/bin/pip" install --quiet yamllint
-          "$RUNNER_TEMP/official/bin/yamllint" --version
-          python3 scripts/yaml-parity.py "$RUNNER_TEMP/official/bin/yamllint"
-      - run: cargo build --config .github/tests.toml --locked
-      - name: Write the schema
-        run: |
-          mkdir -p out
-          target/debug/rasp schema > out/rasp.schema.json
-          diff out/rasp.schema.json schema/rasp.schema.json > out/schema.diff || true
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: schema
-          path: out
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: program
-          path: target/debug/rasp
-      - if: ${{ !cancelled() }}
-        run: cargo test --config .github/tests.toml --locked --test lint_yaml --test config_migrate
-      - if: ${{ !cancelled() }}
-        run: cargo test --config .github/tests.toml --locked --bin rasp -- yaml rules config skipped depends tools::tests
-      - if: ${{ !cancelled() }}
-        run: cargo test --config .github/tests.toml --locked --no-fail-fast --test config_schema --test env_schema --test commands_cli --test lint_sarif_regions
-
-  lint:
-    name: Format and lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Record what yamllint reports on made-up files
-        run: |
-          python3 -m venv "$RUNNER_TEMP/official"
-          "$RUNNER_TEMP/official/bin/pip" install --quiet yamllint
-          "$RUNNER_TEMP/official/bin/yamllint" --version
-          python3 scripts/yaml-parity.py "$RUNNER_TEMP/official/bin/yamllint"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: official
-          path: tests/fixtures/yaml_rules
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-on-failure: true
-      - name: Format
-        run: |
-          cargo fmt --all
-          git diff > fmt.patch
-          test ! -s fmt.patch
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fmt
-          path: fmt.patch
-      - if: ${{ !cancelled() }}
-        uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
-      - if: ${{ !cancelled() }}
-        run: cargo clippy --config .github/tests.toml --all-targets --locked -- -D warnings
-
-  speed:
-    name: Speed and size
-    needs: [lint]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    name: Tests on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 150
-    env:
-      CARGO_PROFILE_RELEASE_LTO: "off"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
-      CARGO_PROFILE_RELEASE_STRIP: "false"
-      ONE_UNIT: profile.release.package.rasp-cli.codegen-units=1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 50
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          components: rustfmt
-      - run: sudo apt-get update && sudo apt-get install -y valgrind
-      - name: Build rasp before and after the YAML rules
-        env:
-          BEFORE: ea5ae04f7ab7725261da45a804850e385a4060c4
-          ALIGNED: "SECTIONS { .literals : SUBALIGN(64) { *(.rodata..L* .rodata.str*) } } INSERT BEFORE .eh_frame_hdr;"
-        run: |
-          echo "$ALIGNED" > "$RUNNER_TEMP/aligned.ld"
-          git worktree add --detach ../base "$BEFORE"
-          build() { cargo rustc --release --locked --bin rasp --config "$ONE_UNIT" -- -C link-arg="-Wl,-T,$RUNNER_TEMP/aligned.ld"; }
-          build
-          (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target/base" build)
-      - name: Compare instructions
-        if: ${{ !cancelled() }}
-        run: python3 scripts/bench.py count --base target/base/release/rasp --head target/release/rasp --limit 3
-      - name: Profile lint
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p profile
-          python3 - <<'PROFILE'
-          import os, runpy, subprocess
-          from pathlib import Path
-          bench = runpy.run_path("scripts/bench.py")
-          temp = Path(os.environ["RUNNER_TEMP"]) / "profile"
-          root = temp / "project"
-          root.mkdir(parents=True)
-          bench["project"](root, 900, tuple(bench["SOURCES"]))
-          programs = {"base": "target/base/release/rasp", "head": "target/release/rasp"}
-          for name, program in programs.items():
-              env = bench["environment"](temp / name)
-              for turn in ("cold", "warm"):
-                  out = Path("profile") / f"{name}-{turn}"
-                  command = ["valgrind", "--tool=callgrind", f"--callgrind-out-file={out.resolve()}.out", str(Path(program).resolve()), "lint", "--quiet"]
-                  done = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
-                  print(name, turn, done.returncode, done.stderr[-300:])
-                  shown = subprocess.run(["callgrind_annotate", "--inclusive=yes", "--threshold=99.9", f"{out}.out"], capture_output=True, text=True)
-                  Path(f"{out}.txt").write_text("\n".join(shown.stdout.splitlines()[:1500]))
-          PROFILE
-          rm -f profile/*.out
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          components: clippy, rustfmt
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: ./.github/actions/parity-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          name: profile
-          path: profile
+          cache-on-failure: true
+      - run: cargo build --config .github/tests.toml --locked
+      - if: ${{ !cancelled() }}
+        run: cargo test --config .github/tests.toml --locked --no-fail-fast --bin rasp -- yaml rules config skipped depends tools::tests
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: >-
+          cargo test --config .github/tests.toml --locked --no-fail-fast
+          --test lint_yaml --test config_migrate --test config_schema --test env_schema --test commands_cli
+          --test lsp --test lint_sarif_regions --test lint_scripts_in_other_files --test ci_unchecked
+          --test crash_proof --test dart_projects --test dart_split_runs --test honest_languages
+          --test honest_lint_real --test ruby_built_in --test ruby_lint_unchecked --test ruby_unfollowed
