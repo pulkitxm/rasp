@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 from pathlib import Path
@@ -29,8 +30,12 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       which never fails the run. fmt cold and fmt warm read no Rust files.
       fmt rust reads a few of them and also counts the programs that rasp
       starts, so that the built-in formatter is compared with the rustfmt it
-      replaced. lint reads only the Python and TypeScript files, as other
+      replaced. Its count is now and then 1 percent higher or lower, so the
+      median of 9 runs is taken. lint reads only the Python and TypeScript files, as other
       linters are separate programs whose work is not counted.
+      Each rasp lints once before anything is counted: the first lint on a
+      machine downloads a linter, and a run beside it does not remember its
+      result, which takes up to 4 percent fewer instructions.
       files keeps its answer until the end, as it would otherwise print early
       or late depending on the clock. spell cold may need 2 percent more than
       the limit: typos searches a short text once for each character, and where
@@ -93,6 +98,8 @@ IN_APP = {
 COMMANDS |= IN_APP
 
 CHILDREN = ("fmt rust", "watch")
+
+MEDIAN_OF = {"fmt rust": 9}
 
 LOOKED = b"checked the whole project"
 
@@ -469,7 +476,7 @@ def measure(
         command += sorted(root.glob("area*/**/*.[pt][ys]"))
     counts = []
     cpu = cpus.get()
-    for _ in range(repeat):
+    for _ in range(max(repeat, MEDIAN_OF.get(name, 0))):
         with tempfile.TemporaryDirectory() as cache:
             if name.endswith("warm"):
                 for _ in range(2):
@@ -479,7 +486,15 @@ def measure(
                 instructions(command, root, Path(cache), cpu, children, looks)
             )
     cpus.put(cpu)
-    return None if None in counts else min(counts)
+    if None in counts:
+        return None
+    return statistics.median_low(counts) if name in MEDIAN_OF else min(counts)
+
+
+def install_tools(binaries: Iterable[Path], root: Path) -> None:
+    for binary in binaries:
+        with tempfile.TemporaryDirectory() as cache:
+            run([binary, *COMMANDS["lint cold"]], root, Path(cache))
 
 
 def settle(root: Path) -> None:
@@ -529,6 +544,7 @@ def count(options: argparse.Namespace) -> int:
         roots |= dict.fromkeys(IN_APP, "app")
         for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))
+        install_tools(binaries.values(), base / "project")
         settle(base)
         names = options.only or list(COMMANDS)
         cpus: Queue[int] = Queue()
