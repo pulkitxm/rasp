@@ -1430,13 +1430,14 @@ fn is_read_by_its_name(name: &[u8]) -> bool {
                 | b"md"
                 | b"mdx"
                 | b"toml"
+                | b"yaml"
                 | b"yml"
                 | b"sh"
                 | b"sql"
                 | b"txt"
         )
     );
-    is_plain && more.is_none()
+    is_plain && more.is_none() && name != b"pnpm-lock.yaml"
 }
 
 fn name_skip_with_care(name: &str) -> Option<&'static str> {

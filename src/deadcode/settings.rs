@@ -171,6 +171,9 @@ impl Settings {
 
 #[cfg(feature = "js")]
 fn check_plugins(plugins: &BTreeMap<String, Plugin>, place: &str) -> Result<()> {
+    if plugins.is_empty() {
+        return Ok(());
+    }
     let known = super::js::plugin_names();
     for name in plugins.keys() {
         if !known.contains(&name.as_str()) {

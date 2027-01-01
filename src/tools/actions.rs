@@ -14,8 +14,10 @@ use crate::diagnostic::Severity;
 use crate::text::Text;
 
 pub(crate) fn is_workflow(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml"))
+    super::by_name::holds(path, "workflows")
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml"))
         && path
             .parent()
             .is_some_and(|dir| dir.ends_with(".github/workflows"))
