@@ -80,6 +80,7 @@ class LimitTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as folder,
             mock.patch.object(bench, "measure", side_effect=measure),
             mock.patch.object(bench, "settle"),
+            mock.patch.object(bench, "install_tools"),
             mock.patch.object(bench.shutil, "which", return_value="valgrind"),
             mock.patch("sys.stdout", io.StringIO()),
             mock.patch("sys.stderr", io.StringIO()),

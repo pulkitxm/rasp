@@ -11,9 +11,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from itertools import product
 from pathlib import Path
 from queue import Queue
@@ -33,9 +32,9 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       starts, so that the built-in formatter is compared with the rustfmt it
       replaced. lint reads only the Python and TypeScript files, as other
       linters are separate programs whose work is not counted.
-      The caches and other temporary files of the runs go into one folder of
-      their own. rasp does not remember a result when a folder above the project
-      changed meanwhile, and a run beside it would decide how much it does.
+      Each rasp lints once before anything is counted: the first lint on a
+      machine downloads a linter, and a run beside it does not remember its
+      result, which takes up to 4 percent fewer instructions.
       files keeps its answer until the end, as it would otherwise print early
       or late depending on the clock. spell cold may need 2 percent more than
       the limit: typos searches a short text once for each character, and where
@@ -395,7 +394,6 @@ def environment(cache: Path) -> dict[str, str]:
     kept.pop("NODE_PATH", None)
     return kept | {
         "RASP_CACHE_DIR": str(cache),
-        "TMPDIR": tempfile.gettempdir(),
         "RAYON_NUM_THREADS": "1",
         "NO_COLOR": "1",
     }
@@ -488,15 +486,10 @@ def measure(
     return None if None in counts else min(counts)
 
 
-@contextmanager
-def writing_to(folder: Path) -> Iterator[None]:
-    before = tempfile.tempdir
-    folder.mkdir()
-    tempfile.tempdir = str(folder)
-    try:
-        yield
-    finally:
-        tempfile.tempdir = before
+def install_tools(binaries: Iterable[Path], root: Path) -> None:
+    for binary in binaries:
+        with tempfile.TemporaryDirectory() as cache:
+            run([binary, *COMMANDS["lint cold"]], root, Path(cache))
 
 
 def settle(root: Path) -> None:
@@ -524,7 +517,7 @@ def count(options: argparse.Namespace) -> int:
     binaries = {"head": options.head.resolve()} | (
         {"base": options.base.resolve()} if options.base else {}
     )
-    with tempfile.TemporaryDirectory() as folder, writing_to(Path(folder) / "runs"):
+    with tempfile.TemporaryDirectory() as folder:
         base = Path(folder).resolve()
         every = tuple(SOURCES)
         folders = {
@@ -546,6 +539,7 @@ def count(options: argparse.Namespace) -> int:
         roots |= dict.fromkeys(IN_APP, "app")
         for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))
+        install_tools(binaries.values(), base / "project")
         settle(base)
         names = options.only or list(COMMANDS)
         cpus: Queue[int] = Queue()
