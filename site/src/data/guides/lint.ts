@@ -351,7 +351,7 @@ const guide: CommandGuide = {
               ],
               [
                 "Imports out of order",
-                "`sort-imports`, which sorts by the imported names as ESLint does. No rule sorts by the path, as Biome's `organizeImports` does.",
+                "`oxc/organize-imports`. It sorts and merges imports and exports, sorts the names in `{ }`, and never crosses an import for its side effect. `rasp lint --fix` writes the order. It takes the options of Biome's `organizeImports`: `groups`, `identifierOrder` and `sortBareImports`.",
               ],
             ],
           },

@@ -274,7 +274,7 @@ impl Rule for RulesOfHooks {
     fn run<'a>(&self, node: &AstNode<'a>, ctx: &LintContext<'a>) {
         let AstKind::CallExpression(call) = node.kind() else { return };
 
-        if !is_react_hook(&call.callee) {
+        if !is_react_hook(&call.callee) || is_own_function_named_use(&call.callee, ctx) {
             return;
         }
 
@@ -1010,6 +1010,26 @@ fn is_memo_or_forward_ref_callback(nodes: &AstNodes, node_id: NodeId) -> bool {
             false
         }
     })
+}
+
+fn is_own_function_named_use(callee: &Expression<'_>, ctx: &LintContext<'_>) -> bool {
+    let Expression::Identifier(name) = callee else {
+        return false;
+    };
+    if name.name != "use" {
+        return false;
+    }
+    let Some(symbol) = ctx.scoping().get_reference(name.reference_id()).symbol_id() else {
+        return false;
+    };
+    match ctx.symbol_declaration(symbol).kind() {
+        AstKind::Function(_) | AstKind::FormalParameter(_) => true,
+        AstKind::VariableDeclarator(declarator) => matches!(
+            declarator.init,
+            Some(Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_))
+        ),
+        _ => false,
+    }
 }
 
 #[test]

@@ -548,3 +548,106 @@ fn every_rule_for_a_react_screen_is_set_in_rasp_toml_alone() {
         assert_eq!((code, found), (1, others), "without {one}:\n{out}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_rule_stricter_than_the_one_of_biome_is_named_and_a_lost_finding_keeps_the_file() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let found = |rule: &str| {
+        format!("{{ \"category\": \"lint/{rule}\", \"location\": {{ \"path\": \"a.ts\" }} }}")
+    };
+    let cases = [
+        (found("style/noVar"), false),
+        (
+            format!(
+                "{}, {}",
+                found("style/noVar"),
+                found("suspicious/noDebugger")
+            ),
+            true,
+        ),
+    ];
+    for (reported, is_kept) in cases {
+        let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\",\n  \"style\": { \"noVar\": \"error\" },\n  \"suspicious\": { \"noDebugger\": \"error\", \"useAwait\": \"error\" } } },\n  \"assist\": { \"enabled\": false }, \"formatter\": { \"enabled\": false } }\n";
+        let repo = Repo::new(&[
+            ("biome.json", biome),
+            ("package.json", "{ \"name\": \"shop\" }\n"),
+            (
+                "a.ts",
+                "var one = 1;\nexport const load = async () => one;\n",
+            ),
+            (".gitignore", "node_modules\n"),
+            (
+                "node_modules/.bin/biome",
+                &format!("#!/bin/sh\necho '{{ \"diagnostics\": [{reported}] }}'\n"),
+            ),
+        ]);
+        let program = repo.root.join("node_modules/.bin/biome");
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (code, out) = repo.run(&["config", "migrate", "--remove-sources"]);
+        assert_eq!(code, 0, "{out}");
+        assert!(
+            out.contains(
+                "stricter than before: require-await finds more than Biome's useAwait, in a.ts"
+            ),
+            "{out}"
+        );
+        assert_eq!(
+            out.contains("only Biome: noDebugger in a.ts"),
+            is_kept,
+            "{out}"
+        );
+        assert_eq!(repo.exists("biome.json"), is_kept, "{out}");
+    }
+}
+
+#[test]
+fn four_rules_say_nothing_about_code_that_is_right() {
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[lint.javascript]\nplugins = [\"jsx-a11y\", \"react\", \"typescript\", \"unicorn\"]\n\n[lint.javascript.categories]\ncorrectness = \"off\"\n\n[lint.javascript.rules]\n\"jsx-a11y/autocomplete-valid\" = \"error\"\n\"react/rules-of-hooks\" = \"error\"\n\"typescript/no-invalid-void-type\" = \"error\"\n\"unicorn/prefer-dom-node-text-content\" = \"error\"\n",
+        ),
+        (
+            "right.tsx",
+            "export const ready = Promise.withResolvers<void>();\nexport const title = async (page: Page) => page.locator(\"main\").innerText();\nexport function collect(links: string[]) {\n  const found = new Set<string>();\n  const use = (link: string) => found.add(link);\n  for (const link of links) use(link);\n  return found;\n}\nexport const field = (\n  <>\n    <input autoComplete=\"nickname\" />\n    <input autoComplete=\"section-gift shipping work email\" />\n    <input autoComplete=\"username webauthn\" />\n  </>\n);\n",
+        ),
+        (
+            "wrong.tsx",
+            "import { use } from \"react\";\nexport const ready = load<void>();\nexport const title = (node: HTMLElement) => node.innerText;\nexport function collect(wish: Promise<string>) {\n  return use(wish);\n}\nexport const field = (\n  <>\n    <input autoComplete=\"nick\" />\n    <input autoComplete=\"home nickname\" />\n  </>\n);\n",
+        ),
+    ]);
+    let (code, out) = repo.run(&["lint", "--format", "json"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(!out.contains("right.tsx"), "{out}");
+    let found = |rule: &str| out.matches(&format!("({rule})")).count();
+    assert!(found("no-invalid-void-type") > 0, "{out}");
+    assert!(found("prefer-dom-node-text-content") > 0, "{out}");
+    assert!(found("rules-of-hooks") > 0, "{out}");
+    assert!(out.matches("valid value for").count() > 1, "{out}");
+}
+
+#[test]
+fn one_rule_stands_for_several_of_biome_and_stays_on_while_one_of_them_is() {
+    let biome = "{ \"linter\": { \"rules\": { \"preset\": \"none\",\n  \"complexity\": { \"noForEach\": \"error\" },\n  \"suspicious\": { \"noConfusingLabels\": \"error\", \"noGlobalIsNan\": \"error\", \"noGlobalIsFinite\": \"warn\" },\n  \"style\": { \"useNumberNamespace\": \"off\" } } },\n  \"assist\": { \"enabled\": false }, \"formatter\": { \"enabled\": false },\n  \"overrides\": [\n    { \"includes\": [\"old/**\"], \"linter\": { \"rules\": { \"suspicious\": { \"noGlobalIsNan\": \"off\" } } } },\n    { \"includes\": [\"made/**\"], \"linter\": { \"rules\": { \"suspicious\": { \"noGlobalIsNan\": \"off\", \"noGlobalIsFinite\": \"off\" } } } } ] }\n";
+    let repo = Repo::new(&[
+        ("biome.json", biome),
+        ("package.json", "{ \"name\": \"shop\" }\n"),
+        ("a.js", "export const a = 1;\n"),
+    ]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let config: toml::Table = toml::from_str(&repo.read("rasp.toml")).unwrap();
+    let own = &config["lint"]["javascript"];
+    let numbers = "unicorn/prefer-number-properties";
+    assert_eq!(own["rules"][numbers].as_str(), Some("error"));
+    assert_eq!(
+        own["rules"]["unicorn/no-array-for-each"].as_str(),
+        Some("error")
+    );
+    assert_eq!(own["rules"]["no-labels"]["allowLoop"].as_bool(), Some(true));
+    let overrides = own["overrides"].as_array().unwrap();
+    assert_eq!(overrides[0]["rules"][numbers].as_str(), Some("warn"));
+    assert_eq!(overrides[1]["rules"][numbers].as_str(), Some("off"));
+}

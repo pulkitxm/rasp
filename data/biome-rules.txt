@@ -49,7 +49,7 @@ complexity/noExcessiveNestedTestSuites warn @test =jest/max-nested-describe =vit
 complexity/noExcessiveSelectorClasses warn
 complexity/noExtraBooleanCast warn recommended =no-extra-boolean-cast
 complexity/noFlatMapIdentity warn recommended
-complexity/noForEach warn
+complexity/noForEach warn =unicorn/no-array-for-each
 complexity/noImplicitCoercions warn =no-implicit-coercion
 complexity/noImportantStyles warn recommended
 complexity/noPlaywrightUselessAwait warn @playwright
@@ -72,10 +72,10 @@ complexity/noUselessStringConcat warn =no-useless-concat
 complexity/noUselessStringRaw warn recommended
 complexity/noUselessSwitchCase warn recommended =unicorn/no-useless-switch-case
 complexity/noUselessTernary warn recommended =no-unneeded-ternary
-complexity/noUselessThisAlias warn recommended
+complexity/noUselessThisAlias warn recommended =typescript/no-this-alias
 complexity/noUselessTypeConstraint warn recommended =typescript/no-unnecessary-type-constraint
 complexity/noUselessUndefined warn =unicorn/no-useless-undefined
-complexity/noUselessUndefinedInitialization warn recommended
+complexity/noUselessUndefinedInitialization warn recommended =unicorn/no-useless-undefined
 complexity/noVoid warn =no-void
 complexity/useArrayFind warn @types ~typescript/prefer-find
 complexity/useArraySome warn =unicorn/prefer-array-some
@@ -116,7 +116,7 @@ correctness/noInvalidDirectionInLinearGradient error recommended
 correctness/noInvalidGridAreas error recommended
 correctness/noInvalidPositionAtImportRule error recommended
 correctness/noInvalidUseBeforeDeclaration error recommended =no-use-before-define
-correctness/noJsxNamespace error recommended @react
+correctness/noJsxNamespace error recommended @react =react/no-namespace
 correctness/noMissingVarFunction error recommended
 correctness/noNestedComponentDefinitions error @react
 correctness/noNextAsyncClientComponent error @next =nextjs/no-async-client-component
@@ -775,7 +775,7 @@ suspicious/noClassAssign error recommended =no-class-assign
 suspicious/noCommentText error recommended =react/jsx-no-comment-textnodes
 suspicious/noCompareNegZero error recommended =no-compare-neg-zero
 suspicious/noConditionalExpect warn @test =jest/no-conditional-expect =vitest/no-conditional-expect
-suspicious/noConfusingLabels warn recommended
+suspicious/noConfusingLabels warn recommended =no-labels
 suspicious/noConfusingVoidType warn recommended =typescript/no-invalid-void-type
 suspicious/noConsole warn =no-console
 suspicious/noConstEnum warn recommended =oxc/no-const-enum
@@ -822,8 +822,8 @@ suspicious/noFocusedTests warn recommended @test =jest/no-focused-tests =vitest/
 suspicious/noForIn warn
 suspicious/noFunctionAssign error recommended =no-func-assign
 suspicious/noGlobalAssign error recommended =no-global-assign
-suspicious/noGlobalIsFinite warn recommended
-suspicious/noGlobalIsNan warn recommended
+suspicious/noGlobalIsFinite warn recommended =unicorn/prefer-number-properties
+suspicious/noGlobalIsNan warn recommended =unicorn/prefer-number-properties
 suspicious/noHeadImportInDocument warn recommended @next =nextjs/no-head-import-in-document
 suspicious/noIdenticalTestTitle warn recommended @test =jest/no-identical-title =vitest/no-identical-title
 suspicious/noImplicitAnyLet error recommended
@@ -876,7 +876,7 @@ suspicious/noUnsafeDeclarationMerging error recommended =typescript/no-unsafe-de
 suspicious/noUnsafeNegation error recommended =no-unsafe-negation
 suspicious/noUntrustedLicenses warn @project
 suspicious/noUnusedExpressions warn =no-unused-expressions
-suspicious/noUselessEscapeInString warn recommended
+suspicious/noUselessEscapeInString warn recommended =no-useless-escape
 suspicious/noUselessRegexBackrefs warn recommended =no-useless-backreference
 suspicious/noVar warn =no-var
 suspicious/noVueArrowFuncInWatch warn recommended @vue =vue/no-arrow-functions-in-watch

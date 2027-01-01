@@ -59,6 +59,7 @@ paste (https://github.com/dtolnay/paste)
 pathdiff (https://github.com/Manishearth/pathdiff)
 pin-project-lite (https://github.com/taiki-e/pin-project-lite)
 portable-atomic (https://github.com/taiki-e/portable-atomic)
+prettyplease (https://github.com/dtolnay/prettyplease)
 proc-macro-crate (https://github.com/bkchr/proc-macro-crate)
 proc-macro2 (https://github.com/dtolnay/proc-macro2)
 process-wrap (https://github.com/watchexec/process-wrap)
@@ -220,6 +221,10 @@ regex (https://github.com/rust-lang/regex)
 regex-automata (https://github.com/rust-lang/regex)
 regex-syntax (https://github.com/rust-lang/regex)
     Copyright (c) 2014 The Rust Project Developers
+
+bitvec (https://github.com/bitvecto-rs/bitvec)
+wyz (https://github.com/myrrlyn/wyz)
+    Copyright (c) 2018 myrrlyn (Alexander Payne)
 
 block-buffer (https://github.com/RustCrypto/utils)
     Copyright (c) 2018-2025 The RustCrypto Project Developers
@@ -406,6 +411,9 @@ fnv (https://github.com/servo/rust-fnv)
 
 form_urlencoded (https://github.com/servo/rust-url)
     Copyright (c) 2013-2016 The rust-url developers
+
+funty (https://github.com/myrrlyn/funty)
+    Copyright (c) 2020 myrrlyn (Alexander Payne)
 
 futures-channel (https://github.com/rust-lang/futures-rs)
 futures-core (https://github.com/rust-lang/futures-rs)
@@ -671,6 +679,9 @@ pyproject-toml (https://github.com/PyO3/pyproject-toml-rs.git)
 quick-xml (https://github.com/tafia/quick-xml)
     Copyright (c) 2016 Johann Tuffe
 
+radium (https://github.com/bitvecto-rs/radium)
+    Copyright (c) 2019 kneecaw (Nika Layzell)
+
 rand (https://github.com/rust-random/rand)
 rand_core (https://github.com/rust-random/rand)
     Copyright 2018 Developers of the Rand project
@@ -763,6 +774,9 @@ synstructure (https://github.com/mystor/synstructure)
 
 sysinfo (https://github.com/GuillaumeGomez/sysinfo)
     Copyright (c) 2015 Guillaume Gomez
+
+tap (https://github.com/myrrlyn/tap)
+    Copyright (c) 2017 Elliot Linder <darfink@gmail.com>
 
 tar (https://github.com/composefs/tar-rs)
     Copyright (c) The tar-rs Project Contributors
@@ -883,6 +897,90 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+
+Biome (https://github.com/biomejs/biome)
+biome_analyze (https://github.com/biomejs/biome)
+biome_analyze_macros (https://github.com/biomejs/biome)
+biome_aria (https://github.com/biomejs/biome)
+biome_aria_metadata (https://github.com/biomejs/biome)
+biome_css_factory (https://github.com/biomejs/biome)
+biome_css_formatter (https://github.com/biomejs/biome)
+biome_css_syntax (https://github.com/biomejs/biome)
+biome_db (https://github.com/biomejs/biome)
+biome_deserialize (https://github.com/biomejs/biome)
+biome_deserialize_macros (https://github.com/biomejs/biome)
+biome_diagnostics_categories (https://github.com/biomejs/biome)
+biome_diagnostics_macros (https://github.com/biomejs/biome)
+biome_fs (https://github.com/biomejs/biome)
+biome_glob (https://github.com/biomejs/biome)
+biome_graphql_factory (https://github.com/biomejs/biome)
+biome_graphql_formatter (https://github.com/biomejs/biome)
+biome_graphql_parser (https://github.com/biomejs/biome)
+biome_graphql_syntax (https://github.com/biomejs/biome)
+biome_js_factory (https://github.com/biomejs/biome)
+biome_json_factory (https://github.com/biomejs/biome)
+biome_json_parser (https://github.com/biomejs/biome)
+biome_json_syntax (https://github.com/biomejs/biome)
+biome_json_value (https://github.com/biomejs/biome)
+biome_languages (https://github.com/biomejs/biome)
+biome_markup (https://github.com/biomejs/biome)
+biome_package (https://github.com/biomejs/biome)
+biome_parser (https://github.com/biomejs/biome)
+biome_resolver (https://github.com/biomejs/biome)
+biome_rule_options (https://github.com/biomejs/biome)
+biome_string_case (https://github.com/biomejs/biome)
+biome_suppression (https://github.com/biomejs/biome)
+biome_unicode_table (https://github.com/biomejs/biome)
+biome_yaml_factory (https://github.com/biomejs/biome)
+biome_yaml_parser (https://github.com/biomejs/biome)
+biome_yaml_syntax (https://github.com/biomejs/biome)
+
+------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2023-present Biome Developers and Contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+MIT License
+
+Copyright (c) 2020-2023 Rome Tools is Rome Tools, Inc. and its affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 
@@ -1355,80 +1453,6 @@ are:
     IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
   """
-
-==============================================================================
-
-Biome (https://github.com/biomejs/biome)
-biome_aria (https://github.com/biomejs/biome)
-biome_aria_metadata (https://github.com/biomejs/biome)
-biome_css_factory (https://github.com/biomejs/biome)
-biome_css_formatter (https://github.com/biomejs/biome)
-biome_css_syntax (https://github.com/biomejs/biome)
-biome_db (https://github.com/biomejs/biome)
-biome_deserialize (https://github.com/biomejs/biome)
-biome_deserialize_macros (https://github.com/biomejs/biome)
-biome_diagnostics_categories (https://github.com/biomejs/biome)
-biome_diagnostics_macros (https://github.com/biomejs/biome)
-biome_fs (https://github.com/biomejs/biome)
-biome_graphql_factory (https://github.com/biomejs/biome)
-biome_graphql_formatter (https://github.com/biomejs/biome)
-biome_graphql_parser (https://github.com/biomejs/biome)
-biome_graphql_syntax (https://github.com/biomejs/biome)
-biome_js_factory (https://github.com/biomejs/biome)
-biome_json_factory (https://github.com/biomejs/biome)
-biome_json_parser (https://github.com/biomejs/biome)
-biome_json_syntax (https://github.com/biomejs/biome)
-biome_languages (https://github.com/biomejs/biome)
-biome_markup (https://github.com/biomejs/biome)
-biome_parser (https://github.com/biomejs/biome)
-biome_string_case (https://github.com/biomejs/biome)
-biome_suppression (https://github.com/biomejs/biome)
-biome_unicode_table (https://github.com/biomejs/biome)
-
-------------------------------------------------------------------------------
-
-MIT License
-
-Copyright (c) 2023-present Biome Developers and Contributors.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-MIT License
-
-Copyright (c) 2020-2023 Rome Tools is Rome Tools, Inc. and its affiliates.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ==============================================================================
 
@@ -6560,6 +6584,36 @@ SwiftLint 0.65.1 (https://github.com/realm/SwiftLint)
 The MIT License (MIT)
 
 Copyright (c) 2025 The SwiftLint Contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+
+The import organizer of Biome 2.6.4 (https://github.com/biomejs/biome/blob/@biomejs/biome@2.6.4/crates/biome_js_analyze/src/assist/source/organize_imports.rs)
+    commit 56538746c00fcd8e3ef8bad0a9bc59f024dc422d
+
+------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2023-present Biome Developers and Contributors.
+Copyright (c) 2020-2023 Rome Tools is Rome Tools, Inc. and its affiliates.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

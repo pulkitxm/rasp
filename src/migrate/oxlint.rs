@@ -274,7 +274,7 @@ fn rule(
     put(rules, name, value);
 }
 
-fn to_toml(value: &Json) -> Option<Value> {
+pub(super) fn to_toml(value: &Json) -> Option<Value> {
     Some(match value {
         Json::Null => return None,
         Json::Bool(value) => Value::Boolean(*value),
