@@ -81,6 +81,7 @@ declare_oxc_lint!(
 );
 
 static VALID_AUTOCOMPLETE_VALUES: phf::Set<&'static str> = phf::phf_set![
+    "additional-name",
     "address-level1",
     "address-level2",
     "address-level3",
@@ -106,10 +107,15 @@ static VALID_AUTOCOMPLETE_VALUES: phf::Set<&'static str> = phf::phf_set![
     "country-name",
     "current-password",
     "email",
+    "family-name",
+    "given-name",
+    "honorific-prefix",
+    "honorific-suffix",
     "impp",
     "language",
     "name",
     "new-password",
+    "nickname",
     "off",
     "on",
     "one-time-code",
@@ -124,6 +130,8 @@ static VALID_AUTOCOMPLETE_VALUES: phf::Set<&'static str> = phf::phf_set![
     "tel-country-code",
     "tel-extension",
     "tel-local",
+    "tel-local-prefix",
+    "tel-local-suffix",
     "tel-national",
     "transaction-amount",
     "transaction-currency",
@@ -132,28 +140,41 @@ static VALID_AUTOCOMPLETE_VALUES: phf::Set<&'static str> = phf::phf_set![
     "webauthn",
 ];
 
-static BILLING_AND_SHIPPING: [&str; 11] = [
-    "address-level1",
-    "address-level2",
-    "address-level3",
-    "address-level4",
-    "address-line1",
-    "address-line2",
-    "address-line3",
-    "country",
-    "country-name",
-    "postal-code",
-    "street-address",
+static CONTACT_VALUES: [&str; 10] = [
+    "email",
+    "impp",
+    "tel",
+    "tel-area-code",
+    "tel-country-code",
+    "tel-extension",
+    "tel-local",
+    "tel-local-prefix",
+    "tel-local-suffix",
+    "tel-national",
 ];
 
 fn is_valid_autocomplete_value(value: &str) -> bool {
-    let parts: Vec<&str> = value.split_whitespace().collect();
-
-    match parts.len() {
-        1 => VALID_AUTOCOMPLETE_VALUES.contains(parts[0]),
-        2 if ["billing", "shipping"].contains(&parts[0]) => {
-            BILLING_AND_SHIPPING.contains(&parts[1])
-        }
+    let value = value.to_ascii_lowercase();
+    let mut parts: Vec<&str> = value.split_whitespace().collect();
+    if let [only] = parts[..] {
+        return VALID_AUTOCOMPLETE_VALUES.contains(only);
+    }
+    if parts.last() == Some(&"webauthn") {
+        parts.pop();
+    }
+    let mut parts = &parts[..];
+    if let [first, rest @ ..] = parts
+        && first.starts_with("section-")
+    {
+        parts = rest;
+    }
+    if let ["billing" | "shipping", rest @ ..] = parts {
+        parts = rest;
+    }
+    match parts {
+        ["home" | "work" | "mobile" | "fax" | "pager", contact] => CONTACT_VALUES.contains(contact),
+        ["on" | "off" | "webauthn"] => false,
+        [field] => VALID_AUTOCOMPLETE_VALUES.contains(field),
         _ => false,
     }
 }
@@ -215,9 +236,10 @@ fn test() {
         // ("<input type='text' autocomplete='' />;", None, None),
         ("<input type='text' autocomplete='off' />;", None, None),
         ("<input type='text' autocomplete='on' />;", None, None),
-        // ("<input type='text' autocomplete='billing family-name' />;", None, None),
-        // ("<input type='text' autocomplete='section-blue shipping street-address' />;", None, None),
-        // ("<input type='text' autocomplete='section-somewhere shipping work email' />;", None, None),
+        ("<input type='text' autocomplete='nickname' />;", None, None),
+        ("<input type='text' autocomplete='billing family-name' />;", None, None),
+        ("<input type='text' autocomplete='section-blue shipping street-address' />;", None, None),
+        ("<input type='text' autocomplete='section-somewhere shipping work email' />;", None, None),
         ("<input type='text' autocomplete />;", None, None),
         ("<input type='text' autocomplete={autocompl} />;", None, None),
         ("<input type='text' autocomplete={autocompl || 'name'} />;", None, None),

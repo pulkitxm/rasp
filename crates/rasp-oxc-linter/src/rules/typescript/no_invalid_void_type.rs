@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use oxc_ast::{
     AstKind,
     ast::{
-        ClassElement, Declaration, ExportDefaultDeclarationKind, Function, FunctionType,
-        MethodDefinition, ModuleDeclaration, Statement, TSType, TSUnionType,
+        ClassElement, Declaration, ExportDefaultDeclarationKind, Expression, Function,
+        FunctionType, MethodDefinition, ModuleDeclaration, Statement, TSType, TSUnionType,
     },
 };
 use oxc_diagnostics::OxcDiagnostic;
@@ -162,7 +162,9 @@ impl Rule for NoInvalidVoidType {
                 return;
             }
 
-            if matches!(grand_parent_node.kind(), AstKind::NewExpression(_)) {
+            if matches!(grand_parent_node.kind(), AstKind::NewExpression(_))
+                || is_call_of_global_promise(grand_parent_node.kind(), ctx)
+            {
                 match self.0.allow_in_generic_type_arguments {
                     AllowInGenericTypeArguments::Boolean(true) => return,
                     AllowInGenericTypeArguments::Boolean(false) => {
@@ -267,6 +269,19 @@ impl NoInvalidVoidType {
             invalid_void_not_return_diagnostic(span)
         }
     }
+}
+
+fn is_call_of_global_promise(kind: AstKind<'_>, ctx: &LintContext<'_>) -> bool {
+    let AstKind::CallExpression(call) = kind else {
+        return false;
+    };
+    call.callee.get_member_expr().is_some_and(|member| {
+        matches!(
+            member.object(),
+            Expression::Identifier(object)
+                if object.name == "Promise" && ctx.is_reference_to_global_variable(object)
+        )
+    })
 }
 
 fn get_generic_type_argument_name<'a>(
@@ -571,6 +586,7 @@ fn test() {
         ("takeThing(void 0);", None),
         ("let voidPromise: Promise<void> = new Promise<void>(() => {});", None),
         ("let voidMap: Map<string, void> = new Map<string, void>();", None),
+        ("const ready = Promise.withResolvers<void>();", None),
         (
             "
                   function returnsVoidPromiseDirectly(): Promise<void> {
