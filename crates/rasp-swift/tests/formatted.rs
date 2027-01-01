@@ -120,5 +120,38 @@ fn a_command_that_switches_such_a_rule_off_stays_useful() {
     let source = "let sizes = [\n  1,\n  2,  // swiftlint:disable:this trailing_comma\n]\n";
     assert!(findings(source, "{}").is_empty());
     let source = "let sizes = [\n  1,\n  2  // swiftlint:disable:this trailing_comma\n]\n";
-    assert_eq!(findings(source, "{}"), ["3: superfluous_disable_command"]);
+    assert!(findings(source, "{}").is_empty());
+    let named = "opt_in_rules: [superfluous_disable_command]";
+    assert_eq!(findings(source, named), ["3: superfluous_disable_command"]);
+}
+
+#[test]
+fn a_command_that_is_not_needed_after_formatting_is_no_finding() {
+    for (rule, source) in [
+        (
+            "line_length",
+            "func paint(wall: Int) {\n    // swiftlint:disable:next line_length\n    repaint(\"a wall of the house\", \"and another wall of the same house\", \"and the roof of the house\", \"and every door of the house\")\n}\n",
+        ),
+        (
+            "comma",
+            "// swiftlint:disable comma\nlet sizes = [1 , 2]\n// swiftlint:enable comma\n",
+        ),
+        (
+            "control_statement",
+            "func paint(wall: Int) {\n    // swiftlint:disable:next control_statement\n    if (wall == 1) { print(wall) }\n}\n",
+        ),
+        (
+            "function_name_whitespace",
+            "struct Wall {\n    // swiftlint:disable:next function_name_whitespace\n    static func ==(one: Wall, other: Wall) -> Bool { true }\n}\n",
+        ),
+    ] {
+        assert!(findings(source, "{}").is_empty(), "{rule}");
+        let source = formatted(source);
+        assert!(findings(&source, "{}").is_empty(), "{source}");
+        let named = "opt_in_rules: [superfluous_disable_command]";
+        let found = findings(&source, named);
+        assert_eq!(found.len(), 1, "{source}{found:?}");
+    }
+    let source = "// swiftlint:disable:next force_cast\nlet wall = house as Wall\n";
+    assert_eq!(findings(source, "{}"), ["2: superfluous_disable_command"]);
 }

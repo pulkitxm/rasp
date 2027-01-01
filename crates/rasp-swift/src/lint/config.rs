@@ -10,7 +10,7 @@ use super::custom_rules::{CUSTOM_RULES, CustomRule};
 use super::file::Location;
 use super::options::{Options, Severity, strings};
 use super::reads_of;
-use super::rules::{RULE_IDS, RULES, Rule, is_known};
+use super::rules::{RULE_IDS, RULES, Rule, SUPERFLUOUS_DISABLE_COMMAND, is_known};
 use super::scope::absolute;
 
 pub const SWIFTLINT_VERSION: &str = "0.65.1";
@@ -197,6 +197,37 @@ fn contradiction(mapping: &Mapping) -> Option<String> {
         }
     })
 }
+
+const REPAIRED_BY_FORMATTER: [&str; 28] = [
+    "closing_brace",
+    "closure_parameter_position",
+    "colon",
+    "comma",
+    "control_statement",
+    "duplicate_imports",
+    "empty_parentheses_with_trailing_closure",
+    "function_name_whitespace",
+    "implicit_getter",
+    "leading_whitespace",
+    "line_length",
+    "no_fallthrough_only",
+    "no_space_in_method_call",
+    "opening_brace",
+    "private_over_fileprivate",
+    "redundant_void_return",
+    "return_arrow_whitespace",
+    "statement_position",
+    "switch_case_alignment",
+    "syntactic_sugar",
+    "trailing_comma",
+    "trailing_newline",
+    "trailing_semicolon",
+    "trailing_whitespace",
+    "unused_optional_binding",
+    "vertical_parameter_alignment",
+    "vertical_whitespace",
+    "void_return",
+];
 
 const RULES_WITHOUT_SEVERITY: [&str; 10] = [
     "cyclomatic_complexity",
@@ -544,6 +575,13 @@ impl Configuration {
         written: &'r [Location],
     ) -> &'r [Location] {
         if self.names(rule) { &[] } else { written }
+    }
+
+    pub fn may_be_repaired_by_formatter(&self, rule: &Rule) -> bool {
+        REPAIRED_BY_FORMATTER.contains(&rule.id)
+            && !RULES
+                .iter()
+                .any(|known| known.id == SUPERFLUOUS_DISABLE_COMMAND && self.names(known))
     }
 
     pub const fn reported_severity(&self, severity: Severity) -> Severity {

@@ -89,7 +89,7 @@ State: all 18 are finished, and `rasp lint` uses them as `swift-format/<rule>`. 
 
 State: all default rules and all opt-in rules are finished, 250 in all. `rasp lint` and `rasp doctor` use them without a download. The engine is finished: configuration files (nested, parent and child), `swiftlint:` comments, reports and fixes. Fixes repeat until a second run changes nothing. A fix that would not parse, or that changes more of the code than its rule may, is left out.
 
-The tables compare every rule that needs no compiler, with its default options (`opt_in_rules: [all]`), on the 82 repositories of the corpus with 60 to 700 Swift files that SwiftLint finishes without a crash: 20,350 files. Findings are compared as a set of file, line, column, severity and message. 2,347,197 official findings, 2,346,984 the same here, 213 only official, 263 only here. Every difference is a bug of SwiftLint listed below. The six rules of the next table count as they do when a configuration names them.
+The tables compare every rule that needs no compiler, with its default options (`opt_in_rules: [all]`), on the 82 repositories of the corpus with 60 to 700 Swift files that SwiftLint finishes without a crash: 20,350 files. Findings are compared as a set of file, line, column, severity and message. 2,347,197 official findings, 2,346,984 the same here, 213 only official, 263 only here. Every difference is a bug of SwiftLint listed below. The six rules of the next table and `superfluous_disable_command` count as they do when a configuration names them.
 
 ### What the formatter writes
 
@@ -103,6 +103,8 @@ Six default rules of SwiftLint reject code that swift-format writes. This crate 
 | function_name_whitespace     | The name of a function on the line below `func`, when both do not fit on one line                   |
 | colon                        | No space after the colon in `let (a:b) = c` and `case let a:B = c`                                  |
 | vertical_parameter_alignment | A parameter on the last line of the wrapped parameter before it                                     |
+
+`superfluous_disable_command` says nothing about a command for a rule whose findings the formatter repairs, such as `line_length` or `comma`, because a command that was needed before is often not needed after. It reports these too when the configuration names `superfluous_disable_command` itself.
 
 `tests/formatted.rs` formats a sample for each of them and lints the result.
 
