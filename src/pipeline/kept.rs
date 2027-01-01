@@ -302,7 +302,7 @@ mod tests {
     use std::time::Duration;
 
     use super::super::Hashed;
-    use super::{Clock, Content, Hashes, Kept, cache};
+    use super::{Clock, Content, Hashes, cache};
 
     fn write(top: &Path, name: &str, text: &str) {
         fs::create_dir_all(top.join(name).parent().unwrap()).unwrap();
@@ -352,7 +352,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn kept(hashes: &mut Hashes) -> &mut Kept {
+    fn kept(hashes: &mut Hashes) -> &mut super::Kept {
         Arc::get_mut(hashes.packages[0].kept.as_mut().unwrap()).unwrap()
     }
 
@@ -392,9 +392,9 @@ mod tests {
         let wanted = wanted(dir.path(), &["**"]);
         let content = Arc::new(super::read(&wanted).unwrap());
         let now = std::time::SystemTime::now();
-        assert!(Kept::new(&wanted, &content, now).is_some());
+        assert!(super::Kept::new(&wanted, &content, now).is_some());
         let set_back = now - Duration::from_hours(1);
-        assert!(Kept::new(&wanted, &content, set_back).is_none());
+        assert!(super::Kept::new(&wanted, &content, set_back).is_none());
     }
 
     #[test]
