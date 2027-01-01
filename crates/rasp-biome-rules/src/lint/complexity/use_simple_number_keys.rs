@@ -358,7 +358,7 @@ impl NumberLiteral {
             Self::Decimal { value, .. } | Self::FloatingPoint { value, .. } => {
                 f64::from_str(value).ok()
             }
-            Self::Octal { value, .. } => i64::from_str_radix(value, 7).map(|num| num as f64).ok(),
+            Self::Octal { value, .. } => i64::from_str_radix(value, 8).map(|num| num as f64).ok(),
             Self::Hexadecimal { value, .. } => {
                 i64::from_str_radix(value, 16).map(|num| num as f64).ok()
             }

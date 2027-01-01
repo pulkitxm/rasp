@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use serde_json::Value;
+
 struct Repo {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -131,6 +133,41 @@ fn overrides_and_excluded_files_follow_their_globs() {
 }
 
 #[test]
+fn a_rule_can_be_off_for_one_file_alone() {
+    let config = "[lint.javascript]\nplugins = [\"unicorn\"]\n\n[[lint.javascript.overrides]]\nfiles = [\"**/*\"]\nrules = { \"unicorn/prefer-dom-node-text-content\" = \"error\" }\n\n[[lint.javascript.overrides]]\nfiles = [\"shop/src/measure.ts\"]\nrules = { \"unicorn/prefer-dom-node-text-content\" = \"off\" }\n";
+    let text = "export const seen = document.body.innerText.length;\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", config),
+        ("shop/src/measure.ts", text),
+        ("shop/src/other.ts", text),
+        ("src/measure.ts", text),
+    ]);
+    for below in ["", "shop/src"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--format", "json"])
+            .current_dir(repo.root.join(below))
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GIT_DIR")
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let mut files: Vec<String> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["path"].as_str().unwrap().replace('\\', "/"))
+            .collect();
+        files.sort();
+        let wanted: &[&str] = if below.is_empty() {
+            &["shop/src/other.ts", "src/measure.ts"]
+        } else {
+            &["shop/src/other.ts"]
+        };
+        assert_eq!(files, wanted, "{below}");
+    }
+}
+
+#[test]
 fn a_mistake_in_the_table_is_an_error_that_names_the_right_word() {
     for (config, said) in [
         (
@@ -232,7 +269,7 @@ fn an_oxlintrc_moves_into_rasp_toml_and_finds_the_same() {
     assert_eq!(written, expected);
     let (_, after) = repo.run(&["lint", "--format", "json"]);
     let found = |text: &str| {
-        let report: serde_json::Value = serde_json::from_str(text).unwrap();
+        let report: Value = serde_json::from_str(text).unwrap();
         (
             report["diagnostics"].clone(),
             report["filesChecked"].clone(),
