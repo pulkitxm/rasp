@@ -417,6 +417,10 @@ fn fixed_start(pattern: &str) -> &str {
     folder.and_then(|end| pattern.get(..end)).unwrap_or("")
 }
 
+pub(super) fn leads_outside(pattern: &str) -> bool {
+    is_outside(&plain(pattern.strip_prefix('!').unwrap_or(pattern)))
+}
+
 fn is_outside(path: &str) -> bool {
     path == ".." || path.starts_with("../") || Path::new(path).has_root()
 }

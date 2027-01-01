@@ -329,11 +329,24 @@ fn living(is_ours: impl Fn(nix::unistd::Pid) -> bool) -> Vec<nix::unistd::Pid> {
     system
         .processes()
         .iter()
-        .filter(|(_, found)| !matches!(found.status(), ProcessStatus::Zombie | ProcessStatus::Dead))
+        .filter(|(pid, found)| {
+            !matches!(found.status(), ProcessStatus::Zombie | ProcessStatus::Dead)
+                || other_threads_live(pid.as_u32())
+        })
         .filter_map(|(pid, _)| i32::try_from(pid.as_u32()).ok())
         .map(nix::unistd::Pid::from_raw)
         .filter(|pid| is_ours(*pid))
         .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn other_threads_live(pid: u32) -> bool {
+    std::fs::read_dir(format!("/proc/{pid}/task")).is_ok_and(|threads| threads.count() > 1)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+const fn other_threads_live(_pid: u32) -> bool {
+    false
 }
 
 #[cfg(unix)]
@@ -344,6 +357,16 @@ fn nothing_lives(is_ours: impl Fn(nix::unistd::Pid) -> bool) -> bool {
     }
     let own = nix::unistd::getpid();
     living(|pid| pid == own || is_ours(pid)) == [own]
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn wait_until_nothing_lives_in_the_group(leader: u32) {
+    let is_in =
+        |pid: nix::unistd::Pid| u32::try_from(pid.as_raw()).is_ok_and(|pid| in_group(pid, leader));
+    let killed = Instant::now();
+    while proc_shows_own_numbers() && !living(is_in).is_empty() && killed.elapsed() < TIME_TO_END {
+        thread::sleep(Duration::from_millis(1));
+    }
 }
 
 #[cfg(windows)]

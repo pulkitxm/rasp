@@ -112,7 +112,6 @@ jobs:
         id: action
         uses: ./.install-check-action
         with:
-          version: ${{ needs.plan.outputs.tag }}
           run: "false"
           cache: "false"
       - name: Install and check

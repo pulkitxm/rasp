@@ -64,6 +64,7 @@ jobs:
         env:
           RASP_CHECK_NAME: ${{ env.CHECK }}
         with:
+          version: latest
           pipeline: smoke
           working-directory: tests/fixtures/action
           cache: "false"

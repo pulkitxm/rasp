@@ -13,8 +13,8 @@ categories = ["development-tools"]
 doctest = false
 
 [dependencies]
-rasp-crash = { version = "=0.1.8", path = "../rasp-crash" }
-rasp-write = { version = "=0.1.8", path = "../rasp-write" }
+rasp-crash = { version = "=0.1.9", path = "../rasp-crash" }
+rasp-write = { version = "=0.1.9", path = "../rasp-write" }
 regex = "1.13"
 serde_json = "1.0"
 serde_yaml_ng = "0.10"

@@ -16,7 +16,7 @@ node -p "require(require('path').join(require('child_process').execSync('npm roo
 
 ```json
 {
-  "editor.defaultFormatter": "pulkitxm.rasp",
+  "editor.defaultFormatter": "pulkitxm.rasp-lsp",
   "editor.formatOnSave": true,
   "editor.codeActionsOnSave": {
     "source.fixAll.rasp": "explicit"

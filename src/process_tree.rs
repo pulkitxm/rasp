@@ -81,6 +81,8 @@ impl ProcessTree {
             kill_group(self.id());
             drop(self.leader.kill());
             drop(self.wait());
+            #[cfg(target_os = "linux")]
+            crate::child::wait_until_nothing_lives_in_the_group(self.id());
         }
     }
 }

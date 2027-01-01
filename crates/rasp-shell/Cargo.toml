@@ -10,7 +10,7 @@ keywords = ["shell", "bash", "shfmt", "formatter", "parser"]
 categories = ["development-tools", "parser-implementations"]
 
 [dependencies]
-rasp-write = { version = "=0.1.8", path = "../rasp-write" }
+rasp-write = { version = "=0.1.9", path = "../rasp-write" }
 compact_str = "0.10"
 regex = "1.13"
 

@@ -1,8 +1,8 @@
 {
-  "name": "rasp",
-  "displayName": "rasp",
+  "name": "rasp-lsp",
+  "displayName": "rasp for every language",
   "description": "Findings, formatting and fixes from rasp as you type, for every language rasp checks",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "publisher": "pulkitxm",
   "license": "MIT",
   "icon": "icon.png",

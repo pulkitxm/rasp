@@ -22,14 +22,14 @@ const guide: CommandGuide = {
     {
       title: "VS Code",
       blocks: [
-        "The extension in [editors/vscode](https://github.com/pulkitxm/rasp/tree/main/editors/vscode) starts `rasp lsp` for every file and also works in editors built on VS Code. It is not on the Marketplace yet, so build and install it from a checkout:",
+        "Install [rasp for every language](https://marketplace.visualstudio.com/items?itemName=pulkitxm.rasp-lsp) from the Marketplace. Cursor, Windsurf, VSCodium and other editors built on VS Code get it from [Open VSX](https://open-vsx.org/extension/pulkitxm/rasp-lsp). It starts `rasp lsp` for every file:",
         {
-          code: "cd editors/vscode\nnpm ci\nnpm run package\ncode --install-extension rasp-*.vsix",
+          code: "code --install-extension pulkitxm.rasp-lsp",
         },
         "To format and fix on save:",
         {
           title: ".vscode/settings.json",
-          code: '{\n  "editor.defaultFormatter": "pulkitxm.rasp",\n  "editor.formatOnSave": true,\n  "editor.codeActionsOnSave": {\n    "source.fixAll.rasp": "explicit"\n  }\n}',
+          code: '{\n  "editor.defaultFormatter": "pulkitxm.rasp-lsp",\n  "editor.formatOnSave": true,\n  "editor.codeActionsOnSave": {\n    "source.fixAll.rasp": "explicit"\n  }\n}',
         },
         "The extension runs the `rasp` on your `PATH`. Set `rasp.path` to use another one. It stays off in a folder until you trust it, because rasp runs the linters and the config of the project.",
         "On Windows an install with npm puts a `rasp.cmd` on your `PATH`, which VS Code cannot start. Set `rasp.path` to the program that this prints:",

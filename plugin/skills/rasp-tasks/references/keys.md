@@ -9,7 +9,7 @@
 | `step`        | A built-in step instead of `run`: `check`, `lint`, `fmt`, `spell`, `loc`, `env`, `schema` or `audit`                 |
 | `args`        | More arguments for the `step`                                                                                        |
 | `deps`        | Tasks that must pass first. `"^build"` is `build` in every package this one depends on, `"build#web"` is one package |
-| `inputs`      | Globs of the files it reads. `!` in front leaves files out                                                           |
+| `inputs`      | Globs of the files it reads. `!` in front leaves files out. With `workspaces` also in packages its manifest names    |
 | `outputs`     | Globs of the files it writes                                                                                         |
 | `cache`       | `false` never caches. `true` caches a `run` task without `inputs` by all files of its folder                         |
 | `env`         | Variables to set                                                                                                     |

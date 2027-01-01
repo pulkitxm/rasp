@@ -11,6 +11,9 @@ on:
       tag:
         description: Release tag to upload, such as v0.1.2
         required: true
+      revision:
+        description: Number of the upload of this release, since Launchpad takes each one once
+        default: "1"
   pull_request:
     paths:
       - ".github/workflows/ppa.yml"
@@ -41,7 +44,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
-        run: scripts/build-ppa-sources.sh "$TAG" ppa
+          REVISION: ${{ inputs.revision || '1' }}
+        run: scripts/build-ppa-sources.sh "$TAG" ppa "$REVISION"
       - name: Build and install the package for each series
         env:
           VERSION: ${{ steps.release.outputs.version }}
