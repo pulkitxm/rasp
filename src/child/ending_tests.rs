@@ -6,6 +6,8 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
+use rasp_write::Pipes;
+
 use super::{ENDING, Limits, RUNNING, admit, end_the_running, output, start};
 
 const ALONE: &str = "RASP_TEST_ALONE";
