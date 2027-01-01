@@ -326,6 +326,8 @@ pub(crate) struct LintConfig {
     #[serde(default)]
     pub(crate) strict: bool,
     #[serde(default)]
+    pub(crate) deny_warnings: bool,
+    #[serde(default)]
     #[schemars(with = "OpenTable")]
     pub(crate) python: toml::Table,
     #[serde(default)]
@@ -1391,12 +1393,57 @@ fn meant(message: &str) -> String {
     let unknown = message
         .split_once("unknown field `")
         .or_else(|| message.split_once("unknown variant `"))
-        .and_then(|(_, rest)| rest.split_once("`, expected one of "));
-    unknown.map_or_default(|(name, expected)| {
-        let expected = expected.lines().next().unwrap_or_default();
-        let names: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
+        .and_then(|(_, rest)| rest.split_once('`'));
+    unknown.map_or_default(|(name, rest)| {
+        if rest.contains("\nin `fmt.off") && LANGUAGES.contains(&name) {
+            return format!(
+                " (`off` takes names of formatters; set `enabled = false` under [fmt.{name}] instead)"
+            );
+        }
+        if let Some((_, expected)) = rest.split_once("expected one of ") {
+            let expected = expected.lines().next().unwrap_or_default();
+            let names: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
+            return crate::rules::closest(name, &names);
+        }
+        if rest.contains("expected `") {
+            return String::new();
+        }
+        let place = rest.rsplit_once("\nin `").map_or("", |(_, place)| place);
+        let names = keys_at(place.trim_end_matches('`'));
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
         crate::rules::closest(name, &names)
     })
+}
+
+const LANGUAGES: [&str; 9] = [
+    "python",
+    "javascript",
+    "json",
+    "markdown",
+    "css",
+    "html",
+    "yaml",
+    "toml",
+    "graphql",
+];
+
+fn keys_at(place: &str) -> Vec<String> {
+    let schema = schema();
+    let resolved = |at: &serde_json::Value| {
+        let name = at.get("$ref").and_then(serde_json::Value::as_str);
+        name.and_then(|name| schema.pointer(name.trim_start_matches('#')))
+            .unwrap_or(at)
+            .clone()
+    };
+    let mut at = schema.clone();
+    for key in place.split('.').filter(|key| !key.is_empty()) {
+        let Some(next) = at.get("properties").and_then(|known| known.get(key)) else {
+            return Vec::new();
+        };
+        at = resolved(next);
+    }
+    let known = at.get("properties").and_then(serde_json::Value::as_object);
+    known.map_or_default(|known| known.keys().cloned().collect())
 }
 
 fn table(text: &str, origin: &Path) -> Result<toml::Table> {

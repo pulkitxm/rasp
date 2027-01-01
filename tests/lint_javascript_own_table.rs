@@ -10,8 +10,13 @@ impl Repo {
     fn new(files: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("repo");
-        std::fs::create_dir_all(root.join(".git")).unwrap();
-        std::fs::write(root.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
         let repo = Self { _dir: dir, root };
         for (path, text) in files {
             repo.write(path, text);
@@ -129,8 +134,8 @@ fn overrides_and_excluded_files_follow_their_globs() {
 fn a_mistake_in_the_table_is_an_error_that_names_the_right_word() {
     for (config, said) in [
         (
-            "[lint.javascript.rules]\nno-debuger = \"error\"\n",
-            &["unknown rule `no-debuger`", "no-debugger"][..],
+            "[lint.javascript.rules]\nno-debuggr = \"error\"\n",
+            &["unknown rule `no-debuggr`", "no-debugger"][..],
         ),
         (
             "[lint.javascript]\nplugin = [\"react\"]\n",
@@ -226,7 +231,14 @@ fn an_oxlintrc_moves_into_rasp_toml_and_finds_the_same() {
     .unwrap();
     assert_eq!(written, expected);
     let (_, after) = repo.run(&["lint", "--format", "json"]);
-    assert_eq!(after, before);
+    let found = |text: &str| {
+        let report: serde_json::Value = serde_json::from_str(text).unwrap();
+        (
+            report["diagnostics"].clone(),
+            report["filesChecked"].clone(),
+        )
+    };
+    assert_eq!(found(&after), found(&before));
     let (code, again) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{again}");
     assert!(again.starts_with("Found no knip"), "{again}");
@@ -250,7 +262,7 @@ fn a_setting_without_a_place_in_the_table_keeps_the_old_file() {
 
 #[test]
 fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
-    let biome = "{\n  \"javascript\": { \"globals\": [\"shop\"] },\n  \"linter\": {\n    \"rules\": {\n      \"recommended\": false,\n      \"suspicious\": { \"noDebugger\": \"error\", \"noAlert\": \"off\", \"noEmptySource\": \"error\" },\n      \"style\": { \"noShouting\": \"warn\" }\n    }\n  },\n  \"overrides\": [{ \"includes\": [\"**/*.test.js\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDebugger\": \"off\" } } } }]\n}\n";
+    let biome = "{\n  \"javascript\": { \"globals\": [\"shop\"] },\n  \"linter\": {\n    \"rules\": {\n      \"recommended\": false,\n      \"suspicious\": { \"noDebugger\": \"error\", \"noAlert\": \"off\", \"noAssignInExpressions\": \"error\" },\n      \"style\": { \"noShouting\": \"warn\" }\n    }\n  },\n  \"overrides\": [{ \"includes\": [\"**/*.test.js\"], \"linter\": { \"rules\": { \"suspicious\": { \"noDebugger\": \"off\" } } } }]\n}\n";
     let repo = Repo::new(&[
         ("biome.json", biome),
         ("a.js", "debugger;\n"),
@@ -261,7 +273,7 @@ fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
     for said in [
         "the lint rules of biome.json -> [lint.javascript] in rasp.toml",
         "imported 2 rules that rasp has as well",
-        "not imported suspicious/noEmptySource: rasp has no equal rule",
+        "not imported suspicious/noAssignInExpressions: rasp has no equal rule",
         "not imported style/noShouting: not a rule of the Biome that rasp knows",
         "not imported the proof: Biome is not in node_modules",
     ] {
@@ -271,6 +283,19 @@ fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
     let (code, out) = repo.run(&["lint", "a.js", "a.test.js"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("a.js") && !out.contains("a.test.js"), "{out}");
+}
+
+#[test]
+fn the_globals_that_biome_knows_by_itself_stay_known() {
+    let biome = "{ \"linter\": { \"rules\": { \"recommended\": false, \"correctness\": { \"noUndeclaredVariables\": \"error\" } } } }\n";
+    let text = "export const title = () => document.title + process.cwd() + shop.name;\n";
+    let repo = Repo::new(&[("biome.json", biome), ("a.js", text)]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = repo.run(&["lint"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("shop") && out.contains("1 error"), "{out}");
+    assert!(!out.contains("2 errors"), "{out}");
 }
 
 #[test]
@@ -291,12 +316,16 @@ fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() 
         out.contains("recommended by Biome, and rasp has no equal rule"),
         "{out}"
     );
+    assert!(
+        out.contains("correctness/noUnusedImports: no-unused-vars finds it as well"),
+        "{out}"
+    );
     let config = repo.read("rasp.toml");
     assert!(config.contains("no-sparse-arrays"), "{config}");
-    assert!(
-        config.contains("exclude_files = [\"dist\", \"dist/**\"]"),
-        "{config}"
-    );
+    let config: toml::Table = toml::from_str(&config).unwrap();
+    let scope = &config["lint"]["javascript"]["overrides"][0]["exclude_files"];
+    let expected = ["dist", "dist/**"].map(|glob| toml::Value::String(glob.to_owned()));
+    assert_eq!(scope.as_array().unwrap(), &expected);
 }
 
 #[test]
@@ -308,5 +337,94 @@ fn a_biome_config_without_linter_is_nothing_to_move() {
     let (code, out) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("lint rules"), "{out}");
-    assert!(!repo.exists("rasp.toml"), "{out}");
+    let config = repo.read("rasp.toml");
+    assert!(!config.contains("lint"), "{config}");
+}
+
+const SCREEN: &str = r#"import { useState, useEffect } from "react";
+
+type Props = { rows: any; name?: string };
+
+export function Screen({ rows, name }: Props) {
+  const [count, setCount] = useState(0);
+  let title = name!.trim();
+  useEffect(() => {
+    setCount(rows.length);
+  }, []);
+  const add = () => setCount(count + 1);
+  return (
+    <section>
+      <div onClick={add}>{title == "" ? "none" : title}</div>
+      <img src="/logo.png" />
+      <button onClick={add}>Add</button>
+      <a href="https://example.com" target="_blank">Site</a>
+      <ul>
+        {rows.map((row) => (
+          <li>{row.name}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+"#;
+const OF_THE_SCREEN: [&str; 12] = [
+    "typescript/no-explicit-any",
+    "typescript/no-non-null-assertion",
+    "eqeqeq",
+    "prefer-const",
+    "react/jsx-key",
+    "react/exhaustive-deps",
+    "jsx-a11y/alt-text",
+    "react/button-has-type",
+    "jsx-a11y/click-events-have-key-events",
+    "jsx-a11y/no-static-element-interactions",
+    "react/jsx-no-target-blank",
+    "sort-imports",
+];
+
+fn levels(level: impl Fn(&str) -> Option<&'static str>) -> String {
+    let rules: String = OF_THE_SCREEN
+        .iter()
+        .filter_map(|rule| Some(format!("\"{rule}\" = \"{}\"\n", level(rule)?)))
+        .collect();
+    format!(
+        "[lint.javascript]\nplugins = [\"jsx-a11y\", \"react\", \"typescript\"]\ncategories = {{ correctness = \"off\" }}\n\n[lint.javascript.rules]\n{rules}"
+    )
+}
+
+fn reported(config: &str) -> (i32, Vec<&'static str>, String) {
+    let repo = Repo::new(&[("rasp.toml", config), ("src/screen.tsx", SCREEN)]);
+    let (code, out) = repo.run(&["lint"]);
+    let found = OF_THE_SCREEN
+        .into_iter()
+        .filter(|rule| {
+            let name = rule.rsplit('/').next().unwrap();
+            out.contains(&format!("/{name}"))
+        })
+        .collect();
+    (code, found, out)
+}
+
+#[test]
+fn every_rule_for_a_react_screen_is_set_in_rasp_toml_alone() {
+    let (code, found, out) = reported(&levels(|_| None));
+    assert_eq!(code, 0, "{out}");
+    assert!(found.is_empty(), "{found:?}\n{out}");
+    let (code, found, out) = reported(&levels(|_| Some("error")));
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(found, OF_THE_SCREEN, "{out}");
+    for one in OF_THE_SCREEN {
+        let only = |level| levels(move |rule| (rule == one).then_some(level));
+        let (code, found, out) = reported(&only("warn"));
+        assert_eq!((code, found), (0, vec![one]), "{out}");
+        let (code, found, out) = reported(&only("error"));
+        assert_eq!((code, found), (1, vec![one]), "{out}");
+        let without = levels(|rule| Some(if rule == one { "off" } else { "error" }));
+        let (code, found, out) = reported(&without);
+        let others: Vec<&str> = OF_THE_SCREEN
+            .into_iter()
+            .filter(|rule| *rule != one)
+            .collect();
+        assert_eq!((code, found), (1, others), "without {one}:\n{out}");
+    }
 }

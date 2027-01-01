@@ -351,6 +351,27 @@ pub(crate) struct Resolved {
     pub(crate) skip: bool,
     pub(crate) origin: Origin,
     pub(crate) source: Option<PathBuf>,
+    pub(crate) by_table: Option<String>,
+}
+
+const TABLES: [(Group, &str); 11] = [
+    (Group::Python, "[fmt.python]"),
+    (Group::Script, "[fmt.javascript]"),
+    (Group::Json, "[fmt.json]"),
+    (Group::Markdown, "[fmt.markdown]"),
+    (Group::Css, "[fmt.css]"),
+    (Group::Html, "[fmt.html]"),
+    (Group::Svelte, "[fmt.html]"),
+    (Group::Handlebars, "[fmt.html]"),
+    (Group::Yaml, "[fmt.yaml]"),
+    (Group::Toml, "[fmt.toml]"),
+    (Group::Graphql, "[fmt.graphql]"),
+];
+
+pub(crate) fn python_left_out(home: &Home, path: &Path) -> Option<String> {
+    rasp_layers(&home.base, &home.config.fmt, &mut Vec::new())
+        .ok()?
+        .turned_off_by(path, Group::Python)
 }
 
 #[derive(Debug)]
@@ -361,6 +382,51 @@ struct RaspLayers {
     global: Options,
     sections: HashMap<Group, Options>,
     overrides: Vec<(Matcher, Options)>,
+}
+
+impl RaspLayers {
+    fn turned_off_by(&self, path: &Path, group: Group) -> Option<String> {
+        let section = self.sections.get(&group).and_then(|own| own.enabled);
+        let of_section = || {
+            let known = TABLES.iter().find(|(known, _)| *known == group);
+            known.map_or("[fmt]", |found| found.1)
+        };
+        let last = self
+            .overrides
+            .iter()
+            .rev()
+            .filter(|(matcher, _)| matcher.matches(path))
+            .find_map(|(_, options)| Some((options.enabled?, "[[fmt.overrides]]")));
+        let (is_on, table) = last
+            .or_else(|| section.map(|is_on| (is_on, of_section())))
+            .or_else(|| self.global.enabled.map(|is_on| (is_on, "[fmt]")))?;
+        (!is_on).then(|| crate::skipped::turned_off_by(table))
+    }
+
+    fn may_turn_off(&self, group: Group) -> bool {
+        self.global.enabled == Some(false)
+            || self
+                .sections
+                .get(&group)
+                .is_some_and(|own| own.enabled == Some(false))
+            || self
+                .overrides
+                .iter()
+                .any(|(_, options)| options.enabled == Some(false))
+    }
+
+    fn options_for(&self, path: &Path, group: Group) -> Options {
+        let mut options = self.global;
+        if let Some(section) = self.sections.get(&group) {
+            options.layer(section);
+        }
+        for (matcher, layer) in &self.overrides {
+            if matcher.matches(path) {
+                options.layer(layer);
+            }
+        }
+        options
+    }
 }
 
 #[derive(Debug)]
@@ -582,6 +648,19 @@ impl Resolver {
         self.is_listed(path, false) || in_helm_templates(path)
     }
 
+    pub(crate) fn python_left_out(&self, path: &Path) -> Option<String> {
+        let may_turn_off = |own: &Arc<RaspLayers>| own.may_turn_off(Group::Python);
+        let path = std::path::absolute(path).ok()?;
+        let own = self.rasp_for(&path).ok()?.filter(may_turn_off)?;
+        let real = path.canonicalize().unwrap_or(path);
+        own.turned_off_by(&real, Group::Python)
+    }
+
+    pub(crate) fn excluded(&self, path: &Path) -> bool {
+        self.rasp_for(path)
+            .is_ok_and(|own| own.is_some_and(|own| ignores(&own.excluded, path, false)))
+    }
+
     pub(crate) fn is_listed(&self, path: &Path, is_dir: bool) -> bool {
         self.ignores
             .iter()
@@ -796,6 +875,9 @@ impl Resolver {
             && std::fs::metadata(path).is_ok_and(|file| file.len() > limit)
         {
             found.skip = true;
+            if !found.source.as_deref().is_some_and(is_biome_config) {
+                found.by_table = Some(crate::skipped::TOO_LARGE_FOR_FMT.to_owned());
+            }
             let config = found
                 .source
                 .as_deref()
@@ -812,6 +894,38 @@ impl Resolver {
         Ok(found)
     }
 
+    fn external_of(
+        &self,
+        path: &Path,
+        group: Group,
+        own: Option<&RaspLayers>,
+    ) -> Result<Option<Arc<External>>> {
+        let dir = path.parent().unwrap_or(path);
+        let is_asked_for = own.is_some_and(|own| {
+            !biome_formats(group) && own.options_for(path, group).enabled == Some(true)
+        });
+        Ok(match &self.discovery {
+            Discovery::Off => None,
+            Discovery::Fixed(external) => Some(Arc::clone(external)),
+            Discovery::Auto => {
+                let found = match own.and_then(|own| own.style) {
+                    Some(Style::Biome) if is_asked_for => None,
+                    Some(Style::Biome) => own.map(|own| Arc::clone(&own.biome)),
+                    Some(Style::Prettier) => self.prettier_for(dir)?,
+                    None => self.external_for(dir)?,
+                };
+                match found {
+                    Some(biome)
+                        if biome.origin == Origin::Biome && !biome.biome_formats(path, group) =>
+                    {
+                        self.prettier_for(dir)?.or(Some(biome))
+                    }
+                    other => other,
+                }
+            }
+        })
+    }
+
     pub(crate) fn resolve(&self, path: &Path, kind: Group) -> Result<Resolved> {
         let mut group = kind;
         let mut options = Options::default();
@@ -826,25 +940,7 @@ impl Resolver {
             unless_unread(dir, super::astro::decides)?;
         }
         let own = self.rasp_for(path)?;
-        let external = match &self.discovery {
-            Discovery::Off => None,
-            Discovery::Fixed(external) => Some(Arc::clone(external)),
-            Discovery::Auto => {
-                let found = match own.as_ref().and_then(|own| own.style) {
-                    Some(Style::Biome) => own.as_ref().map(|own| Arc::clone(&own.biome)),
-                    Some(Style::Prettier) => self.prettier_for(dir)?,
-                    None => self.external_for(dir)?,
-                };
-                match found {
-                    Some(biome)
-                        if biome.origin == Origin::Biome && !biome.biome_formats(path, group) =>
-                    {
-                        self.prettier_for(dir)?.or(Some(biome))
-                    }
-                    other => other,
-                }
-            }
-        };
+        let external = self.external_of(path, group, own.as_deref())?;
         let is_a_script = external
             .as_ref()
             .is_some_and(|external| external.formats_the_script_of(path, group));
@@ -909,18 +1005,20 @@ impl Resolver {
                 skip |= external.indents_scripts(path);
             }
         }
-        if let Some(rasp) = own {
-            skip |= ignores(&rasp.excluded, path, false);
-            options.layer(&rasp.global);
-            if let Some(section) = rasp.sections.get(&group) {
-                options.layer(section);
+        let is_excluded = own
+            .as_ref()
+            .is_some_and(|own| ignores(&own.excluded, path, false));
+        skip |= is_excluded;
+        let by_table = own.and_then(|own| {
+            options.layer(&own.options_for(path, group));
+            if is_excluded {
+                Some(crate::skipped::EXCLUDED_BY_FMT.to_owned())
+            } else if options.enabled == Some(false) {
+                own.turned_off_by(path, group)
+            } else {
+                None
             }
-            for (matcher, layer) in &rasp.overrides {
-                if matcher.matches(path) {
-                    options.layer(layer);
-                }
-            }
-        }
+        });
         skip |= !options.enabled.unwrap_or(!is_off);
         options.python_markdown = group == Group::Markdown
             && self
@@ -935,6 +1033,7 @@ impl Resolver {
             skip,
             origin,
             source,
+            by_table,
         })
     }
 }

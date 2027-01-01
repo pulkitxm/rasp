@@ -67,7 +67,7 @@ complexity/noUselessFragments warn recommended =react/jsx-no-useless-fragment
 complexity/noUselessLabel warn recommended =no-extra-label
 complexity/noUselessLoneBlockStatements warn recommended =no-lone-blocks
 complexity/noUselessRename warn recommended =no-useless-rename
-complexity/noUselessReturn warn
+complexity/noUselessReturn warn =no-useless-return
 complexity/noUselessStringConcat warn =no-useless-concat
 complexity/noUselessStringRaw warn recommended
 complexity/noUselessSwitchCase warn recommended =unicorn/no-useless-switch-case
@@ -151,11 +151,11 @@ correctness/noUnreachableSuper error recommended =no-this-before-super
 correctness/noUnresolvedImports error @project
 correctness/noUnsafeFinally error recommended =no-unsafe-finally
 correctness/noUnsafeOptionalChaining error recommended =no-unsafe-optional-chaining
-correctness/noUnusedFunctionParameters warn recommended
-correctness/noUnusedImports warn recommended
+correctness/noUnusedFunctionParameters warn recommended <no-unused-vars
+correctness/noUnusedImports warn recommended <no-unused-vars
 correctness/noUnusedInstantiation error =no-new
 correctness/noUnusedLabels warn recommended =no-unused-labels
-correctness/noUnusedPrivateClassMembers warn recommended
+correctness/noUnusedPrivateClassMembers warn recommended =no-unused-private-class-members
 correctness/noUnusedVariables warn recommended =no-unused-vars
 correctness/noVoidElementsWithChildren error recommended =react/void-dom-elements-no-children
 correctness/noVoidTypeReturn error recommended
@@ -623,14 +623,14 @@ nursery/useVueValidVModel error @vue
 nursery/useVueValidVShow error @vue
 nursery/useVueValidVSlot error @vue
 nursery/useWhileLoopCondition warn
-performance/noAccumulatingSpread warn recommended
+performance/noAccumulatingSpread warn recommended =oxc/no-accumulating-spread
 performance/noAwaitInLoops warn =no-await-in-loop
 performance/noBarrelFile warn
 performance/noDelete warn =no-delete-var
 performance/noDynamicNamespaceImportAccess warn recommended
 performance/noImgElement warn recommended @next =nextjs/no-img-element
 performance/noJsxPropsBind warn @react
-performance/noNamespaceImport warn
+performance/noNamespaceImport warn =import/no-namespace
 performance/noReExportAll warn
 performance/noSyncScripts warn =nextjs/no-sync-scripts
 performance/noUnwantedPolyfillio warn recommended @next =nextjs/no-unwanted-polyfillio
@@ -639,7 +639,7 @@ performance/useGoogleFontPreconnect warn recommended @next =nextjs/google-font-p
 performance/useSolidForComponent warn @solid
 performance/useTopLevelRegex warn
 performance/useVueVapor warn @vue
-security/noBlankTarget error recommended
+security/noBlankTarget error recommended =react/jsx-no-target-blank
 security/noDangerouslySetInnerHtml error recommended @react =react/no-danger
 security/noDangerouslySetInnerHtmlWithChildren error recommended @react =react/no-danger-with-children
 security/noGlobalEval error recommended =no-eval
@@ -663,7 +663,7 @@ style/noInferrableTypes warn =typescript/no-inferrable-types
 style/noInlineStyles warn
 style/noJsxLiterals warn =react/jsx-no-literals
 style/noMagicNumbers warn
-style/noMultiAssign warn
+style/noMultiAssign warn =no-multi-assign
 style/noMultilineString warn =no-multi-str
 style/noNamespace warn =typescript/no-namespace
 style/noNegationElse warn =no-negated-condition
@@ -685,13 +685,13 @@ style/noSubstr warn =unicorn/prefer-string-slice
 style/noTernary warn =no-ternary
 style/noTopLevelLiterals warn
 style/noUnusedTemplateLiteral warn
-style/noUselessElse warn
+style/noUselessElse warn =no-else-return
 style/noValueAtRule warn
 style/noVueOptionsApi warn @vue
 style/noYodaExpression warn =yoda
 style/useArrayLiterals warn recommended =no-array-constructor
 style/useAsConstAssertion warn =typescript/prefer-as-const
-style/useAtIndex warn
+style/useAtIndex warn =unicorn/prefer-at
 style/useBlockStatements warn =curly
 style/useCollapsedElseIf warn =no-lonely-if
 style/useCollapsedIf warn =unicorn/no-lonely-if
@@ -715,17 +715,17 @@ style/useDestructuring warn
 style/useDomQuerySelector warn
 style/useEnumInitializers warn =typescript/prefer-enum-initializers
 style/useErrorCause warn =preserve-caught-error
-style/useExplicitLengthCheck warn
+style/useExplicitLengthCheck warn =unicorn/explicit-length-check
 style/useExponentiationOperator warn recommended =prefer-exponentiation-operator
 style/useExportType warn recommended
 style/useExportsLast warn =import/exports-last
-style/useFilenamingConvention warn
+style/useFilenamingConvention warn =unicorn/filename-case
 style/useForOf warn =typescript/prefer-for-of
 style/useFragmentSyntax warn =react/jsx-fragments
 style/useGlobalThis warn =unicorn/prefer-global-this
 style/useGraphqlNamingConvention warn
 style/useGroupedAccessorPairs warn =grouped-accessor-pairs
-style/useImportType warn recommended
+style/useImportType warn recommended =typescript/consistent-type-imports
 style/useImportsFirst warn =import/first
 style/useInputName warn
 style/useLiteralEnumMembers warn recommended =typescript/prefer-literal-enum-member
@@ -751,7 +751,7 @@ style/useTestHooksInOrder warn @test =jest/prefer-hooks-in-order =vitest/prefer-
 style/useTestHooksOnTop warn @test =jest/prefer-hooks-on-top =vitest/prefer-hooks-on-top
 style/useThisInClassMethods warn =class-methods-use-this
 style/useThrowNewError warn =unicorn/throw-new-error
-style/useThrowOnlyError warn
+style/useThrowOnlyError warn =no-throw-literal
 style/useTrimStartEnd warn =unicorn/prefer-string-trim-start-end
 style/useUnicodeRegex warn =require-unicode-regexp
 style/useUnifiedTypeSignatures warn =typescript/unified-signatures
@@ -764,7 +764,7 @@ style/useVueHyphenatedAttributes warn recommended @vue
 style/useVueMultiWordComponentNames warn recommended @vue
 style/useVueNextTickPromise warn recommended @vue
 suspicious/noAlert warn =no-alert
-suspicious/noApproximativeNumericConstant warn recommended
+suspicious/noApproximativeNumericConstant warn recommended =oxc/approx-constant
 suspicious/noArrayIndexKey error recommended @react =react/no-array-index-key
 suspicious/noAssignInExpressions error recommended
 suspicious/noAsyncPromiseExecutor error recommended =no-async-promise-executor
@@ -778,7 +778,7 @@ suspicious/noConditionalExpect warn @test =jest/no-conditional-expect =vitest/no
 suspicious/noConfusingLabels warn recommended
 suspicious/noConfusingVoidType warn recommended =typescript/no-invalid-void-type
 suspicious/noConsole warn =no-console
-suspicious/noConstEnum warn recommended
+suspicious/noConstEnum warn recommended =oxc/no-const-enum
 suspicious/noConstantBinaryExpressions warn =no-constant-binary-expression
 suspicious/noControlCharactersInRegex error recommended =no-control-regex
 suspicious/noDebugger error recommended =no-debugger
@@ -805,20 +805,20 @@ suspicious/noDuplicateParameters error recommended
 suspicious/noDuplicateProperties error recommended
 suspicious/noDuplicateSelectors warn
 suspicious/noDuplicateSelectorsKeyframeBlock error recommended
-suspicious/noDuplicateTestHooks error recommended @test
+suspicious/noDuplicateTestHooks error recommended @test =jest/no-duplicate-hooks =vitest/no-duplicate-hooks
 suspicious/noDuplicatedSpreadProps warn @react @solid =react/jsx-props-no-spread-multi
 suspicious/noEmptyBlock warn recommended
 suspicious/noEmptyBlockStatements warn =no-empty =no-empty-static-block =no-empty-function
-suspicious/noEmptyInterface error recommended
+suspicious/noEmptyInterface error recommended =typescript/no-empty-interface
 suspicious/noEmptyObjectKeys warn
 suspicious/noEmptySource warn =unicorn/no-empty-file
 suspicious/noEqualsToNull warn =no-eq-null
 suspicious/noEvolvingTypes warn
 suspicious/noExplicitAny warn recommended =typescript/no-explicit-any
-suspicious/noExportsInTest error recommended @test
+suspicious/noExportsInTest error recommended @test =jest/no-export
 suspicious/noExtraNonNullAssertion warn recommended =typescript/no-extra-non-null-assertion
 suspicious/noFallthroughSwitchClause error recommended =no-fallthrough
-suspicious/noFocusedTests warn recommended @test
+suspicious/noFocusedTests warn recommended @test =jest/no-focused-tests =vitest/no-focused-tests
 suspicious/noForIn warn
 suspicious/noFunctionAssign error recommended =no-func-assign
 suspicious/noGlobalAssign error recommended =no-global-assign
@@ -837,7 +837,7 @@ suspicious/noLoopFunc warn =no-loop-func
 suspicious/noMisleadingCharacterClass error recommended =no-misleading-character-class
 suspicious/noMisleadingInstantiator error recommended =typescript/no-misused-new
 suspicious/noMisplacedAssertion warn
-suspicious/noMisrefactoredShorthandAssign error recommended
+suspicious/noMisrefactoredShorthandAssign error recommended =oxc/misrefactored-assign-op
 suspicious/noNestedPromises warn =promise/no-nesting
 suspicious/noNonNullAssertedOptionalChain error recommended =typescript/no-non-null-asserted-optional-chain
 suspicious/noOctalEscape warn recommended
@@ -861,12 +861,12 @@ suspicious/noSelfCompare error recommended =no-self-compare
 suspicious/noShadow warn =no-shadow
 suspicious/noShadowRestrictedNames error recommended =no-shadow-restricted-names
 suspicious/noShorthandPropertyOverrides error recommended
-suspicious/noSkippedTests warn @test
+suspicious/noSkippedTests warn @test =jest/no-disabled-tests =vitest/no-disabled-tests
 suspicious/noSparseArray error recommended =no-sparse-arrays
 suspicious/noSuspiciousSemicolonInJsx warn recommended
 suspicious/noTemplateCurlyInString warn recommended =no-template-curly-in-string
 suspicious/noThenProperty error recommended =unicorn/no-thenable
-suspicious/noTsIgnore warn recommended
+suspicious/noTsIgnore warn recommended =typescript/prefer-ts-expect-error
 suspicious/noUnassignedVariables warn =no-unassigned-vars
 suspicious/noUndeclaredEnvVars warn recommended @turborepo
 suspicious/noUnknownAtRules error recommended

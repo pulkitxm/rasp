@@ -246,7 +246,7 @@ fn a_value_that_may_have_two_shapes_is_refused_with_both() {
 #[test]
 fn an_unknown_key_names_the_one_that_was_meant() {
     for (config, meant) in [
-        ("[deadcode]\nentrys = []", "entry"),
+        ("[deadcode]\nentryy = []", "entry"),
         ("[spell]\nword = []", "words"),
         ("[fmt]\nprint-width = 80", "print_width"),
         ("[lint.javascript]\nrule = {}", "rules"),

@@ -19,7 +19,7 @@ rasp deadcode
 - Exit `1`: something is unused.
 - Exit `2`: a file, manifest or config could not be read, so the report is not complete and `--fix` removes nothing. Repair that first.
 
-JavaScript settings are in `[deadcode]` in `rasp.toml`. `rasp config migrate` moves a knip config there. Python and Rust settings stay in `pyproject.toml` and `Cargo.toml`. `--lang js`, `--lang python` or `--lang rust` picks one language, `-W web` one package of a monorepo.
+JavaScript settings are in `[deadcode]` in `rasp.toml`. `rasp config migrate` moves knip's there. Python and Rust settings are in their manifests. `--lang js`, `--lang python` or `--lang rust` picks one language, `-W web` one package of a monorepo.
 
 ## 2. Check each finding before you delete
 
@@ -56,4 +56,4 @@ When there is too much for now, `rasp deadcode --max-issues 40` with today's num
 
 ## Do not hide findings
 
-Do not ignore a folder or an issue type to get exit `0`. An entry in `ignore` or `ignore_dependencies` needs a reason, such as the framework that loads the file. Tell the user what you left and why.
+Do not ignore a folder or an issue type to get exit `0`. An entry in `ignore` or `ignore_dependencies` needs a reason, such as a framework that loads it. Tell the user what you left and why.

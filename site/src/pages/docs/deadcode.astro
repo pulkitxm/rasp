@@ -31,9 +31,6 @@ Item                  src/index.ts:4:14
 parsePrice  function  src/price.ts:5:17
 Found 4 unused items in 43ms`;
 
-const table = `[deadcode]
-ignore = ["src/legacy.ts"]`;
-
 const fix = `$ rasp deadcode --fix
 rasp deadcode: removed 1 exports, 1 dependencies and 0 files
 Unused dependencies (1)
@@ -124,7 +121,8 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
     Say <code>src/legacy.ts</code> stays for now. Tell rasp in{" "}
     <code>rasp.toml</code>:
   </p>
-  <pre data-title="rasp.toml"><code>{table}</code></pre>
+  <pre data-title="rasp.toml"><code>{`[deadcode]
+ignore = ["src/legacy.ts"]`}</code></pre>
   <p>
     The table also takes <code>entry</code>, <code>project</code>,{" "}
     <code>ignore_dependencies</code> and{" "}

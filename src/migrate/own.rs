@@ -8,6 +8,12 @@ use serde_json::Value as Json;
 use super::{Files, Source, remove_source};
 
 pub(super) const SHOWN: usize = 10;
+pub(super) const SKIPPED: &str = "skipped ";
+const FORMATTED_BY_BIOME: [&str; 13] = [
+    "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "json", "jsonc", "css", "graphql", "gql",
+];
+const MARKUP_OF_BIOME: [&str; 5] = ["html", "htm", "vue", "svelte", "astro"];
+const IN_A_DIFF: [char; 5] = ['+', '-', ' ', '@', '\\'];
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Proof {
@@ -16,6 +22,7 @@ pub(crate) enum Proof {
         row: fn(&str) -> Option<String>,
     },
     Format,
+    FormatBesidePrettier,
     #[cfg(feature = "js")]
     Scripts,
     #[cfg(feature = "js")]
@@ -81,14 +88,12 @@ fn written(existing: Option<&str>, path: &[&str], table: toml::Table) -> Result<
 fn beside_others(existing: &str, path: &[&str], added: &str) -> Result<String> {
     let mut doc: toml_edit::DocumentMut = existing.parse()?;
     let mut more: toml_edit::DocumentMut = added.parse()?;
-    let items: Vec<(String, toml_edit::Item)> = table_at(&mut more, path)
-        .map(|table| {
-            table
-                .iter()
-                .map(|(key, item)| (key.to_owned(), item.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let items: Vec<(String, toml_edit::Item)> = table_at(&mut more, path).map_or_default(|table| {
+        table
+            .iter()
+            .map(|(key, item)| (key.to_owned(), item.clone()))
+            .collect()
+    });
     if let Some(table) = table_at(&mut doc, path) {
         for (key, mut item) in items {
             if let Some(table) = item.as_table_mut() {
@@ -225,46 +230,21 @@ fn one(
     }
     #[cfg(feature = "js")]
     if matches!(proof, Proof::Biome) {
-        let settled = super::biome::settle(&next, &config_path(&next))?;
-        *files = Files::new(&next.top);
-        moved.notes.extend(settled.notes);
-        if let Some(why) = settled.unproven {
-            source.lost("the proof", why);
-        }
-        if remove_sources
-            && source.complete()
-            && !open.contains("fmt")
-            && let Some(removal) = &source.removal
-        {
-            moved.notes.extend(remove_source(files, removal)?);
-            files.save()?;
-            *files = Files::new(&next.top);
-        }
-        moved.sources.push(source);
-        return Ok(());
+        let is_removed = remove_sources && !open.contains("fmt");
+        return settled(files, &next, source, moved, is_removed);
     }
+    #[cfg(not(feature = "js"))]
+    let _ = open;
     match prove(&next, proof)? {
         Verdict::Same(count) => {
             *files = Files::new(&next.top);
-            moved.notes.push(format!(
-                "{} finds the same before and after [{place}]: {}",
-                command_line(proof),
-                crate::style::plural(count, "finding")
-            ));
+            moved.notes.push(proven(proof, &place, count));
+            if is_draft && source.complete() {
+                return Ok(());
+            }
             moved.notes.extend(removed.filter(|_| !is_draft));
-            if is_draft {
-                if source.complete() {
-                    return Ok(());
-                }
-            } else if remove_sources && !source.complete() {
-                moved.notes.push(format!(
-                    "kept {}: {} not imported",
-                    source.name,
-                    crate::style::plural(
-                        source.skipped.iter().filter(|skip| skip.lost).count(),
-                        "setting"
-                    )
-                ));
+            if !is_draft && remove_sources && !source.complete() {
+                moved.notes.push(kept(&source));
             }
         }
         Verdict::Other(lines) => {
@@ -285,6 +265,54 @@ fn one(
     Ok(())
 }
 
+fn proven(proof: Proof, place: &str, count: usize) -> String {
+    let found = crate::style::plural(count, "finding");
+    if matches!(proof, Proof::FormatBesidePrettier) {
+        return format!(
+            "`rasp fmt` finds the same with [{place}] as with the Biome config, and with the Prettier config for the files that Biome leaves alone: {found}"
+        );
+    }
+    format!(
+        "{} finds the same before and after [{place}]: {found}",
+        command_line(proof)
+    )
+}
+
+fn kept(source: &Source) -> String {
+    let lost = source.skipped.iter().filter(|skip| skip.lost).count();
+    format!(
+        "kept {}: {} not imported",
+        source.name,
+        crate::style::plural(lost, "setting")
+    )
+}
+
+#[cfg(feature = "js")]
+fn settled(
+    files: &mut Files,
+    next: &Files,
+    mut source: Source,
+    moved: &mut Moved,
+    is_removed: bool,
+) -> Result<()> {
+    let settled = super::biome::settle(next, &config_path(next))?;
+    *files = Files::new(&next.top);
+    moved.notes.extend(settled.notes);
+    if let Some(why) = settled.unproven {
+        source.lost("the proof", why);
+    }
+    if is_removed
+        && source.complete()
+        && let Some(removal) = &source.removal
+    {
+        moved.notes.extend(remove_source(files, removal)?);
+        files.save()?;
+        *files = Files::new(&next.top);
+    }
+    moved.sources.push(source);
+    Ok(())
+}
+
 fn command_line(proof: Proof) -> String {
     match proof {
         Proof::Run { args, .. } => {
@@ -295,7 +323,7 @@ fn command_line(proof: Proof) -> String {
                 .collect();
             format!("`rasp {}`", words.join(" "))
         }
-        Proof::Format => "`rasp fmt`".to_owned(),
+        Proof::Format | Proof::FormatBesidePrettier => "`rasp fmt`".to_owned(),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => "`rasp lint`".to_owned(),
     }
@@ -307,7 +335,7 @@ enum Verdict {
 }
 
 fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
-    let before = match findings(&next.top, proof) {
+    let before = match findings_before(&next.top, proof) {
         Ok(found) => found,
         Err(error) => {
             return Ok(Verdict::Other(vec![format!(
@@ -320,7 +348,10 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
     next.save()?;
     let after = findings(&next.top, proof);
     match after {
-        Ok(after) if after == before => Ok(Verdict::Same(before.len())),
+        Ok(after) if after == before => {
+            let skipped = before.iter().filter(|row| row.starts_with(SKIPPED));
+            Ok(Verdict::Same(before.len() - skipped.count()))
+        }
         Ok(after) => {
             kept.restore()?;
             let lines = |label: &str, found: &BTreeSet<String>, other: &BTreeSet<String>| {
@@ -350,10 +381,38 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
     }
 }
 
+fn findings_before(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
+    if !matches!(proof, Proof::FormatBesidePrettier) {
+        return findings(top, proof);
+    }
+    let biome = crate::fmt::BIOME_FILES
+        .iter()
+        .find(|name| top.join(name).is_file())
+        .context("biome.json is gone")?;
+    let settings = crate::fmt::biome_settings(&top.join(biome));
+    let formats_markup = settings
+        .as_ref()
+        .and_then(|settings| settings.pointer("/html/formatter/enabled"))
+        == Some(&Json::Bool(true));
+    let is_of_biome = |row: &String| {
+        let file = row.lines().next().unwrap_or_default();
+        let extension = Path::new(file).extension().and_then(|it| it.to_str());
+        extension.is_some_and(|it| {
+            FORMATTED_BY_BIOME.contains(&it)
+                || (formats_markup && MARKUP_OF_BIOME.contains(&it))
+        })
+    };
+    let mut found = formatting(top, &["--config", biome])?;
+    found.retain(is_of_biome);
+    let others = formatting(top, &[])?;
+    found.extend(others.into_iter().filter(|row| !is_of_biome(row)));
+    Ok(found)
+}
+
 fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     let (args, row) = match proof {
         Proof::Run { args, row } => (args, row),
-        Proof::Format => return formatting(top),
+        Proof::Format | Proof::FormatBesidePrettier => return formatting(top, &[]),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => {
             let report = serde_json::from_slice::<Json>(&crate::oxlint::report(top)?)?;
@@ -379,9 +438,18 @@ fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     Ok(found)
 }
 
-fn formatting(top: &Path) -> Result<BTreeSet<String>> {
+fn names_an_old_config(name: &str) -> bool {
+    name == "package.json"
+        || crate::fmt::BIOME_FILES.contains(&name)
+        || [".prettierrc", "prettier.config."]
+            .iter()
+            .any(|start| name.starts_with(start))
+}
+
+fn formatting(top: &Path, options: &[&str]) -> Result<BTreeSet<String>> {
     let output = Command::new(std::env::current_exe()?)
         .args(["fmt", "--diff"])
+        .args(options)
         .current_dir(top)
         .env("NO_COLOR", "1")
         .env("RASP_NO_CACHE", "1")
@@ -400,17 +468,18 @@ fn formatting(top: &Path) -> Result<BTreeSet<String>> {
         let Some(file) = line.strip_prefix("--- ") else {
             continue;
         };
-        let file = file.trim_start_matches("a/").to_owned();
+        let file = file.strip_prefix("a/").unwrap_or(file).to_owned();
         let mut change = String::new();
-        while let Some(line) = lines.next_if(|line| !line.starts_with("--- ")) {
+        while let Some(line) =
+            lines.next_if(|line| line.starts_with(IN_A_DIFF) && !line.starts_with("--- "))
+        {
             change.push('\n');
             change.push_str(line);
         }
-        let path = Path::new(&file);
-        let is_config = path.file_name().is_some_and(|name| {
-            crate::config::names_a_file(name) || name == "package.json"
+        let is_config = Path::new(&file).file_name().is_some_and(|name| {
+            crate::config::names_a_file(name) || name.to_str().is_some_and(names_an_old_config)
         });
-        if !is_config && !crate::fmt::is_formatter_config(path) {
+        if !is_config {
             _ = found.insert(format!("{file}{change}"));
         }
     }
