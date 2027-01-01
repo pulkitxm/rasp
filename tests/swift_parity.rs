@@ -1512,7 +1512,8 @@ fn every_reporting_rule_finds_what_swift_format_finds() {
             .into_iter()
             .filter(|(place, _, _)| {
                 let name = place.split(':').next().unwrap();
-                !broken.contains(name) && is_ascii(name)
+                let same_columns = name == "IdentifiersMustBeASCII.swift" || is_ascii(name);
+                !broken.contains(name) && same_columns
             })
             .collect()
     };
@@ -1540,7 +1541,7 @@ fn every_reporting_rule_finds_what_swift_format_finds() {
 }
 
 #[cfg(target_os = "linux")]
-const REPORTING_SAMPLES: [(&str, &str); 7] = [
+const REPORTING_SAMPLES: [(&str, &str); 8] = [
     (
         "AmbiguousTrailingClosureOverload",
         "func paint(wall: () -> Int) {}\nfunc paint(color: (Int) -> Int) {}\nstruct A {\n  static func b(c: () -> Int) {}\n  func b(d: () -> Int) {}\n}\n",
@@ -1556,6 +1557,10 @@ const REPORTING_SAMPLES: [(&str, &str); 7] = [
     (
         "DontRepeatTypeInStaticProperties",
         "extension UIColor {\n  static let redColor: UIColor\n  static var greenColor = UIColor()\n  static var pinkColor = UIColor.init()\n  static var darkColor: Int\n  static var aColor: Self { b }\n}\nextension A.URLSession { class var sharedSession: URLSession { b } }\nstruct URL { static let paintedURL: URL }\n",
+    ),
+    (
+        "IdentifiersMustBeASCII",
+        "let gr\u{f6}\u{df}e = 1\nfunc paint(w\u{e4}nde: Int) {\n  let (a, \u{f6}) = (1, 2)\n}\n",
     ),
     (
         "NoPlaygroundLiterals",
