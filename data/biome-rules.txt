@@ -1,41 +1,41 @@
-a11y/noAccessKey error recommended =jsx-a11y/no-access-key
-a11y/noAmbiguousAnchorText error recommended =jsx-a11y/anchor-ambiguous-text
-a11y/noAriaHiddenOnFocusable error recommended =jsx-a11y/no-aria-hidden-on-focusable
-a11y/noAriaUnsupportedElements error recommended =jsx-a11y/aria-unsupported-elements
-a11y/noAutofocus error recommended =jsx-a11y/no-autofocus
-a11y/noDistractingElements error recommended =jsx-a11y/no-distracting-elements
-a11y/noHeaderScope error recommended =jsx-a11y/scope
-a11y/noInteractiveElementToNoninteractiveRole error recommended =jsx-a11y/no-interactive-element-to-noninteractive-role
-a11y/noLabelWithoutControl error recommended =jsx-a11y/label-has-associated-control
-a11y/noNoninteractiveElementInteractions warn =jsx-a11y/no-noninteractive-element-interactions
-a11y/noNoninteractiveElementToInteractiveRole error recommended =jsx-a11y/no-noninteractive-element-to-interactive-role
-a11y/noNoninteractiveTabindex error recommended =jsx-a11y/no-noninteractive-tabindex
-a11y/noPositiveTabindex error recommended =jsx-a11y/tabindex-no-positive
-a11y/noRedundantAlt error recommended =jsx-a11y/img-redundant-alt
-a11y/noRedundantRoles error recommended =jsx-a11y/no-redundant-roles
-a11y/noStaticElementInteractions error recommended =jsx-a11y/no-static-element-interactions
-a11y/noSvgWithoutTitle error recommended =biome/no-svg-without-title
-a11y/useAltText error recommended =jsx-a11y/alt-text
-a11y/useAnchorContent error recommended =jsx-a11y/anchor-has-content
-a11y/useAriaActivedescendantWithTabindex error recommended =jsx-a11y/aria-activedescendant-has-tabindex
-a11y/useAriaPropsForRole error recommended =jsx-a11y/role-has-required-aria-props
-a11y/useAriaPropsSupportedByRole error recommended =jsx-a11y/role-supports-aria-props
-a11y/useButtonType error recommended =react/button-has-type
-a11y/useFocusableInteractive error recommended =jsx-a11y/interactive-supports-focus
+a11y/noAccessKey error recommended =jsx-a11y/no-access-key +html
+a11y/noAmbiguousAnchorText error recommended =jsx-a11y/anchor-ambiguous-text +html
+a11y/noAriaHiddenOnFocusable error recommended =jsx-a11y/no-aria-hidden-on-focusable +html
+a11y/noAriaUnsupportedElements error recommended =jsx-a11y/aria-unsupported-elements +html
+a11y/noAutofocus error recommended =jsx-a11y/no-autofocus +html
+a11y/noDistractingElements error recommended =jsx-a11y/no-distracting-elements +html
+a11y/noHeaderScope error recommended =jsx-a11y/scope +html
+a11y/noInteractiveElementToNoninteractiveRole error recommended =jsx-a11y/no-interactive-element-to-noninteractive-role +html
+a11y/noLabelWithoutControl error recommended =jsx-a11y/label-has-associated-control +html
+a11y/noNoninteractiveElementInteractions warn =jsx-a11y/no-noninteractive-element-interactions +html
+a11y/noNoninteractiveElementToInteractiveRole error recommended =jsx-a11y/no-noninteractive-element-to-interactive-role +html
+a11y/noNoninteractiveTabindex error recommended =jsx-a11y/no-noninteractive-tabindex +html
+a11y/noPositiveTabindex error recommended =jsx-a11y/tabindex-no-positive +html
+a11y/noRedundantAlt error recommended =jsx-a11y/img-redundant-alt +html
+a11y/noRedundantRoles error recommended =jsx-a11y/no-redundant-roles +html
+a11y/noStaticElementInteractions error recommended =jsx-a11y/no-static-element-interactions +html
+a11y/noSvgWithoutTitle error recommended =biome/no-svg-without-title +html
+a11y/useAltText error recommended =jsx-a11y/alt-text +html
+a11y/useAnchorContent error recommended =jsx-a11y/anchor-has-content +html
+a11y/useAriaActivedescendantWithTabindex error recommended =jsx-a11y/aria-activedescendant-has-tabindex +html
+a11y/useAriaPropsForRole error recommended =jsx-a11y/role-has-required-aria-props +html
+a11y/useAriaPropsSupportedByRole error recommended =jsx-a11y/role-supports-aria-props +html
+a11y/useButtonType error recommended =react/button-has-type +html
+a11y/useFocusableInteractive error recommended =jsx-a11y/interactive-supports-focus +html
 a11y/useGenericFontNames error recommended #css
-a11y/useHeadingContent error recommended =jsx-a11y/heading-has-content
-a11y/useHtmlLang error recommended =jsx-a11y/html-has-lang
-a11y/useIframeTitle error recommended =jsx-a11y/iframe-has-title
-a11y/useKeyWithClickEvents error recommended =jsx-a11y/click-events-have-key-events
-a11y/useKeyWithMouseEvents error recommended =jsx-a11y/mouse-events-have-key-events
-a11y/useMediaCaption error recommended =jsx-a11y/media-has-caption
-a11y/useSemanticElements error recommended =jsx-a11y/prefer-tag-over-role
-a11y/useValidAnchor error recommended =jsx-a11y/anchor-is-valid
-a11y/useValidAriaProps error recommended =jsx-a11y/aria-props
-a11y/useValidAriaRole error recommended =jsx-a11y/aria-role
-a11y/useValidAriaValues error recommended =jsx-a11y/aria-proptypes
-a11y/useValidAutocomplete error recommended =jsx-a11y/autocomplete-valid
-a11y/useValidLang error recommended =jsx-a11y/lang
+a11y/useHeadingContent error recommended =jsx-a11y/heading-has-content +html
+a11y/useHtmlLang error recommended =jsx-a11y/html-has-lang +html
+a11y/useIframeTitle error recommended =jsx-a11y/iframe-has-title +html
+a11y/useKeyWithClickEvents error recommended =jsx-a11y/click-events-have-key-events +html
+a11y/useKeyWithMouseEvents error recommended =jsx-a11y/mouse-events-have-key-events +html
+a11y/useMediaCaption error recommended =jsx-a11y/media-has-caption +html
+a11y/useSemanticElements error recommended =jsx-a11y/prefer-tag-over-role +html
+a11y/useValidAnchor error recommended =jsx-a11y/anchor-is-valid +html
+a11y/useValidAriaProps error recommended =jsx-a11y/aria-props +html
+a11y/useValidAriaRole error recommended =jsx-a11y/aria-role +html
+a11y/useValidAriaValues error recommended =jsx-a11y/aria-proptypes +html
+a11y/useValidAutocomplete error recommended =jsx-a11y/autocomplete-valid +html
+a11y/useValidLang error recommended =jsx-a11y/lang +html
 complexity/noAdjacentSpacesInRegex warn recommended =no-regex-spaces
 complexity/noArguments warn recommended =prefer-rest-params
 complexity/noBannedTypes warn recommended =typescript/ban-types
@@ -130,7 +130,7 @@ correctness/noQwikUseVisibleTask error recommended @qwik
 correctness/noReactNativeRawText error recommended @reactNative
 correctness/noReactPropAssignments warn @react
 correctness/noRenderReturnValue error recommended @react =react/no-render-return-value
-correctness/noRestrictedElements warn =react/forbid-elements
+correctness/noRestrictedElements warn =react/forbid-elements +html
 correctness/noSelfAssign error recommended =no-self-assign
 correctness/noSetterReturn error recommended =no-setter-return
 correctness/noSolidDestructuredProps warn @solid
@@ -486,7 +486,7 @@ nursery/useConsistentJsonFileRead warn
 nursery/useConsistentLightnessNotation warn #css
 nursery/useConsistentObjectKeys warn #json
 nursery/useConsistentTupleLabels warn
-nursery/useConsistentUnicodeBom warn =unicode-bom
+nursery/useConsistentUnicodeBom warn =unicode-bom +css +graphql +html +json
 nursery/useControlLabel error
 nursery/useConvexAccessControl warn @convex
 nursery/useConvexArgsValidator error @convex
@@ -632,7 +632,7 @@ performance/noImgElement warn recommended @next =nextjs/no-img-element
 performance/noJsxPropsBind warn @react
 performance/noNamespaceImport warn =import/no-namespace
 performance/noReExportAll warn =biome/no-re-export-all
-performance/noSyncScripts warn =nextjs/no-sync-scripts
+performance/noSyncScripts warn =nextjs/no-sync-scripts +html
 performance/noUnwantedPolyfillio warn recommended @next =nextjs/no-unwanted-polyfillio
 performance/useDomNodeTextContent warn recommended =unicorn/prefer-dom-node-text-content
 performance/useGoogleFontPreconnect warn recommended @next =nextjs/google-font-preconnect
@@ -643,9 +643,9 @@ security/noBlankTarget error recommended =react/jsx-no-target-blank
 security/noDangerouslySetInnerHtml error recommended @react =react/no-danger
 security/noDangerouslySetInnerHtmlWithChildren error recommended @react =react/no-danger-with-children
 security/noGlobalEval error recommended =no-eval
-security/noScriptUrl error recommended =no-script-url =react/jsx-no-script-url
+security/noScriptUrl error recommended =no-script-url =react/jsx-no-script-url +html
 security/noSecrets warn =biome/no-secrets
-security/useIframeSandbox error =react/iframe-missing-sandbox
+security/useIframeSandbox error =react/iframe-missing-sandbox +html
 style/noCommonJs warn =typescript/no-require-imports =import/no-commonjs
 style/noContinue warn =no-continue
 style/noDefaultExport warn =import/no-default-export
@@ -800,7 +800,7 @@ suspicious/noDuplicateFields warn recommended #graphql
 suspicious/noDuplicateFontNames error recommended #css
 suspicious/noDuplicateGraphqlOperationName warn #graphql
 suspicious/noDuplicateJsxProps error recommended =react/jsx-no-duplicate-props
-suspicious/noDuplicateObjectKeys error recommended =no-dupe-keys
+suspicious/noDuplicateObjectKeys error recommended =no-dupe-keys +json
 suspicious/noDuplicateParameters error recommended =biome/no-duplicate-parameters
 suspicious/noDuplicateProperties error recommended #css
 suspicious/noDuplicateSelectors warn #css
@@ -811,7 +811,7 @@ suspicious/noEmptyBlock warn recommended #css
 suspicious/noEmptyBlockStatements warn =no-empty =no-empty-static-block =no-empty-function
 suspicious/noEmptyInterface error recommended =typescript/no-empty-interface
 suspicious/noEmptyObjectKeys warn #json
-suspicious/noEmptySource warn =unicorn/no-empty-file
+suspicious/noEmptySource warn =unicorn/no-empty-file +css +graphql
 suspicious/noEqualsToNull warn =no-eq-null
 suspicious/noEvolvingTypes warn =biome/no-evolving-types
 suspicious/noExplicitAny warn recommended =typescript/no-explicit-any
@@ -830,7 +830,7 @@ suspicious/noImplicitAnyLet error recommended =biome/no-implicit-any-let
 suspicious/noImportAssign error recommended =no-import-assign
 suspicious/noImportCycles warn @project =import/no-cycle
 suspicious/noImportantInKeyframe error recommended #css
-suspicious/noIrregularWhitespace warn recommended =no-irregular-whitespace
+suspicious/noIrregularWhitespace warn recommended =no-irregular-whitespace +css
 suspicious/noJsxLeakedDollar warn @react
 suspicious/noLabelVar error recommended =no-label-var
 suspicious/noLoopFunc warn =no-loop-func
@@ -876,7 +876,7 @@ suspicious/noUnsafeDeclarationMerging error recommended =typescript/no-unsafe-de
 suspicious/noUnsafeNegation error recommended =no-unsafe-negation
 suspicious/noUntrustedLicenses warn @project #json
 suspicious/noUnusedExpressions warn =no-unused-expressions
-suspicious/noUselessEscapeInString warn recommended =no-useless-escape
+suspicious/noUselessEscapeInString warn recommended =no-useless-escape +css
 suspicious/noUselessRegexBackrefs warn recommended =no-useless-backreference
 suspicious/noVar warn =no-var
 suspicious/noVueArrowFuncInWatch warn recommended @vue =vue/no-arrow-functions-in-watch

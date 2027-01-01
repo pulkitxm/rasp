@@ -558,7 +558,7 @@ fn rules_for_a_language_without_files_and_rules_about_biome_json_keep_nothing() 
     let (code, out) = repo.run(&["config", "migrate"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("suspicious/noDuplicateFields, suspicious/noEmptyBlock: for a language that this project has no files of"),
+        out.contains("suspicious/noDuplicateFields, suspicious/noEmptyBlock: for a language that this project has no files of or does not lint"),
         "{out}"
     );
     assert!(
@@ -577,6 +577,24 @@ fn rules_for_a_language_without_files_and_rules_about_biome_json_keep_nothing() 
         out.contains("not imported suspicious/noEmptyBlock: rasp has no equal rule"),
         "{out}"
     );
+}
+
+#[test]
+fn a_rule_that_biome_also_runs_on_html_is_named_when_there_is_html_to_lint() {
+    let rules = "\"linter\": { \"rules\": { \"preset\": \"none\", \"a11y\": { \"useHtmlLang\": \"error\" } } }";
+    let of_html = "not imported a11y/useHtmlLang: rasp finds it in JavaScript and TypeScript, not in the html files";
+    let is_named = |biome: &str, page: &str| {
+        let text = ("a.jsx", "export const a = <p>Hello</p>;\n");
+        let repo = Repo::new(&[("biome.json", biome), text, (page, "<html></html>\n")]);
+        let (code, out) = repo.run(&["config", "migrate"]);
+        assert_eq!(code, 0, "{out}");
+        out.contains(of_html)
+    };
+    let both = format!("{{ {rules} }}\n");
+    assert!(is_named(&both, "index.html"));
+    assert!(!is_named(&both, "index.txt"));
+    let off = format!("{{ {rules}, \"html\": {{ \"linter\": {{ \"enabled\": false }} }} }}\n");
+    assert!(!is_named(&off, "index.html"));
 }
 
 #[cfg(unix)]

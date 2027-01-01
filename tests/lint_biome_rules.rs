@@ -105,7 +105,9 @@ fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
         assert!(!places.is_empty(), "{rule}");
         let found = repo.found();
         if found != places {
-            others.push(format!("{rule}\n  found    {found:?}\n  expected {places:?}"));
+            others.push(format!(
+                "{rule}\n  found    {found:?}\n  expected {places:?}"
+            ));
         }
     }
     assert!(others.is_empty(), "{}", others.join("\n"));

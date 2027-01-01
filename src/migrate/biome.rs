@@ -83,6 +83,7 @@ struct Rule {
     within: Option<&'static str>,
     is_syntax: bool,
     language: Option<&'static str>,
+    also: Vec<&'static str>,
 }
 
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
@@ -107,6 +108,7 @@ impl Rule {
             within: None,
             is_syntax: false,
             language: None,
+            also: Vec::new(),
         };
         for word in words {
             match word.split_at_checked(1) {
@@ -116,6 +118,7 @@ impl Rule {
                 Some(("<", wider)) => rule.within = Some(wider),
                 Some(("!", _)) => rule.is_syntax = true,
                 Some(("#", language)) => rule.language = Some(language),
+                Some(("+", language)) => rule.also.push(language),
                 _ => rule.recommended = true,
             }
         }
@@ -175,7 +178,10 @@ impl Project {
             .collect();
         let languages = LANGUAGES
             .iter()
-            .filter(|(_, extensions)| has_files(files, extensions))
+            .filter(|(language, extensions)| {
+                let is_on = config.pointer(&format!("/{language}/linter/enabled"));
+                is_on != Some(&Json::Bool(false)) && has_files(files, extensions)
+            })
             .map(|(language, _)| *language)
             .collect();
         Ok(Self {
@@ -411,10 +417,10 @@ fn organizer(config: &Json) -> Option<&Json> {
     let actions = config.pointer("/assist/actions").unwrap_or(none);
     let group = actions.get("source").unwrap_or(none);
     let own = group.get(ORGANIZER_OF_BIOME).unwrap_or(none);
-    let is_on = match level(own).or_else(|| level(group)) {
-        Some(level) => level != "off",
-        None => preset(group).or_else(|| preset(actions)) != Some("none"),
-    };
+    let is_on = level(own).or_else(|| level(group)).map_or_else(
+        || preset(group).or_else(|| preset(actions)) != Some("none"),
+        |level| level != "off",
+    );
     is_on.then(|| own.get("options").unwrap_or(none))
 }
 
@@ -506,6 +512,7 @@ struct Missing<'p> {
     recommended: BTreeSet<String>,
     off: BTreeSet<String>,
     unused: BTreeSet<String>,
+    elsewhere: BTreeMap<&'static str, BTreeSet<String>>,
     within: BTreeMap<&'static str, BTreeSet<String>>,
 }
 
@@ -518,6 +525,7 @@ impl<'p> Missing<'p> {
             recommended: BTreeSet::new(),
             off: BTreeSet::new(),
             unused: BTreeSet::new(),
+            elsewhere: BTreeMap::new(),
             within: BTreeMap::new(),
         }
     }
@@ -539,7 +547,7 @@ impl<'p> Missing<'p> {
             match (rule.typed, rule.within) {
                 _ if setting.level == "off" => drop(self.off.insert(shown)),
                 _ if rule.is_syntax => {
-                    source.dropped(shown, "a syntax error, which rasp always reports")
+                    source.dropped(shown, "a syntax error, which rasp always reports");
                 }
                 _ if rule.language == Some(OF_BIOME) => {
                     source.dropped(shown, "about biome.json itself");
@@ -548,7 +556,7 @@ impl<'p> Missing<'p> {
                     .language
                     .is_some_and(|it| !self.project.languages.contains(it)) =>
                 {
-                    drop(self.unused.insert(shown));
+                    _ = self.unused.insert(shown);
                 }
                 (_, Some(wider)) => {
                     _ = self.within.entry(wider).or_default().insert(shown);
@@ -561,6 +569,11 @@ impl<'p> Missing<'p> {
                 (None, None) => drop(self.recommended.insert(shown)),
             }
             return;
+        }
+        let languages = rule.also.iter().filter(|_| setting.level != "off");
+        for language in languages.filter(|it| self.project.languages.contains(*it)) {
+            let rules = self.elsewhere.entry(*language).or_default();
+            _ = rules.insert(shown.clone());
         }
         if rule.name == NAMES_OF_FILES && setting.level != "off" {
             self.names_of_files(setting, rules, source);
@@ -653,6 +666,12 @@ impl<'p> Missing<'p> {
                 crate::style::plural(self.imported.len(), "rule")
             ));
         }
+        for (language, names) in self.elsewhere {
+            source.lost(
+                list(names),
+                format!("rasp finds it in JavaScript and TypeScript, not in the {language} files"),
+            );
+        }
         if !self.recommended.is_empty() {
             source.lost(
                 list(self.recommended),
@@ -662,7 +681,7 @@ impl<'p> Missing<'p> {
         if !self.unused.is_empty() {
             source.dropped(
                 list(self.unused),
-                "for a language that this project has no files of",
+                "for a language that this project has no files of or does not lint",
             );
         }
         if !self.off.is_empty() {
