@@ -1,0 +1,24 @@
+#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json
+preset = "recommended"
+
+[fmt]
+semi = false
+single_quote = true
+
+[fmt.python]
+print_width = 100
+single_quote = false
+
+[lint.javascript.rules]
+eqeqeq = "error"
+no-console = "warn"
+
+[lint.python]
+line-length = 100
+select = ["E", "F", "I"]
+
+[spell]
+words = ["shopr"]
+
+[deadcode]
+ignore = ["src/legacy/**"]

@@ -7,8 +7,8 @@ const PAGE: &str = "site/src/pages/docs/maintaining-config.astro";
 const EXAMPLES: &str = "tests/fixtures/docs";
 
 const FILES_ON_THE_PAGE: &[&str] = &[
-    "config-start/files/.prettierrc",
-    "config-start/files/pyproject.toml",
+    "config-start/files/rasp.toml",
+    "config-migrate/files/.prettierrc",
     "config-migrate/files/.eslintrc.json",
     "config-migrate/files/pyproject.toml",
     "config-monorepo/files/rasp.toml",

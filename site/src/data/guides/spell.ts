@@ -99,27 +99,6 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "Findings use the rule id `typos` and are errors by default. Change the level in `[rules]`, and turn it off for some files with `[[overrides]]`:",
-        {
-          code: '[rules]\ntypos = "warn"\n\n[[overrides]]\nfiles = ["docs/**", "fixtures/**"]\nrules = { typos = "off" }',
-        },
-        {
-          defs: [
-            [
-              "`[rules] typos`",
-              '`"error"` (the default), `"warn"` or `"off"`.',
-            ],
-            [
-              "`[[overrides]]`",
-              "`files` is a list of globs and `rules` sets `typos` for the matching files. Later overrides win.",
-            ],
-            [
-              "`[files] exclude`",
-              "Globs that `rasp check`, `rasp fmt` and `rasp spell` skip. See [Configuration](/docs/configuration/).",
-            ],
-          ],
-        },
-        "To keep one line as it is, add a `rasp-ignore typos` comment on it, or `rasp-ignore-next-line typos` on the line above.",
         { h3: "The [spell] table" },
         {
           title: "rasp.toml",
@@ -165,7 +144,30 @@ const guide: CommandGuide = {
           ],
         },
         "The table of a nested `rasp.toml` adds its lists to the ones above it, for the files in its folder.",
-        "Without spelling settings in `rasp.toml`, rasp follows the project's typos config: `_typos.toml`, `typos.toml`, `.typos.toml`, `[tool.typos]` in `pyproject.toml` or the `typos` metadata in `Cargo.toml`. `strict` alone does not count as a spelling setting. Once there is one, the typos config is no longer read and a warning says so. `rasp config migrate --remove-sources` moves it over and checks that the findings stay the same.",
+        { h3: "Level and exceptions" },
+        "Findings use the rule id `typos` and are errors by default. Change the level in `[rules]`, and turn it off for some files with `[[overrides]]`:",
+        {
+          code: '[rules]\ntypos = "warn"\n\n[[overrides]]\nfiles = ["docs/**", "fixtures/**"]\nrules = { typos = "off" }',
+        },
+        {
+          defs: [
+            [
+              "`[rules] typos`",
+              '`"error"` (the default), `"warn"` or `"off"`.',
+            ],
+            [
+              "`[[overrides]]`",
+              "`files` is a list of globs and `rules` sets `typos` for the matching files. Later overrides win.",
+            ],
+            [
+              "`[files] exclude`",
+              "Globs that `rasp check`, `rasp fmt` and `rasp spell` skip. See [Configuration](/docs/configuration/).",
+            ],
+          ],
+        },
+        "To keep one line as it is, add a `rasp-ignore typos` comment on it, or `rasp-ignore-next-line typos` on the line above.",
+        { h3: "Moving from typos" },
+        "`rasp config migrate --remove-sources` moves a typos config into `[spell]` and checks that the findings stay the same. Until the table is there, rasp follows `_typos.toml`, `typos.toml`, `.typos.toml`, `[tool.typos]` in `pyproject.toml` or the `typos` metadata in `Cargo.toml`. `strict` alone does not count as a spelling setting. Once there is one, the typos config is no longer read and a warning says so.",
         "rasp follows typos' file policy too, so hidden files and lock or certificate files are skipped and misspelled file names are reported.",
       ],
     },
@@ -304,7 +306,7 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "codespell config files are not read. Move their words into a typos config, or use `[rules]`, `[[overrides]]`, `files.exclude` and `rasp-ignore` comments.",
+            "codespell config files are not read. Move their words into `[spell]`, or use `[rules]`, `[[overrides]]`, `files.exclude` and `rasp-ignore` comments.",
             "Only English is checked.",
             "A misspelling with several corrections is reported but never fixed. Pick the right word by hand.",
             "Generated files and vendored code are often full of misspellings you do not own. Exclude them in `.raspignore` or `files.exclude`.",
