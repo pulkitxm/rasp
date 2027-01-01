@@ -1,0 +1,40 @@
+name: project gaps look
+
+on:
+  push:
+    branches: [project-gaps]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: project-gaps-look
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  commands:
+    name: Commands that the formatter makes superfluous
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: swift
+      - run: |
+          cargo build --release --locked -p rasp-swift --example fmt --example lint
+          for name in Alamofire/Alamofire airbnb/lottie-ios apple/container apple/swift-nio apple/swift-collections apple/swift-argument-parser CodeEditApp/CodeEdit Dimillian/IceCubesApp exelban/stats groue/GRDB.swift onevcat/Kingfisher kean/Nuke MonitorControl/MonitorControl pointfreeco/swift-composable-architecture Quick/Nimble ReactiveX/RxSwift realm/SwiftLint rxhanson/Rectangle sindresorhus/Gifski stephencelis/SQLite.swift vapor/vapor wikimedia/wikipedia-ios yonaskolb/XcodeGen; do
+            folder="$RUNNER_TEMP/repos/${name/\//-}"
+            mkdir -p "$folder"
+            commit="$(awk -v name="$name" '$1 == name { print $2 }' crates/rasp-swift/tests/corpus.txt)"
+            git -C "$folder" init -q
+            git -C "$folder" fetch -q --depth 1 "https://github.com/$name" "$commit"
+            git -C "$folder" checkout -q FETCH_HEAD
+          done
+          python3 .github/workflows/project-gaps-look.py "$RUNNER_TEMP/repos" "$RUNNER_TEMP/look" target/release/examples/fmt target/release/examples/lint

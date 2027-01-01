@@ -2,8 +2,6 @@ name: project gaps checks
 
 on:
   workflow_dispatch:
-  push:
-    branches: [project-gaps]
 
 permissions:
   contents: read
