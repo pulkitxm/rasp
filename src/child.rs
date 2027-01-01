@@ -329,11 +329,24 @@ fn living(is_ours: impl Fn(nix::unistd::Pid) -> bool) -> Vec<nix::unistd::Pid> {
     system
         .processes()
         .iter()
-        .filter(|(_, found)| !matches!(found.status(), ProcessStatus::Zombie | ProcessStatus::Dead))
+        .filter(|(pid, found)| {
+            !matches!(found.status(), ProcessStatus::Zombie | ProcessStatus::Dead)
+                || other_threads_live(pid.as_u32())
+        })
         .filter_map(|(pid, _)| i32::try_from(pid.as_u32()).ok())
         .map(nix::unistd::Pid::from_raw)
         .filter(|pid| is_ours(*pid))
         .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn other_threads_live(pid: u32) -> bool {
+    std::fs::read_dir(format!("/proc/{pid}/task")).is_ok_and(|threads| threads.count() > 1)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+const fn other_threads_live(_pid: u32) -> bool {
+    false
 }
 
 #[cfg(unix)]
