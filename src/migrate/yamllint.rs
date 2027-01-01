@@ -35,7 +35,7 @@ pub(crate) fn moves(files: &Files) -> Result<Vec<Move>> {
     Ok(Vec::new())
 }
 
-pub(crate) fn table(text: &str, source: &mut Source) -> Result<Table> {
+fn table(text: &str, source: &mut Source) -> Result<Table> {
     let config: Json = serde_yaml_ng::from_str(text)?;
     let mut table = Table::new();
     let base = match config.get("extends").and_then(Json::as_str) {
@@ -226,4 +226,13 @@ fn rule_table(rule: &str, setting: &Json, written: &mut Table, source: &mut Sour
     };
     _ = written.insert(name.to_owned(), value);
     source.imported(rule);
+}
+
+#[cfg(test)]
+pub(crate) fn rules_of(text: &str) -> Result<(Table, bool)> {
+    let mut source = Source::new(FILES[0], "");
+    let yaml = table(text, &mut source)?;
+    let lint = Table::from_iter([("yaml".to_owned(), Value::Table(yaml))]);
+    let whole = Table::from_iter([("lint".to_owned(), Value::Table(lint))]);
+    Ok((whole, source.complete()))
 }

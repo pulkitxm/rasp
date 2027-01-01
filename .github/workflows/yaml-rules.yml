@@ -28,6 +28,12 @@ jobs:
         with:
           cache-on-failure: true
       - uses: ./.github/actions/parity-tools
+      - name: Record what yamllint reports on made-up files
+        run: |
+          python3 -m venv "$RUNNER_TEMP/official"
+          "$RUNNER_TEMP/official/bin/pip" install --quiet yamllint
+          "$RUNNER_TEMP/official/bin/yamllint" --version
+          python3 scripts/yaml-parity.py "$RUNNER_TEMP/official/bin/yamllint"
       - run: cargo build --config .github/tests.toml --locked
       - name: Write the schema
         run: |
