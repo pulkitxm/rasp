@@ -22,9 +22,7 @@ pub(crate) enum Proof {
         row: fn(&str) -> Option<String>,
     },
     Format,
-    FormatBesidePrettier {
-        biome_formats_html: bool,
-    },
+    FormatBesidePrettier,
     #[cfg(feature = "js")]
     Scripts,
     #[cfg(feature = "js")]
@@ -269,7 +267,7 @@ fn one(
 
 fn proven(proof: Proof, place: &str, count: usize) -> String {
     let found = crate::style::plural(count, "finding");
-    if matches!(proof, Proof::FormatBesidePrettier { .. }) {
+    if matches!(proof, Proof::FormatBesidePrettier) {
         return format!(
             "`rasp fmt` finds the same with [{place}] as with the Biome config, and with the Prettier config for the files that Biome leaves alone: {found}"
         );
@@ -325,7 +323,7 @@ fn command_line(proof: Proof) -> String {
                 .collect();
             format!("`rasp {}`", words.join(" "))
         }
-        Proof::Format | Proof::FormatBesidePrettier { .. } => "`rasp fmt`".to_owned(),
+        Proof::Format | Proof::FormatBesidePrettier => "`rasp fmt`".to_owned(),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => "`rasp lint`".to_owned(),
     }
@@ -384,19 +382,24 @@ fn prove(next: &Files, proof: Proof) -> Result<Verdict> {
 }
 
 fn findings_before(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
-    let Proof::FormatBesidePrettier { biome_formats_html } = proof else {
+    if !matches!(proof, Proof::FormatBesidePrettier) {
         return findings(top, proof);
-    };
+    }
     let biome = crate::fmt::BIOME_FILES
         .iter()
         .find(|name| top.join(name).is_file())
         .context("biome.json is gone")?;
+    let settings = crate::fmt::biome_settings(&top.join(biome));
+    let formats_markup = settings
+        .as_ref()
+        .and_then(|settings| settings.pointer("/html/formatter/enabled"))
+        == Some(&Json::Bool(true));
     let is_of_biome = |row: &String| {
         let file = row.lines().next().unwrap_or_default();
         let extension = Path::new(file).extension().and_then(|it| it.to_str());
         extension.is_some_and(|it| {
             FORMATTED_BY_BIOME.contains(&it)
-                || (biome_formats_html && MARKUP_OF_BIOME.contains(&it))
+                || (formats_markup && MARKUP_OF_BIOME.contains(&it))
         })
     };
     let mut found = formatting(top, &["--config", biome])?;
@@ -409,7 +412,7 @@ fn findings_before(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
 fn findings(top: &Path, proof: Proof) -> Result<BTreeSet<String>> {
     let (args, row) = match proof {
         Proof::Run { args, row } => (args, row),
-        Proof::Format | Proof::FormatBesidePrettier { .. } => return formatting(top, &[]),
+        Proof::Format | Proof::FormatBesidePrettier => return formatting(top, &[]),
         #[cfg(feature = "js")]
         Proof::Scripts | Proof::Biome => {
             let report = serde_json::from_slice::<Json>(&crate::oxlint::report(top)?)?;

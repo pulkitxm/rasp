@@ -282,6 +282,10 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
             overrides.push(scope(&files, &exclude, rules));
         }
     }
+    if missing.imported.contains("noUndeclaredVariables") {
+        let known = ["browser", "node"].map(|name| (name.to_owned(), true.into()));
+        put(&mut table, "env", Value::Table(known.into_iter().collect()));
+    }
     let used = missing.tell(&everywhere, source);
     put(&mut table, "overrides", Value::Array(overrides));
     put(&mut table, "globals", Value::Table(own_globals(config)));

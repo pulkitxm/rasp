@@ -107,10 +107,7 @@ fn of_biome(files: &Files, name: &str, config: &Json) -> Result<Vec<Move>> {
     let mut table = biome(files, config, &mut source);
     let mut proof = Proof::Format;
     if let Some((prettier, removal, own)) = prettier_config(files)? {
-        let formats_html = config.pointer("/html/formatter/enabled");
-        proof = Proof::FormatBesidePrettier {
-            biome_formats_html: formats_html == Some(&Json::Bool(true)),
-        };
+        proof = Proof::FormatBesidePrettier;
         source.dropped(
             format!("{prettier} for the files that Biome formats"),
             format!("{name} decides there, and `rasp fmt` followed {prettier} until now"),

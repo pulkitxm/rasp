@@ -286,6 +286,19 @@ fn the_rules_of_biome_move_over_and_the_ones_without_an_equal_are_named() {
 }
 
 #[test]
+fn the_globals_that_biome_knows_by_itself_stay_known() {
+    let biome = "{ \"linter\": { \"rules\": { \"recommended\": false, \"correctness\": { \"noUndeclaredVariables\": \"error\" } } } }\n";
+    let text = "export const title = () => document.title + process.cwd() + shop.name;\n";
+    let repo = Repo::new(&[("biome.json", biome), ("a.js", text)]);
+    let (code, out) = repo.run(&["config", "migrate"]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = repo.run(&["lint"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("shop") && out.contains("1 error"), "{out}");
+    assert!(!out.contains("2 errors"), "{out}");
+}
+
+#[test]
 fn the_recommended_rules_of_biome_are_carried_over_without_being_written_down() {
     let repo = Repo::new(&[
         (
@@ -326,4 +339,92 @@ fn a_biome_config_without_linter_is_nothing_to_move() {
     assert!(!out.contains("lint rules"), "{out}");
     let config = repo.read("rasp.toml");
     assert!(!config.contains("lint"), "{config}");
+}
+
+const SCREEN: &str = r#"import { useState, useEffect } from "react";
+
+type Props = { rows: any; name?: string };
+
+export function Screen({ rows, name }: Props) {
+  const [count, setCount] = useState(0);
+  let title = name!.trim();
+  useEffect(() => {
+    setCount(rows.length);
+  }, []);
+  const add = () => setCount(count + 1);
+  return (
+    <section>
+      <div onClick={add}>{title == "" ? "none" : title}</div>
+      <img src="/logo.png" />
+      <button onClick={add}>Add</button>
+      <a href="https://example.com" target="_blank">Site</a>
+      <ul>
+        {rows.map((row) => (
+          <li>{row.name}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+"#;
+const OF_THE_SCREEN: [&str; 12] = [
+    "typescript/no-explicit-any",
+    "typescript/no-non-null-assertion",
+    "eqeqeq",
+    "prefer-const",
+    "react/jsx-key",
+    "react/exhaustive-deps",
+    "jsx-a11y/alt-text",
+    "react/button-has-type",
+    "jsx-a11y/click-events-have-key-events",
+    "jsx-a11y/no-static-element-interactions",
+    "react/jsx-no-target-blank",
+    "sort-imports",
+];
+
+fn levels(level: impl Fn(&str) -> Option<&'static str>) -> String {
+    let rules: String = OF_THE_SCREEN
+        .iter()
+        .filter_map(|rule| Some(format!("\"{rule}\" = \"{}\"\n", level(rule)?)))
+        .collect();
+    format!(
+        "[lint.javascript]\nplugins = [\"jsx-a11y\", \"react\", \"typescript\"]\ncategories = {{ correctness = \"off\" }}\n\n[lint.javascript.rules]\n{rules}"
+    )
+}
+
+fn reported(config: &str) -> (i32, Vec<&'static str>, String) {
+    let repo = Repo::new(&[("rasp.toml", config), ("src/screen.tsx", SCREEN)]);
+    let (code, out) = repo.run(&["lint"]);
+    let found = OF_THE_SCREEN
+        .into_iter()
+        .filter(|rule| {
+            let name = rule.rsplit('/').next().unwrap();
+            out.contains(&format!("/{name}"))
+        })
+        .collect();
+    (code, found, out)
+}
+
+#[test]
+fn every_rule_for_a_react_screen_is_set_in_rasp_toml_alone() {
+    let (code, found, out) = reported(&levels(|_| None));
+    assert_eq!(code, 0, "{out}");
+    assert!(found.is_empty(), "{found:?}\n{out}");
+    let (code, found, out) = reported(&levels(|_| Some("error")));
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(found, OF_THE_SCREEN, "{out}");
+    for one in OF_THE_SCREEN {
+        let only = |level| levels(move |rule| (rule == one).then_some(level));
+        let (code, found, out) = reported(&only("warn"));
+        assert_eq!((code, found), (0, vec![one]), "{out}");
+        let (code, found, out) = reported(&only("error"));
+        assert_eq!((code, found), (1, vec![one]), "{out}");
+        let without = levels(|rule| Some(if rule == one { "off" } else { "error" }));
+        let (code, found, out) = reported(&without);
+        let others: Vec<&str> = OF_THE_SCREEN
+            .into_iter()
+            .filter(|rule| *rule != one)
+            .collect();
+        assert_eq!((code, found), (1, others), "without {one}:\n{out}");
+    }
 }

@@ -326,6 +326,8 @@ pub(crate) struct LintConfig {
     #[serde(default)]
     pub(crate) strict: bool,
     #[serde(default)]
+    pub(crate) deny_warnings: bool,
+    #[serde(default)]
     #[schemars(with = "OpenTable")]
     pub(crate) python: toml::Table,
     #[serde(default)]

@@ -1879,6 +1879,10 @@
           "type": "boolean",
           "default": false
         },
+        "deny_warnings": {
+          "type": "boolean",
+          "default": false
+        },
         "python": {
           "type": "object",
           "additionalProperties": true,

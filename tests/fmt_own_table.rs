@@ -127,6 +127,49 @@ fn a_file_can_be_left_out_by_language_by_glob_and_by_size() {
 }
 
 #[test]
+fn a_file_can_be_left_out_of_one_tool_alone() {
+    let word = format!("rec{}ve", "ie");
+    let script = format!("var {word}  = 1;\nexport default {word};\n");
+    let data = format!("{{\"{word}\":   1}}\n");
+    let rules = "[lint.javascript.rules]\nno-var = \"error\"\n";
+    let all = [["fmt", "--check"], ["lint", "."], ["spell", "."]];
+    for (table, file, text, left_out) in [
+        ("", "old/a.js", &script, None),
+        ("[fmt]\nexclude = [\"old/\"]", "old/a.js", &script, Some("fmt")),
+        (
+            "[lint.javascript]\nexclude = [\"old/\"]",
+            "old/a.js",
+            &script,
+            Some("lint"),
+        ),
+        (
+            "[spell]\nexclude = [\"old/\"]",
+            "old/a.js",
+            &script,
+            Some("spell"),
+        ),
+        ("[fmt.json]\nenabled = false", "a.json", &data, Some("fmt")),
+    ] {
+        let config = format!("{table}\n\n{rules}");
+        let repo = Repo::new(&[("rasp.toml", &config), (file, text)]);
+        for args in all {
+            if file.ends_with(".json") && args[0] == "lint" {
+                continue;
+            }
+            let (code, out) = repo.run(&args);
+            let said = match args[0] {
+                "fmt" => format!("would reformat {file}"),
+                "lint" => "no-var".to_owned(),
+                _ => word.clone(),
+            };
+            let is_left_out = left_out == Some(args[0]);
+            assert_eq!(out.contains(&said), !is_left_out, "{table} {args:?}:\n{out}");
+            assert!(code < 2, "{table} {args:?}:\n{out}");
+        }
+    }
+}
+
+#[test]
 fn a_file_left_out_by_a_table_is_named_with_the_table() {
     let css = "a{ b:c }\n";
     for (config, file, text, reason) in [

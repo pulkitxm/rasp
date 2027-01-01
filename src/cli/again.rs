@@ -8,8 +8,8 @@ use std::time::Instant;
 use anyhow::Result;
 
 use super::{
-    Files, Gone, Opened, Picked, Prepared, Reports, Ruff, Scan, Setup, UnreadSetups, WebFlags,
-    combine, engine_args, engine_reports, format_web, json_for, open, set_up, show_lint,
+    DENY_WARNINGS, Files, Gone, Opened, Picked, Prepared, Reports, Ruff, Scan, Setup, UnreadSetups,
+    WebFlags, combine, engine_args, engine_reports, format_web, json_for, open, set_up, show_lint,
 };
 use crate::crash;
 use crate::diagnostic::Diagnostic;
@@ -48,7 +48,12 @@ fn memory_of(opened: &Opened, command: memory::Command, args: &[OsString]) -> Op
 }
 
 pub(super) fn lint(raw: &[OsString], whole: bool) -> Result<ControlFlow<ExitCode, Setup>> {
-    let opened = open(raw.to_vec())?;
+    let mut opened = open(raw.to_vec())?;
+    let given = opened.extras.rest.split(|arg| arg == "--").next();
+    let is_given = given.is_some_and(|given| given.iter().any(|arg| arg == DENY_WARNINGS));
+    if opened.home.config.lint.deny_warnings && !is_given {
+        opened.extras.rest.insert(0, DENY_WARNINGS.into());
+    }
     let memory = memory_of(&opened, memory::Command::Lint, raw).filter(|_| whole);
     if memory.is_some() {
         start_threads(&opened.extras.rest)?;
