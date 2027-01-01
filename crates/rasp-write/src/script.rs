@@ -6,6 +6,13 @@ const LONGEST_FIRST_LINE: u64 = 256;
 const WRAPPERS: [&str; 2] = ["gradlew", "mvnw"];
 const RUBY_PROGRAMS: [&str; 2] = ["ruby", "rake"];
 
+#[must_use]
+pub fn is_stream(path: &Path) -> bool {
+    path == Path::new("/dev/stdin")
+        || path.starts_with("/dev/fd")
+        || path.starts_with("/proc") && path.parent().is_some_and(|folder| folder.ends_with("fd"))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptKind {
     Shell,
@@ -40,7 +47,7 @@ impl ScriptKind {
 
     #[must_use]
     pub fn of_file(path: &Path) -> Option<Self> {
-        if !Self::may_be(path) || !path.is_file() {
+        if !Self::may_be(path) || is_stream(path) || !path.is_file() {
             return None;
         }
         Self::read(path).ok().flatten()

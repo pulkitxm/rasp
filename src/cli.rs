@@ -2057,6 +2057,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             _ = installed.insert(folder.clone());
             continue;
         }
+        crate::script::note_closed(&path);
         let linted = tools::linter(&path).is_some();
         let lintable = linted || (scripts && oxlint::is_lintable(&path));
         if python::is_python(&path)

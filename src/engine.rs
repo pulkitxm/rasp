@@ -860,6 +860,7 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
 
 pub(crate) use entered::{entered, note_entered};
 pub(crate) use path_order::{is_plain, sort as sort_by_path};
+pub(crate) use rasp_write::is_stream;
 pub(crate) use tracked::index_asked_for;
 pub(crate) use walk::{RASPIGNORE, VIRTUALENV, is_virtualenv, spread};
 
@@ -1335,12 +1336,6 @@ pub(crate) fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
     path.strip_prefix(dir)
         .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(dir)))
         .ok()
-}
-
-pub(crate) fn is_stream(path: &Path) -> bool {
-    path == Path::new("/dev/stdin")
-        || path.starts_with("/dev/fd")
-        || path.starts_with("/proc/self/fd")
 }
 
 pub(crate) fn below_shown<'a>(root: &Path, path: &'a Path) -> Option<Cow<'a, str>> {

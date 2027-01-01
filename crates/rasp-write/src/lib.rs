@@ -78,7 +78,7 @@ use crate::platform::Seen;
 pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 pub use crate::processor::processor_time;
 use crate::room::Rooms;
-pub use crate::script::ScriptKind;
+pub use crate::script::{ScriptKind, is_stream};
 pub use crate::spare::{both, can_start, is_refused};
 use crate::swap::{CHANGED, Swap, Swapped};
 pub use crate::tally::{Tally, fixed_so_far, note_fixed, take_fixed, tally};

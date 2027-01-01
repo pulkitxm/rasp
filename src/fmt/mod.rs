@@ -157,7 +157,7 @@ impl Kind {
     }
 
     pub(crate) fn of_file(path: &Path, rel: &str) -> Option<Self> {
-        Self::detect(rel).or_else(|| Self::of_script(crate::script::of_file(path)?))
+        Self::detect(rel).or_else(|| Self::of_script(crate::script::of_target(path)?))
     }
 
     pub(crate) fn of_text(rel: &str, text: &str) -> Option<Self> {
