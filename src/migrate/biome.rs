@@ -437,7 +437,7 @@ fn organize(config: &Json, table: &mut Table, source: &mut Source) {
         .entry("overrides")
         .or_insert_with(|| Value::Array(Vec::new()));
     if let Value::Array(overrides) = overrides {
-        overrides.splice(0..0, first);
+        drop(overrides.splice(0..0, first));
         overrides.extend(last);
     }
 }
