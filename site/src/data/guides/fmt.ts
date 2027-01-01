@@ -201,7 +201,11 @@ const guide: CommandGuide = {
           defs: [
             [
               "`[fmt]`",
-              'Options for every file: `print_width`, `tab_width`, `use_tabs`, `end_of_line`, `single_quote`, `semi`, `trailing_comma` and the rest of the Prettier options in the table below except `parser` and `plugins`, in snake case. `off` lists the formatters of other languages that rasp must not run, such as `off = ["rubocop"]`.',
+              'Options for every file: `print_width`, `tab_width`, `use_tabs`, `end_of_line`, `single_quote`, `semi`, `trailing_comma` and the rest of the Prettier options in the table below except `plugins`, in snake case. `enabled = false` leaves files as they are, for one language or in an override. `max_size` does the same for files with more bytes. `exclude` lists files that rasp never formats, written like a `.prettierignore`. `off` lists the formatters of other languages that rasp must not run, such as `off = ["rubocop"]`.',
+            ],
+            [
+              "`style`",
+              '`style = "biome"` under `[fmt]` formats JavaScript, TypeScript, JSON, CSS and GraphQL as Biome does, without a `biome.json`. The options are the same ones, in the names above. `expand`, `delimiter_spacing`, `trailing_newline`, `json_comments`, `json_trailing_commas`, `parameter_decorators`, `css_modules`, `css_tailwind` and `css_line_comments` are the options that only Biome has. HTML files are formatted with `[fmt.html] enabled = true`, and Vue, Svelte and Astro files as a whole with `whole_components = true`. `style = "prettier"` ignores a `biome.json`. With a `style`, the formatter settings of a `biome.json` are not read, and rasp says so.',
             ],
             [
               "`[fmt.javascript]`, `[fmt.json]`, `[fmt.css]`, `[fmt.markdown]`, `[fmt.html]`, `[fmt.yaml]`, `[fmt.toml]`, `[fmt.graphql]`",
@@ -226,6 +230,7 @@ const guide: CommandGuide = {
             ],
           ],
         },
+        "`rasp config migrate` moves the formatter settings of a `biome.json`, a Prettier config that is not code, and `.prettierignore` into this table, and proves that every file is formatted as before. The settings of `.editorconfig` have the same names here as Prettier's, `max_line_length = off` is `print_width = 65535`, but keep the file for your editor.",
         "In a monorepo, a `rasp.toml` inside a package inherits the `[fmt]` settings of the ones above it. See [Configuration](/docs/configuration/).",
         { h3: "Prettier options" },
         {

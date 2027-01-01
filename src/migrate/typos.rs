@@ -79,7 +79,7 @@ fn within(mut table: Table, keys: &[&str]) -> Option<Table> {
 
 fn imported(path: &Path, name: &str, keys: &'static [&'static str], settings: Table) -> Move {
     let (shown, removal) = if keys.is_empty() {
-        (name.to_owned(), Removal::File(path.to_path_buf()))
+        (name.to_owned(), Removal::Files(vec![path.to_path_buf()]))
     } else {
         (
             format!("[{}] in {name}", keys.join(".")),

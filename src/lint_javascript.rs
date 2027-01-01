@@ -11,7 +11,9 @@ use crate::diagnostic::Severity;
 
 const TABLE: [&str; 2] = ["lint", "javascript"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Category {
     Correctness,

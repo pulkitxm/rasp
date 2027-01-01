@@ -320,10 +320,7 @@ impl Oxlintrc {
     pub fn from_file(path: &Path) -> Result<Self, OxcDiagnostic> {
         let mut string = match oxc_config::own_config(path) {
             Some(own) => own.map_err(|error| {
-                OxcDiagnostic::error(format!(
-                    "Failed to parse config {}: {error}",
-                    path.display()
-                ))
+                OxcDiagnostic::error(format!("Failed to parse config {}: {error}", path.display()))
             })?,
             None => read_to_string(path).map_err(|e| {
                 OxcDiagnostic::error(format!(

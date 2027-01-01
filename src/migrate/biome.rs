@@ -8,8 +8,9 @@ use serde_json::{Map, Value as Json, json};
 use toml::{Table, Value};
 
 use super::own::{Move, Proof};
+use super::globs::of_biome;
 use super::oxlint::{PATH, TARGET, put};
-use super::{BIOME, Files, Source};
+use super::{BIOME, Files, Removal, Source};
 
 const DEFAULT_PLUGINS: [&str; 3] = ["typescript", "unicorn", "oxc"];
 const PACKAGES: [(&str, &[&str]); 13] = [
@@ -214,6 +215,7 @@ pub(super) fn moves(files: &Files) -> Result<Vec<Move>> {
         return Ok(Vec::new());
     }
     let mut source = Source::new(format!("the lint rules of {name}"), TARGET);
+    source.removal = Some(Removal::Files(vec![files.path(name)]));
     let project = Project::read(files, &config)?;
     let table = table(&config, &project, &mut source);
     Ok(vec![Move {
@@ -240,7 +242,7 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
     unknown(base, "", source);
     let mut overrides = Vec::new();
     let places = [config.pointer("/files"), config.pointer("/linter")];
-    let (files, exclude) = globs(places.into_iter().flatten());
+    let (files, exclude) = of_biome(places.into_iter().flatten());
     if files.is_empty() && exclude.is_empty() {
         put(&mut table, "rules", Value::Table(rules));
     } else {
@@ -271,7 +273,7 @@ fn table(config: &Json, project: &Project, source: &mut Source) -> Table {
                 missing.add(name, now, project, &mut rules, &mut used, source);
             }
         }
-        let (files, exclude) = globs([item].into_iter());
+        let (files, exclude) = of_biome(std::iter::once(item));
         if !rules.is_empty() {
             overrides.push(scope(&files, &exclude, rules));
         }
@@ -377,32 +379,6 @@ fn unknown(rules: &Json, place: &str, source: &mut Source) {
             }
         }
     }
-}
-
-fn globs<'c>(places: impl Iterator<Item = &'c Json>) -> (Vec<String>, Vec<String>) {
-    let mut files = Vec::new();
-    let mut exclude = Vec::new();
-    for place in places {
-        for (key, is_out) in [("includes", false), ("include", false), ("ignore", true)] {
-            let listed = place.get(key).and_then(Json::as_array);
-            for glob in listed.into_iter().flatten().filter_map(Json::as_str) {
-                let bare = glob.trim_start_matches('!');
-                let list = if is_out || bare.len() < glob.len() {
-                    &mut exclude
-                } else if ["**", "**/*", "./**"].contains(&bare) {
-                    continue;
-                } else {
-                    &mut files
-                };
-                let bare = bare.trim_start_matches("./");
-                list.push(bare.to_owned());
-                if !bare.ends_with('*') && Path::new(bare).extension().is_none() {
-                    list.push(format!("{}/**", bare.trim_end_matches('/')));
-                }
-            }
-        }
-    }
-    (files, exclude)
 }
 
 fn scope(files: &[String], exclude: &[String], rules: Table) -> Value {
@@ -605,5 +581,6 @@ fn turn_off(config: &Path, rules: &BTreeSet<String>) -> Result<()> {
             }
         }
     }
-    Ok(crate::write::amend(config, Some(&text), &doc.to_string())?)
+    crate::write::amend(config, Some(&text), &doc.to_string())?;
+    Ok(())
 }

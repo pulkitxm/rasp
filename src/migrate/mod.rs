@@ -2,12 +2,14 @@ mod actions;
 #[cfg(feature = "js")]
 mod biome;
 mod eslint;
+mod format;
+mod globs;
 mod ini;
 #[cfg(feature = "js")]
 mod knip;
+mod own;
 #[cfg(feature = "js")]
 mod oxlint;
-mod own;
 mod python;
 mod toml_doc;
 mod typos;
@@ -32,7 +34,7 @@ const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jso
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
     #[command(
-        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, oxlint, ESLint and the lint rules of Biome into rasp.toml, Black, isort and Flake8 into ruff's config"
+        about = "Import the settings of other tools: knip, depcheck, typos, actionlint, oxlint, ESLint, Biome and Prettier into rasp.toml, Black, isort and Flake8 into ruff's config"
     )]
     Migrate {
         #[arg(long, help = "Print the changes as a diff instead of writing them")]
@@ -63,7 +65,7 @@ pub(crate) struct Skip {
 
 #[derive(Debug)]
 pub(crate) enum Removal {
-    File(PathBuf),
+    Files(Vec<PathBuf>),
     PackageKey(&'static str),
     Table(PathBuf, Vec<&'static str>),
     IniSection(PathBuf, String),
@@ -274,9 +276,12 @@ fn on_disk(path: &Path) -> Result<Option<String>> {
 
 fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>> {
     match removal {
-        Removal::File(path) => {
-            files.remove(path.clone());
-            Ok(Some(format!("removed {}", files.shown(path))))
+        Removal::Files(paths) => {
+            let names: Vec<String> = paths.iter().map(|path| files.shown(path)).collect();
+            for path in paths {
+                files.remove(path.clone());
+            }
+            Ok(Some(format!("removed {}", names.join(" and "))))
         }
         Removal::PackageKey(key) => {
             let path = files.path("package.json");
@@ -419,6 +424,7 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
         knip::moves,
         typos::moves,
         actions::moves,
+        format::moves,
         #[cfg(feature = "js")]
         oxlint::moves,
         #[cfg(feature = "js")]
@@ -519,7 +525,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if sources.is_empty() {
         say(&mut out, &notes)?;
         crate::footer::say(
-            "Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Black, isort or Flake8 config to migrate",
+            "Found no knip, depcheck, typos, actionlint, oxlint, ESLint, Biome, Prettier, Black, isort or Flake8 config to migrate",
         );
         return Ok(ExitCode::SUCCESS);
     }

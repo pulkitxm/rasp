@@ -27,9 +27,9 @@ pub mod cli {
         command::*,
         init::*,
         lint::{CliRunner, LeftOut},
+        own_configs::{OwnConfigs, read_own_configs_with},
         result::CliRunResult,
         walk::skip_files_with,
-        own_configs::{OwnConfigs, read_own_configs_with},
         walk::skip_folders_with,
         walk::skip_walked_files_with,
     };
