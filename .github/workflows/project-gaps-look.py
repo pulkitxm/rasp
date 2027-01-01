@@ -18,7 +18,7 @@ def found(ps):
         if len(f)>3 and f[3]=="superfluous_disable_command": r[f[0]].append((int(f[1]),l))
     return r
 b,a=found([p for p,_ in pairs]),found([q for _,q in pairs])
-name=lambda l:re.search(r"'([a-z_]+)'",l).group(1)
+name=lambda l:re.search(r"'([^']+)'",l).group(1)
 count=collections.Counter(); shown=0
 print(len(pairs),"files; before",sum(map(len,b.values())),"after",sum(map(len,a.values())))
 for p,q in pairs:
@@ -27,7 +27,7 @@ for p,q in pairs:
         r=name(l)
         if left[r]: left[r]-=1; continue
         count[r]+=1
-        if count[r]<=6:
+        if count[r]<=12:
             s=q.read_text().splitlines()
             o=p.read_text().splitlines(); key=s[line-1].split("swiftlint:")[-1] if "swiftlint:" in s[line-1] else None
             print(f"\n[{r}] {p.relative_to(repos)} line {line}")
@@ -35,4 +35,4 @@ for p,q in pairs:
             for i,x in enumerate(o):
                 if "swiftlint:" in x and r in x and (key is None or key.strip()==x.split("swiftlint:")[-1].strip()):
                     print("  before:"); print("\n".join("    "+y[:190] for y in o[max(0,i-2):i+4])); break
-print(count)
+print("COUNT",count)
