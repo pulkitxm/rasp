@@ -443,7 +443,14 @@ rasp check src/payments`}</code></pre>
     gives rasp no change time, so there it reads the files for every task.
   </p>
   <p>
-    This is the layer that pays off in CI.{" "}
+    That costs time on Windows. In made-up monorepos whose tasks do nothing, a
+    run with nothing cached took about 1.5 s for 60 packages and 75 s for 500
+    packages on a Windows runner of GitHub, against 0.1 s and 1.4 s on a Linux
+    runner. A run with everything cached stays fast on Windows: about 0.2 s and
+    1.5 s.
+  </p>
+  <p>
+    The task cache is the layer that pays off in CI.{" "}
     <a href="/docs/pipelines/">Pipelines</a> explains inputs, outputs and the
     cache key, and <a href="/docs/ci/">CI</a> shows how to keep the cache
     between jobs.
