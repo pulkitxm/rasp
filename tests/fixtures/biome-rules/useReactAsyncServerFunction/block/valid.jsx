@@ -8,165 +8,161 @@ async function requestUsername(formData) {
 	const username = formData.get('username');
 }
 
-async function addToCart(data) {
+async function addToCart2(data) {
 	"use server";
 }
 
-async function requestUsername(formData) {
+async function requestUsername2(formData) {
 	"use server";
 	const username = formData.get('username');
 }
 
-function addToCart(data) {
+function addToCart3(data) {
 	console.log("test");
 	'use server';
 }
 
-function requestUsername(formData) {
+function requestUsername3(formData) {
 	const username = formData.get('username');
 	'use server';
 }
 
-function addToCart(data) {
+function addToCart4(data) {
 	console.log("use server");
 }
 
-function requestUsername(formData) {
+function requestUsername4(formData) {
 	console.log("use server");
 	const username = formData.get('username');
 }
 
-const addToCart = async (data) => {
+const addToCart5 = async (data) => {
 	'use server';
 }
 
-const requestUsername = async (formData) => {
+const requestUsername5 = async (formData) => {
 	'use server';
 	const username = formData.get('username');
 }
 
-const addToCart = async (data) => {
+const addToCart6 = async (data) => {
 	"use server";
 }
 
-const requestUsername = async (formData) => {
+const requestUsername6 = async (formData) => {
 	"use server";
 	const username = formData.get('username');
 }
 
-const addToCart = (data) => {
+const addToCart7 = (data) => {
 	console.log("test");
 	'use server';
 }
 
-const requestUsername = (formData) => {
+const requestUsername7 = (formData) => {
 	const username = formData.get('username');
 	'use server';
 }
 
-const addToCart = (data) => {
+const addToCart8 = (data) => {
 	console.log("use server");
 }
 
-const requestUsername = (formData) => {
+const requestUsername8 = (formData) => {
 	console.log("use server");
 	const username = formData.get('username');
 }
 
-const addToCart = async function (data) {
+const addToCart9 = async function (data) {
 	'use server';
 }
 
-const requestUsername = async function (formData) {
+const requestUsername9 = async function (formData) {
 	'use server';
 	const username = formData.get('username');
 }
 
-const addToCart = async function (data) {
+const addToCart10 = async function (data) {
 	"use server";
 }
 
-const requestUsername = async function (formData) {
+const requestUsername10 = async function (formData) {
 	"use server";
 	const username = formData.get('username');
 }
 
-const addToCart = function (data) {
+const addToCart11 = function (data) {
 	console.log("test");
 	'use server';
 }
 
-const requestUsername = function (formData) {
+const requestUsername11 = function (formData) {
 	const username = formData.get('username');
 	'use server';
 }
 
-const addToCart = function (data) {
+const addToCart12 = function (data) {
 	console.log("use server");
 }
 
-const requestUsername = function (formData) {
+const requestUsername12 = function (formData) {
 	console.log("use server");
 	const username = formData.get('username');
 }
 
-async function addToCart(data) {
+async function addToCart13(data) {
 	`use server`;
 }
 
-function addToCart(data) {
+function addToCart14(data) {
 	`use server`;
 }
 
-const addToCart = async (data) => {
+const addToCart15 = async (data) => {
 	`use server`;
 }
 
-const addToCart = (data) => {
+const addToCart16 = (data) => {
 	`use server`;
 }
 
-const addToCart = async function (data) {
+const addToCart17 = async function (data) {
 	`use server`;
 }
 
-const addToCart = function (data) {
+const addToCart18 = function (data) {
 	`use server`;
 }
 
-const addToCart = async function* (data) {
+const addToCart19 = async function* (data) {
 	'use server';
 }
 
-const addToCart = async function* (data) {
+const addToCart20 = async function* (data) {
 	"use server";
 }
 
-const addToCart = function* (data) {
+const addToCart21 = function* (data) {
 	'use server';
 }
 
-const addToCart = function* (data) {
+const addToCart22 = function* (data) {
 	"use server";
 }
 
-function* addToCart(data) {
+function* addToCart23(data) {
 	'use server';
 }
 
-async function* addToCart(data) {
+async function* addToCart24(data) {
 	'use server';
 }
 
-export async function addToCart(data) {
+export async function addToCart25(data) {
 	'use server';
 }
 
-export default async function addToCart(data) {
-	'use server';
-}
-
-export default async function (data) {
+export default async function addToCart26(data) {
 	'use server';
 }
 
@@ -189,7 +185,7 @@ class Foo {
 	}
 }
 
-class Foo {
+class Foo2 {
 	constructor() { }
 
 	async action() {
@@ -197,7 +193,7 @@ class Foo {
 	}
 }
 
-class Foo {
+class Foo3 {
 	static async action() {
 		'use server';
 	}
@@ -213,7 +209,7 @@ const action = async function named(data) {
 	'use server';
 }
 
-function addToCart(data) {
+function addToCart27(data) {
 	'use strict';
 	console.log('use server');
 }
@@ -226,12 +222,12 @@ const Valid1 = () => <form action={async () => { 'use server'; }} />
 
 const Valid2 = () => <button onClick={async () => { 'use server'; doSomething(); }} />
 
-async function action() {
+async function action2() {
 	'use strict';
 	'use server';
 }
 
-function action() {
+function action3() {
 	'use strict';
 	'use server';
 }

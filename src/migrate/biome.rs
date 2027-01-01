@@ -544,7 +544,10 @@ impl<'p> Missing<'p> {
                 _ if rule.language == Some(OF_BIOME) => {
                     source.dropped(shown, "about biome.json itself");
                 }
-                _ if rule.language.is_some_and(|it| !self.project.languages.contains(it)) => {
+                _ if rule
+                    .language
+                    .is_some_and(|it| !self.project.languages.contains(it)) =>
+                {
                     drop(self.unused.insert(shown));
                 }
                 (_, Some(wider)) => {

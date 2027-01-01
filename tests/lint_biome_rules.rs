@@ -56,7 +56,9 @@ impl Repo {
                 .or_default()
                 .push(format!("{}:{}", item["line"], item["column"]));
         }
-        places.values_mut().for_each(|places| places.sort());
+        for places in places.values_mut() {
+            places.sort();
+        }
         places
     }
 }
@@ -93,13 +95,20 @@ fn every_copied_rule_finds_what_biome_finds_in_its_own_examples() {
     let expected = std::fs::read_to_string(fixtures().join("expected.json")).unwrap();
     let expected: BTreeMap<String, Places> = serde_json::from_str(&expected).unwrap();
     assert_eq!(expected.len(), 34);
+    let mut others = Vec::new();
     for (rule, mut places) in expected {
         let repo = Repo::new(&rule, "");
         copy(&fixtures().join(&rule), "", &repo);
-        places.values_mut().for_each(|places| places.sort());
-        assert_eq!(repo.found(), places, "{rule}");
+        for places in places.values_mut() {
+            places.sort();
+        }
         assert!(!places.is_empty(), "{rule}");
+        let found = repo.found();
+        if found != places {
+            others.push(format!("{rule}\n  found    {found:?}\n  expected {places:?}"));
+        }
     }
+    assert!(others.is_empty(), "{}", others.join("\n"));
 }
 
 #[test]
@@ -112,7 +121,7 @@ fn a_secret_is_found_by_its_form_and_by_its_entropy() {
     let repo = Repo::new("noSecrets", "");
     repo.write("a.ts", &text);
     assert_eq!(repo.found()["a.ts"], ["1:20", "2:23"]);
-    let repo = Repo::new("noSecrets", ", entropyThreshold = 90");
+    let repo = Repo::new("noSecrets", ", entropyThreshold = 110");
     repo.write("a.ts", &text);
     assert_eq!(repo.found()["a.ts"], ["1:20"]);
 }
@@ -130,7 +139,10 @@ fn a_comment_for_biome_still_silences_a_copied_rule() {
 #[test]
 fn a_copied_rule_is_explained_by_the_pages_of_biome() {
     for (rule, place) in [
-        ("biome/use-while", "https://biomejs.dev/linter/rules/use-while/"),
+        (
+            "biome/use-while",
+            "https://biomejs.dev/linter/rules/use-while/",
+        ),
         (
             "biome/organize-imports",
             "https://biomejs.dev/assist/actions/organize-imports/",

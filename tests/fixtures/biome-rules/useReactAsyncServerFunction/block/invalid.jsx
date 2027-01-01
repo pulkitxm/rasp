@@ -8,60 +8,56 @@ function requestUsername(formData) {
 	const username = formData.get('username');
 }
 
-function addToCart(data) {
+function addToCart2(data) {
 	"use server";
 }
 
-function requestUsername(formData) {
-	"use server";
-	const username = formData.get('username');
-}
-
-const addToCart = (data) => {
-	'use server';
-}
-
-const requestUsername = (formData) => {
-	'use server';
-	const username = formData.get('username');
-}
-
-const addToCart = (data) => {
-	"use server";
-}
-
-const requestUsername = (formData) => {
+function requestUsername2(formData) {
 	"use server";
 	const username = formData.get('username');
 }
 
-const addToCart = function (data) {
+const addToCart3 = (data) => {
 	'use server';
 }
 
-const requestUsername = function (formData) {
+const requestUsername3 = (formData) => {
 	'use server';
 	const username = formData.get('username');
 }
 
-const addToCart = function (data) {
+const addToCart4 = (data) => {
 	"use server";
 }
 
-const requestUsername = function (formData) {
+const requestUsername4 = (formData) => {
 	"use server";
 	const username = formData.get('username');
 }
 
-export function addToCart(data) {
+const addToCart5 = function (data) {
 	'use server';
 }
 
-export default function addToCart(data) {
+const requestUsername5 = function (formData) {
+	'use server';
+	const username = formData.get('username');
+}
+
+const addToCart6 = function (data) {
+	"use server";
+}
+
+const requestUsername6 = function (formData) {
+	"use server";
+	const username = formData.get('username');
+}
+
+export function addToCart7(data) {
 	'use server';
 }
 
-export default function (data) {
+export default function addToCart8(data) {
 	'use server';
 }
 
@@ -79,7 +75,7 @@ class Foo {
 	}
 }
 
-class Foo {
+class Foo2 {
 	static action() {
 		'use server';
 	}
