@@ -234,6 +234,10 @@ const guide: CommandGuide = {
               text: "Choose ruff rules for this run, such as `--select E,F,I`.",
             },
             {
+              flag: "-c, --config <FILE>",
+              text: "A file with settings of rasp, under any name that ends in `.toml`: every linter gets its settings from that file instead of a `rasp.toml`, and its directory is the root. Any other `.toml` file, or a single setting such as `lint.select=['E']`, goes to ruff, and a JSON, JavaScript or TypeScript file goes to oxlint.",
+            },
+            {
               flag: "-D, -W, -A <RULE or CATEGORY>",
               text: "Deny, warn on or allow oxlint rules or whole categories, such as `-D correctness -A no-unused-vars`.",
             },

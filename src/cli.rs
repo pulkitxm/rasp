@@ -1493,6 +1493,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         return explain_ruff(&raw, at);
     }
     refuse_unknown_format(&raw)?;
+    let raw = config::take_named(raw, &crate::canonical::working_folder()?);
     let (to_file, raw) = target_of(raw)?;
     oxlint::register_barrier_before_threads();
     if shows_a_diff(&raw) {
@@ -2211,6 +2212,11 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
         let value = (takes_value && inline.is_none())
             .then(|| args.next())
             .flatten();
+        let owner = if name == "--config" {
+            config_owner(inline.map_or_else(|| value.map(Path::new), |path| Some(Path::new(path))))
+        } else {
+            owner
+        };
         for (engine, list) in [(Owner::Ruff, &mut ruff), (Owner::Oxlint, &mut oxlint)] {
             let is_left_out = writes_nothing
                 && matches!(engine, Owner::Oxlint)
@@ -2226,7 +2232,21 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
             }
         }
     }
+    if let Some(own) = crate::lint_javascript::named()
+        && !oxlint.iter().any(|arg| arg == "--config" || arg == "-c")
+    {
+        drop(oxlint.splice(0..0, ["--config".into(), own.into()]));
+    }
     (ruff, oxlint)
+}
+
+fn config_owner(config: Option<&Path>) -> Owner {
+    match config {
+        Some(file) if file.is_file() && config::is_toml(file) => Owner::Ruff,
+        Some(file) if file.is_file() => Owner::Oxlint,
+        Some(setting) if setting.to_string_lossy().contains('=') => Owner::Ruff,
+        _ => Owner::Both,
+    }
 }
 
 fn json_for(rest: &[OsString], flag: &str) -> Vec<OsString> {
@@ -3086,7 +3106,8 @@ impl UnreadSetups {
             targets: lint_targets(setup),
             scripts: !is_quiet
                 && script.is_some_and(|scripts| !scripts.standalone())
-                && !asked(&["-c", "--config"]),
+                && !asked(&["-c", "--config"])
+                && crate::lint_javascript::named().is_none(),
             styles: !is_quiet && reads_files,
         }
     }
@@ -3994,6 +4015,7 @@ fn needs_one_file(paths: &[PathBuf]) -> Result<()> {
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     rasp_write::has_space_to_work("rasp fmt", 64)?;
     crash::may_restart(true);
+    let raw = config::take_named(raw, &crate::canonical::working_folder()?);
     let command = raw.clone();
     let (flags, mut rest) = web_flags(raw)?;
     let has_dash = rest.iter().any(|arg| arg == "-");

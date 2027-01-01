@@ -308,11 +308,12 @@ fn fixed_config(user_args: &[OsString]) -> bool {
     let after = user_args.iter().skip(1).map(Some).chain([None]);
     user_args.iter().zip(after).any(|(arg, next)| {
         let arg = arg.to_string_lossy();
+        let is_ours = |config: &Path| crate::config::is_toml(config) && config.is_file();
         arg == "--isolated"
             || arg
                 .strip_prefix("--config=")
-                .is_some_and(|config| Path::new(config).is_file())
-            || (arg == "--config" && next.is_some_and(|config| Path::new(config).is_file()))
+                .is_some_and(|config| is_ours(Path::new(config)))
+            || (arg == "--config" && next.is_some_and(|config| is_ours(Path::new(config))))
     })
 }
 
@@ -345,6 +346,10 @@ const RUFF_TOP_LEVEL: &[&str] = &[
     "target-version",
     "unsafe-fixes",
 ];
+
+pub(crate) fn is_ruff_key(key: &str) -> bool {
+    RUFF_TOP_LEVEL.contains(&key)
+}
 
 fn ruff_sections(python: &toml::Table) -> toml::Table {
     let (mut table, mut lint): (toml::Table, toml::Table) = python
