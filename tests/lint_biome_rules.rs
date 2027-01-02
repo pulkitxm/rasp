@@ -174,8 +174,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "useSimpleNumberKeys",
             "a.js",
-            "export const prices = { 9007199254740993n: 1, 0o10: 2 };\n",
-            "{ 9007199254740993: 1, 8: 2 }",
+            "export const prices = { 9007199254740991n: 1, 0o10: 2 };\n",
+            "{ 9007199254740991: 1, 8: 2 }",
         ),
         (
             "useStrictMode",
@@ -602,6 +602,27 @@ fn a_joined_template_makes_no_new_escape() {
     assert_eq!(
         repaired("noUnnecessaryTemplateExpression", "a.js", text),
         text
+    );
+}
+
+#[test]
+fn a_number_key_keeps_its_name() {
+    let text = "export const prices = { 9007199254740993n: 1, 0n: 2, 0e1_0: 3, 0e5: 4 };\n";
+    assert_eq!(
+        places("useSimpleNumberKeys", &[("a.js", text)])["a.js"],
+        ["1:25", "1:47", "1:54"]
+    );
+    assert_eq!(
+        repaired("useSimpleNumberKeys", "a.js", text),
+        "export const prices = { 9007199254740993n: 1, 0: 2, 0e10: 3, 0e5: 4 };\n"
+    );
+    let repo = Repo::new("useSimpleNumberKeys", "");
+    repo.write("a.js", "export const prices = { 0n: 2, 0b1: 3 };\n");
+    let said = String::from_utf8(repo.lint(&[]).stdout).unwrap();
+    assert!(said.contains("Bigint is not allowed here:"), "{said}");
+    assert!(
+        said.contains("Binary number literal is not allowed here:"),
+        "{said}"
     );
 }
 
