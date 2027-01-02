@@ -146,8 +146,8 @@ fn a_fix_that_can_change_what_code_does_is_only_a_suggestion() {
         (
             "useSimpleNumberKeys",
             "a.js",
-            "export const prices = { 9007199254740993n: 1, 0o10: 2 };\n",
-            "{ 9007199254740993: 1, 8: 2 }",
+            "export const prices = { 9007199254740991n: 1, 0o10: 2 };\n",
+            "{ 9007199254740991: 1, 8: 2 }",
         ),
         (
             "useStrictMode",
@@ -727,4 +727,40 @@ fn a_script_of_a_page_that_biome_cannot_read_is_named_with_its_line() {
         "skipped a.html: is not checked by the biome/ rules: Biome cannot read line 4, column 3: ";
     assert_eq!(text.matches(told).count(), 1, "{text}");
     assert!(text.contains("use-while"), "{text}");
+}
+
+#[test]
+fn a_number_as_a_key_keeps_its_name_and_zero_is_not_octal() {
+    let before = "module.exports = {\n  0: 1,\n  0n: 1,\n  0e1: 1,\n  0E5: 1,\n  0.5: 1,\n  0.5_1: 1,\n  08: 1,\n  00: 1,\n  017: 1,\n  1_0: 1,\n  1e2_1: 1,\n  0XfF: 1,\n  0b11n: 1,\n  0O17: 1,\n  12n: 1,\n  0x20000000000001n: 1,\n  9007199254740993n: 1,\n};\n";
+    let after = "module.exports = {\n  0: 1,\n  0: 1,\n  0e1: 1,\n  0E5: 1,\n  0.5: 1,\n  0.51: 1,\n  08: 1,\n  0: 1,\n  15: 1,\n  10: 1,\n  1e21: 1,\n  255: 1,\n  3: 1,\n  15: 1,\n  12: 1,\n  0x20000000000001n: 1,\n  9007199254740993n: 1,\n};\n";
+    let repo = Repo::new("useSimpleNumberKeys", "");
+    repo.write("a.cjs", before);
+    let report: Value = serde_json::from_slice(&repo.lint(&["--format", "json"]).stdout).unwrap();
+    let found: Vec<String> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            let message = item["message"].as_str().unwrap();
+            let what = message.split(' ').next().unwrap();
+            format!("{} {what}", item["line"])
+        })
+        .collect();
+    let expected = [
+        "3 Bigint",
+        "7 Number",
+        "9 Octal",
+        "10 Octal",
+        "11 Number",
+        "12 Number",
+        "13 Hexadecimal",
+        "14 Binary",
+        "15 Octal",
+        "16 Bigint",
+        "17 Hexadecimal",
+        "18 Bigint",
+    ];
+    assert_eq!(found, expected, "{report}");
+    drop(repo.lint(&["--fix", "--fix-suggestions"]));
+    assert_eq!(repo.read("a.cjs"), after);
 }
