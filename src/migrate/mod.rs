@@ -105,6 +105,7 @@ pub(crate) struct Source {
     imported: Vec<String>,
     skipped: Vec<Skip>,
     removal: Option<Removal>,
+    is_unread: bool,
     has_failed: bool,
 }
 
@@ -116,6 +117,7 @@ impl Source {
             imported: Vec::new(),
             skipped: Vec::new(),
             removal: None,
+            is_unread: false,
             has_failed: false,
         }
     }
@@ -544,6 +546,22 @@ fn own_moves(files: &Files) -> Result<Vec<own::Move>> {
     Ok(moves)
 }
 
+fn hold_back(steps: &mut Vec<own::Move>, sources: &mut Vec<Source>) {
+    let Some(unread) = sources.iter().find(|source| source.is_unread) else {
+        return;
+    };
+    let why = format!(
+        "the settings of {} are merged into it, so it moves together with them once rasp can read them; to move it alone, delete {} first",
+        unread.name, unread.name
+    );
+    let is_held = |step: &mut own::Move| step.source.name == eslint::TARGET;
+    for step in steps.extract_if(.., is_held) {
+        let mut source = Source::new(step.source.name, step.source.target);
+        source.lost("any of its settings", why.as_str());
+        sources.push(source);
+    }
+}
+
 fn retarget(sources: &mut [Source]) {
     for source in sources {
         if source.target == eslint::TARGET {
@@ -644,6 +662,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     }
     files.format();
     let mut steps = own_moves(&files)?;
+    hold_back(&mut steps, &mut sources);
     for step in &mut steps {
         step.is_draft = is_draft && step.source.name == eslint::TARGET;
     }
